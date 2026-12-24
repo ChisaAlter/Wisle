@@ -45,7 +45,7 @@ function publicError(error) {
   // into a status response.
   return {
     code,
-    message: messages[code] ?? 'Unable to register the Feishu app.',
+    message: messages[code] ?? '无法注册飞书应用，请重试。',
   };
 }
 
@@ -164,7 +164,7 @@ export class RegistrationManager {
     this.#finishRun(run, REGISTRATION_STATES.CANCELLED, {
       error: {
         code: 'abort',
-        message: 'Registration was cancelled.',
+        message: '注册已取消。',
       },
     });
     run.controller.abort();
@@ -230,7 +230,7 @@ export class RegistrationManager {
       this.#finishRun(run, REGISTRATION_STATES.ERROR, {
         error: {
           code: 'invalid_credentials',
-          message: 'Feishu registration returned invalid credentials.',
+          message: '飞书注册返回的凭据无效，请重新扫码注册。',
         },
       });
       return;
@@ -243,7 +243,7 @@ export class RegistrationManager {
       this.#finishRun(run, REGISTRATION_STATES.ERROR, {
         error: {
           code: 'invalid_credentials',
-          message: 'Feishu registration returned invalid credentials.',
+          message: '飞书注册返回的凭据无效，请重新扫码注册。',
         },
       });
       return;
@@ -268,7 +268,7 @@ export class RegistrationManager {
         this.#finishRun(run, REGISTRATION_STATES.ERROR, {
           error: {
             code: 'credentials_callback_failed',
-            message: 'Unable to store the Feishu credentials.',
+            message: '无法保存飞书凭据，请重试。',
           },
         });
       }
@@ -313,7 +313,7 @@ export class RegistrationManager {
     this.#finishRun(run, REGISTRATION_STATES.EXPIRED, {
       error: {
         code: 'expired_token',
-        message: 'The registration QR code expired.',
+        message: '注册二维码已过期，请刷新后重新扫码。',
       },
     });
     run.controller.abort();

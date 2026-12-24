@@ -58,27 +58,33 @@ export const Config = configSchema?.object
   ? configSchema.object({
       autoEnable: configSchema.boolean()
         .default(false)
-        .description('允许 AI 自主选择：复杂任务中可自行开启持续模式；关闭时只有你能手动开启。')
+        .description('AI 自主开启')
+        .extra('info', '开启后，智能体在遇到复杂、多步骤任务时可自行开启持续模式并创建任务目标（若你手动关闭过持续模式，智能体不会再次自动开启）。关闭后，仅能由你在模型菜单中手动开启。')
         .volatile(),
       maxIterations: configSchema.number()
         .default(48)
-        .description('持续质量模式允许的整改轮次上限；每次独立复核未通过并启动新一轮整改计一次。')
+        .description('最大整改次数')
+        .extra('info', '设置持续模式允许的最大整改次数（默认 48 次）。每次独立复核未通过并开启新一轮整改计为一次；达到上限后自动关闭持续模式并向你汇报当前结果。')
         .volatile(),
       maxWallMinutes: configSchema.number()
         .default(1440)
-        .description('单次持续质量模式的最长墙钟时间（分钟），到时在进行中的工作结束后交还控制权。')
+        .description('最长运行时长')
+        .extra('info', '设置单次持续模式的最长实际运行时间（单位：分钟，默认 1440 分钟即 24 小时）。到达上限后，不会再开启新一轮工作，待当前工作结束后交还控制权。')
         .volatile(),
       maxTotalRounds: configSchema.number()
         .default(1024)
-        .description('跨整改目标累计的自动工作轮次上限，达到后不再开启新一轮。')
+        .description('最大自动轮次')
+        .extra('info', '设置跨所有整改目标累计的自动工作轮次上限（默认 1024 轮）。达到上限后停止开启新的工作轮次。')
         .volatile(),
       maxReviewFailures: configSchema.number()
         .default(3)
-        .description('独立复核 Agent 不可用或未返回有效裁决时的最大尝试次数；耗尽后安全关闭，不把未复核当作通过。')
+        .description('复核失败重试次数')
+        .extra('info', '设置独立复核不可用或未返回有效结论时的最大尝试次数（默认 3 次）。重试次数用尽后会关闭持续模式，不会把未复核的工作当作通过。')
         .volatile(),
       reviewTimeoutMinutes: configSchema.number()
         .default(20)
-        .description('单次独立复核的最长等待时间（分钟），超时按复核失败重试。')
+        .description('单次复核超时')
+        .extra('info', '设置单次独立复核的最长等待时间（单位：分钟，默认 20 分钟）。超时后计为一次复核失败，并按最大重试次数自动重试。')
         .volatile(),
     })
   : undefined;

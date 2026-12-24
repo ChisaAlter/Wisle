@@ -63,12 +63,12 @@ describe('GitLab descriptions', () => {
   })
 
   it.each([
-    ['a missing merge request', answer(null), { code: 'not-found', message: 'merge request 3 was not found' }],
-    ['a missing project', json({ data: { project: null } }), { code: 'not-found', message: 'merge request 3 was not found' }],
+    ['a missing merge request', answer(null), { code: 'not-found', message: '未找到合并请求 3' }],
+    ['a missing project', json({ data: { project: null } }), { code: 'not-found', message: '未找到合并请求 3' }],
     ['an unexpected answer', answer({ description: 1 }),
-      { code: 'unavailable', message: 'unexpected GitLab response to the description read' }],
+      { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     ['a project id that names no number', answer(null, 'gid://gitlab/Project/'),
-      { code: 'unavailable', message: 'unexpected GitLab response to the description read' }],
+      { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     ['a refusal', output('', 1, 'glab: 502 Bad Gateway (HTTP 502)'), { code: 'unavailable', message: '502 Bad Gateway (HTTP 502)' }],
   ])('reports %s', async (_label, body, failure) => {
     await expect(readDescription(api(body).subject, merge(3), signal)).resolves.toEqual(failure)

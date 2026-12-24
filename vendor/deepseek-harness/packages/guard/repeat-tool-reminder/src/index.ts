@@ -667,7 +667,7 @@ export function apply(ctx: Context, config: Config): void {
         kind: 'reminder',
         message: createUserMessage({
           content: [{ type: 'text', text }],
-          source: { ...REMINDER_SOURCE, form: 'notice', summary: `${bucket} timeout blocked × ${bucketCount}` },
+          source: { ...REMINDER_SOURCE, form: 'notice', summary: `${bucket} 超时已拦截（${bucketCount} 次）` },
         }),
       }
     }
@@ -834,7 +834,7 @@ export function apply(ctx: Context, config: Config): void {
         : undefined
       const message = stopNotice ?? createUserMessage({
         content: [{ type: 'text', text: errorObservation.reason }],
-        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} error hard-stop` },
+        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} 连续出错已停止` },
       })
       additionalContexts = prependContext(message, additionalContexts)
     }
@@ -857,7 +857,7 @@ export function apply(ctx: Context, config: Config): void {
         : undefined
       exec.agent?.inject(stopNotice ?? createUserMessage({
         content: [{ type: 'text', text: errorObservation.reason }],
-        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} error hard-stop` },
+        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} 连续出错已停止` },
       }))
     }
   })

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-fs-search"
+    "title": "File search tool",
+    "description": "Lets the agent search workspace files by file name or text content. When disabled, file search tools aren’t available to the agent."
   }
 }

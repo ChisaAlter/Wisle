@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-query-sqlite"
+    "title": "Session search",
+    "description": "Lets you search and filter past sessions (with full-text search when enabled). When disabled, session search is unavailable."
   }
 }

@@ -85,8 +85,8 @@ function holdThrough(token, promise) {
   return Promise.resolve(promise).finally(() => releaseMaintenance(token));
 }
 
-const HARNESS_DOWN_AFTER_DISABLE = '插件禁用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
-const HARNESS_DOWN_AFTER_ENABLE = '插件启用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
+const HARNESS_DOWN_AFTER_DISABLE = '插件禁用设置已保存，但服务未能自动重启。请手动重启 Wisle 使其生效。';
+const HARNESS_DOWN_AFTER_ENABLE = '插件启用设置已保存，但服务未能自动重启。请手动重启 Wisle 使其生效。';
 
 function uniqueNames(names) {
   return [...new Set((Array.isArray(names) ? names : [])

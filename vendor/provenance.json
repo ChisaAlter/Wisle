@@ -81,7 +81,7 @@
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "f0e7e4d5dbd71103e5558dc91a0e83290ec5be66a6f89195e707de5104ebba4c"
+        "artifactHash": "8c83d0c4a61dd0aef1a2bf1501d10fbebadf406777d3ec8708351dc8e2c18c84"
       }
     },
     "dsh-platform-session": {
@@ -153,7 +153,7 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "d76f1439d6d06f4f23b09cf64ec13929d308354efb671d5645a1547db1967c5a",
+        "sourceHash": "562ea3b6a969eb30838384a9b43ab7fb52ab909db36754c0018f580988c6a538",
         "artifactHash": "a8df8caa59e56fb31080e8025edcd71093836e9a817c6d26bb158dc8684c2581"
       }
     },

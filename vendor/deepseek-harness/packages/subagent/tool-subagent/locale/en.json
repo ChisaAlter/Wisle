@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-subagent"
+    "title": "Subagent delegation",
+    "description": "Lets the main agent delegate subtasks to subagents and collect their results. When disabled, the agent cannot delegate tasks to subagents."
   }
 }

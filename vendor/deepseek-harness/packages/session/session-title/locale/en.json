@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-title"
+    "title": "Session titles",
+    "description": "Saves, loads, and updates session titles and coordinates automatic titling. When disabled, session titles cannot be displayed or renamed."
   }
 }

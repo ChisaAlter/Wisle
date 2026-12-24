@@ -115,7 +115,7 @@ export class CuaHeldInputs {
         if (inputs.length === 0) return
         agent.inject(createUserMessage({
           content: [{ type: 'text', text: renderInputs(inputs, 'released') }],
-          source: { kind: 'cua-inputs-released', form: 'notice', summary: 'CUA inputs released' },
+          source: { kind: 'cua-inputs-released', form: 'notice', summary: '键鼠输入已释放' },
         }))
       } catch (error) {
         this.ctx.logger.error('CUA inputs were released but their notice could not be recorded for task %s: %s', agent.id, error)
@@ -181,7 +181,7 @@ export class CuaHeldInputs {
           if (owner) this.programOwners.set(execution, owner)
           if (text && !owner?.closing) return { ...result, additionalContexts: [...result.additionalContexts ?? [],
             createUserMessage({ content: [{ type: 'text', text }],
-              source: { kind: 'cua-held-inputs', form: 'notice', summary: 'CUA inputs remain held' } }),
+              source: { kind: 'cua-held-inputs', form: 'notice', summary: '键鼠输入仍被占用' } }),
           ] }
         }
         return result

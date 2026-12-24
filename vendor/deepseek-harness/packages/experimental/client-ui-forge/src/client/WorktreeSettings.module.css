@@ -14,16 +14,16 @@
   min-width: 0;
 }
 
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .title {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
-}
-
-.description {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
 }

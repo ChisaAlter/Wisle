@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Persistent terminal tools",
-    "description": "Provide six persistent PTY tools with isolated session ownership and background task integration."
+    "description": "Provides 6 persistent terminal tools (open, send, read, signal, close, list) so the agent can keep terminal state across calls—such as debuggers or interactive REPLs—with per-session ownership isolation and optional background runs.\nIf disabled, persistent terminals are unavailable and the agent can run single commands only."
   }
 }

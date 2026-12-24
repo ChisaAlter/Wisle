@@ -103,13 +103,13 @@ function relay(event: AuthEvent, session: AuthorizationSession): void {
     }
     case 'auth_url':
       session.notify({
-        message: event.instructions ?? 'Open this page to continue signing in.',
+        message: event.instructions ?? '打开此页面以继续登录。',
         url: event.url,
       })
       return
     case 'device_code':
       session.notify({
-        message: 'Enter this code on the verification page to finish signing in.',
+        message: '请在验证页面输入此代码以完成登录。',
         url: event.verificationUri,
         code: event.userCode,
       })
@@ -121,7 +121,7 @@ function relay(event: AuthEvent, session: AuthorizationSession): void {
       // pi-ai's event union is open to new members: a build that meets one it
       // does not know still shows the human that something is happening rather
       // than going silent mid-login.
-      session.notify({ message: 'Signing in…' })
+      session.notify({ message: '正在登录…' })
   }
 }
 

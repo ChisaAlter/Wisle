@@ -115,16 +115,16 @@ function approveNeedsYouItem(rt, item, actor, event) {
     if (item.questionEvent) {
       rt.itemsStore.ownerComment(
         item.uid,
-        { text: 'Owner approved via IM card.', ...(reqId ? { requestId: reqId } : {}) },
+        { text: '已通过 IM 卡片批准。', ...(reqId ? { requestId: reqId } : {}) },
         actor,
       );
     }
     const current = rt.itemsStore.get(item.uid);
     if (current?.status === 'needs_you') {
-      rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: 'Owner approved via IM card.' }, actor);
+      rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: '已通过 IM 卡片批准。' }, actor);
     }
   } else if (item.status === 'planned') {
-    rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: 'Owner approved via IM card.' }, actor);
+    rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: '已通过 IM 卡片批准。' }, actor);
   }
   const updated = rt.itemsStore.get(item.uid);
   rt.eventBus?.emit({ botIds: [item.ownerBotId], kinds: ['items'] });
@@ -158,7 +158,7 @@ function answerNeedsYouItem(rt, item, actor, event) {
   );
   const current = rt.itemsStore.get(item.uid);
   if (current?.status === 'needs_you') {
-    rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: 'Owner answered via IM.' }, actor);
+    rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: '已通过 IM 回答。' }, actor);
   }
   const updated = rt.itemsStore.get(item.uid);
   rt.eventBus?.emit({ botIds: [item.ownerBotId], kinds: ['items'] });

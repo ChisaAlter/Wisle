@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "fs-sandbox"
+    "title": "Sandboxed file access",
+    "description": "Restricts which files the agent can write or edit based on the session’s permission mode. When disabled, sandbox write limits aren’t enforced."
   }
 }

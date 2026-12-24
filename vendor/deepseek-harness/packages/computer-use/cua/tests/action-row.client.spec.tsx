@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The `cua` row names the action in every state, states a failed or stopped outcome, and opens to the logged call or the screenshot. */
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { useState } from 'react'
@@ -63,7 +63,7 @@ const call = (method: string, params: Record<string, unknown>) => JSON.stringify
 
 const root = (view: ReturnType<typeof render>) => view.container.querySelector('[data-tool="cua"]')!
 
-it('names a completed action and discloses the logged arguments and result', () => {
+it('names a completed action and discloses the logged arguments and result', async () => {
   const inspect = vi.fn()
   const view = render(<CuaActionRow {...props(settled(), inspect)} />)
   expect(root(view).getAttribute('data-state')).toBe('ok')
@@ -75,7 +75,7 @@ it('names a completed action and discloses the logged arguments and result', () 
   fireEvent.click(view.getByRole('button', { name: 'Inspect' }))
   expect(inspect).toHaveBeenCalledOnce()
   fireEvent.click(row)
-  expect(view.queryByText('IN')).toBeNull()
+  await waitFor(() => { expect(view.queryByText('IN')).toBeNull() })
 })
 
 it('quotes the first line of literal text and writes other values as JSON', () => {
@@ -176,15 +176,15 @@ it('reports a failed attempt with the first line of its error', () => {
   const failed = settled({ isError: true, content: [{ type: 'text', text: 'Element 0 is stale\nRead fresh state.' }] })
   const view = render(<CuaActionRow {...props(failed)} />)
   expect(root(view).getAttribute('data-state')).toBe('error')
-  expect(view.getByRole('button').textContent).toBe('ClickFailed: Element 0 is stale')
-  expect(view.getByText('Failed: Element 0 is stale').closest('[data-tone]')?.getAttribute('data-tone')).toBe('error')
+  expect(view.getByRole('button').textContent).toBe('ClickAction failed')
+  expect(view.getByText('Action failed').closest('[data-tone]')?.getAttribute('data-tone')).toBe('error')
   fireEvent.click(view.getByRole('button'))
   expect(view.getByText('OUT').nextElementSibling?.hasAttribute('data-error')).toBe(true)
 })
 
 it('reports a failure without result text by its recorded error', () => {
   const view = render(<CuaActionRow {...props(settled({ isError: true, content: [], error: { name: 'NativeError', code: 'APP_ACCESS_REQUIRED' } }))} />)
-  expect(view.getByRole('button').textContent).toBe('ClickFailed: NativeError: APP_ACCESS_REQUIRED')
+  expect(view.getByRole('button').textContent).toBe('ClickAction failed')
   view.rerender(<CuaActionRow {...props(settled({ isError: true, content: [] }))} />)
   expect(view.getByRole('button').textContent).toBe('ClickFailed')
 })

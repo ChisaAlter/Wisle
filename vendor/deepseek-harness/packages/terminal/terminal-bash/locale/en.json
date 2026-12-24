@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "terminal-bash"
+    "title": "Persistent shell",
+    "description": "Provides a persistent shell environment that preserves working directory and environment variables across commands. When disabled, persistent shell sessions cannot run."
   }
 }

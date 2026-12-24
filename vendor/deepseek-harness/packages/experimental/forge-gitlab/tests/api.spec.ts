@@ -15,7 +15,7 @@ describe('GitLab REST reads', () => {
 
   it('reports output that is not JSON', async () => {
     await expect(new GitLabApi(fakeGlab(() => output('<html>')).run).rest(HOST, 'user', signal))
-      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab returned output that is not JSON' } })
+      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } })
   })
 
   it.each([
@@ -71,7 +71,7 @@ describe('GitLab REST reads', () => {
     await expect(new GitLabApi(fakeGlab(() => output('', 1, 'glab: (HTTP 404)')).run).restPage(HOST, 'list', signal))
       .resolves.toEqual({ ok: false, failure: { code: 'not-found', message: '(HTTP 404)' } })
     await expect(new GitLabApi(fakeGlab(() => output('HTTP/1.1 200 OK\r\n\r\nnot json')).run).restPage(HOST, 'list', signal))
-      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab returned output that is not JSON' } })
+      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } })
     await expect(new GitLabApi(fakeGlab(() => { throw new GlabUnavailableError('gone') }).run).restPage(HOST, 'list', signal))
       .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'gone' } })
   })
@@ -100,9 +100,9 @@ describe('GitLab GraphQL reads', () => {
     await expect(new GitLabApi(fakeGlab(() => output('', 1, 'glab: 502 Bad Gateway (HTTP 502)')).run).graphql(HOST, 'q', {}, signal))
       .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: '502 Bad Gateway (HTTP 502)' } })
     await expect(new GitLabApi(fakeGlab(() => json({ data: null })).run).graphql(HOST, 'q', {}, signal))
-      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab returned no GraphQL data' } })
+      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } })
     await expect(new GitLabApi(fakeGlab(() => output('nope')).run).graphql(HOST, 'q', {}, signal))
-      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab returned no GraphQL data' } })
+      .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } })
     await expect(new GitLabApi(fakeGlab(() => { throw new GlabTimeoutError('late') }).run).graphql(HOST, 'q', {}, signal))
       .resolves.toEqual({ ok: false, failure: { code: 'unavailable', message: 'late' } })
   })
@@ -170,7 +170,7 @@ describe('GitLab mutations', () => {
     ['credentials', output(JSON.stringify({ errors: [{ message: 'Unauthenticated' }] }), 1), { code: 'unauthenticated', message: 'Unauthenticated' }],
     ['a payload beside a failed run', output(JSON.stringify({ data: { m: { errors: [] } } }), 1, 'glab: (HTTP 502)'), { code: 'unknown', message: '(HTTP 502)' }],
     ['a run without an answer', output('', 1, 'glab: (HTTP 502)'), { code: 'unknown', message: '(HTTP 502)' }],
-    ['an answer without the field', json({ data: {} }), { code: 'unknown', message: 'unexpected GitLab response to m' }],
+    ['an answer without the field', json({ data: {} }), { code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
   ] as const)('maps %s', async (_label, run, failure) => {
     expect((await mutate(run)).result).toEqual(failure)
   })

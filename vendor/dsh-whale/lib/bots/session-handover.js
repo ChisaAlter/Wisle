@@ -698,7 +698,7 @@ export function createResetHomeChatHelper(deps) {
     const nextSessionId = ensured.sessionId || requestedSessionId;
     botsStore.upsertChat({
       sessionId: nextSessionId, botId: bot.id, kind: 'home', origin: 'home',
-      title: 'Home Chat', createdAt: now, updatedAt: now,
+      title: '主会话', createdAt: now, updatedAt: now,
     }, now);
     let handover = null;
     if (previousSessionId && previousSessionId !== nextSessionId) {

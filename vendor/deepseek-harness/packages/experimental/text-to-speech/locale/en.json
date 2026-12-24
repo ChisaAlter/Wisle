@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Speech synthesis",
-    "description": "Route read-aloud text to a speech synthesis service."
+    "description": "Routes text for Read aloud to the active speech synthesis engine. When disabled, Read aloud cannot produce audio."
   }
 }

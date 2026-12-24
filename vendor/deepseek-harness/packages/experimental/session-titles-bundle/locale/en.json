@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Conversation-following titles",
-    "description": "Writes a session's title from all of your messages and updates it when the main task changes, instead of only from the first message.",
+    "title": "Session-following titles",
+    "description": "Writes a session’s title from all of your messages and updates it when the main task changes, instead of keeping only the first-message title. When disabled, titles won’t auto-update.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Speech recognition",
-    "description": "Manage speech transcription and select a recognition service."
+    "description": "Manages voice-to-text transcription and lets you choose a cloud or local recognition engine. When disabled, speech recognition is unavailable."
   }
 }

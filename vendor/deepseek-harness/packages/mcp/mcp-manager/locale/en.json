@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP server manager",
-    "description": "Manage the MCP servers configured in Settings or registered by plugins, and report their connection status."
+    "description": "Manages MCP servers configured in Settings or added by plugins and reports their connection status. When disabled, MCP servers cannot be managed or monitored."
   }
 }

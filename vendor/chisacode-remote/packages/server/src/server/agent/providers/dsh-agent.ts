@@ -47,10 +47,10 @@ export const DSH_VENDOR_PACKAGES = [
 
 function dshThinkingOptions(): ProviderProfileModel["thinkingOptions"] {
   return [
-    { id: "off", label: "Off" },
-    { id: "low", label: "Low" },
-    { id: "high", label: "High", isDefault: true },
-    { id: "max", label: "Max" },
+    { id: "off", label: "关闭" },
+    { id: "low", label: "低" },
+    { id: "high", label: "高", isDefault: true },
+    { id: "max", label: "最高" },
   ];
 }
 

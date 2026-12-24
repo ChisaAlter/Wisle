@@ -20,14 +20,14 @@ describe('/export Web download command', () => {
 
     expect(descriptor).toMatchObject({
       name: 'export',
-      description: 'Download this Session log as a ZIP archive',
+      description: '下载此会话日志为 ZIP 压缩包',
     })
     const invoke = (rawInput: string) => descriptor?.handler({ rawInput } as CommandInvocation)
     await expect(invoke('')).resolves.toEqual({
-      kind: 'success', text: 'Session log download requested.',
+      kind: 'success', text: '已请求下载会话日志。',
     })
     await expect(invoke(' output.zip')).resolves.toEqual({
-      kind: 'error', text: 'The Web /export command does not accept a path.',
+      kind: 'error', text: '网页端 /export 不支持路径参数，请直接输入 /export。',
     })
 
     await fiber.dispose()

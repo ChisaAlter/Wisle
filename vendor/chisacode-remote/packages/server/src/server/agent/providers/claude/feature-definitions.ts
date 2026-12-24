@@ -9,9 +9,9 @@ const CLAUDE_FAST_MODE_SUPPORTED_MODEL_PREFIXES = [
 export const CLAUDE_FAST_MODE_FEATURE: Omit<AgentFeatureToggle, "value"> = {
   type: "toggle",
   id: "fast_mode",
-  label: "Fast",
-  description: "Lower latency Opus responses at higher token cost",
-  tooltip: "Toggle fast mode",
+  label: "快速",
+  description: "降低 Opus 响应延迟，但消耗更多 Token",
+  tooltip: "切换快速模式",
   icon: "zap",
 };
 

@@ -148,7 +148,7 @@ function checkStartInputs(ctx) {
       botId: ctx.normBotId,
       transport: ctx.transport,
       runtimeMode: String(ctx.rawRuntimeMode ?? 'local'),
-      message: 'Missing channel name for single-active ownership check.',
+      message: '单活归属检查缺少渠道名称。',
     });
   }
   if (!VALID_RUNTIME_MODES.has(ctx.effectiveRuntimeMode)) {
@@ -159,7 +159,7 @@ function checkStartInputs(ctx) {
       botId: ctx.normBotId,
       transport: ctx.transport,
       runtimeMode: String(ctx.rawRuntimeMode),
-      message: `Unsupported channel runtimeMode: ${String(ctx.rawRuntimeMode)}`,
+      message: `不支持的渠道运行模式：${String(ctx.rawRuntimeMode)}`,
     });
   }
   if (ctx.ownershipStore?.loadError) {

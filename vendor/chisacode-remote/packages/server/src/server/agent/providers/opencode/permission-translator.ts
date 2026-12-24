@@ -203,7 +203,7 @@ export function appendOpenCodeQuestionAsked(
       provider: "opencode",
       name: "question",
       kind: "question",
-      title: "Question",
+      title: "问题",
       input: { questions },
       metadata: {
         source: "opencode_question",

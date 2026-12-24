@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "goal-round-driver"
+    "title": "Automatic goal continuation",
+    "description": "Automatically starts follow-up rounds for an active session goal while conditions and round limits allow. When disabled, goals won’t advance automatically and require manual prompts."
   }
 }

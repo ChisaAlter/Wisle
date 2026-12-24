@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "llm-pi-ai"
+    "title": "Third-party models",
+    "description": "Connects built-in third-party model providers (such as OpenAI/ChatGPT, Anthropic, and Gemini) as well as custom compatible APIs and gateways. When disabled, third-party and custom models are unavailable."
   }
 }

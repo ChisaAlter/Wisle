@@ -105,7 +105,7 @@ describe('mergeBase', () => {
     const signal = new AbortController().signal
 
     await expect(ctx.forge.mergeBase(ref(3), 'b'.repeat(40), head, signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not name merge bases' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不支持查询合并基准。' })
     const mergeBase = vi.fn(async () => 'c'.repeat(40))
     Object.assign(provider, { mergeBase })
     await expect(ctx.forge.mergeBase(ref(3), 'b'.repeat(40), head, signal)).resolves.toBe('c'.repeat(40))

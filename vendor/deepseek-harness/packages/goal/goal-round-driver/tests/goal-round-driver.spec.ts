@@ -208,7 +208,7 @@ describe('same-session goal driving', () => {
     expect(final).toMatchObject({ id: created.id, roundsStarted: 2, activation: 'disarmed' })
     expect(final?.blockedReason).toEqual({
       code: 'round-limit',
-      message: 'Goal reached its configured limit of 2 rounds.',
+      message: '目标已达到配置的 2 轮上限。',
     })
     expect(test.adapter.requests).toHaveLength(2)
     const rounds: number[] = []
@@ -274,7 +274,7 @@ describe('same-session goal driving', () => {
     expect(goal?.roundsStarted).toBe(0)
     expect(goal?.blockedReason).toEqual({
       code: 'prompt-rejected',
-      message: 'Goal round was rejected before entering its step.',
+      message: '目标轮次未能启动，请检查会话状态后重试。',
     })
     expect(test.adapter.requests).toHaveLength(0)
     expect(test.agent.session.snapshotEvents().some(event => event.type === 'turn/start')).toBe(true)
@@ -748,7 +748,7 @@ describe('same-session goal driving', () => {
     expect(goal).toMatchObject({ roundsStarted: 0, activation: 'disarmed' })
     expect(goal?.blockedReason).toEqual({
       code: 'queue-failed',
-      message: 'Could not queue goal round 1: queue rejected',
+      message: '无法启动第 1 轮目标，请检查会话状态后重试。',
     })
     expect(test.adapter.requests).toHaveLength(0)
   })

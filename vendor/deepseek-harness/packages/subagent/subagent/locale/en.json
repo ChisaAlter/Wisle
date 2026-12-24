@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "subagent"
+    "title": "Subagents",
+    "description": "Manages creating, running, and collecting results from subagents for parallel task delegation. When disabled, subagents cannot run."
   }
 }

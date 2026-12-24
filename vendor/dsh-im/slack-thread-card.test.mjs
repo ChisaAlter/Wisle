@@ -275,7 +275,7 @@ test('SlackHarnessBridge mutes thread on user leave request or leaveThread, igno
   await bridge.waitForIdle();
   assert.equal(askLog.length, 2);
   assert.equal(state.isThreadMuted('C999', '1700.100'), true);
-  assert.match(sent.at(-1).text, /已退出当前线程/);
+  assert.match(sent.at(-1).text, /已退出当前话题/);
 
   // 4. Subsequent non-@bot message in muted thread is ignored completely
   const sentCountBefore = sent.length;

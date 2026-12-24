@@ -14,14 +14,14 @@ export const zh = {
   'notice.service-unavailable': '语音合成服务暂时不可用，稍后再次点击朗读按钮可继续',
   'notice.timeout': '语音合成超时，再次点击朗读按钮可继续',
   'notice.service-error': '语音合成出错，再次点击朗读按钮可继续',
-  'notice.sign-in-required': '朗读需要登录 DeepSeek 账号或配置 API Key',
-  'notice.api-key-invalid': 'DeepSeek API Key 无效，请在模型设置中更换',
-  'notice.quota-exceeded': 'DeepSeek 账户余额不足，无法继续朗读',
+  'notice.sign-in-required': '朗读需要登录 DeepSeek 账号或配置 API 密钥',
+  'notice.api-key-invalid': 'DeepSeek API 密钥无效，请在模型设置中更换',
+  'notice.quota-exceeded': 'DeepSeek 账号余额不足，无法继续朗读',
   'notice.text-rejected': '这段内容无法朗读',
-  'settings.signInRequired': '登录 DeepSeek 账号或配置 API Key 后，回复下方会显示朗读按钮',
+  'settings.signInRequired': '登录 DeepSeek 账号或配置 API 密钥后，将显示朗读按钮。',
   'settings.signIn': '登录 DeepSeek',
   'settings.unavailable': '语音合成服务尚未就绪，暂时无法朗读',
-  'settings.billing': '朗读使用 DeepSeek 云端语音合成，按提交合成的字符计费，由 DeepSeek 账号或 API Key 支付。回复按段提交，停止朗读后不再提交后面的段落。',
+  'settings.billing': '朗读使用 DeepSeek 云端语音合成，按提交合成的字符计费，由 DeepSeek 账号或 API 密钥支付。回复按段提交，停止朗读后不再提交后面的段落。',
   'settings.languages': '朗读支持普通话、粤语、英语、日语、韩语、马来语、阿拉伯语、印尼语、泰语和越南语，按回复的文字自动识别语种。',
   'settings.guide': '语音合成指南',
   'settings.guideUrl': 'https://api-docs.deepseek.com/zh-cn/guides/tts',
@@ -32,8 +32,8 @@ export const zh = {
   'settings.voiceFailed': '音色没有保存，请稍后再试',
   'voice.stella': '海星（女声）',
   'voice.tide': '暗潮（男声）',
-  'sample.unavailable': '试听失败，语音合成服务暂时不可用',
-  'sample.credential': '试听失败，请检查 DeepSeek 账号登录、API Key 或账户余额',
+  'sample.unavailable': '试听失败，语音合成服务暂时不可用，请稍后重试',
+  'sample.credential': '试听失败，请检查 DeepSeek 账号登录、API 密钥或账号余额',
 }
 
 /** Every dictionary key. */
@@ -53,7 +53,7 @@ export const en: Record<ReadAloudKey, string> = {
   'notice.api-key-invalid': 'The DeepSeek API key is invalid. Replace it in model settings',
   'notice.quota-exceeded': 'Your DeepSeek balance is too low to continue reading',
   'notice.text-rejected': 'This content cannot be read aloud',
-  'settings.signInRequired': 'Sign in to DeepSeek or configure an API key to show the Read aloud button under replies',
+  'settings.signInRequired': 'Sign in to DeepSeek or configure an API key to show the Read aloud button.',
   'settings.signIn': 'Sign in to DeepSeek',
   'settings.unavailable': 'Speech synthesis is not ready, so replies cannot be read aloud yet',
   'settings.billing': 'Reading aloud uses DeepSeek cloud speech synthesis, billed per submitted character to your DeepSeek account or API key. A reply is submitted one segment at a time, and stopping a reading submits no further segments.',
@@ -67,7 +67,7 @@ export const en: Record<ReadAloudKey, string> = {
   'settings.voiceFailed': 'The voice was not saved. Try again in a moment',
   'voice.stella': 'Stella (female)',
   'voice.tide': 'Tide (male)',
-  'sample.unavailable': 'The sample could not be played. Speech synthesis is unavailable right now',
+  'sample.unavailable': 'The sample could not be played. Speech synthesis is unavailable right now. Try again later.',
   'sample.credential': 'The sample could not be played. Check your DeepSeek sign-in, API key, or balance',
 }
 

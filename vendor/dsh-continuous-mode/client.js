@@ -16,14 +16,14 @@ window.__ModuleLoader__.load({
         aria: '持续模式开关',
         triggerWork: '∞ 持续',
         triggerAudit: '∞ 复核',
-        requestError: '持续模式切换失败',
+        requestError: '无法切换持续模式，请重试。',
       },
       en: {
         label: 'Continuous',
         aria: 'Continuous mode toggle',
         triggerWork: '∞ Continuous',
         triggerAudit: '∞ Review',
-        requestError: 'Continuous mode request failed',
+        requestError: 'Couldn’t switch Continuous mode. Try again.',
       },
     };
 

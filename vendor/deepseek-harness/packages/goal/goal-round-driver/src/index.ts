@@ -182,7 +182,7 @@ export function apply(ctx: Context): void {
     if (goal.roundsStarted >= goal.maxGoalRounds) {
       ctx.goals.block(agent, goalRef(goal), {
         code: 'round-limit',
-        message: `Goal reached its configured limit of ${goal.maxGoalRounds} rounds.`,
+        message: `目标已达到配置的 ${goal.maxGoalRounds} 轮上限。`,
       })
       return
     }
@@ -214,7 +214,7 @@ export function apply(ctx: Context): void {
         && latest.phase === 'active' && latest.activation === 'armed') {
         ctx.goals.block(agent, goalRef(latest), {
           code: 'queue-failed',
-          message: `Could not queue goal round ${round}: ${renderThrown(error)}`,
+          message: `无法启动第 ${round} 轮目标，请检查会话状态后重试。`,
         })
       }
     }
@@ -448,7 +448,7 @@ export function apply(ctx: Context): void {
           && goal.phase === 'active' && goal.activation === 'armed') {
           ctx.goals.block(agent, goalRef(goal), {
             code: 'prompt-rejected',
-            message: 'Goal round was rejected before entering its step.',
+            message: '目标轮次未能启动，请检查会话状态后重试。',
           })
         }
         return decision

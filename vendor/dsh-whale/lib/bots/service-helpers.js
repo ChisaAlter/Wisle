@@ -54,13 +54,13 @@ export function decodePngBase64(rawBase64) {
 function buildTemplateFirstSteps({ firstChat, connectors, toolsToSignIn, schedulesOff, eventsSuggested, sharerNote }) {
   const firstSteps = [];
   if (firstChat) firstSteps.push(firstChat);
-  if (connectors.length > 0) firstSteps.push(`Connect required integrations: ${connectors.join(', ')}.`);
+  if (connectors.length > 0) firstSteps.push(`连接所需集成：${connectors.join(', ')}。`);
   if (toolsToSignIn.length > 0) {
     const names = toolsToSignIn.map((/** @type {any} */ t) => (typeof t === 'string' ? t : t.name)).join(', ');
-    firstSteps.push(`Sign in to tools: ${names}.`);
+    firstSteps.push(`登录工具：${names}。`);
   }
-  if (schedulesOff.length > 0) firstSteps.push(`Review and enable ${schedulesOff.length} paused schedule(s) once ready.`);
-  if (eventsSuggested.length > 0) firstSteps.push(`Set up ${eventsSuggested.length} suggested event trigger(s) when connected.`);
+  if (schedulesOff.length > 0) firstSteps.push(`准备好后查看并启用 ${schedulesOff.length} 个已暂停的定时任务。`);
+  if (eventsSuggested.length > 0) firstSteps.push(`连接后设置 ${eventsSuggested.length} 个建议的事件触发器。`);
   if (sharerNote) firstSteps.push(sharerNote);
   return firstSteps;
 }
@@ -140,16 +140,16 @@ export function buildPackageSharedSetup(manifest, plan) {
   const firstSteps = [];
   if (sharerNote) firstSteps.push(sharerNote);
   if (connectors.length > 0) {
-    firstSteps.push(`Connect integrations: ${connectors.join(', ')}.`);
+    firstSteps.push(`连接集成：${connectors.join(', ')}。`);
   }
   if (toolsToSignIn.length > 0) {
     firstSteps.push(`Configure credentials for ${toolsToSignIn.map((/** @type {any} */ t) => t.name).join(', ')}.`);
   }
   if (schedulesOff.length > 0) {
-    firstSteps.push(`Review and enable ${schedulesOff.length} imported schedule(s).`);
+    firstSteps.push(`查看并启用 ${schedulesOff.length} 个已导入的定时任务。`);
   }
   if (eventsSuggested.length > 0) {
-    firstSteps.push(`Review ${eventsSuggested.length} suggested event trigger(s).`);
+    firstSteps.push(`查看 ${eventsSuggested.length} 个建议的事件触发器。`);
   }
 
   return {

@@ -395,7 +395,7 @@ export class ConfigControlHandler implements DisposableHandler {
         type: "agent.skills.list.response",
         payload: {
           requestId,
-          scopes: [{ type: "global", label: "Global" }],
+          scopes: [{ type: "global", label: "全局" }],
           skills: [],
           policy: this.context.daemonConfigStore.get().skills,
           errors: [getErrorMessage(error)],
@@ -582,7 +582,7 @@ export class ConfigControlHandler implements DisposableHandler {
         type: "agent.mcp_servers.list.response",
         payload: {
           requestId,
-          scopes: [{ type: "global", label: "Global" }],
+          scopes: [{ type: "global", label: "全局" }],
           servers: [],
           policy: this.context.daemonConfigStore.get().mcpServers,
           errors: [getErrorMessage(error)],

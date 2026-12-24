@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "plan-mode"
+    "title": "Plan mode",
+    "description": "Lets the agent draft a plan for your review before editing files or running actions (toggle with /plan). When disabled, plan mode is unavailable."
   }
 }

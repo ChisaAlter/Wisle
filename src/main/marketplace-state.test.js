@@ -63,15 +63,15 @@ test('a returned plugin operation without a restart result remains explicitly un
   assert.equal(await recordMarketplaceOperation('update', 'acme/demo', async () => result), result);
   const operation = listMarketplaceState().operations[0];
   assert.equal(operation.status, 'interrupted');
-  assert.match(operation.error, /核心服务重启结果尚未确认/);
+  assert.match(operation.error, /尚未确认服务是否已重启/);
   assert.ok(Number.isFinite(operation.finishedAt));
 });
 
 for (const [name, outcome, expectedWarning] of [
-  ['confirmed restart', { ok: true, harnessStarted: true }, /插件操作及核心服务重启已完成/],
-  ['restart failure', { ok: true, harnessStarted: false, error: 'restart failed' }, /核心服务未能自动重启/],
-  ['unknown restart', { ok: true }, /核心服务重启结果尚未确认/],
-  ['operation failure', { ok: false, error: 'install failed' }, /插件操作未完成/],
+  ['confirmed restart', { ok: true, harnessStarted: true }, /插件操作已完成，服务已重启/],
+  ['restart failure', { ok: true, harnessStarted: false, error: 'restart failed' }, /服务未能自动重启/],
+  ['unknown restart', { ok: true }, /尚未确认服务是否已重启/],
+  ['operation failure', { ok: false, error: 'install failed' }, /插件操作未完成，请查看操作记录后重试/],
 ]) {
   test(`history storage failure preserves the ${name} outcome and reports the redacted storage error`, async (t) => {
     const rename = fs.renameSync;
@@ -84,7 +84,7 @@ for (const [name, outcome, expectedWarning] of [
     const { historyWarning, ...actualOutcome } = result;
     assert.deepEqual(actualOutcome, outcome);
     assert.match(historyWarning, expectedWarning);
-    assert.match(historyWarning, /操作记录保存失败：history denied/);
+    assert.match(historyWarning, /操作记录未保存/);
     assert.doesNotMatch(historyWarning, /history-secret/);
   });
 }
@@ -101,7 +101,7 @@ test('a thrown plugin error and a history write failure are both reported withou
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /remove failed/);
-  assert.match(result.historyWarning, /插件操作失败；操作记录保存失败：history denied/);
+  assert.match(result.historyWarning, /插件操作失败，且操作记录未能保存，请重试。/);
   assert.doesNotMatch(JSON.stringify(result), /operation-secret/);
 });
 

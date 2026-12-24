@@ -161,7 +161,7 @@ export async function inspectCompanionPackage(companionDir) {
     detail: '',
   };
   if (!companionDir) {
-    return { ...base, detail: '未找到 DSH profile 目录，无法检查外部配套插件。' };
+    return { ...base, detail: '未找到 DSH 配置目录，无法检查配套插件。' };
   }
   const packageDir = join(companionDir, 'node_modules', COMPANION_PACKAGE);
   try {
@@ -173,7 +173,7 @@ export async function inspectCompanionPackage(companionDir) {
         installed: true,
         version,
         status: 'outdated',
-        detail: `已检测到外部插件 ${COMPANION_PACKAGE}${version ? `@${version}` : ''}，建议升级至 ≥ ${COMPANION_MIN_VERSION} 以启用归属让路。`,
+        detail: `已检测到外部插件 ${COMPANION_PACKAGE}${version ? `@${version}` : ''}，建议升级至 ${COMPANION_MIN_VERSION} 或更高版本以保证兼容。`,
       };
     }
     const markers = await readCompanionPatchMarkers(packageDir);
@@ -184,7 +184,7 @@ export async function inspectCompanionPackage(companionDir) {
         compatible: true,
         version,
         status: 'ok',
-        detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，归属让路与兼容钩子已就绪。`,
+        detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，兼容钩子已就绪。`,
       };
     }
     return {
@@ -192,7 +192,7 @@ export async function inspectCompanionPackage(companionDir) {
       installed: true,
       version,
       status: 'incompatible',
-      detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，缺少持续模式归属让路钩子。`,
+      detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，缺少持续模式兼容钩子。`,
     };
   } catch (error) {
     const code = error && typeof error === 'object' ? error.code : undefined;

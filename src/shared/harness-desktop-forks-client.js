@@ -339,6 +339,7 @@ const CLIENT_FILES = [
   'packages/client/ui-plugin-manager/src/client/versions.tsx',
   'packages/client/ui-plugin-market/src/client/DiscoverSection.module.css',
   'packages/client/ui-plugin-market/src/client/DiscoverSection.tsx',
+  'packages/client/ui-plugin-market/src/client/locales.ts',
   'packages/client/ui-plugin-recommendations/src/client/locales.ts',
   'packages/client/ui-preview/src/client/apply.ts',
   'packages/client/ui-primitives/src/client/AnimatedRows.tsx',

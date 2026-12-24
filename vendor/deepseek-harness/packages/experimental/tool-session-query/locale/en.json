@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session history tools",
-    "description": "Search session history and read trajectories and events according to workspace permissions."
+    "description": "Lets the agent search past sessions within workspace permissions and read their run trajectories and event details for context and troubleshooting.\nIf disabled, the agent can’t query past sessions."
   }
 }

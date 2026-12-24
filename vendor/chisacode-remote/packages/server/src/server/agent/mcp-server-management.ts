@@ -227,7 +227,7 @@ export function listManagedMcpServers(
   }
 
   return {
-    scopes: [{ type: "global", label: "Global" }, ...scopes],
+    scopes: [{ type: "global", label: "全局" }, ...scopes],
     servers,
     errors: [],
   };

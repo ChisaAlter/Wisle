@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "工作区依赖",
-    "description": "提供内置 Python、Node.js 和 pnpm 的绝对路径。"
+    "description": "向智能体和技能提供应用内置的 Python、Node.js 与 pnpm 运行环境路径，无需单独安装即可执行脚本。停用后相关脚本和技能可能找不到内置运行时。"
   }
 }

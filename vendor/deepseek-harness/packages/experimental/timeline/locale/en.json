@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Timeline",
-    "description": "Replace Todo in long-running sessions. The agent keeps a task tree up to date. Follow progress with a live progress bar and timed reports.",
+    "description": "Replaces Todo in long-running sessions: the agent maintains a live task tree with a progress bar and timed progress reports. When disabled, the standard to-do list is used instead.",
     "detail": "docs/DETAIL.md"
   }
 }

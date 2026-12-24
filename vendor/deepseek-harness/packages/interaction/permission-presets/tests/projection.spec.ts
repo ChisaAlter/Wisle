@@ -153,7 +153,7 @@ describe('/permission command', () => {
     const listed = await ctx.commands.execute(agent, '/permission', [], new AbortController().signal)
     expect(listed?.result).toEqual({
       kind: 'success',
-      text: 'current preset workspace-write (available: workspace-write, danger-full-access, auto)',
+      text: '当前预设 workspace-write（可用：workspace-write, danger-full-access, auto）',
     })
     const switched = await ctx.commands.execute(agent, '/permission auto', [], new AbortController().signal)
     expect(switched?.result).toEqual({ kind: 'success', text: 'preset auto' })
@@ -182,7 +182,7 @@ describe('/permission command', () => {
     const execution = await ctx.commands.execute(agent, '/permission', [], new AbortController().signal)
     expect(execution?.result).toEqual({
       kind: 'success',
-      text: 'current preset workspace-write (available: workspace-write, danger-full-access)',
+      text: '当前预设 workspace-write（可用：workspace-write, danger-full-access）',
     })
     expect(session.snapshotEvents().filter(event => event.type === 'permission/preset')).toHaveLength(1)
   })
@@ -198,7 +198,7 @@ describe('/permission command', () => {
     // preset`, which the row's own title already says.
     expect(execution?.result).toEqual({
       kind: 'error',
-      text: 'unknown preset "yolo" (available: workspace-write, danger-full-access)',
+      text: '未知预设「yolo」（可用：workspace-write, danger-full-access）',
     })
     expect(session.snapshotEvents().filter(event =>
       event.type !== 'command/run' && event.type !== 'command/done')).toEqual(before)

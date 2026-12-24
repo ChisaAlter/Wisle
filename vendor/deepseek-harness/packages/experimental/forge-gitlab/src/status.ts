@@ -231,7 +231,7 @@ export interface StatusParts {
  */
 export function snapshotOf(parts: StatusParts): ChangeRequestSnapshot | ForgeFailure {
   const { ref, node } = parts
-  if (node.diffRefs === null) return { code: 'unavailable', message: `merge request ${ref.number} has no diff yet` }
+  if (node.diffRefs === null) return { code: 'unavailable', message: `合并请求 ${ref.number} 尚无差异` }
   const state = node.state === 'merged' ? 'merged' : node.state === 'closed' ? 'closed' : 'open'
   const status = node.detailedMergeStatus ?? 'UNCHECKED'
   const undecided = UNDECIDED.has(status) || needsMergeCheck(node) || node.mergeStatusEnum === 'CHECKING'

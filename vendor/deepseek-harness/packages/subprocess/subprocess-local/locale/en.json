@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "subprocess-local"
+    "title": "Local processes",
+    "description": "Starts and manages local external processes required by terminals, tools, and plugins. When disabled, features that spawn local processes stop working."
   }
 }

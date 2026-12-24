@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "compaction-basic"
+    "title": "Context compaction",
+    "description": "Automatically summarizes older history when a session approaches the model’s context limit. When disabled, automatic compaction won’t run."
   }
 }

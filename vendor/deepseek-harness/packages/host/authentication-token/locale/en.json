@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Token authentication",
-    "description": "Exchange a launch token for browser access and authenticate requests with signed Cookies."
+    "title": "Access token auth",
+    "description": "Protects access to the local web service by verifying browser sessions via a launch link, preventing unauthorized access. When disabled, this authentication guard is off."
   }
 }

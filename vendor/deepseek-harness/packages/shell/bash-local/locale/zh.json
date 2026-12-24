@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "本地 Bash 执行",
-    "description": "通过本地子进程执行 Bash 命令。"
+    "description": "在本机直接运行 Bash 终端命令。停用后，macOS 和 Linux 上无法执行本地 Bash 命令。"
   }
 }

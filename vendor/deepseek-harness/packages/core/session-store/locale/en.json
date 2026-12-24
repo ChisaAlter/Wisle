@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session"
+    "title": "Session records",
+    "description": "Records session messages, tool calls, and events for display and replay. When disabled, session history cannot be saved or viewed."
   }
 }

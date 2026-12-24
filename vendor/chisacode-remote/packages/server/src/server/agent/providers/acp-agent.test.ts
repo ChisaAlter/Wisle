@@ -294,7 +294,7 @@ describe("createLoggedNdJsonStream", () => {
       expect.objectContaining({
         err: {
           type: "SyntaxError",
-          message: "ACP stdout line was not valid JSON",
+          message: "ACP 输出异常，请重试或重新连接。",
         },
         provider: "gemini",
       }),
@@ -359,7 +359,7 @@ describe("createLoggedNdJsonStream", () => {
     expect(logger.warn.mock.calls[0]?.[0]).toEqual({
       err: {
         type: "SyntaxError",
-        message: "ACP stdout line was not valid JSON",
+        message: "ACP 输出异常，请重试或重新连接。",
       },
       provider: "gemini",
     });
@@ -491,7 +491,7 @@ describe("deriveModesFromACP", () => {
         currentValue: "acceptEdits",
         options: [
           { value: "default", name: "Always Ask" },
-          { value: "acceptEdits", name: "Accept File Edits" },
+          { value: "acceptEdits", name: "接受文件编辑" },
         ],
       },
     ]);
@@ -499,7 +499,7 @@ describe("deriveModesFromACP", () => {
     expect(result).toEqual({
       modes: [
         { id: "default", label: "Always Ask", description: undefined },
-        { id: "acceptEdits", label: "Accept File Edits", description: undefined },
+        { id: "acceptEdits", label: "接受文件编辑", description: undefined },
       ],
       currentModeId: "acceptEdits",
     });

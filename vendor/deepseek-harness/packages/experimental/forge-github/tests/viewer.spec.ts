@@ -144,7 +144,7 @@ describe('GitHub viewer lists', () => {
     const subject = provider(gh.run)
     await subject.listForViewer({ ...query, filter: 'authored', repository: { owner: 'octo', name: 'demo' } }, signal)
     expect(gh.calls[0]).toContain('q=is:pr is:open archived:false author:@me repo:octo/demo sort:updated-desc')
-    const refused = { code: 'not-found', message: 'the repository or author name cannot be searched' }
+    const refused = { code: 'not-found', message: '无法搜索仓库或作者名称' }
     await expect(subject.listForViewer({ ...query, repository: { owner: 'octo', name: 'a b' } }, signal)).resolves.toEqual(refused)
     await expect(subject.listForViewer({ ...query, author: 'a b' }, signal)).resolves.toEqual(refused)
     expect(gh.calls).toHaveLength(1)
@@ -178,14 +178,14 @@ describe('GitHub viewer lists', () => {
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(listBody([])))
     const subject = provider(gh.run)
-    const denied = { code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' }
+    const denied = { code: 'unavailable', message: '未配置 GitHub 主机 "unconfigured.example"，请在插件设置中添加。' }
     await expect(subject.listForViewer({ ...query, host: 'unconfigured.example' }, signal)).resolves.toEqual(denied)
     await expect(subject.countForViewer('unconfigured.example', signal)).resolves.toEqual(denied)
     expect(gh.calls).toEqual([])
   })
 
   it.each([
-    ['a body that is not a search', output({ data: { viewer: { login: 'octo' } } }), { code: 'unavailable', message: 'unexpected GitHub response to the pull request search' }],
+    ['a body that is not a search', output({ data: { viewer: { login: 'octo' } } }), { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
     ['a rate limit', output({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.' }] }, 1, 'gh: API rate limit exceeded for user ID 1.'),
       { code: 'rate-limited', message: 'gh: API rate limit exceeded for user ID 1.' }],
     ['a secondary rate limit', output({ message: 'You have exceeded a secondary rate limit.' }, 1, 'gh: You have exceeded a secondary rate limit. (HTTP 403)'),
@@ -211,6 +211,6 @@ describe('GitHub viewer lists', () => {
     await expect(provider(fakeGh(() => output('', 1, 'gh: Something went wrong (HTTP 502)')).run).countForViewer('github.com', signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' })
     await expect(provider(fakeGh(() => output({ data: { review: { issueCount: 1 } } })).run).countForViewer('github.com', signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the pull request count' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
   })
 })

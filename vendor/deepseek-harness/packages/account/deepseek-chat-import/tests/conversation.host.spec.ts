@@ -411,7 +411,7 @@ describe('convertConversation', () => {
     ]))
     expect(types(converted.events)).not.toContain('assistant/message')
     expect(turnEnds(converted.events)).toEqual([
-      { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: 'The original reply has no importable content.' } },
+      { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: '原始回复没有可导入的内容。' } },
     ])
   })
 
@@ -479,14 +479,14 @@ describe('convertConversation', () => {
     expect(turnEnds(converted.events)).toEqual([
       {
         kind: 'error',
-        error: { code: 'DEEPSEEK_EXPORT_FAILED', message: 'The original reply ended with status "FAILED" and is excluded from the model context.' },
+        error: { code: 'DEEPSEEK_EXPORT_FAILED', message: '原回复未正常完成，已从后续会话上下文中排除。' },
       },
       {
         kind: 'error',
-        error: { code: 'DEEPSEEK_EXPORT_INCOMPLETE', message: 'The original reply ended with status "INCOMPLETE" and is excluded from the model context.' },
+        error: { code: 'DEEPSEEK_EXPORT_INCOMPLETE', message: '原回复未正常完成，已从后续会话上下文中排除。' },
       },
       { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_TEMPLATE_RESPONSE', message: 'The server is busy. Please try again later.' } },
-      { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: 'The original reply has no importable content.' } },
+      { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: '原始回复没有可导入的内容。' } },
       { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'The export contains no reply to this message.' } },
     ])
     expect((await history(ctx, converted.events))).toEqual(['q1', 'q2', 'q3', 'q4', 'q5'].map(text => ({ role: 'user', content: [{ type: 'text', text }] })))
@@ -499,7 +499,7 @@ describe('convertConversation', () => {
     ]))
     expect(turnEnds(converted.events)).toEqual([{
       kind: 'error',
-      error: { code: 'DEEPSEEK_EXPORT_UNFINISHED_REPLY', message: 'The original reply ended with status "constructor" and is excluded from the model context.' },
+      error: { code: 'DEEPSEEK_EXPORT_UNFINISHED_REPLY', message: '原回复未正常完成，已从后续会话上下文中排除。' },
     }])
   })
 

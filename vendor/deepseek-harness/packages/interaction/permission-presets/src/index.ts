@@ -279,7 +279,7 @@ export class PermissionPresetService extends TypertRemoteService {
       commandCtx.commands.register({
         definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-permission-presets'),
         name: 'permission',
-        description: 'Switch the permission preset (sandbox mode + approval policy)',
+        description: '切换权限预设（沙箱模式 + 审批策略）',
         input: { hint: '<preset>' },
         // No settlement text labels its value with this command's own name: a
         // surface that renders `name · text` (the web command row) would
@@ -287,10 +287,10 @@ export class PermissionPresetService extends TypertRemoteService {
         handler: ({ agent, rawInput }) => {
           const name = rawInput.trim()
           if (name === '') {
-            return { kind: 'success', text: `current preset ${this.current(agent.session)} (available: ${this.names.join(', ')})` }
+            return { kind: 'success', text: `当前预设 ${this.current(agent.session)}（可用：${this.names.join(', ')}）` }
           }
           if (!this.names.includes(name)) {
-            return { kind: 'error', text: `unknown preset "${name}" (available: ${this.names.join(', ')})` }
+            return { kind: 'error', text: `未知预设「${name}」（可用：${this.names.join(', ')}）` }
           }
           try {
             this.apply(agent.session, name, (policy) => { this.ctx.approval.setPolicy(agent, policy) })
@@ -476,7 +476,7 @@ export class PermissionPresetService extends TypertRemoteService {
    */
   optionOf(name: string): PresetOption {
     if (name === CUSTOM_PRESET) {
-      return { value: CUSTOM_PRESET, name: 'Custom', description: 'Current sandbox and approval settings do not match a preset.' }
+      return { value: CUSTOM_PRESET, name: 'Custom', description: '当前沙箱和审批设置与任何预设都不匹配。' }
     }
     const spec = this.resolve(name)
     return { value: name, name: spec.name ?? name, ...spec.description !== undefined ? { description: spec.description } : {} }

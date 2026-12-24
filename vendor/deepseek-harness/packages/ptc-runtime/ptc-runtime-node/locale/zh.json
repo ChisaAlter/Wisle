@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Node PTC 运行时",
-    "description": "在沙箱中的 Node 进程里执行用于调用工具的代码。"
+    "title": "PTC 代码环境",
+    "description": "在受沙箱限制的本地 Node 环境中运行 PTC 模式生成的工具调用代码。停用后 PTC 模式无法执行代码。"
   }
 }

@@ -252,7 +252,7 @@ export class ClaudeSessionIdentityController {
   ): AgentTimelineItem {
     return {
       type: "assistant_message",
-      text: `Claude switched to a new session: ${oldSessionId} -> ${newSessionId}`,
+      text: `Claude 已切换到新会话：${oldSessionId} -> ${newSessionId}`,
     };
   }
 }

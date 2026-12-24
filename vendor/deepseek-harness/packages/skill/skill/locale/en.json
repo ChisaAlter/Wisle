@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "skill"
+    "title": "Skill management",
+    "description": "Aggregates skills from personal, project, and built-in sources for the agent and UI. When disabled, skills are unavailable."
   }
 }

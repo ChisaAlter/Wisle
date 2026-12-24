@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-call-timeout-policy"
+    "title": "Tool call timeouts",
+    "description": "Automatically stops tool calls that run past their time limit so tasks don’t hang. When disabled, unified tool timeout protection is off."
   }
 }

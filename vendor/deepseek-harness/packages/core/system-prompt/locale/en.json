@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "system-prompt"
+    "title": "System prompt",
+    "description": "Combines instructions from enabled features and plugins into the model’s system prompt. When disabled, the agent lacks base guidance and tool instructions."
   }
 }

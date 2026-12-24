@@ -295,7 +295,7 @@ export function createExecutionEngine(deps) {
       let verify = null;
       if (workerStatus(turn) === 'succeeded' && spec.verifyArgv) {
         runtime.workStore.transitionExecutionState({ dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'running', nextState: 'verifying' });
-        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `Verifying worker ${spec.dispatchId} (${formatVerifyCommand(spec.verifyArgv)})` });
+        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `正在验证工作单元 ${spec.dispatchId}（${formatVerifyCommand(spec.verifyArgv)}）` });
         verify = await worktreeRunner.verifyWorkerResult(spec.verifyArgv, { cwd: prepared.cwd });
       }
       const evalRes = evaluateTurnOutcome(turn, verify, spec);
@@ -359,7 +359,7 @@ export function createExecutionEngine(deps) {
             return;
           }
           safeLinkStartedWorker(spec, bot);
-          ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `Remote worker ${spec.dispatchId} accepted by ${spec.machineRef}` });
+          ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `远程工作单元 ${spec.dispatchId} 已被 ${spec.machineRef} 接受` });
           runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
           params.accepted?.(sessionId);
         },
@@ -368,7 +368,7 @@ export function createExecutionEngine(deps) {
           runtime.workStore.transitionExecutionState({
             dispatchId: spec.dispatchId, attemptEpoch, expectedState: ['preparing', 'running'], nextState: 'verifying',
           });
-          ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `Verifying remote worker ${spec.dispatchId}` });
+          ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `正在验证远程工作单元 ${spec.dispatchId}` });
         },
       });
       if (signal.aborted) return { detached: true };
@@ -382,7 +382,7 @@ export function createExecutionEngine(deps) {
         if (!parked.parked) return { detached: true };
         remote.schedule(spec.dispatchId);
         const description = isConfirmedPause(parked.execution) ? 'paused' : 'awaiting status';
-        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 3, state: 'needs_you', decisionId: `parked:${spec.dispatchId}:${attemptEpoch}`, disposition: 'parked', summary: `Remote execution ${spec.dispatchId} ${description} (${remoteRes.parkedReason || 'node_offline'})` });
+        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 3, state: 'needs_you', decisionId: `parked:${spec.dispatchId}:${attemptEpoch}`, disposition: 'parked', summary: `远程执行 ${spec.dispatchId} ${description}（${remoteRes.parkedReason || '节点离线'}）` });
         return {
           ok: true, parked: true, state: 'parked', exitCode: null,
           parkedReason: remoteRes.parkedReason || 'node_offline', deadline: parked.deadline,
@@ -530,7 +530,7 @@ export function createExecutionEngine(deps) {
   async function dispatchRemoteExecution(params) {
     const { bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, admissionTaskId, awaitCompletion } = params;
     const admissionHandle = safeRegisterAdmissionTask(runtime.ctx, admissionTaskId, {
-      kind: 'bot-worker', label: spec.title || `Remote Worker · ${spec.machineKind}`,
+      kind: 'bot-worker', label: spec.title || `远程工作单元 · ${spec.machineKind}`,
       detail: `${bot.name} (${spec.machineRef || spec.machineKind})`, owner: bot.id,
     });
     if (!params.initial) runtime.workStore.transitionExecutionState({
@@ -583,7 +583,7 @@ export function createExecutionEngine(deps) {
       },
     });
     safeLinkStartedWorker(spec, bot);
-    ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `Worker ${spec.dispatchId} running in ${prepared.cwd}` });
+    ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `工作单元 ${spec.dispatchId} 正在 ${prepared.cwd} 中运行` });
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
 
     const lifecycle = runLocalWorkerLifecycle({
@@ -665,7 +665,7 @@ export function createExecutionEngine(deps) {
     if (runtime.groupsStore?.getWorkerOperation?.(row.dispatchId)) return null;
     return {
       kind: 'worker_settled', executionId: row.executionId, dispatchId: row.dispatchId, attempt: row.attemptEpoch,
-      state: 'failed', passed: false, recovered: true, reason, summary: `Worker ${row.dispatchId} interrupted (${reason}).`, receipt,
+      state: 'failed', passed: false, recovered: true, reason, summary: `工作单元 ${row.dispatchId} 已中断，请查看详情或重试。`, receipt,
     };
   }
 
@@ -713,7 +713,7 @@ export function createExecutionEngine(deps) {
         runtime.budgetService?.releaseDispatchBudget?.({ dispatchId: row.dispatchId, at: now });
         recordSettledItem(runtime.itemsStore, row.itemUid, {
           dispatchId: row.dispatchId, executionId: row.executionId, attemptEpoch: row.attemptEpoch, deliverySessionId: row.parentSessionId,
-          status: 'needs_you', text: `Worker \`${row.dispatchId}\` interrupted (${reason}).`, receipt,
+          status: 'needs_you', text: `工作单元 \`${row.dispatchId}\` 已中断，请查看详情或重试。`, receipt,
         });
       }
     }

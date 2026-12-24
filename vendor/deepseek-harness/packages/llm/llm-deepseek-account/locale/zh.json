@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 账号模型接入",
-    "description": "使用已登录的 DeepSeek 账号连接模型服务。"
+    "title": "DeepSeek 账号",
+    "description": "使用已登录的 DeepSeek 账号直接调用官方模型，无需手动配置 API 密钥。停用后无法通过 DeepSeek 账号调用模型。"
   }
 }

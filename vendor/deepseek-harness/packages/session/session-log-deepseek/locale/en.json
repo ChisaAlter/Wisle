@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-log-deepseek"
+    "title": "Session log upload",
+    "description": "When enabled, uploads session logs with official DeepSeek API requests to help improve models and products; toggle anytime in Settings → General. When disabled, logs are never uploaded."
   }
 }

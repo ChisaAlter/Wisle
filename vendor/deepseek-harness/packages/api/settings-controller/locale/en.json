@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "api-settings-controller"
+    "title": "Settings storage",
+    "description": "Lets the interface load and save app settings. When disabled, settings pages cannot load or save changes."
   }
 }

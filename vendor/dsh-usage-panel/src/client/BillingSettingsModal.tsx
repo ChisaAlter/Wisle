@@ -35,6 +35,7 @@ import {
   type PriceBuffer,
 } from './billing-buffer.ts'
 import { currentBilling, publishBilling } from './billing-bus.ts'
+import { InfoTip } from './info-tip.tsx'
 
 export interface BillingSettingsModalProps {
   rpc: RpcLike
@@ -388,7 +389,7 @@ export function BillingSettingsModal({ rpc, i18n, open, onClose }: BillingSettin
               className="dsw-ust-bill-switch-inline"
               onClick={() => { if (!saving) toggleIdle(!buffer.idleChecked) }}
             >
-              <span>{t('billing.idleToggle')}</span>
+              <span>{t('billing.idleToggle')}<span onClick={(e) => e.stopPropagation()}><InfoTip subject={t('billing.idleToggle')} content={t('billing.idleToggleInfo')} /></span></span>
               <span onClick={(e) => e.stopPropagation()}>
                 <Switch
                   label={t('billing.idleToggle')}

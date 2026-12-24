@@ -59,7 +59,7 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   await act(async () => {})
   // A lost catalog lookup asks for another lookup rather than reporting an action result.
   expect(screen.getByRole('alert').textContent).toBe('Could not load this plugin’s details. Try again.')
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   await fiber.dispose()
   expect(unregister).toHaveBeenCalledOnce()
   expect(locale.bind('pluginRecommendations')('heading')).toBe('heading')

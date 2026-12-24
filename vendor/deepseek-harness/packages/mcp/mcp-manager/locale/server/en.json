@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP server",
-    "description": "Connect one MCP server through the MCP server manager and make its tools available."
+    "description": "Manages a single MCP server connection and exposes its tools to the agent. When disabled, this server’s tools are unavailable."
   }
 }

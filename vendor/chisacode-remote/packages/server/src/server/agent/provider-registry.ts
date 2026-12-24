@@ -616,7 +616,7 @@ function buildCustomAcpDefinition(
   return {
     id: providerId,
     label,
-    description: override.description ?? "Custom ACP agent provider",
+    description: override.description ?? "自定义 ACP 智能体提供商",
     defaultModeId: null,
     modes: [],
   };

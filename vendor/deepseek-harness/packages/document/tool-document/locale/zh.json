@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office 工具",
-    "description": "让智能体以图片查看文档页面、将文档转换为其他格式，并重算电子表格。"
+    "description": "让智能体以图片方式查看 Word、Excel、PowerPoint 文档页面，转换文档格式并重算表格公式。停用后，智能体无法调用这些文档处理工具。"
   }
 }

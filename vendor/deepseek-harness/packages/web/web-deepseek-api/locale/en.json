@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "web-deepseek-api"
+    "title": "DeepSeek web API",
+    "description": "Provides web search and page fetching through the DeepSeek Search and Fetch APIs (incurs charges; configure billing under Web search and fetch). When disabled, these DeepSeek web APIs are unavailable."
   }
 }

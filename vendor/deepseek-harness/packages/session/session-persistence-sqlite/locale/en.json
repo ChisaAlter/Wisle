@@ -1,5 +1,5 @@
 {
   "meta": {
-    "title": "session-persistence-sqlite"
+    "title": "SQLite session storage"
   }
 }

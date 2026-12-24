@@ -29,36 +29,36 @@ describe('viewer reason copy', () => {
     // The Host made the child but could not install its read-only limits: the reader is told the branch
     // exists and cannot be used, never that nothing was created and never that it can be driven.
     expect(viewerReasonText(t, 'fork-enforcement-failed'))
-      .toBe('分支会话已创建，但沙箱限制安装失败，无法使用')
+      .toBe('分支会话已创建，但无法应用沙箱限制，暂时无法使用')
     // One request naming a prefix its earlier request did not is refused instead of making a second
     // child, so the reader is told no new Session came out of it.
     expect(viewerReasonText(t, 'fork-operation-conflict'))
-      .toBe('这次分支请求指定的前缀与之前那次不同，未再新建会话')
+      .toBe('分叉起点与之前请求不一致，未重复创建。')
     // The branch the reader already owns stayed where it was; what failed is the Host's preparation of
     // it, and the same code answers a prompt into that branch and a stop of it, so the copy names the
     // action the reader asked for rather than a message in particular.
     expect(viewerReasonText(t, 'fork-prepare-failed'))
-      .toBe('Host 未能准备好此分支，本次操作没有执行')
+      .toBe('未能准备好此分支，请稍后重试。')
     // The two refusals a source write comes back with: the owner's share no longer allows writing it,
     // and the Host cannot confine it. Neither states what became of the request, because the Host
     // re-checks both after the dispatch — a refusal here is not a rollback.
     expect(viewerReasonText(t, 'share-not-writable')).toBe('分享者已不允许写入此会话')
     expect(viewerReasonText(t, 'source-write-unavailable'))
-      .toBe('此 Host 未能限制共享会话的执行，因此无法驱动它')
+      .toBe('当前环境无法限制共享会话的执行，因此无法操作它')
   })
 
   it('states the reason it knows with the stable code, and never the Host\u2019s own words', () => {
     // The page states its own reason for a code it knows, with that code beside it so a reader can
     // quote what was refused.
-    expect(viewerRefusalText(t, 'fork-not-permitted')).toBe('分享者未允许分支此会话 (fork-not-permitted)')
+    expect(viewerRefusalText(t, 'fork-not-permitted')).toBe('分享者不允许分叉此会话 (fork-not-permitted)')
     expect(viewerRefusalText(t, 'fork-prepare-failed'))
-      .toBe('Host 未能准备好此分支，本次操作没有执行 (fork-prepare-failed)')
+      .toBe('未能准备好此分支，请稍后重试。 (fork-prepare-failed)')
     // The composer's own draft and the Stop it offers come back with these two codes, so both are
     // stated the same way: this page's reason with the Host's stable code beside it.
     expect(viewerRefusalText(t, 'share-not-writable'))
       .toBe('分享者已不允许写入此会话 (share-not-writable)')
     expect(viewerRefusalText(t, 'source-write-unavailable'))
-      .toBe('此 Host 未能限制共享会话的执行，因此无法驱动它 (source-write-unavailable)')
+      .toBe('当前环境无法限制共享会话的执行，因此无法操作它 (source-write-unavailable)')
   })
 
   it('states no refusal for a code it does not know', () => {

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "workflow-ptc"
+    "title": "Workflow engine",
+    "description": "Provides the sandboxed code execution runtime for workflow tools. When disabled, workflow scripts cannot run."
   }
 }

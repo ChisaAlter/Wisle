@@ -136,10 +136,10 @@ export async function readActivity(
     '-f', `name=${name}`, '-F', `number=${ref.number}`], signal)
   if (!output.ok) return output.failure
   const parsed = activitySchema.safeParse(output.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the activity read' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const repository = parsed.data.data.repository
   const pull = repository?.pullRequest
-  if (repository == null || pull == null) return { code: 'not-found', message: `pull request ${ref.number} was not found` }
+  if (repository == null || pull == null) return { code: 'not-found', message: `未找到拉取请求 ${ref.number}` }
   const { nodes, pageInfo } = pull.timelineItems
   // A pull request is open when it merges, so on a merged one a close that no reopening follows is the one the merge recorded.
   const impliedAfter = pull.merged ? nodes.findLastIndex(node => node?.__typename === 'ReopenedEvent') : nodes.length

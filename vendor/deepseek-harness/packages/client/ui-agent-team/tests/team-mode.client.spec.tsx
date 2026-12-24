@@ -104,7 +104,7 @@ it.each(['returned', 'error', 'string'])('reports rejected mode writes through t
 
 it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }).flatMap(([locale, dictionary]) =>
   [false, true].map(locked => ({ locale, dictionary, locked })),
-))('shows the full $locale explanation in the settings pane (locked: $locked)', ({ locale, dictionary, locked }) => {
+))('shows the full $locale explanation in the settings pane (locked: $locked)', ({ dictionary, locked }) => {
   const input = props(false)
   render(<TeamModePane {...input} locked={locked} t={makeTranslate(dictionary)} />)
   const toggle = screen.getByRole('switch', { name: dictionary['mode.label'] })

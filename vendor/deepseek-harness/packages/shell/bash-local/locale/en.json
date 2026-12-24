@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Local Bash execution",
-    "description": "Run Bash commands in local subprocesses."
+    "description": "Runs Bash shell commands directly on this computer. When disabled, local Bash execution is unavailable on macOS and Linux."
   }
 }

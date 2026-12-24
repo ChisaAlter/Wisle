@@ -18,7 +18,7 @@ export function installCommand(ctx: Context, storage: TimelineStorage): void {
       () =>
         scope.commands.register({
           name: 'timeline',
-          description: 'Open Timeline or import a task-tree checkpoint',
+          description: '打开时间线或导入任务树检查点',
           input: { hint: '@checkpoint.timeline.json [--continue] [--copy]' },
           handler: async ({ agent, rawInput, commandId, signal }) => {
             if (!rawInput.trim()) return { kind: 'success', text: usage }
@@ -33,13 +33,13 @@ export function installCommand(ctx: Context, storage: TimelineStorage): void {
             if (agent.status !== 'idle')
               return {
                 kind: 'error',
-                text: 'Wait for the current turn to finish, or stop it before importing a task tree.',
+                text: '等待当前轮次结束，或先停止它再导入任务树。',
               }
             const fs = agent.ctx.get('fs')
             if (fs === undefined)
               return {
                 kind: 'error',
-                text: 'The filesystem is unavailable. Import the checkpoint with the Timeline file picker.',
+                text: '文件系统不可用。请使用时间线文件选择器导入检查点。',
               }
             try {
               const target = await fs.resolve(path, {
@@ -65,12 +65,12 @@ export function installCommand(ctx: Context, storage: TimelineStorage): void {
                 : ''
               return {
                 kind: 'success',
-                text: `${result.reused ? 'Opened the existing copy' : 'Imported the task tree'} (${result.tree}).${continued}`,
+                text: `${result.reused ? '已打开现有副本' : '已导入任务树'} (${result.tree}).${continued}`,
               }
             } catch (error: unknown) {
               return {
                 kind: 'error',
-                text: error instanceof Error ? error.message : 'Timeline import failed',
+                text: error instanceof Error ? error.message : '时间线导入失败，请检查文件后重试。',
               }
             }
           },

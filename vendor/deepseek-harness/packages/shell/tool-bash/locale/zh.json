@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Bash 命令工具",
-    "description": "让 AI 执行 Bash 命令，并按配置管理后台运行和权限申请。"
+    "description": "让智能体在终端中执行 Bash 命令，并按配置支持后台运行与权限审批。停用后智能体无法运行 Bash 命令。"
   }
 }

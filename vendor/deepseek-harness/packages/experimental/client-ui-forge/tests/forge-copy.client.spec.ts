@@ -16,7 +16,7 @@ describe('forge copy of a changes view', () => {
 
     expect(result.current.host).toEqual({ forge: 'GitLab', noun: 'MR' })
     expect(result.current.t('review.stale')).toBe('The MR has new commits. Refresh and select the comment lines again.')
-    expect(result.current.t('thread.writeFailed', { message: 'denied', forge: 'Mirror' })).toBe('Mirror did not apply this: denied')
+    expect(result.current.t('thread.writeFailed', { message: 'denied', forge: 'Mirror' })).toBe('Mirror couldn’t complete this action. Try again.')
   })
 
   it.each([

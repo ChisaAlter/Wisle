@@ -143,7 +143,7 @@ describe('ReviewChat start', () => {
   ] as const)('shows the conversation as unavailable %s, and does not try again', async (_label, connect) => {
     const b = renderChat({}, connect)
     await settle()
-    expect(b.view.getByRole('status').textContent).toBe('Conversation unavailable')
+    expect(b.view.getByRole('status').textContent).toBe('Session unavailable')
     expect(b.props.onConversation).not.toHaveBeenCalled()
     expect(b.chat.retain).not.toHaveBeenCalled()
     b.rerender({ frame: reviewed(7, snapshot(7, { title: 'Renamed' })) })
@@ -190,7 +190,7 @@ describe('ReviewChat conversation', () => {
 
   it('starts over, forgetting the binding, and opens the conversation in the main view', () => {
     const b = renderChat({ sessionId: S1 })
-    fireEvent.click(b.view.getByRole('button', { name: 'New conversation' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'New session' }))
     expect(b.chat.stage).toHaveBeenLastCalledWith(S1, null)
     expect(b.props.onConversation).toHaveBeenCalledWith(null)
     fireEvent.click(b.view.getByRole('button', { name: 'Open in main view' }))

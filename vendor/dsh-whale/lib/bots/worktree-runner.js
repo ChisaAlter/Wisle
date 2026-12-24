@@ -268,11 +268,11 @@ export function formatWorkerPrompt(args, effectiveCwd) {
 function formatWorktreeChangeSummary({ commitCount, hasNewCommits, dirtyFiles, branch }) {
   const parts = [];
   if (branch) parts.push(`branch=${branch}`);
-  if (hasNewCommits) parts.push(commitCount > 0 ? `${commitCount} new commit(s)` : 'HEAD moved from base');
+  if (hasNewCommits) parts.push(commitCount > 0 ? `${commitCount} 个新提交` : 'HEAD 已偏离基准提交');
   if (dirtyFiles.length > 0) {
     const preview = dirtyFiles.slice(0, 8).join(', ');
     const more = dirtyFiles.length > 8 ? ` (+${dirtyFiles.length - 8} more)` : '';
-    parts.push(`${dirtyFiles.length} uncommitted file(s): ${preview}${more}`);
+    parts.push(`${dirtyFiles.length} 个未提交文件：${preview}${more}`);
   }
   return parts.length > 0 ? parts.join('; ') : 'clean (no commits or file edits)';
 }
@@ -315,7 +315,7 @@ export async function inspectWorktreeDirectory(params) {
   const baseSha = params.baseSha ? String(params.baseSha).trim() : null;
   const execGit = typeof params.execGit === 'function' ? params.execGit : defaultExecGit;
   if (!worktreePath || !fs.existsSync(worktreePath)) {
-    return emptyWorktreeInspection({ worktreePath, baseSha, exists: false, summary: 'worktree directory not found', inspectionError: null });
+    return emptyWorktreeInspection({ worktreePath, baseSha, exists: false, summary: '未找到工作树目录', inspectionError: null });
   }
   try {
     const statusOut = await execGit(['status', '--porcelain'], { cwd: worktreePath });
@@ -347,7 +347,7 @@ export async function inspectWorktreeDirectory(params) {
     };
   } catch (error) {
     const msg = String(/** @type {any} */ (error)?.message ?? error);
-    return emptyWorktreeInspection({ worktreePath, baseSha, exists: true, summary: `git inspection failed: ${msg}`, inspectionError: msg });
+    return emptyWorktreeInspection({ worktreePath, baseSha, exists: true, summary: `Git 状态检查失败，请稍后重试。`, inspectionError: msg });
   }
 }
 

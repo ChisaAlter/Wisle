@@ -2181,7 +2181,7 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
           safetyPolicy: {
             mode: 'read-only',
             label: card?.kind === 'look-around'
-              ? 'Read-only sweep · No approval prompts'
+              ? '只读巡视 · 无需审批提示'
               : 'Unattended pulse · Read-only / no destructive actions',
             description: 'Unattended scheduled run.',
           },

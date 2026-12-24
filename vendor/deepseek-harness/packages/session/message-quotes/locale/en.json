@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Message quotes",
-    "description": "Quote selected text and display it as a Markdown block quote."
+    "description": "Lets you select text in a session and quote it into the input box for follow-up questions. When disabled, quick message quoting is unavailable."
   }
 }

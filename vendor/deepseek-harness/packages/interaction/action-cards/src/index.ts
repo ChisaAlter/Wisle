@@ -187,7 +187,7 @@ export class ActionCards extends TypertRemoteService {
           phase: receipt.phase, ...data === undefined ? {} : { data } }
       })
       return { ...decision, messages: [...decision.messages, createUserMessage({
-        source: { kind: 'action-cards', through: SessionSeq(Math.max(...pending)), form: 'notice', summary: 'Action card status updated' },
+        source: { kind: 'action-cards', through: SessionSeq(Math.max(...pending)), form: 'notice', summary: '操作卡片状态已更新' },
         content: [{ type: 'text', text: [STATUS_PREAMBLE, ...guidance, STATUS_CLOSING].join(' ') + '\n' + JSON.stringify(updates) }],
       })] }
     }, { prepend: true })

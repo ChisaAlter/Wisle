@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session working directories",
-    "description": "Manage session working directories, save directory changes, and notify the model when the directory changes."
+    "description": "Tracks each session’s current working directory, saves changes, and updates the agent when it changes. When disabled, sessions cannot track or switch directories."
   }
 }

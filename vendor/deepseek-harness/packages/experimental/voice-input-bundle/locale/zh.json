@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "语音输入",
-    "description": "登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。",
+    "description": "在会话输入框中启用语音听写，将录音转写为可编辑文字。\n• 云端识别：登录 DeepSeek 账号或配置 API 密钥即可使用，无需下载模型，使用会产生费用（由 DeepSeek 账号或 API 密钥支付）。\n• 本机识别：可下载本地 SenseVoice 模型在本地离线识别。\n停用后，输入框不再显示听写按钮，已下载的本地模型不会被自动删除。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

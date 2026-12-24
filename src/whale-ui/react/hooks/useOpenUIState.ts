@@ -145,7 +145,9 @@ export function useOpenUIState(
       parseExceptionRef.current = {
         source: "parser",
         code: "parse-exception",
-        message: `Parser crashed: ${msg}`,
+        message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+          ? `解析界面时出错：${msg}。请重试。`
+          : `Couldn’t parse the interface: ${msg}. Try again.`,
         hint: "The response may contain syntax the parser cannot handle",
       };
       return null;
@@ -553,7 +555,9 @@ export function useOpenUIState(
       errors.push({
         source: "runtime",
         code: "runtime-error",
-        message: `Prop evaluation failed: ${msg}`,
+        message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+          ? `界面属性计算失败：${msg}。请重试。`
+          : `Couldn’t evaluate interface properties: ${msg}. Try again.`,
       });
       runtimeErrorsRef.current = errors;
       return { ...result, root: null };

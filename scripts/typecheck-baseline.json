@@ -4624,7 +4624,7 @@
     },
     "src/main/marketplace-install.js": {
       "TS18046": {
-        "'error' is of type 'unknown'.": 7
+        "'error' is of type 'unknown'.": 4
       },
       "TS2339": {
         "Property 'deprecated' does not exist on type 'object'.": 2,
@@ -4680,8 +4680,7 @@
     },
     "src/main/marketplace-state.js": {
       "TS18046": {
-        "'error' is of type 'unknown'.": 1,
-        "'historyError' is of type 'unknown'.": 2
+        "'error' is of type 'unknown'.": 1
       },
       "TS2339": {
         "Property 'error' does not exist on type '{ id: `${string}-${string}-${string}-${string}-${string}`; kind: any; target: string; startedAt: number; status: string; log: string; }'.": 3,
@@ -8294,12 +8293,10 @@
       "TS7006": {
         "Parameter 'checked' implicitly has an 'any' type.": 1,
         "Parameter 'ctx' implicitly has an 'any' type.": 1,
-        "Parameter 'description' implicitly has an 'any' type.": 1,
         "Parameter 'err' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 3,
-        "Parameter 'field' implicitly has an 'any' type.": 2,
+        "Parameter 'field' implicitly has an 'any' type.": 1,
         "Parameter 'item' implicitly has an 'any' type.": 1,
-        "Parameter 'label' implicitly has an 'any' type.": 1,
         "Parameter 'n' implicitly has an 'any' type.": 1,
         "Parameter 'prev' implicitly has an 'any' type.": 1,
         "Parameter 'previous' implicitly has an 'any' type.": 1,

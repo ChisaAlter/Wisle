@@ -498,14 +498,14 @@ test('an oversized registry response is rejected and falls back', async () => {
   }));
   const declared = await listMarketplace({ refresh: true });
   assert.notEqual(declared.source, 'live');
-  assert.match(declared.warning, /插件目录响应过大/);
+  assert.match(declared.warning, /插件目录数据过大，无法加载，请稍后重试。/);
 
   delete require.cache[catalogPath];
   const catalog2 = loadCatalog();
   mockFetch(async () => jsonResponse(`{"plugins": ["${'x'.repeat(catalog2.MAX_REGISTRY_BYTES)}"]}`));
   const chunked = await catalog2.listMarketplace({ refresh: true });
   assert.notEqual(chunked.source, 'live');
-  assert.match(chunked.warning, /插件目录响应过大/);
+  assert.match(chunked.warning, /插件目录数据过大，无法加载，请稍后重试。/);
 });
 
 test('fetch uses the curated registry URL, not GitHub topic search', async () => {

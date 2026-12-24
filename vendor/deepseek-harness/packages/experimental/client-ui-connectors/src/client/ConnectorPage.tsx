@@ -3,7 +3,7 @@
  * description, Install action, and feature preview.
  */
 import { useCallback, type ReactNode } from 'react'
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, InfoTip, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTabProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import dingtalk from './assets/previews/dingtalk.svg'
@@ -82,9 +82,9 @@ export function ConnectorPage({ connector, icon, status, version, language, t, i
       <div className={css.pageMain}>
         <div className={css.pageTitleRow}>
           <h3 className={css.pageTitle}>{title}</h3>
+          <InfoTip subject={title} content={t(`${id}.description`)} />
           {status === 'missing' ? <Tag>{t('notInstalled')}</Tag> : null}
         </div>
-        <p className={css.pageDescription}>{t(`${id}.description`)}</p>
       </div>
       <img className={css.preview} src={language === 'zh' ? chinese : english} width={640} height={300}
         alt={t('previewTitle', { name: title })} />

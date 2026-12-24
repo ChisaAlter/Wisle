@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session search",
-    "description": "Ask about earlier work, such as “How did we fix the pool leak last week?”, and the agent searches your earlier sessions in the same workspace to answer.",
+    "description": "Lets the agent search your earlier sessions in the same workspace when you ask about past work (such as “How did we fix the pool leak last week?”). When disabled, the agent cannot search past sessions.",
     "detail": "docs/DETAIL.md"
   }
 }

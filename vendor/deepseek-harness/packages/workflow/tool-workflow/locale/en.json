@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-workflow"
+    "title": "Workflow tool",
+    "description": "Lets the agent write and run scripts that orchestrate multiple tool steps in one run. When disabled, workflow orchestration tools aren’t available."
   }
 }

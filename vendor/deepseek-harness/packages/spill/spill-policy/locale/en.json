@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "spill-policy"
+    "title": "Tool result length limits",
+    "description": "Caps how much tool output enters context directly and keeps a path to the full output so huge results don’t overflow context. When disabled, large outputs consume context directly."
   }
 }

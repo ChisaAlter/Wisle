@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Windows computer use provider",
-    "description": "Provide native Windows applications and windows for the shared computer use service."
+    "title": "Windows computer use",
+    "description": "Enables computer use to read and control local app windows on Windows. When disabled, computer use is unavailable on Windows."
   }
 }

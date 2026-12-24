@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-pwsh"
+    "title": "PowerShell tool",
+    "description": "Lets the agent run PowerShell commands on Windows. When disabled, the agent cannot execute PowerShell commands."
   }
 }

@@ -58,7 +58,7 @@ test.each([null, 'geometry', {}, { width: 1 }, { width: 1, height: 1 }, { width:
       remote.open = vi.fn(async function* () { yield { kind: 'opened', document: { ...opened, info: geometry } } as never })
     })
     await f.flush()
-    expect(screen.getByRole('alert').textContent).toContain('Invalid Office geometry.')
+    expect(screen.getByRole('alert').textContent).toContain(en.failure)
     expect(f.remote.release).toHaveBeenCalledWith(f.opened.documentId)
     expect(f.paint).not.toHaveBeenCalled()
     f.remote.open = vi.fn(async function* () { yield { kind: 'opened', document: f.opened } as const })
@@ -87,7 +87,7 @@ test('a non-session address fails without starting a Host open', async () => {
     props.useTabInfo = () => ({ ...info, tab: { ...info.tab, contentId: 'https://example.test/file.docx' } })
   })
   await f.flush()
-  expect(screen.getByRole('alert').textContent).toContain('Office requires a session file address.')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
   expect(f.remote.open).not.toHaveBeenCalled()
 })
 
@@ -162,7 +162,7 @@ test('a late parallel selection reply during reload cannot restore the released 
     })
     fireEvent.keyDown(screen.getByLabelText(en.editor), { key: 'c', ctrlKey: true }); await f.flush()
     expect(f.remote.selection).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('alert').textContent).toContain('selection refused')
+    expect(screen.getByRole('alert').textContent).toContain(en.failure)
     vi.mocked(f.remote.open!).mockImplementationOnce(async function* () {
       await opened.promise
       yield { kind: 'opened', document: f.opened } as const

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office skills",
-    "description": "Provide built-in Word, PowerPoint, and Excel workflows and LibreOffice Kit operations."
+    "description": "Provides built-in workflows and guidance for creating, converting, and inspecting Word, Excel, and PowerPoint files. When disabled, built-in Office skills are unavailable."
   }
 }

@@ -228,7 +228,7 @@ test('Table searchable filters primitives and ElementNodes locally in en and zh-
     app = await mounted(source, { isStreaming: true });
     const searchInput = app.element.querySelector('.whale-table-search-input');
     assert.ok(searchInput);
-    assert.equal(searchInput.placeholder, '搜索表格…');
+    assert.equal(searchInput.placeholder, '筛选表格…');
     assert.equal(searchInput.disabled, false, 'table search works locally during streaming');
 
     // Pagination initially shows 2 of 5 rows

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "web-search-deepseek"
+    "title": "DeepSeek server-side search",
+    "description": "Provides web search through DeepSeek’s server-side search: no per-search charge, but each search uses extra model tokens and requires a DeepSeek account or API key. When disabled, server-side search is unavailable."
   }
 }

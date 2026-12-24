@@ -34,7 +34,7 @@ it.skipIf(!helperPath || !selector)('admits real application screenshots through
   await ctx.plugin(SubprocessLocal)
   await ctx.plugin(LocalAttachmentStore, { dshHome: root })
   await ctx.plugin(UserQuestions)
-  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['本次会话允许'] }] }))
   await ctx.plugin(Provider, { helperPath: helperPath!, agentPreset: false })
   ctx.llm.registerAdapter(['desktop-test'], new ImageAdapter())
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('desktop-screenshot'), agentOptions: { provider: 'desktop-test', model: 'vision' } })

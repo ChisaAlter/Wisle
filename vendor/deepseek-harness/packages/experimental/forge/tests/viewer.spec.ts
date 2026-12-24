@@ -68,22 +68,22 @@ describe('forge viewer lists', () => {
     await provide(ctx, provider)
 
     await expect(ctx.forge.listForViewer('bare', query, signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read viewer lists' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不读取查看者列表' })
     await expect(ctx.forge.countForViewer('bare', 'fake.test', signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read viewer lists' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不读取查看者列表' })
     await expect(ctx.forge.listForViewer('fake', { ...query, host: 'other.test' }, signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not list change requests on other.test' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不列出 other.test 上的变更请求' })
     await expect(ctx.forge.countForViewer('fake', 'other.test', signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not list change requests on other.test' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不列出 other.test 上的变更请求' })
     await expect(ctx.forge.listForViewer('fake', { ...query, filter: 'involved' }, signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read the involved list' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不读取 involved 列表' })
     expect(listForViewer).not.toHaveBeenCalled()
     expect(countForViewer).not.toHaveBeenCalled()
   })
 
   it('rejects a viewer read for a forge without a provider', async () => {
     ctx = await forgeContext()
-    await expect(ctx.forge.listForViewer('missing', query, signal)).rejects.toThrow('no provider is registered for "missing"')
+    await expect(ctx.forge.listForViewer('missing', query, signal)).rejects.toThrow('未启用 missing 集成，请在插件设置中开启。')
   })
 })
 
@@ -94,7 +94,7 @@ describe('forge descriptions', () => {
     await provide(ctx, provider)
 
     await expect(ctx.forge.readDescription(ref(4), signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read descriptions' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不读取描述' })
     const description: ChangeRequestDescription = {
       body: 'Body', labels: [], labelsTruncated: false, images: {}, imagesExpireAt: null, createdAt: '2026-11-10T00:00:00Z',
     }
@@ -112,7 +112,7 @@ describe('forge activity', () => {
     await provide(ctx, provider)
 
     await expect(ctx.forge.readActivity(ref(4), signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read activity' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不读取活动' })
     const activity: ChangeRequestActivity = {
       items: [{ kind: 'comment', at: '2026-11-10T00:00:00Z', actor: null, body: 'Looks good', url: null }], truncated: false, viewerCanComment: true,
     }
@@ -127,7 +127,7 @@ describe('forge activity', () => {
     const provider = new FakeProvider()
     await provide(ctx, provider)
 
-    await expect(ctx.forge.addComment(ref(4), 'Thanks', signal)).resolves.toEqual({ code: 'failed', message: 'This provider adds no comments' })
+    await expect(ctx.forge.addComment(ref(4), 'Thanks', signal)).resolves.toEqual({ code: 'failed', message: '此提供商不支持添加评论' })
     const addComment = vi.fn(async () => undefined)
     Object.assign(provider, { addComment })
     await expect(ctx.forge.addComment(ref(4), 'Thanks', signal)).resolves.toBeUndefined()

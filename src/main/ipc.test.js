@@ -2087,7 +2087,7 @@ test('disable-plugin keeps ok when harness restart fails after disk write', asyn
     const result = await ipc.invoke('shell:disable-plugin', launcherEvent(), 'user-pack');
     assert.equal(result.ok, true);
     assert.equal(result.harnessRestarted, false);
-    assert.match(result.error, /核心服务未能自动重启/);
+    assert.match(result.error, /服务未能自动重启。请手动重启 Wisle/);
     assert.equal(ipc.startHarness(), 1);
   } finally {
     ipc.restore();

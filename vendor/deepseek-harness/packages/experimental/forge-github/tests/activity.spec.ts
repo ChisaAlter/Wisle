@@ -202,12 +202,12 @@ describe('GitHub activity reads', () => {
 
   it.each([
     ['a missing pull request', output({ data: { repository: { isArchived: false, viewerPermission: 'READ', pullRequest: null } } }),
-      { code: 'not-found', message: 'pull request 7 was not found' }],
-    ['a missing repository', output({ data: { repository: null } }), { code: 'not-found', message: 'pull request 7 was not found' }],
+      { code: 'not-found', message: '未找到拉取请求 7' }],
+    ['a missing repository', output({ data: { repository: null } }), { code: 'not-found', message: '未找到拉取请求 7' }],
     ['an entry of a type it did not ask for', output(activityBody([event('LockedEvent', '2026-11-03T08:00:00Z')])),
-      { code: 'unavailable', message: 'unexpected GitHub response to the activity read' }],
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
     ['an entry without its fields', output(activityBody([{ __typename: 'IssueComment' }])),
-      { code: 'unavailable', message: 'unexpected GitHub response to the activity read' }],
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
     ['a refusal', output('', 1, 'gh: Something went wrong (HTTP 502)'),
       { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }],
   ])('reports %s', async (_label, answer, failure) => {
@@ -217,7 +217,7 @@ describe('GitHub activity reads', () => {
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(''))
     await expect(provider(gh.run).readActivity(pull(1, { ...demo, host: 'other.example' }), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "other.example" is not configured' })
+      .resolves.toEqual({ code: 'unavailable', message: '未配置 GitHub 主机 "other.example"，请在插件设置中添加。' })
     expect(gh.calls).toEqual([])
   })
 })
@@ -254,8 +254,8 @@ describe('GitHub comments', () => {
 
   it.each([
     ['a server error', (): GhOutput => output('', 1, 'gh: Something went wrong (HTTP 502)'), 'gh: Something went wrong (HTTP 502)'],
-    ['an answer without the saved comment', (): GhOutput => output({ message: 'accepted' }), 'unexpected GitHub response to the comment'],
-    ['an answer that is not JSON', (): GhOutput => output('<html>'), 'unexpected GitHub response to the comment'],
+    ['an answer without the saved comment', (): GhOutput => output({ message: 'accepted' }), 'GitHub 返回了无法识别的内容，请稍后重试。'],
+    ['an answer that is not JSON', (): GhOutput => output('<html>'), 'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['a gh that times out', (): GhOutput => { throw new GhTimeoutError('gh api timed out after 30000ms') },
       'gh api timed out after 30000ms'],
     // A runner rejects with the reason of the signal that cancelled it, which need not be an error.
@@ -280,7 +280,7 @@ describe('GitHub comments', () => {
 
     await expect(subject.addComment(pull(7), 'Looks right', cancelled.signal)).rejects.toThrow('cancelled before the request')
     await expect(subject.addComment(pull(7, { ...demo, host: 'other.example' }), 'Looks right', signal))
-      .resolves.toEqual({ code: 'failed', message: 'forge-github: host "other.example" is not configured' })
+      .resolves.toEqual({ code: 'failed', message: '未配置 GitHub 主机 "other.example"，请在插件设置中添加。' })
     await expect(subject.addComment(pull(7, { ...demo, name: 'de/mo' }), 'Looks right', signal))
       .rejects.toThrow('forge-github: invalid repository "octo/de/mo"')
     expect(gh.calls).toEqual([])

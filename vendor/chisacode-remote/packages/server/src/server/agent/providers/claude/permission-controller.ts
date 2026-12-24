@@ -48,14 +48,14 @@ function buildClaudePlanPermissionActions(
   const actions: AgentPermissionAction[] = [
     {
       id: "reject",
-      label: "Reject",
+      label: "拒绝",
       behavior: "deny",
       variant: "danger",
       intent: "dismiss",
     },
     {
       id: "implement",
-      label: "Implement",
+      label: "实现",
       behavior: "allow",
       variant: "primary",
       intent: "implement",
@@ -65,7 +65,7 @@ function buildClaudePlanPermissionActions(
   if (resumeMode === "bypassPermissions") {
     actions.push({
       id: "implement_resume",
-      label: `Implement with ${getModeLabel(resumeMode)}`,
+      label: `以 ${getModeLabel(resumeMode)} 实现`,
       behavior: "allow",
       variant: "secondary",
       intent: "implement_resume",

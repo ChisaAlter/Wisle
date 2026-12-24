@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-jobs"
+    "title": "Background task tool",
+    "description": "Lets the agent check running background tasks, read their output, or stop them. When disabled, the agent cannot manage background tasks."
   }
 }

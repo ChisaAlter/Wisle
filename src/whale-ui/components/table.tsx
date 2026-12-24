@@ -181,7 +181,7 @@ function TableView(p: {
               type="search"
               className="whale-table-search-input"
               value={query}
-              placeholder={tr("Filter rows…", "搜索表格…")}
+              placeholder={tr("Filter rows…", "筛选表格…")}
               aria-label={tr("Filter table rows", "筛选表格行")}
               onChange={event => handleSearchChange(event.target.value)}
             />

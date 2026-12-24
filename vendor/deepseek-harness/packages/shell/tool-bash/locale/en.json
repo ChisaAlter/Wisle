@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-bash"
+    "title": "Bash tool",
+    "description": "Lets the agent execute Bash commands with background run and approval support. When disabled, the agent cannot run Bash commands."
   }
 }

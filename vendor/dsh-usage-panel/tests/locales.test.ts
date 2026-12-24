@@ -120,7 +120,7 @@ test('missing params leave placeholders intact (both paths)', () => {
   assert.equal(i18n.t('status.fresh'), 'Updated at {time}')
 })
 
-test('status.fresh + formatClock avoids duplicate UTC, empty copy uses Wisle, and billing units are explicit', () => {
+test('status.fresh + formatClock avoids duplicate UTC, empty copy uses session wording, and billing units are explicit', () => {
   const ts = Date.UTC(2026, 11, 4, 10, 25, 0)
   const en = createI18n(new FakeLocaleRuntime('en'))
   const zh = createI18n(new FakeLocaleRuntime('zh'))
@@ -149,8 +149,9 @@ test('status.fresh + formatClock avoids duplicate UTC, empty copy uses Wisle, an
     zh.t('empty.localHint', { calls: 10 }),
   ]) {
     assert.equal(hint.includes('DeepSeek Harness'), false)
-    assert.equal(hint.includes('Wisle'), true)
   }
+  assert.equal(zh.t('empty.hint'), '开始会话后将统计 Token 用量。')
+  assert.equal(en.t('empty.hint'), 'Token usage appears here once you start a session.')
 
   assert.equal(zh.t('billing.priceUnit'), '元 / 百万 Tokens')
   assert.equal(en.t('billing.priceUnit'), 'CNY / 1M tokens')

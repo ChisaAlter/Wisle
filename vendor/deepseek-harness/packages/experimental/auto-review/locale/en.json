@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Auto authorization review",
-    "description": "Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.",
+    "title": "Auto review",
+    "description": "Adds the Auto review permission mode for the current session: before each tool call, an extra model call checks risk against your instructions.\n• Low-risk calls run immediately; medium-risk calls run only when explicitly authorized; high-risk calls (such as exfiltrating secrets) are always denied.\n• Denied calls either ask for your approval or stop, based on your approval policy.\n• Each review makes an extra model call and uses tokens. Disabling removes this mode.",
     "detail": "docs/DETAIL.md"
   }
 }

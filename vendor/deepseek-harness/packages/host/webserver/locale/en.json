@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "webserver"
+    "title": "Web server",
+    "description": "Provides the local web and API server required by the desktop and web interface. When disabled, the UI cannot connect to the backend."
   }
 }

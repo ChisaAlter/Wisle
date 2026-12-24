@@ -98,11 +98,11 @@ function allowBuildsInWorkspace(keys) {
 function resolveCli(options = {}) {
   const config = loadConfig();
   const runner = resolvePluginNodeRunner(config, { ...options, fallbackResolveNodeBin: resolveNodeBin });
-  if (!runner || !runner.command) return { ok: false, error: '未找到 Node.js 或桌面 Electron 运行时。' };
+  if (!runner || !runner.command) return { ok: false, error: '未找到运行环境，请重新安装 Wisle 后重试。' };
   const source = sourceHarnessStatus();
   const cli = resolveDshBinEntry(harnessRoot()) || source.bin;
-  if (!cli || !fs.existsSync(cli)) return { ok: false, error: '插件管理工具未就绪。源码运行请先执行依赖初始化；安装包请尝试重新安装。' };
-  if (!resolvePnpmEntry()) return { ok: false, error: '未找到内置包管理组件。源码运行请安装项目依赖；安装包请重新安装当前版本。' };
+  if (!cli || !fs.existsSync(cli)) return { ok: false, error: '插件管理组件未就绪，请重新安装 Wisle 或查看日志排查。' };
+  if (!resolvePnpmEntry()) return { ok: false, error: '未找到内置的插件管理组件。请重新安装当前版本的 Wisle。' };
   return {
     ok: true,
     nodeBin: runner.command,
@@ -188,7 +188,7 @@ async function runPlugin(args, onProgress, resolveOptions = {}) {
   });
 }
 
-const BUSY_ERROR = '已有插件正在安装或卸载，请稍后再试';
+const BUSY_ERROR = '已有插件正在安装或卸载，请稍后再试。';
 
 let pluginLock = false;
 /** @type {((context: { reason: string }) => unknown) | null} */
@@ -258,7 +258,7 @@ async function withPluginLock(work, options = {}) {
       const { app } = require('electron');
       const { readImportJournal, journalIsBlocked } = require('./data-import');
       if (app && typeof app.getPath === 'function' && journalIsBlocked(readImportJournal(app.getPath('userData')))) {
-        return { ok: false, error: '数据导入恢复尚未完成，请先处理导入阻塞后再变更插件', code: 'import-recovery-blocked' };
+        return { ok: false, error: '数据导入尚未完成，请先处理导入问题后再更改插件。', code: 'import-recovery-blocked' };
       }
     } catch { /* Electron app unavailable in isolated unit tests. */ }
   }
@@ -514,7 +514,7 @@ function loadableInstallFailure(added, error) {
   return {
     ok: false,
     spec: added.spec,
-    error: error || '该包不是可加载的 Wisle 插件',
+    error: error || '该包不是有效的 Wisle 插件',
     needsAllowBuilds: false,
     allowBuilds: [],
     log: added.log || '',
@@ -548,7 +548,7 @@ function validateAddedPlugins(added, before, beforeModules) {
   if (unidentifiable !== undefined) {
     return {
       names: [],
-      failure: loadableInstallFailure(added, `插件包 ${unidentifiable} 缺少 name 或 version 声明`),
+      failure: loadableInstallFailure(added, `插件包 ${unidentifiable} 缺少名称或版本信息`),
     };
   }
   const manifestError = findInvalidDesktopManifest(names, packageInstallDir);
@@ -575,7 +575,7 @@ async function captureInstallSnapshot() {
   const entries = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'node_modules'].map(name => {
     const file = path.join(profile, name);
     const stat = installPathStat(file);
-    if (stat && (stat.isSymbolicLink() || (name === 'node_modules' ? !stat.isDirectory() : !stat.isFile()))) throw new Error(`无法安全备份 ${name}：需要普通文件或目录`);
+    if (stat && (stat.isSymbolicLink() || (name === 'node_modules' ? !stat.isDirectory() : !stat.isFile()))) throw new Error(`无法备份 ${name}：该路径不是普通文件或文件夹`);
     return { name, file, existed: Boolean(stat) };
   });
   const dir = createUniqueDir(profile, '.install-rollback-');
@@ -612,7 +612,7 @@ async function discardInstallSnapshot(snapshot, result) {
     if (!removed.ok) throw removed.error;
   } catch (error) {
     // Cleanup failure must not turn a committed install into another rollback.
-    result.log = [result.log, `安装快照清理失败，保留于 ${snapshot.dir}：${error.message}`].filter(Boolean).join('\n');
+    result.log = [result.log, `清理安装备份失败，备份保留在 ${snapshot.dir}：${error.message}`].filter(Boolean).join('\n');
   }
   return result;
 }
@@ -633,13 +633,13 @@ async function rollbackInstall(snapshot, failure, restoredSuffix = '；已恢复
     }
   }
   invalidateMarketplaceUpdates();
-  const rollbackError = errors.length ? `${errors.join('；')}；回滚备份保留于 ${snapshot.dir}` : undefined;
+  const rollbackError = errors.length ? `${errors.join('；')}；备份已保留在 ${snapshot.dir}` : undefined;
   const result = {
     ...failure,
     ok: false,
     rolledBack: !rollbackError,
     rollbackError,
-    error: `${failure.error || '安装失败'}${rollbackError ? `；自动回滚失败：${rollbackError}` : restoredSuffix}`,
+    error: rollbackError ? '安装失败且未能自动恢复原版本，请查看详情中的备份路径手动恢复。' : `${failure.error || '安装失败'}${restoredSuffix}`,
     // Do not offer a retry/approval while the profile needs manual recovery.
     ...(rollbackError ? { needsAllowBuilds: false, allowBuilds: [] } : {}),
   };
@@ -658,7 +658,7 @@ async function addAndValidate(spec, options, checkConflicts = false) {
       snapshot: await captureInstallSnapshot(),
     })));
   } catch (error) {
-    return { failure: { ok: false, spec, error: `无法创建安装回滚点，未执行安装：${error.message}` } };
+    return { failure: { ok: false, spec, error: '无法创建安装备份，已取消安装，请重试。' } };
   }
   await maybeQuiesceHost(options, 'install');
   /** @type {any} */
@@ -674,14 +674,14 @@ async function addAndValidate(spec, options, checkConflicts = false) {
         let postFailure = checked.failure;
         if (!postFailure && checkConflicts) {
           const clashes = checked.names.flatMap(name => conflictingEntryIds(name, pluginNames(before)));
-          if (clashes.length) postFailure = loadableInstallFailure(added, `插件会与已安装的插件冲突（入口标识：${clashes[0].id}）`);
+          if (clashes.length) postFailure = loadableInstallFailure(added, '该插件与已安装插件冲突，请先卸载冲突插件后重试。');
         }
         if (postFailure) return { failure: await rollbackInstall(snapshot, postFailure, undefined, options) };
         return { added: await discardInstallSnapshot(snapshot, added), failure: null };
       });
     }
   } catch (error) {
-    failure = { ok: false, spec, error: `安装异常：${error.message}`, log: added?.log || '' };
+    failure = { ok: false, spec, error: '安装失败，请重试。', log: added?.log || '' };
   }
   return { failure: await withWebProfileLock(options, () => rollbackInstall(snapshot, failure, undefined, options)) };
 }
@@ -704,7 +704,7 @@ async function pinInstallSpec(spec, token) {
 async function addPluginSpec(spec, options) {
   const allowBuilds = normalizeAllowBuilds(options.allowBuilds);
   if (!allowBuilds) {
-    return { ok: false, error: '构建脚本授权列表包含非法包名' };
+    return { ok: false, error: '构建脚本权限设置中有无效包名，请检查后重试。' };
   }
   if (typeof options.onProgress === 'function') {
     const verb = options.progressVerb || '正在安装';
@@ -724,7 +724,7 @@ async function addPluginSpec(spec, options) {
 /** @param {string} spec @param {Record<string, any>} [options] */
 async function installPlugin(spec, options = {}) {
   const name = String(spec || '').trim();
-  if (!name) return { ok: false, error: '缺少安装规格' };
+  if (!name) return { ok: false, error: '缺少安装来源' };
   return withPluginLock(async () => {
     if (name.startsWith('link:')) {
       const p = prepareLocalSideload(name, options);
@@ -732,7 +732,7 @@ async function installPlugin(spec, options = {}) {
       const { added, failure } = await addAndValidate(p.spec, options);
       return failure || { ...added, pluginId: p.packageName, packageName: p.packageName, isLocalDev: true, localPath: p.dir };
     }
-    if (!isValidGithubSpec(name)) return { ok: false, error: '仅支持 github:owner/repo[#ref] 安装规格' };
+    if (!isValidGithubSpec(name)) return { ok: false, error: '仅支持 github:owner/repo[#ref] 格式' };
     if (isDroppedInstallSpec(name)) return { ok: false, error: '该插件已下架，不再提供安装' };
     const { added, failure } = await addAndValidate(name, options);
     return failure || added;
@@ -775,11 +775,11 @@ function parseImportRegistrySpec(spec) {
 async function installImportPlugin(spec, options = {}) {
   const value = String(spec || '').trim();
   if (!value) {
-    return { ok: false, error: '缺少安装规格' };
+    return { ok: false, error: '缺少安装来源' };
   }
   const registry = isValidGithubSpec(value) ? null : parseImportRegistrySpec(value);
   if (!isValidGithubSpec(value) && !registry) {
-    return { ok: false, error: '仅支持 github:owner/repo[#ref] 或 name@版本 安装规格' };
+    return { ok: false, error: '仅支持 github:owner/repo[#ref] 或 name@版本 格式' };
   }
   return withPluginLock(async () => {
     const dropped = registry
@@ -797,7 +797,7 @@ async function uninstallPlugin(packageName, options = {}) {
   const name = String(packageName || '').trim();
   if (!name) return { ok: false, error: '缺少包名' };
   return withPluginLock(async () => {
-    if (!isValidPackageName(name)) return { ok: false, error: '包名格式非法' };
+    if (!isValidPackageName(name)) return { ok: false, error: '包名格式无效' };
     if (typeof options.onProgress === 'function') {
       options.onProgress({ phase: 'start', line: `正在卸载 ${name}` });
     }
@@ -816,7 +816,7 @@ async function uninstallPlugin(packageName, options = {}) {
       const installed = await withWebProfileLock(options, async () => listInstalledPlugins());
       return { ...result, installed };
     }
-    return { ...result, error: '卸载失败' };
+    return { ...result, error: '卸载失败，请查看操作记录后重试' };
   }, options);
 }
 
@@ -831,10 +831,10 @@ async function installMarketplacePlugin(id, options = {}) {
   if (typeof id !== 'string' || !id.trim()) return { ok: false, error: '缺少插件 ID' };
   return withPluginLock(async () => {
     const plugin = getMarketplacePlugin(id.trim());
-    if (!plugin) return { ok: false, error: '未收录该插件' };
-    if (plugin.deprecated === true) return { ok: false, error: '该插件已弃用，不再提供安装' };
+    if (!plugin) return { ok: false, error: '未找到该插件' };
+    if (plugin.deprecated === true) return { ok: false, error: '该插件已停止维护，不再提供安装' };
     const spec = plugin.installSpec;
-    if (typeof spec !== 'string' || !spec || !isAllowedMarketplaceSpec(spec, plugin)) return { ok: false, error: '安装规格不受支持' };
+    if (typeof spec !== 'string' || !spec || !isAllowedMarketplaceSpec(spec, plugin)) return { ok: false, error: '不支持此安装来源' };
     if (isDroppedInstall(plugin, spec)) return { ok: false, error: '该插件已下架，不再提供安装' };
     const { added, failure } = await addAndValidate(spec, options, true);
     if (failure !== null) return failure;
@@ -860,12 +860,12 @@ async function finishMarketplaceUpdate(added, snapshot, plugin, status, before, 
   return withWebProfileLock(options, async () => {
     const current = readMarketplaceCurrent(plugin, status);
     if (!current || String(current).toLowerCase() !== String(status.latest || '').toLowerCase()) {
-      return rollbackUpdateLocked(added, snapshot, options, '更新命令完成，但版本或提交没有变化');
+      return rollbackUpdateLocked(added, snapshot, options, '更新已完成，但插件版本没有变化');
     }
-    if (!hasLoadableEntry(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少可加载入口');
-    if (!hasInventoryIdentity(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少 name 或 version 声明');
+    if (!hasLoadableEntry(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少入口文件');
+    if (!hasInventoryIdentity(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少名称或版本信息');
     const clashes = conflictingEntryIds(status.packageName, pluginNames(before));
-    if (clashes.length > 0) return rollbackUpdateLocked(added, snapshot, options, `更新后的插件会与已安装的插件冲突（入口标识：${clashes[0].id}）`);
+    if (clashes.length > 0) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件与已安装插件冲突，已恢复原版本。');
     invalidateMarketplaceUpdates();
     return discardInstallSnapshot(snapshot, {
       ...added,
@@ -885,15 +885,15 @@ async function updateMarketplacePluginLocked(id, options = {}) {
   if (typeof id !== 'string' || !id.trim()) return { ok: false, error: '缺少插件 ID' };
   const resolved = await resolveMarketplaceUpdate(id.trim(), { token: options.token, fetchImpl: options.fetchImpl });
   const { plugin, status } = resolved;
-  if (!plugin) return { ok: false, error: '未收录该插件' };
-  if (plugin.deprecated === true) return { ok: false, error: '该插件已弃用，不再提供更新' };
+  if (!plugin) return { ok: false, error: '未找到该插件' };
+  if (plugin.deprecated === true) return { ok: false, error: '该插件已停止维护，不再提供更新' };
   if (isDroppedInstall(plugin, plugin.installSpec)) return { ok: false, error: '该插件已下架，不再提供更新' };
-  if (!status) return { ok: false, error: '该插件尚未安装或安装来源无法匹配' };
-  if (status.checkFailed) return { ok: false, error: '无法检查远端版本，请稍后重试' };
+  if (!status) return { ok: false, error: '该插件尚未安装，或无法确认其安装来源' };
+  if (status.checkFailed) return { ok: false, error: '无法检查是否有更新，请稍后重试' };
   if (!status.updateAvailable) return { ok: false, error: '未发现可用更新' };
-  if (!isValidPackageName(status.packageName)) return { ok: false, error: '已安装包名格式非法' };
+  if (!isValidPackageName(status.packageName)) return { ok: false, error: '已安装插件的包名格式无效' };
   const target = marketplaceUpdateTarget(plugin, status);
-  if (!target) return { ok: false, error: '无法解析更新目标' };
+  if (!target) return { ok: false, error: '无法确定要更新的版本' };
   let snapshot;
   let before;
   try {
@@ -902,7 +902,7 @@ async function updateMarketplacePluginLocked(id, options = {}) {
       before: listInstalledPlugins(),
     })));
   } catch (error) {
-    return { ok: false, error: `无法创建更新回滚点：${error.message}` };
+    return { ok: false, error: '无法创建更新备份，未执行更新，请重试。' };
   }
   await maybeQuiesceHost(options, 'update');
   /** @type {any} */
@@ -910,7 +910,7 @@ async function updateMarketplacePluginLocked(id, options = {}) {
   try {
     added = await addPluginSpec(target, { ...options, progressVerb: '正在更新' });
   } catch (error) {
-    return failedMarketplaceUpdate({ log: error.message }, snapshot, options, '更新异常');
+    return failedMarketplaceUpdate({ log: error.message }, snapshot, options, '更新失败');
   }
   if (!added.ok) return failedMarketplaceUpdate(added, snapshot, options, added.error || '更新失败');
   return finishMarketplaceUpdate(added, snapshot, plugin, status, before, options);
@@ -920,7 +920,7 @@ async function updateMarketplacePluginLocked(id, options = {}) {
 async function updateMarketplacePlugins(ids, options = {}) {
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100
       || ids.some(id => typeof id !== 'string' || !id.trim() || id.length > 300)) {
-    return { ok: false, error: '批量更新需要 1 到 100 个有效的插件 ID' };
+    return { ok: false, error: '批量更新一次最多支持 100 个插件' };
   }
   return withPluginLock(async () => {
     const results = [];
@@ -938,7 +938,7 @@ async function updateMarketplacePlugins(ids, options = {}) {
       changed,
       rollbackFailed,
       results,
-      error: results.every(result => result.ok) ? undefined : '部分插件更新失败，请查看操作记录；构建授权需逐项确认',
+      error: results.every(result => result.ok) ? undefined : '部分插件更新失败，请查看操作记录；构建脚本授权需逐项确认',
     };
   }, options);
 }

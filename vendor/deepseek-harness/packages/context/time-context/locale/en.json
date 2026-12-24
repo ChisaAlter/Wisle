@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Time awareness",
-    "description": "Tells the model the current time, the browser's time zone, and the time since the previous message at each step."
+    "description": "Provides the current time, local time zone, and elapsed time since the previous message at each step. When disabled, the model doesn’t receive exact timing context."
   }
 }

@@ -149,14 +149,14 @@ export class CodexSessionCommandController {
     const builtin: AgentSlashCommand[] = [
       {
         name: "compact",
-        description: "Summarize conversation to prevent hitting the context limit",
+        description: "压缩会话以防超出上下文上限",
         argumentHint: "",
       },
     ];
     if (this.options.goalsEnabled) {
       builtin.push({
         name: "goal",
-        description: "Set, pause, resume, or clear the agent's goal",
+        description: "设置、暂停、恢复或清除智能体的目标",
         argumentHint: "[<objective>|pause|resume|clear]",
       });
     }

@@ -95,7 +95,7 @@ describe("OpenCode auto_accept feature", () => {
       expect.objectContaining({
         type: "toggle",
         id: "auto_accept",
-        label: "Auto Accept",
+        label: "自动接受",
         value: true,
       }),
     ]);

@@ -73,7 +73,7 @@ interface SessionLogConnection {
 
 const REQUESTED: CommandResult = {
   kind: 'success',
-  text: 'Session log download requested.',
+  text: '已请求下载会话日志。',
 }
 
 /**
@@ -85,10 +85,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(() => ctx.commands.register({
     definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-session-log-export'),
     name: 'export',
-    description: 'Download this Session log as a ZIP archive',
+    description: '下载此会话日志为 ZIP 压缩包',
     handler: invocation => Promise.resolve(invocation.rawInput.trim() === ''
       ? REQUESTED
-      : { kind: 'error', text: 'The Web /export command does not accept a path.' }),
+      : { kind: 'error', text: '网页端 /export 不支持路径参数，请直接输入 /export。' }),
   }), 'session-log-download: command')
   connectionOf(ctx).fetch.register({
     path: SESSION_LOG_EXPORT_PATH,

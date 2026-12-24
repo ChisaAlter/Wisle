@@ -14,11 +14,12 @@ export const zh = {
   'dialog.preparingDescription': '正在准备包含当前会话、子会话和附件的 ZIP 文件。',
   'dialog.successTitle': '会话导出已开始下载',
   'dialog.successDescription': '浏览器正在下载会话 ZIP 文件。',
-  'dialog.errorTitle': '会话导出失败',
+  'dialog.errorTitle': '无法导出会话，请重试。',
   'dialog.close': '关闭',
-  'dialog.commandFailed': '无法启动会话导出。',
-  'settings.titlebarAction.title': '会话日志导出',
-  'settings.titlebarAction.description': '在标题栏显示导出按钮（也可在更多操作或 /export 使用）',
+  'dialog.commandFailed': '无法启动会话导出，请重试。',
+  'settings.titlebarAction.title': '标题栏导出按钮',
+  'settings.titlebarAction.description': '标题栏导出按钮',
+  'settings.titlebarAction.descriptionInfo': '开启后在会话标题栏直接显示导出按钮，方便一键导出会话日志。关闭后隐藏该按钮，仍可通过「更多操作」菜单或输入 /export 导出。',
 } as const
 
 /** English Session export strings. */
@@ -34,11 +35,12 @@ export const en: Record<keyof typeof zh, string> = {
   'dialog.preparingDescription': 'Preparing a ZIP containing this session, its sub-sessions, and attachments.',
   'dialog.successTitle': 'Session download started',
   'dialog.successDescription': 'The browser is downloading the session ZIP.',
-  'dialog.errorTitle': 'Session export failed',
+  'dialog.errorTitle': 'Couldn’t export the session. Try again.',
   'dialog.close': 'Close',
-  'dialog.commandFailed': 'Could not start the session export.',
-  'settings.titlebarAction.title': 'Session log export',
-  'settings.titlebarAction.description': 'Show export button in titlebar (also in More menu or /export)',
+  'dialog.commandFailed': 'Couldn’t start the session export. Try again.',
+  'settings.titlebarAction.title': 'Titlebar export button',
+  'settings.titlebarAction.description': 'Titlebar export button',
+  'settings.titlebarAction.descriptionInfo': 'Shows an export button directly in the session title bar. Turning this off hides the button; you can still export from the More actions menu or by typing /export.',
 }
 
 /** Stable locale keys consumed by the shared modal. */

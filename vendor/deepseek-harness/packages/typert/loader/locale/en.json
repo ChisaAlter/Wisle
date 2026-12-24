@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "typert-loader"
+    "title": "Plugin type loader",
+    "description": "Loads plugin interface type metadata used for safe communication and runtime inspection. When disabled, plugins relying on typed interfaces may stop working."
   }
 }

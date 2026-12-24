@@ -375,7 +375,7 @@ describe('SSH transport through real Loader composition', () => {
       hostname: 'box.example',
       port: 22,
       keys: [{ type: 'ED25519', fingerprint }],
-      detail: `Trust the SSH host key of box.example? Compare with \`ssh-keygen -lf\` of the host's /etc/ssh/ssh_host_*_key.pub:\nED25519 ${fingerprint}`,
+      detail: `信任 box.example 的 SSH 主机密钥？请用 \`ssh-keygen -lf\` 查看主机的 /etc/ssh/ssh_host_*_key.pub 并比对：\nED25519 ${fingerprint}`,
     }])
     expect(await readFile(knownHosts, 'utf8')).toBe(`box.example ssh-ed25519 ${keyBase64}\n`)
   })

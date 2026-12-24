@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "api-session-controller"
+    "title": "Session control",
+    "description": "Lets the interface read sessions, send messages, stop tasks, and receive live updates. When disabled, you cannot view or control sessions in the UI."
   }
 }

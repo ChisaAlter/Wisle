@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "directory-picker-browse"
+    "title": "In-app folder picker",
+    "description": "Provides an in-app folder browser and folder creation for remote or headless environments. When disabled, in-app folder browsing is unavailable."
   }
 }
