@@ -397,7 +397,34 @@ describe('AppearanceSection', () => {
     expect(vi.mocked(writeClipboard).mock.calls[0]![0]).toContain('Grove')
 
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    const confirm = await screen.findByRole('dialog', { name: COPY['library.deleteTitle'] })
+    expect(within(confirm).getByText('删除「Grove」后无法恢复。')).toBeDefined()
+    fireEvent.click(within(confirm).getByRole('button', { name: '取消' }))
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: COPY['library.deleteTitle'] })).toBeNull()
+    })
+    expect(b.setCustomThemes).not.toHaveBeenCalledWith([])
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    const second = await screen.findByRole('dialog', { name: COPY['library.deleteTitle'] })
+    fireEvent.click(within(second).getByRole('button', { name: '删除' }))
     expect(b.setCustomThemes).toHaveBeenLastCalledWith([])
+  })
+
+  it('closes only the theme delete confirmation on Escape', async () => {
+    const onModalClose = vi.fn()
+    const b = mount('system', { customThemes: [CUSTOM] }, undefined, () => null, COPY, node => (
+      <Modal open onClose={onModalClose} title="Settings">{node}</Modal>
+    ))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    const confirm = await screen.findByRole('dialog', { name: COPY['library.deleteTitle'] })
+    expect(within(confirm).getByText('删除「Grove」后无法恢复。')).toBeDefined()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: COPY['library.deleteTitle'] })).toBeNull()
+    })
+    expect(b.setCustomThemes).not.toHaveBeenCalled()
+    expect(onModalClose).not.toHaveBeenCalled()
   })
 
   it('imports a valid family JSON and ignores invalid files', async () => {
@@ -746,6 +773,17 @@ describe('AppearanceSection', () => {
     const edited = b.setWallpaperSources.mock.calls.at(-1)![0] as { wallpaperSources: WallpaperSource[] }
     act(() => { b.store.actions.sync(snap({ wallpaperSources: edited.wallpaperSources }), 2) })
     fireEvent.click(within(screen.getByText('新目录').parentElement!).getByRole('button', { name: '删除' }))
+    const deleteConfirm = await screen.findByRole('dialog', { name: COPY['wallpaper.deleteSourceTitle'] })
+    expect(within(deleteConfirm).getByText('删除壁纸图源「新目录」后无法恢复。')).toBeDefined()
+    fireEvent.click(within(deleteConfirm).getByRole('button', { name: '取消' }))
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: COPY['wallpaper.deleteSourceTitle'] })).toBeNull()
+    })
+    expect(b.setWallpaperSources).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(within(screen.getByText('新目录').parentElement!).getByRole('button', { name: '删除' }))
+    const secondConfirm = await screen.findByRole('dialog', { name: COPY['wallpaper.deleteSourceTitle'] })
+    fireEvent.click(within(secondConfirm).getByRole('button', { name: '删除' }))
     expect(b.setWallpaperSources).toHaveBeenLastCalledWith(expect.objectContaining({
       wallpaperSources: expect.not.arrayContaining([
         expect.objectContaining({ kind: 'catalog' }),

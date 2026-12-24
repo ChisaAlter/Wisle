@@ -687,6 +687,115 @@ test('stat-validated trust cache eliminates warm reads and decrypts while applyi
   });
 });
 
+test('observe evaluates run grants with warning metadata while off skips grant evaluation, both preserving higher-risk invariants', async () => {
+  await withOwnedTempDir('wisle-trust-observe-off-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    const outside = path.join(dir, 'outside');
+    fs.mkdirSync(ws, { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
+    const authority = createWorkspaceAuthority({ workspace: ws });
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => 1_796_100_000_000,
+    });
+    const { grant } = await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['fs.write'],
+      pathPrefixes: ['.'],
+      ttlMs: 3600_000,
+    });
+    await manager.setMode('observe');
+    let confirmCalls = 0;
+    const confirmAction = async () => { confirmCalls += 1; return { approved: true }; };
+
+    // Ungranted run in observe: allowed without a native prompt, flagged as would-deny.
+    const observeUngranted = await manager.evaluateInboundAction({
+      method: 'fs.delete', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    }, { confirmAction });
+    assert.equal(observeUngranted.allowed, true);
+    assert.equal(observeUngranted.decision, 'allow-observed');
+    assert.equal(observeUngranted.mode, 'observe');
+    assert.equal(observeUngranted.tier, 'run');
+    assert.equal(observeUngranted.auditWarning, true);
+    assert.equal(observeUngranted.wouldDeny, true);
+    assert.equal(observeUngranted.grantId, undefined);
+    assert.equal(confirmCalls, 0);
+
+    // Granted run in observe: allowed, warning cleared, matching grantId recorded.
+    const observeGranted = await manager.evaluateInboundAction({
+      method: 'fs.write', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    }, { confirmAction });
+    assert.equal(observeGranted.allowed, true);
+    assert.equal(observeGranted.decision, 'allow-observed');
+    assert.equal(observeGranted.mode, 'observe');
+    assert.equal(observeGranted.auditWarning, false);
+    assert.equal(observeGranted.wouldDeny, false);
+    assert.equal(observeGranted.grantId, grant.grantId);
+    assert.equal(confirmCalls, 0);
+
+    // Read-only observe requests never carry warnings.
+    const observeRead = await manager.evaluateInboundAction({ method: 'fs.read', cwd: ws, relativePath: 'README.md' });
+    assert.equal(observeRead.allowed, true);
+    assert.equal(observeRead.decision, 'allow-observed');
+    assert.equal(observeRead.auditWarning, false);
+    assert.equal(observeRead.wouldDeny, false);
+
+    // Workspace boundary, computer-use confirmation, tier spoofing, and unknown methods stay enforced in observe.
+    const observeOutside = await manager.evaluateInboundAction({ method: 'fs.read', cwd: outside, relativePath: 'secret.txt' });
+    assert.equal(observeOutside.allowed, false);
+    assert.equal(observeOutside.reason, 'workspace-unauthorized');
+    const observeCu = await manager.evaluateInboundAction({ method: 'screen.capture', spaceId: 'spc_1', botId: 'bot_1' });
+    assert.equal(observeCu.allowed, false);
+    assert.equal(observeCu.reason, 'computer-use-confirmation-required');
+    const observeSpoof = await manager.evaluateInboundAction({
+      method: 'fs.write', permissionTier: 'read-only', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    });
+    assert.equal(observeSpoof.allowed, false);
+    assert.equal(observeSpoof.reason, 'tier-mismatch');
+    const observeUnknown = await manager.evaluateInboundAction({ method: 'totally.unknown' });
+    assert.equal(observeUnknown.allowed, false);
+    assert.equal(observeUnknown.reason, 'unknown-method');
+
+    await manager.setMode('off');
+    // Off: ordinary run passes without grant evaluation and marks trust auditing skipped.
+    const offRun = await manager.evaluateInboundAction({
+      method: 'fs.delete', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    });
+    assert.equal(offRun.allowed, true);
+    assert.equal(offRun.decision, 'allow-off');
+    assert.equal(offRun.mode, 'off');
+    assert.equal(offRun.auditWarning, false);
+    assert.equal(offRun.wouldDeny, false);
+    assert.equal(offRun.skipAudit, true);
+
+    // Higher-risk invariants stay enforced in off.
+    const offOutside = await manager.evaluateInboundAction({ method: 'fs.read', cwd: outside, relativePath: 'secret.txt' });
+    assert.equal(offOutside.allowed, false);
+    assert.equal(offOutside.reason, 'workspace-unauthorized');
+    const offCu = await manager.evaluateInboundAction({ method: 'screen.capture', spaceId: 'spc_1', botId: 'bot_1' });
+    assert.equal(offCu.allowed, false);
+    assert.equal(offCu.reason, 'computer-use-confirmation-required');
+    const offSpoof = await manager.evaluateInboundAction({
+      method: 'fs.write', permissionTier: 'read-only', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    });
+    assert.equal(offSpoof.allowed, false);
+    assert.equal(offSpoof.reason, 'tier-mismatch');
+
+    // Tampered seal fails closed to enforce regardless of prior observe/off mode.
+    fs.writeFileSync(manager.sealFilePath, '{"tampered":true}', 'utf8');
+    const tampered = await manager.evaluateInboundAction({
+      method: 'fs.delete', spaceId: 'spc_1', botId: 'bot_1', cwd: ws, relativePath: 'a.txt',
+    });
+    assert.equal(tampered.allowed, false);
+    assert.match(String(tampered.reason), /^trust-tampered:/);
+  });
+});
+
 test('computer-use ALWAYS requires explicit confirmation across off, observe, and enforce modes and fails closed on tamper', async () => {
   await withOwnedTempDir('wisle-trust-cu-', async (dir) => {
     const ws = path.join(dir, 'workspace');

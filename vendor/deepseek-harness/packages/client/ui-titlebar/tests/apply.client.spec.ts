@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { apply, inject } from '../src/client/index.ts'
 import type { PanelTogglesInjected } from '../src/client/PanelToggles.tsx'
 import { PanelToggles } from '../src/client/PanelToggles.tsx'
@@ -40,6 +41,7 @@ async function bench() {
   const sidebarRight = { isExpanded: vi.fn(() => false), toggleExpanded: vi.fn() }
   const shortcuts = {
     register: vi.fn((_command: ShortcutCommand) => () => {}),
+    catalog: createSnapshotStore([]),
   }
   ctx.provide('layout', layout)
   ctx.provide('sidebarRight', sidebarRight as never)
@@ -62,6 +64,7 @@ describe('ui-titlebar apply', () => {
     expect(entry?.component).toBe(PanelToggles)
     expect(entry?.options).toMatchObject({ id: 'panel-toggles', order: 40 })
     const injected = (entry?.inject as unknown as () => PanelTogglesInjected)()
+    expect(injected.hooks.shortcuts).toBe(b.shortcuts.catalog)
     injected.toggleTerminalDrawer()
     injected.toggleSurfaces()
     expect(b.layout.toggleTerminalDrawer).toHaveBeenCalledOnce()
@@ -74,6 +77,8 @@ describe('ui-titlebar apply', () => {
     const terminalInjected = (rows[0]?.inject as unknown as () => PanelToggleRowInjected)()
     const surfacesInjected = (rows[1]?.inject as unknown as () => PanelToggleRowInjected)()
     expect(terminalInjected.hooks.visible.getSnapshot()).toBe(true)
+    expect(terminalInjected.hooks.shortcuts).toBe(b.shortcuts.catalog)
+    expect(surfacesInjected.hooks.shortcuts).toBe(b.shortcuts.catalog)
     terminalInjected.setVisible(false)
     expect(terminalInjected.hooks.visible.getSnapshot()).toBe(false)
     surfacesInjected.setVisible(false)

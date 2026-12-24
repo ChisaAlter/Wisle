@@ -551,7 +551,8 @@ function createDeviceTrustManager(options) {
    * @param {{ ownerLiveShareContext?: OwnerLiveShareContext | null }} evalOpts
    */
   function matchEnforceRunGrant(state, request, pathCheck, evalOpts) {
-    if (state.effectiveMode !== 'enforce' || state.tamperDetected || state.keychainUnavailable) return null;
+    if ((state.effectiveMode !== 'enforce' && state.effectiveMode !== 'observe')
+      || state.tamperDetected || state.keychainUnavailable) return null;
     const matched = findMatchingStandingGrant(
       state.standingGrants,
       {
@@ -624,6 +625,8 @@ function createDeviceTrustManager(options) {
    *   reason?: string,
    *   grantId?: string,
    *   auditWarning?: boolean,
+   *   wouldDeny?: boolean,
+   *   skipAudit?: boolean,
    * }>}
    */
   async function evaluateInboundAction(request, evalOpts = {}) {
@@ -666,15 +669,51 @@ function createDeviceTrustManager(options) {
       return evaluateComputerUseAction(state, request, evalOpts);
     }
     if (state.effectiveMode === 'off') {
-      return { allowed: true, decision: 'allow-off', tier, mode: 'off' };
+      // Validation disabled: ordinary read-only/run requests pass without grant evaluation
+      // or trust-validation audit entries. Higher-risk invariants (unknown/tier spoof,
+      // workspace boundary, computer-use, tamper fail-closed) were already enforced above.
+      return {
+        allowed: true,
+        decision: 'allow-off',
+        tier,
+        mode: 'off',
+        auditWarning: false,
+        wouldDeny: false,
+        skipAudit: true,
+      };
     }
     if (state.effectiveMode === 'observe') {
+      // Observe-only: evaluate run grants so ungranted run actions are still recorded as
+      // warnings, but never block or pop a native confirmation prompt.
+      if (tier === 'run') {
+        const grantVerdict = matchEnforceRunGrant(state, request, pathCheck, evalOpts);
+        if (grantVerdict) {
+          return {
+            allowed: true,
+            decision: 'allow-observed',
+            tier,
+            mode: 'observe',
+            grantId: grantVerdict.grantId,
+            auditWarning: false,
+            wouldDeny: false,
+          };
+        }
+        return {
+          allowed: true,
+          decision: 'allow-observed',
+          tier,
+          mode: 'observe',
+          auditWarning: true,
+          wouldDeny: true,
+        };
+      }
       return {
         allowed: true,
         decision: 'allow-observed',
         tier,
         mode: 'observe',
-        auditWarning: tier === 'run',
+        auditWarning: false,
+        wouldDeny: false,
       };
     }
     if (tier === 'read-only') {

@@ -20,6 +20,7 @@ import {
 } from '../lib/bots/fs-home.js';
 import { botPackagePartOf } from '../src/shared/bot-package.js';
 import { createHandleBoundBotFsTools } from '../lib/bots/bot-tools-fs.js';
+import { BOT_OWNER_AUTOMATION } from '../lib/bots/session-runtime.js';
 
 function makeReq({ method = 'POST', url = '/dsh-bots/rpc', headers = {}, body = null } = {}) {
   const chunks = body === null
@@ -613,6 +614,48 @@ test('Mascot static assets: mountBotsLazy serves GET and HEAD fast-path without 
   assert.equal(directHead.status, 200);
   assert.equal(directHead.headers['content-type'], 'image/webp');
   assert.equal(directHead.buffer.byteLength, 0);
+});
+
+test('BOT-1374: pauseOnExceed pauses background/automation runs but allows explicit foreground user actions', async (t) => {
+  const controller = {
+    list: async () => [],
+    create: async ({ sessionId }) => ({ sessionId }),
+  };
+  const { runtime } = createTempRuntime(t, { getController: () => controller });
+  const { bot } = await runtime.botsService.createBot({ name: '预算范围鱼', skipKickoff: true });
+  runtime.budgetService.setBudget(bot.id, { dailyLimitUsd: 0.1, pauseOnExceed: true });
+  runtime.budgetService.recordUsage({ botId: bot.id, costUsd: 0.2 });
+
+  // checkExecutionAllowed: explicit foreground bypasses pause-on-exceed only.
+  const foreground = runtime.budgetService.checkExecutionAllowed(bot.id, { isBackground: false });
+  assert.equal(foreground.allowed, true);
+  assert.equal(foreground.needsYouItem, null);
+  const background = runtime.budgetService.checkExecutionAllowed(bot.id, { isBackground: true });
+  assert.equal(background.allowed, false);
+  assert.equal(background.reason, 'budget_exceeded');
+  assert.equal(background.needsYouItem?.status, 'needs_you');
+  const legacyDefault = runtime.budgetService.checkExecutionAllowed(bot.id);
+  assert.equal(legacyDefault.allowed, false);
+  assert.equal(legacyDefault.reason, 'budget_exceeded');
+
+  // startSideChat: manual user foreground side chat succeeds, background/automation variants are blocked.
+  const manualSide = await runtime.sessionRuntime.startSideChat(bot.id, { title: 'manual' });
+  assert.equal(manualSide.ok, true);
+  const bgSide = await runtime.sessionRuntime.startSideChat(bot.id, { title: 'bg', isBackground: true });
+  assert.equal(bgSide.ok, false);
+  assert.equal(bgSide.blocked, true);
+  assert.equal(bgSide.code, 'budget_exceeded');
+  const autoSide = await runtime.sessionRuntime.startSideChat(bot.id, { title: 'auto', owner: BOT_OWNER_AUTOMATION });
+  assert.equal(autoSide.ok, false);
+  assert.equal(autoSide.blocked, true);
+  assert.equal(autoSide.code, 'budget_exceeded');
+  // Explicit manual schedule invocation remains foreground despite automation ownership.
+  const manualScheduleSide = await runtime.sessionRuntime.startSideChat(bot.id, {
+    title: 'manual-auto',
+    owner: BOT_OWNER_AUTOMATION,
+    isBackground: false,
+  });
+  assert.equal(manualScheduleSide.ok, true);
 });
 
 test('Phase 2 P0-3 & P0-4: Windows backslash package traversal, managed file write protection, SOUL.md Never preservation, and lazy tool guard fail-closed', async (t) => {

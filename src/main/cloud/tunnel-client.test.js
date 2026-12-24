@@ -347,6 +347,186 @@ test('tunnel dispatcher enforces deviceTrust gate, workspace-authority, audit re
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
 
+test('tunnel dispatcher distinguishes observe warnings from off-mode skipped trust audit while preserving invariants', async () => {
+  await withOwnedTempDir('wisle-tunnel-trust-modes-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const workspaceDir = path.join(tmpDir, 'repo');
+    const outsideDir = path.join(tmpDir, 'outside');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'nope', 'utf8');
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+    /** @type {any[]} */
+    const audits = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      auditLog: (entry) => audits.push(entry),
+    });
+
+    try {
+      await deviceTrust.setMode('observe');
+
+      // 1) Observe + ungranted run: executes, records warning fields, and emits observe_warning audit.
+      const warnRes = await dispatcher.dispatch({
+        rpcId: 'rpc-observe-warn',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'fs.write',
+        params: { workspacePath: workspaceDir, targetPath: 'observe-warn.txt', content: 'one' },
+      });
+      assert.equal(warnRes.ok, true);
+      const warnAllowed = audits.find((e) => e.event === 'tunnel.rpc.allowed' && e.rpcId === 'rpc-observe-warn');
+      assert.ok(warnAllowed);
+      assert.equal(warnAllowed.mode, 'observe');
+      assert.equal(warnAllowed.tier, 'run');
+      assert.equal(warnAllowed.decision, 'allow-observed');
+      assert.equal(warnAllowed.auditWarning, true);
+      assert.equal(warnAllowed.wouldDeny, true);
+      const warnEvent = audits.find((e) => e.event === 'tunnel.rpc.observe_warning' && e.rpcId === 'rpc-observe-warn');
+      assert.ok(warnEvent, 'ungranted run in observe must emit tunnel.rpc.observe_warning');
+      assert.equal(warnEvent.tier, 'run');
+      assert.equal(warnEvent.mode, 'observe');
+      assert.equal(warnEvent.decision, 'allow-observed');
+      assert.equal(warnEvent.wouldDeny, true);
+      assert.equal(warnEvent.reason, 'ungranted-run-in-observe');
+
+      // 2) Issue a matching standing grant: observe run is allowed with auditWarning=false and no warning event.
+      const { grant } = await deviceTrust.issueStandingGrant({
+        allowedTier: 'run',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        toolAllowlist: ['fs.write'],
+        pathPrefixes: ['.'],
+        ttlMs: 3600_000,
+      });
+      audits.length = 0;
+      const grantedRes = await dispatcher.dispatch({
+        rpcId: 'rpc-observe-granted',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'fs.write',
+        params: { workspacePath: workspaceDir, targetPath: 'observe-granted.txt', content: 'two' },
+      });
+      assert.equal(grantedRes.ok, true);
+      const grantedAllowed = audits.find((e) => e.event === 'tunnel.rpc.allowed' && e.rpcId === 'rpc-observe-granted');
+      assert.ok(grantedAllowed);
+      assert.equal(grantedAllowed.mode, 'observe');
+      assert.equal(grantedAllowed.auditWarning, false);
+      assert.equal(grantedAllowed.wouldDeny, false);
+      assert.equal(grantedAllowed.grantId, grant.grantId);
+      assert.equal(audits.some((e) => e.event === 'tunnel.rpc.observe_warning' && e.rpcId === 'rpc-observe-granted'), false);
+
+      // 3) Workspace boundary and computer-use still reject under observe.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-observe-outside',
+          spaceId: 'sp_1',
+          method: 'fs.read',
+          params: { workspacePath: outsideDir, targetPath: 'secret.txt' },
+        }),
+        (err) => err.code === 'DEVICE_TRUST_DENIED' || err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-observe-cu',
+          spaceId: 'sp_1',
+          botId: 'bot_1',
+          method: 'screen.capture',
+          params: {},
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+
+      // 4) Off mode: run/read execute without grant evaluation and without trust-validation audit entries.
+      await deviceTrust.setMode('off');
+      audits.length = 0;
+      const offWrite = await dispatcher.dispatch({
+        rpcId: 'rpc-off-write',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'fs.delete',
+        params: { workspacePath: workspaceDir, targetPath: 'observe-warn.txt' },
+      });
+      assert.equal(offWrite.ok, true);
+      const offRead = await dispatcher.dispatch({
+        rpcId: 'rpc-off-read',
+        spaceId: 'sp_1',
+        method: 'fs.read',
+        params: { workspacePath: workspaceDir, targetPath: 'observe-granted.txt' },
+      });
+      assert.equal(offRead.content, 'two');
+      assert.equal(audits.some((e) => e.rpcId === 'rpc-off-write' || e.rpcId === 'rpc-off-read'), false,
+        'off mode must skip tunnel.rpc.allowed and observe_warning trust audit entries');
+
+      // Handler failures in off mode still retain tunnel.rpc.error for debugging, without trust audit.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-off-read-error',
+          spaceId: 'sp_1',
+          method: 'fs.read',
+          params: { workspacePath: workspaceDir, targetPath: 'missing-file.txt' },
+        }),
+      );
+      const offErrors = audits.filter((e) => e.rpcId === 'rpc-off-read-error');
+      assert.equal(offErrors.length, 1);
+      assert.equal(offErrors[0].event, 'tunnel.rpc.error');
+      assert.equal(audits.some((e) => e.event === 'tunnel.rpc.allowed' && e.rpcId === 'rpc-off-read-error'), false);
+
+      // Off still enforces workspace boundaries and computer-use confirmation.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-off-outside',
+          spaceId: 'sp_1',
+          method: 'fs.read',
+          params: { workspacePath: outsideDir, targetPath: 'secret.txt' },
+        }),
+        (err) => err.code === 'DEVICE_TRUST_DENIED' || err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-off-cu',
+          spaceId: 'sp_1',
+          botId: 'bot_1',
+          method: 'screen.capture',
+          params: {},
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+
+      // Tampered seal fails closed to enforce even when previously in off mode.
+      audits.length = 0;
+      fs.writeFileSync(deviceTrust.sealFilePath, '{"tampered":true}', 'utf8');
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-tampered-write',
+          spaceId: 'sp_1',
+          botId: 'bot_1',
+          method: 'fs.write',
+          params: { workspacePath: workspaceDir, targetPath: 'tampered.txt', content: 'nope' },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+      const deniedEvent = audits.find((e) => e.event === 'tunnel.rpc.denied' && e.rpcId === 'rpc-tampered-write');
+      assert.ok(deniedEvent);
+      assert.equal(deniedEvent.mode, 'enforce');
+      assert.match(String(deniedEvent.reason), /^trust-tampered:/);
+      assert.equal(audits.some((e) => e.event === 'tunnel.rpc.allowed' && e.rpcId === 'rpc-tampered-write'), false);
+    } finally {
+      await dispatcher.dispose();
+    }
+  });
+});
+
 test('tunnel client reconnects with backoff and persists terminal tombstone and update-required stopped states', async () => {
   await withOwnedTempDir('wisle-tunnel-client-', async (tmpDir) => {
     const safeStorage = createMockSafeStorage();

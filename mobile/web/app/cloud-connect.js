@@ -53,8 +53,7 @@ import {
 } from '../cloud/cloud-panels.js';
 import { extractSubscription, renderSandboxSpecBlock } from '../cloud/cloud-subscription-panel.js';
 import {
-  createSharedDevicesUiState, loadCloudSharedDevicesState,
-  renderOnlineSharedDevicesBlock, renderSettingsSharedDevicesSection,
+  createSharedDevicesUiState, loadCloudSharedDevicesState, renderOnlineSharedDevicesBlock, renderSettingsSharedDevicesSection,
 } from '../cloud/cloud-shared-devices-panel.js';
 import { extractOnlineSharedDevices, resolveAccountHubSpaceId } from '../host/peer-provenance.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -742,9 +741,9 @@ export function renderCloudBillingPane({ options, state, onRefresh }) {
 
 /**
  * Render Settings -> 高级网络与迁移 for cloud mode (session backup and self-hosted servers).
- * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} params
+ * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} params
  */
-export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported }) {
+export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported, onConfirm }) {
   const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
   if (!ctx?.session) return;
   const { session, currentSpaceId, getLiveState } = ctx;
@@ -760,6 +759,7 @@ export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefres
   mountLinkedServersSection({
     options, ui: settingsUi, session, state: form.linkedServers, getLiveState, onRefresh, onToast: setToast,
     onPrepareSwitch: (prep) => { applyLinkedSwitchForm(form, prep); onDisconnect?.(); },
+    onConfirm,
   });
 }
 

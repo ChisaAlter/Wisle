@@ -626,6 +626,82 @@ function requireAuthorizedDevLoop(devLoops, rawLoopId, request) {
   return record;
 }
 
+/**
+ * Emit an observe-mode warning audit record when an ungranted `run` action was allowed only
+ * because trust validation is set to `observe`.
+ * @param {(entry: Record<string, any>) => void} writeAudit
+ * @param {Record<string, any>} gate
+ * @param {Record<string, any>} auditBase
+ * @param {Record<string, any>} [extra]
+ */
+function writeObserveWarningIfNeeded(writeAudit, gate, auditBase, extra = {}) {
+  if (gate?.mode !== 'observe' || gate.auditWarning !== true) return;
+  writeAudit({
+    event: 'tunnel.rpc.observe_warning',
+    ...auditBase,
+    ...extra,
+    tier: gate.tier,
+    mode: 'observe',
+    decision: gate.decision,
+    wouldDeny: true,
+    reason: 'ungranted-run-in-observe',
+  });
+}
+
+/**
+ * Record the trust-validation success audit for an allowed RPC across `enforce`/`observe`/`off`.
+ * @param {(entry: Record<string, any>) => void} writeAudit
+ * @param {Record<string, any>} gate
+ * @param {Record<string, any>} auditBase
+ * @param {Record<string, any>} params
+ */
+function writeAllowedTrustAudit(writeAudit, gate, auditBase, params) {
+  if (gate.mode === 'off' || gate.skipAudit === true) return;
+  if (gate.mode === 'observe') {
+    writeAudit({
+      event: 'tunnel.rpc.allowed',
+      ...auditBase,
+      tier: gate.tier,
+      mode: gate.mode,
+      decision: gate.decision,
+      grantId: gate.grantId || null,
+      auditWarning: Boolean(gate.auditWarning),
+      wouldDeny: Boolean(gate.wouldDeny),
+      params,
+    });
+    writeObserveWarningIfNeeded(writeAudit, gate, auditBase);
+    return;
+  }
+  writeAudit({ event: 'tunnel.rpc.allowed', ...auditBase, tier: gate.tier, decision: gate.decision, grantId: gate.grantId || null, params });
+}
+
+/**
+ * Record the `account.remote` success audit, respecting `off` (skip) and `observe` (warn).
+ * Actions such as close/renew that succeed without calling `authorize` pass `gate = null`
+ * and keep the standard `account.remote` audit entry.
+ * @param {(entry: Record<string, any>) => void} writeAudit
+ * @param {Record<string, any> | null} gate
+ * @param {Record<string, any>} auditBase
+ * @param {unknown} action
+ */
+function writeAccountRemoteTrustAudit(writeAudit, gate, auditBase, action) {
+  if (gate && (gate.mode === 'off' || gate.skipAudit === true)) return;
+  if (gate && gate.mode === 'observe') {
+    writeAudit({
+      event: 'account.remote',
+      ...auditBase,
+      action,
+      mode: gate.mode,
+      auditWarning: Boolean(gate.auditWarning),
+      wouldDeny: Boolean(gate.wouldDeny),
+      ...(gate.grantId ? { grantId: gate.grantId } : {}),
+    });
+    writeObserveWarningIfNeeded(writeAudit, gate, auditBase, { action });
+    return;
+  }
+  writeAudit({ event: 'account.remote', ...auditBase, action });
+}
+
 module.exports = {
   ADMISSION_READ_ONLY_METHODS,
   COMMAND_EXEC_METHODS,
@@ -645,4 +721,6 @@ module.exports = {
   normalizeOptionalPartitionKey,
   matchesRequestPartition,
   requireAuthorizedDevLoop,
+  writeAllowedTrustAudit,
+  writeAccountRemoteTrustAudit,
 };

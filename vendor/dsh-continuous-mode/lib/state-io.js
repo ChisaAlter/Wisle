@@ -46,6 +46,9 @@ function hydrateSessionRecord(saved) {
   if (saved.automatic === true) rec.automatic = true;
   if (typeof saved.lastBankedGoalId === 'string' && saved.lastBankedGoalId) rec.lastBankedGoalId = saved.lastBankedGoalId;
   if (typeof saved.reworkDigest === 'string' && /^[0-9a-f]{32}$/.test(saved.reworkDigest)) rec.reworkDigest = saved.reworkDigest;
+  if (typeof saved.reworkGuidance === 'string' && saved.reworkGuidance.trim() && saved.reworkGuidance.length <= 64 * 1024) {
+    rec.reworkGuidance = saved.reworkGuidance;
+  }
   if (typeof saved.auditDigest === 'string' && /^[0-9a-f]{32}$/.test(saved.auditDigest)) rec.auditDigest = saved.auditDigest;
   return rec;
 }
@@ -106,6 +109,7 @@ export async function writePersistedState(stateDir, stateFile, { records, suppre
     if (rec.roundsBanked) saved.roundsBanked = rec.roundsBanked;
     if (rec.lastBankedGoalId) saved.lastBankedGoalId = rec.lastBankedGoalId;
     if (rec.reworkDigest) saved.reworkDigest = rec.reworkDigest;
+    if (rec.reworkGuidance) saved.reworkGuidance = rec.reworkGuidance;
     if (rec.auditDigest) saved.auditDigest = rec.auditDigest;
     sessions[sessionId] = saved;
   }

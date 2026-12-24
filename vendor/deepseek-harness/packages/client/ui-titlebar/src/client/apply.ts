@@ -1,5 +1,6 @@
 /** Registers the titlebar panel toggles into the layout-owned trailing cluster. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -12,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { ShortcutBinding, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ShortcutBinding, ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import {
   SURFACES_TOGGLE_FIELD, TERMINAL_TOGGLE_FIELD, TITLEBAR_SETTINGS_NAMESPACE,
   type TitlebarSettings,
@@ -132,6 +133,7 @@ export function apply(ctx: Context): void {
       hooks: {
         terminalToggle: terminalChrome.visible,
         surfacesToggle: surfacesChrome.visible,
+        shortcuts: ctx.shortcuts.catalog as ObservableSnapshot<readonly ShortcutCatalogEntry[]>,
       },
     }),
   }, PanelToggles))
@@ -142,7 +144,11 @@ export function apply(ctx: Context): void {
     order: 30,
     locale: NS,
     inject: (): PanelToggleRowInjected => ({
-      hooks: { visible: terminalChrome.visible, writable: terminalChrome.writable },
+      hooks: {
+        visible: terminalChrome.visible,
+        writable: terminalChrome.writable,
+        shortcuts: ctx.shortcuts.catalog as ObservableSnapshot<readonly ShortcutCatalogEntry[]>,
+      },
       setVisible: (value) => { terminalChrome.setVisible(value) },
     }),
   }, TerminalToggleRow))
@@ -153,7 +159,11 @@ export function apply(ctx: Context): void {
     order: 40,
     locale: NS,
     inject: (): PanelToggleRowInjected => ({
-      hooks: { visible: surfacesChrome.visible, writable: surfacesChrome.writable },
+      hooks: {
+        visible: surfacesChrome.visible,
+        writable: surfacesChrome.writable,
+        shortcuts: ctx.shortcuts.catalog as ObservableSnapshot<readonly ShortcutCatalogEntry[]>,
+      },
       setVisible: (value) => { surfacesChrome.setVisible(value) },
     }),
   }, SurfacesToggleRow))

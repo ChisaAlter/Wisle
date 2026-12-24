@@ -25,6 +25,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private enum class LinkedServerConfirmKind { Rotate, Delete }
+
+private data class LinkedServerConfirmation(
+    val server: CloudLinkedServer,
+    val kind: LinkedServerConfirmKind,
+)
+
 @Composable
 internal fun WisleLinkedServersCard(
     vm: DshViewModel,
@@ -39,9 +46,20 @@ internal fun WisleLinkedServersCard(
     var allowAny by rememberSaveable(session.serverOrigin, session.user?.id.orEmpty()) { mutableStateOf(false) }
     var copiedSnippet by remember { mutableStateOf(false) }
     var createSubmitted by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<LinkedServerConfirmation?>(null) }
 
     LaunchedEffect(vm.cloudLinkedServerSecret) {
         copiedSnippet = false
+    }
+
+    LaunchedEffect(session.serverOrigin, session.user?.id.orEmpty()) {
+        pendingConfirm = null
+    }
+
+    LaunchedEffect(vm.cloudLinkedServersBusy, vm.cloudAuthBusy) {
+        if (vm.cloudLinkedServersBusy || vm.cloudAuthBusy) {
+            pendingConfirm = null
+        }
     }
 
     LaunchedEffect(vm.cloudLinkedServersBusy, vm.cloudLinkedServerSecret, vm.cloudLinkedServersError) {
@@ -198,10 +216,15 @@ internal fun WisleLinkedServersCard(
                         vm.updateCloudLinkedServer(id = srv.id, allowAnyWisleUser = !srv.allowAnyWisleUser)
                     },
                     onRotateSecret = {
-                        copiedSnippet = false
-                        vm.rotateCloudLinkedServerSecret(srv.id)
+                        if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                            pendingConfirm = LinkedServerConfirmation(srv, LinkedServerConfirmKind.Rotate)
+                        }
                     },
-                    onDelete = { vm.deleteCloudLinkedServer(srv.id) },
+                    onDelete = {
+                        if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                            pendingConfirm = LinkedServerConfirmation(srv, LinkedServerConfirmKind.Delete)
+                        }
+                    },
                 )
             }
         }
@@ -211,6 +234,35 @@ internal fun WisleLinkedServersCard(
         }
         if (vm.cloudLinkedServersError.isNotBlank()) {
             Text(vm.cloudLinkedServersError, color = colors.error, fontSize = 12.sp, lineHeight = 18.sp)
+        }
+
+        pendingConfirm?.let { confirmation ->
+            if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                val server = confirmation.server
+                when (confirmation.kind) {
+                    LinkedServerConfirmKind.Rotate -> LinkedServerConfirmDialog(
+                        title = "重置密钥？",
+                        body = "重置「${server.name}」的 OIDC 密钥后，旧密钥将立即失效。你需要将新生成的 .env 配置更新到该自建服务器。",
+                        confirmLabel = "重置密钥",
+                        onDismiss = { pendingConfirm = null },
+                        onConfirm = {
+                            pendingConfirm = null
+                            copiedSnippet = false
+                            vm.rotateCloudLinkedServerSecret(server.id)
+                        },
+                    )
+                    LinkedServerConfirmKind.Delete -> LinkedServerConfirmDialog(
+                        title = "移除自建服务器？",
+                        body = "移除「${server.name}」后，将无法再通过此列表快捷切换登录该服务器。",
+                        confirmLabel = "移除",
+                        onDismiss = { pendingConfirm = null },
+                        onConfirm = {
+                            pendingConfirm = null
+                            vm.deleteCloudLinkedServer(server.id)
+                        },
+                    )
+                }
+            }
         }
 
         if (!isSelfHosted && vm.cloudLinkedServersEnabled) {
@@ -261,6 +313,34 @@ internal fun WisleLinkedServersCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LinkedServerConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    NativeDialog(
+        title = title,
+        onDismiss = onDismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { NativeChoiceRow("取消", onClick = onDismiss) }
+                Box(Modifier.weight(1f)) { NativeChoiceRow(confirmLabel, danger = true, onClick = onConfirm) }
+            }
+        },
+    ) {
+        Text(
+            text = body,
+            color = dsh().labelSecondary,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 

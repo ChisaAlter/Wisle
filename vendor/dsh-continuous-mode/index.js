@@ -306,7 +306,9 @@ export class ContinuousModeService {
         if (!rec) return id && this.autoEnable && this.autoToolRegistered && !this.suppressed.has(id) ? AUTO_ENABLE_POLICY : '';
         const teamEnabled = this.isTeamEnabled(agent);
         if (rec.phase === AUDIT_PHASE) return rec.reviewMode === true ? REVIEW_GATE_POLICY : buildAuditPolicy(teamEnabled);
-        return rec.goalId === undefined ? buildSetupPolicy(teamEnabled) : buildContinuousPolicy(teamEnabled);
+        return rec.goalId === undefined
+          ? buildSetupPolicy(teamEnabled)
+          : buildContinuousPolicy(teamEnabled, rec.reworkGuidance);
       },
     });
   }
@@ -479,6 +481,7 @@ export class ContinuousModeService {
   stopRecord(agent, sessionId, reason, detail) {
     const rec = this.records.get(sessionId);
     if (!rec) return false;
+    delete rec.reworkGuidance;
     this.cancelReview(sessionId);
     const stopped = this.disableRecord(sessionId, reason, detail);
     if (stopped && rec.lastReview) {

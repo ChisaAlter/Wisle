@@ -613,3 +613,176 @@ test('DOM rendering, one-time snippet dismiss, and one-click OIDC switch', async
     globalThis.document = prevDoc;
   }
 });
+
+test('linked server rotate and remove ask for inline confirmation, cancel is a no-op, confirm runs', async () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = createFakeDom();
+  try {
+    const ui = makeFakeUi();
+    const state = createLinkedServersUiState();
+    state.enabled = true;
+    state.servers = [{
+      id: 'ls_confirm_1',
+      name: 'Home Lab',
+      serverOrigin: 'https://lab.example.com',
+      serverId: null,
+      oidcProviderId: 'wisle',
+      oidcClientId: 'woc_confirm',
+      redirectUri: 'https://lab.example.com/api/v1/auth/external/wisle/callback',
+      allowAnyWisleUser: false,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      lastUsedAtMs: null,
+    }];
+    const session = {
+      serverOrigin: 'https://cloud.wisle.ai',
+      serverMode: /** @type {const} */ ('official'),
+      serverDisplayName: 'Wisle Cloud',
+      serverId: 'official',
+      accessToken: 'jwt_confirm',
+      refreshToken: '',
+      expiresAtMs: null,
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_confirm', username: 'confirm', email: '', displayName: 'Confirm', authProvider: 'oauth' },
+      spaces: [],
+      savedAt: 1,
+    };
+    const rotated = [];
+    const deleted = [];
+    const options = document.createElement('div');
+    renderLinkedServersSection({
+      options,
+      ui,
+      session,
+      state,
+      onRefresh: () => {},
+      onCreate: () => {},
+      onTogglePolicy: () => {},
+      onRotateSecret: (srv) => { rotated.push(srv.id); },
+      onDelete: (srv) => { deleted.push(srv.id); },
+      onSwitchNode: () => {},
+      onRefreshSection: () => {},
+    });
+
+    const textOf = (node) => findNodes(node, (n) => typeof n.textContent === 'string' && n.textContent.length > 0)
+      .map((n) => n.textContent)
+      .join(' ');
+
+    const rotateBtn = findNodes(options, (n) => n.attributes.get('data-linked-action') === 'rotate')[0];
+    rotateBtn.click();
+    assert.deepEqual(rotated, [], 'rotate must wait for confirmation');
+    const confirmBox = findNodes(options, (n) => n.attributes.get('data-linked-confirm') === 'true')[0];
+    assert.ok(confirmBox);
+    assert.equal(confirmBox.hidden, false);
+    assert.match(textOf(confirmBox), /重置密钥？/);
+    assert.match(textOf(confirmBox), /重置「Home Lab」的 OIDC 密钥后，旧密钥将立即失效/);
+    const cancelBtn = findNodes(confirmBox, (n) => n.attributes.get('data-linked-confirm-action') === 'cancel')[0];
+    cancelBtn.click();
+    assert.equal(confirmBox.hidden, true);
+    assert.deepEqual(rotated, []);
+
+    rotateBtn.click();
+    assert.equal(confirmBox.hidden, false);
+    const okBtn = findNodes(confirmBox, (n) => n.attributes.get('data-linked-confirm-action') === 'confirm')[0];
+    okBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(rotated, ['ls_confirm_1']);
+    assert.equal(confirmBox.hidden, true);
+
+    const delBtn = findNodes(options, (n) => n.attributes.get('data-linked-action') === 'delete')[0];
+    delBtn.click();
+    assert.deepEqual(deleted, [], 'remove must wait for confirmation');
+    assert.equal(confirmBox.hidden, false);
+    assert.match(textOf(confirmBox), /移除自建服务器？/);
+    assert.match(textOf(confirmBox), /移除「Home Lab」后，将无法再通过此列表快捷切换登录该服务器。/);
+    cancelBtn.click();
+    assert.equal(confirmBox.hidden, true);
+    assert.deepEqual(deleted, []);
+
+    delBtn.click();
+    okBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(deleted, ['ls_confirm_1']);
+    assert.equal(confirmBox.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('linked server panel delegates confirmation through onConfirm when provided', () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = createFakeDom();
+  try {
+    const ui = makeFakeUi();
+    const state = createLinkedServersUiState();
+    state.enabled = true;
+    state.servers = [{
+      id: 'ls_confirm_2',
+      name: 'Tokyo VPS',
+      serverOrigin: 'https://tokyo.example.com',
+      serverId: null,
+      oidcProviderId: 'wisle',
+      oidcClientId: 'woc_delegate',
+      redirectUri: 'https://tokyo.example.com/api/v1/auth/external/wisle/callback',
+      allowAnyWisleUser: false,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      lastUsedAtMs: null,
+    }];
+    const session = {
+      serverOrigin: 'https://cloud.wisle.ai',
+      serverMode: /** @type {const} */ ('official'),
+      serverDisplayName: 'Wisle Cloud',
+      serverId: 'official',
+      accessToken: 'jwt_delegate',
+      refreshToken: '',
+      expiresAtMs: null,
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_delegate', username: 'delegate', email: '', displayName: 'Delegate', authProvider: 'oauth' },
+      spaces: [],
+      savedAt: 1,
+    };
+    const confirmations = [];
+    const rotated = [];
+    const deleted = [];
+    const options = document.createElement('div');
+    renderLinkedServersSection({
+      options,
+      ui,
+      session,
+      state,
+      onRefresh: () => {},
+      onCreate: () => {},
+      onTogglePolicy: () => {},
+      onRotateSecret: (srv) => { rotated.push(srv.id); },
+      onDelete: (srv) => { deleted.push(srv.id); },
+      onSwitchNode: () => {},
+      onRefreshSection: () => {},
+      onConfirm: (opts) => { confirmations.push(opts); },
+    });
+
+    const rotateBtn = findNodes(options, (n) => n.attributes.get('data-linked-action') === 'rotate')[0];
+    rotateBtn.click();
+    rotateBtn.click();
+    assert.equal(confirmations.length, 2, 'panel leaves prompting to onConfirm without rendering an inline bar');
+    assert.equal(findNodes(options, (n) => n.attributes.get('data-linked-confirm') === 'true').length, 0);
+    assert.equal(confirmations[0].title, '重置密钥？');
+    assert.equal(confirmations[0].label, '重置密钥');
+    assert.equal(confirmations[0].lead, '重置「Tokyo VPS」的 OIDC 密钥后，旧密钥将立即失效。你需要将新生成的 .env 配置更新到该自建服务器。');
+    assert.deepEqual(rotated, []);
+    confirmations[0].run();
+    assert.deepEqual(rotated, ['ls_confirm_2']);
+
+    const delBtn = findNodes(options, (n) => n.attributes.get('data-linked-action') === 'delete')[0];
+    delBtn.click();
+    assert.equal(confirmations.length, 3);
+    assert.equal(confirmations[2].title, '移除自建服务器？');
+    assert.equal(confirmations[2].label, '移除');
+    assert.equal(confirmations[2].lead, '移除「Tokyo VPS」后，将无法再通过此列表快捷切换登录该服务器。');
+    assert.deepEqual(deleted, []);
+    confirmations[2].run();
+    assert.deepEqual(deleted, ['ls_confirm_2']);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
