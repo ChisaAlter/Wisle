@@ -286,7 +286,7 @@ function registerLazyChannelRpc({
       return await handler(endpoint, payload, signal);
     } catch (error) {
       logger.error?.(`[dsh-im] lazy activation failed for ${spec.id}`, error);
-      return rpcFailure({ code: 'internal', message: `Failed to activate ${spec.id} channel.` });
+      return rpcFailure({ code: 'internal', message: `无法启用 ${spec.id} 渠道，请检查配置后重试。` });
     }
   };
 

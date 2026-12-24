@@ -52,10 +52,10 @@ describe('GitLab commit listing', () => {
 
   it.each([
     ['a failed first page', () => output('', 1, 'glab: (HTTP 404)'), { code: 'not-found', message: '(HTTP 404)' }],
-    ['an unexpected first page', () => output('HTTP/1.1 200 OK\r\n\r\n{"x":1}'), { code: 'unavailable', message: 'unexpected GitLab response to the commit listing' }],
-    ['no commits', () => page(0, []), { code: 'unavailable', message: 'merge request 6 lists no commits' }],
+    ['an unexpected first page', () => output('HTTP/1.1 200 OK\r\n\r\n{"x":1}'), { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
+    ['no commits', () => page(0, []), { code: 'unavailable', message: '合并请求 6 未列出任何提交' }],
     ['a failed later page', (path: string) => path.endsWith('page=1') ? page(150, range(150, 51)) : output('', 1, 'glab: (HTTP 500)'), { code: 'unavailable', message: '(HTTP 500)' }],
-    ['an unexpected later page', (path: string) => path.endsWith('page=1') ? page(150, range(150, 51)) : output('HTTP/1.1 200 OK\r\n\r\n{}'), { code: 'unavailable', message: 'unexpected GitLab response to the commit listing' }],
+    ['an unexpected later page', (path: string) => path.endsWith('page=1') ? page(150, range(150, 51)) : output('HTTP/1.1 200 OK\r\n\r\n{}'), { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
   ])('reports %s', async (_label, answer, failure) => {
     await expect(readCommits(new GitLabApi(fakeGlab(answer).run), merge(6), 250, signal)).resolves.toEqual(failure)
   })

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-goal"
+    "title": "Session goal bar",
+    "description": "Displays the session’s active goal and status (ongoing, inactive, paused, or blocked) above the input box, with controls to edit, pause, resume, or clear it. Use /goal to create a goal. Disabling hides this bar without removing saved goals."
   }
 }

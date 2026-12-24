@@ -86,7 +86,7 @@ internal fun NativeSessionPanel(
     }
     val heading = when {
         historical != null -> "历史轮次"
-        outline -> "对话轨迹"
+        outline -> "会话轨迹"
         else -> "会话详情"
     }
     val reduced = reduceMotion()
@@ -205,14 +205,14 @@ private fun SessionSummary(
         }
         item {
             NativeGroupCard {
-                NativeChoiceRow("对话轨迹", onOutline, glyph = NativeGlyph.Chat, trailingText = "$turnCount 轮",
+                NativeChoiceRow("会话轨迹", onOutline, glyph = NativeGlyph.Chat, trailingText = "$turnCount 轮",
                     enabled = turnCount > 0, showChevron = true)
                 val inbox = state.pendingInbox()
                 if (inbox.count > 0) NativeChoiceRow(inbox.title, { onOpen("approvals") }, glyph = NativeGlyph.Shield,
                     trailingText = "${inbox.count}", showChevron = true)
                 if (!state.isSubagentView) NativeChoiceRow("子智能体", { onOpen("subagents") }, glyph = NativeGlyph.Subagent,
                     trailingText = subagentCount.takeIf { it > 0 }?.toString().orEmpty(), enabled = ready, showChevron = true)
-                val used = state.overview.contextPercent?.let { "上下文约 $it%" }
+                val used = state.overview.contextPercent?.let { "上下文占用约 $it%" }
                 val tokens = state.usage?.let { "${it.input + it.output} tokens" }
                 if (used != null || tokens != null) NativeChoiceRow(
                     used ?: "会话用量", { onOpen("usage") }, glyph = NativeGlyph.Chart, detail = tokens.orEmpty(), showChevron = true,
@@ -256,7 +256,7 @@ private fun ColumnScope.HistoricalTurn(
         } catch (failure: Exception) {
             ensureActive()
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-            error = failure.message ?: "读取失败"
+            error = failure.message ?: "无法读取本轮记录，请重试。"
         }
     }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

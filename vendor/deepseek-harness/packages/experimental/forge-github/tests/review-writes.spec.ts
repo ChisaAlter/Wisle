@@ -83,7 +83,7 @@ describe('GitHub review writes', () => {
 
     await expect(provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Now', pending: false }, signal))
       .resolves.toEqual({ ok: false, code: 'failed',
-        message: 'GitHub adds a reply to the pending review while one exists; submit or discard it first' })
+        message: '当前已有待提交审查，请先提交或丢弃后再回复。' })
     expect(gh.calls).toHaveLength(1)
   })
 
@@ -116,7 +116,7 @@ describe('GitHub review writes', () => {
 
     const odd = fakeGh(checked(), payload('addPullRequestReview', { pullRequestReview: null }))
     await expect(provider(odd.run).writeReview(pull(7), write, signal))
-      .resolves.toEqual({ ok: false, code: 'unknown', message: 'unexpected GitHub response to starting a pending review' })
+      .resolves.toEqual({ ok: false, code: 'unknown', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
     expect(odd.calls).toHaveLength(2)
   })
 
@@ -186,7 +186,7 @@ describe('GitHub review writes', () => {
     for (const pending of [null, 'review-other']) {
       const gh = fakeGh(checked(pending))
       await expect(provider(gh.run).writeReview(pull(7), write, signal))
-        .resolves.toEqual({ ok: false, code: 'failed', message: 'the pending review review-1 is no longer the signed-in user\'s pending review' })
+        .resolves.toEqual({ ok: false, code: 'failed', message: '待提交审查 review-1 已失效或不再属于当前账号，请刷新后重试。' })
       expect(gh.calls).toHaveLength(1)
     }
   })
@@ -195,7 +195,7 @@ describe('GitHub review writes', () => {
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: head, thread, resolved: true }
     const moved = fakeGh(checked(null, pushed))
     await expect(provider(moved.run).writeReview(pull(7), write, signal))
-      .resolves.toEqual({ ok: false, code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
+      .resolves.toEqual({ ok: false, code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` })
     expect(moved.calls).toHaveLength(1)
 
     const upper = fakeGh(checked(null, head.toUpperCase()), payload('resolveReviewThread'))
@@ -225,7 +225,7 @@ describe('GitHub review writes', () => {
     for (const [write, named] of writes) {
       const gh = fakeGh(checked(null, head, true, target))
       await expect(provider(gh.run).writeReview(pull(7), write, signal))
-        .resolves.toEqual({ ok: false, code: 'failed', message: `${named} is not a review thread or comment of pull request 7` })
+        .resolves.toEqual({ ok: false, code: 'failed', message: `${named} 不是拉取请求 7 的审查线程或评论` })
       expect(gh.calls).toHaveLength(1)
     }
   })
@@ -238,7 +238,7 @@ describe('GitHub review writes', () => {
 
     const odd = fakeGh(output({ data: { repository: { pullRequest: null } } }))
     await expect(provider(odd.run).writeReview(pull(7), write, signal))
-      .resolves.toEqual({ ok: false, code: 'failed', message: 'unexpected GitHub response to the pull request check' })
+      .resolves.toEqual({ ok: false, code: 'failed', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
     expect([down.calls, odd.calls].map(calls => calls.length)).toEqual([1, 1])
   })
 
@@ -255,9 +255,9 @@ describe('GitHub review writes', () => {
     ['an HTTP refusal', output('', 1, 'gh: Validation Failed (HTTP 422)'), 'failed', 'gh: Validation Failed (HTTP 422)'],
     ['a server error', output('', 1, 'gh: Server Error (HTTP 502)'), 'unknown', 'gh: Server Error (HTTP 502)'],
     ['a failure printed on stdout', output('connection reset', 1), 'unknown', 'connection reset'],
-    ['a failure without output', output('', 1), 'unknown', 'gh exited with 1'],
-    ['an answer that is not JSON', output('<html>'), 'unknown', 'unexpected GitHub response to resolveReviewThread'],
-    ['an empty payload', payload('resolveReviewThread', null), 'unknown', 'unexpected GitHub response to resolveReviewThread'],
+    ['a failure without output', output('', 1), 'unknown', 'GitHub CLI 执行失败，请重试。'],
+    ['an answer that is not JSON', output('<html>'), 'unknown', 'GitHub 返回了无法识别的内容，请稍后重试。'],
+    ['an empty payload', payload('resolveReviewThread', null), 'unknown', 'GitHub 返回了无法识别的内容，请稍后重试。'],
   ] as const)('reports a mutation ending in %s as %s', async (_label, answer, code, message) => {
     const gh = fakeGh(checked(), answer)
 
@@ -285,7 +285,7 @@ describe('GitHub review writes', () => {
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: head, thread, resolved: true }
 
     await expect(provider(gh.run).writeReview(pull(7, { ...demo, host: 'ghe.other.example' }), write, signal))
-      .resolves.toEqual({ ok: false, code: 'failed', message: 'forge-github: host "ghe.other.example" is not configured' })
+      .resolves.toEqual({ ok: false, code: 'failed', message: '未配置 GitHub 主机 "ghe.other.example"，请在插件设置中添加。' })
     await expect(provider(gh.run).writeReview(pull(7), { ...write, headSha: 'main' }, signal)).rejects.toThrow('forge-github: invalid head commit "main"')
     expect(gh.calls).toEqual([])
   })

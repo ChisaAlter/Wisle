@@ -1,4 +1,5 @@
 import { errorNode, statusNode } from '../app/nodes.js';
+import { infoTipNode } from '../ui/info-tip.js';
 import { normalizeSafeExternalHttpUrl } from './cloud-api.js';
 import {
   appendSubscriptionControls,
@@ -20,7 +21,7 @@ function nextCloudFieldId(prefix) {
 
 /**
  * @typedef {{
- *   sectionNode: (title: string | null, desc: string | null, ...children: Node[]) => HTMLElement,
+ *   sectionNode: (title: string | null, desc: string | Node | null, ...children: Node[]) => HTMLElement,
  *   groupNode: (...rows: Node[]) => HTMLElement,
  *   hairRow: (label: string, hint: string, control: Node) => HTMLElement,
  *   valueNode: (text: string) => HTMLElement,
@@ -192,7 +193,7 @@ export function renderExternalAuthProvidersBlock({
       retry.type = 'button';
       retry.className = 'ghost-btn cloud-oauth-btn';
       retry.disabled = busy || loading;
-      retry.textContent = '重试加载第三方登录';
+      retry.textContent = '重新加载';
       retry.addEventListener('click', onRetry);
       wrap.append(retry);
     }
@@ -213,14 +214,14 @@ function buildBillingSummaryCard(billing, sub, ui, paidBilling = true) {
   const subRows = sub ? buildSubscriptionCardRows(sub, ui, { paidBilling }) : [];
   if (!paidBilling) {
     if (subRows.length > 0) return groupNode(...subRows);
-    return groupNode(hairRow('账户状态', '', valueNode(formatBillingStatusLabel(billing.status))));
+    return groupNode(hairRow('账号状态', '', valueNode(formatBillingStatusLabel(billing.status))));
   }
   const quotaText = billing.quotaLimitCents !== null
     ? formatBillingCents(billing.quotaLimitCents, billing.currency)
     : '不限额';
   return groupNode(
     ...subRows,
-    hairRow('账户状态', '', valueNode(formatBillingStatusLabel(billing.status))),
+    hairRow('账号状态', '', valueNode(formatBillingStatusLabel(billing.status))),
     hairRow('可用余额', '', valueNode(formatBillingCents(billing.balanceCents, billing.currency))),
     hairRow('本期已用', '', valueNode(formatBillingCents(billing.usedThisPeriodCents, billing.currency))),
     hairRow('周期配额上限', '', valueNode(quotaText)),
@@ -258,16 +259,16 @@ function renderEmptyBillingSection(options, ui, loading, error, refreshBtn) {
   const fallbackWrap = document.createElement('div');
   fallbackWrap.className = 'cloud-billing-wrap';
   fallbackWrap.append(
-    descNode(loading ? '正在查询云端账户余额与周期配额…' : (error || '暂未加载到余额与配额信息。'), error ? 'cloud-error' : 'row-desc'),
+    descNode(loading ? '正在查询云端账号余额与周期配额…' : (error || '暂未加载到余额与配额信息，请稍后重试。'), error ? 'cloud-error' : 'row-desc'),
     refreshBtn,
   );
-  options.append(sectionNode('账户余额与周期配额', null, fallbackWrap));
+  options.append(sectionNode('账号余额与周期配额', null, fallbackWrap));
 }
 
 /** @param {string} owner @param {string} [currentUser] */
 function billingOwnerLabel(owner, currentUser) {
   if (!owner) return '服务器未提供归属信息';
-  return owner === currentUser ? '我的账户' : '空间所有者账户';
+  return owner === currentUser ? '我的账号' : '空间所有者账号';
 }
 
 /** @typedef {{ options: HTMLElement, ui: CloudSettingsUi, billing: CloudBillingSummary | null, billingDisabled?: boolean, cloudSandboxPaused?: boolean, paidBilling?: boolean, loading?: boolean, error?: string, busy?: boolean, onRefresh: () => void, activeSpace?: CloudSpaceSummary | null, currentUserId?: string, redeemCode?: string, redeemBusy?: boolean, redeemMessage?: string, redeemError?: string, onRedeemCodeInput?: (code: string) => void, onRedeemSubmit?: () => void, machineSizeBusy?: boolean, machineSizeMessage?: string, machineSizeError?: string, onMachineSizeChange?: (machineSize: string) => void }} CloudBillingSectionParams */
@@ -275,13 +276,13 @@ function billingOwnerLabel(owner, currentUser) {
 /** @param {boolean} paidBilling @param {boolean} loading @returns {string} */
 function billingRefreshButtonLabel(paidBilling, loading) {
   if (loading) return paidBilling ? '正在刷新余额…' : '正在刷新额度…';
-  return paidBilling ? '刷新余额与配额' : '刷新沙箱额度';
+  return paidBilling ? '刷新余额' : '刷新沙箱额度';
 }
 
-/** @param {boolean} paidBilling @param {string | undefined} ownerUserId @param {string | undefined} currentUserId @returns {[string, string]} */
+/** @param {boolean} paidBilling @param {string | undefined} ownerUserId @param {string | undefined} currentUserId @returns {[string, string | Node | null]} */
 function billingSectionTitleDesc(paidBilling, ownerUserId, currentUserId) {
-  if (!paidBilling) return ['云端沙箱公测额度', '测试阶段免费提供（每 30 天重置 600 分钟）'];
-  return ['账户余额与周期配额', `账单归属：${billingOwnerLabel(ownerUserId || '', currentUserId)}`];
+  if (!paidBilling) return ['云端沙箱公测额度', infoTipNode('云端沙箱公测额度', '测试阶段暂不开启收费与兑换码，免费提供 2C/2G 云端沙箱额度（每 30 天重置 600 分钟，源码标明等效 $5/月 规格），用完后将在下个周期自动恢复。')];
+  return ['账号余额与周期配额', `账单归属：${billingOwnerLabel(ownerUserId || '', currentUserId)}`];
 }
 
 /** @param {CloudBillingSectionParams} params @param {CloudBillingSummary} billing @param {CloudSubscriptionSummary | null} sub @param {boolean} paidBilling @param {HTMLButtonElement} refreshBtn @returns {HTMLElement} */
@@ -362,7 +363,7 @@ export function renderBundleMigrationSection({
 
   const exportRow = document.createElement('div');
   exportRow.className = 'cloud-actions';
-  const exportBtn = primaryButton(busy ? '导出处理中…' : '导出当前会话备份', onExport);
+  const exportBtn = primaryButton(busy ? '正在导出…' : '导出备份', onExport);
   exportBtn.disabled = busy || !sessionId || !spaceId;
   exportRow.append(exportBtn);
 
@@ -404,7 +405,7 @@ export function renderBundleMigrationSection({
   textarea.setAttribute('aria-label', '会话备份内容');
   textarea.addEventListener('input', () => onImportTextChange(textarea.value));
 
-  const importBtn = ghostButton(busy ? '导入处理中…' : '导入会话备份到当前空间', onImportSubmit);
+  const importBtn = ghostButton(busy ? '正在导入…' : '导入备份', onImportSubmit);
   importBtn.disabled = busy || !spaceId || !importText.trim();
 
   wrap.append(fileInput, textarea, importBtn);
@@ -413,7 +414,7 @@ export function renderBundleMigrationSection({
 
   options.append(sectionNode(
     '会话备份与迁移',
-    '导出当前会话或导入已有备份',
+    null,
     wrap,
   ));
 }

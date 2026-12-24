@@ -6,6 +6,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
+import ai.deepseek.harness.mobile.wisleLogW
 
 internal fun historyEvent(entry: JsonObject): JsonObject = (entry["event"] as? JsonObject) ?: entry
 internal fun historySeq(entry: JsonObject): Long? = historyEvent(entry)["seq"].number() ?: entry["seqStart"].number()
@@ -43,7 +44,7 @@ internal suspend fun resolveHistoryImagesWithRef(
             val result = try {
                 val value = read(image)
                 val attachment = value["attachment"].objectValue()
-                require(attachment.string("attachmentId") == image.attachmentId && value.string("data").isNotBlank()) { "图片附件响应无效" }
+                require(attachment.string("attachmentId") == image.attachmentId && value.string("data").isNotBlank()) { "图片附件数据无效，请重新上传。" }
                 image.copy(
                     mediaType = attachment.string("mediaType").ifBlank { image.mediaType },
                     data = value.string("data"),
@@ -52,7 +53,7 @@ internal suspend fun resolveHistoryImagesWithRef(
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                image.copy(error = failure.message ?: "无法读取历史图片")
+                image.copy(error = failure.message ?: "无法读取历史图片，请重新打开会话后重试。")
             }
             onResolved(result)
             result
@@ -258,7 +259,11 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                     role = "meta",
                     text = when (item.string("status")) {
                         "completed" -> "上下文已压缩"
-                        "failed" -> "上下文压缩失败：${item.string("error")}"
+                        "failed" -> {
+                            val detail = item.string("error")
+                            if (detail.isNotBlank()) wisleLogW("WisleHistory", "上下文压缩失败：$detail")
+                            "上下文压缩失败，请重试。"
+                        }
                         else -> "正在压缩上下文…"
                     },
                     running = item.string("status") != "completed" && item.string("status") != "failed",
@@ -278,11 +283,14 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                     val rowText = if (whaleUi != null) {
                         whaleUi.title.ifBlank { item.string("title").ifBlank { "交互组件" } }
                     } else {
-                        "交互组件「${item.string("title")}」需要在电脑端打开查看"
+                        "交互卡片「${item.string("title")}」需要在桌面端打开查看"
                     }
                     rows += NativeRow(itemId, "meta", rowText, false, whaleUi = whaleUi, metaKind = "generative_ui")
                 }
-                else -> rows += NativeRow(itemId, "meta", "暂不支持的消息类型：$type", false)
+                else -> {
+                    wisleLogW("WisleHistory", "暂不支持的消息类型：$type")
+                    rows += NativeRow(itemId, "meta", "暂不支持此消息。", false)
+                }
             }
             continue
         }
@@ -431,7 +439,7 @@ internal fun liveApproval(event: JsonObject, rpcId: String): NativeApproval {
         line("", event.string("reason"))
         if (title != tool) line("工具：", tool)
         line("命令：", summary.string("command"))
-        line("目录：", summary.string("path"))
+        line("文件夹：", summary.string("path"))
         line("仓库：", summary.string("logicalRepoKey"))
         line("设备：", event.string("targetDeviceId"))
         event["expiresAtMs"].number()?.let { expiry ->

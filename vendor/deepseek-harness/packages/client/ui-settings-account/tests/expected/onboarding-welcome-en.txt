@@ -1,1 +1,1 @@
-Welcome to WisleWorks in a local folder with tools to read and write files, research, create docs, and write or debug code.Get started
+Welcome to WisleWork in a local folder to edit files, research, create docs, and write or debug code.Get started

@@ -30,7 +30,7 @@ it('reports recorded decisions once on the next request, with each kind guidance
   const decision = await prepare(f)
   if (decision.kind !== 'enter') throw new Error('request was rejected')
   expect(decision.messages).toHaveLength(1)
-  expect(decision.messages[0]!.source).toMatchObject({ kind: 'action-cards', form: 'notice', summary: 'Action card status updated' })
+  expect(decision.messages[0]!.source).toMatchObject({ kind: 'action-cards', form: 'notice', summary: '操作卡片状态已更新' })
   expect(decision.messages[0]!.content).toMatchSnapshot('status notice')
   enter(f.agent, decision)
   expect(await prepare(f)).toEqual({ kind: 'enter', messages: [] })

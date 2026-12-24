@@ -525,7 +525,7 @@ test('Viewer collapses diagnostics by default with inline count and renders grac
     await app.render('{ "type": "unknown", broken', { streaming: false, locale: 'en' });
     const fallback = app.element.querySelector('.whale-viewer-fallback');
     assert.ok(fallback, 'completed failed JSON fence renders restrained fallback card');
-    assert.match(fallback.querySelector('.whale-viewer-fallback-title').textContent, /Unable to render/);
+    assert.match(fallback.querySelector('.whale-viewer-fallback-title').textContent, /Unable to display/);
     assert.match(fallback.querySelector('.whale-viewer-fallback-excerpt').textContent, /"type": "unknown"/);
 
     const details = app.element.querySelector('details.whale-viewer-diagnostics');
@@ -538,7 +538,7 @@ test('Viewer collapses diagnostics by default with inline count and renders grac
     await app.render('{{{ invalid dsl without root', { streaming: false, locale: 'zh' });
     const zhFallback = app.element.querySelector('.whale-viewer-fallback');
     assert.ok(zhFallback, 'completed broken DSL renders fallback card');
-    assert.match(zhFallback.querySelector('.whale-viewer-fallback-title').textContent, /无法完整渲染/);
+    assert.match(zhFallback.querySelector('.whale-viewer-fallback-title').textContent, /无法完整显示/);
     assert.match(zhFallback.querySelector('.whale-viewer-fallback-excerpt').textContent, /invalid dsl/);
     const zhDetails = app.element.querySelector('details.whale-viewer-diagnostics');
     assert.ok(zhDetails);

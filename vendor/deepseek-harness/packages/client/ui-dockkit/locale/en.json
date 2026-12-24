@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-dockkit"
+    "title": "Split & panel layout",
+    "description": "Supports splitting, docking, reordering, and floating sidebar and workspace tabs. Turning this off disables split-pane and docked layouts."
   }
 }

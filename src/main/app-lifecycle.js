@@ -214,7 +214,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
     const win = getMainWindow();
     const isEn = String(loadConfig()?.locale || '').trim().toLowerCase().startsWith('en');
     const result = await dialog.showOpenDialog(/** @type {any} */ (win || undefined), {
-      title: isEn ? 'Open Workspace' : '选择工作区',
+      title: isEn ? 'Choose workspace' : '选择工作区',
       defaultPath: loadConfig().workspace,
       properties: ['openDirectory'],
     });
@@ -465,7 +465,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
               new Promise(/** @type {(resolve: (value: any) => void, reject: (reason?: any) => void) => void} */ ((_, reject) => {
                 shutdownTimer = setTimeout(() => {
                   /** @type {Error & { code?: string }} */
-                  const error = new Error('后台关停未在 30 秒内完成');
+                  const error = new Error('Wisle 服务未能在 30 秒内关闭。');
                   error.code = 'dshd/shutdown-timeout';
                   reject(error);
                 }, 30000);

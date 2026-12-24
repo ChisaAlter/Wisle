@@ -17,7 +17,7 @@ const COMPACT_RESULT_TEXT = new Map([
   ],
   [
     'Compaction could not produce a useful summary. The conversation is unchanged; the attempt is recorded in the session log.',
-    '未能生成有效的压缩摘要，本次未修改会话。',
+    '未能生成有效摘要，会话未修改，请重试。',
   ],
   [
     'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.',
@@ -25,7 +25,7 @@ const COMPACT_RESULT_TEXT = new Map([
   ],
   [
     'Compaction finished, but the session could not be saved.',
-    '上下文已压缩，但会话保存失败。',
+    '上下文已压缩，但会话保存失败。请重试。',
   ],
 ]);
 
@@ -42,11 +42,11 @@ function compactResultText(result) {
   const text = result.text?.trim() ?? '';
   const compacted = /^Compacted (\d+) history items \(~(\d+) tokens\)\.$/u.exec(text);
   if (compacted) {
-    return t('已压缩 {count} 条历史记录（约 {tokens} 个 token）。', { count: compacted[1], tokens: compacted[2] });
+    return t('已压缩 {count} 条历史记录（约 {tokens} 个 Token）。', { count: compacted[1], tokens: compacted[2] });
   }
   if (COMPACT_RESULT_TEXT.has(text)) return t(COMPACT_RESULT_TEXT.get(text));
   if (text) return text;
-  return result.kind === 'success' ? t('上下文压缩完成。') : t('上下文压缩失败。');
+  return result.kind === 'success' ? t('上下文压缩完成。') : t('上下文压缩失败，请稍后重试。');
 }
 
 function compactErrorMessage(error) {
@@ -75,7 +75,7 @@ export async function runCompactCommand(text, harness, state, conversationKey, o
   if (!match) return null;
   if (match[1].trim()) return commandResult(t(COMPACT_USAGE));
   if (typeof state?.sessionFor !== 'function') {
-    return commandResult(t('当前机器人没有可用的会话状态。'));
+    return commandResult(t('当前机器人没有可用会话，请先发送一条消息。'));
   }
   const sessionId = state.sessionFor(conversationKey);
   if (typeof sessionId !== 'string' || !sessionId) {

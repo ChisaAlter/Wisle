@@ -109,7 +109,7 @@ export class ProvisioningBackedController {
       // boundary.  It may include a backend path or secret reference detail.
       this.#lastError = {
         code: 'credential_removal_failed',
-        message: 'Unable to remove the Feishu credentials.',
+        message: '无法移除飞书凭据，请重试。',
       };
     }
     return this.status();
@@ -160,7 +160,7 @@ export class ProvisioningBackedController {
     } catch {
       this.#lastError = {
         code: 'connection_failed',
-        message: 'The bot was created, but its connection could not be started.',
+        message: '机器人已创建，但无法启动连接，请重试。',
       };
       throw new Error('Unable to activate the Feishu connection.');
     }

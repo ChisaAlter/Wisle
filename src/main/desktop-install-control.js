@@ -522,7 +522,7 @@ async function handleDesktopConfirm(req, res, { confirmModelAction, sessionAllow
   }
   const { tool, action, scope, pluginId, request, rememberable, memoryKey } = parsed;
   if (payload?.unattended === true) {
-    const reason = '无人值守回合禁止自动执行需要人工确认的操作';
+    const reason = '无人值守时不能自动执行需要确认的操作';
     auditConfirmOutcome(request, scope, { decision: 'declined_unattended', allowed: false, unattended: true, reason }, pluginId);
     sendJson(res, 200, declinedBody(reason));
     return;

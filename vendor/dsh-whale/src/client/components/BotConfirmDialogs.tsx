@@ -442,7 +442,7 @@ export function DeleteBotConfirmDialog({
     setBlockers(latest);
     if (latest.soulDirty || latest.homeDraft || latest.itemDraftKeys.length > 0) {
       botsStore.pushToast({
-        message: zh ? '请先保存或清空未保存的草稿后再删除队友' : 'Save or clear unsaved drafts before deleting this bot.',
+        message: zh ? '请先保存或清空草稿后再删除队友' : 'Save or clear drafts before deleting this teammate.',
         tone: 'error',
       });
       return;
@@ -485,14 +485,14 @@ export function DeleteBotConfirmDialog({
         <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">
           <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
             <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
-            <span>{zh ? '存在未保存的草稿，已阻止删除' : 'Unsaved drafts detected — delete blocked'}</span>
+            <span>{zh ? '有未保存草稿，无法删除' : 'Can’t delete with unsaved drafts'}</span>
           </div>
           <ul className="dsh-bots-draft-blocker-list">
             {blockers.soulDirty && (
-              <li>{zh ? '人设与指令存在未保存或冲突的修改' : 'Instructions have unsaved or conflicted edits'}</li>
+              <li>{zh ? '人设与指令存在未保存或冲突的修改' : 'Persona and instructions have unsaved or conflicting edits'}</li>
             )}
             {blockers.homeDraft && (
-              <li>{zh ? '主对话输入框存在未发送草稿' : 'Home Chat has an unsaved message draft'}</li>
+              <li>{zh ? '主会话输入框存在未发送草稿' : 'Main session has an unsent message draft'}</li>
             )}
             {blockers.itemDraftKeys.length > 0 && (
               <li>
@@ -512,7 +512,7 @@ export function DeleteBotConfirmDialog({
                   botsStore.openBotSettings(bot.id, { host: 'page', page: 'soul' });
                 }}
               >
-                {zh ? '前往保存人设与指令' : 'Go to Instructions'}
+                {zh ? '去保存人设' : 'Go to persona'}
               </button>
             )}
             {blockers.homeDraft && (
@@ -527,7 +527,7 @@ export function DeleteBotConfirmDialog({
                   scheduleFocusMainChatComposer(bot.id, homeSessionIds);
                 }}
               >
-                {zh ? '打开主对话' : 'Open Home Chat'}
+                {zh ? '打开主会话' : 'Open main session'}
               </button>
             )}
             <button
@@ -540,14 +540,14 @@ export function DeleteBotConfirmDialog({
                 if (remaining.soulDirty || remaining.homeDraft || remaining.itemDraftKeys.length > 0) {
                   botsStore.pushToast({
                     message: zh
-                      ? '未能清空全部草稿，请打开主对话手动清空或等待当前发送完成'
-                      : 'Could not clear all drafts. Open Home Chat to clear them manually or wait for sending to finish.',
+                      ? '草稿未全部清空，请到主会话手动清空或等待发送完成。'
+                      : 'Couldn’t clear all drafts. Clear them in the main session or wait for sending to finish.',
                     tone: 'error',
                   });
                 }
               }}
             >
-              {zh ? '放弃这些本地草稿' : 'Discard local drafts'}
+              {zh ? '放弃本地草稿' : 'Discard local drafts'}
             </button>
           </div>
         </div>
@@ -672,11 +672,11 @@ export function DeleteGroupConfirmDialog({
       open={open}
       danger
       busy={busy}
-      title={locale === 'zh-CN' ? `解散鱼群「${group.name}」？` : `Delete group "${group.name}"?`}
+      title={locale === 'zh-CN' ? `解散群聊「${group.name}」？` : `Delete group chat "${group.name}"?`}
       description={locale === 'zh-CN'
-        ? '仅解散该群聊，成员大肥鱼队友及其各自的记忆与会话均不受影响。'
-        : 'Only this group chat is deleted. Member bots and their own memories stay intact.'}
-      confirmLabel={locale === 'zh-CN' ? '解散鱼群' : 'Delete group'}
+        ? '仅解散群聊，大肥鱼队友及各自的记忆和会话不受影响。'
+        : 'Only this group chat is deleted. Member Whale Bots, their memories, and sessions stay intact.'}
+      confirmLabel={locale === 'zh-CN' ? '解散群聊' : 'Delete group chat'}
       onCancel={onClose}
       onConfirm={() => void handleConfirm()}
     />

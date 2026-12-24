@@ -135,7 +135,7 @@ const FORK_FILE_MARKERS = [
   {
     file: 'packages/client/ui-primitives/src/client/index.ts',
     exports: [
-      'SettingsSelect', 'ReviewDiff', 'ResizeSeparator', 'DEFAULT_PROGRESSIVE_CHUNK_LINES',
+      'SettingsSelect', 'ReviewDiff', 'ResizeSeparator', 'DEFAULT_PROGRESSIVE_CHUNK_LINES', 'InfoTip',
       'SettingsPage', 'SettingsPageHeader', 'SettingsGroup', 'SettingsRow', 'SettingsFieldRow', 'SettingsTextarea', 'SettingsDirtyBar',
     ],
   },

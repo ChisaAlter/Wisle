@@ -134,7 +134,7 @@ export function AgentPresetSection({
       </Button>
     )
   return <SettingsPage className={css.page}>
-    <SettingsPageHeader title={t('nav')} description={t('sectionIntro')} />
+    <SettingsPageHeader title={t('nav')} info={t('sectionIntro')} />
     {state.error !== null && state.error !== dismissedError ? <Toast key={state.error}
       text={state.error} tone="error" holdMs={null} dismissLabel={t('close')}
       onDone={() => { setDismissedError(state.error) }} /> : null}

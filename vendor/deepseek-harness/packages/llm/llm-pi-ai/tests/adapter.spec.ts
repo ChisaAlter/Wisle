@@ -572,7 +572,7 @@ describe('PiAiAdapter provider routing', () => {
     expect(result.finish).toEqual({
       kind: 'error',
       failure: {
-        message: `pi-ai detected context overflow for model "${model.id}"`,
+        message: `模型「${model.id}」超出上下文长度上限，请压缩会话或新建会话。`,
         code: CONTEXT_WINDOW_EXCEEDED_CODE,
       },
     })
@@ -1173,7 +1173,7 @@ describe('provider profile lifecycle', () => {
   })
 
   it.each([
-    ['   ', 'is blank; set PI_CUSTOM_REF_KEY to the raw key (the web Models page writes it) or export it in the launching environment'],
+    ['   ', '为空；请在「设置 → 模型」填写，或在启动环境中设置 PI_CUSTOM_REF_KEY。'],
     ['sk-\u{1F600}supersecret', 'contains characters no HTTP header can carry; set PI_CUSTOM_REF_KEY to the raw key alone (the web Models page writes it)'],
   ])('refuses the unusable key %j behind apiKeyEnv before any request, naming the reference and never the key', async (value, detail) => {
     vi.stubEnv('PI_CUSTOM_REF_KEY', value)

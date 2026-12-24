@@ -1597,7 +1597,7 @@ test('resetTrustAfterTamper surfaces macOS rebrand key mismatch dialog and exits
       assert.equal(prompts[0].defaultId, 0);
       assert.equal(prompts[0].cancelId, 0);
       assert.match(String(prompts[0].message), /Wisle/);
-      assert.match(String(prompts[0].detail), /device-trust\.json\.seal|钥匙串/);
+      assert.match(String(prompts[0].detail), /策略已锁定为「严格保护」/);
       assert.equal(runtime.getState().trustMode.lockedToEnforce, true);
 
       // Approving native dialog resets seal under currentStorage and clears lockedToEnforce

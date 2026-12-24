@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Developer tools",
-    "description": "For troubleshooting: view what DSH recorded for a session in Session log, inspect per-turn and per-step statistics in the Statistics tab, browse the live Slot tree in the Slots tab, and debug the DSH backend in Chrome DevTools.",
+    "description": "Troubleshooting and debugging toolkit:\n• Inspect recorded session events in Session log;\n• Review per-turn and per-step context, latency, cache hits, and tool time in the Statistics tab;\n• Browse the live UI component tree in the Slots tab and debug the backend in Chrome DevTools.\nIf disabled, these diagnostic and statistics tabs are hidden.",
     "detail": "docs/DETAIL.md"
   }
 }

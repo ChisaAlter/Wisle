@@ -511,13 +511,15 @@ class DshViewModelCloudQaRegressionTest {
             vm.sessionAction("session.delete", peerRow)
             delay(50)
             assertTrue("Live-peer session.delete must NOT be sent over wire", deletedSessions.isEmpty())
-            assertTrue(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertFalse(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertTrue(vm.panelError.contains("请前往来源设备删除"))
             assertTrue(vm.chat.banner.contains("请前往来源设备删除"))
 
             vm.workspaceAction("workspace.delete", peerWs)
             delay(50)
             assertTrue("Live-peer workspace.delete must NOT be sent over wire", deletedWorkspaces.isEmpty())
-            assertTrue(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertFalse(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertTrue(vm.panelError.contains("请前往来源设备删除"))
             assertTrue(vm.chat.banner.contains("请前往来源设备删除"))
 
             // Cloud-sandbox items can still be deleted normally

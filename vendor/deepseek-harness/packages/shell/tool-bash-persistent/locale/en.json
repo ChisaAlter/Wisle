@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-bash-persistent"
+    "title": "Persistent Bash tool",
+    "description": "Lets the agent run sequential commands in a persistent Bash session that keeps working directory and environment state. When disabled, persistent Bash sessions are unavailable."
   }
 }

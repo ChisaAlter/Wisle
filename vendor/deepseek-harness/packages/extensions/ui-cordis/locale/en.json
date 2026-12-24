@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-cordis"
+    "title": "Dynamic plugin card",
+    "description": "Displays dynamic plugin cards in sessions and adds the Dynamic plugins panel at the bottom-left to inspect, approve, run, stop, or remove temporary plugins. Turning this off hides these cards and controls."
   }
 }

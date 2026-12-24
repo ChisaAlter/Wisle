@@ -10,10 +10,10 @@ export const zh = {
   'panel.empty': '暂无动态',
   'toggle.show': '显示会话面板',
   'toggle.hide': '隐藏会话面板',
-  'toggle.unavailable': '切至“对话”视图后可用',
+  'toggle.unavailable': '切至「会话」视图后可用',
   'section.environment': '环境',
-  'project.label': '工作目录',
-  'project.actions': '工作目录操作',
+  'project.label': '工作文件夹',
+  'project.actions': '工作文件夹操作',
   'island.separator': '，',
   'island.part': '{title} {count}',
   'activity.badge.total': '共 {count} 项',
@@ -37,14 +37,14 @@ export const zh = {
   'activity.duration.hours': '{hours}小时{minutes}分',
   'activity.duration.days': '{days}天{hours}小时',
   'activity.relative.now': '刚刚',
-  'activity.relative.minutes': '{n}分钟前',
-  'activity.relative.hours': '{n}小时前',
+  'activity.relative.minutes': '{n} 分钟前',
+  'activity.relative.hours': '{n} 小时前',
   'activity.relative.days': '{n}天前',
   'activity.relative.months': '{n}个月前',
   'activity.relative.years': '{n}年前',
   'activity.tokens.thousand': '{value}K',
   'activity.tokens.million': '{value}M',
-  'activity.tokens.total': '{value} tok',
+  'activity.tokens.total': '{value} Token',
 } as const
 
 /** Every key of the `sessionPanel` namespace. */
@@ -57,7 +57,7 @@ export const en: Record<SessionPanelKey, string> = {
   'panel.empty': 'No activity',
   'toggle.show': 'Show session panel',
   'toggle.hide': 'Hide session panel',
-  'toggle.unavailable': 'Available in Chat view',
+  'toggle.unavailable': 'Available in the Session view',
   'section.environment': 'Environment',
   'project.label': 'Working folder',
   'project.actions': 'Working folder actions',
@@ -91,7 +91,7 @@ export const en: Record<SessionPanelKey, string> = {
   'activity.relative.years': '{n}y ago',
   'activity.tokens.thousand': '{value}K',
   'activity.tokens.million': '{value}M',
-  'activity.tokens.total': '{value} tok',
+  'activity.tokens.total': '{value} tokens',
 }
 
 /** Japanese dictionary. */

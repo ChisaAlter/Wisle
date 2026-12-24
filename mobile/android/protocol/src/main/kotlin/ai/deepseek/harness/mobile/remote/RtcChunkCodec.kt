@@ -4,6 +4,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 
+private fun connectionDataError(technical: String): IllegalArgumentException =
+    IllegalArgumentException("连接数据异常，请重新连接。", IllegalStateException(technical))
+
+private fun oversizedMessageError(technical: String): IllegalArgumentException =
+    IllegalArgumentException("消息内容过大，无法发送，请精简后重试。", IllegalStateException(technical))
+
 const val DSHU_HEADER_BYTES: Int = 12
 const val RTCH_HEADER_BYTES: Int = 12
 const val RTC_CHUNK_PAYLOAD_BYTES: Int = 8 * 1024
@@ -46,9 +52,9 @@ object DshuFrameCodec {
             bytes[3] == MAGIC[3]
 
     fun encode(seq: Long, bundle: ByteArray): ByteArray {
-        require(bundle.size >= RelayCrypto.MIN_BUNDLE_BYTES) { "无效的加密帧长度: ${bundle.size}" }
+        if (bundle.size < RelayCrypto.MIN_BUNDLE_BYTES) throw connectionDataError("无效的加密帧长度: ${bundle.size}")
         val bundleSeq = RelayCrypto.extractSeqFromBundle(bundle)
-        require(bundleSeq == seq) { "DSHU 序号与密文包序号不匹配: header=$seq bundle=$bundleSeq" }
+        if (bundleSeq != seq) throw connectionDataError("DSHU 序号与密文包序号不匹配: header=$seq bundle=$bundleSeq")
         val out = ByteArray(DSHU_HEADER_BYTES + bundle.size)
         System.arraycopy(MAGIC, 0, out, 0, 4)
         ByteBuffer.wrap(out, 4, 8).order(ByteOrder.BIG_ENDIAN).putLong(seq)
@@ -57,16 +63,12 @@ object DshuFrameCodec {
     }
 
     fun decode(frame: ByteArray): DshuFrame {
-        require(frame.size >= DSHU_HEADER_BYTES + RelayCrypto.MIN_BUNDLE_BYTES) {
-            "DSHU 帧过短: ${frame.size}"
-        }
-        require(hasMagic(frame)) { "无效的 DSHU 魔数" }
+        if (frame.size < DSHU_HEADER_BYTES + RelayCrypto.MIN_BUNDLE_BYTES) throw connectionDataError("DSHU 帧过短: ${frame.size}")
+        require(hasMagic(frame)) { "连接数据异常，请重新连接" }
         val headerSeq = ByteBuffer.wrap(frame, 4, 8).order(ByteOrder.BIG_ENDIAN).long
         val bundle = frame.copyOfRange(DSHU_HEADER_BYTES, frame.size)
         val bundleSeq = RelayCrypto.extractSeqFromBundle(bundle)
-        require(headerSeq == bundleSeq) {
-            "DSHU 帧头序号与密文包序号不匹配: header=$headerSeq bundle=$bundleSeq"
-        }
+        if (headerSeq != bundleSeq) throw connectionDataError("DSHU 帧头序号与密文包序号不匹配: header=$headerSeq bundle=$bundleSeq")
         return DshuFrame(seq = headerSeq, bundle = bundle)
     }
 }
@@ -92,18 +94,16 @@ object RtcChunkCodec {
             bytes[3] == MAGIC[3]
 
     fun encode(payload: ByteArray, nextMessageId: () -> Int): List<ByteArray> {
-        require(payload.isNotEmpty()) { "RTCH 负载不能为空" }
-        require(payload.size <= RTC_CHUNK_MAX_MESSAGE_BYTES) {
-            "RTCH 消息超过上限: ${payload.size} > $RTC_CHUNK_MAX_MESSAGE_BYTES"
-        }
+        require(payload.isNotEmpty()) { "连接数据异常，请重新连接" }
+        if (payload.size > RTC_CHUNK_MAX_MESSAGE_BYTES) throw oversizedMessageError("RTCH 消息超过上限: ${payload.size} > $RTC_CHUNK_MAX_MESSAGE_BYTES")
         if (payload.size <= RTC_CHUNK_PAYLOAD_BYTES) {
-            require(!hasRtchMagic(payload)) { "未分片负载不可包含 RTCH 魔数前缀" }
+            require(!hasRtchMagic(payload)) { "连接数据异常，请重新连接" }
             return listOf(payload)
         }
         val total = (payload.size + RTC_CHUNK_PAYLOAD_BYTES - 1) / RTC_CHUNK_PAYLOAD_BYTES
-        require(total in 2..RTC_CHUNK_MAX_TOTAL) { "RTCH 分片数非法: $total" }
+        if (total !in 2..RTC_CHUNK_MAX_TOTAL) throw connectionDataError("RTCH 分片数非法: $total")
         val messageId = nextMessageId()
-        require(messageId != 0) { "RTCH messageId 不可为 0" }
+        require(messageId != 0) { "连接数据异常，请重新连接" }
         val chunks = ArrayList<ByteArray>(total)
         for (index in 0 until total) {
             val start = index * RTC_CHUNK_PAYLOAD_BYTES
@@ -155,53 +155,39 @@ class RtcChunkDecoder(
         val now = clock()
         checkExpired(now)
         if (!RtcChunkCodec.hasRtchMagic(frame)) {
-            require(frame.isNotEmpty()) { "收到空 DataChannel 帧" }
-            require(frame.size <= RTC_CHUNK_PAYLOAD_BYTES) {
-                "未分片帧超过 8192B 上限: ${frame.size}"
-            }
+            require(frame.isNotEmpty()) { "连接数据异常，请重新连接" }
+            if (frame.size > RTC_CHUNK_PAYLOAD_BYTES) throw oversizedMessageError("未分片帧超过 8192B 上限: ${frame.size}")
             return frame
         }
-        require(frame.size > RTCH_HEADER_BYTES) { "RTCH 分片帧过短: ${frame.size}" }
+        if (frame.size <= RTCH_HEADER_BYTES) throw connectionDataError("RTCH 分片帧过短: ${frame.size}")
         val header = ByteBuffer.wrap(frame, 4, 8).order(ByteOrder.BIG_ENDIAN)
         val messageId = header.int
         val index = header.short.toInt() and 0xFFFF
         val total = header.short.toInt() and 0xFFFF
-        require(messageId != 0) { "RTCH messageId 非法: 0" }
-        require(total in 2..RTC_CHUNK_MAX_TOTAL) { "RTCH total 非法: $total" }
-        require(index in 0 until total) { "RTCH index 越界: $index / $total" }
+        require(messageId != 0) { "连接数据异常，请重新连接" }
+        if (total !in 2..RTC_CHUNK_MAX_TOTAL) throw connectionDataError("RTCH total 非法: $total")
+        if (index !in 0 until total) throw connectionDataError("RTCH index 越界: $index / $total")
 
         val chunkPayloadLen = frame.size - RTCH_HEADER_BYTES
         if (index < total - 1) {
-            require(chunkPayloadLen == RTC_CHUNK_PAYLOAD_BYTES) {
-                "RTCH 非末片长度必须为 $RTC_CHUNK_PAYLOAD_BYTES，实际: $chunkPayloadLen"
-            }
+            if (chunkPayloadLen != RTC_CHUNK_PAYLOAD_BYTES) throw connectionDataError("RTCH 非末片长度必须为 $RTC_CHUNK_PAYLOAD_BYTES，实际: $chunkPayloadLen")
         } else {
-            require(chunkPayloadLen in 1..RTC_CHUNK_PAYLOAD_BYTES) {
-                "RTCH 末片长度非法: $chunkPayloadLen"
-            }
+            if (chunkPayloadLen !in 1..RTC_CHUNK_PAYLOAD_BYTES) throw connectionDataError("RTCH 末片长度非法: $chunkPayloadLen")
         }
 
         val existing = assemblies[messageId]
         val assembly = if (existing == null) {
-            require(assemblies.size < maxInFlightMessages) {
-                "RTCH 并发重组消息数超过上限: $maxInFlightMessages"
-            }
-            require(index == 0) { "RTCH 首片序号必须为 0，实际: $index" }
+            if (assemblies.size >= maxInFlightMessages) throw connectionDataError("RTCH 并发重组消息数超过上限: $maxInFlightMessages")
+            if (index != 0) throw connectionDataError("RTCH 首片序号必须为 0，实际: $index")
             Assembly(total = total, createdAtMs = now).also { assemblies[messageId] = it }
         } else {
-            require(existing.total == total) {
-                "RTCH total 不一致: expected=${existing.total} actual=$total"
-            }
-            require(index == existing.nextIndex) {
-                "RTCH 分片乱序或重复: expected=${existing.nextIndex} actual=$index"
-            }
+            if (existing.total != total) throw connectionDataError("RTCH total 不一致: expected=${existing.total} actual=$total")
+            if (index != existing.nextIndex) throw connectionDataError("RTCH 分片乱序或重复: expected=${existing.nextIndex} actual=$index")
             existing
         }
 
         val nextTotalBytes = assembly.totalBytes + chunkPayloadLen
-        require(nextTotalBytes <= RTC_CHUNK_MAX_MESSAGE_BYTES) {
-            "RTCH 重组消息超过上限: $nextTotalBytes > $RTC_CHUNK_MAX_MESSAGE_BYTES"
-        }
+        if (nextTotalBytes > RTC_CHUNK_MAX_MESSAGE_BYTES) throw oversizedMessageError("RTCH 重组消息超过上限: $nextTotalBytes > $RTC_CHUNK_MAX_MESSAGE_BYTES")
         assembly.chunks[index] = frame.copyOfRange(RTCH_HEADER_BYTES, frame.size)
         assembly.nextIndex = index + 1
         assembly.totalBytes = nextTotalBytes
@@ -231,7 +217,7 @@ class RtcChunkDecoder(
         for (assembly in assemblies.values) {
             if (now - assembly.createdAtMs > maxAssemblyAgeMs) {
                 assemblies.clear()
-                throw IllegalStateException("RTCH 分片重组超时")
+                throw IllegalStateException("连接数据异常，请重新连接")
             }
         }
     }
@@ -257,7 +243,7 @@ class SequencedCiphertextReorderBuffer(
     fun push(seq: Long, bundle: ByteArray): List<Pair<Long, ByteArray>> {
         val cmp = java.lang.Long.compareUnsigned(seq, nextExpectedSeq)
         if (cmp < 0) {
-            throw IllegalArgumentException("加密消息重放或乱序: seq=$seq expected>=$nextExpectedSeq")
+            throw connectionDataError("加密消息重放或乱序: seq=$seq expected>=$nextExpectedSeq")
         }
         if (cmp == 0) {
             val out = ArrayList<Pair<Long, ByteArray>>()
@@ -275,20 +261,20 @@ class SequencedCiphertextReorderBuffer(
 
         // seq > nextExpectedSeq: buffer until missing seq arrives
         if (buffered.containsKey(seq)) {
-            throw IllegalArgumentException("重复的加密消息序号: seq=$seq")
+            throw connectionDataError("重复的加密消息序号: seq=$seq")
         }
         val now = clock()
         val gapStart = gapStartedAtMs
         if (gapStart == null) {
             gapStartedAtMs = now
         } else if (now - gapStart > gapTimeoutMs) {
-            throw IllegalStateException("加密消息重排缺口超时")
+            throw IllegalStateException("连接数据异常，请重新连接")
         }
         if (buffered.size + 1 > maxFrames) {
-            throw IllegalStateException("加密消息重排缓冲帧数超限: $maxFrames")
+            throw IllegalStateException("连接数据异常，请重新连接。", IllegalStateException("加密消息重排缓冲帧数超限: $maxFrames"))
         }
         if (bufferedBytes + bundle.size > maxBytes) {
-            throw IllegalStateException("加密消息重排缓冲字节数超限: $maxBytes")
+            throw IllegalStateException("连接数据异常，请重新连接。", IllegalStateException("加密消息重排缓冲字节数超限: $maxBytes"))
         }
         buffered[seq] = bundle
         bufferedBytes += bundle.size
@@ -299,7 +285,7 @@ class SequencedCiphertextReorderBuffer(
     fun checkGapTimeout() {
         val gapStart = gapStartedAtMs ?: return
         if (buffered.isNotEmpty() && clock() - gapStart > gapTimeoutMs) {
-            throw IllegalStateException("加密消息重排缺口超时")
+            throw IllegalStateException("连接数据异常，请重新连接")
         }
     }
 
@@ -323,7 +309,7 @@ class SequencedCiphertextReorderBuffer(
     }
 
     private fun advanceExpectedSeq() {
-        check(nextExpectedSeq != -1L) { "接收序号已耗尽" }
+        check(nextExpectedSeq != -1L) { "连接数据异常，请重新连接" }
         nextExpectedSeq += 1L
     }
 }

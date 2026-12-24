@@ -48,7 +48,7 @@
    * @param {string} [fallback]
    * @returns {string}
    */
-  function normalizeError(error, fallback = '未知错误') {
+  function normalizeError(error, fallback = '操作失败，请重试。') {
     if (resilience && typeof resilience.normalizeIpcError === 'function') {
       return resilience.normalizeIpcError(error, fallback);
     }
@@ -121,7 +121,7 @@
         appendFact(facts, '环境状态', snap.supported ? '未检测' : snap.unsupportedReason);
       } else {
         appendFact(facts, '系统版本', `${pre.osVersion}（${pre.productTypeName || '未知版本'}）`);
-        appendFact(facts, '子会话功能', pre.childSessionsEnabled ? '已启用' : '未启用');
+        appendFact(facts, '后台桌面环境', pre.childSessionsEnabled ? '已启用' : '未启用');
         appendFact(facts, '远程桌面服务', pre.termServiceState || '未知');
         appendFact(facts, '当前登录账号', `${pre.samName || '-'} / ${pre.authPackage || '-'}`);
         appendFact(facts, '密码登录要求', pre.passwordLikelyRequired ? '需登录密码' : '支持免密');
@@ -316,7 +316,7 @@
     const meta = el('session-meta');
     if (meta) {
       const parts = [];
-      if (snap.childSessionId !== null) parts.push(`子会话 ${snap.childSessionId}`);
+      if (snap.childSessionId !== null) parts.push(`后台桌面 ${snap.childSessionId}`);
       const modeLabel = WINDOW_MODE_LABELS[/** @type {keyof typeof WINDOW_MODE_LABELS} */ (snap.windowMode)] || snap.windowMode;
       parts.push(`窗口模式：${modeLabel}`);
       if (snap.hostLocked) parts.push('本机已锁屏');
@@ -347,14 +347,14 @@
     try {
       const res = await bridge.sendCommand(payload);
       if (res && (res.ok === false || res.error)) {
-        transientError = normalizeError(res.error, '命令执行失败');
+        transientError = normalizeError(res.error, '操作失败，请重试。');
       } else {
         transientError = '';
       }
       if (res && res.snapshot) render(res.snapshot);
       else renderErrorBanner(latest);
     } catch (error) {
-      transientError = normalizeError(error, '命令执行失败');
+      transientError = normalizeError(error, '操作失败，请重试。');
       renderErrorBanner(latest);
     } finally {
       busy = false;

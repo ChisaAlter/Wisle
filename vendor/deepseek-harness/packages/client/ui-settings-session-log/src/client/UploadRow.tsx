@@ -1,6 +1,6 @@
 /** General settings row and persistent shell notice for API log uploads. */
 import { useCallback } from 'react'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -30,8 +30,7 @@ export function UploadRow({ useUpload, useMutation, setEnabled, t }: PropsRuntim
   const onToggle = useCallback((enabled: boolean) => { void setEnabled(enabled) }, [setEnabled])
   return <div className={css.row}>
     <div>
-      <div className={css.title}>{t('title')}</div>
-      <div className={css.description}>{t('description')}</div>
+      <div className={css.title}>{t('title')}<InfoTip subject={t('title')} content={t('description')} /></div>
     </div>
     <Switch checked={upload.value?.enabled === true} label={t('title')} loading={busy}
       disabled={busy || upload.status !== 'ready' || !upload.writable}

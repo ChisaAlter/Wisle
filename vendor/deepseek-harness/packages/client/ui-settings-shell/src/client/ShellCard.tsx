@@ -2,8 +2,9 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsGroup, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels } from './locales.ts'
 import type { ShellCardFace } from './shell-card-controller.ts'
 
@@ -25,15 +26,15 @@ export function ShellCard(props: ShellCardProps) {
   const onResetTimeoutMs = useCallback((): void => { resetField('timeoutMs') }, [resetField])
   const onEditMaxOutputBytes = useCallback((text: string): void => { edit('maxOutputBytes', text) }, [edit])
   const onResetMaxOutputBytes = useCallback((): void => { resetField('maxOutputBytes') }, [resetField])
-  if (props.view === 'summary') return t('description')
+  if (props.view === 'summary') return <InfoTip subject={t('title')} content={t('description')} />
   const disabled = !state.writable
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsGroup>
-        <SettingsValueField
+        <InfoValueField
           id="plugin-config-shell-timeout"
           label={t('timeoutMs')}
-          hint={t('timeoutMsHint')}
+          info={t('timeoutMsHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}
@@ -43,10 +44,10 @@ export function ShellCard(props: ShellCardProps) {
           onEdit={onEditTimeoutMs}
           onReset={onResetTimeoutMs}
         />
-        <SettingsValueField
+        <InfoValueField
           id="plugin-config-shell-output"
           label={t('maxOutputBytes')}
-          hint={t('maxOutputBytesHint')}
+          info={t('maxOutputBytesHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}

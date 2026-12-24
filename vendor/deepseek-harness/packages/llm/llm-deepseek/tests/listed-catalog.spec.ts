@@ -55,7 +55,7 @@ describe('with a listing', () => {
       imageTargetBytes: DEFAULT_REQUEST_IMAGE_TARGET_BYTES,
     })
     expect(catalog.offered[0]).not.toHaveProperty('systemPromptUpdate')
-    expect(catalog.offered[0]?.description).toContain('agentic coding')
+    expect(catalog.offered[0]?.description).toContain('编码与深度推理')
   })
 
   it('keeps this build\'s values for fields a listing omits', () => {

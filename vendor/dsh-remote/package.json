@@ -1,7 +1,7 @@
 {
   "name": "dsh-remote",
   "version": "0.8.21",
-  "description": "Remote-work assistant for DeepSeek Harness: connect SSH (password/key/agent/keyboard-interactive/proxy jump), pick a remote workspace, operate on it with 20 rw_* tools (incl. rw_edit/rw_stat/rw_mkdir/rw_remove/rw_move/rw_forward), conflict-aware mirror sync, port forwarding, optional side-bar remote file editing, audit log, keychain passwords.",
+  "description": "DeepSeek Harness 远程工作助手：通过 SSH 连接远程工作区，提供镜像同步、端口转发和远程文件编辑。",
   "license": "MIT",
   "author": "flymysql <flyphp@outlook.com>",
   "homepage": "https://github.com/flymysql/dsh-remote",

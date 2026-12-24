@@ -109,7 +109,7 @@ describe('per-turn TOOL_TIMEOUT budget tracker', () => {
 
     const notices = guardNotices(agent)
     expect(notices.some(n => n.summary === 'search timeout × 2' && n.text.includes('Urgent timeout budget warning'))).toBe(true)
-    expect(notices.some(n => n.summary === 'search timeout blocked × 3' && n.text.includes('Timeout circuit breaker tripped'))).toBe(true)
+    expect(notices.some(n => n.summary === 'search 超时已拦截（3 次）' && n.text.includes('Timeout circuit breaker tripped'))).toBe(true)
     // Turn was NOT hard-stopped: agent completed with a normal reply.
     expect(notices.some(n => n.text.includes('Repeat tool guard hard stop'))).toBe(false)
     const lastEvent = agent.session.snapshotEvents().at(-1)
@@ -307,9 +307,9 @@ describe('per-turn TOOL_TIMEOUT budget tracker', () => {
 
     expect(probeCalls).toBe(0)
     const notices = guardNotices(agent)
-    expect(notices.filter(n => n.summary.startsWith('probe timeout'))).toHaveLength(2)
+    expect(notices.filter(n => n.summary === 'probe timeout × 2' || n.summary === 'probe 超时已拦截（3 次）')).toHaveLength(2)
     expect(notices.some(n => n.summary === 'probe timeout × 2')).toBe(true)
-    expect(notices.some(n => n.summary === 'probe timeout blocked × 3')).toBe(true)
+    expect(notices.some(n => n.summary === 'probe 超时已拦截（3 次）')).toBe(true)
     const afterResult = toolResults(agent).find(r => r.data.message.toolCallId === 'after')
     expect(afterResult?.data.error).toEqual({ name: 'RepeatToolTimeoutBlockedError', code: 'REPEAT_TOOL_TIMEOUT_BLOCKED' })
   })

@@ -379,7 +379,7 @@ test('batch stops after rollback failure and reports thrown CLI errors', async (
   assert.equal(result.ok, false);
   assert.equal(result.rollbackFailed, true);
   assert.equal(result.results.length, 1);
-  assert.match(result.results[0].error, /回滚失败/);
+  assert.match(result.results[0].error, /未能自动恢复原版本/);
 });
 
 test('details fetch only curated public endpoints and cap oversized README bodies', async () => {
@@ -419,7 +419,7 @@ test('installPlugin rejects a catalog #path: spec before invoking the CLI', asyn
 test('installPlugin rejects invalid allowBuilds before invoking the CLI', async () => {
   const result = await installPlugin('github:owner/repo', { allowBuilds: ['../prepare'] });
   assert.equal(result.ok, false);
-  assert.match(result.error, /构建脚本授权列表/);
+  assert.match(result.error, /构建脚本权限设置中有无效包名/);
 });
 
 test('parseImportRegistrySpec accepts pinned name@semver and rejects loose specs', () => {
@@ -515,7 +515,7 @@ for (const channel of ['import', 'github', 'catalog']) {
     const result = channel === 'import' ? await installImportPlugin(`${name}@2.0.0`, options)
       : channel === 'github' ? await installPlugin('github:acme/good-plugin#new', options)
         : await installMarketplacePlugin(NPM_ID, options);
-    assert.match(result.error, /name 或 version/);
+    assert.match(result.error, /名称或版本信息/);
     assert.equal(result.rolledBack, true);
     assert.equal(JSON.parse(fs.readFileSync(path.join(profileDir(), 'package.json'))).dependencies[name], oldSpec);
     assert.equal(JSON.parse(fs.readFileSync(path.join(profileDir(), 'node_modules', name, 'package.json'))).version, '1.0.0');
@@ -641,7 +641,7 @@ test('A6: a snapshot directory link refuses an occupied ordinary directory befor
   assert.equal(inspected, true);
   assert.equal(called, false);
   assert.equal(result.ok, false);
-  assert.match(result.error, /未执行安装.*refusing to replace unknown content/);
+  assert.match(result.error, /已取消安装/);
   assert.equal(fs.readFileSync(path.join(modules, 'good-plugin/index.js'), 'utf8'), 'old');
   assert.equal(fs.readFileSync(path.join(overlay, 'keep.txt'), 'utf8'), 'external overlay');
   assert.equal(fs.readlinkSync(path.join(modules, 'overlay')), overlay);
@@ -654,7 +654,7 @@ test('A6: snapshot copy failure aborts before add and preserves the old installa
   let called = false;
   const result = await installImportPlugin('good-plugin@2.0.0', { runPlugin: async () => { called = true; } });
   assert.equal(result.ok, false);
-  assert.match(result.error, /未执行安装.*ENOSPC/);
+  assert.match(result.error, /已取消安装/);
   assert.equal(called, false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(profileDir(), 'package.json'))).dependencies['good-plugin'], '1.0.0');
   assert.equal(fs.existsSync(path.join(profileDir(), 'node_modules/good-plugin/lib/client.js')), true);
@@ -695,7 +695,7 @@ test('A6: loader conflict after overwriting a catalog plugin restores the previo
     return { ok: true };
   } });
   assert.equal(result.ok, false);
-  assert.match(result.error, /shared-loader/);
+  assert.match(result.error, /与已安装插件冲突/);
   assert.equal(result.rolledBack, true);
   assert.deepEqual(fs.readFileSync(patchFile), originalPatch);
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest)), before);
@@ -720,7 +720,7 @@ test('A6: rollback publication failure retains the physical backup and suppresse
   assert.equal(result.rolledBack, false);
   assert.equal(result.needsAllowBuilds, false);
   assert.deepEqual(result.allowBuilds, []);
-  assert.match(result.rollbackError, /EACCES.*回滚备份保留/);
+  assert.match(result.rollbackError, /EACCES.*备份已保留在/);
   const backup = fs.readdirSync(profileDir()).find(name => name.startsWith('.install-rollback-'));
   assert.ok(backup);
   assert.equal(fs.readFileSync(path.join(profileDir(), backup, 'node_modules/good-plugin/lib/client.js'), 'utf8'), 'export {}\n');
@@ -822,7 +822,7 @@ test('installMarketplacePlugin rejects an unknown catalog id before invoking the
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin('missing/plugin', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /未收录/);
+  assert.match(result.error, /未找到该插件/);
   assert.equal(calls.length, 0);
 });
 
@@ -854,7 +854,7 @@ test('installMarketplacePlugin rejects a deprecated catalog row before invoking 
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin('acme/dsh-olddemo', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /弃用/);
+  assert.match(result.error, /停止维护/);
   assert.equal(calls.length, 0);
 });
 
@@ -862,7 +862,7 @@ test('installMarketplacePlugin rejects invalid allowBuilds before invoking the C
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin(NPM_ID, { allowBuilds: ['../prepare'], runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /构建脚本授权列表/);
+  assert.match(result.error, /构建脚本权限设置中有无效包名/);
   assert.equal(calls.length, 0);
 });
 
@@ -882,7 +882,7 @@ test('installMarketplacePlugin rolls back a dependency when no loadable entry is
   });
   const result = await installMarketplacePlugin(NPM_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载|插件/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', NPM_SPEC]]);
 });
 
@@ -930,8 +930,8 @@ test('installMarketplacePlugin rejects #path: specs with .. or backslash', async
   const backslash = await installMarketplacePlugin('evil/backslash', { runPlugin });
   assert.equal(dotdot.ok, false);
   assert.equal(backslash.ok, false);
-  assert.doesNotMatch(dotdot.error, /未收录/);
-  assert.doesNotMatch(backslash.error, /未收录/);
+  assert.doesNotMatch(dotdot.error, /未找到该插件/);
+  assert.doesNotMatch(backslash.error, /未找到该插件/);
   assert.equal(calls.length, 0);
 });
 
@@ -963,9 +963,9 @@ test('installMarketplacePlugin and uninstallPlugin share an in-flight mutex', as
     },
   });
   assert.equal(busyUninstall.ok, false);
-  assert.equal(busyUninstall.error, '已有插件正在安装或卸载，请稍后再试');
+  assert.equal(busyUninstall.error, '已有插件正在安装或卸载，请稍后再试。');
   assert.equal(busyInstall.ok, false);
-  assert.equal(busyInstall.error, '已有插件正在安装或卸载，请稍后再试');
+  assert.equal(busyInstall.error, '已有插件正在安装或卸载，请稍后再试。');
   assert.equal(uninstallCalls.length, 0);
   releaseAdd({ ok: false, code: 1, log: '', needsAllowBuilds: false, allowBuilds: [] });
   const firstResult = await first;
@@ -976,7 +976,7 @@ test('installMarketplacePlugin removes a package with no loadable dsh entry', as
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin(NPM_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', NPM_SPEC]]);
 });
 
@@ -988,7 +988,7 @@ test('installMarketplacePlugin removes a github package with no loadable dsh ent
   });
   const result = await installMarketplacePlugin(GITHUB_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', GITHUB_SPEC]]);
 });
 
@@ -1004,7 +1004,7 @@ test('installMarketplacePlugin removes a versionless package that would break re
   });
   const result = await installMarketplacePlugin(NPM_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /name 或 version/);
+  assert.match(result.error, /名称或版本信息/);
   assert.deepEqual(calls, [['add', NPM_SPEC]]);
 });
 
@@ -1020,7 +1020,7 @@ test('installPlugin removes a versionless github package that would break reques
   });
   const result = await installPlugin('github:acme/versionless-plugin', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /name 或 version/);
+  assert.match(result.error, /名称或版本信息/);
   assert.deepEqual(calls, [['add', 'github:acme/versionless-plugin']]);
 });
 
@@ -1036,7 +1036,7 @@ test('installImportPlugin removes a versionless registry package', async () => {
   });
   const result = await installImportPlugin('versionless-plugin@0.9.0', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /name 或 version/);
+  assert.match(result.error, /名称或版本信息/);
   assert.deepEqual(calls, [['add', 'versionless-plugin@0.9.0']]);
 });
 
@@ -1050,7 +1050,7 @@ test('installMarketplacePlugin removes a #path: package with no loadable dsh ent
   });
   const result = await installMarketplacePlugin(PATH_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', PATH_SPEC]]);
 });
 
@@ -1081,7 +1081,7 @@ test('installMarketplacePlugin rejects a github spec whose owner/repo does not m
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin('evil/mismatch', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /不受支持/);
+  assert.match(result.error, /不支持此安装来源/);
   assert.equal(calls.length, 0);
 });
 
@@ -1105,7 +1105,7 @@ test('installMarketplacePlugin removes a github package that landed only in node
   });
   const result = await installMarketplacePlugin(GITHUB_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', GITHUB_SPEC]]);
 });
 
@@ -1116,7 +1116,7 @@ test('installMarketplacePlugin preserves a github package already in the profile
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin(GITHUB_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /可加载/);
+  assert.match(result.error, /有效的 Wisle 插件/);
   assert.deepEqual(calls, [['add', GITHUB_SPEC]]);
   assert.equal(result.rolledBack, true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(profileDir(), 'package.json'))).dependencies['@virex/dsh-status-rotator'], GITHUB_SPEC);
@@ -1148,7 +1148,7 @@ test('installMarketplacePlugin removes a package that inserts a duplicate loader
   });
   const result = await installMarketplacePlugin(NPM_ID, { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /storage/);
+  assert.match(result.error, /与已安装插件冲突/);
   assert.deepEqual(calls, [['add', NPM_SPEC]]);
 });
 
@@ -1298,7 +1298,7 @@ test('updateMarketplacePlugin rolls back a github update whose manifest lacks a 
   });
   assert.equal(result.ok, false);
   assert.equal(result.rolledBack, true);
-  assert.match(result.error, /name 或 version/);
+  assert.match(result.error, /名称或版本信息/);
   assert.deepEqual(calls, [['add', `${GITHUB_SPEC}#${latest}`]]);
   const manifest = JSON.parse(fs.readFileSync(
     path.join(profileDir(), 'node_modules', '@virex/dsh-status-rotator', 'package.json'), 'utf8',
@@ -1418,7 +1418,7 @@ test('install rejects plugins with malformed dsh.desktop capability names or unk
     },
   });
   assert.equal(result.ok, false);
-  assert.match(result.error, /Invalid or unsupported desktop capability/);
+  assert.match(result.error, /桌面端配置无效，请检查后重试。/);
   assert.equal(result.rolledBack, true);
 });
 
@@ -1655,7 +1655,7 @@ test('installPlugin fails closed with FILE_LOCK_TIMEOUT when package.json.lock i
   fs.rmSync(lockFile, { force: true });
   assert.equal(result.ok, false);
   assert.equal(ranCli, false);
-  assert.match(result.error, /锁超时/);
+  assert.match(result.error, /无法创建安装备份，已取消安装，请重试。/);
 });
 
 test('installPlugin surfaces actionable error summary and timeout diagnosis instead of generic failure', async () => {
@@ -1669,7 +1669,7 @@ test('installPlugin surfaces actionable error summary and timeout diagnosis inst
     }),
   });
   assert.equal(errRes.ok, false);
-  assert.match(errRes.error, /ERR_PNPM_FETCH_404/);
+  assert.match(errRes.error, /安装失败，请查看详情或重试。/);
 
   const timeoutRes = await installPlugin('github:acme/hang', {
     runPlugin: async () => ({

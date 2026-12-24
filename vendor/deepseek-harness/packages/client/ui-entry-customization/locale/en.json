@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Interface customization",
-    "description": "Customize plugin entries in the left sidebar, conversation views, and right sidebar, and quickly create new plugins."
+    "description": "Adds entry pinning, plugin browsing, and quick plugin-creation drafts to the More menus in the left sidebar, session view tabs, and right sidebar. Turning this off hides those More menus."
   }
 }

@@ -49,7 +49,7 @@ function createUpdateFlow({
           title: t('main.update.availableTitle', undefined, currentLocale()),
           body: t('main.update.availableBody', undefined, currentLocale()),
         }
-      : { title: '发现新版本', body: '新版本可用，回到窗口查看更新说明。' }
+      : { title: '发现新版本', body: '回到窗口查看新版本更新说明。' }
   ));
 
   /**
@@ -69,7 +69,7 @@ function createUpdateFlow({
           title: t('main.update.readyTitle', undefined, currentLocale()),
           body: t('main.update.readyBody', undefined, currentLocale()),
         }
-      : { title: '更新已就绪', body: '已下载完成，回到窗口点击安装即可更新。' }
+      : { title: '更新已就绪', body: '下载完成，回到窗口点击安装。' }
   ));
   const updateCenterWindow = new UpdateCenterWindow({
     overlays: shellOverlays,
@@ -176,10 +176,10 @@ function createUpdateFlow({
       cancelId: 1,
       dangerIds: [0],
       locale: loc,
-      title: isEn ? 'Unverified installer' : '安装包无法校验',
+      title: isEn ? 'Unverified installer' : '安装包无法验证',
       message: isEn
-        ? `Version ${ver} does not include a checksum file, so package integrity cannot be verified. Download and install anyway?`
-        : `版本 ${ver} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`,
+        ? `Version ${ver} has no checksum file, so its integrity can’t be verified. Install anyway?`
+        : `版本 ${ver} 缺少验证文件，无法确认安装包安全。仍要安装吗？`,
       noLink: true,
     });
     return result.response === 0;
@@ -316,10 +316,10 @@ function createUpdateFlow({
     const message = result.manualInstall
       ? (isEn ? 'Complete the update in the opened disk image.' : '请在打开的安装映像中完成更新步骤')
       : result.openedPage
-        ? (isEn ? 'No installer is available for this release; opened the release page.' : '此版本没有适用的安装包，已打开发布页面')
+        ? (isEn ? 'No installer is available for this release; opened the release page.' : '此版本没有适用的安装包，已打开发布页面。')
         : result.cancelled
-          ? (isEn ? 'Could not safely stop running tasks before updating.' : '更新前未能安全结束正在运行的工作')
-          : (isEn ? 'Could not install the update.' : '未能安装更新');
+          ? (isEn ? 'Couldn’t stop running tasks before updating. Stop them manually and try again.' : '更新前未能停止运行中的任务，请手动停止后重试。')
+          : (isEn ? 'Couldn’t install the update. Try again later.' : '未能安装更新，请稍后重试。');
     return {
       type: result.manualInstall || result.openedPage ? 'info' : 'error',
       buttons: [isEn ? 'OK' : '确定'],
@@ -344,7 +344,7 @@ function createUpdateFlow({
       cancelId: 1,
       locale: loc,
       title: isEn ? 'Update check failed' : '检查更新失败',
-      message: isEn ? 'Unable to reach the update service. Please try again later.' : '无法连接更新服务，请稍后重试。',
+      message: isEn ? 'Couldn’t reach the update service. Try again later.' : '无法连接更新服务，请稍后重试。',
       detail: String(info.message || '').slice(0, 600),
       noLink: true,
     };

@@ -2135,7 +2135,7 @@ describe("create_agent MCP tool", () => {
 
     await expect(
       registeredTool(server, "archive_worktree").handler({ worktreePath: siblingWorktree }),
-    ).rejects.toThrow("outside the caller workspace scope");
+    ).rejects.toThrow("工作树不在调用方工作区范围内");
     expect(workspaceGitService.getSnapshot).not.toHaveBeenCalled();
   });
   it("accepts custom provider IDs in create_agent input validation", async () => {

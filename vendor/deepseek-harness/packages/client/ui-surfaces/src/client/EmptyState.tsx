@@ -124,7 +124,6 @@ export function EmptyState({
       <div className={css.inner}>
         <div className={css.heading}>
           <h3 className={css.title}>{t('empty.title')}</h3>
-          <p className={css.subtitle}>{t('empty.subtitle')}</p>
         </div>
         <div className={css.grid}>
           {views.map((card) => {

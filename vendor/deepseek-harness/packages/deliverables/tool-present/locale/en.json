@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-present"
+    "title": "File delivery tool",
+    "description": "Lets the agent present completed workspace files as deliverable cards for quick preview and opening. When disabled, deliverable file cards won’t appear."
   }
 }

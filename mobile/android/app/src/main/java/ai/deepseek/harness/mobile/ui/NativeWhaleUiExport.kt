@@ -28,7 +28,7 @@ internal fun openExternalWhaleUiUrl(
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true to null
     } catch (_: Exception) {
-        onNotify?.invoke("未找到可打开链接的应用")
+        onNotify?.invoke("未找到可打开链接的应用，请安装浏览器后重试。")
         false to "No application found to open URL."
     }
 }
@@ -75,7 +75,7 @@ internal suspend fun shareWhaleUiDownload(
         true to null
     } catch (error: Exception) {
         if (error is CancellationException) throw error
-        val msg = error.message ?: "导出文件失败"
+        val msg = error.message ?: "导出文件失败，请重试。"
         onNotify?.invoke(msg)
         false to msg
     }

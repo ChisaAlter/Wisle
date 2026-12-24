@@ -115,7 +115,7 @@ export function BotWorktreeReviewCard({
     try {
       const res = await callBotRpc<TaskDeckWorkDiffResult | null>(RPC_METHODS.TASK_DECK_WORK_DIFF, rpcTarget);
       if (!res || res.ok === false) {
-        throw new Error(zh ? '无法读取工作树改动。' : 'Failed to inspect worktree changes.');
+        throw new Error(zh ? '无法读取工作树改动，请重试。' : 'Couldn’t read worktree changes. Try again.');
       }
       setDiffData(res);
       setStaleDrift(false);
@@ -148,8 +148,8 @@ export function BotWorktreeReviewCard({
     if (isDrift) {
       setStaleDrift(true);
       setError(zh
-        ? `基线或工作树已变化，请先刷新改动后再操作：${message}`
-        : `Target or worktree changed since inspection. Refresh diff before continuing: ${message}`);
+        ? '目标分支或工作树已变化，请先刷新改动。'
+        : 'The target or worktree changed. Refresh the diff first.');
     } else {
       setError(message);
     }
@@ -164,7 +164,7 @@ export function BotWorktreeReviewCard({
       if (!currentDiff) {
         currentDiff = await callBotRpc<TaskDeckWorkDiffResult | null>(RPC_METHODS.TASK_DECK_WORK_DIFF, rpcTarget);
         if (!currentDiff || currentDiff.ok === false) {
-          throw new Error(zh ? '合并前无法校验工作树状态。' : 'Unable to verify worktree snapshot before merging.');
+          throw new Error(zh ? '合并前无法验证工作树状态，请重试。' : 'Couldn’t verify the worktree state before merging. Try again.');
         }
         setDiffData(currentDiff);
       }
@@ -179,10 +179,10 @@ export function BotWorktreeReviewCard({
           : {}),
       });
       if (!res?.ok) {
-        throw new Error(zh ? '合入操作未正常完成。' : 'Merge did not complete cleanly.');
+        throw new Error(zh ? '合入未完成，请重试。' : 'Merge didn’t finish. Try again.');
       }
       setResolvedOutcome('merged');
-      botsStore.pushToast({ message: zh ? '已安全合入工作树改动' : 'Worktree changes merged', tone: 'success' });
+      botsStore.pushToast({ message: zh ? '已合入工作树改动' : 'Worktree changes merged', tone: 'success' });
       onResolved?.('merged');
       void botsStore.refresh();
     } catch (err) {
@@ -203,7 +203,7 @@ export function BotWorktreeReviewCard({
         ...(expectedTree ? { expectedSourceTreeOid: expectedTree } : {}),
       });
       if (!res?.ok) {
-        throw new Error(zh ? '放弃改动未能完成。' : 'Discard did not complete cleanly.');
+        throw new Error(zh ? '无法放弃改动，请重试。' : 'Couldn’t discard the changes. Try again.');
       }
       setResolvedOutcome('discarded');
       botsStore.pushToast({ message: zh ? '已放弃隔离工作树改动' : 'Worktree changes discarded', tone: 'info' });
@@ -222,7 +222,7 @@ export function BotWorktreeReviewCard({
     const branchRef = diffData?.branch ?? diffData?.branchName ?? branchName ?? taskId ?? '';
     const promptText = zh
       ? `请基于工作树改动（${branchRef || '当前子任务'}）继续修改补充：${clean}`
-      : `Please revise the worktree changes (${branchRef || 'current task'}): ${clean}`;
+      : `Revise the worktree changes (${branchRef || 'current task'}): ${clean}`;
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('dsh-bots:prefill-chat-draft', {
         detail: { botId, text: promptText },
@@ -232,7 +232,7 @@ export function BotWorktreeReviewCard({
     setReturnReason('');
     setResolvedOutcome('returned');
     botsStore.pushToast({
-      message: zh ? '已填入退回补充意见，请在对话中发送' : 'Revision note placed in composer',
+      message: zh ? '补充意见已填入输入框，请发送。' : 'Revision note placed in composer. Send it when ready.',
       tone: 'info',
     });
     onResolved?.('returned');
@@ -261,10 +261,10 @@ export function BotWorktreeReviewCard({
         <IconCheck size={14} />
         <span>
           {resolvedOutcome === 'merged'
-            ? (zh ? '改动已安全合入目标分支并清理隔离工作树。' : 'Changes merged cleanly and isolated worktree reclaimed.')
+            ? (zh ? '改动已合入目标分支并清理工作树。' : 'Changes merged into the target branch and worktree cleaned up.')
             : resolvedOutcome === 'discarded'
               ? (zh ? '已放弃隔离工作树改动。' : 'Isolated worktree changes discarded.')
-              : (zh ? '已将修改补充意见填入输入框。' : 'Revision request placed in composer.')}
+              : (zh ? '补充意见已填入输入框。' : 'Revision note placed in composer.')}
         </span>
       </div>
     );
@@ -279,7 +279,7 @@ export function BotWorktreeReviewCard({
       <div className="dsh-td-worktree-head">
         <div className="dsh-td-worktree-meta">
           <strong className="dsh-td-worktree-title">
-            {title || (zh ? '工作树代码改动审阅' : 'Worktree Diff Review')}
+            {title || (zh ? '工作树代码改动审阅' : 'Worktree diff review')}
           </strong>
           {effectiveBranch && (
             <code className="dsh-td-code-chip" title={effectiveBranch}>
@@ -405,7 +405,7 @@ export function BotWorktreeReviewCard({
               disabled={!returnReason.trim()}
               onClick={handleReturnRevision}
             >
-              {zh ? '填入对话补充' : 'Send to composer'}
+              {zh ? '填入输入框' : 'Send to composer'}
             </button>
           </div>
         </div>
@@ -444,10 +444,10 @@ export function BotWorktreeReviewCard({
       <ConfirmDialogShell
         open={confirmAction === 'merge'}
         busy={busy === 'merge'}
-        title={zh ? '确认合入工作树改动？' : 'Merge worktree changes?'}
+        title={zh ? '合入工作树改动？' : 'Merge worktree changes?'}
         description={zh
-          ? `将以安全 CAS 校验把${effectiveBranch ? `分支 ${effectiveBranch}` : '隔离工作树'}的变更合入 ${targetRef}，并在完成后回收临时工作树。`
-          : `Safely merge changes from ${effectiveBranch || 'the isolated worktree'} into ${targetRef} with CAS verification and clean up the worktree.`}
+          ? `将把${effectiveBranch ? `分支 ${effectiveBranch}` : '隔离工作树'}的改动合入 ${targetRef}，完成后清理临时工作树。`
+          : `Merges changes from ${effectiveBranch || 'the isolated worktree'} into ${targetRef}, then cleans up the temporary worktree.`}
         confirmLabel={zh ? '确认合入' : 'Merge changes'}
         onCancel={() => { if (!busy) setConfirmAction(null); }}
         onConfirm={() => {
@@ -462,8 +462,8 @@ export function BotWorktreeReviewCard({
         busy={busy === 'discard'}
         title={zh ? '放弃工作树中的全部改动？' : 'Discard all worktree changes?'}
         description={zh
-          ? '此操作将永久销毁该隔离工作树中的未合入改动且无法撤销。如需继续迭代，请先使用「退回补充」。'
-          : 'This permanently destroys all unmerged changes in the isolated worktree and cannot be undone.'}
+          ? '将永久删除工作树中未合入的改动，无法恢复。如需继续修改，请改用「退回补充」。'
+          : 'Permanently deletes unmerged changes in this worktree. This can’t be undone. To keep iterating, use Request revision instead.'}
         confirmLabel={zh ? '放弃改动' : 'Discard changes'}
         onCancel={() => { if (!busy) setConfirmAction(null); }}
         onConfirm={() => {
@@ -683,7 +683,7 @@ export function BotDelegateToolView({
     || args.description
     || liveSummary?.displayTitle
     || liveSummary?.title
-    || (toolName === 'subagent' ? (zh ? '委派子代理' : 'Subagent task') : (zh ? '委派任务' : 'Delegated task'));
+    || (toolName === 'subagent' ? (zh ? '委派子智能体' : 'Subagent task') : (zh ? '委派子智能体' : 'Subagent task'));
 
   const workspacePath = parsedResult.workspace || args.workspace || liveSummary?.cwd || cwd || null;
   const workspaceLabel = basenameQuick(workspacePath);
@@ -702,11 +702,11 @@ export function BotDelegateToolView({
     : blockIsError && resultText
       ? resultText.slice(0, 140)
       : status === 'running'
-        ? (zh ? '子代理正在执行…' : 'Worker running…')
+        ? (zh ? '子智能体正在执行…' : 'Subagent running…')
         : status === 'review_ready'
           ? (zh ? '工作树改动待审阅' : 'Worktree changes ready for review')
           : status === 'completed'
-            ? (zh ? '已完成 · 点击查看过程与结果' : 'Completed · click to inspect details')
+            ? (zh ? '已完成 · 点击查看详情' : 'Completed · View details')
             : status === 'stopped'
               ? (zh ? '已停止' : 'Stopped')
               : null;

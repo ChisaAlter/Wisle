@@ -227,7 +227,7 @@ describe('ui-permission browser plugin', () => {
     const localized = await b.popup().options(proj, new AbortController().signal)
     expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查'])
     expect(localized.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
-      title: '确认启用完全权限？',
+      title: '启用完全权限？',
       description: accessZh['confirm.description'],
       acknowledgeLabel: '我已知晓风险',
       cancelLabel: '取消',

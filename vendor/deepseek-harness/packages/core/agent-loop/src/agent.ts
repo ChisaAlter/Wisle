@@ -517,7 +517,7 @@ export class ReactLoopAgent implements Agent {
           }
           if (this.inbox.nextTurn.length === 0) phase.wakeRequested = false
           throw LlmError.fromFailure({
-            message: `Turn ${turn} exceeded maxStepsPerTurn (${maxStepsPerTurn})`,
+            message: `第 ${turn} 轮已达步数上限（${maxStepsPerTurn} 步），可发送新消息继续。`,
             code: 'MAX_STEPS_EXCEEDED',
           })
         }
@@ -852,7 +852,7 @@ export class ReactLoopAgent implements Agent {
         if (finish.kind === 'max-tokens') {
           if (!canRecoverMaxTokens) return { kind: 'max-tokens' }
           const recoveryText = sawToolCallInStream
-            ? '输出因 max_tokens 截断导致工具参数未闭合，请缩小每次修改幅度或分步调用'
+            ? '输出因达到长度上限被截断，工具参数不完整。请缩小每次修改幅度或分步调用。'
             : 'Output was truncated due to max_tokens limit. Continue from where you stopped.'
           this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [
             createUserMessage({

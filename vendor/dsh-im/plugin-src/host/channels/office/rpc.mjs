@@ -32,7 +32,7 @@ export function createOfficeRpcHandler(controller) {
     } catch (error) {
       const code = error?.code === 'invalid-device-token' ? 'invalid-device-token'
         : error?.code === 'office-hook-unavailable' ? 'office-hook-unavailable' : 'office-operation-failed';
-      const message = code === 'invalid-device-token' ? 'AI Office Device Token 无效。'
+      const message = code === 'invalid-device-token' ? 'AI Office 设备令牌无效，请检查后重试。'
         : code === 'office-hook-unavailable' ? OFFICE_HOOK_NOT_FOUND
           : error instanceof TypeError ? error.message : 'AI Office 连接操作失败，请稍后重试。';
       return rpcFailure({ code, message });

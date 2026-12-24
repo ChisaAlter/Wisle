@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-checkpoint-policy"
+    "title": "Session auto-save",
+    "description": "Automatically saves session progress before model calls and impactful tool actions to reduce data loss on crashes. When disabled, automatic pre-action saves stop."
   }
 }

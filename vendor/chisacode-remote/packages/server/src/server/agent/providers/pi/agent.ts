@@ -83,12 +83,12 @@ const PI_THINKING_OPTIONS: ReadonlyArray<{
   description: string;
   isDefault?: boolean;
 }> = [
-  { id: "off", label: "Off", description: "No extra reasoning" },
-  { id: "minimal", label: "Minimal", description: "Light reasoning" },
-  { id: "low", label: "Low", description: "Faster reasoning" },
-  { id: "medium", label: "Medium", description: "Balanced reasoning", isDefault: true },
-  { id: "high", label: "High", description: "Deeper reasoning" },
-  { id: "xhigh", label: "XHigh", description: "Maximum reasoning" },
+  { id: "off", label: "关闭", description: "不额外推理" },
+  { id: "minimal", label: "最低", description: "轻度推理" },
+  { id: "low", label: "低", description: "更快推理" },
+  { id: "medium", label: "中", description: "均衡推理", isDefault: true },
+  { id: "high", label: "高", description: "更深推理" },
+  { id: "xhigh", label: "XHigh", description: "最大推理" },
 ] as const;
 
 interface PiRpcAgentClientOptions {
@@ -634,14 +634,14 @@ export class PiRpcAgentClient implements AgentClient {
       return {
         diagnostic: formatProviderDiagnostic("Pi", [
           ...(await buildBinaryDiagnosticRows(launch, availability)),
-          { label: "Configured providers", value: configuredProvidersValue },
+          { label: "已配置的提供商", value: configuredProvidersValue },
           {
-            label: "Auth config (~/.pi/agent/auth.json)",
+            label: "认证配置（~/.pi/agent/auth.json）",
             value: existsSync(authConfigPath) ? "found" : "not found",
           },
-          { label: "Models", value: modelsValue },
-          { label: "ChisaCode MCP tools", value: mcpToolsValue },
-          { label: "Status", value: status },
+          { label: "模型", value: modelsValue },
+          { label: "ChisaCode MCP 工具", value: mcpToolsValue },
+          { label: "状态", value: status },
         ]),
       };
     } catch (error) {

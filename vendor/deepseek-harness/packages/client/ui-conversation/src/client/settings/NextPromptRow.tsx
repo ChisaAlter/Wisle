@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { SettingsSelect, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsSelect, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { NextPromptModelRoute } from '../../submission-settings.ts'
 import css from './BeamRow.module.css'
 
@@ -60,9 +60,7 @@ export function NextPromptRow({
   const [catalogOptions, setCatalogOptions] = useState<readonly NextPromptModelOption[]>([])
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const titleId = useId()
-  const hintId = useId()
   const modelTitleId = useId()
-  const modelHintId = useId()
 
   useEffect(() => {
     if (!enabled || loadNextPromptModels === undefined) return
@@ -111,14 +109,15 @@ export function NextPromptRow({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <div className={css.rowText}>
-          <div className={css.title} id={titleId}>{t('settings.nextPrompt.label')}</div>
-          <div className={css.desc} id={hintId}>{t('settings.nextPrompt.hint')}</div>
+          <div className={css.titleRow}>
+            <div className={css.title} id={titleId}>{t('settings.nextPrompt.label')}</div>
+            <InfoTip content={t('settings.nextPrompt.hint')} subject={t('settings.nextPrompt.label')} />
+          </div>
         </div>
         <Switch
           checked={enabled}
           disabled={!writable}
           aria-labelledby={titleId}
-          aria-describedby={hintId}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
             setNextPrompt(event.target.checked)
           }}
@@ -127,10 +126,12 @@ export function NextPromptRow({
       {enabled && (
         <div className={css.modelRow}>
           <div className={css.rowText}>
-            <div className={css.title} id={modelTitleId} style={{ fontSize: 13 }}>
-              {t('settings.nextPrompt.model.label')}
+            <div className={css.titleRow}>
+              <div className={css.title} id={modelTitleId} style={{ fontSize: 13 }}>
+                {t('settings.nextPrompt.model.label')}
+              </div>
+              <InfoTip content={t('settings.nextPrompt.model.hint')} subject={t('settings.nextPrompt.model.label')} />
             </div>
-            <div className={css.desc} id={modelHintId}>{t('settings.nextPrompt.model.hint')}</div>
           </div>
           <div className={css.modelSelect}>
             <SettingsSelect
@@ -138,7 +139,6 @@ export function NextPromptRow({
               size="sm"
               align="end"
               aria-labelledby={modelTitleId}
-              aria-describedby={modelHintId}
               value={currentValue}
               disabled={!writable}
               options={selectOptions}

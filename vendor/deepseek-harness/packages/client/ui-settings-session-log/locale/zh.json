@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "会话日志上传设置",
-    "description": "设置是否随 DeepSeek 官方模型 API 请求上传会话日志。"
+    "description": "在「设置 → 通用」中提供会话日志上传开关，控制是否随 DeepSeek 官方模型 API 请求上传会话记录。停用后，通用设置中不再显示该开关。"
   }
 }

@@ -15,7 +15,7 @@ import {
 } from './cloud-connect.js?v=20261201-wisle-cloud';
 import { composerOffline, connectionLabel, operationError, setToast } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
-import { descNode, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { descNode, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
 
 export { getCloudConnectionSummary, renderCloudBillingPane, renderCloudSpacesPane };
 
@@ -83,7 +83,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
 
   if (state.transport === 'cloud') {
     const { spaceLabel, balanceText, onlineSharedCount, devices } = getCloudConnectionSummary(state, onRefresh);
-    const sharedHint = onlineSharedCount > 0 ? `${onlineSharedCount} 台在线共享` : '';
+    const sharedHint = onlineSharedCount > 0 ? `${onlineSharedCount} 台设备在线共享` : '';
     const spaceDesc = [spaceLabel || '空间与算力', sharedHint].filter(Boolean).join(' · ');
     const billingDesc = balanceText ? `余额 ${balanceText}` : '余额 · 配额 · 兑换码';
     renderSettingsSharedDevicesSection({
@@ -137,7 +137,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
   danger.className = 'danger-btn';
   danger.textContent = '断开此电脑';
   danger.addEventListener('click', () => onLogout());
-  options.append(sectionNode(null, '仅清除当前设备凭据与草稿，不影响电脑端会话。', danger));
+  options.append(sectionNode(null, '仅清除当前设备凭据与草稿，不影响桌面端会话。', danger));
 }
 
 /**
@@ -181,7 +181,7 @@ export function renderCustomRelayServersSection(onRefresh) {
       setToast('已恢复默认网络服务器，下次连接生效', { tone: 'success' });
       onRefresh?.();
     } catch {
-      operationError('无法清除自定义网络服务器配置');
+      operationError('无法清除自定义网络服务器配置，请重试。');
     }
   });
 
@@ -202,10 +202,6 @@ export function renderCustomRelayServersSection(onRefresh) {
   });
 
   actions.append(resetBtn, saveBtn);
-  wrap.append(
-    textarea,
-    descNode('每行一条，认证格式「地址 | 用户名 | 密码」；留空用默认线路。', 'row-desc'),
-    actions,
-  );
-  options.append(sectionNode('自定义网络中继', '与电脑端配置合并，留空使用默认线路。', groupNode(wrap)));
+  wrap.append(textarea, actions);
+  options.append(sectionNode('自定义网络中继', infoTipNode('自定义网络中继', '每行填写一条直连或中继服务器地址；需要认证时用「地址 | 用户名 | 密码」格式。保存后会与桌面端配置合并，下次连接时生效；留空则使用默认线路。'), groupNode(wrap)));
 }

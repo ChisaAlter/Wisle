@@ -209,7 +209,8 @@ describe('ProviderOAuthControl', () => {
       />,
     )
     expect(screen.getByRole('button', { name: en.oauthSignInChatGpt })).toBeTruthy()
-    expect(screen.getByText(en.oauthChatGptHint)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.oauthChatGptSubscription}` }))
+    expect(screen.getByText(en.oauthChatGptHint.split('\n')[0]!)).toBeTruthy()
 
     rerender(
       <ProviderOAuthControl
@@ -223,7 +224,7 @@ describe('ProviderOAuthControl', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'ChatGPT Plus/Pro (Codex)' })).toBeTruthy()
-    expect(screen.queryByText(en.oauthChatGptHint)).toBeNull()
+    expect(screen.queryByRole('button', { name: `About ${en.oauthChatGptSubscription}` })).toBeNull()
   })
 
   it('auto-opens notice URL once per unique URL, shows code, allows reopen, and cancels cleanly', async () => {

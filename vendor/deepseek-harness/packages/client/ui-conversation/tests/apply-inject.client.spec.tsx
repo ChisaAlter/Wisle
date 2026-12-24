@@ -641,7 +641,7 @@ describe('Conversation inject API', () => {
     const browser = await bench()
     const folder = new File([], 'project')
     expect(browser.composerApi(ROOT).addFiles?.([folder], new Set([folder])))
-      .toBe('只有桌面端支持添加文件夹，浏览器里请添加单个文件')
+      .toBe("网页端不支持添加文件夹，请改选单个文件。")
     expect(browser.inputApi(ROOT).state.getSnapshot().attachmentIds).toEqual([])
     await browser.runtime.dispose()
 

@@ -3,7 +3,7 @@ import { useId, type ChangeEvent } from 'react'
 import type { ObservableSnapshot, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TitlebarKey } from './locales.ts'
 import { NS } from './locales.ts'
 import {
@@ -52,16 +52,17 @@ function PanelToggleRow({
   const useShortcutEntries = useShortcuts ?? useEmptyShortcuts
   const shortcut = useShortcutEntries(entries => entries.find(entry => entry.id === shortcutId))
   const shortcutText = formatShortcutKeys(resolveTitlebarShortcut(shortcut, action).keys)
+  const description = shortcutText === ''
+    ? t(descriptionKey)
+    : t(descriptionWithShortcutKey).replace('{shortcut}', shortcutText)
   const titleId = useId()
 
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t(titleKey)}</div>
-        <div className={css.desc}>
-          {shortcutText === ''
-            ? t(descriptionKey)
-            : t(descriptionWithShortcutKey).replace('{shortcut}', shortcutText)}
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t(titleKey)}</div>
+          <InfoTip content={description} subject={t(titleKey)} />
         </div>
       </div>
       <Switch

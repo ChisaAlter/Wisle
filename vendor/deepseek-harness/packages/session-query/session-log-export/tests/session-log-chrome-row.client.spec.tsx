@@ -28,12 +28,12 @@ function mount(opts: { visible?: boolean; writable?: boolean } = {}) {
 describe('SessionLogChromeRow', () => {
   it('writes the Switch immediately and disables it when the Host is not writable', () => {
     const writable = mount()
-    const toggle = screen.getByRole('switch', { name: 'Session log export' })
+    const toggle = screen.getByRole('switch', { name: 'Titlebar export button' })
     expect(toggle).toHaveProperty('checked', true)
     fireEvent.click(toggle)
     expect(writable.setTitlebarAction).toHaveBeenCalledWith(false)
     cleanup()
     mount({ writable: false })
-    expect(screen.getByRole('switch', { name: 'Session log export' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'Titlebar export button' })).toHaveProperty('disabled', true)
   })
 })

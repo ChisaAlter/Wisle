@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office read-only preview",
-    "description": "Experimental native read-only Office preview. Disabled by default; renders only in Desktop."
+    "description": "Provides an experimental native read-only Office preview in the desktop app (off by default; desktop only). When disabled, standard previews are used instead."
   }
 }

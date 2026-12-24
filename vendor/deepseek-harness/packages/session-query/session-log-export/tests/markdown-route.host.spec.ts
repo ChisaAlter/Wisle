@@ -116,7 +116,7 @@ describe('Session Markdown Fetch route', () => {
     expect(markdown).toContain('# Route title from events')
     expect(markdown).toContain('> Route question')
     expect(markdown).toContain('Route answer')
-    expect(markdown).not.toContain('Session file:')
+    expect(markdown).not.toContain('会话文件：')
     expect(markdown.endsWith('\n')).toBe(true)
 
     const head = await shared.fetch(
@@ -149,7 +149,7 @@ describe('Session Markdown Fetch route', () => {
     )
     expect(response.status).toBe(200)
     const markdown = await response.text()
-    expect(markdown).toContain(`Session file:\n\n\`\`\`text\n${sourcePath}\n\`\`\``)
+    expect(markdown).toContain(`会话文件：\n\n\`\`\`text\n${sourcePath}\n\`\`\``)
     const [requestedId, statOptions] = stat.mock.calls[0]!
     expect(requestedId).toBe(SESSION_ID)
     expect(statOptions?.signal).toBeInstanceOf(AbortSignal)
@@ -167,7 +167,7 @@ describe('Session Markdown Fetch route', () => {
       connection.browserPeer,
     )
     expect(response.status).toBe(200)
-    expect(await response.text()).not.toContain('Session file:')
+    expect(await response.text()).not.toContain('会话文件：')
     await dispose()
   })
 

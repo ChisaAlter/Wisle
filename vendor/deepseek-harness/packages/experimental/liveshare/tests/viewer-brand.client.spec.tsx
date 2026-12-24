@@ -50,7 +50,7 @@ describe('viewer brand row', () => {
     expect(link.textContent).toContain('LiveShare')
     expect(link.textContent).toContain('DSH 0.1.5-rc.2')
     // The Relay's own release stays a detail of the same link instead of widening the row.
-    expect(link.getAttribute('title')).toBe('由 许翰翔 分享 · DSH 0.1.5-rc.2 · relay 20260911-143800-6a72b8')
+    expect(link.getAttribute('title')).toBe('由 许翰翔 分享 · DSH 0.1.5-rc.2 · Relay 20260911-143800-6a72b8')
     expect(link.textContent).not.toContain('20260911-143800-6a72b8')
   })
 
@@ -70,7 +70,7 @@ describe('viewer brand row', () => {
     publish({ ownerSubjectId: 'feishu:tenant:ou_9f2c4d', dshVersion: '0.1.5-rc.2' })
     render(<ViewerBrandName t={t} />)
     const link = screen.getByRole('link', { name: '回到 LiveShare 首页' })
-    expect(link.textContent).toContain('由 主体 …ou_9f2c4d 分享')
+    expect(link.textContent).toContain('由 用户 …ou_9f2c4d 分享')
     // The signed-in viewer's own name is never pasted onto the share's owner.
     expect(link.textContent).not.toContain('未知分享者')
   })

@@ -161,7 +161,7 @@ describe('snapshot mapping', () => {
 
   it.each([-1, '1'])('reports malformed known check id %s instead of publishing a smaller count', async (databaseId) => {
     await expect(single(pullRequestNode(1, {}, [{ ...checkRun('build', 'COMPLETED', 'SUCCESS'), databaseId }])))
-      .rejects.toThrow('unexpected GitHub check fields')
+      .rejects.toThrow('GitHub 返回了无法识别的内容，请稍后重试。')
   })
 
   it.each(['FAILURE', 'PENDING'] as const)('preserves the raw %s rollup when an unknown context cannot be summarized', async (state) => {
@@ -351,16 +351,16 @@ describe('snapshot mapping', () => {
     const query = snapshotQuery([pull(1), pull(2)], MAX_THREADS)
 
     expect([...(await mapSnapshotResponse({ data: { r0: { p0: null, p1: { title: 7 } } } }, query, noMorePages)).values()]).toEqual([
-      { code: 'not-found', message: 'pull request not found' },
-      { code: 'unavailable', message: 'unexpected pull request fields' },
+      { code: 'not-found', message: '未找到拉取请求' },
+      { code: 'unavailable', message: '拉取请求数据异常，请稍后重试。' },
     ])
     expect([...(await mapSnapshotResponse({}, query, noMorePages)).values()]).toEqual([
-      { code: 'unavailable', message: 'unexpected GitHub response' },
-      { code: 'unavailable', message: 'unexpected GitHub response' },
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' },
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' },
     ])
     expect([...(await mapSnapshotResponse('not json', query, noMorePages)).values()]).toEqual([
-      { code: 'unavailable', message: 'unexpected GitHub response' },
-      { code: 'unavailable', message: 'unexpected GitHub response' },
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' },
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' },
     ])
   })
 })
@@ -414,9 +414,9 @@ describe('review thread counting', () => {
 
   it.each([
     ['a failed page', { ok: false, failure: { code: 'unavailable', message: 'Rate limited' } }, 'Rate limited'],
-    ['a page that repeats its cursor', { ok: true, page: threadPage([false], 'page-1') }, 'GitHub review thread pagination did not advance'],
+    ['a page that repeats its cursor', { ok: true, page: threadPage([false], 'page-1') }, 'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['a page without a cursor', { ok: true, page: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } },
-      'GitHub review thread pagination did not advance'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
   ] satisfies [string, ThreadPageResult, string][])('fails the pull request for %s without losing another one', async (_label, page, message) => {
     const query = snapshotQuery([pull(1), pull(2)], MAX_THREADS)
     const body = { data: { r0: { ...repositorySettings(), p0: pullRequestNode(1, { reviewThreads: threadPage(hundred(0), 'page-1') }), p1: pullRequestNode(2) } } }
@@ -435,9 +435,9 @@ describe('check page mapping', () => {
   })
 
   it.each([
-    [{ data: { node: null } }, 'GitHub check page is unavailable'],
+    [{ data: { node: null } }, 'GitHub 数据暂不可用，请稍后重试。'],
     [{ errors: [{ message: 'Rate limited' }] }, 'Rate limited'],
-    [{ data: { node: { contexts: {} } } }, 'unexpected GitHub check page'],
+    [{ data: { node: { contexts: {} } } }, 'GitHub 返回了无法识别的内容，请稍后重试。'],
   ])('rejects unavailable or malformed pages', (body, message) => {
     expect(mapCheckPageResponse(body)).toEqual({ ok: false, failure: { code: 'unavailable', message } })
   })
@@ -450,9 +450,9 @@ describe('review thread page mapping', () => {
   })
 
   it.each([
-    [{ data: { node: null } }, 'GitHub review thread page is unavailable'],
+    [{ data: { node: null } }, 'GitHub 数据暂不可用，请稍后重试。'],
     [{ data: { node: { reviewThreads: threadPage([true]) } }, errors: [{ message: 'Rate limited' }] }, 'Rate limited'],
-    [{ data: { node: { reviewThreads: { nodes: [] } } } }, 'unexpected GitHub review thread page'],
+    [{ data: { node: { reviewThreads: { nodes: [] } } } }, 'GitHub 返回了无法识别的内容，请稍后重试。'],
   ])('rejects unavailable, partial, or malformed pages', (body, message) => {
     expect(mapThreadPageResponse(body)).toEqual({ ok: false, failure: { code: 'unavailable', message } })
   })
@@ -486,7 +486,7 @@ describe('head branch lookup mapping', () => {
 
   it('throws for an invisible repository or a malformed response', () => {
     expect(() => mapHeadResponse({ data: { repository: null } }, demo, 'topic')).toThrow('forge-github: repository octo/demo is not visible')
-    expect(() => mapHeadResponse({ data: {} }, demo, 'topic')).toThrow('forge-github: unexpected GitHub response to the head branch lookup')
+    expect(() => mapHeadResponse({ data: {} }, demo, 'topic')).toThrow('forge-github: GitHub 返回了无法识别的内容，请稍后重试。')
   })
 })
 

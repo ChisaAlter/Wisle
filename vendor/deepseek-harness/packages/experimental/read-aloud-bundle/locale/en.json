@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Read aloud",
-    "description": "Read assistant replies aloud with DeepSeek cloud speech synthesis through a DeepSeek account or API key. Synthesis is billed per character.",
+    "description": "Reads agent replies aloud using DeepSeek cloud speech synthesis (requires a DeepSeek account or API key; billed per character). When disabled, read-aloud is unavailable.",
     "detail": "docs/DETAIL.md"
   }
 }

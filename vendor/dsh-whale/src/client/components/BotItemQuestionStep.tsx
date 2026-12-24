@@ -356,8 +356,8 @@ export function BotItemQuestionStep({
             {total === 1
               ? (zh ? '提交回答' : tr('bots.items.submitAnswer', 'Submit answer'))
               : zh
-                ? `提交全部回答（已答 ${answeredCount}/${total}）`
-                : `${tr('bots.items.submitAnswers', 'Submit answers')} (${answeredCount}/${total})`}
+                ? `提交全部 ${answeredCount}/${total}`
+                : `Submit all (${answeredCount}/${total})`}
           </span>
         </button>
 

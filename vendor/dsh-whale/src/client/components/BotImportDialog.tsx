@@ -307,17 +307,17 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
           {loading ? (
             <div style={{ padding: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 13, lineHeight: '20px' }}>
               <IconSpinner size={15} />
-              <span>{zh ? '正在扫描 Orca、OpenClaw、Hermes 与旧版大肥鱼目录…' : 'Scanning Orca, OpenClaw, Hermes, and legacy Wisle folders…'}</span>
+              <span>{zh ? '正在扫描 Orca、OpenClaw、Hermes 与旧版大肥鱼…' : 'Scanning Orca, OpenClaw, Hermes, and legacy Wisle…'}</span>
             </div>
           ) : sources.length === 0 ? (
             <div style={{ padding: 28, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
               <div style={{ fontSize: 14, lineHeight: '22px', fontWeight: 600 }}>
-                {zh ? '未检测到本地可导入的大肥鱼队友' : 'No local bots found to import'}
+                {zh ? '未找到可导入的大肥鱼队友' : 'No local Whale Bots to import'}
               </div>
               <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', maxWidth: 420 }}>
                 {zh
-                  ? '已扫描 ~/.orca/bots、~/.openclaw、~/.hermes 与旧版大肥鱼配置。你也可以导入队友分享包 JSON。'
-                  : 'Checked ~/.orca/bots, ~/.openclaw, ~/.hermes, and legacy data. You can also import a bot package JSON.'}
+                  ? '已扫描本地大肥鱼及常见工具配置，也可导入 JSON 分享包。'
+                  : 'Scanned local Whale Bot and tool configs. You can also import a JSON package.'}
               </div>
             </div>
           ) : (
@@ -511,10 +511,10 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
               onClick={() => void handleImport()}
             >
               {hasBlockers
-                ? (zh ? '存在阻断项，无法导入' : 'Blocked by scan')
+                ? (zh ? '无法导入' : 'Blocked')
                 : changedAfterReview && !reviewSatisfied
                   ? (zh ? '请重新审阅' : 'Review again')
-                  : (zh ? '导入队友' : 'Import bot')}
+                  : (zh ? '导入队友' : 'Import teammate')}
             </Button>
           </div>
         </div>

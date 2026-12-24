@@ -193,7 +193,7 @@ function providerBlock() {
     providers: list?.items ?? [],
     loading: list?.status === 'loading',
     unsupported: list?.status === 'unsupported',
-    error: list?.status === 'failed' ? '第三方登录方式加载失败' : '',
+    error: list?.status === 'failed' ? '第三方登录方式加载失败，请重试。' : '',
     pendingUrl: form.externalAuthUrl,
     busy: Boolean(lastDockHandlers?.busy) || form.submitting,
     onRetry: () => { void loadAuthProviders(true); },
@@ -308,7 +308,7 @@ async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers)
     });
     setToast('云端空间已更新', { tone: 'success' });
   } catch (error) {
-    form.error = errorMessage(error, '刷新云端空间失败');
+    form.error = errorMessage(error, '无法刷新云端空间，请重试。');
   } finally {
     form.refreshing = false;
     renderCloudDock({ busy: false, onConnect: handlers.onConnect });
@@ -398,7 +398,7 @@ async function probeConfiguredServer({ onConnect }) {
       form.authKind = 'token';
     }
   } catch (error) {
-    form.error = errorMessage(error, '无法连接该 Wisle 服务器');
+    form.error = errorMessage(error, '无法连接该 Wisle 服务器，请检查地址后重试。');
   } finally {
     form.probing = false;
     renderCloudDock({ busy: false, onConnect });
@@ -424,7 +424,7 @@ async function handleExternalAuthClick(provider, handlers) {
       tone: 'info',
     });
   } catch (error) {
-    if (form.providers === list) form.error = errorMessage(error, `启动 ${provider.name} 登录失败`);
+    if (form.providers === list) form.error = errorMessage(error, `启动 ${provider.name} 登录失败，请重试。`);
   } finally {
     if (form.providers === list) renderCloudDock(handlers);
   }
@@ -519,7 +519,7 @@ async function handleCloudLoginSubmit(onConnect) {
     await onConnect?.(sessionPatch.activeSpaceId);
   } catch (error) {
     form.submitting = false;
-    form.error = errorMessage(error, '云端登录失败');
+    form.error = errorMessage(error, '云端登录失败，请检查账号或网络后重试。');
     renderCloudDock({ busy: false, onConnect });
   }
 }
@@ -680,7 +680,7 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
     options.append(sectionNode(
       '云端沙箱状态',
       null,
-      descNode('官方云端沙箱暂已关闭，如需托管云端沙箱请部署并连接自建服务器；账号与跨账号远程互联功能免费开放。', 'cloud-info'),
+      descNode('官方云端沙箱已暂停；账号与跨账号远程连接免费，需要沙箱请连接自建服务器。', 'cloud-info'),
     ));
     return;
   }

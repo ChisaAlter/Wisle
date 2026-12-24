@@ -6,6 +6,7 @@ import * as UiPrimitives from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   formatLocalizedStandingCadence,
   formatLocalizedStandingSummary,
+  formatLocalizedStandingSummaryInfo,
   formatLocalizedStandingTitle,
 } from '../../shared/standing-labels.js';
 import { formatRelativeTime, useBotsLocale, useNow } from '../store/bots-store';
@@ -30,7 +31,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
-import { ModalDialog, Switch } from './Primitives';
+import { InfoTip, ModalDialog, Switch } from './Primitives';
 
 interface NativeModalProps {
   open: boolean;
@@ -220,7 +221,7 @@ export const RunningTaskCardView = memo(function RunningTaskCardView({
                 e.stopPropagation();
                 onJumpApproval(task);
               }}
-              title={zh ? '跳转到对话流审批' : 'Jump to chat to approve'}
+              title={zh ? '跳转到会话审批' : 'Jump to the session to approve'}
             >
               {zh ? '去审批 →' : 'Approve →'}
             </button>
@@ -286,7 +287,7 @@ export const RunningTaskCardView = memo(function RunningTaskCardView({
             </>
           )}
           {task.subagentCount > 0 && (
-            <span className="dsh-td-card-chip" title={zh ? `${task.subagentCount} 个子代理` : `${task.subagentCount} subagents`}>
+            <span className="dsh-td-card-chip" title={zh ? `${task.subagentCount} 个子智能体` : `${task.subagentCount} subagents`}>
               +{task.subagentCount}
             </span>
           )}
@@ -343,6 +344,7 @@ export const StandingTaskCardView = memo(function StandingTaskCardView({
   const displayTitle = formatLocalizedStandingTitle(card, locale);
   const displayCadence = formatLocalizedStandingCadence(card, locale);
   const displaySummary = formatLocalizedStandingSummary(card, locale);
+  const displaySummaryInfo = formatLocalizedStandingSummaryInfo(card, locale);
 
   let footStateNode: ReactNode;
   let footTitle = '';
@@ -355,25 +357,23 @@ export const StandingTaskCardView = memo(function StandingTaskCardView({
       </span>
     );
   } else if (card.status === 'tripped') {
-    footTitle = zh ? '连续失败已暂停保护' : 'Paused after consecutive failures';
+    footTitle = zh ? '连续失败后已暂停' : 'Paused after consecutive failures';
     footStateNode = (
       <span className="dsh-td-standing-state dsh-td-standing-state-danger" title={footTitle}>
         <span aria-hidden="true">✕</span>
-        <span>{zh ? '已熔断' : 'Tripped'}</span>
+        <span>{zh ? '已暂停' : 'Paused'}</span>
       </span>
     );
   } else if (!card.enabled || card.status === 'paused') {
-    footTitle = zh ? '已暂停' : 'Paused';
     footStateNode = (
-      <span className="dsh-td-standing-state dsh-td-standing-state-muted" title={footTitle}>
+      <span className="dsh-td-standing-state dsh-td-standing-state-muted">
         <span aria-hidden="true">⊘</span>
         <span>{zh ? '已暂停' : 'Paused'}</span>
       </span>
     );
   } else if (!card.lastRun) {
-    footTitle = zh ? '尚未运行' : 'Never run yet';
     footStateNode = (
-      <span className="dsh-td-standing-state dsh-td-standing-state-never" title={footTitle}>
+      <span className="dsh-td-standing-state dsh-td-standing-state-never">
         <span aria-hidden="true">○</span>
         <span>{zh ? '尚未运行' : 'Never run'}</span>
       </span>
@@ -441,7 +441,7 @@ export const StandingTaskCardView = memo(function StandingTaskCardView({
         </div>
       </div>
 
-      <h4 className="dsh-td-card-heading">
+      <h4 className="dsh-td-card-heading" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <button
           type="button"
           className="dsh-td-card-trigger"
@@ -450,9 +450,12 @@ export const StandingTaskCardView = memo(function StandingTaskCardView({
         >
           <span className="dsh-td-card-title">{displayTitle}</span>
         </button>
+        {displaySummaryInfo ? (
+          <InfoTip subject={displayTitle} content={displaySummaryInfo} />
+        ) : null}
       </h4>
 
-      {displaySummary ? (
+      {displaySummary && !displaySummaryInfo ? (
         <p className="dsh-td-card-summary" title={displaySummary}>
           {displaySummary}
         </p>
@@ -633,11 +636,11 @@ export function NewStandingTaskCard({
     const cleanCron = cron.trim();
 
     if (!cleanTitle) {
-      setError(zh ? '请填写常驻任务名称。' : 'Please enter a task title.');
+      setError(zh ? '请输入常驻任务名称。' : 'Enter a task title.');
       return;
     }
     if (!cleanPrompt) {
-      setError(zh ? '请填写任务指令（Prompt）。' : 'Please enter task instructions (prompt).');
+      setError(zh ? '请输入任务指令。' : 'Enter task instructions.');
       return;
     }
     if (cadencePreset === 'custom-cron' && cleanCron.split(/\s+/u).length < 5) {
@@ -664,7 +667,7 @@ export function NewStandingTaskCard({
     }
   };
 
-  const modalTitle = zh ? '新建常驻任务' : 'New Standing Task';
+  const modalTitle = zh ? '新建常驻任务' : 'New standing task';
   const NativeModal = resolveNativeModal();
 
   const modalContent = (
@@ -754,8 +757,8 @@ export function NewStandingTaskCard({
             maxLength={8000}
             value={prompt}
             placeholder={zh
-              ? '描述队友每次定时触发时应检查或汇总的内容（无人值守模式自动只读保护）…'
-              : 'Describe what this teammate should inspect or summarize on each run (unattended runs stay read-only)…'}
+              ? '填写每次定时运行要检查或汇总的内容（定时运行默认只读）…'
+              : 'Describe what to inspect or summarize on each run (scheduled runs are read-only)…'}
             disabled={submitting}
             onChange={(e) => {
               setPrompt(e.target.value);

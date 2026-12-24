@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-projection-cache"
+    "title": "Session state cache",
+    "description": "Caches session titles and status summaries to speed up loading the session list. When disabled, loading session lists may be slower."
   }
 }

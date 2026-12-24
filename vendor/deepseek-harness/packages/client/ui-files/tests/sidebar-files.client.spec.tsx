@@ -95,7 +95,7 @@ describe('native Files adapters', () => {
     editor.focus()
     editor.setSelectionRange(0, 8)
     fireEvent.select(editor)
-    const add = screen.getByRole('button', { name: 'Add to chat' })
+    const add = screen.getByRole('button', { name: "Add to session" })
     fireEvent.mouseDown(add)
     fireEvent.click(add)
     expect(injected.appendComposerText).toHaveBeenCalledExactlyOnceWith(SID, 'L1 to L2 `src/a.ts`\n\n```text\none\ntwo\n```')

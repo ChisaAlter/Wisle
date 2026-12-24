@@ -321,7 +321,7 @@ app.whenReady().then(async () => {
     await js("document.getElementById('btn-import').click()");
     await waitFor("document.getElementById('btn-import-cancel').checkVisibility()");
     await js("document.getElementById('btn-import-cancel').click()");
-    await waitFor("document.getElementById('import-result').textContent.startsWith('取消被拒绝')");
+    await waitFor("document.getElementById('import-result').textContent.startsWith('无法取消导入')");
     result.importRefused = await js("({feedback:document.getElementById('import-result').textContent,toastCount:document.querySelectorAll('.shell-feedback-toast').length,retryable:!document.getElementById('btn-import-cancel').disabled,buttonBusy:document.getElementById('btn-import').getAttribute('aria-busy')})");
     await clearNotices();
     await js("document.getElementById('import-progress-card').querySelector('.shell-feedback-close').click()");
@@ -329,7 +329,7 @@ app.whenReady().then(async () => {
     await waitFor("!!document.querySelector('.shell-feedback-toast')");
     result.importTerminal = await js("(() => {const card=document.getElementById('import-progress-card'),summary=card.parentElement.querySelector('.shell-feedback-task-summary');return {summaryVisible:summary.checkVisibility(),busy:summary.getAttribute('aria-busy'),failure:document.querySelector('.shell-feedback-text').textContent,cancelHidden:document.getElementById('btn-import-cancel').hidden}})()");
     await js("document.getElementById('import-progress-card').parentElement.querySelector('.shell-feedback-task-summary').click()");
-    result.importTerminal.restored = await js("document.getElementById('import-result').checkVisibility() && document.getElementById('import-result').textContent.includes('未完成的数据导入任务')");
+    result.importTerminal.restored = await js("document.getElementById('import-result').checkVisibility() && document.getElementById('import-result').textContent.includes('未完成的导入任务')");
     result.importCalls = importCalls;
     result.importCancelCalls = importCancelCalls;
     // A restart that fails after a plugin change is reported on the home page, and the
@@ -373,7 +373,7 @@ app.whenReady().then(async () => {
       ...Array.from({ length: 40 }, (_, i) => `    at frame${i} (file:///C:/fixture/stack-${i}.js:${i + 10}:5)`),
     ].join('\n');
     boot.webContents.send('shell:state', { state: 'error', error: rawStack, failure: { phase: 'startup', message: rawStack } });
-    await bootWait("document.getElementById('failure').textContent.includes('public-url-D_dMK-yI.js') && !document.getElementById('failure-toggle').hidden");
+    await bootWait("document.getElementById('failure').textContent.includes('组件文件缺失') && !document.getElementById('failure-toggle').hidden");
     result.boot.longFailure = await bootGeometry();
     result.boot.floatingFailure = await bootJs("!!document.getElementById('failure').closest('.shell-feedback-stack')");
     result.boot.hasFailureCard = await bootJs("!!document.getElementById('failure-card')");
@@ -458,7 +458,7 @@ app.whenReady().then(async () => {
       Object.assign(result.boot.saveCancelled, { after: await buttonState('save-log'), noticeHidden: await bootJs("document.getElementById('ticker-notice').hidden"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
       result.boot.saveFailed = await startAction('save-log', () => saveBootCalls);
       saveBootReject(new Error('fixture save disconnected'));
-      await bootWait("document.getElementById('failure')?.textContent.includes('fixture save disconnected')");
+      await bootWait("document.getElementById('failure')?.textContent.includes('无法保存日志')");
       Object.assign(result.boot.saveFailed, { after: await buttonState('save-log'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), dismissVisible: await bootJs("!document.getElementById('failure-dismiss').hidden"), afterGeometry: await bootGeometry() });
       await capture('boot-feedback-failed', boot);
       await dismissActionError();
@@ -469,7 +469,7 @@ app.whenReady().then(async () => {
       boot.webContents.send('shell:state', { ...scheduled, failure: { phase: 'startup', message: 'fixture scheduled stream update' } });
       await bootWait("document.getElementById('failure').textContent === 'fixture scheduled stream update' && document.getElementById('cancel-restart').disabled");
       cancelBootReject(new Error('fixture cancellation disconnected'));
-      await bootWait("document.getElementById('failure')?.textContent.includes('fixture cancellation disconnected')");
+      await bootWait("document.getElementById('failure')?.textContent.includes('取消失败')");
       Object.assign(result.boot.cancelFailed, { after: await buttonState('cancel-restart'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
       await dismissActionError();
       result.boot.cancelSucceeded = await startAction('cancel-restart', () => cancelBootCalls);
@@ -479,7 +479,7 @@ app.whenReady().then(async () => {
       await bootWait("document.getElementById('open-launcher').checkVisibility()");
       result.boot.openFailed = await startAction('open-launcher', () => openBootCalls);
       openBootResolve({ ok: false, error: 'fixture launcher unavailable' });
-      await bootWait("document.getElementById('failure')?.textContent.includes('fixture launcher unavailable')");
+      await bootWait("document.getElementById('failure')?.textContent.includes('无法打开启动器')");
       Object.assign(result.boot.openFailed, { after: await buttonState('open-launcher'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
       await dismissActionError();
       result.boot.openSucceeded = await startAction('open-launcher', () => openBootCalls);

@@ -917,7 +917,7 @@ export class CheckoutGitHandler implements DisposableHandler {
           truncated: false,
           error: {
             kind: "unknown",
-            message: "Pull request timeline request has invalid PR identity",
+            message: "Pull request 时间线请求中的 PR 标识无效",
           },
           requestId,
           githubFeaturesEnabled: true,
@@ -934,7 +934,7 @@ export class CheckoutGitHandler implements DisposableHandler {
           prNumber,
           items: [],
           truncated: false,
-          error: { kind: "unknown", message: "GitHub CLI is unavailable or not authenticated" },
+          error: { kind: "unknown", message: "GitHub CLI 不可用或未登录，请安装并运行 gh auth login。" },
           requestId,
           githubFeaturesEnabled: false,
         },

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "macOS computer use provider",
-    "description": "Provide native macOS applications and windows for the shared computer use service."
+    "title": "macOS computer use",
+    "description": "Enables computer use to read and control local app windows on macOS (requires Accessibility and Screen Recording permissions). When disabled, computer use is unavailable on macOS."
   }
 }

@@ -384,7 +384,7 @@ test("emits an assistant system notice when Claude changes session id mid-turn",
   expect(session.id).toBe("claude-provider-switched-session");
   expect(assistantMessages).toContain("Claude kept working.");
   expect(assistantMessages).toContain(
-    "Claude switched to a new session: claude-original-session -> claude-provider-switched-session",
+    "Claude 已切换到新会话：claude-original-session -> claude-provider-switched-session",
   );
 
   await session.close();

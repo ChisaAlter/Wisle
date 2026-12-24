@@ -416,7 +416,7 @@ export function createSessionHandoverOps(deps) {
       + itemRes.movedMailEvents;
 
     let noticeWritten = false;
-    const noticeText = String(options?.noticeText ?? '').trim() || '进行中的执行者与等待跟进的任务已移交至主对话。';
+    const noticeText = String(options?.noticeText ?? '').trim() || '进行中的任务和待跟进任务已移交至主会话。';
     if (totalMoved > 0 || options?.alwaysNotify === true) {
       await writeAndDeliverHandoverNotice({
         targetSid, fromSid, noticeText, reason: options?.reason ?? 'handover', workRes, itemRes, now,
@@ -658,7 +658,7 @@ export function createResetHomeChatHelper(deps) {
     botsStore.closeChat(requestedSideId, now);
     /** @type {any} */
     const restarted = await startSideChat(bot.id, {
-      title: sideChat.title || `${bot.name} · 支线对话`,
+      title: sideChat.title || `${bot.name} · 支线会话`,
       kind: sideChat.kind === 'worker' ? 'side' : sideChat.kind,
       origin: sideChat.origin === 'home' ? 'side' : sideChat.origin,
     });
@@ -698,7 +698,7 @@ export function createResetHomeChatHelper(deps) {
     const nextSessionId = ensured.sessionId || requestedSessionId;
     botsStore.upsertChat({
       sessionId: nextSessionId, botId: bot.id, kind: 'home', origin: 'home',
-      title: 'Home Chat', createdAt: now, updatedAt: now,
+      title: '主会话', createdAt: now, updatedAt: now,
     }, now);
     let handover = null;
     if (previousSessionId && previousSessionId !== nextSessionId) {

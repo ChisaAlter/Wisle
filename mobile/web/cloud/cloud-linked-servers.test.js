@@ -526,7 +526,7 @@ test('DOM rendering, one-time snippet dismiss, and one-click OIDC switch', async
       .filter(Boolean)
       .join(' ');
     assert.doesNotMatch(linkedCopy, /OIDC|Category 2A/i);
-    const dismissBtn = findNodes(options, (n) => n.tagName === 'BUTTON' && n.textContent === '我已复制，关闭')[0];
+    const dismissBtn = findNodes(options, (n) => n.tagName === 'BUTTON' && n.textContent === '已复制，关闭')[0];
     dismissBtn.click();
     assert.equal(state.secretResult, null);
 

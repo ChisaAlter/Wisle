@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react'
 import clsx from 'clsx'
-import {
+import { InfoTip,
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
   IconUploadOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -135,8 +135,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.rowTitle}>{t('settings.title')}</div>
-        <div className={css.rowDescription}>{t('settings.description')}</div>
+        <div className={css.rowTitle}>{t('settings.title')}<InfoTip subject={t('settings.title')} content={t('settings.description')} /></div>
       </div>
       <button type="button" className={css.rowAction} onClick={openDialog}>{t('settings.action')}</button>
       {dialog !== null && <ImportDialog {...props} maxSessions={dialog.maxSessions} onClose={closeDialog} />}
@@ -289,11 +288,10 @@ function ImportDialog({
         setState({ phase: 'editing' })
         reportError(failureText(outcome, t))
       }
-    }, (error: unknown) => {
+    }, () => {
       if (controller.signal.aborted) return
-      const message = error instanceof Error ? error.message : String(error)
       setState({ phase: 'editing' })
-      reportError(t('error.unknown', { message }))
+      reportError(t('error.unknown'))
     })
   }, [importAccount, importArchive, reportError, t, titleOf])
   const accountName = profile?.name ?? t('dialog.accountFallback')
@@ -657,8 +655,8 @@ function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>,
     case 'export-timeout': return t('error.export-timeout')
     case 'download-failed': return t('error.download-failed')
     case 'staging-failed': return t('error.staging-failed')
-    case 'upload-failed': return t('error.upload-failed', { message: outcome.message })
-    case 'request-failed': return t('error.request-failed', { message: outcome.message })
-    case 'unknown': return t('error.unknown', { message: outcome.message })
+    case 'upload-failed': return t('error.upload-failed')
+    case 'request-failed': return t('error.request-failed')
+    case 'unknown': return t('error.unknown')
   }
 }

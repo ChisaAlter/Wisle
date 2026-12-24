@@ -170,7 +170,7 @@ test('prepareDshCloudForStart appends overlayFile to patchFiles on full and skip
     },
   };
   await prepareDshCloudForStart(controller, { disabledPlugins: ['other'] }, true, () => {}, patchFiles);
-  assert.equal(calls[0], '云端工作台（dsh-cloud）');
+  assert.equal(calls[0], '云端工作台');
   assert.deepEqual(calls[1], { skipUserPlugins: true, disabledPlugins: ['other'] });
   assert.deepEqual(patchFiles, ['C:\\tmp\\desktop-dsh-cloud.patch.yml']);
   assert.deepEqual(withoutDshCloudAliases(['a', 'dsh-cloud', 'b']), ['a', 'b']);

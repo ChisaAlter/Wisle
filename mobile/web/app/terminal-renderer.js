@@ -158,10 +158,10 @@ function buildKillConfirmBar(model) {
   const current = findActiveTerminal(pane);
   const name = current?.title || current?.name || pane.activeId;
   return h('div', { class: 'term-confirm-bar', role: 'alert' },
-    h('span', { class: 'term-confirm-text' }, `确认关闭终端「${name}」并终止其进程？`),
+    h('span', { class: 'term-confirm-text' }, `关闭终端「${name}」并停止进程？`),
     h('div', { class: 'term-confirm-actions' },
       listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', () => onCancelKill()),
-      listen(h('button', { type: 'button', class: 'term-inline-danger' }, '确认关闭'), 'click', () => onConfirmKill(pane.activeId)),
+      listen(h('button', { type: 'button', class: 'term-inline-danger' }, '关闭'), 'click', () => onConfirmKill(pane.activeId)),
     ),
   );
 }
@@ -174,7 +174,7 @@ function resolveTerminalPlaceholderText(pane, cwd) {
   if (!cwd) return '先打开一个包含工作目录的会话，即可启动远程终端。';
   if (pane.loading && !pane.terminals.length) return '正在连接工作区终端…';
   if (!pane.activeId && (pane.error || pane.registration)) return '';
-  if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」打开交互式终端。`;
+  if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」启动终端。`;
   const activeBuffer = pane.buffers.get(pane.activeId);
   return activeBuffer ? activeBuffer.getText() : '';
 }
@@ -324,7 +324,7 @@ export function renderTerminalView(container, model) {
   if (registration) {
     root.append(h('div', { class: 'term-inline-bar term-register', role: 'group', 'aria-label': '授权工作区' },
       h('strong', {}, '授权工作区并新建终端？'),
-      h('span', {}, '远程终端尚未授权此目录。授权后，已配对设备可在此目录启动终端并执行命令。'),
+      h('span', {}, '授权后，已配对设备可在此文件夹启动终端并执行命令。'),
       h('code', {}, registration.cwd),
       h('div', { class: 'term-confirm-actions' },
         listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', model.onCancelRegistration),

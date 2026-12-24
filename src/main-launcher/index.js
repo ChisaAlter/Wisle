@@ -202,8 +202,8 @@ function bindLauncherClose(win) {
               ? 'Click the menu bar icon to reopen the launcher, or quit from its menu.'
               : 'Click the system tray icon to reopen the launcher, or right-click to quit.')
             : (isMac
-              ? '点击菜单栏图标可重新打开启动器；在菜单栏图标菜单中可完全退出。'
-              : '点击系统托盘图标可重新打开启动器；右键托盘图标可完全退出。'),
+              ? '点击菜单栏图标可重新打开，在其菜单中可完全退出。'
+              : '点击托盘图标可重新打开启动器，右键可完全退出。'),
         }).show();
         saveConfig({ trayHintShown: true });
       }
@@ -217,10 +217,10 @@ function bindLauncherClose(win) {
 async function confirmUnverified(info) {
   const isEn = isEnLocale();
   const ver = info?.tag || info?.latest || '';
-  const title = isEn ? 'Unverified installer' : '安装包无法校验';
+  const title = isEn ? 'Unverified installer' : '安装包无法验证';
   const message = isEn
-    ? `Release ${ver} has no checksum file, so the installer cannot be verified. Download and install anyway?`
-    : `版本 ${ver} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`;
+    ? `Release ${ver} has no checksum file, so integrity can’t be verified and installing carries security risks.`
+    : `版本 ${ver} 缺少验证文件，无法验证完整性，安装存在风险。`;
   const confirmText = isEn ? 'Install anyway' : '仍要安装';
   const cancelText = isEn ? 'Cancel' : '取消';
   const bridged = await launcherConfirm.ask({
@@ -251,7 +251,7 @@ async function confirmUpdateAsk(check) {
   const notes = plainReleaseNotes(check?.notes);
   const ver = check.latest || check.version || '';
   const title = isEn ? 'Update available' : '发现新版本';
-  const question = isEn ? `Update to ${ver}?` : `是否更新到 ${ver}？`;
+  const question = isEn ? `Update to ${ver}?` : `更新到 ${ver}？`;
   const body = question
     + (isEn
       ? '\nThe launcher will download the full installer. Incremental updates are available inside the installed desktop app.'
@@ -295,7 +295,7 @@ async function gateInstallUpdate(onProgress, check) {
       ok: false,
       status: 'error',
       error: blocked.error,
-      message: '存在未恢复的数据导入任务，已阻止安装',
+      message: '存在尚未恢复的数据导入任务，已阻止安装。请先完成数据导入恢复。',
       pendingTxns: blocked.pendingTxns,
     };
   }
@@ -305,7 +305,7 @@ async function gateInstallUpdate(onProgress, check) {
       ok: false,
       error: 'operation-in-progress',
       status: 'error',
-      message: '已有其他任务进行中',
+      message: '已有其他任务正在进行，请等待完成后再试。',
     };
   }
   try {

@@ -11,7 +11,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Simplified Chinese dictionary and key source. */
 export const zh = {
   editor: '代码',
-  loading: '文档渲染中...',
+  loading: '正在打开…',
   copy: '复制',
   copied: '已复制',
   copyFailed: '复制失败，请重试',
@@ -19,24 +19,25 @@ export const zh = {
   find: '查找',
   next: '下一处',
   previous: '上一处',
-  all: '选择全部匹配项',
+  all: '全选匹配项',
   matchCase: '区分大小写',
   regexp: '正则表达式',
   wholeWord: '整词匹配',
   close: '关闭查找',
   currentMatch: '当前匹配项',
-  onLine: '行号',
+  onLine: '所在行',
   partial: '搜索仅包含已加载内容',
   highlightFailed: '语法高亮加载失败',
   selectionLimited: '仅选中了前 {count} 个匹配项。',
-  'settings.title': '启用新版文件预览',
+  'settings.title': '新版代码预览',
   'settings.error': '无法保存此设置，请重试。',
+  'settings.description': '开启后，侧栏预览代码文件时改用新版只读视图，支持文件内查找（大小写、整词、正则）、语法高亮和全文复制。\n仅影响代码预览，不影响纯文本、PDF、Office、表格、图片或 HTML 预览；关闭后恢复默认代码预览。',
 }
 
 /** English dictionary with the same keys. */
 export const en = {
   editor: 'Code',
-  loading: 'Rendering document...',
+  loading: 'Opening…',
   copy: 'Copy',
   copied: 'Copied',
   copyFailed: 'Copy failed. Try again.',
@@ -54,8 +55,9 @@ export const en = {
   partial: 'Search includes loaded content only',
   highlightFailed: 'Syntax highlighting failed to load.',
   selectionLimited: 'Selected the first {count} matches only.',
-  'settings.title': 'Enable new file preview',
+  'settings.title': 'New code preview',
   'settings.error': "Couldn't save this setting. Try again.",
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof zh, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -81,6 +83,7 @@ export const ja = {
   'selectionLimited': '最初の {count} 件の一致のみを選択しました。',
   'settings.title': 'ファイルプレビューの新バージョンを有効にする',
   'settings.error': 'この設定を保存できませんでした。もう一度お試しください。',
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -106,6 +109,7 @@ export const es = {
   selectionLimited: 'Solo se seleccionaron las primeras {count} coincidencias.',
   'settings.title': 'Habilitar la nueva vista previa de archivos',
   'settings.error': 'No se pudo guardar esta configuración. Inténtelo de nuevo.',
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -131,6 +135,7 @@ export const fr = {
   selectionLimited: 'Seules les {count} premières correspondances ont été sélectionnées.',
   'settings.title': 'Activer le nouvel aperçu des fichiers',
   'settings.error': "Impossible d'enregistrer ce paramètre. Réessayez.",
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -156,6 +161,7 @@ export const de = {
   selectionLimited: 'Nur die ersten {count} Treffer wurden ausgewählt.',
   'settings.title': 'Neue Dateivorschau aktivieren',
   'settings.error': 'Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -181,6 +187,7 @@ export const ru = {
   selectionLimited: 'Выбраны только первые {count} совпадений.',
   'settings.title': 'Включить новый предпросмотр файлов',
   'settings.error': 'Не удалось сохранить этот параметр. Повторите попытку.',
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -206,4 +213,5 @@ export const pt = {
   selectionLimited: 'Apenas as primeiras {count} correspondências foram selecionadas.',
   'settings.title': 'Ativar a nova visualização de arquivos',
   'settings.error': 'Não foi possível salvar esta configuração. Tente novamente.',
+  'settings.description': 'Uses the new read-only view when previewing code files in the sidebar, with in-file search (case-sensitive, whole word, regex), syntax highlighting, and copy all.\nApplies to code previews only, not plain text, PDF, Office, spreadsheet, image, or HTML previews. Turn off to use the default code preview.',
 } satisfies Record<keyof typeof en, string>

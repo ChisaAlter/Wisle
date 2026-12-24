@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-slots"
+    "title": "UI layout core",
+    "description": "Core UI module that mounts the sidebar, main views, toolbars, and plugin panels into the app window.\nRequired for the interface to work; disabling it prevents panels and plugin views from displaying."
   }
 }

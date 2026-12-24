@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Host",
-    "description": "Add a New Session option that runs the Session's tool calls on a registered execution host, in a chosen directory.",
+    "title": "Execution host picker",
+    "description": "Execution host picker",
     "detail": "docs/DETAIL.md"
   }
 }

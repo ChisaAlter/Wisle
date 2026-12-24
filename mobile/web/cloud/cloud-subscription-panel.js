@@ -3,7 +3,7 @@
  * @typedef {import('./cloud-billing.js').CloudSubscriptionSummary} CloudSubscriptionSummary
  * @typedef {import('./cloud-store.js').CloudSpaceSummary} CloudSpaceSummary
  * @typedef {{
- *   sectionNode: (title: string | null, desc: string | null, ...children: Node[]) => HTMLElement,
+ *   sectionNode: (title: string | null, desc: string | Node | null, ...children: Node[]) => HTMLElement,
  *   groupNode: (...rows: Node[]) => HTMLElement,
  *   hairRow: (label: string, hint: string, control: Node) => HTMLElement,
  *   valueNode: (text: string) => HTMLElement,
@@ -13,6 +13,7 @@
  * }} CloudSettingsUi
  */
 
+import { infoTipNode } from '../ui/info-tip.js';
 const MACHINE_SPEC_OPTIONS = [
   ['s_1c2g', '1C/2G（1x）'],
   ['s_2c2g', '2C/2G（1x）'],
@@ -221,7 +222,7 @@ function resolveMachineSpecHint(isBlockedFree, activeSpace, isAdminOrOwner, sub)
   if (!sub.enforcementEnabled) return '未启用方案限制';
   const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
   if (allowed.length === 1 && allowed[0] === 's_2c2g') {
-    return '当前公测方案免费提供 2C/2G（1x）云端算力，按每分钟 1 分钟扣减额度';
+    return '2C/2G 为 1 倍消耗（每分钟扣 1 分钟公测额度）';
   }
   return '2C/4G 按 2 倍消耗算力时长';
 }
@@ -361,12 +362,7 @@ export function appendSubscriptionControls({
 }) {
   const paidBilling = paidBillingProp !== false && sub.paidBillingEnabled !== false;
   if (!sub.allowCloudSandbox && sub.enforcementEnabled) {
-    wrap.append(ui.descNode('当前方案仅支持本地电脑与自建服务器，升级或激活 Pro / Max 兑换码开启云端沙箱。', 'cloud-info'));
-  } else if (!paidBilling && sub.allowCloudSandbox) {
-    wrap.append(ui.descNode(
-      '测试阶段暂不开启收费与兑换码：免费提供等效 $5/月 规格（2C/2G 云端沙箱，每 30 天 600 分钟额度），用完将在下个周期自动恢复。',
-      'cloud-info',
-    ));
+    wrap.append(ui.descNode('当前方案仅限本地与自建，激活 Pro/Max 可用云端沙箱。', 'cloud-info'));
   }
   if (paidBilling) {
     wrap.append(
@@ -407,11 +403,8 @@ export function appendSubscriptionControls({
 export function renderBillingDisabledSection(options, ui, cloudSandboxPaused) {
   const wrap = document.createElement('div');
   wrap.className = 'cloud-billing-wrap';
-  wrap.append(ui.descNode(
-    cloudSandboxPaused
-      ? '当前服务器已取消收费，全部本地与账号远程互联功能免费开放；官方云端沙箱暂已关闭，如需云端沙箱请部署并连接自建服务器。'
-      : '当前服务器已取消收费，全部本地与互联功能免费开放。',
-    'cloud-info',
-  ));
-  options.append(ui.sectionNode('服务模式', '已取消收费 · 免费开放', wrap));
+  if (cloudSandboxPaused) {
+    wrap.append(ui.descNode('官方云端沙箱暂已关闭，如需使用请连接自建服务器。', 'cloud-info'));
+  }
+  options.append(ui.sectionNode('服务模式', infoTipNode('服务模式', '当前服务器已取消收费，全部本地与远程互联功能免费开放。\n• 若官方云端沙箱暂已关闭，可部署并连接自建服务器使用云端沙箱。'), wrap));
 }

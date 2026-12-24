@@ -113,7 +113,7 @@ export async function loadSubagentCatalog(parentSessionId) {
     state.subagentCatalog = {
       sessionId: parentSessionId,
       loading: false,
-      error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'),
+      error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'),
       entries: [],
     };
   }
@@ -417,7 +417,7 @@ function drawerSections(rows) {
 /** @param {boolean} viewer @param {string} filter */
 function drawerEmptyLabel(viewer, filter) {
   if (filter !== 'all') return '当前没有符合条件的会话。';
-  return viewer ? '当前工作空间暂无可查看的会话。' : '还没有会话，选择工作区或开始新会话。';
+  return viewer ? '当前工作区暂无可查看的会话。' : '还没有会话，选择工作区或开始新会话。';
 }
 
 /** The sidebar mirrors the desktop workspace tree and keeps every row action. */
@@ -506,7 +506,8 @@ async function runSessionSearch(query) {
     state.searchLoading = false;
     state.searchHits = [];
     state.searchHasMore = false;
-    state.banner = `搜索失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/drawer.js] session search failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    state.banner = '搜索失败，请稍后重试。';
     operationError(state.banner, () => runSessionSearch(state.query.trim()));
     renderSessions();
   }

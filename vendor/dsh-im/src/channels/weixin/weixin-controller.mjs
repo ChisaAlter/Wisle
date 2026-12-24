@@ -24,23 +24,23 @@ const ACTIVE_ATTEMPT_STATES = new Set([
 const TERMINAL_ATTEMPT_STATES = new Set(['connected', 'expired', 'failed', 'cancelled']);
 const QR_TTL_MS = 5 * 60_000;
 const ACTIVATION_ERROR_MESSAGES = Object.freeze({
-  'credential-read-failed': '微信已授权，但无法读取现有登录凭据。请检查 Wisle 凭据存储。',
-  'credential-save-failed': '微信已授权，但登录凭据无法写入 Wisle 凭据存储。请检查凭据存储是否可写。',
-  'account-config-save-failed': '微信已授权，但账号配置无法写入本机。请检查 Wisle 数据目录权限。',
-  'runtime-prepare-failed': '微信已授权，但无法初始化账号状态或工作区。请检查 Wisle 数据目录和工作区目录。',
-  'harness-connect-failed': '微信已授权，但插件无法连接本地 Wisle 服务。请检查本地服务状态和端口。',
-  'harness-timeout': '微信已授权，但本地 Wisle 服务健康检查超时。请确认 Wisle 未被阻塞。',
-  'harness-auth-required': '微信已授权，但本地 Wisle 服务健康检查需要身份认证。请检查代理、网关或自定义鉴权配置。',
-  'harness-proxy-auth-required': '微信已授权，但本地 Wisle 请求被代理要求认证。请让本地地址绕过代理后重试。',
-  'harness-loopback-forbidden': '微信已授权，但本地 Wisle 异常拒绝了本机健康检查。请检查本地网络代理或重启 Wisle。',
-  'harness-host-untrusted': '微信已授权，但本地 Wisle 服务拒绝了非本机来源请求。请检查本地服务地址与信任配置。',
-  'harness-request-forbidden': '微信已授权，但健康检查被代理或网关拒绝（HTTP 403）。请检查代理或网关配置。',
-  'harness-api-not-found': '微信已授权，但找不到本地 Wisle 健康检查接口。请确认 Wisle 与插件版本兼容。',
-  'harness-http-failed': '微信已授权，但本地 Wisle 健康检查返回服务错误。请查看 Wisle 日志。',
-  'harness-response-invalid': '微信已授权，但本地 Wisle 返回了无法识别的响应。请确认 Wisle 与插件版本兼容。',
-  'harness-rpc-rejected': '微信已授权，但本地 Wisle 拒绝了健康检查请求。请查看 Wisle 日志。',
-  'harness-check-unknown-failed': '微信已授权，但本地 Wisle 健康检查发生未知错误。请查看 Wisle 日志。',
-  'connection-start-failed': '微信已授权，但消息连接初始化失败。请查看 Wisle 日志后重试。',
+  'credential-read-failed': '微信已授权，但无法读取登录凭据。请重启 Wisle 后重试。',
+  'credential-save-failed': '微信已授权，但无法保存登录凭据。请检查磁盘空间和权限后重试。',
+  'account-config-save-failed': '微信已授权，但无法保存账号配置。请检查磁盘空间和权限后重试。',
+  'runtime-prepare-failed': '微信已授权，但无法初始化账号状态或工作区。请检查工作区是否可用后重试。',
+  'harness-connect-failed': '微信已授权，但无法连接到 Wisle 本地服务。请重启 Wisle 后重试。',
+  'harness-timeout': '微信已授权，但连接 Wisle 超时。请确认 Wisle 运行正常后重试。',
+  'harness-auth-required': '微信已授权，但连接 Wisle 时身份验证失败。请检查代理或自定义认证设置后重试。',
+  'harness-proxy-auth-required': '微信已授权，但本地代理要求认证。请让本地地址绕过代理后重试。',
+  'harness-loopback-forbidden': '微信已授权，但 Wisle 拒绝了本地连接。请检查本地代理或重启 Wisle。',
+  'harness-host-untrusted': '微信已授权，但 Wisle 拒绝了非本机请求。请重启 Wisle 后重试。',
+  'harness-request-forbidden': '微信已授权，但连接被代理或网关拒绝（HTTP 403）。请检查代理或网关设置。',
+  'harness-api-not-found': '微信已授权，但无法连接到 Wisle。请重启 Wisle 后重试。',
+  'harness-http-failed': '微信已授权，但 Wisle 服务出错。请重启 Wisle 后重试。',
+  'harness-response-invalid': '微信已授权，但 Wisle 返回了无法识别的响应。请重启 Wisle 后重试。',
+  'harness-rpc-rejected': '微信已授权，但 Wisle 拒绝了连接请求。请重启 Wisle 后重试。',
+  'harness-check-unknown-failed': '微信已授权，但连接 Wisle 时发生错误。请重启 Wisle 后重试。',
+  'connection-start-failed': '微信已授权，但消息连接初始化失败。请重启 Wisle 后重试。',
 });
 
 function cleanString(value) {
@@ -88,7 +88,7 @@ function publicProvisioningError(error) {
   const message = ACTIVATION_ERROR_MESSAGES[error?.code];
   return message
     ? safeAccountError(error.code, t(message))
-    : safeAccountError('activation-unknown-failed', t('微信已授权，但激活过程中发生未知错误。请查看 Wisle 日志。'));
+    : safeAccountError('activation-unknown-failed', t('微信已授权，但激活连接时发生错误。请重启 Wisle 后重试。'));
 }
 
 function preserveActivationError(error, fallbackCode) {
@@ -165,7 +165,7 @@ export class WeixinController {
         } catch (error) {
           this.#errors.set(
             latest.botId,
-            ownershipSafeError(error, 'connection-failed', t('微信连接未就绪，插件会自动重试。')),
+            ownershipSafeError(error, 'connection-failed', t('微信连接未就绪，将自动重试。')),
           );
           this.#logger.warn?.(`[dsh-weixin] account ${latest.botId} failed to initialize:`, error);
         } finally {
@@ -216,7 +216,7 @@ export class WeixinController {
     } catch (error) {
       if (record.controller.signal.aborted) {
         record.state = 'cancelled';
-        record.error = safeAccountError('cancelled', t('扫码绑定已取消。'));
+        record.error = safeAccountError('cancelled', t('扫码连接已取消。'));
       } else {
         record.state = 'failed';
         record.error = safeAccountError(
@@ -260,7 +260,7 @@ export class WeixinController {
       record.verifyResolve = null;
       await record.task?.catch(() => undefined);
       if (!TERMINAL_ATTEMPT_STATES.has(record.state)) record.state = 'cancelled';
-      record.error ??= safeAccountError('cancelled', t('扫码绑定已取消。'));
+      record.error ??= safeAccountError('cancelled', t('扫码连接已取消。'));
     }
     if (this.#activeAttemptId === record.id) this.#activeAttemptId = null;
     this.#touch();
@@ -344,7 +344,7 @@ export class WeixinController {
             ? 'error'
             : 'offline';
       const error = this.#errors.get(config.botId) ?? (state === 'error'
-        ? safeAccountError('connection-failed', t('微信连接未就绪，插件会自动重试。'))
+        ? safeAccountError('connection-failed', t('微信连接未就绪，将自动重试。'))
         : null);
       return {
         botId: config.botId,
@@ -358,10 +358,10 @@ export class WeixinController {
         health: {
           status: connected ? 'healthy' : state === 'error' ? 'error' : 'offline',
           summary: connected
-            ? t('微信消息长轮询运行正常')
+            ? t('微信连接运行正常')
             : state === 'error'
-              ? t('微信连接未就绪，插件会自动重试')
-              : t('微信连接当前离线'),
+              ? t('微信连接未就绪，将自动重试')
+              : t('微信连接已断开'),
           lastCheckedAt: runtimeStatus?.lastCheckedAt ?? null,
         },
         stats: {
@@ -445,7 +445,7 @@ export class WeixinController {
           ) ?? this.#configStore.list()[0];
           if (!existing) {
             record.state = 'failed';
-            record.error = safeAccountError('already-bound', t('该微信账号已绑定，但本机没有可恢复的凭据。'));
+            record.error = safeAccountError('already-bound', t('该微信账号已连接，但本机缺少凭据，请移除后重新扫码。'));
           } else {
             record.state = 'connected';
             record.botId = existing.botId;
@@ -457,7 +457,7 @@ export class WeixinController {
           const accountId = cleanString(response.ilink_bot_id);
           const ownerUserId = cleanString(response.ilink_user_id);
           if (!token || !accountId || !ownerUserId) {
-            throw new WeixinApiError('incomplete-login', t('微信授权成功，但返回的账号凭据不完整。'));
+            throw new WeixinApiError('incomplete-login', t('微信授权成功，但获取的账号凭据不完整，请重新扫码。'));
           }
           record.state = 'connecting';
           this.#touch();
@@ -482,7 +482,7 @@ export class WeixinController {
     } catch (error) {
       if (record.controller.signal.aborted || error?.name === 'AbortError') {
         record.state = 'cancelled';
-        record.error = safeAccountError('cancelled', t('扫码绑定已取消。'));
+        record.error = safeAccountError('cancelled', t('扫码连接已取消。'));
       } else {
         record.state = 'failed';
         record.error = publicProvisioningError(error);

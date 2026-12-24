@@ -338,7 +338,7 @@ function CollapsedPreviewStrip({
     });
     const header = zh
       ? `点击展开其余 ${preview.hidden.length} 位队友：`
-      : `Click to expand ${preview.hidden.length} more bots:`;
+      : `Click to expand ${preview.hidden.length} more teammates:`;
     return {
       signal,
       tooltip: `${header}\n${lines.join('\n')}`,
@@ -437,7 +437,7 @@ function EmptyBotsCard() {
         {tr('bots.section.emptyCardTitle', '你的大肥鱼队友')}
       </div>
       <div className="dsh-bots-empty-subtitle">
-        {tr('bots.section.emptyCardSubtitle', '常驻协作、自主巡视与多鱼联动')}
+        {tr('bots.section.emptyCardSubtitle', '常驻协作、自主巡视与多队友联动')}
       </div>
       <div className="dsh-bots-empty-actions">
         <button
@@ -924,7 +924,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label={zh ? '调整大肥鱼队友分区高度' : 'Resize bots section'}
+              aria-label={zh ? '调整大肥鱼队友分区高度' : 'Resize teammates section'}
               tabIndex={0}
               className="dsh-bots-resize-handle"
               data-dragging={dragHeight !== null ? 'true' : 'false'}

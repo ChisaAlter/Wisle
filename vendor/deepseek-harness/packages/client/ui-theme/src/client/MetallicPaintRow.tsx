@@ -3,7 +3,7 @@
  * metallic-paint hover sweep. The sheet stays mounted either way; the switch
  * only flips the document-root attribute the CSS rule keys on.
  */
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ThemeKey } from './locales.ts'
 import css from './AppearanceSection.module.css'
 
@@ -25,8 +25,7 @@ export function MetallicPaintRow({
     <section className={css.block} aria-labelledby="appearance-metallic-paint-heading">
       <div className={css.effectRow}>
         <div className={css.effectText}>
-          <h2 id="appearance-metallic-paint-heading" className={css.rowTitle}>{t('metallicPaint.title')}</h2>
-          <p className={css.hint}>{t('metallicPaint.description')}</p>
+          <h2 id="appearance-metallic-paint-heading" className={css.rowTitle}>{t('metallicPaint.title')}<InfoTip subject={t('metallicPaint.title')} content={t('metallicPaint.description')} /></h2>
         </div>
         <div className={css.effectActions}>
           <Switch

@@ -298,7 +298,7 @@ export function createBotDelegateHandler({
     let sessionId = targetBot.chatSessionId || '';
     if (typeof botsRuntime.sessionRuntime?.startSideChat === 'function') {
       const started = await botsRuntime.sessionRuntime.startSideChat(targetBot.id, {
-        title: args.description || `ACP Delegate · ${session.agentName || 'Team Lead'}`,
+        title: args.description || `委派任务 · ${session.agentName || '团队负责人'}`,
         kind: 'side',
         origin: 'acp-delegate',
         parentSessionId: parent.id,

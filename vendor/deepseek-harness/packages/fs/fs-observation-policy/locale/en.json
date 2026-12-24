@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "fs-observation-policy"
+    "title": "File edit protection",
+    "description": "Requires the agent to read a file before editing it and re-check if it changed externally, preventing accidental overwrites. When disabled, external changes aren’t checked before edits."
   }
 }

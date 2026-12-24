@@ -8,8 +8,8 @@ export const en = {
 
 /** Chinese approval messages. */
 export const zh = {
-  denied: 'Auto review 拒绝了此调用。',
-  deniedWithReason: (reason: string): string => `Auto review 拒绝了此调用：${reason}`,
+  denied: '自动审查拒绝了此调用。',
+  deniedWithReason: (reason: string): string => `自动审查拒绝了此调用：${reason}`,
 } satisfies typeof en
 
 /** Japanese approval messages. */

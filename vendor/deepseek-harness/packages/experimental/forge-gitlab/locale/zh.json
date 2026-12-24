@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GitLab 变更请求",
-    "description": "通过宿主上的 GitLab CLI 为 forge 注册表读写 GitLab 合并请求。"
+    "description": "通过本机已登录的 GitLab CLI（glab）读写 GitLab 合并请求（MR），包括状态检查、代码差异和评审讨论。\n需先在本机安装并登录 glab；停用后，变更请求功能将不再支持 GitLab 仓库。"
   }
 }

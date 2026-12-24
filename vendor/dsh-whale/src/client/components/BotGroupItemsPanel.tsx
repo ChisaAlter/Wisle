@@ -402,11 +402,11 @@ export function BotGroupItemsPanel({
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
-              title={zh ? `前往「${ownerBot.name}」主对话` : `Open ${ownerBot.name}`}
+              title={zh ? `前往「${ownerBot.name}」主会话` : `Open ${ownerBot.name}’s main session`}
               onClick={() => void botsStore.openBotHome(ownerBot.id)}
             >
               <IconExternalLink size={11} />
-              <span>{zh ? '主对话' : 'Home'}</span>
+              <span>{zh ? '主会话' : 'Main session'}</span>
             </button>
           )}
         </div>
@@ -492,7 +492,7 @@ export function BotGroupItemsPanel({
                 className="dsh-bots-member-pill"
                 data-active={active ? 'true' : 'false'}
                 aria-pressed={active}
-                title={zh ? `筛选「${bot.name}」的工作项（${stat.open} 未闭环）` : `Filter ${bot.name} (${stat.open} open)`}
+                title={zh ? `筛选「${bot.name}」的工作项（${stat.open} 项待处理）` : `Filter ${bot.name} (${stat.open} open)`}
                 onClick={() => setSelectedBotId((prev) => (prev === bot.id ? null : bot.id))}
               >
                 <BotAvatar
@@ -523,7 +523,7 @@ export function BotGroupItemsPanel({
       {error && (
         <div className="dsh-bots-error-box" role="alert">
           <span className="dsh-bots-ellipsis" title={error}>
-            {zh ? `加载工作项失败：${error}` : `Failed to load items: ${error}`}
+            {zh ? '加载工作项失败，请重试。' : 'Couldn’t load items. Try again.'}
           </span>
           <button
             type="button"
@@ -552,7 +552,7 @@ export function BotGroupItemsPanel({
       ) : error && !items.length ? null : visibleItems.length === 0 ? (
         <div className="dsh-bots-empty">
           {onlyNeedsYou
-            ? (zh ? '目前没有需要你处理的群聊工作项。' : 'No group items need you right now.')
+            ? (zh ? '暂无需要你处理的工作项。' : 'No items need your input right now.')
             : (zh ? '群成员当前暂无工作项。' : 'No items across group members yet.')}
         </div>
       ) : (
@@ -700,7 +700,7 @@ export function BotGroupItemsPanel({
         </div>
       )}
       {nextCursor != null && <button type="button" className="dsh-bots-pbtn" disabled={loading}
-        onClick={() => void loadItems(false, nextCursor)}>{zh ? '加载更多工作项' : 'Load more items'}</button>}
+        onClick={() => void loadItems(false, nextCursor)}>{zh ? '加载更多' : 'Load more'}</button>}
 
       {snoozeMenu && (
         <AccessibleMenu

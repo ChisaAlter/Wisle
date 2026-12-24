@@ -197,7 +197,7 @@ describe('ReviewList hosts that could not be read', () => {
     expect(b.view.getAllByRole('status').map(notice => notice.textContent)).toEqual([
       'The gh command was not found. Install GitHub CLI and sign in first.',
       'The glab command was not found. Install GitLab CLI and sign in first.',
-      'Couldn\'t read the list on review.example: ger was not found',
+      'Couldn’t read the list on review.example. Try again.',
     ])
   })
 
@@ -215,7 +215,7 @@ describe('ReviewList hosts that could not be read', () => {
     expect(b.section('involved').parentElement?.lastElementChild?.contains(notices[0] ?? null)).toBe(true)
     expect(b.view.container.querySelector('[data-forge-review-section] [role="status"]')).toBeNull()
     const [limited, enterprise, gitlab, down] = notices as [HTMLElement, HTMLElement, HTMLElement, HTMLElement]
-    expect(limited.textContent).toBe(`Couldn't read the list on github.com: ${en['change.failure.rateLimited']}Open settings`)
+    expect(limited.textContent).toBe(`${en['reviewPage.listFailed'].replace('{host}', 'github.com')}Open settings`)
     expect(enterprise.textContent).toContain('Sign in to ghe.example to list your change requests')
     expect(within(enterprise).getByText('gh auth login --hostname ghe.example')).toBeTruthy()
     fireEvent.click(within(enterprise).getByRole('button', { name: 'Copy sign-in command' }))
@@ -223,7 +223,7 @@ describe('ReviewList hosts that could not be read', () => {
     // A provider that names no sign-in command leaves the notice without one.
     expect(gitlab.textContent).toBe('Sign in to gitlab.example to list your change requestsOpen settings')
     expect(within(gitlab).queryByRole('button', { name: 'Copy sign-in command' })).toBeNull()
-    expect(down.textContent).toBe('Couldn\'t read the list on gitlab.com: glab could not startOpen settings')
+    expect(down.textContent).toBe(`${en['reviewPage.listFailed'].replace('{host}', 'gitlab.com')}Open settings`)
     fireEvent.click(within(down).getByRole('button', { name: 'Open settings' }))
     expect(onOpenSettings).toHaveBeenCalledOnce()
   })
@@ -238,7 +238,7 @@ describe('ReviewList hosts that could not be read', () => {
     const notices = b.view.getAllByRole('status') as [HTMLElement, HTMLElement]
     expect(notices).toHaveLength(2)
     expect(within(notices[0]).getAllByRole('button').map(button => button.textContent)).toEqual(['Copy sign-in command'])
-    expect(notices[1].textContent).toBe('Couldn\'t read the list on gitlab.com: down')
+    expect(notices[1].textContent).toBe(en['reviewPage.listFailed'].replace('{host}', 'gitlab.com'))
     expect(within(notices[1]).queryByRole('button')).toBeNull()
     cleanup()
     // A later read of the hosts that failed changes nothing on the page until one answers.
@@ -461,7 +461,7 @@ describe('ReviewList filter menu', () => {
     expect(rows()).toEqual([
       ['Detailed', true], ['Compact', false], ['Sort byRecently updated', false], ['Open', true], ['Merged', false], ['Closed', false],
       ['RepositoryAll repositories', false], ['AuthorAll authors', false], ['Include team requests', true],
-      ['Only requests made of me', false],
+      ['Only requests made to me', false],
     ])
     fireEvent.click(menu.getByRole('menuitem', { name: 'Compact' }))
     expect(b.props.onView).toHaveBeenCalledWith('compact')
@@ -665,15 +665,15 @@ describe('ReviewList filter menu', () => {
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Include team requests' }))
     expect(b.props.onToggleDirect).not.toHaveBeenCalled()
     open(b)
-    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made of me' }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made to me' }))
     expect(b.props.onToggleDirect).toHaveBeenCalledOnce()
     cleanup()
 
     const direct = renderList({ frame: lists, directOnly: true })
     const button = open(direct)
     expect(button.matches(`.${css.iconButtonActive}`)).toBe(true)
-    expect(rows().slice(-2)).toEqual([['Include team requests', false], ['Only requests made of me', true]])
-    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made of me' }))
+    expect(rows().slice(-2)).toEqual([['Include team requests', false], ['Only requests made to me', true]])
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made to me' }))
     expect(direct.props.onToggleDirect).not.toHaveBeenCalled()
     open(direct)
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Include team requests' }))

@@ -63,11 +63,11 @@ export async function newestVersion(
   const read = await api.rest(ref.repository.host, `${mergeRequestPath(ref)}/versions?per_page=1`, signal)
   if (!read.ok) return read.failure
   const parsed = z.array(versionSchema).safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the diff version listing' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const newest = parsed.data[0]
-  if (newest === undefined) return { code: 'stale', message: `merge request ${ref.number} has no diff version yet` }
+  if (newest === undefined) return { code: 'stale', message: `合并请求 ${ref.number} 尚无差异版本` }
   if (newest.head_commit_sha.toLowerCase() !== headSha.toLowerCase()) {
-    return { code: 'stale', message: `the merge request head moved from ${headSha} to ${newest.head_commit_sha}` }
+    return { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }
   }
   return newest
 }
@@ -85,11 +85,11 @@ export async function newestVersion(
 export async function versionPatch(
   api: GitLabApi, ref: ChangeRequestRef, version: DiffVersion, readText: ReadText, signal: AbortSignal,
 ): Promise<string | ForgeFailure> {
-  if (version.real_size?.endsWith('+') === true) return { code: 'too-large', message: `merge request ${ref.number} changes more files than GitLab lists` }
+  if (version.real_size?.endsWith('+') === true) return { code: 'too-large', message: `合并请求 ${ref.number} 变更文件过多，超出 GitLab 列表上限，请在 GitLab 查看。` }
   const read = await api.rest(ref.repository.host, `${mergeRequestPath(ref)}/versions/${version.id}?unidiff=true`, signal)
   if (!read.ok) return read.failure
   const parsed = z.object({ diffs: z.array(fileSchema) }).safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the diff version' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   return await assemble(parsed.data.diffs, version.base_commit_sha, version.head_commit_sha, readText)
 }
 
@@ -110,8 +110,8 @@ export async function comparePatch(
   const read = await api.rest(ref.repository.host, `projects/${project}/repository/compare?from=${base}&to=${head}&unidiff=true`, signal)
   if (!read.ok) return read.failure
   const parsed = z.object({ diffs: z.array(fileSchema), compare_timeout: z.boolean().optional() }).safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the comparison' }
-  if (parsed.data.compare_timeout === true) return { code: 'too-large', message: `GitLab stopped comparing ${base} with ${head}` }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
+  if (parsed.data.compare_timeout === true) return { code: 'too-large', message: `GitLab 比较 ${base} 与 ${head} 超时，请在 GitLab 网页查看。` }
   return await assemble(parsed.data.diffs, base, head, readText)
 }
 
@@ -233,7 +233,7 @@ export async function mergeBaseOf(
   if (!read.ok) return read.failure
   const parsed = z.object({ id: z.string() }).safeParse(read.body)
   return parsed.success && isCommit(parsed.data.id) ? parsed.data.id
-    : { code: 'unavailable', message: 'GitLab named no full merge base commit' }
+    : { code: 'unavailable', message: 'GitLab 未返回完整的合并基准提交，请稍后重试。' }
 }
 
 /**

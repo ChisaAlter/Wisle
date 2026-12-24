@@ -296,7 +296,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
     return {
       kind: 'error',
       failure: {
-        message: message.errorMessage ?? `pi-ai detected context overflow for model "${message.model}"`,
+        message: message.errorMessage ?? `模型「${message.model}」超出上下文长度上限，请压缩会话或新建会话。`,
         code: CONTEXT_WINDOW_EXCEEDED_CODE,
         ...message.errorMessage === undefined ? {} : responseFacts(message.errorMessage, response),
       },
@@ -311,7 +311,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
         return {
           kind: 'error',
           failure: {
-            message: `model "${message.model}" returned a completed response with no content`,
+            message: `模型「${message.model}」返回空回复，请重试。`,
             code: EMPTY_RESPONSE_CODE,
           },
         }
@@ -321,15 +321,15 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
     case 'toolUse': return { kind: 'tool-calls' }
     case 'pending': return {
       kind: 'error',
-      failure: { message: `pi-ai stream for model "${message.model}" ended pending`, code: 'PI_AI_ERROR' satisfies BuiltinLlmFailureCode },
+      failure: { message: `模型「${message.model}」响应异常中断，请重试。`, code: 'PI_AI_ERROR' satisfies BuiltinLlmFailureCode },
     }
     case 'deferred': return {
       kind: 'error',
-      failure: { message: `pi-ai deferred response for model "${message.model}" is not supported`, code: 'PI_AI_ERROR' satisfies BuiltinLlmFailureCode },
+      failure: { message: `模型「${message.model}」不支持延迟响应，请更换模型或配置。`, code: 'PI_AI_ERROR' satisfies BuiltinLlmFailureCode },
     }
     case 'aborted': return {
       kind: 'aborted',
-      failure: { message: message.errorMessage ?? 'pi-ai stream aborted', code: 'ABORTED' satisfies BuiltinLlmFailureCode },
+      failure: { message: message.errorMessage ?? '模型响应已停止。', code: 'ABORTED' satisfies BuiltinLlmFailureCode },
     }
     case 'error': {
       const text = message.errorMessage ?? 'pi-ai stream error'

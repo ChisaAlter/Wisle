@@ -395,7 +395,7 @@ function statusTargets(body: unknown, query: StatusQuery): StatusTarget[] {
   return [...query.targets].map(([alias, ref]) => {
     const key = changeRequestKey(ref)
     if (!parsed.success) {
-      return { ref, key, node: undefined, repository: undefined, failure: { code: 'unavailable', message: 'unexpected GitHub response' } }
+      return { ref, key, node: undefined, repository: undefined, failure: { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' } }
     }
     const [repositoryAlias = '', pullAlias = ''] = alias.split('.')
     const errors = parsed.data.errors ?? []
@@ -407,8 +407,8 @@ function statusTargets(body: unknown, query: StatusQuery): StatusTarget[] {
     if (error !== undefined) {
       const code = error.type === 'NOT_FOUND' ? 'not-found' : error.type === 'RATE_LIMITED' ? 'rate-limited' : 'unavailable'
       failure = { code, message: error.message }
-    } else if (node === null || node === undefined) failure = { code: 'not-found', message: 'pull request not found' }
-    else failure = { code: 'unavailable', message: 'unexpected pull request fields' }
+    } else if (node === null || node === undefined) failure = { code: 'not-found', message: '未找到拉取请求' }
+    else failure = { code: 'unavailable', message: '拉取请求数据异常，请稍后重试。' }
     return { ref, key, node, repository, failure }
   })
 }
@@ -490,7 +490,7 @@ async function readPages<T>(
   const cursors = new Set<string>()
   while (connection.pageInfo.hasNextPage && connection.nodes.length < limit) {
     const cursor = connection.pageInfo.endCursor
-    if (cursor === null || cursors.has(cursor)) return { code: 'unavailable', message: `GitHub ${label} pagination did not advance` }
+    if (cursor === null || cursors.has(cursor)) return { code: 'unavailable', message: `GitHub 返回了无法识别的内容，请稍后重试。` }
     cursors.add(cursor)
     const next = await read(cursor, Math.min(PAGE_SIZE, limit - connection.nodes.length))
     if (!next.ok) return next.failure
@@ -532,7 +532,7 @@ function mapPageResponse<T>(body: unknown, page: z.ZodType<T>, label: string): P
   }).safeParse(body)
   if (parsed.success && !parsed.data.errors?.length && parsed.data.data?.node != null) return { ok: true, page: parsed.data.data.node }
   return { ok: false, failure: { code: 'unavailable',
-    message: parsed.success ? parsed.data.errors?.[0]?.message ?? `GitHub ${label} page is unavailable` : `unexpected GitHub ${label} page` } }
+    message: parsed.success ? parsed.data.errors?.[0]?.message ?? `GitHub 数据暂不可用，请稍后重试。` : `GitHub 返回了无法识别的内容，请稍后重试。` } }
 }
 
 /** Head and base commits of a pull request as one read of {@link PULL_REQUEST_COMMITS_QUERY} named them. */
@@ -565,7 +565,7 @@ export function mapPullRequestCommitsResponse(body: unknown): PullRequestCommits
  */
 export function mapHeadResponse(body: unknown, repository: ForgeRepository, branch: string): ChangeRequestRef[] {
   const parsed = headSchema.safeParse(body)
-  if (!parsed.success) throw new Error('forge-github: unexpected GitHub response to the head branch lookup')
+  if (!parsed.success) throw new Error('forge-github: GitHub 返回了无法识别的内容，请稍后重试。')
   const found = parsed.data.data.repository
   if (found === null) throw new Error(`forge-github: repository ${repository.owner}/${repository.name} is not visible`)
   if (found.defaultBranchRef?.name === branch) return []
@@ -616,7 +616,7 @@ function toSnapshot(
       })
     } else if (typeof context === 'object' && context !== null && '__typename' in context
       && (context.__typename === 'CheckRun' || context.__typename === 'StatusContext')) {
-      return { code: 'unavailable', message: 'unexpected GitHub check fields' }
+      return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     } else {
       unknownContext = true
     }

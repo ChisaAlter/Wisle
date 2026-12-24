@@ -98,7 +98,7 @@ internal fun processPickedImageBytes(rawBytes: ByteArray, mediaType: String): Na
     BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
     val srcWidth = bounds.outWidth
     val srcHeight = bounds.outHeight
-    require(srcWidth > 0 && srcHeight > 0) { "无法解析所选图片" }
+    require(srcWidth > 0 && srcHeight > 0) { "无法解析所选图片，请换一张图片重试。" }
 
     if (mediaType == "image/gif" && rawBytes.size <= IMAGE_MAX_RAW_PAYLOAD_BYTES) {
         return NativeImage(mediaType, Base64.getEncoder().encodeToString(rawBytes))
@@ -113,7 +113,7 @@ internal fun processPickedImageBytes(rawBytes: ByteArray, mediaType: String): Na
         inSampleSize = computeInSampleSize(srcWidth, srcHeight, target.width, target.height)
     }
     val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
-        ?: error("图片解码失败")
+        ?: error("无法处理所选图片，请换一张图片。")
     var working: Bitmap = applyExifTransform(decoded, orientation)
     if (working !== decoded) decoded.recycle()
 
@@ -334,22 +334,22 @@ internal class NativeImagePicker(
             try {
                 val image = withContext(Dispatchers.IO) {
                     val type = activity.contentResolver.getType(uri) ?: "image/jpeg"
-                    require(type in setOf("image/png", "image/jpeg", "image/webp", "image/gif")) { "此图片格式不受支持" }
+                    require(type in setOf("image/png", "image/jpeg", "image/webp", "image/gif")) { "不支持此图片格式，请选择 JPG、PNG、WebP 或 GIF 图片。" }
                     val bytes = activity.contentResolver.openInputStream(uri)?.use { stream ->
                         val output = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         while (true) {
                             val count = stream.read(buffer)
                             if (count < 0) break
-                            require(output.size() + count <= IMAGE_PICK_MAX_INPUT_BYTES) { "图片超过 10 MB" }
+                            require(output.size() + count <= IMAGE_PICK_MAX_INPUT_BYTES) { "图片超过 10 MB，请选择更小的图片。" }
                             output.write(buffer, 0, count)
                         }
                         output.toByteArray()
-                    } ?: error("无法读取图片")
+                    } ?: error("无法读取图片，请重新选择。")
                     processPickedImageBytes(bytes, type)
                 }
                 if (requestOwner == currentOwner()) onImage(requestOwner.first, requestOwner.second, image)
-            } catch (error: Exception) { if (requestOwner == currentOwner()) onError(error.message ?: "读取图片失败") }
+            } catch (error: Exception) { if (requestOwner == currentOwner()) onError(error.message ?: "无法读取图片，请重试或换一张图片。") }
             finally { file?.delete() }
         }
     }
@@ -374,17 +374,17 @@ internal class NativeImagePicker(
                         while (true) {
                             val count = stream.read(buffer)
                             if (count < 0) break
-                            require(output.size() + count <= IMAGE_PICK_MAX_INPUT_BYTES) { "文件大小超过 10 MB 上限" }
+                            require(output.size() + count <= IMAGE_PICK_MAX_INPUT_BYTES) { "文件超过 10 MB，请选择更小的文件。" }
                             output.write(buffer, 0, count)
                         }
                         output.toByteArray()
-                    } ?: error("无法读取所选文件")
+                    } ?: error("无法读取所选文件，请重新选择。")
                     require(data.isNotEmpty()) { "不能上传空文件" }
                     resolvedName to data
                 }
                 if (requestOwner == currentOwner()) onFile(requestOwner.first, requestOwner.second, fileName, bytes)
             } catch (error: Exception) {
-                if (requestOwner == currentOwner()) onError(error.message ?: "读取文件失败")
+                if (requestOwner == currentOwner()) onError(error.message ?: "无法读取文件，请重试或换一个文件。")
             }
         }
     }

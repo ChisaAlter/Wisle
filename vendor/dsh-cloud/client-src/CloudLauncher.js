@@ -153,12 +153,12 @@ function resolveConnectionBadge({ cloudBlocking, localDisconnected, cloudReconne
 }
 
 function resolveConnectionStatusText(flags, t) {
-  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudOnline, cloudReconnecting, cloudOffline, devState } = flags;
+  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudReconnecting, cloudOffline, devState } = flags;
   if (localDisconnected) return t('launcher.statusLocalDisconnected');
   if (localConnecting) return t('launcher.statusLocalConnecting');
   if (!signedIn || !loaded) return '';
   if (cloudBlocking) return t('launcher.statusCloudAlert', { state: t(`account.deviceState.${devState}`) });
-  if (cloudOnline) return t('launcher.statusCloudOnline');
+  // Healthy online state is zero-noise: no status row in the launcher menu.
   if (cloudReconnecting) return t('launcher.statusCloudReconnecting');
   if (cloudOffline) return t('launcher.statusCloudOffline');
   return '';
@@ -219,51 +219,76 @@ function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
   };
 }
 
-/** @param {any} dev @param {string} currentDeviceId @param {boolean} tunnelConnected */
-function isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected) {
+/** @param {any} dev @param {string} currentDeviceId @param {string} currentMachineId */
+function isCurrentAccountDevice(dev, currentDeviceId, currentMachineId) {
+  if (dev.isCurrent || dev.current) return true;
   const id = String(dev.deviceId || dev.id || dev.machineId || '').trim();
-  const isCurrent = Boolean(dev.isCurrent || dev.current || (currentDeviceId && id === currentDeviceId));
-  return isCurrent ? Boolean(tunnelConnected || isDeviceOnline(dev)) : isDeviceOnline(dev);
+  if (currentDeviceId && id && id === currentDeviceId) return true;
+  if (currentMachineId && id && id === currentMachineId) return true;
+  const machineId = String(dev.machineId || '').trim();
+  return Boolean(currentMachineId && machineId && machineId === currentMachineId);
 }
 
-/** @param {any} cloudState */
-function countOnlineAccountDevices(cloudState) {
+/** @param {any} dev @param {Set<string>} seen @param {string} currentDeviceId @param {string} currentMachineId */
+function isCountableOtherOnlineDevice(dev, seen, currentDeviceId, currentMachineId) {
+  if (!dev || typeof dev !== 'object') return false;
+  const id = String(dev.deviceId || dev.id || dev.machineId || '').trim();
+  if (id && seen.has(id)) return false;
+  if (id) seen.add(id);
+  return !isCurrentAccountDevice(dev, currentDeviceId, currentMachineId) && isDeviceOnline(dev);
+}
+
+/** Count online devices on this account excluding the current device. @param {any} cloudState */
+function countOtherOnlineAccountDevices(cloudState) {
   const devices = Array.isArray(cloudState?.devices) ? cloudState.devices : [];
-  const currentDeviceId = String(cloudState?.deviceState?.deviceId || '').trim();
-  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const currentDeviceId = String(cloudState?.deviceState?.deviceId || cloudState?.deviceId || '').trim();
+  const currentMachineId = String(cloudState?.machineId || cloudState?.cloudShare?.machineId || '').trim();
   const seen = new Set();
   let count = 0;
   for (const dev of devices) {
-    if (!dev || typeof dev !== 'object') continue;
-    const id = String(dev.deviceId || dev.id || dev.machineId || '').trim();
-    if (id && seen.has(id)) continue;
-    if (id) seen.add(id);
-    if (isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected)) count += 1;
+    if (isCountableOtherOnlineDevice(dev, seen, currentDeviceId, currentMachineId)) count += 1;
   }
-  return count === 0 && tunnelConnected ? 1 : count;
+  return count;
 }
 
-/** @param {any} cloudState @param {any} onOpenAccountSettings @param {Function} t */
-function buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t) {
-  if (!cloudState?.signedIn || cloudState?.serverInfo?.capabilities?.cloudSharing === false) return null;
+/**
+ * Build the clickable Cloud sharing menu row plus the optional
+ * "other devices online" line. Device counts exclude this device and stay
+ * hidden while sharing is off.
+ * @param {any} cloudState @param {Function} t
+ */
+function buildCloudShareLauncherItems(cloudState, t) {
+  if (!cloudState?.signedIn || cloudState?.serverInfo?.capabilities?.cloudSharing === false) return [];
   const shareEnabled = Boolean(cloudState.cloudShare?.enabled && !cloudState.cloudShare?.corrupt);
-  const onlineCount = countOnlineAccountDevices(cloudState);
-  const shareText = t(shareEnabled ? 'cloudShare.launcherOn' : 'cloudShare.launcherOff', { count: onlineCount });
-  return {
-    type: 'label',
-    id: 'cloud-share-status',
-    text: h(
-      'button',
-      {
-        type: 'button',
-        className: 'dshc-launcherShareRow',
-        'data-cloud-launcher-share': 'true',
-        'data-cloud-share-enabled': shareEnabled ? 'true' : 'false',
-        onClick: onOpenAccountSettings,
-      },
-      shareText,
-    ),
-  };
+  const otherOnlineCount = shareEnabled ? countOtherOnlineAccountDevices(cloudState) : 0;
+  /** @type {any[]} */
+  const items = [
+    {
+      id: 'cloud-share-status',
+      label: h(
+        'span',
+        {
+          className: 'dshc-menuRow dshc-launcherShareLabel',
+          'data-cloud-launcher-share': 'true',
+          'data-cloud-share-enabled': shareEnabled ? 'true' : 'false',
+        },
+        h('span', { className: 'dshc-menuRowTitle', 'data-cloud-launcher-share-title': 'true' }, t('cloudShare.title')),
+        h(
+          'span',
+          { className: 'dshc-menuMeta', 'data-cloud-launcher-share-state': 'true' },
+          t(shareEnabled ? 'cloudShare.launcherStateOn' : 'cloudShare.launcherStateOff'),
+        ),
+      ),
+    },
+  ];
+  if (shareEnabled && otherOnlineCount > 0) {
+    items.push({
+      type: 'label',
+      id: 'cloud-share-other-devices',
+      text: t('cloudShare.otherDevicesOnline', { count: otherOnlineCount }),
+    });
+  }
+  return items;
 }
 
 /**
@@ -285,8 +310,7 @@ function buildLauncherMenuItems({
   const headerItems = [];
   if (identity?.signedIn) headerItems.push({ type: 'label', id: 'identity-header', text: identity.label });
   if (connStatus?.statusText) headerItems.push({ type: 'label', id: 'connection-status', text: connStatus.statusText });
-  const shareHeader = buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t);
-  if (shareHeader) headerItems.push(shareHeader);
+  headerItems.push(...buildCloudShareLauncherItems(cloudState, t));
   const connectionActionItems = connStatus?.action
     ? [
       {
@@ -305,9 +329,12 @@ function buildLauncherMenuItems({
   };
   const actionItems = actions.map((entry) => {
     const actionId = entry?.options?.id;
+    const label = actionId === 'remote'
+      ? t('launcher.remoteConnection')
+      : resolveActionLabel(entry, locale);
     return {
       id: `action:${actionId}`,
-      label: resolveActionLabel(entry, locale),
+      label,
       icon: actionId === 'remote'
         ? h(IconDeviceOutline16, { size: 16 })
         : h(IconSettingsOutlineMedium, { size: 16 }),
@@ -578,7 +605,7 @@ export function createCloudLauncher({
       } else if (id === 'settings') {
         triggerRef.current?.focus?.();
         openSettings();
-      } else if (id === 'account-open') {
+      } else if (id === 'account-open' || id === 'cloud-share-status') {
         triggerRef.current?.focus?.();
         openSettings('account');
       } else if (typeof id === 'string' && id.startsWith('action:')) {

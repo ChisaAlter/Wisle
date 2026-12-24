@@ -52,7 +52,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
-import { Button, Input, ModalDialog, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
+import { Button, InfoTip, Input, ModalDialog, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
 export interface NewBotDialogProps {
   open: boolean;
@@ -531,7 +531,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                 <span>
                   {zh
                     ? `检测到 ${importCount} 位本地可导入的大肥鱼队友`
-                    : `${importCount} local bot${importCount > 1 ? 's' : ''} ready to import`}
+                    : `${importCount} local teammate${importCount > 1 ? 's' : ''} ready to import`}
                 </span>
               </span>
               <button
@@ -593,10 +593,10 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                 {activeModelObj?.reasoningEfforts && activeModelObj.reasoningEfforts.length > 0 && (
                   <div>
                     <label className="dsh-bots-field-label">
-                      {zh ? '推理强度' : 'Effort'}
+                      {zh ? '推理等级' : 'Effort'}
                     </label>
                     <SettingsSelect
-                      aria-label={zh ? '推理强度' : 'Effort'}
+                      aria-label={zh ? '推理等级' : 'Effort'}
                       variant="block"
                       size="md"
                       align="start"
@@ -611,8 +611,12 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
             )}
 
             <div>
-              <label className="dsh-bots-field-label">
-                {engineering ? (zh ? '在哪里做' : 'Where should I work?') : tr('bots.new.project', 'Linked project')}
+              <label className="dsh-bots-field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span>{engineering ? (zh ? '在哪里做' : 'Where should I work?') : tr('bots.new.project', 'Linked project')}</span>
+                <InfoTip
+                  subject={tr('bots.new.project', 'Linked workspace')}
+                  content={tr('bots.new.projectHintInfo', 'Set a default workspace for this teammate. Once linked, it works there by default and can recall that workspace’s memory and rules. You can still switch workspaces anytime in a session, or leave this unlinked.')}
+                />
               </label>
               <SettingsSelect
                 aria-label={engineering ? (zh ? '在哪里做' : 'Where should I work?') : tr('bots.new.project', 'Linked project')}
@@ -630,9 +634,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                 ]}
                 onChange={(next) => setSelectedProjectId(next)}
               />
-              <div className="dsh-bots-muted" style={{ marginTop: 4 }}>
-                {tr('bots.new.projectHint', 'Automatically shares project rules, workspace context, and project memory.')}
-              </div>
             </div>
 
             {engineering && (
@@ -732,10 +733,10 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                       {activeChipPopover === 'schedules' && (
                         <div className="dsh-bots-tpl-popover" role="dialog" aria-label={zh ? '模板定时任务' : 'Template schedules'}>
                           <div className="dsh-bots-row">
-                            <span className="dsh-bots-tpl-popover-title">{zh ? '随模板创建定时（默认暂停）' : 'Create schedules (paused)'}</span>
+                            <span className="dsh-bots-tpl-popover-title">{zh ? '创建定时任务（默认暂停）' : 'Create scheduled tasks (paused)'}</span>
                             <Switch
                               checked={includeSchedules}
-                              label={zh ? '随模板创建定时（默认暂停）' : 'Create schedules (paused)'}
+                              label={zh ? '创建定时任务（默认暂停）' : 'Create scheduled tasks (paused)'}
                               onChange={(next) => setIncludeSchedules(next)}
                             />
                           </div>
@@ -811,8 +812,8 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                           </div>
                           <div className="dsh-bots-muted">
                             {templateNeedsSetup || (zh
-                              ? `建议在队友设置 → 连接器中接入：${connectorLabels.join('、')}`
-                              : `Connect in Bot Settings → Connectors: ${connectorLabels.join(', ')}`)}
+                              ? `建议在队友设置 → 连接器中连接：${connectorLabels.join('、')}`
+                              : `Connect in teammate settings → Connectors: ${connectorLabels.join(', ')}`)}
                           </div>
                         </div>
                       )}

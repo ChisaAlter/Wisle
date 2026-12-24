@@ -166,10 +166,10 @@ export function ChatView({
   const openState = useSession(s => s.openState)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
-  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [historyError, setHistoryError] = useState<{ readonly text: string; readonly detail: string } | null>(null)
   useEffect(() => {
     setHistoryError(openState === 'error' && openError !== null && openError.code !== 'peer/offline'
-      ? t('chat.loadError', { message: openError.message, code: openError.code }) : null)
+      ? { text: t('chat.loadError'), detail: `${openError.message} (${openError.code})` } : null)
   }, [openState, openError, sessionId, t])
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
@@ -376,7 +376,7 @@ export function ChatView({
   return (
     <div ref={frameRef} className={css.frame}>
       {active && openState === 'loading' && <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}><StateDot state="ongoing" size={28} /></div>}
-      {active && historyError !== null && <Toast key={historyError} tone="error" text={historyError} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
+      {active && historyError !== null && <Toast key={`${historyError.text}:${historyError.detail}`} tone="error" text={historyError.text} detail={historyError.detail} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
       {active && (commands.findOpen || commands.selectAllOpen) && (
         <div className={overlayCss.overlayAnchor}>
           <TranscriptFindBar

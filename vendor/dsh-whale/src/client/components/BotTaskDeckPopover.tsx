@@ -243,7 +243,7 @@ export function BotTaskDeckToggle({ sessionId, botId, ctx }: BotTaskDeckTogglePr
     ? (zh ? `任务面板（${snapshot.attentionCount} 项待处理）` : `Task Deck (${snapshot.attentionCount} needs attention)`)
     : hasRunning
       ? (zh ? `任务面板（${snapshot.runningCount} 项运行中）` : `Task Deck (${snapshot.runningCount} running)`)
-      : (zh ? '打开任务面板' : 'Toggle Task Deck');
+      : (zh ? '打开任务面板' : 'Toggle task deck');
 
   return (
     <button
@@ -368,7 +368,7 @@ function TeammateOverviewBody({
     }
     setAttachBusy(true);
     try {
-      const picked = await picker({ title: zh ? '添加授权工作目录' : 'Authorize workspace folder' });
+      const picked = await picker({ title: zh ? '添加授权文件夹' : 'Authorize folder' });
       if (typeof picked === 'string' && picked.trim()) {
         const clean = picked.trim();
         if (!writableDirs.includes(clean)) {
@@ -379,7 +379,7 @@ function TeammateOverviewBody({
               ? normalizeBotWritableDirs(updated.writableDirs)
               : [...writableDirs, clean],
           });
-          botsStore.pushToast({ message: zh ? '已添加授权目录' : 'Authorized folder added', tone: 'success' });
+          botsStore.pushToast({ message: zh ? '已添加授权文件夹' : 'Authorized folder added', tone: 'success' });
         }
       }
     } catch (err) {
@@ -414,8 +414,8 @@ function TeammateOverviewBody({
           <div className="dsh-td-overview-name" title={bot.name}>{bot.name}</div>
           <div className="dsh-td-muted-text">
             {bot.paused
-              ? (zh ? '已暂停自动响应与常驻调度' : 'Paused (auto-runs suspended)')
-              : (zh ? '活跃就绪' : 'Active and ready')}
+              ? (zh ? '已暂停自动响应与定时任务' : 'Paused (auto-runs and schedules suspended)')
+              : (zh ? '已就绪' : 'Ready')}
           </div>
         </div>
         <button
@@ -478,7 +478,7 @@ function TeammateOverviewBody({
         <div className="dsh-td-section-head">
           <span className="dsh-td-section-label">
             <IconFolder size={12} />
-            <span>{zh ? '已授权工作区' : 'Authorized Workspaces'}</span>
+            <span>{zh ? '已授权工作区' : 'Authorized workspaces'}</span>
           </span>
           <button
             type="button"
@@ -487,7 +487,7 @@ function TeammateOverviewBody({
             onClick={() => void handleAttachDir()}
           >
             <IconPlus size={11} />
-            <span>{zh ? '添加目录' : 'Attach'}</span>
+            <span>{zh ? '添加文件夹' : 'Attach'}</span>
           </button>
         </div>
 
@@ -507,7 +507,7 @@ function TeammateOverviewBody({
             <li key={dir} className="dsh-td-ws-item" title={dir}>
               <IconFolder size={12} />
               <span className="dsh-td-ellipsis">{dir}</span>
-              <span className="dsh-td-chip">{zh ? '可写目录' : 'Writable'}</span>
+              <span className="dsh-td-chip">{zh ? '可写文件夹' : 'Writable'}</span>
             </li>
           ))}
         </ul>
@@ -911,7 +911,7 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
         <aside
           ref={asideRef}
           id={taskDeckPanelElementId(effectiveSessionId)}
-          aria-label={zh ? '任务面板' : 'Task Deck'}
+          aria-label={zh ? '任务面板' : 'Task deck'}
           className={`dsh-td-deck${draggingEdge ? ' dsh-td-deck-resizing' : ''}`}
           data-bot-task-deck="true"
           data-bot-id={bot.id}
@@ -957,8 +957,8 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
             <div className="dsh-td-deck-title-group">
               <span className="dsh-td-deck-title">
                 {view === 'overview'
-                  ? (zh ? '队友概览' : 'Teammate Overview')
-                  : (zh ? '任务面板' : 'Task Deck')}
+                  ? (zh ? '队友概览' : 'Teammate overview')
+                  : (zh ? '任务面板' : 'Task deck')}
               </span>
               {view === 'tasks' && (snapshot.runningCount > 0 || snapshot.attentionCount > 0) && (
                 <span className="dsh-td-deck-subtitle">
@@ -994,7 +994,7 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
               <button
                 type="button"
                 className="dsh-td-icon-btn"
-                aria-label={zh ? '关闭任务面板' : 'Close Task Deck'}
+                aria-label={zh ? '关闭任务面板' : 'Close task deck'}
                 title={zh ? '关闭' : 'Close'}
                 data-task-deck-action="close"
                 onClick={close}

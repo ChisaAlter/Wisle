@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Application cast",
-    "description": "Preview the window your agent is operating."
+    "description": "Shows a floating live preview of the app window your agent is operating, with drag and resize support. When disabled, live previews are hidden without affecting agent actions."
   }
 }

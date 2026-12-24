@@ -2015,7 +2015,7 @@ describe('agent loop', () => {
       { role: 'assistant', content: [{ type: 'text', text: 'preparing edit' }] },
       {
         role: 'user',
-        content: [{ type: 'text', text: '输出因 max_tokens 截断导致工具参数未闭合，请缩小每次修改幅度或分步调用' }],
+        content: [{ type: 'text', text: '输出因达到长度上限被截断，工具参数不完整。请缩小每次修改幅度或分步调用。' }],
         source: { kind: 'max-tokens-recovery', form: 'notice' },
       },
     ])
@@ -2068,7 +2068,7 @@ describe('agent loop', () => {
       kind: 'error',
       error: {
         code: 'MAX_STEPS_EXCEEDED',
-        message: 'Turn 1 exceeded maxStepsPerTurn (3)',
+        message: '第 1 轮已达步数上限（3 步），可发送新消息继续。',
       },
     }])
     expect(agent.status).toBe('idle')

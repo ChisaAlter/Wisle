@@ -4,7 +4,8 @@ import { ActionButton, FeedbackToast, ConfirmDialog } from '../../feedback.js';
 
 import { WhatsappLogoGlyph } from '../../channel-logos.js';
 import { QrActionIcon } from '../../credential-binding.js';
-import { h } from '../../i18n.js';
+import { h, localizeText } from '../../i18n.js';
+import { InfoTip } from '../../info-tip.js';
 import { WorkspaceEditor } from '../../workspace-editor.js';
 import {
   AgentPresetCatalogContext,
@@ -81,10 +82,10 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
     setError(null);
     try {
       const normalized = allowedNumbersFromText(allowedNumbers);
-      if (typeof onSave !== 'function') throw new Error('WhatsApp 访问设置暂不可用。');
+      if (typeof onSave !== 'function') throw new Error('WhatsApp 访问设置暂不可用，请刷新后重试。');
       await onSave({ accessMode, allowedNumbers: normalized });
     } catch (caught) {
-      setError(caught?.message ?? 'WhatsApp 访问设置保存失败。');
+      setError(caught?.message ?? 'WhatsApp 访问设置保存失败，请重试。');
     }
   };
 
@@ -110,10 +111,10 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
           h('span', { id: helpId, className: 'dwa-accessTooltip', role: 'tooltip' },
             h('span', { className: 'dwa-accessTooltipItem' },
               h('strong', null, '仅自己'),
-              h('span', null, '仅响应当前账号自聊消息')),
+              h('span', null, '仅响应发给自己的消息')),
             h('span', { className: 'dwa-accessTooltipItem' },
               h('strong', null, '指定联系人'),
-              h('span', null, '响应自聊与白名单私聊，忽略群聊')),
+              h('span', null, '响应与自己的聊天和白名单私聊，忽略群聊')),
             h('span', { className: 'dwa-accessTooltipItem' },
               h('strong', null, '开放响应'),
               h('span', null, '响应全部私聊、本人群消息及群内提及/回复')))))),
@@ -135,17 +136,17 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
       })),
     allowlistEnabled
       ? h('div', { className: 'dwa-accessField' },
-          h('label', { htmlFor: numbersId }, '私聊白名单（手机号）'),
+          h('label', { htmlFor: numbersId, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, '私聊白名单',
+            h(InfoTip, { subject: localizeText('私聊白名单'), content: localizeText('仅在「指定联系人」模式下生效，用于指定允许私聊的联系人手机号。\n• 每行填写一个含国家或地区代码的手机号；支持前缀 +，保存时自动去除。\n• 切换至其他模式时已填写的号码会被保留。') })),
           h('textarea', {
             id: numbersId,
             value: allowedNumbers,
             disabled: busy,
             rows: 3,
             placeholder: '每行一个含国家或地区代码的号码',
-            'aria-label': '私聊白名单（手机号）',
+            'aria-label': '私聊白名单',
             onChange: (event) => { setAllowedNumbers(event.target.value); setError(null); },
-          }),
-          h('small', null, '支持前缀 +，保存时自动去除'))
+          }))
       : null,
     allowlistEnabled && allowedNumbers.trim() === ''
       ? h('p', { className: 'dwa-accessWarning', role: 'status' },
@@ -208,7 +209,7 @@ function connectionTestNotice(value) {
     return '测试消息已发送，请到 WhatsApp 自聊会话中确认。';
   }
   if (value?.testMessage?.code === 'test-target-unavailable') {
-    return '连接检查完成，但当前没有可用的 WhatsApp 自聊目标。';
+    return '连接检查完成，但当前没有可用的 WhatsApp 自聊会话。';
   }
   return value?.testMessage ? '连接检查完成，但测试消息发送失败。' : null;
 }
@@ -223,7 +224,7 @@ function Heading({ totals, busy, primaryAction, onAdd, addButtonRef }) {
           onClick: onAdd,
           disabled: busy,
           ref: addButtonRef,
-          'aria-label': '扫码接入 WhatsApp 机器人', loading: busy, }, h(QrActionIcon), '扫码接入机器人')),
+          'aria-label': '扫码连接 WhatsApp 机器人', loading: busy, }, h(QrActionIcon), '扫码连接机器人')),
       totals.configured > 0
         ? h('div', { className: 'ddt-badge dim-onlineBadge' },
             h('span', null, `${totals.connected} / ${totals.configured} 在线`))
@@ -243,9 +244,9 @@ export function EmptyView({ busy, onStart }) {
       h('div', { className: 'dim-emptyCopy' },
         h('div', { className: 'ddt-stateLabel dim-stateLabel' },
           h('span', { className: 'ddt-dot dim-stateDot' }),
-          h('span', null, '尚未接入 WhatsApp 机器人')),
-        h('h3', null, '扫码绑定 WhatsApp 机器人'),
-        h('p', null, '使用手机 WhatsApp 扫描二维码即可接入。'),
+          h('span', null, '尚未连接 WhatsApp 机器人')),
+        h('h3', null, '扫码连接 WhatsApp 机器人'),
+        h('p', null, '使用手机 WhatsApp 扫描二维码即可连接。'),
         h('div', { className: 'ddt-actions dim-viewActions' },
           h(Button, { kind: 'primary', onClick: onStart, disabled: busy, loading: busy, },
             '生成二维码'))),
@@ -285,7 +286,7 @@ export function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
           h('li', null, '打开 WhatsApp → 设置 → 已关联设备'),
           h('li', null, '点击“关联设备”并扫描左侧二维码')),
         h('div', { className: 'ddt-actions dim-viewActions' },
-          h(Button, { onClick: onRefresh, disabled: busy }, '重新生成二维码'),
+          h(Button, { onClick: onRefresh, disabled: busy }, '重新生成'),
           h(Button, { kind: 'quiet', onClick: onCancel, disabled: busy }, '取消')))));
 }
 
@@ -299,30 +300,30 @@ export function ProvisionView({ provision, busy, onRetry, onClose }) {
     h('h3', null, starting ? '正在生成 WhatsApp 二维码' : '已扫码，正在连接 WhatsApp'),
     h('p', null, starting
       ? '正在建立安全的关联设备会话。'
-      : '关联设备正在接入 Wisle。'));
+      : '关联设备正在连接 Wisle。'));
   }
   const error = provision.error ?? {
     code: 'WHATSAPP_PROVISION_FAILED',
-    message: 'WhatsApp 没有接入完成',
+    message: 'WhatsApp 尚未连接',
   };
   return h('div', { className: 'ddt-card dim-surfaceCard' },
     h('div', { className: 'ddt-inlineError dim-inlineError', role: 'alert' },
-      h('h3', null, 'WhatsApp 没有接入完成'),
+      h('h3', null, 'WhatsApp 尚未连接'),
       h('p', null, error.message),
       h('span', { className: 'ddt-errorCode' }, error.code),
       h('div', { className: 'ddt-actions dim-viewActions' },
-        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成二维码'),
+        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成'),
         h(Button, { onClick: onClose, disabled: busy }, '关闭'))));
 }
 
 function RemoveConfirmation({ account, busy, error, feedbackSequence, onConfirm, onCancel }) {
   return h(ConfirmDialog, { className: 'ddt-confirm dim-confirm', role: 'alertdialog', onClose: onCancel, busy: Boolean(busy), error, feedbackSequence },
     h('strong', null, `从 Wisle 移除“${account.bot.name}”？`),
-    h('p', null, '这会停止消息连接，并删除本机保存的 WhatsApp 关联设备和会话映射。'),
+    h('p', null, '这会停止消息连接，并删除本机保存的 WhatsApp 关联设备和会话关联。'),
     h('div', { className: 'ddt-actions dim-viewActions' },
       h(Button, { onClick: onCancel, disabled: busy }, '保留机器人'),
       h(Button, { kind: 'danger', onClick: onConfirm, disabled: busy, loading: busy, },
-        '确认移除接入')));
+        '移除连接')));
 }
 
 export function WhatsappAccountCard({
@@ -342,7 +343,7 @@ export function WhatsappAccountCard({
 }) {
   const state = busy === 'reconnect' ? 'connecting' : account.state;
   const tone = account.connected ? 'success' : state === 'error' ? 'error' : 'warning';
-  const stateLabel = account.connected ? '运行正常' : state === 'connecting' ? '正在连接' : '连接未就绪';
+  const stateLabel = account.connected ? '已连接' : state === 'connecting' ? '正在连接' : '尚未连接';
   const summary = account.error?.message ?? (account.connected ? null : account.health.summary);
   return h('article', { className: 'ddt-card dim-botCard', 'data-bot-id': account.botId },
     h('div', { className: 'ddt-cardBody dim-botCardBody' },
@@ -384,7 +385,7 @@ export function WhatsappAccountCard({
               className: 'dim-cardAction', onClick: onReconnect, disabled: Boolean(busy), loading: busy === 'reconnect', }, account.connected ? '检查连接' : '重试连接'),
             h(Button, {
               className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy),
-            }, '移除接入')),
+            }, '移除连接')),
           summary ? h('div', { className: 'ddt-summary dim-cardSummary' }, summary) : null,
           account.lastMessageError ? h(LastMessageErrorSummary, {
             className: 'ddt-summary',
@@ -430,7 +431,7 @@ export function WhatsappSettingsTab({ rpcCall }) {
   }, []);
 
   const invoke = React.useCallback(async (endpoint, payload = {}, signal) => {
-    if (typeof rpcCall !== 'function') throw new TypeError('WhatsApp 设置页缺少 RPC 连接');
+    if (typeof rpcCall !== 'function') throw new TypeError('WhatsApp 设置页无法连接，请刷新后重试。');
     return unwrapRpcResult(await rpcCall(endpoint, payload, signal));
   }, [rpcCall]);
 
@@ -615,7 +616,7 @@ export function WhatsappSettingsTab({ rpcCall }) {
     ? h('section', { className: 'dim-listSection' },
         h(ChannelListHeading, {
           className: 'ddt-listHeading',
-          title: '已接入的 WhatsApp 机器人',
+          title: '已连接的 WhatsApp 机器人',
           connectionLabel: 'WhatsApp Web',
         }),
         h('ul', { className: 'ddt-list dim-botList' }, model.bots.map((account) =>

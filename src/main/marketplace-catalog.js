@@ -19,8 +19,8 @@ const USER_AGENT = 'Deepseek-Harness-Desktop';
 // NOT a full registry mirror and is only served when both the live fetch
 // and the on-disk cache are unavailable.
 const SNAPSHOT_PATH = path.join(__dirname, 'marketplace-registry-snapshot.json');
-const WARNING_FRESH_CACHE = '正在使用一小时内的本地插件目录。';
-const WARNING_EMPTY = '无法加载插件目录。';
+const WARNING_FRESH_CACHE = '正在使用 1 小时内的本地插件缓存。';
+const WARNING_EMPTY = '无法加载插件目录，请稍后重试。';
 
 // Catalog entries come from the registry or its cached snapshot.
 
@@ -251,12 +251,12 @@ function githubHeaders(token) {
 async function readBytesCapped(response, maxBytes) {
   const declared = Number(response.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    throw new Error('插件目录响应过大');
+    throw new Error('插件目录数据过大，无法加载，请稍后重试。');
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
     const text = await response.text();
     if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-      throw new Error('插件目录响应过大');
+      throw new Error('插件目录数据过大，无法加载，请稍后重试。');
     }
     return new TextEncoder().encode(text);
   }
@@ -271,7 +271,7 @@ async function readBytesCapped(response, maxBytes) {
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel().catch(() => { /* The size limit error below owns the failed request; the reader may already be cancelled. */ });
-      throw new Error('插件目录响应过大');
+      throw new Error('插件目录数据过大，无法加载，请稍后重试。');
     }
     chunks.push(value);
   }
@@ -298,7 +298,7 @@ async function fetchRegistry() {
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new Error(`插件目录请求失败（${response.status}）`);
+      throw new Error('无法加载插件目录，请稍后重试。');
     }
     clearTimeout(timer);
     timer = setTimeout(() => controller.abort(), BODY_TIMEOUT_MS);
@@ -311,7 +311,7 @@ async function fetchRegistry() {
 
 async function fallbackPayload(locale, error) {
   const failed = error && error.name === 'AbortError'
-    ? '插件目录请求超时'
+    ? '插件目录请求超时，请稍后重试。'
     : (error && error.message) || WARNING_EMPTY;
   if (memoryRegistry) {
     return toPayload(memoryRegistry, locale, {
@@ -334,7 +334,7 @@ async function fallbackPayload(locale, error) {
     return toPayload(snapshot, locale, {
       source: 'snapshot',
       fetchedAt: 0,
-      warning: `${failed}，已使用离线快照。`,
+      warning: `${failed}，已使用离线缓存的插件目录。`,
     });
   }
   return emptyPayload(locale, failed);

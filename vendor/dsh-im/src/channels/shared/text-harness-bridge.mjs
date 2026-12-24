@@ -88,19 +88,19 @@ function artifactFailureText(fileName, error, descriptor) {
       return t('结果文件「{name}」的发送结果未能确认，请先检查聊天内是否已收到，不要立即重试。', { name });
     case 'artifact-permission-required':
       if (descriptor?.key === 'slack') {
-        return t('结果文件「{name}」已生成，但 Slack 应用缺少 files:write 权限。请更新 Manifest、重新安装应用并重新连接机器人后重试。', { name });
+        return t('「{name}」未发送：Slack 缺少 files:write 权限。请更新 Manifest、重装应用并重连机器人后重试。', { name });
       }
       if (descriptor?.key === 'discord') {
-        return t('结果文件「{name}」已生成，但机器人缺少 Discord 的 Send Messages、Attach Files 或 Read Message History 权限。', { name });
+        return t('「{name}」未发送：缺少 Discord 的 Send Messages、Attach Files 或 Read Message History 权限，请联系管理员开通后重试。', { name });
       }
       if (descriptor?.key === 'telegram') {
-        return t('结果文件「{name}」已生成，但 Telegram 不允许机器人在当前聊天发送文档，请检查聊天权限。', { name });
+        return t('「{name}」未发送：Telegram 不允许机器人在当前聊天发送文件，请检查聊天权限。', { name });
       }
       return t('结果文件「{name}」已生成，但当前机器人没有文件发送权限，请检查渠道权限。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过当前渠道大小上限，未发送。', { name });
+      return t('结果文件「{name}」超过当前渠道大小上限，未发送。请缩小文件或拆分后重试。', { name });
     case 'artifact-empty':
-      return t('结果文件「{name}」为空，未发送。', { name });
+      return t('结果文件「{name}」为空，未发送。请生成有效内容后重试。', { name });
     case 'artifact-invalid':
     case 'artifact-changed':
     case 'artifact-unavailable':
@@ -108,7 +108,7 @@ function artifactFailureText(fileName, error, descriptor) {
     case 'artifact-rate-limited':
       return t('结果文件「{name}」暂时被当前渠道限流，未能发送，请稍后重试。', { name });
     case 'artifact-provider-rejected':
-      return t('结果文件「{name}」已生成，但当前渠道拒绝了该文件或文件消息。', { name });
+      return t('「{name}」被当前渠道拒收，请检查文件后重发或稍后重试。', { name });
     default:
       return t('结果文件「{name}」已生成，但当前渠道暂时未能发送，请稍后重试。', { name });
   }
@@ -600,10 +600,10 @@ export class TextHarnessBridge {
           t('/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级'),
           t('/model [序号或完整模型ID] [推理等级ID]  查看或切换当前会话模型'),
           t('示例：先发 /models，再发 /model 2 [推理等级ID]'),
-          t('/presetlist  按序号列出可用 Agent Preset'),
-          t('/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset'),
+          t('/presetlist  按序号列出可用智能体预设'),
+          t('/preset [序号或完整ID]  查看或设置当前机器人智能体预设'),
           t('纯数字 ID：/preset id:<ID>'),
-          t('/preset --default  跟随 Host 默认'),
+          t('/preset --default  跟随默认'),
           t('/stop  停止当前任务'),
           t('/steer 补充指令  纠偏当前任务'),
           t('/batch  开始批量输入（仅私聊，最多 10 条文字）'),
@@ -661,7 +661,7 @@ export class TextHarnessBridge {
         const isOwner = message.speaker?.role === 'owner'
           || (typeof this.#accessGate?.isOwner === 'function' && this.#accessGate.isOwner(senderId));
         if (!isOwner) {
-          await this.#bot.sendText(target, t('仅已配对的授权用户可以执行审批操作。'));
+          await this.#bot.sendText(target, t('仅已配对的授权用户可以执行批准或拒绝操作。'));
           return;
         }
         const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();
@@ -674,11 +674,11 @@ export class TextHarnessBridge {
           targetId: message.conversationId,
         });
         if (!verified.ok) {
-          await this.#bot.sendText(target, verified.error || t('操作码无效或已过期。'));
+          await this.#bot.sendText(target, verified.error || t('操作已失效，请重新操作。'));
           return;
         }
         if (verified.duplicate) {
-          await this.#bot.sendText(target, t('该操作码已处理，无需重复操作。'));
+          await this.#bot.sendText(target, t('该操作已处理，无需重复操作。'));
           return;
         }
         if (parsedAction.verb === 'answer' && !parsedAction.text) {
@@ -724,7 +724,7 @@ export class TextHarnessBridge {
         }
         await this.#bot.sendText(
           target,
-          outcome?.error || t('⚠️ 桌面端未注册回调处理器，请在桌面端确认处理。'),
+          outcome?.error || t('⚠️ 无法在这里处理此操作，请在桌面端确认。'),
         );
         return;
       }
@@ -1075,7 +1075,7 @@ export class TextHarnessBridge {
         await this.#presentInteraction(pending);
       } catch (error) {
         message.statusReaction?.error();
-        this.#status.lastError = t('{label}交互问题发送失败。', { label: this.#descriptor.label });
+        this.#status.lastError = t('{label}问题发送失败，请在桌面端回答。', { label: this.#descriptor.label });
         this.#logger.error?.(
           `[dsh-im:${this.#descriptor.key}] failed to retry an interaction question:`,
           error,
@@ -1114,7 +1114,7 @@ export class TextHarnessBridge {
         await this.#presentInteraction(pending);
       } catch (error) {
         message.statusReaction?.error();
-        this.#status.lastError = t('{label}交互问题发送失败。', { label: this.#descriptor.label });
+        this.#status.lastError = t('{label}问题发送失败，请在桌面端回答。', { label: this.#descriptor.label });
         this.#logger.error?.(
           `[dsh-im:${this.#descriptor.key}] failed to send the next interaction question:`,
           error,
@@ -1164,7 +1164,7 @@ export class TextHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = t('回答提交失败。');
+      this.#status.lastError = t('回答提交失败，请重试。');
       this.#logger.error?.(
         `[dsh-im:${this.#descriptor.key}] failed to answer a Harness interaction:`,
         error,
@@ -1217,7 +1217,7 @@ export class TextHarnessBridge {
       try {
         await this.#bot.sendText(
           target,
-          t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'),
+          t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'),
         );
       } catch (error) {
         this.#logger.error?.(

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-skill"
+    "title": "Skill tool",
+    "description": "Lets the agent load and follow skill instructions on demand during a task. When disabled, the agent cannot invoke skills automatically."
   }
 }

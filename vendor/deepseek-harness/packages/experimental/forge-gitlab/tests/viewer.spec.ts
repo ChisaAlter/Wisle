@@ -215,7 +215,7 @@ describe('GitLab viewer lists', () => {
 
   it('refuses a project path GitLab cannot hold without a request', async () => {
     const { subject, calls } = api(listAnswer([]))
-    const refused = { code: 'not-found', message: 'the project path cannot be searched' }
+    const refused = { code: 'not-found', message: '无法搜索项目路径' }
     const within = (owner: string, name: string) => ({ ...scope, repository: { owner, name } })
     await expect(readViewerList(subject, 'authored', within('group/bad name', 'app'), signal)).resolves.toEqual(refused)
     await expect(readViewerList(subject, 'review-requested', within('group', 'sub/app'), signal)).resolves.toEqual(refused)
@@ -248,14 +248,14 @@ describe('GitLab viewer lists', () => {
 
   it.each(Object.entries(reads))('reports %s GitLab answers without a signed-in user as unauthenticated', async (_label, read) => {
     await expect(read(api(json({ data: { currentUser: null } })).subject))
-      .resolves.toEqual({ code: 'unauthenticated', message: `GitLab named no signed-in user on ${HOST}` })
+      .resolves.toEqual({ code: 'unauthenticated', message: `未检测到 ${HOST} 的 GitLab 登录账号，请先登录。` })
   })
 
   it.each([
     ['a list', 'merge request list'], ['the involved list', 'merge request list'], ['the counts', 'merge request count'],
     ['the username', 'user read'],
   ] as const)('reports an answer to %s it cannot read as unavailable', async (label, read) => {
-    const unexpected = { code: 'unavailable', message: `unexpected GitLab response to the ${read}` }
+    const unexpected = { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
     await expect(reads[label](api(json({ data: { currentUser: { username: 7 } } })).subject)).resolves.toEqual(unexpected)
     await expect(reads[label](api(json({ data: { project: null } })).subject)).resolves.toEqual(unexpected)
   })

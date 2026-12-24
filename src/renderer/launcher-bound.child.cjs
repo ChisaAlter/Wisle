@@ -576,7 +576,7 @@ app.whenReady().then(async () => {
         await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       }
       componentProgress({ phase: 'verify', percent: 60 });
-      await waitForDom(js, 'window.qaComponentButton.title.includes("校验组件 60%")');
+      await waitForDom(js, 'window.qaComponentButton.title.includes("验证组件 60%")');
       const verifying = await readFeedback();
       componentInstallResolve();
       await waitForDom(js, '!!document.querySelector("#tab-components [data-comp-action=open]") && !document.querySelector("[data-comp-id=magpie][aria-busy=true]")');
@@ -606,7 +606,7 @@ app.whenReady().then(async () => {
       await win.webContents.executeJavaScript('window.__launcherComponents.refresh()');
       const persistentErrorInline = await win.webContents.executeJavaScript('document.querySelector("[data-comp-list]").innerText.includes("fixture catalog")');
       await click('#tab-components [data-comp-info="magpie"]');
-      await waitForDom(js, 'document.querySelector(".shell-feedback-toast .shell-feedback-text")?.textContent.startsWith("Magpie状态：")');
+      await waitForDom(js, 'document.querySelector(".shell-feedback-toast .shell-feedback-text")?.textContent.startsWith("Magpie 状态：")');
       const statusDetails = await readFeedback();
       await closeNotice();
 
@@ -640,7 +640,7 @@ app.whenReady().then(async () => {
       componentUninstallInfoResolve({ defaultModel: true });
       await waitForDom(js, 'document.querySelector("#app-confirm-title").textContent.includes("卸载组件")');
       await click('#app-confirm-ok');
-      await waitForDom(js, 'document.querySelector("#app-confirm-title").textContent === "是否同时删除 Magpie 配置？"');
+      await waitForDom(js, 'document.querySelector("#app-confirm-title").textContent === "同时删除 Magpie 的配置？"');
       const keepDataConfirm = await readFeedback();
       await click('#app-confirm-cancel');
       await waitForMain(() => results.calls.some(call => call.op === 'component-uninstall'), 'component-uninstall IPC');
@@ -915,7 +915,7 @@ app.whenReady().then(async () => {
       })`);
       delayedCancel = {
         opA, opB, dom, cancelBefore, cancelPending,
-        staleWriteRefused: !/取消被拒绝|取消请求被拒绝/.test(dom.importResult),
+        staleWriteRefused: !/无法取消导入/.test(dom.importResult),
       };
     }
 

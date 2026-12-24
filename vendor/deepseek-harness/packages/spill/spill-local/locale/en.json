@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "spill-local"
+    "title": "Long-result storage",
+    "description": "Automatically saves oversized tool output to session-scoped local files so full output isn’t lost. When disabled, oversized outputs cannot be saved to files."
   }
 }

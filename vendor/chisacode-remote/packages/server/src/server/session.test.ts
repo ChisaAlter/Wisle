@@ -3568,7 +3568,7 @@ describe("session pull request timeline handling", () => {
         truncated: false,
         error: {
           kind: "unknown",
-          message: "Pull request timeline request has invalid PR identity",
+          message: "Pull request 时间线请求中的 PR 标识无效",
         },
         requestId: "request-invalid",
         githubFeaturesEnabled: true,
@@ -3604,7 +3604,7 @@ describe("session pull request timeline handling", () => {
         truncated: false,
         error: {
           kind: "unknown",
-          message: "GitHub CLI is unavailable or not authenticated",
+          message: "GitHub CLI 不可用或未登录，请安装并运行 gh auth login。",
         },
         requestId: "request-3",
         githubFeaturesEnabled: false,

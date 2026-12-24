@@ -475,7 +475,7 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(actions.runInstall).toHaveBeenCalledOnce()
     set({ install: { ...confirmed, inputError: { problem: 'network', reason: 'r', registries: [null, MIRROR] } } })
-    expect(screen.getByRole('alert').textContent).toMatch(/^No registry could be reached/)
+    expect(screen.getByRole('alert').textContent).toMatch(/^Couldn’t reach any registry/)
     set({ install: { ...confirmed, registries: null, inputError: { problem: 'not-found', reason: 'dsh-a' } } })
     expect(screen.getByRole('alert')).toBeTruthy()
     set({ install: confirmed })
@@ -2189,7 +2189,7 @@ describe('PluginManagerPage', () => {
     expect(screen.getByRole('button', { name: en.close })).toHaveProperty('disabled', false)
     // A stop the Host could not confirm says so over the running screen.
     set({ install: { ...IDLE_INSTALL, open: true, spec: 'slow', phase: 'running', subject, failure: { reason: 'offline', uncertainty: 'cancellation' } } })
-    expect(screen.getByRole('alert').textContent).toContain('offline')
+    expect(screen.getByRole('alert').textContent).toBe(en.installCancelUnconfirmed)
     expect(screen.getByRole('button', { name: en.installCancel })).toHaveProperty('disabled', false)
   })
 
@@ -2453,7 +2453,7 @@ describe('PluginManagerPage', () => {
     expect(screen.getByRole('button', { name: en.installUseGithubMirror })).toBeTruthy()
     setLanguage(zh)
     set({ install: failed })
-    expect(screen.getByRole('button', { name: '试试其他方式' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '使用其他方式' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '改用国内镜像' })).toBeNull()
   })
 
@@ -3333,7 +3333,7 @@ describe('registry versions and updates', () => {
     expect([...dialog().querySelectorAll('li')].map(item => [item.getAttribute('data-state'), item.textContent])).toEqual(steps)
     const output = within(dialog()).queryByRole('button', { name: en.updateOutput })
     expect(output !== null).toBe(_name === 'restored' || _name === 'broken' || _name === 'kept')
-    if (_name === 'kept') expect(within(dialog()).getByText('1.3.0 was not removed and stays in use. ETARGET')).toBeTruthy()
+    if (_name === 'kept') expect(within(dialog()).getByText(en.updateKeptDetail.replace('{from}', '1.3.0'))).toBeTruthy()
     if (output !== null) {
       fireEvent.click(output)
       expect(actions.toggleUpdateOutput).toHaveBeenCalledOnce()

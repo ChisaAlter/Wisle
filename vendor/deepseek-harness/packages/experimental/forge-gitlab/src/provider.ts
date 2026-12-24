@@ -185,7 +185,7 @@ export class GitLabProvider implements ForgeProvider {
     ], signal, JSON.stringify({ body }))
     if (!written.ok) return written.failure
     return z.object({ id: z.number() }).safeParse(written.body).success ? undefined
-      : { code: 'unknown', message: 'unexpected GitLab response to the comment' }
+      : { code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   }
 
   repositoryFromRemote(url: string): ForgeRepository | undefined {
@@ -245,7 +245,7 @@ export class GitLabProvider implements ForgeProvider {
     const defaults = z.object({ default_branch: z.string().nullable() }).safeParse(settings.body)
     const requests = z.array(z.object({ iid: z.number(), source_project_id: z.number(), target_project_id: z.number() }))
       .safeParse(listing.body)
-    if (!defaults.success || !requests.success) throw new Error('forge-gitlab: unexpected GitLab response to the head branch lookup')
+    if (!defaults.success || !requests.success) throw new Error('forge-gitlab: GitLab 返回了无法识别的内容，请稍后重试。')
     if (defaults.data.default_branch === branch) return []
     return requests.data.filter(request => request.source_project_id === request.target_project_id)
       .map(request => ({ repository, number: request.iid }))
@@ -468,8 +468,8 @@ export class GitLabProvider implements ForgeProvider {
     for (const [index, ref] of refs.entries()) {
       const key = changeRequestKey(ref)
       const project = projectSchema.safeParse(data[`m${index}`])
-      if (!project.success) results.set(key, { code: 'unavailable', message: 'unexpected GitLab response to the status read' })
-      else if (project.data === null || project.data.mergeRequest === null) results.set(key, { code: 'not-found', message: `merge request ${ref.number} was not found` })
+      if (!project.success) results.set(key, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
+      else if (project.data === null || project.data.mergeRequest === null) results.set(key, { code: 'not-found', message: `未找到合并请求 ${ref.number}` })
       else {
         const parts = { ref, fastForwardOnly: project.data.mergeRequestsFfOnlyEnabled, viewer, node: project.data.mergeRequest }
         results.set(key, await this.snapshot(parts, allJobs, signal))
@@ -491,16 +491,16 @@ export class GitLabProvider implements ForgeProvider {
     let bytes = Buffer.byteLength(JSON.stringify(node))
     while (allJobs && page?.hasNextPage === true) {
       const cursor = page.endCursor
-      if (cursor == null) return { code: 'unavailable', message: 'GitLab job pagination did not advance' }
+      if (cursor == null) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
       const variables = { path: checkedProject(ref), iid: String(ref.number), cursor }
       const read = await this.api.graphql(ref.repository.host, JOBS_QUERY, variables, signal)
       if (!read.ok) return read.failure
       bytes += Buffer.byteLength(JSON.stringify(read.body))
-      if (bytes > this.limits.maxOutputBytes) return { code: 'too-large', message: `the checks of merge request ${ref.number} exceed maxOutputBytes` }
+      if (bytes > this.limits.maxOutputBytes) return { code: 'too-large', message: `合并请求 ${ref.number} 的检查结果超出显示上限，请在 GitLab 查看。` }
       const parsed = jobsPageSchema.safeParse(read.body)
       const next = parsed.success ? parsed.data.project?.mergeRequest : undefined
-      if (next == null || next.headPipeline?.jobs == null) return { code: 'unavailable', message: 'unexpected GitLab response to the job read' }
-      if (next.diffRefs?.headSha !== node.diffRefs?.headSha) return { code: 'unavailable', message: 'the merge request head moved while its checks were read' }
+      if (next == null || next.headPipeline?.jobs == null) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
+      if (next.diffRefs?.headSha !== node.diffRefs?.headSha) return { code: 'unavailable', message: '合并请求有新的提交，请刷新后重试。' }
       jobs.push(...next.headPipeline.jobs.nodes)
       page = next.headPipeline.jobs.pageInfo
     }
@@ -626,7 +626,7 @@ export class GitLabProvider implements ForgeProvider {
   private hostFailure(host: string): ForgeFailure | undefined {
     return this.served.has(host.toLowerCase()) ? undefined : {
       code: 'unavailable',
-      message: `forge-gitlab does not serve ${host}; add it to the provider's hosts setting`,
+      message: `未配置 GitLab 主机 ${host}，请在插件设置中添加。`,
     }
   }
 }

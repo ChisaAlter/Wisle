@@ -53,7 +53,6 @@ export function CloseBehaviorRow({ t }: CloseBehaviorRowProps) {
     <div className={css.row} title={error || undefined}>
       <div className={css.rowText}>
         <div className={css.title}>{t('closeBehavior.title')}</div>
-        <div className={css.desc}>{t('closeBehavior.description')}</div>
       </div>
       <SettingsSelect
         align="end"

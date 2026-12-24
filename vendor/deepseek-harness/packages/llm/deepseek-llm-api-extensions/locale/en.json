@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "deepseek-llm-api-extensions"
+    "title": "DeepSeek extensions",
+    "description": "Lets built-in plugins attach extra fields to official DeepSeek model requests (such as session log upload). When disabled, official DeepSeek features relying on it stop working."
   }
 }

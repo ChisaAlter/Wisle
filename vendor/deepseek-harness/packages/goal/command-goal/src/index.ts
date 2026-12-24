@@ -105,7 +105,7 @@ function goalRef(goal: GoalView): GoalRef {
 function missingGoal(action: string): CommandResult {
   return {
     kind: 'error',
-    text: `No goal is currently set; /goal ${action} requires one. ${USAGE}`,
+    text: `当前未设置目标；/goal ${action} 需要先设置目标。${USAGE}`,
   }
 }
 
@@ -118,7 +118,7 @@ function missingGoal(action: string): CommandResult {
 function submitObjectiveAttachments(invocation: CommandInvocation): void {
   if (invocation.attachments.length === 0) return
   invocation.agent.followup(createUserMessage({
-    content: [...invocation.attachments, { type: 'text', text: 'Reference attachments for the goal objective.' }],
+    content: [...invocation.attachments, { type: 'text', text: '目标说明的参考附件。' }],
     source: { kind: 'user' },
   }))
 }
@@ -129,7 +129,7 @@ function executeGoalCommand(ctx: Context, invocation: CommandInvocation): Comman
   if (invocation.attachments.length > 0 && command.kind !== 'create' && command.kind !== 'edit') {
     return {
       kind: 'error',
-      text: 'Attachments only accompany a goal objective: /goal <objective> or /goal edit <objective>.',
+      text: '附件只能随目标说明提供：/goal <objective> 或 /goal edit <objective>。',
     }
   }
   try {
@@ -137,15 +137,15 @@ function executeGoalCommand(ctx: Context, invocation: CommandInvocation): Comman
     switch (command.kind) {
       case 'show':
         return current === undefined
-          ? { kind: 'success', text: `No goal is currently set.\n${USAGE}` }
+          ? { kind: 'success', text: `当前未设置目标。\n${USAGE}` }
           : renderGoal('Goal', current)
       case 'invalid-edit':
-        return { kind: 'error', text: `Goal editing requires a replacement objective.\n${USAGE}` }
+        return { kind: 'error', text: `编辑目标需要提供新的目标说明。\n${USAGE}` }
       case 'create': {
         if (current !== undefined && current.phase !== 'complete') {
           return {
             kind: 'error',
-            text: `A goal is already ${phaseLabel(current.phase)}. Use /goal edit <objective> to change it or /goal clear before replacing it.`,
+            text: `目标已处于${phaseLabel(current.phase)}。请使用 /goal edit <objective> 更改，或先用 /goal clear 清除后再替换。`,
           }
         }
         const created = ctx.goals.create(invocation.agent, { objective: command.objective })
@@ -170,9 +170,9 @@ function executeGoalCommand(ctx: Context, invocation: CommandInvocation): Comman
         if (current === undefined) return missingGoal('resume')
         return renderGoal('Goal resumed', ctx.goals.resume(invocation.agent, goalRef(current)))
       case 'clear':
-        if (current === undefined) return { kind: 'success', text: 'No goal to clear.' }
+        if (current === undefined) return { kind: 'success', text: '没有可清除的目标。' }
         ctx.goals.clear(invocation.agent, goalRef(current))
-        return { kind: 'success', text: 'Goal cleared.' }
+        return { kind: 'success', text: '目标已清除。' }
       /* v8 ignore next 2 -- GoalCommand is closed and every member is handled above */
       default: return assertNever(command, 'goal command')
     }
@@ -181,7 +181,7 @@ function executeGoalCommand(ctx: Context, invocation: CommandInvocation): Comman
     if (error instanceof GoalError && error.code !== 'GOAL_STATE_CORRUPT') {
       return {
         kind: 'error',
-        text: 'The goal command is not valid for the current state. Run /goal to view available commands.',
+        text: '当前状态下该目标命令无效。运行 /goal 查看可用命令。',
       }
     }
     throw error
@@ -193,7 +193,7 @@ export function apply(ctx: Context): void {
   ctx.commands.register({
     definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-goal'),
     name: 'goal',
-    description: 'Set or view the goal for a long-running task',
+    description: '设置或查看长任务的目标',
     input: { hint: '[<objective>|clear|edit <objective>|pause|resume]', attachments: true },
     handler: invocation => executeGoalCommand(ctx, invocation),
   })

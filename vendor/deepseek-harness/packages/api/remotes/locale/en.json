@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "api-remotes"
+    "title": "Remote API service",
+    "description": "Remote API service"
   }
 }

@@ -34,7 +34,7 @@ import {
   IconEye,
   IconRefresh,
 } from './Icons';
-import { Button, SettingsDirtyBar, SettingsGroup, SettingsRow, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
+import { Button, InfoTip, SettingsDirtyBar, SettingsGroup, SettingsRow, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
 export type BotSettingsLeaveGuard = () => Promise<boolean> | boolean;
 
@@ -158,7 +158,7 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
   return (
     <SettingsRow
       title={tr('settings.bots.project.title', 'Linked project')}
-      description={tr('settings.bots.project.description', 'Link a project so this bot shares its workspace context and memory.')}
+      info={tr('settings.bots.project.descriptionInfo', 'Set a default workspace for this teammate. Once linked, it works there by default and can recall that workspace’s memory and rules. You can also select a previous project to view history and continue unfinished tasks. Unlinking does not delete workspace files.')}
       control={(
         <div className="dsh-bots-project-control">
           <SettingsSelect
@@ -191,8 +191,8 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
 const PERMISSION_MODES = [
   { id: '', zhTitle: '继承默认策略', enTitle: 'Inherited default', zhDesc: '跟随全局权限设置', enDesc: 'Follows global permission preset' },
   { id: 'read-only', zhTitle: '只读模式', enTitle: 'Read-only', zhDesc: '仅读取与查询，不修改文件', enDesc: 'Read and inspect only' },
-  { id: 'workspace-write', zhTitle: '工作区可写', enTitle: 'Workspace write', zhDesc: '允许读写工作区与队友目录', enDesc: 'Edit inside workspace and bot folder' },
-  { id: 'auto-review', zhTitle: '自动审批', enTitle: 'Auto review', zhDesc: '常规放行，高危操作需确认', enDesc: 'Routine allowed; high-risk asks' },
+  { id: 'workspace-write', zhTitle: '工作区可写', enTitle: 'Workspace write', zhDesc: '允许读写工作区与队友文件夹', enDesc: 'Edit inside workspace and teammate folder' },
+  { id: 'auto-review', zhTitle: '自动审批', enTitle: 'Auto review', zhDesc: '常规操作放行，高危操作需确认', enDesc: 'Routine actions allowed; high-risk actions need confirmation' },
   { id: 'full-access', zhTitle: '完全权限', enTitle: 'Full access', zhDesc: '直接调用所有已授权工具', enDesc: 'All authorized tools allowed' },
 ];
 
@@ -249,7 +249,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
       defaultWorkerAgent: workerVal || null,
     } as Partial<BotRecord>);
     botsStore.pushToast({
-      message: zh ? '已更新默认编码执行器' : 'Default coding worker saved',
+      message: zh ? '已更新默认编码智能体' : 'Default coding agent saved',
       tone: 'success',
     });
   };
@@ -279,6 +279,9 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
       <SettingsGroup>
         <SettingsRow
           title={zh ? '默认模型' : 'Default model'}
+          info={zh
+            ? '设置该队友默认使用的模型；选择「跟随会话默认模型」时沿用全局默认模型。\n• 更改默认模型或推理等级后，会同步生效于主会话与之后新建的支线会话。'
+            : 'Choose the default model for this teammate, or follow the global session default.\n• Changes to the default model or reasoning effort apply to the main session and any new side sessions.'}
           control={(
             <SettingsSelect
               aria-label={zh ? '默认模型' : 'Default model'}
@@ -299,10 +302,10 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
           )}
         />
         <SettingsRow
-          title={zh ? '推理强度' : 'Reasoning effort'}
+          title={zh ? '推理等级' : 'Reasoning effort'}
           control={(
             <SettingsSelect
-              aria-label={zh ? '推理强度' : 'Reasoning effort'}
+              aria-label={zh ? '推理等级' : 'Reasoning effort'}
               variant="inline"
               size="sm"
               align="end"
@@ -319,13 +322,13 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
           )}
         />
         <SettingsRow
-          title={zh ? '默认编码执行器' : 'Default coding worker'}
-          description={zh
-            ? '在隔离工作副本中执行编码任务'
-            : 'Run coding tasks in isolated worktrees'}
+          title={zh ? '默认编码智能体' : 'Default coding agent'}
+          info={zh
+            ? '选择该队友执行编码任务时默认使用的智能体，可选内置 Wisle 内核或已接入的外部编码智能体（ACP）。\n• 编码任务会在隔离工作树中运行，不直接改动主分支，完成后可审阅并选择合入或放弃。'
+            : 'Choose which agent runs coding tasks for this teammate by default: built-in Wisle Core or a connected external coding agent (ACP).\n• Coding tasks run in an isolated worktree without modifying your main branch directly; you can review and merge or discard changes afterward.'}
           control={(
             <SettingsSelect
-              aria-label={zh ? '默认编码执行器' : 'Default coding worker'}
+              aria-label={zh ? '默认编码智能体' : 'Default coding agent'}
               variant="inline"
               size="sm"
               align="end"
@@ -337,12 +340,6 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
           )}
         />
       </SettingsGroup>
-
-      <div className="dsh-bots-muted">
-        {zh
-          ? '同步生效于主对话与新建支线对话。'
-          : 'Applies to Home Chat and new side chats.'}
-      </div>
     </div>
   );
 }
@@ -401,7 +398,7 @@ export function BotPermissionsSubpage({ bot }: SubpageProps) {
       </div>
 
       <div className="dsh-bots-muted">
-        {zh ? '配置该队友会话启动时的权限等级：' : 'Choose the starting permission mode for this bot:'}
+        {zh ? '会话启动权限模式' : 'Starting permission mode'}
       </div>
       {PERMISSION_MODES.map((opt) => {
         const active = currentMode === opt.id;
@@ -443,14 +440,22 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
     <div className="dsh-bots-psection">
       <div className="dsh-bots-pcard">
         <div className="dsh-bots-row">
-          <span style={{ fontWeight: 500 }}>{zh ? '运行主机' : 'Host computer'}</span>
+          <span style={{ fontWeight: 500 }}>{zh ? '运行位置' : 'Host computer'}</span>
           <span className="dsh-bots-badge">{bot.hostName || (zh ? '本机' : 'Local')}</span>
         </div>
       </div>
 
       <div className="dsh-bots-pcard" style={{ gap: 8 }}>
         <div className="dsh-bots-row">
-          <span style={{ fontWeight: 500 }}>{zh ? '队友数据目录' : 'Bot home folder'}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500 }}>
+            <span>{zh ? '队友数据文件夹' : 'Teammate data folder'}</span>
+            <InfoTip
+              subject={zh ? '队友数据文件夹' : 'Teammate data folder'}
+              content={zh
+                ? '此文件夹保存该队友的全部本地数据，包括：\n• 人设与指令\n• 长期记忆与主题笔记\n• 专属技能与配置文件\n移除队友时，此文件夹及数据默认保留在本地，不会被自动删除。'
+                : 'This folder stores all local data for this teammate, including:\n• Persona and instructions\n• Long-term memory and topic notes\n• Dedicated skills and configuration files\nWhen you remove this teammate, this folder and its data stay on your computer by default.'}
+            />
+          </span>
           <Button
             variant="outline"
             size="sm"
@@ -459,7 +464,7 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
             onClick={() => {
               void botsStore.copyToClipboard(homePath).then((ok) => {
                 botsStore.pushToast({
-                  message: ok ? (zh ? '已复制目录路径' : 'Path copied') : (zh ? '复制失败' : 'Copy failed'),
+                  message: ok ? (zh ? '已复制目录路径' : 'Path copied') : (zh ? '复制失败，请手动复制。' : 'Couldn’t copy. Copy it manually.'),
                   tone: ok ? 'success' : 'error',
                 });
               });
@@ -474,11 +479,6 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
           style={{ fontFamily: 'var(--ds-font-family-code)', wordBreak: 'break-all', fontSize: 12 }}
         >
           {homePath || '—'}
-        </div>
-        <div className="dsh-bots-muted">
-          {zh
-            ? '队友的人设设定、长期记忆、主题笔记、技能和配置文件均存储在此目录中；移除队友时默认保留此目录。'
-            : 'Stores instructions, memory, topic notes, skills, and configuration. Preserved when removing the teammate.'}
         </div>
       </div>
 
@@ -507,17 +507,17 @@ function formatLookNowFailure(res: LookNowRpcResult, zh: boolean): string {
     return zh ? '巡视跳过：已达到每日预算上限' : 'Look around skipped: daily budget reached';
   }
   if (res.reason === 'off_peak_only') {
-    return zh ? '巡视跳过：当前仅允许谷段运行' : 'Look around skipped: off-peak hours only';
+    return zh ? '巡视跳过：当前仅允许低峰时段运行' : 'Look around skipped: off-peak hours only';
   }
   const detail = res.summary || res.error || res.reason;
   if (res.skipped) {
     return detail
-      ? (zh ? `巡视跳过：${detail}` : `Look around skipped: ${detail}`)
+      ? (zh ? '巡视跳过' : 'Look around skipped')
       : (zh ? '巡视已跳过' : 'Look around skipped');
   }
   return detail
-    ? (zh ? `巡视失败：${detail}` : `Look around failed: ${detail}`)
-    : (zh ? '巡视失败' : 'Look around failed');
+    ? (zh ? '巡视失败，请稍后重试。' : 'Look around failed. Try again later.')
+    : (zh ? '巡视失败，请稍后重试。' : 'Look around failed. Try again later.');
 }
 
 export function BotLookAroundSubpage({ bot }: SubpageProps) {
@@ -600,8 +600,10 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
     <div className="dsh-bots-psection">
       <SettingsGroup>
         <SettingsRow
-          title={zh ? '启用定期巡视' : 'Enable periodic sweep'}
-          description={zh ? '定期只读巡视上下文并提出建议。' : 'Periodically scan context and suggest next steps.'}
+          title={zh ? '定期巡视' : 'Periodic sweep'}
+          info={zh
+            ? '开启后，队友会按下方周期以只读方式检查工作区进展与待办，根据「关注重点」提出下一步建议，不会直接修改文件。\n• 关闭后，停止自动定时巡视，周期与工作日选项同步停用。\n• 实际运行仍受「费用预算与低峰策略」中的每日上限与低峰时段规则约束。'
+            : 'When turned on, this teammate periodically scans workspace progress and tasks in read-only mode based on your focus instructions, then suggests next steps without editing files.\n• When turned off, scheduled sweeps stop and cadence options are disabled.\n• Sweeps still follow your daily budget and off-peak rules.'}
           control={(
             <Switch
               checked={cfg.on}
@@ -651,7 +653,7 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
           <SettingsTextarea
             rows={3}
             maxLength={LOOK_AROUND_FOCUS_MAX_LENGTH}
-            placeholder={zh ? '告诉队友巡视时重点关注哪些进展、任务或风险…' : 'Tell the bot what to watch for…'}
+            placeholder={zh ? '告诉队友巡视时重点关注哪些进展、任务或风险…' : 'Tell the teammate what to watch for…'}
             value={focusDraft}
             onChange={(e) => setFocusDraft(e.target.value)}
             onBlur={() => {
@@ -918,14 +920,14 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
             <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
             <span>
               {leaveGuardPending
-                ? (zh ? '离开前请先处理设定文件冲突' : 'Resolve instructions conflict before leaving')
+                ? (zh ? '请先处理设定文件冲突' : 'Resolve instructions conflict')
                 : tr('settings.bots.soulConflict', 'Instructions changed on disk.')}
             </span>
           </div>
           <div className="dsh-bots-muted">
             {zh
-              ? '在你编辑期间磁盘上的设定文件已被外部修改，自动保存已暂停。请选择要保留的版本：'
-              : 'The instructions file changed on disk while you were editing. Choose which version to keep:'}
+              ? '文件在你编辑期间已被外部修改，自动保存已暂停。请选择保留哪个版本：'
+              : 'This file changed on disk while you were editing, so auto-save is paused. Choose which version to keep:'}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             <Button
@@ -936,8 +938,8 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
               onClick={() => void handleKeepMine()}
             >
               {leaveGuardPending
-                ? (zh ? '保留我的修改并离开' : 'Keep mine & leave')
-                : (zh ? '保留我的修改（覆盖）' : 'Keep mine')}
+                ? (zh ? '保留我的并离开' : 'Keep mine and leave')
+                : (zh ? '覆盖磁盘版本' : 'Overwrite disk')}
             </Button>
             <Button
               variant="outline"
@@ -947,7 +949,7 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
               onClick={handleUseDisk}
             >
               {leaveGuardPending
-                ? (zh ? '采用磁盘版本并离开' : 'Use disk version & leave')
+                ? (zh ? '用磁盘版并离开' : 'Use disk version and leave')
                 : (zh ? '采用磁盘版本' : 'Use disk version')}
             </Button>
             {leaveGuardPending && (
@@ -998,12 +1000,12 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
             }}
           />
           <div className="dsh-bots-muted">
-            {zh ? '失焦自动保存，外部冲突时提示确认。' : 'Auto-saves on blur; prompts on conflicts.'}
+            {zh ? '离开输入框自动保存，冲突时确认。' : 'Auto-saves when you leave; asks on conflicts.'}
           </div>
           <SettingsDirtyBar
             dirty={dirty && !conflict}
             busy={saving}
-            message={zh ? '人设与指令有未保存更改' : 'Unsaved instruction changes'}
+            message={zh ? '人设与指令有未保存更改' : 'Persona and instructions have unsaved changes'}
             discardLabel={zh ? '放弃' : 'Discard'}
             saveLabel={saving ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
             onDiscard={() => setDraft(diskText)}

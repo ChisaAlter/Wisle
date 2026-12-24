@@ -149,7 +149,7 @@ async function sendThreadUncertainNotice(api, normalized, signal) {
     await api.createMessage({
       channelId: normalized.replyTarget.channelId,
       replyToMessageId: normalized.replyTarget.replyToMessageId,
-      content: 'Thread 创建结果暂时无法确认。若已创建，请在对应 Thread 中重试；若未创建，请稍后重新 @机器人。',
+      content: '未能确认 Thread 是否创建成功。已创建请在 Thread 内重试，未创建请重新 @机器人。',
       signal,
     });
   } catch (error) {

@@ -27,6 +27,15 @@ import type { DynamicCordisEvaluatedPlugin } from './evaluator.ts'
 import { dynamicCordisContext } from './guard.ts'
 import type { DynamicCordisSlotLedgerRow } from './guard.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /**
  * Snapshot source a surface can subscribe to (the render seam's observable
  * shape). Lives here because both this engine and the run orchestration publish
@@ -379,7 +388,7 @@ export class DynamicCordisPackageRunner {
     const fiber = this.env.loader.resolve(entryId).fiber
     if (fiber === undefined) {
       await this.teardown(half.pluginId, entryId, styles)
-      return { ok: false, cause: 'module-import', message: 'module import failed (see the browser console)' }
+      return { ok: false, cause: 'module-import', message: isZhCopy() ? '插件加载失败，请重试或查看日志。' : 'Plugin failed to load. Try again or check the logs.' }
     }
     try {
       await fiber.await()

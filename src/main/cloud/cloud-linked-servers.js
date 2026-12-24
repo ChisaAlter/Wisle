@@ -18,7 +18,6 @@ const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origi
 const {
   assertRegularWriteTarget,
   createCloudError,
-  errorMessageOf,
   isPlainObject,
   normalizeNonEmptyId,
   normalizeServerOrigin,
@@ -280,8 +279,7 @@ function createLinkedServersOps(deps) {
         });
       } catch (error) {
         if (isControlOriginSsrfError(error)) throw error;
-        const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
-        throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
+        throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}，请检查网络后重试。`);
       }
       if (opts.allow404 && response.status === 404) {
         return { notFound: true, data: null };

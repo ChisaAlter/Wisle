@@ -118,11 +118,11 @@ test('getRoutableRemoteDevices excludes revoked zombies and partitionCloudDevice
   const tEn = (k, v) => translateCloud('en', k, v);
   assert.equal(formatRelativeOfflineTime(nowMs - 10_000, tZh, nowMs), '刚刚');
   assert.equal(formatRelativeOfflineTime(nowMs - 10_000, tEn, nowMs), 'Just now');
-  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[0]), tZh, nowMs), '5分钟前');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[0]), tZh, nowMs), '5 分钟前');
   assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[0]), tEn, nowMs), '5m ago');
-  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[1]), tZh, nowMs), '2小时前');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[1]), tZh, nowMs), '2 小时前');
   assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[1]), tEn, nowMs), '2h ago');
-  assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tZh, nowMs), '2天前');
+  assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tZh, nowMs), '2 天前');
   assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tEn, nowMs), '2d ago');
   assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[2]), tZh, nowMs), '');
 });

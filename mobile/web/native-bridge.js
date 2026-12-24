@@ -19,6 +19,62 @@ export function nativeSessionTitle(row) {
   return label(row?.projections?.values?.title || row?.title || (row?.blank ? '新会话' : '未命名会话'));
 }
 
+/** @param {any} row @returns {string} */
+function nativeToolStatus(row) {
+  if (row.running) return '运行中';
+  if (row.status === 'failed') return '失败';
+  if (row.status === 'canceled') return '已取消';
+  return '已完成';
+}
+
+/** @param {any} row @returns {string} */
+function nativeTurnProcessText(row) {
+  const counts = [
+    row.toolCalls > 0 ? `${row.toolCalls} 次工具调用` : '',
+    row.messages > 0 ? `${row.messages} 条消息` : '',
+    row.subagents > 0 ? `${row.subagents} 个子智能体` : '',
+  ].filter(Boolean);
+  return counts.join(' · ') || '已思考';
+}
+
+/** @param {any} row @param {number} index @returns {any} */
+function nativeRowBase(row, index) {
+  return { id: id(row?.id) || `row-${index}`, role: 'meta', text: '', running: row?.running === true };
+}
+
+/** @param {any} row @returns {string} */
+function nativeUserText(row) {
+  return [message(row.text).slice(0, 8_000), row.images?.length ? '图片附件' : ''].filter(Boolean).join('\n');
+}
+
+/** @param {any} row @param {number} index @param {number} newestAnswer @returns {any} */
+function projectNativeRow(row, index, newestAnswer) {
+  const base = nativeRowBase(row, index);
+  switch (row?.role) {
+    case 'user':
+      return { ...base, role: 'user', text: nativeUserText(row) };
+    case 'assistant':
+      return { ...base, role: 'assistant', text: message(row.text).slice(0, index === newestAnswer ? 32_000 : 8_000) };
+    case 'error':
+      return { ...base, role: 'error', text: label([row.title, row.text].filter((part) => typeof part === 'string').join('：')) };
+    case 'tool':
+      // Tool detail, command, arguments and output may contain credentials.
+      return { ...base, role: 'tool', text: `${label(row.text) || '工具调用'} · ${nativeToolStatus(row)}` };
+    case 'turn-process':
+      return { ...base, text: nativeTurnProcessText(row) };
+    case 'reasoning':
+      return { ...base, text: row.running ? '思考中…' : '已思考' };
+    case 'todo':
+      return { ...base, text: `${Array.isArray(row.items) ? row.items.length : 0} 项待办` };
+    case 'changes':
+      return { ...base, text: `${Array.isArray(row.files) ? row.files.length : 0} 个文件有改动` };
+    case 'meta':
+      return { ...base, text: label(row.text) };
+    default:
+      return { ...base, text: '暂不支持的消息' };
+  }
+}
+
 export function projectNativeRows(rows) {
   // Keep the newest answer intact while bounding older content. Full history
   // remains in the E2EE client and the browser's original timeline.
@@ -30,41 +86,7 @@ export function projectNativeRows(rows) {
       break;
     }
   }
-  return visible.map((row, index) => {
-    const base = { id: id(row?.id) || `row-${index}`, role: 'meta', text: '', running: row?.running === true };
-    switch (row?.role) {
-      case 'user':
-        return { ...base, role: 'user', text: [message(row.text).slice(0, 8_000), row.images?.length ? '图片附件' : ''].filter(Boolean).join('\n') };
-      case 'assistant':
-        return { ...base, role: 'assistant', text: message(row.text).slice(0, index === newestAnswer ? 32_000 : 8_000) };
-      case 'error':
-        return { ...base, role: 'error', text: label([row.title, row.text].filter((part) => typeof part === 'string').join('：')) };
-      case 'tool': {
-        // Tool detail, command, arguments and output may contain credentials.
-        const name = label(row.text) || '工具调用';
-        const status = row.running ? '运行中' : row.status === 'failed' ? '失败' : row.status === 'canceled' ? '已取消' : '完成';
-        return { ...base, role: 'tool', text: `${name} · ${status}` };
-      }
-      case 'turn-process': {
-        const counts = [
-          row.toolCalls > 0 ? `${row.toolCalls} 次工具调用` : '',
-          row.messages > 0 ? `${row.messages} 条消息` : '',
-          row.subagents > 0 ? `${row.subagents} 个子智能体` : '',
-        ].filter(Boolean);
-        return { ...base, text: counts.join(' · ') || '已思考' };
-      }
-      case 'reasoning':
-        return { ...base, text: row.running ? '思考中…' : '已思考' };
-      case 'todo':
-        return { ...base, text: `${Array.isArray(row.items) ? row.items.length : 0} 项待办` };
-      case 'changes':
-        return { ...base, text: `${Array.isArray(row.files) ? row.files.length : 0} 个文件有改动` };
-      case 'meta':
-        return { ...base, text: label(row.text) };
-      default:
-        return { ...base, text: '暂不支持的消息' };
-    }
-  });
+  return visible.map((row, index) => projectNativeRow(row, index, newestAnswer));
 }
 
 export function projectNativeApproval(pending, readOnly = false) {

@@ -291,7 +291,7 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
                         <IconCalendar size={14} style={{ color: 'var(--dsw-alias-label-secondary)', marginTop: 3 }} />
                         <div>
                           <div style={{ color: 'var(--dsw-alias-label-secondary)' }}>
-                            {locale === 'zh-CN' ? '定时计划（默认关闭，可随时开启）' : 'Schedules (off by default)'}
+                            {locale === 'zh-CN' ? '定时任务（默认关闭）' : 'Scheduled tasks (off by default)'}
                           </div>
                           {selected.schedules?.map((sched) => (
                             <div key={sched.id} style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', marginTop: 2 }}>
@@ -307,7 +307,7 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
                         <IconZap size={14} style={{ color: 'var(--dsw-alias-label-secondary)', marginTop: 3 }} />
                         <div>
                           <div style={{ color: 'var(--dsw-alias-label-secondary)' }}>
-                            {locale === 'zh-CN' ? '事件触发（首次对话中配置）' : 'Event triggers (set up in first chat)'}
+                            {locale === 'zh-CN' ? '事件触发（首次会话配置）' : 'Event triggers (set up in first session)'}
                           </div>
                           {selected.events?.map((ev) => (
                             <div key={ev.id} style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', marginTop: 2 }}>

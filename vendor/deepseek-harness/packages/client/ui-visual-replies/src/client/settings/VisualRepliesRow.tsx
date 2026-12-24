@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { VisualRepliesSettings } from '../../config.ts'
 import type {} from '../locale.ts'
 import css from './VisualRepliesRow.module.css'
@@ -53,8 +53,10 @@ export function VisualRepliesRow({ useSettings, setEnabled, t }: VisualRepliesRo
 
   return <><div className={css.row} aria-busy={saving}>
     <div className={css.text}>
-      <div className={css.title}>{t('settings.title')}</div>
-      <div className={css.description}>{t('settings.description')}</div>
+      <div className={css.titleRow}>
+        <div className={css.title}>{t('settings.title')}</div>
+        <InfoTip content={t('settings.description')} subject={t('settings.title')} />
+      </div>
     </div>
     <Switch
       checked={pending ?? enabled}

@@ -59,7 +59,7 @@ export async function readHistoricalTurn(target, fetchPage) {
     const { events: entries, hasMore } = await fetchPage(before);
     const first = entries.length ? position(entries[0]) : null;
     if (!Number.isSafeInteger(first) || (before != null && first >= before)) {
-      throw new Error('该轮记录暂时无法读取');
+      throw new Error('该轮记录暂时无法读取，请稍后重试。');
     }
     const end = before;
     pages.push(entries.filter((entry) => position(entry) >= target.seq && (end == null || position(entry) < end)));

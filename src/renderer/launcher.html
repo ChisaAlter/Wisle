@@ -9,9 +9,11 @@
   <link rel="stylesheet" href="render-policy.css" />
   <link rel="stylesheet" href="window-controls.css" />
   <link rel="stylesheet" href="launcher.css" />
+  <link rel="stylesheet" href="../launcher/info-tip.css" />
   <link rel="stylesheet" href="feedback.css" />
   <script src="theme.js"></script>
   <script src="../shared/shell-i18n.js"></script>
+  <script src="../launcher/info-tip.js"></script>
   <script src="launcher-components.js" defer></script>
 </head>
 <body>
@@ -69,14 +71,13 @@
       <main>
         <h1 class="visually-hidden" data-i18n="launcher.docHeading">Wisle 启动器</h1>
         <section id="panel-home" class="panel is-active" role="tabpanel" aria-labelledby="tab-home">
-          <header class="home-heading"><div><h2 data-i18n="launcher.home.title">首页</h2><p id="lede" data-i18n="launcher.home.lede">桌面端与扩展组件管理</p></div><button type="button" class="ghost small" data-goto="versions" data-i18n="launcher.home.manageVersions">版本管理</button></header>
+          <header class="home-heading"><div><h2 data-i18n="launcher.home.title">首页</h2></div><button type="button" class="ghost small" data-goto="versions" data-i18n="launcher.home.manageVersions">版本管理</button></header>
           <section class="home-desktop" aria-labelledby="home-desktop-title">
-            <div class="home-desktop-head"><div class="home-product"><div><span class="home-eyebrow" data-i18n="launcher.home.eyebrowDesktop">桌面应用</span><h3 id="home-desktop-title" data-i18n="launcher.home.desktopTitle">Wisle 桌面端</h3></div></div><span class="badge" id="home-version" data-i18n="launcher.home.readingVersion">读取版本…</span></div>
-            <p class="home-description" data-i18n="launcher.home.desktopDesc">本地对话、模型与工作区</p>
+            <div class="home-desktop-head"><div class="home-product"><div><h3 id="home-desktop-title" data-i18n="launcher.home.desktopTitle">Wisle 桌面端</h3></div></div><span class="badge" id="home-version" data-i18n="launcher.home.readingVersion">读取版本…</span></div>
             <div class="home-desktop-controls"><p class="home-desktop-status"><span class="home-state-dot" id="home-state-dot" aria-hidden="true"></span><span id="home-status" role="status" aria-live="polite" aria-atomic="true" data-i18n="launcher.home.readingStatus">读取状态…</span><span id="home-run-badge" hidden></span></p>
             <div class="actions" id="home-actions">
               <button type="button" class="primary" id="btn-start" data-i18n="launcher.home.startDesktop">启动桌面端</button>
-              <button type="button" class="ghost" id="btn-stop" hidden data-i18n="launcher.home.stopDesktop">关闭桌面端</button>
+              <button type="button" class="ghost" id="btn-stop" hidden data-i18n="launcher.home.stopDesktop">停止桌面端</button>
               <button type="button" class="ghost" id="btn-check-update" data-i18n="launcher.home.checkUpdate">检查更新</button>
             </div></div>
             <p class="update-fail" data-update-fail role="status" hidden></p>
@@ -92,7 +93,7 @@
             <div class="actions">
               <button type="button" class="primary" id="btn-install-runtime" data-i18n="launcher.home.downloadInstall">下载并安装</button>
               <button type="button" class="ghost" id="btn-install-cancel" hidden data-i18n="launcher.home.cancel">取消</button>
-              <span class="row-meta install-meta" data-i18n="launcher.home.verifyNote">自动校验完整性</span>
+              <span class="row-meta install-meta" data-i18n="launcher.home.verifyNote">自动验证完整性</span>
             </div>
             <div class="progress-card" id="install-progress-card" hidden>
               <div class="progress-head">
@@ -106,7 +107,7 @@
             </div>
           </section>
           <section id="home-components" class="home-components" aria-labelledby="home-components-title" hidden>
-            <header class="home-section-head"><div><h3 id="home-components-title" data-i18n="launcher.home.myComponents">我的组件</h3><p data-i18n="launcher.home.myComponentsDesc">按需启用的扩展组件</p></div><button type="button" class="ghost small" data-goto="components" data-i18n="launcher.home.manageComponents">管理组件</button></header>
+            <header class="home-section-head"><div><h3 id="home-components-title" data-i18n="launcher.home.myComponents">我的组件</h3></div><button type="button" class="ghost small" data-goto="components" data-i18n="launcher.home.manageComponents">管理组件</button></header>
             <div class="home-component-grid" id="home-components-list"></div>
           </section>
           <section id="home-plugin-guidance" class="card" role="status" aria-labelledby="home-plugin-guidance-title" hidden>
@@ -197,7 +198,7 @@
           <header class="import-head">
             <p class="lede" id="import-lede" data-i18n="launcher.import.lede">选择导入项（不修改原文件，不复制工作区）</p>
             <div class="import-presets" role="group" aria-label="导入来源预设" data-i18n-attr="aria-label:launcher.import.presetsLabel">
-              <button type="button" class="import-preset-btn is-active" data-import-preset="dsh" aria-pressed="true" data-i18n="launcher.import.presetDsh">官方 ~/.dsh</button>
+              <button type="button" class="import-preset-btn is-active" data-import-preset="dsh" aria-pressed="true" data-i18n="launcher.import.presetDsh">官方旧版数据</button>
               <button type="button" class="import-preset-btn" data-import-preset="cursor" aria-pressed="false">Cursor <span class="preset-count" id="preset-count-cursor" hidden></span></button>
               <button type="button" class="import-preset-btn" data-import-preset="claude" aria-pressed="false">Claude <span class="preset-count" id="preset-count-claude" hidden></span></button>
               <button type="button" class="import-preset-btn" data-import-preset="vscode" aria-pressed="false">VS Code <span class="preset-count" id="preset-count-vscode" hidden></span></button>
@@ -223,7 +224,7 @@
             <ul id="import-extra-skill-dirs" class="import-extra-dirs" hidden></ul>
             <div class="import-toolbar">
               <button type="button" class="ghost" id="btn-pick-source" data-i18n="launcher.import.pickSource">选择目录</button>
-              <button type="button" class="ghost" id="btn-pick-skill" data-i18n="launcher.import.pickSkill">添加技能目录</button>
+              <button type="button" class="ghost" id="btn-pick-skill" data-i18n="launcher.import.pickSkill">添加技能文件夹</button>
               <button type="button" class="ghost" id="btn-scan" data-i18n="launcher.import.rescan">重新扫描</button>
             </div>
           </header>
@@ -318,8 +319,10 @@
             <div class="settings-card">
               <div class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title" data-i18n="launcher.settings.routeTitle">下载线路</span>
-                  <span class="switch-desc" data-i18n="launcher.settings.routeDesc">安装与更新的下载源，仅对后续任务生效。</span>
+                  <span class="switch-title-row">
+                    <span class="switch-title" data-i18n="launcher.settings.routeTitle">下载线路</span>
+                    <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="launcher.settings.routeTitle" data-info-tip-text-key="launcher.settings.routeInfo" aria-label="关于「下载线路」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+                  </span>
                 </span>
                 <span class="route-seg" id="route-seg" role="radiogroup" aria-label="下载线路" data-i18n-attr="aria-label:launcher.rail.routeListbox"></span>
               </div>
@@ -331,8 +334,10 @@
             <div class="settings-card">
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title" data-i18n="launcher.settings.quitAfterStartTitle">就绪后关闭启动器</span>
-                  <span class="switch-desc" data-i18n="launcher.settings.quitAfterStartDesc">桌面端启动后自动关闭本窗口。</span>
+                  <span class="switch-title-row">
+                    <span class="switch-title" data-i18n="launcher.settings.quitAfterStartTitle">就绪后关闭启动器</span>
+                    <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="launcher.settings.quitAfterStartTitle" data-info-tip-text-key="launcher.settings.quitAfterStartInfo" aria-label="关于「就绪后关闭启动器」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+                  </span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-quit" />
@@ -341,8 +346,10 @@
               </label>
               <label class="switch-row" id="row-opt-tray" hidden>
                 <span class="switch-copy">
-                  <span class="switch-title" data-i18n="launcher.settings.closeToTrayTitle">关闭时隐藏到后台</span>
-                  <span class="switch-desc" data-i18n="launcher.settings.closeToTrayDesc">关闭窗口时后台保活组件，可从状态栏重新打开。</span>
+                  <span class="switch-title-row">
+                    <span class="switch-title" data-i18n="launcher.settings.closeToTrayTitle">关闭时隐藏到后台</span>
+                    <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="launcher.settings.closeToTrayTitle" data-info-tip-text-key="launcher.settings.closeToTrayInfo" aria-label="关于「关闭时隐藏到后台」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+                  </span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-tray" />
@@ -351,8 +358,10 @@
               </label>
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title" data-i18n="launcher.settings.autoStartTitle">自动启动桌面端</span>
-                  <span class="switch-desc" data-i18n="launcher.settings.autoStartDescFull">与桌面端设置同步；开启后直接启动桌面端（有更新、待导入或异常时暂停）。</span>
+                  <span class="switch-title-row">
+                    <span class="switch-title" data-i18n="launcher.settings.autoStartTitle">自动启动桌面端</span>
+                    <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="launcher.settings.autoStartTitle" data-info-tip-text-key="launcher.settings.autoStartInfoFull" aria-label="关于「自动启动桌面端」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+                  </span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-auto" />
@@ -361,8 +370,10 @@
               </label>
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title" data-i18n="launcher.settings.askOnUpdateTitle">发现新版本时提醒</span>
-                  <span class="switch-desc" data-i18n="launcher.settings.askOnUpdateDesc">仅提醒正式版；关闭后可在「版本」手动更新。</span>
+                  <span class="switch-title-row">
+                    <span class="switch-title" data-i18n="launcher.settings.askOnUpdateTitle">发现新版本时提醒</span>
+                    <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="launcher.settings.askOnUpdateTitle" data-info-tip-text-key="launcher.settings.askOnUpdateInfo" aria-label="关于「发现新版本时提醒」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+                  </span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-ask" />

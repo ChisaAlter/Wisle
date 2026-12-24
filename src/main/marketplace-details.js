@@ -24,9 +24,9 @@ async function publicText(url, accept, fetchImpl) {
 
 /** Fetch public documentation only for a curated id; no renderer-supplied URL or credentials. */
 async function getMarketplaceDetails(id, options = {}) {
-  if (typeof id !== 'string' || id.length > 300) throw new Error('无效的插件 ID');
+  if (typeof id !== 'string' || id.length > 300) throw new Error('插件 ID 无效，请检查后重试。');
   const plugin = getMarketplacePlugin(id);
-  if (!plugin) throw new Error('未收录该插件');
+  if (!plugin) throw new Error('未找到该插件，请刷新目录后重试。');
   const key = `${id}:${plugin.installSpec}`;
   const prior = cache.get(key);
   if (!options.force && prior && Date.now() - prior.at < (prior.value.partial ? 30000 : 1800000)) return prior.value;

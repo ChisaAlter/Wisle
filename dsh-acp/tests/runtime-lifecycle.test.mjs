@@ -251,7 +251,7 @@ test('P1-5: prepareConversationPrompt passes slash commands verbatim, skips own 
   }
 });
 
-test('P1-6 & P1-7(P2): ACP v2 state_update(idle) preserves promptResponse usage/stopReason; Antigravity question error settles pending tool', async () => {
+test('P1-6 & P1-7(P2): ACP v2 state_update(idle) preserves promptResponse usage/stopReason; Antigravity 提问 error settles pending tool', async () => {
   // P1-6: ACP v2 merge
   const conn = new AcpSessionConnection({ cwd: os.tmpdir(), agentConfig: { id: 'v2', name: 'V2' } });
   conn.protocolVersion = 2;

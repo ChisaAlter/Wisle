@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings-shell"
+    "title": "Command execution settings",
+    "description": "Provides the Shell settings view in Plugins to configure the command timeout and per-stream output cap for agent commands. When disabled, these settings are hidden and default limits still apply."
   }
 }

@@ -1,3 +1,4 @@
+import { INFO_TIP_CSS } from './styles-info-tip.js';
 export const SETTINGS_CSS = `
 /* ACP Master-Detail Provider & Account Settings */
 .dsh-acp-settings {
@@ -754,4 +755,4 @@ html[data-ds-theme-source="dark"] .dsh-acp-provider-icon img {
 .dsh-acp-session-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; }
 .dsh-acp-session-option > select { width: auto; max-width: 60%; }
 .dsh-acp-session-option > input { accent-color: var(--dsw-alias-state-business-primary); }
-`;
+` + INFO_TIP_CSS;

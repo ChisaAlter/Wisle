@@ -288,7 +288,7 @@ test.each(['part', 'stop', 'unmount'] as const)('slideshow %s settlement keeps t
       expect(f.onFailure).not.toHaveBeenCalled()
     } else {
       if (failure === 'part') expect(f.onFailure).toHaveBeenCalledOnce()
-      else expect(screen.getByRole('alert').textContent).toContain('stop failed')
+      else expect(screen.getByRole('alert').textContent).toContain(en.failure)
       f.view.unmount(); await f.flush()
     }
     expect(order).toEqual(['stop', failure === 'stop' ? 'stop-rejected' : 'stop-settled', 'release'])
@@ -336,9 +336,9 @@ test('rapid slide selections preserve order and a non-Error action failure remai
   expect(vi.mocked(f.remote.part!).mock.calls.map(([, part]: [OfficeDocumentId, number]) => part)).toEqual([1, 0])
   vi.mocked(f.remote.part!).mockRejectedValueOnce('navigation refused')
   fireEvent.click(screen.getByRole('tab', { name: 'Second' })); await f.flush()
-  expect(screen.getByRole('alert').textContent).toContain('navigation refused')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
   await f.emit({ kind: 'channel', state: 'paused', message: 'channel paused' })
-  expect(screen.getByRole('alert').textContent).toContain('navigation refused')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
 })
 
 test('repeated reconnect clicks share the admitted recovery', async () => {
@@ -401,7 +401,7 @@ test('a string fullscreen rejection is shown as an action failure', async () => 
   await using f = officeViewFixture('presentation')
   await f.flush(); vi.spyOn(Element.prototype, 'requestFullscreen').mockRejectedValueOnce('fullscreen denied')
   await f.play()
-  expect(screen.getByRole('alert').textContent).toContain('fullscreen denied')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
 })
 
 test('tab close logs a rejected fullscreen exit and Escape during slideshow startup cancels cleanly', async () => {
@@ -438,7 +438,7 @@ test('a rejected native slideshow stop leaves its failure visible and still exit
     return { ok: true, value: { documentId: f.opened.documentId } }
   })
   fireEvent.click(screen.getByRole('button', { name: en.stop })); await f.flush()
-  expect(screen.getByRole('alert').textContent).toContain('native stop failed')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
   expect(f.fullscreen.exit).toHaveBeenCalled()
 })
 

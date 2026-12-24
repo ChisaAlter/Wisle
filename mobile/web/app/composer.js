@@ -331,7 +331,7 @@ function updateSlashPopup() {
       state.slash = {
         open: true,
         loading: false,
-        error: error.message || '无法读取命令',
+        error: error.message || '无法读取命令，请重试。',
         commands: [],
       };
       operationError(state.slash.error, () => updateSlashPopup());
@@ -382,7 +382,7 @@ async function addFiles(fileList, owner = sessionOwner(state)) {
       state.attachments.push(attachment);
     } catch (error) {
       if (!owner.owns()) return;
-      showBanner(error.message || '无法读取图片');
+      showBanner(error.message || '无法读取图片，请重新选择。');
     }
   }
   draftStore?.saveAttachments(state.sessionId, state.attachments);
@@ -453,7 +453,7 @@ async function submitDraft() {
       return;
     }
     const detail = error instanceof Error ? error.message.trim().replace(/[。；]+$/, '') : '';
-    const reason = detail || (state.transport === 'cloud' ? '云端没有响应' : '电脑没有响应');
+    const reason = detail || (state.transport === 'cloud' ? '云端没有响应' : '电脑没有响应，请确认桌面端在线后重试。');
     const message = /未发送|发送失败/.test(reason) ? reason : `发送失败：${reason}`;
     state.sendFailure = { text, images, message: `${message}；草稿已保留` };
     renderComposerNotice();

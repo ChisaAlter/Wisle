@@ -414,7 +414,7 @@ export class AcpSessionConnection {
     if (!turn || typeof url !== 'string' || !url) return;
     turn.registerToolCall({
       toolCallId: `agy-auth-${crypto.randomUUID()}`,
-      title: 'Antigravity sign-in required',
+      title: '需要登录 Antigravity',
       kind: 'other',
       args: { url },
       status: 'failed',
@@ -643,7 +643,7 @@ export class AcpSessionConnection {
     if (!entry) {
       entry = turn.registerToolCall({
         toolCallId,
-        title: title || toolCall?.title || 'Approval request',
+        title: title || toolCall?.title || '审批请求',
         kind: kind || toolCall?.kind || 'other',
         args: toolCall?.rawInput || {},
         locations: toolCall?.locations,

@@ -68,8 +68,8 @@ export function createTokenChannelSettings(definition) {
     platformLabel,
     CredentialPanel = null,
     credentialPayload = ({ secret }) => ({ token: secret }),
-    credentialAriaLabel = `使用 Bot Token 接入 ${channel} 机器人`,
-    credentialOpenLabel = '手动接入',
+    credentialAriaLabel = `使用 Bot Token 连接 ${channel} 机器人`,
+    credentialOpenLabel = '手动连接',
     credentialCloseLabel = '收起凭据',
     credentialNoun = 'Bot Token',
     emptyActionLabel = '填写 Bot Token',
@@ -80,7 +80,7 @@ export function createTokenChannelSettings(definition) {
   function AccountCard({ account, busy, testNotice, testNoticeSequence, removeError, removeErrorSequence, removing, onReconnect, onWorkspaceSave, onAgentPresetSave, onAccountSettingsSave, onRequestRemove, onConfirmRemove, onCancelRemove }) {
     const state = busy === 'reconnect' ? 'connecting' : account.state;
     const tone = account.connected ? 'success' : state === 'error' ? 'error' : 'warning';
-    const stateLabel = account.connected ? '运行正常' : state === 'connecting' ? '正在连接' : '连接未就绪';
+    const stateLabel = account.connected ? '已连接' : state === 'connecting' ? '正在连接' : '尚未连接';
     const summary = account.error?.message ?? (account.connected ? null : account.health.summary);
     const identity = account.bot.username ? `@${account.bot.username}` : account.bot.idMasked;
     return h('article', { className: 'ddt-card dim-botCard', 'data-bot-id': account.botId },
@@ -126,7 +126,7 @@ export function createTokenChannelSettings(definition) {
                 kind: 'danger',
                 onClick: onRequestRemove,
                 disabled: Boolean(busy),
-              }, '移除接入')),
+              }, '移除连接')),
             summary ? h('div', { className: 'ddt-summary dim-cardSummary' }, summary) : null,
             account.lastMessageError ? h(LastMessageErrorSummary, {
               className: 'ddt-summary',
@@ -135,11 +135,11 @@ export function createTokenChannelSettings(definition) {
             testNotice ? h(FeedbackToast, { text: testNotice, sequence: testNoticeSequence }) : null))),
       removing ? h(ConfirmDialog, { className: 'ddt-confirm dim-confirm', role: 'alertdialog', onClose: onCancelRemove, busy: Boolean(busy), error: removeError, feedbackSequence: removeErrorSequence },
         h('strong', null, `从 Wisle 移除“${account.bot.name}”？`),
-        h('p', null, `这会停止消息连接，并删除本机保存的 ${credentialNoun}、机器人配置及会话映射。${platformLabel}中的机器人不会被自动删除。`),
+        h('p', null, `将停止消息连接，删除本机保存的 ${credentialNoun}、配置及会话关联。${platformLabel}中的机器人不会被删除。`),
         h('div', { className: 'ddt-actions dim-viewActions' },
           h(Button, { onClick: onCancelRemove, disabled: Boolean(busy) }, '保留机器人'),
           h(Button, { kind: 'danger', onClick: onConfirmRemove, disabled: Boolean(busy), loading: busy === 'delete', },
-            '确认移除接入'))) : null);
+            '移除连接'))) : null);
   }
 
   function SettingsTab({ rpcCall }) {
@@ -171,7 +171,7 @@ export function createTokenChannelSettings(definition) {
     }, []);
 
     const invoke = React.useCallback(async (endpoint, payload = {}, signal) => {
-      if (typeof rpcCall !== 'function') throw new TypeError(`${channel} 设置页缺少 RPC 连接`);
+      if (typeof rpcCall !== 'function') throw new TypeError(`${channel} 设置页无法连接，请刷新后重试。`);
       return api.unwrapRpcResult(await rpcCall(endpoint, payload, signal));
     }, [rpcCall]);
 
@@ -288,7 +288,7 @@ export function createTokenChannelSettings(definition) {
       ? h('section', { className: 'dim-listSection' },
           h(ChannelListHeading, {
             className: 'ddt-listHeading',
-            title: `已接入的 ${channel} 机器人`,
+            title: `已连接的 ${channel} 机器人`,
             connectionLabel,
           }),
           h('ul', { className: 'ddt-list dim-botList' }, model.bots.map((account) =>
@@ -397,7 +397,7 @@ export function createTokenChannelSettings(definition) {
                     h('div', { className: 'dim-emptyCopy' },
                       h('div', { className: 'ddt-stateLabel dim-stateLabel' },
                         h('span', { className: 'ddt-dot dim-stateDot' }),
-                        h('span', null, `尚未接入 ${channel} 机器人`)),
+                        h('span', null, `尚未连接 ${channel} 机器人`)),
                       h('h3', null, emptyTitle),
                       h('p', null, emptyDescription),
                       h('div', { className: 'ddt-actions dim-viewActions' },

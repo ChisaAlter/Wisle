@@ -645,12 +645,12 @@ function resolveCredentialOverwrite(credentialsUnreadable, reason, next, options
   if (reason === 'decrypt-mismatch') {
     if (options?.overwriteUnreadableCredentials === true) return true;
     throw Object.assign(
-      new Error('现有加密凭据与当前系统钥匙串密钥不匹配，需确认备份并覆盖后才能保存新凭据'),
+      new Error('现有加密凭据与本机密钥不匹配，请确认备份并覆盖后再保存。'),
       { code: 'CREDENTIALS_DECRYPT_MISMATCH', reason },
     );
   }
   throw Object.assign(
-    new Error('凭据暂时无法读取（系统钥匙串不可用或文件被占用），未保存，原有凭据保持不变'),
+    new Error('暂时无法读取凭据，未保存更改（原有凭据不受影响），请稍后重试。'),
     { code: reason === 'keychain-unavailable' ? 'CREDENTIALS_KEYCHAIN_UNAVAILABLE' : 'CREDENTIALS_FILE_UNREADABLE', reason },
   );
 }
@@ -662,7 +662,7 @@ function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   const ledgerPatch = isPlainObject(next?.live2dPet)
     && (Object.prototype.hasOwnProperty.call(next.live2dPet, 'growth') || Object.prototype.hasOwnProperty.call(next.live2dPet, 'dsh'));
   if (ledgerState.unreadable && (ledgerPatch || hasLegacyPetLedger(stored))) {
-    throw new Error(`桌宠账本文件暂时无法读取，未保存：${ledgerState.unreadable.code || ledgerState.unreadable.message}`);
+    throw Object.assign(new Error('桌宠数据暂时无法读取，未保存更改，请稍后重试。'), { detail: `${ledgerState.unreadable.code || ''} ${ledgerState.unreadable.message || ''}`.trim(), cause: ledgerState.unreadable });
   }
   const hasPending = petLedgerStore.hasPendingFor(petLedgerPath());
   const changed = !isDeepStrictEqual(ledgerState.ledger.growth, nextGrowth) || !isDeepStrictEqual(ledgerState.ledger.dsh, nextDsh);
@@ -684,7 +684,7 @@ function persistCredentialsForSave(credentials, creds, { overwriteMismatch, cred
 /** @param {Record<string, any>} [next] @param {Record<string, any>} [options] */
 function saveConfig(next, options = {}) {
   const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable, credentialsUnreadableReason, ledgerState } = readConfigLayers(true);
-  if (configUnreadable) throw new Error(`设置文件暂时无法读取，未保存：${/** @type {any} */ (configUnreadable).code || /** @type {any} */ (configUnreadable).message}`);
+  if (configUnreadable) throw Object.assign(new Error('设置文件无法读取，更改未保存，请检查权限或稍后重试。'), { detail: `${/** @type {any} */ (configUnreadable).code || ''} ${/** @type {any} */ (configUnreadable).message || ''}`.trim(), cause: configUnreadable });
   const overwriteMismatch = resolveCredentialOverwrite(credentialsUnreadable, credentialsUnreadableReason, next, options);
   const merged = normalizeLauncherSettings(normalizeStarPromptInConfig(
     normalizePetStateInConfig(normalizeLive2dPetStateInConfig(normalizeRemoteConfig(normalizePluginRecovery(normalizeHarnessRecovery({ ...current, ...next }))))),

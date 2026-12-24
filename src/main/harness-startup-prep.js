@@ -13,7 +13,7 @@ function errorMessage(error) {
   if (error && typeof error === 'object' && typeof (/** @type {any} */ (error)).message === 'string') {
     return /** @type {any} */ (error).message;
   }
-  return String(error || 'Harness 启动失败');
+  return String(error || 'Wisle 服务启动失败');
 }
 
 /** @param {unknown} error */
@@ -171,16 +171,16 @@ async function runPhaseASerialPreBarrier(controller, skipUserPlugins, checkCurre
   }
   if (healed?.requiresInstall?.length) {
     const commands = healed.requiresInstall.map((/** @type {string} */ name) => `dsh plugin --profile web add ${name}`).join('；');
-    const message = `已保留所选 Codex/Claude 插件配置，但对应插件尚未安装。请补装后重试完整插件：${commands}`;
-    controller.dsh.log(message, 'app');
+    const message = '所选 Codex/Claude 插件尚未安装，请安装对应插件后重试。';
+    controller.dsh.log(`已保留所选 Codex/Claude 插件配置，但对应插件尚未安装。请补装后重试完整插件：${commands}`, 'app');
     if (!skipUserPlugins) {
-      throw Object.assign(new Error(message), { code: 'DSH_OPTIONAL_PROVIDER_NOT_INSTALLED' });
+      throw Object.assign(new Error(message), { code: 'DSH_OPTIONAL_PROVIDER_NOT_INSTALLED', detail: commands });
     }
   }
   await controller.yieldPrep(checkCurrent);
   const desktopInstall = controller.ensureDesktopInstallPlugin();
   if (desktopInstall && desktopInstall.ok === false) {
-    throw new Error(`桌面安装插件写入失败：${desktopInstall.reason || 'unknown'}`);
+    throw Object.assign(new Error('无法写入桌面端插件配置，请重试或重新安装 Wisle。'), { detail: desktopInstall.reason || 'unknown' });
   }
   await runPhaseALegacyCleanups(controller, checkCurrent);
   return { desktopInstall };
@@ -204,15 +204,16 @@ function commitLogged(controller, outcome) {
   return outcome?.result || null;
 }
 
-/** @param {any} outcome */
-function unwrapTaskControl(outcome) {
+/** @param {any} controller @param {any} outcome */
+function unwrapTaskControl(controller, outcome) {
   if (outcome?.__fatalError) {
     const err = outcome.__fatalError;
-    if (err instanceof Error && err.message.startsWith('桌面内置任务保护失败：')) throw err;
-    throw new Error(`桌面内置任务保护失败：${errorMessage(err)}`);
+    if (err instanceof Error && err.message.startsWith('内置任务保护初始化失败')) throw err;
+    controller?.dsh?.log?.(`桌面内置任务保护失败：${errorMessage(err)}`, 'app');
+    throw Object.assign(new Error('内置任务保护初始化失败，请重启 Wisle 后重试。'), { detail: errorMessage(err), cause: err });
   }
   if (outcome && outcome.ok === false) {
-    throw new Error(`桌面内置任务保护失败：${outcome.error || 'unknown'}`);
+    throw Object.assign(new Error('内置任务保护初始化失败，请重启 Wisle 后重试。'), { detail: outcome.error || 'unknown' });
   }
   return outcome;
 }
@@ -246,7 +247,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'whale',
       run: () => runOptionalStep(
-        '鲸鱼娘助理（dsh-whale）',
+        '鲸鱼娘助理',
         () => controller.ensureDshWhalePlugin({ enabled: startConfig.whaleAssistantEnabled !== false }),
         checkCurrent,
       ),
@@ -254,7 +255,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'cloud',
       run: () => runOptionalStep(
-        '云端工作台（dsh-cloud）',
+        '云端工作台',
         () => controller.ensureDshCloudPlugin({ skipUserPlugins, disabledPlugins: startConfig.disabledPlugins }),
         checkCurrent,
       ),
@@ -262,7 +263,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'engineeringPolicy',
       run: () => runOptionalStep(
-        '桌面工程规范（dsh-engineering-policy）',
+        '桌面工程规范',
         () => controller.ensureEngineeringPolicyPlugin(),
         checkCurrent,
       ),
@@ -270,7 +271,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'continuousMode',
       run: () => runOptionalStep(
-        '持续模式（dsh-continuous-mode）',
+        '持续模式',
         () => controller.ensureContinuousModePlugin({ enabled: !continuousModeRecoverySkip }),
         checkCurrent,
       ),
@@ -301,7 +302,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     },
     {
       key: 'office',
-      run: () => runOptionalStep('Office 运行时', () => controller.ensureDesktopOfficeRuntime(), checkCurrent),
+      run: () => runOptionalStep('Office 组件', () => controller.ensureDesktopOfficeRuntime(), checkCurrent),
     },
     {
       key: 'usage',
@@ -314,7 +315,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'im',
       run: () => runOptionalStep(
-        '消息渠道（dsh-im）',
+        '消息渠道',
         () => controller.ensureDesktopDshIm({ enabled: imEnabledByConfig && !imRecoverySkip }),
         checkCurrent,
       ),
@@ -335,7 +336,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'remotePlugin',
       run: () => runOptionalStep(
-        '远程工作区（dsh-remote）',
+        '远程工作区',
         () => controller.ensureDshRemotePlugin({ enabled: startConfig.remoteWorkspaceEnabled !== false }),
         checkCurrent,
       ),
@@ -343,7 +344,7 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
     {
       key: 'pad',
       run: () => runOptionalStep(
-        '悬浮面板（dsh-pad）',
+        '悬浮面板',
         () => controller.ensureDshPadPlugin({ skipUserPlugins, disabledPlugins: startConfig.disabledPlugins }),
         checkCurrent,
       ),
@@ -364,16 +365,16 @@ function commitContinuousModeBuiltin(controller, patchFiles, out, continuousMode
   const continuousMode = commitOptional(controller, out.continuousMode);
   if (continuousMode?.overlayFile) patchFiles.push(continuousMode.overlayFile);
   if (continuousModeRecoverySkip) {
-    controller.skipBuiltin('持续模式（dsh-continuous-mode）', '启动失败证据指向 dsh-continuous-mode');
+    controller.skipBuiltin('持续模式', '此组件导致上次启动失败');
   } else if (continuousMode?.ok && continuousMode.overlayFile) {
-    controller.dsh.log(continuousMode.added ? '已接入桌面内置持续模式（dsh-continuous-mode）' : '桌面内置持续模式已就绪', 'app');
+    controller.dsh.log(continuousMode.added ? '已接入桌面内置持续模式' : '桌面内置持续模式已就绪', 'app');
   }
   return continuousMode;
 }
 
 /** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {any} desktopInstall @param {boolean} continuousModeRecoverySkip */
 function commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip) {
-  const taskControl = unwrapTaskControl(out.taskControl);
+  const taskControl = unwrapTaskControl(controller, out.taskControl);
   if (taskControl?.overlayFile) patchFiles.push(taskControl.overlayFile);
   if (taskControl?.ok) controller.dsh.log(taskControl.added ? '已接入桌面任务保护' : '桌面任务保护已就绪', 'app');
 
@@ -398,7 +399,7 @@ function commitOfficeAndUsage(controller, patchFiles, out) {
   const office = commitOptional(controller, out.office);
   if (office?.overlayFile) patchFiles.push(office.overlayFile);
   if (office?.ok && office.disabled) controller.dsh.log('桌面内置 Office 已按环境变量关闭', 'app');
-  else if (office?.ok && office.present) controller.dsh.log(office.added ? '已接入桌面内置 Office 运行时' : '桌面内置 Office 运行时已就绪', 'app');
+  else if (office?.ok && office.present) controller.dsh.log(office.added ? '已接入桌面内置 Office 组件' : '桌面内置 Office 组件已就绪', 'app');
   else if (office?.warning) controller.dsh.log(office.warning, 'app');
 
   const usage = commitOptional(controller, out.usage);
@@ -419,7 +420,7 @@ function commitServiceBuiltins(controller, patchFiles, out, skipUserPlugins, imR
 
   const im = commitOptional(controller, out.im);
   if (im?.overlayFile) patchFiles.push(im.overlayFile);
-  if (imRecoverySkip) controller.skipBuiltin('消息渠道（dsh-im）', '启动失败证据指向 dsh-im');
+  if (imRecoverySkip) controller.skipBuiltin('消息渠道', '此组件导致上次启动失败');
   else if (im?.ok && im.disabled) controller.dsh.log('桌面内置 dsh-im 已按设置关闭', 'app');
   else if (im?.ok) controller.dsh.log(im.added ? '已接入桌面内置 dsh-im（消息渠道）' : '桌面内置 dsh-im 已就绪', 'app');
 
@@ -448,7 +449,7 @@ function commitFeatureBuiltins(controller, patchFiles, out) {
 
   const deepseekTools = out.deepseekTools;
   if (deepseekTools?.__fatalError) throw deepseekTools.__fatalError;
-  if (deepseekTools?.ok === false) throw new Error(`DeepSeek 应用接口不可用：${deepseekTools.error}`);
+  if (deepseekTools?.ok === false) throw Object.assign(new Error('DeepSeek 服务接口暂不可用，请稍后重试。'), { detail: deepseekTools.error });
 
   commitRemoteBuiltin(controller, patchFiles, out);
   return { whale };
@@ -481,15 +482,15 @@ function createContinuousModePreparer(controller, continuousMode, continuousMode
     if (continuousMode?.ok && continuousMode.peersHarnessRoot && continuousMode.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) {
       return continuousMode;
     }
-    const next = await controller.prepareOptionalBuiltin('持续模式（dsh-continuous-mode）', () => controller.ensureContinuousModePlugin({
+    const next = await controller.prepareOptionalBuiltin('持续模式', () => controller.ensureContinuousModePlugin({
       enabled: true,
       harnessRoot,
     }), checkCurrent);
     if (peerPreExtractFailure && next?.ok) {
       controller.skippedBuiltins = controller.skippedBuiltins.filter(
-        /** @param {{ label: string }} row */ (row) => row.label !== '持续模式（dsh-continuous-mode）',
+        /** @param {{ label: string }} row */ (row) => row.label !== '持续模式',
       );
-      controller.dsh.log(next.added ? '已接入桌面内置持续模式（dsh-continuous-mode）' : '桌面内置持续模式已就绪', 'app');
+      controller.dsh.log(next.added ? '已接入桌面内置持续模式' : '桌面内置持续模式已就绪', 'app');
     }
     return next;
   };
@@ -519,13 +520,13 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
     if (startConfig.whaleAssistantEnabled === false || !harnessRoot) return null;
     if (!whale?.ok && !whalePeerPreExtractFailure) return null;
     if (whale?.ok && whale.peersHarnessRoot && whale.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) return whale;
-    const next = await controller.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => controller.ensureDshWhalePlugin({
+    const next = await controller.prepareOptionalBuiltin('鲸鱼娘助理', () => controller.ensureDshWhalePlugin({
       enabled: true,
       harnessRoot,
     }), checkCurrent);
     if (whalePeerPreExtractFailure && next?.ok) {
       controller.skippedBuiltins = controller.skippedBuiltins.filter(
-        /** @param {{ label: string }} row */ (row) => row.label !== '鲸鱼娘助理（dsh-whale）',
+        /** @param {{ label: string }} row */ (row) => row.label !== '鲸鱼娘助理',
       );
       controller.dsh.log(next.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
     }

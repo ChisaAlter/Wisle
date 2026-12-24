@@ -17,10 +17,16 @@ function kindLabel(kind: WallpaperSourceKind, t: (key: ThemeKey) => string): str
   return t('wallpaper.sourceKindCatalog')
 }
 
-function defaultName(kind: WallpaperSourceKind): string {
-  if (kind === 'bing') return '必应'
+function defaultName(kind: WallpaperSourceKind, t: (key: ThemeKey) => string): string {
+  if (kind === 'bing') return t('wallpaper.sourceKindBing')
   if (kind === 'wallhaven') return 'Wallhaven'
   return ''
+}
+
+/** Show the localized built-in label for untouched Bing defaults. */
+function sourceDisplayName(source: WallpaperSource, t: (key: ThemeKey) => string): string {
+  if (source.kind === 'bing' && (source.name === 'Bing' || source.name === '必应')) return t('wallpaper.sourceKindBing')
+  return source.name
 }
 
 /**
@@ -99,7 +105,7 @@ export function WallpaperSources({
             const kind: WallpaperSourceKind = occupied('bing')
               ? (occupied('wallhaven') ? 'catalog' : 'wallhaven')
               : 'bing'
-            setEditor({ mode: 'add', kind, name: defaultName(kind), url: '' })
+            setEditor({ mode: 'add', kind, name: defaultName(kind, t), url: '' })
           }}
         >
           {t('wallpaper.addSource')}
@@ -107,10 +113,11 @@ export function WallpaperSources({
       </div>
       {wallpaperSources.map((source) => {
         const kind = kindLabel(source.kind, t)
-        const showKind = kind.trim().toLowerCase() !== source.name.trim().toLowerCase()
+        const displayName = sourceDisplayName(source, t)
+        const showKind = kind.trim().toLowerCase() !== displayName.trim().toLowerCase()
         return (
           <div className={css.sourceRow} key={source.id}>
-            <span className={css.sourceName}>{source.name}</span>
+            <span className={css.sourceName}>{displayName}</span>
             {showKind ? <span className={css.sourceKind}>{kind}</span> : null}
           <Button
             type="button"
@@ -121,7 +128,7 @@ export function WallpaperSources({
                 mode: 'edit',
                 id: source.id,
                 kind: source.kind,
-                name: source.name,
+                name: sourceDisplayName(source, t),
                 url: source.url ?? '',
               })
             }}
@@ -181,7 +188,7 @@ export function WallpaperSources({
                 onChange={(id) => {
                   const kind = id as WallpaperSourceKind
                   const { error: _error, ...rest } = editor
-                  setEditor({ ...rest, kind, name: defaultName(kind), url: '' })
+                  setEditor({ ...rest, kind, name: defaultName(kind, t), url: '' })
                 }}
               />
             </label>

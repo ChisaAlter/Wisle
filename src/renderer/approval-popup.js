@@ -84,7 +84,7 @@
       busy: 'Working…',
       untitledSession: 'Current session',
       delegatedBy: (/** @type {string} */ label) => `Delegated by ${label}`,
-      actionFailed: 'Action failed. Please try again.',
+      actionFailed: 'Action failed. Try again.',
     },
   };
 

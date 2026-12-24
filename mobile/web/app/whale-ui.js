@@ -261,13 +261,17 @@ function bytesToBase64(bytes) {
 function loadWhaleUiBundleBase64(name) {
   const key = typeof name === 'string' ? name : '';
   if (!ALLOWED_WHALE_BUNDLES.has(key)) {
-    return Promise.reject(new Error(`不支持的交互组件资源：${String(name)}`));
+    console.warn('[mobile/web/app/whale-ui.js] unsupported interactive component bundle', String(name));
+    return Promise.reject(new Error('无法加载该交互组件，请刷新重试。'));
   }
   let task = whaleUiBundleCache.get(key);
   if (!task) {
     task = fetch(`./whale-ui/assets/${encodeURIComponent(key)}`)
       .then(async (response) => {
-        if (!response.ok) throw new Error(`加载交互组件资源失败（${key}，HTTP ${response.status}）`);
+        if (!response.ok) {
+          console.warn('[mobile/web/app/whale-ui.js] interactive component bundle request failed', key, response.status);
+          throw new Error('加载交互组件失败，请刷新重试。');
+        }
         const bytes = new Uint8Array(await response.arrayBuffer());
         return bytesToBase64(bytes);
       })
@@ -333,7 +337,7 @@ function collectWikiMediaPhotos(photos, media, rejectPattern) {
 async function resolveWikiResource(query) {
   const title = typeof query.title === 'string' ? query.title.trim() : '';
   if (!title || title.length > 200) {
-    return { status: 400, body: { error: { message: 'title must contain 1 to 200 characters.' } } };
+    return { status: 400, body: { error: { message: '标题需包含 1 到 200 个字符。' } } };
   }
   const article = encodeURIComponent(title.replaceAll(' ', '_'));
   const [summaryRes, mediaRes] = await Promise.all([
@@ -387,7 +391,7 @@ async function appendCommonsImages(photos, term, rejectPattern) {
 async function resolveImageSearchResource(query) {
   const term = typeof query.q === 'string' ? query.q.trim().replace(/\s+/g, ' ') : '';
   if (term.length < 2 || term.length > 200) {
-    return { status: 400, body: { error: { message: 'q must contain 2 to 200 characters.' } } };
+    return { status: 400, body: { error: { message: '关键词需为 2 到 200 个字符。' } } };
   }
   const rejectPattern = /\.(?:svg)(?:\?|$)|(?:flag|logo|coat_of_arms|locator_map|signature)/i;
   /** @type {string[]} */
@@ -428,7 +432,7 @@ async function resolveStreetRouteResource(query) {
     || points.some((pair) => pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])
       || Math.abs(pair[0]) > 180 || Math.abs(pair[1]) > 90);
   if (invalid) {
-    return { status: 400, body: { error: { message: 'coords must contain 2 to 25 finite longitude,latitude pairs.' } } };
+    return { status: 400, body: { error: { message: '坐标需包含 2 到 25 组有效的经度、纬度。' } } };
   }
   const coordinates = points.map((pair) => pair.join(',')).join(';');
   const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`);
@@ -447,11 +451,11 @@ async function resolveWhaleUiResource(path, query = {}) {
     if (path === '/api/wiki') result = await resolveWikiResource(query);
     else if (path === '/api/image-search') result = await resolveImageSearchResource(query);
     else if (path === '/api/street-route') result = await resolveStreetRouteResource(query);
-    else return { status: 404, body: { error: { message: 'Unknown resource path.' } } };
+    else return { status: 404, body: { error: { message: '未知的资源路径。' } } };
     if (result.status === 200) setCachedResource(key, result);
     return result;
   } catch (error) {
-    return { status: 502, body: { error: { message: error?.message || 'Resource unavailable.' } } };
+    return { status: 502, body: { error: { message: error?.message || '资源暂时不可用，请重试。' } } };
   }
 }
 
@@ -501,7 +505,7 @@ function handleWhaleUiDownloadAction(data) {
     setToast(`已下载 ${filename}`, { tone: 'success' });
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error?.message || '下载失败' };
+    return { ok: false, error: error?.message || '下载失败，请重试。' };
   }
 }
 
@@ -524,14 +528,14 @@ function formatAssistantActionText(data) {
 /** @param {any} entry @param {Record<string, any>} data */
 async function handleWhaleUiAssistantAction(entry, data) {
   const text = formatAssistantActionText(data);
-  if (!text) return { ok: false, error: '消息内容为空' };
+  if (!text) return { ok: false, error: '请输入消息内容。' };
   try {
     const result = await invoke(AppCommands.SESSION_SEND_PROMPT, {
       sessionId: entry.sessionId, epoch: entry.epoch, text,
     });
     return result ?? { ok: false, error: '当前会话不可发送消息' };
   } catch (error) {
-    return { ok: false, error: error?.message || '发送失败' };
+    return { ok: false, error: error?.message || '发送失败，请重试。' };
   }
 }
 /** @param {{ sessionId: string, epoch: number }} entry @param {Record<string, any>} data */
@@ -539,7 +543,7 @@ async function handleWhaleUiAction(entry, data) {
   const action = data.action;
   if (action === 'clipboard') {
     const ok = await copyText(String(data.text ?? ''), { done: '已复制' });
-    return ok ? { ok: true } : { ok: false, error: '无法访问剪贴板' };
+    return ok ? { ok: true } : { ok: false, error: '无法访问剪贴板，请手动复制。' };
   }
   if (action === 'open-url') {
     try {
@@ -550,12 +554,13 @@ async function handleWhaleUiAction(entry, data) {
       window.open(url.href, '_blank', 'noopener,noreferrer');
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: error?.message || '链接无效' };
+      return { ok: false, error: error?.message || '链接无效，请检查后重试。' };
     }
   }
   if (action === 'download') return handleWhaleUiDownloadAction(data);
   if (action === 'assistant') return handleWhaleUiAssistantAction(entry, data);
-  return { ok: false, error: `暂不支持此操作：${String(action)}` };
+  console.warn('[mobile/web/app/whale-ui.js] unsupported interactive component action', String(action));
+  return { ok: false, error: '暂不支持此操作' };
 }
 
 /** @param {string} instanceId @param {Record<string, any> | undefined} [fallback] */
@@ -575,11 +580,12 @@ function handleWhaleUiViewerRequest(entry, data) {
     whaleUiHibernation.trackPending(entry, loadWhaleUiBundleBase64(name)
       .then((base64) => { postWhaleUiMessage(entry, { type: 'bundle-response', requestId, name, base64 }); })
       .catch((error) => {
+        console.warn('[mobile/web/app/whale-ui.js] interactive component bundle failed', name, error);
         postWhaleUiMessage(entry, {
           type: 'bundle-response',
           requestId,
           name,
-          error: error?.message || `无法加载组件资源 ${name}`,
+          error: '无法加载交互组件，请刷新重试。',
         });
       }));
     return;

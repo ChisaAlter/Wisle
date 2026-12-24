@@ -617,7 +617,7 @@ test('state-patch routes to live same-session iframe, renders compact status row
   logRowNode(settled);
   assert.equal(patchRow.className, 'meta-row whale-ui-state-patch');
   assert.equal(patchRow.querySelector('iframe'), null, 'state-patch must not render a Whale UI card iframe');
-  assert.equal(patchRow.textContent, '已更新交互界面状态（$budget, $region）');
+  assert.equal(patchRow.textContent, '已更新交互界面状态');
   assert.equal(iframe1.postedMessages.length, 1);
   assert.deepEqual(iframe1.postedMessages[0].msg, {
     channel: 'whale-ui',
@@ -646,7 +646,7 @@ test('state-patch routes to live same-session iframe, renders compact status row
     statePatch: { $budget: 1 },
     streaming: false,
   });
-  assert.equal(missingNode.textContent, '未找到可更新的交互界面（sess-1:tool:does-not-exist）');
+  assert.equal(missingNode.textContent, '未找到可更新的交互界面。');
   assert.equal(env.localStorage.getItem('whale-ui:state:v2:sess-1:tool:does-not-exist'), null);
 
   // Invalid non-$var keys are rejected.

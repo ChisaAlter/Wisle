@@ -40,7 +40,7 @@ describe('Turn trigger notices', () => {
   })
 
   it.each([
-    [{ kind: 'schedule' }, 'schedule', 'Automation task'],
+    [{ kind: 'schedule' }, 'schedule', "Scheduled task"],
     [{ kind: 'tool-jobs' }, 'job', 'Background task updated'],
     [{ kind: 'cordis-host-runner' }, 'plugin', 'Plugin status updated'],
     [{ kind: 'goal' }, 'goal', 'Continuing goal'],
@@ -88,8 +88,8 @@ describe('Turn trigger notices', () => {
   })
 
   it.each([
-    { locale: en, title: 'Automation task' },
-    { locale: zh, title: '自动化任务' },
+    { locale: en, title: "Scheduled task" },
+    { locale: zh, title: "定时任务" },
   ])('uses the automation task label $title and shared clock', ({ locale, title }) => {
     const node = trigger({ kind: 'schedule' })
     const view = render(<TurnTriggerNodeView useDisclosure={() => useDisclosure()} node={node} t={makeTranslate(locale)} />)
@@ -116,7 +116,7 @@ describe('Turn trigger notices', () => {
     ['completed', 'Subagent run completed', '子智能体已完成任务'],
     ['aborted', 'Subagent run stopped', '子智能体任务已停止'],
     ['error', 'Subagent run failed', '子智能体执行失败'],
-    ['max-tokens', 'Subagent reached the token limit', '子智能体已达 token 上限'],
+    ['max-tokens', "Subagent hit token limit", "子智能体达 Token 上限"],
     ['refusal', 'Subagent declined the task', '子智能体拒绝执行'],
     ['backend-specific', 'Subagent run ended unexpectedly', '子智能体异常结束'],
   ])('presents only the recorded %s outcome in both locales', (stopReason, english, chinese) => {

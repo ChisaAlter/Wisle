@@ -100,8 +100,8 @@ describe('terminalCardModel', () => {
     }))!
     expect(model.card).toMatchObject({ output: '(no output)\n[timed out after 100ms]', exitCode: null })
     expect(terminalFailed(model)).toBe(true)
-    expect(terminalExitLabel(model, enT)).toBe('no exit code')
-    expect(terminalExitLabel(model, t)).toBe('未正常退出')
+    expect(terminalExitLabel(model, enT)).toBe('No exit code')
+    expect(terminalExitLabel(model, t)).toBe('无退出码')
   })
 
   it('derives a running standard-shell card from raw arguments', () => {

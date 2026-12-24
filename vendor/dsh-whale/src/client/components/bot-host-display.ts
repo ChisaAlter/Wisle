@@ -202,7 +202,7 @@ export function resolveBotSourceBadge(
     return {
       kind: 'cloud-sandbox',
       label: cloudWord,
-      tooltip: zh ? '云端沙箱' : 'Cloud sandbox',
+      tooltip: zh ? '云端运行' : 'Cloud',
     };
   }
 
@@ -234,7 +234,7 @@ export function resolveBotHostPathPrefix(
   if (isDeviceSharedBot(bot)) {
     return resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '云端设备' : 'Cloud device');
   }
-  return firstNonEmpty(bot.hostName, bot.originHostName) || (zh ? '云端沙箱' : 'Cloud sandbox');
+  return firstNonEmpty(bot.hostName, bot.originHostName) || (zh ? '云端运行' : 'Cloud');
 }
 
 /**

@@ -23,7 +23,7 @@ export const zh = {
   'command.float': '浮动面板不支持此操作',
   'command.empty': '请先打开页面',
   'command.budget': '最多双栏',
-  'command.width': '宽度不足，请拖宽侧边栏',
+  'command.width': '宽度不足，请拖宽右侧栏',
   'chrome.expand': '打开右侧栏',
   'chrome.expandAria': '打开右侧栏',
   'chrome.collapse': '收起右侧栏',
@@ -33,10 +33,10 @@ export const zh = {
   'dock.emptyPane': '空面板',
   'dock.splitPane': '分栏',
   'dock.splitPaneDisabled': '最多双栏',
-  'dock.splitPaneNarrow': '宽度不足，请拖宽侧边栏',
+  'dock.splitPaneNarrow': '宽度不足，请拖宽右侧栏',
   'dock.closeTab': '关闭',
   'dock.addTab': '新标签页',
-  'dock.dockFloat': '收回右侧栏',
+  'dock.dockFloat': '停靠到右侧栏',
   'dock.closeFloat': '关闭',
   'dock.drop.center': '移到这里',
   'dock.drop.left': '左分栏',
@@ -45,9 +45,7 @@ export const zh = {
   'dock.drop.bottom': '下分栏',
   'tab.guide.title': '开始',
   'tab.guide.heading': '打开面板',
-  'tab.guide.subtitle': '选择右侧栏视图',
   'tab.guide.more': '更多工具',
-  'tab.guide.moreSubtitle': '其他面板',
   'tab.unavailable': '暂不支持查看此内容',
 } satisfies Record<string, string>
 
@@ -71,7 +69,7 @@ export const en = {
   'command.float': 'This action is unavailable in a floating panel',
   'command.empty': 'Open a page first',
   'command.budget': 'Max 2 panes',
-  'command.width': 'Widen sidebar to split',
+  'command.width': 'Widen the right sidebar to split',
   'chrome.expand': 'Open sidebar',
   'chrome.expandAria': 'Open right sidebar',
   'chrome.collapse': 'Collapse sidebar',
@@ -81,7 +79,7 @@ export const en = {
   'dock.emptyPane': 'Empty pane',
   'dock.splitPane': 'Split',
   'dock.splitPaneDisabled': 'Max 2 panes',
-  'dock.splitPaneNarrow': 'Widen sidebar to split',
+  'dock.splitPaneNarrow': 'Widen the right sidebar to split',
   'dock.closeTab': 'Close',
   'dock.addTab': 'New tab',
   'dock.dockFloat': 'Dock to sidebar',
@@ -93,9 +91,7 @@ export const en = {
   'dock.drop.bottom': 'Add bottom split',
   'tab.guide.title': 'Start',
   'tab.guide.heading': 'Open panel',
-  'tab.guide.subtitle': 'Choose a right-panel view',
   'tab.guide.more': 'More tools',
-  'tab.guide.moreSubtitle': 'Other panels',
   'tab.unavailable': 'No viewer available',
 } satisfies Record<SidebarRightKey, string>
 
@@ -139,7 +135,6 @@ export const ja = {
   'dock.drop.bottom': '下に分割を追加',
   'tab.guide.title': '開始',
   'tab.guide.more': 'その他のツール',
-  'tab.guide.moreSubtitle': 'その他の利用可能なパネル',
   'tab.unavailable': 'この種類のコンテンツを表示できるものはまだありません。',
 } satisfies Record<keyof typeof en, string>
 
@@ -183,7 +178,6 @@ export const es = {
   'dock.drop.bottom': 'Agregar división inferior',
   'tab.guide.title': 'Empezar',
   'tab.guide.more': 'Más herramientas',
-  'tab.guide.moreSubtitle': 'Otros paneles disponibles',
   'tab.unavailable': 'Nada aquí puede ver este tipo de contenido todavía.',
 } satisfies Record<keyof typeof en, string>
 
@@ -227,7 +221,6 @@ export const fr = {
   'dock.drop.bottom': 'Ajouter une division inférieure',
   'tab.guide.title': 'Commencer',
   'tab.guide.more': "Plus d'outils",
-  'tab.guide.moreSubtitle': 'Autres panneaux disponibles',
   'tab.unavailable': 'Rien ici ne peut encore afficher ce type de contenu.',
 } satisfies Record<keyof typeof en, string>
 
@@ -271,7 +264,6 @@ export const de = {
   'dock.drop.bottom': 'Untere Teilung hinzufügen',
   'tab.guide.title': 'Starten',
   'tab.guide.more': 'Weitere Werkzeuge',
-  'tab.guide.moreSubtitle': 'Weitere verfügbare Panels',
   'tab.unavailable': 'Diese Art von Inhalten kann hier noch nicht angezeigt werden.',
 } satisfies Record<keyof typeof en, string>
 
@@ -315,7 +307,6 @@ export const ru = {
   'dock.drop.bottom': 'Добавить нижний разрез',
   'tab.guide.title': 'Старт',
   'tab.guide.more': 'Дополнительные инструменты',
-  'tab.guide.moreSubtitle': 'Другие доступные панели',
   'tab.unavailable': 'Ничто здесь пока не может просматривать такой контент.',
 } satisfies Record<keyof typeof en, string>
 
@@ -359,6 +350,5 @@ export const pt = {
   'dock.drop.bottom': 'Adicionar divisão inferior',
   'tab.guide.title': 'Começar',
   'tab.guide.more': 'Mais ferramentas',
-  'tab.guide.moreSubtitle': 'Outros painéis disponíveis',
   'tab.unavailable': 'Nada aqui pode visualizar esse tipo de conteúdo ainda.',
 } satisfies Record<keyof typeof en, string>

@@ -126,7 +126,7 @@ test('getInstalledAppInfo reports version and source-run uninstall guidance when
   assert.equal(info.runningFromSource, true);
   assert.equal(info.registeredInstall, false);
   assert.equal(info.uninstallAvailable, false);
-  assert.match(info.uninstallNote, /源码运行，无本机安装包可卸载/);
+  assert.match(info.uninstallNote, /当前以源码方式运行，没有可卸载的本机安装/);
 });
 
 test('parseRegBlock accepts InstallLocation without UninstallString', () => {
@@ -226,7 +226,7 @@ test('launchUninstaller returns source-run guidance when no registered install',
   });
   assert.equal(result.ok, false);
   assert.equal(result.error, 'source-run-no-install');
-  assert.match(result.message, /源码运行，无本机安装包可卸载/);
+  assert.match(result.message, /当前以源码方式运行，没有可卸载的本机安装/);
 });
 
 function uninstallExePath(installDir) {
@@ -298,7 +298,7 @@ test('GitHub rate limits explain recovery without masking permission errors or s
   await assert.rejects(githubJson(url), error => {
     assert.equal(error.code, 'GITHUB_RATE_LIMIT');
     assert.match(error.message, /预计 .* 分钟后恢复/);
-    assert.match(error.message, /GitHub Token.*手动选择 CNB/);
+    assert.match(error.message, /请稍后重试或切换下载线路/);
     return true;
   });
   assert.deepEqual(seen, [url], 'no automatic mirror switch or retry on a rate limit');
@@ -510,7 +510,11 @@ test('download does not retry permanent HTTP failure', async (t) => {
   };
   t.after(() => { https.get = previous; fs.rmSync(dir, { recursive: true, force: true }); });
   await assert.rejects(downloadFile('https://example.test/setup.exe', path.join(dir, 'setup.exe'), null,
-    { maxAttempts: 3, retryDelayMs: 1 }), /404/);
+    { maxAttempts: 3, retryDelayMs: 1 }), (error) => {
+    assert.match(error.message, /下载失败，请稍后重试/);
+    assert.match(error.detail || '', /HTTP 404/);
+    return true;
+  });
   assert.equal(attempts, 1);
 });
 
@@ -591,7 +595,11 @@ test('downloadFile rejects a truncated body whose size disagrees with content-le
   try {
     await assert.rejects(
       () => downloadFile('https://example.test/setup.exe', dest, null, { timeoutMs: 5_000 }),
-      /下载不完整（40\/100 字节）/,
+      (error) => {
+        assert.match(error.message, /下载不完整，已删除未完成文件，请重新下载/);
+        assert.match(error.detail || '', /40\/100 bytes/);
+        return true;
+      },
     );
     assert.equal(fs.existsSync(dest), false, 'truncated download must be removed');
   } finally {
@@ -675,19 +683,19 @@ test('verifyAssetChecksum passes a good digest and rejects mismatch or missing e
     global.fetch = respond(`${'0'.repeat(128)}  Setup.exe\n`);
     await assert.rejects(
       () => verifyAssetChecksum(dest, 'Setup.exe', 'https://example.test/SHA512SUMS.txt'),
-      /SHA-512 不匹配/,
+      /安装包完整性验证失败/,
     );
 
     global.fetch = respond(`${digest}  Other.exe\n`);
     await assert.rejects(
       () => verifyAssetChecksum(dest, 'Setup.exe', 'https://example.test/SHA512SUMS.txt'),
-      /缺少 Setup\.exe/,
+      /验证清单不完整/,
     );
 
     global.fetch = async () => ({ ok: false, status: 404, text: async () => '' });
     await assert.rejects(
       () => verifyAssetChecksum(dest, 'Setup.exe', 'https://example.test/SHA512SUMS.txt'),
-      /校验清单下载失败/,
+      /验证清单下载失败/,
     );
   } finally {
     global.fetch = previousFetch;
@@ -727,7 +735,7 @@ test('installer reuses a freshly verified cache, but never launches a corrupt re
   assert.ok(states.some((state) => state.phase === 'verifying' && state.version === '9.9.9'));
   assert.ok(states.some((state) => state.phase === 'installing' && state.version === '9.9.9'));
   fs.writeFileSync(file, 'damaged-cache');
-  await assert.rejects(installFromAsset(info, null, options), /SHA-512 不匹配/);
+  await assert.rejects(installFromAsset(info, null, options), /安装包完整性验证失败/);
   assert.equal(downloads, 1);
   assert.equal(installs, 1, 'a failed hash must never reach the installer gate');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'updates')), []);
@@ -890,7 +898,7 @@ test('installRelease without SHA512SUMS.txt fails closed when no confirmation is
     assert.equal(result.launched, false);
     assert.equal(result.declined, true);
     assert.equal(result.unverified, true);
-    assert.match(result.message, /校验文件/);
+    assert.match(result.message, /验证文件/);
     assert.equal(fetched.some((url) => url.includes('setup.exe')), false, '拒绝后不得开始下载');
   } finally {
     global.fetch = previousFetch;
@@ -1256,7 +1264,11 @@ test('default full download bypasses the updater and publishes its actual failur
         updaterDeps: { isPackaged: true, platform: 'win32', autoUpdater: fake },
         userDataDir,
       }),
-      /HTTP 500/,
+      (error) => {
+        assert.match(error.message, /下载失败，请稍后重试/);
+        assert.match(error.detail || '', /HTTP 500/);
+        return true;
+      },
       'full selection must surface the whole-file download error',
     );
     assert.equal(fake.calls.checkForUpdates, 0, 'full never attempts the updater channel');
@@ -1288,7 +1300,11 @@ test('failed incremental update stops without silently requesting the full insta
   await assert.rejects(installUpdate(null, {
     expectedCheck: info, downloadMode: 'delta',
     updaterDeps: { isPackaged: true, platform: 'win32', autoUpdater: fake, prepareDifferentialBase: async () => ({ ok: true }) },
-  }), /manifest unreachable/);
+  }), (error) => {
+    assert.match(error.message, /增量下载已停止，请选择完整下载/);
+    assert.match(error.detail || '', /manifest unreachable/);
+    return true;
+  });
   assert.equal(fake.calls.checkForUpdates, 1);
   assert.equal(fake.calls.downloadUpdate, 0);
   assert.equal(fullDownloads, 0);
@@ -1323,7 +1339,7 @@ test('download methods expose exact metadata and disable delta for missing cache
   assert.match((await updateDownloadMethods(checked, { ...deps,
     prepareDifferentialBase: async () => ({ ok: false, reason: 'missing-cached-installer', message: '未找到安装包缓存' }),
   }))[0].disabledReason, /缓存/);
-  assert.match((await updateDownloadMethods(checked, { ...deps, isPackaged: false }))[0].disabledReason, /源码/);
+  assert.match((await updateDownloadMethods(checked, { ...deps, isPackaged: false }))[0].disabledReason, /当前运行方式不支持增量更新/);
   assert.equal(fake.calls.checkForUpdates, 0, 'capability projection must not create another update check');
 });
 

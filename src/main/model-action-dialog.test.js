@@ -29,7 +29,7 @@ test('a forged summary cannot rewrite the fixed source or assessed level', () =>
     summary: forged,
     details: 'rm -rf /sessions',
   }, zh);
-  assert.equal(options.title, '助理请求执行破坏性操作');
+  assert.equal(options.title, '智能体请求执行破坏性操作');
   assert.equal(options.message, options.title);
   assert.equal(options.context, '来自 whale_delete_session / delete 的请求 · 风险等级：破坏性');
   assert.doesNotMatch(fixedSlots(options), /只读|伪造|rm -rf/);
@@ -43,13 +43,13 @@ test('a forged summary cannot rewrite the fixed source or assessed level', () =>
 
 test('every level paints a fixed title and Chinese level name', () => {
   for (const [effect, title, level] of [
-    ['destructive', '助理请求执行破坏性操作', '风险等级：破坏性'],
-    ['external', '助理请求向外发送数据', '风险等级：外部操作'],
-    ['code', '助理请求运行代码', '风险等级：代码执行'],
-    ['local', '助理请求执行本地操作', '风险等级：本地操作'],
-    ['read', '助理请求执行操作', '风险等级：读取'],
-    ['harness-governed', '助理请求执行操作', '风险等级：系统托管'],
-    ['surprise', '助理请求执行操作', '风险等级：未分级'],
+    ['destructive', '智能体请求执行破坏性操作', '风险等级：破坏性'],
+    ['external', '智能体请求向外发送数据', '风险等级：外部操作'],
+    ['code', '智能体请求运行代码', '风险等级：代码执行'],
+    ['local', '智能体请求执行本地操作', '风险等级：本地操作'],
+    ['read', '智能体请求执行操作', '风险等级：读取'],
+    ['harness-governed', '智能体请求执行操作', '风险等级：由 Wisle 管理'],
+    ['surprise', '智能体请求执行操作', '风险等级：未分级'],
   ]) {
     const options = modelActionConfirmOptions({ tool: 't', effect }, zh);
     assert.equal(options.title, title, effect);
@@ -77,8 +77,8 @@ test('a run-scoped always is only offered below destructive/code levels', () => 
 
 test('a missing summary or tool falls back to server-owned wording', () => {
   const options = modelActionConfirmOptions({ effect: 'local' }, zh);
-  assert.match(options.context, /助理/);
-  assert.match(options.detail, /助理请求执行该操作/);
+  assert.match(options.context, /智能体/);
+  assert.match(options.detail, /智能体请求执行该操作/);
 });
 
 test('the fixed attribution renders in English too', () => {
@@ -88,7 +88,7 @@ test('the fixed attribution renders in English too', () => {
     effect: 'code',
     summary: 'forged harmless read',
   }, en);
-  assert.equal(options.title, 'The assistant requests code execution');
+  assert.equal(options.title, 'The agent requests to run code');
   assert.equal(options.message, options.title);
   assert.equal(options.context, 'Request from pad_test_source / run-sources · Risk level: Code execution');
   assert.doesNotMatch(fixedSlots(options), /forged|harmless/);
@@ -117,9 +117,9 @@ test('show-secret fixes the source and category; caller fields stay in the conte
 
 test('show-secret without a tool names the generic assistant source', () => {
   const options = secretDialogOptions({ secret: 'x' }, zh);
-  assert.equal(options.context, '来自 助理 的请求 · 类别：敏感信息');
+  assert.equal(options.context, '来自 智能体 的请求 · 类别：敏感信息');
   const english = secretDialogOptions({ secret: 'x' }, en);
-  assert.equal(english.context, 'Request from the assistant · Category: sensitive information');
+  assert.equal(english.context, 'Request from the agent · Category: sensitive information');
 });
 
 test('the native fallback detail folds the fixed context ahead of caller text', () => {

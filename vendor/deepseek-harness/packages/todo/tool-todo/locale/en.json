@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-todo"
+    "title": "To-do list tool",
+    "description": "Lets the agent create and update a live to-do list during multi-step tasks so you can track progress. When disabled, task to-do lists aren’t shown."
   }
 }

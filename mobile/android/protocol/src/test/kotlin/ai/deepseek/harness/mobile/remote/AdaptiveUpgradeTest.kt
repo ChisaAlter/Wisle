@@ -369,7 +369,7 @@ class AdaptiveUpgradeTest {
             assertFalse(fatalDef.isCompleted)
             dc.simulateClose()
             val disconnectErr = withTimeout(3_000) { fatalDef.await() }
-            assertTrue(disconnectErr.message?.contains("WebRTC") == true)
+            assertTrue(disconnectErr.message?.contains("连接已断开") == true)
         } finally {
             ctrl.close()
             scope.cancel()
@@ -1034,7 +1034,7 @@ class AdaptiveUpgradeTest {
             val ping = withTimeout(2_000) { pingDef.await() }
             assertEquals("ping", ping.string("type"))
             val timeoutErr = withTimeout(2_000) { fatalDef.await() }
-            assertTrue(timeoutErr.message?.contains("超时断开") == true)
+            assertTrue(timeoutErr.message?.contains("超时已断开") == true)
         } finally {
             ctrl.close()
             scope.cancel()

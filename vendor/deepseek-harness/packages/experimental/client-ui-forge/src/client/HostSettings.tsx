@@ -1,7 +1,7 @@
 /** A provider row's page on the Plugins page: the hosts the provider serves, each with its sign-in state. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, IconRefreshOutlineRegular, IconTrashOutlineRegular, SettingsForm, StateDot, Tooltip, type StateDotState,
+  Button, IconRefreshOutlineRegular, IconTrashOutlineRegular, InfoTip, SettingsForm, StateDot, Tooltip, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -187,7 +187,7 @@ export function HostSettings(props: HostSettingsProps): ReactNode {
     <SettingsForm labels={rowFormLabels(t, 'hosts.unavailable')} state={state} onSave={props.save} onDiscard={props.discard}>
       <div className={css.field}>
         <div className={css.head}>
-          <span className={css.label} id={labelId}>{t('hosts.title')}</span>
+          <span className={css.label} id={labelId}>{t('hosts.title')}<InfoTip subject={t('hosts.title')} content={t('hosts.hint', { noun: t(FORGES[forge].noun), cli: FORGES[forge].cli })} /></span>
           <Tooltip label={t('hosts.recheck')} side="bottom" delayMs={500}>
             <button type="button" className={css.iconButton} aria-label={t('hosts.recheck')} onClick={() => { props.checkSignIn(listed, true) }}>
               <IconRefreshOutlineRegular size={14} />
@@ -207,7 +207,7 @@ export function HostSettings(props: HostSettingsProps): ReactNode {
         </ul>
         <div className={css.addRow}>
           <input className={css.input} type="text" value={text} placeholder={FORGES[forge].example} aria-label={t('hosts.addLabel')}
-            aria-invalid={problem === undefined ? undefined : true} aria-describedby={messageId} disabled={disabled}
+            aria-invalid={problem === undefined ? undefined : true} aria-describedby={problem === undefined ? undefined : messageId} disabled={disabled}
             autoComplete="off" autoCapitalize="none" spellCheck={false}
             onChange={(event) => { setText(event.target.value); setProblem(undefined) }}
             onKeyDown={(event) => {
@@ -218,7 +218,7 @@ export function HostSettings(props: HostSettingsProps): ReactNode {
           <Button variant="outline" className={css.add} disabled={disabled || text.trim() === ''} onClick={add}>{t('hosts.add')}</Button>
         </div>
         {problem === undefined
-          ? <p id={messageId} className={css.hint}>{t('hosts.hint', { noun: t(FORGES[forge].noun), cli: FORGES[forge].cli })}</p>
+          ? null
           : <p id={messageId} className={css.invalid} role="alert">{problemText(problem, forge, t)}</p>}
       </div>
     </SettingsForm>

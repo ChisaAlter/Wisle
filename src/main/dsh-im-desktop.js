@@ -154,7 +154,7 @@ async function prepareDshImForStart(controller, startConfig, skipUserPlugins, ch
   }
   if (imRecoverySkip) {
     // Same 启动诊断 entry as a broken built-in so the skip is visible.
-    controller.skipBuiltin('消息渠道（dsh-im）', '启动失败证据指向 dsh-im');
+    controller.skipBuiltin('消息渠道（dsh-im）', '此组件导致上次启动失败');
   } else if (im && im.ok && im.disabled) {
     controller.dsh.log('桌面内置 dsh-im 已按设置关闭', 'app');
   } else if (im && im.ok) {

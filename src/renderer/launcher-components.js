@@ -25,17 +25,16 @@
     dismissBound: false,
     hasLoadedList: false,
   };
-
   const badge = (text, variant) => h('span', { class: `badge${variant ? ` ${variant}` : ''}` }, text);
   const STATE_LABELS = { available: '可安装', installed: '已安装', stopped: '已停止', running: '运行中', error: '异常', unsupported: '暂不支持' };
   const STATE_VARIANTS = /** @type {Record<string, string>} */ ({ running: 'green', error: 'red', unsupported: 'warn', stopped: 'neutral', available: 'neutral', installed: 'neutral' });
-  const OWNERSHIP_LABELS = /** @type {Record<string, string>} */ ({ external: '本机实例', 'external-ui-companion': '伴生界面', 'managed-shared-config': '共享配置', managed: '托管' });
+  const OWNERSHIP_LABELS = /** @type {Record<string, string>} */ ({ external: '本机安装', 'external-ui-companion': '仅提供界面', 'managed-shared-config': '共享配置', managed: '由启动器管理' });
   const KIND_LABELS = { service: ['服务', 'amber'], tool: ['工具', ''] };
   /** @type {Record<string, string>} */
   const PHASE_LABELS = {
-    check: '正在检查更新', download: '正在下载组件', copy: '正在拷贝组件文件', verify: '正在校验组件',
-    switch: '正在切换版本', spawn: '正在启动进程', wait: '正在等待组件就绪', stop: '正在停止进程',
-    remove: '正在移除组件', retry: '进程退出，准备重启', done: '完成', error: '失败',
+    check: '正在检查更新', download: '正在下载组件', copy: '正在复制组件文件', verify: '正在验证组件',
+    switch: '正在切换版本', spawn: '正在启动组件', wait: '正在等待组件就绪', stop: '正在停止组件',
+    remove: '正在移除组件', retry: '组件已退出，准备重启', done: '完成', error: '失败',
   };
   const isExternalOwnership = (/** @type {any} */ row) => row?.ownership === 'external' || row?.ownership === 'external-ui-companion';
   const stateLabel = (/** @type {any} */ row) => (row?.state === 'stopped' && (isExternalOwnership(row) || row?.enabled === false) ? '已停用' : (STATE_LABELS[row?.state] || row?.state || '未知'));
@@ -57,10 +56,14 @@
     return kind ? badge(kind[0], kind[1]) : null;
   };
   const iconGlyph = (row) => (String(row.name || row.id || '?').trim()[0] || '?').toUpperCase();
-
+  const COMPONENTS_INFO = { zh: { label: '组件', text: '按需安装、启停、更新或卸载 Wisle 扩展组件。组件安装并启动后会自动接入桌面端，也可在此单独打开各组件的设置页。' }, en: { label: 'Components', text: 'Install, start, stop, update, or uninstall Wisle components as needed. Running components connect to the desktop app automatically, and you can open each component’s settings here.' } }; const MAGPIE_INFO = { zh: { label: 'Magpie', text: '在本地运行多模型路由网关，将多个模型提供商接入 Wisle 并统一管理调用与切换。开启后，桌面端会自动同步可用模型配置；关闭或停用后，桌面端将停止使用 Magpie 提供的模型路由。' }, en: { label: 'Magpie', text: 'Runs a local model gateway that connects multiple model providers to Wisle for unified management and routing. When enabled, the desktop app syncs its available models automatically; turning it off stops routing desktop requests through Magpie.' } };
+  /** @param {any} locales @param {string} [className] */
+  function infoTrigger(locales, className) { const api = /** @type {any} */ (window).InfoTip; return api && typeof api.create === 'function' ? api.create({ locales, className }) : null; }
+  /** @param {any} row @param {string} [className] */
+  function rowInfoTrigger(row, className) { return row?.id === 'magpie' ? infoTrigger(MAGPIE_INFO, className) : null; }
   function rowMeta(row) {
     const bits = [];
-    if (row.description) {
+    if (row.description && row.id !== 'magpie') {
       bits.push(row.description);
     }
     if (row.state !== 'unsupported') bits.push(`v${row.version || '?'}`);
@@ -69,7 +72,6 @@
     }
     return bits.join(' · ');
   }
-
   function rowDetail(row) {
     const bits = [];
     if (row.updateAvailable) {
@@ -77,7 +79,6 @@
     }
     return bits.length ? bits.join(' · ') : '';
   }
-
   function failureLine(row) {
     const failure = state.failures.get(row.id)
       || (row.state === 'error' && row.message ? row.message : '');
@@ -85,7 +86,6 @@
       ? h('p', { class: 'comp-failure', dataset: { compFailure: '' }, role: 'status' }, `操作未完成：${failure}`)
       : null;
   }
-
   /** @param {any} row */
   function rowCapabilities(row) {
     const caps = row?.capabilities;
@@ -103,20 +103,17 @@
       canDeleteData: false,
     };
   }
-
   /** @param {any} row @param {'list' | 'home'} surface */
   function startButtonLabel(row, surface) {
     if (row?.actionLabels?.start) return row.actionLabels.start;
     if (row?.state === 'error') return '重试启动';
-    return surface === 'home' ? '开启' : '启动';
+    return '启动';
   }
-
   /** @param {any} row @param {'list' | 'home'} surface */
   function stopButtonLabel(row, surface) {
     if (row?.actionLabels?.stop) return row.actionLabels.stop;
-    return surface === 'home' ? '关闭' : '停止';
+    return '停止';
   }
-
   /** @param {any} row @param {any[]} items */
   function buildManagePopover(row, items) {
     const menuId = `comp-manage-menu-${String(row.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -130,7 +127,7 @@
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
         'aria-controls': menuId,
-        'aria-label': `管理${row.name || row.id}`,
+        'aria-label': `管理 ${row.name || row.id}`,
       },
       '管理',
       h('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
@@ -175,7 +172,7 @@
     }
     const management = [];
     if (caps.canRollback && row.previousVersion) {
-      management.push(menuItem('rollback', `回滚至 v${row.previousVersion}`));
+      management.push(menuItem('rollback', `恢复到 v${row.previousVersion}`));
     }
     if (caps.canUninstall) {
       management.push(menuItem('uninstall', '卸载', 'danger'));
@@ -237,7 +234,7 @@
         h('div', { class: 'row-main' },
           componentIcon(row),
           h('div', { class: 'comp-copy' },
-            h('div', { class: 'row-title' }, `${row.name || row.id} `, ...marks),
+            h('div', { class: 'row-title' }, `${row.name || row.id} `, ...marks, rowInfoTrigger(row, 'row-info-tip')),
             h('div', { class: 'row-meta' }, rowMeta(row)),
             detail ? h('div', { class: 'row-meta' }, detail) : null,
             failureLine(row))),
@@ -344,7 +341,7 @@
       const row = state.rows.get(button.dataset.compInfo);
       if (!row?.message) return;
       const raw = String(row.message).trim(); const body = errorText(raw, '无法读取组件状态');
-      void window.appNotice({ title: `${row.name || row.id}状态`, body, ...(raw !== body || raw.length > 180 || raw.includes('\n') ? { detail: raw } : {}), holdMs: 0 });
+      void window.appNotice({ title: `${row.name || row.id} 状态`, body, ...(raw !== body || raw.length > 180 || raw.includes('\n') ? { detail: raw } : {}), holdMs: 0 });
     }));
     host.querySelectorAll('.comp-manage-wrap').forEach((/** @type {any} */ wrap) => {
       const trigger = manageTrigger(wrap);
@@ -373,7 +370,7 @@
           class: `${running ? 'ghost' : 'primary'} small`,
           dataset: { compAction: running ? 'stop' : 'start', compId: row.id },
           'aria-label': `${running ? stopButtonLabel(row, 'home') : startButtonLabel(row, 'home')} ${name}`,
-        }, row.actionLabels ? (running ? stopButtonLabel(row, 'home') : startButtonLabel(row, 'home')) : `${running ? '关闭' : '开启'}${name}`)
+        }, row.actionLabels ? (running ? stopButtonLabel(row, 'home') : startButtonLabel(row, 'home')) : `${running ? '停止' : '启动'}${name}`)
         : null;
       const settings = caps.canOpen && running
         ? h('button', { type: 'button', class: `${control ? 'ghost' : 'primary'} small`, dataset: { compAction: 'open', compId: row.id } }, '打开设置')
@@ -382,11 +379,11 @@
         h('div', { class: 'home-component-head' },
           row.source === 'official' ? null : componentIcon(row),
           h('div', { class: 'comp-copy' },
-            h('h4', {}, name),
-            h('span', { class: 'row-meta' }, row.installedVersion ? `v${row.installedVersion}` : '外部实例')),
+            h('h4', {}, name, rowInfoTrigger(row, 'home-info-tip')),
+            h('span', { class: 'row-meta' }, row.installedVersion ? `v${row.installedVersion}` : '外部安装')),
           ownershipBadge(row),
           stateBadge(row)),
-        h('p', { class: 'home-component-description' }, row.description || 'Wisle 扩展组件'),
+        row.id === 'magpie' ? null : h('p', { class: 'home-component-description' }, row.description || 'Wisle 组件'),
         failureLine(row),
         h('div', { class: 'home-component-controls' }, control, settings));
     }));
@@ -394,9 +391,7 @@
     syncPendingButtons();
   }
 
-  function errorText(error, fallback) {
-    return window.dshdErrText(error, fallback);
-  }
+  function errorText(error, fallback) { return window.dshdErrText(error, fallback); }
 
   /** @param {any} control @param {boolean} isActive @param {any} pending */
   function applyPendingControl(control, isActive, pending) {
@@ -457,7 +452,8 @@
   // A list that cannot be read is reported where the list would be, not in a
   // floating notice.
   function showListFailure(message) {
-    const text = `组件列表读取失败：${message}`;
+    console.warn('[launcher-components] component list refresh failed', message);
+    const text = '无法读取组件列表，请刷新后重试。';
     const status = document.getElementById('component-status');
     if (status) status.textContent = text;
     if (state.list && !state.rows.size) {
@@ -573,15 +569,15 @@
     update: 'componentsUpdate', rollback: 'componentsRollback', uninstall: 'componentsUninstall',
   };
   const ACTION_ERRORS = {
-    'invalid-id': '组件 ID 无效。', 'unknown-component': '组件目录中没有这个组件。', 'unknown-version': '没有该版本可供安装。',
-    'already-installed': '组件已安装，请使用更新。', 'not-installed': '组件未安装。', 'spawn-failed': '组件进程启动失败。',
+    'invalid-id': '组件标识无效，请刷新组件列表后重试。', 'unknown-component': '没有找到这个组件，请刷新组件列表后重试。', 'unknown-version': '没有该版本可供安装，请刷新版本列表后重试。',
+    'already-installed': '组件已安装，请通过更新升级。', 'not-installed': '组件尚未安装，请先安装。', 'spawn-failed': '组件启动失败，请查看组件日志或重新安装组件。',
     'early-exit': '组件启动后立即退出，详见组件日志。', 'payload-missing': '组件文件缺失，请重新安装。',
-    'no-newer-version': '已是最新版本。', 'nothing-to-rollback': '没有可回滚的版本。',
-    'rollback-payload-missing': '回滚版本已被清理，无法回滚。', busy: '该组件有操作进行中。',
+    'no-newer-version': '已是最新版本。', 'nothing-to-rollback': '没有可恢复的上一版本。',
+    'rollback-payload-missing': '上一版本已被清理，无法恢复。', busy: '该组件有操作正在进行，请稍后重试。',
   };
   const ACTION_LOADING = {
     open: '正在打开组件设置…', install: '正在安装组件…', start: '正在启动组件…', stop: '正在停止组件…',
-    update: '正在更新组件…', rollback: '正在回滚组件…', uninstall: '正在卸载组件…',
+    update: '正在更新组件…', rollback: '正在恢复组件…', uninstall: '正在卸载组件…',
   };
 
   function canRestoreActionFocus(button, host) {
@@ -630,19 +626,19 @@
     pending.label = '等待确认卸载…';
     syncPendingButtons();
     const sharedNote = info.sharedConfig ? '本机共享的 Magpie 配置文件将完整保留。' : '';
-    const channelNote = row?.source === 'official' ? `桌面端的 ${name} 渠道会移除，聊天记录和其他渠道会保留。` : '';
+    const channelNote = row?.source === 'official' ? `会移除桌面端的 ${name} 提供商，会话和其他提供商保留。` : '';
     const defaultNote = info.defaultModel ? `当前默认模型使用 ${name}，卸载后需要重新选择默认模型。` : '';
     const ok = await window.appConfirm({
       title: `卸载组件「${name}」`,
-      body: `将停止并删除组件「${name}」及其程序文件，其配置数据会保留。${channelNote}${sharedNote}${defaultNote}`,
+      body: `将停止「${name}」并删除程序文件，配置数据会保留。${channelNote}${sharedNote}${defaultNote}`,
       confirmText: '卸载',
       danger: true,
     });
     if (!ok) return { cancelled: true, argument: id };
     if (!caps.canDeleteData) return { cancelled: false, argument: id };
     const removeData = await window.appConfirm({
-      title: `是否同时删除 ${name} 配置？`,
-      body: `删除会清除 ${name} 的提供商密钥、账号和用量数据。保留后重新安装可继续使用。`,
+      title: `同时删除 ${name} 的配置？`,
+      body: `删除会清除 ${name} 的提供商 API 密钥、账号和用量数据。保留后重新安装可继续使用。`,
       confirmText: '删除配置', cancelText: '保留配置', danger: true,
     });
     return { cancelled: false, argument: { id, removeData } };
@@ -662,9 +658,9 @@
     }
     if (action === 'rollback') {
       const ok = await window.appConfirm({
-        title: `回滚组件「${name}」`,
-        body: `将把组件「${name}」回滚到上一个版本${row?.previousVersion ? `（v${row.previousVersion}）` : ''}，当前进程会先停止。`,
-        confirmText: '回滚',
+        title: `恢复组件「${name}」的上一版本`,
+        body: `将先停止「${name}」，再恢复到上一版本${row?.previousVersion ? `（v${row.previousVersion}）` : ''}。`,
+        confirmText: '恢复',
       });
       return { cancelled: !ok, argument: id };
     }
@@ -681,11 +677,11 @@
       if (result && result.ok === false) {
         const detail = typeof result.message === 'string' ? result.message.trim() : '';
         const generic = ACTION_ERRORS[result.error] || '';
-        return { failure: detail && detail !== result.error ? detail : (generic || errorText(result, '操作失败')), completionMessage: '' };
+        return { failure: detail && detail !== result.error ? detail : (generic || errorText(result, '操作失败，请查看组件日志后重试。')), completionMessage: '' };
       }
       return { failure: '', completionMessage: result?.message || '' };
     } catch (error) {
-      return { failure: errorText(error, action === 'uninstall' ? '无法卸载组件' : '操作失败'), completionMessage: '' };
+      return { failure: errorText(error, action === 'uninstall' ? '无法卸载组件，请查看组件日志后重试。' : '操作失败，请查看组件日志后重试。'), completionMessage: '' };
     }
   }
 
@@ -700,7 +696,7 @@
     const pending = {
       action,
       label: action === 'uninstall' && typeof shell.componentsUninstallInfo === 'function'
-        ? `正在读取${name}状态…` : ACTION_LOADING[action],
+        ? `正在读取 ${name} 状态…` : ACTION_LOADING[action],
       restoreButtons: new Map(),
     };
     state.pending.set(id, pending);
@@ -719,7 +715,7 @@
       syncPendingButtons();
       res = await invokeComponentAction(shell, method, conf.argument, action);
     } catch (error) {
-      res = { failure: errorText(error, action === 'uninstall' ? '无法卸载组件' : '操作失败'), completionMessage: '' };
+      res = { failure: errorText(error, action === 'uninstall' ? '无法卸载组件，请查看组件日志后重试。' : '操作失败，请查看组件日志后重试。'), completionMessage: '' };
     } finally {
       if (res.failure) state.failures.set(id, res.failure);
       const restoreFocus = canRestoreActionFocus(button, focusHost);
@@ -748,8 +744,8 @@
         }
       }
     }
-    if (res.failure) setComponentStatusText(`${name}操作未完成：${res.failure}`);
-    else if (res.completionMessage) void window.appNotice({ title: `${name}操作结果`, body: res.completionMessage });
+    if (res.failure) setComponentStatusText(`${name} 操作未完成：${res.failure}`);
+    else if (res.completionMessage) void window.appNotice({ title: `${name} 操作结果`, body: res.completionMessage });
   }
 
   function onProgress(payload) {
@@ -771,9 +767,8 @@
     connect(shell);
     mountNodes(el,
       h('header', { class: 'page-head' },
-        h('h2', {}, '组件'),
+        h('h2', {}, '组件', infoTrigger(COMPONENTS_INFO, 'head-info-tip')),
         h('span', { class: 'head-line row-meta', dataset: { compRoute: '' }, hidden: true }, '当前线路 ', h('b', { class: 'cur-line' }))),
-      h('p', { class: 'lede lede-block' }, '按需安装与管理扩展组件，自动接入桌面端。'),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', dataset: { compRefresh: '' } }, '刷新')),
       h('ul', { class: 'list', dataset: { compList: '' } }));
     state.list = el.querySelector('[data-comp-list]');

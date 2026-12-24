@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Workspace dependencies",
-    "description": "Provide absolute paths to the bundled Python, Node.js, and pnpm runtimes."
+    "description": "Provides paths to the bundled Python, Node.js, and pnpm runtimes so skills and scripts can run without separate installs. When disabled, scripts may not find these bundled runtimes."
   }
 }

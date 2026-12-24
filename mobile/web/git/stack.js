@@ -11,7 +11,7 @@ const ACTION_MAP = {
 
 async function runStackedGit(run, action, extra = {}, { completed = [], onProgress = () => {} } = {}) {
   const steps = ACTION_MAP[action] || [action];
-  if (completed.some((step, index) => steps[index] !== step)) throw new Error('Git 操作进度不匹配');
+  if (completed.some((step, index) => steps[index] !== step)) throw new Error('Git 操作状态异常，请刷新后重试。');
   const done = completed.slice();
   for (const step of steps.slice(done.length)) {
     onProgress(step, done.slice());
@@ -19,7 +19,7 @@ async function runStackedGit(run, action, extra = {}, { completed = [], onProgre
       await run(step, extra);
       done.push(step);
     } catch (cause) {
-      const error = new Error(cause?.message || 'Git 操作失败', { cause });
+      const error = new Error(cause?.message || 'Git 操作失败，请重试', { cause });
       error.completedSteps = done.slice();
       error.remainingSteps = steps.slice(done.length);
       throw error;

@@ -19,7 +19,7 @@ export type DshdDesktopRpcHooks = {
 function desktopRpc(): DshdDesktopRpcHooks {
   const hooks = (globalThis as { __dshdDesktopRpc?: DshdDesktopRpcHooks }).__dshdDesktopRpc;
   if (!hooks) {
-    throw new Error("桌面端未启动");
+    throw new Error("请先启动桌面端");
   }
   return hooks;
 }

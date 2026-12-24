@@ -366,7 +366,11 @@ test('failed plugin recovery releases its maintenance token without scheduling a
     await f.controller.start();
     f.controller.ensureTaskControlPlugin = async () => { throw new Error('broken built-in'); };
     f.dsh.crash('plugin tree failed to load');
-    await assert.rejects(f.controller.pluginRecoveryTask, /broken built-in/);
+    await assert.rejects(f.controller.pluginRecoveryTask, (error) => {
+      assert.match(error.message, /内置任务保护初始化失败/);
+      assert.match(error.detail || '', /broken built-in/);
+      return true;
+    });
     assert.equal(f.dsh.starts.length, 1);
     assert.equal(f.dsh.state, 'error');
     assert.equal(importGuard.isMaintenanceHeld(), false);

@@ -78,7 +78,7 @@ describe('PanelToggleRow', () => {
   it('writes the surfaces Switch', () => {
     const b = props()
     render(<SurfacesToggleRow {...b.value} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Right panel button' }))
+    fireEvent.click(screen.getByRole('switch', { name: "Right sidebar button" }))
     expect(b.setVisible).toHaveBeenCalledWith(false)
   })
 })
@@ -89,7 +89,7 @@ describe('PanelToggleRow shortcut copy', () => {
     delete document.documentElement.dataset.platform
   })
 
-  it('shows the effective custom shortcut without hardcoding Ctrl', () => {
+  it('shows the effective custom shortcut in the InfoTip without hardcoding Ctrl', () => {
     const b = props({
       shortcuts: [
         shortcutEntry('terminal.drawer.toggle', ['⌘', '`'], 'Meta+`'),
@@ -97,11 +97,12 @@ describe('PanelToggleRow shortcut copy', () => {
       ],
     })
     render(<TerminalToggleRow {...b.value} />)
-    expect(screen.getByText('Show terminal button in titlebar (⌘+`).')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Terminal drawer button/i }))
+    expect(screen.getByText(/with the shortcut \(⌘\+`\)/)).toBeTruthy()
     expect(screen.queryByText(/Ctrl/)).toBeNull()
   })
 
-  it('omits the shortcut hint when a command is explicitly unbound', () => {
+  it('omits the shortcut hint in the InfoTip when a command is explicitly unbound', () => {
     const b = props({
       shortcuts: [
         shortcutEntry('terminal.drawer.toggle', [], undefined, { binding: null, modified: true }),
@@ -109,7 +110,9 @@ describe('PanelToggleRow shortcut copy', () => {
       ],
     })
     render(<SurfacesToggleRow {...b.value} />)
-    expect(screen.getByText('Show right panel button in titlebar.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Right sidebar button/i }))
+    expect(screen.getByText(/Turning this off only hides the button\.$/)).toBeTruthy()
+    expect(screen.queryByText(/with the shortcut/)).toBeNull()
     expect(screen.queryByText(/Ctrl/)).toBeNull()
   })
 
@@ -117,6 +120,7 @@ describe('PanelToggleRow shortcut copy', () => {
     document.documentElement.dataset.platform = 'macos'
     const b = props({ shortcuts: [] })
     render(<SurfacesToggleRow {...b.value} />)
-    expect(screen.getByText('Show right panel button in titlebar (⌘+\\).')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Right sidebar button/i }))
+    expect(screen.getByText(/with the shortcut \(⌘\+\\\)/)).toBeTruthy()
   })
 })

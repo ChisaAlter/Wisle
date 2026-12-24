@@ -3,10 +3,9 @@
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'empty.title': '打开面板',
-  'empty.subtitle': '选择右侧栏视图',
   'card.browser': '浏览器',
   'card.browser.description': '本地应用与网页预览',
-  'card.browser.disabled': '浏览器预览仅在桌面应用中可用。',
+  'card.browser.disabled': '浏览器预览仅在桌面端可用。',
   'card.terminal': '终端',
   'card.terminal.description': '工作区终端',
   'card.files': '文件',
@@ -38,7 +37,6 @@ export type SurfacesKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'empty.title': 'Open panel',
-  'empty.subtitle': 'Choose a right-panel view',
   'card.browser': 'Browser',
   'card.browser.description': 'Local apps and web pages',
   'card.browser.disabled': 'Browser previews are only available in the desktop app.',

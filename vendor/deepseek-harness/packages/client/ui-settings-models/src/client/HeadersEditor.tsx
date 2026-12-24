@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, InfoTip, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
@@ -119,7 +119,7 @@ export function HeadersEditor(props: HeadersEditorProps): ReactNode {
   return (
     <div className={styles['field']}>
       <div className={styles['headerHead']}>
-        <span className={styles['fieldLabel']}>{t('headersTitle')}</span>
+        <span className={styles['fieldLabel']}>{t('headersTitle')}<InfoTip subject={t('headersTitle')} content={t('headersHint')} /></span>
         <Button
           size="sm"
           shape="pill"
@@ -131,7 +131,6 @@ export function HeadersEditor(props: HeadersEditorProps): ReactNode {
           {t('addHeader')}
         </Button>
       </div>
-      <span className={styles['advancedHint']}>{t('headersHint')}</span>
       {rows.length === 0
         ? <span className={styles['advancedHint']}>{t('headersEmpty')}</span>
         : (

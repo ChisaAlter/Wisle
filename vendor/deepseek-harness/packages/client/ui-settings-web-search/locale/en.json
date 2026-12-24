@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings-web-search"
+    "title": "Web search and fetch settings",
+    "description": "Provides the Web search and fetch settings view in Plugins to choose search and fetch providers and configure DeepSeek billing, API keys, endpoints, result counts, and limits. When disabled, this settings view is hidden while existing configuration stays active."
   }
 }

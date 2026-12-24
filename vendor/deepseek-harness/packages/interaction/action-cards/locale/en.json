@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Action cards",
-    "description": "Show optional action cards below answers, and report the user's choices back to the conversation."
+    "description": "Displays quick action cards below replies (such as enabling plugins or creating pages) and reports your choice back to the session. When disabled, action cards are hidden."
   }
 }

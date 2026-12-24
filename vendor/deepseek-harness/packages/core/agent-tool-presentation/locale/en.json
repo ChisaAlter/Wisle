@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "agent-tool-presentation"
+    "title": "Tool call mode",
+    "description": "Controls whether the agent calls tools natively or combines steps through PTC code. When disabled, tool call modes cannot be switched."
   }
 }

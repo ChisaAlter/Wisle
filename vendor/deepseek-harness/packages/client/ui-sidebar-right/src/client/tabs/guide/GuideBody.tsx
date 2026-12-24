@@ -96,10 +96,10 @@ function EntryBox({ entry, described, onPick, shortcut }: {
 type GuideMoreMenuProps =
   Omit<SidebarRightGuideActionsOwnerProps, 'onDismiss'>
   & Pick<GuideBodyProps, 'renderSlot'>
-  & { readonly label: string; readonly subtitle: string }
+  & { readonly label: string }
 
 /** The guide's More card; its menu rows come from `sidebar.right.tab.guide.actions` and span at least the card width. */
-function GuideMoreMenu({ label, subtitle, entries, onOpen, onPinnedChange, renderSlot }: GuideMoreMenuProps): ReactNode {
+function GuideMoreMenu({ label, entries, onOpen, onPinnedChange, renderSlot }: GuideMoreMenuProps): ReactNode {
   const [open, setOpen] = useState(false)
   const onDismiss = useCallback((): void => { setOpen(false) }, [])
   return (
@@ -111,7 +111,6 @@ function GuideMoreMenu({ label, subtitle, entries, onOpen, onPinnedChange, rende
           <span className={css.entryIcon}><GuideMoreIcon /></span>
           <span className={css.entryText}>
             <span className={css.entryTitle}>{label}</span>
-            <span className={css.entryDescription}>{subtitle}</span>
           </span>
         </button>
       )}>
@@ -121,12 +120,11 @@ function GuideMoreMenu({ label, subtitle, entries, onOpen, onPinnedChange, rende
 }
 
 /** The shipped guide: the tab's own compass over the doors out of the column. */
-function ShippedGuide({ children, heading, subtitle }: { children: ReactNode, heading?: string, subtitle?: string }): ReactNode {
+function ShippedGuide({ children, heading }: { children: ReactNode, heading?: string }): ReactNode {
   return (
     <div className={css.guide} data-sidebar-right-guide>
       <div className={css.heading}>
         {heading !== undefined && <h3 className={css.headingTitle}>{heading}</h3>}
-        {subtitle !== undefined && <p className={css.headingSubtitle}>{subtitle}</p>}
       </div>
       <div className={css.grid}>{children}</div>
     </div>
@@ -157,7 +155,7 @@ export function GuideBody({
   const options = {
     hookContext: useTabInfo,
     fallback: (
-      <ShippedGuide heading={t?.('tab.guide.heading')} subtitle={t?.('tab.guide.subtitle')}>
+      <ShippedGuide heading={t?.('tab.guide.heading')}>
         {visibleEntries.map((entry) => {
           const description = entry.description?.()
           if (uniformEntries) return <div key={JSON.stringify([entry.providerId, entry.id])} className={css.entryCell}>
@@ -178,7 +176,6 @@ export function GuideBody({
         {hasEntryActions && (
           <GuideMoreMenu
             label={t('tab.guide.more')}
-            subtitle={t('tab.guide.moreSubtitle')}
             entries={entries.filter(entry => entry.kind !== FIXED_GUIDE_KIND)
               .map(entry => ({ id: guideEntryId(entry), label: entry.title(), pinned: !unpinned.includes(guideEntryId(entry)) }))}
             onOpen={openEntry}

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "agent-instructions"
+    "title": "Workspace instructions",
+    "description": "Automatically reads project instruction files such as AGENTS.md and CLAUDE.md so the agent follows workspace conventions. When disabled, these files aren’t loaded automatically."
   }
 }

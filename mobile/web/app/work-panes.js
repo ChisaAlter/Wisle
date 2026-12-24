@@ -7,7 +7,7 @@ import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { mentionButton } from './files.js?v=20261117-app-split';
 import { renderMarkdownInto } from './markdown.js?v=20261117-app-split';
-import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
+import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
 
 const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
@@ -43,7 +43,7 @@ async function loadDiff() {
     pane.loaded = true;
   } catch (error) {
     if (!owner.owns() || state.diffPane !== pane || pane.seq !== seq) return;
-    pane.error = error?.message || '读取更改失败';
+    pane.error = error?.message || '读取更改失败，请刷新重试。';
     pane.view = null;
   }
   pane.loading = false;
@@ -79,7 +79,7 @@ export async function loadExtensions(kind, { force = false } = {}) {
     if (kind === 'mcp') {
       data = mcpRows(await hostCall(client, 'mcpServers.list', { args: {} }));
     } else if (kind === 'skills') {
-      if (!sessionId) throw new Error('请先打开一个会话，技能将按当前工作目录加载');
+      if (!sessionId) throw new Error('请先打开一个会话，技能将按当前工作区加载');
       data = skillRows(await hostCall(client, 'skillInventory.list', { args: { request: skillScope(state.cwd, sessionId) } }));
     } else {
       const inventory = await hostCall(client, 'pluginInventory.list', { args: {} });
@@ -96,7 +96,7 @@ export async function loadExtensions(kind, { force = false } = {}) {
     pane.loaded = true;
   } catch (error) {
     if (state.extPane[kind] !== pane || pane.seq !== seq || sessionOwner(state).client !== client) return;
-    pane.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+    pane.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
   }
   pane.loading = false;
   renderExtIfVisible(kind);
@@ -117,7 +117,7 @@ async function runExtAction(kind, busyId, method, payload, { notice = '修改已
     succeeded = true;
   } catch (error) {
     if (sessionOwner(state).client === client) {
-      operationError(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'), () => runExtAction(kind, busyId, method, payload, { notice, tone }));
+      operationError(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'), () => runExtAction(kind, busyId, method, payload, { notice, tone }));
     }
   } finally {
     if (state.extPane[kind] === pane) pane.busyId = '';
@@ -142,7 +142,7 @@ async function loadSkillDetail(name) {
     detail.data = value && typeof value === 'object' ? value : null;
   } catch (error) {
     if (!owner.owns() || pane.detail !== detail) return;
-    detail.error = error?.message || '无法读取技能';
+    detail.error = error?.message || '无法读取技能，请重试。';
   }
   detail.loading = false;
   renderExtIfVisible('skills');
@@ -207,7 +207,7 @@ function diffHunksNode(file, body = document.createElement('div')) {
 /** Git diff of the session workspace, per file and folded until opened. */
 export function renderDiffInto(target) {
   if (!state.sessionId || !state.cwd) {
-    target.append(noticeNode('当前对话未关联文件夹，暂无可对比更改'));
+    target.append(noticeNode('当前会话未关联文件夹，暂无可对比更改'));
     return;
   }
   const pane = ensureDiffPane();
@@ -228,7 +228,8 @@ export function renderDiffInto(target) {
   refRow.append(input, run);
   target.append(refRow);
   if (pane.error) {
-    target.append(errorNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/work-panes.js] diff load failed', pane.error);
+    target.append(errorNode('读取更改失败，请刷新重试。', 'row-desc ext-error'));
     return;
   }
   const view = pane.view;
@@ -243,7 +244,7 @@ export function renderDiffInto(target) {
     `${view.files.length} 个文件`,
     view.files.length ? `+${adds} −${dels}` : '',
   ].filter(Boolean).join(' · ')));
-  if (view.truncated) target.append(statusNode(state.transport === 'cloud' ? '差异内容达到输出上限，显示不完整。' : '电脑端差异达到输出上限，内容不完整。'));
+  if (view.truncated) target.append(statusNode(state.transport === 'cloud' ? '差异内容达到输出上限，显示不完整。' : '更改内容过多，仅显示部分差异。'));
   if (!view.files.length) {
     if (!view.truncated) target.append(statusNode(view.baseRef ? '此范围没有文件更改。' : '暂无未提交更改。', 'row-desc ext-empty'));
     return;
@@ -346,15 +347,15 @@ function extRowShell(name, statusText, statusOn, trailing = null) {
   return { row, main };
 }
 
-const PLUGIN_PHASE = { active: '运行中', loading: '加载中', pending: '等待中', failed: '失败', unloading: '卸载中' };
+const PLUGIN_PHASE = { active: '运行中', loading: '加载中', pending: '待启动', failed: '失败', unloading: '正在停用' };
 
-const MCP_HEALTH = { connected: '已连接', connecting: '连接中', reconnecting: '重连中', failed: '失败', active: '运行中', loading: '加载中', pending: '等待中' };
+const MCP_HEALTH = { connected: '已连接', connecting: '连接中', reconnecting: '重连中', failed: '失败', active: '运行中', loading: '加载中', pending: '待启动' };
 
 function renderMcpPane(pane) {
   const rows = pane.data || [];
   options.append(filteredExtList(pane, rows, {
     text: (row) => `${row.name} ${row.transport}`,
-    empty: state.transport === 'cloud' ? '当前工作空间尚未配置 MCP 服务器' : '电脑端尚未配置 MCP 服务器',
+    empty: state.transport === 'cloud' ? '当前工作区尚未配置 MCP 服务器' : '桌面端尚未配置 MCP 服务器',
     render: (row) => {
       const busy = pane.busyId === row.id;
       const { row: node, main } = extRowShell(row.name, MCP_HEALTH[row.health] || row.health, row.health === 'connected' || row.health === 'active');
@@ -396,7 +397,7 @@ function renderMcpPane(pane) {
         remove.disabled = disabled;
         remove.addEventListener('click', () => startConfirmAction({
           title: `删除 MCP 服务器「${row.name}」？`,
-          lead: state.transport === 'cloud' ? '将从当前工作空间删除此服务器配置并断开连接。' : '将从电脑端删除此服务器配置并断开连接。',
+          lead: state.transport === 'cloud' ? '将从当前工作区删除此服务器配置并断开连接。' : '将从桌面端删除此服务器配置并断开连接。',
           label: '删除',
           run: () => runExtAction('mcp', row.id, ...mcpRequest('delete', row.id), { notice: '已删除' }),
         }));
@@ -406,7 +407,7 @@ function renderMcpPane(pane) {
       return node;
     },
   }));
-  options.append(descNode('新增和编辑请在电脑端或 Android 客户端操作。', 'row-desc settings-note'));
+  options.append(descNode('新增和编辑请在桌面端或 Android 客户端操作。', 'row-desc settings-note'));
 }
 
 function renderSkillDetail(pane) {
@@ -427,7 +428,8 @@ function renderSkillDetail(pane) {
   bar.append(back, title);
   options.append(bar);
   if (detail.error) {
-    options.append(descNode(`读取失败：${detail.error}`, 'row-desc ext-error'), ghostButton('重试', () => { void loadSkillDetail(detail.name); }));
+    console.warn('[mobile/web/app/work-panes.js] skill detail load failed', detail.error);
+    options.append(descNode('无法读取技能，请重试。', 'row-desc ext-error'), ghostButton('重试', () => { void loadSkillDetail(detail.name); }));
     return;
   }
   const skill = detail.data;
@@ -446,8 +448,8 @@ function renderSkillDetail(pane) {
   };
   if (skill.writable === true) {
     options.append(sectionNode('调用', null, groupNode(
-      hairRow('模型可调用', '智能体按需自动调用', extToggle(skill.modelInvocable === true, '模型可调用', () => invocation(!skill.modelInvocable, skill.userInvocable === true), disabled)),
-      hairRow('用户可调用', '支持斜杠命令调用', extToggle(skill.userInvocable === true, '用户可调用', () => invocation(skill.modelInvocable === true, !skill.userInvocable), disabled)),
+      hairRow('模型可调用', infoTipNode('模型可调用', '开启后，智能体可在需要时自动加载并使用此技能；关闭后仅支持手动触发调用。'), extToggle(skill.modelInvocable === true, '模型可调用', () => invocation(!skill.modelInvocable, skill.userInvocable === true), disabled)),
+      hairRow('用户可调用', infoTipNode('用户可调用', '开启后，可在输入框中通过斜杠命令手动调用此技能；关闭后不会出现在斜杠命令菜单中。'), extToggle(skill.userInvocable === true, '用户可调用', () => invocation(skill.modelInvocable === true, !skill.userInvocable), disabled)),
     )));
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -456,7 +458,7 @@ function renderSkillDetail(pane) {
     remove.disabled = disabled;
     remove.addEventListener('click', () => startConfirmAction({
       title: `删除技能「${skill.name}」？`,
-      lead: state.transport === 'cloud' ? '将删除云端工作空间中的技能文件或目录。' : '将删除电脑端的技能文件或目录。',
+      lead: state.transport === 'cloud' ? '将删除云端工作区中的技能文件或文件夹。' : '将删除桌面端的技能文件或文件夹。',
       label: '删除',
       run: async () => {
         const removed = await runExtAction('skills', skill.name, 'skillInventory.delete', { args: { request: { ...scope, name: skill.name } } }, { notice: '技能已删除' });
@@ -507,7 +509,7 @@ function renderSkillsPane(pane) {
       return button;
     },
   }));
-  options.append(descNode('创建和编辑请在电脑端或 Android 客户端操作。', 'row-desc settings-note'));
+  options.append(descNode('创建和编辑请在桌面端或 Android 客户端操作。', 'row-desc settings-note'));
 }
 
 function renderPluginsPane(pane) {
@@ -553,7 +555,7 @@ function renderPluginsPane(pane) {
     })));
   }
   if (!view.bundles.length && !view.plugins.length) options.append(descNode('暂无已安装插件。', 'row-desc ext-empty'));
-  options.append(descNode('安装和移除请在电脑端或 Android 客户端操作。', 'row-desc settings-note'));
+  options.append(descNode('安装和移除请在桌面端或 Android 客户端操作。', 'row-desc settings-note'));
 }
 
 /** MCP / 技能 / 插件: real Host management services; failures are never shown as empty. */
@@ -568,7 +570,8 @@ export function renderExtensionsPane(kind) {
   toolbar.append(refresh);
   options.append(toolbar);
   if (pane.error) {
-    options.append(descNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/work-panes.js] extension pane load failed', pane.error);
+    options.append(descNode('读取失败，请刷新重试。', 'row-desc ext-error'));
     if (!pane.data) return;
   }
   if (!pane.data) {

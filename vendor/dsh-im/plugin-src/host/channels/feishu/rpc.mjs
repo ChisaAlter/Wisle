@@ -209,11 +209,11 @@ function publicBot(bot) {
 }
 
 function publicHealth(status, connected) {
-  if (connected) return { status: 'healthy', summary: '长连接运行正常', lastCheckedAt: Date.now() };
+  if (connected) return { status: 'healthy', summary: '连接运行正常', lastCheckedAt: Date.now() };
   if (status?.configured === true) {
     return { status: 'offline', summary: '机器人尚未连接', lastCheckedAt: Date.now() };
   }
-  return { status: 'offline', summary: '尚未接入飞书机器人', lastCheckedAt: Date.now() };
+  return { status: 'offline', summary: '尚未连接飞书机器人', lastCheckedAt: Date.now() };
 }
 
 function connectionState(status, registration, connected) {
@@ -337,11 +337,11 @@ function badRequest(message) {
 }
 
 function cancelled() {
-  return { ok: false, error: { code: 'cancelled', message: 'The Feishu request was cancelled.', details: {} } };
+  return { ok: false, error: { code: 'cancelled', message: '飞书请求已取消。', details: {} } };
 }
 
 function internalFailure() {
-  return { ok: false, error: { code: 'internal', message: 'The Feishu integration operation failed.', details: {} } };
+  return { ok: false, error: { code: 'internal', message: '飞书操作失败，请重试。', details: {} } };
 }
 
 function validPayload(endpoint, payload) {
@@ -413,7 +413,7 @@ function validPayload(endpoint, payload) {
   }
   if (endpoint === FEISHU_ENDPOINTS.setAgentPreset) {
     return validAgentPresetPayload(payload)
-      ? null : '请选择 Agent Preset。';
+      ? null : '请选择智能体预设。';
   }
   if (endpoint === FEISHU_ENDPOINTS.setGroupResponseMode) {
     return hasOnlyKeys(payload, new Set(['botId', 'groupResponseMode']))
@@ -597,8 +597,8 @@ export function createFeishuRpcHandler(controller, { encodeQr = qrCodeDataUrl } 
             operation: afterRegistration.operation,
             ...(afterRegistration.botId ? { botId: afterRegistration.botId } : {}),
             message: registration.operation === GROUP_MESSAGE_PERMISSION_OPERATION
-              ? 'The permission update was already submitted and is still being applied.'
-              : 'Callback repair was already submitted and is still being verified.',
+              ? '权限更新已提交，仍在应用中。'
+              : '回调修复已提交，仍在验证中。',
           };
         }
         if (value?.status !== 'connecting') {
@@ -609,7 +609,7 @@ export function createFeishuRpcHandler(controller, { encodeQr = qrCodeDataUrl } 
             status: 'failed',
             operation: registration.operation,
             ...(registration.botId ? { botId: registration.botId } : {}),
-            message: 'Registration was cancelled.',
+            message: '注册已取消。',
           };
         }
       } else if (endpoint === FEISHU_ENDPOINTS.bindCredentials) {

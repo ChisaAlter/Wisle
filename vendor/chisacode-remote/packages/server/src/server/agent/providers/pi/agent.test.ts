@@ -389,7 +389,7 @@ describe("PiRpcAgentSession", () => {
             header: "Comment",
             options: [],
             multiSelect: false,
-            placeholder: "Optional comment (press Enter to skip)...",
+            placeholder: "可选备注（按 Enter 跳过）...",
             allowEmpty: true,
           },
         ],

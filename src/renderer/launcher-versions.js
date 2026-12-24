@@ -36,10 +36,10 @@ function uninstallErrorHint(result) {
     return result.message;
   }
   const labels = {
-    'source-run-no-install': '当前为源码运行，无本机安装包可卸载。请用「设置 → 应用」卸载已安装的 Wisle。',
+    'source-run-no-install': '当前为开发模式，无本机安装包。请在「设置 → 应用」卸载已安装的 Wisle。',
     'uninstaller-not-found': '未找到卸载程序。请在「设置 → 应用」中卸载 Wisle。',
   };
-  return labels[result?.error] || result?.error || '无法启动卸载程序';
+  return labels[result?.error] || result?.error || '无法启动卸载程序，请在系统应用管理中卸载 Wisle。';
 }
 
 /** @param {any} installed @param {any} current @param {boolean} running */
@@ -66,9 +66,9 @@ function renderVersionLead(installed, current, running = Boolean(current)) {
     : lt('launcher.versions.localVersion', '本机版本');
   const runningFromSource = Boolean(installed?.runningFromSource);
   const label = version
-    ? `v${normalizeRelVer(version)}${runningFromSource ? ` · ${lt('launcher.versions.sourceRun', '源码运行')}` : ''}`
+    ? `v${normalizeRelVer(version)}${runningFromSource ? ` · ${lt('launcher.versions.sourceRun', '开发模式')}` : ''}`
     : (runningFromSource
-      ? lt('launcher.versions.sourceRun', '源码运行')
+      ? lt('launcher.versions.sourceRun', '开发模式')
       : (installed?.registeredInstall === false
         ? lt('launcher.versions.notInstalled', '未安装')
         : lt('launcher.versions.unknownVersion', '版本未知')));

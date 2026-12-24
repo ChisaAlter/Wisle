@@ -318,11 +318,11 @@ test('remote settings show loading before a successful empty registry', async ()
   });
   const loading = fixture.render();
   assert.match(textContent(elements(loading).find((element) => element.props.role === 'status')), /正在加载/);
-  assert.doesNotMatch(textContent(loading), /暂无 SSH 机器/);
+  assert.doesNotMatch(textContent(loading), /暂无 SSH 主机/);
   const ready = await fixture.settle();
   assert.equal(elements(ready).some((element) => element.props.role === 'status'), false);
   assert.equal(elements(ready).some((element) => element.props.role === 'alert'), false);
-  assert.match(textContent(ready), /暂无 SSH 机器/);
+  assert.match(textContent(ready), /暂无 SSH 主机/);
   assert.deepEqual(requested.sort(), Object.keys(data).sort());
 });
 
@@ -346,8 +346,8 @@ for (const resource of ['machines', 'status', 'forwards']) {
     const failed = await fixture.settle();
     const alert = elements(failed).find((element) => element.props.role === 'alert');
     assert.ok(alert, resource + ' failure must stay visible instead of becoming null/empty');
-    assert.ok(textContent(alert).includes(resource + ' read refused'));
-    assert.doesNotMatch(textContent(failed), /暂无 SSH 机器/);
+    assert.match(textContent(alert), /无法加载远程工作区配置/);
+    assert.doesNotMatch(textContent(failed), /暂无 SSH 主机/);
     const reload = elements(alert).find((element) => typeof element.props.onClick === 'function');
     assert.equal(textContent(reload), '重新加载');
     fail = false;
@@ -375,8 +375,9 @@ test('dsh-remote uses short settings.nav in sidebar and full settings.title in h
   const dicts = ctxEn._locales.get('dsh-remote');
   const tEn = (key) => dicts.en[key] ?? key;
   const treeEn = sectionEntry.component({ t: tEn });
-  const headerEn = elements(treeEn).find((el) => el.props && 'description' in el.props && 'title' in el.props);
+  const headerEn = elements(treeEn).find((el) => el.props && 'actions' in el.props && 'title' in el.props);
   assert.equal(headerEn.props.title, 'Remote workspaces');
+  assert.equal(headerEn.props.info, dicts.en['settings.summaryInfo']);
 });
 
 gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only when toggled open', async (t) => {
@@ -489,7 +490,7 @@ gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only whe
   await act(async () => { cancelBtn.click(); });
 
   // 2. Opening add modal and toggling 跳板机（可选） scrolls revealed fields into view
-  const addBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent.includes('添加机器'));
+  const addBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent.includes('添加主机'));
   await act(async () => { addBtn.click(); });
   assert.equal(scrollCalls.length, 0);
   const toggleBtn = dom.window.document.querySelector('button.dshr-proxyToggle');
@@ -900,7 +901,7 @@ gatedTest('RemoteFlowPane switches machines, navigates directories, and picks a 
   await env.flush();
 
   // Switch machine from m1 to m2
-  const select = env.doc.querySelector('select[aria-label="远程机器"]');
+  const select = env.doc.querySelector('select[aria-label="远程主机"]');
   assert.ok(select);
   assert.equal(select.value, 'm1');
   await env.setControlValue(select, 'm2');
@@ -954,7 +955,7 @@ gatedTest('MachineForm validates ports, submits encryptPassword flag, and shows 
   await env.flush();
 
   // Open Add Machine modal
-  const addBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent.includes('添加机器'));
+  const addBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent.includes('添加主机'));
   await env.act(async () => { addBtn.click(); });
 
   const inputByLabel = (labelText) => {
@@ -982,7 +983,7 @@ gatedTest('MachineForm validates ports, submits encryptPassword flag, and shows 
   testConnectResponse = { ok: false, error: 'auth failed' };
   await env.act(async () => { testBtn.click(); });
   await env.flush();
-  assert.match(env.doc.querySelector('[role="alert"]').textContent, /auth failed/);
+  assert.match(env.doc.querySelector('[role="alert"]').textContent, /连接失败，请检查主机地址、端口和认证信息后重试/);
 
   // Toggle encryptPassword switch and submit save payload
   const encryptSwitch = env.doc.querySelector('[role="dialog"] input[type="checkbox"][aria-label="存入系统密钥链"]');

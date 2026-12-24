@@ -204,7 +204,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               <div className="dsh-bots-muted">
                 {zh
                   ? `${activeCount}/${fleetBots.length} 位队友在线${totalNeedsYou > 0 ? ` · ${totalNeedsYou} 项待确认` : ''}`
-                  : `${activeCount}/${fleetBots.length} bots active${totalNeedsYou > 0 ? ` · ${totalNeedsYou} needs you` : ''}`}
+                  : `${activeCount}/${fleetBots.length} teammates online${totalNeedsYou > 0 ? ` · ${totalNeedsYou} need your input` : ''}`}
               </div>
             </div>
           </div>
@@ -489,7 +489,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
     void botsStore.copyToClipboard(detailPayload).then((ok) => {
       if (!ok) {
         botsStore.pushToast({
-          message: zh ? '复制失败' : 'Copy failed',
+          message: zh ? '复制失败，请手动复制。' : 'Couldn’t copy. Copy it manually.',
           tone: 'error',
         });
         return;

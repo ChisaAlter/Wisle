@@ -10,9 +10,9 @@ export const en = {
   openPermissions: 'Open permissions',
   retry: 'Retry',
   failureScreenRecordingRequired: 'Allow Screen Recording for DSH Computer Use to preview windows',
-  failureUnavailable: 'Live previews are unavailable in this Desktop',
-  failureCapture: 'The preview could not start',
-  failureDisplay: 'The preview picture could not be shown',
+  failureUnavailable: 'Live previews are unavailable in this desktop app',
+  failureCapture: 'Couldn’t start the preview. Try again.',
+  failureDisplay: 'Couldn’t display the preview. Try again.',
 }
 /** Registered preview strings. */
 export type AppCastKey = keyof typeof en
@@ -24,9 +24,9 @@ export const zh: Record<AppCastKey, string> = {
   openPermissions: '打开权限设置',
   retry: '重试',
   failureScreenRecordingRequired: '需要允许「DSH Computer Use」录制屏幕才能显示预览',
-  failureUnavailable: '当前 Desktop 不支持实时预览',
-  failureCapture: '预览无法开始',
-  failureDisplay: '无法显示预览画面',
+  failureUnavailable: '当前桌面端不支持实时预览',
+  failureCapture: '无法启动实时预览，请重试。',
+  failureDisplay: '无法显示预览画面，请重试。',
 }
 /** de preview controls. */
 export const de: Record<AppCastKey, string> = {

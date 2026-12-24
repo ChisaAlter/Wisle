@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { RiskConfirmation, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, RiskConfirmation, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PermissionSettingsState } from './settings-store.ts'
 import type { PermissionSettingsKey } from './locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
@@ -83,8 +83,7 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
     <>
       <div className={css.row}>
         <div className={css.rowText}>
-          <div className={css.title}>{t('title')}</div>
-          <div className={css.desc}>{t('description')}</div>
+          <div className={css.title}>{t('title')}<InfoTip subject={t('title')} content={t('description')} /></div>
         </div>
         <SettingsSelect
           align="end"

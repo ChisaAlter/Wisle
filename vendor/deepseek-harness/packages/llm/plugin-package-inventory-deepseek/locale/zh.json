@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 插件清单上报",
-    "description": "随官方模型 API 请求发送当前活跃插件包的清单。"
+    "title": "插件清单上报",
+    "description": "使用 DeepSeek 官方模型 API 时，随请求附带当前已启用的插件包清单。停用后不再随请求上报插件清单。"
   }
 }

@@ -15,7 +15,7 @@ export function deriveDiscordBotIdentity(platformId) {
 }
 
 export function maskDiscordBotId(platformId) {
-  return maskPlatformId(platformId, t('Discord机器人'));
+  return maskPlatformId(platformId, t('Discord 机器人'));
 }
 
 export class DiscordConfigStore extends TokenBotConfigStore {

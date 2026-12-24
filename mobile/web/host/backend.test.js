@@ -26,7 +26,7 @@ test('hostCall surfaces business errors and missing client method', async () => 
   );
   await assert.rejects(
     () => hostCall({}, 'session.list', {}),
-    /桌面端未启动|hostRpc/,
+    /请先启动桌面端|hostRpc/,
   );
 });
 

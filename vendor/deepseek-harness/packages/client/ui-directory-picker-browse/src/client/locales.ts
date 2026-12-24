@@ -12,7 +12,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
-  'browser.title': '选择工作区目录',
+  'browser.title': '选择工作区文件夹',
   'browser.home': '主目录',
   'browser.newFolder': '新建文件夹',
   'browser.folderName': '文件夹名称',
@@ -31,9 +31,9 @@ export const zh = {
   'browser.dismiss': '关闭提示',
   'browser.close': '关闭',
   'browser.tabLocal': '本机',
-  'browser.tabRemote': '远程',
-  'browser.nativePicker': 'Windows 系统选择器',
-  'browser.nativeDescription': '使用 Windows 系统窗口选择本地目录。关闭开关可切回应用内浏览。',
+  'browser.tabRemote': '远程连接',
+  'browser.nativePicker': 'Windows 文件夹选择器',
+  'browser.nativeDescription': '通过系统窗口选择本地文件夹；关闭下方开关可切回应用内浏览。',
   'browser.openNative': '选择文件夹',
   'browser.openingNative': '选择中…',
 }
@@ -43,7 +43,7 @@ export type DirectoryBrowserLocaleKey = keyof typeof zh
 
 /** English dictionary. */
 export const en: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Select Workspace Directory',
+  'browser.title': 'Select workspace folder',
   'browser.home': 'Home',
   'browser.newFolder': 'New folder',
   'browser.folderName': 'Folder name',
@@ -62,9 +62,9 @@ export const en: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.dismiss': 'Dismiss notification',
   'browser.close': 'Close',
   'browser.tabLocal': 'Local',
-  'browser.tabRemote': 'Remote',
+  'browser.tabRemote': 'Remote connection',
   'browser.nativePicker': 'Windows folder picker',
-  'browser.nativeDescription': 'Choose a local folder with the Windows dialog. Turn off to browse in-app.',
+  'browser.nativeDescription': 'Choose a local folder with the system dialog, or turn off the switch below to browse in-app.',
   'browser.openNative': 'Choose folder',
   'browser.openingNative': 'Choosing…',
 }

@@ -5,6 +5,7 @@ import {
   IconPlusOutlineRegular,
   IconQuestionOutlineRegular,
   IconTrashOutlineRegular,
+  InfoTip,
   Switch,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -404,7 +405,6 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                   onClick={() => { actions.update({ level: -1 }) }}
                 >
                   <strong>{t('globalPrompt')}</strong>
-                  <small>{t('globalPromptHint')}</small>
                 </button>
                 <div className="timeline-level-list">
                   {periods.map((period, index) => (
@@ -500,6 +500,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                       {selectedPeriod === undefined
                         ? t('globalPrompt')
                         : `${t('levelSummary', { level: level + 1, period: formatPeriod(selectedPeriod) })} ${t('levelPrompt')}`}
+                      <InfoTip subject={t('prompt')} content={t('basePromptHint')} />
                     </h3>
                   </div>
                   <Button
@@ -510,7 +511,6 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                     {t('resetPrompt')}
                   </Button>
                 </div>
-                <p className="timeline-muted">{t(level < 0 ? 'basePromptHint' : 'rollupPromptHint')}</p>
                 <textarea
                   aria-label={t('prompt')}
                   spellCheck={false}
@@ -537,7 +537,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
           </section>
           <section className="timeline-settings-section timeline-task-prompt" aria-label={t('taskPrompt')}>
             <div className="timeline-heading">
-              <h2>{t('taskPrompt')}</h2>
+              <h2>{t('taskPrompt')}<InfoTip subject={t('taskPrompt')} content={t('taskPromptHint')} /></h2>
               <Button
                 aria-label={`${t('resetPrompt')}: ${t('taskPrompt')}`}
                 disabled={state.saving || !source.writable}
@@ -546,7 +546,6 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                 {t('resetPrompt')}
               </Button>
             </div>
-            <p className="timeline-muted">{t('taskPromptHint')}</p>
             <div>
               <textarea
                 aria-label={t('taskPrompt')}

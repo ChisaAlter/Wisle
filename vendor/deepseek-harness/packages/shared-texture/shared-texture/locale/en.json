@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Shared textures",
-    "description": "Gives Host plugins exclusive access to presenting GPU frames in the Desktop window and exposes the renderer texture bridge to Client plugins."
+    "title": "Window frame sharing",
+    "description": "Provides high-performance live frame rendering in the desktop window for preview plugins such as Application cast. When disabled, live preview features stop working."
   }
 }

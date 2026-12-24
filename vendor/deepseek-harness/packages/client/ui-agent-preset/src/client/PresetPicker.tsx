@@ -160,7 +160,7 @@ function RefusalToast({ error, t, dismiss }: {
   const done = useCallback((): void => { dismiss(error) }, [dismiss, error])
   return (
     <Toast
-      text={t('switchRefused', { name: presetDisplayText(error.preset, t).name, reason: error.reason })}
+      text={t('switchRefused', { name: presetDisplayText(error.preset, t).name })}
       icon={<IconWarningOutlineRegular />}
       holdMs={REFUSAL_HOLD_MS}
       // The composer card, which is the content column both chips belong

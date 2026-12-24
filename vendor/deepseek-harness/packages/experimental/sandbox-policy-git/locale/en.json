@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Linked worktree Git access",
-    "description": "Let a session that works in a linked Git worktree stage and commit under workspace-write by granting write access to the repository's Git directory."
+    "title": "Worktree Git access",
+    "description": "Grants sessions in linked Git worktrees write access to the repository’s Git directory so they can stage and commit under workspace-write mode. When disabled, linked worktrees cannot stage or commit in that mode."
   }
 }

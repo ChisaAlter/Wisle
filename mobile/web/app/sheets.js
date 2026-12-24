@@ -114,7 +114,7 @@ export function closeGitLayer() {
 }
 
 function newSessionStepTitle(step) {
-  if (step === 'browse') return state.transport === 'cloud' ? '新会话 · 浏览云端目录' : '新会话 · 浏览电脑目录';
+  if (step === 'browse') return state.transport === 'cloud' ? '新会话 · 浏览云端文件夹' : '新会话 · 浏览桌面端文件夹';
   return '新会话 · 选择工作区';
 }
 
@@ -162,7 +162,7 @@ export function renderNewSessionSheet() {
     if (crumbs.length > 1) {
       const parent = crumbs[crumbs.length - 2];
       sheet.append(sheetItem({
-        label: '上层目录',
+        label: '上级文件夹',
         hint: parent.path,
         enabled: !session.loading,
         onClick: () => browseDirectory(parent.path),
@@ -179,7 +179,7 @@ export function renderNewSessionSheet() {
     const actions = document.createElement('footer');
     actions.className = 'task-actions';
     const createFolder = ghostButton('新建文件夹', startFolderCreate);
-    const useDirectory = buttonBusy(primaryButton('使用此目录', createBrowsedWorkspace), session.creating, { label: '创建中…' });
+    const useDirectory = buttonBusy(primaryButton('使用此文件夹', createBrowsedWorkspace), session.creating, { label: '创建中…' });
     createFolder.disabled = session.loading;
     useDirectory.disabled = session.loading;
     actions.append(createFolder, useDirectory);
@@ -268,7 +268,7 @@ export function renderSubagentSheet() {
   if (parentId) {
     const parentRow = sessionRowById(parentId);
     sheet.append(sheetItem({
-      label: '返回父会话',
+      label: '返回上级会话',
       hint: parentRow ? sessionTitle(parentRow) : '',
       onClick: () => {
         state.subagentSheet = false;
@@ -448,7 +448,7 @@ function inboxSessionHead(sessionId) {
     jump.addEventListener('click', () => {
       state.approvalInboxOpen = false;
       renderSheet();
-      openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
+      openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话，请刷新后重试。'));
     });
     top.append(jump);
   }

@@ -71,14 +71,13 @@ export function TranscriptViewRow({
     <>
       <PreferenceRow
         title={t('settings.transcript.title')}
-        description={t('settings.transcript.description')}
+        info={t('settings.transcript.description')}
         value={mode}
         options={TRANSCRIPT_VIEW_MODES.map(id => ({ id, label: t(LABELS[id]) }))}
         onSelect={selectMode}
       />
       <PreferenceRow
         title={t('settings.collapse.title')}
-        description={t('settings.collapse.description')}
         value={timing}
         options={COLLAPSE_TIMINGS.map(id => ({ id, label: t(COLLAPSE_LABELS[id]) }))}
         onSelect={selectTiming}
@@ -86,7 +85,6 @@ export function TranscriptViewRow({
       {mode !== 'verbose' && (
         <PreferenceRow
           title={t('settings.foldedReplies.title')}
-          description={t('settings.foldedReplies.description')}
           value={replies}
           options={FOLDED_REPLIES.map(id => ({ id, label: t(FOLDED_REPLY_LABELS[id]) }))}
           onSelect={selectReplies}

@@ -117,8 +117,8 @@ test('real Electron: floating results preserve layout, safe confirmation and tas
     assert.equal(terminal.restored, true);
   }
   assert.match(result.installTerminal.failure, /fixture install failure/);
-  assert.match(result.importTerminal.failure, /未完成的数据导入任务/);
-  assert.match(result.importRefused.feedback, /取消被拒绝：.*fixture cancellation refused/);
+  assert.match(result.importTerminal.failure, /未完成的导入任务/);
+  assert.match(result.importRefused.feedback, /无法取消导入，请稍后重试/);
   assert.equal(result.importRefused.toastCount, 0, 'the visible import pane carries the refusal');
   assert.equal(result.importRefused.retryable, true);
   assert.equal(result.importRefused.buttonBusy, 'true', 'a cancellation refusal does not finish the import');
@@ -145,7 +145,7 @@ test('real Electron: floating results preserve layout, safe confirmation and tas
   assert.ok(result.boot.expandedPopup.height < 320, `expanded bottom error popup should stay bounded (got ${result.boot.expandedPopup.height}px)`);
   assert.equal(result.boot.foldedPopup.folded, true);
   assert.ok(result.boot.foldedPopup.height <= 40, `folded bottom error pill should stay compact (got ${result.boot.foldedPopup.height}px)`);
-  assert.match(result.boot.foldedPopup.line, /public-url-D_dMK-yI\.js/);
+  assert.match(result.boot.foldedPopup.line, /组件文件缺失/);
   assert.equal(result.boot.foldedPopup.expandVisible, true);
   assert.deepEqual(result.boot.afterSave, result.boot.before, 'log-save feedback leaves the boot scene in place');
   assert.match(result.boot.saved.text, /^日志已保存：C:\\fixture\\boot\.log$/);
@@ -179,7 +179,7 @@ test('real Electron: floating results preserve layout, safe confirmation and tas
   assert.equal(result.recoveryStickyRefresh.calls, 1, 'a status refresh cannot commit a plugin recovery');
   assert.equal(result.recoveryStickyConfirmed.calls, result.recoveryStickyConfirmed.callsBefore + 1, 'confirming the same failed attempt after skip succeeds is not obsolete');
   assert.deepEqual(result.recoveryStickyConfirmed.names, ['dsh-tavern']);
-  assert.match(result.recoveryStillSkipped.body, /仍以跳过用户插件模式启动/);
+  assert.match(result.recoveryStillSkipped.body, /仍有插件失败，当前以安全模式启动/);
   assert.equal(result.recoveryStillSkipped.title, '插件已禁用，仍需排查', 'the operation result remains authoritative when status refresh fails');
   assert.match(result.statusReadFailure.body, /暂时无法读取桌面状态/);
   assert.equal(result.nonPluginFailure.modalHidden, true);
@@ -216,9 +216,9 @@ test('real Electron: boot controls keep async feedback in place and preserve can
     assert.equal(action.toasts, 0, 'boot action errors route into bottom ticker with zero corner toasts');
   }
   assert.equal(boot.saveFailed.dismissVisible, true, 'action error over startup failure exposes dismiss/back affordance');
-  assert.match(boot.saveFailed.message, /保存日志失败：.*fixture save disconnected/);
-  assert.match(boot.cancelFailed.message, /取消失败：.*fixture cancellation disconnected/);
-  assert.match(boot.openFailed.message, /打开启动器失败：.*fixture launcher unavailable/);
+  assert.match(boot.saveFailed.message, /无法保存日志，请重试/);
+  assert.match(boot.cancelFailed.message, /取消失败，请重试/);
+  assert.match(boot.openFailed.message, /无法打开启动器，请重试/);
   assert.equal(boot.cancelSucceeded.after.hidden, true, 'accepted cancellation ends the scheduled recovery');
   assert.equal(boot.openSucceeded.after.disabled, false);
   assert.equal(boot.openSucceeded.toasts, 0);

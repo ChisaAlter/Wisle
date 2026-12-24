@@ -329,9 +329,9 @@ describe('keyed toolview hole through the real machinery', () => {
     // generic "Tool call · <name> · <id>" row.
     const rowText = (name: string) => view.container.querySelector(`[data-tool="${name}"]`)?.textContent
     expect(rowText('cordis_runtime_inspect')).toContain('Query plugin runtime')
-    expect(rowText('cordis_run')).toContain('Run dynamic plugindyn-2')
-    expect(rowText('cordis_stop')).toContain('Stop dynamic plugindyn-2')
-    expect(rowText('cordis_undefine')).toContain('Remove dynamic plugindyn-2')
+    expect(rowText('cordis_run')).toContain('Run plugindyn-2')
+    expect(rowText('cordis_stop')).toContain('Stop plugindyn-2')
+    expect(rowText('cordis_undefine')).toContain('Remove plugindyn-2')
     // No run-control verb is a code row; the program is cordis_define's, and its
     // own keyed card owns that rendering.
     expect(view.container.querySelector('[data-variant="code"]')).toBeNull()

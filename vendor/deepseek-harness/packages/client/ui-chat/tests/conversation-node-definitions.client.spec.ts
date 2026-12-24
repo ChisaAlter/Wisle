@@ -3231,7 +3231,7 @@ describe('built-in conversation node Definitions', () => {
     expect(snapshot(value).nodes.values().filter(candidate => candidate.kind === 'compaction')).toHaveLength(1)
   })
 
-  it.each([undefined, 'Summarizer failed', 'Cancelled'])('settles automatic compaction without a checkpoint: %s', (error) => {
+  it.each([undefined, 'Summarizer failed', 'cancelled'])('settles automatic compaction without a checkpoint: %s', (error) => {
     const start = at(2, 'compaction/start', { compactionId: 'automatic-ended', turn: 1 })
     const end = at(3, 'compaction/end', { compactionId: 'automatic-ended', turn: 1, ...error === undefined ? {} : { error } })
     const value = assembler([at(1, 'turn/start', { turn: 1 }), start])
@@ -3696,7 +3696,7 @@ it('reports a turn closed after its process exited as a stopped turn', () => {
     at(7, 'turn/end', { turn: 1, reason: { kind: 'interrupted' } }),
   ], true)
   expect(node(snapshot(value), 'turn-error')?.data).toMatchObject({
-    code: 'INTERRUPTED', message: 'The DSH process exited before this turn finished.',
+    code: 'INTERRUPTED', message: "The Wisle service exited before this turn finished.",
   })
 })
 

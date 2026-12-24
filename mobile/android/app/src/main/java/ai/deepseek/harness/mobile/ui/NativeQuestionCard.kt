@@ -291,7 +291,7 @@ internal fun NativeQuestionCard(
                 }
                 if (!rpcReady) {
                     Text(
-                        "正在同步电脑端交互通道；若持续未就绪，请点击刷新会话。",
+                        "正在同步桌面端的交互请求；如果持续未就绪，请刷新会话。",
                         color = colors.labelSecondary,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,

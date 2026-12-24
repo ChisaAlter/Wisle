@@ -38,7 +38,7 @@ export function BotItemReplyingTo({
         type="button"
         className="dsh-bots-replying-to-close"
         aria-label={zh ? '取消回复提问，改为发送普通评论' : 'Send as plain comment instead'}
-        title={zh ? '关闭后将发送普通评论，不会结题' : 'Dismiss to send a plain comment without closing the question'}
+        title={zh ? '关闭后改为发送普通评论，不结束提问' : 'Dismiss to send a plain comment without closing the question'}
         onClick={onDismiss}
       >
         <IconX size={12} />

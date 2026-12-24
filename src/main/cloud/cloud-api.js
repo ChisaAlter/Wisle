@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { ACCOUNT_REMOTE_OPEN_TIMEOUT } = require('../account-remote-leases');
 const { constantTimeEqual } = require('../../shared/secret');
-const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { createCloudError, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const { normalizeCredentialMetadataItem } = require('./credential-broker-helpers');
 const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origin-guard');
 const { parseSafeBuildCommand, runLocalBuildCommand } = require('./handoff-build-command');
@@ -300,8 +300,7 @@ function createCloudApiClient(options = {}) {
       }, { fetchImpl, blockedOrigins: blockedControlOrigins, lookupImpl: lookupHost, timeoutMs, label: 'Cloud API' });
     } catch (error) {
       if (isControlOriginSsrfError(error) || reqOpts.signal?.aborted) throw error;
-      const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
-      throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
+      throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}，请检查网络后重试。`);
     }
     const data = await unwrapApiResponse(response, reqOpts.fallbackCode || 'CLOUD_API_FAILED');
     return reqOpts.includeResponseEtag ? attachResponseEtag(data, response) : data;

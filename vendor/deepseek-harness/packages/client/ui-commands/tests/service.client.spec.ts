@@ -393,10 +393,10 @@ describe('candidates', () => {
     /** First-party definitions plus an unrelated command, in Host registration order. */
     const SHIPPED: CommandDescriptor[] = [
       { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'), name: 'compact', description: 'Compact older conversation history' },
-      { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-session-log-export'), name: 'export', description: 'Download this Session log as a ZIP archive' },
+      { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-session-log-export'), name: 'export', description: 'Download this session log as a ZIP archive' },
       { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-feedback'), name: 'feedback', description: 'Record feedback about this session', input: { hint: '<text>' } },
       { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-goal'), name: 'goal', description: 'Set or view the goal for a long-running task', input: { hint: '<objective>', attachments: true } },
-      { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-permission-presets'), name: 'permission', description: 'Switch the permission preset (sandbox mode + approval policy)', input: { hint: '<preset>' } },
+      { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-permission-presets'), name: 'permission', description: 'Switch sandbox and approval permissions', input: { hint: '<preset>' } },
       { definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-plan-mode'), name: 'plan', description: 'Enter or leave plan mode', input: { hint: '[off|message]', attachments: true } },
       { name: 'deploy', description: 'third-party command' },
     ]
@@ -1048,7 +1048,7 @@ describe('detached admission notices', () => {
     mode = 'miss'
     await source.matchEnter!(proj('s1'), '/plan', new AbortController().signal, { attachments: 0 })
     await flush()
-    expect(notices).toEqual([{ scope: sid('s1'), level: 'error', text: 'unknown or malformed command: /plan' }])
+    expect(notices).toEqual([{ scope: sid('s1'), level: 'error', text: 'Unknown or invalid command: /plan' }])
 
     notices.length = 0
     mode = 'reject'

@@ -205,7 +205,7 @@ function buildAcpDelegateArgs({ target, workerPrompt, effectiveCwd, args, caller
     prompt: workerPrompt,
     cwd: effectiveCwd,
     isolation: 'shared',
-    description: args?.title || `Whale Bot worker (${caller.bot.name})`,
+    description: args?.title || `Whale Bot 工作单元（${caller.bot.name}）`,
     client_request_id: dispatchId,
   };
 }

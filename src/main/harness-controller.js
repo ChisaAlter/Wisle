@@ -18,10 +18,10 @@ const STOP_DRAIN_MS = 2000;
 const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
 const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
-const errorMessage = (/** @type {unknown} */ error) => formatHostFailureMessage(error, 'Harness 启动失败');
+const errorMessage = (/** @type {unknown} */ error) => formatHostFailureMessage(error, 'Wisle 服务启动失败');
 const errorDetail = (/** @type {unknown} */ error) => formatHostFailureDetail(error);
 
-function operationCancelled(message = 'Harness 启动已取消') {
+function operationCancelled(message = 'Wisle 服务启动已取消') {
   const error = new Error(message);
   error.code = 'HARNESS_OPERATION_CANCELLED';
   return error;

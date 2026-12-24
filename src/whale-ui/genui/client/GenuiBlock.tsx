@@ -15,7 +15,7 @@ import { evaluateComputed, resolveComputedSpec } from './computed.ts'
 import { parseDecimalNumber } from './safe-math.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
 import { repairMap } from './map-data.ts'
-import { useLocaleRevision, useT } from './i18n/index.ts'
+import { t, useLocaleRevision, useT } from './i18n/index.ts'
 
 export const GENUI_ACTION_DEBOUNCE_MS = 300
 
@@ -43,7 +43,7 @@ function useDebouncedAction(handler: GenuiActionHandler | undefined, sourceRevis
   }, [sourceRevision, sourceId])
   const dispatch = useCallback<GenuiActionHandler>((action, payload) => {
     const send = (): Promise<GenuiActionAck> => current.current === undefined
-      ? Promise.resolve({ status: 'failed', message: 'No host action handler is available.' })
+      ? Promise.resolve({ status: 'failed', message: t('action.unavailable') })
       : invokeGenuiAction(current.current, action, payload)
     if (payload.type !== 'slider') return send()
     const key: string = `${action}\0${typeof payload.id === 'string' ? payload.id : ''}`

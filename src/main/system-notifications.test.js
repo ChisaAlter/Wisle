@@ -101,7 +101,7 @@ for (const argument of ['check', 'pending']) {
     await dialogOpened;
     const notification = fixture.notifications[0];
     assert.equal(notification.options.title, '发现新版本');
-    assert.equal(notification.options.body, '新版本可用，回到窗口查看更新说明。');
+    assert.equal(notification.options.body, '回到窗口查看新版本更新说明。');
     notification.emit('click');
     assert.deepEqual(ui, ['restore', 'show', 'focus', 'confirmation-focus']);
     assert.equal(fixture.counts.close, 1);

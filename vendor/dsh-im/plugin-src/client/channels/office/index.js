@@ -1,10 +1,10 @@
 import * as React from 'react';
 import { ActionButton, FeedbackToast } from '../../feedback.js';
 
-import { h, isEnglish } from '../../i18n.js';
+import { h, localizeText } from '../../i18n.js';
+import { InfoTip } from '../../info-tip.js';
 import {
   OFFICE_HOOK_NOT_FOUND,
-  OFFICE_PROTOCOL_VERSION,
   OFFICE_RPC_ENDPOINTS,
   normalizeOfficeStatus,
   officeHookUrls,
@@ -122,9 +122,9 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     setBusy(name); setError(''); setCompleted('');
     try {
       const value = await operation();
-      if (name === 'test' && value?.tested !== true) throw new Error('连接测试未确认完成。');
+      if (name === 'test' && value?.tested !== true) throw new Error('连接测试未完成，请重试。');
       const next = adopt(value, name === 'save' || name === 'remove');
-      if (name === 'remove' && next.configured) throw new Error('连接配置尚未移除。');
+      if (name === 'remove' && next.configured) throw new Error('未能移除连接配置，请重试。');
       setCompleted(name);
     }
     catch (caught) { setError(connectionError(caught)); }
@@ -167,13 +167,13 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     : completed === 'remove' ? '连接已移除。'
       : completed ? stateLabel(model) : '';
 
-  if (phase === 'loading') return h('div', { className: 'ddt-card ddt-loading', 'aria-busy': 'true' }, '正在加载 AI Office 连接器…');
+  if (phase === 'loading') return h('div', { className: 'ddt-card ddt-loading', 'aria-busy': 'true' }, '正在加载 AI Office…');
 
   return h('section', { className: 'dof-page', 'aria-label': 'AI Office 设置' },
     h('div', { className: 'dof-hero' },
       h('div', { className: 'dof-heroCopy' },
-        h('h3', null, 'AI Office 连接器'),
-        h('p', null, '本机出站连接，不开放本地端口（协议 ', OFFICE_PROTOCOL_VERSION, isEnglish() ? ')' : '）')),
+        h('h3', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, 'AI Office',
+          h(InfoTip, { subject: localizeText('AI Office'), content: localizeText('由本机主动出站连接至你配置的 AI Office 服务，不在本机开放监听端口。\n• 连接后可按下方工作区与指令映射接收并执行远端任务。\n• 设备令牌仅保存在本机。') }))),
       h('span', { className: 'dof-status', 'data-connected': String(model.connected) },
         h('span', { className: 'dof-dot' }), stateLabel(model))),
     model.configured ? h('div', { className: 'dof-metrics' },
@@ -198,12 +198,14 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
           h('input', { type: 'number', min: 1, max: 4, value: form.maxConcurrency, onChange: (event) => setForm({ ...form, maxConcurrency: event.target.value }) })),
         h('label', { className: 'dof-field' }, '心跳间隔（秒）',
           h('input', { type: 'number', min: 10, max: 300, value: form.heartbeatSeconds, onChange: (event) => setForm({ ...form, heartbeatSeconds: event.target.value }) })),
-        h('label', { className: 'dof-field', 'data-wide': 'true' }, '工作区映射',
-          h('textarea', { value: form.workspaces, placeholder: 'office-project=/path/to/ai-office', onChange: (event) => setForm({ ...form, workspaces: event.target.value }) }),
-          h('small', null, '每行：别名=/绝对路径（仅暴露别名）')),
-        h('label', { className: 'dof-field', 'data-wide': 'true' }, '指令预设映射',
-          h('textarea', { value: form.instructionPresets, placeholder: 'action-items=转换为负责人、截止和验收明确的工单', onChange: (event) => setForm({ ...form, instructionPresets: event.target.value }) }),
-          h('small', null, '每行：别名=指令'))),
+        h('label', { className: 'dof-field', 'data-wide': 'true' },
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, '工作区映射',
+            h(InfoTip, { subject: localizeText('工作区映射'), content: localizeText('每行填写一条，格式为「别名=/绝对路径」（例如 office-project=/path/to/project）。\n• 仅向 AI Office 暴露别名，不暴露本机真实路径。') })),
+          h('textarea', { value: form.workspaces, placeholder: 'office-project=/path/to/ai-office', onChange: (event) => setForm({ ...form, workspaces: event.target.value }) })),
+        h('label', { className: 'dof-field', 'data-wide': 'true' },
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, '指令预设映射',
+            h(InfoTip, { subject: localizeText('指令预设映射'), content: localizeText('每行填写一条，格式为「别名=指令内容」。\n• 远端任务指定该别名时，将自动套用对应的预设指令。') })),
+          h('textarea', { value: form.instructionPresets, placeholder: 'action-items=转换为负责人、截止时间和验收标准明确的工单', onChange: (event) => setForm({ ...form, instructionPresets: event.target.value }) }))),
       feedbackError
         ? h(FeedbackToast, { text: feedbackError, tone: 'error', sequence: feedbackSequence })
         : notice ? h(FeedbackToast, { text: notice, tone: 'success', holdMs: 6000, sequence: feedbackSequence }) : null,

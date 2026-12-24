@@ -93,29 +93,24 @@ const SHARE_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dshc-launcherShareRow {
-  display: block;
+.dshc-launcherShareLabel {
   width: 100%;
-  padding: 2px 0 3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 16px;
-  text-align: left;
-  cursor: pointer;
+  min-width: 0;
+  gap: 12px;
+}
+.dshc-launcherShareLabel .dshc-menuRowTitle {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dshc-launcherShareRow:hover {
-  color: var(--dsw-alias-label-primary);
-}
-.dshc-launcherShareRow:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 1px;
+.dshc-launcherShareLabel .dshc-menuMeta {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 `;
 

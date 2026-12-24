@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "compaction-tool-result-pruner"
+    "title": "Tool result trimming",
+    "description": "Automatically trims overly long tool outputs (keeping the beginning and end) when context space is tight. When disabled, long outputs stay full-size and may hit context limits sooner."
   }
 }

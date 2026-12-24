@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "JSON 文件存储",
-    "description": "将键值数据保存为本地 JSON 文件。"
+    "description": "将插件配置和运行数据保存为本机 JSON 文件。停用后依赖本地 JSON 存储的插件无法持久保存数据。"
   }
 }

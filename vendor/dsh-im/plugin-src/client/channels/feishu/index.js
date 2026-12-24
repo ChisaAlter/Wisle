@@ -4,7 +4,8 @@ import { ActionButton, ConfirmDialog, FeedbackToast } from '../../feedback.js';
 
 import { FeishuLogoGlyph } from "../../channel-logos.js";
 import { CredentialActionIcon, CredentialBindingPanel, QrActionIcon } from "../../credential-binding.js";
-import { h, isEnglish } from "../../i18n.js";
+import { h, isEnglish, localizeText } from "../../i18n.js";
+import { InfoTip } from "../../info-tip.js";
 import {
   FEISHU_ENDPOINTS,
   FEISHU_REGISTRATION_OPERATIONS,
@@ -165,21 +166,21 @@ function Heading({ totals, onAdd, onCredential, credentialOpen, adding, busy, pr
           disabled: adding || busy,
           ref: addButtonRef,
           "aria-busy": busy ? "true" : undefined,
-          "aria-label": "扫码接入飞书机器人",
-          icon: h(QrActionIcon), loading: adding, }, "扫码接入机器人"),
+          "aria-label": "扫码连接飞书机器人",
+          icon: h(QrActionIcon), loading: adding, }, "扫码连接机器人"),
         h(Button, {
           kind: "credential",
           className: "dim-credentialButton",
           onClick: onCredential,
           disabled: adding || busy,
           "aria-pressed": credentialOpen,
-          "aria-label": "使用 App ID 和 App Secret 绑定飞书机器人",
+          "aria-label": "使用 App ID 和 App Secret 连接飞书机器人",
           icon: h(CredentialActionIcon),
-        }, credentialOpen ? "收起凭据" : "手动接入")),
+        }, credentialOpen ? "收起凭据" : "手动连接")),
       hasBots
         ? h("div", {
             className: "bxf-totalBadge dim-onlineBadge",
-            "aria-label": `已接入 ${totals.configured} 个机器人，其中 ${totals.connected} 个在线`,
+            "aria-label": `已连接 ${totals.configured} 个机器人，其中 ${totals.connected} 个在线`,
           }, h("span", null, `${totals.connected} / ${totals.configured} 在线`))
         : null,
     ),
@@ -202,9 +203,9 @@ function EmptyView({ onStart, busy }) {
     h("div", { className: "bxf-cardBody bxf-intro dim-surfaceBody dim-emptyView" },
       h("div", { className: "bxf-introCopy dim-emptyCopy" },
         h("div", { className: "bxf-stateLabel dim-stateLabel" },
-          h("span", { className: "bxf-dot dim-stateDot" }), h("span", null, "尚未接入机器人")),
-        h("h3", null, "扫码接入飞书机器人"),
-        h("p", null, "无需手动填写 App ID，支持添加多个机器人分别服务不同团队。"),
+          h("span", { className: "bxf-dot dim-stateDot" }), h("span", null, "尚未连接机器人")),
+        h("h3", null, "扫码连接飞书机器人"),
+        h("p", null, "无需手动填 App ID，可添加多个机器人。"),
         h("div", { className: "bxf-actions dim-viewActions" },
           h(Button, {
             kind: "primary", onClick: onStart,
@@ -264,7 +265,7 @@ function QrPane({ provision, now, onRefresh, onCancel, busy }) {
               ? h("img", {
                 src: qrSource,
                 alt: repairing
-                  ? `用于为${botName}补全权限与回调的一次性授权二维码`
+                  ? `用于为 ${botName} 补全权限的一次性授权二维码`
                   : grantingGroupMessages
                     ? `用于为${botName}开通群消息权限的一次性授权二维码`
                     : "用于新增 Wisle 飞书机器人的一次性授权二维码",
@@ -292,7 +293,7 @@ function QrPane({ provision, now, onRefresh, onCancel, busy }) {
         h("div", { className: "bxf-stateLabel dim-stateLabel" },
           h("span", { className: "bxf-dot dim-stateDot", "data-tone": "warning" }),
           h("span", null, repairing
-            ? `正在为「${botName}」补全权限与回调`
+            ? `正在为「${botName}」补全权限`
             : grantingGroupMessages
               ? `正在为「${botName}」开通群消息权限`
               : "正在添加新机器人")),
@@ -304,22 +305,22 @@ function QrPane({ provision, now, onRefresh, onCancel, busy }) {
               ? "使用飞书确认群消息权限"
               : "使用飞书扫码创建机器人"),
         h("p", null, repairing
-          ? "扫码会更新现有飞书应用，最多增量补充卡片按钮回调、读取用户消息内图片或文件所需的 im:message:readonly（飞书显示为“获取单聊、群组消息”），以及上传机器人图片或文件所需的 im:resource；不会创建新应用。确认页只显示当前缺少项，完成后此机器人会短暂重连，其他机器人不受影响。"
+          ? "仅补齐缺失的卡片与媒体权限，不新建应用；完成后将短暂重连。"
           : grantingGroupMessages
-            ? "扫码会更新现有飞书应用，只增量开通“获取群组中所有消息”权限；不会创建新应用。确认后会自动启用“响应所有群消息”，其他机器人不受影响。"
-            : "扫码只会新增一个机器人，已接入的机器人会继续正常收发消息。"),
+            ? "仅更新现有应用，不新建应用；确认后自动开启「全部群消息」。"
+            : "扫码仅新增一个机器人，已有机器人不受影响。"),
         h("ol", { className: "bxf-steps dim-steps" },
-          h("li", null, "打开飞书移动端，使用扫一扫读取二维码"),
+          h("li", null, "打开飞书移动端，使用扫一扫扫描二维码"),
           h("li", null, repairing
             ? "核对现有应用名称，并确认只新增当前缺少的上述配置"
             : grantingGroupMessages
               ? "核对现有应用，并确认“获取群组中所有消息”权限"
               : "核对应用名称与权限范围，并确认创建"),
           h("li", null, repairing
-            ? "保持本页打开，等待权限与回调补全完成"
+            ? "保持本页打开，等待权限补全完成"
             : grantingGroupMessages
               ? "保持本页打开，等待权限生效并自动切换响应方式"
-              : "保持本页打开，等待新机器人的长连接就绪")),
+              : "保持本页打开，等待新机器人连接就绪")),
         h("div", { className: "bxf-actions dim-viewActions" },
           expired
             ? h(Button, {
@@ -352,7 +353,7 @@ function ProvisionProgress({ phase, provision, onCancel, busy }) {
     h("div", { className: "dim-spinner", "aria-hidden": "true" }),
     h("h3", null, connecting
       ? repairing
-        ? "已确认，正在完成权限与回调配置"
+        ? "已确认，正在完成权限配置"
         : grantingGroupMessages
           ? "已确认，正在启用全部消息模式"
           : "已确认，正在连接新机器人"
@@ -361,10 +362,10 @@ function ProvisionProgress({ phase, provision, onCancel, busy }) {
         : grantingGroupMessages ? "正在准备权限授权二维码" : "正在准备授权二维码"),
     h("p", null, connecting
       ? repairing
-        ? "配置已提交，正在保存权限、验证卡片回调并重连此机器人；此阶段无法取消，其他机器人不会中断。"
+        ? "正在保存权限并重连此机器人，当前无法取消，不影响其他机器人。"
         : grantingGroupMessages
-          ? "权限配置已提交，正在保存设置并重连此机器人；此阶段无法取消，其他机器人不会中断。"
-          : "正在安全保存凭据并检查新机器人的消息通道，其他机器人不会中断。"
+          ? "正在保存设置并重连此机器人，当前无法取消，不影响其他机器人。"
+          : "正在保存凭据并检查新机器人的连接，其他机器人不会中断。"
       : repairing
         ? "正在为现有飞书应用申请一次性更新二维码，请稍候。"
         : grantingGroupMessages
@@ -386,13 +387,13 @@ function ProvisionError({ error, provision, onRetry, onCancel, busy }) {
     h("div", { className: "bxf-inlineError dim-inlineError", role: "alert" },
       h("div", null,
         h("h3", null, repairing
-          ? "权限与回调没有补全完成"
-          : grantingGroupMessages ? "群消息权限没有开通完成" : "新机器人没有添加完成"),
+          ? "权限与回调尚未补全"
+          : grantingGroupMessages ? "群消息权限尚未开通" : "新机器人尚未添加完成"),
         h("p", null, error.message),
         error.code ? h("span", { className: "bxf-errorCode" }, error.code) : null,
         h("div", { className: "bxf-actions dim-viewActions" },
           h(Button, { kind: "primary", onClick: onRetry, disabled: busy, loading: busy, },
-            "重新生成二维码"),
+            "重新生成"),
           h(Button, { onClick: onCancel, disabled: busy }, "关闭")),
       ),
     ),
@@ -400,7 +401,7 @@ function ProvisionError({ error, provision, onRetry, onCancel, busy }) {
 }
 
 const HEALTH_LABELS = {
-  connected: "运行正常",
+  connected: "已连接",
   connecting: "正在连接",
   offline: "连接中断",
   error: "需要处理",
@@ -447,11 +448,11 @@ function RemoveConfirmation({ bot, busy, error, onConfirm, onCancel }) {
   },
     h("h4", { id: titleId }, `从 Wisle 移除“${bot.bot.name}”？`),
     h("p", { id: descriptionId },
-      "此操作会停止这个机器人的连接，并删除保存在本机的接入配置和凭据。飞书开放平台中的应用不会被自动删除，其他机器人也不受影响。"),
+      "将停止连接，删除本机配置与凭据。飞书开放平台中的应用不会被删除，其他机器人不受影响。"),
     h("div", { className: "bxf-actions dim-viewActions" },
       h(Button, { ref: cancelRef, onClick: onCancel, disabled: busy, 'data-modal-autofocus': true }, "保留机器人"),
       h(Button, { kind: "danger", onClick: onConfirm, disabled: busy, loading: busy, },
-        "确认移除接入")),
+        "移除连接")),
   );
 }
 
@@ -497,8 +498,8 @@ function GroupResponseModeEditor({
 
   return h("div", { className: "bxf-responseMode dim-responseMode" },
     h("div", { className: "bxf-responseModeHeader dim-responseModeHeader" },
-      h("span", null, "群聊响应方式"),
-      null),
+      h("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 } }, "群聊响应方式",
+        h(InfoTip, { subject: localizeText("群聊响应方式"), content: localizeText('控制该飞书机器人在群聊中如何响应消息（私聊消息始终响应）：\n• 仅 @机器人时响应（推荐）：群聊中仅回复明确 @该机器人的消息，无需额外权限。\n• 全部群消息：回复群内所有可见消息；需在飞书开通“获取群组中所有消息”权限，可点击下方「去授权」完成。') }))),
     h(SettingsSelect, {
       className: "bxf-responseModeSelect",
       variant: "block",
@@ -513,14 +514,6 @@ function GroupResponseModeEditor({
       ],
       onChange: (nextValue) => { void change(nextValue); },
     }),
-    h("small", { className: "bxf-responseModeHelp dim-responseModeHelp" },
-      current === "mention"
-        ? permissionGranted
-          ? "私聊始终响应，群聊仅响应 @消息（群消息权限已开通）。"
-          : "私聊始终响应，群聊仅响应 @消息；切换全部消息需飞书授权。"
-        : permissionGranted
-          ? "已开通群消息权限，将响应群内所有可见消息。"
-          : "尚未确认群消息权限，请完成飞书授权。"),
     current === "all"
       ? h("div", { className: "bxf-responseModePermissionAction dim-responseModePermissionAction" },
           h(Button, {
@@ -635,7 +628,7 @@ export function BotCard({
                 onClick: onRepairCallback,
                 disabled: Boolean(busy) || repairDisabled,
                 "aria-busy": busy === "callback-repair" ? "true" : undefined,
-                "aria-label": `为${bot.name}补全权限与回调`,
+                "aria-label": `为${bot.name}补全权限`,
                 "aria-describedby": repairTooltipId, loading: busy === "callback-repair", }, "补全权限"),
               h("span", {
                 id: repairTooltipId,
@@ -643,12 +636,12 @@ export function BotCard({
                 role: "tooltip",
               },
                 h("strong", null, "补全范围"),
-                h("span", null, "增量补全缺失的卡片回调与消息图片/文件读写权限，不会创建新应用。"))),
+                h("span", null, "增量补全缺失的消息图片/文件读写权限，不会创建新应用。"))),
             h(Button, {
               className: "dim-cardAction", kind: "danger", onClick: onRequestRemove,
               disabled: Boolean(busy), ref: removeButtonRef,
               "aria-label": `从 Wisle 移除${bot.name}`,
-            }, "移除接入")),
+            }, "移除连接")),
 
           summary ? h("div", { className: "bxf-healthSummary dim-cardSummary", "data-error": connection.error ? "true" : undefined },
             summary) : null,
@@ -676,8 +669,8 @@ function BotList(props) {
     h(ChannelListHeading, {
       className: "bxf-listHeading",
       id: "bxf-bot-list-title",
-      title: "已接入的机器人",
-      connectionLabel: "长连接",
+      title: "已连接的机器人",
+      connectionLabel: "连接",
     }),
     h("ul", { className: "bxf-botList dim-botList", role: "list" },
       props.bots.map((bot) => h("li", { key: bot.botId },
@@ -935,8 +928,8 @@ export function FeishuSettingsTab({ rpcCall }) {
       if (targetedUpdate
         && (provision.operation !== operation || provision.botId !== botId)) {
         throw new Error(grantingGroupMessages
-          ? "飞书服务返回了不匹配的群消息权限二维码"
-          : "飞书服务返回了不匹配的权限补全二维码");
+          ? "飞书返回的二维码与当前机器人不匹配，请重新扫码。"
+          : "飞书返回的二维码与当前机器人不匹配，请重新扫码。");
       }
       const timestamp = Date.now();
       setNow(timestamp);
@@ -991,7 +984,7 @@ export function FeishuSettingsTab({ rpcCall }) {
         mergeSnapshot(snapshot);
       }
       setCredentialOpen(false);
-      announce("飞书机器人凭据已绑定。");
+      announce("飞书机器人已连接。");
     } catch (error) {
       setCredentialError(presentError(error));
     } finally {
@@ -1018,7 +1011,7 @@ export function FeishuSettingsTab({ rpcCall }) {
       if (targetedUpdate && result) {
         if (result.operation !== activeProvision.operation
           || result.botId !== activeProvision.botId) {
-          throw new Error("飞书服务返回了不匹配的注册进度");
+          throw new Error("飞书返回的注册进度与当前操作不匹配，请重试。");
         }
         if (result.status === "connecting") {
           setModel((current) => current.provisioning?.attemptId === attemptId
@@ -1034,8 +1027,8 @@ export function FeishuSettingsTab({ rpcCall }) {
               }
             : current);
           announce(grantingGroupMessages
-            ? "权限配置已提交，正在启用全部消息模式并重连此机器人；此阶段无法取消，其他机器人不会中断。"
-            : "配置已提交，正在保存权限、验证卡片回调并重连此机器人；此阶段无法取消，其他机器人不会中断。");
+            ? "正在开启全部消息并重连，当前无法取消，不影响其他机器人。"
+            : "正在保存权限并重连此机器人，当前无法取消，不影响其他机器人。");
           return;
         }
         if (result.status === "connected") {
@@ -1043,7 +1036,7 @@ export function FeishuSettingsTab({ rpcCall }) {
           setModel((current) => ({ ...current, provisioning: null }));
           announce(grantingGroupMessages
             ? `${targetBotName}已开通群消息权限，并启用“响应所有群消息”。`
-            : `${targetBotName}的权限与回调已补全。`);
+            : `${targetBotName}的权限已补全。`);
           if (activeProvision.botId) setFocusBotId(activeProvision.botId);
           await loadStatus({ silent: true, restoreProvisioning: false });
           return;
@@ -1051,7 +1044,7 @@ export function FeishuSettingsTab({ rpcCall }) {
       }
       setModel((current) => ({ ...current, provisioning: null }));
       announce(repairing
-        ? "已取消补全权限与回调。"
+        ? "已取消权限补全。"
         : grantingGroupMessages ? "已取消群消息权限授权。" : "已取消添加机器人。");
       await loadStatus({ silent: true, restoreProvisioning: false });
       scheduleAnimationFrame(() => {
@@ -1113,17 +1106,17 @@ export function FeishuSettingsTab({ rpcCall }) {
         ));
         if (result.operation !== provision.operation
           || (isTargetedAppUpdate(provision) && result.botId !== provision.botId)) {
-          throw new Error("飞书服务返回了不匹配的注册进度");
+          throw new Error("飞书返回的注册进度与当前操作不匹配，请重试。");
         }
         if (result.status === "connected") {
           const snapshot = await loadStatus({ signal: controller.signal, silent: true, restoreProvisioning: false });
           const targetBot = snapshot?.bots.find((bot) => bot.botId === result.botId);
           if (!snapshot) {
             throw new Error(isCallbackRepair(provision)
-              ? "权限与回调已更新，但暂时无法确认机器人连接状态"
+              ? "权限已更新，但暂未确认连接状态，请点击检查连接。"
               : isGroupMessagePermission(provision)
-                ? "群消息权限已更新，但暂时无法确认机器人连接状态"
-                : "机器人已经创建，但暂时无法确认连接状态");
+                ? "群消息权限已更新，但暂未确认连接状态，请点击检查连接。"
+                : "机器人已创建，但暂未确认连接状态，请点击检查连接。");
           }
           if (!targetBot?.connected) {
             setModel((current) => current.provisioning?.attemptId === provision.attemptId
@@ -1133,7 +1126,7 @@ export function FeishuSettingsTab({ rpcCall }) {
           }
           setModel((current) => ({ ...current, provisioning: null }));
           announce(isCallbackRepair(provision)
-            ? `${targetBot.bot.name}的权限与回调已补全。`
+            ? `${targetBot.bot.name}的权限已补全。`
             : isGroupMessagePermission(provision)
               ? `${targetBot.bot.name}已开通群消息权限，并启用“响应所有群消息”。`
               : targetBot
@@ -1145,10 +1138,10 @@ export function FeishuSettingsTab({ rpcCall }) {
         if (result.status === "failed") {
           const error = new Error(result.message
             ?? (isCallbackRepair(provision)
-              ? "飞书权限与回调补全失败"
+              ? "飞书权限补全失败，请重试。"
               : isGroupMessagePermission(provision)
-                ? "飞书群消息权限开通失败"
-                : "飞书应用创建失败"));
+                ? "飞书群消息权限开通失败，请重试。"
+                : "飞书应用创建失败，请重试。"));
           error.code = "FEISHU_PROVISION_FAILED";
           throw error;
         }
@@ -1479,7 +1472,7 @@ export function FeishuSettingsTab({ rpcCall }) {
     }),
     announcement && !removeTargetId ? h(FeedbackToast, { text: announcement }) : null,
     model.statusError
-      ? h(FeedbackToast, { text: `状态自动刷新失败：${model.statusError.message}`, tone: 'error', actions: [{ label: '立即重试', onClick: () => { if (!pageBusy) void loadStatus({ silent: true }); } }] })
+      ? h(FeedbackToast, { text: '状态自动刷新失败，请重试。', tone: 'error', actions: [{ label: '立即重试', onClick: () => { if (!pageBusy) void loadStatus({ silent: true }); } }] })
       : null,
     model.phase === "loading"
       ? h(LoadingView)

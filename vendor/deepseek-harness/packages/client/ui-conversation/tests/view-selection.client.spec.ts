@@ -5,7 +5,7 @@ import type { ViewTab } from '../src/client/contract/views.ts'
 describe('resolveActiveView', () => {
   it('resolves the preferred registered View and Chat fallback', () => {
     const tabs: readonly ViewTab[] = [
-      { id: 'chat', label: 'Chat' },
+      { id: 'chat', label: "Session" },
       { id: 'custom', label: 'Custom' },
     ]
 

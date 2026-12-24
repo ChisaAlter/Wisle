@@ -2,7 +2,7 @@
  * Appearance wallpaper row: pick or browse, crop to window aspect, then frost and pixelate.
  */
 import { useRef, useState } from 'react'
-import { Button, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   DEFAULT_WALLPAPER_EFFECT, MAX_WALLPAPER_EFFECT, MIN_WALLPAPER_EFFECT,
   MAX_WALLPAPER_FILE_BYTES, WALLPAPER_EFFECT_STEP, WALLPAPER_HIGH_GLASS_HINT,
@@ -130,20 +130,18 @@ export function WallpaperRow({
   return (
     <section className={css.block} aria-labelledby="appearance-wallpaper-heading">
       <div className={css.rowHead}>
-        <h2 id="appearance-wallpaper-heading" className={css.heading}>{t('wallpaper.title')}</h2>
+        <h2 id="appearance-wallpaper-heading" className={css.heading}>{t('wallpaper.title')}<InfoTip subject={t('wallpaper.title')} content={t('wallpaper.description')} /></h2>
       </div>
-      <p className={css.hint}>{t('wallpaper.description')}</p>
       {skinWallpaperImage !== '' ? (
         <>
           <label className={css.switchRow}>
-            <span>{t('wallpaper.skin')}</span>
+            <span>{t('wallpaper.skin')}<InfoTip subject={t('wallpaper.skin')} content={t('wallpaper.skinHint')} /></span>
             <Switch
               checked={skinWallpaperEnabled}
               aria-label={t('wallpaper.skin')}
               onChange={(event) => { setWallpaper({ skinWallpaperEnabled: event.currentTarget.checked }) }}
             />
           </label>
-          <p className={css.hint}>{t('wallpaper.skinHint')}</p>
         </>
       ) : null}
       {hasImage && glassOpacity >= WALLPAPER_HIGH_GLASS_HINT ? (

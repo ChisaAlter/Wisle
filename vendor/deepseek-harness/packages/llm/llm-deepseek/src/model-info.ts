@@ -12,29 +12,29 @@ const REASONING_EFFORTS = [
   {
     id: OFF_REASONING_EFFORT,
     name: 'Off',
-    description: 'Use for simple tasks that do not need reasoning.',
+    description: '用于无需推理的简单任务。',
   },
   {
     id: LOW_REASONING_EFFORT,
     name: 'Low',
-    description: 'Prefer for routine or latency-sensitive tasks.',
+    description: '适合常规或对延迟敏感的任务。',
   },
   {
     id: HIGH_REASONING_EFFORT,
     name: 'High',
-    description: 'The default balance for most tasks.',
+    description: '大多数任务的默认均衡选项。',
   },
   {
     id: MAX_REASONING_EFFORT,
     name: 'Max',
-    description: 'Reserve for the hardest quality-first tasks.',
+    description: '留给最难、最看重质量的任务。',
   },
 ] as const
 const OFF_ONLY_REASONING_EFFORTS = [
   {
     id: OFF_REASONING_EFFORT,
     name: 'Off',
-    description: 'Use for simple tasks that do not need reasoning.',
+    description: '用于无需推理的简单任务。',
   },
 ] as const
 

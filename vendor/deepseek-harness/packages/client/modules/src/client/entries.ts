@@ -27,6 +27,15 @@ function failureText(error: unknown): string {
   return error instanceof Error && error.name === 'Error' ? error.message : String(error)
 }
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** Module-table capabilities used within serialized entry operations. */
 interface ModuleIndex {
   update(manifest: BootManifest, managed: Iterable<string>): void
@@ -422,7 +431,7 @@ export class ClientEntries {
       try {
         if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
         await entry.fiber.await()
-        failures.push({ id, message: `client-modules: ${id} is waiting for activation` })
+        failures.push({ id, message: isZhCopy() ? `客户端模块 ${id} 正在等待启用` : `Client module ${id} is waiting to activate` })
       } catch (error) {
         failures.push({ id, message: failureText(error) })
       }

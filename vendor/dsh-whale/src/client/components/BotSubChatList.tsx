@@ -442,7 +442,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
       });
       setPendingDelete(null);
       botsStore.pushToast({
-        message: zh ? '已删除该对话' : 'Chat deleted',
+        message: zh ? '已删除该会话' : 'Session deleted',
         tone: 'info',
       });
       void botsStore.refreshBotChatTree(bot.id);
@@ -623,7 +623,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                     <button
                       type="button"
                       className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
-                      aria-label={zh ? '更多对话操作' : 'Chat actions'}
+                      aria-label={zh ? '更多会话操作' : 'Session actions'}
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                       onClick={(e) => {
@@ -695,7 +695,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         <AccessibleMenu
           open
           onClose={() => setMenuState(null)}
-          ariaLabel={menuState.kind === 'chat' ? (zh ? '对话操作菜单' : 'Chat actions') : (zh ? '子智能体操作菜单' : 'Worker actions')}
+          ariaLabel={menuState.kind === 'chat' ? (zh ? '会话操作菜单' : 'Session actions') : (zh ? '子智能体操作菜单' : 'Worker actions')}
           triggerEl={menuState.triggerEl}
           contextTriggerEl={menuState.contextTriggerEl}
           className="dsh-bots-chat-row-menu"
@@ -715,7 +715,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                 }}
               >
                 <IconExternalLink size={13} />
-                <span>{zh ? '打开对话' : 'Open chat'}</span>
+                <span>{zh ? '打开会话' : 'Open session'}</span>
               </button>
               {menuState.chat.workState === 'running' && (menuState.chat.workId || menuState.chat.dispatchId) && (
                 <button
@@ -752,12 +752,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                     sessionId: target.key,
                     lockKey: target.key,
                     chatId: target.chat.chatId,
-                    title: target.chat.title || (zh ? '支线对话' : 'Side chat'),
+                    title: target.chat.title || (zh ? '支线会话' : 'Side session'),
                   });
                 }}
               >
                 <IconTrash size={13} />
-                <span>{zh ? '删除对话' : 'Delete chat'}</span>
+                <span>{zh ? '删除会话' : 'Delete session'}</span>
               </button>
             </>
           ) : (
@@ -775,7 +775,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                   }}
                 >
                   <IconExternalLink size={13} />
-                  <span>{zh ? '打开对话' : 'Open chat'}</span>
+                  <span>{zh ? '打开会话' : 'Open session'}</span>
                 </button>
               )}
               {menuState.canStop && (
@@ -808,12 +808,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                       setPendingDelete({
                         sessionId: target.worker.sessionId!,
                         lockKey: target.key,
-                        title: target.label || (zh ? '后台任务对话' : 'Worker chat'),
+                        title: target.label || (zh ? '后台任务会话' : 'Worker session'),
                       });
                     }}
                   >
                     <IconTrash size={13} />
-                    <span>{zh ? '删除对话' : 'Delete chat'}</span>
+                    <span>{zh ? '删除会话' : 'Delete session'}</span>
                   </button>
                 </>
               )}
@@ -826,12 +826,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         danger
         busy={Boolean(pendingDelete && deletingChatId === pendingDelete.lockKey)}
         title={pendingDelete
-          ? (zh ? `删除对话「${pendingDelete.title}」？` : `Delete chat "${pendingDelete.title}"?`)
+          ? (zh ? `删除会话「${pendingDelete.title}」？` : `Delete session "${pendingDelete.title}"?`)
           : ''}
         description={zh
-          ? '删除后将移除该支线对话记录且无法恢复，不会影响队友主对话与长期记忆。'
-          : 'This removes the chat history and cannot be undone. Home chat and bot memory are unaffected.'}
-        confirmLabel={zh ? '删除对话' : 'Delete chat'}
+          ? '将永久删除该会话记录，无法恢复；不影响队友主会话和长期记忆。'
+          : 'Permanently deletes this session history and cannot be undone. The teammate’s main session and memory stay intact.'}
+        confirmLabel={zh ? '删除会话' : 'Delete session'}
         onCancel={() => {
           if (!deletingChatId) {
             setPendingDelete(null);

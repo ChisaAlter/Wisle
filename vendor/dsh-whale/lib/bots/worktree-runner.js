@@ -268,11 +268,11 @@ export function formatWorkerPrompt(args, effectiveCwd) {
 function formatWorktreeChangeSummary({ commitCount, hasNewCommits, dirtyFiles, branch }) {
   const parts = [];
   if (branch) parts.push(`branch=${branch}`);
-  if (hasNewCommits) parts.push(commitCount > 0 ? `${commitCount} new commit(s)` : 'HEAD moved from base');
+  if (hasNewCommits) parts.push(commitCount > 0 ? `${commitCount} 个新提交` : 'HEAD 已偏离基准提交');
   if (dirtyFiles.length > 0) {
     const preview = dirtyFiles.slice(0, 8).join(', ');
     const more = dirtyFiles.length > 8 ? ` (+${dirtyFiles.length - 8} more)` : '';
-    parts.push(`${dirtyFiles.length} uncommitted file(s): ${preview}${more}`);
+    parts.push(`${dirtyFiles.length} 个未提交文件：${preview}${more}`);
   }
   return parts.length > 0 ? parts.join('; ') : 'clean (no commits or file edits)';
 }
@@ -315,7 +315,7 @@ export async function inspectWorktreeDirectory(params) {
   const baseSha = params.baseSha ? String(params.baseSha).trim() : null;
   const execGit = typeof params.execGit === 'function' ? params.execGit : defaultExecGit;
   if (!worktreePath || !fs.existsSync(worktreePath)) {
-    return emptyWorktreeInspection({ worktreePath, baseSha, exists: false, summary: 'worktree directory not found', inspectionError: null });
+    return emptyWorktreeInspection({ worktreePath, baseSha, exists: false, summary: '未找到工作树目录', inspectionError: null });
   }
   try {
     const statusOut = await execGit(['status', '--porcelain'], { cwd: worktreePath });
@@ -347,14 +347,14 @@ export async function inspectWorktreeDirectory(params) {
     };
   } catch (error) {
     const msg = String(/** @type {any} */ (error)?.message ?? error);
-    return emptyWorktreeInspection({ worktreePath, baseSha, exists: true, summary: `git inspection failed: ${msg}`, inspectionError: msg });
+    return emptyWorktreeInspection({ worktreePath, baseSha, exists: true, summary: `Git 状态检查失败，请稍后重试。`, inspectionError: msg });
   }
 }
 
 /** @param {any} worktree */
 export function formatRetainedWorktreeNote(worktree) {
   if (!worktree?.retained || !worktree.worktreePath) return '';
-  return `\n已保留隔离 Worktree：\`${worktree.worktreePath}\`${worktree.summary ? `（${worktree.summary}）` : ''}`;
+  return `\n已保留隔离工作树：\`${worktree.worktreePath}\`${worktree.summary ? `（${worktree.summary}）` : ''}`;
 }
 
 /** @param {{ passed: boolean, verify: any, verifyCmd: string, verifyStatus?: string, turn: any, dispatchId: string, worktree: any }} info */
@@ -364,13 +364,13 @@ export function formatWorkerOutcomeComment({ passed, verify, verifyCmd, verifySt
   if (verifyStatus === 'not_run') return `验证未执行或缺少执行记录：${verifyCmd}。${turn?.error || ''}${worktreeNote}`;
   if (!passed) {
     const base = verify
-      ? `Worker 实证校验失败（exitCode=${verify.exitCode}，命令：\`${verifyCmd}\`）：\n${verify.tail || '(无输出)'}`
-      : `Worker 执行失败：${turn?.error || 'worker_turn_failed'}`;
+      ? `任务验证失败（退出码 ${verify.exitCode}，命令：\`${verifyCmd}\`）：\n${verify.tail || '(无输出)'}`
+      : '任务执行失败，请重试。';
     return `${base}${worktreeNote}`;
   }
   const base = verify
-    ? `Worker 实证校验通过（exitCode=0，命令：\`${verifyCmd}\`）。`
-    : `Worker 已完成执行（dispatchId=${dispatchId}）。`;
+    ? `任务验证通过（退出码 0，命令：\`${verifyCmd}\`）。`
+    : `任务已完成（执行编号：${dispatchId}）。`;
   return `${base}${worktreeNote}`;
 }
 

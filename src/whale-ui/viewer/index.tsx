@@ -79,8 +79,8 @@ function buildFallbackExcerpt(source: string): string {
 function FallbackCard({ locale, program, error, hasDiagnostics }: { locale: 'zh' | 'en'; program: string; error?: string | null; hasDiagnostics?: boolean }) {
   const excerpt = buildFallbackExcerpt(program);
   const title = error
-    ? (locale === 'zh' ? '渲染时遇到问题' : 'Something went wrong while rendering')
-    : (locale === 'zh' ? '无法完整渲染此视图' : 'Unable to render this view');
+    ? (locale === 'zh' ? '显示此内容时遇到问题' : 'Something went wrong while displaying this content')
+    : (locale === 'zh' ? '无法完整显示此视图' : 'Unable to display this view completely');
   const note = hasDiagnostics
     ? (locale === 'zh' ? '以下为原始内容摘录，可展开下方诊断查看详情。' : 'Showing a readable excerpt below. Expand diagnostics for details.')
     : (locale === 'zh' ? '以下为原始内容摘录。' : 'Showing a readable excerpt below.');
@@ -302,10 +302,11 @@ function Viewer() {
     catch (error) { initialState.current = { values: {}, error: { phase: 'state', code: 'invalid-state', message: error instanceof Error ? error.message : String(error) } }; }
   }
   const stateError = initialState.current?.error;
+  const viewerLocale = hostContext?.locale === 'zh' ? 'zh' : 'en';
   const parseDiagnostics: Diagnostic[] = !renderDoc?.streaming && parse ? [
-    ...(parse.meta.incomplete ? [{ phase: 'parse' as const, code: 'incomplete-input', message: 'The completed program contains an incomplete statement.' }] : []),
-    ...(parse.meta.unresolved.length ? [{ phase: 'parse' as const, code: 'unresolved-reference', message: `Undefined references: ${parse.meta.unresolved.join(', ')}.` }] : []),
-    ...(parse.queryStatements.length || parse.mutationStatements.length ? [{ phase: 'evaluate' as const, code: 'unsupported-business-provider', message: 'This interface has no business-tool provider. Obtain data using the conversation tools first.' }] : []),
+    ...(parse.meta.incomplete ? [{ phase: 'parse' as const, code: 'incomplete-input', message: viewerLocale === 'zh' ? '程序不完整，缺少语句。' : 'The completed program contains an incomplete statement.' }] : []),
+    ...(parse.meta.unresolved.length ? [{ phase: 'parse' as const, code: 'unresolved-reference', message: viewerLocale === 'zh' ? `未定义的引用：${parse.meta.unresolved.join(', ')}。` : `Undefined references: ${parse.meta.unresolved.join(', ')}.` }] : []),
+    ...(parse.queryStatements.length || parse.mutationStatements.length ? [{ phase: 'evaluate' as const, code: 'unsupported-business-provider', message: viewerLocale === 'zh' ? '此界面不支持直接调用业务工具，请先通过会话工具获取数据。' : 'This interface has no business-tool provider. Obtain data using session tools first.' }] : []),
   ] : [];
   const diagnostics = [...(compiled?.diagnostics ?? []), ...runtimeErrors, ...parseDiagnostics, ...(stateError ? [stateError] : []), ...(hostFault?.key === sourceKey ? [hostFault.error] : []), ...Object.values(renderDiagnostics).filter(value => value.key === sourceKey).flatMap(value => value.errors)];
   const complete = !!renderDoc && !renderDoc.streaming && compiled?.complete === true && !!parse && runtimeResult?.key === sourceKey

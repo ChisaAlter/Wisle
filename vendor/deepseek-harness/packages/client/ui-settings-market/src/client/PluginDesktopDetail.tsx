@@ -11,6 +11,7 @@ import {
   Button,
   IconInfoOutline16,
   IconRefreshOutline16,
+  InfoTip,
   Switch,
   Tag,
   Toast,
@@ -44,12 +45,12 @@ type DetailSectionProps =
   & PropsLocale<'settings.market'>
   & InjectFace<PluginDesktopDetailInjected>
 
-const CAPABILITY_COPY: Record<string, { title: MarketLocaleKey; desc: MarketLocaleKey }> = {
-  confirm: { title: 'capConfirmTitle', desc: 'capConfirmDesc' },
-  'html-preview': { title: 'capHtmlPreviewTitle', desc: 'capHtmlPreviewDesc' },
-  'show-secret': { title: 'capShowSecretTitle', desc: 'capShowSecretDesc' },
-  'state-read': { title: 'capStateReadTitle', desc: 'capStateReadDesc' },
-  'project-read': { title: 'capProjectReadTitle', desc: 'capProjectReadDesc' },
+const CAPABILITY_COPY: Record<string, { title: MarketLocaleKey; desc: MarketLocaleKey; info: MarketLocaleKey }> = {
+  confirm: { title: 'capConfirmTitle', desc: 'capConfirmDesc', info: 'capConfirmDescInfo' },
+  'html-preview': { title: 'capHtmlPreviewTitle', desc: 'capHtmlPreviewDesc', info: 'capHtmlPreviewDescInfo' },
+  'show-secret': { title: 'capShowSecretTitle', desc: 'capShowSecretDesc', info: 'capShowSecretDescInfo' },
+  'state-read': { title: 'capStateReadTitle', desc: 'capStateReadDesc', info: 'capStateReadDescInfo' },
+  'project-read': { title: 'capProjectReadTitle', desc: 'capProjectReadDesc', info: 'capProjectReadDescInfo' },
 }
 
 const RISK_COPY: Record<string, MarketLocaleKey> = {
@@ -439,13 +440,11 @@ export function PluginDetailSection({
             {info.declaredCapabilities.map((cap) => {
               const copy = CAPABILITY_COPY[cap]
               const title = copy ? t(copy.title) : cap
-              const desc = copy ? t(copy.desc) : ''
               const granted = info.grantedCapabilities.includes(cap)
               return (
                 <div key={cap} className={css.capRow} data-capability={cap}>
                   <div className={css.capCopy}>
-                    <span className={css.capTitle}>{title}</span>
-                    {desc ? <span className={css.capDesc}>{desc}</span> : null}
+                    <span className={css.capTitle}>{title}{copy ? <InfoTip subject={title} content={t(copy.info)} /> : null}</span>
                   </div>
                   <Switch
                     checked={granted}

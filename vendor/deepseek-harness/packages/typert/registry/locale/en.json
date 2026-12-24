@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "typert-registry"
+    "title": "Plugin type registry",
+    "description": "Maintains plugin interface type and call definitions used to validate communication between UI and backend. When disabled, typed plugin calls won’t work."
   }
 }

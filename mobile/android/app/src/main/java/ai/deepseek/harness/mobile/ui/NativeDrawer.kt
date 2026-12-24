@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private const val INFO_SHOW_ARCHIVED = "开启后，在左侧栏会话列表底部折叠显示已归档的会话，可随时展开查看或点按「恢复」取消归档。关闭后仅隐藏入口，不会删除已归档会话。"
+
 private const val COLLAPSED_GROUP_SESSION_LIMIT = 5
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -215,7 +217,7 @@ internal fun NativeDrawer(
             ) {
                 NativeIcon(NativeGlyph.NewChat, tint = colors.labelPrimary, size = 15.dp)
                 Text(
-                    "开启新对话",
+                    "新建会话",
                     color = colors.labelPrimary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -292,7 +294,7 @@ internal fun NativeDrawer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "工作区目录 · ${filteredGroups.size}",
+                "工作区 · ${filteredGroups.size}",
                 Modifier.weight(1f),
                 color = colors.labelTertiary,
                 fontSize = 11.5.sp,
@@ -385,7 +387,7 @@ internal fun NativeDrawer(
                     ) {
                         NativeIcon(NativeGlyph.Search, tint = colors.accent, size = 13.dp)
                         Text(
-                            if (isCloud) "在云端全文搜索「$trimmedQuery」" else "在电脑端全文搜索「$trimmedQuery」",
+                            if (isCloud) "在云端全文搜索「$trimmedQuery」" else "在桌面端全文搜索「$trimmedQuery」",
                             color = colors.accent,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -758,7 +760,7 @@ internal fun NativeDrawer(
                         when {
                             trimmedQuery.isNotBlank() -> "当前列表中没有匹配「$trimmedQuery」的会话"
                             statusFilter != "all" -> "当前没有符合条件的会话"
-                            state.connected -> "还没有会话，开始一次新对话"
+                            state.connected -> "还没有会话，开始新会话"
                             isCloud -> "正在同步云端空间上的会话…"
                             else -> "正在同步电脑上的会话…"
                         },
@@ -928,7 +930,7 @@ internal fun NativeDrawer(
 
     if (sortSheetOpen) {
         WisleBottomSheet(
-            title = "目录显示与排序",
+            title = "列表显示与排序",
             subtitle = "仅作用于此设备",
             onDismiss = { sortSheetOpen = false },
         ) {
@@ -949,16 +951,22 @@ internal fun NativeDrawer(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .clickable(role = Role.Switch) { preferences?.updateDrawerShowArchived(!showArchived) }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("在侧栏显示已归档会话", color = colors.labelPrimary, fontSize = 14.sp)
-                        Text("在列表底部折叠展示可恢复会话", color = colors.labelTertiary, fontSize = 12.sp)
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clickable(role = Role.Switch) { preferences?.updateDrawerShowArchived(!showArchived) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("显示已归档会话", Modifier.weight(1f), color = colors.labelPrimary, fontSize = 14.sp)
+                        WisleInfoTip("显示已归档会话", INFO_SHOW_ARCHIVED)
                     }
-                    WisleSwitch(checked = showArchived, onCheckedChange = null)
+                    WisleSwitch(checked = showArchived, onCheckedChange = { preferences?.updateDrawerShowArchived(it) })
                 }
             }
         }

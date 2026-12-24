@@ -55,7 +55,7 @@ export function currentReadOnlyReason() {
   if (row.archived === true) {
     return '已归档会话（只读）。可在「已归档会话」里取消归档。';
   }
-  return '子智能体会话（只读）。由父会话驱动，不能直接发消息。';
+  return '子智能体会话（只读）。不能直接发消息，请在上级会话中操作。';
 }
 
 /** @param {any} sessionId */

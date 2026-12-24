@@ -1003,7 +1003,7 @@ export class SlackApi {
         throw new ImagePromptError(
           'slack-file-access-required',
           'Slack redirected a private file request to the workspace because file access was not granted',
-          t('Slack 未授权机器人读取该文件。请为应用添加 files:read 后重新安装，再重新发送图片。'),
+          t('Slack 未授权读取文件，请添加 files:read 并重装应用后重发。'),
         );
       }
       return response;
@@ -1090,7 +1090,7 @@ export async function inspectSlackCredentials({ botToken, appToken }, options = 
   const api = new SlackApi({ botToken, appToken, ...options });
   const [identity, connection] = await Promise.all([api.authTest(), api.openConnection()]);
   if (!identity?.team_id || !identity?.user_id || !identity?.bot_id) {
-    throw new Error(t('Slack Bot Token 没有返回完整的机器人身份。'));
+    throw new Error(t('Slack Bot Token 无效，无法识别机器人身份，请检查后重试。'));
   }
   let socketUrl;
   try {

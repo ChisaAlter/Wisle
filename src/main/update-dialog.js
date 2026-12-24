@@ -22,14 +22,14 @@ const DEFAULT_TEXT_ZH = {
   acknowledge: '确定',
   title: 'Wisle',
   close: '关闭',
-  technicalDetails: '查看技术详情',
+  technicalDetails: '查看详情',
 };
 
 const DEFAULT_TEXT_EN = {
   acknowledge: 'OK',
   title: 'Wisle',
   close: 'Close',
-  technicalDetails: 'View technical details',
+  technicalDetails: 'View details',
 };
 
 const DEFAULT_TEXT = DEFAULT_TEXT_ZH;

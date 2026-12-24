@@ -68,7 +68,7 @@ class NativeDesktopControllerTest {
         val controller = NativeDesktopController(this, { "o" }, { "s" }, { "/p" }, { _, _ -> obj() }, { _, _ -> response })
         controller.open("diff"); runCurrent()
         assertFalse(controller.state.loaded)
-        assertTrue(controller.state.error.contains("无法读取差异"))
+        assertTrue(controller.state.error.contains("无法读取更改"))
         response = obj("files" to emptyList<JsonObject>())
         controller.refresh(); runCurrent()
         assertTrue(controller.state.loaded)
@@ -121,7 +121,7 @@ class NativeDesktopControllerTest {
         owner = "two"; gate.complete(JsonNull); runCurrent()
         controller.recoverInstall(); runCurrent()
         assertFalse(controller.installUncertain)
-        assertTrue(controller.state.notice.contains("未确认成功"))
+        assertTrue(controller.state.notice.contains("无法确认安装"))
         assertEquals(1, installs)
     }
     @Test fun delayedAccountStartCannotPollNewComputerOrOpenItsBrowser() = runTest {
@@ -162,7 +162,7 @@ class NativeDesktopControllerTest {
             }
         }, { _, _ -> obj() })
         controller.open("account"); runCurrent()
-        val reason = "账户登录状态已变化，请刷新"
+        val reason = "账号登录状态已变化，请刷新"
         assertEquals(reason, controller.state.data["notifications"].objectValue().string("error"))
         controller.loadNotificationContent("n"); runCurrent()
         assertEquals(reason, controller.state.error)
@@ -200,7 +200,8 @@ class NativeDesktopControllerTest {
         assertTrue(controller.notifications.isEmpty())
         assertNotEquals("failed", controller.state.data["notifications"].objectValue().string("status"))
         controller.open("skills"); runCurrent()
-        assertTrue(controller.state.error.contains("/skills/custom.md"))
+        assertTrue(controller.state.error.contains("桌面端找不到所需文件"))
+        assertFalse(controller.state.error.contains("/skills/custom.md"))
         assertFalse(controller.state.error.contains("official-plugins.md"))
         issue = "unknown workspace"
         controller.searchSkillHub("demo"); runCurrent()
@@ -272,7 +273,7 @@ class NativeDesktopControllerTest {
         controller.open("mcp"); runCurrent()
         controller.authorizeMcp("srv-oauth"); runCurrent()
         assertTrue(methods.contains("mcpServers.authorize"))
-        assertEquals("已在电脑端发起 OAuth 授权", controller.state.notice)
+        assertEquals("已在桌面端打开授权页面，请完成授权。", controller.state.notice)
 
         controller.open("settings"); runCurrent()
         controller.saveSetting(obj("ns" to "llm-pi-ai", "revision" to 1L), NativeSettingField(listOf("providers"), "providers", "", obj(), JsonNull, false), obj())

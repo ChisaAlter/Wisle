@@ -91,7 +91,7 @@ test('archivedSessionRows keeps summary-less archived ids as 缺失会话', () =
     workspaces: { ...workspaces, archivedSessionIds: ['arch-1', 'ghost-1'] },
   });
   assert.deepEqual(rows.map((row) => row.sessionId), ['arch-1', 'ghost-1']);
-  assert.equal(rows[1].projections.values.title, '缺失会话');
+  assert.equal(rows[1].projections.values.title, '会话不存在');
   assert.equal(rows[1].archived, true);
   assert.equal(rows[1].blank, false);
 });

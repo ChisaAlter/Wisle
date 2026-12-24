@@ -10,12 +10,12 @@
 export function automationRows(response, field) {
   if (response?.error) throw new Error(response.error);
   if (!Array.isArray(response?.[field])) throw new Error(field === 'runs' || field === 'entries'
-    ? '返回的运行日志不完整' : '返回的任务列表不完整');
+    ? '运行日志不完整，请刷新后重试。' : '任务列表不完整，请刷新后重试。');
   const rows = response[field];
   if (field === 'schedules' || field === 'loops') {
     const ids = new Set();
     for (const row of rows) {
-      if (!row?.id || ids.has(row.id)) throw new Error('返回的任务列表不完整，请刷新');
+      if (!row?.id || ids.has(row.id)) throw new Error('任务列表不完整，请刷新。');
       ids.add(row.id);
     }
   }
@@ -30,7 +30,7 @@ export function automationRows(response, field) {
 export function automationReceipt(response, kind, expectedId) {
   if (response?.error) throw new Error(response.error);
   const id = kind === 'deleted' ? response?.scheduleId : response?.[kind]?.id;
-  if (!id || (expectedId && id !== expectedId)) throw new Error('未收到对应的任务记录，请刷新核对');
+  if (!id || (expectedId && id !== expectedId)) throw new Error('未找到该任务记录，请刷新核对。');
   return response[kind];
 }
 

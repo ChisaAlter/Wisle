@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.*
 import java.time.OffsetDateTime
 
+private const val INFO_DESKTOP_SETTINGS = "此处展示当前已连接电脑的设置项。修改后会直接同步保存到桌面端；为保护安全，敏感凭据只显示配置状态，不会在手机端明文读回。"
+
 private val HOST_NS_TITLES = mapOf(
     "agent-default-model" to "默认模型",
     "llm-pi-ai" to "模型提供商",
@@ -43,13 +45,13 @@ private val HOST_NS_TITLES = mapOf(
     "session-log-deepseek" to "会话日志",
     "dsh-deepseek-tools" to "内置工具",
     "pwsh-sandbox" to "PowerShell 沙箱",
-    "ui-conversation" to "对话与自定义指令",
+    "ui-conversation" to "会话与自定义指令",
     "visual-replies" to "图文卡片回复",
     "agent-preset-registry" to "智能体预设",
     "ui-settings" to "桌面界面设置",
     "dsh-whale" to "远程访问与中继",
-    "dsh-acp-agents" to "外部编码智能体（ACP）",
-    "dsh-bots" to "Bot 集成",
+    "dsh-acp-agents" to "外部编码智能体",
+    "dsh-bots" to "大肥鱼队友",
 )
 
 private fun desktopNamespaceTitle(nsRow: JsonObject): String {
@@ -67,7 +69,22 @@ internal fun NativeComputerSettings(controller: NativeDesktopController, availab
     val descriptor = state.detail
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (descriptor.string("ns").isBlank()) {
-            item { DesktopNote("修改将同步至当前电脑，隐藏凭据仅显示配置状态。") }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        "电脑设置与提供商",
+                        color = dsh().labelTertiary,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    WisleInfoTip("电脑设置与提供商", INFO_DESKTOP_SETTINGS)
+                }
+            }
             item { NativeField(query, { query = it }, "搜索设置与提供商") }
             item { DesktopButton("提供商 API 凭据", available) { controller.clearFeedback(); credentials = true } }
             val namespaces = state.data.objects("namespaces").filter {
@@ -84,7 +101,7 @@ internal fun NativeComputerSettings(controller: NativeDesktopController, availab
             if (fields.isEmpty()) item { DesktopNote("此配置没有可编辑字段。") }
             items(fields, key = { it.path.joinToString("/") }) { field ->
                 val secretInfo = descriptor.objects("secrets").firstOrNull { it["path"].arrayValue().map { p -> p.text() } == field.path }
-                val summary = if (field.secret) if (secretInfo?.get("set").flag()) "已配置；只能输入新值" else "未配置" else when (val value = field.value) { null, JsonNull -> "未设置"; is JsonPrimitive -> value.content; else -> if (value is JsonArray) "${value.size} 项" else "编辑配置项" }
+                val summary = if (field.secret) if (secretInfo?.get("set").flag()) "已配置；如需修改，请输入新值。" else "未配置" else when (val value = field.value) { null, JsonNull -> "未设置"; is JsonPrimitive -> value.content; else -> if (value is JsonArray) "${value.size} 项" else "编辑配置项" }
                 NativeChoiceRow(field.label, detail = summary.take(160), enabled = available && state.data["writable"].flag(), onClick = { controller.clearFeedback(); selectedField = field })
                 if (field.description.isNotBlank()) DesktopNote(field.description)
             }
@@ -115,7 +132,7 @@ private fun NativeSettingEditor(controller: NativeDesktopController, descriptor:
                     controller.clearFeedback()
                     submitted = true
                     controller.saveSetting(descriptor, field, value)
-                } catch (failure: Exception) { localError = failure.message ?: "输入无效" }
+                } catch (failure: Exception) { localError = failure.message ?: "输入格式无效，请检查后重试。" }
             }) { Text(if (state.busy && submitted) "正在保存…" else "保存") }
         }
     }, feedback = localError.ifBlank { if (submitted) state.error else "" }, feedbackHint = "保存后应用到当前电脑；版本冲突时请返回刷新后重新编辑。") {
@@ -137,7 +154,7 @@ private fun NativeCredentialEditor(controller: NativeDesktopController, availabl
     val state = controller.state
     val info = state.detail["credential"].objectValue()[ref].objectValue()
     LaunchedEffect(state.notice) { if (state.notice == "凭据已保存") value = "" }
-    NativeDialog("提供商 API 凭据", close, feedback = state.error, feedbackHint = "凭据仅保存在电脑的系统凭据存储中，不会读回或留在手机上。凭据名应与提供商配置中的引用一致。") {
+    NativeDialog("提供商 API 凭据", close, feedback = state.error, feedbackHint = "凭据仅存在电脑端，不会留在手机；名称须与提供商引用一致。") {
         NativeField(ref, { ref = it }, "凭据引用名称（例如 DEEPSEEK_API_KEY）", available)
         DesktopButton("查看配置状态", available && ref.isNotBlank()) { controller.describeCredential(ref.trim()) }
         if (info.isNotEmpty()) DesktopNote((if (info["configured"].flag()) "已配置" else "未配置") + " · " + info.string("source") + if (info["writable"].flag()) " · 可修改" else " · 只读")
@@ -326,7 +343,6 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
             enabled = available,
             close = controller::dismissDetail,
             feedback = state.error,
-            feedbackHint = "移除授权后将保留会话与独立 API 密钥。",
             busy = state.busy,
             confirm = controller::signOut,
         )
@@ -336,7 +352,7 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
 private fun localizedAccountPhase(phase: String): String = when (phase) {
     "initializing" -> "正在初始化"
     "waiting-browser" -> "请在浏览器中完成授权"
-    "exchanging" -> "正在交换授权凭据"
+    "exchanging" -> "正在完成授权"
     "committing" -> "正在保存登录状态"
     "completed" -> "已完成"
     "failed" -> "授权失败"

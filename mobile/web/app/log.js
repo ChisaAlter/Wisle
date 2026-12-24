@@ -187,7 +187,8 @@ function timelineErrorNode() {
   node.className = 'timeline-error';
   const text = document.createElement('p');
   text.className = 'log-error';
-  text.textContent = `加载会话失败：${state.timelineError}`;
+  console.warn('[mobile/web/app/log.js] timeline load failed', state.timelineError);
+  text.textContent = '加载会话失败，请重试。';
   const retry = document.createElement('button');
   retry.type = 'button';
   retry.className = 'ghost-btn';
@@ -202,7 +203,7 @@ function timelineErrorNode() {
         label: state.subagentRow.projections?.values?.title || '',
       }
       : null;
-    openSession(state.sessionId, subagent ? { subagent } : {}).catch((/** @type {any} */ error) => showBanner(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')));
+    openSession(state.sessionId, subagent ? { subagent } : {}).catch((/** @type {any} */ error) => showBanner(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应')));
   });
   node.append(text, retry);
   return node;
@@ -367,7 +368,8 @@ export async function loadOlderMessages() {
     if ((state.chisacode || state.cloud) !== paired || state.sessionId !== sessionId) return;
     state.timelineLoadingOlder = false;
     renderLog({ anchor: 'preserve' });
-    state.banner = `无法加载更早消息：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/log.js] older messages load failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    state.banner = '无法加载更早消息，请稍后重试。';
     operationError(state.banner, loadOlderMessages);
   }
 }

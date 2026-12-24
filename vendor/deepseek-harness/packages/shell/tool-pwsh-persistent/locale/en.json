@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-pwsh-persistent"
+    "title": "Persistent PowerShell",
+    "description": "Lets the agent run sequential commands in a persistent PowerShell session that keeps directory and environment state. When disabled, persistent PowerShell sessions are unavailable."
   }
 }

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "storage-json"
+    "title": "JSON file storage",
+    "description": "Saves plugin settings and runtime data to local JSON files. When disabled, plugins relying on JSON file storage cannot persist data."
   }
 }

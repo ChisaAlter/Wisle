@@ -418,8 +418,8 @@ describe('program sub-calls through the real chat machinery', () => {
     // Each run-control verb names its act and shows the package id; without the
     // owned titles all three would read "Tool call · cordis_run · dyn-2".
     expect(nest.querySelector('[data-tool="cordis_runtime_inspect"]')?.textContent).toContain('Query plugin runtime')
-    expect(nest.querySelector('[data-tool="cordis_run"]')?.textContent).toContain('Run dynamic plugindyn-2')
-    expect(nest.querySelector('[data-tool="cordis_undefine"]')?.textContent).toContain('Remove dynamic plugindyn-2')
+    expect(nest.querySelector('[data-tool="cordis_run"]')?.textContent).toContain('Run plugindyn-2')
+    expect(nest.querySelector('[data-tool="cordis_undefine"]')?.textContent).toContain('Remove plugindyn-2')
     // None of them is a code row: the program belongs to cordis_define, whose
     // own keyed card renders it (the next case covers the code row itself).
     expect(nest.querySelector('[data-variant="code"]')).toBeNull()

@@ -77,7 +77,7 @@ function assertNoPortableMarkers(versionDir) {
       }
     }
     if (exists) {
-      throw new Error(`托管 Magpie 目录存在便携模式标记 ${marker}，已拒绝运行以免隔离配置`);
+      throw new Error('检测到 Magpie 便携模式标记，已取消启动，请移除该标记后重试。');
     }
   }
 }

@@ -45,7 +45,7 @@ function assertConfirmedTarget(updateInfoAndProvider, expectedCheck) {
   const exactVersion = (value) => String(value || '').trim().replace(/^v/i, '');
   const expectedVersion = exactVersion(expectedCheck?.tag || expectedCheck?.latest || expectedCheck?.version);
   if (!expectedVersion || exactVersion(info?.version) !== expectedVersion) {
-    throw Object.assign(new Error('更新清单版本已变化，请重新检查更新。'), { code: 'release-changed' });
+    throw Object.assign(new Error('更新信息已变化，请重新检查更新。'), { code: 'release-changed' });
   }
   // Use the pinned library's own architecture selection, just like NsisUpdater.
   const { findFile } = require('electron-updater/out/providers/Provider');
@@ -59,7 +59,7 @@ function assertConfirmedTarget(updateInfoAndProvider, expectedCheck) {
   const sameAsset = actualUrl && expectedUrl && actualUrl.origin === expectedUrl.origin
     && decodeURIComponent(actualUrl.pathname) === decodeURIComponent(expectedUrl.pathname);
   if (basename !== expectedCheck.assetName || !sameAsset || fileInfo.packageInfo) {
-    throw Object.assign(new Error('更新清单安装包与确认的版本不一致，请重新检查更新。'), { code: 'asset-changed' });
+    throw Object.assign(new Error('安装包与已确认的版本不一致，请重新检查更新。'), { code: 'asset-changed' });
   }
 }
 
@@ -165,7 +165,7 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
     const arm = (ms) => {
       clearTimer(timer);
       timer = setTimer(() => {
-        const error = Object.assign(new Error(ms === 20_000 ? '连接或响应头等待超时' : '下载无数据超时'), { code: 'ETIMEDOUT' });
+        const error = Object.assign(new Error(ms === 20_000 ? '连接超时，请检查网络后重试。' : '下载超时，请检查网络后重试。'), { code: 'ETIMEDOUT' });
         requestFailures.set(executor, error);
         fail(entry, error);
       }, ms);
@@ -174,7 +174,7 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
       receivedBytes += chunk.length;
       if (expectedBytes !== undefined && receivedBytes > expectedBytes) {
         entry.response.unpipe?.();
-        const error = Object.assign(new Error('增量下载响应超过请求的字节范围'), { code: 'ERR_UPDATER_INVALID_RANGE' });
+        const error = Object.assign(new Error('增量下载数据异常，请选择完整下载。'), { code: 'ERR_UPDATER_INVALID_RANGE' });
         requestFailures.set(executor, error);
         fail(entry, error);
         return;
@@ -205,7 +205,7 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
           || Number(contentRange[1]) !== Number(range[1]) || Number(contentRange[2]) !== Number(range[2])
           || Number(contentRange[3]) <= Number(range[2]) || !Number.isSafeInteger(expectedBytes) || expectedBytes <= 0
           || (declaredLength !== undefined && (!/^\d+$/.test(declaredLength) || Number(declaredLength) !== expectedBytes))) {
-          const error = Object.assign(new Error('增量下载响应与请求的字节范围不一致'), { code: 'ERR_UPDATER_INVALID_RANGE' });
+          const error = Object.assign(new Error('增量下载数据不一致，请选择完整下载。'), { code: 'ERR_UPDATER_INVALID_RANGE' });
           requestFailures.set(executor, error);
           fail(entry, error);
           return;
@@ -273,7 +273,7 @@ async function cachedInstallerPath(autoUpdater) {
 function installerStat(file) {
   try {
     const stat = fs.statSync(file);
-    if (!stat.isFile()) throw new Error('安装包缓存不是文件');
+    if (!stat.isFile()) throw new Error('本地安装包缓存无效，请重新检查更新。');
     return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
@@ -348,13 +348,13 @@ async function verifyExistingCachedBase({ stat, installer, sizeMatches, helpers,
 async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled }) {
   const resolveRelease = deps.resolveCurrentRelease || helpers.resolveCurrentRelease;
   if (typeof resolveRelease !== 'function') {
-    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基础版本，请选择完整下载。` };
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 没有可用于增量更新的基础安装包，请选择完整下载。` };
   }
   const release = await resolveRelease(info.route || 'github', `v${version}`, { installedVersion: version, signal });
   checkCancelled();
   if (!release?.assetName || !release.checksumUrl || !release.blockmapUrl
     || String(release.tag || '').replace(/^v/i, '') !== version) {
-    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基础版本，请选择完整下载。` };
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 没有可用于增量更新的基础安装包，请选择完整下载。` };
   }
   const expected = await helpers.readAssetChecksum(release.assetName, release.checksumUrl, { signal });
   checkCancelled();
@@ -387,7 +387,7 @@ async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, instal
   const failure = {
     ok: false,
     reason: mismatch ? 'base-installer-mismatch' : 'missing-cached-installer',
-    message: mismatch ? `本地安装包缓存与当前版本 v${version} 的正式安装包不一致，请选择完整下载。`
+    message: mismatch ? `本地缓存与当前版本 v${version} 不一致，请选择完整下载。`
       : '未找到当前版本的安装包缓存，请选择完整下载。',
   };
   checkedBases.set(key, { stat, sources, pendingInfo, result: failure });
@@ -402,7 +402,7 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
   checkCancelled();
   const installer = await cachedInstallerPath(autoUpdater);
   const version = String(autoUpdater.app?.version || '').trim().replace(/^v/i, '');
-  if (!version) throw new Error('无法读取当前运行版本');
+  if (!version) throw new Error('无法读取当前版本，请重启 Wisle 后重试。');
   const key = `${info.route || 'github'}:${version}:${installer}`;
   const stat = installerStat(installer);
   const checked = checkedBases.get(key);
@@ -420,7 +420,7 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
 
 async function differentialAvailability(info, deps = {}) {
   if (!readPackagedFlag(deps)) {
-    return { ok: false, reason: 'not-packaged', message: '源码运行暂不支持增量更新，请选择完整下载。' };
+    return { ok: false, reason: 'not-packaged', message: '当前运行方式不支持增量更新，请选择完整下载。' };
   }
   if ((deps.platform || process.platform) !== 'win32') {
     return { ok: false, reason: 'not-windows', message: '当前平台仅支持完整下载。' };
@@ -437,7 +437,7 @@ async function differentialAvailability(info, deps = {}) {
   } catch (error) {
     if (deps.signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
     return { ok: false, reason: error.code || 'updater-config-unavailable',
-      message: `无法准备增量更新缓存：${error.message || String(error)}。请选择完整下载。` };
+      message: '无法准备增量更新缓存，请选择完整下载。', detail: error.message || String(error) };
   }
 }
 
@@ -483,7 +483,7 @@ function makeLogger(tracker, sink) {
  * @param {object} [deps] - test seams: `autoUpdater`, `isPackaged`,
  *   `prepareDifferentialBase`, `CancellationToken`, `logger`, `setTimeout`/`clearTimeout`,
  *   `requestSetTimeout`/`requestClearTimeout` (per-request watchdog clock).
- * @returns {Promise<{ok:true, installer:string, differential:boolean, version:string}|{ok:false, reason:string}>}
+ * @returns {Promise<{ok:true, installer:string, differential:boolean, version:string}|{ok:false, reason:string, message?:string, detail?:string}>}
  *   `ok:false` stops this action; only another explicit full choice may retry.
  */
 async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {}, onProgress, deps = {}) {
@@ -545,9 +545,10 @@ async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {
     return result;
   };
   const timeoutOutcome = () => ({
-    ok: false,
+    ok: /** @type {const} */ (false),
     reason: 'timeout',
-    message: `下载超时（${Math.round((Number(timeoutMs) || DEFAULT_DOWNLOAD_TIMEOUT_MS) / 60_000)} 分钟）`,
+    message: '下载超时，请检查网络后重试。',
+    detail: `${Math.round((Number(timeoutMs) || DEFAULT_DOWNLOAD_TIMEOUT_MS) / 60_000)} min`,
   });
 
   try {
@@ -614,7 +615,7 @@ async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {
       return timeoutOutcome();
     }
     if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    return { ok: false, reason: error?.code || 'updater-error', message: `${error?.message || String(error)} 增量下载已停止，可重新选择完整下载。` };
+    return { ok: false, reason: error?.code || 'updater-error', message: '增量下载已停止，请选择完整下载。', detail: error?.message || String(error) };
   } finally {
     // Destroyed Range requests must finish library cleanup before an explicit
     // retry can reuse its pending directory. Late metadata stays on this

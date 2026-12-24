@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek cloud synthesis",
-    "description": "Synthesize speech with the DeepSeek cloud service through a DeepSeek account sign-in or a DeepSeek API key."
+    "title": "DeepSeek speech synthesis",
+    "description": "Synthesizes text to speech using DeepSeek’s cloud service for Read aloud (requires a DeepSeek account or API key). When disabled, DeepSeek cloud synthesis is unavailable."
   }
 }

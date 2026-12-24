@@ -131,7 +131,7 @@ test('foldEvents renders ChisaCode projected timeline entries', () => {
   assert.deepEqual(rows.map(row => [row.role, row.text, row.card || '']), [
     ['user', '检查远程', ''],
     ['assistant', '正在检查', ''],
-    ['tool', 'read', '完成'],
+    ['tool', 'read', '已完成'],
     ['error', '连接中断', ''],
   ]);
 });
@@ -172,7 +172,7 @@ test('foldEvents keeps todo, compaction, turn_changes, and unknown items visible
   assert.deepEqual(rows[2].files, [{ path: 'a.js', additions: 3, deletions: 1 }]);
   assert.deepEqual([rows[3].role, rows[3].text], ['reasoning', '思考中']);
   assert.match(rows[4].text, /图表/);
-  assert.deepEqual([rows[5].role, rows[5].text], ['meta', '暂不支持的消息类型：brand_new_kind']);
+  assert.deepEqual([rows[5].role, rows[5].text], ['meta', '暂不支持此消息。']);
 });
 
 test('toolDetailView summarizes each detail shape and keeps unknowns visible', () => {

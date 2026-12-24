@@ -564,7 +564,7 @@ private fun NativeMarkdownParts(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
                             Text(
-                                if (part.title != null) "交互卡片「${part.title}」需要在电脑端查看" else "交互卡片需要在电脑端查看",
+                                if (part.title != null) "交互卡片「${part.title}」需要在桌面端查看" else "交互卡片需要在桌面端查看",
                                 color = colors.labelTertiary,
                                 fontSize = (13 * scale).sp,
                                 lineHeight = (20 * scale).sp,

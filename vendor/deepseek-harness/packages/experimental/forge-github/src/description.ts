@@ -61,9 +61,9 @@ export async function readDescription(
     '-f', `name=${name}`, '-F', `number=${ref.number}`], signal)
   if (!output.ok) return output.failure
   const parsed = descriptionSchema.safeParse(output.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the description read' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const pull = parsed.data.data.repository?.pullRequest
-  if (pull == null) return { code: 'not-found', message: `pull request ${ref.number} was not found` }
+  if (pull == null) return { code: 'not-found', message: `未找到拉取请求 ${ref.number}` }
   const { images, expiresAt } = signedImages(pull.body, pull.bodyHTML)
   return {
     body: pull.body,

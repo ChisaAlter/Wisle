@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "api-job-controller"
+    "title": "Background task sync",
+    "description": "Streams background task status and output to the interface in real time. When disabled, live task progress and output won’t appear in the UI."
   }
 }

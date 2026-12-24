@@ -712,7 +712,7 @@ internal fun NativeOfflinePeerBannerCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "已保留当前对话与草稿附件，源设备恢复在线后将自动同步。",
+                    text = "已保留当前会话与草稿附件，源设备恢复在线后将自动同步。",
                     color = colors.labelTertiary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,

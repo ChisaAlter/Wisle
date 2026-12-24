@@ -22,6 +22,7 @@ import checkpoint from './checkpoint.timeline.json' with { type: 'json' }
 import { treeId } from '../src/records.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
+  InfoTip: ({ subject }: { subject?: string }) => <button type="button" aria-label={subject === undefined ? 'About' : `About ${subject}`} />,
   MarkdownText: ({ text }: { text: string }) => <div>{text}</div>,
   Button: forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>((props, ref) => (
     <button {...props} ref={ref} />
@@ -216,7 +217,7 @@ function Fixture({
   } as ComponentProps<typeof Panel>
   return <Panel {...props} />
 }
-describe('the Task Tree and Timeline tabs', () => {
+describe('the Task tree and Timeline tabs', () => {
   it('shows an unavailable transcript target before offering the active tree', () => {
     const { rerender } = render(<Fixture initial={{ tree: treeId.parse('removed-tree') }} />)
     expect(screen.getByRole('status').textContent).toBe(en.treeUnavailable)
@@ -638,7 +639,7 @@ describe('the Task Tree and Timeline tabs', () => {
     expect(titles).toEqual([
       `Level 1 · 1m: ${shown(report.start)} – ${shown(report.end)}`,
       'Review release · Verify behavior',
-      'Task Tree: Review release',
+      'Task tree: Review release',
     ])
     expect(screen.getByText(en.controlWaiting)).toBeTruthy()
     expect(screen.getByText('The saved result is verified.')).toBeTruthy()
@@ -729,7 +730,7 @@ describe('the Task Tree and Timeline tabs', () => {
     const { container } = render(<Fixture value={{ ...view, annotations, reports: [archived] }} initial={{ historyOpen: true }} />)
     const labels = [...container.querySelectorAll('.timeline-annotation-target')].map(node => node.textContent)
     expect(labels.slice(2)).toEqual([
-      en.detailUnavailable, ` · ${en.detailUnavailable}`, `Task Tree: ${en.detailUnavailable}`,
+      en.detailUnavailable, ` · ${en.detailUnavailable}`, `Task tree: ${en.detailUnavailable}`,
     ])
     expect(labels[1]).toContain('Level 1 · 2m: ')
     expect(screen.getByText(en.controlDeliveryUnknown)).toBeTruthy()
@@ -1310,7 +1311,7 @@ describe('the Task Tree and Timeline tabs', () => {
     expect(screen.getByRole('heading', { name: 'Read code' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: /Reports/ }))
     fireEvent.scroll(screen.getByLabelText('History'), { target: { scrollTop: 3600 } })
-    fireEvent.click(screen.getByRole('tab', { name: 'Task Tree' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Task tree' }))
     expect(screen.getByRole('heading', { name: 'Read code' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     fireEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -1318,7 +1319,7 @@ describe('the Task Tree and Timeline tabs', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Reports/ }))
     expect(screen.getByLabelText('History').scrollTop).toBeCloseTo(3600, 6)
     expect(screen.getByRole('button', { name: 'Back to now' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Task Tree' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Task tree' }))
     expect(screen.getByRole('button', { name: 'Review' }).getAttribute('aria-expanded')).toBe('false')
     expect(openTab).not.toHaveBeenCalled()
   })
@@ -1414,7 +1415,7 @@ describe('the Task Tree and Timeline tabs', () => {
   })
   it('moves focus and selection with standard tab keyboard controls', () => {
     render(<Fixture />)
-    const tasks = screen.getByRole('tab', { name: 'Task Tree' })
+    const tasks = screen.getByRole('tab', { name: 'Task tree' })
     fireEvent.keyDown(tasks, { key: 'ArrowRight' })
     const timeline = screen.getByRole('tab', { name: 'Reports' })
     expect(timeline.getAttribute('aria-selected')).toBe('true')

@@ -200,7 +200,7 @@ describe('BranchMenu', () => {
     await screen.findByRole('menuitem', { name: 'feature/qa' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search branches…' }), { target: { value: 'qa-2' } })
     expect(screen.queryByRole('menuitem', { name: 'feature/qa' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: /New branch/ }).textContent).toContain('qa-2')
+    expect(screen.getByRole('menuitem', { name: /Create and switch to/ }).textContent).toContain('qa-2')
   })
 
   it('switches on row click and notifies the parent', async () => {
@@ -231,7 +231,7 @@ describe('BranchMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     await screen.findByRole('menuitem', { name: 'feature/qa' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search branches…' }), { target: { value: 'qa-2' } })
-    fireEvent.click(screen.getByRole('menuitem', { name: /New branch/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Create and switch to/ }))
     expect(await screen.findByRole('dialog', { name: 'New branch' })).toBeTruthy()
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Branch name' }).value).toBe('qa-2')
     fireEvent.click(screen.getByRole('button', { name: 'Create and switch' }))
@@ -245,9 +245,9 @@ describe('BranchMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'feature/qa' }))
     await waitFor(() => {
-      expect(b.onError).toHaveBeenCalledWith('checkout failed', 'Failed to switch branch.')
+      expect(b.onError).toHaveBeenCalledWith('checkout failed', "Couldn’t switch branches.")
     })
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
     expect(b.gitSwitchBranch).toHaveBeenCalled()
   })
 
@@ -257,7 +257,7 @@ describe('BranchMenu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     await waitFor(() => {
-      expect(b.onError).toHaveBeenCalledExactlyOnceWith('Git status is unavailable.', 'Failed to load branches.')
+      expect(b.onError).toHaveBeenCalledExactlyOnceWith('Git status is unavailable.', "Couldn’t load branches. Try again.")
     })
     expect(screen.queryByText('No matching branches')).toBeNull()
     expect(screen.getByRole('menuitem', { name: 'New branch…' })).toBeTruthy()
@@ -271,7 +271,7 @@ describe('BranchMenu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     await waitFor(() => {
-      expect(b.onError).toHaveBeenCalledExactlyOnceWith('ipc dropped', 'Failed to load branches.')
+      expect(b.onError).toHaveBeenCalledExactlyOnceWith('ipc dropped', "Couldn’t load branches. Try again.")
     })
     expect(screen.queryByText('No matching branches')).toBeNull()
     expect(b.gitBranchList).toHaveBeenCalledExactlyOnceWith('C:/proj')
@@ -285,7 +285,7 @@ describe('BranchMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'feature/qa' }))
     await waitFor(() => {
-      expect(b.onError).toHaveBeenCalledWith('checkout process died', 'Failed to switch branch.')
+      expect(b.onError).toHaveBeenCalledWith('checkout process died', "Couldn’t switch branches.")
     })
     await waitFor(() => { expect(b.onChanged).toHaveBeenCalled() })
   })

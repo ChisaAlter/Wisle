@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "repeat-tool-reminder"
+    "title": "Repeated tool call reminder",
+    "description": "Prompts the agent to change approach when it repeats the same failing or stalled tool calls, preventing loops. When disabled, repeated calls aren’t caught automatically."
   }
 }

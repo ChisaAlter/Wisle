@@ -95,6 +95,18 @@
   min-width: 0;
 }
 
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.info {
+  position: relative;
+  z-index: 1;
+}
+
 .title {
   font-size: 14px;
   font-weight: 500;
@@ -129,15 +141,6 @@
   outline-offset: 2px;
 }
 
-.description {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
 
 .end {
   position: relative;
@@ -180,12 +183,6 @@
   line-height: 28px;
 }
 
-.pageDescription {
-  margin: 0;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-secondary);
-}
 
 .preview {
   display: block;

@@ -1,6 +1,6 @@
 {
   "name": "dsh-task-control",
-  "description": "Desktop-owned Harness plugin: task admission lock, work inspection, and loopback control route for quit/update protection.",
+  "description": "Task exit protection",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",

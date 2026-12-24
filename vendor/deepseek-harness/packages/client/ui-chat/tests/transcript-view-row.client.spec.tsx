@@ -72,22 +72,22 @@ describe('TranscriptViewRow', () => {
   it('explains the preference and shows Standard by default', () => {
     mount()
     expect(screen.getByText('Work details')).toBeDefined()
-    expect(screen.getByText('Tool-call detail level')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'About Work details' }))
+    expect(screen.getByRole('tooltip').textContent).toContain('Compact:')
+    fireEvent.pointerDown(document.body)
     const trigger = screen.getByRole('button', { name: 'Work details' })
     expect(selectedText(trigger)).toBe('Standard')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
   })
 
   it.each([
-    [en, 'Work details', 'Collapse work details',
-      'When to auto-collapse work details', 'On completion', 'On next message'],
-    [zh, '工作步骤展示', '工作步骤收起时机', '自动收起工作步骤的时机', '回答结束后', '下次发送时'],
-  ] as const)('selects either collapse timing independently with localized labels (%s)', (dictionary, detailTitle, title, description, completion, nextInput) => {
+    [en, 'Work details', 'Collapse work details', 'On completion', 'On next message'],
+    [zh, '工作步骤展示', '工作步骤收起时机', '回答结束后', '下次发送时'],
+  ] as const)('selects either collapse timing independently with localized labels (%s)', (dictionary, detailTitle, title, completion, nextInput) => {
     const b = mount('standard', dictionary)
     const titleElement = screen.getByText(title)
     expect(screen.getByText(detailTitle).compareDocumentPosition(titleElement) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(screen.getByText(description)).toBeDefined()
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(screen.getAllByRole('button')).toHaveLength(4)
     const trigger = screen.getByRole('button', { name: title })
     expect(selectedText(trigger)).toBe(completion)
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -108,13 +108,12 @@ describe('TranscriptViewRow', () => {
   })
 
   it.each([
-    [en, 'Replies after collapse', 'Replies kept visible after collapse', 'All replies', 'Final answer only'],
-    [zh, '收起后保留回复', '收起工作步骤后保留的回复范围', '全部回复', '仅最终回答'],
-  ] as const)('selects which replies stay visible below collapse timing (%s)', (dictionary, title, description, all, final) => {
+    [en, 'Replies after collapse', 'All replies', 'Final answer only'],
+    [zh, '收起后保留回复', '全部回复', '仅最终回答'],
+  ] as const)('selects which replies stay visible below collapse timing (%s)', (dictionary, title, all, final) => {
     const b = mount('standard', dictionary)
     const timingTitle = dictionary === en ? 'Collapse work details' : '工作步骤收起时机'
     expect(screen.getByText(timingTitle).compareDocumentPosition(screen.getByText(title)) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(screen.getByText(description)).toBeDefined()
     const trigger = screen.getByRole('button', { name: title })
     expect(selectedText(trigger)).toBe(all)
     fireEvent.click(trigger)
@@ -133,7 +132,7 @@ describe('TranscriptViewRow', () => {
   it('omits the folded-reply choice while Verbose never folds a Turn', () => {
     const b = mount('verbose')
     expect(screen.queryByText('Replies after collapse')).toBeNull()
-    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.getAllByRole('button')).toHaveLength(3)
     const trigger = screen.getByRole('button', { name: 'Work details' })
     expect(selectedText(trigger)).toBe('Verbose')
     fireEvent.click(trigger)
@@ -201,7 +200,7 @@ describe('TranscriptViewRow', () => {
   it('shows all four work-detail values in Chinese', () => {
     const b = mount('compact', zh)
     expect(screen.getByText('工作步骤展示')).toBeDefined()
-    expect(screen.getByText('工具调用细节展示程度')).toBeDefined()
+    expect(screen.getByRole('button', { name: '关于「工作步骤展示」的说明' })).toBeDefined()
     const trigger = screen.getByRole('button', { name: '工作步骤展示' })
     expect(selectedText(trigger)).toBe('简洁')
     fireEvent.click(trigger)
@@ -262,9 +261,9 @@ describe('LinkOpeningRow', () => {
   })
 
   it.each([
-    [en, 'Open links in', 'Where web links open', 'Sidebar', 'Default browser'],
-    [zh, '链接打开方式', '对话中网页链接的打开位置', '侧边栏', '默认浏览器'],
-  ] as const)('selects either destination using localized labels (%s)', (dictionary, title, description, sidebar, newTab) => {
+    [en, 'Open links in', 'Right sidebar', 'Default browser'],
+    [zh, '链接打开方式', '右侧栏', '默认浏览器'],
+  ] as const)('selects either destination using localized labels (%s)', (dictionary, title, sidebar, newTab) => {
     const b = mount('compact', dictionary)
     const source = createSnapshotStore<LinkOpening>('sidebar')
     const setLinkOpening = vi.fn((destination: LinkOpening) => { source.set(destination) })
@@ -275,7 +274,6 @@ describe('LinkOpeningRow', () => {
       setLinkOpening={setLinkOpening}
     />)
     expect(screen.getByText(title)).toBeDefined()
-    expect(screen.getByText(description)).toBeDefined()
     const trigger = screen.getByRole('button', { name: title })
     expect(selectedText(trigger)).toBe(sidebar)
     fireEvent.click(trigger)

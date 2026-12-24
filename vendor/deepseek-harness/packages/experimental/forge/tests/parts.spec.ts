@@ -272,7 +272,7 @@ describe('forge fetches in parts', () => {
 
     expect(numbers(reader.fetches)).toEqual([[1, 2]])
     expect(watched.map(watch => watch.updates.map(update => 'failure' in update && update.failure.message)))
-      .toEqual(Array.from({ length: 3 }, () => ['no provider is registered for "fake"']))
+      .toEqual(Array.from({ length: 3 }, () => ['未启用 fake 集成，请在插件设置中开启。']))
   })
 
   it.each([

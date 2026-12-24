@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-turn-outline"
+    "title": "Session turn outline",
+    "description": "Builds a turn-by-turn outline for long sessions so you can jump directly to earlier replies. When disabled, outline navigation is unavailable."
   }
 }

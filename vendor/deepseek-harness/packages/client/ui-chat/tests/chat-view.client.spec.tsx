@@ -256,7 +256,7 @@ const retry = (seq: number): ModelRetryNode => ({
 })
 const turnError = (seq: number, code?: string): TurnErrorNode => ({
   kind: 'turn-error', seq, time: seq * 1_000, turn: 1, step: 0,
-  message: seq === 2 ? 'API key is invalid' : 'plugin exploded',
+  message: seq === 2 ? "Invalid API key. Check or update it in Settings → Models." : 'plugin exploded',
   ...(code === undefined ? {} : { code }),
 })
 const turnMaxTokens = (seq: number): TurnMaxTokensNode => ({
@@ -2064,7 +2064,7 @@ describe('ChatView', () => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 800, writable: true })
     Object.defineProperty(scroller, 'clientHeight', { value: 200, writable: true })
     readerScroll(scroller, 50)
-    fireEvent.click(view.getByText('加载更早'))
+    fireEvent.click(view.getByText("加载更早消息"))
     await historyFrame()
     // The reader moves after the request starts; this, not the click-time
     // row, is the intent the arriving page must preserve.
@@ -2122,7 +2122,7 @@ describe('ChatView', () => {
         clientHeight: { get: () => paged ? 200 : 100 },
         scrollHeight: { get: () => paged ? 200 : 100 },
       })
-      fireEvent.click(view.getByText('加载更早'))
+      fireEvent.click(view.getByText("加载更早消息"))
       expect(pinned.closest('[hidden]')).toBeNull()
       expect(pinned.hasAttribute('data-chat-paging-anchor')).toBe(true)
       expect(controlSeat.hasAttribute('data-chat-paging-anchor')).toBe(false)
@@ -2203,7 +2203,7 @@ describe('ChatView', () => {
     const top = first.getBoundingClientRect().top
     if (hasSteering) expect(visibleRows().indexOf(first)).toBeLessThan(visibleRows().indexOf(control))
     expect(control.hasAttribute('data-chat-paging-anchor')).toBe(false)
-    fireEvent.click(view.getByText('加载更早'))
+    fireEvent.click(view.getByText("加载更早消息"))
 
     await historyFrame()
     act(() => { h.prepareOlder(() => {
@@ -2295,7 +2295,7 @@ describe('ChatView', () => {
     })
     try {
       rowRectCalls = 0
-      fireEvent.click(view.getByText('加载更早'))
+      fireEvent.click(view.getByText("加载更早消息"))
       expect(hitTest).not.toHaveBeenCalled()
       expect(rowRectCalls).toBe(0)
       await historyFrame()
@@ -3082,11 +3082,11 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
-      '本轮运行失败API 密钥无效AUTH',
+      '本轮运行失败API 密钥无效，请到「设置 → 模型」检查或更换。AUTH',
       '本轮运行失败plugin exploded',
-      '本轮运行失败当前请求的额度已用尽QUOTA',
-      '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
-      '任务已停止Wisle 后台服务在本轮完成前意外退出（例如被强制结束、崩溃或关闭超时），重启后本轮已中止。未完成的工具调用结果未知。',
+      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。QUOTA',
+      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。ACCOUNT_QUOTA',
+      '任务已停止Wisle 服务意外退出导致本轮中断。未完成的工具操作结果未知，请核对后再重试。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps
     // neither a recharge affordance nor a toast of its own.
@@ -3100,7 +3100,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
-      '已达到输出 token 上限回答被截断，已有输出保留在对话中。发送“继续”可让模型接着输出。',
+      zh['message.maxTokens'] + zh['message.maxTokens.hint'],
     ])
     expect(view.queryByText('本轮运行失败')).toBeNull()
   })
@@ -3337,7 +3337,7 @@ describe('ChatView', () => {
   it.each([
     { reason: { kind: 'aborted', reason: { kind: 'user' } }, label: '已停止' },
     { reason: { kind: 'blocked' }, label: '已拦截' },
-    { reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'failed' } }, label: '处理失败' },
+    { reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'failed' } }, label: "本轮处理失败" },
   ] as const)('preserves the Project turn $reason.kind label', ({ reason, label }) => {
     const h = makeHarness({
       nodes: [user(1, 'question'), toolResult(3, 'a'), assistant(5, 'progress reply', 1, 2)],
@@ -4090,15 +4090,15 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     // The usage pill carries the compact total; cache hit stays dialog-only.
-    const trigger = view.getByRole('button', { name: /用量 10\.1K tok/ })
-    expect(trigger.textContent).toBe('用量 10.1K tok')
+    const trigger = view.getByRole('button', { name: /用量 10\.1K Token/ })
+    expect(trigger.textContent).toBe('用量 10.1K Token')
     expect(view.queryByRole('dialog')).toBeNull()
     fireEvent.click(trigger)
     const dialog = view.getByRole('dialog')
     expect(dialog.getAttribute('aria-label')).toBe('本轮用量')
-    expect(dialog.firstChild?.textContent).toBe('本轮用量10,100 tok')
+    expect(dialog.firstChild?.textContent).toBe('本轮用量10,100 Token')
     expect(dialog.textContent).toContain('缓存命中49.4%')
-    expect(dialog.textContent).toContain('未缓存输入5,060 tok')
+    expect(dialog.textContent).toContain('未缓存输入5,060 Token')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(view.queryByRole('dialog')).toBeNull()
     const footer = view.container.querySelector<HTMLElement>('[data-turn-tail="1"]')!
@@ -4292,13 +4292,13 @@ describe('ChatView', () => {
     h.setOutline([{ turn: 1, seq: 1, prompt: 'inherited question', response: 'inherited answer' }])
     h.setInheritedHistoryFolded(true)
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByRole('button', { name: '加载更早' })).toBeNull()
+    expect(view.queryByRole('button', { name: "加载更早消息" })).toBeNull()
     const rail = within(await view.findByRole('navigation', { name: '轮次导航' }))
     rail.getByRole('button', { name: '跳转到第 3 轮' })
     expect(rail.queryByRole('button', { name: '加载并跳转到第 1 轮' })).toBeNull()
 
     act(() => { h.setInheritedHistoryFolded(false) })
-    view.getByRole('button', { name: '加载更早' })
+    view.getByRole('button', { name: "加载更早消息" })
     await waitFor(() => { rail.getByRole('button', { name: '加载并跳转到第 1 轮' }) })
     expect(h.loadOlder).not.toHaveBeenCalled()
   })
@@ -4886,7 +4886,7 @@ describe('ChatView', () => {
       () => ({ top: anchoredTop, bottom: anchoredTop + 40 } as DOMRect),
     )
     readerScroll(scroller, 80)
-    fireEvent.click(view.getByText('加载更早'))
+    fireEvent.click(view.getByText("加载更早消息"))
     await historyFrame()
     act(() => { h.prepareOlder(() => {
       Object.defineProperty(scroller, 'scrollHeight', { value: 1600, writable: true })
@@ -4926,7 +4926,7 @@ describe('ChatView', () => {
       layout(host)
       expect(host.scrollTop).toBe(0)
       expect(h.chatScroll.read()).toBeNull()
-      fireEvent.click(view.getByRole('button', { name: '加载更早' }))
+      fireEvent.click(view.getByRole('button', { name: "加载更早消息" }))
       await historyFrame()
       act(() => { h.prepareOlder(() => {
         paged = true
@@ -4983,7 +4983,7 @@ describe('ChatView', () => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 800, writable: true })
     Object.defineProperty(scroller, 'clientHeight', { value: 200, writable: true })
     readerScroll(scroller, 50)
-    fireEvent.click(view.getByText('加载更早'))
+    fireEvent.click(view.getByText("加载更早消息"))
     await historyFrame()
     fireEvent.click(view.getByLabelText('回到底部'))
     act(() => { h.prepareOlder(() => {
@@ -5690,12 +5690,12 @@ describe('ChatView', () => {
   it('paging shows loading feedback and blocks duplicate loads while busy', async () => {
     const h = makeHarness({ nodes: [user(5, 'later')] }, { hasMore: true })
     const view = render(<h.ChatView {...h.props} />)
-    const button = view.getByRole('button', { name: '加载更早' }) as HTMLButtonElement
+    const button = view.getByRole('button', { name: "加载更早消息" }) as HTMLButtonElement
     fireEvent.click(button)
     await historyFrame()
     expect(h.loadOlder).toHaveBeenCalledTimes(1)
     act(() => { h.setSession({ loadingOlder: true }) })
-    expect(view.getByRole('button', { name: '正在加载' })).toBe(button)
+    expect(view.getByRole('button', { name: "正在加载更早消息" })).toBe(button)
     expect(button.getAttribute('aria-busy')).toBe('true')
     expect(button.disabled).toBe(true)
     expect(button.querySelector('[data-state="ongoing"]')).not.toBeNull()
@@ -5713,12 +5713,12 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     const notice = await view.findByRole('alert')
-    expect(notice.textContent).toContain('历史加载失败：boom')
+    expect(notice.textContent).toContain('无法加载历史消息，请重试。')
     expect(view.container.contains(notice)).toBe(false)
     view.rerender(<h.ChatView {...h.props} />)
     expect(view.getByRole('alert')).toBe(notice)
     act(() => { h.setSession({ openError: { code: 'gateway/internal', message: 'again' } as never }) })
-    expect((await view.findByRole('alert')).textContent).toContain('历史加载失败：again')
+    expect((await view.findByRole('alert')).textContent).toContain('无法加载历史消息，请重试。')
     view.unmount()
     const loading = makeHarness({}, { openState: 'loading' })
     const lv = render(<loading.ChatView {...loading.props} />)
@@ -5773,7 +5773,7 @@ describe('ChatView', () => {
     })
     const h = makeHarness({ nodes: [running] })
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.getByText('正在压缩…')).toBeTruthy()
+    expect(view.getByText("正在压缩上下文…")).toBeTruthy()
     expect(view.container.querySelector('[data-state="running"]')).not.toBeNull()
 
     act(() => {
@@ -5789,9 +5789,9 @@ describe('ChatView', () => {
       })
     })
 
-    expect(view.queryByText('正在压缩…')).toBeNull()
+    expect(view.queryByText("正在压缩上下文…")).toBeNull()
     expect(view.queryByText('上下文已压缩')).toBeNull()
-    expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()
+    expect(view.getByText('已压缩 16 条（约 11309 Token）')).toBeTruthy()
     const row = view.getByRole('button', { name: /压缩上下文.*查看压缩摘要/ })
     expect(row.getAttribute('aria-expanded')).toBeNull()
     expect(row.getAttribute('data-compaction-seq')).toBe('8')

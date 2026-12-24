@@ -50,16 +50,16 @@ internal fun NativeTaskError(controller: NativeDesktopController, available: Boo
     if (pending != null) {
         AlertDialog(
             onDismissRequest = controller::clearFeedback,
-            title = { Text("登记工作区并新建终端？") },
+            title = { Text("授权工作区并新建终端？") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${feedback}登记后，配对设备可以在此目录启动终端并执行命令。")
+                    Text("${feedback}授权后，配对设备可在此文件夹启动终端执行命令。")
                     SelectionContainer { Text(pending.directory, fontFamily = FontFamily.Monospace) }
                 }
             },
             confirmButton = {
                 Button(onClick = { controller.confirmTerminalRegistration(pending) }, enabled = available) {
-                    Text("登记并新建")
+                    Text("允许并新建")
                 }
             },
             dismissButton = { TextButton(onClick = controller::clearFeedback) { Text("取消") } },
@@ -244,7 +244,7 @@ internal fun NativeTerminalPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "确认关闭当前终端并终止进程？",
+                    "关闭当前终端并停止进程？",
                     Modifier.weight(1f),
                     fontSize = 12.sp,
                     color = colors.labelPrimary,
@@ -258,7 +258,7 @@ internal fun NativeTerminalPanel(
                     },
                     enabled = available,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBA1A1A), contentColor = Color.White),
-                ) { Text("确认关闭", fontSize = 12.sp) }
+                ) { Text("关闭", fontSize = 12.sp) }
             }
             HorizontalDivider(color = colors.borderHair)
         }
@@ -288,7 +288,7 @@ internal fun NativeTerminalPanel(
                         !state.loaded && activeId.isBlank() -> "未能读取工作区终端，请刷新。"
                         state.error.isNotBlank() && outputText.isBlank() -> ""
                         !controller.activeTerminalReady && activeId.isNotBlank() && outputText.isBlank() -> "等待终端连接，请稍候或刷新。"
-                        activeId.isBlank() && terminals.isEmpty() -> "当前工作区暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。"
+                        activeId.isBlank() && terminals.isEmpty() -> "暂无运行中的终端。\n点击上方「+ 新建」启动终端。"
                         outputText.isBlank() -> "终端已连接，等待输出…"
                         else -> outputText
                     },
@@ -483,7 +483,7 @@ internal fun NativeAutomationPanel(
         }
 
         if (!state.loaded) {
-            if (state.busy) item(key = "loading") { DesktopNote("正在读取定时任务与自主循环…") }
+            if (state.busy) item(key = "loading") { DesktopNote("正在读取自动化任务…") }
             return@LazyColumn
         }
 
@@ -522,7 +522,7 @@ internal fun NativeAutomationPanel(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            if (confirmKind == "delete-schedule") "确认删除定时任务「$confirmLabel」？" else "确认立即停止自主循环「$confirmLabel」？",
+                            if (confirmKind == "delete-schedule") "删除定时任务「$confirmLabel」？" else "立即停止自主循环「$confirmLabel」？",
                             Modifier.weight(1f),
                             fontSize = 12.sp,
                             color = colors.labelPrimary,
@@ -537,7 +537,7 @@ internal fun NativeAutomationPanel(
                                 else controller.stopLoop(id)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBA1A1A), contentColor = Color.White),
-                        ) { Text(if (confirmKind == "delete-schedule") "确认删除" else "确认停止", fontSize = 12.sp) }
+                        ) { Text(if (confirmKind == "delete-schedule") "删除" else "停止", fontSize = 12.sp) }
                     }
                 }
             }
@@ -553,7 +553,7 @@ internal fun NativeAutomationPanel(
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (segment == "schedules") "新建定时任务" else "启动自主循环", fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
                         Text(
-                            if (scheduleForm) "Cron 按 UTC 计算" else "使用默认模型立即启动",
+                            if (scheduleForm) "Cron 按 UTC 时间计算，不是本机时间" else "使用默认模型立即启动",
                             color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 19.sp,
                         )
                         OutlinedTextField(
@@ -633,7 +633,7 @@ private fun taskStatus(task: JsonObject): String = when (val status = task.strin
     "paused" -> "已暂停"
     "completed" -> "已完成"
     "running" -> "运行中"
-    "succeeded" -> "已成功"
+    "succeeded" -> "已完成"
     "failed" -> "失败"
     "stopped" -> "已停止"
     else -> status.ifBlank { "状态未知" }

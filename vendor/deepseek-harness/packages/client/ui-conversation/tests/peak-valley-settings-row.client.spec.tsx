@@ -39,12 +39,12 @@ function mount(opts: { enabled?: boolean; writable?: boolean } = {}) {
 describe('PeakValleySettingsRow', () => {
   it('writes the Switch immediately and disables it when the Host is not writable', () => {
     const writable = mount()
-    const toggle = screen.getByRole('switch', { name: 'Official peak/valley hours' })
+    const toggle = screen.getByRole('switch', { name: 'Official peak/off-peak hours' })
     expect(toggle).toHaveProperty('checked', false)
     fireEvent.click(toggle)
     expect(writable.setPeakValley).toHaveBeenCalledWith(true)
     cleanup()
     mount({ enabled: true, writable: false })
-    expect(screen.getByRole('switch', { name: 'Official peak/valley hours' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'Official peak/off-peak hours' })).toHaveProperty('disabled', true)
   })
 })

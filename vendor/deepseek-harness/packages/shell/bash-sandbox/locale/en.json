@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "bash-sandbox"
+    "title": "Bash sandbox",
+    "description": "Runs Bash commands within the current permission mode’s sandbox to protect files outside the workspace. When disabled, sandboxed Bash execution is unavailable."
   }
 }

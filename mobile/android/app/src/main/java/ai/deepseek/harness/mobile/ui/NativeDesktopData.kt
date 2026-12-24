@@ -2,6 +2,7 @@ package ai.deepseek.harness.mobile.ui
 
 import ai.deepseek.harness.mobile.remote.*
 import kotlinx.serialization.json.*
+import ai.deepseek.harness.mobile.wisleLogW
 
 internal class TerminalRegistration(val owner: String, val directory: String, val name: String)
 
@@ -77,7 +78,7 @@ internal fun requireNativeCommitReceipt(result: JsonObject) {
     val status = result.string("status")
     val created = status == "created" || status == "committed" || result.string("commitSha").isNotBlank()
     require(result["ok"]?.flag() != false && !result["skipped"].flag() && (created || (status.isEmpty() && result["ok"].flag()))) {
-        result.string("message").ifBlank { "没有收到提交成功的回执，后续操作已停止。请刷新变更。" }
+        result.string("message").ifBlank { "无法确认提交是否成功，后续操作已停止。请刷新变更。" }
     }
 }
 
@@ -85,7 +86,7 @@ internal fun commitOnCreatedBranch(payload: JsonObject, result: JsonObject): Jso
     val options = payload["options"].objectValue()
     val snapshot = options["review"] as? JsonObject ?: return payload
     val branch = payload.string("name")
-    require(branch.isNotBlank() && result.string("refName") == branch) { "未确认新分支，提交已停止。请刷新变更。" }
+    require(branch.isNotBlank() && result.string("refName") == branch) { "无法确认新分支是否已创建，提交已停止。请刷新后查看。" }
     val updated = JsonObject(snapshot + ("branch" to JsonPrimitive(branch)))
     return JsonObject(payload + ("options" to JsonObject(options + ("review" to updated))))
 }
@@ -95,7 +96,7 @@ internal data class NativeGitQuick(val label: String, val steps: List<String> = 
 /** Same decision table as desktop/mobile git quick actions. */
 internal fun nativeGitQuick(status: JsonObject): NativeGitQuick {
     if (!status["isRepo"].flag()) return NativeGitQuick("Initialize Git", listOf("git-init"))
-    if (status.string("refName").isBlank()) return NativeGitQuick("Commit", hint = "请先创建并检出分支。")
+    if (status.string("refName").isBlank()) return NativeGitQuick("Commit", hint = "请先创建并切换分支。")
     val changes = status["hasWorkingTreeChanges"].flag()
     if ((status["supportsRemoteActions"] as? JsonPrimitive)?.booleanOrNull == false) {
         return if (changes) NativeGitQuick("Commit", listOf("git-commit"))
@@ -275,9 +276,12 @@ internal fun nativePluginResult(result: JsonObject): String {
     val diagnostic = failure.string("diagnostic").ifBlank { failure.string("code") }
     return when (result.string("application")) {
         "applied" -> "修改已应用"
-        "restart-required" -> "修改已保存，电脑端重启后生效：${result.string("restartReason")}"
+        "restart-required" -> {
+            wisleLogW("WisleDesktopSettings", "修改已保存，电脑端重启后生效：${result.string("restartReason")}")
+            "已保存，桌面端重启后生效。"
+        }
         "overridden" -> "修改已保存，但被更高优先级配置覆盖"
         "cancelled" -> "已取消，配置已恢复"
-        else -> diagnostic.ifBlank { result["packageResult"].objectValue().string("output").ifBlank { "未能确认插件操作结果，请刷新核对" } }
+        else -> diagnostic.ifBlank { result["packageResult"].objectValue().string("output").ifBlank { "未能确认插件操作结果，请刷新核对。" } }
     }
 }

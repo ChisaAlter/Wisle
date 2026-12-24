@@ -376,7 +376,7 @@ describe('MessageItem arms', () => {
     )
     expect(view.queryByText('插话')).toBeNull()
     expect(view.getByText('steer!')).toBeTruthy()
-    expect(view.getByText(/附加内容块/)).toBeTruthy()
+    expect(view.getByText(/附加内容/)).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: '复制' }))
     expect(writeText).toHaveBeenCalledWith('steer!')
     expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
@@ -487,7 +487,7 @@ describe('MessageItem arms', () => {
     fireEvent.click(view.getByRole('button', { name: '上下文注入' }))
     const texts = [...view.container.querySelectorAll('[data-context-text]')].map(node => node.textContent)
     expect(texts).toEqual(['before', 'after'])
-    expect(view.getByText(/未知内容块/)).toBeTruthy()
+    expect(view.getByText(/无法显示此内容/)).toBeTruthy()
   })
 
   it('the catalog form lists its durable entries instead of the model-facing prose', () => {
@@ -680,7 +680,7 @@ describe('MessageItem arms', () => {
       />,
     )
     fireEvent.click(view.getByRole('button', { name: /^上下文注入\s*skill-catalog$/ }))
-    expect(view.getByText(/未知内容块/)).toBeTruthy()
+    expect(view.getByText(/无法显示此内容/)).toBeTruthy()
   })
 
   it('an instruction change with an unrecognized action falls back whole', () => {
@@ -808,7 +808,7 @@ describe('MessageItem arms', () => {
     )
     fireEvent.click(view.getByRole('button', { name: /^上下文注入\s*plugin$/ }))
     expect(view.container.querySelector('[data-context-snapshot-supersedes]')?.textContent)
-      .toBe('取代先前的快照')
+      .toBe("取代此前的上下文")
   })
 
   it('an empty runtime snapshot keeps the cleared reminder visible', () => {
@@ -825,7 +825,7 @@ describe('MessageItem arms', () => {
     fireEvent.click(view.getByRole('button', { name: /^上下文注入\s*runtime-context$/ }))
     expect(view.container.querySelector('[data-context-text]')?.textContent).toBe(text)
     expect(view.container.querySelector('[data-context-sections]')).toBeNull()
-    expect(view.queryByText('取代先前的快照')).toBeNull()
+    expect(view.queryByText("取代此前的上下文")).toBeNull()
   })
 
   it('a relay names the agent that sent it above what it said', () => {
@@ -878,7 +878,7 @@ describe('MessageItem arms', () => {
     const unknownView = render(
       <MessageItem t={t} node={{ kind: 'unknown', seq: 4, type: 'surface/next', data: { x: 1 } } as never} />,
     )
-    expect(unknownView.getByText(/未知界面事件：surface\/next/)).toBeTruthy()
+    expect(unknownView.getByText(/无法显示此内容（surface\/next）/)).toBeTruthy()
   })
 
   it.each([
@@ -907,7 +907,7 @@ describe('MessageItem arms', () => {
     const row = view.getByRole('button', { name: /上下文已压缩.*查看压缩摘要/ })
     expect(row).toHaveProperty('disabled', false)
     expect(row.getAttribute('aria-expanded')).toBeNull()
-    expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()
+    expect(view.getByText('已压缩 16 条（约 11309 Token）')).toBeTruthy()
     fireEvent.click(row)
     expect(openCompaction).toHaveBeenCalledExactlyOnceWith(4, expect.any(AbortSignal))
     expect(view.container.querySelector('[class*="compactionBody"]')).toBeNull()
@@ -1214,11 +1214,11 @@ describe('small branch tails', () => {
     // The untimed counts pill renders static, so the usage pill is the only button.
     const [usagePill] = [...view.getAllByRole('button')] as [HTMLElement]
     expect(view.getByText('1 轮 1 步').closest('button')).toBeNull()
-    expect(usagePill.textContent).toBe('10 tok')
+    expect(usagePill.textContent).toBe('10 Token')
     // Pure output accounting still reaches the usage pill's click-open dialog rows.
     fireEvent.click(usagePill)
     const dialog = view.getByRole('dialog')
-    expect(dialog.textContent).toContain('输出10 tok')
+    expect(dialog.textContent).toContain('输出10 Token')
     expect(dialog.textContent).not.toContain('缓存命中')
   })
 })

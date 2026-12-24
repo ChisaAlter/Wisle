@@ -15,7 +15,7 @@ import type { ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular, Tooltip,
+  IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular, InfoTip, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from './locales.ts'
 import {
@@ -71,7 +71,10 @@ export function SearchSettings({ rules, respectGitignore, onRespectGitignore, tr
       }}
     >
       <div className={css.settingsHeader}>
-        <span id={title} className={css.settingsTitle}>{t('settings.title')}</span>
+        <span className={css.settingsTitleRow}>
+          <span id={title} className={css.settingsTitle}>{t('settings.title')}</span>
+          <InfoTip content={t('settings.description')} subject={t('settings.title')} />
+        </span>
         {!isDefaultRules(rules) && (
           <Tooltip label={t('settings.restore')} side="bottom" portal>
             <button type="button" className={css.tool} aria-label={t('settings.restore')} data-files-settings-restore
@@ -89,13 +92,15 @@ export function SearchSettings({ rules, respectGitignore, onRespectGitignore, tr
           </button>
         </Tooltip>
       </div>
-      <p className={css.settingsDescription}>{t('settings.description')}</p>
       <div className={clsx(css.rule, css.settingsOption)}>
-        <label className={css.ruleLabel}>
-          <input type="checkbox" className={css.ruleCheck} checked={respectGitignore} data-files-respect-gitignore
-            onChange={(event) => { onRespectGitignore(event.target.checked) }} />
-          <span className={css.ruleName}>{t('settings.respectGitignore')}</span>
-        </label>
+        <div className={css.respectOption}>
+          <label className={css.ruleLabel}>
+            <input type="checkbox" className={css.ruleCheck} checked={respectGitignore} data-files-respect-gitignore
+              onChange={(event) => { onRespectGitignore(event.target.checked) }} />
+            <span className={css.ruleName}>{t('settings.respectGitignore')}</span>
+          </label>
+          <InfoTip content={t('settings.respectGitignore.description')} subject={t('settings.respectGitignore')} />
+        </div>
       </div>
       <div className={clsx(css.rule, css.addRule)}>
         <IconPlusOutlineRegular className={css.icon} />

@@ -116,7 +116,7 @@ async function loadAutomation({ force = false } = {}) {
   } catch (error) {
     if (state.automationPane !== pane || pane.seq !== seq) return;
     pane.loaded = false;
-    pane.error = errorMessage(error, '读取自动化任务失败');
+    pane.error = errorMessage(error, '读取自动化任务失败，请刷新后重试。');
   }
   pane.loading = false;
   refreshAutomationView();
@@ -156,7 +156,7 @@ async function inspectSchedule(scheduleId) {
     pane.selectedScheduleId = scheduleId;
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = errorMessage(error, '读取定时任务日志失败');
+    pane.error = errorMessage(error, '读取定时任务日志失败，请刷新后重试。');
   }
   pane.busyId = '';
   refreshAutomationView();
@@ -191,7 +191,7 @@ async function inspectLoop(loopId) {
     pane.selectedLoopId = loopId;
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = errorMessage(error, '读取自主循环日志失败');
+    pane.error = errorMessage(error, '读取自主循环日志失败，请刷新后重试。');
   }
   pane.busyId = '';
   refreshAutomationView();
@@ -230,7 +230,7 @@ async function runAutomationAction(kind, work, successText, id) {
     setToast(successText, { tone: 'success' });
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = errorMessage(error, '操作失败');
+    pane.error = errorMessage(error, '操作失败，请重试');
   }
   pane.busyId = '';
   refreshAutomationView();
@@ -250,8 +250,8 @@ function renderConfirmBanner(pane, api) {
   const confirm = pane.confirmAction;
   if (!confirm) return null;
   const text = confirm.kind === 'delete-schedule'
-    ? `确认删除定时任务「${confirm.label}」？此操作不可撤销。`
-    : `确认立即停止自主循环「${confirm.label}」？`;
+    ? `删除定时任务「${confirm.label}」？此操作不可撤销。`
+    : `立即停止自主循环「${confirm.label}」？`;
   return h('div', { class: 'term-confirm-bar', role: 'alert' },
     h('span', { class: 'term-confirm-text' }, text),
     h('div', { class: 'term-confirm-actions' },
@@ -265,7 +265,7 @@ function renderConfirmBanner(pane, api) {
       listen(h('button', {
         type: 'button',
         class: 'term-inline-danger',
-      }, confirm.kind === 'delete-schedule' ? '确认删除' : '确认停止'), 'click', () => {
+      }, confirm.kind === 'delete-schedule' ? '删除' : '停止'), 'click', () => {
         if (confirm.kind === 'delete-schedule') {
           void runAutomationAction('deleted', () => api.scheduleDelete({ id: confirm.id }), '已删除定时任务', confirm.id);
         } else {
@@ -288,7 +288,7 @@ function renderCreateForm(pane, api) {
   const draft = pane.drafts[pane.segment] ??= { name: '', prompt: '', cadence: '15m', runNow: false };
   const nameInput = /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'auto-input', value: draft.name, readonly: busy, placeholder: isSchedule ? '任务名称（可选）' : '循环名称（可选）' }));
   const cadenceInput = isSchedule
-    ? /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'auto-input', value: draft.cadence, readonly: busy, placeholder: '频率，如 15m / 1h / 0 9 * * *' }))
+    ? /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'auto-input', value: draft.cadence, readonly: busy, placeholder: '频率（如 15m、1h，或每天 9 点填 0 9 * * *）' }))
     : null;
   const promptInput = /** @type {HTMLTextAreaElement} */ (h('textarea', { class: 'auto-textarea', rows: '3', readonly: busy, placeholder: isSchedule ? '定时执行的提示词…' : '自主循环目标提示词…' }));
   promptInput.value = draft.prompt;
@@ -306,7 +306,7 @@ function renderCreateForm(pane, api) {
     class: 'auto-form',
   },
   h('div', { class: 'auto-form-title' }, isSchedule ? '新建定时任务' : '启动自主循环'),
-  descNode(isSchedule ? 'Cron 按 UTC 计算' : '使用默认模型立即启动'),
+  descNode(isSchedule ? 'Cron 按 UTC 时间计算，不是本机时间' : '使用默认模型立即启动'),
   nameInput,
   ...(cadenceInput ? [cadenceInput, h('label', { class: 'auto-run-now' }, runNow, '创建后立即运行一次')] : []),
   promptInput,
@@ -321,7 +321,7 @@ function renderCreateForm(pane, api) {
     event.preventDefault();
     if (state.automationPane !== pane || pane.busyId || pane.loading || composerOffline()) return;
     if (!owner.owns() || cwd !== state.cwd) {
-      pane.error = '会话目录已变更，请核对后重新提交';
+      pane.error = '文件夹已变更，请核对后重试';
       refreshAutomationView();
       return;
     }
@@ -333,14 +333,14 @@ function renderCreateForm(pane, api) {
       return;
     }
     if (!state.cwd) {
-      pane.error = '当前会话没有工作目录，无法创建任务';
+      pane.error = '当前会话没有文件夹，无法创建任务';
       refreshAutomationView();
       return;
     }
     if (isSchedule) {
       const cadence = parseCadenceInput(cadenceInput?.value || '');
       if (!cadence) {
-        pane.error = '频率格式无效（示例：15m、1h 或 5 段 Cron 表达式）';
+        pane.error = '频率格式无效，请输入如 15m、1h 或有效的 Cron 表达式。';
         refreshAutomationView();
         return;
       }
@@ -390,7 +390,7 @@ function renderSchedulesList(pane, api) {
           );
         }, { disabled: Boolean(pane.busyId) || item.status === 'completed' }),
         ghostButton('立即运行', () => {
-          void runAutomationAction('schedule', () => api.scheduleRunOnce({ id: item.id }), '已触发单次运行', item.id);
+          void runAutomationAction('schedule', () => api.scheduleRunOnce({ id: item.id }), '已立即运行一次', item.id);
         }, { disabled: Boolean(pane.busyId) }),
         ghostButton(selected ? '收起日志' : '日志', () => void inspectSchedule(item.id), { disabled: Boolean(pane.busyId) }),
         listen(h('button', {
@@ -484,14 +484,14 @@ function renderLoopsList(pane, api) {
 /** @param {HTMLElement} container */
 export function renderAutomationInto(container) {
   if (state.transport !== 'chisacode' && state.transport !== 'cloud') {
-    container.append(noticeNode('当前连接模式不支持自动化任务控制。'));
+    container.append(noticeNode('当前连接方式不支持自动化任务，请连接桌面端后操作。'));
     return;
   }
   const api = getAutomationClient();
   if (!api) {
     container.append(noticeNode(state.transport === 'cloud'
       ? '需连接已配对电脑以管理自动化任务'
-      : '电脑端尚未连接自动化服务。'));
+      : '桌面端未启用自动化功能，请先在桌面端开启。'));
     return;
   }
   const pane = ensureAutomationPane();
@@ -502,7 +502,7 @@ export function renderAutomationInto(container) {
   if (pane.showCreateForm) root.append(renderCreateForm(pane, api));
 
   if (pane.loading && !pane.loaded) {
-    root.append(descNode('正在读取定时任务与自主循环…', 'row-desc'));
+    root.append(descNode('正在读取自动化任务…', 'row-desc'));
   } else if (pane.loaded && (!pane.showCreateForm || (pane.segment === 'schedules' ? pane.schedules : pane.loops).length)) {
     root.append(pane.segment === 'schedules' ? renderSchedulesList(pane, api) : renderLoopsList(pane, api));
   }

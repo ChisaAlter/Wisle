@@ -55,7 +55,7 @@ describe('Create plugin menu item', () => {
   it('explains Creator and dismisses the menu before starting it exactly once', () => {
     const actions = view({}, true)
     expect(actions.load).toHaveBeenCalledOnce()
-    expect(item().textContent).toContain(en.createPluginDescription)
+    expect(item().textContent).toContain(en.createPlugin)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(actions.startCreatorDraft).not.toHaveBeenCalled()
     fireEvent.click(item())
@@ -115,7 +115,7 @@ describe('Create plugin menu item', () => {
     expect(screen.getAllByRole('menuitem')).toEqual(before)
     expect(item()).toBe(original)
     expect(original).toHaveProperty('disabled', false)
-    expect(original.textContent).toContain(en.createPluginDescription)
+    expect(original.textContent).toBe(en.createPlugin)
     fireEvent.click(original)
     expect(actions.calls).toEqual(['dismiss', 'start'])
   })

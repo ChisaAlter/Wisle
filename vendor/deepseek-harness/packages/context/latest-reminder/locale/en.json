@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Date and language reminder",
-    "description": "Tells the model the date, weekday, platform, and language with each message, in the format the DeepSeek chat app uses."
+    "description": "Shares the current date, weekday, platform, and UI language with the model on each message so replies match your locale and time. When disabled, this info isn’t sent automatically."
   }
 }

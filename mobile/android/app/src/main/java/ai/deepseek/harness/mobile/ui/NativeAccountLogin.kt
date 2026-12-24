@@ -28,12 +28,12 @@ internal class NativeAccountLogin : AutoCloseable {
                     while (true) {
                         val header = readBoundedLine(reader, 8192) ?: break
                         headerBytes += header.length
-                        require(headerBytes <= 16384) { "登录回调请求过大" }
+                        require(headerBytes <= 16384) { "登录失败，请重试。" }
                         if (header.isBlank()) break
                         val split = header.indexOf(':')
-                        require(split > 0) { "登录回调请求无效" }
+                        require(split > 0) { "登录失败，请返回应用重试。" }
                         val key = header.substring(0, split).lowercase()
-                        require(key !in headers) { "登录回调请求包含重复标头" }
+                        require(key !in headers) { "登录失败，请返回应用重试。" }
                         headers[key] = header.substring(split + 1).trim()
                     }
                     val validHost = headers["host"] == origin.removePrefix("http://")
@@ -46,7 +46,7 @@ internal class NativeAccountLogin : AutoCloseable {
                     for (pair in uri.rawQuery.orEmpty().split('&').filter { p -> p.isNotBlank() }) {
                         val key = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
                         val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
-                        require(key !in values) { "登录回调包含重复参数" }
+                        require(key !in values) { "登录失败，请返回应用重试。" }
                         values[key] = value
                     }
                     val code = values["code"].orEmpty()
@@ -57,7 +57,7 @@ internal class NativeAccountLogin : AutoCloseable {
                     try {
                         val destination = complete(code, state)
                         val target = URI(destination)
-                        require(target.scheme == "https" && target.host != null && target.userInfo == null && '\r' !in destination && '\n' !in destination) { "登录服务未返回有效的完成地址" }
+                        require(target.scheme == "https" && target.host != null && target.userInfo == null && '\r' !in destination && '\n' !in destination) { "登录失败，请返回应用重试。" }
                         it.getOutputStream().write(("HTTP/1.1 302 Found\r\nLocation: $destination\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").toByteArray(StandardCharsets.US_ASCII))
                     } catch (failure: Throwable) {
                         respond(it, 400, "Sign-in failed. Return to the app to retry.")
@@ -74,7 +74,7 @@ internal class NativeAccountLogin : AutoCloseable {
             val next = reader.read()
             if (next == -1) return if (result.isEmpty()) null else result.toString().trimEnd('\r')
             if (next == '\n'.code) return result.toString().trimEnd('\r')
-            require(result.length < max) { "登录回调请求过大" }
+            require(result.length < max) { "登录失败，请重试。" }
             result.append(next.toChar())
         }
     }

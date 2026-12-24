@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-subagent-control"
+    "title": "Subagent control",
+    "description": "Lets the main agent send follow-up instructions to running subagents or stop them. When disabled, running subagents cannot be steered or stopped by the main agent."
   }
 }

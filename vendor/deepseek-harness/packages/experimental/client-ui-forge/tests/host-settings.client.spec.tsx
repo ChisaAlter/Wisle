@@ -152,7 +152,10 @@ describe('HostSettings', () => {
       const add = m.view.getByRole('button', { name: 'Add' })
       expect(add).toHaveProperty('disabled', true)
       expect(m.input().placeholder).toBe('gitlab.example.com')
-      expect(m.view.getByText('MR links and Git remotes on these hosts are recognized. After adding a host, sign in to it with glab in a terminal.')).toBeTruthy()
+      const info = m.view.getByRole('button', { name: 'About Hosts' })
+      fireEvent.click(info)
+      expect(screen.getByRole('tooltip').textContent).toContain('MR links and Git remotes on these hosts are recognized.')
+      expect(screen.getByRole('tooltip').textContent).toContain('Hosts signed in with glab are added automatically')
 
       m.type('https://gitlab.example.com/group/app/-/merge_requests/2')
       fireEvent.click(add)
@@ -199,7 +202,10 @@ describe('HostSettings', () => {
     const m = mount({ forge: 'github', hosts: ['github.com'] })
     try {
       expect(m.input().placeholder).toBe('github.example.com')
-      expect(m.view.getByText('PR links and Git remotes on these hosts are recognized. After adding a host, sign in to it with gh in a terminal.')).toBeTruthy()
+      const info = m.view.getByRole('button', { name: 'About Hosts' })
+      fireEvent.click(info)
+      expect(screen.getByRole('tooltip').textContent).toContain('PR links and Git remotes on these hosts are recognized.')
+      expect(screen.getByRole('tooltip').textContent).toContain('Hosts signed in with gh are added automatically')
     } finally { m.form.dispose() }
   })
 
@@ -223,7 +229,7 @@ describe('HostSettings', () => {
   it('disables every edit while the document is read-only', () => {
     const m = mount({ hosts: ['gitlab.com', 'gitlab.example.com'], writable: false })
     try {
-      expect(m.view.getByText('This deployment stores settings read-only.')).toBeTruthy()
+      expect(m.view.getByText(en['settings.readOnly'])).toBeTruthy()
       expect(m.input()).toHaveProperty('disabled', true)
       expect(m.view.getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true)
       expect(within(m.row('gitlab.com')).getByRole('button', { name: 'Remove gitlab.com' })).toHaveProperty('disabled', true)

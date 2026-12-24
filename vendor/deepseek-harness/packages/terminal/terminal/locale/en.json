@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "terminal"
+    "title": "Persistent terminal",
+    "description": "Manages interactive built-in terminal sessions, including input, live output, and process cleanup. When disabled, built-in terminals are unavailable."
   }
 }

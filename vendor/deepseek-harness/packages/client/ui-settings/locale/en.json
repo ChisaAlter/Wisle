@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings"
+    "title": "Settings framework",
+    "description": "Provides shared form reading, validation, and sync for all settings pages and plugin configuration screens. When disabled, settings pages that depend on it cannot load or save changes."
   }
 }

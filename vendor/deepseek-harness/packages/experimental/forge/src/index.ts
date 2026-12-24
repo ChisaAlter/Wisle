@@ -331,7 +331,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), '不支持更改状态',
       (action, operation) => action(ref, change, operation))
   }
 
@@ -361,7 +361,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async rerunChecks(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.act(ref, signal, provider => provider.rerunChecks?.bind(provider), 'reruns no checks',
+    return await this.act(ref, signal, provider => provider.rerunChecks?.bind(provider), '不支持重新运行检查',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -377,7 +377,7 @@ export class ForgeService extends Service {
     ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
     return await this.act(ref, signal,
-      provider => provider.reviewerCandidates === undefined ? undefined : provider.requestReviews?.bind(provider), 'requests no reviews',
+      provider => provider.reviewerCandidates === undefined ? undefined : provider.requestReviews?.bind(provider), '不请求审查',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -395,7 +395,7 @@ export class ForgeService extends Service {
   ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure> {
     return await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.reviewerCandidates === undefined || provider.requestReviews === undefined
-        ? Promise.resolve({ code: 'unsupported', message: 'This provider requests no reviews' } as const)
+        ? Promise.resolve({ code: 'unsupported', message: '此提供商不请求审查' } as const)
         : provider.reviewerCandidates(ref, query, operation))
   }
 
@@ -409,7 +409,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.act(ref, signal, provider => provider.updateBranch?.bind(provider), 'updates no branches',
+    return await this.act(ref, signal, provider => provider.updateBranch?.bind(provider), '不支持更新分支',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -425,7 +425,7 @@ export class ForgeService extends Service {
   async setAutoMerge(
     ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
-    return await this.act(ref, signal, provider => provider.setAutoMerge?.bind(provider), 'sets no automatic merge',
+    return await this.act(ref, signal, provider => provider.setAutoMerge?.bind(provider), '不支持设置自动合并',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -440,7 +440,7 @@ export class ForgeService extends Service {
     using timeout = deadline(signal, this.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')
     return await this.invoke(this.registration(ref.repository.forge), timeout.signal,
       (provider, operation) => provider.fetchChecks?.(ref, operation)
-        ?? Promise.resolve({ code: 'unavailable', message: 'This provider does not support complete check reads' } as const))
+        ?? Promise.resolve({ code: 'unavailable', message: '此提供商不支持完整检查读取' } as const))
   }
 
   /**
@@ -477,7 +477,7 @@ export class ForgeService extends Service {
   async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const result = await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readReview?.(ref, headSha, operation)
-        ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not support review reads' } as const))
+        ?? Promise.resolve({ code: 'unsupported', message: '此提供商不支持审查读取' } as const))
     if ('code' in result) this.staleRead(ref, headSha, result.code)
     return result
   }
@@ -496,7 +496,7 @@ export class ForgeService extends Service {
   async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const result = await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.writeReview?.(ref, write, operation)
-        ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' } as const))
+        ?? Promise.resolve({ ok: false, code: 'unsupported', message: '此提供商不支持审查写入' } as const))
     if (!result.ok && result.code === 'stale') this.staleRead(ref, write.headSha, result.code)
     else if (result.ok || result.code !== 'unsupported') this.refresh(ref)
     if (result.ok) this.reviewChanged(ref, { kind: 'write', write: write.kind, headSha: write.headSha })
@@ -534,7 +534,7 @@ export class ForgeService extends Service {
   async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.viewedFiles === undefined || provider.setViewed === undefined
-        ? Promise.resolve({ code: 'failed', message: 'This provider keeps no viewed marks' } as const)
+        ? Promise.resolve({ code: 'failed', message: '此提供商不保存已查看标记' } as const)
         : provider.setViewed(ref, request, operation))
     if (failure?.code === 'stale') this.staleRead(ref, request.headSha, failure.code)
     if (failure === undefined) this.reviewChanged(ref, { kind: 'viewed', path: request.path, viewed: request.viewed, headSha: request.headSha })
@@ -567,7 +567,7 @@ export class ForgeService extends Service {
   async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.commits === undefined || provider.compare === undefined
-        ? Promise.resolve({ code: 'unavailable', message: 'This provider does not read commits' } as const)
+        ? Promise.resolve({ code: 'unavailable', message: '此提供商不读取提交' } as const)
         : provider.compare(ref, base, head, operation))
   }
 
@@ -585,7 +585,7 @@ export class ForgeService extends Service {
   async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.mergeBase?.(ref, base, head, operation)
-        ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not name merge bases' } as const))
+        ?? Promise.resolve({ code: 'unsupported', message: '此提供商不支持查询合并基准。' } as const))
   }
 
   /**
@@ -643,7 +643,7 @@ export class ForgeService extends Service {
   async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure> {
     return await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readDescription?.(ref, operation)
-        ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read descriptions' } as const))
+        ?? Promise.resolve({ code: 'unsupported', message: '此提供商不读取描述' } as const))
   }
 
   /**
@@ -656,7 +656,7 @@ export class ForgeService extends Service {
   async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure> {
     return await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.readActivity?.(ref, operation)
-        ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read activity' } as const))
+        ?? Promise.resolve({ code: 'unsupported', message: '此提供商不读取活动' } as const))
   }
 
   /**
@@ -668,7 +668,7 @@ export class ForgeService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.act(ref, signal, provider => provider.addComment?.bind(provider), 'adds no comments',
+    return await this.act(ref, signal, provider => provider.addComment?.bind(provider), '不支持添加评论',
       (action, operation) => action(ref, body, operation))
   }
 
@@ -683,7 +683,7 @@ export class ForgeService extends Service {
   async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
     const result = await this.invoke(this.registration(ref.repository.forge), signal,
       (provider, operation) => provider.submitReview?.(ref, request, operation)
-        ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review submission' } as const))
+        ?? Promise.resolve({ ok: false, code: 'unsupported', message: '此提供商不支持提交审查' } as const))
     this.refresh(ref)
     if (result.ok) this.reviewChanged(ref, { kind: 'submit', headSha: request.headSha })
     return result
@@ -875,7 +875,7 @@ export class ForgeService extends Service {
       const action = pick(provider)
       return action === undefined ? Promise.resolve(null) : run(action, operation)
     })
-    if (failure === null) return { code: 'failed', message: `This provider ${missing}` }
+    if (failure === null) return { code: 'failed', message: `此提供商${missing}` }
     this.refresh(ref)
     return failure
   }
@@ -933,7 +933,7 @@ export class ForgeService extends Service {
   }
 
   private missing(forge: string): ForgeFailure {
-    return { code: 'unavailable', message: `no provider is registered for "${forge}"` }
+    return { code: 'unavailable', message: `未启用 ${forge} 集成，请在插件设置中开启。` }
   }
 
   private schedule(): void {
@@ -1143,7 +1143,7 @@ function laneOf(forge: string, level: StatusLevel): string {
 
 /** The outcome of one provider read for one of its change requests, read at `level`. */
 function outcomeOf(key: ChangeRequestKey, level: StatusLevel, reading: Reading): Outcome {
-  const missing: Outcome = { failure: { code: 'unavailable', message: `provider returned no result for ${key}` }, level }
+  const missing: Outcome = { failure: { code: 'unavailable', message: `未能获取 ${key} 的结果，请稍后重试。` }, level }
   if (reading.kind === 'snapshot') {
     const result = reading.results.get(key)
     return result === undefined ? missing : 'code' in result ? { failure: result, level } : { snapshot: result }
@@ -1152,7 +1152,7 @@ function outcomeOf(key: ChangeRequestKey, level: StatusLevel, reading: Reading):
   return result === undefined ? missing : 'code' in result ? { failure: result, level } : { brief: result }
 }
 
-const UNSUPPORTED_VIEWER: ForgeFailure = { code: 'unsupported', message: 'This provider does not read viewer lists' }
+const UNSUPPORTED_VIEWER: ForgeFailure = { code: 'unsupported', message: '此提供商不读取查看者列表' }
 
 /** The viewer reads of one provider, bound to it. */
 interface ViewerReads {
@@ -1172,8 +1172,8 @@ function viewerReads(provider: ForgeProvider, host: string, filter: ForgeViewerF
   const list = provider.listForViewer?.bind(provider)
   const count = provider.countForViewer?.bind(provider)
   if (viewer === undefined || list === undefined || count === undefined) return UNSUPPORTED_VIEWER
-  if (!viewer.hosts.includes(host)) return { code: 'unsupported', message: `This provider does not list change requests on ${host}` }
-  if (filter !== undefined && !viewer.filters.has(filter)) return { code: 'unsupported', message: `This provider does not read the ${filter} list` }
+  if (!viewer.hosts.includes(host)) return { code: 'unsupported', message: `此提供商不列出 ${host} 上的变更请求` }
+  if (filter !== undefined && !viewer.filters.has(filter)) return { code: 'unsupported', message: `此提供商不读取 ${filter} 列表` }
   return { list, count }
 }
 

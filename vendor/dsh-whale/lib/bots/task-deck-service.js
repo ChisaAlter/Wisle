@@ -250,15 +250,15 @@ function buildSafetyPolicyInfo(kind) {
       mode: 'read-only',
       approval: 'never',
       originKind: 'pulse',
-      label: 'Read-only sweep · No approval prompts',
-      description: `${UNATTENDED_REFUSAL_TEXT} Look Around is strictly read-only and may only inspect existing context and file Up Next suggestions.`,
+      label: '只读巡视 · 无需审批提示',
+      description: `${UNATTENDED_REFUSAL_TEXT} 定期巡视仅可只读查看现有上下文，并提交「下一步」建议。`,
     };
   }
   return {
     mode: 'read-only',
     approval: 'never',
     originKind: 'pulse',
-    label: 'Unattended pulse · Read-only / no destructive actions',
+    label: '自动巡检 · 仅只读操作',
     description: UNATTENDED_REFUSAL_TEXT,
   };
 }

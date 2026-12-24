@@ -81,7 +81,7 @@
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "f0e7e4d5dbd71103e5558dc91a0e83290ec5be66a6f89195e707de5104ebba4c"
+        "artifactHash": "8c83d0c4a61dd0aef1a2bf1501d10fbebadf406777d3ec8708351dc8e2c18c84"
       }
     },
     "dsh-platform-session": {
@@ -98,8 +98,8 @@
         "artifacts": [
           "lib/client.js"
         ],
-        "sourceHash": "9483447daa669870471612028b53d88b42591a5953b21a4f75e180f0fd58bec0",
-        "artifactHash": "f55b4017e3e231979272f0ba35b8fdd33f7f67dd13f431ee0e6149fd5041b986"
+        "sourceHash": "631554b2a689212a882913540b1c481fe34e8db7f7e930a04f6b00c6e72e5291",
+        "artifactHash": "916da43673637981127576848ecc76a47a150c66d9d6bef5e27f9c62f7d5c1d0"
       },
       "recordCommands": [
         [
@@ -153,7 +153,7 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "d76f1439d6d06f4f23b09cf64ec13929d308354efb671d5645a1547db1967c5a",
+        "sourceHash": "562ea3b6a969eb30838384a9b43ab7fb52ab909db36754c0018f580988c6a538",
         "artifactHash": "a8df8caa59e56fb31080e8025edcd71093836e9a817c6d26bb158dc8684c2581"
       }
     },
@@ -187,8 +187,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "81ccfe68237ed2066f4fa7e4f6a06f0d67b7b1809c88b67f5313e662a701f4fd",
-        "artifactHash": "0f41ad188d3476b5ab353e103ac0bf6e924d782927b148e94d927ddb3b224eed"
+        "sourceHash": "c0c5f088d573cbeb1213a9fe205a1dfce0373ec5e0d002182aef31731e197b8c",
+        "artifactHash": "5d7d2bfc2103ef4568b7c508024591ab7176a3168553baad56673313e6121fc2"
       },
       "recordCommands": [
         [

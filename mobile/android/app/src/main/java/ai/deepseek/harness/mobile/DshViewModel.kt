@@ -21,6 +21,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
 import java.util.Base64
 import java.util.UUID
+import ai.deepseek.harness.mobile.wisleLogW
 
 enum class Route { Connect, Permission, Scan, Chat }
 enum class ActiveTargetKind { NONE, COMPUTER, CLOUD }
@@ -542,11 +543,11 @@ class DshViewModel(
     internal val desktop = NativeDesktopController(viewModelScope,
         owner = { "$uiOwnerEpoch/$sessionRevision/${chat.sessionId}" }, sessionId = { chat.sessionId }, cwd = { currentSession()?.cwd.orEmpty() },
         host = { method, payload ->
-            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请恢复后重试" }
+            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请重新连接或等待同步完成后重试。" }
             (client ?: error("请先连接电脑")).host(method, payload)
         }, git = { method, payload ->
-            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请恢复后重试" }
-            val root = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error("当前会话没有工作目录")
+            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请重新连接或等待同步完成后重试。" }
+            val root = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error("当前会话没有文件夹")
             (client ?: error("请先连接电脑")).git(method, root, payload)
         }, accountConnection = {
             val connection = client ?: error("请先连接电脑")
@@ -555,12 +556,12 @@ class DshViewModel(
         }, onConfigChanged = {
             onDesktopConfigChanged()
         }, sessionRpc = { type, payload ->
-            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请恢复后重试" }
+            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请重新连接或等待同步完成后重试。" }
             (client ?: error("请先连接电脑")).sessionRpc(type, payload)
         }, sendSessionMessage = { message ->
-            (client ?: error("连接已断开，命令未发送")).sendSessionMessage(message)
+            (client ?: error("连接已断开，命令未发送，请重连后重试。")).sendSessionMessage(message)
         }, sendBinaryFrame = { frame ->
-            (client ?: error("连接已断开，命令未发送")).sendBinaryFrame(frame)
+            (client ?: error("连接已断开，命令未发送，请重连后重试。")).sendBinaryFrame(frame)
         }, registerTerminalFrameListener = { listener ->
             client?.addTerminalFrameListener(listener) ?: {}
         })
@@ -765,9 +766,9 @@ class DshViewModel(
             "无法连接云端服务器，请检查网络或服务器地址"
         } else if (failure is TimeoutCancellationException) {
             if (targetKind == ActiveTargetKind.CLOUD) "连接云端超时，请稍后重试"
-            else "连接电脑超时，请确认电脑端已开启远程"
+            else "连接电脑超时，请确认桌面端已开启远程连接"
         } else {
-            failure.message?.takeIf { it.isNotBlank() } ?: "连接失败"
+            failure.message?.takeIf { it.isNotBlank() } ?: "连接失败，请检查网络后重试。"
         }
 
     private fun formatTargetConnectionHint(failure: Throwable): String = when (failure) {
@@ -827,7 +828,7 @@ class DshViewModel(
         if (link == null) {
             if (connecting) return
             beginPairing()
-            error = "无效的配对链接，请粘贴电脑端生成的完整链接"
+            error = "无效的配对链接，请粘贴桌面端生成的完整链接"
             pasteExpanded = true; return
         }
         val migratedOffer = link.offer.migrateRetiredRelay()
@@ -835,7 +836,7 @@ class DshViewModel(
     }
     fun openPairingLink(action: String?, dataString: String?) {
         if (PairingIntent.fromViewIntent(action, dataString) != null) pair(dataString.orEmpty())
-        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "该链接缺少配对密钥，请扫描电脑端远程连接窗口中的二维码"
+        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "该链接缺少配对密钥，请扫描桌面端远程连接窗口中的二维码"
     }
     fun reopenComputer(serverId: String = selectedServer, automatic: Boolean = false) {
         if (connecting) return
@@ -969,7 +970,7 @@ class DshViewModel(
             } catch (failure: Exception) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (failure is CloudApiException && (failure.status == 404 || failure.status == 501)) CloudProviders.Unsupported
-                else CloudProviders.Failed(formatRpcError(failure, "无法加载第三方登录入口"))
+                else CloudProviders.Failed(formatRpcError(failure, "无法加载第三方登录入口，请重试。"))
             }
             if (isActive) cloudProviders = result
         }
@@ -994,7 +995,7 @@ class DshViewModel(
                 openExternal(safeUrl)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                cloudAuthError = formatRpcError(failure, "无法发起第三方登录")
+                cloudAuthError = formatRpcError(failure, "无法发起第三方登录，请重试。")
             } finally {
                 cloudAuthBusy = false
             }
@@ -1020,7 +1021,7 @@ class DshViewModel(
                 if (accountEpoch == cloudAccountEpoch && seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     if (summary.spaceId.isNotBlank() && summary.spaceId != targetSpace) {
                         cloudBillingSummary = null
-                        cloudBillingError = "账单空间与当前空间不一致"
+                        cloudBillingError = "当前空间与账单所属空间不一致，请切换空间后重试。"
                     } else {
                         cloudBillingSummary = summary
                     }
@@ -1030,8 +1031,8 @@ class DshViewModel(
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     cloudBillingSummary = null
-                    cloudBillingError = if (failure is CloudApiException && failure.status == 404) "当前节点未提供账单接口"
-                        else formatRpcError(failure, "无法获取云端余额与配额")
+                    cloudBillingError = if (failure is CloudApiException && failure.status == 404) "当前服务未提供账单功能"
+                        else formatRpcError(failure, "无法获取云端余额与配额，请稍后重试。")
                 }
             } finally {
                 if (seq == cloudBillingSeq) {
@@ -1052,7 +1053,7 @@ class DshViewModel(
                 if (providerOrigin == origin) cloudProbeInfo = info
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                cloudAuthError = formatRpcError(failure, "无法探测 Wisle 服务器")
+                cloudAuthError = formatRpcError(failure, "无法连接 Wisle 服务器，请检查地址或网络后重试。")
             } finally {
                 cloudAuthBusy = false
             }
@@ -1141,7 +1142,7 @@ class DshViewModel(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 cloudAuthBusy = false
-                cloudAuthError = formatRpcError(failure, "Wisle 云端登录失败")
+                cloudAuthError = formatRpcError(failure, "Wisle 云端登录失败，请重试。")
             }
         }
     }
@@ -1171,7 +1172,7 @@ class DshViewModel(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 cloudAuthBusy = false
-                cloudAuthError = formatRpcError(failure, "Wisle Token 登录失败")
+                cloudAuthError = formatRpcError(failure, "Wisle Token 登录失败，请检查后重试。")
             }
         }
     }
@@ -1225,7 +1226,7 @@ class DshViewModel(
                     manualSeq == manualAccountRefreshSeq &&
                     sameCloudSession(cloudSession, current)
                 ) {
-                    cloudAuthError = formatRpcError(failure, "刷新 Wisle 空间失败")
+                    cloudAuthError = formatRpcError(failure, "无法刷新 Wisle 空间，请稍后重试。")
                 }
             } finally {
                 if (manualSeq == manualAccountRefreshSeq) {
@@ -1388,7 +1389,7 @@ class DshViewModel(
                                 cloudBillingSummary = refreshed
                             } else {
                                 cloudBillingSummary = null
-                                cloudBillingError = "账单空间与当前空间不一致"
+                                cloudBillingError = "当前空间与账单所属空间不一致，请切换空间后重试。"
                             }
                         }
                     } catch (_: Throwable) {
@@ -1403,7 +1404,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && seq == cloudRedeemSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
-                    cloudRedeemError = formatRpcError(failure, "兑换订阅码失败")
+                    cloudRedeemError = formatRpcError(failure, "无法兑换订阅码，请检查后重试。")
                 }
             } finally {
                 if (seq == cloudRedeemSeq) {
@@ -1417,7 +1418,7 @@ class DshViewModel(
         if (cloudSandboxConfigBusy) return
         val targetSpace = spaceId.trim().ifBlank { current.activeSpaceId }
         if (targetSpace.isBlank()) {
-            cloudSandboxConfigError = "缺少目标云端空间 ID"
+            cloudSandboxConfigError = "未选择目标云端空间，请先选择空间后重试。"
             cloudSandboxConfigMessage = ""
             return
         }
@@ -1475,7 +1476,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (seq == cloudSandboxConfigSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
-                    cloudSandboxConfigError = formatRpcError(failure, "更新云沙箱算力规格失败")
+                    cloudSandboxConfigError = formatRpcError(failure, "无法更新云端沙箱规格，请稍后重试。")
                 }
             } finally {
                 if (seq == cloudSandboxConfigSeq) {
@@ -1536,7 +1537,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && seq == cloudLinkedServersSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "无法获取已关联自建服务器列表")
+                    cloudLinkedServersError = formatRpcError(failure, "无法获取自建服务器列表，请稍后重试。")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && seq == cloudLinkedServersSeq) {
@@ -1591,7 +1592,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "添加自建服务器失败")
+                    cloudLinkedServersError = formatRpcError(failure, "无法添加自建服务器，请重试。")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1639,7 +1640,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "更新自建服务器失败")
+                    cloudLinkedServersError = formatRpcError(failure, "无法更新自建服务器，请重试。")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1679,7 +1680,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "重置服务器密钥失败")
+                    cloudLinkedServersError = formatRpcError(failure, "无法重置服务器密钥，请重试。")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1717,7 +1718,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "删除自建服务器失败")
+                    cloudLinkedServersError = formatRpcError(failure, "无法移除自建服务器，请重试。")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1734,7 +1735,7 @@ class DshViewModel(
         cloudLinkedServersError = ""
         val cleanOrigin = runCatching { CloudGatewayClient.validateLinkedServerOrigin(serverOrigin) }
             .getOrElse { failure ->
-                cloudLinkedServersError = failure.message ?: "服务器地址格式无效"
+                cloudLinkedServersError = failure.message ?: "服务器地址格式无效，请检查后重试。"
                 return
             }
         val cleanProvider = oidcProviderId.trim().ifBlank { "wisle" }
@@ -1760,7 +1761,7 @@ class DshViewModel(
                     try {
                         val ack = active.selectSpace(target)
                         if (epoch != generation || client !== active) return@launch
-                        check(ack.spaceId == target) { "云端尚未确认切换目标空间" }
+                        check(ack.spaceId == target) { "无法确认是否已切换空间，请刷新后查看。" }
                         val updated = prepareCloudSpaceSwitch(target) ?: return@launch
                         val nextKey = prepareCloudServerKey(updated, target)
                         val nextName = cloudSpaceTitle(updated, target)
@@ -1819,7 +1820,7 @@ class DshViewModel(
                         if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                         if (epoch == generation && client === active) {
                             if (selectedServer != prevKey) update { copy(loading = false) }
-                            report(formatRpcError(failure, if (selectedServer == prevKey) "切换云端空间失败" else "读取新空间会话失败"))
+                            report(formatRpcError(failure, if (selectedServer == prevKey) "切换云端空间失败，请重试。" else "无法读取新空间会话，请刷新后重试。"))
                         }
                     } finally {
                         selectingCloudSpace = false
@@ -2081,7 +2082,7 @@ class DshViewModel(
                             connecting = false
                             autoConnecting = false
                             recordTargetHint(targetKind, serverKey, failure)
-                            connectionStatus = if (automatic) "" else "连接失败"
+                            connectionStatus = if (automatic) "" else "连接失败，请检查网络后重试。"
                             error = if (automatic) "" else message
                             route = Route.Connect
                         }
@@ -2249,7 +2250,7 @@ class DshViewModel(
                     reconnectEnabled = false; catalogReady = false; client = null
                     connecting = false; autoConnecting = false
                     recordTargetHint(targetKind, serverKey, failure)
-                    connectionStatus = if (automatic) "" else "连接失败"
+                    connectionStatus = if (automatic) "" else "连接失败，请检查网络后重试。"
                     error = if (automatic) "" else message
                     route = Route.Connect
                     update { copy(connected = false, offline = true, loading = false, error = "", connLabel = message, transportLabel = "") }
@@ -2310,7 +2311,7 @@ class DshViewModel(
             }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
-                if (connecting) connectionStatus = "正在加载会话与控制项…"
+                if (connecting) connectionStatus = "正在加载会话…"
                 val opened = prepareSession(session, preserveTasks, fromNotification = targetFromNotification.isNotBlank()) ?: return
                 loadSession(connection, epoch, session, opened.first, opened.second)
             }
@@ -2319,7 +2320,7 @@ class DshViewModel(
             if (epoch == generation) {
                 catalogReady = false
                 if (failConnection) throw failure
-                update { copy(loading = false, error = formatRpcError(failure, "无法同步电脑上的会话")) }
+                update { copy(loading = false, error = formatRpcError(failure, "无法同步电脑上的会话，请重试。")) }
             }
         } finally {
             if (catalogSyncEpoch == epoch) catalogSyncEpoch = null
@@ -2339,7 +2340,7 @@ class DshViewModel(
             try { work(connection, epoch) } catch (failure: Throwable) {
                 if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation) {
                     if (!handlePossiblePeerOfflineError(failure)) {
-                        report(formatRpcError(failure, "电脑没有响应"))
+                        report(formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。"))
                     }
                 }
             }
@@ -2763,7 +2764,7 @@ class DshViewModel(
                     if (handlePossiblePeerOfflineError(failure, id)) {
                         update { copy(loading = false, modelCatalogLoading = false) }
                     } else {
-                        update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话")) }
+                        update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话，请重试。")) }
                     }
                 }
             }
@@ -2935,7 +2936,7 @@ class DshViewModel(
                     model = resolvedModelId,
                     modelCatalogLoading = false,
                     modelCatalogLoaded = true,
-                    modelCatalogError = formatRpcError(failure, "无法获取模型列表"),
+                    modelCatalogError = formatRpcError(failure, "无法获取模型列表，请重试。"),
                     modelCatalogFailures = emptyList(),
                 )
             }
@@ -2944,7 +2945,7 @@ class DshViewModel(
     private fun historyPayload(id: String, before: Long?): JsonObject {
         val payload = obj("sessionId" to id, "maxMessages" to 50).toMutableMap()
         (allSessions + subagentList).find { it.id == id && it.origin == "subagent" }?.let { child ->
-            require(child.parentSessionId.isNotBlank()) { "子智能体缺少父会话地址，请刷新会话列表" }
+            require(child.parentSessionId.isNotBlank()) { "子智能体未关联有效会话，请刷新会话列表" }
             payload["address"] = obj(
                 "kind" to "subagent",
                 "parentSessionId" to child.parentSessionId,
@@ -3072,7 +3073,10 @@ class DshViewModel(
                 val cacheKey = image.attachmentId.ifBlank { image.attachmentJson }
                 if (cacheKey.isNotBlank()) putBounded(historyImages, cacheKey, image, MAX_HISTORY_IMAGES)
                 update { copy(rows = nativeHistoryRows()) }
-                if (image.error.isNotEmpty()) report("历史图片读取失败：${image.error}")
+                if (image.error.isNotEmpty()) {
+                    wisleLogW("WisleImages", "历史图片读取失败：${image.error}")
+                    report("部分历史图片无法加载，请重新打开会话后重试。")
+                }
             }) { image ->
                 if (!ownsImages()) throw CancellationException("会话已切换")
                 val cacheKey = image.attachmentId.ifBlank { image.attachmentJson }
@@ -3711,7 +3715,7 @@ class DshViewModel(
             when {
                 activeTargetKind == ActiveTargetKind.CLOUD && cloudSession != null -> connectCloudSpace(lastCloudSpaceId, preserveTasks = true)
                 computers.any { it.serverId == selectedServer } -> reopenComputer(selectedServer)
-                else -> { error = "配对尚未完成，请在电脑端刷新二维码后重新扫描"; route = Route.Connect }
+                else -> { error = "配对尚未完成，请在桌面端刷新二维码后重新扫描"; route = Route.Connect }
             }
             return
         }
@@ -3829,7 +3833,7 @@ class DshViewModel(
     private fun promptDispatched(receipt: JsonObject): Boolean {
         if (receipt["accepted"].flag()) return true
         check("accepted" !in receipt && receipt.string("id").isNotBlank() && receipt.string("type") == "user/message") {
-            "未能确认消息发送，请同步后重试"
+            "未能确认消息是否已发送，请刷新会话后重试。"
         }
         return false
     }
@@ -3837,7 +3841,7 @@ class DshViewModel(
     internal suspend fun sendCardPrompt(owner: String, id: String, text: String, mode: String) {
         val connection = client ?: error("连接已断开")
         val epoch = generation
-        check(owner == uiOwnerEpoch && id.isNotBlank() && id == chat.sessionId) { "卡片所属的会话已切换" }
+        check(owner == uiOwnerEpoch && id.isNotBlank() && id == chat.sessionId) { "会话已切换，请重新打开卡片。" }
         check(!connecting && !chat.offline && catalogReady) { "连接已断开" }
         check(chat.offlinePeerBanner == null) { chat.offlinePeerBanner?.message ?: "源设备已离线" }
         check(!chat.busy && !chat.loading) { "当前会话正在处理其他请求" }
@@ -3930,8 +3934,8 @@ class DshViewModel(
                         }
                     }
                     "queue" -> {
-                        val item = chat.queue.find { it.id == request.id } ?: error("这条消息已不在待发送队列，请等待同步")
-                        require(request.line in setOf("edit", "remove", "steer")) { "未知队列操作" }
+                        val item = chat.queue.find { it.id == request.id } ?: error("这条消息已不在待发送列表，请等待同步。")
+                        require(request.line in setOf("edit", "remove", "steer")) { "无法完成此操作，请刷新后重试。" }
                         val mutation = obj("kind" to request.line).toMutableMap()
                         when (request.line) {
                             "edit" -> {
@@ -3941,13 +3945,13 @@ class DshViewModel(
                             "steer" -> require(item.target == "next-turn" && chat.running) { "当前回复已结束，无法转入这条消息" }
                         }
                         val result = connection.host("session.updateQueue", obj("sessionId" to id, "itemId" to item.id, "action" to JsonObject(mutation))).objectValue()
-                        check(result["accepted"].flag()) { "未能确认队列操作，请同步后查看" }
+                        check(result["accepted"].flag()) { "未能确认操作结果，请刷新待发送消息后查看。" }
                         if (epoch == generation && chat.sessionId == id) loadHistory(connection, epoch, id)
                     }
                     "cancel" -> connection.host("session.cancel", obj("sessionId" to id))
                     "model" -> {
                         val chosen = chat.modelOptions.find { it.provider == request.provider && it.id == request.model }
-                        require(chosen != null && chosen.configured) { "该模型尚未在电脑端配置" }
+                        require(chosen != null && chosen.configured) { "该模型尚未在桌面端配置" }
                         val value = obj("sessionId" to id, "provider" to request.provider, "model" to request.model, "saveAsDefault" to false).toMutableMap()
                         if (request.reasoningEffort.isNotEmpty()) value["reasoningEffort"] = JsonPrimitive(request.reasoningEffort)
                         connection.host("session.selectModel", JsonObject(value))
@@ -3976,7 +3980,7 @@ class DshViewModel(
                             obj("sessionId" to id, "approvalId" to approval.id, "outcome" to request.actionId))).objectValue()
                         check(reply.string("status") != "not-pending") { "此审批已过期或已取消。" }
                         check(reply.string("status") != "already-resolved" || reply.string("outcome") == request.actionId) {
-                            "此审批已有其他决定，请查看最新结果。"
+                            "此请求已有其他决定，请查看最新结果。"
                         }
                         if (epoch == generation && liveApprovals[id to approval.id]?.rpcId == approval.rpcId) {
                             liveApprovals.remove(id to approval.id); resolvedApprovals.add(id to approval.id)
@@ -4025,7 +4029,7 @@ class DshViewModel(
                     obj("args" to obj("agentId" to session, "request" to obj("data" to encoded, "name" to cleanName))),
                 ).objectValue()
                 val receiptId = res.string("receiptId")
-                require(receiptId.isNotBlank()) { "电脑端未返回文件上传凭据" }
+                require(receiptId.isNotBlank()) { "桌面端未确认文件上传，请重试。" }
                 if (epoch == generation && selectedServer == server && chat.sessionId == session && sessionRevision == revision) {
                     update {
                         copy(
@@ -4040,7 +4044,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (epoch == generation && selectedServer == server && chat.sessionId == session) {
                     update { copy(fileAttachments = fileAttachments.filterNot { it.receiptId == localKey }) }
-                    report(formatRpcError(failure, "上传文件 $cleanName 失败"))
+                    report(formatRpcError(failure, "无法上传文件 $cleanName，请重试。"))
                 }
             }
         }
@@ -4059,7 +4063,7 @@ class DshViewModel(
                         obj("args" to obj("agentId" to id, "callId" to q.callId, "answer" to obj("answers" to answers))),
                     )
                 } else {
-                    require(q.rpcId.isNotBlank()) { "问答通道尚未就绪，请刷新后重试" }
+                    require(q.rpcId.isNotBlank()) { "问题尚未加载完成，请刷新后重试。" }
                     val reply = if (cancelled) obj("cancelled" to true) else obj("answers" to answers)
                     val value = JsonObject(reply + obj("sessionId" to id, "requestId" to q.requestId))
                     connection.host("respond", obj("rpcId" to q.rpcId, "value" to value))
@@ -4192,7 +4196,7 @@ class DshViewModel(
                 fetchHostSettings(connection, epoch)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "无法读取电脑端设置")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "无法读取桌面端设置，请重试。")
             } finally {
                 if (epoch == generation) hostSettingsLoading = false
             }
@@ -4244,7 +4248,7 @@ class DshViewModel(
                 }
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存电脑端设置失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "无法保存桌面端设置，请重试。")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }
@@ -4255,7 +4259,7 @@ class DshViewModel(
         mutateHostSetting(
             ns = "permission",
             ops = listOf(obj("op" to "set", "path" to listOf("defaultPreset"), "value" to preset)),
-            notice = "已更新电脑端默认权限",
+            notice = "已更新桌面端默认权限",
         )
     }
     internal fun saveHostCustomInstructions(text: String) {
@@ -4311,7 +4315,7 @@ class DshViewModel(
         mutateHostSetting(
             ns = "agent-default-model",
             ops = ops,
-            notice = if (p.isBlank() || m.isBlank()) "已恢复默认模型设置" else "已更新电脑端默认模型",
+            notice = if (p.isBlank() || m.isBlank()) "已恢复默认模型设置" else "已更新桌面端默认模型",
             refreshModels = true,
         )
     }
@@ -4325,7 +4329,7 @@ class DshViewModel(
         mutateHostSetting(
             ns = "agent-preset-registry",
             ops = listOf(op),
-            notice = if (clean.isEmpty()) "已取消默认智能体预设" else "已设为电脑端默认预设",
+            notice = if (clean.isEmpty()) "已取消默认智能体预设" else "已设为桌面端默认预设",
         )
     }
     internal fun saveHostProviderProfile(
@@ -4350,17 +4354,17 @@ class DshViewModel(
         val existingUser = nsObj.user[dictKey].objectValue()[cleanRoute].objectValue()
         val isNewRoute = existingValue.isEmpty() && existingUser.isEmpty()
         if (cleanRoute.isBlank()) {
-            hostSettingsError = "请输入提供商路由名称"
+            hostSettingsError = "请输入提供商 ID"
             return
         }
         if (isNewRoute && !PROVIDER_ROUTE_REGEX.matches(cleanRoute)) {
-            hostSettingsError = "路由标识须以小写字母开头，仅含小写字母、数字和连字符 -"
+            hostSettingsError = "提供商标识须以小写字母开头，仅含小写字母、数字和连字符 -"
             return
         }
         val cleanApi = api.trim()
         val cleanBaseUrl = baseUrl.trim()
         if (isNewRoute && cleanBaseUrl.isBlank()) {
-            hostSettingsError = "请输入接口地址 baseURL"
+            hostSettingsError = "请输入接口地址"
             return
         }
         if (cleanBaseUrl.isNotBlank() && !cleanBaseUrl.startsWith("http://") && !cleanBaseUrl.startsWith("https://")) {
@@ -4422,7 +4426,7 @@ class DshViewModel(
                 onSaved()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存模型提供商失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "无法保存模型提供商，请重试。")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }
@@ -4456,7 +4460,7 @@ class DshViewModel(
                 onDeleted()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "删除提供商配置失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "无法移除提供商配置，请重试。")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }
@@ -4518,7 +4522,7 @@ class DshViewModel(
         if (agentPreset.isNotBlank()) payload["agentPreset"] = JsonPrimitive(agentPreset)
         val result = connection.host("session.create", JsonObject(payload)).objectValue()
         if (epoch != generation) return@panelAction
-        val id = result.string("sessionId"); require(id.isNotBlank()) { "新会话未返回 id" }
+        val id = result.string("sessionId"); require(id.isNotBlank()) { "未能创建会话，请重试。" }
         refreshCatalog(connection, epoch, keepSessionId = id)
         if (epoch != generation) return@panelAction
         panel = ""; openSession(id)
@@ -4588,11 +4592,11 @@ class DshViewModel(
         val existing = workspaces.find { it.path == panelData.string("path") }
         val created = if (existing == null) connection.host("workspace.create", obj("path" to panelData.string("path"))).objectValue() else obj()
         val id = existing?.id ?: created["workspace"].objectValue().string("workspaceId")
-        require(id.isNotBlank()) { "工作区创建失败" }
+        require(id.isNotBlank()) { "无法创建工作区，请重试。" }
         val createPayload = mutableMapOf<String, JsonElement>("workspaceId" to JsonPrimitive(id))
         if (agentPreset.isNotBlank()) createPayload["agentPreset"] = JsonPrimitive(agentPreset)
         val session = connection.host("session.create", JsonObject(createPayload)).objectValue().string("sessionId")
-        require(session.isNotBlank()) { "新会话未返回 id" }
+        require(session.isNotBlank()) { "未能创建会话，请重试。" }
         if (epoch != generation) return@panelAction
         refreshCatalog(connection, epoch, keepSessionId = session)
         if (epoch == generation) {
@@ -4602,7 +4606,8 @@ class DshViewModel(
         }
     }
     private fun blockLivePeerSourceOnlyDelete(entityLabel: String) {
-        val message = "来自其他在线设备的共享$entityLabel，请前往来源设备删除（LIVE_PEER_DELETE_SOURCE_ONLY）"
+        wisleLogW("WisleSession", "LIVE_PEER_DELETE_SOURCE_ONLY: shared${entityLabel} from another online device")
+        val message = "来自其他在线设备的共享$entityLabel，请前往来源设备删除。"
         panelError = message
         report(message)
     }
@@ -4871,7 +4876,7 @@ class DshViewModel(
                 panelRevision == expectedPanelRev
         val status = connection.git("git-status", cwd).objectValue()
         if (!ownsRequest()) return false
-        require(status["isRepo"]?.let { it is JsonPrimitive && it.booleanOrNull != null } == true) { "Git 状态不可用，请确认电脑端的工作区权限" }
+        require(status["isRepo"]?.let { it is JsonPrimitive && it.booleanOrNull != null } == true) { "Git 状态不可用，请确认桌面端的工作区权限" }
         val branches = if (status["isRepo"].flag()) connection.git("git-branch-list", cwd) else obj()
         if (!ownsRequest()) return false
         val entries = if (status["isRepo"].flag()) connection.git("git-status-entries", cwd, obj("includeReview" to true)) else obj()
@@ -4901,7 +4906,7 @@ class DshViewModel(
         val owner = chat.sessionId
         val revision = panelRevision
         val opened = sessionRevision
-        val cwd = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error("当前会话没有工作目录")
+        val cwd = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error("当前会话没有文件夹")
         if (fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, revision)) {
             cancelGitReview(); gitRemaining = emptyList(); gitCompleted = emptyList()
             panel = "git"
@@ -4910,7 +4915,7 @@ class DshViewModel(
     internal fun viewPullRequest() = panelAction { connection, epoch ->
         val owner = chat.sessionId
         val revision = panelRevision
-        val cwd = currentSession()?.cwd ?: throw IllegalStateException("当前会话没有工作目录")
+        val cwd = currentSession()?.cwd ?: throw IllegalStateException("当前会话没有文件夹")
         val result = connection.git("git-pull-request", cwd).objectValue()
         val pr = (result["pr"] ?: result["value"].objectValue()["pr"]).objectValue()
         val url = pr.string("url")
@@ -4922,7 +4927,7 @@ class DshViewModel(
         requireNativeGitSelection(steps, payload)
         if ("git-commit" in steps) check(!gitNeedsRefresh) { "请刷新变更后重新确认提交内容。" }
         val revision = panelRevision
-        val cwd = currentSession()?.cwd ?: error("当前会话没有工作目录")
+        val cwd = currentSession()?.cwd ?: error("当前会话没有文件夹")
         val owner = chat.sessionId
         val opened = sessionRevision
         if (gitSession != owner || gitReviewEpoch != epoch || gitRoot != cwd) { gitDraftTitle = ""; gitDraftBody = "" }
@@ -4984,7 +4989,7 @@ class DshViewModel(
     internal fun generateGitDraft() = panelAction { connection, epoch ->
         require(ownsGitReview()) { "电脑或会话已切换，请重新打开 Git" }
         val revision = gitReviewRevision
-        val cwd = currentSession()?.cwd ?: error("当前会话没有工作目录")
+        val cwd = currentSession()?.cwd ?: error("当前会话没有文件夹")
         try {
             val result = connection.git("git-generate-change-request-draft", cwd, obj()).objectValue()
             if (epoch == generation && ownsGitReview() && revision == gitReviewRevision) gitDraftCandidate = result
@@ -4992,9 +4997,9 @@ class DshViewModel(
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             val unsupported = failure.message?.trim() == "Unsupported git action: git-generate-change-request-draft"
             val msg = if (unsupported) {
-                "当前电脑端不支持仅生成 PR 草稿"
+                "当前桌面端不支持仅生成 PR 草稿"
             } else {
-                formatRpcError(failure, "生成 PR 草稿失败")
+                formatRpcError(failure, "无法生成 PR 草稿，请重试。")
             }
             if (epoch == generation && ownsGitReview() && revision == gitReviewRevision) {
                 panelError = msg
@@ -5038,7 +5043,7 @@ class DshViewModel(
             catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (epoch == generation && chat.sessionId == originSession && panel == originPanel && panelRevision == originPanelRevision) {
-                    val message = formatRpcError(failure, "电脑没有响应")
+                    val message = formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。")
                     if (originPanel in setOf("new", "work", "git")) panelError = message else report(message)
                 }
             } finally { if (epoch == generation) panelBusy = false }
@@ -5053,7 +5058,7 @@ class DshViewModel(
             iceConfigJson = encoded
             null
         } catch (e: IllegalArgumentException) {
-            e.message ?: "STUN/TURN 配置格式无效"
+            e.message ?: "中继服务器配置格式无效，请检查后重试。"
         }
     }
     internal fun importLegacy(raw: String) {
@@ -5443,7 +5448,7 @@ class DshViewModel(
         val connection = client
         if (connection == null || !connection.connected || chat.offline) {
             if (!silent) {
-                botsState = botsState.copy(loading = false, error = "当前未连接主机，请恢复连接后重试。")
+                botsState = botsState.copy(loading = false, error = "当前未连接电脑，请恢复连接后重试。")
             }
             return
         }
@@ -5515,7 +5520,7 @@ class DshViewModel(
                     botsState = botsState.copy(
                         loading = false,
                         unavailable = unavailable,
-                        error = if (unavailable) "" else formatRpcError(failure, "加载大肥鱼数据失败"),
+                        error = if (unavailable) "" else formatRpcError(failure, "无法加载大肥鱼数据，请刷新后重试。"),
                     )
                 }
             }
@@ -5546,7 +5551,7 @@ class DshViewModel(
         if (cleanGroup.isEmpty()) return
         val connection = client
         if (connection == null || !connection.connected || chat.offline) {
-            botsState = botsState.copy(error = "当前未连接主机，无法打开群聊。")
+            botsState = botsState.copy(error = "当前未连接电脑，无法打开群聊。")
             return
         }
         val cleanThread = threadId.trim()
@@ -5570,7 +5575,7 @@ class DshViewModel(
                     handlePossiblePeerOfflineError(failure, cleanGroup)
                     botsState = botsState.copy(
                         groupMessagesLoading = false,
-                        error = formatRpcError(failure, "读取群聊消息失败"),
+                        error = formatRpcError(failure, "无法读取群聊消息，请刷新后重试。"),
                     )
                 }
             }
@@ -5612,7 +5617,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (epoch == generation && owner == uiOwnerEpoch && botsState.selectedItemUid == cleanUid) {
                     handlePossiblePeerOfflineError(failure, cleanUid)
-                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "读取决策记录失败"))
+                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "无法读取决策记录，请刷新后重试。"))
                 }
             }
         }
@@ -5632,7 +5637,7 @@ class DshViewModel(
         }
         val connection = client
         if (connection == null || !connection.connected || chat.offline) {
-            botsState = botsState.copy(error = "当前未连接主机，无法执行操作。")
+            botsState = botsState.copy(error = "当前未连接电脑，无法执行操作。")
             return
         }
         val epoch = generation
@@ -5663,7 +5668,7 @@ class DshViewModel(
         val cleanText = text.trim()
         if (cleanGroup.isEmpty() || cleanText.isEmpty()) return
         val cleanThread = threadId.trim()
-        runBotMutation(targetEntityId = cleanGroup, fallbackError = "发送群聊消息失败") { connection ->
+        runBotMutation(targetEntityId = cleanGroup, fallbackError = "无法发送群聊消息，请重试。") { connection ->
             val params = mutableMapOf<String, JsonElement>(
                 "groupId" to JsonPrimitive(cleanGroup),
                 "text" to JsonPrimitive(cleanText),
@@ -5680,7 +5685,7 @@ class DshViewModel(
             botsState = botsState.copy(error = "没有找到待批准的计划，请刷新群聊。")
             return
         }
-        runBotMutation(targetEntityId = cleanGroup, fallbackError = "批准协调计划失败", notice = "已批准协调计划") { connection ->
+        runBotMutation(targetEntityId = cleanGroup, fallbackError = "无法批准协调计划，请重试。", notice = "已批准协调计划") { connection ->
             val params = mutableMapOf<String, JsonElement>(
                 "groupId" to JsonPrimitive(cleanGroup),
                 "messageId" to JsonPrimitive(message.id),
@@ -5694,7 +5699,7 @@ class DshViewModel(
     internal fun replyBotItem(item: NativeBotItem, text: String) {
         val cleanText = text.trim()
         if (item.uid.isBlank() || cleanText.isEmpty()) return
-        runBotMutation(targetEntityId = item.uid, fallbackError = "回复待处理事项失败", notice = "已提交回复") { connection ->
+        runBotMutation(targetEntityId = item.uid, fallbackError = "无法提交回复，请重试。", notice = "已提交回复") { connection ->
             val params = mutableMapOf<String, JsonElement>(
                 "uid" to JsonPrimitive(item.uid),
                 "text" to JsonPrimitive(cleanText),
@@ -5723,7 +5728,7 @@ class DshViewModel(
         }
         runBotMutation(
             targetEntityId = item.uid,
-            fallbackError = "提交验收结果失败",
+            fallbackError = "无法提交验收结果，请重试。",
             notice = if (cleanAction == "accept") "已接受交付报告" else "已退回补充",
         ) { connection ->
             val params = mutableMapOf<String, JsonElement>(
@@ -5739,7 +5744,7 @@ class DshViewModel(
     internal fun snoozeBotItem(uid: String, durationMs: Long = 3_600_000L) {
         val cleanUid = uid.trim()
         if (cleanUid.isEmpty()) return
-        runBotMutation(targetEntityId = cleanUid, fallbackError = "延后事项失败", notice = "已延后 1 小时提醒") { connection ->
+        runBotMutation(targetEntityId = cleanUid, fallbackError = "无法延后事项，请重试。", notice = "已延后 1 小时提醒") { connection ->
             connection.dshBotsRpc(
                 "bots.items.ownerSnooze",
                 obj("items" to listOf(cleanUid), "until" to (System.currentTimeMillis() + durationMs)),
@@ -5753,7 +5758,7 @@ class DshViewModel(
         val normalized = normalizeBotAccessDecision(decision)
         runBotMutation(
             targetEntityId = cleanId,
-            fallbackError = "提交访问审批失败",
+            fallbackError = "无法提交访问审批，请重试。",
             notice = if (normalized == "granted") "已批准访问请求" else "已拒绝访问请求",
         ) { connection ->
             connection.dshBotsRpc(
@@ -5767,7 +5772,7 @@ class DshViewModel(
         if (cloudViewer || botsState.busy || bot.id.isBlank()) return
         val connection = client
         if (connection == null || !connection.connected || chat.offline) {
-            botsState = botsState.copy(error = "当前未连接主机，无法打开对话。")
+            botsState = botsState.copy(error = "当前未连接电脑，无法打开会话。")
             return
         }
         val epoch = generation
@@ -5780,7 +5785,7 @@ class DshViewModel(
                 val sessionId = res.string("sessionId")
                     .ifBlank { res["session"].objectValue().string("id") }
                     .ifBlank { res.string("id") }
-                require(sessionId.isNotBlank()) { "未返回可打开的队友对话" }
+                require(sessionId.isNotBlank()) { "未找到可打开的队友会话，请刷新后重试。" }
                 botsState = botsState.copy(busy = false)
                 panel = ""
                 openSession(sessionId)
@@ -5788,7 +5793,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (epoch == generation && owner == uiOwnerEpoch) {
                     handlePossiblePeerOfflineError(failure, bot.id)
-                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "打开队友对话失败"))
+                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "无法打开队友会话，请重试。"))
                 }
             }
         }
@@ -5818,13 +5823,13 @@ class DshViewModel(
         private val CREDENTIAL_REF_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         internal val PERMISSIONS = listOf(
             NativePermissionOption("read-only", "仅可查看", "仅读取文件与信息，不修改工作区或执行写入命令"),
-            NativePermissionOption("workspace-write", "工作区内修改", "允许在当前工作区读写文件，系统外操作需审批"),
+            NativePermissionOption("workspace-write", "工作区内修改", "允许在当前工作区读写文件，工作区外操作需审批"),
             NativePermissionOption("danger-full-access", "完全权限", "跳过审批直接执行文件修改与命令，请谨慎使用"),
         )
         private val PERMISSIONS_BY_ID = (PERMISSIONS + NativePermissionOption(
             "auto",
-            "自动审核",
-            "自动识别低风险命令与目录操作并放行",
+            "自动审查",
+            "由模型审查工具调用（消耗额外 Token），被拒操作需你确认",
         )).associateBy { it.id }
     }
 }

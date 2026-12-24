@@ -9,6 +9,7 @@ import {
   Button,
   StateDot,
   Switch,
+  InfoTip,
   IconPlusOutline16,
   IconRefreshOutline16,
 } from './primitives.js';
@@ -532,7 +533,7 @@ export function AgentsSettingsSection({ rpc, t }) {
     h(
       'div',
       { className: 'dsh-acp-header' },
-      h('div', { className: 'dsh-acp-header-copy' }, h('h3', { className: 'dsh-acp-title' }, t('page.title')), h('p', { className: 'dsh-acp-subtitle' }, t('page.subtitle'))),
+      h('div', { className: 'dsh-acp-header-copy' }, h('div', { className: 'dsh-acp-card-title-row' }, h('h3', { className: 'dsh-acp-title' }, t('page.title')), h(InfoTip, { subject: t('page.title'), content: t('page.subtitleInfo') }))),
       h(
         'div',
         { className: 'dsh-acp-header-actions' },

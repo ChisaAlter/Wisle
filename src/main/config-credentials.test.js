@@ -186,7 +186,7 @@ test('a save while the keychain is unavailable leaves the credentials untouched'
   setSafeStorageForTests(fakeSafeStorage({ available: false }));
 
   saveConfig({ theme: 'midnight' });
-  assert.throws(() => saveConfig({ apiKey: 'sk-new' }), /凭据暂时无法读取/);
+  assert.throws(() => saveConfig({ apiKey: 'sk-new' }), /暂时无法读取凭据/);
   assert.deepEqual(fs.readFileSync(credentialsPath()), before);
 
   setSafeStorageForTests(fakeSafeStorage());
@@ -239,7 +239,7 @@ test('an unparsable config file is moved aside before defaults are saved', () =>
 test('an unreadable config file refuses the save instead of writing defaults over it', () => {
   resetDisk();
   fs.mkdirSync(path.join(userData, 'config.json'));
-  assert.throws(() => saveConfig({ theme: 'midnight' }), /设置文件暂时无法读取/);
+  assert.throws(() => saveConfig({ theme: 'midnight' }), /设置文件无法读取/);
   assert.equal(fs.statSync(path.join(userData, 'config.json')).isDirectory(), true);
 });
 
@@ -457,7 +457,7 @@ test('overwriteUnreadableCredentials is refused when keychain is unavailable or 
   setSafeStorageForTests(fakeSafeStorage({ available: false }));
   assert.throws(
     () => saveConfig({ apiKey: 'sk-overwrite-attempt' }, { overwriteUnreadableCredentials: true }),
-    (err) => err && err.code === 'CREDENTIALS_KEYCHAIN_UNAVAILABLE' && /凭据暂时无法读取/.test(err.message),
+    (err) => err && err.code === 'CREDENTIALS_KEYCHAIN_UNAVAILABLE' && /暂时无法读取凭据/.test(err.message),
   );
   assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), before);
 
@@ -466,7 +466,7 @@ test('overwriteUnreadableCredentials is refused when keychain is unavailable or 
   fs.writeFileSync(credentialsPath(), 'not-json', 'utf8');
   assert.throws(
     () => saveConfig({ apiKey: 'sk-overwrite-attempt' }, { overwriteUnreadableCredentials: true }),
-    (err) => err && err.code === 'CREDENTIALS_FILE_UNREADABLE' && /凭据暂时无法读取/.test(err.message),
+    (err) => err && err.code === 'CREDENTIALS_FILE_UNREADABLE' && /暂时无法读取凭据/.test(err.message),
   );
   assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), 'not-json');
 });

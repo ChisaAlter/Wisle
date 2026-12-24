@@ -2,7 +2,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { useCallback, useEffect, useId } from 'react'
 import type { TranslationProvider } from '@deepseek-ai/dsh-experimental-translator/types'
-import { Button, SettingsForm, SettingsValueField, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Input, SettingsForm, SettingsFieldRow, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS, formLabels } from './locales.ts'
 import type { TranslationFormInjected } from './preferences-form.ts'
@@ -63,8 +63,24 @@ export function TranslationSettings(props: TranslationSettingsProps) {
       {state.provider.invalid && <p role="status">{t('invalidProvider')}</p>}
       {missingProvider && !state.provider.invalid && <p role="status" className={css.notice}>{t('providerUnavailable')}</p>}
     </div>
-    <SettingsValueField id={languageId} label={t('targetLanguage')} hint={t('targetLanguageHint')}
-      {...state.targetLanguage} overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidLanguage')}
-      disabled={disabled} onEdit={onEditLanguage} onReset={onResetLanguage} />
+    <SettingsFieldRow
+      label={t('targetLanguage')}
+      htmlFor={languageId}
+      info={t('targetLanguageHint')}
+      badge={state.targetLanguage.overridden ? <Tag tone="neutral">{t('overridden')}</Tag> : undefined}
+      reset={state.targetLanguage.overridden
+        ? <Button size="sm" disabled={disabled} onClick={onResetLanguage}>{t('reset')}</Button>
+        : undefined}
+      error={state.targetLanguage.invalid ? t('invalidLanguage') : undefined}
+    >
+      <Input
+        id={languageId}
+        variant="form"
+        value={state.targetLanguage.text}
+        aria-invalid={state.targetLanguage.invalid || undefined}
+        disabled={disabled}
+        onChange={(event) => { onEditLanguage(event.target.value) }}
+      />
+    </SettingsFieldRow>
   </SettingsForm>
 }

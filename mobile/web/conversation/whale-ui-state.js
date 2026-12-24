@@ -268,7 +268,7 @@ function recordAppliedWhaleUiPatchCall(callKey, targetId) {
 
 /** @param {string | undefined} outcome @param {boolean} isZh */
 function unconfirmedPatchSummary(outcome, isZh) {
-  if (outcome === 'failed') return isZh ? '工具调用失败，卡片未更新' : 'Tool failed. Card not updated.';
+  if (outcome === 'failed') return isZh ? '操作失败，卡片未更新，请重试。' : 'Tool failed. Card not updated.';
   if (outcome === 'interrupted') return isZh ? '更新已中断，卡片未更改' : 'Update interrupted. Card unchanged.';
   return isZh ? '没有有效的更新结果，卡片未更改' : 'No valid update result. Card unchanged.';
 }
@@ -281,19 +281,14 @@ function unconfirmedPatchSummary(outcome, isZh) {
 export function formatWhaleUiStatePatchSummary({ targetId = '', statePatch = null, streaming = false, applied = false, outcome, locale = 'zh' }) {
   const isZh = locale !== 'en';
   if (streaming) {
-    return isZh ? '正在更新交互界面状态…' : 'Updating interactive view state…';
+    return isZh ? '正在更新卡片…' : 'Updating interactive view state…';
   }
   if (outcome !== 'confirmed') return unconfirmedPatchSummary(outcome, isZh);
   const keys = isPlainRecord(statePatch) ? Object.keys(statePatch).join(', ') : '';
   if (!applied) {
-    const target = targetId || (isZh ? '未知' : 'unknown');
-    return isZh
-      ? `未找到可更新的交互界面（${target}）`
-      : `No interactive view found to update (${target})`;
+    return isZh ? '未找到可更新的交互界面。' : 'No interactive view found to update.';
   }
-  return isZh
-    ? `已更新交互界面状态${keys ? `（${keys}）` : ''}`
-    : `Updated interactive view state${keys ? ` (${keys})` : ''}`;
+  return isZh ? '已更新交互界面状态' : 'Interactive view state updated';
 }
 
 /** Card keys must match app/log-rows.js and the UI-only fence counter in app/markdown.js.

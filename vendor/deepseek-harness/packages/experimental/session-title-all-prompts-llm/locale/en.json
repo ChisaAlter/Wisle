@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "All-message session titles",
-    "description": "Generate session titles from all user messages in the session."
+    "title": "All-message titles",
+    "description": "Generates session titles from all user messages in the session instead of only the first message. When disabled, titling falls back to the first message."
   }
 }

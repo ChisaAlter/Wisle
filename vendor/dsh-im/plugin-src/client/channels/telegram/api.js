@@ -6,7 +6,7 @@ export const TELEGRAM_ENDPOINTS = Object.freeze({
   setAccessPolicy: 'bot.access-policy.set',
 });
 
-const api = createTokenChannelApi('Telegram', ' Bot API 长轮询', {
+const api = createTokenChannelApi('Telegram', ' Telegram 连接', {
   normalizeBotExtension: (value) => {
     const source = value?.accessPolicy;
     const accessMode = source?.accessMode === 'private-allowlist'

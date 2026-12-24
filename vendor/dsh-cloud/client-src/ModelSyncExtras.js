@@ -17,6 +17,7 @@ import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { Button, Input, SettingsSelect, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { buildRoutingPolicy, routingPresetOf } from './cloud-store.js';
 import { SafeToast } from './SafeToast.js';
+import { CloudInfoTip } from './InfoTip.js';
 
 const h = React.createElement;
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
@@ -34,33 +35,6 @@ function CloudOutlineGlyph() {
       strokeLinejoin: 'round',
     }),
   );
-}
-
-/** Compact info trigger wrapped in `Tooltip` when provided by ui-primitives. */
-function SyncInfoTip({ label }) {
-  const Tooltip = Primitives.Tooltip;
-  const InfoIcon = Primitives.IconInfoOutline14;
-  const trigger = h(
-    'span',
-    {
-      className: 'dshc-extrasTip',
-      tabIndex: 0,
-      'aria-label': label,
-      ...(!isComponentType(Tooltip) ? { title: label } : {}),
-    },
-    isComponentType(InfoIcon)
-      ? h(InfoIcon, { size: 14 })
-      : h(
-        'svg',
-        { width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('circle', { cx: 8, cy: 8, r: 6.25, stroke: 'currentColor', strokeWidth: 1.25 }),
-        h('path', { d: 'M8 7.2v3.6M8 5.1h.01', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }),
-      ),
-  );
-  if (isComponentType(Tooltip)) {
-    return h(Tooltip, { label, portal: true, side: 'top' }, trigger);
-  }
-  return trigger;
 }
 
 /**
@@ -114,7 +88,6 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
   return h(
     'div',
     { className: 'dshc-col', 'data-cloud-secret-form': providerId },
-    h('div', { className: 'dshc-caption' }, t('modelSync.toggleDesc')),
     h(
       'div',
       { className: 'dshc-row' },
@@ -318,7 +291,7 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
           { className: 'dshc-extrasLead' },
           h(CloudOutlineGlyph),
           h('span', null, t('modelSync.shortTitle')),
-          h(SyncInfoTip, { label: t('modelSync.toggleDesc') }),
+          h(CloudInfoTip, { subject: t('modelSync.toggleDesc'), content: t('modelSync.toggleDescDetail') }),
           enabled
             ? h('span', { className: 'dshc-caption' }, `· ${t('modelSync.syncedStatus')}`)
             : null,
@@ -401,7 +374,9 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
     const blocked = space?.blockServerFallback === true;
     const routingPreset = blocked || state.routingPolicy?.blockServerFallback ? 'personal-no-fallback' : 'personal-first';
     const saved = routingPresetOf(state.routingPolicy);
-    const description = [t('modelSync.routingDesc'), blocked ? t('modelSync.spaceBlocked') : '',
+    const routingTip = [t('modelSync.routingDescDetail'), blocked ? t('modelSync.spaceBlocked') : '',
+      saved === 'space-first' || saved === 'server-first' ? t('modelSync.savedOrder') : ''].filter(Boolean).join('\n');
+    const description = [blocked ? t('modelSync.spaceBlocked') : '',
       saved === 'space-first' || saved === 'server-first' ? t('modelSync.savedOrder') : ''].filter(Boolean).join(' ');
     const handlePolicyChange = (preset) => {
       void cloudStore.setModelRouting({
@@ -436,7 +411,8 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
             SettingsRow,
             {
               title: t('modelSync.routingLabel'),
-              description,
+              info: routingTip,
+              description: description || undefined,
               control: selectEl,
             },
           ),
@@ -454,7 +430,13 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
           'div',
           { className: 'dshc-col' },
           h('span', { className: 'dshc-cardTitle' }, t('modelSync.routingGroupTitle')),
-          h('span', { className: 'dshc-caption' }, description),
+          h(
+            'span',
+            { className: 'dshc-row', 'data-cloud-routing-title': 'true' },
+            h('span', { className: 'dshc-caption' }, t('modelSync.routingLabel')),
+            h(CloudInfoTip, { subject: t('modelSync.routingLabel'), content: routingTip }),
+          ),
+          description ? h('span', { className: 'dshc-caption' }, description) : null,
         ),
         selectEl,
       ),

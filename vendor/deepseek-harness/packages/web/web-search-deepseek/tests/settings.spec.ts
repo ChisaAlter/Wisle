@@ -73,7 +73,7 @@ describe('web-search-deepseek settings section', () => {
     expect(listed).not.toHaveProperty('title')
     expect(listed?.description).toMatchObject({
       en: 'No per-search charge, but every search uses extra model tokens. Requires a DeepSeek account or API key.',
-      zh: '搜索不按次收费，每次搜索都会额外消耗模型 token。需要 DeepSeek 账号或 API Key。',
+      zh: '搜索不按次收费，每次搜索都会额外消耗模型 Token。需要 DeepSeek 账号或 API 密钥。',
     })
     await bench.ctx.fiber.dispose()
   })

@@ -7,6 +7,15 @@ import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { trajectoryNode } from './trajectory-definition-common.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /* jscpd:ignore-start -- Target-owned Definitions intentionally keep their event
  * state machines independent. See ../../../../../docs/subsystems/conversation.md. */
 const MAX_DEPTH = 256
@@ -228,7 +237,7 @@ function projectCall(
     callTime: block.time,
     content: [],
     isError: true,
-    error: { name: 'Interrupted', code: 'interrupted' },
+    error: { name: isZhCopy() ? '已中断' : 'Interrupted', code: 'interrupted' },
     subCalls,
   }
 }

@@ -17,7 +17,7 @@ export const DEFAULT_MODELS: DeepSeekCatalogModel[] = [
   {
     id: 'deepseek-v4-pro',
     name: 'DeepSeek-V4-Pro',
-    description: 'Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.',
+    description: '编码与深度推理更强，适合复杂或高要求任务，费用更高。',
     contextWindow: OFFICIAL_CONTEXT_WINDOW,
     systemPromptUpdate: 'in-history',
     toolUpdate: 'addition-only',

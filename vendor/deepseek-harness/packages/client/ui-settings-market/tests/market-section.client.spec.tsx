@@ -174,7 +174,7 @@ describe('MarketSection', () => {
       update: vi.fn(async () => ({ ok: false, needsAllowBuilds: true, allowBuilds: ['demo'], rolledBack: false, error: 'rollback failed' })),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.update }))
-    expect(await screen.findByText('Operation failed: rollback failed')).toBeTruthy()
+    expect(await screen.findByText(en.opFailed)).toBeTruthy()
     expect(screen.queryByRole('button', { name: en.allowBuildsConfirm })).toBeNull()
   })
 
@@ -245,7 +245,7 @@ describe('MarketSection', () => {
     { name: 'failed restart', result: { ok: true, harnessStarted: false }, text: en.harnessDown },
     { name: 'history write failure after restart', result: { ok: true, harnessStarted: true, historyWarning: 'history write failed' }, text: 'history write failed' },
     { name: 'restart failure with history warning', result: { ok: true, harnessStarted: false, error: 'restart failed', historyWarning: 'history write failed' }, text: 'restart failed history write failed' },
-    { name: 'operation failure with history warning', result: { ok: false, error: 'install failed', historyWarning: 'history write failed' }, text: 'Operation failed: install failed history write failed' },
+    { name: 'operation failure with history warning', result: { ok: false, error: 'install failed', historyWarning: 'history write failed' }, text: `${en.opFailed} history write failed` },
   ] satisfies { name: string; result: PluginOpResult; text: string }[])('does not claim success for $name', async ({ result, text }) => {
     const props = renderMarket({ install: vi.fn(async () => result) })
     await clickMutation(await screen.findByRole('button', { name: en.install }))
@@ -265,7 +265,7 @@ describe('MarketSection', () => {
     expect(installing).toHaveProperty('disabled', true)
     expect(installing.getAttribute('aria-busy')).toBe('true')
     await act(async () => { rejectInstall!(new Error('bridge disconnected')) })
-    expect((await screen.findByText('Operation failed: bridge disconnected')).closest('[role="alert"]')).toBeTruthy()
+    expect((await screen.findByText(en.opFailed)).closest('[role="alert"]')).toBeTruthy()
     expect(screen.queryByText(en.installDone)).toBeNull()
     expect(screen.getByRole('button', { name: en.install })).not.toHaveProperty('disabled', true)
     expect(install).toHaveBeenCalledTimes(1)

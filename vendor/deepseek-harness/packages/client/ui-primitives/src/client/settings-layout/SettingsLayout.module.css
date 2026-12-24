@@ -83,6 +83,9 @@
 }
 
 .groupTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   line-height: 18px;
   font-weight: 600;

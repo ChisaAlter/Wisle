@@ -184,7 +184,7 @@ describe('formatSessionMarkdown', () => {
     expect(formatSessionMarkdown(events, sourcePath)).toBe([
       '# Source path',
       '',
-      'Session file:',
+      '会话文件：',
       '',
       '````text',
       sourcePath,

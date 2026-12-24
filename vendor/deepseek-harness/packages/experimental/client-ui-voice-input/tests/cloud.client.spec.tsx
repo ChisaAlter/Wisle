@@ -124,7 +124,7 @@ describe('composer', () => {
     cleanup()
     const plain = composer(catalog({ cloud: { phase: 'ready' } }))
     await fail(plain, undefined)
-    expect(await screen.findByText('语音识别失败：HTTP 503')).toBeTruthy()
+    expect(await screen.findByText(zh.failed)).toBeTruthy()
   })
 
   it('reports a rejected API key without a recovery action', async () => {
@@ -184,7 +184,7 @@ describe('composer', () => {
     fireEvent.click(screen.getByRole('button', { name: zh['setupPrompt.trigger'] }))
     const dialog = screen.getByRole('dialog', { name: zh['signInPrompt.title'] })
     fireEvent.click(within(dialog).getByRole('button', { name: zh.useLocal }))
-    expect(await screen.findByText('语音识别失败：settings are read-only')).toBeTruthy()
+    expect(await screen.findByText(zh.failed)).toBeTruthy()
     expect(b.props.openSettings).not.toHaveBeenCalled()
   })
 
@@ -238,7 +238,10 @@ describe('preferences', () => {
     expect(screen.getByText(zh.cloudBilling)).toBeTruthy()
     const guide = screen.getByRole<HTMLAnchorElement>('link', { name: zh.cloudGuide })
     expect([guide.href, guide.target, guide.rel]).toEqual(['https://api-docs.deepseek.com/zh-cn/guides/asr', '_blank', 'noopener noreferrer'])
-    expect(screen.getByText(zh['selection.autoHelp'])).toBeTruthy()
+    const serviceInfo = screen.getByRole('button', { name: `关于「${zh.provider}」的说明` })
+    fireEvent.click(serviceInfo)
+    expect(screen.getByRole('tooltip').textContent).toContain('自动（推荐）')
+    fireEvent.click(serviceInfo)
     expect(screen.getAllByText(/本地识别$/).length).toBeGreaterThan(0)
     // Automatic lists cloud before local regardless of which one is in use.
     expect(cardIds()).toEqual([CLOUD, LOCAL])

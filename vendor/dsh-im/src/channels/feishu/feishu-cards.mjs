@@ -323,9 +323,9 @@ export function menuCard(ctx) {
 
   // 命令与数字兜底说明
   elements.push({ tag: 'div', text: markdown(t(
-    '**数字兜底**\n**1**工作区列表 · **2**新会话 · **3**会话列表 · **4**状态\n**5**🔧补全权限 · **6**帮助',
+    '**快捷回复**\n**1**工作区列表 · **2**新会话 · **3**会话列表 · **4**状态\n**5**🔧补全权限 · **6**帮助',
   )) });
-  return cardWith(t('🤖 助手中心'), elements);
+  return cardWith(t('🤖 机器人中心'), elements);
 }
 
 // ── Preset management card ────────────────────────────────────────────────
@@ -341,14 +341,14 @@ export function presetCard(catalog) {
   const defaultItem = items.find((i) => i.id === defaultId);
 
   const currentText = current === null
-    ? t('跟随 Host 默认{default}', { default: defaultItem ? `（${defaultItem.label}）` : '' })
+    ? t('跟随默认{default}', { default: defaultItem ? `（${defaultItem.label}）` : '' })
     : currentItem
       ? `${currentItem.label}（${currentItem.id}）`
       : t('{id}（已不可用）', { id: current });
 
   const elements = [
     { tag: 'div', text: markdown(t('**当前**：{value}', { value: currentText })) },
-    { tag: 'div', text: markdown(t('**Host 默认**：{value}', {
+    { tag: 'div', text: markdown(t('**默认**：{value}', {
       value: defaultItem ? `${defaultItem.label}（${defaultItem.id}）` : t('未设置'),
     })) },
     { tag: 'hr' },
@@ -402,7 +402,7 @@ export function modelCard(catalog) {
 
   if (total === 0) {
     elements.push(
-      { tag: 'div', text: markdown(t('当前没有可用模型。')) },
+      { tag: 'div', text: markdown(t('当前没有可用模型，请先在 Wisle 桌面端配置模型。')) },
       backButton(),
     );
   } else {
@@ -484,7 +484,7 @@ export function statusCard(info) {
  */
 export function menuHelpText() {
   return [
-    '🤖 助手菜单（回复数字即可，无需记命令）',
+    '🤖 机器人菜单（回复数字即可，无需记命令）',
     '',
     '📋 会话 / 工作区',
     '/sessionlist  列出工作区会话',
@@ -505,10 +505,10 @@ export function menuHelpText() {
     '/unwatch ID  取消关注',
     '',
     '🤖 预设 / 模型',
-    '/presetlist  列出可用 Agent Preset',
-    '/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset',
+    '/presetlist  列出可用智能体预设',
+    '/preset [序号或完整ID]  查看或设置当前机器人智能体预设',
     '纯数字 ID：/preset id:<ID>',
-    '/preset --default  跟随 Host 默认',
+    '/preset --default  跟随默认',
     '/models  列出模型',
     '/reasoninglist 或 /reasonings  按序号列出当前模型可用推理等级',
     '/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级',
@@ -521,8 +521,8 @@ export function menuHelpText() {
     '',
     '🎮 任务控制',
     '/stop  停止当前任务',
-    '/steer 指令  给 Agent 补充指令',
-    '/repair  补全飞书权限与卡片回调',
+    '/steer 指令  给智能体补充指令',
+    '/repair  补全飞书权限与卡片按钮',
   ].map((line) => t(line)).join('\n');
 }
 
@@ -534,13 +534,13 @@ const HELP_CARD_FEATURES = [
   '',
   '1. 会话下拉 — 切换当前绑定会话',
   '2. 工作区下拉 — 切换工作区',
-  '3. 🤖 预设下拉 — 切换 Agent 预设',
+  '3. 🤖 预设下拉 — 切换智能体预设',
   '4. 🧠 模型下拉 — 切换模型',
-  '5. 🆕 新会话 — 开启全新会话',
+  '5. 🆕 新会话 — 清空上下文重新开始',
   '6. 📋 会话/关注 — 查看/绑定会话，管理关注',
   '7. ⏹ 停止 — 停止当前任务',
   '8. 📐 压缩 — 压缩当前会话上下文',
-  '9. 补充指令 — 给 Agent 发送指令',
+  '9. 补充指令 — 给智能体发送指令',
   '10. 🗄 归档切换 — 显示/隐藏归档会话',
   '11. 📊 状态 — 查看系统连接状态',
   '12. 📖 帮助 — 查看本帮助',
@@ -573,11 +573,11 @@ const HELP_TEXT_COMMANDS = [
   '`/batch` — 开启批量输入（仅私聊，最多 10 条文字）',
   '`/send` — 提交当前批次',
   '`/cancel` — 取消当前批次',
-  '`/repair` — 补全飞书权限与卡片回调',
+  '`/repair` — 补全飞书权限与卡片按钮',
 ].join('\n');
 
 const HELP_NUMBER_FALLBACK = [
-  '**💡 数字兜底**',
+  '**💡 快捷回复**',
   '回复数字快速操作：',
   '**1**工作区列表 · **2**新会话 · **3**会话/关注',
     '**4**状态 · **5**补全权限 · **6**帮助',
@@ -612,7 +612,7 @@ export function cardActionProbeCard(nonce) {
   return cardWith(t('🧪 验证卡片按钮'), [
     {
       tag: 'div',
-      text: markdown(t('授权已提交。请点击下方按钮；机器人真实收到回调后才会判定修复成功。')),
+      text: markdown(t('授权已提交。请点击下方按钮，机器人收到响应后即完成修复。')),
     },
     {
       tag: 'column_set',
@@ -684,7 +684,7 @@ export function sessionListCard(workspace, sessions, page, total, watchedSession
   elements.push(
     { tag: 'hr' },
     buttonPair(t('🔙 返回菜单'), 'back_to_menu', t('🔍 关注列表'), 'watchlist'),
-    { tag: 'div', text: markdown(t('回复数字（1~N）绑定本页会话。')) },
+    { tag: 'div', text: markdown(t('回复数字（1–N）绑定本页会话。')) },
   );
   return cardWith(t('📂 会话列表'), elements);
 }
@@ -695,7 +695,7 @@ export function sessionListCard(workspace, sessions, page, total, watchedSession
 export function workspaceListCard(paths, current) {
   const elements = paths.length === 0
     ? [
-        { tag: 'div', text: markdown(t('当前 Host 上没有已登记的工作区。')) },
+        { tag: 'div', text: markdown(t('当前没有已登记的工作区。')) },
         backButton(),
       ]
     : [
@@ -783,7 +783,7 @@ export function completionCard(sessionId, title, reason) {
     : reason === 'stopped'
       ? t('已停止')
       : reason === 'aborted'
-        ? t('已中止')
+        ? t('已中断')
         : reason === 'cancelled'
           ? t('已取消')
           : t('已结束');

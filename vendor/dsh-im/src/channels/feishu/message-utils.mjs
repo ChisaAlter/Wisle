@@ -5,7 +5,7 @@ const FEISHU_MISSING_MESSAGE_SCOPE_CODE = 99991672;
 const FEISHU_ERROR_BODY_LIMIT = 64 * 1024;
 const FEISHU_ERROR_BODY_TIMEOUT_MS = 1_000;
 const FEISHU_IMAGE_PERMISSION_MESSAGE =
-  '飞书机器人缺少图片读取权限 im:message:readonly（飞书显示为「获取单聊、群组消息」）。请私聊机器人执行 /repair 命令，或在「设置 › 远程 › 消息渠道」中点击「补全权限」并扫码。按飞书提示发布新版本、完成必要审批后，再重新发送图片。';
+  '缺少飞书图片读取权限（im:message:readonly / 获取单聊、群组消息）。请私聊发 /repair，或在「设置 › 远程 › 消息渠道」点「补全权限」扫码，按飞书提示发布并完成审批后重发图片。';
 
 export function conversationKey(event) {
   const chatType = event?.message?.chat_type;
@@ -146,7 +146,7 @@ async function readStream(stream, { signal, maxBytes }) {
       signal?.throwIfAborted();
       const data = Buffer.from(chunk);
       size += data.length;
-      if (maxBytes !== undefined && size > maxBytes) { stream.destroy?.(); throw new Error('附件超过后台资料大小限制。'); }
+      if (maxBytes !== undefined && size > maxBytes) { stream.destroy?.(); throw new Error('附件超过大小限制，请压缩或精简后重发。'); }
       chunks.push(data);
     }
     signal?.throwIfAborted();

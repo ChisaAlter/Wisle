@@ -8,9 +8,9 @@ afterEach(cleanup)
 
 describe('LoadingIndicator', () => {
   it('shows the localized document status with a larger spinner', () => {
-    const { getByRole } = render(<LoadingIndicator label="文档渲染中..." />)
-    const status = getByRole('status', { name: '文档渲染中...' })
-    expect(status.textContent).toBe('文档渲染中...')
+    const { getByRole } = render(<LoadingIndicator label="正在打开…" />)
+    const status = getByRole('status', { name: "正在打开…" })
+    expect(status.textContent).toBe("正在打开…")
     expect((status.querySelector('[data-state="ongoing"]') as HTMLElement).style.width).toBe('28px')
   })
 

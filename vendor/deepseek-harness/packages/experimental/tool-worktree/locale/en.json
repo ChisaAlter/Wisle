@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Git worktrees",
-    "description": "Ask for work on a new branch, and the agent creates a separate Git worktree and continues there, leaving your current checkout as it is.",
+    "description": "When you ask the agent to work on a new branch, it creates a separate Git worktree and continues there while leaving your current working directory untouched.\nIf disabled, the agent won’t automatically create separate Git worktrees.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1077,7 +1077,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_pairing_channel_binding_invalid",
-        "Relay pairing is not bound to this encrypted channel",
+        "配对连接校验失败，请重新配对。",
       );
       return false;
     }
@@ -1091,7 +1091,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_pairing_token_invalid",
-        "Relay pairing token invalid or reused",
+        "配对链接已失效，请重新生成并配对。",
       );
       return false;
     }
@@ -1122,7 +1122,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_issue_failed",
-        error instanceof Error ? error.message : "Relay device issue failed",
+        error instanceof Error ? error.message : "无法完成设备配对，请重试。",
       );
       return false;
     }
@@ -1147,7 +1147,7 @@ export class VoiceAssistantWebSocketServer {
           ws,
           pending,
           "relay_device_auth_required",
-          "Relay device auth required; upgrade and re-pair",
+          "需要中继设备认证，请升级并重新配对",
         );
         return false;
       }
@@ -1163,7 +1163,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_store_unavailable",
-        "Relay device auth unavailable",
+        "设备认证服务暂不可用，请稍后重试。",
       );
       return false;
     }
@@ -1188,7 +1188,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_auth_incomplete",
-        "Relay device auth proof and channel binding required",
+        "设备认证信息不完整，请重新配对。",
       );
       return false;
     }
@@ -1208,7 +1208,7 @@ export class VoiceAssistantWebSocketServer {
       ? verifyRelayDeviceAuthProof(computeRelayDeviceAuthProof(accountKey, proofFields), auth.proof)
       : store.verifyDeviceProof(proofFields);
     if (!ok) {
-      this.rejectRelayAuth(ws, pending, "relay_device_auth_invalid", "Relay device auth failed");
+      this.rejectRelayAuth(ws, pending, "relay_device_auth_invalid", "设备认证失败，请重新配对。");
       return false;
     }
     pending.authenticatedDeviceId = auth.deviceId;
@@ -1695,7 +1695,7 @@ export class VoiceAssistantWebSocketServer {
         type: "status",
         payload: {
           status: "error",
-          message: "Invalid message",
+          message: "无效消息",
         },
       }),
     );
@@ -2037,7 +2037,7 @@ export class VoiceAssistantWebSocketServer {
         type: "status",
         payload: {
           status: "error",
-          message: "Invalid message",
+          message: "无效消息",
         },
       }),
     );

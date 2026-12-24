@@ -32,7 +32,9 @@ describe('AgentLoopCard', () => {
   it('renders its one-liner alone in the summary view', () => {
     renderCard({}, 'summary')
 
-    expect(document.body.textContent).toBe(en.description)
+    const info = screen.getByRole('button', { name: `About ${en.title}` })
+    fireEvent.click(info)
+    expect(screen.getByText(en.description.split('\n')[0]!)).toBeTruthy()
     expect(screen.queryByLabelText(en.maxParallel)).toBeNull()
   })
 

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-fs"
+    "title": "File tools",
+    "description": "Lets the agent read, create, and edit workspace files. When disabled, file reading and editing tools aren’t available."
   }
 }

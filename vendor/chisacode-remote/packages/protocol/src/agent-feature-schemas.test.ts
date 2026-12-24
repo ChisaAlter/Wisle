@@ -14,7 +14,7 @@ describe("agent feature schemas", () => {
       id: "fast_mode",
       label: "Fast mode",
       description: "Uses lower latency service tier",
-      tooltip: "Toggle fast mode",
+      tooltip: "切换快速模式",
       icon: "bolt",
       value: true,
     });
@@ -114,7 +114,7 @@ describe("agent feature schemas", () => {
           type: "toggle",
           id: "fast_mode",
           label: "Fast mode",
-          tooltip: "Toggle fast mode",
+          tooltip: "切换快速模式",
           value: false,
         },
       ],

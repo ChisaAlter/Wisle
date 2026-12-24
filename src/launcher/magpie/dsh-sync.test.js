@@ -159,7 +159,7 @@ test('syncDshToMagpieGateway throws on non-ok /v1/models and preserves existing 
         gatewayAddr: '127.0.0.1:3425',
         fetchImpl: async () => new Response('unauthorized', { status: 401 }),
       }),
-      /HTTP 401/,
+      /无法获取 Magpie 模型列表/,
     );
     assert.equal(fs.readFileSync(patchFile, 'utf8'), initial);
 
@@ -169,7 +169,7 @@ test('syncDshToMagpieGateway throws on non-ok /v1/models and preserves existing 
         gatewayAddr: 'evil.example:3425',
         fetchImpl: async () => { throw new Error('must not fetch'); },
       }),
-      /非回环/,
+      /必须为本机地址/,
     );
   });
 });

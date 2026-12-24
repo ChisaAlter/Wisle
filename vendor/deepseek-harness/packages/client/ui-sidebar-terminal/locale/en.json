@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-sidebar-terminal"
+    "title": "Terminal panel",
+    "description": "Open an interactive command-line terminal in the right sidebar running in the current session’s workspace, with shell selection, tab renaming, and takeover or hand-back of agent-opened terminals.\nIf disabled, terminal tabs and the new-terminal entry are no longer available."
   }
 }

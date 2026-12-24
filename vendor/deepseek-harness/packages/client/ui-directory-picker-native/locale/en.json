@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-directory-picker-native"
+    "title": "System folder picker",
+    "description": "Opens the operating system’s native folder dialog when choosing a workspace. Turning this off falls back to the in-app folder browser."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Read-aloud control",
-    "description": "Add a Read aloud button to the action row under assistant replies."
+    "title": "Read aloud",
+    "description": "Adds a Read aloud button under agent replies using DeepSeek cloud speech synthesis, submitted one segment at a time.\n• Requirements & billing: requires a DeepSeek account or API key; billed per submitted character, and stopping submits no further segments.\n• Disabling hides the button."
   }
 }

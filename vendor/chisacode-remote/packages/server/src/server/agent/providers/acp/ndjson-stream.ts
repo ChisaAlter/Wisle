@@ -8,7 +8,7 @@ import type { Logger } from "pino";
 function summarizeMalformedACPStdoutError(error: unknown): { type: string; message: string } {
   return {
     type: error instanceof Error ? error.name : typeof error,
-    message: "ACP stdout line was not valid JSON",
+    message: "ACP 输出异常，请重试或重新连接。",
   };
 }
 

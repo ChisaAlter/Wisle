@@ -124,7 +124,7 @@ test('a main-frame load failure and a crash both recover', async () => {
   contents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:3081/', true);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(reasons, ['页面加载失败（ERR_CONNECTION_REFUSED）']);
+  assert.deepEqual(reasons, ['页面加载失败，请重试。']);
   assert.equal(contents.reloads, 1);
 });
 
@@ -211,12 +211,12 @@ test('attachRecovery emits localized load-failure, process-exit, and unresponsiv
   contents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:3081/', true);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reasons[0], 'Page failed to load (ERR_CONNECTION_REFUSED)');
+  assert.equal(reasons[0], 'Page failed to load. Try again.');
 
   contents.emit('render-process-gone', {}, {});
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reasons[1], 'Interface process exited');
+  assert.equal(reasons[1], 'The interface exited unexpectedly');
 
   contents.emit('unresponsive');
   await new Promise((resolve) => setTimeout(resolve, 40));

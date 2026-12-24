@@ -77,13 +77,13 @@ export async function listCommits(
     ], signal)
     if (!body.ok) return body.failure
     const parsed = pageSchema.safeParse(body.body)
-    if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the commit listing' }
+    if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     const pull = parsed.data.data.repository?.pullRequest
-    if (pull == null) return { code: 'not-found', message: `pull request ${ref.number} was not found` }
+    if (pull == null) return { code: 'not-found', message: `未找到拉取请求 ${ref.number}` }
     const { headRefOid: head, commits: { totalCount: total, pageInfo: { hasNextPage, endCursor } } } = pull
     first ??= { head, total }
     if (head !== first.head || total !== first.total) {
-      return { code: 'unavailable', message: 'The pull request head changed while its commits were read' }
+      return { code: 'unavailable', message: '拉取请求有新的提交，请刷新后重试。' }
     }
     for (const { commit } of pull.commits.nodes) {
       commits.push({
@@ -95,7 +95,7 @@ export async function listCommits(
       })
     }
     if (!hasNextPage || commits.length >= limit) return { headSha: head, commits, truncated: total > commits.length }
-    if (endCursor === null || cursors.has(endCursor)) return { code: 'unavailable', message: 'GitHub commit pagination did not advance' }
+    if (endCursor === null || cursors.has(endCursor)) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     cursors.add(endCursor)
     cursor = endCursor
   }

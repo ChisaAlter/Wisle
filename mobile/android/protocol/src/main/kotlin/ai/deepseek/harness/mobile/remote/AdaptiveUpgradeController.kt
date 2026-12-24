@@ -294,8 +294,11 @@ class AdaptiveUpgradeController(
     fun sendAppFrame(frame: JsonObject) {
         val text = frame.toString()
         val approxBytes = text.toByteArray(Charsets.UTF_8).size
-        require(approxBytes <= RTC_MAX_APP_FRAME_BYTES) {
-            "消息内容超过单帧大小上限 ($approxBytes > $RTC_MAX_APP_FRAME_BYTES)"
+        if (approxBytes > RTC_MAX_APP_FRAME_BYTES) {
+            throw IllegalArgumentException(
+                "消息内容过大，无法发送，请精简后重试。",
+                IllegalStateException("消息内容超过单帧大小上限 ($approxBytes > $RTC_MAX_APP_FRAME_BYTES)"),
+            )
         }
         synchronized(outboundLock) {
             when (state) {
@@ -628,7 +631,7 @@ class AdaptiveUpgradeController(
             state
         }
         when (currentState) {
-            State.ACTIVE -> onFatalError(IllegalStateException("WebRTC 连接已断开，草稿已保留"))
+            State.ACTIVE -> onFatalError(IllegalStateException("连接已断开，草稿已保留"))
             State.ACTIVATING -> abortUpgrade(currentAttemptId, reason = "dc_closed_before_active", notifyHost = true)
             State.NEGOTIATING -> abortUpgrade(currentAttemptId, reason = "dc_closed_before_active", notifyHost = false)
             else -> Unit
@@ -653,7 +656,7 @@ class AdaptiveUpgradeController(
                                     state == State.ACTIVE && attemptId == currentAttemptId
                                 }
                                 if (stillActive) {
-                                    onFatalError(IllegalStateException("WebRTC 连接已断开，草稿已保留"))
+                                    onFatalError(IllegalStateException("连接已断开，草稿已保留"))
                                 }
                             }
                         }
@@ -666,7 +669,7 @@ class AdaptiveUpgradeController(
                     state
                 }
                 if (currentState == State.ACTIVE) {
-                    onFatalError(IllegalStateException("WebRTC 连接已断开，草稿已保留"))
+                    onFatalError(IllegalStateException("连接已断开，草稿已保留"))
                 } else {
                     abortUpgrade(currentAttemptId, reason = "pc_${pcState.name.lowercase()}", notifyHost = true)
                 }
@@ -855,10 +858,10 @@ class AdaptiveUpgradeController(
 
     private fun enqueueBoundedLocked(frame: QueuedFrame) {
         if (sendQueue.size + 1 > RTC_SERIAL_SEND_MAX_FRAMES) {
-            throw IllegalStateException("WebRTC 发送队列帧数超限 ($RTC_SERIAL_SEND_MAX_FRAMES)")
+            throw IllegalStateException("发送队列已满，请稍后重试。", IllegalStateException("WebRTC 发送队列帧数超限 ($RTC_SERIAL_SEND_MAX_FRAMES)"))
         }
         if (sendQueueBytes + frame.byteSize > RTC_SERIAL_SEND_MAX_BYTES) {
-            throw IllegalStateException("WebRTC 发送队列字节数超限 ($RTC_SERIAL_SEND_MAX_BYTES)")
+            throw IllegalStateException("发送队列已满，请稍后重试。", IllegalStateException("WebRTC 发送队列字节数超限 ($RTC_SERIAL_SEND_MAX_BYTES)"))
         }
         sendQueue.addLast(frame)
         sendQueueBytes += frame.byteSize
@@ -903,7 +906,7 @@ class AdaptiveUpgradeController(
                         return
                     }
                     if (!dc.send(chunk)) {
-                        throw IllegalStateException("WebRTC DataChannel 发送失败")
+                        throw IllegalStateException("消息发送失败，请重试。")
                     }
                 }
             } catch (error: Throwable) {
@@ -921,7 +924,7 @@ class AdaptiveUpgradeController(
         var waitedMs = 0L
         while (state == State.ACTIVE && dc.bufferedAmount() >= RTC_DC_BUFFERED_HIGH_WATER_BYTES) {
             if (waitedMs >= RTC_DC_BACKPRESSURE_MAX_WAIT_MS) {
-                throw IllegalStateException("WebRTC 发送通道背压超时")
+                throw IllegalStateException("消息发送超时，请重试")
             }
             Thread.sleep(RTC_DC_BACKPRESSURE_SLEEP_MS)
             waitedMs += RTC_DC_BACKPRESSURE_SLEEP_MS
@@ -966,7 +969,7 @@ class AdaptiveUpgradeController(
                             }
                             if (!stillActiveAfterWait) return@launch
                             if (inboundActivitySeq == seqBefore) {
-                                onFatalError(IllegalStateException("WebRTC 连接已超时断开，草稿已保留"))
+                                onFatalError(IllegalStateException("连接超时已断开，草稿已保留"))
                                 return@launch
                             }
                         }

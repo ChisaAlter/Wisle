@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "api-terminal-controller"
+    "title": "Session terminal",
+    "description": "Lets you open, type in, read, and restore built-in session terminals. When disabled, the terminal panel is unavailable in the UI."
   }
 }

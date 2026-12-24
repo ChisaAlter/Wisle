@@ -237,7 +237,7 @@ function mount(
   const lineageOwners: ConversationHeaderLineageOwnerProps[] = []
   let sessionBodyChainOwner: unknown
   const viewTabs = options.viewTabs ?? [
-    { id: 'chat', label: 'Chat' },
+    { id: 'chat', label: "Session" },
     { id: 'trajectory', label: 'Trajectory' },
   ]
   const useConversationViews: SessionSlotProps['useConversationViews'] = selector => selector(viewTabs)
@@ -708,7 +708,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.slotCalls).toContain('conversation.session.header.utilities')
     expect(b.slotCalls).toContain('conversation.session.header.corner')
     expect(b.view.getByRole('tablist')).toBeTruthy()
-    expect(b.view.getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    expect(b.view.getByRole('tab', { name: "Session" })).toBeTruthy()
     expect(b.view.getByRole('tab', { name: 'Trajectory' })).toBeTruthy()
   })
 
@@ -1044,7 +1044,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps the Chat fallback selected by id when a view is inserted before it', () => {
     const viewTabs: ViewTab[] = [
-      { id: 'chat', label: 'Chat' },
+      { id: 'chat', label: "Session" },
       { id: 'trajectory', label: 'Trajectory' },
     ]
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs })
@@ -1058,7 +1058,7 @@ describe('ConversationRoot resident composer', () => {
 
     expect(b.view.getByTestId('view-chat')).toBeTruthy()
     expect(b.view.queryByTestId('view-new-view')).toBeNull()
-    expect(b.view.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
+    expect(b.view.getByRole('tab', { name: "Session" }).getAttribute('aria-selected')).toBe('true')
     expect(b.view.getByRole('tab', { name: 'New view' }).getAttribute('aria-selected')).toBe('false')
     // The browser drag lane anchors its header tab-strip probe on this marker.
     expect(b.view.getByRole('tablist').hasAttribute('data-conversation-tabs')).toBe(true)
@@ -1082,8 +1082,8 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('tab', { name: 'Trajectory' }).getAttribute('aria-selected')).toBe('true')
     expect(b.store.getSnapshot().view).toBe('trajectory')
     expect(b.view.getByTestId('view-trajectory')).toBeTruthy()
-    fireEvent.click(b.view.getByRole('tab', { name: 'Chat' }))
-    expect(b.view.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(b.view.getByRole('tab', { name: "Session" }))
+    expect(b.view.getByRole('tab', { name: "Session" }).getAttribute('aria-selected')).toBe('true')
     expect(b.store.getSnapshot().view).toBe('chat')
     expect(b.view.getByTestId('view-chat')).toBeTruthy()
   })
@@ -1128,7 +1128,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps an unpinned View selected without exposing its tab', () => {
     const viewTabs: ViewTab[] = [
-      { id: 'chat', label: 'Chat' },
+      { id: 'chat', label: "Session" },
       { id: 'trajectory', label: 'Trajectory' },
       { id: 'timeline', label: 'Timeline' },
     ]
@@ -1136,17 +1136,17 @@ describe('ConversationRoot resident composer', () => {
     act(() => { b.store.actions.setView('trajectory') })
     const tabs = (): HTMLElement[] => within(b.view.getByRole('tablist')).getAllByRole('tab')
     expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([
-      ['Chat', 'false'], ['Timeline', 'false'],
+      ["Session", 'false'], ['Timeline', 'false'],
     ])
     expect(b.view.getByTestId('view-trajectory')).toBeTruthy()
     act(() => { b.store.actions.setView('chat') })
-    expect(tabs().map(tab => tab.textContent)).toEqual(['Chat', 'Timeline'])
+    expect(tabs().map(tab => tab.textContent)).toEqual(["Session", 'Timeline'])
   })
 
   it('keeps the tab row and More after the tabs while every other View is unpinned', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, { unpinnedViews: ['trajectory'], entryActions: true })
     const tablist = b.view.getByRole('tablist')
-    expect(within(tablist).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Chat'])
+    expect(within(tablist).getAllByRole('tab').map(tab => tab.textContent)).toEqual(["Session"])
     const more = b.view.getByRole('button', { name: zh['session.moreViews'] })
     expect(tablist.nextElementSibling?.contains(more)).toBe(true)
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
@@ -1156,7 +1156,7 @@ describe('ConversationRoot resident composer', () => {
   it('offers a View tab tooltip only when the label is expected to overflow', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, {
       viewTabs: [
-        { id: 'chat', label: 'Chat' },
+        { id: 'chat', label: "Session" },
         { id: 'short', label: '轨迹' },
         { id: 'long-cjk', label: '很长的视图名称' },
         { id: 'long-latin', label: 'A very long view name' },
@@ -1172,7 +1172,7 @@ describe('ConversationRoot resident composer', () => {
       fireEvent.pointerLeave(span)
       return tooltip
     }
-    expect(tooltipFor('Chat')).toBeNull()
+    expect(tooltipFor("Session")).toBeNull()
     expect(tooltipFor('轨迹')).toBeNull()
     expect(tooltipFor('很长的视图名称')).toBe('很长的视图名称')
     expect(tooltipFor('A very long view name')).toBe('A very long view name')
@@ -1182,7 +1182,7 @@ describe('ConversationRoot resident composer', () => {
     let width = 1000
     const readWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     const viewTabs: ViewTab[] = [
-      { id: 'chat', label: 'Chat' },
+      { id: 'chat', label: "Session" },
       { id: 'trajectory', label: 'Trajectory' },
       { id: 'timeline', label: 'Timeline' },
       { id: 'inspector', label: 'Inspector' },
@@ -1192,13 +1192,13 @@ describe('ConversationRoot resident composer', () => {
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
     const row = b.view.getByRole('tablist').parentElement!
     // Every preferred View stays outside until the first delivery; the budget never reads layout.
-    expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline', 'Inspector'])
+    expect(external()).toEqual(["Session", 'Trajectory', 'Timeline', 'Inspector'])
     act(() => { fireResize(row, 480) })
-    expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
+    expect(external()).toEqual(["Session", 'Trajectory', 'Timeline'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
     expect(b.actionsOwner().entries.map(entry => entry.id)).toEqual(['inspector'])
     act(() => { b.actionsOwner().onOpen('inspector') })
-    expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
+    expect(external()).toEqual(["Session", 'Trajectory', 'Timeline'])
     expect(b.actionsOwner().entries.find(entry => entry.id === 'inspector')?.active).toBe(true)
     expect(b.view.getByRole('button', { name: zh['session.moreViews'] })).toBeTruthy()
     const rowReads = () => readWidth.mock.contexts.filter(element => element === row).length
@@ -1207,10 +1207,10 @@ describe('ConversationRoot resident composer', () => {
     fireEvent(window, new Event('resize'))
     act(() => { b.store.actions.setView('timeline') })
     expect(rowReads()).toBe(0)
-    expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
+    expect(external()).toEqual(["Session", 'Trajectory', 'Timeline'])
     viewTabs.splice(1, 1)
     act(() => { b.store.actions.setView('chat') })
-    expect(external()).toEqual(['Chat', 'Timeline', 'Inspector'])
+    expect(external()).toEqual(["Session", 'Timeline', 'Inspector'])
     expect(rowReads()).toBe(0)
     expect(b.actionsOwner().entries).toEqual([])
     expect(b.setPinned).not.toHaveBeenCalled()
@@ -1259,7 +1259,7 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('omits the tab row and More while Chat is the only registered View', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs: [{ id: 'chat', label: 'Chat' }], entryActions: true })
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs: [{ id: 'chat', label: "Session" }], entryActions: true })
     expect(b.view.queryByRole('tablist')).toBeNull()
     expect(b.view.queryByRole('button', { name: zh['session.moreViews'] })).toBeNull()
   })

@@ -212,11 +212,11 @@ describe('directory-picker-browse client half', () => {
     const injected = (await readInjected(runtime)) as () => { t: (key: string) => string }
     const { t } = injected()
     // zh is the shipped default locale.
-    expect(t('browser.title')).toBe('选择工作区目录')
+    expect(t('browser.title')).toBe('选择工作区文件夹')
     expect(t('browser.newFolder')).toBe('新建文件夹')
     expect(t('browser.showHidden')).toBe('显示隐藏文件')
     expect(t('browser.tabLocal')).toBe('本机')
-    expect(t('browser.tabRemote')).toBe('远程')
+    expect(t('browser.tabRemote')).toBe('远程连接')
   })
 
   it('shares the Windows preference across entry points and injects only an available Windows chooser', async () => {
@@ -390,7 +390,7 @@ describe('directory-picker-browse client half', () => {
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
     const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
-    expect(injected().t('browser.title')).toBe('选择工作区目录')
+    expect(injected().t('browser.title')).toBe('选择工作区文件夹')
   })
 
   it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {

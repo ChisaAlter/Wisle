@@ -2,7 +2,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { NS } from './locales.ts'
 import css from './SessionLogChromeRow.module.css'
@@ -41,8 +41,7 @@ export function SessionLogChromeRow({
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t('settings.titlebarAction.title')}</div>
-        <div className={css.desc}>{t('settings.titlebarAction.description')}</div>
+        <div className={css.title} id={titleId}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{t('settings.titlebarAction.title')}<InfoTip subject={t('settings.titlebarAction.title')} content={t('settings.titlebarAction.descriptionInfo')} /></span></div>
       </div>
       <Switch
         checked={visible}

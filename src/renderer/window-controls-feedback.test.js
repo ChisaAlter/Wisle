@@ -231,5 +231,5 @@ test('feedback.js uses English defaults and updates mounted progress panels live
 
   win.shellI18n.setLocale('zh');
   assert.equal(progressClose.getAttribute('aria-label'), '关闭进度提示');
-  assert.equal(summaryBtn.textContent, '查看操作进度');
+  assert.equal(summaryBtn.textContent, '查看 操作进度');
 });

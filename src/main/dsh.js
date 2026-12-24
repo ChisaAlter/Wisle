@@ -179,9 +179,10 @@ async function killTree(pid, runOrContext = execFile, maybeContext = {}) {
   try {
     return await killProcessTree(pid, { run });
   } catch (error) {
-    const stopError = new Error(`dsh 进程树未停止（pid ${pid}）：${error.message}`);
+    const stopError = new Error('无法停止 Wisle 服务，请重试或手动结束进程。');
     stopError.code = 'DSH_STOP_FAILED';
     stopError.cause = error;
+    /** @type {any} */ (stopError).detail = `dsh process tree still running (pid ${pid}): ${error.message}`;
     throw stopError;
   }
 }
@@ -437,8 +438,9 @@ function throwBindFailure(host, port, status) {
   if (!bindFailure(status)) {
     return;
   }
-  const error = new Error(`无法监听 ${host || '*'}:${port}（${status.errorCode}）`);
+  const error = new Error('无法启动本地服务，请检查端口占用后重试。');
   error.code = status.errorCode;
+  /** @type {any} */ (error).detail = `listen ${host || '*'}:${port} (${status.errorCode})`;
   throw error;
 }
 
@@ -459,7 +461,7 @@ async function findFreePort(host, startPort, deps = {}) {
       return port;
     }
   }
-  throw new Error(`从 ${begin} 起连续 ${PORT_SCAN_RANGE} 个端口都不可用（被占用或被系统保留）`);
+  throw new Error('没有可用端口，请关闭占用端口的程序后重试。');
 }
 
 async function probePort(host, port) {
@@ -708,24 +710,21 @@ class DshManager extends EventEmitter {
     if (source.present) {
       if (!source.installed || !source.built) {
         throw new Error(
-          `已集成官方源码（vendor/deepseek-harness），但还没安装依赖或构建。请运行 npm run setup:harness`,
+          `内置源码未构建，请运行 npm run setup:harness。`,
         );
       }
       if (typeof source.root !== 'string' || !source.root) {
-        throw new Error('终端 Ghostty 资源不完整，请运行 npm run setup:harness：缺少 harness 根路径');
+        throw new Error('终端组件不完整（缺少根目录），请运行 npm run setup:harness。');
       }
       const ghostty = this._deps.ensureGhosttyAssetsInHarness(source.root);
       if (!ghostty || ghostty.ok !== true) {
-        const detail = ghostty && ghostty.detail ? String(ghostty.detail) : 'ensure 未返回 ok';
-        throw new Error(`终端 Ghostty 资源不完整，请运行 npm run setup:harness：${detail}`);
+        const detail = ghostty && ghostty.detail ? String(ghostty.detail) : '资源检查未返回成功结果';
+        throw new Error(`终端组件不完整（${detail}），请运行 npm run setup:harness。`);
       }
       const missingForks = this._deps.missingDesktopForkPackages(source.root);
       if (missingForks.length > 0) {
-        throw new Error(
-          `Harness 运行时缺少桌面组件包：${missingForks.join(', ')}。`
-          + '「跳过用户插件」无法修复内置组件缺失——源码运行请执行 npm run setup:harness；'
-          + '安装包请重新下载并重装当前版本。',
-        );
+        this.log(`缺少桌面组件包：${missingForks.join(', ')}`, 'error');
+        throw Object.assign(new Error('Wisle 缺少必要组件，请重装当前版本（源码模式运行 npm run setup:harness）。'), { detail: missingForks.join(', ') });
       }
       return {
         mode: 'desktop-host',
@@ -759,14 +758,14 @@ class DshManager extends EventEmitter {
     }
 
     if (!npxBin) {
-      throw new Error('未找到 Node.js / npx。请安装 Node.js 24.22.3+ 并确保 npx 在 PATH 中。');
+      throw new Error('未找到 Node.js 或 npx，请安装 Node.js 24.22.3+ 并加入 PATH。');
     }
 
     const pin = this._deps.readPin();
     const npm = pin && pin.npm;
     if (isUnpublishedHarnessNpm(npm)) {
       throw new Error(
-        `官方 npm 尚未发布 @deepseek-ai/dsh@${npm}，不能用 npx 回落。请运行 npm run setup:harness 使用 vendor 源码。`,
+        `npm 尚未发布 @deepseek-ai/dsh@${npm}，请运行 npm run setup:harness 使用本地源码。`,
       );
     }
     return {
@@ -878,7 +877,7 @@ class DshManager extends EventEmitter {
 
     const config = options.configSnapshot || this._loadConfig();
     if (!config.workspace || !fs.existsSync(config.workspace)) {
-      throw new Error(`工作区不存在：${config.workspace || '(空)'}`);
+      throw new Error(`工作区不存在：${config.workspace || '(空)'}。请重新选择工作区。`);
     }
     const loginEnv = awaitLoginShellEnvironment();
     const prepOverlays = this._prepareStartRuntime(isCurrent).then((harnessRoot) => applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }));
@@ -927,9 +926,10 @@ class DshManager extends EventEmitter {
     this._revokeCaptainControlToken();
     this.sessionCookie = '';
     if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
-    const rawMessage = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
-    const message = summarizeErrorText(rawMessage, { fallback: rawMessage });
-    const detail = [rawMessage !== message ? rawMessage : '', typeof info.output === 'string' ? info.output.trim() : ''].filter(Boolean).join('\n');
+    const technical = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
+    const rawMessage = info.message || `${transport.label} 服务已退出，请重试。`;
+    const message = summarizeErrorText(rawMessage, { fallback: `${transport.label} 服务已退出，请重试。` });
+    const detail = [technical !== message ? technical : '', typeof info.output === 'string' ? info.output.trim() : ''].filter(Boolean).join('\n');
     this.error = message;
     for (const line of String(detail || message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
     this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null, detail) });
@@ -1069,7 +1069,8 @@ class DshManager extends EventEmitter {
       return root;
     } catch (error) {
       if (!isCurrent() || error?.code === 'DSH_CANCELLED') throw isCurrent() ? error : cancelledError();
-      throw new Error(`准备运行时失败：${error.message}`);
+      this.log(`准备运行时失败：${error.message}`, 'error');
+      throw new Error('无法准备运行环境，请重试。', { cause: error });
     } finally {
       if (this.preparationAbort === preparationAbort) this.preparationAbort = null;
     }
@@ -1147,8 +1148,9 @@ class DshManager extends EventEmitter {
     const context = contextOverride ? { ...(baseContext || {}), ...contextOverride } : baseContext;
     const stopped = await this._killTree(pid, context);
     if (stopped === false && this._processAlive(pid)) {
-      const error = new Error(`无法安全停止 dsh 进程（pid ${pid}），进程身份未通过检查`);
+      const error = new Error('无法安全停止 Wisle 服务，请手动结束或重启电脑。');
       error.code = 'DSH_STOP_FAILED';
+      /** @type {any} */ (error).detail = `refused to stop dsh process (pid ${pid}): identity check failed`;
       throw error;
     }
   }

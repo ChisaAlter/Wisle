@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek 账号",
-    "description": "通过浏览器完成 DeepSeek 账号登录授权。"
+    "description": "通过浏览器登录并授权 DeepSeek 账号，用于使用官方模型、查看充值与赠金余额以及管理登录状态。停用后将无法使用 DeepSeek 账号登录与余额功能。"
   }
 }

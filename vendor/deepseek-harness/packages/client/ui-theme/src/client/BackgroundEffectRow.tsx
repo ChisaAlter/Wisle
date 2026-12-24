@@ -5,7 +5,7 @@
  * the image always wins — and the effect resumes when the image is cleared.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import {
+import { InfoTip,
   Button, IconSettingsOutline16, Modal, SettingsSelect, Switch, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
@@ -450,8 +450,7 @@ export function BackgroundEffectRow({
     <section className={css.block} aria-labelledby="appearance-effect-heading">
       <div className={css.effectRow}>
         <div className={css.effectText}>
-          <h2 id="appearance-effect-heading" className={css.rowTitle}>{t('effect.title')}</h2>
-          <p className={css.hint}>{t('effect.description')}</p>
+          <h2 id="appearance-effect-heading" className={css.rowTitle}>{t('effect.title')}<InfoTip subject={t('effect.title')} content={t('effect.description')} /></h2>
           {wallpaperSet && gradient ? (
             <p className={css.hint}>{t('effect.pausedByWallpaper')}</p>
           ) : null}

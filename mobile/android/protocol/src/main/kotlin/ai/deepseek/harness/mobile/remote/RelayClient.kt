@@ -131,11 +131,11 @@ open class RelayClient(
     override suspend fun connect() {
         check(!disposed) { "连接已关闭" }
         val bootstrap = offer.authBootstrap
-        require(bootstrap == null || bootstrap.expiresAtMs > System.currentTimeMillis()) { "配对码已过期，请在电脑端刷新后重新扫码" }
-        require(bootstrap != null || secret.isNotEmpty()) { "需要扫码配对" }
+        require(bootstrap == null || bootstrap.expiresAtMs > System.currentTimeMillis()) { "配对码已过期，请在桌面端刷新后重新扫码" }
+        require(bootstrap != null || secret.isNotEmpty()) { "需要扫码配对，请扫描桌面端二维码。" }
         val lanOffer = offer.lan?.takeIf { it.endpoints.isNotEmpty() }
         val relayOffer = offer.relay?.takeIf { it.endpoint.isNotBlank() }
-        require(lanOffer != null || relayOffer != null) { "缺少可用的电脑连接地址" }
+        require(lanOffer != null || relayOffer != null) { "无法找到该电脑，请确认桌面端已开启远程访问后重试。" }
 
         var connectedViaLan = false
         if (lanOffer != null) {
@@ -145,7 +145,7 @@ open class RelayClient(
 
         if (!connectedViaLan) {
             if (relayOffer == null) {
-                val err = IllegalStateException("无法连接电脑。请确认电脑端已开启远程访问，且手机与电脑在同一局域网。")
+                val err = IllegalStateException("无法连接电脑。请确认桌面端已开启远程访问，且手机与电脑在同一局域网。")
                 fail(err)
                 close()
                 throw err
@@ -292,11 +292,11 @@ open class RelayClient(
         try {
             if (text.startsWith("{")) {
                 val frame = Json.parseToJsonElement(text).objectValue()
-                require(frame.string("type") == "e2ee_ready") { "拒绝未加密的消息" }
+                require(frame.string("type") == "e2ee_ready") { "收到未加密消息，已拒绝处理，请重新连接。" }
                 if (!helloSent) {
                     helloSent = true
                     val challenge = frame.string("authChallenge")
-                    require(challenge.isNotBlank()) { "电脑未提供安全认证挑战" }
+                    require(challenge.isNotBlank()) { "电脑未返回认证信息，请重新连接。" }
                     val binding = mutableMapOf<String, JsonElement>(
                         "version" to JsonPrimitive(1), "deviceId" to JsonPrimitive(deviceId),
                         "deviceName" to JsonPrimitive(deviceName), "clientPublicKeyB64" to JsonPrimitive(crypto.publicKeyB64),
@@ -342,7 +342,7 @@ open class RelayClient(
                 if (!frame["ok"].flag()) throw RelayAuthenticationException("配对授权已失效，请重新扫码")
                 if (frame.string("deviceId").isNotEmpty()) deviceId = frame.string("deviceId")
                 if (frame.string("deviceSecret").isNotEmpty()) secret = frame.string("deviceSecret")
-                require(secret.isNotEmpty()) { "电脑未返回设备凭据" }
+                require(secret.isNotEmpty()) { "电脑未确认配对，请重新扫码。" }
                 authenticated = true
                 save()
                 finishConnect()
@@ -410,7 +410,7 @@ open class RelayClient(
                 if (!authenticated) return
                 upgradeController?.onSignalingFrame(frame)
             }
-            "error" -> error(frame.string("message").ifBlank { "电脑连接失败" })
+            "error" -> error(frame.string("message").ifBlank { "无法连接电脑，请重试。" })
         }
     }
 
@@ -545,7 +545,7 @@ open class RelayClient(
         if (ended.isCompleted) return
         connected = false
         transportOpen = false
-        _status.value = error.message ?: "连接失败"
+        _status.value = error.message ?: "连接失败，请重试。"
         ready.completeExceptionally(error)
         pending.values.forEach { it.completeExceptionally(error) }
         pending.clear()
@@ -588,4 +588,4 @@ open class RelayClient(
         }
     }
 }
-fun errorText(value: JsonElement?): String = value.objectValue().string("message").ifBlank { value.text().ifBlank { "电脑没有响应" } }
+fun errorText(value: JsonElement?): String = value.objectValue().string("message").ifBlank { value.text().ifBlank { "电脑没有响应，请确认桌面端在线后重试。" } }

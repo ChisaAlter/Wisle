@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Machine translation of reasoning",
-    "description": "Display expanded reasoning in another language using machine translation."
+    "description": "Automatically translates expanded model reasoning into your target language, with a toggle between translated and original text.\n• Privacy: expanded reasoning is sent to the selected translation service.\n• Billing: DeepSeek Flash sends paid requests for uncached fragments; Bing and Google require no login but may limit or reject requests.\n• Disabling shows original reasoning only and stops translation requests."
   }
 }

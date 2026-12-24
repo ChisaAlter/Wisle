@@ -62,9 +62,9 @@ describe('CostSettingsRow', () => {
   it('renders the session-cost switch and no price entry of its own', () => {
     mount()
     // The one price editor lives on the usage-stats settings page, so the row
-    // carries the switch alone — no button, no window.
+    // carries the switch and its info trigger — no price button, no window.
     expect(screen.getByRole('switch', { name: 'settings.sessionCost.title' })).toBeTruthy()
-    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

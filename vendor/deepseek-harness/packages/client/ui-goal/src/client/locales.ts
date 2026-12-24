@@ -21,10 +21,10 @@ export type GoalKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'phase.active': 'Ongoing Goal',
-  'phase.active.disarmed': 'Inactive Goal',
-  'phase.paused': 'Paused Goal',
-  'phase.blocked': 'Blocked Goal',
+  'phase.active': 'Ongoing goal',
+  'phase.active.disarmed': 'Inactive goal',
+  'phase.paused': 'Paused goal',
+  'phase.blocked': 'Blocked goal',
   'objective.aria': 'Goal objective',
   'commandInput.aria': 'Command input',
   'action.save': 'Save goal',

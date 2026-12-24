@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "tool-goal"
+    "title": "Goal tool",
+    "description": "Lets the agent view, set, and update the current session goal during a task. When disabled, goal tools aren’t available to the agent."
   }
 }

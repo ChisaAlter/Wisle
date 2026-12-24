@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Working directory context",
-    "description": "Tells the model the session's current working directory."
+    "title": "Working directory info",
+    "description": "Automatically tells the model the session’s current working directory for file operations and shell commands. When disabled, the model doesn’t receive the working directory automatically."
   }
 }

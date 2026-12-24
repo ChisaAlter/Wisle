@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Deliverable file references",
-    "description": "Provide shared model guidance for file links and deliverables across application environments."
+    "description": "Provides shared formatting rules for file links and deliverables so they display and open consistently across apps. When disabled, deliverable links may not render properly."
   }
 }

@@ -148,7 +148,7 @@ function missingArchivedRow(sessionId) {
     workspaceId: '',
     workspaceTitle: '',
     workspacePath: '',
-    projections: { values: { title: '缺失会话' } },
+    projections: { values: { title: '会话不存在' } },
     archived: true,
     blank: false,
   };

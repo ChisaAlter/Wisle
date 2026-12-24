@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "workspace"
+    "title": "Workspace management",
+    "description": "Stores your list of workspace folders and links sessions to their workspaces. When disabled, workspaces and their sessions cannot load."
   }
 }

@@ -92,7 +92,7 @@ export class WecomController {
           await this.#startRuntime(config, secret);
           this.#errors.delete(config.botId);
         } catch (error) {
-          this.#errors.set(config.botId, ownershipSafeError(error, 'connection-failed', t('企业微信连接未就绪，插件会自动重试。')));
+          this.#errors.set(config.botId, ownershipSafeError(error, 'connection-failed', t('企业微信连接未就绪，将自动重试。')));
           this.#logger.warn?.(`[dsh-im:wecom] bot ${config.botId} failed to initialize`);
         } finally {
           this.#touch();
@@ -137,7 +137,7 @@ export class WecomController {
     } catch (error) {
       record.state = record.controller.signal.aborted ? 'cancelled' : 'failed';
       record.error = record.controller.signal.aborted
-        ? safeError('cancelled', t('扫码绑定已取消。'))
+        ? safeError('cancelled', t('扫码连接已取消。'))
         : safeError('qr-start-failed', t('无法生成企业微信二维码，请稍后重试。'));
       this.#finishAttempt(record);
       throw error;
@@ -203,7 +203,7 @@ export class WecomController {
       } catch {
         this.#errors.set(
           identity.botId,
-          safeError('connection-failed', t('企业微信机器人已绑定，消息连接暂未就绪。')),
+          safeError('connection-failed', t('企业微信机器人已连接，消息连接暂未就绪，请稍后重试。')),
         );
         this.#logger.warn?.(`[dsh-im:wecom] bot ${identity.botId} credential connection failed`);
       }
@@ -219,7 +219,7 @@ export class WecomController {
       record.controller.abort();
       await Promise.allSettled([record.polling, record.transition].filter(Boolean));
       if (!TERMINAL_ATTEMPT_STATES.has(record.state)) record.state = 'cancelled';
-      record.error ??= safeError('cancelled', t('扫码绑定已取消。'));
+      record.error ??= safeError('cancelled', t('扫码连接已取消。'));
       this.#finishAttempt(record);
     }
     return publicAttempt(record);
@@ -301,8 +301,8 @@ export class WecomController {
         bot: { name: t('企业微信机器人'), appIdMasked: maskWecomBotId(config.remoteBotId) },
         health: {
           status: connected ? 'healthy' : state === 'error' ? 'error' : 'offline',
-          summary: connected ? t('企业微信 WebSocket 长连接运行正常')
-            : state === 'error' ? t('企业微信连接未就绪，插件会自动重试') : t('企业微信连接当前离线'),
+          summary: connected ? t('企业微信连接运行正常')
+            : state === 'error' ? t('企业微信连接未就绪，将自动重试') : t('企业微信连接已断开'),
           lastCheckedAt: runtimeStatus?.lastCheckedAt ?? null,
           lastConnectedAt: runtimeStatus?.lastConnectedAt ?? null,
         },
@@ -383,10 +383,10 @@ export class WecomController {
     } catch (error) {
       if (record.controller.signal.aborted) {
         record.state = 'cancelled';
-        record.error = safeError('cancelled', t('扫码绑定已取消。'));
+        record.error = safeError('cancelled', t('扫码连接已取消。'));
       } else {
         record.state = 'failed';
-        record.error = safeError('activation-failed', t('企业微信已授权，但无法安全保存接入配置。'));
+        record.error = safeError('activation-failed', t('企业微信已授权，但无法保存连接配置，请检查权限后重新扫码。'));
         this.#logger.error?.('[dsh-im:wecom] provisioning failed');
       }
     } finally {
@@ -433,7 +433,7 @@ export class WecomController {
           await this.#restoreCredential(identity.secretRef, previousSecret);
           throw error;
         }
-        this.#errors.set(identity.botId, safeError('connection-failed', t('企业微信机器人已绑定，消息连接暂未就绪。')));
+        this.#errors.set(identity.botId, safeError('connection-failed', t('企业微信机器人已连接，消息连接暂未就绪，请稍后重试。')));
         this.#logger.warn?.(`[dsh-im:wecom] bot ${identity.botId} activation connection failed`);
       }
       this.#touch();

@@ -81,11 +81,11 @@ export function WhaleUiToolView({
     const keys = patchResult.patchedKeys.join(', ')
     const summary = locale === 'zh'
       ? (!patchResult.applied
-        ? `未找到可更新的 Whale UI 界面（${statePatch.targetId}）`
-        : `已原地更新 Whale UI 状态${keys === '' ? '' : `（${keys}）`}`)
+        ? `未找到可更新的界面（${statePatch.targetId}）`
+        : `已更新界面状态${keys === '' ? '' : `（${keys}）`}`)
       : (!patchResult.applied
-        ? `No Whale UI surface found to update (${statePatch.targetId})`
-        : `Updated Whale UI state in place${keys === '' ? '' : ` (${keys})`}`)
+        ? `Couldn’t find the interface to update (${statePatch.targetId})`
+        : `Updated interface state${keys === '' ? '' : ` (${keys})`}`)
     return <div role="status" data-whale-ui-state-patch={patchResult.targetId ?? statePatch.targetId}>{summary}</div>
   }
 

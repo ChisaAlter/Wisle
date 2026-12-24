@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Computer use animations",
-    "description": "Show a border and virtual pointer on the windows that computer use operates."
+    "description": "Highlights the target window and animates a virtual pointer during computer use so you can follow each action. When disabled, animations stop without affecting control."
   }
 }

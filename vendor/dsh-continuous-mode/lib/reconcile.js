@@ -50,7 +50,7 @@ async function stopBlindReviewForMaintenance(service, agent, rec, run) {
   run.settled = true;
   rec.reviewing = false;
   rec.reviewDirty = false;
-  if (service.stopRecord(agent, agent.id, 'desktop-maintenance', '桌面端正在退出或维护，已停止启动独立复核。')) {
+  if (service.stopRecord(agent, agent.id, 'desktop-maintenance', '桌面端正在退出或维护，已停止独立复核。')) {
     await service.persistBestEffort('save admission-locked review stop state');
   }
 }
@@ -136,7 +136,7 @@ export async function createReworkGoalFor(service, agent, rec) {
   const draft = rec.reworkDraft;
   if (!draft || service.disposed || service.records.get(sessionId) !== rec) return;
   if (!service.isDesktopAdmissionOpen()) {
-    service.stopRecord(agent, sessionId, 'desktop-maintenance', '应用正在退出或维护，已停止创建新一轮整改 Goal。');
+    service.stopRecord(agent, sessionId, 'desktop-maintenance', '应用正在退出或维护，已停止创建新一轮整改目标。');
     await service.persistBestEffort('save desktop maintenance stop');
     return;
   }

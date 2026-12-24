@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 请求鉴权",
-    "description": "为发往 DeepSeek 的每个请求选择 API 密钥或账号登录，并提供请求头。"
+    "title": "DeepSeek 认证",
+    "description": "调用 DeepSeek 模型及内置搜索等服务时，自动选择已登录的 DeepSeek 账号或 API 密钥完成身份认证。停用后，依赖 DeepSeek 账号或官方密钥的服务将无法使用。"
   }
 }

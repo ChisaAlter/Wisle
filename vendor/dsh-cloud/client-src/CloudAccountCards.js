@@ -25,6 +25,7 @@ import {
 } from './CloudDevicePanels.js';
 import { BillingSummaryPanel } from './CloudBillingPanel.js';
 import { deviceStateNameOf } from './cloud-store.js';
+import { CloudInfoTip } from './InfoTip.js';
 import { formatDevicePlatformLabel, formatDisambiguatedDeviceName } from './hybrid-environment.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
@@ -107,7 +108,7 @@ function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
   }
   if (state.signInPending) return t('account.wisleWaiting');
   if (isCustomSelfHosted) return t('account.wisleSummaryCustom', { host: serverHost });
-  return t('account.wisleSummarySignedOut');
+  return '';
 }
 
 function resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t) {
@@ -237,6 +238,7 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
         'div',
         { className: 'dshc-row' },
         h('span', { className: 'dshc-fieldLabel' }, t('cloudShare.title')),
+        h(CloudInfoTip, { subject: t('cloudShare.title'), content: t('cloudShare.descDetail') }),
         h(Tag, { tone: statusTone, 'data-cloud-share-status': statusAttr }, statusLabel),
       ),
       h(
@@ -252,8 +254,6 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
         }),
       ),
     ),
-    h('div', { className: 'dshc-caption' }, t('cloudShare.desc')),
-    h('div', { className: 'dshc-caption' }, t('cloudShare.scopeHint')),
     !supported
       ? h('div', { className: 'dshc-caption', 'data-cloud-share-unsupported': 'true' }, t('cloudShare.serverUnsupported'))
       : null,
@@ -298,6 +298,7 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
     h('div', { className: 'dshc-rowBetween' },
       h('div', { className: 'dshc-row' },
         h('span', { className: 'dshc-fieldLabel' }, t('profileSync.title')),
+        h(CloudInfoTip, { subject: t('profileSync.title'), content: t('profileSync.descDetail') }),
         h(Tag, { tone: 'outline', 'data-profile-sync-status': statusAttr }, statusLabel)),
       h('span', { 'data-cloud-action': 'toggle-profile-sync' },
         h(Switch, {
@@ -309,7 +310,6 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
             void cloudStore.cloudProfileSyncSet?.({ enabled: next });
           },
         }))),
-    h('div', { className: 'dshc-caption' }, t('profileSync.desc')),
     !hubReady && !enabled ? h('div', { className: 'dshc-caption', 'data-profile-sync-hub-unavailable': 'true' }, t('profileSync.hubUnavailable')) : null,
     ps.lastError ? h('div', { className: 'dshc-error', 'data-profile-sync-error': 'true' }, ps.lastError) : null,
     enabled
@@ -471,6 +471,12 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             'div',
             { className: 'dshc-cardTitle' },
             h('span', null, state.signedIn ? meta.displayName : t('account.wisleTitle')),
+            !state.signedIn
+              ? h(CloudInfoTip, {
+                subject: t('account.wisleSummarySignedOut'),
+                content: t('account.wisleSummarySignedOutDetail'),
+              })
+              : null,
             h(Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
             h(WisleReconnectAction, { state, meta, cloudStore, t }),
             !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName
@@ -672,7 +678,7 @@ function resolveDeepSeekCardMeta(state, t) {
   const title = state.signedIn ? (profile?.name || profile?.contact || t('deepseek.title')) : t('deepseek.title');
   const subtitle = state.signingIn
     ? t('deepseek.waiting')
-    : (state.signedIn ? (profile?.contact || t('deepseek.loading')) : t('deepseek.summarySignedOut'));
+    : (state.signedIn ? (profile?.contact || t('deepseek.loading')) : '');
   const avatarUrl = state.signedIn && state.avatar?.status === 'ready' ? state.avatar.url : '';
   const initialGlyph = state.signedIn && profile?.name ? String(profile.name).trim().slice(0, 1).toUpperCase() : '';
   const { primaryWallets, bonusWallets } = resolveDeepSeekWallets(state.balance);
@@ -724,6 +730,12 @@ export function DeepSeekAccountCard({ state, deepseekStore, t }) {
             'div',
             { className: 'dshc-cardTitle' },
             h('span', null, title),
+            !state.signedIn
+              ? h(CloudInfoTip, {
+                subject: t('deepseek.summarySignedOut'),
+                content: t('deepseek.summarySignedOutDetail'),
+              })
+              : null,
             h(Tag, { tone: 'outline' }, state.signedIn ? t('deepseek.signedIn') : t('deepseek.signedOut')),
           ),
           h('div', { className: 'dshc-cardSub' }, subtitle),

@@ -63,9 +63,8 @@ const Button = React.forwardRef(function Button(
 function Heading({ totals, adding, busy, primaryAction, onAdd, onCredential, credentialOpen, addButtonRef }) {
   return h('div', { className: 'ddt-heading' },
     h('div', { className: 'ddt-headingCopy' },
-      h('div', { className: 'ddt-eyebrow' }, 'Channel'),
       h('h2', null, '钉钉机器人'),
-      h('p', null, '扫码接入钉钉机器人')),
+      h('p', null, '扫码连接钉钉机器人')),
     h('div', { className: 'ddt-tools' },
       h('div', { className: 'dim-bindActions' },
         h(Button, {
@@ -74,15 +73,15 @@ function Heading({ totals, adding, busy, primaryAction, onAdd, onCredential, cre
           onClick: onAdd,
           disabled: adding || busy,
           ref: addButtonRef,
-          'aria-label': '扫码接入钉钉机器人', loading: adding, }, h(QrActionIcon), '扫码接入机器人'),
+          'aria-label': '扫码连接钉钉机器人', loading: adding, }, h(QrActionIcon), '扫码连接机器人'),
         h(Button, {
           kind: 'credential',
           className: 'dim-credentialButton',
           onClick: onCredential,
           disabled: adding || busy,
           'aria-pressed': credentialOpen,
-          'aria-label': '使用 Client ID 和 Client Secret 绑定钉钉机器人',
-        }, h(CredentialActionIcon), credentialOpen ? '收起凭据' : '手动接入')),
+          'aria-label': '使用 Client ID 和 Client Secret 连接钉钉机器人',
+        }, h(CredentialActionIcon), credentialOpen ? '收起凭据' : '手动连接')),
       totals.configured > 0
         ? h('div', { className: 'ddt-badge dim-onlineBadge' },
             h('span', null, `${totals.connected} / ${totals.configured} 在线`))
@@ -100,8 +99,8 @@ function EmptyView({ busy, onStart }) {
     h('div', { className: 'ddt-cardBody ddt-empty dim-surfaceBody dim-emptyView' },
       h('div', { className: 'dim-emptyCopy' },
         h('div', { className: 'ddt-stateLabel dim-stateLabel' },
-          h('span', { className: 'ddt-dot dim-stateDot' }), h('span', null, '尚未接入钉钉机器人')),
-        h('h3', null, '扫码创建并接入机器人'),
+          h('span', { className: 'ddt-dot dim-stateDot' }), h('span', null, '尚未连接钉钉机器人')),
+        h('h3', null, '扫码创建并连接机器人'),
         h('p', null, '需使用已加入企业/组织的账号扫码，凭据将直接保存至本机。'),
         h('div', { className: 'ddt-actions dim-viewActions' },
           h(Button, { kind: 'primary', onClick: onStart, disabled: busy, loading: busy, },
@@ -127,7 +126,7 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
           source && !imageFailed
             ? h('img', {
                 src: source,
-                alt: '用于把钉钉机器人接入 Wisle 的一次性二维码',
+                alt: '用于把钉钉机器人连接到 Wisle 的一次性二维码',
                 onError: () => setImageFailed(true),
               })
             : h('div', { className: 'ddt-qrFallback dim-qrFallback' }, '二维码图片未就绪，请重新生成。'),
@@ -142,14 +141,14 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
           h('span', { className: 'ddt-dot dim-stateDot', 'data-tone': expired ? 'error' : 'warning' }),
           h('span', null, expired ? '二维码已失效' : '等待钉钉扫码授权')),
         h('h3', null, expired ? '重新生成二维码后继续' : '使用钉钉 App 完成机器人授权'),
-        h('p', null, '扫码账号必须已加入企业/组织。如果钉钉提示尚未加入组织，请在提示页创建组织，或换用已加入组织的账号。'),
+        h('p', null, '请用已加入组织的账号扫码；未加入可在提示页创建或换账号。'),
         h('ol', { className: 'ddt-steps dim-steps' },
           h('li', null, '使用已加入企业/组织的钉钉账号扫描左侧二维码'),
           h('li', null, '在授权页点击“一键创建新机器人”'),
           h('li', null, '保持本页打开，等待机器人自动连接')),
         h('div', { className: 'ddt-actions dim-viewActions' },
           expired
-            ? h(Button, { kind: 'primary', onClick: onRefresh, disabled: busy }, '重新生成二维码')
+            ? h(Button, { kind: 'primary', onClick: onRefresh, disabled: busy }, '重新生成')
             : null,
           !expired ? h(Button, { onClick: onRefresh, disabled: busy }, '换一个二维码') : null,
           h(Button, { onClick: onCancel, disabled: busy }, '取消')))));
@@ -164,24 +163,24 @@ function ProgressPanel({ status, busy, onCancel }) {
       ? '机器人已创建，正在建立消息连接'
       : creating ? '授权已确认，正在创建钉钉机器人' : '正在确认钉钉授权'),
     h('p', null, connecting
-      ? '正在检查钉钉 Stream 长连接，成功后会自动显示为在线。'
+      ? '正在检查钉钉连接，成功后会自动显示为在线。'
       : '请勿关闭本页，钉钉完成授权后将自动继续。'),
     h('div', { className: 'ddt-actions dim-viewActions', style: { justifyContent: 'center', marginTop: 14 } },
-      h(Button, { onClick: onCancel, disabled: busy }, '取消接入')));
+      h(Button, { onClick: onCancel, disabled: busy }, '取消设置')));
 }
 
 function ProvisionError({ provision, busy, onRetry, onClose }) {
   const error = provision.error ?? {
     code: 'DINGTALK_PROVISION_FAILED',
-    message: '钉钉机器人没有接入完成',
+    message: '钉钉机器人尚未连接',
   };
   return h('div', { className: 'ddt-card dim-surfaceCard' },
     h('div', { className: 'ddt-inlineError dim-inlineError', role: 'alert' },
-      h('h3', null, provision.status === 'expired' ? '二维码已过期' : '钉钉机器人没有接入完成'),
+      h('h3', null, provision.status === 'expired' ? '二维码已过期' : '钉钉机器人尚未连接'),
       h('p', null, error.message),
       h('span', { className: 'ddt-errorCode' }, error.code),
       h('div', { className: 'ddt-actions dim-viewActions' },
-        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成二维码'),
+        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成'),
         h(Button, { onClick: onClose, disabled: busy }, '关闭'))));
 }
 
@@ -207,11 +206,11 @@ function RemoveConfirmation({ account, busy, error, feedbackSequence, onConfirm,
       if (event.key === 'Escape' && !busy) onCancel();
     }, onClose: onCancel, busy: Boolean(busy), error, feedbackSequence },
   h('strong', null, `从 Wisle 移除“${account.bot.name}”？`),
-  h('p', null, '这会停止消息连接，并删除本机保存的应用凭据、机器人配置及会话映射。钉钉开放平台中的机器人不会被自动删除。'),
+  h('p', null, '将停止连接，删除本机凭据、配置及会话关联。钉钉开放平台中的机器人不会被删除。'),
   h('div', { className: 'ddt-actions dim-viewActions' },
     h(Button, { ref: cancelRef, onClick: onCancel, disabled: busy }, '保留机器人'),
     h(Button, { kind: 'danger', onClick: onConfirm, disabled: busy, loading: busy, },
-      '确认移除接入')));
+      '移除连接')));
 }
 
 export function AccountCard({
@@ -230,7 +229,7 @@ export function AccountCard({
 }) {
   const state = busy === 'reconnect' ? 'connecting' : account.state;
   const tone = account.connected ? 'success' : state === 'error' ? 'error' : 'warning';
-  const stateLabel = account.connected ? '运行正常' : state === 'connecting' ? '正在连接' : '连接未就绪';
+  const stateLabel = account.connected ? '已连接' : state === 'connecting' ? '正在连接' : '尚未连接';
   const summary = account.error?.message ?? (account.connected ? null : account.health.summary);
   return h('article', { className: 'ddt-card dim-botCard', tabIndex: -1, 'data-bot-id': account.botId },
     h('div', { className: 'ddt-cardBody dim-botCardBody' },
@@ -264,7 +263,7 @@ export function AccountCard({
             h(Button, { className: 'dim-cardAction', onClick: onReconnect, disabled: Boolean(busy), loading: busy === 'reconnect', },
               account.connected ? '检查连接' : '重试连接'),
             h(Button, { className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy) },
-              '移除接入')),
+              '移除连接')),
           summary ? h('div', { className: 'ddt-summary dim-cardSummary' }, summary) : null,
           account.lastMessageError ? h(LastMessageErrorSummary, {
             className: 'ddt-summary',
@@ -285,8 +284,8 @@ function AccountList(props) {
   return h('section', { className: 'dim-listSection' },
     h(ChannelListHeading, {
       className: 'ddt-listHeading',
-      title: '已接入的钉钉机器人',
-      connectionLabel: 'Stream 长连接',
+      title: '已连接的钉钉机器人',
+      connectionLabel: '钉钉连接',
     }),
     h('ul', { className: 'ddt-list dim-botList' }, props.bots.map((account) => h('li', { key: account.botId },
       h(AccountCard, {
@@ -388,7 +387,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
   }, []);
 
   const invoke = React.useCallback(async (endpoint, payload = {}, signal) => {
-    if (typeof rpcCall !== 'function') throw new TypeError('钉钉设置页缺少 RPC 连接');
+    if (typeof rpcCall !== 'function') throw new TypeError('钉钉设置页无法连接，请刷新后重试。');
     return unwrapRpcResult(await rpcCall(endpoint, payload, signal));
   }, [rpcCall]);
 
@@ -496,7 +495,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
       ));
       if (!mountedRef.current) return;
       if (!started.qrCodeDataUrl) {
-        throw new Error('钉钉扫码服务没有返回安全的二维码');
+        throw new Error('钉钉返回的二维码无效，请重试。');
       }
       setNow(Date.now());
       setProvision({
@@ -558,7 +557,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
         if (!mountedRef.current) return;
       }
       setProvision(null);
-      announce('已取消钉钉机器人接入。');
+      announce('已取消钉钉机器人连接。');
       focusAddButton();
     } catch (error) {
       if (!mountedRef.current) return;
@@ -611,8 +610,8 @@ export function DingtalkSettingsTab({ rpcCall }) {
           }
           setProvision(null);
           announce(result.alreadyConnected
-            ? '这个钉钉机器人已经接入并保持在线。'
-            : '钉钉机器人已接入，可以开始发送消息。');
+            ? '此钉钉机器人已连接并保持在线。'
+            : '钉钉机器人已连接，可以开始发送消息。');
           return;
         }
         if (!canCommit()) return;
@@ -689,7 +688,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
       if (!mountedRef.current) return undefined;
       const failureMessage = operation === 'reconnect'
         ? '连接检查失败，请稍后重试。'
-        : `操作失败：${presentError(error).message}`;
+        : '操作失败，请重试。';
       if (operation === 'reconnect') {
         setFeedbackByBot((current) => ({
           ...current,
@@ -722,7 +721,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
     payload: { botId: account.botId, sendTest: true },
     success: (snapshot) => {
       const refreshed = snapshot?.bots.find((bot) => bot.botId === account.botId);
-      if (!refreshed?.connected) return '钉钉仍未连接，插件会继续自动重试。';
+      if (!refreshed?.connected) return '钉钉仍未连接，将继续自动重试。';
       return connectionTestFeedback(snapshot.testMessage) ?? '钉钉连接检查完成。';
     },
   }), [runBotAction]);
@@ -853,7 +852,7 @@ export function DingtalkSettingsTab({ rpcCall }) {
     Object.entries(removeErrorsByBot).map(([botId, failure]) => botId !== removeTarget
       ? h(FeedbackToast, { key: botId, text: failure.message, tone: 'error', sequence: failure.sequence }) : null),
     model.error && model.phase === 'ready'
-      ? h(FeedbackToast, { text: `状态刷新失败：${model.error.message}`, tone: "error" })
+      ? h(FeedbackToast, { text: '状态刷新失败，请重试。', tone: "error" })
       : null,
     model.phase === 'loading'
       ? h(LoadingView)

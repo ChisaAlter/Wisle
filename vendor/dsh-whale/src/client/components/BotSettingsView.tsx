@@ -72,7 +72,7 @@ import {
   IconUsers,
   IconWrench,
 } from './Icons';
-import { Button, SettingsGroup, SettingsRow, SettingsSelect, Switch } from './Primitives';
+import { Button, InfoTip, SettingsGroup, SettingsRow, SettingsSelect, Switch } from './Primitives';
 
 export interface BotSettingsViewProps {
   host: 'panel' | 'page';
@@ -95,20 +95,26 @@ type SubpageId =
   | 'inspector'
   | 'budget';
 
-const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; descZh: string; descEn: string }> = [
-  { id: 'agent', zh: '智能体和模型', en: 'Agent & model', descZh: '模型、推理强度与编码执行器', descEn: 'Model, effort & coding worker' },
-  { id: 'permissions', zh: '权限', en: 'Permissions', descZh: '工具与文件写入权限', descEn: 'Tool & write permissions' },
-  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机、数据目录与可写目录', descEn: 'Host, data & writable folders' },
-  { id: 'look-around', zh: '定期巡视', en: 'Look around', descZh: '巡视周期与关注重点', descEn: 'Cadence & focus' },
-  { id: 'soul', zh: '人设与灵魂', en: 'Identity & soul', descZh: '角色设定与行为准则', descEn: 'Role & guidelines' },
-  { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes', descZh: '长期笔记与记忆检索', descEn: 'Notes & memory search' },
-  { id: 'connectors', zh: '连接器', en: 'Connectors', descZh: 'IM 渠道与本地 Webhook', descEn: 'IM channels & webhooks' },
-  { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask', descZh: '白名单与访问审批', descEn: 'Allowlist & approvals' },
-  { id: 'tools', zh: '扩展工具', en: 'Tools', descZh: '专属外部工具连接', descEn: 'Dedicated external tools' },
-  { id: 'skills', zh: '技能', en: 'Skills', descZh: '工作区技能目录', descEn: 'Workspace skill folders' },
-  { id: 'sharing', zh: '分享与导入', en: 'Sharing', descZh: '脱敏导出与包导入', descEn: 'Export & import packages' },
-  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools', descZh: '生效指令、工具与版本对比', descEn: 'Active instructions, tools & diffs' },
-  { id: 'budget', zh: '费用预算与峰谷策略', en: 'Budget & off-peak', descZh: '日限额、自动挂起与峰谷调度', descEn: 'Daily limits & off-peak runs' },
+const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; infoZh?: string; infoEn?: string }> = [
+  { id: 'agent', zh: '智能体和模型', en: 'Agent & model' },
+  { id: 'permissions', zh: '权限', en: 'Permissions' },
+  { id: 'computer', zh: '电脑与文件夹', en: 'Computer and folder' },
+  { id: 'look-around', zh: '定期巡视', en: 'Look around' },
+  { id: 'soul', zh: '人设与指令', en: 'Persona & instructions' },
+  { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes' },
+  {
+    id: 'connectors',
+    zh: '渠道连接',
+    en: 'Channel connections',
+    infoZh: '配置该队友的外部消息入口：\n• 设置飞书、企业微信、钉钉、微信、Telegram、Slack 等 IM 渠道的路由与 /task 后台任务开关。\n• 创建并管理带 HMAC 签名的本地 Webhook，接收外部系统推送。',
+    infoEn: 'Configure external message channels for this teammate:\n• Set up IM routing and /task background toggles for Feishu, WeCom, DingTalk, WeChat, Telegram, Slack, and more.\n• Create and manage HMAC-signed local webhooks for inbound events.',
+  },
+  { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask' },
+  { id: 'tools', zh: '扩展工具', en: 'Tools' },
+  { id: 'skills', zh: '技能', en: 'Skills' },
+  { id: 'sharing', zh: '分享与导入', en: 'Sharing' },
+  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools' },
+  { id: 'budget', zh: '预算与低峰策略', en: 'Budget & off-peak' },
 ];
 
 function renderSubpageIcon(id: SubpageId) {
@@ -410,7 +416,7 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
     <>
       {undoAvatar && (
         <div className="dsh-bots-undo-bar">
-          <span>{zh ? '已粘贴更新头像（8 秒内可撤销）' : 'Avatar updated from clipboard'}</span>
+          <span>{zh ? '已更新头像（8 秒内可撤销）' : 'Avatar updated (undo within 8s)'}</span>
           <button
             type="button"
             className="dsh-bots-undo-btn"
@@ -511,8 +517,10 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           {/* Core inline toggles */}
           <SettingsGroup title={zh ? '基础与状态' : 'General'}>
             <SettingsRow
-              title={zh ? '已启用' : 'Active'}
-              description={zh ? '关闭后暂停响应与定时任务，保留数据。' : 'Pause responses and automations; keep data.'}
+              title={zh ? '启用队友' : 'Enable teammate'}
+              info={zh
+                ? '开启后，此队友可正常响应消息并按计划运行定期巡视等后台任务。\n• 关闭后，会暂停响应新消息与所有定时任务，但保留该队友的人设、记忆、技能和历史会话等全部本地数据，随时可重新开启。'
+                : 'When turned on, this teammate responds to messages and runs scheduled tasks such as periodic sweeps.\n• When turned off, responses and scheduled tasks pause, while persona, memory, skills, and session history remain intact and can be resumed anytime.'}
               control={(
                 <Switch
                   checked={!bot.paused}
@@ -523,12 +531,14 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             />
 
             <SettingsRow
-              title={zh ? '绑定桌宠' : 'Bind to desktop pet'}
-              description={zh ? '桌宠对话与提醒指向此队友。' : 'Connect desktop pet chat and alerts to this teammate.'}
+              title={zh ? '连接桌宠' : 'Connect to desktop pet'}
+              info={zh
+                ? '开启后，桌面宠物的快捷会话和提醒会交由此队友处理（同一时间仅支持连接一位队友，开启会自动切换至此队友）。\n• 关闭后，解除桌面宠物与此队友的连接。'
+                : 'When turned on, desktop pet quick chat and alerts are handled by this teammate (only one teammate can be connected at a time; turning this on switches the pet here).\n• When turned off, the desktop pet is disconnected from this teammate.'}
               control={(
                 <Switch
                   checked={isPetBound}
-                  label={zh ? '绑定桌宠' : 'Bind to desktop pet'}
+                  label={zh ? '连接桌宠' : 'Connect to desktop pet'}
                   onChange={() => void botsStore.updateGlobalSettings({ petBotId: isPetBound ? null : bot.id })}
                 />
               )}
@@ -537,11 +547,13 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             <BotProjectBindingRow bot={bot} />
 
             <SettingsRow
-              title={zh ? '陈旧工作项阈值' : 'Stale items threshold'}
-              description={zh ? '已计划与进行中工作项共用。' : 'Applies to planned and active items.'}
+              title={zh ? '工作项超时阈值' : 'Stale item threshold'}
+              info={zh
+                ? '设置工作项连续无进展超过多少天后标记为超时，同时适用于「已计划」和「进行中」的工作项。\n• 选择「永不」将关闭超时标记。'
+                : 'Set how many days of inactivity before an item is marked stale. Applies to both planned and in-progress items.\n• Choose Never to disable stale markers.'}
               control={(
                 <SettingsSelect
-                  aria-label={zh ? '陈旧工作项阈值' : 'Stale items threshold'}
+                  aria-label={zh ? '工作项超时阈值' : 'Stale item threshold'}
                   variant="inline"
                   size="sm"
                   align="end"
@@ -562,7 +574,7 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           <SettingsGroup title={tr('settings.bots.notifications.title', 'Notifications')}>
             <SettingsRow
               title={tr('settings.bots.notifications.muteAll', 'Mute notifications')}
-              description={tr('settings.bots.notifications.muteAllDesc', 'Silence desktop notifications for this teammate and its workers.')}
+              info={tr('settings.bots.notifications.muteAllDescInfo', 'When enabled, desktop notifications from this teammate and its background tasks are silenced. Unread markers and pending alerts still appear in the app.')}
               control={(
                 <Switch
                   checked={Boolean(bot.muted)}
@@ -595,22 +607,29 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           {/* All drill-down subpage rows grouped into one clean Settings card */}
           <SettingsGroup title={zh ? '能力与高级设置' : 'Capabilities & settings'}>
             {SUBPAGE_META.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-settings-subpage-row={item.id}
-                className="dsh-bots-settings-nav-row"
-                onClick={() => openSubpage(item.id)}
-              >
-                <div className="dsh-bots-row-left" style={{ gap: 9 }}>
-                  {renderSubpageIcon(item.id)}
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 500 }}>{zh ? item.zh : item.en}</div>
-                    <div className="dsh-bots-muted">{zh ? item.descZh : item.descEn}</div>
+              <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  data-settings-subpage-row={item.id}
+                  className="dsh-bots-settings-nav-row"
+                  style={{ flex: 1, minWidth: 0 }}
+                  onClick={() => openSubpage(item.id)}
+                >
+                  <div className="dsh-bots-row-left" style={{ gap: 9 }}>
+                    {renderSubpageIcon(item.id)}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 500 }}>{zh ? item.zh : item.en}</div>
+                    </div>
                   </div>
-                </div>
-                <IconChevronRight size={14} style={{ opacity: 0.6 }} />
-              </button>
+                  <IconChevronRight size={14} style={{ opacity: 0.6 }} />
+                </button>
+                {item.infoZh || item.infoEn ? (
+                  <InfoTip
+                    subject={zh ? item.zh : item.en}
+                    content={zh ? item.infoZh : item.infoEn}
+                  />
+                ) : null}
+              </div>
             ))}
           </SettingsGroup>
 

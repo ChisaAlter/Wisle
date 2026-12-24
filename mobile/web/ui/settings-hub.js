@@ -17,7 +17,7 @@ function gitStatusLine(status) {
   if (status?.behindCount > 0) parts.push(`落后 ${status.behindCount}`);
   if (status?.pr?.state === 'open' && status.pr.number != null) parts.push(`PR #${status.pr.number}`);
   if (!parts.length) {
-    if (!status?.isRepo) parts.push('无仓库状态');
+    if (!status?.isRepo) parts.push('非 Git 仓库');
     else if (status.hasUpstream) parts.push('已与上游同步');
     else parts.push(status.hasRemote === false ? '未设置远程仓库' : '未设置上游分支');
   }
@@ -137,7 +137,7 @@ async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = f
       setting.loaded = true;
       revision = parsed.revision;
       if (parsed.writable === false || revision === null) {
-        throw new Error('当前连接不支持修改智能后续提示设置');
+        throw new Error('当前连接不支持修改「下一句提示」设置');
       }
     }
     const updated = await hostCall(client, 'settings.mutate', nextPromptMutatePayload(revision, next));
@@ -153,7 +153,7 @@ async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = f
     return true;
   } catch (error) {
     setting.enabled = previous;
-    onError?.(error instanceof Error && error.message ? error.message : '更新下一句提示设置失败');
+    onError?.(error instanceof Error && error.message ? error.message : '更新「下一句提示」设置失败，请重试。');
     return false;
   } finally {
     setting.busy = false;
@@ -167,12 +167,12 @@ async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = f
  * @param {{ channel?: string, accessMode?: string, gitLine?: string, scheme?: string, usage?: string, transport?: string, spaceName?: string, billingHint?: string, onlineSharedCount?: number }} [opts]
  */
 function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint, onlineSharedCount = 0 } = {}) {
-  /** @type {Array<{ pane: string, desc: string, danger?: boolean, action?: string }>} */
+  /** @type {Array<{ pane: string, desc?: string, danger?: boolean, action?: string }>} */
   const connectionRows = [
     { pane: '连接详情', desc: channel || '' },
   ];
   if (transport === 'cloud') {
-    const sharedText = onlineSharedCount > 0 ? `${onlineSharedCount} 台在线共享` : '';
+    const sharedText = onlineSharedCount > 0 ? `${onlineSharedCount} 台设备在线共享` : '';
     const spaceDesc = [spaceName || '空间与算力', sharedText].filter(Boolean).join(' · ');
     connectionRows.push(
       { pane: '云端空间', desc: spaceDesc },
@@ -193,15 +193,15 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
       label: '当前会话',
       rows: [
         { pane: '权限', desc: accessMode || '由提供商决定' },
-        { pane: '模型', desc: '当前会话' },
-        { pane: '会话用量', desc: usage || '当前会话' },
+        { pane: '模型' },
+        { pane: '会话用量', desc: usage || '' },
       ],
     },
     {
       label: '工作区',
       rows: [
         { pane: '工作区', desc: gitLine || '' },
-        { pane: '文件', desc: '目录浏览 · 预览' },
+        { pane: '文件', desc: '文件夹浏览 · 预览' },
       ],
     },
     {
@@ -212,12 +212,12 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
       ],
     },
     {
-      label: transport === 'cloud' ? '云端空间' : '电脑端',
+      label: transport === 'cloud' ? '云端空间' : '桌面端',
       rows: [
-        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑直连' : '定时任务 · 自主循环' },
-        { pane: 'MCP', desc: 'MCP 服务器' },
-        { pane: '技能', desc: '技能开关' },
-        { pane: '插件', desc: '插件管理' },
+        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑' : '定时任务 · 自主循环' },
+        { pane: 'MCP' },
+        { pane: '技能' },
+        { pane: '插件' },
       ],
     },
     {

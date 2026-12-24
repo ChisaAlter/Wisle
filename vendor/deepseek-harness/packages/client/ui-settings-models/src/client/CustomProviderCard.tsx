@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { apiKeyFailure } from './apiKey.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { CompatEditor, filterCompatForProtocol } from './CompatEditor.tsx'
@@ -254,7 +254,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>
         <div className={styles['field']}>
-          <span className={styles['fieldLabel']}>{t('customRoute')}</span>
+          <span className={styles['fieldLabel']}>{t('customRoute')}<InfoTip subject={t('customRoute')} content={t('customRouteHint')} /></span>
           <Tooltip label={t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')} disabled={!routeInvalid && !routeTaken && !reported('route')} portal side="bottom">
             <Input variant="form"
               className={styles['input']}
@@ -273,7 +273,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
               blank id is no valid id, so a refused create reports it in the same words. */}
           {routeInvalid || routeTaken || reported('route')
             ? <p id={`${errorId}-route`} className={styles['error']}>{t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')}</p>
-            : <p className={styles['advancedHint']}>{t('customRouteHint')}</p>}
+            : null}
         </div>
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>

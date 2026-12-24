@@ -282,7 +282,7 @@ describe('AppearanceSection', () => {
     vi.stubGlobal('localStorage', undefined)
     mount('system')
     expect(screen.queryByText('输入框字体')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '高级' }))
+    fireEvent.click(screen.getByRole('button', { name: '更多字体' }))
     vi.unstubAllGlobals()
   })
 
@@ -312,7 +312,7 @@ describe('AppearanceSection', () => {
   it('previews the draft live while the editor is open and clears on close', () => {
     const b = mount('dark')
     fireEvent.click(screen.getByRole('button', { name: '创建主题' }))
-    expect(screen.getByText(/正处于深色模式/)).toBeDefined()
+    expect(screen.getByText(/深色模式下仅实时预览/)).toBeDefined()
     expect(b.previewTheme).toHaveBeenCalledTimes(1)
     const opened = b.previewTheme.mock.calls[0]![0] as ThemeFamily
     expect(opened.origin).toBe('custom')
@@ -338,9 +338,9 @@ describe('AppearanceSection', () => {
 
   it('duplicates, edits advanced tokens, and cancels without writing', () => {
     const b = mount('system')
-    fireEvent.click(screen.getAllByRole('button', { name: '复制' })[0]!)
-    fireEvent.click(screen.getByRole('button', { name: '高级变量' }))
-    const override = screen.getAllByPlaceholderText('Auto')[0]!
+    fireEvent.click(screen.getAllByRole('button', { name: '创建副本' })[0]!)
+    fireEvent.click(screen.getByRole('button', { name: '高级颜色变量' }))
+    const override = screen.getAllByPlaceholderText('自动')[0]!
     fireEvent.change(override, { target: { value: '#112233' } })
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(b.setCustomThemes).not.toHaveBeenCalled()
@@ -392,9 +392,10 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(b.setCustomThemes).toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: '导出' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制主题 JSON' }))
     await vi.waitFor(() => { expect(writeClipboard).toHaveBeenCalled() })
     expect(vi.mocked(writeClipboard).mock.calls[0]![0]).toContain('Grove')
+    expect(await screen.findByText(COPY['library.copied'])).toBeDefined()
 
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     const confirm = await screen.findByRole('dialog', { name: COPY['library.deleteTitle'] })
@@ -467,10 +468,10 @@ describe('AppearanceSection', () => {
     fireEvent.change(screen.getByLabelText('代码字号'), { target: { value: '14' } })
     expect(b.setTypography).toHaveBeenCalledWith({ fontSizeCode: 14 })
 
-    fireEvent.click(screen.getByRole('button', { name: '高级' }))
+    fireEvent.click(screen.getByRole('button', { name: '更多字体' }))
     expect(localStorage.getItem('dsh:typography-advanced')).toBe('1')
-    expect(screen.getByText(COPY['type.composerHint'])).toBeDefined()
-    expect(screen.getByText(COPY['type.terminalHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['type.composer']}」的说明` })).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['type.terminal']}」的说明` })).toBeDefined()
     const extras = screen.getAllByPlaceholderText('系统默认')
     fireEvent.change(extras[2]!, { target: { value: 'Georgia' } })
     expect(b.setTypography).toHaveBeenCalledWith({ fontFamilyComposer: 'Georgia' })
@@ -483,7 +484,7 @@ describe('AppearanceSection', () => {
       setItem: () => { throw new Error('denied') },
     }
     vi.stubGlobal('localStorage', throwing)
-    fireEvent.click(screen.getByRole('button', { name: '高级' }))
+    fireEvent.click(screen.getByRole('button', { name: '更多字体' }))
     vi.unstubAllGlobals()
     fireEvent.click(screen.getAllByRole('button', { name: '重置' })[1]!)
     expect(b.setTypography).toHaveBeenCalledWith({
@@ -499,14 +500,16 @@ describe('AppearanceSection', () => {
 
   it('names the font inputs as installed CSS family names', () => {
     mount('system')
+    fireEvent.click(screen.getByRole('button', { name: `关于「${COPY['type.interface']}」的说明` }))
     expect(screen.getByText(COPY['type.interfaceHint'])).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: `关于「${COPY['type.code']}」的说明` }))
     expect(screen.getByText(COPY['type.codeHint'])).toBeDefined()
     expect(screen.getAllByPlaceholderText('系统默认')).toHaveLength(2)
   })
 
   it('toggles the transparent theme and freezes the glass slider while it is effective', () => {
     const b = mount('system', { wallpaperImage: PNG })
-    expect(screen.getByText(COPY['glass.transparentHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.transparent']}」的说明` })).toBeDefined()
     const toggle = screen.getByRole('switch', { name: COPY['glass.transparent'] })
     fireEvent.click(toggle)
     expect(b.setTransparentTheme).toHaveBeenCalledWith(true)
@@ -520,7 +523,7 @@ describe('AppearanceSection', () => {
     const b = mount('system', { backgroundEffect: 'gradient' })
     const slider = screen.getByRole('slider', { name: COPY['glass.terminal'] }) as HTMLInputElement
     expect(slider.disabled).toBe(false)
-    expect(screen.getByText(COPY['glass.terminalHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.terminal']}」的说明` })).toBeDefined()
     fireEvent.change(slider, { target: { value: '60' } })
     expect(b.setTerminalOpacity).toHaveBeenCalledWith(60)
     act(() => { b.store.actions.sync(snap({ terminalOpacity: 60, backgroundEffect: 'gradient' }), 1) })
@@ -538,18 +541,18 @@ describe('AppearanceSection', () => {
     document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
     const b = mount('system')
     const group = screen.getByRole('group', { name: COPY['glass.windowMaterial'] })
-    expect(screen.getByText(COPY['glass.windowMaterialHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.windowMaterial']}」的说明` })).toBeDefined()
     expect(within(group).getByRole('button', { name: COPY['glass.windowMaterial.none'] }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.acrylic'] }))
     expect(b.setWindowAcrylic).toHaveBeenCalledWith(true)
     expect(b.setWindowCrystal).toHaveBeenCalledWith(false)
     act(() => { b.store.actions.sync(snap({ windowAcrylic: true, windowCrystal: false }), 1) })
-    expect(screen.getByText(COPY['glass.windowAcrylicHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.windowMaterial']}」的说明` })).toBeDefined()
     fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.crystal'] }))
     expect(b.setWindowCrystal).toHaveBeenCalledWith(true)
     expect(b.setWindowAcrylic).toHaveBeenCalledWith(false)
     act(() => { b.store.actions.sync(snap({ windowAcrylic: false, windowCrystal: true }), 2) })
-    expect(screen.getByText(COPY['glass.windowCrystalHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.windowMaterial']}」的说明` })).toBeDefined()
     fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.none'] }))
     expect(b.setWindowAcrylic).toHaveBeenCalledWith(false)
     expect(b.setWindowCrystal).toHaveBeenCalledWith(false)
@@ -574,7 +577,7 @@ describe('AppearanceSection', () => {
       await Promise.resolve()
     })
     expect(screen.queryByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeNull()
-    expect(screen.getByText(COPY['glass.windowAcrylicHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.windowMaterial']}」的说明` })).toBeDefined()
 
     await act(async () => {
       document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
@@ -584,7 +587,7 @@ describe('AppearanceSection', () => {
 
     act(() => { b.store.actions.sync(snap({ windowAcrylic: false, windowCrystal: true }), 1) })
     expect(screen.queryByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeNull()
-    expect(screen.getByText(COPY['glass.windowCrystalHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.windowMaterial']}」的说明` })).toBeDefined()
   })
 
   it('pauses the transparent theme while window acrylic is effective', () => {
@@ -600,12 +603,12 @@ describe('AppearanceSection', () => {
     const resumed = screen.getByRole('slider', { name: COPY['glass.title'] }) as HTMLInputElement
     expect(resumed.disabled).toBe(true)
     expect(screen.queryByText(COPY['glass.transparentPausedByAcrylic'])).toBeNull()
-    expect(screen.getByText(COPY['glass.transparentHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.transparent']}」的说明` })).toBeDefined()
   })
 
   it('toggles the sidebar mask independently of the wallpaper state', () => {
     const b = mount('system')
-    expect(screen.getByText(COPY['glass.sidebarMaskHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.sidebarMask']}」的说明` })).toBeDefined()
     const toggle = screen.getByRole('switch', { name: COPY['glass.sidebarMask'] })
     fireEvent.click(toggle)
     expect(b.setSidebarMask).toHaveBeenCalledWith(false)
@@ -621,7 +624,7 @@ describe('AppearanceSection', () => {
       b.store.actions.sync(snap({ wallpaperImage: PNG, transparentTheme: true, wallpaperBlur: 20 }), 1)
     })
     expect(screen.queryByText(COPY['glass.transparentBlurHint'])).toBeNull()
-    expect(screen.getByText(COPY['glass.transparentHint'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.transparent']}」的说明` })).toBeDefined()
     // A low blur without the transparent theme keeps the ordinary hint.
     act(() => {
       b.store.actions.sync(snap({ wallpaperImage: PNG, transparentTheme: false, wallpaperBlur: 5 }), 2)
@@ -641,8 +644,8 @@ describe('AppearanceSection', () => {
     expect(screen.queryByText(COPY['wallpaper.glassHint'])).toBeNull()
     act(() => { b.store.actions.sync(snap({ wallpaperImage: PNG, glassOpacity: 100 }), 1) })
     expect(screen.getByText(COPY['wallpaper.glassHint'])).toBeDefined()
-    expect(screen.getByText(COPY['wallpaper.description'])).toBeDefined()
-    expect(screen.getByText(COPY['glass.description'])).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['wallpaper.title']}」的说明` })).toBeDefined()
+    expect(screen.getByRole('button', { name: `关于「${COPY['glass.title']}」的说明` })).toBeDefined()
   })
 
   it('hides wallpaper sliders until an image is set, then writes blur and pixelate', async () => {
@@ -912,11 +915,11 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '浏览图库' }))
     await screen.findByRole('button', { name: /晨湖/ })
     fireEvent.click(screen.getByRole('button', { name: /晨湖/ }))
-    const confirm = await screen.findByRole('dialog', { name: '将这张图设为背景？' })
+    const confirm = await screen.findByRole('dialog', { name: '将这张图设为壁纸？' })
     fireEvent.click(within(confirm).getByRole('button', { name: '取消' }))
     expect(downloadWallpaper).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /晨湖/ }))
-    const again = await screen.findByRole('dialog', { name: '将这张图设为背景？' })
+    const again = await screen.findByRole('dialog', { name: '将这张图设为壁纸？' })
     fireEvent.click(within(again).getByRole('button', { name: '设为壁纸' }))
     await vi.waitFor(() => { expect(downloadWallpaper).toHaveBeenCalledWith('https://example.com/f.jpg') })
     expect(await screen.findByRole('dialog', { name: COPY['wallpaper.crop'] })).toBeDefined()
@@ -1343,7 +1346,7 @@ describe('AppearanceSection', () => {
     try {
       mount('dark', { backgroundEffect: 'none', wallpaperImage: '', windowAcrylic: true, terminalOpacity: 75 })
       expect(screen.queryByText(COPY['glass.terminalNeedsBackdrop'])).toBeNull()
-      expect(screen.getByText(COPY['glass.terminalHint'])).toBeDefined()
+      expect(screen.getByRole('button', { name: `关于「${COPY['glass.terminal']}」的说明` })).toBeDefined()
     } finally {
       document.documentElement.removeAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
     }

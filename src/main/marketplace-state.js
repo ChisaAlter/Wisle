@@ -67,13 +67,13 @@ function listMarketplaceState() {
 
 function setMarketplaceFavorite(id, favorite) {
   if (typeof id !== 'string' || !id || id.length > 300 || typeof favorite !== 'boolean') {
-    throw new Error('无效的收藏参数');
+    throw new Error('收藏操作无效，请重试');
   }
   const state = readState();
   const ids = new Set(state.favorites);
   if (favorite) ids.add(id);
   else ids.delete(id);
-  if (ids.size > 2000) throw new Error('收藏数量超过上限');
+  if (ids.size > 2000) throw new Error('收藏数量已达上限（最多 2000 个）');
   state.favorites = [...ids];
   writeState(state);
   return listMarketplaceState();
@@ -101,21 +101,20 @@ async function recordMarketplaceOperation(kind, target, work) {
       ? 'succeeded'
       : restartUnconfirmed ? 'interrupted' : 'failed';
     row.error = redactMarketLog(result.error || (restartUnconfirmed
-      ? '插件操作已完成，但核心服务重启结果尚未确认。请检查运行状态后再操作。' : '')).slice(0, 2000);
+      ? '插件操作已完成，但尚未确认服务是否已重启。请确认插件状态正常后再操作。' : '')).slice(0, 2000);
     row.log = [row.log, redactMarketLog(result.log), ...(result.results || []).map(item => (
       `${item.id}: ${item.ok ? 'OK' : redactMarketLog(item.error)}\n${redactMarketLog(item.log)}`
     ))].filter(Boolean).join('\n').slice(-MAX_LOG);
     row.finishedAt = Date.now();
     try {
       save();
-    } catch (historyError) {
+    } catch {
       // Preserve the actual profile/runtime result while reporting the separate storage failure.
-      const outcome = result.ok !== true ? '插件操作未完成'
-        : result.harnessStarted === true ? '插件操作及核心服务重启已完成'
-          : result.harnessStarted === false ? '插件操作已完成，但核心服务未能自动重启'
-            : '插件操作已完成，核心服务重启结果尚未确认';
-      const storageError = redactMarketLog(historyError.message || String(historyError)).slice(0, 2000);
-      return { ...result, historyWarning: `${outcome}；操作记录保存失败：${storageError}` };
+      const outcome = result.ok !== true ? '插件操作未完成，请查看操作记录后重试'
+        : result.harnessStarted === true ? '插件操作已完成，服务已重启'
+          : result.harnessStarted === false ? '插件操作已完成，但服务未能自动重启。请手动重启 Wisle。'
+            : '插件操作已完成，但尚未确认服务是否已重启';
+      return { ...result, historyWarning: `${outcome.replace(/。$/, '')}，操作记录未保存。` };
     }
     return result;
   } catch (error) {
@@ -125,9 +124,8 @@ async function recordMarketplaceOperation(kind, target, work) {
     let historyWarning;
     try {
       save();
-    } catch (historyError) {
-      const storageError = redactMarketLog(historyError.message || String(historyError)).slice(0, 2000);
-      historyWarning = `插件操作失败；操作记录保存失败：${storageError}`;
+    } catch {
+      historyWarning = '插件操作失败，且操作记录未能保存，请重试。';
     }
     return { ok: false, error: row.error, ...(historyWarning ? { historyWarning } : {}) };
   } finally {

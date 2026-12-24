@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 网页搜索",
-    "description": "通过 DeepSeek 提供网页搜索结果。"
+    "title": "DeepSeek 服务端搜索",
+    "description": "通过 DeepSeek 服务端提供网页搜索能力：不按次收取搜索费，但每次搜索会额外消耗模型 Token，需 DeepSeek 账号或 API 密钥。停用后无法使用 DeepSeek 服务端搜索。"
   }
 }

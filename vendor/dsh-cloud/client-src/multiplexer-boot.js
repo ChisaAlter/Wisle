@@ -374,7 +374,7 @@ async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callO
       if (retried?.ok && Array.isArray(retried.value?.items)) syncCloudSummaryTargets(retried.value.items, store);
       return retried;
     }
-    return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud account changed' } };
+    return { ok: false, error: { code: 'gateway/carrier-lost', message: '账号已切换，请重新打开会话。' } };
   }
   if (response?.ok && Array.isArray(response.value?.items)) {
     syncCloudSummaryTargets(response.value.items, store);
@@ -390,7 +390,7 @@ export function settleSessionCreateCall({ context, response, getEffectiveState, 
   const currentState = getEffectiveState();
   const isHubSession = parsed.spaceId === resolveVerifiedAccountHubSpaceId(currentState);
   if (!sameAuthContext(context, authContextOf(currentState), { checkSpace: !isHubSession })) {
-    return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
+    return { ok: false, error: { code: 'gateway/carrier-lost', message: '会话创建期间账号或工作区已切换，请重试。' } };
   }
   let reported = reportedTarget(response.value);
   if (

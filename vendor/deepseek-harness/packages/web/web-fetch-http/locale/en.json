@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "web-fetch-http"
+    "title": "Public web page fetching",
+    "description": "Fetches public HTTP/HTTPS pages directly from this computer for free, including intranet and local addresses (no JavaScript rendering, sign-in pages, or PDFs). When disabled, direct fetch is unavailable."
   }
 }

@@ -896,7 +896,7 @@ describe('timeline projection', () => {
       />,
     )
 
-    const boundary = screen.getByLabelText('Load earlier')
+    const boundary = screen.getByLabelText('Load earlier history')
     expect(boundary.getAttribute('data-earlier-history')).not.toBeNull()
     const plot = screen.getByLabelText('Timeline overview; drag horizontally to focus events')
     fireEvent.pointerMove(plot, { clientX: 50, pointerId: 1 })
@@ -921,7 +921,7 @@ describe('timeline projection', () => {
         onRangeChange={vi.fn()}
       />,
     )
-    expect(screen.queryByLabelText('Load earlier')).toBeNull()
+    expect(screen.queryByLabelText('Load earlier history')).toBeNull()
     expect(screen.queryByLabelText('Loading earlier history')).toBeNull()
   })
 
@@ -1002,13 +1002,13 @@ describe('timeline projection', () => {
       />,
     )
     const plot = screen.getByLabelText('Timeline overview; drag horizontally to focus events')
-    expect(screen.getByLabelText('Load earlier')).toBeTruthy()
+    expect(screen.getByLabelText('Load earlier history')).toBeTruthy()
     vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue({
       x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 72, width: 100, height: 72,
       toJSON: () => ({}),
     })
     fireEvent.wheel(plot, { clientX: 50, deltaY: -1_000 })
-    expect(screen.queryByLabelText('Load earlier')).toBeNull()
+    expect(screen.queryByLabelText('Load earlier history')).toBeNull()
     const domain = view.container.querySelector<HTMLElement>('[data-timeline-domain]')
     const domainWidth = domain?.style.getPropertyValue('--trajectory-domain-width')
     expect(domainWidth).not.toBe('100%')
@@ -1506,7 +1506,7 @@ describe('TrajectoryView state', () => {
 
     act(() => { trajectory.set(historySnapshot(nodes)) })
     expect(screen.getByRole('table').getAttribute('aria-rowcount')).toBe('51')
-    fireEvent.click(screen.getAllByRole('button', { name: '加载更早' }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: '加载更早历史' }).at(-1)!)
     expect(screen.getByRole('table').getAttribute('aria-rowcount')).toBe('101')
     expect(loadOlder).not.toHaveBeenCalled()
 
@@ -1602,7 +1602,7 @@ describe('TrajectoryView state', () => {
     await waitFor(() => { expect(screen.getByRole('button', { name: '请求 #11' })).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: '请求 #11' }))
     fireEvent.click(screen.getByRole('tab', { name: '用量' }))
-    expect(screen.getByText('会话累计').closest('section')?.textContent).toContain('11 tok')
+    expect(screen.getByText('会话累计').closest('section')?.textContent).toContain('11 Token')
   })
 
   it.each([

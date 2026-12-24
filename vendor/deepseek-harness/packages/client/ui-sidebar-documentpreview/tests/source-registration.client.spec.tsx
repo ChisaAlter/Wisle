@@ -178,7 +178,7 @@ describe('new file preview registration', () => {
     await h.rt.mount(code)
     const feature = await h.rt.mount(h.plugin)
     await act(async () => { h.locale.setLocale('zh') })
-    expect(h.locale.bind('sidebarSourcePreview')('settings.title')).toBe('启用新版文件预览')
+    expect(h.locale.bind('sidebarSourcePreview')('settings.title')).toBe('新版代码预览')
     expect(h.codeBody()).toBe(SourceBody)
     await feature.dispose()
     expect(h.codeBody()).toBe(CodeBody)

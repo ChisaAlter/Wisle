@@ -290,7 +290,7 @@ function formatSkillDraftMarkdown(draft = {}) {
     ...(triggers.length ? triggers.map((item) => `- ${item}`) : ['- 当需要重复执行上述桌面工作流时触发']),
     '',
     '## 执行步骤',
-    ...(steps.length ? steps.map((item, idx) => `${idx + 1}. ${item}`) : ['1. 按屏幕语义定位目标界面并完成操作']),
+    ...(steps.length ? steps.map((item, idx) => `${idx + 1}. ${item}`) : ['1. 根据屏幕内容定位目标界面并完成操作']),
   ];
   if (caveats.length) {
     sections.push('', '## 注意事项', ...caveats.map((item) => `- ${item}`));

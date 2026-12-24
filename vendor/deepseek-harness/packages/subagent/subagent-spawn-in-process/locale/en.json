@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "subagent-spawn-in-process"
+    "title": "Fresh subagents",
+    "description": "Spawns subagents with a fresh context to handle tasks in parallel without cluttering the main session. When disabled, fresh subagents cannot be created."
   }
 }

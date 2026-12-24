@@ -12,6 +12,7 @@ import {
   runToggleLinkedServerPolicy,
 } from './cloud-linked-servers.js';
 import { openSafeExternalBrowserUrl } from './cloud-panels.js';
+import { infoTipNode } from '../ui/info-tip.js';
 
 /**
  * @typedef {import('./cloud-panels.js').CloudSettingsUi} CloudSettingsUi
@@ -76,7 +77,7 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
       onToast?.('无法访问剪贴板，请手动全选复制', { tone: 'error' });
     }
   });
-  const dismissBtn = ui.ghostButton('我已复制，关闭', () => {
+  const dismissBtn = ui.ghostButton('已复制，关闭', () => {
     state.secretResult = null;
     onRefresh();
   });
@@ -247,7 +248,7 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
   checkText.textContent = '允许所有 Wisle 账号登录';
   checkLabel.append(checkbox, checkText);
 
-  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加并生成接入配置', onSubmit);
+  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加服务器', onSubmit);
   const refreshDisabled = () => {
     submitBtn.disabled = state.busy || !state.nameInput.trim() || !state.originInput.trim();
   };
@@ -369,7 +370,7 @@ export function renderLinkedServersSection({
 
   options.append(ui.sectionNode(
     '自建服务器',
-    '使用 Wisle 账号快捷登录自建服务器',
+    infoTipNode('自建服务器', '关联你的自建 Wisle 服务器后，可用当前 Wisle 账号快捷切换并登录。\n• 在官方云状态下可新增、移除服务器，切换访问策略（仅本人或所有 Wisle 用户）以及重置接入密钥。\n• 当前处于自建服务器时仅显示本地缓存列表，切回官方云后可管理。'),
     wrap,
   ));
 }

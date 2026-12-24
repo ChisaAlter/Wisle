@@ -11,10 +11,10 @@ const LAUNCHER_PLUGIN_ERROR_LABELS = {
   'missing-name': '缺少插件名称。',
   'missing-names': '缺少插件名称。',
   'import-in-progress': '正在执行数据导入，请等待完成后再修改插件。',
-  'maintenance-in-progress': '当前正在执行安装或维护操作，请稍后再试。',
-  'import-recovery-blocked': '存在未完成的数据导入恢复任务，请先处理后再重试。',
-  'stop-failed': '停止桌面端失败，无法应用插件变更。',
-  'verify-failed': '配置或恢复状态校验失败，请重试。',
+  'maintenance-in-progress': '正在安装或维护，请稍后重试。',
+  'import-recovery-blocked': '存在未完成的数据导入恢复任务，请先完成恢复后再重试。',
+  'stop-failed': '停止桌面端失败，无法应用插件变更。请稍后重试。',
+  'verify-failed': '配置或恢复状态验证失败，请重试。',
   'config-write-failed': '写入插件配置失败，请检查权限后重试。',
 };
 
@@ -36,7 +36,7 @@ function pluginErrorHint(input) {
   if (typeof ERROR_LABELS !== 'undefined' && code && ERROR_LABELS[code]) {
     return ERROR_LABELS[code];
   }
-  return errText(input, '操作失败');
+  return errText(input, '操作失败，请查看组件日志后重试。');
 }
 
 function evidenceLines(forensics, name) {
@@ -65,10 +65,10 @@ function forensicsSummaryText(forensics) {
   if (forensics.genericCause) {
     const recovery = window.launcherRecovery;
     const labels = recovery?.GENERIC_LABELS || {
-      oom: '检测到内存不足，与单个插件无关。',
-      'port-excluded': '端口被系统保留或无权监听，与插件无关，跳过用户插件无法修复。',
-      'port-in-use': '检测到端口被占用，与单个插件无关。',
-      'missing-node': '未找到 Node 运行时，与单个插件无关。',
+      oom: '检测到内存不足，与单个插件无关。请关闭其他程序后重试。',
+      'port-excluded': '端口被系统保留或无权监听，与插件无关，安全模式也无法修复。请更换启动端口后重试。',
+      'port-in-use': '检测到端口被占用，与单个插件无关。请关闭占用端口的程序后重试。',
+      'missing-node': '未找到 Node.js 运行环境，与单个插件无关。请重新安装 Wisle。',
     };
     return labels[forensics.genericCause] || String(forensics.genericCause);
   }
@@ -130,7 +130,7 @@ function renderPluginBoard(forensics, options = {}) {
           type: 'button',
           class: 'ghost small',
           dataset: { desktopTabHandoff: 'plugins' },
-          title: '精简启动器不含插件工具链；点击打开完整桌面端移除插件',
+          title: '精简启动器不支持移除插件，请在完整版桌面端中操作。',
         }, '在桌面端移除')
         : h('button', { type: 'button', class: 'danger small', dataset: { remove: row.name } }, '移除'));
     }
@@ -229,7 +229,7 @@ function renderHomeRecovery(status) {
   const show = shouldShowRecoveryBoard(status, recovery, forensics, recoveryApi);
   board.hidden = !show;
   if (!show) { board.open = false; return; }
-  const verdict = (desktopActionError && errText(desktopActionError, '启动或关闭未完成')) || (recoveryApi?.recoveryVerdict
+  const verdict = (desktopActionError && errText(desktopActionError, '启动或关闭未完成，请重试或查看日志。')) || (recoveryApi?.recoveryVerdict
     ? recoveryApi.recoveryVerdict(status?.lastStart, recovery, forensics) : '');
   syncRecoveryBoardOpenState(board, verdict);
   const builtinsOnly = desktopIsRunning(status?.desktop) && !desktopActionError && !recovery?.skipUserPlugins;
@@ -266,7 +266,7 @@ async function actPlugin(method, name, button) {
     if (aligning && result && result.harnessRestarted === false && result.error) {
       // The restart after a plugin change failed: report it where every failed
       // start is reported, not in a popup.
-      desktopActionError = errText(result.error, '插件已变更，但桌面端未能重新启动。');
+      desktopActionError = errText(result.error, '插件已变更，但桌面端未能重新启动。请在首页手动启动桌面端。');
       activateTab('home');
       void refreshStatus();
       return;
@@ -277,7 +277,7 @@ async function actPlugin(method, name, button) {
       return;
     }
     if (aligning) {
-      setHint(slimPackage ? '已写入运行时配置，下次启动桌面端生效。' : '', { tone: 'success' });
+      setHint(slimPackage ? '已保存配置，下次启动桌面端生效。' : '', { tone: 'success' });
       void refreshStatus();
     }
   } catch (error) {

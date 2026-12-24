@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "agent-default-model"
+    "title": "Default model",
+    "description": "Provides the default model choice for new sessions and agents. When disabled, new sessions won’t pick a default model automatically."
   }
 }

@@ -77,7 +77,7 @@ async function issueRouteSave(api, value, refreshStatus, setHint, errText) {
       lastIssuedRoute.value = selectedRoute();
     }
     if (gen === routeSaveGen) {
-      setHint(errText(error, '设置保存失败'));
+      setHint(errText(error, '设置保存失败，请重试。'));
     }
     return false;
   }

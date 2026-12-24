@@ -17,11 +17,11 @@ function errorMessage(error) {
   if (error && typeof error === 'object' && typeof /** @type {any} */ (error).message === 'string') {
     return /** @type {any} */ (error).message;
   }
-  return String(error || 'Harness 启动失败');
+  return String(error || 'Wisle 服务启动失败');
 }
 
 /** @param {string} [message] */
-function operationCancelled(message = 'Harness 启动已取消') {
+function operationCancelled(message = 'Wisle 服务启动已取消') {
   const error = new Error(message);
   /** @type {any} */ (error).code = 'HARNESS_OPERATION_CANCELLED';
   return error;
@@ -86,7 +86,7 @@ async function launchHostPhase(controller, { target, startConfig, skipUserPlugin
   const url = await controller.dsh.start(startOptions);
   checkCurrent();
   if (controller.dsh.state !== 'ready') {
-    throw operationCancelled('Harness 在打开界面前已停止');
+    throw operationCancelled('Wisle 服务在打开界面前已停止');
   }
   return url;
 }
@@ -116,7 +116,7 @@ async function postStartRegistrationPhase(controller, { win, url, startConfig, c
     await controller.showHarness(url);
     checkCurrent();
     if (controller.dsh.state !== 'ready') {
-      throw operationCancelled('Harness 在界面加载期间已停止');
+      throw operationCancelled('Wisle 服务在界面加载期间已停止');
     }
   } catch (error) {
     workspaceTask.catch(() => { /* The harness load failure or cancellation owns this start's rejection. */ });
@@ -127,11 +127,11 @@ async function postStartRegistrationPhase(controller, { win, url, startConfig, c
       });
       throw isCancellation(error)
         ? error
-        : operationCancelled('Harness 在界面加载期间已停止');
+        : operationCancelled('Wisle 服务在界面加载期间已停止');
     }
     await controller.dsh.stop();
     checkCurrent();
-    throw new Error(`Web UI 加载失败：${errorMessage(error)}`);
+    throw Object.assign(new Error('界面加载失败，请重试或重启 Wisle。'), { detail: errorMessage(error), cause: error });
   }
 
   await workspaceTask;

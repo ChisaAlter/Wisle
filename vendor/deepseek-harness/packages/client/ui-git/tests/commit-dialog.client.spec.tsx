@@ -52,7 +52,7 @@ describe('CommitDialog', () => {
 
   it('shows none when there are no files and disables commit', () => {
     mount({ files: [] })
-    expect(screen.getByText('none')).toBeTruthy()
+    expect(screen.getByText('None')).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit' }).disabled).toBe(true)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit on new branch' }).disabled).toBe(true)
   })
@@ -146,7 +146,7 @@ describe('CommitDialog', () => {
   it('stays silent when the host reported no oversized files', () => {
     mount({ largeFiles: [] })
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByText('Large files over 100 MB detected')).toBeNull()
+    expect(screen.queryByText("Files over 100 MB detected")).toBeNull()
   })
 
   it('warns with each oversized path and its size', () => {
@@ -157,14 +157,14 @@ describe('CommitDialog', () => {
       ],
     })
     const alert = screen.getByRole('alert')
-    expect(within(alert).getByText('Large files over 100 MB detected')).toBeTruthy()
+    expect(within(alert).getByText("Files over 100 MB detected")).toBeTruthy()
     expect(within(alert).getByText('assets/video.bin')).toBeTruthy()
     expect(within(alert).getByText('a dir/ünï code.bin')).toBeTruthy()
     // Rounded up, so a just-over-limit file never reads as "100.0 MB".
     expect(within(alert).getByText('101.0 MB')).toBeTruthy()
     expect(within(alert).getByText('100.1 MB')).toBeTruthy()
     expect(
-      within(alert).getByText('GitHub rejects files over 100 MB. Cancel and add them to .gitignore or use Git LFS.'),
+      within(alert).getByText("GitHub rejects files this large. Cancel and add them to .gitignore or use Git LFS."),
     ).toBeTruthy()
   })
 

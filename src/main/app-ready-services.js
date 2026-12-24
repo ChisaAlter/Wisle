@@ -376,7 +376,7 @@ function createDesktopControlExtensions(state, taskProtection) {
     cloudMachines: (/** @type {any} */ payload) =>
       state.cloudRuntime?.cloudMachines?.(payload) ?? [LOCAL_MACHINE],
     cloudSpaceSession: (/** @type {any} */ payload) =>
-      state.cloudRuntime?.cloudSpaceSession?.(payload) ?? { ok: false, offline: true, code: 'NOT_SIGNED_IN', error: '云端未连接。' },
+      state.cloudRuntime?.cloudSpaceSession?.(payload) ?? { ok: false, offline: true, code: 'NOT_SIGNED_IN', error: '云端未连接，请检查网络或重新登录。' },
     cloudWorkspaceMove: async (/** @type {any} */ payload) => {
       if (!state.cloudRuntime?.moveWorkspace) {
         return { ok: false, code: 'CLOUD_WORKSPACE_MOVE_UNAVAILABLE', error: 'cloudRuntime is unavailable' };

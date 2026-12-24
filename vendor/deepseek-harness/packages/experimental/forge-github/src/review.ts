@@ -17,7 +17,7 @@ function inline(comment: ForgeLineComment): object {
 
 function failed(output: GhOutput, write: boolean): ForgeReviewResult {
   const known = /\(HTTP (?:400|401|403|404|409|422)\)/.test(output.stderr)
-  return { ok: false, code: write && !known ? 'unknown' : 'failed', message: output.stderr.trim() || output.stdout.trim() || 'GitHub request failed' }
+  return { ok: false, code: write && !known ? 'unknown' : 'failed', message: output.stderr.trim() || output.stdout.trim() || 'GitHub 请求失败，请稍后重试。' }
 }
 
 /**
@@ -38,8 +38,8 @@ export async function submitGitHubReview(
     const read = await gh(['api', '--hostname', host, endpoint], signal)
     if (read.exitCode !== 0) return failed(read, false)
     const current = pull.parse(JSON.parse(read.stdout))
-    if (current.head.sha !== request.headSha) return { ok: false, code: 'stale', message: 'The pull request head has changed' }
-    if (current.state !== 'open') return { ok: false, code: 'failed', message: 'The pull request is not open' }
+    if (current.head.sha !== request.headSha) return { ok: false, code: 'stale', message: '拉取请求有新的提交，请刷新后重试。' }
+    if (current.state !== 'open') return { ok: false, code: 'failed', message: '拉取请求未处于打开状态' }
     signal.throwIfAborted()
     const body = request.kind === 'comment'
       ? { commit_id: request.headSha, ...inline(request.comment) }

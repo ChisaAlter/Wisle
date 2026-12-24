@@ -47,10 +47,10 @@ export const DSH_VENDOR_PACKAGES = [
 
 function dshThinkingOptions(): ProviderProfileModel["thinkingOptions"] {
   return [
-    { id: "off", label: "Off" },
-    { id: "low", label: "Low" },
-    { id: "high", label: "High", isDefault: true },
-    { id: "max", label: "Max" },
+    { id: "off", label: "关闭" },
+    { id: "low", label: "低" },
+    { id: "high", label: "高", isDefault: true },
+    { id: "max", label: "最高" },
   ];
 }
 
@@ -242,7 +242,7 @@ function assertDshCredentials(env: Record<string, string> | undefined): void {
     return;
   }
   throw new Error(
-    "Wisle 尚未配置 API 密钥：请先在设置中配置密钥或设置环境变量 DEEPSEEK_API_KEY 后重试（本次请求未发出）。",
+    "Wisle 尚未配置 API 密钥。请在设置中配置 API 密钥后重试（本次请求未发出）。",
   );
 }
 

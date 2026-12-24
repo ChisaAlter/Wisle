@@ -449,8 +449,8 @@ test('boot download-log ghost button only stays disabled while saving', async ()
   for (const outcome of [
     { result: { canceled: true }, message: null },
     { result: { ok: true, path: 'boot.log' }, message: '日志已保存：boot.log' },
-    { result: { ok: false, error: 'write denied' }, message: '保存日志失败：write denied' },
-    { error: new Error('save failed'), message: '保存日志失败：save failed' },
+    { result: { ok: false, error: 'write denied' }, message: '保存日志失败，请重试或更换保存位置。' },
+    { error: new Error('save failed'), message: '保存日志失败，请重试或更换保存位置。' },
   ]) {
     const elements = new Map();
     function element() {

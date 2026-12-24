@@ -36,7 +36,7 @@ import {
   IconShield,
   IconTrash,
 } from './Icons';
-import { SettingsSelect, Switch } from './Primitives';
+import { InfoTip, SettingsSelect, Switch } from './Primitives';
 
 export interface BotConnectorsTabProps {
   bot: BotRecord;
@@ -104,7 +104,7 @@ const CHANNEL_LABELS: Record<string, { zh: string; en: string }> = {
   discord: { zh: 'Discord', en: 'Discord' },
   slack: { zh: 'Slack', en: 'Slack' },
   qq: { zh: 'QQ 频道 / 机器人', en: 'QQ' },
-  weixin: { zh: '微信', en: 'Weixin' },
+  weixin: { zh: '微信', en: 'WeChat' },
   whatsapp: { zh: 'WhatsApp', en: 'WhatsApp' },
 };
 
@@ -449,7 +449,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
       await load();
     } catch (err) {
       botsStore.pushToast({
-        message: formatConnectorError(err, zh ? '创建 Webhook 失败' : 'Failed to create webhook'),
+        message: formatConnectorError(err, zh ? '无法创建 Webhook，请检查连接后重试。' : 'Couldn’t create the webhook. Check the connection and try again.'),
         tone: 'error',
       });
     } finally {
@@ -466,7 +466,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
       await load();
     } catch (err) {
       botsStore.pushToast({
-        message: formatConnectorError(err, zh ? '删除 Webhook 失败' : 'Failed to delete webhook'),
+        message: formatConnectorError(err, zh ? '无法删除 Webhook，请稍后重试。' : 'Couldn’t delete the webhook. Try again later.'),
         tone: 'error',
       });
     } finally {
@@ -493,7 +493,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           <div className="dsh-bots-section-head">
             <span className="dsh-bots-section-title">
               <IconPlug size={13} />
-              <span>{zh ? `IM 渠道路由（${channels.length}）` : `IM channels (${channels.length})`}</span>
+              <span>{zh ? `IM 渠道（${channels.length}）` : `IM channels (${channels.length})`}</span>
             </span>
             <button
               type="button"
@@ -510,7 +510,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               <div className="dsh-bots-row">
                 <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
                   <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
-                  <span>{zh ? '加载 IM 渠道失败' : 'Failed to load IM channels'}</span>
+                  <span>{zh ? '加载 IM 渠道失败' : 'Couldn’t load IM channels'}</span>
                 </div>
                 <button
                   type="button"
@@ -530,18 +530,19 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
             <>
               <div className="dsh-bots-settings-row">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 500, fontSize: 13 }}>
-                    {zh ? '默认 IM 接待队友' : 'Default IM teammate'}
-                  </div>
-                  <div className="dsh-bots-muted">
-                    {zh
-                      ? '未配置路由的渠道消息默认转交此队友。渠道凭据见「设置 › 远程 › 消息渠道」。'
-                      : 'Unassigned IM messages fall back here. Configure channels in Settings › Remote › Channels.'}
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: 13 }}>
+                    <span>{zh ? '默认 IM 接待队友' : 'Default IM teammate'}</span>
+                    <InfoTip
+                      subject={zh ? '默认 IM 接待队友' : 'Default IM teammate'}
+                      content={zh
+                        ? '开启后，未单独指定接收队友或群聊的 IM 渠道消息会默认转交此队友。\n• 关闭后，未指定路由的消息不再自动转交此队友。\n• 各消息渠道的连接与凭据请在「设置 › 远程 › 消息渠道」中配置。'
+                        : 'When turned on, messages from IM channels without a specific teammate or group route fall back to this teammate.\n• When turned off, unassigned IM messages no longer route here automatically.\n• Configure channel connections and credentials in Settings › Remote › Channels.'}
+                    />
                   </div>
                 </div>
                 <Switch
                   checked={Boolean(data?.imDefault)}
-                  label={zh ? '设为全局 IM 默认入口队友' : 'Global IM default bot'}
+                  label={zh ? '设为全局 IM 默认接待队友' : 'Set as global IM default teammate'}
                   disabled={saving || loading}
                   onChange={() => void updatePatch({ imDefault: !data?.imDefault })}
                 />
@@ -553,7 +554,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   const isInteractive = ch.cardCapability === 'interactive_card';
                   const selectOptions = isGroup
                     ? [
-                        { id: '', label: zh ? '选择群聊室…' : 'Select group room…' },
+                        { id: '', label: zh ? '选择群聊…' : 'Select group chat…' },
                         ...allGroups.map((group) => {
                           const isCoordinator = typeof group.replyMode === 'object'
                             ? group.replyMode?.kind === 'coordinator'
@@ -567,7 +568,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                         }),
                       ]
                     : [
-                        { id: '', label: zh ? '默认回退' : 'Default fallback' },
+                        { id: '', label: zh ? '默认接收' : 'Default recipient' },
                         ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name })),
                       ];
                   return (
@@ -590,7 +591,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                         <div
                           className="dsh-bots-segmented"
                           role="group"
-                          aria-label={zh ? `${ch.label} 路由目标类型` : `${ch.label} route target type`}
+                          aria-label={zh ? `${ch.label} 目标类型` : `${ch.label} target type`}
                         >
                           <button
                             type="button"
@@ -609,19 +610,19 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                             className={`dsh-bots-segmented-btn ${isGroup ? 'is-active' : ''}`}
                             aria-pressed={isGroup}
                             disabled={saving || allGroups.length === 0}
-                            title={allGroups.length === 0 ? (zh ? '请先创建群聊室' : 'Create a group room first') : undefined}
+                            title={allGroups.length === 0 ? (zh ? '请先创建群聊' : 'Create a group chat first') : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
                               void handleSwitchTargetKind(ch.kind, 'group');
                             }}
                           >
-                            {zh ? '群聊室' : 'Group room'}
+                            {zh ? '群聊' : 'Group chat'}
                           </button>
                         </div>
 
                         <SettingsSelect
                           data-dsh-bots-channel-route={ch.kind}
-                          aria-label={zh ? `${ch.label} 路由目标` : `${ch.label} route target`}
+                          aria-label={zh ? `${ch.label} 目标` : `${ch.label} target`}
                           variant="inline"
                           size="sm"
                           align="end"
@@ -635,7 +636,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                         <span className={`dsh-bots-badge ${isInteractive ? 'dsh-bots-badge-accent' : ''}`}>
                           {isInteractive
                             ? (zh ? '交互卡片' : 'Interactive card')
-                            : (zh ? '指令回退' : 'Command fallback')}
+                            : (zh ? '指令方式' : 'Command mode')}
                         </span>
 
                         <div
@@ -664,7 +665,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           <div className="dsh-bots-section-head">
             <span className="dsh-bots-section-title">
               <IconShield size={13} />
-              <span>{zh ? '本地 Webhooks（HMAC）' : 'Local webhooks (HMAC)'}</span>
+              <span>{zh ? '本地 Webhook' : 'Local webhooks'}</span>
             </span>
             <button
               type="button"
@@ -683,7 +684,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               onClick={() => setHmacGuideOpen((prev) => !prev)}
             >
               <BotChevron open={hmacGuideOpen} size={12} />
-              <span>{zh ? 'HMAC-SHA256 验签说明' : 'HMAC-SHA256 signing'}</span>
+              <span>{zh ? '请求签名说明' : 'Request signing guide'}</span>
               <span className="dsh-bots-badge dsh-bots-badge-accent">
                 ±{BOT_WEBHOOK_MAX_SKEW_SEC}s · {BOT_WEBHOOK_RATE_LIMIT_PER_MIN}/min
               </span>
@@ -709,7 +710,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               <input
                 type="password"
                 className="dsh-bots-pinput"
-                placeholder={zh ? 'HMAC 签名密钥 Secret（留空将自动生成）' : 'HMAC secret (auto-generated if blank)'}
+                placeholder={zh ? 'HMAC 签名密钥（留空将自动生成）' : 'HMAC secret (auto-generated if blank)'}
                 value={hookSecret}
                 onChange={(e) => setHookSecret(e.target.value)}
               />
@@ -745,8 +746,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               </div>
               <div className="dsh-bots-muted">
                 {zh
-                  ? '此密钥仅展示一次，关闭后将无法再次查看，请立即复制保存。'
-                  : 'Shown once only. Store this signing secret now because it cannot be viewed again.'}
+                  ? '此密钥仅显示一次，关闭后无法再看，请立即保存。'
+                  : 'Shown once only and can’t be viewed again after closing. Save it now.'}
               </div>
               <div
                 className="dsh-bots-tsv-mono"
@@ -772,7 +773,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                       botsStore.pushToast({
                         message: ok
                           ? (zh ? '已复制 Webhook 密钥' : 'Copied webhook secret')
-                          : (zh ? '复制失败' : 'Copy failed'),
+                          : (zh ? '复制失败，请手动复制。' : 'Couldn’t copy. Copy it manually.'),
                         tone: ok ? 'success' : 'error',
                       });
                     });
@@ -797,7 +798,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               <div className="dsh-bots-row">
                 <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
                   <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
-                  <span>{zh ? '加载 Webhook 列表失败' : 'Failed to load webhooks'}</span>
+                  <span>{zh ? '加载 Webhook 列表失败' : 'Couldn’t load webhooks'}</span>
                 </div>
                 <button
                   type="button"
@@ -829,7 +830,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                       <span style={{ fontWeight: 600 }}>{hook.name}</span>
                       <span className={`dsh-bots-badge ${hook.hasSecret ? 'dsh-bots-badge-success' : 'dsh-bots-badge-warn'}`}>
                         <IconShield size={10} />
-                        <span>{hook.hasSecret ? (zh ? 'HMAC 已签名' : 'HMAC signed') : (zh ? '未设密钥' : 'No secret')}</span>
+                        <span>{hook.hasSecret ? (zh ? '已设密钥' : 'Secret set') : (zh ? '未设密钥' : 'No secret')}</span>
                       </span>
                     </div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -845,7 +846,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                         onClick={() => {
                           void botsStore.copyToClipboard(fullUrl).then((ok) => {
                             botsStore.pushToast({
-                              message: ok ? (zh ? '已复制 Webhook URL' : 'Copied webhook URL') : (zh ? '复制失败' : 'Copy failed'),
+                              message: ok ? (zh ? '已复制 Webhook URL' : 'Copied webhook URL') : (zh ? '复制失败，请手动复制。' : 'Couldn’t copy. Copy it manually.'),
                               tone: ok ? 'success' : 'error',
                             });
                           });
@@ -926,8 +927,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   </div>
                   <p className="dsh-bots-plangate-feedback">
                     {zh
-                      ? `在 ${previewChannel.label} 点击「批准计划」后，执行摘要将自动回传至原会话（重复点击不会重复执行）。`
-                      : `Clicking Approve plan in ${previewChannel.label} runs the plan and posts the summary back to the originating chat (duplicate clicks are ignored).`}
+                      ? `在 ${previewChannel.label} 点击批准后，执行摘要自动回传原会话，重复点击无效。`
+                      : `Approving in ${previewChannel.label} posts the summary back to the chat. Duplicate clicks are ignored.`}
                   </p>
                 </>
               ) : (
@@ -938,8 +939,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   </div>
                   <p className="dsh-bots-plangate-feedback">
                     {zh
-                      ? `${previewChannel.label} 使用签名短指令回退：仅已配对的授权用户发送的短码可触发计划执行。`
-                      : `${previewChannel.label} uses signed short command tokens: only the paired owner can approve or reject.`}
+                      ? `${previewChannel.label} 仅支持短指令审批，且只有已配对的授权用户可触发执行。`
+                      : `${previewChannel.label} uses short command approval; only the paired authorized user can trigger execution.`}
                   </p>
                 </>
               )}
@@ -956,8 +957,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           ? (zh ? `删除 Webhook「${pendingDeleteHook.name}」？` : `Delete webhook "${pendingDeleteHook.name}"?`)
           : ''}
         description={zh
-          ? '删除后，使用该 Webhook 的入站请求将立即失败，且无法撤销。'
-          : 'Inbound requests using this webhook will immediately fail. This action cannot be undone.'}
+          ? '使用该 Webhook 的请求将立即失败，此操作无法撤销。'
+          : 'Requests using this webhook will immediately fail. This can’t be undone.'}
         confirmLabel={zh ? '删除 Webhook' : 'Delete webhook'}
         onCancel={() => {
           if (!saving) {

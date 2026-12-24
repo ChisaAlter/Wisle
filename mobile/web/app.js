@@ -222,7 +222,7 @@ planChip.addEventListener('click', () => {
   buttonBusy(planChip, true, { label: '关闭中…' });
   runHostCommand('/plan off').then(() => {
     renderComposer();
-  }).catch((error) => showBanner(error.message || '无法关闭计划')).finally(() => {
+  }).catch((error) => showBanner(error.message || '无法关闭计划，请重试。')).finally(() => {
     planChip.disabled = false;
     buttonBusy(planChip, false);
   });
@@ -255,7 +255,7 @@ if (window.location.origin === 'https://wisle-remote.invalid') {
     .then(status => fetch('/account-connection?status=' + status, { method: 'POST' }))
     .catch(() => showError('远程授权已结束，请重新连接'));
 } else if (hasOfferFragment(window.location.hash)) {
-  connect(window.location.href).catch((error) => showError(error.message || '配对链接无效'));
+  connect(window.location.href).catch((error) => showError(error.message || '配对链接无效，请重新扫描或粘贴桌面端生成的完整配对链接。'));
 } else {
   const stickyId = listStickyServerIds().length ? getMostRecentStickyServerId() : '';
   const stickySavedAt = stickyId ? (Number(loadSecrets()[stickyId]?.savedAt) || 0) : -1;

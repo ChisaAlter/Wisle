@@ -73,12 +73,12 @@ export function recordFeedback(session: Session, entry: FeedbackRecord): void {
  */
 function executeFeedbackCommand(invocation: CommandInvocation): CommandResult {
   if (invocation.rawInput.trim().length === 0) {
-    return { kind: 'error', text: `Feedback text is required. ${USAGE}` }
+    return { kind: 'error', text: `需要填写反馈内容。${USAGE}` }
   }
   recordFeedback(invocation.agent.session, { text: invocation.rawInput })
   return {
     kind: 'success',
-    text: `Feedback recorded for session ${invocation.agent.session.id}\nAnonymous user: ${getOrCreateAnonymousUserId()}.`,
+    text: `已记录会话 ${invocation.agent.session.id} 的反馈\n匿名用户：${getOrCreateAnonymousUserId()}。`,
   }
 }
 
@@ -120,7 +120,7 @@ export function apply(ctx: Context): void {
   ctx.commands.register({
     definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-feedback'),
     name: 'feedback',
-    description: 'Record feedback about this session',
+    description: '记录对此会话的反馈',
     input: { hint: '<text>' },
     recordInput: false,
     handler: executeFeedbackCommand,

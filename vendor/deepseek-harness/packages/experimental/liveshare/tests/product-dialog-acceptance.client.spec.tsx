@@ -144,7 +144,10 @@ function enabledFocusables(): HTMLElement[] {
   const dialog = screen.getByRole('dialog')
   return Array.from(dialog.querySelectorAll<HTMLElement>(
     'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]',
-  )).filter(element => !element.closest('[inert], [hidden]'))
+  )).filter(element => !element.closest('[inert], [hidden], [aria-hidden="true"]') && element.tabIndex >= 0
+    && element.checkVisibility?.({ visibilityProperty: true }) !== false)
+    .sort((left, right) => left === right ? 0
+      : left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
 }
 
 /** The Relay authorization address the host mints for a sign-in. */
@@ -360,8 +363,12 @@ describe('Liveshare dialog product acceptance', () => {
       />)
     })
     expect(screen.getByText('分享会话')).toBeDefined()
-    // The dialog states the tier it will grant, not a fixed description of what a share shows.
-    expect(screen.getByText(/^仅可查看：/u)).toBeDefined()
+    // The dialog states the tier it will grant in the info popover, not a fixed description of what a share shows.
+    const permissionInfo = screen.getByRole('button', { name: '关于「会话权限」的说明' })
+    fireEvent.click(permissionInfo)
+    const permissionTip = document.getElementById(permissionInfo.getAttribute('aria-describedby')!)
+    expect(permissionTip?.textContent).toContain('仅可查看：')
+    expect(permissionTip?.textContent).toContain('工作区内修改：')
     expect(document.body.textContent).not.toContain('历史消息、工具输出、文件路径与附件')
     expect(screen.getByRole('button', { name: '创建分享' })).toBeDefined()
   })
@@ -384,7 +391,7 @@ describe('Liveshare dialog product acceptance', () => {
     const permission = screen.getByRole('tablist', { name: 'Session permission' })
     expect(within(permission).getAllByRole('tab').map(tab => tab.textContent))
       .toEqual(['Read only', 'Workspace write'])
-    expect(screen.getByRole('switch', { name: 'Allow viewers to fork the session' })).toBeDefined()
+    expect(screen.getByRole('switch', { name: 'Allow session forking' })).toBeDefined()
     // No share-management call searches people: new shares are organization links.
     expect(host.calls.some(call => call.method.toLowerCase().includes('search'))).toBe(false)
   })
@@ -442,7 +449,7 @@ describe('Liveshare dialog product acceptance', () => {
       displayName: '许翰翔',
     })
     expect(await screen.findByText(
-      'The current sign-in belongs to another Relay address. Sign in again on this address.',
+      'Your sign-in belongs to another share service address. Sign in again here.',
     )).toBeDefined()
     expect(screen.getByRole('button', { name: 'Create share' })).toHaveProperty('disabled', true)
   })
@@ -478,7 +485,7 @@ describe('Liveshare dialog product acceptance', () => {
       state: 'relay-unsupported', relay: RELAY,
     })
     expect(await screen.findByText(
-      'The Relay at this address does not verify identities yet. Upgrade it before creating a share; this page will not create an anonymous one.',
+      'This share service doesn’t support authentication yet. Upgrade it before creating a share.',
     )).toBeDefined()
     expect(screen.getByRole('button', { name: 'Create share' })).toHaveProperty('disabled', true)
     // Verification cannot succeed against a Relay that does not support it, so no such call to action.
@@ -551,7 +558,7 @@ describe('Liveshare dialog product acceptance', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create share' })) })
 
     expect(shareRequest(host)?.sessionMode).toBe('view')
-    expect(screen.queryByText(/did not report the session permission/u)).toBeNull()
+    expect(screen.queryByText(en['dialog.sessionMode.notGranted'])).toBeNull()
   })
 
   it('states what the Host stored when the owner picks a wider session permission', async () => {
@@ -563,7 +570,7 @@ describe('Liveshare dialog product acceptance', () => {
     })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create share' })) })
     expect(shareRequest(granted)).toMatchObject({ sessionMode: 'write' })
-    expect(screen.queryByText(/did not report the session permission/u)).toBeNull()
+    expect(screen.queryByText(en['dialog.sessionMode.notGranted'])).toBeNull()
 
     // A Host that stored another tier than the one asked for did not grant it: the dialog says an
     // upgrade is needed rather than presenting the choice as granted.
@@ -574,7 +581,7 @@ describe('Liveshare dialog product acceptance', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Workspace write' }))
     })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create share' })) })
-    expect(screen.getByText(/did not report the session permission/u)).toBeDefined()
+    expect(screen.getByText(en['dialog.sessionMode.notGranted'])).toBeDefined()
   })
 
   it('[P1] states a refused registration verbatim and withholds creation until it is settled', async () => {
@@ -622,12 +629,15 @@ describe('Liveshare dialog product acceptance', () => {
     // The read-only sentence belongs to the view tier, so a wider share must not carry it, and the dialog
     // states no tier-independent description of what a share shows.
     await showDialog(200, false)
-    expect(screen.getByText(/Read only: viewers read files/u)).toBeDefined()
+    const permissionInfo = screen.getByRole('button', { name: 'About Session permission' })
+    fireEvent.click(permissionInfo)
+    const permissionTip = document.getElementById(permissionInfo.getAttribute('aria-describedby')!)
+    expect(permissionTip?.textContent).toContain('Read only: viewers can read files')
+    expect(permissionTip?.textContent).toContain('Workspace write: viewers can edit files')
     expect(document.body.textContent).not.toContain('earlier messages, tool output, file paths, and attachments')
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Workspace write' }))
     })
-    expect(screen.getByText(/Workspace write: the viewer works in a bounded writable sandbox/u)).toBeDefined()
     expect(screen.queryByText(/cannot send messages or run tools/u)).toBeNull()
   })
 
@@ -650,7 +660,7 @@ describe('Liveshare dialog product acceptance', () => {
     expect(screen.getByText('Selected people confirmed: 1.')).toBeDefined()
     // A share that still carries the retired scope keeps it, and says so: nothing widens it to the
     // open link.
-    expect(screen.getByText('Deployment-authorized identities: 1. Selection is not the only access rule.')).toBeDefined()
+    expect(screen.getByText(en['dialog.deploymentAccess'].replace('{count}', '1'))).toBeDefined()
   })
 
   it('honestly marks a legacy share whose access summary was never persisted', async () => {
@@ -662,7 +672,7 @@ describe('Liveshare dialog product acceptance', () => {
     const onClose = vi.fn()
     await showDialog(200, false, onClose)
     // Focus lands on the panel's first control: the help affordance beside the title.
-    const help = screen.getByRole('button', { name: /Shares this Session only/u })
+    const help = screen.getByRole('button', { name: /Shares this session only/u })
     expect(document.activeElement).toBe(help)
     const focusable = enabledFocusables()
     expect(document.activeElement).toBe(focusable[0])
@@ -874,7 +884,7 @@ describe('Liveshare dialog stored-record branches', () => {
 
     expect(await screen.findByText(en['dialog.permissions.modeUnsupported'])).toBeDefined()
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Allow session forking' }))
     })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
     // The Host named no permission for this record, so only the field this page holds travels.
@@ -910,7 +920,7 @@ describe('Liveshare dialog stored-record branches', () => {
     })
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Allow session forking' }))
     })
     const save = screen.getByRole('button', { name: 'Save changes' })
     await act(async () => { fireEvent.click(save) })
@@ -942,12 +952,12 @@ describe('Liveshare dialog stored-record branches', () => {
     })
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Allow session forking' }))
     })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
     expect(screen.getByRole('alert').textContent).toBe(en['dialog.permissions.partial'])
     // The permission write landed, and the Host's own record is what the switch states afterwards.
-    expect(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }).getAttribute('aria-checked'))
+    expect(screen.getByRole('switch', { name: 'Allow session forking' }).getAttribute('aria-checked'))
       .toBe('true')
   })
 
@@ -969,7 +979,7 @@ describe('Liveshare dialog stored-record branches', () => {
         },
       })
       await act(async () => {
-        fireEvent.click(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }))
+        fireEvent.click(screen.getByRole('switch', { name: 'Allow session forking' }))
       })
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
       expect(screen.getByText(en['dialog.permissions.saved'])).toBeDefined()
@@ -993,7 +1003,7 @@ describe('Liveshare dialog stored-record branches', () => {
       overrides: { capabilities: async () => refused('gateway/internal', {}) },
     })
 
-    expect(screen.queryByRole('tablist', { name: 'Plugin endpoints' })).toBeNull()
+    expect(screen.queryByRole('tablist', { name: 'Plugin features' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDefined()
   })
 
@@ -1011,7 +1021,7 @@ describe('Liveshare dialog stored-record branches', () => {
       overrides: { capabilities: async () => { throw new Error('host unreachable') } },
     })
 
-    expect(screen.queryByRole('tablist', { name: 'Plugin endpoints' })).toBeNull()
+    expect(screen.queryByRole('tablist', { name: 'Plugin features' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDefined()
   })
 
@@ -1234,7 +1244,7 @@ describe('Liveshare dialog stored-record branches', () => {
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create share' })) })
     // The Link exists, and the permission field the Host never reported is stated as unset.
-    expect(await screen.findByText(en['dialog.permissions.modeUnsupported'])).toBeDefined()
+    expect(await screen.findByText(en['dialog.sessionMode.notGranted'])).toBeDefined()
   })
 
   it('does not close the dialog while a create is in flight', async () => {
@@ -1323,7 +1333,7 @@ describe('Liveshare dialog stored-record branches', () => {
     })
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch', { name: 'Allow viewers to fork the session' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Allow session forking' }))
     })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
     expect(screen.getByRole('alert').textContent).toBe(en['dialog.permissions.partial'])
@@ -1346,7 +1356,7 @@ describe('Liveshare dialog stored-record branches', () => {
   it('lets the owner choose the fork switch before the share exists', async () => {
     await showControlled()
 
-    const fork = screen.getByRole('switch', { name: 'Allow viewers to fork the session' })
+    const fork = screen.getByRole('switch', { name: 'Allow session forking' })
     await act(async () => { fireEvent.click(fork) })
     expect(fork.getAttribute('aria-checked')).toBe('true')
   })

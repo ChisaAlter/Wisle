@@ -1,4 +1,4 @@
-import { h, Fragment, Button, Input, StateDot, IconCheckOutlineRegular } from './primitives.js';
+import { h, Fragment, Button, Input, StateDot, IconCheckOutlineRegular, InfoTip } from './primitives.js';
 import { FLOW_MESSAGE_KEYS, maskEmail } from './utils.js';
 
 function renderAccountIdentitySummary({ account, revealEmail, setRevealEmail, t }) {
@@ -289,8 +289,12 @@ export function renderAccountAuthCard(props) {
       h(
         'div',
         { className: 'dsh-acp-card-header-copy' },
-        h('h4', { className: 'dsh-acp-card-title' }, t('section.account')),
-        h('p', { className: 'dsh-acp-card-desc' }, t('section.accountDesc')),
+        h(
+          'div',
+          { className: 'dsh-acp-card-title-row' },
+          h('h4', { className: 'dsh-acp-card-title' }, t('section.account')),
+          h(InfoTip, { subject: t('section.account'), content: t('section.accountDescInfo') }),
+        ),
       ),
     ),
     renderAccountStatusBox(props),

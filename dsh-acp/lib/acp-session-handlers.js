@@ -96,7 +96,7 @@ export async function wireSessionHandlers(conn) {
       if (runtimePolicy.sandboxPolicy?.type === 'readOnly') throw new Error('The active runtime policy is read-only.');
       const normalized = resolveBridgePathRequest(request, conn.cwd);
       if (runtimePolicy.approvalPolicy !== 'never') {
-        const decision = await conn._requestApproval({ title: `Write file: ${normalized.path}`, kind: 'edit', params: {}, toolCall: { kind: 'edit', rawInput: { path: normalized.path } } });
+        const decision = await conn._requestApproval({ title: `写入文件：${normalized.path}`, kind: 'edit', params: {}, toolCall: { kind: 'edit', rawInput: { path: normalized.path } } });
         if (!['accept', 'acceptForSession'].includes(decision)) throw new Error('File write was not approved.');
       }
       stageLog('fs-write ' + JSON.stringify({
@@ -131,7 +131,7 @@ export async function wireSessionHandlers(conn) {
         if (disposition === 'allow') return { action: 'accept', content: {} };
         if (disposition === 'deny') return { action: 'decline' };
         const decision = await conn._requestApproval({
-          title: params?.message || 'Allow MCP tool call?',
+          title: params?.message || '允许调用 MCP 工具？',
           kind: 'execute',
           params,
         });
@@ -260,7 +260,7 @@ export async function wireSessionHandlers(conn) {
 export async function requestTerminalExecuteApproval(conn, request, envKeys = []) {
   const turn = conn.activeTurn;
   const decision = await conn._requestApproval({
-    title: request?.command ? `Run terminal command: ${request.command}` : 'Run terminal command',
+    title: request?.command ? `运行终端命令：${request.command}` : '运行终端命令',
     kind: 'execute',
     params: {},
     toolCall: {
@@ -361,7 +361,7 @@ export async function resolveSessionPermission(conn, params, runtimePolicy) {
     if (turn && !turn.toolCalls.has(toolCallId)) {
       turn.registerToolCall({
         toolCallId,
-        title: question?.question || params?.toolCall?.title || 'Antigravity question',
+        title: question?.question || params?.toolCall?.title || 'Antigravity 提问',
         kind: 'other',
         args: {
           ...(params?.toolCall?.rawInput || {}),
@@ -400,7 +400,7 @@ export async function resolveSessionPermission(conn, params, runtimePolicy) {
     if (!entry) {
       entry = turn.registerToolCall({
         toolCallId,
-        title: toolCall.title || 'Permission Request',
+        title: toolCall.title || '权限请求',
         kind: toolCall.kind || 'other',
         args: toolCall.rawInput || {},
         locations: toolCall.locations,
@@ -475,7 +475,7 @@ export function extractProviderSubagentUpdate(wiring, toolCall) {
       return {
         nativeTaskId: toolCall.toolCallId,
         prompt: output ?? toolCall.detail ?? toolCall.title ?? 'Antigravity subagent batch',
-        title: 'Antigravity subagent batch',
+        title: 'Antigravity 子智能体批次',
         model: null,
         status,
         childSessionId: null,

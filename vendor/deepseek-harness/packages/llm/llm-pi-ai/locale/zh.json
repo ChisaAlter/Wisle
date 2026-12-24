@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "pi-ai 模型适配",
-    "description": "通过 pi-ai 为 DeepSeek Harness 提供 DeepSeek 模型适配，作为 dsh-llm-deepseek 的设计验证实现。"
+    "title": "第三方模型接入",
+    "description": "接入 OpenAI（含 ChatGPT 订阅）、Anthropic、Gemini 等内置第三方模型提供商，以及自定义兼容接口和中转网关。停用后，除 DeepSeek 官方外的所有第三方和自定义模型都将不可用。"
   }
 }

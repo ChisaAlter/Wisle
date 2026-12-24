@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "web"
+    "title": "Web access",
+    "description": "Manages the providers used for web search and web page fetching. When disabled, web search and fetch settings and tools stop working."
   }
 }

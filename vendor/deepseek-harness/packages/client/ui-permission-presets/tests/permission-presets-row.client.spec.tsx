@@ -122,10 +122,10 @@ describe('PermissionRow', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '完全权限' }))
     expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.queryByRole('dialog', { name: '确认启用完全权限？' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '启用完全权限？' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '仅可查看' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '完全权限' }))
-    const dialog = screen.getByRole('dialog', { name: '确认启用完全权限？' })
+    const dialog = screen.getByRole('dialog', { name: '启用完全权限？' })
     const enable = screen.getByRole('button', { name: '启用完全权限' })
     expect((enable as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('checkbox'))
@@ -133,7 +133,7 @@ describe('PermissionRow', () => {
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     // The shared overlay recipe holds the dialog mounted through the 200ms
     // exit; aria-hidden closes it immediately, unmount follows the hold.
-    expect(screen.queryByRole('dialog', { name: '确认启用完全权限？' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '启用完全权限？' })).toBeNull()
     await waitFor(() => { expect(dialog.isConnected).toBe(false) })
   })
 

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-agent-preset"
+    "title": "Agent presets",
+    "description": "Choose the default operating mode for new sessions in Settings, switch modes before starting a conversation, and view built-in mode guides, examples, and configs. Disabling this hides mode selection UI."
   }
 }

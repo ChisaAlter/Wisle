@@ -436,7 +436,7 @@ function messageImageNode(image, className) {
       .then((value) => {
         const attachment = value?.attachment || {};
         if (attachment.attachmentId !== image.attachmentId || typeof value?.data !== 'string' || !value.data) {
-          throw new Error('图片附件响应无效');
+          throw new Error('图片附件数据无效，请重新上传。');
         }
         return { mediaType: attachment.mediaType || image.mediaType, data: value.data };
       });
@@ -450,7 +450,8 @@ function messageImageNode(image, className) {
     if (!owner.owns()) return;
     const failed = document.createElement('span');
     failed.className = `${className} image-failed`;
-    failed.textContent = `图片无法读取：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/log-rows.js] image load failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    failed.textContent = '图片无法读取，请重试。';
     button.replaceWith(failed);
   });
   return button;
@@ -674,7 +675,7 @@ export function queuePanelNode(queue) {
     };
     actions.append(action('编辑', 'edit', item.editable && !item.hasAttachments));
     if (item.target === 'next-turn' && running) actions.append(action('发送到当前回复', 'steer', true));
-    actions.append(action('删除', 'remove', true, 'queue-action danger'));
+    actions.append(action('移除', 'remove', true, 'queue-action danger'));
     card.append(actions);
     panel.append(card);
   }
@@ -695,12 +696,15 @@ export async function updateQueueItem(item, kind, text = '') {
   renderLog({ anchor: 'hold' });
   try {
     const result = await hostCall(owner.client, 'session.updateQueue', request);
-    if (result && result.accepted === false) throw new Error('未能确认队列操作，请同步后查看');
+    if (result && result.accepted === false) throw new Error('未能确认操作结果，请刷新待发送消息后查看。');
     if (!owner.owns()) return false;
-    setToast(kind === 'remove' ? '已从队列删除' : kind === 'steer' ? '已转入当前回复' : '已保存修改', { tone: 'success', holdMs: 1600 });
+    setToast(kind === 'remove' ? '已从待发送列表移除' : kind === 'steer' ? '已转入当前回复' : '已保存修改', { tone: 'success', holdMs: 1600 });
     return true;
   } catch (error) {
-    if (owner.owns()) operationError(`队列操作失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`, () => updateQueueItem(item, kind, text));
+    if (owner.owns()) {
+      console.warn('[mobile/web/app/log-rows.js] queue update failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+      operationError('操作失败，请重试。', () => updateQueueItem(item, kind, text));
+    }
     return false;
   } finally {
     if (owner.owns()) {

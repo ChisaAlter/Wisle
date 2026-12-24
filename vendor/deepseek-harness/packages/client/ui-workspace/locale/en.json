@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-workspace"
+    "title": "Workspace picker",
+    "description": "Provides workspace selection and session list management in the sidebar and new-session view, including adding or switching workspaces, starting sessions, pinning, renaming, archiving (which pauses scheduled tasks linked to that session and resumes them on unarchive), and viewing archived sessions.\nIf disabled, the sidebar workspace/session list and new-session workspace picker are no longer shown."
   }
 }

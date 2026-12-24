@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "LiveShare Session Sharing",
-    "description": "Share the current Session with a colleague, who can drive it in a browser, edit files inside the granted workspace when the share allows writes, or branch their own Session from the completed history."
+    "title": "LiveShare session sharing",
+    "description": "Share the current session with colleagues in a browser:\n• Choose view-only access or allow restricted file edits inside the granted workspace;\n• Separately choose whether viewers can branch their own session from completed history;\n• Requires a separately deployed LiveShare server to authenticate viewers and relay requests.\nIf disabled, session sharing controls and shared access are unavailable."
   }
 }

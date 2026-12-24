@@ -327,7 +327,7 @@ describe('human Timeline command', () => {
     const fs = agent.ctx.get('fs')
     if (fs === undefined) throw new Error('Missing fixture filesystem')
     vi.spyOn(fs, 'readBytes').mockRejectedValueOnce('Read failed')
-    expect((await run())?.result).toMatchObject({ kind: 'error', text: 'Timeline import failed' })
+    expect((await run())?.result).toMatchObject({ kind: 'error', text: '时间线导入失败，请检查文件后重试。' })
     vi.spyOn(f.ctx.timeline, 'edit').mockResolvedValueOnce({ action: 'remove', removed: false, draft: false, notified: false })
     expect((await run())?.result).toMatchObject({ kind: 'error', text: 'Invalid Timeline import response' })
   })
@@ -341,7 +341,7 @@ describe('human Timeline command', () => {
     expect(duplicate?.kind === 'error' && duplicate.text).toContain('Use /timeline @plan.timeline.json')
     const unavailable = (await run('/timeline @plan.timeline.json'))?.result
     expect(unavailable?.kind).toBe('error')
-    expect(unavailable?.kind === 'error' && unavailable.text).toContain('filesystem is unavailable')
+    expect(unavailable?.kind === 'error' && unavailable.text).toContain('文件系统不可用。')
     await f.ctx.plugin(FsLocal, { cwd: f.root })
     expect((await run(`/timeline @${join(f.root, 'absent.timeline.json')}`))?.result.kind).toBe('error')
     expect(f.ctx.timeline.stateOf(f.agent.session).view.trees).toEqual([])
@@ -359,7 +359,7 @@ describe('human Timeline command', () => {
     await f.adapter.waitForMain(1)
     try {
       const busy = (await run())?.result
-      expect(busy?.kind === 'error' && busy.text).toContain('finish')
+      expect(busy?.kind === 'error' && busy.text).toContain('等待当前轮次结束')
     } finally {
       hold.resolve(undefined)
       await f.agent.whenIdle()

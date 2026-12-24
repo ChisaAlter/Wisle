@@ -498,7 +498,7 @@ function unwrapServerEnvelope(envelope, expectedRpcId) {
         ok: false,
         error: {
           code: 'gateway/carrier-lost',
-          message: `rpcId mismatch: sent ${expectedRpcId}, got ${envelope.rpcId}`,
+          message: '云端响应校验失败，请重试。',
           details: {},
         },
       };
@@ -511,7 +511,7 @@ function unwrapServerEnvelope(envelope, expectedRpcId) {
   return { ok: true, value: envelope };
 }
 
-async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRpcId) {
+async function parseHttpRpcResponse(response, expectedRpcId) {
   if (!response.ok) {
     let parsedErr = null;
     try {
@@ -527,7 +527,7 @@ async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRp
       ok: false,
       error: {
         code: errObj.code || (response.status === 401 ? 'gateway/unauthorized' : 'gateway/carrier-lost'),
-        message: errObj.message || `transport failure for ${channel}/${cleanEndpoint}: HTTP ${response.status}`,
+        message: '云端连接出错，请重试。',
         details: { status: response.status },
       },
     };
@@ -594,7 +594,7 @@ export function createHarnessRpcBackend({
     spaceId,
     isAvailable,
     fetch(input, init) {
-      if (!apiFetch) return Promise.reject(new Error('fetch is unavailable'));
+      if (!apiFetch) return Promise.reject(new Error('网络请求不可用，请检查网络后重试。'));
       const raw = typeof input === 'string' ? input : String(input || '');
       const clean = raw.replace(/^\/+/, '');
       const url = root ? `${root}/${clean}` : `/${clean}`;
@@ -603,7 +603,7 @@ export function createHarnessRpcBackend({
     rpc: {
       async call(channel, endpoint, payload, signalOrOpts) {
         if (!apiFetch) {
-          return { ok: false, error: { code: 'gateway/unavailable', message: 'fetch is unavailable', details: {} } };
+          return { ok: false, error: { code: 'gateway/unavailable', message: '网络请求不可用，请检查网络后重试。', details: {} } };
         }
         const cleanEndpoint = String(endpoint || '').replace(/^\/+/, '');
         const base = trimTrailingSlashes(String(channel || '/api'));
@@ -623,7 +623,7 @@ export function createHarnessRpcBackend({
           credentials: effectiveCreds,
           ...(signal ? { signal } : {}),
         });
-        return parseHttpRpcResponse(res, normChannel, cleanEndpoint, rpcId);
+        return parseHttpRpcResponse(res, rpcId);
       },
       open(channel, endpoint, payload, signal, uplink) {
         if (channel !== '/api') {

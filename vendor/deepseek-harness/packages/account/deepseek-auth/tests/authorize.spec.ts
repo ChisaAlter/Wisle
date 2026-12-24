@@ -46,8 +46,7 @@ describe('the API key', () => {
   it.each([
     [
       '   ', undefined,
-      'web-test: the API key resolved from DEEPSEEK_API_KEY is blank; set DEEPSEEK_API_KEY to the raw key'
-      + ' (the web Models page writes it) or export it in the launching environment',
+      'web-test: the API key resolved from DEEPSEEK_API_KEY 为空；请在「设置 → 模型」填写，或在启动环境中设置 DEEPSEEK_API_KEY。',
     ],
     [
       'sk-你好', 'llm-deepseek',

@@ -440,7 +440,7 @@ export function createBotsService(deps) {
       const execution = workStore.getExecutionByDispatch(work.dispatchId);
       if (execution) {
         const result = await deps.executionEngine.stopRemoteExecution(execution);
-        if (!result.stopped) throw Object.assign(new Error(result.error || '远端还未确认停止，任务状态保留。'), { code: result.code || 'stop_unconfirmed' });
+        if (!result.stopped) throw Object.assign(new Error(result.error || '尚未确认任务已停止，任务状态已保留。请稍后重试。'), { code: result.code || 'stop_unconfirmed' });
         return result;
       }
     }

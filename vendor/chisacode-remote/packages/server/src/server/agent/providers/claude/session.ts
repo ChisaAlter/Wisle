@@ -61,28 +61,28 @@ import {
 const DEFAULT_MODES: AgentMode[] = [
   {
     id: "default",
-    label: "Always Ask",
-    description: "Prompts for permission the first time a tool is used",
+    label: "每次询问",
+    description: "首次使用工具时请求权限",
   },
   {
     id: "auto",
-    label: "Auto mode",
-    description: "Uses a model classifier to review permission prompts automatically",
+    label: "自动模式",
+    description: "使用模型分类器自动审查权限请求",
   },
   {
     id: "acceptEdits",
-    label: "Accept File Edits",
-    description: "Automatically approves edit-focused tools without prompting",
+    label: "接受文件编辑",
+    description: "自动批准以编辑为主的工具，无需每次询问",
   },
   {
     id: "plan",
-    label: "Plan Mode",
-    description: "Analyze the codebase without executing tools or edits",
+    label: "计划模式",
+    description: "在不执行工具或编辑的情况下分析代码库",
   },
   {
     id: "bypassPermissions",
-    label: "Bypass",
-    description: "Skip all permission prompts (use with caution)",
+    label: "跳过权限",
+    description: "跳过全部权限询问（请谨慎使用）",
   },
 ];
 

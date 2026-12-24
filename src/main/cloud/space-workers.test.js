@@ -17,10 +17,10 @@ test('the machine label distinguishes missing API, temporary failure and a proje
     [() => { throw Object.assign(new Error('API missing'), { status: 404 }); }, /暂不支持状态查询/],
     [() => { throw new Error('Network unreachable'); }, /无法连接/],
     [() => ({ spaceId, state: 'starting', statusReason: 'recovering' }), /正在恢复/],
-    [() => ({ spaceId, state: 'error', statusReason: 'runner_entry_missing' }), /未找到运行入口/],
+    [() => ({ spaceId, state: 'error', statusReason: 'runner_entry_missing' }), /运行程序缺失/],
     [() => ({ spaceId, state: 'sleeping' }), /已休眠/],
-    [() => ({ spaceId, state: 'running', workerDispatch: false }), /不支持委派/],
-    [() => ({ spaceId, state: 'running', workerDispatch: 'false' }), /不支持委派/],
+    [() => ({ spaceId, state: 'running', workerDispatch: false }), /无法接收任务/],
+    [() => ({ spaceId, state: 'running', workerDispatch: 'false' }), /无法接收任务/],
   ]) {
     const worker = stub(get);
     assert.equal((await worker.cloudMachines({ caller })).length, 1);
@@ -50,7 +50,7 @@ test('admission uses the same capability verdict and cannot switch Space while a
     const workers = stub(() => ({ state: 'running', spaceId, workerDispatch }));
     const result = await workers.cloudSpaceSession({ action: 'start', machineRef: 'cloud:' + spaceId, dispatchId: 'local-qa' });
     assert.equal(result.code, 'WORKER_UNAVAILABLE');
-    assert.match(result.error, /不支持委派/);
+    assert.match(result.error, /无法接收任务/);
   }
   let epoch = 1;
   const workers = createSpaceWorkers({

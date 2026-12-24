@@ -4,7 +4,7 @@
  * profile does not hold.
  */
 import { useCallback, useEffect, type ReactNode } from 'react'
-import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTabProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -146,16 +146,18 @@ function ConnectorRow({ connector, status, busy, version, t, install, openPackag
     <li className={listed ? `${css.row} ${css.link}` : css.row} data-connector={id}>
       <span className={css.icon} aria-hidden="true"><img src={ICONS[id]} width={36} height={36} alt="" /></span>
       <div className={css.main}>
-        {listed
-          ? (
-            <button type="button" className={`${css.title} ${css.open}`} aria-label={t('openTitle', { name: title })}
-              onClick={() => {
-                if (installed) openPackage(packageName)
-                else openPage(`${CONNECTOR_PAGE}${id}`)
-              }}>{title}</button>
-          )
-          : <span className={css.title}>{title}</span>}
-        <span className={css.description}>{t(`${id}.description`)}</span>
+        <div className={css.titleLine}>
+          {listed
+            ? (
+              <button type="button" className={`${css.title} ${css.open}`} aria-label={t('openTitle', { name: title })}
+                onClick={() => {
+                  if (installed) openPackage(packageName)
+                  else openPage(`${CONNECTOR_PAGE}${id}`)
+                }}>{title}</button>
+            )
+            : <span className={css.title}>{title}</span>}
+          <InfoTip className={css.info} subject={title} content={t(`${id}.description`)} />
+        </div>
       </div>
       <div className={css.end}>
         {installed

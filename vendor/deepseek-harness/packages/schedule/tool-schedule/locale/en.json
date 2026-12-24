@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Scheduling tools",
-    "description": "Create, view, update, and delete automated tasks."
+    "title": "Scheduled task tools",
+    "description": "Lets the agent create, view, update, and delete scheduled tasks for you. When disabled, the agent cannot manage scheduled tasks."
   }
 }

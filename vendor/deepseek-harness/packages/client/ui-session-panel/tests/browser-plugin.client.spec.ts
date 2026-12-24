@@ -152,7 +152,7 @@ describe('ui-session-panel browser half', () => {
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const roster = panel.hooks.sections
     const first = roster.getSnapshot()
-    expect(first).toEqual([{ id: 'environment', label: '环境', kind: 'slot' }, { id: 'todos', label: '任务', kind: 'slot' }])
+    expect(first).toEqual([{ id: 'environment', label: '环境', kind: 'slot' }, { id: 'todos', label: '任务清单', kind: 'slot' }])
     expect(roster.getSnapshot()).toBe(first)
     const listener = vi.fn()
     const off = roster.subscribe(listener)
@@ -183,7 +183,7 @@ describe('ui-session-panel browser half', () => {
     ctx.locale.setLocale('zh')
     expect(roster.getSnapshot()).toEqual([
       { id: 'environment', label: '环境', kind: 'slot' },
-      { id: 'todos', label: '任务', kind: 'slot' },
+      { id: 'todos', label: '任务清单', kind: 'slot' },
       { id: 'jobs', label: '后台任务', kind: 'activity' },
     ])
     expect(error).toHaveBeenCalledTimes(1)

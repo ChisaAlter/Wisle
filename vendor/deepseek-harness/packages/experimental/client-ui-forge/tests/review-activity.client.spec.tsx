@@ -239,7 +239,7 @@ describe('ReviewActivity', () => {
       .mockResolvedValueOnce(failed('forgePanel/activity-failed', 'down'))
     const b = await renderActivity(null, { read })
     const notice = b.view.getByRole('status')
-    expect(notice.textContent).toBe('Couldn\'t read the activity: slow downRetry')
+    expect(notice.textContent).toBe(`${en['reviewPage.activity.failed']}Retry`)
     expect(b.view.container.querySelector('[data-state="ongoing"]')).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
     await settle()
@@ -248,7 +248,7 @@ describe('ReviewActivity', () => {
     // A later read that fails keeps what the earlier one listed.
     b.rerender({ revision: 'r2' })
     await settle()
-    expect(b.view.getByRole('status').textContent).toBe('Couldn\'t read the activity: downRetry')
+    expect(b.view.getByRole('status').textContent).toBe(`${en['reviewPage.activity.failed']}Retry`)
     expect(b.lines()).toEqual(['One1 h agoaaaaaaa'])
     expect(read).toHaveBeenCalledTimes(3)
   })
@@ -276,7 +276,7 @@ describe('ReviewActivity', () => {
     next.settle(failed('forgePanel/activity-failed', 'down'))
     await settle()
     expect(b.lines()).toEqual([])
-    expect(b.view.getByRole('status').textContent).toBe('Couldn\'t read the activity: downRetry')
+    expect(b.view.getByRole('status').textContent).toBe(`${en['reviewPage.activity.failed']}Retry`)
   })
 
   it('adds a comment, clears the field, and reads the activity again', async () => {
@@ -352,7 +352,7 @@ describe('ReviewActivity', () => {
     fireEvent.change(field, { target: { value: 'Thanks' } })
     fireEvent.click(b.view.getByRole('button', { name: 'Comment' }))
     await settle()
-    expect(b.view.getByRole('alert').textContent).toBe('The comment was not posted: refused')
+    expect(b.view.getByRole('alert').textContent).toBe('Couldn’t post the comment. Try again.')
     expect(field.value).toBe('Thanks')
     // An outcome the host did not confirm names where to check before another attempt.
     fireEvent.click(b.view.getByRole('button', { name: 'Comment' }))
@@ -365,6 +365,6 @@ describe('ReviewActivity', () => {
     b.rerender({ read, comment, forge: null })
     fireEvent.click(b.view.getByRole('button', { name: 'Comment' }))
     await settle()
-    expect(b.view.getByRole('alert').textContent).toBe('The comment was not posted: no answer')
+    expect(b.view.getByRole('alert').textContent).toBe('Couldn’t post the comment. Try again.')
   })
 })

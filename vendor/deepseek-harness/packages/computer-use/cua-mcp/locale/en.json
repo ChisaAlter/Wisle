@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Computer use MCP server",
-    "description": "Serve Computer Use to Codex, Claude Code, and other MCP clients from the cua-mcp profile: cua_run_code runs persistent programs against desktop applications, and cua_reset clears them."
+    "title": "Computer use MCP",
+    "description": "Exposes computer use over MCP (cua_run_code and cua_reset) to external clients such as Codex and Claude Code. When disabled, external MCP clients cannot control desktop apps here."
   }
 }

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
+  InfoTip,
   Button, IconChevronDownOutline14, IconChevronRightOutline14, Input, SettingsPage, SettingsPageHeader, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -245,15 +246,14 @@ export function AppearanceSection({
       <section className={css.block} aria-labelledby="appearance-minimal-heading">
         <div className={css.effectRow}>
           <div className={css.effectText}>
-            <span id="appearance-minimal-heading" className={css.minimalRowTitle}>{t('minimal.title')}</span>
-            <p className={css.hint}>{t('minimal.description')}</p>
+            <span id="appearance-minimal-heading" className={css.minimalRowTitle}>{t('minimal.title')}<InfoTip subject={t('minimal.title')} content={t('minimal.description')} /></span>
           </div>
           <Switch checked={minimalMode} aria-label={t('minimal.title')}
             onChange={event => { setMinimalMode(event.currentTarget.checked) }} />
         </div>
         <label className={css.field}>
           <span className={css.rowHead}>
-            <span>{t('minimal.suggestions')}</span>
+            <span>{t('minimal.suggestions')}<InfoTip subject={t('minimal.suggestions')} content={t('minimal.suggestionsHint')} /></span>
             <Switch checked={suggestions} aria-label={t('minimal.suggestions')}
               onChange={event => { setMinimalModeSuggestions(event.currentTarget.checked) }} />
           </span>
@@ -262,7 +262,6 @@ export function AppearanceSection({
       </section>
       <section className={css.block} aria-labelledby="appearance-scheme-heading">
         <h2 id="appearance-scheme-heading" className={css.heading}>{t('scheme.title')}</h2>
-        <p className={css.hint}>{t('scheme.description')}</p>
         <ColorSchemeTiles preference={preference} t={t} setTheme={setTheme} />
       </section>
 
@@ -329,7 +328,7 @@ export function AppearanceSection({
 
       <section className={css.block} aria-labelledby="appearance-glass-heading">
         <div className={css.rowHead}>
-          <h2 id="appearance-glass-heading" className={css.heading}>{t('glass.title')}</h2>
+          <h2 id="appearance-glass-heading" className={css.heading}>{t('glass.title')}<InfoTip subject={t('glass.title')} content={t('glass.description')} /></h2>
           <div className={css.headActions}>
             <span className={css.value}>{glassOpacity}%</span>
             <Button type="button" variant="ghost" size="sm" onClick={() => { setGlassOpacity(DEFAULT_GLASS_OPACITY) }}>
@@ -337,9 +336,6 @@ export function AppearanceSection({
             </Button>
           </div>
         </div>
-        <p className={css.hint}>
-          {t(crystalActive ? 'glass.crystalDescription' : acrylicActive ? 'glass.acrylicDescription' : 'glass.description')}
-        </p>
         <input
           type="range"
           className={css.slider}
@@ -357,7 +353,7 @@ export function AppearanceSection({
         />
         <label className={css.field}>
           <span className={css.rowHead}>
-            <span>{t('glass.terminal')}</span>
+            <span>{t('glass.terminal')}<InfoTip subject={t('glass.terminal')} content={t('glass.terminalHint')} /></span>
             <span className={css.value}>{terminalOpacity}%</span>
           </span>
           <input
@@ -375,34 +371,30 @@ export function AppearanceSection({
             onChange={(event) => { setTerminalOpacity(Number(event.currentTarget.value)) }}
           />
         </label>
-        <p className={css.hint}>
-          {effectiveWallpaperImage === '' && backgroundEffect !== 'gradient' && !nativeMaterialActive
-            ? t('glass.terminalNeedsBackdrop')
-            : terminalOpacity < TERMINAL_PANE_MIN_SOLIDITY
-              ? t('glass.terminalDeepHint')
-              : t('glass.terminalHint')}
-        </p>
+        {effectiveWallpaperImage === '' && backgroundEffect !== 'gradient' && !nativeMaterialActive
+          ? <p className={css.hint}>{t('glass.terminalNeedsBackdrop')}</p>
+          : terminalOpacity < TERMINAL_PANE_MIN_SOLIDITY
+            ? <p className={css.hint}>{t('glass.terminalDeepHint')}</p>
+            : null}
         <label className={css.switchRow}>
-          <span>{t('glass.transparent')}</span>
+          <span>{t('glass.transparent')}<InfoTip subject={t('glass.transparent')} content={t('glass.transparentHint')} /></span>
           <Switch
             checked={transparentTheme}
             aria-label={t('glass.transparent')}
             onChange={(event) => { setTransparentTheme(event.currentTarget.checked) }}
           />
         </label>
-        <p className={css.hint}>
-          {transparentTheme && nativeMaterialActive
-            ? t('glass.transparentPausedByAcrylic')
-            : transparentTheme && effectiveWallpaperImage === ''
-              ? t('glass.transparentNeedsWallpaper')
-              : transparentTheme && wallpaperBlur < TRANSPARENT_MIN_BLUR
-                ? t('glass.transparentBlurHint')
-                : t('glass.transparentHint')}
-        </p>
+        {transparentTheme && nativeMaterialActive
+          ? <p className={css.hint}>{t('glass.transparentPausedByAcrylic')}</p>
+          : transparentTheme && effectiveWallpaperImage === ''
+            ? <p className={css.hint}>{t('glass.transparentNeedsWallpaper')}</p>
+            : transparentTheme && wallpaperBlur < TRANSPARENT_MIN_BLUR
+              ? <p className={css.hint}>{t('glass.transparentBlurHint')}</p>
+              : null}
         {showWindowMaterial && (
           <div className={css.field}>
             <span className={css.rowHead}>
-              <span>{t('glass.windowMaterial')}</span>
+              <span>{t('glass.windowMaterial')}<InfoTip subject={t('glass.windowMaterial')} content={t('glass.windowMaterialHint')} /></span>
             </span>
             <div className={css.cubeRow} role="group" aria-label={t('glass.windowMaterial')}>
               {WINDOW_MATERIAL_MODES.map((mode) => {
@@ -452,28 +444,17 @@ export function AppearanceSection({
                     )}
                   </div>
                 )
-              : (
-                  <p className={css.hint}>
-                    {t(
-                      windowMaterialMode === 'crystal'
-                        ? 'glass.windowCrystalHint'
-                        : windowMaterialMode === 'acrylic'
-                          ? 'glass.windowAcrylicHint'
-                          : 'glass.windowMaterialHint',
-                    )}
-                  </p>
-                )}
+              : null}
           </div>
         )}
         <label className={css.switchRow}>
-          <span>{t('glass.sidebarMask')}</span>
+          <span>{t('glass.sidebarMask')}<InfoTip subject={t('glass.sidebarMask')} content={t('glass.sidebarMaskHint')} /></span>
           <Switch
             checked={sidebarMaskHidden}
             aria-label={t('glass.sidebarMask')}
             onChange={(event) => { setSidebarMask(event.currentTarget.checked) }}
           />
         </label>
-        <p className={css.hint}>{t('glass.sidebarMaskHint')}</p>
       </section>
 
       <section className={css.block} aria-labelledby="appearance-type-heading">
@@ -500,13 +481,12 @@ export function AppearanceSection({
         </div>
 
         <label className={css.field}>
-          <span>{t('type.interface')}</span>
+          <span>{t('type.interface')}<InfoTip subject={t('type.interface')} content={t('type.interfaceHint')} /></span>
           <Input
             value={fontFamilySans}
             placeholder={t('type.placeholder')}
             onChange={(event) => { setTypography({ fontFamilySans: event.currentTarget.value }) }}
           />
-          <span className={css.hint}>{t('type.interfaceHint')}</span>
         </label>
         <label className={css.field}>
           <span>{t('type.size')}</span>
@@ -524,13 +504,12 @@ export function AppearanceSection({
           <span className={css.value}>{fontSizeInterface}{t('fontSize.unit')}</span>
         </label>
         <label className={css.field}>
-          <span>{t('type.code')}</span>
+          <span>{t('type.code')}<InfoTip subject={t('type.code')} content={t('type.codeHint')} /></span>
           <Input
             value={fontFamilyCode}
             placeholder={t('type.placeholder')}
             onChange={(event) => { setTypography({ fontFamilyCode: event.currentTarget.value }) }}
           />
-          <span className={css.hint}>{t('type.codeHint')}</span>
         </label>
         <label className={css.field}>
           <span>{t('type.sizeCode')}</span>
@@ -562,23 +541,21 @@ export function AppearanceSection({
         {advanced ? (
           <div className={css.advanced}>
             <label className={css.field}>
-              <span>{t('type.composer')}</span>
+              <span>{t('type.composer')}<InfoTip subject={t('type.composer')} content={t('type.composerHint')} /></span>
               <Input
                 value={fontFamilyComposer}
                 placeholder={t('type.placeholder')}
                 onChange={(event) => { setTypography({ fontFamilyComposer: event.currentTarget.value }) }}
               />
-              <span className={css.hint}>{t('type.composerHint')}</span>
-            </label>
+                </label>
             <label className={css.field}>
-              <span>{t('type.terminal')}</span>
+              <span>{t('type.terminal')}<InfoTip subject={t('type.terminal')} content={t('type.terminalHint')} /></span>
               <Input
                 value={fontFamilyTerminal}
                 placeholder={t('type.placeholder')}
                 onChange={(event) => { setTypography({ fontFamilyTerminal: event.currentTarget.value }) }}
               />
-              <span className={css.hint}>{t('type.terminalHint')}</span>
-            </label>
+                </label>
             <label className={css.field}>
               <span>{t('type.sizeTerminal')}</span>
               <input

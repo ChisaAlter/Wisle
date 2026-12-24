@@ -1,6 +1,6 @@
 /** Native permission status, runtime preferences, and revocable application consent on the existing plugin page. */
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
-import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, InfoTip, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -76,12 +76,11 @@ function TogglePreference({
   const form = useCuaInputPreference(value => value)
   const { saving, error, save } = usePreferenceWrite(write, t)
   const saveVisible = useCallback((visible: boolean) => { void save(!visible) }, [save])
-  const descriptionId = useId()
   const query = state[availability]
   return <div>
     <div className={css.permission}>
-      <div><strong>{t(titleKey)}</strong><p id={descriptionId}>{t(bodyKey)}</p></div>
-      <Switch checked={form.value?.[field] !== true} label={t(titleKey)} describedBy={descriptionId}
+      <div><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><strong>{t(titleKey)}</strong><InfoTip content={t(`${bodyKey}Info` as CuaPermissionLocaleKey)} subject={t(titleKey)} /></span></div>
+      <Switch checked={form.value?.[field] !== true} label={t(titleKey)}
         className={query.value === null ? css.pendingHint : undefined}
         disabled={form.status !== 'ready' || !form.writable || query.value === null || state.changing || saving}
         onChange={saveVisible} />
@@ -102,7 +101,7 @@ function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSy
   const failure = systemInput.error ?? error
   return <div>
     <div className={css.permission}>
-      <div><strong>{t('allowInputTitle')}</strong><p>{t('allowInputBody')}</p></div>
+      <div><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><strong>{t('allowInputTitle')}</strong><InfoTip content={t('allowInputBodyInfo')} subject={t('allowInputTitle')} /></span></div>
       <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
         className={systemInput.value === null ? css.pendingHint : undefined}
         disabled={form.status !== 'ready' || !form.writable || !systemInput.value?.writable || changing || saving || systemInput.busy || systemInput.error !== null}

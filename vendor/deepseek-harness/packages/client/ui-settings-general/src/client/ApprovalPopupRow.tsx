@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell, type DesktopConfig } from './desktop-shell.ts'
 import css from './CloseBehaviorRow.module.css'
 
@@ -44,8 +44,7 @@ export function ApprovalPopupRow({ t }: ApprovalPopupRowProps) {
   return (
     <div className={css.row} title={error || undefined}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('approvalPopup.title')}</div>
-        <div className={css.desc}>{t('approvalPopup.description')}</div>
+        <div className={css.title}>{t('approvalPopup.title')}<InfoTip subject={t('approvalPopup.title')} content={t('approvalPopup.description')} /></div>
       </div>
       <Switch
         label={t('approvalPopup.title')}

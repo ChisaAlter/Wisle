@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "session-data-persisted"
+    "title": "Session data manager",
+    "description": "Handles creating, reading, and restoring persisted sessions. When disabled, past sessions cannot be opened and new sessions won’t persist."
   }
 }

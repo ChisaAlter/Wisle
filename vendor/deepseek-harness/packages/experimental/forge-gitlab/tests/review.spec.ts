@@ -197,13 +197,13 @@ describe('GitLab review threads', () => {
     expect(kept.length).toBeGreaterThan(0)
     expect(Buffer.byteLength(kept.map(thread => JSON.stringify(thread)).join(''))).toBeLessThanOrEqual(bytes + 10)
     await expect(readReviewThreads(new GitLabApi(gitlab([full]).run), merge(6), HEAD, { ...limits, maxOutputBytes: 10 }, vi.fn(), signal))
-      .resolves.toEqual({ code: 'too-large', message: 'the discussions of merge request 6 exceed maxOutputBytes' })
+      .resolves.toEqual({ code: 'too-large', message: '合并请求 6 的讨论内容超出显示上限，请在 GitLab 查看。' })
   })
 
   it.each([
-    ['moved head', [{ id: 3, head_commit_sha: sha('c') }], { code: 'stale', message: `the merge request head moved from ${HEAD} to ${sha('c')}` }],
-    ['no versions', [], { code: 'stale', message: `the merge request head moved from ${HEAD} to no diff version` }],
-    ['an unexpected listing', { message: 'nope' }, { code: 'unavailable', message: 'unexpected GitLab response to the discussion read' }],
+    ['moved head', [{ id: 3, head_commit_sha: sha('c') }], { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }],
+    ['no versions', [], { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }],
+    ['an unexpected listing', { message: 'nope' }, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
   ])('reports %s after the discussions', async (_label, versions, failure) => {
     await expect(readReviewThreads(new GitLabApi(gitlab([[]], versions).run), merge(6), HEAD, limits, vi.fn(), signal))
       .resolves.toEqual(failure)
@@ -215,15 +215,15 @@ describe('GitLab review threads', () => {
     await expect(read(fakeGlab(path => path === 'graphql' ? rightsPage() : output('', 1, 'glab: (HTTP 404)'))))
       .resolves.toEqual({ code: 'not-found', message: '(HTTP 404)' })
     await expect(read(fakeGlab(path => path === 'graphql' ? rightsPage() : json({ discussions: 'nope' }))))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitLab response to the discussion read' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
     await expect(read(gitlab([[]], undefined, { drafts: output('', 1, 'glab: (HTTP 403)') }))).resolves.toEqual({ code: 'unavailable', message: '(HTTP 403)' })
     await expect(read(gitlab([[]], undefined, { drafts: json({ drafts: 'nope' }) })))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitLab response to the draft note read' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
     await expect(read(gitlab([[]], undefined, { rights: () => output('', 1, 'glab: (HTTP 404)') }))).resolves.toEqual({ code: 'not-found', message: '(HTTP 404)' })
     await expect(read(gitlab([[]], undefined, { rights: () => json({ data: { currentUser: null, project: null } }) })))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitLab response to the permission read' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
     await expect(read(gitlab([[]], undefined, { rights: () => json({ data: { project: 'nope' } }) })))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitLab response to the permission read' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
     const versionsFail = fakeGlab(path => path === 'graphql' ? rightsPage() : path.includes('/versions') ? output('', 1, 'glab: (HTTP 500)') : json([]))
     await expect(read(versionsFail)).resolves.toEqual({ code: 'unavailable', message: '(HTTP 500)' })
     await expect(read(gitlab([[]], undefined, { rights: () => rightsPage({ viewer: null }) }))).resolves.toMatchObject({ viewer: null })

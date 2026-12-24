@@ -36,6 +36,15 @@ import { CommandDirectory } from './directory.ts'
 import { PopupSelectController } from './popup.ts'
 import { builtinRowFace, extensionRowIcon, sectionRows } from './presentation.ts'
 import { claimToken } from './resolution.ts'
+
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
 import type { TokenSegment } from './popup.ts'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
@@ -485,7 +494,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   ): Promise<SubmitOutcome> {
     const result = await this.ctx.remote.commands.execute(session.sessionId, line, attachments)
     if (!result.ok) throw new Error(`command.execute failed: ${result.error.code}: ${result.error.message}`)
-    if (result.value === undefined) return { kind: 'error', text: `unknown or malformed command: ${line}` }
+    if (result.value === undefined) return { kind: 'error', text: isZhCopy() ? `无法识别命令：${line}` : `Unknown or invalid command: ${line}` }
     this.notifyExecuted(session.sessionId, submittedCommandName(line), result.value.result)
     // A submission consumes its attachments only after handler success; an
     // error outcome keeps the draft and attachments in the composer.

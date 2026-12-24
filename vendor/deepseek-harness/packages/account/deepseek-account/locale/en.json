@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek account"
+    "title": "DeepSeek account",
+    "description": "Sign in and authorize your DeepSeek account via your browser to use official models, check balances, and manage sign-in state. Disabling this removes DeepSeek account sign-in and balance features."
   }
 }
