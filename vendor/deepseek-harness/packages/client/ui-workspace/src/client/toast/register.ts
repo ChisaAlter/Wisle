@@ -37,8 +37,7 @@ export function registerToasts(
           return assertNever(notice, 'archive notice')
       }
     },
-    filterAction: (notice, t, dismiss) => ({
-      prefix: t(notice.kind === 'workspaceSessionsArchived' ? 'toast.workspaceSessionsArchivedFilter' : 'toast.archivedOr'),
+    filterAction: (_notice, t, dismiss) => ({
       label: t('toast.archivedFilter'),
       onClick: () => { dismiss(); actions.showArchived() },
     }),

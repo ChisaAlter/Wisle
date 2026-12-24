@@ -6,10 +6,9 @@
 import { useCallback, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
-  Button, InfoTip, Input, SettingsFieldRow, SettingsForm, SettingsGroup, SettingsSelect, Tag,
+  Button, SettingsForm, SettingsGroup, SettingsSecretField, SettingsSelect, SettingsValueField, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels, type WebSearchSettingsLocaleKey } from './locales.ts'
 import styles from './WebSearchCard.module.css'
 import {
@@ -77,19 +76,17 @@ export function WebSearchCard(props: WebSearchCardProps) {
         className={styles.section}
         aria-labelledby="plugin-config-web-search-section"
         title={<h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>}
-        info={t('searchAutoHint')}
-        infoSubject={t('searchSection')}
       >
         <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
           section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
           providersFailed={state.providersFailed} onRetry={props.retryProviders}
-          description={searchAuto ? undefined : describe(search)}
+          description={searchAuto ? t('searchAutoHint') : describe(search)}
           hint={search.kind === 'deepseek' || searchAuto
             ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
             : search.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
         {search.kind === 'deepseek' && (
           <>
-            <InfoValueField id="plugin-config-web-search-count" label={t('count')} info={t('countHint')} numeric
+            <SettingsValueField id="plugin-config-web-search-count" label={t('count')} hint={t('countHint')} numeric
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidCount')} disabled={disabled}
               {...state.count}
               onEdit={editCount} onReset={resetCount} />
@@ -101,32 +98,23 @@ export function WebSearchCard(props: WebSearchCardProps) {
         )}
         {search.kind === 'legacy' && state.legacyKey !== undefined && (
           <>
-            <SettingsFieldRow label={t('credential')}
-              info={t('legacyKeyHint', { ref: state.legacyKey.ref })}
-              htmlFor="plugin-config-web-search-key"
-              badge={<Tag tone={state.legacyKey.configured ? 'neutral' : 'quiet'}>{state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}</Tag>}
-            >
-              {/* The credentials domain accepts a key even when the settings document
-                  itself is read-only; they are separate stores with separate refusals,
-                  so the settings document's writability does not disable this control.
-                  The key's own writability does (a key sourced from the process
-                  environment cannot be written from here), and so does a save in
-                  flight, which would discard an edit made before it settles. */}
-              <Input
-                id="plugin-config-web-search-key"
-                variant="form"
-                type="password"
-                autoComplete="new-password"
-                value={state.legacyKey.text}
-                disabled={!state.legacyKey.writable || state.saving}
-                onChange={(event) => { editLegacyKey(event.currentTarget.value) }}
-              />
-            </SettingsFieldRow>
-            <InfoValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} info={t('baseUrlHint', { path: '/messages' })}
+            <SettingsSecretField id="plugin-config-web-search-key" label={t('credential')}
+              hint={t('legacyKeyHint', { ref: state.legacyKey.ref })}
+              // The credentials domain accepts a key even when the settings document
+              // itself is read-only; they are separate stores with separate refusals,
+              // so the settings document's writability does not disable this control.
+              // The key's own writability does (a key sourced from the process
+              // environment cannot be written from here), and so does a save in
+              // flight, which would discard an edit made before it settles.
+              disabled={!state.legacyKey.writable || state.saving} text={state.legacyKey.text}
+              configured={state.legacyKey.configured}
+              stateLabel={state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}
+              onEdit={editLegacyKey} />
+            <SettingsValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} hint={t('baseUrlHint', { path: '/messages' })}
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')} disabled={disabled}
               {...state.messagesBaseURL}
               onEdit={editMessagesBaseUrl} onReset={resetMessagesBaseUrl} />
-            <InfoValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} info={t('maxUsesHint')} numeric
+            <SettingsValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} hint={t('maxUsesHint')} numeric
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidMaxUses')} disabled={disabled}
               {...state.maxUses}
               onEdit={editMaxUses} onReset={resetMaxUses} />
@@ -157,10 +145,10 @@ const AUTO_ID = ''
 
 /** Dictionary names of each billing and its explanation, in menu order. */
 const BILLING_COPY = {
-  'auto': 'billingAuto',
-  'account': 'billingAccount',
-  'api-key': 'billingApiKey',
-} as const satisfies Record<WebBilling, WebSearchSettingsLocaleKey>
+  'auto': { nameKey: 'billingAuto', hintKey: 'billingAutoHint' },
+  'account': { nameKey: 'billingAccount', hintKey: 'billingAccountHint' },
+  'api-key': { nameKey: 'billingApiKey', hintKey: 'billingApiKeyHint' },
+} as const satisfies Record<WebBilling, { nameKey: WebSearchSettingsLocaleKey; hintKey: WebSearchSettingsLocaleKey }>
 
 /** Billing entries in menu order. */
 const BILLINGS: readonly WebBilling[] = ['auto', 'account', 'api-key']
@@ -194,7 +182,7 @@ function BillingField(props: {
   return (
     <div className={styles.panelField}>
       <div className={styles.panelHead}>
-        <span id={labelId} className={styles.panelLabel}>{t('billing')}<InfoTip subject={t('billing')} content={t('billingAutoHint')} /></span>
+        <span id={labelId} className={styles.panelLabel}>{t('billing')}</span>
         {billing.advancedOverride.length > 0 && (
           <Tag tone="neutral">
             {t('billingAdvancedOverride', { fields: billing.advancedOverride.join(props.resolveText(FIELD_SEPARATOR)) })}
@@ -206,12 +194,13 @@ function BillingField(props: {
         aria-labelledby={`${labelId} ${id}-value`}
         valueId={`${id}-value`}
         variant="block"
-        options={BILLINGS.map(mode => ({ id: mode, label: t(BILLING_COPY[mode]) }))}
+        options={BILLINGS.map(mode => ({ id: mode, label: t(BILLING_COPY[mode].nameKey) }))}
         value={billing.value}
         disabled={props.disabled || billing.advancedOverride.length > 0}
         // The menu offers only BILLINGS entries, so the fallback never applies.
         onChange={selectBilling}
       />
+      <p className={styles.hint}>{t(BILLING_COPY[billing.value].hintKey)}</p>
     </div>
   )
 }

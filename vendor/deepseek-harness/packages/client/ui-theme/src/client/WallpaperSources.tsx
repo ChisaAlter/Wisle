@@ -234,7 +234,8 @@ export function WallpaperSources({
             </Button>
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
+              className={css.dangerAction}
               onClick={() => {
                 if (pendingDelete === null) return
                 persist(wallpaperSources.filter(row => row.id !== pendingDelete.id))
@@ -247,7 +248,7 @@ export function WallpaperSources({
         )}
       >
         <p className={css.hint}>
-          {t('wallpaper.deleteSourceBody').replace('{name}', pendingDelete?.name ?? '')}
+          {t('wallpaper.deleteSourceBody').replace('{name}', pendingDelete === null ? '' : sourceDisplayName(pendingDelete, t))}
         </p>
       </Modal>
     </>

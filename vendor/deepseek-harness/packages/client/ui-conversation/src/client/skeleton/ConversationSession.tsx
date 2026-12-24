@@ -474,7 +474,7 @@ export function ConversationSessionHeader({
   // blank session avoids tearing down and rebuilding 50+ header nodes.
   const workspaceTools = !managed && (desktopTabs || !hideChrome) && (
     <WorkspaceTools
-      compact={desktop && hasWorkingDir && compact}
+      compact={!hideChrome && desktop && hasWorkingDir && compact}
       showGit={desktop && hasWorkingDir}
       sessionId={sessionId}
       renderDesktopTrailing={renderDesktopTrailing}
@@ -620,8 +620,8 @@ export function ConversationSessionHeader({
             data-rightbar-shown={chrome.rightbarShown || undefined} data-terminal-open={chrome.terminalDrawerOpen || undefined}>
             {renderSlot('conversation.session.header.corner', {})}
             {workspaceTools}
-            {!managed && renderDesktopTrailing?.('session-panel')}
-            {renderDesktopTrailing?.('panel-toggles')}
+            {!hideChrome && !managed && renderDesktopTrailing?.('session-panel')}
+            {!hideChrome && renderDesktopTrailing?.('panel-toggles')}
           </div>
         </div>
       </header>

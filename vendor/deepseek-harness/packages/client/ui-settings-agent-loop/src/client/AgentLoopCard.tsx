@@ -2,9 +2,8 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SettingsForm, SettingsGroup, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels } from './locales.ts'
 import type { AgentLoopCardFace } from './agent-loop-card-controller.ts'
 
@@ -28,10 +27,10 @@ export function AgentLoopCard(props: AgentLoopCardProps) {
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsGroup>
-        <InfoValueField
+        <SettingsValueField
           id="plugin-config-agent-loop-parallel"
           label={t('maxParallel')}
-          info={t('maxParallelHint')}
+          hint={t('maxParallelHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}

@@ -32,7 +32,7 @@ describe('AgentLoopCard', () => {
   it('renders its one-liner alone in the summary view', () => {
     renderCard({}, 'summary')
 
-    expect(screen.getByText(en.description)).toBeTruthy()
+    expect(document.body.textContent).toBe(en.description)
     expect(screen.queryByLabelText(en.maxParallel)).toBeNull()
   })
 

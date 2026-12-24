@@ -48,7 +48,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   seatHint: 'Choose the agent preset for your new task',
   composerSeatHint: 'Choose the agent preset this task continues with',
   composerSeatLabel: 'Agent preset: {name}',
-  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeTitle: 'You can switch modes before continuing',
   composerNoticeBody:
     'Use Standard mode for tasks, or Chat mode for everyday conversation and search.',
   headerHint: 'The agent preset chosen when this task started',
@@ -100,7 +100,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   seatHint: '选择新任务使用的智能体预设',
   composerSeatHint: '选择继续本任务使用的智能体预设',
   composerSeatLabel: '智能体预设：{name}',
-  composerNoticeTitle: '开始对话前可以切换模式',
+  composerNoticeTitle: '继续对话前可以切换模式',
   composerNoticeBody: '执行任务用「标准模式」，日常聊天搜索用「聊天模式」。',
   headerHint: '本任务的智能体预设，在任务开始时确定',
   nav: '智能体预设',
@@ -153,7 +153,7 @@ export const ja = {
   'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
   'composerSeatHint': 'このタスクを続けるエージェントプリセットを選択',
   'composerSeatLabel': 'エージェントプリセット: {name}',
-  'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
+  'composerNoticeTitle': '会話を続ける前にモードを切り替えられます',
   'composerNoticeBody':
     'モードによって、エージェントのツールと動作が変わります。タスクの実行には標準モードを、会話や日常の検索にはチャットモードを使用してください。',
   'headerHint': 'このタスクの開始時に選択されたエージェントプリセット',
@@ -193,7 +193,7 @@ export const es = {
   seatHint: 'Elija el agente preestablecido para su nueva tarea',
   composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
   composerSeatLabel: 'Agente preestablecido: {name}',
-  composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
+  composerNoticeTitle: 'Puede cambiar de modo antes de continuar la conversación',
   composerNoticeBody:
     'El modo define las herramientas del agente y cómo funciona. Utilice el modo Estándar para realizar tareas o el modo Chat para conversar y hacer búsquedas cotidianas.',
   headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
@@ -245,7 +245,7 @@ export const fr = {
   seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
   composerSeatHint: "Choisissez le préréglage d'agent avec lequel cette tâche continue",
   composerSeatLabel: "Préréglage d'agent : {name}",
-  composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
+  composerNoticeTitle: 'Vous pouvez changer de mode avant de poursuivre la conversation',
   composerNoticeBody:
     'Le mode définit les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour réaliser des tâches ou le mode Discussion pour converser et faire des recherches courantes.',
   headerHint: "Le préréglage d'agent choisi au démarrage de cette tâche",
@@ -297,7 +297,7 @@ export const de = {
   seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
   composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
   composerSeatLabel: 'Agentenvoreinstellung: {name}',
-  composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
+  composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung fortsetzen',
   composerNoticeBody:
     'Der Modus legt die Tools des Agenten und seine Arbeitsweise fest. Verwenden Sie den Standardmodus für Aufgaben oder den Chatmodus für Unterhaltungen und alltägliche Suchen.',
   headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
@@ -349,7 +349,7 @@ export const ru = {
   seatHint: 'Выберите предустановку агента для вашей новой задачи',
   composerSeatHint: 'Выберите предустановку агента, с которой продолжится эта задача',
   composerSeatLabel: 'Предустановка агента: {name}',
-  composerNoticeTitle: 'Перед началом диалога можно сменить режим',
+  composerNoticeTitle: 'Перед продолжением диалога можно сменить режим',
   composerNoticeBody:
     'Режим определяет инструменты агента и то, как он работает. Используйте стандартный режим для выполнения задач или режим чата для общения и повседневного поиска.',
   headerHint: 'Предварительная настройка агента, выбранная при запуске этой задачи',
@@ -401,7 +401,7 @@ export const pt = {
   seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
   composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
   composerSeatLabel: 'Predefinição de agente: {name}',
-  composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
+  composerNoticeTitle: 'Você pode trocar de modo antes de continuar a conversa',
   composerNoticeBody:
     'O modo define as ferramentas do agente e como ele funciona. Use o modo Padrão para executar tarefas ou o modo de conversa para conversar e fazer buscas do dia a dia.',
   headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',

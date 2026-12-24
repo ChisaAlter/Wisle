@@ -45,6 +45,7 @@ export const en = {
   'host.executionActive': 'This task is queued or running. Manage it in the session.',
   'host.sessionAfterFirstRun': 'Pending creation',
   'status.paused': 'Paused',
+  'status.pausedByArchive': 'Paused (archived)',
   'status.ended': 'Ended',
   'host.openDeliverySession': 'Open session',
   'host.frequency.monthly': 'Monthly',
@@ -214,6 +215,7 @@ export const zh: Record<TaskManagerKey, string> = {
   'host.executionActive': '此任务已排队或执行中，请在会话中管理任务',
   'host.sessionAfterFirstRun': '待创建',
   'status.paused': '已暂停',
+  'status.pausedByArchive': '已因归档暂停',
   'status.ended': '已结束',
   'host.openDeliverySession': '查看会话',
   'host.frequency.monthly': '每月',
@@ -383,6 +385,7 @@ export const ja = {
   'host.executionActive': 'このタスクはキューに入っているか実行中です。会話内で管理してください。',
   'host.sessionAfterFirstRun': '作成待ち',
   'status.paused': '一時停止中',
+  'status.pausedByArchive': 'アーカイブにより一時停止',
   'status.ended': '終了',
   'host.openDeliverySession': '会話を開く',
   'host.frequency.monthly': '毎月',
@@ -665,6 +668,7 @@ export const es = {
   'list.emptyPaused': 'No hay tareas de automatización pausadas',
   'status.ended': 'Finalizada',
   'status.paused': 'Pausada',
+  'status.pausedByArchive': 'Pausada (archivada)',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -829,6 +833,7 @@ export const fr = {
   'list.emptyPaused': 'Aucune tâche d’automatisation suspendue',
   'status.ended': 'Terminée',
   'status.paused': 'Suspendue',
+  'status.pausedByArchive': 'Suspendue (archivée)',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -993,6 +998,7 @@ export const de = {
   'list.emptyPaused': 'Keine pausierten Automatisierungsaufgaben',
   'status.ended': 'Beendet',
   'status.paused': 'Pausiert',
+  'status.pausedByArchive': 'Pausiert (archiviert)',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1157,6 +1163,7 @@ export const ru = {
   'list.emptyPaused': 'Нет приостановленных задач автоматизации',
   'status.ended': 'Завершена',
   'status.paused': 'Приостановлена',
+  'status.pausedByArchive': 'Приостановлена (архив)',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1321,4 +1328,5 @@ export const pt = {
   'list.emptyPaused': 'Nenhuma tarefa de automação pausada',
   'status.ended': 'Concluída',
   'status.paused': 'Pausada',
+  'status.pausedByArchive': 'Pausada (arquivada)',
 } satisfies Record<keyof typeof en, string>

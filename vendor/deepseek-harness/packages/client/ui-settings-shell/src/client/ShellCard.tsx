@@ -2,9 +2,8 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SettingsForm, SettingsGroup, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels } from './locales.ts'
 import type { ShellCardFace } from './shell-card-controller.ts'
 
@@ -31,10 +30,10 @@ export function ShellCard(props: ShellCardProps) {
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsGroup>
-        <InfoValueField
+        <SettingsValueField
           id="plugin-config-shell-timeout"
           label={t('timeoutMs')}
-          info={t('timeoutMsHint')}
+          hint={t('timeoutMsHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}
@@ -44,10 +43,10 @@ export function ShellCard(props: ShellCardProps) {
           onEdit={onEditTimeoutMs}
           onReset={onResetTimeoutMs}
         />
-        <InfoValueField
+        <SettingsValueField
           id="plugin-config-shell-output"
           label={t('maxOutputBytes')}
-          info={t('maxOutputBytesHint')}
+          hint={t('maxOutputBytesHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}

@@ -70,12 +70,11 @@ it('lists every official connector with its brand icon before its state is known
   expect([...document.querySelectorAll('[data-connector]')].map(item => item.getAttribute('data-connector')))
     .toEqual(['feishu', 'wecom', 'dingtalk', 'tencent-meeting', 'notion', 'tencent-docs', 'linear'])
   expect(within(row('feishu')).getByText(en['feishu.title'])).toBeTruthy()
-  expect(within(row('tencent-docs')).queryByText(en['tencent-docs.description'])).toBeNull()
-  expect(within(row('tencent-docs')).getByRole('button', { name: 'About Tencent Docs' })).toBeTruthy()
+  expect(within(row('tencent-docs')).getByText(en['tencent-docs.description'])).toBeTruthy()
   const icons = [...document.querySelectorAll('[data-connector] img')].map(icon => icon.getAttribute('src'))
   expect(icons).toHaveLength(7)
   expect(new Set(icons).size).toBe(7)
-  expect([...document.querySelectorAll('[data-connector] button')].every(button => button.getAttribute('aria-label')?.startsWith('About '))).toBe(true)
+  expect(document.querySelector('[data-connector] button')).toBeNull()
   expect(screen.queryByRole('switch')).toBeNull()
 })
 
@@ -85,13 +84,13 @@ it('installs a missing connector at the running release from its row, and opens 
   } }, '1.2.3')
   fireEvent.click(within(row('linear')).getByRole('button', { name: 'Install Linear' }))
   expect(actions.install).toHaveBeenCalledExactlyOnceWith({ spec: '@deepseek-ai/dsh-linear@1.2.3', title: 'Linear', version: '1.2.3' })
-  expect(labels(row('linear'))).toEqual(['Open Linear', 'About Linear', 'Install Linear'])
+  expect(labels(row('linear'))).toEqual(['Open Linear', 'Install Linear'])
   expect(within(row('linear')).queryByRole('switch')).toBeNull()
   expect(actions.openPage).not.toHaveBeenCalled()
   expect(within(row('notion')).getByRole('button', { name: 'Open Notion' }).textContent).toBe(en['notion.title'])
   fireEvent.click(within(row('tencent-docs')).getByRole('button', { name: 'Open Tencent Docs' }))
   expect(actions.openPackage).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-tencent-docs')
-  expect(within(row('tencent-docs')).getAllByRole('button')).toHaveLength(2)
+  expect(within(row('tencent-docs')).getAllByRole('button')).toHaveLength(1)
 })
 
 it('opens a page of its own for a connector the profile does not hold, with its icon, state, description, preview, and Install, and leads to the connector\'s page once it is installed', () => {
@@ -107,17 +106,16 @@ it('opens a page of its own for a connector the profile does not hold, with its 
   expect(document.querySelector('[data-actions-slot], [data-custom-servers-slot]')).toBeNull()
   expect(within(page).getByRole('heading', { name: en['linear.title'] })).toBeTruthy()
   expect(within(page).getByText(en.notInstalled)).toBeTruthy()
-  expect(within(page).queryByText(en['linear.description'])).toBeNull()
-  expect(within(page).getByRole('button', { name: 'About Linear' })).toBeTruthy()
+  expect(within(page).getByText(en['linear.description'])).toBeTruthy()
   expect(page.querySelector('[aria-hidden="true"] img')?.getAttribute('src')).toBe(icon)
   expect(within(page).getByRole('img', { name: 'Preview of Linear' }).getAttribute('src')).toMatch(/previews\/linear\.svg/)
-  expect(labels(page)).toEqual(['Install Linear', 'About Linear'])
+  expect(labels(page)).toEqual(['Install Linear'])
   fireEvent.click(within(page).getByRole('button', { name: 'Install Linear' }))
   expect(actions.install).toHaveBeenCalledExactlyOnceWith({ spec: '@deepseek-ai/dsh-linear@1.2.3', title: 'Linear', version: '1.2.3' })
   for (const status of ['installed', 'enabled'] as const) {
     set({ status: 'ready', connectors: { ...connectors, '@deepseek-ai/dsh-linear': status } })
     expect(within(page).queryByText(en.notInstalled)).toBeNull()
-    expect(labels(page)).toEqual(['Open Linear', 'About Linear'])
+    expect(labels(page)).toEqual(['Open Linear'])
     expect(within(page).getByRole('button', { name: 'Open Linear' }).textContent).toBe(en.installed)
   }
   fireEvent.click(within(page).getByRole('button', { name: 'Open Linear' }))
@@ -152,17 +150,17 @@ it('shows an installed connector\'s switch on or off, switches it without openin
 it('names the connector whose switch did not take effect until the failure clears', () => {
   const connectors = { '@deepseek-ai/dsh-notion': 'installed' } as const
   const { set } = renderTab({ status: 'ready', connectors, failed: '@deepseek-ai/dsh-notion' }, '1.2.3')
-  expect(screen.getByRole('alert').textContent).toBe('Couldn’t switch Notion on or off. Try again.')
+  expect(screen.getByRole('alert').textContent).toBe('Couldn’t switch Notion on or off.')
   set({ status: 'ready', connectors })
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('offers no Install on a row or on a connector\'s own page when the build carries no version', () => {
   renderTab({ status: 'ready', connectors: { '@deepseek-ai/dsh-linear': 'missing' } }, undefined)
-  expect(labels(row('linear'))).toEqual(['Open Linear', 'About Linear'])
+  expect(labels(row('linear'))).toEqual(['Open Linear'])
   fireEvent.click(within(row('linear')).getByRole('button', { name: 'Open Linear' }))
   expect(within(ownPage('linear')).getByText(en.notInstalled)).toBeTruthy()
-  expect(labels(ownPage('linear'))).toEqual(['About Linear'])
+  expect(labels(ownPage('linear'))).toEqual([])
 })
 
 it('reports a failed read with a retry and clears it once the state arrives', () => {

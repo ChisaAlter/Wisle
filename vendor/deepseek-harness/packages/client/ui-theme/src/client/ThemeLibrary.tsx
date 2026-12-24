@@ -330,7 +330,8 @@ function ThemeLibraryImpl({
             </Button>
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
+              className={css.dangerAction}
               onClick={() => {
                 if (pendingDelete === null) return
                 setCustomThemes(customThemes.filter(item => item.id !== pendingDelete.id))

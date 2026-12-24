@@ -2061,7 +2061,9 @@ describe('ConversationRoot resident composer', () => {
   it('keeps workspace controls before the fixed panel buttons and folds them into a keyboard menu on narrow rows', () => {
     const renderDesktopTrailing = (id?: string) => id === 'git-actions'
       ? <><button type="button">Branch</button><button type="button">Commit</button><button type="button">Git actions</button></>
-      : <button type="button">{id}</button>
+      : id === 'panel-toggles'
+        ? <button type="button" data-desktop-header-rightbar-btn="true">{id}</button>
+        : <button type="button">{id}</button>
     const activeView = mount(sessionSnapshotOf(), undefined, undefined, { desktopTabs: true, renderDesktopTrailing })
     const toolbar = activeView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')!
     const row = toolbar.parentElement!

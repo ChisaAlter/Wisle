@@ -15,22 +15,22 @@ export type SubagentSettingsLocaleKey =
   | 'subagentDepthInvalid'
   | 'subagentCapacityInvalid'
   | 'subagentModelSelectionTitle'
-  | 'subagentDefaultModel' | 'subagentDefaultModelInherit' | 'subagentDefaultModelHint' | 'subagentDefaultModelHintInfo'
-  | 'subagentModelSelectionToggle' | 'subagentModelSelectionChoose' | 'subagentModelSelectionChooseInfo' | 'subagentModelSelectionAllowed'
+  | 'subagentDefaultModel' | 'subagentDefaultModelInherit' | 'subagentDefaultModelHint'
+  | 'subagentModelSelectionToggle' | 'subagentModelSelectionChoose' | 'subagentModelSelectionAllowed'
   | 'subagentModelSelectionLoading' | 'subagentModelSelectionLoadFailed' | 'subagentModelSelectionRetry'
   | 'subagentModelSelectionPartial' | 'subagentModelSelectionUnavailable'
   | 'subagentModelSelectionUnavailableGroup' | 'subagentModelSelectionEmpty'
-  | 'subagentModelSelectionRequired' | 'subagentModelSelectionConflict'
+  | 'subagentModelSelectionRequired' | 'subagentModelSelectionConflict' | 'subagentModelSelectionOff'
 
 /** English copy. */
 export const en: Record<SubagentSettingsLocaleKey, string> = {
   overridden: 'Overridden',
   reset: 'Reset',
   readOnly: 'Settings are read-only in this environment.',
-  unavailable: 'This feature isn’t available right now, so it can’t be configured.',
+  unavailable: 'This plugin is not loaded, so it cannot be configured right now.',
   save: 'Save',
   saving: 'Saving…',
-  saveFailed: 'These settings couldn’t be saved; your edits were kept so you can adjust them.',
+  saveFailed: 'These values were not accepted; they were kept for you to adjust.',
   dirty: 'Unsaved changes',
   discard: 'Discard',
   dismissFeedback: 'Dismiss',
@@ -52,11 +52,9 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionTitle: 'Model selection',
   subagentDefaultModel: 'Default Subagent model',
   subagentDefaultModelInherit: 'Same as parent agent',
-  subagentDefaultModelHint: 'Default subagent model',
-  subagentDefaultModelHintInfo: 'Used when a parent agent starts a subagent without specifying a model (defaults to the parent’s model). Delegation tools with their own configured model keep that model.',
+  subagentDefaultModelHint: 'Used when an agent starts a Subagent without choosing a model. A delegation tool with its own configured model keeps that model.',
   subagentModelSelectionToggle: 'Agent model selection',
-  subagentModelSelectionChoose: 'Agent model selection',
-  subagentModelSelectionChooseInfo: 'Controls whether agents can choose a model and reasoning effort for subagents:\n• When on (applies immediately): agents pick from Authorized models below (select at least one to save)\n• When off: uses the default or parent model while keeping your saved selections',
+  subagentModelSelectionChoose: 'Let agents pick a model and effort from authorized models below (applies immediately).',
   subagentModelSelectionAllowed: 'Authorized models',
   subagentModelSelectionLoading: 'Loading models…',
   subagentModelSelectionLoadFailed: 'Models could not be loaded.',
@@ -67,6 +65,7 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionEmpty: 'No available models',
   subagentModelSelectionRequired: 'Select at least one model before saving.',
   subagentModelSelectionConflict: 'Settings changed elsewhere. Discard your draft and try again.',
+  subagentModelSelectionOff: 'Uses defaults or parent model when off; saved choices stay kept.',
 }
 
 /** Simplified Chinese copy. */
@@ -74,10 +73,10 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   overridden: '已覆盖',
   reset: '恢复默认',
   readOnly: '当前环境的设置为只读。',
-  unavailable: '该功能当前不可用，暂时无法配置。',
+  unavailable: '该插件当前未加载，暂时无法配置。',
   save: '保存',
   saving: '保存中…',
-  saveFailed: '无法保存这些设置，已保留你的修改以便调整。',
+  saveFailed: '设置未被接受，已保留你的修改以便调整。',
   dirty: '有未保存修改',
   discard: '放弃',
   dismissFeedback: '关闭提示',
@@ -99,11 +98,9 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionTitle: '模型选择',
   subagentDefaultModel: '子智能体默认模型',
   subagentDefaultModelInherit: '与父智能体相同',
-  subagentDefaultModelHint: '子智能体默认模型',
-  subagentDefaultModelHintInfo: '父智能体启动子智能体且未单独指定模型时，将使用此项设置（默认与父智能体相同）。若某个委派工具自身已配置固定模型，仍以该工具的配置为准。',
+  subagentDefaultModelHint: '父智能体未指定模型时使用此项。',
   subagentModelSelectionToggle: '允许自主选择模型',
-  subagentModelSelectionChoose: '允许自主选择模型',
-  subagentModelSelectionChooseInfo: '控制智能体能否在启动子智能体时自行挑选模型与推理等级：\n• 开启时（立即生效）：智能体可从下方「授权模型」列表中选择模型与推理等级，保存前需至少勾选一个模型\n• 关闭时：使用默认模型或继承父智能体模型，已勾选的授权列表会保留',
+  subagentModelSelectionChoose: '允许智能体从授权列表中为子智能体选择模型与推理等级（立即生效）。',
   subagentModelSelectionAllowed: '授权模型',
   subagentModelSelectionLoading: '正在加载模型…',
   subagentModelSelectionLoadFailed: '无法加载模型。',
@@ -114,6 +111,7 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionEmpty: '暂无可用模型',
   subagentModelSelectionRequired: '保存前请至少选择一个模型。',
   subagentModelSelectionConflict: '设置已在其他位置更新。请放弃修改后重试。',
+  subagentModelSelectionOff: '关闭时使用默认或继承父模型，已选列表会保留。',
 }
 
 /**
@@ -175,6 +173,7 @@ export const ja = {
   'subagentModelSelectionEmpty': '現在、モデルを公開しているモデルプロバイダーはありません。',
   'subagentModelSelectionRequired': '保存する前に少なくとも1つのモデルを選択してください。',
   'subagentModelSelectionConflict': '設定が別の場所で変更されました。下書きを破棄して再試行してください。',
+  'subagentModelSelectionOff': 'サブエージェントは設定済みのデフォルトを使用するか、親エージェントのモデルを継承します。保存済みのモデル選択は保持されます。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -219,6 +218,7 @@ export const es = {
   subagentModelSelectionEmpty: 'Ningún proveedor de modelos anuncia actualmente un modelo.',
   subagentModelSelectionRequired: 'Seleccione al menos un modelo antes de guardar.',
   subagentModelSelectionConflict: 'La configuración cambió en otros lugares. Descarta tu borrador y vuelve a intentarlo.',
+  subagentModelSelectionOff: 'Los subagentes utilizan valores predeterminados configurados o heredan el modelo del agente principal. Las opciones de modelo guardadas se conservan.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -263,6 +263,7 @@ export const fr = {
   subagentModelSelectionEmpty: "Aucun fournisseur de modèles n'annonce actuellement un modèle.",
   subagentModelSelectionRequired: 'Sélectionnez au moins un modèle avant de sauvegarder.',
   subagentModelSelectionConflict: 'Paramètres modifiés ailleurs. Supprimez votre brouillon et réessayez.',
+  subagentModelSelectionOff: "Les sous-agents utilisent les valeurs par défaut configurées ou héritent du modèle de l'agent parent. Les choix de modèles enregistrés sont conservés.",
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -307,6 +308,7 @@ export const de = {
   subagentModelSelectionEmpty: 'Derzeit bewirbt kein Modelanbieter ein Model.',
   subagentModelSelectionRequired: 'Wählen Sie vor dem Speichern mindestens ein Modell aus.',
   subagentModelSelectionConflict: 'Einstellungen wurden an anderer Stelle geändert. Verwerfen Sie Ihren Entwurf und versuchen Sie es erneut.',
+  subagentModelSelectionOff: 'Subagenten verwenden konfigurierte Standardwerte oder erben das Modell des übergeordneten Agenten. Gespeicherte Modellauswahlen bleiben erhalten.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -351,6 +353,7 @@ export const ru = {
   subagentModelSelectionEmpty: 'Ни один поставщик моделей в настоящее время не рекламирует модель.',
   subagentModelSelectionRequired: 'Прежде чем сохранить, выберите хотя бы одну модель.',
   subagentModelSelectionConflict: 'Настройки изменены в другом месте. Отмените черновик и повторите попытку.',
+  subagentModelSelectionOff: 'Субагенты используют настроенные значения по умолчанию или наследуют модель родительского агента. Сохраненные варианты моделей сохраняются.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -395,4 +398,5 @@ export const pt = {
   subagentModelSelectionEmpty: 'Atualmente, nenhum fornecedor de modelos anuncia um modelo.',
   subagentModelSelectionRequired: 'Selecione pelo menos um modelo antes de salvar.',
   subagentModelSelectionConflict: 'Configurações alteradas em outro lugar. Descarte seu rascunho e tente novamente.',
+  subagentModelSelectionOff: 'Os subagentes usam padrões configurados ou herdam o modelo do agente pai. As opções de modelo salvas são mantidas.',
 } satisfies Record<keyof typeof en, string>

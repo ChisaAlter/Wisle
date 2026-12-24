@@ -663,7 +663,7 @@ describe('RowActionToast', () => {
   it('the stopped-and-archived notice offers the same undo and filter actions under its own wording', async () => {
     const { dismissToast, undoArchive, showArchived, notify } = await toastSurface()
     notify({ kind: 'stoppedAndArchived', sessionId: sid('one') })
-    expect(screen.getByRole('alert').textContent).toBe('已停止并归档，可撤销或查看全部会话')
+    expect(screen.getByRole('alert').textContent).toBe('已停止并归档撤销查看全部会话')
     fireEvent.click(screen.getByRole('button', { name: '撤销' }))
     expect(undoArchive).toHaveBeenCalledWith(sid('one'))
     expect(callOrder(dismissToast)).toBeLessThan(callOrder(undoArchive))
@@ -692,7 +692,7 @@ describe('RowActionToast', () => {
   it('the archived notice takes itself down, then undoes the archive or shows the archived rows', async () => {
     const { dismissToast, undoArchive, showArchived, notify } = await toastSurface()
     notify({ kind: 'archived', sessionId: sid('one') })
-    expect(screen.getByRole('alert').textContent).toBe('会话已归档，可撤销或查看全部会话')
+    expect(screen.getByRole('alert').textContent).toBe('会话已归档撤销查看全部会话')
     fireEvent.click(screen.getByRole('button', { name: '撤销' }))
     expect(dismissToast).toHaveBeenCalledOnce()
     expect(undoArchive).toHaveBeenCalledWith(sid('one'))
@@ -712,7 +712,7 @@ describe('RowActionToast', () => {
   it('reports a Workspace archive count with the filter action and no undo', async () => {
     const { dismissToast, showArchived, notify } = await toastSurface()
     notify({ kind: 'workspaceSessionsArchived', count: 3 })
-    expect(screen.getByRole('alert').textContent).toBe('已归档 3 个会话，可查看全部会话')
+    expect(screen.getByRole('alert').textContent).toBe('已归档 3 个会话查看全部会话')
     expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '查看全部会话' }))
     expect(dismissToast).toHaveBeenCalledOnce()
@@ -734,8 +734,8 @@ describe('RowActionToast', () => {
   })
 
   it.each([
-    [{ kind: 'workspaceSessionsArchived', count: 1 } as const, 'Archived 1 session. You can View all sessions'],
-    [{ kind: 'workspaceSessionsArchived', count: 2 } as const, 'Archived 2 sessions. You can View all sessions'],
+    [{ kind: 'workspaceSessionsArchived', count: 1 } as const, 'Archived 1 sessionView all sessions'],
+    [{ kind: 'workspaceSessionsArchived', count: 2 } as const, 'Archived 2 sessionsView all sessions'],
     [{ kind: 'workspaceSessionsActive', count: 1 } as const, '1 session is still running. Stop it and try again.'],
     [{ kind: 'workspaceSessionsActive', count: 2 } as const, '2 sessions are still running. Stop them and try again.'],
     [{ kind: 'workspaceSessionsArchiveFailed' } as const, 'Archive failed. Try again later.'],
@@ -748,14 +748,14 @@ describe('RowActionToast', () => {
   it('treats a view without a persisted flag as the visible default and omits the filter action', async () => {
     const { notify } = await toastSurface({})
     await notify({ kind: 'archived', sessionId: sid('one') })
-    expect(screen.getByRole('alert').textContent).toBe('会话已归档，可撤销')
+    expect(screen.getByRole('alert').textContent).toBe('会话已归档撤销')
     expect(screen.queryByRole('button', { name: '查看全部会话' })).toBeNull()
   })
 
   it('omits the filter action while the archived list is already shown', async () => {
     const { notify } = await toastSurface({ showArchivedList: true })
     await notify({ kind: 'archived', sessionId: sid('one') })
-    expect(screen.getByRole('alert').textContent).toBe('会话已归档，可撤销')
+    expect(screen.getByRole('alert').textContent).toBe('会话已归档撤销')
     expect(screen.queryByRole('button', { name: '查看全部会话' })).toBeNull()
     expect(screen.getByRole('button', { name: '撤销' })).toBeTruthy()
   })
@@ -763,7 +763,7 @@ describe('RowActionToast', () => {
   it.each(['show', 'only'] as const)('omits the filter action under %s even when the bottom archive section is hidden', async (archivedFilter) => {
     const { notify } = await toastSurface({ showArchivedList: false, archivedFilter })
     await notify({ kind: 'archived', sessionId: sid('one') })
-    expect(screen.getByRole('alert').textContent).toBe('会话已归档，可撤销')
+    expect(screen.getByRole('alert').textContent).toBe('会话已归档撤销')
     expect(screen.queryByRole('button', { name: '查看全部会话' })).toBeNull()
   })
 

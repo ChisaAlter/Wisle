@@ -331,7 +331,7 @@ it('renders plain and Undo archive notices without a sidebar-filter button', () 
     undoArchive,
   })} />)
   const alert = within(document.body).getByRole('alert')
-  expect(alert.textContent).toBe('Side conversation archived. Undo')
+  expect(alert.textContent).toBe('Side conversation archivedUndo')
   fireEvent.click(within(alert).getByRole('button', { name: 'Undo' }))
   expect(dismiss).toHaveBeenCalledOnce()
   expect(undoArchive).toHaveBeenCalledExactlyOnceWith(CHILD, ['main'])

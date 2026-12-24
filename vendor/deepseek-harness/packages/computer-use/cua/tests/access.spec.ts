@@ -60,7 +60,7 @@ const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name
 const handle = 'fixture-app' as CuaAppHandle
 const signal = new AbortController().signal
 
-async function setup(choice = '本次会话允许', options: {
+async function setup(choice = 'Allow for this session', options: {
   writable?: boolean
   questions?: boolean
   initial?: readonly CuaApplicationGrant[]
@@ -83,13 +83,13 @@ async function setup(choice = '本次会话允许', options: {
 }
 
 it('requires another user decision after the permission page permits asking again', async () => {
-  const f = await setup('始终拒绝')
+  const f = await setup('Always deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toHaveLength(1)
   await f.ctx.cuaAccess.retryApproval(identity.id)
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['本次会话允许'] }] })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
   const retryClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, retryClient, handle, identity, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
@@ -99,7 +99,7 @@ it('requires another user decision after the permission page permits asking agai
 })
 
 it('persists a reusable identity and clears it for new sessions without interrupting active ones', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
   await f.ctx.cuaAccess.revoke(identity.id)
@@ -114,7 +114,7 @@ it('persists a reusable identity and clears it for new sessions without interrup
 })
 
 it('completes revoke without cancelling or waiting for in-flight native operations', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const entered = Promise.withResolvers<AbortSignal>()
   const release = Promise.withResolvers<string>()
@@ -163,7 +163,7 @@ it('waits for native cancellation to finish during dispose', async () => {
 })
 
 it('fails closed without a human answerer and never offers persistence without its owner', async () => {
-  const f = await setup('始终允许', { writable: false, questions: false })
+  const f = await setup('Always allow', { writable: false, questions: false })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
   await f.ctx.plugin(UserQuestions)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
@@ -172,7 +172,7 @@ it('fails closed without a human answerer and never offers persistence without i
 })
 
 it('projects task decisions, observes live config removal, and forgets a disposed task', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect((await f.ctx.cuaAccess.applications()).allowedApps).toHaveLength(1)
   await f.save([])
@@ -182,13 +182,13 @@ it('projects task decisions, observes live config removal, and forgets a dispose
 })
 
 it('refuses to promise revocation of a saved decision without persistence', async () => {
-  const f = await setup('拒绝', { initial: [identity], writable: false })
+  const f = await setup('Deny', { initial: [identity], writable: false })
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('cannot be saved')
   expect(f.grants()).toEqual([identity])
 })
 
 it('reads the consented application behind a selected handle', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect(f.access.selectedApplication(f.client, handle)).toEqual(identity)
   expect(f.access.selectedApplication(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
@@ -287,7 +287,7 @@ it('removes a grant whose save is already pending when another task clears it wi
   onTestFinished(() => { release.resolve() })
   const save = f.save.getMockImplementation()!
   f.save.mockImplementationOnce(async (...args) => { entered.resolve(); await release.promise; await save(...args) })
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['始终允许'] }] })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] })
   const selection = f.access.select(owner.agent, client, handle, identity, signal)
   const settledSelection = Promise.allSettled([selection])
   await entered.promise
@@ -314,7 +314,7 @@ it('keeps revoked helper handles invalid after Always deny and retryApproval', a
   onTestFinished(async () => { await panel.return?.() })
   expect((await panel.next()).value).toMatchObject([{ status: 'done' }])
   const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-deny-then-retry') })
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['始终拒绝'] }] })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
   await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
     .rejects.toThrow('APP_ACCESS_DENIED')
   expect((await panel.next()).value).toMatchObject([{ status: 'inactive' }])
@@ -331,7 +331,7 @@ it('keeps revoked helper handles invalid after Always deny and retryApproval', a
 })
 
 it('projects restored persistent grants without showing the same application as blocked', async () => {
-  const f = await setup('拒绝')
+  const f = await setup('Deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   await f.save([identity])
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
@@ -342,7 +342,7 @@ it('projects restored persistent grants without showing the same application as 
 })
 
 it('clears a saved grant without stopping active helpers', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   const dispose = vi.spyOn(f.client, 'dispose')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.ctx.cuaAccess.revoke(identity.id)
@@ -356,13 +356,13 @@ it('rejects an answer for a helper that exits while the human question is pendin
   const f = await setup()
   const answer = Promise.withResolvers<AskUserQuestionAnswer>()
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
-  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['拒绝'] }] }) })
+  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
   f.answer.mockImplementationOnce(() => { entered.resolve(); return answer.promise })
   const selected = f.access.select(f.agent, f.client, handle, identity, signal)
   const rejected = expect(selected).rejects.toThrow('NATIVE_CLOSED')
   await entered.promise
   f.client.invalidate()
-  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['本次会话允许'] }] })
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
   await rejected
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
@@ -376,7 +376,7 @@ it('keeps other session grants after Always deny while requiring fresh native ha
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.access.select(f.agent, f.client, otherHandle, other, signal)
   const denier = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-other-grant-denier') })
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['始终拒绝'] }] })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
   await expect(f.access.select(denier.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
     .rejects.toThrow('APP_ACCESS_DENIED')
   await expect(f.access.run(f.client, otherHandle, signal, async () => 'old handle')).rejects.toThrow('NATIVE_CLOSED')
@@ -389,7 +389,7 @@ it('keeps other session grants after Always deny while requiring fresh native ha
 })
 
 it('does not let a stale revoked task invalidate another task after a saved grant is restored', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.save([])
   await f.save([identity])
@@ -402,20 +402,20 @@ it('does not let a stale revoked task invalidate another task after a saved gran
 })
 
 it('offers fixed approval actions with native metadata while keeping icons out of saved grants', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   const ask = vi.spyOn(f.ctx.userQuestions, 'ask')
   const icon = 'data:image/png;base64,aWNvbg=='
   await f.access.select(f.agent, f.client, handle, identity, signal, icon)
   expect(ask.mock.calls[0]?.[0].questions[0]?.intent).toMatchObject({
-    kind: 'approval', approve: '本次会话允许', reject: '拒绝',
-    remember: { approve: '始终允许', reject: '始终拒绝' },
+    kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
+    remember: { approve: 'Always allow', reject: 'Always deny' },
     subject: { name: identity.name, icon },
   })
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
 })
 
 it('reads application decisions without native work and retrieves icons separately', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual(f.grants())
   expect(native.instances).toHaveLength(1)
@@ -447,7 +447,7 @@ it('skips native icon work for an empty application list and propagates icon fai
 })
 
 it('loads a saved Shell icon without requiring an executable path', async () => {
-  const f = await setup('始终允许'), iconPath = 'shell:AppsFolder\\Package!App'
+  const f = await setup('Always allow'), iconPath = 'shell:AppsFolder\\Package!App'
   await f.save([{ id: identity.id, name: identity.name, iconPath }])
   await f.ctx.cuaAccess.systemStatus()
   const control = native.instances.at(-1)!
@@ -457,7 +457,7 @@ it('loads a saved Shell icon without requiring an executable path', async () => 
 })
 
 it('keeps refused applications visible without an icon target', async () => {
-  const f = await setup('始终拒绝')
+  const f = await setup('Always deny')
   const application = { ...identity, name: 'Windows application', executablePath: 'C:\\App.exe' }
   await expect(f.access.select(f.agent, f.client, handle, application, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   const current = await f.ctx.cuaAccess.applications()
@@ -471,7 +471,7 @@ it('keeps refused applications visible without an icon target', async () => {
 })
 
 it('publishes new Windows grants and revocations while icons are pending', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   const previous = { id: identity.id, name: 'Previous label', executablePath }
   const current = { ...identity, iconPath: executablePath }
   await f.save([previous])
@@ -496,7 +496,7 @@ it('publishes new Windows grants and revocations while icons are pending', async
 
 it('keeps a saved Windows app current when only its Shell icon target is available', async () => {
   const grant = { id: identity.id, name: identity.name, iconPath: 'shell:AppsFolder\\Package!App' }
-  const f = await setup('始终允许', { initial: [grant] })
+  const f = await setup('Always allow', { initial: [grant] })
   await f.ctx.cuaAccess.systemStatus()
   const control = native.instances.at(-1)!
   control.request.mockResolvedValueOnce({ [grant.iconPath]: 'data:image/png;base64,aWNvbg==' })
@@ -509,7 +509,7 @@ it('keeps a saved Windows app current when only its Shell icon target is availab
 
 it('keeps pathless grants manageable without requesting their icons', async () => {
   const grant = { id: identity.id, name: identity.name }
-  const f = await setup('始终允许', { initial: [grant] })
+  const f = await setup('Always allow', { initial: [grant] })
   expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([grant])
   expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({})
   expect(native.instances).toHaveLength(1)
@@ -558,7 +558,7 @@ it('omits session-only grants from the permission page and retains their access 
   expect((await f.ctx.cuaAccess.applications())).toEqual({ allowedApps: [], blockedApps: [], persistentAvailable: true })
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-always-allow') })
   const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['始终允许'] }] })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] })
   await f.access.select(owner.agent, client, handle, identity, signal)
   const state = (await f.ctx.cuaAccess.applications())
   expect(state.allowedApps.map(app => app.id)).toEqual([identity.id])
@@ -683,7 +683,7 @@ it('rejects invalid application identities before a permission file or native ha
 })
 
 it('does not reactivate old handles when stored permission was revoked and later restored', async () => {
-  const f = await setup('始终允许')
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.save([])
   await f.save([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
@@ -716,7 +716,7 @@ it.each([new NativeError('SETTINGS_UNAVAILABLE', '请手动打开系统设置'),
 
 it('answers no icon for an application the Session holds no decision for', async () => {
   // A saved grant alone is no decision of this Session.
-  const f = await setup('本次会话允许', { initial: [{ id: identity.id, name: identity.name, executablePath }] })
+  const f = await setup('Allow for this session', { initial: [{ id: identity.id, name: identity.name, executablePath }] })
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, identity.id)).toBeNull()
   expect(native.instances).toHaveLength(1)
   await expect(f.ctx.cuaAccess.sessionAppIcon(f.agent.id, 'constructor' as CuaApplicationGrant['id'])).rejects.toThrow()
@@ -811,7 +811,7 @@ it('keeps activity local to an unmanaged subagent even when its parent Session i
 
 it('streams live Session apps with running/done/inactive status across window ops, launchApp, turn restarts, handle close, subagents, disconnect, and disposal', async () => {
   const thirdApp = { ...identity, id: 'd'.repeat(64) as CuaApplicationGrant['id'], name: 'Safari' }
-  const f = await setup('本次会话允许', { initial: [{ id: thirdApp.id, name: thirdApp.name, executablePath }] })
+  const f = await setup('Allow for this session', { initial: [{ id: thirdApp.id, name: thirdApp.name, executablePath }] })
   const secondApp = { ...identity, id: 'b'.repeat(64) as CuaApplicationGrant['id'], name: 'Notes' }
   const otherSession = brandString<SessionId>('cua-other-apps')
   const controller = new AbortController()
