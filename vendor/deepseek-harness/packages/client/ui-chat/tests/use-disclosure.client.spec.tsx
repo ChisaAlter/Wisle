@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { memo } from 'react'
+import { memo, useLayoutEffect, useMemo } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UseDisclosure } from '../src/client/contract/slots.ts'
-import { bindDisclosure, useDisclosure } from '../src/client/chat/use-disclosure.ts'
+import { bindDisclosure, DisclosureMemory, useDisclosure } from '../src/client/chat/use-disclosure.ts'
 
 afterEach(cleanup)
 
@@ -95,5 +95,55 @@ describe('injected disclosure state', () => {
     fireEvent.click(second)
     act(() => { reset.set(2) })
     expect(second.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
+describe('disclosure state of rows that virtual scrolling unmounts', () => {
+  function Item({ useDisclosure, id, nested }: { useDisclosure: UseDisclosure; id: string; nested?: string }) {
+    const { expanded, toggle } = useDisclosure(id)
+    return <>
+      <button aria-expanded={expanded} onClick={toggle}>{id}</button>
+      {expanded && nested !== undefined && <Item useDisclosure={useDisclosure} id={nested} />}
+    </>
+  }
+  function Row({ memory, rowKey, reset }: { memory: DisclosureMemory; rowKey: string; reset: ObservableSnapshot<number> }) {
+    const record = useMemo(() => memory.row(rowKey), [memory, rowKey])
+    useLayoutEffect(() => record.mount(), [record])
+    const bound = useMemo(() => bindDisclosure(reset, record), [reset, record])
+    return <Item useDisclosure={bound} id="outer" nested="inner" />
+  }
+  const open = (view: ReturnType<typeof render>, name: string) =>
+    view.queryByRole('button', { name })?.getAttribute('aria-expanded')
+
+  it('restores every open disclosure when the row mounts again', () => {
+    const memory = new DisclosureMemory()
+    const reset = createSnapshotStore(0)
+    const first = render(<Row memory={memory} rowKey="a" reset={reset} />)
+    fireEvent.click(first.getByRole('button', { name: 'outer' }))
+    fireEvent.click(first.getByRole('button', { name: 'inner' }))
+    first.unmount()
+
+    const again = render(<Row memory={memory} rowKey="a" reset={reset} />)
+    expect(open(again, 'outer')).toBe('true')
+    expect(open(again, 'inner')).toBe('true')
+    const other = render(<Row memory={memory} rowKey="b" reset={reset} />, { container: document.body.appendChild(document.createElement('div')) })
+    expect(other.container.querySelector('button')?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('forgets a nested disclosure closed with its parent, and everything a Turn reset closed', () => {
+    const memory = new DisclosureMemory()
+    const reset = createSnapshotStore(0)
+    const view = render(<Row memory={memory} rowKey="a" reset={reset} />)
+    fireEvent.click(view.getByRole('button', { name: 'outer' }))
+    fireEvent.click(view.getByRole('button', { name: 'inner' }))
+    fireEvent.click(view.getByRole('button', { name: 'outer' }))
+    fireEvent.click(view.getByRole('button', { name: 'outer' }))
+    expect(open(view, 'inner')).toBe('false')
+
+    act(() => { reset.set(1) })
+    expect(open(view, 'outer')).toBe('false')
+    view.unmount()
+    const again = render(<Row memory={memory} rowKey="a" reset={reset} />)
+    expect(open(again, 'outer')).toBe('false')
   })
 })

@@ -1,16 +1,58 @@
 /** Bind independent disclosure state to a Chat seat's reset source. */
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { UseDisclosure } from '../contract/slots.ts'
+import type { DisclosureRecord, UseDisclosure } from '../contract/slots.ts'
 
 /**
- * Own one initially collapsed disclosure without an external subscription.
- * @param version - reset generation; unchanged generations retain local open state.
+ * Open disclosures of one mounted Chat flow. Virtual scrolling unmounts rows outside the viewport,
+ * so a row reads its earlier open state from here when it mounts again.
+ */
+export class DisclosureMemory {
+  readonly #open = new Map<string, Set<string>>()
+  readonly #mounted = new Set<string>()
+
+  /**
+   * Scope the open disclosures of one row.
+   * @param rowKey - row identity, unique within the flow.
+   * @returns the row's record; every call with one key shares the same state.
+   */
+  row(rowKey: string): DisclosureRecord {
+    return {
+      isOpen: id => this.#open.get(rowKey)?.has(id) === true,
+      setOpen: (id, open) => {
+        const ids = this.#open.get(rowKey)
+        if (open) {
+          if (ids === undefined) this.#open.set(rowKey, new Set([id]))
+          else ids.add(id)
+        } else if (ids?.delete(id) === true && ids.size === 0) this.#open.delete(rowKey)
+      },
+      release: (id) => { if (this.#mounted.has(rowKey)) this.row(rowKey).setOpen(id, false) },
+      clear: () => { this.#open.delete(rowKey) },
+      mount: () => {
+        this.#mounted.add(rowKey)
+        return () => { this.#mounted.delete(rowKey) }
+      },
+    }
+  }
+}
+
+/**
+ * Own one disclosure, collapsed unless its record holds it open.
+ * @param version - reset generation; unchanged generations retain open state.
+ * @param record - the row's record that outlives this component; omission keeps the state local.
+ * @param id - disclosure identity within the row; omission keeps the state local.
  * @returns the open state, an explicit setter, and a toggle action.
  */
-export function useDisclosure(version = 0): ReturnType<UseDisclosure> {
-  const [expandedVersion, setExpandedVersion] = useState<number | null>(null)
+export function useDisclosure(version = 0, record?: DisclosureRecord, id?: string): ReturnType<UseDisclosure> {
+  const [expandedVersion, setExpandedVersion] = useState<number | null>(() =>
+    id !== undefined && record?.isOpen(id) === true ? version : null)
   const expanded = expandedVersion === version
+  useEffect(() => {
+    if (id !== undefined) record?.setOpen(id, expanded)
+  }, [record, id, expanded])
+  useEffect(() => {
+    if (id !== undefined) return () => { record?.release(id) }
+  }, [record, id])
   const setExpanded = useCallback((open: boolean) => {
     setExpandedVersion(open ? version : null)
   }, [version])
@@ -23,13 +65,14 @@ export function useDisclosure(version = 0): ReturnType<UseDisclosure> {
 /**
  * Bind a Hook without subscribing until a component calls it.
  * @param reset - stable source whose version advances when the seat is hidden by its Turn.
+ * @param record - the seat's record of open disclosures; omission keeps every state local.
  * @returns a Hook with independent open state for each invocation.
  */
-export function bindDisclosure(reset: ObservableSnapshot<number>): UseDisclosure {
+export function bindDisclosure(reset: ObservableSnapshot<number>, record?: DisclosureRecord): UseDisclosure {
   const subscribe = (listener: () => void) => reset.subscribe(listener)
   const getSnapshot = () => reset.getSnapshot()
-  return function useBoundDisclosure() {
+  return function useBoundDisclosure(id) {
     const version = useSyncExternalStore(subscribe, getSnapshot)
-    return useDisclosure(version)
+    return useDisclosure(version, record, id)
   }
 }

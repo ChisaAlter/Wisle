@@ -11,6 +11,7 @@ import { ChatGroupSeat } from './ChatGroupSeat.tsx'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
 import { RunningStatus } from './RunningStatus.tsx'
+import { DisclosureMemory } from './use-disclosure.ts'
 import css from './ChatView.module.css'
 
 /**
@@ -93,6 +94,7 @@ export const ChatFlow = memo(function ChatFlow({
   cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
+  const [disclosures] = useState(() => new DisclosureMemory())
   const running = useSession(snapshot => snapshot.running)
   const disconnected = useConnectionState(state => state === 'disconnected' || state === 'connecting')
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
@@ -109,7 +111,7 @@ export const ChatFlow = memo(function ChatFlow({
   const holding = !running && latestTurnOpen
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
-    useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
+    useStore, actions, renderSlot, t, useGroupAction, deferCollapse, disclosures,
     cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, useChatGroup, useGroupHeaderAction,
   }
   // Transcript echoes open the running Turn and precede the status; steering

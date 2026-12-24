@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -9,6 +9,7 @@ import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
 import { foldWindowReady, isKeptReply, isProcessMember, processStaysOpen } from './folded-rows.ts'
 import { stepRunsGrouped } from './step-process.ts'
+import type { DisclosureMemory } from './use-disclosure.ts'
 import css from './ChatView.module.css'
 
 interface ChatNodeSeatProps extends ChatNodeOwnerProps {
@@ -24,6 +25,8 @@ interface ChatNodeSeatProps extends ChatNodeOwnerProps {
   readonly t: ChatFlowSlotProps['t']
   readonly useChatNodeBottom: ChatFlowSlotProps['useChatNodeBottom']
   readonly deferCollapse: boolean
+  /** Open disclosures of the owning flow. */
+  readonly disclosures: DisclosureMemory
   readonly useGroupAction: ChatFlowSlotProps['useGroupAction']
   /** Whether a later user or steering message exists in the transcript flow. */
   readonly hasLaterUser?: boolean | undefined
@@ -51,7 +54,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, inspectRequest, forkAt,
-  loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
+  loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction, disclosures,
   hasLaterUser = false,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
@@ -108,16 +111,21 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
+  const disclosureRecord = useMemo(
+    () => disclosures.row(JSON.stringify([nodeKey, groupPart ?? null])), [disclosures, nodeKey, groupPart])
+  // Layout cleanup precedes the disclosures' passive cleanup, so an unmounting row keeps their open state.
+  useLayoutEffect(() => disclosureRecord.mount(), [disclosureRecord])
   const turnData = turnDataOf(routedNode)
   const hookContext = useMemo<ChatNodeHookContext>(
-    () => ({ turnData, disclosureReset, useGroupAction, usePresentation }),
-    [turnData, disclosureReset, useGroupAction, usePresentation],
+    () => ({ turnData, disclosureReset, disclosureRecord, useGroupAction, usePresentation }),
+    [turnData, disclosureReset, disclosureRecord, useGroupAction, usePresentation],
   )
   useEffect(() => {
     if (processMember && processHidden && wrapperRef.current !== null && hiddenOrCollapsing(wrapperRef.current)) {
+      disclosureRecord.clear()
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
-  }, [processMember, processHidden, wrapperRef, disclosureReset])
+  }, [processMember, processHidden, wrapperRef, disclosureReset, disclosureRecord])
   const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
     ? routedNode.location.turn.status === 'open'
     : false

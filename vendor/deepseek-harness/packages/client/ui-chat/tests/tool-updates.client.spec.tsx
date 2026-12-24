@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
+import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { ContextInjectionRow } from '../src/client/chat/ContextInjectionRow.tsx'
 import { en, zh } from '../src/client/locale.ts'
 
@@ -15,7 +16,7 @@ describe.each([
   { locale: 'zh', t: makeTranslate(zh, commonZh), title: '工具已更新', summary: '新增 2 个，移除 1 个', added: '新增：search, read_file', removed: '移除：old_search' },
 ])('tool update disclosure ($locale)', ({ t, title, summary, added, removed }) => {
   it('shows counts collapsed and compact name lists when expanded', () => {
-    render(<ContextInjectionRow
+    render(<ContextInjectionRow useDisclosure={() => useDisclosure()}
       content={[{ type: 'tool-addition', toolName: 'search' }, { type: 'tool-addition', toolName: 'read_file' }, { type: 'tool-removal', toolName: 'old_search' }]}
       source={{ kind: 'tool-registry' }}
       producer={{ role: 'inject', label: 'tool-registry' }}
@@ -37,7 +38,7 @@ it.each([
   ['tool-addition', 'Tool added: last_tool'],
   ['tool-removal', 'Tool removed: last_tool'],
 ] as const)('names a single %s without a disclosure', (type, label) => {
-  render(<ContextInjectionRow
+  render(<ContextInjectionRow useDisclosure={() => useDisclosure()}
     content={[{ type, toolName: 'last_tool' }]}
     source={{ kind: 'tool-registry' }}
     producer={{ role: 'inject', label: 'tool-registry' }}

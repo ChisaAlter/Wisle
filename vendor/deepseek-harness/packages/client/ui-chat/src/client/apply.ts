@@ -74,7 +74,7 @@ export const CHAT_NODE_INJECT: ChatNodeInjected = {
     turnData: (_standard, { turnData }) => function useTurnData(key) {
       return useTurnDataValue(turnData, key)
     },
-    disclosure: (_standard, { disclosureReset }) => bindDisclosure(disclosureReset),
+    disclosure: (_standard, { disclosureReset, disclosureRecord }) => bindDisclosure(disclosureReset, disclosureRecord),
     groupAction: (_standard, { useGroupAction }) => useGroupAction,
     presentation: (_standard, { usePresentation }) => usePresentation,
   },

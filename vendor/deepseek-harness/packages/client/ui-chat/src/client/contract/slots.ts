@@ -215,13 +215,31 @@ export type UseChatNodeTurnData = <Key extends Extract<keyof ConversationTurnDat
 /**
  * Subscribe to enclosing-Turn resets and own one initially collapsed disclosure.
  * Each invocation has independent open state; display-mode changes do not reset it.
+ * @param id - stable identity, unique within the Chat row. An identified disclosure keeps its open state
+ *   while scrolling unmounts the whole row; omission loses that state with the component.
  * @returns the current open state, explicit setter, and toggle action.
  */
-export type UseDisclosure = () => {
+export type UseDisclosure = (id?: string) => {
   readonly expanded: boolean
   /** @param open - whether this disclosure is expanded. */
   readonly setExpanded: (open: boolean) => void
   readonly toggle: () => void
+}
+
+/** Open disclosures of one Chat row, held by the flow so they outlive the row's mounted component. */
+export interface DisclosureRecord {
+  /** @param id - disclosure identity within the row. */
+  readonly isOpen: (id: string) => boolean
+  readonly setOpen: (id: string, open: boolean) => void
+  /**
+   * Forget a disclosure whose component unmounted inside a mounted row, such as one in a closed parent.
+   * A row that unmounts as a whole keeps its open disclosures.
+   */
+  readonly release: (id: string) => void
+  /** Forget every open disclosure of the row. */
+  readonly clear: () => void
+  /** Mark the row mounted. @returns a disposer to call before the row's disclosures unmount. */
+  readonly mount: () => () => void
 }
 
 /**
@@ -256,6 +274,8 @@ export interface ChatFlowInjected {
 export interface ChatNodeHookContext {
   readonly turnData: ConversationLocationDataStore<ConversationTurnDataMap> | undefined
   readonly disclosureReset: ObservableSnapshot<number>
+  /** Open disclosures retained across the seat's unmounts. */
+  readonly disclosureRecord?: DisclosureRecord | undefined
   readonly useGroupAction: UseGroupAction
   readonly usePresentation: UsePresentation
 }
