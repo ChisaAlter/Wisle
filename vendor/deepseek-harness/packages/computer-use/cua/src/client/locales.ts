@@ -3,8 +3,7 @@ export const NS = 'cuaPermissions'
 /** English permission-page dictionary. */
 export const en = {
   computerUse: 'Computer use',
-  computerUseDescription: 'Computer use',
-  computerUseDescriptionInfo: 'Lets the agent read and control desktop apps you approve, usually in the background without bringing them to the front.\n• You’re asked to approve each new app first, and you can press Stop in the session anytime.\n• When turned off, the agent cannot control desktop apps.',
+  computerUseDescription: 'Allow the agent to directly control applications on your computer.',
   enableComputerUse: 'Enable computer use',
   intro: 'Automates approved apps, usually in the background. {caution}',
   introCaution: 'Make sure the app allows automation, and use caution.',
@@ -80,8 +79,7 @@ export type CuaPermissionLocaleKey = keyof typeof en
 /** Chinese permission-page dictionary. */
 export const zh: Record<CuaPermissionLocaleKey, string> = {
   computerUse: '自动电脑操作',
-  computerUseDescription: '自动电脑操作',
-  computerUseDescriptionInfo: '允许智能体在你授权后读取并操作电脑上的桌面应用，大多数操作可在后台完成，无需将目标窗口切到前台。\n• 每次访问新应用前都会征求你同意，且可随时在会话中点击「停止」终止操作。\n• 关闭后，智能体无法操作任何桌面应用。',
+  computerUseDescription: '允许智能体直接操作电脑上的应用程序。',
   enableComputerUse: '启用自动电脑操作',
   intro: '在后台自动操作你选定的应用，大多无需切到前台。{caution}',
   introCaution: '请确保目标应用允许自动化操作，并注意操作风险。',
@@ -156,7 +154,6 @@ export const zh: Record<CuaPermissionLocaleKey, string> = {
 export const ja = {
   computerUse: 'Computer Use',
   computerUseDescription: 'エージェントがパソコン上のアプリを直接操作できるようにします。',
-  computerUseDescriptionInfo: 'エージェントがパソコン上のアプリを直接操作できるようにします。',
   enableComputerUse: 'コンピューター操作を有効にする',
   intro: 'あなたが選択したアプリを自動操作します。多くの場合、アプリを最前面に表示せずバックグラウンドで実行できます。{caution}',
   introCaution: '対象アプリが自動操作を許可していることを確認のうえ、慎重に使用してください。',
@@ -246,7 +243,6 @@ export const ja = {
 export const es = {
   computerUse: 'Uso de la computadora',
   computerUseDescription: 'Permite que el agente controle directamente las aplicaciones de tu equipo.',
-  computerUseDescriptionInfo: 'Permite que el agente controle directamente las aplicaciones de tu equipo.',
   enableComputerUse: 'Activar el uso del ordenador',
   intro: 'Automatiza acciones en las aplicaciones que elijas, a menudo en segundo plano sin traerlas al primer plano. {caution}',
   introCaution: 'Asegúrate de que la aplicación permita la automatización y actúa con precaución.',
@@ -322,7 +318,6 @@ export const es = {
 export const fr = {
   computerUse: "Utilisation de l'ordinateur",
   computerUseDescription: 'Permet à l’agent de contrôler directement les applications de votre ordinateur.',
-  computerUseDescriptionInfo: 'Permet à l’agent de contrôler directement les applications de votre ordinateur.',
   enableComputerUse: 'Activer le contrôle de l’ordinateur',
   intro: 'Automatisez des actions dans les applications que vous choisissez, souvent en arrière-plan sans les mettre au premier plan. {caution}',
   introCaution: 'Assurez-vous que l’application autorise l’automatisation et restez prudent.',
@@ -398,7 +393,6 @@ export const fr = {
 export const de = {
   computerUse: 'Computernutzung',
   computerUseDescription: 'Erlaubt dem Agenten, Anwendungen auf Ihrem Computer direkt zu bedienen.',
-  computerUseDescriptionInfo: 'Erlaubt dem Agenten, Anwendungen auf Ihrem Computer direkt zu bedienen.',
   enableComputerUse: 'Computersteuerung aktivieren',
   intro: 'Automatisieren Sie Aktionen in von Ihnen gewählten Apps, oft im Hintergrund, ohne sie in den Vordergrund zu holen. {caution}',
   introCaution: 'Stellen Sie sicher, dass die App Automatisierung erlaubt, und gehen Sie vorsichtig vor.',
@@ -474,7 +468,6 @@ export const de = {
 export const ru = {
   computerUse: 'Использование компьютера',
   computerUseDescription: 'Позволяет агенту напрямую управлять приложениями на вашем компьютере.',
-  computerUseDescriptionInfo: 'Позволяет агенту напрямую управлять приложениями на вашем компьютере.',
   enableComputerUse: 'Включить управление компьютером',
   intro: 'Автоматизируйте действия в выбранных вами приложениях, часто в фоновом режиме без вывода их на передний план. {caution}',
   introCaution: 'Убедитесь, что приложение разрешает автоматизацию, и соблюдайте осторожность.',
@@ -550,7 +543,6 @@ export const ru = {
 export const pt = {
   computerUse: 'Uso do computador',
   computerUseDescription: 'Permite que o agente controle diretamente os aplicativos do seu computador.',
-  computerUseDescriptionInfo: 'Permite que o agente controle diretamente os aplicativos do seu computador.',
   enableComputerUse: 'Ativar o uso do computador',
   intro: 'Automatize ações nos aplicativos que você escolher, muitas vezes em segundo plano sem trazê-los para o primeiro plano. {caution}',
   introCaution: 'Certifique-se de que o aplicativo permite automação e proceda com cautela.',

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "官方徽章技能",
-    "description": "提供官方 powered-by-DSH 徽章制作技能，方便在项目说明中添加徽章。停用后该技能不再可用。"
+    "title": "DSH",
+    "description": "提供官方 powered-by-DSH 徽章技能。"
   }
 }

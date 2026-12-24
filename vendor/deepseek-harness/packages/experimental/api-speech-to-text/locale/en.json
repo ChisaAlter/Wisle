@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Speech transcription",
-    "description": "Provides speech-to-text transcription and recognizer setup for browser clients (up to 4 MB and 120 s per recording). Disabling turns off speech transcription in the browser."
+    "title": "Speech transcription API",
+    "description": "Provide speech transcription for browser clients."
   }
 }

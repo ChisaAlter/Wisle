@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Web asset server",
-    "description": "Serves the app’s web interface files while blocking path traversal. When disabled, the web interface cannot load."
+    "title": "Static frontend server",
+    "description": "Serve the Web application's entry page and static files, reject paths outside their directory, and return 404 for missing resources."
   }
 }

@@ -11,7 +11,7 @@ export type AgentLoopSettingsLocaleKey =
 /** English copy. */
 export const en: Record<AgentLoopSettingsLocaleKey, string> = {
   title: 'Parallel tool limit',
-  description: 'Limits how many compatible tool calls the agent can run concurrently in a single step. Higher values can speed up multi-file reads; lower values reduce resource load. Leave blank for default.',
+  description: 'Tool dispatch and parallelism',
   maxParallel: 'Max parallel calls',
   maxParallelHint: 'Maximum number of compatible tool calls run at once in a single step. Higher values can speed up parallel tasks like reading files; lower values reduce load. Leave blank to use the default.',
   overridden: 'Overridden',
@@ -29,7 +29,7 @@ export const en: Record<AgentLoopSettingsLocaleKey, string> = {
 /** Simplified Chinese copy. */
 export const zh: Record<AgentLoopSettingsLocaleKey, string> = {
   title: '工具并行上限',
-  description: '限制智能体在单步内最多可同时执行的工具调用数。调高有助于加快多文件读取等并行步骤，调低可减少同时占用的资源与并发请求；留空恢复默认值。',
+  description: '工具调用派发与并行限制',
   maxParallel: '并行调用上限',
   maxParallelHint: '设置单步内最多可同时运行多少个互不冲突的工具调用。调高可加快多文件读取等并行任务，调低可降低并发负载；留空表示恢复默认值。',
   overridden: '已覆盖默认值',

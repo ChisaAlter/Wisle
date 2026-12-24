@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Forked subagents",
-    "description": "Creates subagents that inherit the parent session’s history so delegated work starts with full context. When disabled, context-inheriting subagents are unavailable."
+    "title": "subagent-fork-in-process"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Feedback command",
-    "description": "Provides the /feedback command to submit session feedback directly from chat. When disabled, /feedback is unavailable."
+    "title": "command-feedback"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Permission modes",
-    "description": "Manages session permission presets that pair sandbox scope with approval rules for quick switching. When disabled, permission presets cannot be switched."
+    "title": "permission-presets"
   }
 }

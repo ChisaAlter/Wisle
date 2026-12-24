@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session log upload settings",
-    "description": "Adds the session log upload toggle in Settings → General to control whether session logs are sent with official DeepSeek API requests. When disabled, this toggle is hidden from General settings."
+    "title": "ui-settings-session-log"
   }
 }

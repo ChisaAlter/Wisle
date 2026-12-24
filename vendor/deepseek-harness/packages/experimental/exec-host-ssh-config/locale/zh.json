@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SSH 配置主机",
-    "description": "SSH 配置主机"
+    "title": "SSH 配置执行主机",
+    "description": "根据 OpenSSH Host 别名提供执行主机。"
   }
 }

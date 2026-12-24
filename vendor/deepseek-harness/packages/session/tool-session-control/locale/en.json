@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Cross-session messaging",
-    "description": "Lets the agent send messages to other sessions and get delivery confirmation for multi-session coordination. When disabled, cross-session messaging is unavailable."
+    "title": "Session control tools",
+    "description": "Send messages to other sessions and receive acceptance receipts."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek 会话导入",
-    "description": "在「设置 → 通用设置」中导入 DeepSeek 历史会话。支持两种方式：\n• 从已登录的 DeepSeek 账号直接导出并导入\n• 上传在 DeepSeek 官网导出的 ZIP 压缩包\n每段对话都会导入为所选工作区中的独立会话。"
+    "description": "在“设置 → 通用设置”中从已登录的 DeepSeek 账号导入聊天记录，或上传 DeepSeek 官网导出的 ZIP 文件，每段对话都会成为所选工作区中的一个会话。"
   }
 }

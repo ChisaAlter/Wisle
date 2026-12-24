@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Local PowerShell",
-    "description": "Runs PowerShell commands directly on Windows. When disabled, local PowerShell execution is unavailable on Windows."
+    "title": "Local PowerShell execution",
+    "description": "Run commands through local PowerShell."
   }
 }

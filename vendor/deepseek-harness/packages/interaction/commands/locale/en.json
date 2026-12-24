@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Slash commands",
-    "description": "Enables slash commands such as /compact, /plan, and /goal in the chat input box. When disabled, slash commands are unavailable."
+    "title": "commands"
   }
 }

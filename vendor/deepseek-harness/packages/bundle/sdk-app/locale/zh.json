@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "SDK 运行配置",
-    "description": "供程序通过 SDK（JSON-RPC）与智能体交互的运行配置，不包含网页界面。"
+    "description": "在 dsh-base 上提供标准输入输出 JSON-RPC 与进程生命周期管理。"
   }
 }

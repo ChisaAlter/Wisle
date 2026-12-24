@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "tmux 上下文",
-    "description": "在使用 tmux 终端环境时，向模型提供当前窗格和窗口位置信息以便协同操作。停用后，模型无法自动获知 tmux 窗口位置。"
+    "description": "按需保存每一步的 tmux 窗格与窗口位置信息。"
   }
 }

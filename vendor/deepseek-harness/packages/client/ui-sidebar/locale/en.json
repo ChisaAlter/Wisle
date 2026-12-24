@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session sidebar",
-    "description": "Shows the session list, new-session action, and global panel entries on the left side of the window, with workspace grouping or chronological sorting, teammate and session search, sidebar collapse, and layout switching.\nIf disabled, the left session list and global navigation are no longer shown."
+    "title": "ui-sidebar"
   }
 }

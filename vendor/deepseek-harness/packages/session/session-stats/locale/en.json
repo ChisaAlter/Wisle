@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session statistics",
-    "description": "Tracks session interaction counts, duration, and related usage stats. When disabled, session statistics aren’t available."
+    "title": "session-stats"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP 资源访问",
-    "description": "让智能体发现并读取已连接 MCP 服务器提供的文档、数据等资源。停用后智能体无法读取 MCP 资源。"
+    "description": "让 AI 发现并读取已接入 MCP 服务提供的资源。"
   }
 }

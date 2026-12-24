@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent execution engine",
-    "description": "Drives multi-step agent execution by sending model requests, running tool calls, and advancing to the next step. When disabled, agents cannot run tasks."
+    "title": "agent-loop"
   }
 }

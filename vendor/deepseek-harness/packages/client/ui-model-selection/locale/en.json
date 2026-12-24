@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Model picker",
-    "description": "Adds a model picker below the input box. Search and switch the session model, adjust reasoning effort, or set the default for new sessions. You can also type /model.\nWhen disabled, the picker and /model are unavailable."
+    "title": "ui-model-selection"
   }
 }

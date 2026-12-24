@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "斜杠命令",
-    "description": "支持在会话输入框中使用 /compact、/plan、/goal 等斜杠命令执行快捷操作。停用后无法使用斜杠命令。"
+    "title": "用户命令服务",
+    "description": "注册和管理插件提供的用户命令。"
   }
 }

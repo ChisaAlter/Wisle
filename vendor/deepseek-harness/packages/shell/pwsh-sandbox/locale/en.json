@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "PowerShell sandbox",
-    "description": "Runs PowerShell commands within the current permission mode’s sandbox. When disabled, sandboxed PowerShell execution is unavailable."
+    "title": "pwsh-sandbox"
   }
 }

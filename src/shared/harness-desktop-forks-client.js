@@ -1,11 +1,11 @@
 'use strict';
 
-const { CLIENT_LOCALE_FILES } = require('./harness-desktop-forks-client-locales');
-
 const CLIENT_FILES = [
   'packages/client/connection/src/client/index.ts',
   'packages/client/file-upload/src/client/runtime.ts',
   'packages/client/hmr/src/index.ts',
+  'packages/client/locale/src/locales/en.ts',
+  'packages/client/locale/src/locales/zh.ts',
   'packages/client/modules/package.json',
   'packages/client/modules/src/client/entries.ts',
   'packages/client/modules/src/client/index.ts',
@@ -347,7 +347,6 @@ const CLIENT_FILES = [
   'packages/client/ui-plugin-manager/src/client/versions.tsx',
   'packages/client/ui-plugin-market/src/client/DiscoverSection.module.css',
   'packages/client/ui-plugin-market/src/client/DiscoverSection.tsx',
-  'packages/client/ui-plugin-market/src/client/locales.ts',
   'packages/client/ui-plugin-recommendations/src/client/locales.ts',
   'packages/client/ui-preview/src/client/apply.ts',
   'packages/client/ui-primitives/src/client/AnimatedRows.tsx',
@@ -782,7 +781,6 @@ const CLIENT_FILES = [
   'packages/client/web/src/boot-page.ts',
   'packages/client/web/src/boot.ts',
   'packages/client/web/src/window-drag/recall.ts',
-  ...CLIENT_LOCALE_FILES,
 ];
 
 module.exports = { CLIENT_FILES };

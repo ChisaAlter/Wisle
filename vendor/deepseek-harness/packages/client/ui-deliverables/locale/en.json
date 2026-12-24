@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "File changes & deliverables",
-    "description": "Shows modified files, diff reviews, and preview or open actions for delivered files in the session. Turning this off hides change summaries and deliverable cards."
+    "title": "ui-deliverables"
   }
 }

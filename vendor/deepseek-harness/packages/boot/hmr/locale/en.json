@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Plugin hot reload",
-    "description": "Reloads plugin code and settings automatically without restarting the app. When disabled, plugin changes require an app restart."
+    "title": "hmr"
   }
 }

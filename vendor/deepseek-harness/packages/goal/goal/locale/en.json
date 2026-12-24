@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session goals",
-    "description": "Stores a session’s long-running goal and tracks whether it is active, paused, or finished. When disabled, session goals are unavailable."
+    "title": "goal"
   }
 }

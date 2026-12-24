@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { InfoTip, SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels } from './locales.ts'
@@ -26,7 +26,7 @@ export function ShellCard(props: ShellCardProps) {
   const onResetTimeoutMs = useCallback((): void => { resetField('timeoutMs') }, [resetField])
   const onEditMaxOutputBytes = useCallback((text: string): void => { edit('maxOutputBytes', text) }, [edit])
   const onResetMaxOutputBytes = useCallback((): void => { resetField('maxOutputBytes') }, [resetField])
-  if (props.view === 'summary') return <InfoTip subject={t('title')} content={t('description')} />
+  if (props.view === 'summary') return t('description')
   const disabled = !state.writable
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>

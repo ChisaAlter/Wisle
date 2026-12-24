@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "General settings",
-    "description": "Provides the Settings window entry, general app preferences, and first-launch tips. Disabling this removes the General settings page."
+    "title": "ui-settings-general"
   }
 }

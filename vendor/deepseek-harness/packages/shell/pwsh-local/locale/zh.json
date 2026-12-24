@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "本地 PowerShell",
-    "description": "在 Windows 本机直接运行 PowerShell 命令。停用后，Windows 上无法执行本地 PowerShell 命令。"
+    "title": "本地 PowerShell 执行",
+    "description": "使用本地 PowerShell 实现命令执行服务。"
   }
 }

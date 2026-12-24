@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Web search tool",
-    "description": "Lets the agent search the web and read web page content. When disabled, the agent cannot search or fetch web pages."
+    "title": "tool-web"
   }
 }

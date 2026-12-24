@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Plan review",
-    "description": "Shows the Plan mode chip beside the input box (click to exit), renders plan cards in the conversation, and previews full Markdown plans in the right sidebar. Disabling hides these UI controls without removing the /plan command."
+    "title": "ui-plan"
   }
 }

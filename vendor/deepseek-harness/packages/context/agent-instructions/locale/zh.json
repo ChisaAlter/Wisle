@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "工作区指令",
-    "description": "自动读取项目中的 AGENTS.md、CLAUDE.md 等规则文件，让智能体遵循工作区规范。停用后，不会自动加载这些项目指令。"
+    "title": "工作区指令加载",
+    "description": "读取 AGENTS.md、CLAUDE.md 等文件，为 AI 提供工作区规则。"
   }
 }

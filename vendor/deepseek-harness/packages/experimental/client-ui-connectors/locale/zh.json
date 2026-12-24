@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "连接器",
-    "description": "在「插件」页新增「连接器」标签，可浏览、安装、启用和打开官方连接器，并添加、测试或从 Codex / Claude Code 导入自定义 MCP 服务器。停用后将隐藏「连接器」标签。",
+    "description": "在“插件”页新增“连接器”标签，可查看、安装和打开官方连接器。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

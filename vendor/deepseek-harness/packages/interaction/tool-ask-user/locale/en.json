@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Ask user tool",
-    "description": "Lets the agent display question cards to ask for missing details or choices. When disabled, interactive question tools aren’t available."
+    "title": "tool-ask-user"
   }
 }

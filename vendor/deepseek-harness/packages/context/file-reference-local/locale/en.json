@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Local file references",
-    "description": "Lets you search and reference files in your local workspace while composing messages. When disabled, local file search and references aren’t available in the input box."
+    "title": "file-reference-local"
   }
 }

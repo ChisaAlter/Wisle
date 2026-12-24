@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office tools",
-    "description": "Lets the agent inspect Word, Excel, and PowerPoint pages as images, convert formats, and recalculate spreadsheets. When disabled, these document tools aren’t available to the agent."
+    "description": "Lets the agent view document pages as images, convert documents to other formats, and recalculate spreadsheets."
   }
 }

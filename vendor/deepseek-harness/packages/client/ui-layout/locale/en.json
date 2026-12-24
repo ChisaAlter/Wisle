@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "App layout",
-    "description": "Arranges the main window’s left sidebar, conversation view, right sidebar, and bottom terminal drawer, with draggable dividers that remember your sizes. This core layout component is required for the main interface to render properly."
+    "title": "ui-layout"
   }
 }

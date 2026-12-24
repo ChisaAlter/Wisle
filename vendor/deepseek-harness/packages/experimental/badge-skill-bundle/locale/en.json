@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH badge skill",
-    "description": "Lets the agent add a “powered by dsh” badge to documents, pull requests, and other outputs when appropriate. Disabling removes this skill.",
+    "description": "Let agents add a “powered by dsh” badge to documents, pull requests, and other outputs.",
     "detail": "docs/DETAIL.md"
   }
 }

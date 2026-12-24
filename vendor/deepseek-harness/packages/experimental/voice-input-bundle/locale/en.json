@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Voice input",
-    "description": "Enables voice dictation in the session input box to transcribe speech into editable text.\n• Cloud recognition: sign in to DeepSeek or configure an API key (no model download; billed to your DeepSeek account or API key).\n• Local recognition: download the local SenseVoice model for offline transcription on this computer.\nIf disabled, the dictation button is hidden; downloaded local models remain on disk.",
+    "description": "Dictate with DeepSeek cloud recognition through a DeepSeek account or API key, or download the local SenseVoice model.",
     "detail": "docs/DETAIL.md"
   }
 }

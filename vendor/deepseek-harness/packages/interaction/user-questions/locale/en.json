@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Interactive questions",
-    "description": "Lets running agents ask you multiple-choice or open-ended questions and wait for your reply. When disabled, interactive questions aren’t supported."
+    "title": "user-questions"
   }
 }

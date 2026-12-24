@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Shared interface components",
-    "description": "Provides shared controls, icons, and Markdown and code rendering styles across the app. Turning it off breaks interfaces and message rendering that depend on it."
+    "title": "ui-primitives"
   }
 }

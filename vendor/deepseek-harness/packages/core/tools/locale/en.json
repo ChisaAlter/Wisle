@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Tool management",
-    "description": "Manages available tools and coordinates tool execution and permission checks. When disabled, the agent cannot use any tools."
+    "title": "tools"
   }
 }

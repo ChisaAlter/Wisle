@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Local process sandbox",
-    "description": "Uses native OS isolation to restrict file and network access when the agent runs commands. When disabled, OS-level command sandboxing is off."
+    "title": "sandbox-local"
   }
 }

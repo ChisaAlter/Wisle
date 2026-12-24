@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Document preview panel",
-    "description": "Previews local documents, spreadsheets, code, images, and web pages directly in the right panel without leaving Wisle. Turning it off disables in-panel file previews."
+    "title": "ui-sidebar-documentpreview"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Text editor tools",
-    "description": "Provides text viewing, creation, replacement, and line insertion tools used by presets such as Minimal mode. When disabled, presets relying on it cannot edit files."
+    "description": "View, create, replace, and insert text through the filesystem service."
   }
 }

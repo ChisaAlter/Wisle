@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Change requests & worktrees",
-    "description": "Track linked GitHub pull requests and GitLab merge requests beside your session—follow checks, reviews, and diffs, send feedback to the agent, inspect local changes, and isolate tasks with separate Git worktrees.\n• Requirements: GitHub requires the gh CLI installed and signed in locally; GitLab requires glab installed and signed in locally.\n• When disabled: the change requests and worktrees panels are hidden without affecting your local Git repositories.",
+    "description": "Keep linked change requests beside your conversation, both GitHub pull requests and GitLab merge requests: follow checks and reviews, inspect diffs, and send feedback to the agent. Review local changes and use a separate worktree to isolate each task. GitHub features require the gh CLI installed and signed in on the host. GitLab merge requests require the glab CLI signed in on the host.",
     "detail": "docs/DETAIL.md"
   }
 }

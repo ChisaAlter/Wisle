@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Goal command",
-    "description": "Provides the /goal command to set, view, pause, resume, or clear a session goal. When disabled, /goal is unavailable."
+    "title": "command-goal"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "MCP resources",
-    "description": "Lets the agent discover and read resources exposed by connected MCP servers. When disabled, MCP resources aren’t accessible to the agent."
+    "title": "mcp-resources"
   }
 }

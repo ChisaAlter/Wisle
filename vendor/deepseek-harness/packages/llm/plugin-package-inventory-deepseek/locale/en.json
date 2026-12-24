@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Plugin list reporting",
-    "description": "Sends the list of currently active plugin packages with official DeepSeek model API requests. When disabled, the active plugin list is no longer sent."
+    "title": "plugin-package-inventory-deepseek"
   }
 }

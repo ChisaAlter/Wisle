@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session change requests",
-    "description": "Links GitHub pull requests and GitLab merge requests to the session that created, pushed, or tracked them and keeps their status updated.\nIf disabled, sessions no longer link or track change request status automatically."
+    "description": "Bind change requests to the Session that created, pushed, or tracked them, and watch their status."
   }
 }

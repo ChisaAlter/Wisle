@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent run settings",
-    "description": "Sets how many non-conflicting tool calls (such as reading multiple files) the agent can run at once in one step. Higher values speed up batch reads; lower values reduce load. Leave blank for default."
+    "title": "ui-settings-agent-loop"
   }
 }

@@ -20,7 +20,7 @@ export type WebSearchSettingsLocaleKey =
 /** English copy. */
 export const en: Record<WebSearchSettingsLocaleKey, string> = {
   title: 'Web search and fetch',
-  description: 'Choose which providers the agent uses for web search and fetching web pages, and configure DeepSeek billing, results per search, or server-side search options. Shown only when web tools are available.',
+  description: 'Search and fetch providers',
   searchSection: 'Search provider',
   fetchSection: 'Fetch provider',
   providerDeepSeek: 'DeepSeek Search API',
@@ -68,7 +68,7 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
 /** Simplified Chinese copy. */
 export const zh: Record<WebSearchSettingsLocaleKey, string> = {
   title: '网页搜索与获取',
-  description: '选择智能体执行网页搜索和抓取网页内容时使用的提供商，并配置 DeepSeek 搜索与获取的计费方式、单次结果数或服务端搜索参数。仅在当前环境启用网页工具时显示。',
+  description: '搜索与网页获取服务商',
   searchSection: '搜索提供商',
   fetchSection: '网页获取提供商',
   providerDeepSeek: 'DeepSeek Search API',

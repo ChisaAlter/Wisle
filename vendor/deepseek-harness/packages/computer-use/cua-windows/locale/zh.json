@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Windows 电脑操作",
-    "description": "在 Windows 上支持自动电脑操作读取与控制本地应用窗口。停用后，Windows 无法使用自动电脑操作。"
+    "title": "Windows 自动电脑操作后端",
+    "description": "为自动电脑操作服务提供 Windows 原生应用与窗口对象。"
   }
 }

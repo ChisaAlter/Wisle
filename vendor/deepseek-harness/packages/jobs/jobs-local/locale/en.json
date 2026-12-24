@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Local background tasks",
-    "description": "Manages background commands and tasks running on this computer, tracking their status and output. When disabled, local background tasks cannot run or be tracked."
+    "title": "jobs-local"
   }
 }

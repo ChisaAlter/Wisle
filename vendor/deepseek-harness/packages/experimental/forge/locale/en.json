@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Change requests",
-    "description": "Core module for Change requests that manages connected code hosts such as GitHub and GitLab and keeps PR/MR status, diffs, and review discussions updated.\nIf disabled, Change requests features are unavailable across all platforms."
+    "description": "Register code host providers and poll change request status through one provider-neutral service."
   }
 }

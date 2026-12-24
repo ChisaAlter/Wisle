@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Harness dev context",
-    "description": "Provides the Wisle runtime source folder and local web URL to the model during development without modifying the system prompt. When disabled, local source locations aren’t shared automatically."
+    "title": "Harness development context",
+    "description": "Give the model the Harness source directory and Web URL without changing its system prompt."
   }
 }

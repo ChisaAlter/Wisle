@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SenseVoice 识别",
-    "description": "在本机离线运行 SenseVoice 模型将录音转写为文字，无需上传音频到云端。停用后无法使用本地 SenseVoice 识别。"
+    "title": "SenseVoice 本地识别",
+    "description": "使用本机 SenseVoice 将录音转写为文字。"
   }
 }

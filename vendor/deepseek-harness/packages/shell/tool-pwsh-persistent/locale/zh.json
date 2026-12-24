@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "持久 PowerShell",
-    "description": "让智能体在保留当前目录和环境变量的持久 PowerShell 会话中连续执行命令。停用后无法使用持久 PowerShell 会话。"
+    "title": "持久 PowerShell 工具",
+    "description": "让 AI 在保留状态的 PowerShell 会话中连续执行命令。"
   }
 }

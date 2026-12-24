@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Service gateway",
-    "description": "Relays actions between the interface and background services. When disabled, the interface cannot communicate with the backend and most features stop working."
+    "title": "api-gateway"
   }
 }

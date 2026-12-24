@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session content display",
-    "description": "Displays session messages, reasoning, tool call details, and token usage statistics, along with display preferences. Turning this off prevents viewing session messages."
+    "title": "ui-chat"
   }
 }

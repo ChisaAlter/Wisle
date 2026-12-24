@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP client",
-    "description": "Connects to configured MCP servers so the agent can use their tools. When disabled, MCP servers and tools cannot be used."
+    "description": "Connect to MCP servers and make their tools available in Harness."
   }
 }

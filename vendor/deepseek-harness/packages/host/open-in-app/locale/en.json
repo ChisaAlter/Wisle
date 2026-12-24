@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Open in external apps",
-    "description": "Detects installed editors and file managers so you can open files or workspace folders in external apps. When disabled, “Open in” actions are unavailable."
+    "title": "open-in-app"
   }
 }

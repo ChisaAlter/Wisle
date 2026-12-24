@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 扩展",
-    "description": "允许会话日志上传等内置插件在 DeepSeek 官方模型请求中附加所需的扩展信息。停用后，依赖该扩展的 DeepSeek 官方特性将不可用。"
+    "title": "DeepSeek API 扩展",
+    "description": "允许其他插件向 DeepSeek 模型请求添加扩展字段。"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Window frame forwarding",
-    "description": "Displays live frames rendered by plugin processes inside the desktop window (such as live app previews). When disabled, live window previews cannot display."
+    "title": "Frame forwarding",
+    "description": "Shows frames that native processes of Host plugins render in the Desktop window without copying pixels."
   }
 }

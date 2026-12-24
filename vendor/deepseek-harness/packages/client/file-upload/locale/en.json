@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "File upload",
-    "description": "Lets you upload files and images to the current session (with progress and cancellation) for messages and tools. Turning this off disables file uploads."
+    "title": "file-upload"
   }
 }

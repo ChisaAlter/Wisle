@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Sandbox permission policy",
-    "description": "Determines allowed file and command scope and approval requirements from the session’s permission mode and workspace. When disabled, workspace access policies aren’t enforced."
+    "title": "sandbox-policy"
   }
 }

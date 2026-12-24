@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Computer use registry",
-    "description": "Manages the system provider backing computer use on this OS. When disabled, computer use cannot connect to the system backend."
+    "title": "Computer provider registry",
+    "description": "Register Computer Use providers by name, with one provider per name."
   }
 }

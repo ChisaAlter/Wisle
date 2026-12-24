@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent management",
-    "description": "Creates and manages agent instances, their runtime state, and context. When disabled, sessions cannot start or run agents."
+    "title": "agent"
   }
 }

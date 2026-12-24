@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "会话反馈命令",
-    "description": "提供 /feedback 命令，用于在会话中快速提交对本次会话的评价和建议。停用后无法使用 /feedback 命令。"
+    "description": "通过 /feedback 等入口记录用户对会话的评价。"
   }
 }

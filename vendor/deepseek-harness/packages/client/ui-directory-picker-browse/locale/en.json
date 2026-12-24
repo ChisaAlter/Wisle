@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "In-app folder picker",
-    "description": "Browse folders, create new ones, and switch between local and remote locations in-app to choose a workspace. Turning this off disables the in-app folder picker dialog."
+    "title": "ui-directory-picker-browse"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Credential masking",
-    "description": "Automatically hides recognized API keys, access tokens, and passwords in sent messages to prevent accidental exposure; click Show secret to inspect temporarily. Turning it off shows secrets in plain text."
+    "title": "ui-secret-mask",
+    "description": "Masks recognized keys, tokens, and passwords in sent messages."
   }
 }

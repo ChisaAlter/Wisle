@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek speech recognition",
-    "description": "Transcribes voice recordings to text using DeepSeek’s cloud service (requires a DeepSeek account or API key). When disabled, DeepSeek cloud speech recognition is unavailable."
+    "title": "DeepSeek cloud recognition",
+    "description": "Transcribe recordings with the DeepSeek cloud service through a DeepSeek account sign-in or a DeepSeek API key."
   }
 }

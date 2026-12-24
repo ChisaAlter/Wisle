@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CLI app accounts",
-    "description": "Displays account status for CLI app plugins on the Plugins page, runs sign-in/sign-out actions, and tells the agent where installed CLI tools live. When disabled, these accounts cannot be managed in Plugins."
+    "description": "Gives the model each CLI app plugin's CLI path, runs the plugin's account operations, and shows its account on the Plugins page."
   }
 }

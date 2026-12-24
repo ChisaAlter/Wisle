@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Dynamic plugin host runner",
-    "description": "Provides runtime API inspection for plugin development and runs temporary dynamic plugin server logic in isolation. Temporary definitions clear on restart; turning this off disables them and API lookup."
+    "title": "cordis-host-runner"
   }
 }

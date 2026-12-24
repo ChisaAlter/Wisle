@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Automatic session titles",
-    "description": "Automatically generates a short session title using a model after your first message. When disabled, new sessions aren’t titled automatically."
+    "title": "session-title-first-prompt-llm"
   }
 }

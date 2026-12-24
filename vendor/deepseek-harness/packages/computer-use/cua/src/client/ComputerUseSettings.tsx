@@ -1,6 +1,6 @@
 /** Built-in Computer Use settings and profile switch. */
 import { useCallback, useState } from 'react'
-import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { PermissionPanel, PermissionSetup, type PermissionPanelProps } from './PermissionPanel.tsx'
 import preview from './assets/preview.svg'
@@ -10,7 +10,7 @@ import css from './PermissionPanel.module.css'
 /** @param props Profile preferences, language, and native permission controls. @returns The card description or settings page. */
 export function ComputerUseSettings(props: PermissionPanelProps & PluginConfigViewProps & { chinese: () => boolean }) {
   const enabled = props.useCuaInputPreference(state => state.value?.enabled === true)
-  if (props.view === 'summary') return <InfoTip subject={props.t('computerUseDescription')} content={props.t('computerUseDescriptionInfo')} />
+  if (props.view === 'summary') return props.t('computerUseDescription')
   return <>
     <div data-detail-document><img className={css.preview} alt={props.t('computerUseDescription')} src={props.chinese() ? previewZh : preview} /></div>
     {enabled && <PermissionPanel {...props} />}

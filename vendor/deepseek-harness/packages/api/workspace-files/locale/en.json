@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Workspace files",
-    "description": "Lets you browse workspace folders, view file contents, and track file updates in the UI. When disabled, workspace files cannot be viewed in the sidebar."
+    "title": "api-workspace-files"
   }
 }

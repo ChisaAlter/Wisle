@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "工作树 Git 权限",
-    "description": "在可写工作区权限模式下，允许位于关联 Git 工作树中的会话写入仓库 Git 数据目录，以便正常执行 git add 与 git commit。停用后关联工作树在可写工作区模式下无法暂存和提交。"
+    "title": "链接工作树的 Git 沙箱策略",
+    "description": "为在链接 Git 工作树中工作的会话授予仓库 Git 目录的写权限，使其能在 workspace-write 下暂存和提交。"
   }
 }

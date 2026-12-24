@@ -62,6 +62,7 @@ export function SettingsPageHeader({ title, info, infoLabel, description, badges
 export interface SettingsGroupProps {
   title?: ReactNode | undefined
   info?: ReactNode | undefined
+  infoSubject?: string | undefined
   infoLabel?: string | undefined
   action?: ReactNode | undefined
   description?: ReactNode | undefined
@@ -75,7 +76,7 @@ export interface SettingsGroupProps {
  * @param props - optional heading/info/action/description and grouped row children.
  * @returns grouped settings section.
  */
-export function SettingsGroup({ title, info, infoLabel, action, description, 'aria-labelledby': ariaLabelledBy, children, className }: SettingsGroupProps): ReactElement {
+export function SettingsGroup({ title, info, infoSubject, infoLabel, action, description, 'aria-labelledby': ariaLabelledBy, children, className }: SettingsGroupProps): ReactElement {
   return (
     <section className={clsx(css.group, className)} aria-labelledby={ariaLabelledBy}>
       {(title != null || action != null) && (
@@ -83,7 +84,7 @@ export function SettingsGroup({ title, info, infoLabel, action, description, 'ar
           {title != null ? (
             <div className={css.groupTitle}>
               <span>{title}</span>
-              {info != null && <InfoTip content={info} subject={typeof title === 'string' ? title : undefined} ariaLabel={infoLabel} />}
+              {info != null && <InfoTip content={info} subject={infoSubject ?? (typeof title === 'string' ? title : undefined)} ariaLabel={infoLabel} />}
             </div>
           ) : <span />}
           {action != null && <div className={css.groupAction}>{action}</div>}

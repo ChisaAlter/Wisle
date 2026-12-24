@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session state summary",
-    "description": "Extracts titles, latest activity, and run status from session logs for the sidebar session list. When disabled, session titles and status summaries won’t appear."
+    "title": "session-projection"
   }
 }

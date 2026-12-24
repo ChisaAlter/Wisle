@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "System folder picker",
-    "description": "Opens your operating system’s native folder picker when choosing a workspace. When disabled, only the in-app folder browser can be used."
+    "title": "directory-picker-native"
   }
 }

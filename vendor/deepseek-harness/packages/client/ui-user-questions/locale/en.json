@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "User questions",
-    "description": "Displays interactive question cards and plan-review panels from the agent above the chat composer, supporting single/multi-select, custom answers, skipping, and approving or revising plans.\nIf disabled, interactive question and plan-review panels are no longer shown."
+    "title": "ui-user-questions"
   }
 }

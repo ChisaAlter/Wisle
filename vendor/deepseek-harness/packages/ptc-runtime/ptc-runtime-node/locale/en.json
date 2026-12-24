@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Node PTC runtime",
-    "description": "Runs tool-calling code generated in PTC mode inside a sandboxed local Node process. When disabled, PTC mode cannot execute code."
+    "title": "ptc-runtime-node"
   }
 }

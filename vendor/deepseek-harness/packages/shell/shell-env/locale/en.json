@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Command environment variables",
-    "description": "Provides consistent runtime environment variables to commands run by the agent. When disabled, commands may lack required environment variables."
+    "title": "shell-env"
   }
 }

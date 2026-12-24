@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "DeepSeek account models",
-    "description": "Lets you call official DeepSeek models using your signed-in DeepSeek account without an API key. When disabled, account-based DeepSeek models are unavailable."
+    "title": "llm-deepseek-account"
   }
 }

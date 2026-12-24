@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent persona",
-    "description": "Provides the default role and behavior guidelines for the active agent preset. When disabled, this persona guidance isn’t loaded."
+    "title": "persona"
   }
 }

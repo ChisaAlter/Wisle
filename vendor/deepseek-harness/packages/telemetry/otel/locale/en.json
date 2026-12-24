@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Telemetry reporting",
-    "description": "Provides the background reporting channel for usage stats and authorized feedback session logs. When disabled, telemetry and feedback log uploads stop."
+    "title": "otel"
   }
 }

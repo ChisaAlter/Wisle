@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent preset management",
-    "description": "Manages built-in and custom agent presets (such as Standard, PTC, and Creator mode) and saves preset edits. When disabled, presets cannot be switched or managed."
+    "title": "agent-preset-registry"
   }
 }

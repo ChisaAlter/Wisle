@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Product usage reporting",
-    "description": "Sends configured product usage statistics to help improve the app. When disabled, usage statistics are no longer reported."
+    "title": "product-telemetry-otel"
   }
 }

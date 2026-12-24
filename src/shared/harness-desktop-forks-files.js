@@ -1,7 +1,5 @@
 'use strict';
 
-const { HOST_LOCALE_FILES } = require('./harness-desktop-forks-host-locales');
-
 const FORK_FILES = [
   '.oxlintrc.json',
   'apps/cli/config/agent-presets/code/preset.yml',
@@ -423,7 +421,9 @@ const FORK_FILES = [
   'packages/core/tools/src/schema.ts',
   'packages/credentials/authorization/src/index.ts',
   'packages/credentials/credentials/src/index.ts',
+  'packages/experimental/auto-review/locale/zh.json',
   'packages/experimental/auto-review/src/locales.ts',
+  'packages/experimental/badge-skill-bundle/locale/es.json',
   'packages/experimental/client-ui-agent-team/package.json',
   'packages/experimental/client-ui-agent-team/src/client/TeamAction.module.css',
   'packages/experimental/client-ui-agent-team/src/client/TeamAction.tsx',
@@ -489,8 +489,10 @@ const FORK_FILES = [
   'packages/experimental/forge-gitlab/src/writes.ts',
   'packages/experimental/forge/src/index.ts',
   'packages/experimental/hook-protocol/src/runner.ts',
+  'packages/experimental/hooks-claude-code/locale/ru.json',
   'packages/experimental/hooks-claude-code/src/index.ts',
   'packages/experimental/hooks-claude-code/src/project-hooks.ts',
+  'packages/experimental/hooks-codex/locale/ru.json',
   'packages/experimental/hooks-codex/src/index.ts',
   'packages/experimental/hooks-codex/src/project-hooks.ts',
   'packages/experimental/inspector/src/client/bottom/page.module.css',
@@ -718,7 +720,6 @@ const FORK_FILES = [
   'tsconfig.client.json',
   'tsconfig.host.json',
   'vitest.config.ts',
-  ...HOST_LOCALE_FILES,
 ];
 
 module.exports = { FORK_FILES };

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "DeepSeek API models",
-    "description": "Connects to official DeepSeek models using a DeepSeek API key. When disabled, API-key-based DeepSeek models are unavailable."
+    "title": "llm-deepseek-api-key"
   }
 }

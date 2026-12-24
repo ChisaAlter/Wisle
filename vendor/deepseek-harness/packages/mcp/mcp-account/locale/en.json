@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP account connection",
-    "description": "Provides account sign-in, connection status, and sign-out on the Plugins page for MCP connector plugins. When disabled, connector accounts cannot be managed in the UI."
+    "description": "Account connection, status, and sign-out on the Plugins page for connector plugins."
   }
 }

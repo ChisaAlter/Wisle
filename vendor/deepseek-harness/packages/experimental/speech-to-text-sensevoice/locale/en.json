@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Local SenseVoice",
-    "description": "Transcribes recordings into text locally on this computer using SenseVoice without uploading audio. When disabled, local SenseVoice recognition is unavailable."
+    "title": "Local SenseVoice recognition",
+    "description": "Transcribe recordings into text locally with SenseVoice."
   }
 }

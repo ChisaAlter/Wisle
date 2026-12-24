@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "会话日志上传",
-    "description": "开启后，使用 DeepSeek 官方模型 API 时随请求上传会话日志，用于改进产品与模型；可在「设置 → 通用」中随时开关。停用后不再上传会话日志。"
+    "title": "DeepSeek 会话日志上传",
+    "description": "启用后，随官方模型 API 请求向 DeepSeek 上传会话日志。"
   }
 }

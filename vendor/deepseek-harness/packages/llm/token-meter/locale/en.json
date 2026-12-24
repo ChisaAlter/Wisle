@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Token metering",
-    "description": "Estimates context token usage for the context meter and automatic compaction. When disabled, context usage tracking and automatic compaction won’t work."
+    "title": "token-meter"
   }
 }

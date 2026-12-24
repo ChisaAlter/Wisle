@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Files panel",
-    "description": "Browse folders and files in the current session’s workspace from the right sidebar, search files by name with hidden-item and exclusion filters, and open files for preview.\nIf disabled, the Files panel and the file tree beside previews are no longer available."
+    "title": "ui-sidebar-files"
   }
 }

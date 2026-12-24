@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Model settings",
-    "description": "Manage model providers, API keys, and OAuth connections, choose default chat and vision models, and guide first-time setup. Disabling this hides Model settings."
+    "title": "ui-settings-models"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Model service",
-    "description": "Provides unified model requests and model catalog access across providers. When disabled, agents cannot call any models."
+    "title": "llm"
   }
 }

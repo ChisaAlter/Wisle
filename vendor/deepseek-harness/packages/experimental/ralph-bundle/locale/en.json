@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Ralph loops",
-    "description": "Runs fresh agents round after round toward a goal you specify until it is met, a blocker is reported, or the round limit is reached. When disabled, Ralph loops are unavailable.",
+    "description": "Ask for a Ralph loop with a goal, and the agent starts a fresh agent on it round after round until the goal is met, a blocker is reported, or the round limit is reached.",
     "detail": "docs/DETAIL.md"
   }
 }

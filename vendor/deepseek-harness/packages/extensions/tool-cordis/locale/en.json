@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Plugin API lookup",
-    "description": "Lets the agent read available server and client APIs before writing plugins (read-only; changes no settings). Turning this off disables runtime API lookup during plugin development."
+    "title": "tool-cordis"
   }
 }

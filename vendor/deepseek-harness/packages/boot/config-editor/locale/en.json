@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Plugin configuration editor",
-    "description": "Saves plugin configuration changes and applies them to the running environment. When disabled, plugin settings cannot be edited or saved in the UI."
+    "title": "config-editor"
   }
 }

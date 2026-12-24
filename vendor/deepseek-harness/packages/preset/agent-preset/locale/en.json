@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Agent preset definition",
-    "description": "Defines an agent preset and its bundle of plugins and tools for new sessions. When disabled, the preset is unavailable."
+    "title": "agent-preset"
   }
 }

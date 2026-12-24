@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Interface language",
-    "description": "Switch the app display language (such as Chinese, English, or Japanese) so the interface and plugins show text in your chosen language. Disabling this removes language switching."
+    "title": "locale"
   }
 }

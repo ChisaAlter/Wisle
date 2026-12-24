@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "界面核心框架",
-    "description": "提供界面渲染和长列表流畅滚动所需的基础能力。停用后，应用界面将无法正常显示。"
+    "title": "React 运行时",
+    "description": "为浏览器插件提供 React、React DOM 和列表虚拟化。"
   }
 }

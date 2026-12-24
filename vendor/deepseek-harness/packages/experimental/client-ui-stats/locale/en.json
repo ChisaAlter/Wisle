@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Statistics view",
-    "description": "Adds a Statistics tab in the session view bar showing per-turn and per-step context size, timing, cache hits, and tool cost. Disabling hides the tab."
+    "description": "Show per-turn and per-step context, timing, cache, and tool cost beside Chat."
   }
 }

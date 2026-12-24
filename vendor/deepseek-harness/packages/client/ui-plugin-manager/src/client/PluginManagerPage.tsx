@@ -1854,6 +1854,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 <div className={css.pageHeading}>
                   <h1 className={css.pageTitle} data-plugin-header-part="title">{t('title')}</h1>
                   <div className={css.pageIntro} data-plugin-header-part="intro">
+                    <span>{t('intro')}</span>
                     <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
                       <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('infoLabel')}>
                         <IconInfoOutlineRegular size={11} aria-hidden="true" />

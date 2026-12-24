@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Workspace management",
-    "description": "Lets you add, switch, and manage workspaces in the UI and restore workspace state after reconnecting. When disabled, workspace management is unavailable."
+    "title": "api-workspace-controller"
   }
 }

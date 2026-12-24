@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Message feedback",
-    "description": "Lets you upvote, downvote, and leave comments on assistant replies. When disabled, message feedback cannot be submitted."
+    "title": "message-feedback"
   }
 }

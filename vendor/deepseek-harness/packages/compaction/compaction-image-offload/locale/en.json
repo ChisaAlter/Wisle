@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Offload old images",
-    "description": "Replaces older images with file references when a session exceeds the model’s image limit so requests can continue; original image files remain saved locally. When disabled, requests with too many images may fail."
+    "title": "compaction-image-offload"
   }
 }

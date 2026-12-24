@@ -12,7 +12,7 @@ export type ShellSettingsLocaleKey =
 /** English copy. */
 export const en: Record<ShellSettingsLocaleKey, string> = {
   title: 'Shell',
-  description: 'Configure the per-command timeout and per-stream output cap for agent shell commands (Bash on macOS/Linux, PowerShell on Windows). Shown only when a local shell executor is available.',
+  description: 'Command timeout and output limits',
   timeoutMs: 'Command timeout (ms)',
   timeoutMsHint: 'Maximum runtime in milliseconds for a single foreground command run by the agent. Commands exceeding this limit are stopped automatically. Clear and save to restore the default.',
   maxOutputBytes: 'Output cap (bytes)',
@@ -32,7 +32,7 @@ export const en: Record<ShellSettingsLocaleKey, string> = {
 /** Simplified Chinese copy. */
 export const zh: Record<ShellSettingsLocaleKey, string> = {
   title: '终端',
-  description: '配置智能体运行本地终端命令（macOS / Linux 为 Bash，Windows 为 PowerShell）时的单条命令超时时间与单次输出大小上限。仅在当前环境具备本地终端执行器时显示。',
+  description: '命令超时与输出上限',
   timeoutMs: '命令超时（毫秒）',
   timeoutMsHint: '智能体执行单条前台命令的最长允许运行时间（单位：毫秒）。超过该时长后命令会被自动停止。留空并保存可恢复默认值。',
   maxOutputBytes: '输出上限（字节）',

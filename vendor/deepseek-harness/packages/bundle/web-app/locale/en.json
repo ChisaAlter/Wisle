@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Web interface service",
-    "description": "Serves the web interface assets and connects them to the backend profile. When disabled, the web and desktop UI cannot open."
+    "title": "web-app"
   }
 }

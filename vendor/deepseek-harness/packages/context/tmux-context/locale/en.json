@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "tmux context",
-    "description": "Provides the current tmux pane and window location to the model when working inside tmux. When disabled, tmux window layout isn’t shared automatically."
+    "description": "Save tmux pane and window locations for each step when needed."
   }
 }

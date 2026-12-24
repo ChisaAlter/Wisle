@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Dynamic plugin UI runner",
-    "description": "Loads and runs the UI part of temporary dynamic plugins in this page after your approval or manual start. Temporary plugins don’t persist across reloads; turning this off stops their UI from loading."
+    "title": "cordis-client-runner"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Scheduled tasks",
-    "description": "Adds the Scheduled tasks page in the sidebar to create, edit, pause, run tasks, and inspect run records, plus task cards and reminder badges in sessions. Turning it off hides task management in the UI."
+    "title": "Task interface",
+    "description": "The Automation tasks page in the sidebar, plus task cards and reminder marks in sessions."
   }
 }

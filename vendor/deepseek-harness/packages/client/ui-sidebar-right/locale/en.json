@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Right panel",
-    "description": "Provides a tabbed panel on the right side of sessions with expand, collapse, fullscreen, and 2-pane split layouts for files, document previews, terminals, and other views, plus drag-to-dock and floating panes.\nIf disabled, the right sidebar and its tool tabs are no longer shown."
+    "title": "ui-sidebar-right"
   }
 }

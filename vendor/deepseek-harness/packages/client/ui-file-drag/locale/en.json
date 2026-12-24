@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "File dragging",
-    "description": "Lets you drag images and files from sessions or sidebars back into the input box or out to other desktop apps, with failure notices. Turning this off disables file dragging."
+    "description": "Drag original files into the composer or other applications, with localized failure feedback."
   }
 }

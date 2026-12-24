@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Approval interface",
-    "description": "Shows an approval card in the input area when a running task requests permission, sending your choice back to the task. Turning this off prevents reviewing or approving requests in the UI."
+    "title": "ui-approval"
   }
 }

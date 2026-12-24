@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Ralph iteration tool",
-    "description": "Provides the Ralph iteration tool, which runs sequential rounds of fresh subagents in the shared workspace toward a fixed goal, passing only the previous round’s structured report without parent conversation history until complete, blocked, or the round limit is reached.\nIf disabled, the agent can’t use the Ralph iteration tool."
+    "title": "tool-ralph"
   }
 }

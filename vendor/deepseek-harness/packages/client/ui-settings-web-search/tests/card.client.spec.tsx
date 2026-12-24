@@ -223,8 +223,7 @@ describe('WebSearchCard', () => {
 
   it('renders its one-liner alone in the summary view', () => {
     renderPage(shipped(), 'summary')
-    fireEvent.click(screen.getByRole('button', { name: `About ${en.title}` }))
-    expect(screen.getByText(en.description.split('\n')[0]!)).toBeTruthy()
+    expect(screen.getByText(en.description)).toBeTruthy()
     expect(screen.queryByLabelText(en.count)).toBeNull()
   })
 

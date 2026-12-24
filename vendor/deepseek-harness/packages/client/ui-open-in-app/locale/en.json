@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Open in external apps",
-    "description": "Adds external-open actions to the session header, context menus, and shortcuts so you can open workspace folders, preview files, or links in local apps, Finder/File Explorer, Terminal, or your browser, and copy paths or links. Disabling hides these actions."
+    "title": "ui-open-in-app"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office 技能",
-    "description": "内置 Word、Excel 和 PowerPoint 处理工作流与操作指引，帮助智能体高质量创建、转换和检查文档。停用后不再提供内置 Office 技能。"
+    "description": "提供 Word、PowerPoint、Excel 的内置工作流和 LibreOffice Kit 操作。"
   }
 }

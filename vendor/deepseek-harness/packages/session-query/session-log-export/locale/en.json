@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session log export",
-    "description": "Lets you export a session (including sub-sessions and attachments) as a ZIP via the titlebar menu or /export, or copy it as Markdown. When disabled, session export and Markdown copy are unavailable."
+    "title": "session-log-export"
   }
 }

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "Module"
+    "title": "Module",
+    "description": "Verwalten Sie Browser-Plug-in-Module und ihre Ladeabhängigkeiten."
   }
 }

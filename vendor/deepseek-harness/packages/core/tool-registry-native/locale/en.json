@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Native tool execution",
-    "description": "Executes tool calls directly in Standard mode. When disabled, agents in Standard mode cannot run tools."
+    "description": "Executes model tool calls directly."
   }
 }

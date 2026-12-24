@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Headless profile",
-    "description": "Command-line profile for running a single task directly without a web interface or background server."
+    "description": "Run a single task directly with the core Agent/Session runner over dsh-base, without a Host, HTTP, or browser layer."
   }
 }

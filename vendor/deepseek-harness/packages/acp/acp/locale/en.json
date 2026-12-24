@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ACP server",
-    "description": "Runs agents programmatically over the ACP protocol for automation scripts or external clients. When disabled, external tools cannot connect via ACP."
+    "description": "Run agents through JSON-RPC over standard input and output for automation."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "公开网页获取",
-    "description": "由本机直接读取无需登录的公开 HTTP / HTTPS 网页内容，免费且可访问内网与本机地址（不支持需 JavaScript 渲染的页面和 PDF）。停用后无法使用本机直连抓取网页。"
+    "description": "读取无需登录的 HTTP 或 HTTPS 网页内容。"
   }
 }

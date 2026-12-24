@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Manual compact command",
-    "description": "Provides the /compact command to manually summarize older session history and free up context space. When disabled, /compact is unavailable."
+    "title": "command-compact"
   }
 }

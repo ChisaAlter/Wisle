@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Local skills",
-    "description": "Discovers and loads local skill files from your personal and current project folders. When disabled, local custom skills aren’t loaded."
+    "title": "skill-filesystem"
   }
 }

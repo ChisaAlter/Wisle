@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Input suggestions",
-    "description": "Shows a suggestion menu when you type / or @ in the input box to insert commands, skills, subagents, or workspace files, with Tab to browse folders. Disabling stops the suggestion menu from appearing."
+    "title": "ui-input-trigger"
   }
 }

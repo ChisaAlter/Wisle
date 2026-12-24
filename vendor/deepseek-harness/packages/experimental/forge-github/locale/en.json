@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GitHub change requests",
-    "description": "Reads and acts on GitHub pull requests—including checks, diffs, and review threads—using the local GitHub CLI (gh).\nRequires gh installed and signed in on this computer. If disabled, GitHub repositories are no longer supported in Change requests."
+    "description": "Read GitHub change requests for the forge registry through the GitHub CLI on the host."
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Interface theme",
-    "description": "Provides Settings → Appearance for light/dark/system color modes, built-in and custom themes, wallpapers, translucency, visual effects, typography, and minimal performance mode. When disabled, appearance and theme settings are unavailable."
+    "title": "ui-theme"
   }
 }

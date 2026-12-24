@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session file storage",
-    "description": "Saves session records to local files so they can be viewed and resumed after restarting. When disabled, local session files cannot be read or saved."
+    "title": "session-persistence-jsonl"
   }
 }

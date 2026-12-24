@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Translation service",
-    "description": "Provides machine translation for features such as reasoning translation and reuses saved translations in the session to avoid re-translating.\nIf disabled, translation-dependent features stop working."
+    "description": "Translate text and reuse translations saved in the session."
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Workflow run view",
-    "description": "Displays workflow runs in sessions grouped by phase with member lists and live status counts; expand phases to inspect members and click running members to open their child sessions.\nIf disabled, workflow run panels are no longer shown in sessions."
+    "title": "ui-workflow-run"
   }
 }

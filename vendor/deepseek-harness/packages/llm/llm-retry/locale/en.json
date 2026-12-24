@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Model request retry",
-    "description": "Automatically retries failed model requests (such as rate limits, timeouts, or network errors) according to the provider’s retry policy. When disabled, failed requests won’t retry automatically."
+    "title": "llm-retry"
   }
 }

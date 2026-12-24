@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Client connection",
-    "description": "Keeps the interface connected to the background service with live updates and automatic reconnection. Turning this off prevents the app from loading or sending session data."
+    "title": "connection"
   }
 }

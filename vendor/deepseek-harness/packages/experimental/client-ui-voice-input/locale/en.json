@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Voice recording",
-    "description": "Adds a voice dictation button to the session input box that transcribes speech into editable draft text before you send.\nSupports automatic or manual choice between cloud recognition (requires a DeepSeek account or API key and incurs charges) and local offline recognition (downloads a local model on first use).\nIf disabled, the dictation button is hidden; downloaded local models remain on disk."
+    "description": "Record speech and insert editable text into the conversation draft."
   }
 }

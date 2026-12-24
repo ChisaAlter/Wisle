@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Feedback log upload",
-    "description": "Sends related session logs when you submit feedback with log upload authorized, helping diagnose issues. When disabled, feedback won’t upload session logs."
+    "title": "session-telemetry-otel"
   }
 }

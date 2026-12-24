@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Structured data storage",
-    "description": "Provides validated local data persistence and change sync for plugins. When disabled, plugins relying on structured storage cannot save state."
+    "title": "storage-domain"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Timer",
-    "description": "Provides delay and interval timing for scheduled tasks, retries, and periodic checks. When disabled, timer-based features won’t trigger."
+    "title": "timer"
   }
 }

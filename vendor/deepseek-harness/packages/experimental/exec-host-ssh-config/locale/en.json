@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SSH config hosts",
-    "description": "SSH config hosts"
+    "title": "SSH configuration execution hosts",
+    "description": "Contribute execution hosts from OpenSSH Host aliases."
   }
 }

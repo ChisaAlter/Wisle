@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Data storage",
-    "description": "Provides unified data reading and local persistence for plugins. When disabled, plugin data cannot be stored or loaded."
+    "title": "storage"
   }
 }

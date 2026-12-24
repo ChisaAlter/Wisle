@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Settings service",
-    "description": "Manages reading, writing, and syncing preferences for the app and its plugins. When disabled, settings cannot be loaded or saved."
+    "title": "settings"
   }
 }

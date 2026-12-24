@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek 语音识别",
-    "description": "登录 DeepSeek 账号或配置 DeepSeek API 密钥后，使用 DeepSeek 云端服务将录音转写为文字。停用后无法使用 DeepSeek 云端语音识别。"
+    "title": "DeepSeek 云端识别",
+    "description": "登录 DeepSeek 账号或配置 DeepSeek API Key 后，使用 DeepSeek 云端服务转写录音。"
   }
 }

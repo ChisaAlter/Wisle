@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Computer use",
-    "description": "Lets the agent read and control desktop app windows you approve, and manages app permissions and action logs. When disabled, the agent cannot operate desktop apps."
+    "title": "Computer use service",
+    "description": "Manage application access, permissions, and logged tool execution for computer use."
   }
 }

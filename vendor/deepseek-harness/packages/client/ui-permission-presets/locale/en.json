@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Permission modes",
-    "description": "Control what the agent can do:\n• Set the default permission for new sessions in Settings (Read only, Workspace write, Full access)\n• Switch the current session’s mode from the composer, including experimental Auto review"
+    "title": "ui-permission-presets"
   }
 }

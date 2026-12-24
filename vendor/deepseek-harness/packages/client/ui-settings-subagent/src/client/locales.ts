@@ -6,7 +6,7 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/c
 export type SubagentSettingsLocaleKey =
   | 'overridden' | 'reset' | 'readOnly' | 'unavailable'
   | 'save' | 'saving' | 'saveFailed' | 'dirty' | 'discard' | 'dismissFeedback' | 'discardDraft'
-  | 'subagentTitle' | 'subagentDescription' | 'subagentDescriptionInfo' | 'subagentLimitsTitle'
+  | 'subagentTitle' | 'subagentDescription' | 'subagentLimitsTitle'
   | 'subagentMaxDepth'
   | 'subagentDepthHelpLabel' | 'subagentDepthHelp'
   | 'subagentDepthZero' | 'subagentDepthOne' | 'subagentDepthOverride'
@@ -36,8 +36,7 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   dismissFeedback: 'Dismiss',
   discardDraft: 'Discard changes',
   subagentTitle: 'Subagent',
-  subagentDescription: 'Subagent',
-  subagentDescriptionInfo: 'Configure limits and model permissions when agents spawn subagents:\n• Max recursion depth and concurrent subagent limit\n• Default subagent model (inherit from parent or choose one)\n• Whether agents can pick models and effort from an authorized list',
+  subagentDescription: 'Recursion depth, parallelism, and models',
   subagentLimitsTitle: 'Limits',
   subagentMaxDepth: 'Max depth',
   subagentDepthHelpLabel: 'About maximum recursion depth',
@@ -84,8 +83,7 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   dismissFeedback: '关闭提示',
   discardDraft: '放弃修改',
   subagentTitle: '子智能体',
-  subagentDescription: '子智能体',
-  subagentDescriptionInfo: '配置智能体创建子智能体时的运行限制与模型权限：\n• 最大递归深度与同时运行的子智能体总数上限\n• 子智能体默认模型（可继承父智能体或单独指定）\n• 是否允许智能体从授权列表中自主选择模型与推理等级',
+  subagentDescription: '递归层级、并行上限与授权模型',
   subagentLimitsTitle: '运行限制',
   subagentMaxDepth: '最大递归深度',
   subagentDepthHelpLabel: '最大递归深度说明',

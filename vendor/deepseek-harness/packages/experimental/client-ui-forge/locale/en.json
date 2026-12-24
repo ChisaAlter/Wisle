@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Change request panel",
-    "description": "Shows linked pull or merge requests in the session activity panel and lets you start new sessions in an isolated Git worktree. Disabling hides the change request list and worktree launch option."
+    "description": "Shows a Session's change requests in the Session panel and lets a new Session start in a worktree."
   }
 }

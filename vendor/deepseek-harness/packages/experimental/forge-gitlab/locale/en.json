@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GitLab change requests",
-    "description": "Reads and updates GitLab merge requests—including checks, diffs, and review threads—using the local GitLab CLI (glab).\nRequires glab installed and signed in on this computer. If disabled, GitLab repositories are no longer supported in Change requests."
+    "description": "Read and write GitLab merge requests for the forge registry through the GitLab CLI on the host."
   }
 }

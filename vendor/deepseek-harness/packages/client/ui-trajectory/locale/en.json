@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Run history",
-    "description": "Adds the Run history view to sessions to browse messages, tool calls, nested subcalls, and an interactive timeline by turn and step, with an inspector for token usage, timing, raw inputs/outputs, and attachments.\nIf disabled, the Run history tab is no longer available in sessions."
+    "title": "ui-trajectory"
   }
 }

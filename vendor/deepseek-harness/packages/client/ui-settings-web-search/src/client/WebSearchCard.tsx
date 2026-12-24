@@ -60,7 +60,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
   const resetMessagesBaseUrl = useCallback(() => { resetField('messagesBaseURL') }, [resetField])
   const editMaxUses = useCallback((text: string) => { edit('maxUses', text) }, [edit])
   const resetMaxUses = useCallback(() => { resetField('maxUses') }, [resetField])
-  if (props.view === 'summary') return <InfoTip subject={t('title')} content={t('description')} />
+  if (props.view === 'summary') return t('description')
   const disabled = !state.writable || state.saving
   const menuDisabled = disabled || state.selectionBlocked
   const { search, fetch } = state
@@ -76,12 +76,9 @@ export function WebSearchCard(props: WebSearchCardProps) {
       <SettingsGroup
         className={styles.section}
         aria-labelledby="plugin-config-web-search-section"
-        title={(
-          <>
-            <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
-            <InfoTip subject={t('searchSection')} content={t('searchAutoHint')} />
-          </>
-        )}
+        title={<h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>}
+        info={t('searchAutoHint')}
+        infoSubject={t('searchSection')}
       >
         <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
           section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Session references",
-    "description": "Lets you reference other sessions in the current chat so the agent can read past context without modifying it. When disabled, cross-session references are unavailable."
+    "title": "session-reference"
   }
 }

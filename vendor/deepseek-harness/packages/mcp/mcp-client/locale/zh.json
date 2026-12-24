@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MCP 客户端",
-    "description": "连接已配置的 MCP 服务器，让智能体调用服务器提供的外部工具。停用后无法连接 MCP 服务器或使用其工具。"
+    "description": "连接 MCP 服务器，并将其工具注册到 Harness。"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Folder picker adapter",
-    "description": "Automatically picks the native OS folder dialog or the in-app folder browser based on your environment. When disabled, automatic picker selection is unavailable."
+    "title": "directory-picker-auto"
   }
 }

@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Workspace change history",
-    "description": "Tracks workspace files changed in each turn so you can review file-by-file diffs. When disabled, per-turn file change diffs aren’t available."
+    "title": "workspace-changes"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "PTC tool execution",
-    "description": "Lets the model call multiple tools together in a program in PTC mode. When disabled, PTC mode cannot execute tools."
+    "description": "Executes tools through run_code programs and generates SDK bindings."
   }
 }

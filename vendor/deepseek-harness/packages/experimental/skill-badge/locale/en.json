@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Official badge skill",
-    "description": "Provides the official powered-by-DSH badge skill for adding badges to project docs. When disabled, this skill is unavailable."
+    "title": "DSH",
+    "description": "Provide the official powered-by-DSH badge skill."
   }
 }

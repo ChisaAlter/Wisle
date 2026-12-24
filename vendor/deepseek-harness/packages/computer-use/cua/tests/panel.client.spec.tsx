@@ -703,7 +703,7 @@ it.each([[true, true], [false, true], [false, false], [null, true]] as const)('o
 it('shows the built-in description and the localized preview, and hides permissions when the switch is off', () => {
   const f = fixture()
   const view = render(<ComputerUseSettings {...f.props} view="summary" chinese={() => false} />)
-  expect(screen.getByRole('button', { name: `About ${en.computerUseDescription}` })).toBeTruthy()
+  expect(screen.getByText(en.computerUseDescription)).toBeTruthy()
   view.rerender(<ComputerUseSettings {...f.props} view="page" chinese={() => false} />)
   expect(document.querySelector('[data-cua-settings]')).toBeTruthy()
   const preview = screen.getByRole('img', { name: en.computerUseDescription })

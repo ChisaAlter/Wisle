@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ACP profile",
-    "description": "Provides the automation-only ACP communication and process management profile for driving agents externally."
+    "description": "Provide automation-only ACP communication and process lifecycle management over dsh-base."
   }
 }

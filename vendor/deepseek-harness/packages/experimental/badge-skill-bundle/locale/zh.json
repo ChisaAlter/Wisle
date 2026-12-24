@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH 徽章技能",
-    "description": "启用后，智能体可在编写文档、PR 说明等产出时按需添加「powered by dsh」徽章。停用后不再提供该技能。",
+    "description": "让 Agent 为文档、PR 等产出添加「powered by dsh」徽章。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

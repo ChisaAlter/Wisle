@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Message feedback",
-    "description": "Adds like and dislike buttons below assistant replies to submit categorized feedback with optional notes; submitting includes the current session log. Disabling hides these buttons and the feedback dialog."
+    "title": "ui-message-feedback"
   }
 }

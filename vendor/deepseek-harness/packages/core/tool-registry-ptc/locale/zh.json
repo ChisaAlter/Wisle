@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "PTC 工具执行",
-    "description": "在 PTC 模式下让模型通过编写程序组合调用多项工具。停用后，PTC 模式无法正常执行工具。"
+    "description": "通过 run_code 程序执行工具并生成 SDK 绑定。"
   }
 }

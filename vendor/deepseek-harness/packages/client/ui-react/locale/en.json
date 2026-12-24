@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Core UI framework",
-    "description": "Provides core interface rendering and smooth scrolling for long lists. Turning it off prevents the app interface from rendering."
+    "title": "React runtime",
+    "description": "Provides React, React DOM, and list virtualization to browser plugins."
   }
 }

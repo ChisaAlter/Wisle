@@ -1,6 +1,5 @@
 {
   "meta": {
-    "title": "Local attachment storage",
-    "description": "Stores images and attachments sent or generated in sessions locally for viewing and model access. When disabled, session attachments cannot be saved or loaded."
+    "title": "attachment-local"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office 只读预览",
-    "description": "在桌面端提供实验性的原生 Office 文档只读预览（默认关闭，仅支持桌面端）。停用后回退为普通预览方式。"
+    "description": "实验性原生 Office 只读预览。默认关闭，仅在 Desktop 中渲染。"
   }
 }
