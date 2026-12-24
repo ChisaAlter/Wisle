@@ -41,6 +41,7 @@ export function WallpaperSources({
     { mode: 'add' | 'edit'; id?: string; kind: WallpaperSourceKind; name: string; url: string; error?: string }
     | undefined
   >(undefined)
+  const [pendingDelete, setPendingDelete] = useState<WallpaperSource | null>(null)
   const [notice, setNotice] = useState<string>()
   useEffect(() => { setNotice(editor?.error) }, [editor?.error])
 
@@ -132,7 +133,7 @@ export function WallpaperSources({
             variant="ghost"
             size="sm"
             onClick={() => {
-              persist(wallpaperSources.filter(row => row.id !== source.id))
+              setPendingDelete(source)
             }}
           >
             {t('library.delete')}
@@ -212,6 +213,35 @@ export function WallpaperSources({
             ) : null}
           </div>
         ) : null}
+      </Modal>
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => { setPendingDelete(null) }}
+        title={t('wallpaper.deleteSourceTitle')}
+        tone="warning"
+        closeLabel={t('wallpaper.close')}
+        footer={(
+          <>
+            <Button type="button" variant="outline" onClick={() => { setPendingDelete(null) }}>
+              {t('editor.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                if (pendingDelete === null) return
+                persist(wallpaperSources.filter(row => row.id !== pendingDelete.id))
+                setPendingDelete(null)
+              }}
+            >
+              {t('library.delete')}
+            </Button>
+          </>
+        )}
+      >
+        <p className={css.hint}>
+          {t('wallpaper.deleteSourceBody').replace('{name}', pendingDelete?.name ?? '')}
+        </p>
       </Modal>
     </>
   )

@@ -398,7 +398,12 @@ export function createSessionRuntime(deps) {
   async function startSideChat(botId, options = {}) {
     const bot = requireBot(botId);
     if (db) assertBotLeaseActive(db, bot.id, options.leaseEpoch);
-    const isBackground = options.isBackground === true || options.owner === BOT_OWNER_AUTOMATION;
+    // Explicit `isBackground: false` marks a user-initiated foreground action (e.g. manual
+    // schedule run), which takes precedence over automation ownership; otherwise automation
+    // owners and background ticks are governed by the budget pause gate.
+    const isBackground = options.isBackground === false
+      ? false
+      : (options.isBackground === true || options.owner === BOT_OWNER_AUTOMATION);
     const gate = checkBudgetGate(bot.id, { isBackground });
     if (!gate.allowed) {
       return {

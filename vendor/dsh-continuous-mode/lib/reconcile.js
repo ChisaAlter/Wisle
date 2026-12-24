@@ -143,9 +143,10 @@ export async function createReworkGoalFor(service, agent, rec) {
   rec.reworkCreating = true;
   rec.stage = 'reworking';
   rec.reviewing = false;
-  rec.reworkDigest = objectiveDigest(draft.objective);
+  const objective = rootObjectiveOf(draft.objective);
+  rec.reworkDigest = objectiveDigest(objective);
   try {
-    const created = await createAdjustedGoal(service, agent, rec, draft.objective);
+    const created = await createAdjustedGoal(service, agent, rec, objective);
     if (!created) throw new Error('native Goal.create returned no rework goal');
     if (service.disposed || service.records.get(sessionId) !== rec) {
       await service.pauseGoalQuietly(agent, created.id);

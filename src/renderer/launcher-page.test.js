@@ -237,6 +237,9 @@ test('btn-import posts the checked ids and lands the terminal summary', async ()
   doc.getElementById('import-overwrite').checked = true;
   doc.getElementById('btn-import').click();
   await flush();
+  assert.equal(doc.getElementById('app-confirm').hidden, false);
+  doc.getElementById('app-confirm-ok').click();
+  await flush();
   assert.deepEqual(plain(payload.selectedRels), ['ws/alpha']);
   assert.deepEqual(plain(payload.selectedSkillIds), ['s1']);
   assert.equal(payload.overwrite, true);
@@ -244,6 +247,57 @@ test('btn-import posts the checked ids and lands the terminal summary', async ()
   assert.match(doc.getElementById('import-result').textContent, /会话 已复制 1/);
   assert.equal(doc.getElementById('btn-import').disabled, false);
   assert.equal(doc.getElementById('btn-import-cancel').hidden, true);
+});
+
+test('btn-import asks before overwriting, cancels cleanly, and skips confirmation when unchecked', async () => {
+  let payload = null;
+  const api = apiWith({
+    scanImport: async () => ({
+      sessions: [{ rel: 'ws/alpha' }],
+      skills: [],
+      plugins: [],
+      mcp: [],
+      settings: [],
+      presets: [],
+    }),
+    runImport: async (opts) => { payload = opts; return { ok: true, sessions: [{ rel: 'ws/alpha', status: 'copied' }] }; },
+  });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
+  fireDOMContentLoaded();
+  await flush();
+  doc.querySelector('[data-tab="import"]').click();
+  await flush();
+
+  doc.getElementById('import-overwrite').checked = true;
+  doc.getElementById('btn-import').click();
+  await flush();
+  assert.equal(payload, null, 'cancelled overwrite must not call runImport');
+  assert.equal(doc.getElementById('app-confirm').hidden, false);
+  assert.equal(doc.getElementById('app-confirm-title').textContent, '覆盖已有内容并导入？');
+  assert.equal(doc.getElementById('app-confirm-body').textContent, '已勾选「覆盖已有」，导入会覆盖同名会话、设置、技能、插件及关联凭据，且无法恢复。');
+  assert.equal(doc.getElementById('app-confirm-ok').textContent, '覆盖并导入');
+  assert.equal(doc.getElementById('app-confirm-cancel').textContent, '取消');
+  assert.equal(doc.getElementById('btn-import').disabled, false);
+  assert.equal(doc.getElementById('btn-import-cancel').hidden, true);
+  doc.getElementById('app-confirm-cancel').click();
+  await flush();
+  assert.equal(doc.getElementById('app-confirm').hidden, true);
+  assert.equal(payload, null);
+
+  doc.getElementById('btn-import').click();
+  await flush();
+  doc.getElementById('app-confirm-ok').click();
+  await flush();
+  assert.equal(payload.overwrite, true);
+  assert.equal(doc.getElementById('app-confirm').hidden, true);
+
+  payload = null;
+  doc.getElementById('import-overwrite').checked = false;
+  doc.getElementById('btn-import').click();
+  await flush();
+  assert.equal(doc.getElementById('app-confirm').hidden, true, 'unchecked overwrite imports without a prompt');
+  assert.equal(payload.overwrite, false);
+  assert.match(doc.getElementById('import-result').textContent, /会话 已复制 1/);
 });
 
 test('settings toggles post the whole options patch', async () => {

@@ -5,7 +5,8 @@ import {
   auditObjectiveFor,
   objectiveDigest,
   reviewOutcomeNotice,
-  reworkObjectiveFor,
+  reworkGuidanceFor,
+  rootObjectiveOf,
 } from './policies.js';
 import { errorText, reviewUserMessage } from './verdict.js';
 
@@ -23,7 +24,8 @@ export async function stopAfterReviewFor(service, agent, rec, reason, detail) {
     : typeof agent?.followup === 'function' ? agent.followup.bind(agent) : null;
   if (!deliver) return;
   try {
-    await deliver(reviewUserMessage(reviewOutcomeNotice(rec.lastReview, reason, detail)));
+    const notice = reviewOutcomeNotice(rec.lastReview, reason, detail);
+    await deliver(reviewUserMessage(notice.text, { summary: notice.summary }));
     const deliveredStop = service.lastStops.get(agent.id);
     if (deliveredStop) deliveredStop.reviewDelivered = true;
   } catch (error) {
@@ -61,7 +63,8 @@ export async function applyBlindVerdictFor(service, agent, rec, goal, verdict, r
   rec.reviewing = false;
   rec.reviewDirty = false;
   rec.stage = 'reworking';
-  const objective = reworkObjectiveFor(goal.objective, issues, verdict.summary, {
+  const objective = rootObjectiveOf(goal.objective);
+  rec.reworkGuidance = reworkGuidanceFor(objective, issues, verdict.summary, {
     improvements: verdict.improvements,
     innovations: verdict.innovations,
   });
@@ -99,6 +102,7 @@ export async function handleNativeWorkCompleteFor(service, agent, rec, goal) {
     await service.persistBestEffort('save round-budget stop');
     return;
   }
+  delete rec.reworkGuidance;
   delete rec.lastError;
   await service.persist().catch((error) => service.setRecordError(sessionId, error));
   if (!service.disposed && service.records.get(sessionId) === rec) service.launchBlindReview(agent, rec, goal);

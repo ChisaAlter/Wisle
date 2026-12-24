@@ -142,11 +142,11 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
 
 /**
  * Render Settings -> 高级网络与迁移 full-screen task pane.
- * @param {{ onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} handlers
+ * @param {{ onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} handlers
  */
-export function renderAdvancedNetworkPane({ onDisconnect, onRefresh, onSessionImported }) {
+export function renderAdvancedNetworkPane({ onDisconnect, onRefresh, onSessionImported, onConfirm }) {
   if (state.transport === 'cloud') {
-    renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported });
+    renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported, onConfirm });
     return;
   }
   if (state.transport === 'chisacode') {

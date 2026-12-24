@@ -354,11 +354,14 @@ export function createBudgetService(deps) {
   function checkExecutionAllowed(botId, options = {}) {
     const id = String(botId);
     const at = options.at ?? nowFn();
-    const isBackground = options.isBackground === true;
+    // Only explicitly-marked foreground user actions (`isBackground: false`) bypass
+    // pause-on-exceed/off-peak gates; background jobs and legacy callers omitting the
+    // flag stay governed by the budget circuit breaker.
+    const isBackground = options.isBackground !== false;
     const createNeedsYou = options.createNeedsYouOnExceed !== false;
     const summary = getBudgetSummary(id, { at });
 
-    if (summary.exceeded && summary.budget.pauseOnExceed) {
+    if (isBackground && summary.exceeded && summary.budget.pauseOnExceed) {
       let needsYouItem = null;
       if (typeof onBudgetExceeded === 'function') {
         needsYouItem = onBudgetExceeded({ botId: id, summary, at }) ?? null;

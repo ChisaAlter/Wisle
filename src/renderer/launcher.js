@@ -324,6 +324,7 @@ function bind() {
   const importResult = /** @type {HTMLParagraphElement} */ ($('import-result'));
   let importOpSeq = 0;
   let activeImportOpId = '';
+  let importConfirming = false;
   let restoreImportCancel = null;
   const clearImportCancelFeedback = () => {
     if (!restoreImportCancel) return;
@@ -331,6 +332,24 @@ function bind() {
     restoreImportCancel = null;
   };
   importRunBtn.addEventListener('click', async () => {
+    if (importConfirming || importRunBtn.disabled) return;
+    const overwrite = /** @type {HTMLInputElement} */ ($('import-overwrite')).checked;
+    if (overwrite === true) {
+      importConfirming = true;
+      let confirmed = false;
+      try {
+        confirmed = await appConfirm({
+          title: '覆盖已有内容并导入？',
+          body: '已勾选「覆盖已有」，导入会覆盖同名会话、设置、技能、插件及关联凭据，且无法恢复。',
+          confirmText: '覆盖并导入',
+          cancelText: '取消',
+          danger: true,
+        });
+      } finally {
+        importConfirming = false;
+      }
+      if (!confirmed) return;
+    }
     const opSeq = ++importOpSeq;
     const myOpId = `ui-import-${Date.now().toString(36)}-${opSeq}`;
     activeImportOpId = myOpId;

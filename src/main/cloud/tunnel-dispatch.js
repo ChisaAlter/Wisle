@@ -35,6 +35,8 @@ const {
   resolveAuthorizedTarget,
   resolveEffectiveDeviceId,
   resolveMethodParams,
+  writeAccountRemoteTrustAudit,
+  writeAllowedTrustAudit,
 } = require('./tunnel-dispatch-helpers');
 const { createPortForwardManager } = require('./tunnel-port-forwards');
 
@@ -666,9 +668,17 @@ function createTunnelDispatcher(options) {
       spaceId: normalizeOptionalSpaceId(request), partitionKey, startedAtMs: now(),
     });
     emitTasks();
+    /** @type {Record<string, any> | null} */
+    let lastGate = null;
+    /** @param {{ signal?: AbortSignal }} [authOpts] */
+    const trackedAuthorize = async (authOpts = {}) => {
+      const gate = await authorize(authOpts);
+      lastGate = gate;
+      return gate;
+    };
     try {
-      const result = await options.accountRemote.dispatch(request, authorize);
-      writeRedactedAudit({ event: 'account.remote', ...auditBase, action: params.action });
+      const result = await options.accountRemote.dispatch(request, trackedAuthorize);
+      writeAccountRemoteTrustAudit(writeRedactedAudit, lastGate, auditBase, params.action);
       return result;
     } catch (error) {
       const code = errorCodeOf(error);
@@ -725,7 +735,7 @@ function createTunnelDispatcher(options) {
     const gate = await authorize();
     const handler = handlers[method];
     if (!handler) throw createCloudError('RPC_METHOD_NOT_FOUND', `Unsupported tunnel RPC method: ${method}`);
-    writeRedactedAudit({ event: 'tunnel.rpc.allowed', ...auditBase, tier: gate.tier, decision: gate.decision, grantId: gate.grantId || null, params });
+    writeAllowedTrustAudit(writeRedactedAudit, gate, auditBase, params);
     activeRpcTasks.set(rpcId, {
       kind: 'cloud-rpc', id: rpcId, method,
       spaceId: normalizeOptionalSpaceId(request), partitionKey, startedAtMs: now(),

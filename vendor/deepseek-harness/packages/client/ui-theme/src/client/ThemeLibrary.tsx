@@ -6,7 +6,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCopyOutline16, IconEditOutline16,
-  IconRightUpOutline14, IconTrashOutline16, Toast, writeClipboard,
+  IconRightUpOutline14, IconTrashOutline16, Modal, Toast, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { getReservedThemeIds } from '../builtin-families.ts'
 import { deriveThemePreview } from '../derive.ts'
@@ -124,6 +124,7 @@ function ThemeLibraryImpl({
 }: ThemeLibraryProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<ThemeFamily | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<ThemeFamily | null>(null)
   const [importError, setImportError] = useState<{ id: number; text: string } | null>(null)
   const importErrorId = useRef(0)
 
@@ -283,7 +284,7 @@ function ThemeLibraryImpl({
                           aria-label={t('library.delete')}
                           title={t('library.delete')}
                           onClick={() => {
-                            setCustomThemes(customThemes.filter(item => item.id !== family.id))
+                            setPendingDelete(family)
                           }}
                         >
                           <IconTrashOutline16 size={14} />
@@ -308,6 +309,35 @@ function ThemeLibraryImpl({
           onCancel={closeDraft}
         />
       ) : null}
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => { setPendingDelete(null) }}
+        title={t('library.deleteTitle')}
+        tone="warning"
+        closeLabel={t('library.close')}
+        footer={(
+          <>
+            <Button type="button" variant="outline" onClick={() => { setPendingDelete(null) }}>
+              {t('editor.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                if (pendingDelete === null) return
+                setCustomThemes(customThemes.filter(item => item.id !== pendingDelete.id))
+                setPendingDelete(null)
+              }}
+            >
+              {t('library.delete')}
+            </Button>
+          </>
+        )}
+      >
+        <p className={css.hint}>
+          {t('library.deleteBody').replace('{name}', pendingDelete?.name ?? '')}
+        </p>
+      </Modal>
       {importError !== null ? (
         <Toast
           key={importError.id}

@@ -757,6 +757,7 @@ const PANE_RENDERERS = {
     onDisconnect: logoutDevice,
     onRefresh: renderSettings,
     onSessionImported: onCloudBundleImported,
+    onConfirm: (/** @type {any} */ opts) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts),
   }),
   '权限': renderModePane,
   '模型': renderModelPane,

@@ -94,12 +94,13 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
  *   busy: boolean,
  *   onConnect: (srv: CloudLinkedServer) => void,
  *   onTogglePolicy: (srv: CloudLinkedServer) => void,
- *   onRotate: (srv: CloudLinkedServer) => void,
- *   onDelete: (srv: CloudLinkedServer) => void,
+ *   onRotate: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onDelete: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} handlers
  * @returns {HTMLElement}
  */
-function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete }) {
+function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete, onConfirm }) {
   const row = document.createElement('div');
   row.className = 'cloud-linked-item';
   row.setAttribute('data-linked-item', server.id);
@@ -112,6 +113,61 @@ function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConn
   const meta = document.createElement('div');
   meta.className = 'cloud-meta';
   meta.textContent = `${server.serverOrigin} · ${policy}`;
+
+  /** @type {{ box: HTMLElement, title: HTMLElement, lead: HTMLElement, confirm: HTMLButtonElement } | null} */
+  let inlineConfirm = null;
+  /** @type {(() => void | Promise<void>) | null} */
+  let inlinePendingRun = null;
+
+  const ensureInlineConfirm = () => {
+    if (inlineConfirm) return inlineConfirm;
+    const box = document.createElement('div');
+    box.className = 'cloud-linked-confirm';
+    box.setAttribute('data-linked-confirm', 'true');
+    box.hidden = true;
+    const confirmTitle = document.createElement('div');
+    confirmTitle.className = 'cloud-head-title';
+    const confirmLead = ui.descNode('', 'cloud-info');
+    const confirmActions = document.createElement('div');
+    confirmActions.className = 'cloud-actions';
+    const cancelBtn = ui.ghostButton('取消', () => {
+      inlinePendingRun = null;
+      if (inlineConfirm) inlineConfirm.box.hidden = true;
+    });
+    cancelBtn.setAttribute('data-linked-confirm-action', 'cancel');
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'danger-btn';
+    okBtn.setAttribute('data-linked-confirm-action', 'confirm');
+    okBtn.addEventListener('click', () => {
+      const pending = inlinePendingRun;
+      inlinePendingRun = null;
+      if (inlineConfirm) inlineConfirm.box.hidden = true;
+      if (pending) void pending();
+    });
+    confirmActions.append(cancelBtn, okBtn);
+    box.append(confirmTitle, confirmLead, confirmActions);
+    row.append(box);
+    inlineConfirm = { box, title: confirmTitle, lead: confirmLead, confirm: okBtn };
+    return inlineConfirm;
+  };
+
+  /**
+   * @param {{ title: string, lead: string, label: string, run: () => void | Promise<void> }} opts
+   */
+  const requestConfirmation = (opts) => {
+    if (busy) return;
+    if (typeof onConfirm === 'function') {
+      onConfirm(opts);
+      return;
+    }
+    const confirm = ensureInlineConfirm();
+    confirm.title.textContent = opts.title;
+    confirm.lead.textContent = opts.lead;
+    confirm.confirm.textContent = opts.label;
+    inlinePendingRun = opts.run;
+    confirm.box.hidden = false;
+  };
 
   const actions = document.createElement('div');
   actions.className = 'cloud-actions';
@@ -127,11 +183,21 @@ function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConn
     toggleBtn.disabled = busy;
     toggleBtn.setAttribute('data-linked-action', 'toggle-policy');
 
-    const rotateBtn = ui.ghostButton('重置密钥', () => onRotate(server));
+    const rotateBtn = ui.ghostButton('重置密钥', () => requestConfirmation({
+      title: '重置密钥？',
+      lead: `重置「${server.name}」的 OIDC 密钥后，旧密钥将立即失效。你需要将新生成的 .env 配置更新到该自建服务器。`,
+      label: '重置密钥',
+      run: () => onRotate(server),
+    }));
     rotateBtn.disabled = busy;
     rotateBtn.setAttribute('data-linked-action', 'rotate');
 
-    const delBtn = ui.ghostButton('移除', () => onDelete(server));
+    const delBtn = ui.ghostButton('移除', () => requestConfirmation({
+      title: '移除自建服务器？',
+      lead: `移除「${server.name}」后，将无法再通过此列表快捷切换登录该服务器。`,
+      label: '移除',
+      run: () => onDelete(server),
+    }));
     delBtn.disabled = busy;
     delBtn.setAttribute('data-linked-action', 'delete');
     actions.append(toggleBtn, rotateBtn, delBtn);
@@ -209,11 +275,12 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
  *   onRefresh: () => void,
  *   onCreate: () => void,
  *   onTogglePolicy: (srv: CloudLinkedServer) => void,
- *   onRotateSecret: (srv: CloudLinkedServer) => void,
- *   onDelete: (srv: CloudLinkedServer) => void,
+ *   onRotateSecret: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onDelete: (srv: CloudLinkedServer) => void | Promise<void>,
  *   onSwitchNode: (target: { mode: 'official' } | { mode: 'self-hosted', serverOrigin: string, oidcProviderId?: string, name?: string }) => void,
  *   onRefreshSection: () => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} params
  */
 export function renderLinkedServersSection({
@@ -229,6 +296,7 @@ export function renderLinkedServersSection({
   onSwitchNode,
   onRefreshSection,
   onToast,
+  onConfirm,
 }) {
   const wrap = document.createElement('div');
   wrap.className = 'cloud-billing-wrap';
@@ -289,6 +357,7 @@ export function renderLinkedServersSection({
         onTogglePolicy,
         onRotate: onRotateSecret,
         onDelete,
+        onConfirm,
       }));
     }
     wrap.append(listWrap);
@@ -317,6 +386,7 @@ export function renderLinkedServersSection({
  *   onRefresh?: () => void,
  *   onPrepareSwitch?: (prep: { mode: 'official' | 'self-hosted', serverOrigin: string, authorizeUrl: string }) => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} params
  */
 export function mountLinkedServersSection({
@@ -328,6 +398,7 @@ export function mountLinkedServersSection({
   onRefresh,
   onPrepareSwitch,
   onToast,
+  onConfirm,
 }) {
   const notifyRefresh = () => onRefresh?.();
   void loadLinkedServersState({ state, session, getLiveState, onDone: notifyRefresh });
@@ -339,8 +410,8 @@ export function mountLinkedServersSection({
     onRefresh: () => void loadLinkedServersState({ state, session, force: true, getLiveState, onDone: notifyRefresh }),
     onCreate: () => void runCreateLinkedServer({ state, session, getLiveState, onRefresh: notifyRefresh, onToast }),
     onTogglePolicy: (srv) => void runToggleLinkedServerPolicy({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
-    onRotateSecret: (srv) => void runRotateLinkedServerSecret({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
-    onDelete: (srv) => void runDeleteLinkedServer({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
+    onRotateSecret: (srv) => runRotateLinkedServerSecret({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
+    onDelete: (srv) => runDeleteLinkedServer({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
     onSwitchNode: (target) => void runSwitchLinkedNode({
       state,
       target,
@@ -353,5 +424,6 @@ export function mountLinkedServersSection({
     }),
     onRefreshSection: notifyRefresh,
     onToast,
+    onConfirm,
   });
 }
