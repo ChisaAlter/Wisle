@@ -30,12 +30,18 @@ function mount(options: {
   content: readonly unknown[]
   /** beginEdit verdict; true (accepted) unless the case refuses. */
   accept?: boolean
+  /** Key of the edit already live when a scrolled-away bubble returns. */
+  resumedOver?: string | undefined
+  /** Whether the owner holds the end of the edit for a scrolled-away row. */
+  scrolledAway?: boolean
 }) {
   const seq = options.seq ?? 7
   const accept = options.accept ?? true
   // A live stand-in for the composer's machine state: beginEdit publishes the
   // session, endEdit withdraws it, exactly as SessionInputShell would.
-  const input = createSnapshotStore<InputLike>({ edit: undefined }, { flush: 'sync' })
+  const input = createSnapshotStore<InputLike>({
+    edit: options.resumedOver === undefined ? undefined : { key: options.resumedOver },
+  }, { flush: 'sync' })
   const beginEdit = vi.fn((s: number, _text: string) => {
     if (!accept) return false
     input.set({ edit: { key: `message-edit:${s}` } })
@@ -43,18 +49,21 @@ function mount(options: {
   })
   const endEdit = vi.fn((_s: number) => { input.set({ edit: undefined }) })
   const cancelEdit = vi.fn()
+  const deferEnd = vi.fn((_end: () => void) => options.scrolledAway === true)
   const store = createMessageEditStore().create()
   const props = {
     seq,
     content: options.content as MessageEditEditorProps['content'],
     cancelEdit,
+    resumed: 'resumedOver' in options,
+    deferEnd,
     beginEdit,
     endEdit,
     useInput: bindSnapshotSelector(input),
     actions: store.actions,
     t,
   } as unknown as MessageEditEditorProps
-  return { ...render(<MessageEditEditor {...props} />), input, beginEdit, endEdit, cancelEdit, store }
+  return { ...render(<MessageEditEditor {...props} />), input, beginEdit, endEdit, cancelEdit, deferEnd, store }
 }
 
 const textBlock = (text: string) => ({ type: 'text' as const, text })
@@ -112,6 +121,30 @@ describe('MessageEditEditor', () => {
     const ui = mount({ content: [textBlock('hello')] })
     ui.unmount()
     expect(ui.endEdit).toHaveBeenCalledWith(7)
+  })
+
+  it('keeps the edit live while its bubble is scrolled away', () => {
+    const ui = mount({ content: [textBlock('hello')], scrolledAway: true })
+    ui.unmount()
+    expect(ui.endEdit).not.toHaveBeenCalled()
+    // The owner ends the edit when the whole view goes away first.
+    ui.deferEnd.mock.calls[0]?.[0]()
+    expect(ui.endEdit).toHaveBeenCalledExactlyOnceWith(7)
+  })
+
+  it('continues the live edit when the bubble returns, without reseeding the composer', () => {
+    const ui = mount({ content: [textBlock('hello')], resumedOver: 'message-edit:7' })
+    expect(ui.beginEdit).not.toHaveBeenCalled()
+    expect(ui.cancelEdit).not.toHaveBeenCalled()
+    fireEvent.click(ui.getByRole('button', { name: zh['action.cancel'] }))
+    expect(ui.endEdit).toHaveBeenCalledWith(7)
+    expect(ui.cancelEdit).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores the static bubble when the composer ended the edit while it was away', () => {
+    const ui = mount({ content: [textBlock('hello')], resumedOver: undefined })
+    expect(ui.beginEdit).not.toHaveBeenCalled()
+    expect(ui.cancelEdit).toHaveBeenCalledTimes(1)
   })
 
   it('arms with an empty seed when the message is not plain text', () => {

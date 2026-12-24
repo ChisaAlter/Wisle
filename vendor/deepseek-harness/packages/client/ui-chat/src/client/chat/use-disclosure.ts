@@ -10,6 +10,22 @@ import type { DisclosureRecord, UseDisclosure } from '../contract/slots.ts'
 export class DisclosureMemory {
   readonly #open = new Map<string, Set<string>>()
   readonly #mounted = new Set<string>()
+  readonly #ends = new Map<string, Map<string, () => void>>()
+  #live = false
+
+  /**
+   * Bind held work to the flow's lifetime.
+   * @returns a disposer that ends the work of every row still scrolled away.
+   */
+  attach(): () => void {
+    this.#live = true
+    return () => {
+      this.#live = false
+      const held = [...this.#ends.values()].flatMap(ends => [...ends.values()])
+      this.#ends.clear()
+      for (const end of held) end()
+    }
+  }
 
   /**
    * Scope the open disclosures of one row.
@@ -28,8 +44,16 @@ export class DisclosureMemory {
       },
       release: (id) => { if (this.#mounted.has(rowKey)) this.row(rowKey).setOpen(id, false) },
       clear: () => { this.#open.delete(rowKey) },
+      deferEnd: (id, end) => {
+        if (!this.#live || this.#mounted.has(rowKey)) return false
+        const ends = this.#ends.get(rowKey) ?? new Map<string, () => void>()
+        ends.set(id, end)
+        this.#ends.set(rowKey, ends)
+        return true
+      },
       mount: () => {
         this.#mounted.add(rowKey)
+        this.#ends.delete(rowKey)
         return () => { this.#mounted.delete(rowKey) }
       },
     }
@@ -41,7 +65,7 @@ export class DisclosureMemory {
  * @param version - reset generation; unchanged generations retain open state.
  * @param record - the row's record that outlives this component; omission keeps the state local.
  * @param id - disclosure identity within the row; omission keeps the state local.
- * @returns the open state, an explicit setter, and a toggle action.
+ * @returns the open state, an explicit setter, a toggle action, and the held end of its work.
  */
 export function useDisclosure(version = 0, record?: DisclosureRecord, id?: string): ReturnType<UseDisclosure> {
   const [expandedVersion, setExpandedVersion] = useState<number | null>(() =>
@@ -59,7 +83,9 @@ export function useDisclosure(version = 0, record?: DisclosureRecord, id?: strin
   const toggle = useCallback(() => {
     setExpandedVersion(previous => previous === version ? null : version)
   }, [version])
-  return { expanded, setExpanded, toggle }
+  const deferEnd = useCallback(
+    (end: () => void) => id !== undefined && record?.deferEnd(id, end) === true, [record, id])
+  return { expanded, setExpanded, toggle, deferEnd }
 }
 
 /**

@@ -1,5 +1,5 @@
 /** Ordered Chat rows, virtual spacers, local echoes, and running status share the flow slot's parent. */
-import { createContext, memo, startTransition, useContext, useEffect, useState, type ComponentProps, type ReactElement } from 'react'
+import { createContext, memo, startTransition, useContext, useEffect, useLayoutEffect, useState, type ComponentProps, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { RenderEntry } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -95,6 +95,8 @@ export const ChatFlow = memo(function ChatFlow({
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const [disclosures] = useState(() => new DisclosureMemory())
+  // Layout cleanup precedes the rows' passive cleanup, which then ends their work directly.
+  useLayoutEffect(() => disclosures.attach(), [disclosures])
   const running = useSession(snapshot => snapshot.running)
   const disconnected = useConnectionState(state => state === 'disconnected' || state === 'connecting')
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)

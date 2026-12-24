@@ -102,6 +102,14 @@ export interface UserEditorOwnerProps {
   content: readonly UserActionContentBlock[]
   /** Restore the static bubble and IconActions row. */
   cancelEdit: () => void
+  /** Whether this mount continues an edit whose bubble had scrolled out of the mounted range. */
+  resumed: boolean
+  /**
+   * Hand over the end of the edit while unmounting.
+   * @param end - ends the edit; runs if the view goes away before the bubble returns.
+   * @returns false when the bubble did not scroll away, so the occupant ends the edit itself.
+   */
+  deferEnd: (end: () => void) => boolean
 }
 
 /** Owner currency of the document-level Markdown image preview. */
@@ -224,6 +232,12 @@ export type UseDisclosure = (id?: string) => {
   /** @param open - whether this disclosure is expanded. */
   readonly setExpanded: (open: boolean) => void
   readonly toggle: () => void
+  /**
+   * Keep work behind an identified disclosure alive while its row is scrolled away.
+   * @param end - ends the work; runs when the flow unmounts before the row returns.
+   * @returns false when the row did not scroll away, so the caller ends the work itself.
+   */
+  readonly deferEnd: (end: () => void) => boolean
 }
 
 /** Open disclosures of one Chat row, held by the flow so they outlive the row's mounted component. */
@@ -238,6 +252,13 @@ export interface DisclosureRecord {
   readonly release: (id: string) => void
   /** Forget every open disclosure of the row. */
   readonly clear: () => void
+  /**
+   * Hold the end of one disclosure's work while scrolling keeps the row unmounted.
+   * @param id - disclosure identity within the row.
+   * @param end - runs when the flow unmounts first; the row's next mount discards it.
+   * @returns whether the end is held; false while the row is mounted or once the flow is gone.
+   */
+  readonly deferEnd: (id: string, end: () => void) => boolean
   /** Mark the row mounted. @returns a disposer to call before the row's disclosures unmount. */
   readonly mount: () => () => void
 }

@@ -415,15 +415,19 @@ function latestUserRowKey(snapshot: ChatSnapshot): string | null {
  * bubble without asking for it.
  */
 export const UserMessageNodeView = memo(function UserMessageNodeView({
-  node, renderFactorySlot, loadImage, useChat, renderSlot, renderSlotChain, t,
+  node, renderFactorySlot, loadImage, useChat, useDisclosure, renderSlot, renderSlotChain, t,
 }: ChatNodeViewProps<'user'> & PropsRenderSlots<'conversation.chat.user-actions' | 'conversation.chat.user-editor'> & {
   /** Bound by the `user` keyed registration, the only entry that declares the seat. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
 }) {
   const data = node.data
-  const [editing, setEditing] = useState(false)
-  const startEdit = useCallback(() => { setEditing(true) }, [])
-  const cancelEdit = useCallback(() => { setEditing(false) }, [])
+  const { expanded: editing, setExpanded: setEditing, deferEnd } = useDisclosure('edit')
+  const [resumed, setResumed] = useState(editing)
+  const startEdit = useCallback(() => {
+    setResumed(false)
+    setEditing(true)
+  }, [setEditing])
+  const cancelEdit = useCallback(() => { setEditing(false) }, [setEditing])
   // The transcript's last user-authored row keeps its actions row shown, the
   // same recency gate turn tails use; earlier rows reveal on hover.
   const isLatestUserRow = useChat((snapshot) => {
@@ -451,6 +455,8 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       seq: data.seq,
       content: data.content,
       cancelEdit,
+      resumed,
+      deferEnd,
     })
   }
   return (
