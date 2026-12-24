@@ -361,7 +361,7 @@ internal fun injectWhaleUiBootstrap(html: String, instanceId: String): String {
             postMessage: function(data) {
               try {
                 if (data && data.channel === "whale-ui" && typeof AndroidWhaleUiHost !== "undefined") {
-                  AndroidWhaleUiHost.onViewerMessage(JSON.stringify(data));
+                  AndroidWhaleUiHost.postMessage(JSON.stringify(data));
                 }
               } catch (_) {}
             }

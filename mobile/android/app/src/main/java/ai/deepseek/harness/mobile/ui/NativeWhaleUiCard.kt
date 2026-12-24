@@ -48,6 +48,7 @@ import ai.deepseek.harness.mobile.wisleLogW
 internal fun NativeWhaleUiCard(
     payload: NativeWhaleUiPayload,
     modifier: Modifier = Modifier,
+    viewerSupported: Boolean = remember { isWhaleUiViewerSupported() },
 ) {
     val statePatch = payload.statePatch
     if (statePatch != null) {
@@ -85,7 +86,8 @@ internal fun NativeWhaleUiCard(
     val sendMode by rememberUpdatedState(LocalMobilePreferences.current?.runningSendMode ?: "queue")
     val currentOnNotify by rememberUpdatedState(binding.onNotify)
     val currentScopeKey by rememberUpdatedState(scopeKey)
-    val effectiveShowSource = showSource || viewerError.isNotBlank()
+    val effectiveShowSource = !viewerSupported || showSource || viewerError.isNotBlank()
+    val sourceNotice = if (!viewerSupported) "系统 WebView 版本过低，已显示源码" else viewerError
     val loading = !effectiveShowSource && !viewerReady
     val heading = viewerTitle.ifBlank { extractWhaleUiTitle(payload.program).orEmpty() }
     val displayTitle = when {
@@ -167,8 +169,12 @@ internal fun NativeWhaleUiCard(
                         label = "预览",
                         selected = !effectiveShowSource,
                         onClick = {
-                            viewerError = ""
-                            showSource = false
+                            if (!viewerSupported) {
+                                currentOnNotify("请先更新系统 WebView")
+                            } else {
+                                viewerError = ""
+                                showSource = false
+                            }
                         },
                     )
                     WhaleModePill(
@@ -180,9 +186,9 @@ internal fun NativeWhaleUiCard(
             }
 
             if (effectiveShowSource) {
-                if (viewerError.isNotBlank()) {
+                if (sourceNotice.isNotBlank()) {
                     Text(
-                        text = viewerError,
+                        text = sourceNotice,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         color = colors.warn,
                         fontSize = 12.sp,

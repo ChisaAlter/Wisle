@@ -149,7 +149,8 @@ class NativeMarkdownTest {
 
         val injected = injectWhaleUiBootstrap("<!doctype html><html><body><script>console.log(1)</script></body></html>", "tool:call-1")
         assertTrue(injected.contains("window.name = \"whale-ui:\" + instanceId"))
-        assertTrue(injected.contains("AndroidWhaleUiHost.onViewerMessage"))
+        assertTrue(injected.contains("AndroidWhaleUiHost.postMessage"))
+        assertFalse(injected.contains("onViewerMessage"))
         assertTrue(injected.indexOf("window.__dshReceiveFromHost") < injected.indexOf("console.log(1)"))
     }
 
