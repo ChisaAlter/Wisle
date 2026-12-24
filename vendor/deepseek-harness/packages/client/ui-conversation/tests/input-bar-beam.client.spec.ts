@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 const inputCss = readFileSync(fileURLToPath(new URL('../src/client/skeleton/InputBar.module.css', import.meta.url)), 'utf8')
 const beamCss = readFileSync(fileURLToPath(new URL('../src/client/ComposerBeam.module.css', import.meta.url)), 'utf8')
+const elevationCss = readFileSync(new URL('../../ui-theme/src/styles/gradient-shadow-text.css', import.meta.url), 'utf8')
 const themeCss = readFileSync(new URL('../../ui-theme/src/styles/base.css', import.meta.url), 'utf8')
 
 function declarations(source: string, selector: string): Map<string, string> | undefined {
@@ -118,6 +119,25 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(trigger?.get('--dsh-composer-shadow')).toBe('none')
     expect(trigger?.get('--dsh-composer-hover-shadow')).toBe('none')
     expect(trigger?.get('--dsh-composer-focus-shadow')).toBe('none')
+  })
+
+  it('keeps the stroke whole along the arcs under the frosted layer and on 1x displays', () => {
+    const rules = [...inputCss.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    const repair = rules.filter(([, selector = '']) => selector.includes('.card:not(.cardWorkspaceTrigger)') && selector.includes('::after'))
+    // Only the frosted backdrops erase the stroke, and the workspace trigger owns its dashed outline.
+    for (const [, selector = ''] of repair) expect(selector).toContain('[data-dsh-backdrop]')
+    const [open, collapsed] = repair.map(([, , body = '']) => body)
+    expect(open).toMatch(/inset: 0;[\s\S]*box-shadow: 0 0 0 1px var\(--dsh-composer-border/)
+    // Half a pixel off the straight edges: a card between device pixels must not thicken one side.
+    expect(open).toContain('clip-path: inset(0.5px round calc(var(--dsw-radius-panel) - 1.7px));')
+    expect(open).toContain('pointer-events: none;')
+    expect(collapsed).toContain('clip-path: inset(0.5px round 17.3px);')
+
+    for (const selector of ['.card', '.card:not(.cardWorkspaceTrigger):hover']) {
+      expect(declarations(inputCss, selector)?.get('box-shadow'), selector).toMatch(/, var\(--dsh-composer-rim-feather\)$/)
+    }
+    expect(declarations(elevationCss, 'body')?.get('--dsh-composer-rim-feather')).toContain('0 0 0 1.5px color-mix(')
+    expect(elevationCss).toMatch(/--dsh-composer-rim-feather: 0 0 0 0 transparent;[\s\S]*@media \(max-resolution: 1\.49dppx\) \{\s*body \{\s*--dsh-composer-rim-feather/)
   })
 
   it('keeps customization on variables without changing beam geometry', () => {

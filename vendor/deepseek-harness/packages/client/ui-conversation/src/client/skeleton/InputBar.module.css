@@ -230,7 +230,8 @@
   corner-shape: round;
   background: var(--dsw-specific-input-major);
   font-family: var(--dsw-font-family-composer, var(--dsw-font-family));
-  box-shadow: var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke));
+  /* A theme or state that sets the shadow to `none` drops the feather with it. */
+  box-shadow: var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke)), var(--dsh-composer-rim-feather);
   transition: box-shadow var(--ds-duration-panel) var(--ds-ease-spring-smooth);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
@@ -250,7 +251,7 @@
 
 @media (hover: hover) {
   .card:not(.cardWorkspaceTrigger):hover {
-    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke)));
+    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke))), var(--dsh-composer-rim-feather);
   }
 }
 
@@ -269,6 +270,23 @@
   border-radius: inherit;
   corner-shape: inherit;
   backdrop-filter: var(--dsh-gradient-composer-blur, var(--dsw-menu-backdrop-filter));
+  pointer-events: none;
+}
+
+/* The blur paints over the card's own stroke and erases its antialiased inner pixels
+   along the arcs, leaving them thinner than the straight edges. Redraw the stroke
+   clipped to the card: only those shared pixels receive it, straight edges none. The
+   clip does not snap to device pixels like the card does, so it stays half a pixel
+   off the straight edges; the smaller radius meets the card's arc at its middle. */
+:global(html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop]) .card:not(.cardWorkspaceTrigger)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  corner-shape: inherit;
+  box-shadow: 0 0 0 1px var(--dsh-composer-border, var(--dsw-alias-border-l2));
+  clip-path: inset(0.5px round calc(var(--dsw-radius-panel) - 1.7px));
   pointer-events: none;
 }
 
@@ -882,6 +900,11 @@
   padding: 5px 6px 5px 14px;
   gap: 0;
   cursor: text;
+}
+
+/* A pill's radius is half its height, 19px for the collapsed card. */
+:global(html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop]) .card:not(.cardWorkspaceTrigger)[data-composer-collapsed]::after {
+  clip-path: inset(0.5px round 17.3px);
 }
 
 .card[data-composer-collapsed] .cardBody {
