@@ -148,7 +148,7 @@ function setPickerPage(page) {
   renderSheet();
 }
 
-/** 模型 picker root page: current provider's models + 思考强度/权限/更多模型 drills. */
+/** 模型 picker root page: current provider's models + 推理等级/权限/更多模型 drills. */
 function renderModelPickerRoot(sheet, { current, rows }) {
   const efforts = effortsFor(current, rows);
   const provider = current?.provider || rows[0]?.provider;
@@ -165,7 +165,7 @@ function renderModelPickerRoot(sheet, { current, rows }) {
     drillCard.className = 'card';
     drillCard.append(drillRow({
       icon: DRILL_ICONS.effort, page: 'effort',
-      title: '思考强度',
+      title: '推理等级',
       value: effortName,
       accent: true,
       onClick: () => setPickerPage('effort'),
@@ -193,7 +193,7 @@ function renderModelPickerRoot(sheet, { current, rows }) {
   sheet.append(moreCard);
 }
 
-/** 模型 picker「思考强度」page: effort rows with a trailing check. */
+/** 模型 picker「推理等级」page: effort rows with a trailing check. */
 function renderModelPickerEffort(sheet, { current, rows }) {
   const card = document.createElement('div');
   card.className = 'card';
@@ -242,7 +242,7 @@ function renderModelPickerMore(sheet, { current, rows, pane }) {
 
 /** 模型 picker: provider models on the root page, drills switch pages in place. */
 function renderModelPickerSheet() {
-  const pageTitles = { effort: '思考强度', mode: '权限', more: '更多模型' };
+  const pageTitles = { effort: '推理等级', mode: '权限', more: '更多模型' };
   const { layer, sheet } = sheetLayer(pageTitles[state.pickerPage] || '选择模型', closePicker);
   if (!state.modelPane) loadModelPane();
   const pane = state.modelPane;
@@ -312,7 +312,7 @@ function renderWorkspaceMenuSheet() {
     }),
     sheetItem({
       label: '从列表移除',
-      hint: isLivePeer ? '请前往来源设备删除' : '保留本地目录',
+      hint: isLivePeer ? '请前往来源设备删除' : '保留本地文件夹',
       enabled: !isLivePeer,
       onClick: () => {
         state.workspaceMenu = '';
@@ -508,7 +508,7 @@ export function renderSheet() {
           label: branch.name,
           enabled: !state.gitBusy && !state.branchLoading && !current && switchable,
           hint: !switchable
-            ? '分支名含不支持字符'
+            ? '分支名含不支持的字符，请修改名称。'
             : (branch.isRemote ? '远程' : current ? '当前' : ''),
           onClick: () => switchBranch(branch.isRemote ? branch.name.replace(/^origin\//, '') : branch.name),
         });

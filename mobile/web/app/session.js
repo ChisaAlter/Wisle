@@ -125,7 +125,7 @@ const attentionNotifier = createAttentionNotifier({
     state.gitDialog = '';
     state.lightbox = null;
     emit(AppEvents.RENDER_LIGHTBOX);
-    openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
+    openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话，请刷新后重试。'));
   },
 });
 
@@ -138,7 +138,7 @@ function sessionLabelFor(sessionId) {
 
 // —— 主机 RPC / shell —— //
 
-const LEGACY_HOST_RPC_MSG = '当前连接暂不支持此旧版功能';
+const LEGACY_HOST_RPC_MSG = '当前连接暂不支持此功能，请更新应用或改用桌面端。';
 
 export function assertNotLegacyHostRpc() {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
@@ -260,7 +260,7 @@ export async function refreshHostCatalog() {
   const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
   const client = paired?.client;
   const space = paired?.spaceId;
-  if (!client) throw new Error('桌面端未启动');
+  if (!client) throw new Error('请先启动桌面端');
   const [sessions, workspaces] = await Promise.all([
     hostCall(client, 'session.list', {}),
     hostCall(client, 'workspace.list', {}),
@@ -763,7 +763,7 @@ export async function loadSessionModels() {
     state.modelPane = { loading: false, error: '', rows: state.modelCatalog.rows };
   } catch (error) {
     if (!owner.owns() || state.modelPane !== pane) return;
-    const reason = error instanceof Error && error.message ? error.message : '无法读取模型列表';
+    const reason = error instanceof Error && error.message ? error.message : '无法读取模型列表，请刷新后重试。';
     state.modelPane = { loading: false, error: reason, rows: [] };
   }
   renderComposer();

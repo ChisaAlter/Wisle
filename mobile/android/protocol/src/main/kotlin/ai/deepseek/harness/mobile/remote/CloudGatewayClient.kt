@@ -621,7 +621,7 @@ class OkHttpCloudGatewayApi(
             val code = errObj.string("code").ifBlank { "HTTP_$statusCode" }
             val message = errObj.string("message")
                 .ifBlank { envelope.string("message") }
-                .ifBlank { "云端请求失败（HTTP $statusCode）" }
+                .ifBlank { "云端请求失败，请稍后重试。" }
             val retryable = errObj["retryable"].flag() || statusCode >= 500
             if (statusCode == 401 || statusCode == 403) {
                 if (code == "AUTH_FORBIDDEN" || code == "RBAC_SPACE_ACCESS_DENIED" || code == "UNAUTHORIZED" || code == "AUTH_INVALID_CREDENTIALS" || code == "AUTH_TOKEN_EXPIRED") {
@@ -652,7 +652,7 @@ class OkHttpCloudGatewayApi(
     override suspend fun fetchAuthProviders(serverUrl: String): List<CloudAuthProvider> {
         val data = executeJson(serverUrl, "/api/v1/auth/providers")
         val rawList = (data["providers"] ?: data["items"]) as? JsonArray
-            ?: throw CloudApiException("第三方登录方式列表无效", "INVALID_RESPONSE")
+            ?: throw CloudApiException("第三方登录暂不可用，请使用账号密码登录。", "INVALID_RESPONSE")
         return rawList.mapNotNull { raw ->
             val item = raw.objectValue()
             val id = item.string("id").trim()
@@ -684,7 +684,7 @@ class OkHttpCloudGatewayApi(
         scope: String,
     ): CloudExternalAuthStart {
         val cleanProvider = provider.trim()
-        require(cleanProvider.isNotEmpty()) { "缺少第三方登录提供方 ID" }
+        require(cleanProvider.isNotEmpty()) { "第三方登录暂不可用，请重试。" }
         val baseUrl = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl()
         val urlBuilder = baseUrl.newBuilder()
             .addPathSegments("api/v1/auth/external")
@@ -727,7 +727,7 @@ class OkHttpCloudGatewayApi(
         includeLedger: Boolean,
     ): CloudBillingSummary {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanSpace = spaceId.trim()
         val safeLimit = if (limit > 0) limit else 10
         val safeOffset = if (offset >= 0) offset else 0
@@ -764,7 +764,7 @@ class OkHttpCloudGatewayApi(
             val rawLedger = ledgerJob.await()
             if (cleanSpace.isNotBlank() && listOf(accountSpaceId, rawLedger?.string("spaceId").orEmpty())
                     .any { it.isNotBlank() && it != cleanSpace }) {
-                throw CloudApiException("账单空间与当前空间不一致", "SPACE_MISMATCH")
+                throw CloudApiException("当前空间与账单所属空间不一致，请切换空间后重试。", "SPACE_MISMATCH")
             }
             val items = rawLedger?.objects("items").orEmpty().map { item ->
                 jsonCodec.decodeFromJsonElement(CloudBillingLedgerItem.serializer(), item)
@@ -794,7 +794,7 @@ class OkHttpCloudGatewayApi(
         spaceId: String,
     ): CloudRedeemResult {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanCode = code.trim()
         if (cleanCode.isEmpty()) throw CloudApiException("请输入订阅兑换码", "VALIDATION_ERROR", 400, false)
         val cleanSpace = spaceId.trim()
@@ -835,7 +835,7 @@ class OkHttpCloudGatewayApi(
                 }
         val validRedNumbers = grantedMinutes != null && grantedMinutes >= 0.0 && durationDays != null && durationDays > 0.0
         if (!validIds || !validSubTypes || !validRedNumbers) {
-            throw CloudApiException("服务器未返回有效的订阅兑换凭据", "INVALID_RESPONSE", 500, false)
+            throw CloudApiException("服务器响应异常，请稍后重试。", "INVALID_RESPONSE", 500, false)
         }
         return jsonCodec.decodeFromJsonElement(CloudRedeemResult.serializer(), data)
     }
@@ -847,12 +847,12 @@ class OkHttpCloudGatewayApi(
         machineSize: String,
     ): CloudSpaceSummary {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanSpace = spaceId.trim()
-        if (cleanSpace.isEmpty()) throw CloudApiException("缺少目标空间 ID", "VALIDATION_ERROR", 400, false)
+        if (cleanSpace.isEmpty()) throw CloudApiException("未选择目标空间，请先选择空间后重试。", "VALIDATION_ERROR", 400, false)
         val cleanSize = machineSize.trim()
         if (cleanSize != "s_1c2g" && cleanSize != "s_2c2g" && cleanSize != "m_2c4g") {
-            throw CloudApiException("计算规格仅支持 1C/2G、2C/2G 或 2C/4G", "VALIDATION_ERROR", 400, false)
+            throw CloudApiException("算力规格仅支持 1C/2G、2C/2G 或 2C/4G", "VALIDATION_ERROR", 400, false)
         }
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/spaces")
@@ -872,7 +872,7 @@ class OkHttpCloudGatewayApi(
         val spaceObj = when {
             spaceElement == null || spaceElement is JsonNull -> data
             spaceElement is JsonObject -> spaceElement
-            else -> throw CloudApiException("服务器未返回有效的空间算力配置", "INVALID_RESPONSE", 500, false)
+            else -> throw CloudApiException("服务器未返回有效的算力信息，请稍后重试。", "INVALID_RESPONSE", 500, false)
         }
         val returnedId = spaceObj.strictString("id")
         val returnedSize = spaceObj.strictString("sandboxMachineSize")
@@ -883,7 +883,7 @@ class OkHttpCloudGatewayApi(
                 spaceObj.strictTrimmedId("ownerUserId") != null
             )
         if (returnedId != cleanSpace || returnedSize !in setOf("s_1c2g", "s_2c2g", "m_2c4g") || !validReqBools || !validOwner) {
-            throw CloudApiException("服务器未返回有效的空间算力配置", "INVALID_RESPONSE", 500, false)
+            throw CloudApiException("服务器未返回有效的算力信息，请稍后重试。", "INVALID_RESPONSE", 500, false)
         }
         return jsonCodec.decodeFromJsonElement(CloudSpaceSummary.serializer(), spaceObj)
     }
@@ -922,7 +922,7 @@ class OkHttpCloudGatewayApi(
         require(userInput.isNotEmpty() && password.isNotEmpty()) { "请输入账号和密码" }
         val info = serverInfo ?: runCatching { fetchServerInfo(serverUrl) }.getOrNull()
         if (info != null && info.authMethods.isNotEmpty() && "password" !in info.authMethods) {
-            throw CloudApiException("该服务器未开启账号密码登录，请改用 Wisle Token 登录", "AUTH_FORBIDDEN", 403, false)
+            throw CloudApiException("该服务器不支持账号密码，请改用访问令牌登录。", "AUTH_FORBIDDEN", 403, false)
         }
         val loginData = executeJson(
             serverUrl,
@@ -966,7 +966,7 @@ class OkHttpCloudGatewayApi(
         serverInfo: CloudServerInfo?,
     ): CloudSessionRecord {
         val token = accessToken.trim()
-        require(token.isNotEmpty()) { "请输入 Wisle Bearer Token" }
+        require(token.isNotEmpty()) { "请输入 Wisle 访问令牌" }
         val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
         val info = serverInfo ?: runCatching { fetchServerInfo(origin) }.getOrNull()
         val me = executeJson(origin, "/api/v1/auth/me", accessToken = token, spaceId = spaceId)
@@ -1016,7 +1016,7 @@ class OkHttpCloudGatewayApi(
         spaceId: String,
     ): List<CloudSharedDevice> {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanSpace = spaceId.trim()
         val builder = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/devices")
@@ -1056,7 +1056,7 @@ class OkHttpCloudGatewayApi(
             body = obj("grantType" to "refresh_token", "refreshToken" to refreshToken),
         )
         val nextAccess = data.string("accessToken")
-        require(nextAccess.isNotBlank()) { "刷新令牌未返回 accessToken" }
+        require(nextAccess.isNotBlank()) { "登录已过期，请重新登录。" }
         val nextRefresh = data.string("refreshToken").ifBlank { refreshToken }
         val expiresAtMs = data["expiresAtMs"].number()
             ?: data["expiresInSec"].number()?.let { System.currentTimeMillis() + it * 1000L }
@@ -1085,11 +1085,11 @@ class OkHttpCloudGatewayApi(
     private fun parseLinkedServer(raw: JsonObject): CloudLinkedServer {
         val decoded = jsonCodec.decodeFromJsonElement(CloudLinkedServer.serializer(), raw)
         if (decoded.id.isBlank() || decoded.name.isBlank()) {
-            throw CloudApiException("服务器返回的自建服务器缺少必要标识", "INVALID_RESPONSE", 500, false)
+            throw CloudApiException("服务器返回的数据不完整，请重试。", "INVALID_RESPONSE", 500, false)
         }
         val cleanOrigin = runCatching { CloudGatewayClient.validateLinkedServerOrigin(decoded.serverOrigin) }
             .getOrElse { err ->
-                throw CloudApiException(err.message ?: "自建服务器地址格式无效", "INVALID_RESPONSE", 500, false)
+                throw CloudApiException(err.message ?: "自建服务器地址格式无效，请检查后重试。", "INVALID_RESPONSE", 500, false)
             }
         return decoded.copy(
             id = decoded.id.trim(),
@@ -1101,12 +1101,12 @@ class OkHttpCloudGatewayApi(
 
     private fun parseLinkedSecretResult(data: JsonObject, fallbackIssuer: String): CloudLinkedServerSecretResult {
         val serverObj = data["server"] as? JsonObject
-            ?: throw CloudApiException("服务器未返回自建服务器信息", "INVALID_RESPONSE", 500, false)
+            ?: throw CloudApiException("服务器未返回自建服务器信息，请重试。", "INVALID_RESPONSE", 500, false)
         val server = parseLinkedServer(serverObj)
         val secret = data.strictString("oidcClientSecret")?.trim().orEmpty()
         val snippet = data.strictString("oidcEnvSnippet")?.trim().orEmpty()
         if (secret.isBlank() || snippet.isBlank() || secret.contains('\u0000') || snippet.contains('\u0000')) {
-            throw CloudApiException("服务器未返回完整的 OIDC 密钥凭据", "INVALID_RESPONSE", 500, false)
+            throw CloudApiException("服务器未返回完整凭据，请重试。", "INVALID_RESPONSE", 500, false)
         }
         val rawIssuer = data.strictString("oidcIssuer")?.trim().orEmpty()
         val issuer = if (rawIssuer.isNotEmpty()) {
@@ -1127,7 +1127,7 @@ class OkHttpCloudGatewayApi(
         accessToken: String,
     ): CloudLinkedServersList {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val data = try {
             executeJson(serverUrl, "/api/v1/linked-servers", accessToken = token)
         } catch (err: CloudApiException) {
@@ -1154,13 +1154,13 @@ class OkHttpCloudGatewayApi(
         allowAnyWisleUser: Boolean,
     ): CloudLinkedServerSecretResult {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanName = name.trim()
-        if (cleanName.isEmpty()) throw CloudApiException("请输入自建节点名称", "VALIDATION_ERROR", 400, false)
+        if (cleanName.isEmpty()) throw CloudApiException("请输入自建服务器名称", "VALIDATION_ERROR", 400, false)
         val cleanOrigin = try {
             CloudGatewayClient.validateLinkedServerOrigin(serverOrigin)
         } catch (err: IllegalArgumentException) {
-            throw CloudApiException(err.message ?: "服务器地址格式无效", "VALIDATION_ERROR", 400, false)
+            throw CloudApiException(err.message ?: "服务器地址格式无效，请检查后重试。", "VALIDATION_ERROR", 400, false)
         }
         val cleanProvider = oidcProviderId.trim().ifBlank { "wisle" }
         val data = executeJson(
@@ -1187,13 +1187,13 @@ class OkHttpCloudGatewayApi(
         allowAnyWisleUser: Boolean?,
     ): CloudLinkedServer {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanId = id.trim()
-        if (cleanId.isEmpty()) throw CloudApiException("缺少目标节点 ID", "VALIDATION_ERROR", 400, false)
+        if (cleanId.isEmpty()) throw CloudApiException("未找到要操作的自建服务器，请刷新列表后重试。", "VALIDATION_ERROR", 400, false)
         val fields = linkedMapOf<String, JsonElement>()
         if (name != null) {
             val cleanName = name.trim()
-            if (cleanName.isEmpty()) throw CloudApiException("节点名称不能为空", "VALIDATION_ERROR", 400, false)
+            if (cleanName.isEmpty()) throw CloudApiException("服务器名称不能为空", "VALIDATION_ERROR", 400, false)
             fields["name"] = jsonValue(cleanName)
         }
         if (serverId != null) {
@@ -1202,7 +1202,7 @@ class OkHttpCloudGatewayApi(
         if (allowAnyWisleUser != null) {
             fields["allowAnyWisleUser"] = jsonValue(allowAnyWisleUser)
         }
-        if (fields.isEmpty()) throw CloudApiException("缺少要更新的节点字段", "VALIDATION_ERROR", 400, false)
+        if (fields.isEmpty()) throw CloudApiException("没有可更新的内容，请刷新后重试。", "VALIDATION_ERROR", 400, false)
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/linked-servers")
             .addPathSegment(cleanId)
@@ -1224,9 +1224,9 @@ class OkHttpCloudGatewayApi(
         id: String,
     ): CloudLinkedServerSecretResult {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanId = id.trim()
-        if (cleanId.isEmpty()) throw CloudApiException("缺少目标节点 ID", "VALIDATION_ERROR", 400, false)
+        if (cleanId.isEmpty()) throw CloudApiException("未找到要操作的自建服务器，请刷新列表后重试。", "VALIDATION_ERROR", 400, false)
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/linked-servers")
             .addPathSegment(cleanId)
@@ -1248,9 +1248,9 @@ class OkHttpCloudGatewayApi(
         id: String,
     ) {
         val token = accessToken.trim()
-        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        if (token.isEmpty()) throw CloudApiException("请先登录 Wisle 账号。", "UNAUTHORIZED", 401, false)
         val cleanId = id.trim()
-        if (cleanId.isEmpty()) throw CloudApiException("缺少目标节点 ID", "VALIDATION_ERROR", 400, false)
+        if (cleanId.isEmpty()) throw CloudApiException("未找到要操作的自建服务器，请刷新列表后重试。", "VALIDATION_ERROR", 400, false)
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/linked-servers")
             .addPathSegment(cleanId)
@@ -1530,7 +1530,7 @@ open class CloudGatewayClient(
                     }
                     runCatching { onDevicesUpdated(frame) }
                 }
-                "error" -> error(frame.string("message").ifBlank { "云端网关连接失败" })
+                "error" -> error(frame.string("message").ifBlank { "无法连接云端，请检查网络后重试。" })
             }
         } catch (error: Throwable) {
             fail(error)
@@ -1636,7 +1636,7 @@ open class CloudGatewayClient(
     open suspend fun selectSpace(spaceId: String): CloudHelloAck {
         check(connected) { "云端连接已断开，草稿已保留" }
         val target = spaceId.trim()
-        require(target.isNotEmpty()) { "缺少目标 Space ID" }
+        require(target.isNotEmpty()) { "未选择目标空间，请先选择空间。" }
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<CloudHelloAck>()
         pendingSpaceSelects[requestId] = target to deferred
@@ -1670,7 +1670,7 @@ open class CloudGatewayClient(
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
         val code = response?.code
         val error = when (code) {
-            403 -> CloudGatewayForbiddenException("没有访问该云端空间的权限（403）", "RBAC_SPACE_ACCESS_DENIED")
+            403 -> CloudGatewayForbiddenException("没有访问该云端空间的权限，请联系管理员确认。", "RBAC_SPACE_ACCESS_DENIED")
             401 -> CloudGatewayAuthException("云端登录凭据无效或已过期，请重新登录", "UNAUTHORIZED")
             else -> t
         }
@@ -1690,7 +1690,7 @@ open class CloudGatewayClient(
         val clean = reason.trim()
         return when {
             code == 4003 || clean == "RBAC_SPACE_ACCESS_DENIED" ->
-                CloudGatewayForbiddenException("没有访问该云端空间的权限", "RBAC_SPACE_ACCESS_DENIED")
+                CloudGatewayForbiddenException("没有访问该云端空间的权限，请联系管理员确认。", "RBAC_SPACE_ACCESS_DENIED")
             code == 4001 || code == 4401 || clean in setOf("UNAUTHORIZED", "AUTH_TIMEOUT", "JWT_IN_QUERY_FORBIDDEN") ->
                 CloudGatewayAuthException("云端登录凭据无效或已过期，请重新登录", clean.ifBlank { "UNAUTHORIZED" })
             else -> IllegalStateException(clean.ifBlank { "云端连接已断开，草稿已保留" })
@@ -1702,7 +1702,7 @@ open class CloudGatewayClient(
         if (ended.isCompleted) return
         connected = false
         botsEventsSubscribed = false
-        _status.value = error.message ?: "连接失败"
+        _status.value = error.message ?: "连接失败，请重试。"
         ready.completeExceptionally(error)
         pending.values.forEach { it.completeExceptionally(error) }
         pending.clear()
@@ -1773,8 +1773,8 @@ open class CloudGatewayClient(
                 }
             }
             val parsed = candidate.toHttpUrlOrNull()
-                ?: throw IllegalArgumentException("Wisle 服务器地址格式无效或协议不支持")
-            require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "服务器地址不可包含内嵌账号密码" }
+                ?: throw IllegalArgumentException("服务器地址格式无效，请检查后重试。")
+            require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "服务器地址不能包含账号密码，请移除后重试。" }
             if (parsed.scheme == "http") {
                 require(isLocalOrPrivateHost(parsed.host)) { "公网 Wisle 服务器必须使用 HTTPS/WSS 加密连接" }
             }
@@ -1835,7 +1835,7 @@ open class CloudGatewayClient(
             }
             val host = parsed.host.lowercase()
             require(host !in setOf("0.0.0.0", "::", "[::]")) {
-                "自建服务器地址不可使用未指定绑定地址"
+                "自建服务器地址不能留空或使用未指定地址"
             }
             return normalized
         }

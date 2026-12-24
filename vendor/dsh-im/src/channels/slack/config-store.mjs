@@ -29,7 +29,7 @@ export function maskSlackBotId(platformId) {
   const value = cleanString(platformId) ?? '';
   const [teamId, userId] = value.split(':');
   if (teamId && userId) return `${teamId.slice(0, 5)}••• · ${userId.slice(0, 5)}•••`;
-  return value ? `${value.slice(0, 6)}••••` : t('Slack机器人');
+  return value ? `${value.slice(0, 6)}••••` : t('Slack 机器人');
 }
 
 export class SlackConfigStore {

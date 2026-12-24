@@ -91,7 +91,7 @@ internal fun NativeMcpPanel(controller: NativeDesktopController, available: Bool
             enabled = available,
             close = { removing = null },
             feedback = if (confirmSubmitted) state.error else "",
-            feedbackHint = "删除后将立即断开该 MCP 服务器连接。",
+            feedbackHint = "将立即断开该服务器连接。",
             busy = state.busy,
         ) {
             controller.clearFeedback()
@@ -163,7 +163,7 @@ private fun NativeMcpEditor(
                             onClearError()
                             submitted = true
                             save(JsonObject(fields))
-                        } catch (failure: Exception) { localError = failure.message ?: "配置无效" }
+                        } catch (failure: Exception) { localError = failure.message ?: "配置格式无效，请检查后重试。" }
                     },
                 ) { Text(if (busy && submitted) "正在保存…" else "保存") }
             }
@@ -249,7 +249,7 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
                 item { DesktopToggle("模型可调用", skill["modelInvocable"].flag(), available) { controller.skillInvocation(skill, it, skill["userInvocable"].flag()) } }
                 item { DesktopToggle("用户可调用", skill["userInvocable"].flag(), available) { controller.skillInvocation(skill, skill["modelInvocable"].flag(), it) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { DesktopButton("编辑技能", available) { controller.clearFeedback(); editing = skill }; DesktopButton("删除技能", available) { controller.clearFeedback(); removing = skill.string("name") } } }
-            } else item { DesktopNote("只读来源") }
+            } else item { DesktopNote("来源只读，无法编辑") }
             item { NativeMarkdown(skill.string("content")) }
         }
         item { DesktopBottomSpacer(state) }
@@ -273,11 +273,10 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
         }
         DesktopConfirm(
             title = "删除技能？",
-            description = "删除「$removing」的技能文件或目录。",
+            description = "将删除「$removing」的技能文件夹。",
             enabled = available,
             close = { removing = "" },
             feedback = if (confirmSubmitted) state.error else "",
-            feedbackHint = "此操作会删除电脑上的技能文件或目录。",
             busy = state.busy,
         ) {
             controller.clearFeedback()
@@ -316,7 +315,7 @@ private fun NativeSkillEditor(
         if (create) "创建技能" else "编辑技能",
         close,
         feedback = localError.ifBlank { if (submitted) serverError else "" },
-        feedbackHint = "技能名称使用小写字母、数字和短横线；保存后写入电脑技能目录。",
+        feedbackHint = "名称仅用小写字母、数字和短横线，保存后写入电脑技能文件夹。",
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = close) { Text("取消") }
@@ -366,10 +365,10 @@ internal fun NativePluginsPanel(controller: NativeDesktopController, available: 
         if (controller.installRequestId.isNotBlank() || controller.uncertainInstallRequestId.isNotBlank()) item { DesktopButton("取消当前安装", !state.busy || controller.installRequestId.isNotBlank()) { controller.cancelInstall() } }
         if (controller.installUncertain) {
             item { DesktopNote("上次安装结果未确认，请先刷新并核对以下插件包状态。") }
-            item { DesktopButton("恢复这次安装结果", available) { controller.recoverInstall() } }
+            item { DesktopButton("读取这次安装结果", available) { controller.recoverInstall() } }
         }
         if (manageable) {
-            item { NativeField(spec, { spec = it }, "安装插件包（包名 / GitHub spec / 电脑本地路径）", available) }
+            item { NativeField(spec, { spec = it }, "安装插件包（包名 / GitHub 仓库 / 电脑本地路径）", available) }
             item { DesktopButton("检查安装来源", available && spec.isNotBlank()) { controller.inspectPlugin(spec) } }
         } else if (state.loaded) item { DesktopNote("未开启插件管理（只读）") }
         if (inspection.isNotEmpty()) {
@@ -465,7 +464,7 @@ private fun localizedHealthOrPhase(raw: String): String = when (raw.lowercase())
     "connected", "healthy", "ready" -> "已连接"
     "connecting" -> "正在连接"
     "disconnected" -> "已断开"
-    "failed", "error", "unhealthy" -> "连接异常"
+    "failed", "error", "unhealthy" -> "连接失败"
     "needs-auth", "needs_auth", "unauthorized" -> "需要授权"
     "disabled" -> "已停用"
     "running", "active" -> "运行中"

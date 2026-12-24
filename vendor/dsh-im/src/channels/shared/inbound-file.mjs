@@ -8,7 +8,7 @@ import { t } from './i18n.mjs';
 const FILES_DIRECTORY = join('.dsh-im', 'inbound');
 
 export class InboundFileError extends Error {
-  constructor(code, message, userMessage = t('文件接收失败，请重新发送后再试。'), options = {}) {
+  constructor(code, message, userMessage = t('无法接收文件，请重新发送。'), options = {}) {
     super(message, options);
     this.name = 'InboundFileError';
     this.code = code;
@@ -126,7 +126,7 @@ export async function stageInboundFiles(message, {
         throw new InboundFileError(
           'inbound-file-download-failed',
           `Unable to download inbound file ${index + 1}: ${error?.message ?? String(error)}`,
-          t('文件下载失败，请重新发送后再试。'),
+          t('无法下载文件，请重新发送。'),
           { cause: error },
         );
       }
@@ -154,7 +154,7 @@ export async function stageInboundFiles(message, {
           throw new InboundFileError(
             'inbound-file-download-failed',
             `Unable to stream inbound file ${index + 1}: ${error?.message ?? String(error)}`,
-            t('文件下载失败，请重新发送后再试。'),
+            t('无法下载文件，请重新发送。'),
             { cause: error },
           );
         }

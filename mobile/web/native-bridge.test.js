@@ -40,7 +40,7 @@ test('native timeline only projects explicit plain text, never image data or too
     { id: 'a', role: 'assistant', text: '完成', running: false },
   ]);
   assert.deepEqual(rows.map(({ role, text }) => [role, text]), [
-    ['user', '图片附件'], ['tool', 'read_file · 完成'], ['meta', '2 次工具调用 · 1 条消息'],
+    ['user', '图片附件'], ['tool', 'read_file · 已完成'], ['meta', '2 次工具调用 · 1 条消息'],
     ['meta', '思考中…'], ['assistant', '完成'],
   ]);
   assert.doesNotMatch(JSON.stringify(rows), /BASE64_SECRET|PASSWORD_SECRET|OUTPUT_SECRET|DETAIL_SECRET|NESTED_SECRET|PRIVATE_REASONING_SECRET/);

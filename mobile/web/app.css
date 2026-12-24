@@ -2450,3 +2450,8 @@ button { cursor: pointer; }
   .switch, .switch::after { transition: none; }
   .toast .spin { animation: none; }
 }
+
+/* Section titles with an inline ⓘ detail trigger stay single-line without layout shift. */
+.set-section-title-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.set-section-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hair-title-row > .info-tip-trigger, .set-section-title-row > .info-tip-trigger { flex: none; }

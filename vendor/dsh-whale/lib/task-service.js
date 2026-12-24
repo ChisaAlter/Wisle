@@ -328,6 +328,7 @@ export class WhaleTasks {
     await this.store.change(id, value => ({ ...value, state: 'cancelled' }));
     return this.view(this.store.get(old.id));
   }
+  /** @param {any} task @param {any} origin */
   assertResumableTask(task, origin) {
     if (origin.actor !== task.origin.actor && origin.actor !== 'desktop-owner') throw new Error('不能继续其他用户的任务。');
     if (!['interrupted', 'needs_user', 'failed', 'cancelled', 'unknown'].includes(task.state)) throw new Error('当前任务状态不支持继续，请重新打开任务查看。');

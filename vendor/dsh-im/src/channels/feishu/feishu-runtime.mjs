@@ -12,10 +12,10 @@ import { getActiveBotOutboundBridge } from '../shared/bot-outbound-bridge.mjs';
 import { t } from '../shared/i18n.mjs';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
-const CALLBACK_PROBE_SUCCESS_NOTICE = '✅ 修复完成：已实测收到 card.action.trigger，菜单按钮现在可用。';
-const CALLBACK_PROBE_TIMEOUT_NOTICE = '⚠️ 修复验证超时：未收到测试卡按钮的 card.action.trigger，不能确认按钮已修复。请不要重复授权；先检查飞书开放平台的卡片回调配置，确认后再发送 /repair。';
-const CALLBACK_PROBE_SEND_FAILURE_NOTICE = '⚠️ 修复验证失败：无法发送专用测试卡，不能确认 card.action.trigger 已恢复。请不要重复授权；先检查机器人消息权限和连接状态。';
-const CALLBACK_PROBE_ABORT_NOTICE = '⚠️ 修复验证中断：Runtime 已停止，未完成 card.action.trigger 实测，不能确认修复成功。请不要重复授权；先等待机器人恢复连接。';
+const CALLBACK_PROBE_SUCCESS_NOTICE = '✅ 修复完成：菜单按钮已验证可用。';
+const CALLBACK_PROBE_TIMEOUT_NOTICE = '⚠️ 修复验证超时：未收到测试按钮响应，无法确认已修复。请勿重复授权，先在飞书开放平台检查卡片配置后再发 /repair。';
+const CALLBACK_PROBE_SEND_FAILURE_NOTICE = '⚠️ 修复验证失败：无法发送测试卡，无法确认已修复。请勿重复授权，先检查机器人消息权限与连接状态。';
+const CALLBACK_PROBE_ABORT_NOTICE = '⚠️ 修复验证中断：服务已停止，未完成按钮实测，无法确认已修复。请勿重复授权，请等待机器人恢复连接。';
 const REUSABLE_WS_STATES = new Set(['connected', 'connecting', 'reconnecting']);
 
 function nonEmptyString(value) {
@@ -274,7 +274,7 @@ export class FeishuRuntime {
       this.#client = client;
       const channel = new VerifiedFeishuChannel({
         client,
-        initialText: t('已连接 DeepSeek Harness，正在思考…'),
+        initialText: t('已连接 Wisle，正在思考…'),
       });
       this.#taskAdapter = this.#taskBinding?.attach({ client, signal, allowedSenderOpenIds: new Set(this.#ownerOpenIds) });
       const bridge = new FeishuHarnessBridge({
@@ -439,7 +439,7 @@ export class FeishuRuntime {
         t(CALLBACK_PROBE_SEND_FAILURE_NOTICE),
         'failure',
       );
-      throw probeError('card_action_probe_send_failed', '无法发送飞书卡片回调测试');
+      throw probeError('card_action_probe_send_failed', '无法发送飞书卡片按钮测试');
     }
     if (response?.code && response.code !== 0) {
       void this.#sendCardActionProbeNotice(
@@ -447,7 +447,7 @@ export class FeishuRuntime {
         t(CALLBACK_PROBE_SEND_FAILURE_NOTICE),
         'failure',
       );
-      throw probeError('card_action_probe_send_failed', '无法发送飞书卡片回调测试');
+      throw probeError('card_action_probe_send_failed', '无法发送飞书卡片按钮测试');
     }
     const messageId = nonEmptyString(response?.data?.message_id)
       ?? nonEmptyString(response?.message_id);
@@ -457,7 +457,7 @@ export class FeishuRuntime {
         t(CALLBACK_PROBE_SEND_FAILURE_NOTICE),
         'failure',
       );
-      throw probeError('card_action_probe_send_failed', '飞书未返回测试卡片的消息 ID');
+      throw probeError('card_action_probe_send_failed', '飞书未返回测试卡片的消息');
     }
 
     return new Promise((resolve, reject) => {
@@ -472,7 +472,7 @@ export class FeishuRuntime {
         );
         reject(probeError(
           'card_action_probe_timeout',
-          '在规定时间内未收到飞书卡片按钮回调',
+          '在规定时间内未收到飞书卡片按钮响应',
         ));
       }, timeoutMs);
       timeout.unref?.();
@@ -619,7 +619,7 @@ export class FeishuRuntime {
         t(CALLBACK_PROBE_ABORT_NOTICE),
         'abort',
       );
-      probe.reject(probeError('abort', '飞书运行时已停止'));
+      probe.reject(probeError('abort', '飞书连接已停止'));
     }
     this.#pendingCardActionProbes.clear();
     this.#unregisterOutbound();

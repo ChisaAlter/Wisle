@@ -18,9 +18,9 @@ const PRESET_USAGE = [
   '用法：',
   '/preset  查看当前设置',
   '/preset <序号>  按最近一次 /presetlist 的序号选择',
-  '/preset <ID>  按 Agent Preset ID 选择',
+  '/preset <ID>  按智能体预设 ID 选择',
   '/preset id:<纯数字 ID>  选择纯数字 ID',
-  '/preset --default  跟随 Host 默认',
+  '/preset --default  跟随默认',
 ].join('\n');
 const UNSAFE_DISPLAY_TEXT_GLOBAL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
 const LIST_SNAPSHOTS = new WeakMap();
@@ -84,8 +84,8 @@ function currentDescription(settings) {
   if (agentPreset === null) {
     const item = itemFor(catalog, catalog.defaultId);
     return item
-      ? t('跟随 Host 默认：{preset}', { preset: presetItemText(item) })
-      : t('跟随 Host 默认（Host 默认当前不可用）');
+      ? t('跟随默认：{preset}', { preset: presetItemText(item) })
+      : t('跟随默认（当前默认不可用）');
   }
   const item = itemFor(catalog, agentPreset);
   return item
@@ -95,31 +95,31 @@ function currentDescription(settings) {
 
 function formatCurrent(settings) {
   return [
-    t('当前机器人用于新会话的 Agent Preset：'),
+    t('当前机器人用于新会话的智能体预设：'),
     currentDescription(settings),
     '',
     t('已有会话不会受此设置影响。'),
     t('查看可用项：/presetlist'),
-    t('恢复跟随 Host 默认：/preset --default'),
+    t('恢复跟随默认：/preset --default'),
   ].join('\n');
 }
 
 function formatList(settings) {
   const { agentPreset, agentPresetCatalog: catalog } = settings;
   const lines = [
-    t('当前机器人用于新会话的 Agent Preset：'),
+    t('当前机器人用于新会话的智能体预设：'),
     currentDescription(settings),
     '',
-    t('Host 默认：{preset}', { preset: defaultDescription(catalog) }),
+    t('默认：{preset}', { preset: defaultDescription(catalog) }),
     '',
-    t('可用 Agent Preset（{count}）：', { count: catalog.items.length }),
+    t('可用的智能体预设（{count}）：', { count: catalog.items.length }),
   ];
   if (catalog.items.length === 0) {
-    lines.push(t('当前没有可用 Agent Preset。'));
+    lines.push(t('当前没有可用的智能体预设。'));
   } else {
     catalog.items.forEach((item, index) => {
       const markers = [];
-      if (item.id === catalog.defaultId) markers.push(t('Host 默认'));
+      if (item.id === catalog.defaultId) markers.push(t('默认'));
       if (item.id === agentPreset) markers.push(t('当前选择'));
       if (agentPreset === null && item.id === catalog.defaultId) markers.push(t('当前生效'));
       const annotation = markers.length > 0 ? `（${markers.join('，')}）` : '';
@@ -130,17 +130,17 @@ function formatList(settings) {
     '',
     t('选择：/preset <序号或 ID>'),
     t('纯数字 ID：/preset id:<ID>'),
-    t('恢复跟随 Host 默认：/preset --default'),
+    t('恢复跟随默认：/preset --default'),
   );
   return lines.join('\n');
 }
 
 function formatUpdated(settings) {
   return [
-    t('当前机器人用于新会话的 Agent Preset 已设置为：'),
+    t('当前机器人用于新会话的智能体预设已设置为：'),
     currentDescription(settings),
     '',
-    t('已有会话不变。若当前聊天已有会话，请先发送 /new，再发送普通消息，才会使用新设置创建会话。'),
+    t('已有会话不变；如需立即生效，请先发 /new 再发消息。'),
   ].join('\n');
 }
 
@@ -194,16 +194,16 @@ function presetFromSnapshot(state, key, requested) {
   if (!/^\d+$/u.test(requested)) return { numeric: false, id: null };
   const index = Number(requested);
   if (!Number.isSafeInteger(index) || index < 1) {
-    return { numeric: true, error: t('Agent Preset 序号无效，请先执行 /presetlist。') };
+    return { numeric: true, error: t('智能体预设序号无效，请先执行 /presetlist。') };
   }
   const snapshot = loadSnapshot(state, key);
   if (!snapshot) {
-    return { numeric: true, error: t('请先执行 /presetlist，再按列表序号选择 Agent Preset。') };
+    return { numeric: true, error: t('请先执行 /presetlist，再按列表序号选择智能体预设。') };
   }
   const id = snapshot[index - 1];
   return id
     ? { numeric: true, id }
-    : { numeric: true, error: t('Agent Preset 序号不存在，请重新执行 /presetlist。') };
+    : { numeric: true, error: t('智能体预设序号不存在，请重新执行 /presetlist。') };
 }
 
 function errorCode(error) {
@@ -217,19 +217,19 @@ function presetErrorMessage(error, action) {
 {usage}`, { usage: t(PRESET_USAGE) });
   }
   if (code === 'agent-preset-unavailable') {
-    return t('Agent Preset 不存在或当前不可用，请重新执行 /presetlist。');
+    return t('智能体预设不存在或当前不可用，请重新执行 /presetlist。');
   }
   if (code === WORKSPACE_SESSION_STALE || code === 'workspace-bot-not-found') {
     return t('工作区或机器人状态已发生变化，请重试。');
   }
   if (code === 'cancelled' || error?.name === 'AbortError') {
-    if (action === 'list') return t('获取 Agent Preset 列表已取消。');
-    if (action === 'current') return t('获取 Agent Preset 设置已取消。');
-    return t('Agent Preset 修改已取消。');
+    if (action === 'list') return t('获取智能体预设列表已取消。');
+    if (action === 'current') return t('获取智能体预设设置已取消。');
+    return t('智能体预设修改已取消。');
   }
-  if (action === 'list') return t('暂时无法获取 Agent Preset 列表，请稍后重试。');
-  if (action === 'current') return t('暂时无法获取 Agent Preset 设置，请稍后重试。');
-  return t('Agent Preset 修改失败，请稍后重试。');
+  if (action === 'list') return t('暂时无法获取智能体预设列表，请稍后重试。');
+  if (action === 'current') return t('暂时无法获取智能体预设设置，请稍后重试。');
+  return t('智能体预设修改失败，请稍后重试。');
 }
 
 async function settings(harness, options) {
@@ -259,7 +259,7 @@ export async function runPresetCommand(text, harness, state, key, options = {}) 
     return commandResult(whaleRestrictedCommandReply(command));
   }
   if (options.hasImages) {
-    return commandResult(t('Agent Preset 命令仅支持纯文字，请移除图片后重试。'));
+    return commandResult(t('智能体预设命令仅支持纯文字，请移除图片后重试。'));
   }
   const requestOptions = rpcOptions(options.signal);
 

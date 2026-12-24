@@ -101,10 +101,10 @@ function normalizeTestMessage(value) {
 
 export function unwrapRpcResult(result) {
   if (!isRecord(result) || typeof result.ok !== 'boolean') {
-    throw new Error('钉钉服务返回了无法识别的响应');
+    throw new Error('钉钉服务返回异常响应，请稍后重试。');
   }
   if (!result.ok) {
-    const error = new Error(sanitizeMessage(result.error?.message, '钉钉操作失败'));
+    const error = new Error(sanitizeMessage(result.error?.message, '钉钉操作失败，请重试。'));
     error.code = safeErrorCode(result.error?.code, 'DINGTALK_RPC_ERROR');
     throw error;
   }
@@ -118,9 +118,9 @@ export function safeQrSource(value) {
 
 export function normalizeProvisioning(value, now = Date.now()) {
   const source = isRecord(value?.provisioning) ? value.provisioning : value;
-  if (!isRecord(source)) throw new Error('钉钉服务没有返回扫码绑定进度');
+  if (!isRecord(source)) throw new Error('钉钉未返回扫码连接进度，请重试。');
   const attemptId = opaqueId(source.attemptId);
-  if (!attemptId) throw new Error('钉钉扫码服务没有返回有效的绑定任务');
+  if (!attemptId) throw new Error('钉钉未返回有效连接任务，请重试。');
 
   const reportedStatus = optionalString(source.status, 32) ?? optionalString(source.state, 32);
   const status = PROVISION_STATES.has(reportedStatus) ? reportedStatus : 'failed';
@@ -139,7 +139,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   const error = normalizeError(
     source.error,
     'DINGTALK_PROVISION_FAILED',
-    '钉钉机器人没有接入完成',
+    '钉钉机器人尚未连接',
   );
   if (error) result.error = error;
   return result;
@@ -171,7 +171,7 @@ function normalizeBot(value) {
         ? health.status
         : connected ? 'healthy' : 'offline',
       summary: optionalString(health.summary, 200)
-        ?? (connected ? '钉钉 Stream 长连接运行正常' : '钉钉连接尚未就绪'),
+        ?? (connected ? '钉钉连接运行正常' : '钉钉尚未连接'),
       lastCheckedAt: timestamp(health.lastCheckedAt),
       lastConnectedAt: timestamp(health.lastConnectedAt),
     },
@@ -180,14 +180,14 @@ function normalizeBot(value) {
       messagesReplied: nonNegativeInteger(stats.messagesReplied),
     },
     lastMessageError: normalizeLastMessageError(value.lastMessageError),
-    error: normalizeError(value.error, 'DINGTALK_ACCOUNT_ERROR', '钉钉连接尚未就绪') ?? null,
+    error: normalizeError(value.error, 'DINGTALK_ACCOUNT_ERROR', '钉钉尚未连接') ?? null,
   };
 }
 
 export function normalizeSnapshot(value) {
   const source = isRecord(value?.snapshot) ? value.snapshot : value;
   if (!isRecord(source) || !Array.isArray(source.bots)) {
-    throw new Error('钉钉服务没有返回有效的机器人列表');
+    throw new Error('无法读取钉钉机器人列表，请刷新后重试。');
   }
   const seen = new Set();
   const bots = source.bots.map(normalizeBot).filter((bot) => {

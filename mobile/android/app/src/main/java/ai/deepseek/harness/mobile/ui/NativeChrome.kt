@@ -299,6 +299,8 @@ internal fun NativeChoiceRow(
     trailingText: String = "",
     iconTint: Color? = null,
     iconBadge: Boolean = false,
+    info: String = "",
+    infoSubject: String = label,
 ) {
     val colors = dsh()
     val effectiveTint = when {
@@ -358,6 +360,9 @@ internal fun NativeChoiceRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (info.isNotBlank()) {
+            WisleInfoTip(subject = infoSubject, text = info)
         }
         if (trailingText.isNotBlank()) {
             Text(

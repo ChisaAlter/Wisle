@@ -5,7 +5,7 @@ import androidx.compose.runtime.*
 import kotlin.math.abs
 
 internal val PROSE_SCALE_STEPS = listOf(0.93f, 1.0f, 1.07f, 1.14f)
-internal val PROSE_SCALE_LABELS = listOf("紧凑 14sp", "标准 15sp", "舒展 16sp", "大字 17sp")
+internal val PROSE_SCALE_LABELS = listOf("紧凑", "标准", "舒展", "大字")
 
 internal fun nearestProseScaleIndex(scale: Float): Int =
     PROSE_SCALE_STEPS.indices.minByOrNull { abs(PROSE_SCALE_STEPS[it] - scale) } ?: 1

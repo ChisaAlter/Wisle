@@ -57,7 +57,7 @@ export function createFeishuTaskBinding(ctx, { botId, botConfig, workspaces, con
             },
           });
           if (response?.code !== 0) {
-            const error = new Error(`飞书拒绝投递 (${response?.code ?? 'invalid-response'})`);
+            const error = new Error('飞书拒绝发送该消息，请稍后重试。');
             error.knownUnsent = Number.isInteger(response?.code);
             error.retryable = response?.code === 99991400;
             throw error;

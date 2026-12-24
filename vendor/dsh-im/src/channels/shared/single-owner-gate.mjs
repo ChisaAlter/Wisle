@@ -438,7 +438,7 @@ export class SingleOwnerAccessGate {
     const before = record.pending.length;
     record.pending = record.pending.filter((entry) => entry.requestId !== reqId);
     if (record.pending.length === before) {
-      throw Object.assign(new Error('配对请求不存在或已过期。'), { code: 'pairing-not-found' });
+      throw Object.assign(new Error('配对请求不存在或已过期，请重新获取配对码。'), { code: 'pairing-not-found' });
     }
     await this.#persist();
     return this.publicStatus({ channel: params.channel, botId: params.botId, now });
@@ -454,7 +454,7 @@ export class SingleOwnerAccessGate {
     pruneExpiredPending(record, now);
     const key = cleanString(params.senderKey);
     if (key && record.owner && record.owner.senderKey !== key) {
-      throw Object.assign(new Error('已配对用户标识不匹配。'), { code: 'owner-mismatch' });
+      throw Object.assign(new Error('已配对用户不匹配，请刷新后重试。'), { code: 'owner-mismatch' });
     }
     const previousKey = record.owner?.senderKey ?? null;
     record.owner = null;

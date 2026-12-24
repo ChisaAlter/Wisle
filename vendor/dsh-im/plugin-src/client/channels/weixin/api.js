@@ -51,10 +51,10 @@ function normalizeTestMessage(value) {
 
 export function unwrapRpcResult(result) {
   if (!isRecord(result) || typeof result.ok !== 'boolean') {
-    throw new Error('微信服务返回了无法识别的响应');
+    throw new Error('微信服务返回异常响应，请稍后重试。');
   }
   if (!result.ok) {
-    const error = new Error(string(result.error?.message, '微信操作失败'));
+    const error = new Error(string(result.error?.message, '微信操作失败，请重试。'));
     error.code = string(result.error?.code, 'WEIXIN_RPC_ERROR');
     throw error;
   }
@@ -84,7 +84,7 @@ export function safeVerificationUrl(value) {
 
 export function normalizeProvisioning(value) {
   if (!isRecord(value) || !string(value.attemptId)) {
-    throw new Error('微信扫码服务没有返回有效的绑定任务');
+    throw new Error('微信未返回有效连接任务，请重试。');
   }
   const status = PROVISION_STATES.has(value.status) ? value.status : 'failed';
   const result = {
@@ -103,7 +103,7 @@ export function normalizeProvisioning(value) {
   if (isRecord(value.error)) {
     result.error = {
       code: string(value.error.code, 'WEIXIN_PROVISION_FAILED'),
-      message: string(value.error.message, '微信绑定没有完成'),
+      message: string(value.error.message, '微信连接未完成'),
     };
   }
   return result;
@@ -126,7 +126,7 @@ function normalizeBot(value) {
     },
     health: {
       status: string(value.health?.status, connected ? 'healthy' : 'offline'),
-      summary: string(value.health?.summary, connected ? '微信连接正常' : '微信连接未就绪'),
+      summary: string(value.health?.summary, connected ? '微信连接正常' : '微信尚未连接'),
       lastCheckedAt: timestamp(value.health?.lastCheckedAt),
     },
     stats: {
@@ -137,7 +137,7 @@ function normalizeBot(value) {
     error: isRecord(value.error)
       ? {
           code: string(value.error.code, 'WEIXIN_ACCOUNT_ERROR'),
-          message: string(value.error.message, '微信连接未就绪'),
+          message: string(value.error.message, '微信尚未连接'),
         }
       : null,
   };
@@ -145,7 +145,7 @@ function normalizeBot(value) {
 
 export function normalizeSnapshot(value) {
   if (!isRecord(value) || !Array.isArray(value.bots)) {
-    throw new Error('微信服务没有返回有效的账号列表');
+    throw new Error('无法读取微信账号列表，请刷新后重试。');
   }
   const bots = value.bots.map(normalizeBot).filter(Boolean);
   return {

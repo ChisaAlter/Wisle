@@ -587,7 +587,7 @@ internal fun NativeRemoteScreen(
                 }
                 NativeGroupDivider(startIndent = 44.dp)
                 NativeChoiceRow(
-                    if (vm.panelBusy) "正在读取目录…" else "浏览${targetNoun}目录…",
+                    if (vm.panelBusy) "正在读取文件夹…" else "浏览${targetNoun}文件夹…",
                     enabled = remoteAvailable,
                     glyph = NativeGlyph.FolderPlus,
                     showChevron = true,
@@ -600,8 +600,8 @@ internal fun NativeRemoteScreen(
             subtitle = listOfNotNull(
                 vm.chat.hostName.takeIf { it.isNotBlank() },
                 vm.chat.gitBranchSummary.takeIf { it.isNotBlank() },
-                vm.chat.usage?.let { "本会话 ${it.input + it.output} tokens" },
-            ).joinToString(" · ").ifBlank { "管理当前会话与工作区代码" },
+                vm.chat.usage?.let { "本会话已用 ${it.input + it.output} Token" },
+            ).joinToString(" · "),
             onDismiss = { vm.panel = "" },
         ) {
             val hasRepoCwd = vm.currentSession()?.cwd?.isNotBlank() == true
@@ -660,7 +660,7 @@ internal fun NativeRemoteScreen(
             NativeGroupCard {
                 if (!vm.cloudViewer) {
                     NativeChoiceRow(
-                        if (vm.panelBusy) "正在读取 Git…" else if (isCloud) "Git · 分支与提交" else "Git · 分支 / Commit / Push / PR",
+                        if (vm.panelBusy) "正在读取 Git…" else if (isCloud) "Git · 分支与提交" else "Git · 分支 / 提交 / 推送 / PR",
                         glyph = NativeGlyph.GitBranch,
                         iconBadge = true,
                         enabled = remoteAvailable && hasRepoCwd,
@@ -716,14 +716,14 @@ internal fun NativeRemoteScreen(
                 }
                 NativeGroupDivider(startIndent = 52.dp)
                 NativeChoiceRow(
-                    if (vm.chat.offline) "重新连接${targetNoun}" else "重新同步目录与会话",
+                    if (vm.chat.offline) "重新连接${targetNoun}" else "重新同步文件夹与会话",
                     glyph = NativeGlyph.Refresh,
                     iconBadge = true,
                     onClick = vm::onForeground,
                 )
             }
             if (vm.workspaces.isNotEmpty()) {
-                NativeSectionHeader("已登记工作区")
+                NativeSectionHeader("已添加工作区")
                 NativeGroupCard {
                     vm.workspaces.forEachIndexed { index, workspace ->
                         if (index > 0) NativeGroupDivider(startIndent = 52.dp)
@@ -743,7 +743,7 @@ internal fun NativeRemoteScreen(
             "子智能体会话",
             onDismiss = { vm.panel = "" },
             feedback = connectionFeedback.ifBlank { vm.panelError },
-            feedbackHint = "只读时间线，顶部可返回父会话",
+            feedbackHint = "只读时间线，顶部可返回上级会话",
         ) {
             NativeGroupCard {
                 NativeChoiceRow("刷新列表", glyph = NativeGlyph.Refresh, enabled = !vm.chat.offline && !vm.chat.loading, onClick = { vm.openSubagentsPanel(vm.chat.sessionId) })
@@ -886,7 +886,7 @@ internal fun NativeRemoteScreen(
         }
     }
     if (confirmation.isNotBlank()) {
-        NativeDialog("确认移除？", onDismiss = { confirmation = "" }, feedback = connectionFeedback.ifBlank { vm.panelError }, actions = {
+        NativeDialog("移除？", onDismiss = { confirmation = "" }, feedback = connectionFeedback.ifBlank { vm.panelError }, actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { confirmation = "" }) { Text("取消") }
                 TextButton(
@@ -899,13 +899,13 @@ internal fun NativeRemoteScreen(
                         }
                         confirmation = ""; selectedSessionId = ""; selectedWorkspaceId = ""
                     },
-                ) { Text("确认移除", color = colors.error) }
+                ) { Text("移除", color = colors.error) }
             }
         }) {
             Text(
                 when {
                     confirmation.startsWith("delete:") -> "永久删除${targetNoun}上的归档会话，此操作不可恢复。"
-                    confirmation.startsWith("workspace:") -> "移除工作区登记，目录与文件会保留。"
+                    confirmation.startsWith("workspace:") -> "移除工作区，文件夹和文件会保留。"
                     else -> "移除此设备保存的配对凭据。重新连接需要扫码，草稿会保留。"
                 },
                 Modifier.padding(12.dp),
@@ -940,7 +940,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                 NativeIconButton(NativeGlyph.Back, "返回聊天", ::goBack, tint = colors.labelSecondary)
                 Text(
                     when (vm.panel) {
-                        "browse" -> "选择${targetNoun}上的目录"
+                        "browse" -> "选择${targetNoun}上的文件夹"
                         "git" -> "Git"
                         else -> "会话管理与搜索"
                     },
@@ -998,7 +998,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                                     vm.createDirectory(vm.newDirectoryName.trim())
                                 }
                             }
-                            if (vm.panelData["truncated"].flag()) item { Text("此目录内容较多，返回的列表已截断。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp) }
+                            if (vm.panelData["truncated"].flag()) item { Text("此文件夹内容较多，仅显示部分项。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp) }
                             items(vm.panelData.objects("entries"), key = { it.string("path") }) { entry ->
                                 NativeChoiceRow(entry.string("name"), enabled = remoteAvailable, glyph = NativeGlyph.Folder, onClick = { vm.browse(entry.string("path")) })
                             }
@@ -1041,7 +1041,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
         if (vm.panel == "browse") {
             Box(Modifier.fillMaxWidth().background(colors.bgLayer1).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 NativePill(
-                    if (vm.panelBusy) "正在创建会话…" else "使用当前目录创建会话",
+                    if (vm.panelBusy) "正在创建会话…" else "使用此文件夹创建会话",
                     { vm.registerDirectory(vm.selectedAgentPresetId) },
                     primary = true,
                     enabled = vm.panelData.string("path").isNotBlank() && remoteAvailable,

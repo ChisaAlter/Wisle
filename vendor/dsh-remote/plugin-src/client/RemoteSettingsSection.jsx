@@ -18,6 +18,7 @@ import {
   writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { remoteApi } from './api.js'
+import { InfoTip } from './info-tip.js'
 import { MachineForm } from './MachineForm.jsx'
 import { RemoteFeedback } from './Feedback.jsx'
 
@@ -156,7 +157,7 @@ export function RemoteSettingsSection({ t }) {
     <SettingsPage>
       <SettingsPageHeader
         title={t('settings.title')}
-        description={t('settings.summary')}
+        info={t('settings.summaryInfo')}
         actions={(
           <Button
             variant="primary"
@@ -444,8 +445,12 @@ export function RemoteSettingsSection({ t }) {
 
       <SettingsGroup title={t('audit.title')}>
         <SettingsRow
-          title={t('audit.rowTitle')}
-          description={t('audit.summary')}
+          title={(
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {t('audit.rowTitle')}
+              <InfoTip subject={t('audit.rowTitle')} content={t('audit.summaryInfo')} />
+            </span>
+          )}
           control={(
             <Button
               variant="outline"

@@ -174,7 +174,7 @@ function renderQueueEditDialog() {
   const item = queuedMessages(state.sessionValues).find((candidate) => candidate.id === edit.id);
   if (!item) {
     state.queueEdit = null;
-    setToast('这条消息已不在待发送队列', { tone: 'info' });
+    setToast('这条消息已不在待发送列表中。', { tone: 'info' });
     return;
   }
   const close = () => {
@@ -230,7 +230,7 @@ function renderSessionConfirmDialog() {
     dialog,
     isWorkspace ? `移除工作区「${confirm.title}」？` : isDelete ? `删除「${confirm.title}」？` : `归档「${confirm.title}」？`,
     isWorkspace
-      ? '仅从列表移除，保留本地目录。'
+      ? '仅从列表移除，保留本地文件夹。'
       : isDelete
         ? (state.transport === 'cloud' ? '永久删除此云端会话，不可恢复。' : '永久删除此会话，不可恢复。')
         : '移入「已归档会话」，可随时恢复。',
@@ -384,7 +384,7 @@ export function renderDialog() {
   if (kind === 'commit') return renderCommitDialog();
   if (kind === 'create-branch') {
     const { layer, dialog } = dialogLayer(true);
-    dialogHead(dialog, '新建并切换分支', '基于当前 HEAD 创建');
+    dialogHead(dialog, '新建并切换分支', '基于当前分支创建');
     const body = document.createElement('div');
     body.className = 'dialog-body';
     const branchField = labeledFieldNode({
@@ -414,7 +414,7 @@ export function renderDialog() {
     const publishNameField = labeledFieldNode({
       label: '仓库名',
       value: state.publishName,
-      placeholder: '留空则用目录名',
+      placeholder: '留空则用文件夹名',
       onInput: (value) => {
         state.publishName = value;
       },
@@ -456,7 +456,7 @@ export function renderDialog() {
   dialogHead(
     dialog,
     isPr ? '从默认分支推送并创建 PR？' : '推送到默认分支？',
-    `将作用于「${state.gitStatus.refName ?? ''}」，也可先新建功能分支。`,
+    `将直接推送到「${state.gitStatus.refName ?? ''}」。`,
   );
   dialogFoot(dialog, [
     ghostButton('取消', closeGitLayer),

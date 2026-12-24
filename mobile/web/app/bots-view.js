@@ -9,6 +9,7 @@ export { MOBILE_BOTS_RPC_ALLOWLIST, normalizeMobileAccessDecision, callBotsRpc, 
   normalizeItemQuestions, normalizeBotItems, normalizeAccessRequests, normalizeBotGroups,
   buildBotsDigest, createBotsBridge, buildQuickAnswerPayload } from '../host/bots-bridge.js';
 import { h } from '../ui/dom.js';
+import { infoTipNode } from '../ui/info-tip.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
 // @ts-expect-error -- query-stamped sibling import required by mobile/web/app-structure.test.js
@@ -98,10 +99,10 @@ export function getBotsOverlayElement(/** @type {HTMLElement | null} */ phone) {
   return phone ? phone.querySelector('[data-bots-overlay="true"]') : null;
 }
 
-function cardSection(/** @type {string} */ title, /** @type {string} */ desc, /** @type {any[]} */ ...children) {
-  return h('section', { class: 'set-section' },
-    h('div', { class: 'set-section-head' }, title ? h('h3', { class: 'set-section-title' }, title) : null, desc ? h('p', { class: 'set-section-desc' }, desc) : null),
-    ...children);
+function cardSection(/** @type {string} */ title, /** @type {string | Node | null} */ desc, /** @type {any[]} */ ...children) {
+  const nodeDesc = desc && typeof desc === 'object' ? /** @type {Node} */ (desc) : null;
+  const titleNode = title ? h('h3', { class: 'set-section-title' }, nodeDesc ? h('span', { class: 'set-section-title-row' }, h('span', { class: 'set-section-title-text' }, title), nodeDesc) : title) : null;
+  return h('section', { class: 'set-section' }, h('div', { class: 'set-section-head' }, titleNode, typeof desc === 'string' && desc ? h('p', { class: 'set-section-desc' }, desc) : null), ...children);
 }
 
 function infoRow(/** @type {string} */ title, /** @type {string} */ desc, /** @type {Node | null} */ trailing = null, /** @type {Node | null} */ badge = null) {
@@ -128,14 +129,15 @@ function textInput(/** @type {string} */ placeholder, /** @type {string} */ valu
 
 function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions, /** @type {any} */ state) {
   const { needsYou, progress, fleet } = view.digest;
-  const accessText = view.accessUnavailable ? '审批读取失败' : `${needsYou.pendingAccess.length} 条审批`;
-  const groupText = view.groupsUnavailable ? '群聊读取失败' : `${fleet.groupCount} 个群聊 · ${fleet.pendingPlanCount} 个计划待批`;
+  const accessText = view.accessUnavailable ? '审批读取失败，请刷新。' : `${needsYou.pendingAccess.length} 条审批`;
+  const groupText = view.groupsUnavailable ? '群聊读取失败，请刷新。' : `${fleet.groupCount} 个群聊 · ${fleet.pendingPlanCount} 个计划待批`;
   const digestGroup = h('div', { class: 'group' },
     infoRow('待你处理', `${needsYou.questions} 条待确认 · ${needsYou.reviews} 条待验收 · ${accessText}`,
       actionButton('去处理', 'ghost-btn', () => actions.switchTab(needsYou.items.length ? 'needs_you' : 'access'))),
     infoRow('工作进展', `${progress.activeCount} 进行中 · ${progress.waitingCount} 等待中 · ${progress.doneCount} 已完成`),
     infoRow('群聊', groupText, actionButton('查看群聊', 'ghost-btn', () => actions.switchTab('groups'))));
-  const budgetText = view.budgetError ? `用量读取失败：${view.budgetError}`
+  if (view.budgetError) console.warn('[mobile/web/app/bots-view.js] usage load failed', view.budgetError);
+  const budgetText = view.budgetError ? '用量读取失败，请刷新后重试。'
     : fleet.costUsd === null ? '费用尚未计量' : '$' + fleet.costUsd.toFixed(4) + (fleet.dailyLimitUsd === null ? '' : ' / $' + fleet.dailyLimitUsd);
   const botRows = view.bots.length
     ? view.bots.map((/** @type {any} */ bot) => {
@@ -144,8 +146,8 @@ function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions, /*
         actionButton('查看用量', 'ghost-btn', () => actions.onUsage(bot.id), view.busy || view.loading, { 'aria-pressed': String(selected) }),
         sourceBadgeNode(bot, state));
     })
-    : [h('p', { class: 'row-desc' }, '暂无大肥鱼队友，可在云端或电脑端创建。')];
-  return [cardSection('今日概览', '', digestGroup), cardSection('队友用量', '今日费用与预算（UTC）', h('div', { class: 'group' }, ...botRows))];
+    : [h('p', { class: 'row-desc' }, '暂无大肥鱼队友，可在云端或桌面端创建。')];
+  return [cardSection('今日概览', '', digestGroup), cardSection('队友用量', infoTipNode('队友用量', '展示各大肥鱼队友当日的费用与日预算上限，按 UTC 日期统计（UTC 时间比北京时间晚 8 小时）。点按「查看用量」可查看该队友当前统计；尚未产生计费时显示「费用尚未计量」。'), h('div', { class: 'group' }, ...botRows))];
 }
 
 function renderItemQuickChips(/** @type {any} */ view, /** @type {any} */ item, /** @type {any} */ handlers) {
@@ -255,7 +257,7 @@ function renderReviewItem(/** @type {any} */ view, /** @type {any} */ item, /** 
   const reason = textInput('退回时请填写需要补充的内容', view.reviewDrafts[id], (/** @type {string} */ val) => { view.reviewDrafts[id] = val; }, { focusKey: 'review:' + id });
   return cardSection(item.title, label, h('div', { class: 'group' },
     infoRow(report ? '交付报告' : '代码改动', review.summary || '未附交付说明'),
-    !report ? infoRow(published ? '正在合入' : '需在电脑端批准合入', review.candidateOid?.slice(0, 8) || '') : null,
+    !report ? infoRow(published ? '正在合入' : '需在桌面端批准合并', review.candidateOid?.slice(0, 8) || '') : null,
     published ? null : reason,
     h('div', { class: 'action-row' },
       report && !published ? actionButton('接受报告', 'primary-btn', () => actions.onReview(item, 'accept'), view.busy, { dataset: { acceptReport: id } }) : null,
@@ -267,14 +269,14 @@ function renderAccessTab(/** @type {any} */ view, /** @type {(id: string, d: 'gr
   if (view.accessUnavailable) return [h('p', { class: 'error' }, '访问审批读取失败，请刷新。')];
   const pending = (view.access || []).filter((/** @type {any} */ req) => req.status === 'pending');
   if (!pending.length) return [h('p', { class: 'notice' }, '暂无待处理审批')];
-  return pending.map((/** @type {any} */ req) => cardSection(`${req.sender} · ${req.channel}`, req.note || '请求接入大肥鱼对话',
+  return pending.map((/** @type {any} */ req) => cardSection(`${req.sender} · ${req.channel}`, req.note || '请求加入大肥鱼会话',
     h('div', { class: 'group' }, h('div', { class: 'action-row' },
       actionButton('批准', 'primary-btn', () => onDecide(req.id, 'granted'), view.busy),
       actionButton('拒绝', 'danger-btn', () => onDecide(req.id, 'declined'), view.busy)))));
 }
 
 function threadDisplayTitle(/** @type {any} */ thread) {
-  return thread.title || (thread.id === '' ? '主话题' : `话题 ${thread.id.slice(0, 6)}`);
+  return thread.title || (thread.id === '' ? '主话题' : '未命名话题');
 }
 
 function renderGroupRenameBox(/** @type {any} */ view, /** @type {string} */ groupId, /** @type {any} */ actions) {
@@ -341,7 +343,7 @@ function renderGroupPlans(/** @type {any} */ view, /** @type {any} */ group, /**
     const pending = gate.status === 'awaiting_approval';
     const valid = message.id && Number.isInteger(gate.planRevision) && gate.planRevision > 0;
     const steps = Array.isArray(gate.steps) ? gate.steps : [];
-    const title = '协调计划 · ' + (planStateLabels.get(gate.status) || gate.status);
+    const title = '协调计划 · ' + (planStateLabels.get(gate.status) || '未知状态');
     const desc = [message.text, gate.error || gate.summary, !steps.length ? gate.planText : ''].filter(Boolean).join(' · ');
     return cardSection(title, desc, h('div', { class: 'group' },
       ...steps.map((/** @type {any} */ step) => infoRow(step.task || step.title || step.stepId,
@@ -370,7 +372,7 @@ function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
   const nodes = [renderGroupThreadControls(view, { group, openThreads, closedThreads, currentThread, activeThreadId }, actions)];
   if (renameBox && !peerOffline) nodes.push(renameBox);
   if (closedThreads.length > 0 && view.showClosedThreads) {
-    nodes.push(cardSection('已隐藏话题', '仅当前设备隐藏，可随时恢复', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已隐藏', actionButton('重新打开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy || peerOffline, { dataset: { reopenThread: t.id } }))))));
+    nodes.push(cardSection('已隐藏话题', infoTipNode('已隐藏话题', '隐藏话题只作用于当前设备，不会删除群聊记录，也不会影响其他设备上的显示。点按「重新打开」可随时恢复到话题列表。'), h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已隐藏', actionButton('重新打开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy || peerOffline, { dataset: { reopenThread: t.id } }))))));
   }
   if (group) nodes.push(...renderGroupPlans(view, group, actions));
   nodes.push(renderGroupMessageStream(view, group));
@@ -631,13 +633,13 @@ function scopedBridge(state, view) {
   if (!view.client || !ownsSpace(state, view)) return null;
   const scopedClient = {
     hostRpc(/** @type {string} */ method, /** @type {any} */ payload) {
-      if (!ownsSpace(state, view)) throw new Error('云端空间已切换');
+      if (!ownsSpace(state, view)) throw new Error('云端空间已切换，请刷新后重试。');
       return view.client.hostRpc(method, payload);
     },
     ...(typeof view.client.dshBotsRpc === 'function'
       ? {
         dshBotsRpc(/** @type {string} */ method, /** @type {any} */ params) {
-          if (!ownsSpace(state, view)) throw new Error('云端空间已切换');
+          if (!ownsSpace(state, view)) throw new Error('云端空间已切换，请刷新后重试。');
           return view.client.dshBotsRpc(method, params);
         },
       }
@@ -669,7 +671,7 @@ export async function refreshBotsOverview(/** @type {BotsSurface} */ surface) {
   const view = ensureBotsState(state);
   const bridge = scopedBridge(state, view);
   if (!bridge) {
-    view.error = state.cloud ? '只读成员不能处理队友的工作。' : '请先通过端到端加密连接到电脑端。';
+    view.error = state.cloud ? '只读成员不能处理队友的工作。' : '请先通过端到端加密连接到桌面端。';
     renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
     return;
   }
@@ -691,7 +693,7 @@ export async function refreshBotsOverview(/** @type {BotsSurface} */ surface) {
   } catch (error) {
     if (!ownsSpace(state, view)) return;
     view.loading = false;
-    applyBotsRpcError(state, view, error, '加载大肥鱼数据失败', true);
+    applyBotsRpcError(state, view, error, '无法加载大肥鱼数据，请刷新后重试。', true);
   }
   renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
 }
@@ -729,7 +731,7 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
       if (refresh && ownsSpace(state, view)) await refreshBotsOverview(surface);
     } catch (error) {
       if (refresh === 'always' && ownsSpace(state, view)) await refreshBotsOverview(surface);
-      applyBotsRpcError(state, view, error, '操作失败');
+      applyBotsRpcError(state, view, error, '操作失败，请重试');
     } finally {
       view.busy = false;
       rerender();
@@ -744,7 +746,7 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', { tabindex: '-1' }, '大肥鱼'), refreshBtn);
   if (view.unavailable) {
     const content = h('div', { class: 'options surface-content' },
-      cardSection('当前工作空间未提供大肥鱼服务', '当前云端服务尚未启用大肥鱼转发；可连接支持云端共享的服务器或切换至已配对电脑，同时保留云端登录状态。'),
+      cardSection('当前工作区未提供大肥鱼服务', '当前云端服务不支持大肥鱼，请更换服务器或切换到已配对电脑。'),
       onConnections ? actionButton('打开连接详情', 'ghost-btn', onConnections) : null);
     overlay.replaceChildren(head, content);
     return;

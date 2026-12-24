@@ -121,7 +121,7 @@ function evaluateWhatsappFenceRefusal(fence, ctx) {
       botId: ctx.botId,
       transport: ctx.transport,
       runtimeMode: ctx.runtimeMode,
-      message: 'WhatsApp authDir 归属围栏文件损坏，禁止启动多设备会话。',
+      message: 'WhatsApp 登录数据已损坏，连接未启动。请重新扫码登录。',
     });
   }
 
@@ -147,7 +147,7 @@ function evaluateWhatsappFenceRefusal(fence, ctx) {
     runtimeMode: ctx.runtimeMode,
     ownerInstanceId: fenceInstance,
     handoffState: fenceState,
-    message: 'WhatsApp authDir 已被围栏锁定给云端或其他实例，禁止在当前运行时复制或双活启动。',
+    message: '此 WhatsApp 登录正由云端或另一台设备使用，本机未启动连接。',
   });
 }
 
@@ -183,7 +183,7 @@ export async function evaluateWhatsappAuthDirGuard(params) {
       botId: params.botId,
       transport: params.transport,
       runtimeMode: params.runtimeMode,
-      message: 'WhatsApp creds.json 损坏，禁止启动多设备会话。',
+      message: 'WhatsApp 登录凭据已损坏，连接未启动。请重新扫码登录。',
     });
   }
 
@@ -205,7 +205,7 @@ export async function evaluateWhatsappAuthDirGuard(params) {
     runtimeMode: params.runtimeMode,
     ownerInstanceId: conflict.ownerInstanceId ?? null,
     generation: conflict.generation ?? null,
-    message: '检测到重复或已移交的 WhatsApp authDir 指纹，严格禁止端云复制双活。',
+    message: '此 WhatsApp 登录已在别处使用，本机未启动连接。请在本机重新扫码登录。',
   });
 }
 
@@ -298,7 +298,7 @@ export function validateWhatsappHandoff(params) {
       botId: params.botId,
       ownershipMode: params.toMode,
       ownerInstanceId: params.toInstanceId,
-      message: '严禁通过复制 WhatsApp authDir 实现端云双活；必须先停机并走唯一所有权迁移（exclusive-move）或重新扫码绑定（relink）。',
+      message: '请先停止原设备上的 WhatsApp 连接，再迁移到另一台设备或重新扫码登录。',
     }));
   }
   if (!waMode || !VALID_WHATSAPP_HANDOFF_MODES.has(waMode)) {
@@ -309,7 +309,7 @@ export function validateWhatsappHandoff(params) {
       botId: params.botId,
       ownershipMode: params.toMode,
       ownerInstanceId: params.toInstanceId,
-      message: 'WhatsApp 原子交接必须显式声明策略为 "relink" 或 "exclusive-move"。',
+      message: 'WhatsApp 迁移方式无效，请选择重新扫码或迁移登录。',
     }));
   }
   const sourceDir = cleanString(params.sourceAuthDir);
@@ -322,7 +322,7 @@ export function validateWhatsappHandoff(params) {
       botId: params.botId,
       ownershipMode: params.toMode,
       ownerInstanceId: params.toInstanceId,
-      message: '源端与目标端不能共用同一个 WhatsApp authDir 路径。',
+      message: '两台设备不能共用同一份 WhatsApp 登录数据。',
     }));
   }
 }

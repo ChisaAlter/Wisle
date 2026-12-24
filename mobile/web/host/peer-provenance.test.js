@@ -190,7 +190,7 @@ test('applyOfflinePeersToState removes offline peer drawer items while preservin
   // Open chat stays mounted via heldSession with a restrained offline banner.
   assert.equal(appState.heldSession?.sessionId, `peer~${MCH_A}~s1`);
   assert.equal(appState.offlinePeerBanner?.machineId, MCH_A);
-  assert.equal(appState.offlinePeerBanner?.message, '设备 MacBook Pro 已离线，上线后自动恢复');
+  assert.equal(appState.offlinePeerBanner?.message, '设备 MacBook Pro 已离线，重新上线后会自动恢复连接。');
 
   // mergeCloudLiveRows retains provenance on ungrouped cloud items.
   const merged = mergeCloudLiveRows([], { items: [{ sessionId: `peer~${MCH_B}~scratch`, isScratch: true, originHostName: 'Linux Box' }] }, []);
@@ -228,7 +228,7 @@ test('applyOfflinePeersToState clears running on mid-stream disconnect and syncB
   applyOfflinePeersToState(streamingState, [MCH_A]);
   assert.equal(streamingState.running, false);
   assert.equal(streamingState.heldSession?.running, false);
-  assert.equal(streamingState.offlinePeerBanner?.message, '设备 办公主机-Win11 · cdef 已离线，上线后自动恢复');
+  assert.equal(streamingState.offlinePeerBanner?.message, '设备 办公主机-Win11 · cdef 已离线，重新上线后会自动恢复连接。');
 
   const botState = {
     cloud: streamingState.cloud,
@@ -246,7 +246,7 @@ test('applyOfflinePeersToState clears running on mid-stream disconnect and syncB
   assert.equal(dropRes.activeOffline, true);
   assert.equal(botState.botsView.error, '');
   assert.equal(botState.botsView.heldGroup?.id, `peer~${MCH_A}~grp~win1~ops`);
-  assert.equal(botState.botsView.offlinePeerBanner?.message, '设备 办公主机-Win11 · cdef 已离线，上线后自动恢复');
+  assert.equal(botState.botsView.offlinePeerBanner?.message, '设备 办公主机-Win11 · cdef 已离线，重新上线后会自动恢复连接。');
   assert.deepEqual(botState.botsView.bots.map((b) => b.id), ['sbx-bot']);
 
   const recoverRes = syncBotsOfflinePeerState(botState, { cameOnlineMachineIds: [MCH_A] });

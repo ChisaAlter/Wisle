@@ -40,7 +40,7 @@ test('queueUpdate validates edits, steering and unknown actions', () => {
   assert.throws(() => queueUpdate('s', plain, 'steer', { running: false }), /已结束/);
   assert.deepEqual(queueUpdate('s', plain, 'steer', { running: true }).action, { kind: 'steer' });
   assert.deepEqual(queueUpdate('s', image, 'remove').action, { kind: 'remove' });
-  assert.throws(() => queueUpdate('s', plain, 'reorder'), /未知/);
+  assert.throws(() => queueUpdate('s', plain, 'reorder'), /无法完成此操作/);
   assert.throws(() => queueUpdate('s', null, 'remove'), /已不在/);
 });
 

@@ -40,9 +40,9 @@ function timestamp(value) {
 }
 
 export function unwrapRpcResult(result) {
-  if (!isRecord(result) || typeof result.ok !== 'boolean') throw new Error('QQ 服务返回了无法识别的响应');
+  if (!isRecord(result) || typeof result.ok !== 'boolean') throw new Error('QQ 服务返回异常响应，请稍后重试。');
   if (!result.ok) {
-    const error = new Error(text(result.error?.message, 'QQ 操作失败'));
+    const error = new Error(text(result.error?.message, 'QQ 操作失败，请重试。'));
     error.code = text(result.error?.code, 'QQ_RPC_ERROR', 80);
     throw error;
   }
@@ -56,9 +56,9 @@ export function safeQrSource(value) {
 
 export function normalizeProvisioning(value, now = Date.now()) {
   const source = isRecord(value?.provisioning) ? value.provisioning : value;
-  if (!isRecord(source)) throw new Error('QQ 服务没有返回扫码绑定进度');
+  if (!isRecord(source)) throw new Error('QQ 未返回扫码连接进度，请重试。');
   const attemptId = id(source.attemptId);
-  if (!attemptId) throw new Error('QQ 扫码服务没有返回有效的绑定任务');
+  if (!attemptId) throw new Error('QQ 未返回有效连接任务，请重试。');
   const reported = text(source.status, 'failed', 32);
   const result = {
     attemptId,
@@ -72,7 +72,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   if (id(source.botId)) result.botId = id(source.botId);
   if (isRecord(source.error)) result.error = {
     code: text(source.error.code, 'QQ_PROVISION_FAILED', 80),
-    message: text(source.error.message, 'QQ 机器人没有接入完成'),
+    message: text(source.error.message, 'QQ 机器人尚未连接'),
   };
   return result;
 }
@@ -92,13 +92,13 @@ function normalizeBot(value) {
       appIdMasked: text(value.bot?.appIdMasked, '应用标识已安全保存', 140),
     },
     health: {
-      summary: text(value.health?.summary, connected ? 'QQ WebSocket 长连接运行正常' : 'QQ 连接尚未就绪'),
+      summary: text(value.health?.summary, connected ? 'QQ 连接运行正常' : 'QQ 尚未连接'),
       lastCheckedAt: timestamp(value.health?.lastCheckedAt),
     },
     lastMessageError: normalizeLastMessageError(value.lastMessageError),
     error: isRecord(value.error) ? {
       code: text(value.error.code, 'QQ_ACCOUNT_ERROR', 80),
-      message: text(value.error.message, 'QQ 连接尚未就绪'),
+      message: text(value.error.message, 'QQ 尚未连接'),
     } : null,
   };
 }
@@ -115,7 +115,7 @@ function normalizeTestMessage(value) {
 
 export function normalizeSnapshot(value) {
   const source = isRecord(value?.snapshot) ? value.snapshot : value;
-  if (!isRecord(source) || !Array.isArray(source.bots)) throw new Error('QQ 服务没有返回有效的机器人列表');
+  if (!isRecord(source) || !Array.isArray(source.bots)) throw new Error('无法读取 QQ 机器人列表，请刷新后重试。');
   const bots = source.bots.map(normalizeBot).filter(Boolean);
   const testMessage = normalizeTestMessage(source.testMessage);
   return {

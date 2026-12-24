@@ -57,11 +57,11 @@ test('image preview rejects a truncated range, mismatched file size and SVG', as
   for (const patch of [{ eof: false }, { bytes: IMAGE_MAX_BYTES + 1 }, { bytes: png.length + 1 }]) {
     await assert.rejects(read(async (_url, options) => binaryResponse(JSON.parse(options.body), png, patch)), /2 MiB|发生变化/);
   }
-  await assert.rejects(read(async (_url, options) => binaryResponse(JSON.parse(options.body), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))), /不是支持/);
+  await assert.rejects(read(async (_url, options) => binaryResponse(JSON.parse(options.body), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))), /仅支持 PNG/);
 });
 
 test('image preview rejects swapped RPC and attachment paths', async () => {
-  await assert.rejects(read(async (_url, options) => binaryResponse({ ...JSON.parse(options.body), rpcId: 'other' })), /元数据/);
+  await assert.rejects(read(async (_url, options) => binaryResponse({ ...JSON.parse(options.body), rpcId: 'other' })), /无法加载图片预览/);
   await assert.rejects(read(async (_url, options) => {
     const request = JSON.parse(options.body);
     const form = new FormData();
@@ -70,7 +70,7 @@ test('image preview rejects swapped RPC and attachment paths', async () => {
       result: { ok: true, value: { offset: 0, eof: true, absolutePath: '/qa/x', bytes: png.length, data: null } },
       attachments: [{ path: ['__proto__'], codec: 'bytes', part: 'bytes-0' }] }));
     return new Response(form);
-  }), /元数据/);
+  }), /无法加载图片预览/);
 });
 
 test('streaming response limit refuses oversized bytes before decoding multipart', async () => {
@@ -84,6 +84,6 @@ test('streaming response limit refuses oversized bytes before decoding multipart
 
 test('missing Session or file path never sends a request', async () => {
   const fetchImpl = () => { throw new Error('unexpected fetch'); };
-  await assert.rejects(read(fetchImpl, { path: 'image.png' }), /缺少/);
-  await assert.rejects(read(fetchImpl, { workspaceFileScopeId: 's', path: ' ' }), /缺少/);
+  await assert.rejects(read(fetchImpl, { path: 'image.png' }), /无法预览图片/);
+  await assert.rejects(read(fetchImpl, { workspaceFileScopeId: 's', path: ' ' }), /无法预览图片/);
 });

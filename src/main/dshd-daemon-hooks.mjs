@@ -110,7 +110,7 @@ async function gitRpc({ action, cwd, payload }) {
   const url = String(process.env.DSHD_GIT_TUNNEL_URL || '').trim();
   const token = gitTunnelToken;
   if (!url || !token) {
-    throw new Error('Git 隧道未就绪');
+    throw new Error('Git 服务尚未就绪，请稍后重试。');
   }
   const response = await fetch(new URL('/git', url).href, {
     method: 'POST',

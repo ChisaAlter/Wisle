@@ -2,7 +2,7 @@ const TRANSPORT_FORBIDDEN = /^transport failure for \/[A-Za-z0-9._~-]+\/[A-Za-z0
 
 export const LOOPBACK_RECOVERY_ERROR_CODE = 'loopback-recovery-required';
 export const LOOPBACK_RECOVERY_ERROR_MESSAGE =
-  '当前地址与浏览器的本机请求校验不兼容。请使用上方按钮改用 localhost 重新打开。';
+  '当前地址与浏览器本机请求验证不兼容，请点击上方按钮改用 localhost 打开。';
 
 function isIpv4Loopback(hostname) {
   const parts = hostname.split('.');

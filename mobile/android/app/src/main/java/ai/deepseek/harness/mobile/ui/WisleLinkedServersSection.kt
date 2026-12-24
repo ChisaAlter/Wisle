@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private const val INFO_LINKED_SERVERS = "将自建 Wisle 服务器关联到官方 Wisle 账号后，可用同一账号一键登录和切换。\n• 添加、改策略、重置密钥与移除仅在连接官方云时可用\n• 新建或重置密钥后会生成一次性 .env 配置，仅显示一次，请妥善保存"
+
 @Composable
 internal fun WisleLinkedServersCard(
     vm: DshViewModel,
@@ -64,14 +66,23 @@ internal fun WisleLinkedServersCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("关联的自建服务器", color = colors.labelSecondary, fontSize = 13.sp)
-        Text(
-            text = if (isSelfHosted) "当前连接的是自建服务器。关联的服务器由官方云账号管理。" else "可用同一 Wisle 账号登录已关联的服务器。",
-            color = colors.labelPrimary,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("关联的自建服务器", color = colors.labelSecondary, fontSize = 13.sp)
+            WisleInfoTip("关联的自建服务器", INFO_LINKED_SERVERS)
+        }
+        if (isSelfHosted) {
+            Text(
+                text = "当前为自建服务器，关联服务器请在官方账号中管理。",
+                color = colors.labelPrimary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
 
         if (isSelfHosted) {
             NativeChoiceRow(
@@ -158,7 +169,7 @@ internal fun WisleLinkedServersCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "我已复制，关闭",
+                            text = "已复制，关闭",
                             color = colors.labelPrimary,
                             fontSize = 12.sp,
                         )
@@ -303,7 +314,7 @@ private fun LinkedServerItemBlock(
         )
         if (!isCurrent) {
             NativeChoiceRow(
-                label = "直连切换（Wisle OIDC）",
+                label = "直连此服务器",
                 enabled = !busy,
                 onClick = onConnect,
             )

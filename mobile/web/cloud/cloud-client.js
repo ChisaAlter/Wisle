@@ -192,7 +192,7 @@ export class CloudGatewayClient {
 
   async connect() {
     if (this.closed) {
-      throw new CloudGatewayError('云端连接已关闭', { code: 'CLIENT_CLOSED' });
+      throw new CloudGatewayError('云端连接已关闭，请重试。', { code: 'CLIENT_CLOSED' });
     }
     if (!this.accessToken) {
       throw new CloudGatewayError('缺少 Wisle 登录凭据，请重新登录', { code: 'UNAUTHORIZED', status: 401 });
@@ -410,7 +410,7 @@ export class CloudGatewayClient {
     ctx.settled = true;
     this.#clearConnectionTimers();
     try { ws.close(4000, 'CONNECT_TIMEOUT'); } catch { /* ignore */ }
-    const timeoutErr = new CloudGatewayError('连接 Wisle 云端超时', {
+    const timeoutErr = new CloudGatewayError('连接 Wisle 云端超时，请检查网络后重试。', {
       code: 'CONNECT_TIMEOUT',
       retryable: true,
     });
@@ -562,7 +562,7 @@ export class CloudGatewayClient {
     this.helloAck = frame;
     if (typeof frame.spaceId === 'string' && frame.spaceId) {
       if (this.spaceId !== frame.spaceId) {
-        rejectPendingMap(this.pendingRequests, new CloudGatewayError('云端空间已切换', { code: 'SPACE_CHANGED' }));
+        rejectPendingMap(this.pendingRequests, new CloudGatewayError('云端空间已切换，请刷新后重试。', { code: 'SPACE_CHANGED' }));
       }
       this.spaceId = frame.spaceId;
     }
@@ -722,13 +722,13 @@ export class CloudGatewayClient {
   /** @param {string} spaceId @param {string} [spaceName] */
   async selectSpace(spaceId, spaceName = '') {
     const target = String(spaceId || '').trim();
-    if (!target) throw new CloudGatewayError('缺少目标空间 ID', { code: 'VALIDATION_ERROR' });
+    if (!target) throw new CloudGatewayError('未选择目标空间，请先选择空间后重试。', { code: 'VALIDATION_ERROR' });
     if (!this.isConnected) {
       throw new CloudGatewayError('云端连接已断开，请重连后切换空间', { code: 'CONNECTION_CLOSED', retryable: true });
     }
     const ack = await dispatchSpaceSelect(this.socket, this.pendingSpaceSelects, this.rpcTimeoutMs, target);
     if (ack?.spaceId !== target || this.spaceId !== target) {
-      throw new CloudGatewayError('云端未确认目标空间', { code: 'SPACE_SELECT_FAILED' });
+      throw new CloudGatewayError('云端未确认目标空间，请重试。', { code: 'SPACE_SELECT_FAILED' });
     }
     if (spaceName) this.spaceName = spaceName;
     return ack;
@@ -740,7 +740,7 @@ export class CloudGatewayClient {
     const seq = ++this.pingSeq;
     return dispatchTrackedFrame(
       this.socket, this.pendingPings, seq, params?.timeoutMs ?? 3_000,
-      '云端连接心跳超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
+      '云端连接超时，请重试。', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
     );
   }
 

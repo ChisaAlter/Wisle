@@ -93,7 +93,7 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
             id: helpId,
             className: 'dim-presetTooltip',
             role: 'tooltip',
-          }, '仅对新建会话生效；已有对话请先发送 /new。'))),
+          }, '仅对新建会话生效；已有会话请先发送 /new。'))),
       null),
     h(SettingsSelect, {
       className: 'dim-presetSelect',

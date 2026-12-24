@@ -170,7 +170,7 @@ function checkStartInputs(ctx) {
       botId: ctx.normBotId,
       transport: ctx.transport,
       runtimeMode: ctx.effectiveRuntimeMode,
-      message: '渠道归属状态存储损坏，已按 Fail-Closed 拒绝启动连接。',
+      message: '渠道归属记录已损坏，连接未启动。请移除该渠道后重新添加。',
     });
   }
   return null;
@@ -200,7 +200,7 @@ function checkOwnershipAssignment(record, ctx) {
       ownerInstanceId: record.ownerInstanceId,
       handoffState: record.handoffState,
       generation: record.generation,
-      message: `渠道 ${ctx.normChannel} 正在执行原子交接（${record.handoffState}），交接完成前禁止任何一端启动连接。`,
+      message: `渠道 ${ctx.normChannel} 正在切换运行位置，完成后才能连接。`,
     });
   }
   const suffix = ctx.normBotId ? ` (${ctx.normBotId})` : '';
@@ -216,7 +216,7 @@ function checkOwnershipAssignment(record, ctx) {
       ownerInstanceId: record.ownerInstanceId,
       handoffState: record.handoffState,
       generation: record.generation,
-      message: `渠道 ${ctx.normChannel}${suffix} 当前归属 Wisle 云端托管（hosted-in-cloud），本机已拒绝启动重复的 ${ctx.transport} 连接。`,
+      message: `渠道 ${ctx.normChannel}${suffix} 正由 Wisle 云端运行，本机不会重复连接。`,
     });
   }
   if (ctx.effectiveRuntimeMode === 'cloud' && record.mode === CHANNEL_OWNERSHIP_MODES.LOCAL) {
@@ -231,7 +231,7 @@ function checkOwnershipAssignment(record, ctx) {
       ownerInstanceId: record.ownerInstanceId,
       handoffState: record.handoffState,
       generation: record.generation,
-      message: `渠道 ${ctx.normChannel}${suffix} 当前归属桌面本机（local），云端已拒绝启动重复的 ${ctx.transport} 连接。`,
+      message: `渠道 ${ctx.normChannel}${suffix} 正在桌面端运行，云端不会重复连接。`,
     });
   }
   if (ctx.effectiveInstanceId && record.ownerInstanceId && ctx.effectiveInstanceId !== record.ownerInstanceId) {
@@ -246,7 +246,7 @@ function checkOwnershipAssignment(record, ctx) {
       ownerInstanceId: record.ownerInstanceId,
       handoffState: record.handoffState,
       generation: record.generation,
-      message: `渠道归属实例 ${record.ownerInstanceId} 与当前实例 ${ctx.effectiveInstanceId} 不匹配，拒绝双活启动。`,
+      message: `该渠道正在另一台设备上运行，本机未启动连接。`,
     });
   }
   return null;
@@ -293,7 +293,7 @@ export async function evaluateChannelStartOwnership(params = {}) {
       botId: normBotId,
       transport,
       runtimeMode: effectiveRuntimeMode,
-      message: '渠道单活归属配置无效，已按 Fail-Closed 拒绝启动。',
+      message: '渠道归属设置无效，连接未启动。请移除该渠道后重新添加。',
     });
   }
 

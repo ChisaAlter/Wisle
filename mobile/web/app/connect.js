@@ -169,8 +169,8 @@ export async function switchCloudSpace(spaceId) {
     setToast(`已切换到空间：${nextName}`, { tone: 'success' });
   } catch (error) {
     if (state.cloud !== cloud) return;
-    const action = cloud.spaceId === spaceId ? '新空间的会话读取失败' : '未能切换云端空间';
-    setToast(`${action}：${error instanceof Error ? error.message : '云端服务无响应'}`, { tone: 'error' });
+    const action = cloud.spaceId === spaceId ? '无法读取新空间会话，请刷新后重试。' : '未能切换云端空间，请重试。';
+    setToast(`${action}：${error instanceof Error ? error.message : '云端服务无响应，请稍后重试。'}`, { tone: 'error' });
   } finally {
     cloud.switchingTo = '';
     if (state.cloud === cloud && state.settingsOpen) renderSettings();
@@ -220,7 +220,8 @@ export async function runInitialConnect(attempt, { replace = false, serverId = '
     deviceLine.textContent = '连接失败';
     const reason = /timed? out/i.test(error?.message || '') ? '连接超时' : (error?.message || '服务无响应');
     const cleanReason = String(reason).replace(/。+$/, '');
-    showError(`${cleanReason}。请确认目标服务已就绪。`, { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
+    console.warn('[mobile/web/app/connect.js] connection failed', cleanReason);
+    showError('连接失败，请确认桌面端或服务器已开启后重试。', { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
   } finally {
     if (pendingConnect === controller) {
       pendingConnect = null;
@@ -490,7 +491,7 @@ export async function runReconnectResync() {
     setToast('已重新连接并同步', { tone: 'success' });
   } catch (error) {
     if (!stillCurrent()) return;
-    state.sessionsError = `同步失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/connect.js] reconnect resync failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应')); state.sessionsError = '同步失败，请检查连接后重试。';
     state.banner = state.sessionsError;
     operationError(state.sessionsError, runReconnectResync);
   } finally {
@@ -603,9 +604,10 @@ async function loadConnectedHostCatalog(signal, isCurrent) {
     if (signal?.aborted || !isCurrent()) return null;
     state.sessions = [];
     state.workspaces = { items: [], archivedSessionIds: [] };
+    console.warn('[mobile/web/app/connect.js] session catalog load failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
     const loadError = error?.message?.includes('桌面端未启动')
-      ? '桌面端未启动'
-      : `无法加载会话：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+      ? '请先启动桌面端'
+      : '无法加载会话，请检查连接后重试。';
     state.sessionsError = loadError;
     return loadError;
   }
@@ -664,8 +666,9 @@ function switchSessionDirectory(previousSessionId) {
 function handleOpenSessionHistoryError(sessionId, options, error) {
   state.timelineLoading = false;
   if (markActivePeerOfflineFromError(error)) { renderLog({ anchor: 'bottom' }); return false; }
-  state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
-  operationError(`加载会话失败：${state.timelineError}`, () => openSession(sessionId, options));
+  state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
+  console.warn('[mobile/web/app/connect.js] session history load failed', state.timelineError);
+  operationError('加载会话失败，请重试或刷新会话列表。', () => openSession(sessionId, options));
   renderLog({ anchor: 'bottom' });
   return true;
 }
@@ -769,14 +772,14 @@ pasteToggle.addEventListener('click', () => {
 el('paste-enter').addEventListener('click', () => {
   const outcome = classifyScan(pasteInput.value, origin);
   if (outcome.kind === 'invalid') {
-    showError('链接无效');
+    showError('配对链接无效，请重新扫描或粘贴完整链接。');
     return;
   }
   if (outcome.kind === 'navigate') {
     window.location.replace(outcome.url);
     return;
   }
-  connect(outcome.offerUrl).catch((error) => showError(error.message || '连接失败'));
+  connect(outcome.offerUrl).catch((error) => showError(error.message || '连接失败，请检查网络后重试。'));
 });
 window.addEventListener('online', () => { void resumeRemoteConnection(); });
 window.addEventListener('dshd-resume', () => { void resumeRemoteConnection(); });

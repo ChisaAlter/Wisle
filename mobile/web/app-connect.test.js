@@ -499,9 +499,9 @@ test('cloud login retries discovery in place and ignores older server responses'
   await tick();
   assert.equal(seen.length, 1);
   assert.equal(dock.querySelector('input'), initialInput);
-  assert.ok(button('重试加载第三方登录'));
+  assert.ok(button('重新加载'));
   assert.equal(button('登录并进入云端空间').disabled, false);
-  button('重试加载第三方登录').click();
+  button('重新加载').click();
   await tick();
   assert.equal(seen.length, 2);
   assert.ok(button('使用 Test Login 登录'));
@@ -519,7 +519,7 @@ test('cloud login retries discovery in place and ignores older server responses'
   button('测试连接').click();
   await tick();
   assert.equal(seen.filter(host => host === 'fail.example').length, 1);
-  assert.ok(button('重试加载第三方登录'));
+  assert.ok(button('重新加载'));
   assert.equal(dock.querySelectorAll('.cloud-error').length, 2);
   choose('empty.example');
   assert.equal(dock.querySelectorAll('.cloud-error').length, 0);
@@ -527,12 +527,12 @@ test('cloud login retries discovery in place and ignores older server responses'
   pending.resolve(Response.json({ providers: [{ id: 'slow', name: 'Old' }] }));
   await tick();
   assert.equal(button('使用 Old 登录'), undefined);
-  assert.equal(button('重试加载第三方登录'), undefined);
+  assert.equal(button('重新加载'), undefined);
   assert.equal(dock.querySelector('.cloud-oauth-block').children.length, 0);
   choose('old.example');
   await tick();
   assert.match(dock.querySelector('.cloud-oauth-block').querySelector('p').textContent, /未提供第三方登录/);
-  assert.equal(button('重试加载第三方登录'), undefined);
+  assert.equal(button('重新加载'), undefined);
   button('收起云端登录').click();
 });
 
@@ -585,7 +585,7 @@ test('runInitialConnect maps timeout errors, ignores stale controller errors, an
   assert.equal(deviceLine.textContent, '连接失败');
   assert.equal(connectError.getAttribute('role'), 'alert');
   assert.equal(connectError.classList.contains('hidden'), false);
-  assert.equal(connectError.querySelector('.connect-error-text')?.textContent, '连接超时。请确认目标服务已就绪。');
+  assert.equal(connectError.querySelector('.connect-error-text')?.textContent, '连接失败，请确认桌面端或服务器已开启后重试。');
   assert.equal(connectError.querySelector('.connect-retry')?.textContent, '重试');
   assert.equal(el('paste-enter').disabled, false);
   assert.equal(el('scan-open').disabled, false);
@@ -724,10 +724,10 @@ test('runReconnectResync guards concurrency, merges catalog and history, handles
   await runReconnectResync();
   assert.equal(failingPaired.resyncing, false);
   assert.equal(state.catalogBusy, false);
-  assert.equal(state.sessionsError, '同步失败：daemon offline');
-  assert.equal(state.banner, '同步失败：daemon offline');
+  assert.equal(state.sessionsError, '同步失败，请检查连接后重试。');
+  assert.equal(state.banner, '同步失败，请检查连接后重试。');
   assert.equal(state.toastTone, 'error');
-  assert.equal(state.gitToast, '同步失败：daemon offline');
+  assert.equal(state.gitToast, '同步失败，请检查连接后重试。');
 });
 
 test('a late reconnect failure cannot replace a new space with a stale error on the same socket', async () => {

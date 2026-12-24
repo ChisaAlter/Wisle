@@ -85,7 +85,7 @@ test('catalog slimming never strips the open session model, permission or plan d
 });
 
 test('assertLoopbackHarnessOrigin rejects empty, non-http, and non-loopback origins', () => {
-  assert.throws(() => assertLoopbackHarnessOrigin(''), /桌面端未启动/);
+  assert.throws(() => assertLoopbackHarnessOrigin(''), /请先启动桌面端/);
   assert.throws(() => assertLoopbackHarnessOrigin('https://127.0.0.1:3080'), /loopback/);
   assert.throws(() => assertLoopbackHarnessOrigin('http://example.com:3080'), /loopback/);
   assert.throws(() => assertLoopbackHarnessOrigin('http://192.168.1.2:3080'), /loopback/);
@@ -853,14 +853,14 @@ test('fileUploads.upload preserves sanitizeUploadFileName semantics for double d
       agentId: 'sess-1',
       data: validB64,
       name: badName,
-    }), /路径分隔符或超过 255 字符/);
+    }), /路径分隔符或超过 255 个字符/);
   }
   for (const ctrlName of ['bad\x07name.txt', 'bad\x7fname.txt', 'line1\nline2.txt']) {
     assert.throws(() => hostRpcPayload('fileUploads.upload', {
       agentId: 'sess-1',
       data: validB64,
       name: ctrlName,
-    }), /非法控制字符/);
+    }), /非法字符/);
   }
   assert.throws(() => hostRpcPayload('fileUploads.upload', {
     agentId: 'sess-1',

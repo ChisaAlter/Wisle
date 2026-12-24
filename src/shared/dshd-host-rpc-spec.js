@@ -147,7 +147,7 @@ function validateEncodedFileData(rawData) {
   }
   const maxEncodedChars = Math.ceil((MAX_FILE_UPLOAD_BYTES * 4) / 3) + 64 * 1024;
   if (rawData.length > maxEncodedChars) {
-    throw new Error('上传文件大小超出允许范围（1 B 至 10 MiB）');
+    throw new Error('上传文件大小超出允许范围（1 B 至 10 MiB），请重新选择。');
   }
   const clean = rawData.replace(/\s+/g, '');
   if (!clean || clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
@@ -155,7 +155,7 @@ function validateEncodedFileData(rawData) {
   }
   const bytes = Buffer.from(clean, 'base64');
   if (bytes.length <= 0 || bytes.length > MAX_FILE_UPLOAD_BYTES) {
-    throw new Error('上传文件大小超出允许范围（1 B 至 10 MiB）');
+    throw new Error('上传文件大小超出允许范围（1 B 至 10 MiB），请重新选择。');
   }
   return clean;
 }
@@ -167,16 +167,16 @@ function validateEncodedFileData(rawData) {
 function sanitizeUploadFileName(rawName) {
   if (rawName === undefined || rawName === null) return undefined;
   if (typeof rawName !== 'string') {
-    throw new Error('上传文件名格式无效');
+    throw new Error('上传文件名格式无效，请重命名后重试。');
   }
   const trimmed = rawName.trim();
   if (!trimmed) return undefined;
   if (trimmed.length > MAX_UPLOAD_NAME_LENGTH || /[/\\]/.test(trimmed) || trimmed === '.' || trimmed === '..') {
-    throw new Error('上传文件名不能包含路径分隔符或超过 255 字符');
+    throw new Error('上传文件名不能包含路径分隔符或超过 255 个字符，请重命名后重试。');
   }
   for (let i = 0; i < trimmed.length; i += 1) {
     if (trimmed.charCodeAt(i) < 32 || trimmed.charCodeAt(i) === 127) {
-      throw new Error('上传文件名包含非法控制字符');
+      throw new Error('上传文件名包含非法字符，请重命名后重试。');
     }
   }
   return trimmed;

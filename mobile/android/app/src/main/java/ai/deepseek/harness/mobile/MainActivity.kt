@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import ai.deepseek.harness.mobile.wisleLogW
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { EncryptedDeviceStore(applicationContext) }
@@ -99,7 +100,10 @@ class MainActivity : ComponentActivity() {
             }
             if (vm.needsLegacyMigration) {
                 try { vm.importLegacy(withTimeout(10_000) { readLegacyStorage(this@MainActivity) }) }
-                catch (error: Exception) { vm.error = "旧配对数据迁移失败，原数据仍保留：${error.message}" }
+                catch (error: Exception) {
+                    wisleLogW("WislePairing", "旧配对数据迁移失败", error)
+                    vm.error = "旧配对数据迁移失败，原数据仍保留。请重新配对电脑。"
+                }
             } else vm.start()
         }
         setContent {
@@ -144,7 +148,7 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(Intent.ACTION_VIEW, targetUri))
                         }
                     } catch (_: android.content.ActivityNotFoundException) {
-                        vm.report("未找到可打开网页的浏览器应用")
+                        vm.report("未找到可打开网页的浏览器应用，请安装浏览器后重试。")
                     } catch (err: Exception) {
                         vm.report(err.message ?: "链接不是可打开的网页")
                     } finally {

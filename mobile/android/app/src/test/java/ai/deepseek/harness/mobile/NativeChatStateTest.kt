@@ -283,7 +283,7 @@ class NativeChatStateTest {
                 """llm-pi-ai: provider "magpie" resolves no models; the installed catalog does not describe this route, so its models must be listed in configuration""",
             ).contains("添加模型列表"),
         )
-        assertTrue(localizeModelProviderError("Missing API key for provider").contains("API Key"))
+        assertTrue(localizeModelProviderError("Missing API key for provider").contains("API 密钥"))
         assertTrue(localizeModelProviderError("HTTP 401 Unauthorized").contains("无效或未授权"))
         assertTrue(localizeModelProviderError("Request timed out after 30s").contains("超时"))
         assertEquals("custom gateway fault", localizeModelProviderError("custom gateway fault"))

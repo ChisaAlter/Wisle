@@ -109,7 +109,7 @@ export function parseIceServersDraft(raw: string): RemoteIceServer[] | null {
  * @returns localized mode description.
  */
 export function modeDescription(snap: RemoteSnapshot, t: GatewayTranslator): string {
-  if (snap.relayConfigured) return t('modeDesc')
+  if (snap.relayConfigured) return ''
   const hasUrl = Boolean(snap.relayUrl)
   const hasToken = Boolean(snap.relayTokenSet)
   if (hasUrl && !hasToken) return t('relayNeedsToken')

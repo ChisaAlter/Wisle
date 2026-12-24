@@ -16,7 +16,7 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
 import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentModeState, currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
 import { loadSessionModels, refreshProjections } from './session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
@@ -42,17 +42,17 @@ const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommand
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    showBanner(state.transport === 'cloud' ? '云端工作空间不支持控制电脑窗口，请直接在当前设备设置中操作。' : '远程配对暂不支持控制电脑窗口，请在电脑端操作。');
+    showBanner(state.transport === 'cloud' ? '云端工作区不支持控制电脑窗口，请直接在当前设备设置中操作。' : '远程连接暂不支持控制电脑窗口，请在桌面端操作。');
     return;
   }
   try {
     await shell(name, payload);
     setToast(name === 'openGallery'
-      ? '已请求电脑端打开外观设置，请在电脑端点击「浏览图库」。'
-      : name === 'openSettings' ? '已请求在电脑端打开设置' : '已发送到电脑端', { tone: 'info' });
+      ? '已请求桌面端打开外观设置，请在桌面端点击「浏览图库」。'
+      : name === 'openSettings' ? '已请求在桌面端打开设置' : '已发送到桌面端', { tone: 'info' });
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) {
-      showBanner(error.message || '电脑端无响应');
+      showBanner(error.message || '桌面端无响应，请确认运行正常后重试。');
     }
   }
 }
@@ -161,6 +161,8 @@ function openSettingsRow(pane, parentPane = '') {
   renderSettings();
 }
 
+/** @param {{ desc?: string }} item */ const linkRowDesc = (item) => item.desc || '';
+
 function renderSettingsHub() {
   // Computer card: this phone's connected host + a 「已连接」tag.
   const computer = document.createElement('button');
@@ -229,7 +231,7 @@ function renderSettingsHub() {
       title.textContent = item.pane;
       const desc = document.createElement('span');
       desc.className = 'link-desc';
-      desc.textContent = item.desc;
+      desc.textContent = linkRowDesc(item);
       main.append(title, desc);
       const chev = document.createElement('span');
       chev.className = 'chev';
@@ -263,7 +265,7 @@ function renderSettingsHub() {
 
   options.append(descNode(state.transport === 'cloud'
     ? '界面偏好仅存本地；云端设置不影响已配对电脑。'
-    : '界面偏好仅存本地；扩展修改将同步至电脑端。', 'row-desc settings-note'));
+    : '界面偏好仅存本地；插件修改将同步至桌面端。', 'row-desc settings-note'));
 }
 
 function renderPhoneAppearance() {
@@ -310,7 +312,7 @@ function renderPhoneAppearance() {
     applyAppearance();
   });
   sliderRow.append(slider, sliderValue);
-  options.append(sectionNode('玻璃透明度', '数值越低越通透', groupNode(sliderRow)));
+  options.append(sectionNode('玻璃透明度', infoTipNode('玻璃透明度', '调节界面玻璃背景的透明程度（0%–100%），数值越低越通透；仅作用于当前设备。'), groupNode(sliderRow)));
 
   const fontInput = fieldInput(store.uiFont, '系统默认', (value) => {
     store.uiFont = value;
@@ -320,7 +322,7 @@ function renderPhoneAppearance() {
   fontInput.dataset.focusKey = 'settings:ui-font';
   options.append(sectionNode(
     '字体',
-    '留空使用系统默认',
+    null,
     groupNode(hairRow('界面字体', '', fontInput)),
   ));
 }
@@ -343,10 +345,9 @@ export async function changeAgentMode(modeId) {
   } catch (error) {
     if (!owner.owns()) return;
     state.permission = { ...state.permission, current: before, planOn: before === 'plan' };
-    state.pickerError = error?.message || '切换权限失败';
-    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
-    showBanner(`切换权限模式失败：${error?.message || noResp}`);
-    operationError(`切换权限模式失败：${error?.message || noResp}`, () => changeAgentMode(modeId));
+    state.pickerError = error?.message || '无法切换权限，请重试。';
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应';
+    console.warn('[mobile/web/app/settings.js] permission mode switch failed', error?.message || noResp); showBanner('无法切换权限模式，请重试。'); operationError('无法切换权限模式，请重试。', () => changeAgentMode(modeId));
   } finally {
     if (owner.owns()) {
       state.modeBusy = false;
@@ -387,7 +388,7 @@ function renderModePane() {
     button.addEventListener('click', () => changeAgentMode(mode.id));
     group.append(button);
   }
-  options.append(sectionNode('权限预设', '仅当前会话生效', group));
+  options.append(sectionNode('权限预设', infoTipNode('权限预设', '切换当前会话的权限模式，仅对本会话生效，不影响其他会话或新会话的默认权限。'), group));
 }
 
 export async function changeAgentModel(provider, model, reasoningEffort) {
@@ -419,10 +420,10 @@ export async function changeAgentModel(provider, model, reasoningEffort) {
   } catch (error) {
     if (!owner.owns()) return;
     state.modelCatalog = { ...state.modelCatalog, current: before };
-    state.pickerError = error?.message || '切换模型失败';
-    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
-    showBanner(`切换模型失败：${error?.message || noResp}`);
-    operationError(`切换模型失败：${error?.message || noResp}`, () => changeAgentModel(provider, model, reasoningEffort));
+    state.pickerError = error?.message || '无法切换模型，请重试。';
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应';
+    console.warn('[mobile/web/app/settings.js] model switch failed', error?.message || noResp); showBanner('无法切换模型，请重试。');
+    operationError('无法切换模型，请重试。', () => changeAgentModel(provider, model, reasoningEffort));
   } finally {
     if (owner.owns()) {
       state.modelBusy = false;
@@ -516,7 +517,7 @@ function renderModelPane() {
       });
       effortGroup.append(button);
     }
-    options.append(sectionNode('思考强度', null, effortGroup));
+    options.append(sectionNode('推理等级', null, effortGroup));
   }
 }
 
@@ -584,15 +585,15 @@ function renderHostRequestPane(pane) {
   if (section) {
     options.append(sectionNode(
       null,
-      '在电脑端打开对应设置页',
-      primaryButton(`在电脑端打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
+      '在桌面端打开对应设置页',
+      primaryButton(`在桌面端打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
     ));
     return;
   }
   options.append(sectionNode(
     null,
-    '窗口行为请在电脑端修改',
-    ghostButton('在电脑端打开设置', () => requestHost('openSettings')),
+    '窗口行为请在桌面端修改',
+    ghostButton('在桌面端打开设置', () => requestHost('openSettings')),
   ));
 }
 
@@ -641,9 +642,9 @@ function renderReadingPane() {
     }, 'settings:scale',
   )));
   options.append(sectionNode('会话显示', null, groupNode(
-    hairRow('显示思考过程', '展示智能体推理过程', preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
-    hairRow('默认展开工具详情', '展开工具输入与结果', preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
-    hairRow('标题栏 Git 分支', '顶部显示分支快捷入口', preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
+    hairRow('显示思考过程', null, preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
+    hairRow('默认展开工具详情', infoTipNode('默认展开工具详情', '开启后，消息中的工具调用卡片默认展开，直接显示输入参数与执行结果；关闭后默认折叠，点击卡片可查看。'), preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
+    hairRow('标题栏 Git 分支', infoTipNode('标题栏 Git 分支', '开启后，在会话顶部标题栏显示当前 Git 分支快捷入口，点击可查看工作区变更与分支状态；关闭后隐藏该入口。'), preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
   )));
   const nextPromptClient = state.transport === 'cloud' ? state.cloud?.client : state.chisacode?.client;
   if (nextPromptClient && !state.nextPromptSetting.loaded && !state.nextPromptSetting.loading && !composerOffline()) {
@@ -657,10 +658,10 @@ function renderReadingPane() {
   }, state.nextPromptSetting.busy || !nextPromptClient || isCloudViewer() || composerOffline() || state.nextPromptSetting.writable === false);
   nextPromptSwitch.dataset.focusKey = 'settings:host:next-prompt';
   options.append(sectionNode('输入', null, groupNode(
-    hairRow('回车键发送', '外接键盘回车发送，Shift+Enter 换行', preferenceSwitch('enterSend', '回车键发送', applyComposerPreferences)),
-    hairRow('下一句提示', '回答结束后在输入框上方提供追问建议', nextPromptSwitch),
+    hairRow('回车键发送', infoTipNode('回车键发送', '使用外接物理键盘时，按 Enter 键直接发送消息，按 Shift+Enter 换行；关闭后按 Enter 换行。'), preferenceSwitch('enterSend', '回车键发送', applyComposerPreferences)),
+    hairRow('下一句提示', infoTipNode('下一句提示', '智能体回答结束后，在输入框上方提供快捷追问建议，点击即可发送。此设置同步保存到已连接的桌面端或云端。'), nextPromptSwitch),
   )));
-  options.append(sectionNode('回复进行中发送', '生成中发送新消息的方式', choiceTiles(
+  options.append(sectionNode('回复进行中发送', null, choiceTiles(
     [['queue', '排到下一轮'], ['steer', '转入当前回复']], store.runningSend, '回复进行中发送', (value) => {
       store.runningSend = value;
       persistPhoneStore('runningSend', value);
@@ -716,7 +717,7 @@ function renderAboutPane() {
     hairRow('应用', '', valueNode('Wisle（鲸屿） · 移动端')),
     hairRow('客户端', '', valueNode(nativeAndroidApp ? 'Android 客户端' : '浏览器')),
     hairRow('连接', '', valueNode(connectionLabel())),
-    hairRow(isCloud ? '云端工作空间' : '电脑端', '', valueNode(state.hostName)),
+    hairRow(isCloud ? '云端工作区' : '桌面端', '', valueNode(state.hostName)),
   )));
   options.append(descNode(
     isCloud

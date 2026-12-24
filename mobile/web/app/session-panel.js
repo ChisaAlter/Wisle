@@ -156,19 +156,19 @@ function renderSessionLinks(content, row, offline) {
   const values = state.sessionValues;
   const session = state.sessionId;
   const turns = conversationTurns(state.events, values.turnOutline);
-  const links = groupNode(link('对话轨迹', `${turns.length} 轮`, () => show('outline'), turns.length > 0));
+  const links = groupNode(link('会话轨迹', `${turns.length} 轮`, () => show('outline'), turns.length > 0));
   const pending = state.pendingApprovals.length + state.pendingQuestions.length;
   if (pending) links.append(link('待处理请求', String(pending), () => leave(openApprovalInbox)));
   const children = state.subagentCatalog?.sessionId === session ? state.subagentCatalog.entries.length
     : directSubagentRows(state.sessions, session).length;
-  links.append(link(isSubagentRow(row) ? '返回父会话' : '子智能体', children ? String(children) : '',
+  links.append(link(isSubagentRow(row) ? '返回上级会话' : '子智能体', children ? String(children) : '',
     () => leave(openSubagentSheet), !offline));
   const pressure = values.contextPressure;
   const used = pressure?.projectedTokens ?? pressure?.pressureTokens;
   const capacity = pressure?.contextWindow;
   const usage = sessionUsage(values);
   const percent = Number.isFinite(used) && used >= 0 && Number.isFinite(capacity) && capacity > 0
-    ? `上下文约 ${Math.round(used * 100 / capacity)}%` : '';
+    ? `上下文占用约 ${Math.round(used * 100 / capacity)}%` : '';
   if (percent || usage) {
     links.append(link(percent || '会话用量', usage ? `${formatTokens(usage.input + usage.output)} tokens` : '',
       () => leave(() => openSettings('会话用量'))));
@@ -211,7 +211,7 @@ async function openHistoricalTurn(target) {
     if (!current()) return;
     reading.rows = groupTurns(rows.filter((/** @type {any} */ row) => store.showReasoning || row.role !== 'reasoning'), { running: false });
   } catch (error) {
-    reading.error = error instanceof Error ? error.message : '无法读取该轮对话';
+    reading.error = error instanceof Error ? error.message : '无法读取该轮内容，请重试。';
   }
   if (current()) show('history');
 }
@@ -234,7 +234,7 @@ function renderOutline(content) {
 
 export function renderSessionPanel() {
   const page = state.sessionPanel;
-  const title = page === 'summary' ? '会话详情' : page === 'outline' ? '对话轨迹' : '历史轮次';
+  const title = page === 'summary' ? '会话详情' : page === 'outline' ? '会话轨迹' : '历史轮次';
   const { layer, panel, content } = createSurface(document, {
     title, variant: 'modal', onClose: () => show(''), onBack: page === 'summary' ? null : () => navigation.back(),
   });
@@ -246,7 +246,7 @@ export function renderSessionPanel() {
     const reading = state.historicalTurn;
     content.classList.add('overview-history');
     if (reading.error) content.append(statusNode(reading.error), link('重试', '', () => { void openHistoricalTurn(reading.target); }));
-    else if (!reading.rows.length) content.append(statusNode('正在读取该轮对话…'));
+    else if (!reading.rows.length) content.append(statusNode('正在读取该轮内容…'));
     else for (const row of reading.rows) content.append(logRowNode(row, { historical: true }));
     content.append(link('回到最新', '', latest));
   }

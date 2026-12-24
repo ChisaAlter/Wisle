@@ -470,7 +470,7 @@ class CloudGatewayClientTest {
                     sock.use {
                         val input = BufferedInputStream(it.getInputStream())
                         readHttpHeader(input)
-                        val body = """{"ok":false,"error":{"code":"RBAC_SPACE_ACCESS_DENIED","message":"没有访问该云端空间的权限"}}"""
+                        val body = """{"ok":false,"error":{"code":"RBAC_SPACE_ACCESS_DENIED","message":"没有访问该云端空间的权限，请联系管理员确认。"}}"""
                         val payload = body.toByteArray(StandardCharsets.UTF_8)
                         val resp = (
                             "HTTP/1.1 403 Forbidden\r\n" +

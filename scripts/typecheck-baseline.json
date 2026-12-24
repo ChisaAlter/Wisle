@@ -486,17 +486,14 @@
     },
     "mobile/web/app/nodes.js": {
       "TS7006": {
-        "Parameter 'desc' implicitly has an 'any' type.": 2,
         "Parameter 'label' implicitly has an 'any' type.": 2,
         "Parameter 'on' implicitly has an 'any' type.": 1,
         "Parameter 'onClick' implicitly has an 'any' type.": 2,
         "Parameter 'onToggle' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 4,
-        "Parameter 'title' implicitly has an 'any' type.": 2,
-        "Parameter 'trailing' implicitly has an 'any' type.": 1
+        "Parameter 'text' implicitly has an 'any' type.": 4
       },
       "TS7019": {
-        "Rest parameter 'children' implicitly has an 'any[]' type.": 2
+        "Rest parameter 'children' implicitly has an 'any[]' type.": 1
       }
     },
     "mobile/web/app/pickers.js": {
@@ -691,7 +688,7 @@
         "Cannot find module './work-panes.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
-        "Property 'message' does not exist on type '{}'.": 6
+        "Property 'message' does not exist on type '{}'.": 4
       },
       "TS7006": {
         "Parameter 'after' implicitly has an 'any' type.": 1,

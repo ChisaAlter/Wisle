@@ -59,7 +59,7 @@ function normalizeIdentity(socket, authState) {
   return {
     accountJid,
     name: typeof source?.name === 'string' && source.name.trim()
-      ? source.name.trim().slice(0, 100) : t('WhatsApp机器人'),
+      ? source.name.trim().slice(0, 100) : t('WhatsApp 机器人'),
   };
 }
 

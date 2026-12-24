@@ -17,7 +17,7 @@ function text(value) {
 
 /** `workspaceFiles.*` arguments scoped to the open session's workspace. */
 function fileArgs(sessionId, path, extra = {}) {
-  if (!sessionId) throw new Error('请先打开包含工作目录的会话');
+  if (!sessionId) throw new Error('请先打开包含工作区的会话');
   return { args: { workspaceFileScopeId: sessionId, path: path || '.', ...extra } };
 }
 
@@ -26,7 +26,7 @@ function fileReadArgs(sessionId, path, offset = 1) {
 }
 
 function childPath(parent, name) {
-  if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error('返回了无效的文件名称');
+  if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error('文件名无效，请刷新后重试。');
   return parent ? `${parent}/${name}` : name;
 }
 
@@ -81,7 +81,7 @@ function filePage(result, path) {
 
 function imagePreview(result, path) {
   const value = objectValue(result);
-  if (!text(value.data) || !text(value.mediaType).startsWith('image/')) throw new Error('返回的图片无效');
+  if (!text(value.data) || !text(value.mediaType).startsWith('image/')) throw new Error('图片无效，无法显示。');
   return { kind: 'image', path, mediaType: value.mediaType, data: value.data, bytes: Number.isFinite(value.bytes) ? value.bytes : null };
 }
 
@@ -194,10 +194,12 @@ function pluginResultMessage(result) {
   const diagnostic = text(failure.diagnostic) || text(failure.code);
   switch (value.application) {
     case 'applied': return '修改已应用';
-    case 'restart-required': return `修改已保存，服务重启后生效：${text(value.restartReason)}`;
+    case 'restart-required':
+      console.warn('[mobile/web/host/desktop.js] plugin change requires restart', text(value.restartReason));
+      return '已保存，重启服务后生效。';
     case 'overridden': return '修改已保存，但被更高优先级配置覆盖';
     case 'cancelled': return '已取消，配置已恢复';
-    default: return diagnostic || text(objectValue(value.packageResult).output) || '未能确认插件操作结果，请刷新核对';
+    default: return diagnostic || text(objectValue(value.packageResult).output) || '未能确认插件操作结果，请刷新核对。';
   }
 }
 

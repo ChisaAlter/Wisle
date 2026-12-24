@@ -726,7 +726,7 @@ private fun SavedComputerRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "确认移除",
+                        "移除",
                         color = palette.error,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,

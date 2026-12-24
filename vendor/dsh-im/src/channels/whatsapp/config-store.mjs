@@ -32,7 +32,7 @@ export function deriveWhatsappBotId(accountJid) {
 
 export function maskWhatsappAccount(accountJid) {
   const digits = normalizeWhatsappAccountJid(accountJid)?.split('@')[0] ?? '';
-  if (!digits) return t('WhatsApp账号');
+  if (!digits) return t('WhatsApp 账号');
   if (digits.length <= 7) return `${digits.slice(0, 2)}•••${digits.slice(-2)}`;
   return `${digits.slice(0, 4)}••••${digits.slice(-4)}`;
 }

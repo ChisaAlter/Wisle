@@ -42,6 +42,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import ai.deepseek.harness.mobile.wisleLogW
 
 @Composable
 internal fun NativeWhaleUiCard(
@@ -303,7 +304,7 @@ internal fun NativeWhaleUiCard(
                         }
                     },
                     onAssistantAction = { prompt ->
-                        val send = binding.sendCardPrompt ?: error("卡片所属的会话已关闭")
+                        val send = binding.sendCardPrompt ?: error("会话已关闭，请重新打开卡片。")
                         send(prompt, sendMode)
                     },
                     onClipboardAction = { text ->
@@ -357,20 +358,21 @@ internal fun formatWhaleUiStatePatchSummary(
 ): String {
     val isZh = locale != "en"
     when (patch.outcome) {
-        PatchOutcome.Failed -> return if (isZh) "工具调用失败，卡片未更新" else "Tool failed. Card not updated."
+        PatchOutcome.Failed -> return if (isZh) "操作失败，卡片未更新，请重试。" else "Tool failed. Card not updated."
         PatchOutcome.Interrupted -> return if (isZh) "更新已中断，卡片未更改" else "Update interrupted. Card unchanged."
         PatchOutcome.Invalid -> return if (isZh) "没有有效的更新结果，卡片未更改" else "No valid update result. Card unchanged."
         PatchOutcome.Pending, PatchOutcome.Confirmed -> if (patch.streaming || result == null) {
-            return if (isZh) "正在更新交互界面状态…" else "Updating interactive view state…"
+            return if (isZh) "正在更新卡片…" else "Updating interactive view state…"
         }
     }
     val keys = patch.statePatch.keys.joinToString(", ")
     if (!result.applied) {
         val target = patch.targetId.ifBlank { "unknown" }
-        return if (isZh) "未找到可更新的交互界面（$target）" else "No interactive view found to update ($target)"
+        wisleLogW("WisleWhaleUi", "未找到可更新的交互界面（$target）")
+        return if (isZh) "未找到要更新的卡片，请重新打开后再试。" else "Couldn’t find the card to update. Reopen it and try again."
     }
     return if (isZh) {
-        if (keys.isEmpty()) "已更新交互界面状态" else "已更新交互界面状态（$keys）"
+        if (keys.isEmpty()) "已更新卡片" else "已更新卡片"
     } else {
         if (keys.isEmpty()) "Updated interactive view state" else "Updated interactive view state ($keys)"
     }

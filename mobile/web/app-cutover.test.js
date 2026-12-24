@@ -409,7 +409,7 @@ test('renderLog renders an in-log .timeline-error placeholder with retry when se
   assert.equal(logEl.classList.contains('hidden'), false);
   assert.equal(logEl.children.length, 1);
   assert.equal(logEl.children[0].className, 'timeline-error');
-  assert.equal(logEl.children[0].children[0].textContent, '加载会话失败：timeline exploded');
+  assert.equal(logEl.children[0].children[0].textContent, '加载会话失败，请重试。');
   assert.equal(logEl.children[0].children[1].textContent, '重试');
   await logEl.children[0].children[1].listeners.click();
   assert.deepEqual(retried, ['s-3']);
@@ -458,7 +458,7 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
   Object.assign(state, { transport: 'cloud', cloud: { role: 'viewer' }, sessionsError: '' });
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), true);
-  assert.ok(textOf(drawerDirectory).includes('当前工作空间暂无可查看的会话'));
+  assert.ok(textOf(drawerDirectory).includes('当前工作区暂无可查看的会话'));
   state.cloud.role = 'owner';
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), false);

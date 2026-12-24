@@ -17,7 +17,7 @@ function decisionIn(events, id) {
   return null;
 }
 
-const differentDecision = () => ({ ok: false, error: new Error('此审批已有其他决定，请查看最新结果。') });
+const differentDecision = () => ({ ok: false, error: new Error('此请求已有其他决定，请查看最新结果。') });
 
 async function deliverApprovalRespond({ hostCall, client, pending, outcome, loadHistory }) {
   const body = {

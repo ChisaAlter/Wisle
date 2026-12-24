@@ -66,14 +66,14 @@ function senderKey(channel, accountId) {
  * `feishu-cards.mjs` and `im.message.create` (`msg_type: 'interactive'`).
  */
 export function buildFeishuNeedsYouCard({ botId, item }) {
-  const title = cleanStr(item?.title) || '需要你拍板';
+  const title = cleanStr(item?.title) || '需要你确认';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
   const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
   const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
   const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
   const lines = [
-    `**来源 Bot**：${botLabel}`,
+    `**来源机器人**：${botLabel}`,
     summary,
     ...(item?.link ? [`[查看详情](${String(item.link)})`] : []),
   ];
@@ -134,7 +134,7 @@ export function buildFeishuPlanGateCard({ groupId, groupName, messageId, threadI
     ...(cleanStr(summary) && stepLines.length === 0 ? [cleanStr(summary)] : []),
     ...stepLines,
   ];
-  const contentMarkdown = bodyLines.length > 0 ? bodyLines.join('\n') : '等待你审批执行计划。';
+  const contentMarkdown = bodyLines.length > 0 ? bodyLines.join('\n') : '等待你批准执行计划。';
   return JSON.stringify({
     schema: '2.0',
     header: {
@@ -367,7 +367,7 @@ const PLAN_GATE_RENDERERS = Object.freeze({
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: stepLines.length > 0 ? stepLines.join('\n') : '等待你审批执行计划。',
+            text: stepLines.length > 0 ? stepLines.join('\n') : '等待你批准执行计划。',
           },
         },
         {
@@ -430,7 +430,7 @@ const PLAN_GATE_RENDERERS = Object.freeze({
   command_fallback: ({ groupId, groupName, messageId, threadId, steps, stepLines, text, channel, tokens }) => {
     const commandLines = tokens
       ? [
-          `回复以下命令审批：`,
+          `回复以下命令批准：`,
           `/approve ${tokens.approve} — 批准并执行计划`,
           `/reject ${tokens.reject} — 拒绝计划`,
         ]
@@ -493,7 +493,7 @@ export function buildNeedsYouCardPayload({
   const itemUid = cleanStr(item?.uid ?? item?.id);
   const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
   const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
-  const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle 助手';
+  const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle 机器人';
   const text = [`[待你确认] ${title}`, `来源：${botLabel}`, summary, item?.link ? `链接：${item.link}` : '']
     .filter(Boolean)
     .join('\n');
@@ -537,7 +537,7 @@ export function buildPlanGateCardPayload({
   });
   const text = [
     `[协作执行计划 · ${cleanGroupName} · ${normalizedSteps.length} 步]`,
-    ...(stepLines.length > 0 ? stepLines : [cleanStr(summary) || '等待你审批执行计划。']),
+    ...(stepLines.length > 0 ? stepLines : [cleanStr(summary) || '等待你批准执行计划。']),
   ].join('\n');
 
   const rendererKey = capability.mode === 'interactive_card' ? normChannel : 'command_fallback';

@@ -24,7 +24,7 @@ test('channelLabel never invents a relay or the default port when transport is u
 });
 
 test('gitStatusLine only reports sync when the current branch has an upstream', () => {
-  assert.equal(gitStatusLine(parseVcsStatus(null)), '— · 无仓库状态');
+  assert.equal(gitStatusLine(parseVcsStatus(null)), '— · 非 Git 仓库');
   assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'local', hasRemote: false })), 'local · 未设置远程仓库');
   assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'legacy' })), 'legacy · 未设置上游分支');
   assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'feat', hasPrimaryRemote: true })), 'feat · 未设置上游分支');
@@ -72,7 +72,7 @@ test('settingsGroups lists only panes the paired phone can actually open', () =>
     usage: '输入 1.2K · 输出 300',
   });
   assert.deepEqual(groups.map((group) => group.label), [
-    '当前连接', '当前会话', '工作区', '当前设备', '电脑端', '关于',
+    '当前连接', '当前会话', '工作区', '当前设备', '桌面端', '关于',
   ]);
   assert.deepEqual(
     groups.flatMap((group) => group.rows.map((row) => row.pane)),

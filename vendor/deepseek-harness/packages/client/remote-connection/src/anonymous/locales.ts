@@ -2,11 +2,11 @@
 
 const en = {
   pairTitle: 'Pair this device',
-  pairHint: 'After requesting, open Settings → Remote connection on another signed-in device. Match the pairing code and approve to sign in here automatically.',
+  pairHint: 'After requesting, match the code and approve in Settings → Remote connection on a signed-in device.',
   pairCreating: 'Requesting approval…',
   pairWaiting: 'Waiting for approval…',
   pairCancelling: 'Cancelling this request…',
-  pairReplacing: 'Cancelling the previous request before requesting again…',
+  pairReplacing: 'Requesting pairing again…',
   pairChecking: 'Checking sign-in status…',
   pairRecovering: 'Reconnecting automatically…',
   pairRateLimited: 'Too many requests. Retrying shortly…',
@@ -27,11 +27,11 @@ export type PairingLocaleKey = keyof typeof en
 
 const zh: Record<PairingLocaleKey, string> = {
   pairTitle: '配对此设备',
-  pairHint: '申请后，在另一台已登录设备的“设置 → 远程连接”核对配对码并批准，此设备将自动登录。',
+  pairHint: '申请后在已登录设备「设置 → 远程连接」核对配对码并批准。',
   pairCreating: '正在申请配对…',
   pairWaiting: '正在等待批准…',
   pairCancelling: '正在取消申请…',
-  pairReplacing: '正在取消原申请，随后重新申请…',
+  pairReplacing: '正在重新申请配对…',
   pairChecking: '正在确认登录状态…',
   pairRecovering: '正在自动重新连接…',
   pairRateLimited: '请求过于频繁，稍后自动重试…',

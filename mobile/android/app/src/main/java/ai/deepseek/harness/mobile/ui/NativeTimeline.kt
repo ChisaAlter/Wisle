@@ -127,11 +127,11 @@ internal fun localizeTimelineError(raw: String): String {
         "account" in lower && ("signed" in lower || "login" in lower || "auth" in lower) ->
             "DeepSeek 账号登录状态已失效，请在设置中重新登录后重试。"
         "quota" in lower || "insufficient" in lower || "rate limit" in lower || "429" in lower ->
-            "当前模型额度或调用频率受限，可稍候重试或切换其他模型。"
+            "当前模型额度或频率受限，请稍后重试或切换模型。"
         "401" in lower || "unauthorized" in lower || "invalid_api_key" in lower || "invalid api key" in lower ->
             "提供商凭据未授权或无效，请核对模型与提供商密钥。"
         "timeout" in lower || "timed out" in lower || "econn" in lower ->
-            "连接电脑端服务超时，请确认电脑端运行正常后点击重试。"
+            "连接桌面端服务超时，请确认桌面端运行正常后点击重试。"
         else -> clean
     }
 }

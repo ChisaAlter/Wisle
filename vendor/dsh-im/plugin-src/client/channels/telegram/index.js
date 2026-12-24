@@ -4,7 +4,8 @@ import { ActionButton, FeedbackToast } from '../../feedback.js';
 
 import { TelegramLogoGlyph } from '../../channel-logos.js';
 import { createTokenChannelSettings } from '../shared/token-channel.js';
-import { h } from '../../i18n.js';
+import { h, localizeText } from '../../i18n.js';
+import { InfoTip } from '../../info-tip.js';
 import {
   TELEGRAM_ENDPOINTS,
   telegramClientApi,
@@ -58,10 +59,10 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
     setError(null);
     try {
       const normalized = allowedUsersFromText(allowedUsers);
-      if (typeof onSave !== 'function') throw new Error('Telegram 访问设置暂不可用。');
+      if (typeof onSave !== 'function') throw new Error('Telegram 访问设置暂不可用，请刷新后重试。');
       await onSave({ accessMode, allowedUsers: normalized });
     } catch (caught) {
-      setError(caught?.message ?? 'Telegram 访问设置保存失败。');
+      setError(caught?.message ?? 'Telegram 访问设置保存失败，请重试。');
     }
   };
 
@@ -108,19 +109,17 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
         onChange: (nextMode) => { setAccessMode(nextMode); setError(null); },
       })),
     h('div', { className: 'dtg-accessField' },
-      h('label', { htmlFor: usersId }, '私聊白名单（User ID）'),
+      h('label', { htmlFor: usersId, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, '私聊白名单',
+        h(InfoTip, { subject: localizeText('私聊白名单'), content: localizeText('仅作用于当前机器人，在「安全模式」下指定允许私聊的 Telegram 用户。\n• 每行填写一个 1–16 位数字 User ID。\n• 在「兼容模式」下不生效，切换模式时已填写的列表会被保留。') })),
       h('textarea', {
         id: usersId,
         value: allowedUsers,
         disabled: busy || !privateAllowlist,
         rows: 3,
         placeholder: '每行一个数字 User ID',
-        'aria-label': '私聊白名单（User ID）',
+        'aria-label': '私聊白名单',
         onChange: (event) => { setAllowedUsers(event.target.value); setError(null); },
-      }),
-      h('small', null, privateAllowlist
-        ? '仅作用于当前机器人'
-        : '兼容模式下不生效，切换时保留')),
+      })),
     emptyAllowlist
       ? h('p', { className: 'dtg-accessWarning', role: 'status' },
           '白名单为空；保存后该机器人会拒绝所有入站消息。')
@@ -158,10 +157,10 @@ const channel = createTokenChannelSettings({
   installStyles: installTelegramStyles,
   pageClass: 'dtg-page',
   avatarClass: 'dtg-avatar',
-  connectionLabel: 'Bot API 长轮询',
+  connectionLabel: 'Telegram 连接',
   tokenPlaceholder: '填写 @BotFather 生成的 Bot Token',
-  emptyTitle: '接入 Telegram 机器人',
-  emptyDescription: '填写 @BotFather 生成的 Bot Token 即可接入。',
+  emptyTitle: '连接 Telegram 机器人',
+  emptyDescription: '填写 @BotFather 生成的 Bot Token 即可连接。',
   platformLabel: 'Telegram',
   AccountSettings: TelegramAccessSettings,
   accountSettingsEndpoint: TELEGRAM_ENDPOINTS.setAccessPolicy,

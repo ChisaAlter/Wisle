@@ -57,7 +57,7 @@ test('dispatchGitTunnel rejects unknown actions without calling git', async () =
       payload: {},
       git: { gitStage: async () => { called += 1; } },
     }),
-    /不允许/,
+    /该 Git 操作暂不支持在手机上执行/,
   );
   assert.equal(called, 0);
 });

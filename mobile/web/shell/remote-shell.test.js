@@ -71,7 +71,7 @@ test('callShell normalizes 404, ok:false and non-JSON bodies into errors', async
       origin: 'http://h',
       name: 'gitStatus',
     }),
-    /HTTP 500/,
+    /请求失败，请稍后重试/,
   );
 });
 

@@ -434,7 +434,7 @@ internal fun createSandboxedWhaleUiWebView(
                 if (isCriticalWhaleAsset(rawPath)) {
                     controller.scope.launch {
                         if (!controller.destroyed.get()) {
-                            val err = "未找到 Whale UI 本地组件资源，已切换至源码视图"
+                            val err = "未找到交互卡片资源，已切换至源码视图"
                             controller.missingAssetsError = err
                             controller.callbacks.onMissingAssets(err)
                         }
@@ -497,14 +497,14 @@ internal fun cardPromptPayload(id: String, text: String, running: Boolean, mode:
 )
 
 internal suspend fun sendWhaleUiAction(prompt: String, send: (suspend (String) -> Unit)?): Pair<Boolean, String?> {
-    if (prompt.isBlank()) return false to "消息内容为空"
-    if (send == null) return false to "卡片所属的会话已关闭"
+    if (prompt.isBlank()) return false to "请输入消息内容。"
+    if (send == null) return false to "会话已关闭，请重新打开卡片。"
     return try {
         send(prompt)
         true to null
     } catch (error: Exception) {
         if (error is CancellationException && error !is TimeoutCancellationException) throw error
-        false to (error.message ?: "发送失败")
+        false to (error.message ?: "发送失败，请重试。")
     }
 }
 

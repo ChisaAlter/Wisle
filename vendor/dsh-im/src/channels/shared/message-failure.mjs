@@ -29,11 +29,11 @@ const FAILURE_MESSAGES = Object.freeze({
   HARNESS_TIMEOUT:
     '处理服务响应超时，消息尚未开始处理。请稍后重试。',
   HARNESS_RESULT_UNCERTAIN:
-    '暂时无法确认任务状态，任务可能已经开始。请先等待或发送 /stop，不要立即重复提交。',
+    '无法确认任务状态，任务可能已开始。请先等待或发 /stop，勿重复提交。',
   HARNESS_ACCESS:
     '处理服务拒绝了机器人连接。请检查本地服务地址、代理或访问配置后重试。',
   HARNESS_PROTOCOL:
-    '机器人与 Wisle 的接口版本不兼容，请更新相关版本后重试。',
+    '机器人与 Wisle 版本不兼容，请更新 Wisle 和机器人后重试。',
   HARNESS_SERVICE:
     'Wisle 暂时无法完成请求，请稍后重试。',
   MODEL_REPLY_TIMEOUT:
@@ -47,7 +47,7 @@ const FAILURE_MESSAGES = Object.freeze({
   MODEL_CONTEXT_LIMIT:
     '当前会话内容超过模型上下文上限。请发送 /compact 或 /new 后重试。',
   MODEL_UNAVAILABLE:
-    '当前模型不存在或不支持所选配置。请发送 /models，并使用 /model 重新选择。',
+    '当前模型不存在或不支持此配置，请发 /models 并用 /model 重选。',
   MODEL_CONFIG:
     '当前模型不支持这类内容或所选配置。请调整内容、模型或推理等级后重试。',
   MODEL_TIMEOUT:
@@ -65,7 +65,7 @@ const FAILURE_MESSAGES = Object.freeze({
   MODEL_OUTPUT_LIMIT:
     '模型达到输出长度上限，但没有生成可显示的结果。请缩小任务范围后重试。',
   TURN_BLOCKED:
-    '任务正在等待无法在当前渠道完成的操作。请在 Wisle 桌面端中处理后再试。',
+    '任务正在等待当前渠道无法完成的操作，请在 Wisle 桌面端处理后重试。',
   TURN_INTERRUPTED:
     '任务被意外中断，本次未完成。请重试。',
   SESSION_NOT_FOUND:
@@ -77,9 +77,9 @@ const FAILURE_MESSAGES = Object.freeze({
   WORKSPACE_UNAVAILABLE:
     '当前工作区不存在或暂不可用。请重新选择工作区后重试。',
   PRESET_UNAVAILABLE:
-    '当前 Agent Preset 不存在或暂不可用。请发送 /presetlist 后重新选择。',
+    '当前智能体预设不存在或暂不可用。请发送 /presetlist 后重新选择。',
   CHANNEL_PERMISSION:
-    '回复已经生成，但机器人没有发送权限。请联系管理员检查渠道权限或重新绑定机器人。',
+    '回复已经生成，但机器人没有发送权限。请联系管理员检查渠道权限或重新连接机器人。',
   CHANNEL_RATE_LIMIT:
     '回复已经生成，但当前渠道正在限流，暂时无法发送。请稍后重试。',
   CHANNEL_DELIVERY_UNCERTAIN:

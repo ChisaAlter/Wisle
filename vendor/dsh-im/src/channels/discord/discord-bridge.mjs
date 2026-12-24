@@ -3,7 +3,7 @@ import { TextHarnessBridge, createTextBridgeStatus } from '../shared/text-harnes
 export const DISCORD_DESCRIPTOR = Object.freeze({
   key: 'discord',
   label: 'Discord',
-  connectionLabel: ' Gateway 长连接',
+  connectionLabel: ' Discord 连接',
   reactions: Object.freeze({ processing: '👀', success: '✅', error: '❌' }),
 });
 

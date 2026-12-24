@@ -733,7 +733,7 @@ test('daemon child crash is visible (snapshot.error) and never resolves to liste
   const snap = f.remote.snapshot();
   assert.equal(snap.listening, false);
   assert.match(snap.error, /异常退出/);
-  assert.match(snap.error, /退出码 7/);
+  assert.match(snap.error, /请点击「开启」重试/);
   assert.deepEqual(snap.urls, []);
   assert.ok(logs.some((line) => /异常退出/.test(line)));
 });
@@ -765,7 +765,7 @@ test('cold import gets time for real progress, not duplicate records, another ch
   progress(stalled, 118);
   progress(cold, 1100);
   t.mock.timers.tick(7_000);
-  await assert.rejects(stalled.ready, /30 秒.*进展/);
+  await assert.rejects(stalled.ready, /手机连接服务启动无响应/);
 
   const busy = start();
   for (let i = 1; i <= 4; i += 1) {
@@ -773,13 +773,13 @@ test('cold import gets time for real progress, not duplicate records, another ch
     progress(busy, i * 100);
   }
   t.mock.timers.tick(10_000);
-  await assert.rejects(busy.ready, /90 秒/);
+  await assert.rejects(busy.ready, /手机连接服务启动超时/);
 
   const short = start(5_000);
   t.mock.timers.tick(4_000);
   progress(short, 60);
   t.mock.timers.tick(1_000);
-  await assert.rejects(short.ready, /5 秒/);
+  await assert.rejects(short.ready, /手机连接服务启动超时/);
 });
 
 test('a retry publishes startup until ready and clears the previous failure', async (t) => {
@@ -818,11 +818,11 @@ test('daemon start failure surfaces the child error and stderr tail', async () =
     'setTimeout(() => { emit({ msg: "dshd_daemon_start_failed", error: "EADDRINUSE :6767" }); process.exit(1); }, 20);',
   ].join('\n');
   const f = fakeRemote({ home, runnerBody: failBody });
-  await assert.rejects(f.remote.startDaemon(), /EADDRINUSE :6767/);
+  await assert.rejects(f.remote.startDaemon(), /无法启动远程连接服务/);
   const snap = f.remote.snapshot();
   assert.equal(snap.starting, false);
   assert.equal(snap.listening, false);
-  assert.match(snap.error, /EADDRINUSE/);
+  assert.match(snap.error, /boom-detail/);
 });
 
 test('a stale saved bind address fails the pairing page listen with an actionable error', async () => {
@@ -980,9 +980,9 @@ test('a refused daemon kill retains the real handle and stop retry observes its 
     }
     return originalKill.call(process, target, signal);
   };
-  await assert.rejects(f.remote.stopDaemon(), /远程连接服务未能停止/);
+  await assert.rejects(f.remote.stopDaemon(), /无法停止远程连接服务/);
   assert.equal(f.remote.daemon, handle);
-  assert.match(f.remote.snapshot().error, /未能停止/);
+  assert.match(f.remote.snapshot().error, /无法停止远程连接服务/);
   assert.equal(process.kill(child.pid, 0), true);
   process.kill = originalKill;
   f.remote.execFile = execFile;

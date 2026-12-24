@@ -54,10 +54,11 @@ async function callShell({ fetchImpl, origin, name, payload = {} }) {
   try {
     parsed = await response.json();
   } catch {
-    throw new Error(`请求失败（HTTP ${response.status}）`);
+    console.warn('[mobile/web/shell/remote-shell.js] remote request failed', response.status);
+    throw new Error('请求失败，请稍后重试。');
   }
   if (parsed?.ok !== true) {
-    throw new Error(typeof parsed?.error === 'string' && parsed.error ? parsed.error : '请求失败');
+    throw new Error(typeof parsed?.error === 'string' && parsed.error ? parsed.error : '请求失败，请重试。');
   }
   return parsed.result ?? { ok: true };
 }

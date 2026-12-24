@@ -31,9 +31,9 @@ let pendingFlushTerminalId = '';
 function errorMessage(error, fallback) {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (message.startsWith(UNREGISTERED_TERMINAL)) {
-    return '电脑端的远程终端尚未授权当前工作区，无法新建终端。';
+    return '桌面端的远程终端尚未授权当前工作区，无法新建终端。';
   }
-  if (message === 'Terminal manager not available') return '电脑端的终端服务不可用。';
+  if (message === 'Terminal manager not available') return '桌面端的终端服务不可用，请确认桌面端已启动后重试。';
   return message || fallback;
 }
 
@@ -50,7 +50,7 @@ function loadTerminalRenderer() {
       },
       (error) => {
         rendererPromise = null;
-        rendererError = errorMessage(error, '加载终端模块失败，请检查网络后重试');
+        rendererError = errorMessage(error, '加载终端失败，请检查网络后重试。');
         return null;
       },
     );
@@ -207,11 +207,11 @@ async function subscribeActiveTerminal(pane, terminalId) {
     });
     if (state.terminalPane !== pane || pane.boundClient !== terminalClient) return;
     if (res?.error) throw new Error(res.error);
-    if (!Number.isInteger(res?.slot) || res.slot < 0 || res.slot > 255) throw new Error('终端连接通道异常，请重试');
+    if (!Number.isInteger(res?.slot) || res.slot < 0 || res.slot > 255) throw new Error('终端连接异常，请重试。');
     pane.subscribedIds.add(terminalId);
   } catch (error) {
     if (state.terminalPane !== pane || pane.boundClient !== terminalClient || pane.activeId !== terminalId) return;
-    pane.error = errorMessage(error, '订阅终端输出流失败');
+    pane.error = errorMessage(error, '无法接收终端输出，请检查网络后重试。');
     refreshTerminalView();
   }
 }
@@ -237,7 +237,7 @@ function resetTerminalsForCwd(pane, cwd) {
  * @param {any} res
  */
 function applyLoadedTerminals(pane, res) {
-  if (res?.error) throw new Error(errorMessage(res.error, '无法读取工作区终端列表'));
+  if (res?.error) throw new Error(errorMessage(res.error, '无法读取工作区终端列表，请刷新重试。'));
   if (!Array.isArray(res?.terminals) || !res.terminals.every((/** @type {any} */ t) => t?.id)) throw new Error('获取终端列表失败，请刷新重试');
   pane.terminals = res.terminals;
   const ids = new Set(pane.terminals.map((/** @type {any} */ t) => t.id));
@@ -273,7 +273,7 @@ async function loadWorkspaceTerminals({ force = false } = {}) {
     applyLoadedTerminals(pane, res);
   } catch (error) {
     if (state.terminalPane !== pane || pane.seq !== seq) return;
-    pane.error = errorMessage(error, '无法读取工作区终端列表');
+    pane.error = errorMessage(error, '无法读取工作区终端列表，请刷新重试。');
   }
   pane.loading = false;
   refreshTerminalView();
@@ -299,7 +299,7 @@ async function registerTerminalDirectory(client, cwd, registration) {
   if (receipt?.error) throw new Error(receipt.error);
   const workspace = receipt?.workspace;
   if (!workspace?.id || (workspace.workspaceDirectory || workspace.projectRootPath) !== cwd) {
-    throw new Error('电脑端未确认授权此目录，未新建终端');
+    throw new Error('桌面端未确认授权此文件夹，未新建终端。');
   }
 }
 
@@ -347,7 +347,7 @@ async function createWorkspaceTerminal(registration = null) {
     const res = await terminalClient.createTerminal(cwd);
     if (current()) await applyCreatedTerminal(pane, owner, res, current);
   } catch (error) {
-    if (current()) pane.error = errorMessage(error, '创建终端失败');
+    if (current()) pane.error = errorMessage(error, '创建终端失败，请重试。');
   } finally {
     pane.busy = false;
     if (state.terminalPane === pane) refreshTerminalView();
@@ -369,7 +369,7 @@ async function renameWorkspaceTerminal(terminalId, title) {
     const res = await terminalClient.renameTerminal({ terminalId, title });
     if (state.terminalPane !== pane) return;
     if (!res?.success) {
-      pane.error = res?.error || '重命名终端失败';
+      pane.error = res?.error || '重命名终端失败，请重试。';
     } else {
       pane.terminals = pane.terminals.map((/** @type {any} */ t) => (t.id === terminalId ? { ...t, title } : t));
       pane.renaming = false;
@@ -377,7 +377,7 @@ async function renameWorkspaceTerminal(terminalId, title) {
     }
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = errorMessage(error, '重命名终端失败');
+    pane.error = errorMessage(error, '重命名终端失败，请重试。');
   }
   pane.busy = false;
   refreshTerminalView();
@@ -397,7 +397,7 @@ async function killWorkspaceTerminal(terminalId) {
     const res = await terminalClient.killTerminal(terminalId);
     if (state.terminalPane !== pane) return;
     if (!res?.success) {
-      pane.error = res?.error || '关闭终端失败';
+      pane.error = res?.error || '关闭终端失败，请重试。';
     } else {
       pane.subscribedIds.delete(terminalId);
       pane.commands.delete(terminalId);
@@ -411,7 +411,7 @@ async function killWorkspaceTerminal(terminalId) {
     }
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = errorMessage(error, '关闭终端失败');
+    pane.error = errorMessage(error, '关闭终端失败，请重试。');
   }
   pane.busy = false;
   refreshTerminalView();
@@ -428,8 +428,8 @@ export function renderTerminalInto(container) {
   const terminalClient = getTerminalClient();
   if (!terminalClient) {
     container.append(noticeNode(state.transport === 'cloud'
-      ? '云端直连暂不提供远程终端。请连接已配对的电脑，再打开包含工作目录的会话。'
-      : '电脑端尚未连接终端服务。'));
+      ? '云端直连暂不支持远程终端，请连接已配对电脑后再试。'
+      : '桌面端尚未连接终端服务。'));
     return;
   }
   const pane = ensureTerminalPane();
@@ -448,7 +448,7 @@ export function renderTerminalInto(container) {
       container.append(box);
       return;
     }
-    container.append(descNode('正在加载终端模块…', 'row-desc'));
+    container.append(descNode('正在加载终端…', 'row-desc'));
     void loadTerminalRenderer().then(() => refreshTerminalView());
     return;
   }

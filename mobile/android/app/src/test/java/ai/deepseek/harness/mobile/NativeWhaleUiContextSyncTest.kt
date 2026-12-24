@@ -280,7 +280,7 @@ class NativeWhaleUiContextSyncTest {
         val result = WhaleUiStatePatchResult(true, false, "latest", patch.statePatch.keys.toList())
         assertEquals(setOf("\$budget", "\$region"), patch.statePatch.keys)
         assertEquals(
-            "已更新交互界面状态（\$budget, \$region）",
+            "已更新卡片",
             formatWhaleUiStatePatchSummary(patch, result, locale = "zh"),
         )
         assertEquals(

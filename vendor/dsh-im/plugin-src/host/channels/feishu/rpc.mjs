@@ -209,11 +209,11 @@ function publicBot(bot) {
 }
 
 function publicHealth(status, connected) {
-  if (connected) return { status: 'healthy', summary: '长连接运行正常', lastCheckedAt: Date.now() };
+  if (connected) return { status: 'healthy', summary: '连接运行正常', lastCheckedAt: Date.now() };
   if (status?.configured === true) {
     return { status: 'offline', summary: '机器人尚未连接', lastCheckedAt: Date.now() };
   }
-  return { status: 'offline', summary: '尚未接入飞书机器人', lastCheckedAt: Date.now() };
+  return { status: 'offline', summary: '尚未连接飞书机器人', lastCheckedAt: Date.now() };
 }
 
 function connectionState(status, registration, connected) {
@@ -413,7 +413,7 @@ function validPayload(endpoint, payload) {
   }
   if (endpoint === FEISHU_ENDPOINTS.setAgentPreset) {
     return validAgentPresetPayload(payload)
-      ? null : '请选择 Agent Preset。';
+      ? null : '请选择智能体预设。';
   }
   if (endpoint === FEISHU_ENDPOINTS.setGroupResponseMode) {
     return hasOnlyKeys(payload, new Set(['botId', 'groupResponseMode']))

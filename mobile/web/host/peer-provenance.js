@@ -383,7 +383,7 @@ export function isPeerOfflineError(error) {
  */
 export function formatOfflinePeerBannerMessage(hostName) {
   const clean = String(hostName || '').trim();
-  return clean ? `设备 ${clean} 已离线，上线后自动恢复` : '源设备已离线，上线后自动恢复';
+  return clean ? `设备 ${clean} 已离线，重新上线后会自动恢复连接。` : '源设备已离线，上线后自动恢复';
 }
 
 /**

@@ -232,9 +232,9 @@ export function isWhaleRestrictedCommand(text) {
 export function whaleRestrictedCommandReply(text = '') {
   const normalized = typeof text === 'string' ? text.trim().toLowerCase() : '';
   if (/^\/new(?=$|\s)/u.test(normalized)) {
-    return t('Wisle 助手使用单一常驻对话，继续发送消息即可。');
+    return t('Wisle 机器人使用单一常驻会话，继续发送消息即可。');
   }
-  return t('单人助理模式下，IM 仅支持直接对话与基础控制，不支持通过斜杠命令切换工作区、会话或预设，请在桌面端设置中调整。');
+  return t('单人模式下不支持命令切换工作区、会话或预设，请在桌面端调整。');
 }
 
 /**
@@ -666,7 +666,7 @@ export function normalizeDocument(value) {
  */
 export function pairingGuideText(code) {
   return t(
-    '此机器人已启用单人助理模式，尚未绑定授权用户。请在桌面端「设置 › 远程 › 消息渠道」中核对并确认配对码 {code}（1 小时内有效）。',
+    '已启用单人模式，请在桌面端「设置 › 远程 › 消息渠道」确认配对码 {code}（1 小时内有效）。',
     { code },
   );
 }

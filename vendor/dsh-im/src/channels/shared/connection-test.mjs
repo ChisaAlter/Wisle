@@ -33,7 +33,7 @@ export function connectionTestMessage(botName, channelLabel = t('机器人')) {
 }
 
 export function connectionTestTargetUnavailable(channelLabel = t('机器人')) {
-  const error = new Error(t('{channelLabel}尚未收到可用于测试的私聊消息。', { channelLabel }));
+  const error = new Error(t('{channelLabel}尚未收到可用于测试的私聊消息。请先私聊机器人发送一条消息后再测试。', { channelLabel }));
   error.code = 'test-target-unavailable';
   return error;
 }

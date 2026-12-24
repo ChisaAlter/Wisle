@@ -37,18 +37,12 @@ function matchAccountProtectionSchedulerError(text: string): string | null {
   if (!/account protection scheduler is temporarily unavailable/i.test(text)) {
     return null;
   }
-  const status = extractHttpStatus(text) ?? "503";
-  const gatewayHint = extractGatewayHint(text);
-  const lines = [
-    `模型暂时不可用（HTTP ${status}）`,
+  return [
+    "模型暂时不可用",
     "",
-    "原因：上游模型服务的保护机制临时不可用。",
-    "建议：请稍候 1–2 分钟后重试；若持续失败，请前往设置检查当前模型网关的上游地址或密钥。",
-  ];
-  if (gatewayHint) {
-    lines.push(`本地转发入口：${gatewayHint}`);
-  }
-  return lines.join("\n");
+    "原因：模型服务暂时不可用。",
+    "建议：请 1–2 分钟后重试；若持续失败，请检查模型提供商地址或 API 密钥。",
+  ].join("\n");
 }
 
 function matchInvalidCredentialsError(text: string): string | null {
@@ -59,12 +53,11 @@ function matchInvalidCredentialsError(text: string): string | null {
   ) {
     return null;
   }
-  const status = extractHttpStatus(text) ?? "401";
   return [
-    `模型鉴权失败（HTTP ${status}）`,
+    "模型认证失败",
     "",
-    "原因：当前模型网关密钥无效、过期，或上游拒绝了认证。",
-    "建议：请前往设置打开对应模型网关，检查 API Key 或上游地址后重试。",
+    "原因：模型提供商的 API 密钥无效或已过期，或服务拒绝了认证。",
+    "建议：请前往设置打开对应的模型提供商，检查 API 密钥或服务地址后重试。",
   ].join("\n");
 }
 
@@ -75,12 +68,11 @@ function matchRateLimitError(text: string): string | null {
   if (!/API Error|rate limit|too many requests|quota/i.test(text)) {
     return null;
   }
-  const status = extractHttpStatus(text) ?? "429";
   return [
-    `模型请求过于频繁（HTTP ${status}）`,
+    "模型请求过于频繁",
     "",
-    "原因：上游限流或额度用尽。",
-    "建议：请稍后重试，或切换其他可用模型或网关。",
+    "原因：请求过于频繁或额度已用尽。",
+    "建议：请稍后重试，或切换到其他可用模型或提供商。",
   ].join("\n");
 }
 
@@ -89,35 +81,14 @@ function matchGenericApiError(text: string): string | null {
   if (!match) {
     return null;
   }
-  const status = match[1] ?? "error";
   const detail = (match[2] ?? "").trim();
   if (!detail) {
     return null;
   }
-  const gatewayHint = extractGatewayHint(text);
-  const lines = [
-    `模型请求失败（HTTP ${status}）`,
+  return [
+    "模型请求失败",
     "",
-    `详情：${detail}`,
-    "建议：稍后重试；若持续失败，请检查模型网关配置。",
-  ];
-  if (gatewayHint) {
-    lines.push(`本地转发入口：${gatewayHint}`);
-  }
-  return lines.join("\n");
+    "建议：稍后重试；若持续失败，请检查模型提供商配置。",
+  ].join("\n");
 }
 
-function extractHttpStatus(text: string): string | null {
-  const apiError = text.match(/API Error:\s*(\d{3})\b/i);
-  if (apiError?.[1]) {
-    return apiError[1];
-  }
-  const bare = text.match(/\b(401|403|404|408|409|429|500|502|503|504)\b/);
-  return bare?.[1] ?? null;
-}
-
-function extractGatewayHint(text: string): string | null {
-  const match = text.match(/inference gateway\s*\(([^)]+)\)/i);
-  const value = match?.[1]?.trim();
-  return value && value.length > 0 ? value : null;
-}

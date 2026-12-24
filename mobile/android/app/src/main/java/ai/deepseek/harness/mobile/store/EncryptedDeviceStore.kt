@@ -87,7 +87,7 @@ class EncryptedDeviceStore private constructor(
 
     override var computersJson: String
         get() = prefs.getString("nativeComputers", "[]").orEmpty()
-        set(value) { check(prefs.edit().putString("nativeComputers", value).commit()) { "无法保存配对凭据" } }
+        set(value) { check(prefs.edit().putString("nativeComputers", value).commit()) { "无法保存配对凭据，请重试。" } }
 
     override var draftsJson: String
         get() = prefs.getString("nativeDrafts", "{}").orEmpty()
@@ -115,7 +115,7 @@ class EncryptedDeviceStore private constructor(
 
     override var cloudSessionJson: String
         get() = prefs.getString("wisleCloudSession", "").orEmpty()
-        set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 云账号凭据" } }
+        set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 账号凭据，请重试。" } }
 
     override var cloudLinkedServersJson: String
         get() = prefs.getString("wisleCloudLinkedServers", "").orEmpty()

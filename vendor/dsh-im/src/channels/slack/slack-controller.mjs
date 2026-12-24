@@ -63,7 +63,7 @@ export class SlackController {
         if (!resolved) {
           this.#errors.set(config.botId, safeError(
             'missing-token',
-            t('Slack机器人凭据缺失，请移除后重新接入。'),
+            t('Slack 机器人凭据缺失，请移除后重新连接。'),
           ));
           return;
         }
@@ -74,7 +74,7 @@ export class SlackController {
           this.#errors.set(config.botId, ownershipSafeError(
             error,
             'connection-failed',
-            t('Slack Socket Mode 连接未就绪，插件会自动重试。'),
+            t('Slack 连接未就绪，将自动重试。'),
           ));
           this.#logger.warn?.(
             `[dsh-im:slack] bot ${config.botId} failed to initialize:`,
@@ -139,7 +139,7 @@ export class SlackController {
       } catch (error) {
         this.#errors.set(identity.botId, safeError(
           'connection-failed',
-          t('Slack机器人已接入，Socket Mode 连接暂未就绪。'),
+          t('Slack 机器人已连接，消息连接暂未就绪。'),
         ));
         this.#logger.warn?.(
           `[dsh-im:slack] bot ${identity.botId} credential connection failed:`,
@@ -164,7 +164,7 @@ export class SlackController {
         this.#errors.set(botId, ownershipSafeError(
           error,
           'connection-failed',
-          t('Slack Socket Mode 连接仍未就绪，请检查两个 Token。'),
+          t('Slack 连接仍未就绪，请检查两个 Token。'),
         ));
         throw error;
       } finally {
@@ -180,13 +180,13 @@ export class SlackController {
     return this.#withBotTransition(botId, async () => {
       const runtime = this.#runtimes.get(botId);
       if (!runtime?.status?.ready || typeof runtime.sendConnectionTest !== 'function') {
-        const error = new Error(t('Slack机器人尚未连接'));
+        const error = new Error(t('Slack 机器人尚未连接'));
         error.code = 'test-target-unavailable';
         throw error;
       }
       await runtime.sendConnectionTest(connectionTestMessage(
         `${config.name}（${maskSlackBotId(config.platformId)}）`,
-        t('Slack机器人'),
+        t('Slack 机器人'),
       ));
       return { sent: true };
     });
@@ -249,8 +249,8 @@ export class SlackController {
         health: {
           status: connected ? 'healthy' : state === 'error' ? 'error' : 'offline',
           summary: connected ? t(`Slack${SLACK_DESCRIPTOR.connectionLabel}运行正常`)
-            : state === 'error' ? t('Slack连接未就绪，插件会自动重试')
-              : t('Slack连接当前离线'),
+            : state === 'error' ? t('Slack 连接未就绪，将自动重试')
+              : t('Slack 连接已断开'),
           lastCheckedAt: runtimeStatus?.lastCheckedAt ?? null,
           lastConnectedAt: runtimeStatus?.lastConnectedAt ?? null,
         },

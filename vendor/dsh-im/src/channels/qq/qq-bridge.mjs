@@ -93,10 +93,10 @@ function helpText() {
     t('/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级'),
     t('/model [序号或完整模型ID] [推理等级ID]  查看或切换当前会话模型'),
     t('示例：先发 /models，再发 /model 2 [推理等级ID]'),
-    t('/presetlist  按序号列出可用 Agent Preset'),
-    t('/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset'),
+    t('/presetlist  按序号列出可用智能体预设'),
+    t('/preset [序号或完整ID]  查看或设置当前机器人智能体预设'),
     t('纯数字 ID：/preset id:<ID>'),
-    t('/preset --default  跟随 Host 默认'),
+    t('/preset --default  跟随默认'),
     t('/stop  停止当前任务'),
     t('/steer 补充指令  纠偏当前任务'),
     t('/batch  开始批量输入（仅私聊，最多 10 条文字）'),
@@ -205,11 +205,11 @@ function artifactFailureText(fileName, error) {
     case 'artifact-delivery-uncertain':
       return t('结果文件「{name}」的发送结果未能确认，请先检查聊天内是否已收到，不要立即重试。', { name });
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但当前 QQ 机器人没有文件消息权限。', { name });
+      return t('「{name}」未发送：当前 QQ 机器人无文件权限，请联系管理员开通后重试。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过当前 QQ 机器人可发送的文件大小，未发送。', { name });
+      return t('结果文件「{name}」超过当前 QQ 机器人可发送的文件大小，未发送。请缩小文件或拆分后重试。', { name });
     case 'artifact-empty':
-      return t('结果文件「{name}」为空，QQ 不允许发送空文件。', { name });
+      return t('结果文件「{name}」为空，QQ 不允许发送空文件。请生成有效内容后重试。', { name });
     case 'artifact-changed':
     case 'artifact-invalid':
     case 'artifact-unavailable':
@@ -217,7 +217,7 @@ function artifactFailureText(fileName, error) {
     case 'artifact-rate-limited':
       return t('结果文件「{name}」暂时被 QQ 限流，未能发送，请稍后重试。', { name });
     case 'artifact-provider-rejected':
-      return t('结果文件「{name}」已生成，但 QQ 拒绝了该文件或文件消息。', { name });
+      return t('「{name}」被 QQ 拒收，请检查文件后重发或稍后重试。', { name });
     default:
       return t('结果文件「{name}」已生成，但暂时未能通过 QQ 发送，请稍后重试。', { name });
   }
@@ -1036,7 +1036,7 @@ export class QqHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('QQ 交互问题发送失败。');
+        this.#status.lastError = t('QQ 问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-im:qq] failed to retry an interaction question');
         pending.interaction.reconnect?.();
         return;
@@ -1067,7 +1067,7 @@ export class QqHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('QQ 交互问题发送失败。');
+        this.#status.lastError = t('QQ 问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-im:qq] failed to send the next interaction question');
         pending.interaction.reconnect?.();
       }
@@ -1096,7 +1096,7 @@ export class QqHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = t('回答提交失败。');
+      this.#status.lastError = t('回答提交失败，请重试。');
       this.#logger.error?.('[dsh-im:qq] failed to answer a Harness interaction');
       await this.#bot.sendText(pending.target, t('回答提交失败，请重新发送当前问题的答案。'))
         .catch(() => undefined);
@@ -1143,7 +1143,7 @@ export class QqHarnessBridge {
       });
       await this.#bot.sendText(
         target,
-        t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'),
+        t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'),
       ).catch(() => undefined);
       return;
     }

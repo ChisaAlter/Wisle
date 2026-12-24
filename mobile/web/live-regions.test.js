@@ -49,9 +49,9 @@ test('mobile/web/index.html sets role="log" on #log, role="status" on #banner, a
 
 test('mobile/web/app/work-panes.js and log.js wire semantic status/error helpers and assertive approval announcer', () => {
   const workPanes = fs.readFileSync(path.join(__dirname, 'app/work-panes.js'), 'utf8');
-  assert.match(workPanes, /errorNode\(`读取失败：\$\{pane\.error\}`/);
+  assert.match(workPanes, /errorNode\('读取更改失败，请刷新重试。'/);
   assert.match(workPanes, /statusNode\('正在读取更改…'\)/);
-  assert.match(workPanes, /statusNode\(.*电脑端差异达到输出上限，内容不完整。/);
+  assert.match(workPanes, /statusNode\(.*差异内容达到输出上限，显示不完整。/);
 
   const logSrc = fs.readFileSync(path.join(__dirname, 'app/log.js'), 'utf8');
   assert.match(logSrc, /import \{ announce \} from '\.\.\/ui\/live-announcer\.js'/);

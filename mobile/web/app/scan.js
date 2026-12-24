@@ -59,7 +59,7 @@ function handleScanHit(raw) {
   if (outcome.kind === 'invalid') {
     if (raw !== lastInvalidScan) {
       lastInvalidScan = raw;
-      operationError('该二维码缺少配对密钥，请扫描电脑端远程连接窗口中的二维码');
+      operationError('该二维码缺少配对密钥，请扫描桌面端远程连接窗口中的二维码');
     }
     return false;
   }
@@ -71,7 +71,7 @@ function handleScanHit(raw) {
   state.route = 'connect';
   renderScreen();
   connect(outcome.offerUrl).catch((error) => {
-    showError(error.message || '连接失败');
+    showError(error.message || '连接失败，请检查网络或重新扫码。');
   });
   return true;
 }
@@ -96,7 +96,7 @@ async function startScan() {
       state.route = 'permission';
     } else {
       state.route = 'connect';
-      showError(error?.message || '无法打开相机');
+      showError(error?.message || '无法打开相机，请检查权限或粘贴配对链接。');
     }
     renderScreen();
     return;

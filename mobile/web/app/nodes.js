@@ -1,4 +1,5 @@
 import { h } from '../ui/dom.js';
+export { infoTipNode } from '../ui/info-tip.js';
 
 export function noticeNode(text) {
   const notice = document.createElement('p');
@@ -18,21 +19,40 @@ function paneTitleNode(text) {
  * Settings section: a small header (title + optional description) above its
  * controls. Every pane composes from these so the vertical rhythm is one
  * rule (24px between sections, 8px inside) instead of every element getting
- * the same gap regardless of what it is.
+ * the same gap regardless of what it is. A Node description (for example an
+ * InfoTip trigger) sits inline beside the section title; string descriptions
+ * keep their dedicated caption line.
+ * @param {string} [title]
+ * @param {string | Node | null} [desc]
+ * @param {...Node} children
  */
 export function sectionNode(title, desc, ...children) {
   const section = document.createElement('section');
   section.className = 'set-section';
+  const nodeDesc = desc && typeof desc === 'object' ? /** @type {Node} */ (desc) : null;
   if (title || desc) {
     const head = document.createElement('div');
     head.className = 'set-section-head';
     if (title) {
       const heading = document.createElement('h3');
       heading.className = 'set-section-title';
-      heading.textContent = title;
+      if (nodeDesc) {
+        heading.textContent = '';
+        const row = document.createElement('span');
+        row.className = 'set-section-title-row';
+        const text = document.createElement('span');
+        text.className = 'set-section-title-text';
+        text.textContent = title;
+        row.append(text, nodeDesc);
+        heading.append(row);
+      } else {
+        heading.textContent = title;
+      }
       head.append(heading);
+    } else if (nodeDesc) {
+      head.append(nodeDesc);
     }
-    if (desc) head.append(descNode(desc, 'set-section-desc'));
+    if (typeof desc === 'string') head.append(descNode(desc, 'set-section-desc'));
     section.append(head);
   }
   for (const child of children) {
@@ -254,16 +274,34 @@ export function tabListNode({
   return list;
 }
 
+/**
+ * One settings hairline row. A Node description (for example an InfoTip
+ * trigger) sits inline beside the title instead of adding a caption line.
+ * @param {string} title
+ * @param {string | Node | null} [desc]
+ * @param {Node | null} [trailing]
+ */
 export function hairRow(title, desc, trailing) {
   const row = document.createElement('div');
   row.className = 'hair';
   const grow = document.createElement('div');
   grow.className = 'grow';
-  const titleNode = document.createElement('div');
-  titleNode.className = 'hair-title';
-  titleNode.textContent = title;
-  grow.append(titleNode);
-  if (desc) grow.append(descNode(desc));
+  const nodeDesc = desc && typeof desc === 'object' ? /** @type {Node} */ (desc) : null;
+  if (nodeDesc) {
+    const titleRow = document.createElement('div');
+    titleRow.className = 'hair-title hair-title-row';
+    const titleText = document.createElement('span');
+    titleText.className = 'hair-title-text';
+    titleText.textContent = title;
+    titleRow.append(titleText, nodeDesc);
+    grow.append(titleRow);
+  } else {
+    const titleNode = document.createElement('div');
+    titleNode.className = 'hair-title';
+    titleNode.textContent = title;
+    grow.append(titleNode);
+    if (typeof desc === 'string' && desc) grow.append(descNode(desc));
+  }
   row.append(grow);
   if (trailing) row.append(trailing);
   return row;

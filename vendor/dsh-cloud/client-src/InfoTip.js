@@ -144,6 +144,7 @@ function FallbackInfoTipPopover({ tip, tipId, side, pinned, maxWidth, title, con
   );
 }
 
+/** @param {any} props */
 function FallbackInfoTip({
   content,
   title,

@@ -419,7 +419,7 @@ internal fun NativeComposer(
                         ) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 WisleSegmentedControl(
-                                    options = listOf("files" to "文件与目录", "sessions" to "关联会话"),
+                                    options = listOf("files" to "文件与文件夹", "sessions" to "关联会话"),
                                     selectedKey = mentionTab,
                                     onSelect = { mentionTab = it },
                                 )
@@ -428,7 +428,7 @@ internal fun NativeComposer(
                                         if (filteredFiles.isEmpty()) {
                                             item {
                                                 Text(
-                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "当前目录没有匹配「$activeQuery」的条目",
+                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "此文件夹没有匹配「$activeQuery」的项",
                                                     Modifier.padding(10.dp),
                                                     color = colors.labelTertiary,
                                                     fontSize = 12.5.sp,
@@ -537,7 +537,7 @@ internal fun NativeComposer(
                                 ) {
                                     Box(Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
                                     Text(
-                                        "正在编辑上一条消息，发送将替换原回合内容",
+                                        "正在编辑上一条消息，发送将替换原轮次内容",
                                         Modifier.weight(1f),
                                         color = colors.accent,
                                         fontSize = 11.5.sp,
@@ -587,7 +587,7 @@ internal fun NativeComposer(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     NativeIcon(NativeGlyph.Spark, tint = colors.accent, size = 12.dp)
-                                    Text("Plan", color = colors.accent, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("计划", color = colors.accent, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
                                     NativeIcon(NativeGlyph.Close, tint = colors.accent, size = 10.dp)
                                 }
                             }
@@ -826,7 +826,7 @@ internal fun NativeComposer(
                     val permShortLabel = when (state.permissionCurrent) {
                         "read-only" -> "仅可查看"
                         "workspace-write" -> "工作区内"
-                        "auto" -> "自动审核"
+                        "auto" -> "自动审查"
                         "danger-full-access" -> "完全权限"
                         else -> permLabel
                     }
@@ -962,7 +962,6 @@ internal fun NativeComposer(
     if (attachMenuOpen) {
         WisleBottomSheet(
             title = "添加附件与指令",
-            subtitle = "发送图片或快速切换执行方式",
             onDismiss = { attachMenuOpen = false },
         ) {
             NativeGroupCard {
@@ -1101,7 +1100,7 @@ internal fun NativeApprovalCard(
                 }
                 if (!rpcReady) {
                     Text(
-                        "正在等待电脑端同步审批通道；如果持续未就绪，请点击刷新会话。",
+                        "正在等待桌面端同步审批状态；如果持续未就绪，请刷新会话。",
                         color = colors.labelSecondary,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,

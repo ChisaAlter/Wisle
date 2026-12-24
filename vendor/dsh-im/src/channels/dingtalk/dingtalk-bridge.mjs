@@ -82,10 +82,10 @@ const HELP_TEXT_LINES = [
   '/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级',
   '/model [序号或完整模型ID] [推理等级ID]  查看或切换当前会话模型',
   '示例：先发 /models，再发 /model 2 [推理等级ID]',
-  '/presetlist  按序号列出可用 Agent Preset',
-  '/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset',
+  '/presetlist  按序号列出可用智能体预设',
+  '/preset [序号或完整ID]  查看或设置当前机器人智能体预设',
   '纯数字 ID：/preset id:<ID>',
-  '/preset --default  跟随 Host 默认',
+  '/preset --default  跟随默认',
   '/stop  停止当前任务',
   '/steer 补充指令  纠偏当前任务',
   '/batch  开始批量输入（仅私聊，最多 10 条文字）',
@@ -138,7 +138,7 @@ function dingtalkImageErrorUserMessage(error) {
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
     if (current.code === 'image-download-address-failed') {
-      return t('钉钉未能换取图片下载地址，请重新发送；若持续失败，请检查机器人的“企业内机器人发送消息权限”。');
+      return t('无法获取钉钉图片，请重发；若持续失败，请检查「企业内机器人发送消息权限」。');
     }
     if (current.code === 'invalid-image-download') {
       return t('钉钉没有返回图片下载地址，请重新发送。');
@@ -278,9 +278,9 @@ function artifactFailureText(fileName, error) {
     case 'artifact-delivery-uncertain':
       return t('结果文件「{name}」发送结果未能确认，请先检查聊天内是否已收到，不要立即重试。', { name });
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但钉钉应用或机器人缺少文件消息权限。请开通应用 qyapi_base 权限，并确认机器人具备文件消息发送能力。', { name });
+      return t('「{name}」未发送：缺少钉钉文件权限，请开通 qyapi_base 并开启文件发送后重试。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过当前钉钉机器人可发送的文件大小，未发送。', { name });
+      return t('「{name}」超过钉钉机器人发送大小上限，未发送。请在桌面端查看或缩小文件。', { name });
     case 'artifact-rate-limited':
       return t('结果文件「{name}」暂时被钉钉限流，未能发送，请稍后重试。', { name });
     case 'artifact-provider-rejected':
@@ -631,7 +631,7 @@ export class DingtalkHarnessBridge {
           if (!sessionWebhook) {
             increment(this.#status, 'messagesRejected');
             this.#status.lastRejectedAt = new Date().toISOString();
-            this.#status.lastError = t('钉钉消息没有安全的回复地址。');
+            this.#status.lastError = t('无法回复此钉钉消息，请重新发送。');
           }
           return true;
         })
@@ -641,7 +641,7 @@ export class DingtalkHarnessBridge {
             return;
           }
           this.#finishStatusReaction(statusReaction, 'error');
-          this.#status.lastError = t('钉钉审批处理失败。');
+          this.#status.lastError = t('钉钉审批处理失败，请在桌面端处理。');
           this.#logger.error?.('[dsh-dingtalk] failed to process an approval reply', error);
         })
         .finally(() => {
@@ -913,7 +913,7 @@ export class DingtalkHarnessBridge {
     } catch {
       increment(this.#status, 'messagesRejected');
       this.#status.lastRejectedAt = new Date().toISOString();
-      this.#status.lastError = t('钉钉消息没有安全的回复地址。');
+      this.#status.lastError = t('无法回复此钉钉消息，请重新发送。');
       return;
     }
 
@@ -1151,7 +1151,7 @@ export class DingtalkHarnessBridge {
     } catch {
       increment(this.#status, 'messagesRejected');
       this.#status.lastRejectedAt = new Date().toISOString();
-      this.#status.lastError = t('钉钉消息没有安全的回复地址。');
+      this.#status.lastError = t('无法回复此钉钉消息，请重新发送。');
       return;
     }
 
@@ -1187,7 +1187,7 @@ export class DingtalkHarnessBridge {
         await this.#presentInteraction(pending);
       } catch {
         this.#finishStatusReaction(statusReaction, 'error');
-        this.#status.lastError = t('钉钉交互问题发送失败。');
+        this.#status.lastError = t('钉钉问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-dingtalk] failed to retry an interaction question');
         pending.interaction.reconnect?.();
       }
@@ -1207,7 +1207,7 @@ export class DingtalkHarnessBridge {
         await this.#presentInteraction(pending);
       } catch {
         this.#finishStatusReaction(statusReaction, 'error');
-        this.#status.lastError = t('钉钉交互问题发送失败。');
+        this.#status.lastError = t('钉钉问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-dingtalk] failed to send the next interaction question');
         pending.interaction.reconnect?.();
       }
@@ -1244,7 +1244,7 @@ export class DingtalkHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = t('回答提交失败。');
+      this.#status.lastError = t('回答提交失败，请重试。');
       this.#logger.error?.('[dsh-dingtalk] failed to answer a Harness interaction');
       try {
         await this.#send(sessionWebhook, t('回答提交失败，请重新发送当前问题的答案。'));
@@ -1293,7 +1293,7 @@ export class DingtalkHarnessBridge {
         },
       });
       try {
-        await this.#send(sessionWebhook, t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'));
+        await this.#send(sessionWebhook, t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'));
       } catch {
         this.#logger.error?.('[dsh-dingtalk] failed to send an interaction recovery notice');
       }

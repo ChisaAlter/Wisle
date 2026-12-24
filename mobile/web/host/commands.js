@@ -37,7 +37,7 @@ function admitCommandResult(value, line) {
     throw new Error(`未知命令：${line}`);
   }
   if (value.result && value.result.kind === 'error') {
-    throw new Error(value.result.text || '命令失败');
+    throw new Error(value.result.text || '命令执行失败，请重试。');
   }
   return value;
 }

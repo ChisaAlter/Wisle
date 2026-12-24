@@ -70,7 +70,7 @@ const TYPING_RETRY_DELAY_MS = 60_000;
 const HELP_TEXT = () => [
   t('微信已连接 Wisle。'),
   '',
-  t('直接发送文字、图片、文件或带文字识别结果的语音即可继续当前会话。'),
+  t('直接发送文字、图片、文件或已转文字的语音即可继续会话。'),
   t('/new  开启一个全新会话'),
   t('/compact  压缩当前会话的较早上下文'),
   t('/workspace 工作区绝对路径  切换工作区'),
@@ -82,10 +82,10 @@ const HELP_TEXT = () => [
   t('/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级'),
   t('/model [序号或完整模型ID] [推理等级ID]  查看或切换当前会话模型'),
   t('示例：先发 /models，再发 /model 2 [推理等级ID]'),
-  t('/presetlist  按序号列出可用 Agent Preset'),
-  t('/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset'),
+  t('/presetlist  按序号列出可用智能体预设'),
+  t('/preset [序号或完整ID]  查看或设置当前机器人智能体预设'),
   t('纯数字 ID：/preset id:<ID>'),
-  t('/preset --default  跟随 Host 默认'),
+  t('/preset --default  跟随默认'),
   t('/stop  停止当前任务'),
   t('/steer 补充指令  纠偏当前任务'),
   t('/batch  开始批量输入（仅私聊，最多 10 条文字）'),
@@ -149,13 +149,13 @@ function artifactFailureText(fileName, error) {
     case 'artifact-delivery-uncertain':
       return t('结果文件「{name}」发送结果未能确认，请先检查聊天内是否已收到，不要立即重试。', { name });
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但微信机器人当前没有文件消息发送权限，请检查机器人文件消息能力。', { name });
+      return t('「{name}」未发送：微信机器人无文件发送权限，请检查文件消息配置。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过当前微信会话可发送的文件大小，未发送。', { name });
+      return t('结果文件「{name}」超过当前微信会话可发送的文件大小，未发送。请缩小文件或拆分后重试。', { name });
     case 'artifact-rate-limited':
       return t('结果文件「{name}」暂时被微信限流，未能发送，请稍后重试。', { name });
     case 'artifact-provider-rejected':
-      return t('结果文件「{name}」已生成，但微信拒绝了该文件消息。', { name });
+      return t('结果文件「{name}」已生成，但微信拒绝了该文件消息。请检查文件后重新发送，或稍后重试。', { name });
     case 'artifact-invalid':
     case 'artifact-changed':
     case 'artifact-unavailable':
@@ -794,7 +794,7 @@ export class WeixinHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('微信交互问题发送失败。');
+        this.#status.lastError = t('微信问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-weixin] failed to retry an interaction question');
         pending.interaction.reconnect?.();
         return;
@@ -829,7 +829,7 @@ export class WeixinHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('微信交互问题发送失败。');
+        this.#status.lastError = t('微信问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-weixin] failed to send the next interaction question');
         pending.interaction.reconnect?.();
       }
@@ -863,7 +863,7 @@ export class WeixinHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = t('回答提交失败。');
+      this.#status.lastError = t('回答提交失败，请重试。');
       this.#logger.error?.('[dsh-weixin] failed to answer a Harness interaction');
       await this.#send(
         pending.actor,
@@ -913,7 +913,7 @@ export class WeixinHarnessBridge {
       });
       await this.#send(
         actor,
-        t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'),
+        t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'),
         contextToken,
         runId,
       ).catch(() => undefined);

@@ -604,7 +604,7 @@ class DshViewModelLifecycleAndRegressionTest {
         assertEquals("failed", controller.state.data["notifications"].objectValue().string("status"))
 
         controller.open("skills"); runCurrent()
-        assertTrue(controller.state.error.contains("official-plugins.md"))
+        assertTrue(controller.state.error.contains("内置技能模板"))
         assertTrue(controller.state.error.contains("请升级桌面端"))
         vm.leaveComputer()
     }

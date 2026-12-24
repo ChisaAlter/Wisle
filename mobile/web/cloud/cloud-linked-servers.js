@@ -88,8 +88,8 @@ const LOCALIZED_VALIDATION_MESSAGES = {
   ORIGIN_UNSPECIFIED_BIND: '服务器地址无效，请填写具体主机地址',
   ORIGIN_PUBLIC_HTTP: '公网自建服务器必须使用 HTTPS 加密地址',
   INVALID_PROVIDER_ID: '登录方式标识格式无效',
-  SERVER_NOT_OBJECT: '服务器返回的自建服务器信息无效',
-  RECEIPT_NOT_OBJECT: '服务器未返回有效的接入凭据',
+  SERVER_NOT_OBJECT: '服务器返回的服务器信息无效，请重试。',
+  RECEIPT_NOT_OBJECT: '未收到有效接入凭据，请重试。',
   UPDATE_PAYLOAD_NOT_OBJECT: '缺少要更新的服务器信息',
   ALLOW_ANY_NOT_BOOLEAN: '访问策略参数无效',
   UPDATE_EMPTY: '缺少要更新的服务器信息',
@@ -182,7 +182,7 @@ function parseLinkedSecretReceipt(data, fallbackIssuer) {
  */
 export async function fetchLinkedServers(serverUrl, accessToken, options = {}) {
   const token = String(accessToken || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   try {
     const data = await apiJson(serverUrl, '/api/v1/linked-servers', {
       method: 'GET',
@@ -223,7 +223,7 @@ export async function createLinkedServer(serverUrl, accessToken, payload, option
     allowAnyWisleUser: payload?.allowAnyWisleUser === true,
   }));
   const token = String(accessToken || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   const data = await apiJson(serverUrl, '/api/v1/linked-servers', {
     method: 'POST',
     accessToken: token,
@@ -246,7 +246,7 @@ export async function updateLinkedServer(serverUrl, accessToken, id, payload, op
   const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
   const body = runCloudValidation(() => buildLinkedServerUpdatePayload(payload));
   const token = String(accessToken || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   const data = await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}`, {
     method: 'PATCH',
     accessToken: token,
@@ -267,7 +267,7 @@ export async function updateLinkedServer(serverUrl, accessToken, id, payload, op
 export async function rotateLinkedServerSecret(serverUrl, accessToken, id, options = {}) {
   const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
   const token = String(accessToken || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   const data = await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}/rotate-secret`, {
     method: 'POST',
     accessToken: token,
@@ -287,7 +287,7 @@ export async function rotateLinkedServerSecret(serverUrl, accessToken, id, optio
 export async function deleteLinkedServer(serverUrl, accessToken, id, options = {}) {
   const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
   const token = String(accessToken || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}`, {
     method: 'DELETE',
     accessToken: token,
@@ -409,7 +409,7 @@ async function fetchOfficialLinkedServers({ state, seq, session, sessionUid, sto
     if (!isSameActive()) return;
     applyFetchedLinkedServers(state, res, session, sessionUid, storage);
   } catch (error) {
-    if (isSameActive()) state.error = formatCloudUiError(error, '无法加载已关联自建服务器');
+    if (isSameActive()) state.error = formatCloudUiError(error, '无法加载已关联自建服务器，请重试。');
   } finally {
     if (isSameActive()) {
       state.loading = false;
@@ -507,7 +507,7 @@ export async function runCreateLinkedServer({ state, session, storage = globalTh
     saveCachedLinkedServers({ officialOrigin: state.issuer, officialUserId: String(session.user?.id || ''), servers: nextServers }, storage);
     onToast?.(`已添加自建服务器「${receipt.server.name}」`, { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '添加自建服务器失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '添加自建服务器失败，请重试。');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -557,7 +557,7 @@ export async function runToggleLinkedServerPolicy({ state, session, server, stor
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
     onToast?.('服务器访问策略已更新', { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '更新服务器访问策略失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '更新访问策略失败，请重试。');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -608,7 +608,7 @@ export async function runRotateLinkedServerSecret({ state, session, server, stor
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
     onToast?.('服务器密钥已重置', { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '重置服务器密钥失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '重置服务器密钥失败，请重试。');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -653,7 +653,7 @@ export async function runDeleteLinkedServer({ state, session, server, storage = 
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
     onToast?.('自建服务器已移除', { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '删除自建服务器失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '移除自建服务器失败，请重试。');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -735,7 +735,7 @@ export async function runSwitchLinkedNode({
     onToast?.(launched.opened ? `已打开 ${state.pendingSwitchLabel} 授权页` : '请点击下方链接完成服务器授权', { tone: 'info' });
     onPrepareSwitch?.({ mode: 'self-hosted', serverOrigin: cleanOrigin, authorizeUrl: launched.url });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '切换自建服务器失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '切换自建服务器失败，请重试。');
   } finally {
     if (stillSame()) {
       state.busy = false;

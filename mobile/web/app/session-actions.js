@@ -79,7 +79,7 @@ export async function submitSessionRename() {
   } catch (error) {
     if (state.sessionRename !== rename) return;
     rename.busy = false;
-    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
     operationError(rename.error, () => {
       state.sessionRename = rename;
       renderDialog();
@@ -101,7 +101,8 @@ export async function forkSession(row) {
     renderSessions();
     if (created.sessionId) await openSession(created.sessionId);
   } catch (error) {
-    showBanner(`创建分支会话失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] fork session failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('无法创建分支会话，请重试。');
   }
 }
 
@@ -116,7 +117,8 @@ export async function moveSession(row, direction) {
     await refreshHostCatalog();
     renderSessions();
   } catch (error) {
-    showBanner(`排序失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] reorder session failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('排序失败，请刷新后重试。');
   }
 }
 
@@ -132,7 +134,8 @@ async function regenerateSessionTitle(row) {
     requirePromptReceipt(value);
     setToast('已请求重新生成标题', { tone: 'info' });
   } catch (error) {
-    showBanner(`重新生成标题失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] regenerate title failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('无法重新生成标题，请稍后重试。');
   }
 }
 
@@ -180,9 +183,9 @@ export async function runSessionConfirm() {
     confirm.permanentError = sourceOnly;
     confirm.error = sourceOnly
       ? (confirm.kind === 'workspace-delete'
-        ? '共享工作区仅允许在来源设备本地移除，请前往来源设备删除。'
-        : '共享会话仅允许在来源设备本地删除，请前往来源设备删除。')
-      : (error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'));
+        ? '共享工作区仅支持在来源设备移除。'
+        : '共享会话仅支持在来源设备删除。')
+      : (error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
     if (sourceOnly) {
       operationError(confirm.error);
     } else {
@@ -232,7 +235,8 @@ export async function unarchiveFromHistory(row) {
   } catch (error) {
     if (state.history !== view) return;
     view.busyId = '';
-    view.error = `取消归档失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/session-actions.js] unarchive failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    view.error = '取消归档失败，请重试。';
     operationError(view.error, () => {
       state.history = view;
       renderSheet();
@@ -282,7 +286,7 @@ export async function runHostCommand(line, images = []) {
 function promptBlocker(card) {
   if (state.sendBusy) return { ok: false, error: '正在发送另一条消息' };
   if (card && (card.sessionId !== state.sessionId || card.epoch !== state.sessionEpoch)) {
-    return { ok: false, error: '卡片所属的会话已切换' };
+    return { ok: false, error: '会话已切换，请重新打开卡片。' };
   }
   if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) {
     return { ok: false, error: '请先处理当前会话的审批' };
@@ -301,7 +305,7 @@ function promptBlocker(card) {
   }
   if (composerOffline()) {
     if (!card) showBanner('连接已断开，消息未发送；草稿已保留，恢复连接后再发');
-    return { ok: false, error: '连接已断开，消息未发送' };
+    return { ok: false, error: '连接已断开，消息未发送，请重连后再试。' };
   }
   return null;
 }
@@ -409,7 +413,7 @@ function refreshAfterPrompt(dispatched) {
 function requirePromptReceipt(value) {
   const stored = value?.type === 'user/message' && typeof value.id === 'string' && value.id.trim() !== '';
   if (value?.accepted === false || !(value?.accepted === true || stored)) {
-    throw new Error('未能确认消息发送，请同步后重试');
+    throw new Error('未能确认消息是否已发送，请刷新会话后重试。');
   }
 }
 
@@ -429,7 +433,7 @@ export async function cancelRun() {
   try {
     await call('session.cancel', { sessionId: state.sessionId });
   } catch (error) {
-    showBanner(error.message || '无法停止');
+    showBanner(error.message || '无法停止当前任务，请重试。');
   } finally {
     stopBtn.disabled = false;
     buttonBusy(stopBtn, false);
@@ -497,7 +501,7 @@ export async function respondToPendingApproval(pending, response) {
     clearApproval(address || pending.approvalId || pending.requestId);
   } catch (error) {
     if (current()) {
-      pending.error = error?.message || '未能确认审批结果';
+      pending.error = error?.message || '未能确认审批结果，请刷新后重试。';
       operationError(pending.error, () => respondToPendingApproval(pending, response));
     }
   } finally {
@@ -532,7 +536,7 @@ export async function answerLegacyApproval(outcome, expected = state.pendingAppr
     if (owner.owns()) state.pendingApprovals = state.pendingApprovals.filter((item) => item !== pending);
   } catch (error) {
     if (owner.owns()) {
-      pending.error = error?.message || '审批未能送达电脑';
+      pending.error = error?.message || '审批未能送达电脑，请稍后重试。';
       operationError(pending.error, () => answerLegacyApproval(outcome, pending));
     }
   } finally {

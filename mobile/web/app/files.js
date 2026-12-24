@@ -91,7 +91,7 @@ async function loadFilesPath(path = ensureFilesPane().path) {
     pane.pendingScroll = pane.scrollTops[path] ?? 0;
   } catch (error) {
     if (!owner.owns() || state.filesPane !== pane || pane.seq !== seq) return;
-    pane.error = error?.message || '无法读取目录';
+    pane.error = error?.message || '无法读取文件夹，请刷新后重试。';
   }
   pane.loading = false;
   refreshFilesBody();
@@ -121,7 +121,7 @@ async function openFilePreview(entry, offset = 1) {
     if (Number.isFinite(preview.data.bytes)) preview.size = preview.data.bytes;
   } catch (error) {
     if (!owner.owns() || state.filesPane !== pane || pane.preview !== preview) return;
-    preview.error = error?.message || '无法读取文件';
+    preview.error = error?.message || '无法读取文件，请重试或换一个文件。';
   }
   preview.loading = false;
   pane.pendingScroll = 0;
@@ -185,7 +185,7 @@ function filePreviewNodes(pane) {
   const back = document.createElement('button');
   back.type = 'button';
   back.className = 'preview-back';
-  back.textContent = '‹ 目录';
+  back.textContent = '‹ 文件夹';
   back.addEventListener('click', () => {
     closeFilePreview();
     refreshFilesBody();
@@ -213,7 +213,8 @@ function filePreviewNodes(pane) {
     return nodes;
   }
   if (preview.error) {
-    nodes.push(descNode(`读取失败：${preview.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/files.js] file preview load failed', preview.error);
+    nodes.push(descNode('读取文件失败，请重试。', 'row-desc ext-error'));
     nodes.push(ghostButton('重试', () => { void openFilePreview(preview, preview.offset); }));
     return nodes;
   }
@@ -258,7 +259,7 @@ function fileBrowserNodes(pane) {
   const nodes = [];
   const crumbs = document.createElement('nav');
   crumbs.className = 'crumbs';
-  crumbs.setAttribute('aria-label', '当前目录');
+  crumbs.setAttribute('aria-label', '当前文件夹');
   const segments = pathSegments(pane.path);
   segments.forEach((segment, index) => {
     if (index > 0) {
@@ -277,12 +278,13 @@ function fileBrowserNodes(pane) {
   });
   nodes.push(crumbs);
   if (pane.error) {
-    nodes.push(descNode(`读取目录失败：${pane.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/files.js] folder load failed', pane.error);
+    nodes.push(descNode('读取文件夹失败，请重试。', 'row-desc ext-error'));
     nodes.push(ghostButton('重试', () => { void loadFilesPath(pane.path); }));
     return nodes;
   }
   if (!pane.loaded) {
-    nodes.push(descNode('正在读取目录…'));
+    nodes.push(descNode('正在读取文件夹…'));
     return nodes;
   }
   const open = (hit) => {
@@ -303,18 +305,18 @@ function fileBrowserNodes(pane) {
       children.at(-1).querySelector('.file-path').textContent = '上一级';
     }
     children.push(...rows.map((entry) => fileEntryRow(entry, { onOpen: open })));
-    if (!rows.length) children.push(descNode(query ? '没有匹配的文件' : '此目录为空', 'row-desc ext-empty'));
+    if (!rows.length) children.push(descNode(query ? '没有匹配的文件' : '此文件夹为空', 'row-desc ext-empty'));
     list.replaceChildren(...children);
   };
   if (pane.entries.length > 12) {
-    const filter = fieldInput(pane.filter, '筛选当前目录', (value) => {
+    const filter = fieldInput(pane.filter, '筛选当前文件夹', (value) => {
       pane.filter = value;
       paint();
-    }, { label: '筛选当前目录', type: 'search' });
+    }, { label: '筛选当前文件夹', type: 'search' });
     filter.classList.add('ext-filter');
     nodes.push(filter);
   }
-  if (pane.truncated) nodes.push(descNode(state.transport === 'cloud' ? '目录项数量达到上限，此处仅显示部分条目。' : '目录项达到电脑端上限，此处仅显示返回的条目。'));
+  if (pane.truncated) nodes.push(descNode(state.transport === 'cloud' ? '文件过多，仅显示部分内容。' : '文件过多，仅显示部分内容。'));
   paint();
   nodes.push(list);
   return nodes;
@@ -323,7 +325,7 @@ function fileBrowserNodes(pane) {
 /** Workspace files of the open session (`workspaceFiles.*`), read-only. */
 export function renderFilesInto(target) {
   if (!state.sessionId) {
-    target.append(noticeNode('先打开一个有工作目录的会话，再浏览它的文件。'));
+    target.append(noticeNode('请先打开关联文件夹的会话，再浏览文件。'));
     return;
   }
   const pane = ensureFilesPane();

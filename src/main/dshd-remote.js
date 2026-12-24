@@ -192,15 +192,15 @@ class DshdRemote extends EventEmitter {
       });
       const code = daemonErrorCode(err);
       if (code === 'EADDRINUSE') {
-        throw new Error(`手机配对页端口 ${MOBILE_WEB_PORT} 已被占用，请关闭占用进程或修改远程连接配置后重试`);
+        throw new Error(`配对端口 ${MOBILE_WEB_PORT} 已被占用，请关闭占用程序或修改端口后重试。`);
       }
       // 持久化的单网卡地址会随网卡失效过期（WSL/vEthernet 子网重建、DHCP 换租），
       // 不能静默退回 0.0.0.0 扩大监听面；指回「监听范围」让用户重选。
       if (code === 'EADDRNOTAVAIL') {
-        throw new Error(`监听地址 ${bind} 已失效：网卡断开或地址已变更，请在「监听范围」改选其他地址`);
+        throw new Error(`监听地址 ${bind} 已失效，请在「监听范围」中改选其他地址。`);
       }
       if (code === 'EACCES') {
-        throw new Error(`系统拒绝在 ${bind}:${MOBILE_WEB_PORT} 监听：${process.platform === 'win32' ? '端口可能被系统保留，请重启后重试' : '请检查端口权限或改选其他地址后重试'}`);
+        throw new Error(`无法监听当前端口，请检查权限或改选其他地址后重试。`);
       }
       throw err;
     } finally {
@@ -556,7 +556,7 @@ class DshdRemote extends EventEmitter {
     });
     child.stdin?.on?.('error', () => {});
     child.on('error', (err) => {
-      handle.readyReject(new Error(`远程连接服务无法启动：${err && err.message ? err.message : err}`));
+      handle.readyReject(new Error(`无法启动远程连接服务，请重试。`));
     });
     child.on('exit', (code, signal) => {
       this.handleDaemonExit(handle, code, signal);
@@ -640,7 +640,7 @@ class DshdRemote extends EventEmitter {
   applyDaemonControlRecord(handle, msg, record) {
     if (msg === 'dshd_daemon_ready') { handle.readyResolve(); return; }
     if (msg === 'dshd_daemon_start_failed') {
-      handle.readyReject(new Error(`远程连接服务启动失败：${record.error || '未知原因'}`));
+      handle.readyReject(new Error(`无法启动远程连接服务，请重试。`));
       return;
     }
     if (typeof record.requestId !== 'string') return;
@@ -671,7 +671,7 @@ class DshdRemote extends EventEmitter {
     for (const [requestId, entry] of [...this.pendingRevokeAcks.entries()]) {
       if (entry.handle === handle) this.settleRevokeAck(requestId, { ok: false, state: 'daemon-exited' });
     }
-    handle.readyReject(new Error(`远程连接服务提前退出（${signal || `退出码 ${code}`}）`));
+    handle.readyReject(new Error(`远程连接服务意外退出，请重试。`));
     if (this.pendingDaemon === handle) this.pendingDaemon = null;
     if (this.daemon !== handle) {
       return;
@@ -680,7 +680,7 @@ class DshdRemote extends EventEmitter {
     this.runtimeKey = '';
     this.clientTransportModes.clear();
     if (!handle.stopping) {
-      this.error = `远程连接服务异常退出（${signal || `退出码 ${code}`}），请点击「开启」重试`;
+      this.error = `远程连接服务异常退出，请点击「开启」重试。`;
       this.relayState = { connected: false, lastError: this.error };
       this.pairing = { relayEnabled: false, url: null, qr: null };
       this.log?.(`[dshd-daemon] ${this.error}`);
@@ -728,7 +728,7 @@ class DshdRemote extends EventEmitter {
         // image-name guard used for PID files in DshManager.
         if ((this.daemon !== handle && this.pendingDaemon !== handle)
             || child.pid === process.pid || child.pid === process.ppid) {
-          throw new Error('远程连接服务不属于当前桌面实例，拒绝终止');
+          throw new Error('该远程连接服务不是由当前桌面端启动的，无法停止。');
         }
         await killProcessTree(child.pid, { signal: 'SIGKILL', run: this.execFile });
       } catch (error) {
@@ -738,7 +738,7 @@ class DshdRemote extends EventEmitter {
       // failed kill is not a live process; reconcile the owned child's exit.
       if (!await waitForExit(child, 2_000)) {
         const reason = killError instanceof Error ? killError.message : String(killError);
-        const error = Object.assign(new Error(`远程连接服务未能停止（PID ${child.pid}）${killError ? `：${reason}` : ''}`), {
+        const error = Object.assign(new Error(`无法停止远程连接服务（PID ${child.pid}），请手动关闭后重试。`), {
           code: 'DSHD_REMOTE_STOP_FAILED',
         });
         if (killError) error.cause = killError;
