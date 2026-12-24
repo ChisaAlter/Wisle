@@ -201,7 +201,7 @@ it('shows roster errors without hiding the roster or clearing the failure when i
 })
 it('keeps a broken card focusable for diagnostics and refuses to select it', () => {
   const actions = view({ rows: [{ id: 'broken', isDefault: false, broken: 'Missing plugin' }] })
-  const card = screen.getByRole<HTMLButtonElement>('button', { name: 'Failed to load: broken' })
+  const card = screen.getByRole<HTMLButtonElement>('button', { name: `Couldn’t load: broken` })
   expect(card.disabled).toBe(false)
   expect(card.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(card)

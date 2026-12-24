@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-conversation"
+    "title": "Session view",
+    "description": "Provides the overall session layout, including messages, the input box, queued messages, and view switching. If turned off, sessions won’t display properly."
   }
 }

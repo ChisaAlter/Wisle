@@ -31,7 +31,7 @@ it('stays absent for ordinary closes and offers a retry only after cleanup fails
   expect(view.container.childElementCount).toBe(0)
   failures = [{ id: 'terminal' as WebTerminalId, title: 'Build', message: 'Host unavailable' }]
   view.rerender(<TerminalCleanup {...props} />)
-  expect(view.getByRole('alert').textContent).toContain('Terminal “Build” could not be ended: Host unavailable')
+  expect(view.getByRole('alert').textContent).toContain('Couldn’t close terminal “Build”. Try again.')
   fireEvent.click(view.getByRole('button', { name: en.retry }))
   expect(retryClose).toHaveBeenCalledWith('terminal')
   failures = []
@@ -50,8 +50,8 @@ it('keeps cleanup failures separate and retries the terminal selected by the use
   const view = render(<TerminalCleanup {...props} />)
   const notices = view.getAllByRole('alert')
   expect(notices.map(notice => notice.textContent)).toEqual([
-    'Terminal “Build” could not be ended: Host unavailableRetry',
-    'Terminal “Tests” could not be ended: Process did not exitRetry',
+    'Couldn’t close terminal “Build”. Try again.Retry',
+    'Couldn’t close terminal “Tests”. Try again.Retry',
   ])
   fireEvent.click(within(notices[1]!).getByRole('button', { name: en.retry }))
   expect(retryClose).toHaveBeenCalledExactlyOnceWith('tests')

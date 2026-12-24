@@ -25,18 +25,18 @@ describe('TurnUsageDisclosure', () => {
     }
     const view = render(<TurnUsageDisclosure usage={usage} t={t} />)
 
-    expect(view.getByText('Usage 15.8K tok · 49.4% cache hit')).toBeTruthy()
+    expect(view.getByText('Usage 15.8K tokens · 49.4% cache hit')).toBeTruthy()
     expect(view.queryByRole('definition')).toBeNull()
 
     fireEvent.click(view.getByRole('button'))
     const details = view.container.querySelector('[data-turn-usage-details]') as HTMLElement
     expect(details).toBeTruthy()
     expect(details.textContent).toContain('Provider / modeldeepseek/deepseek-chat')
-    expect(details.textContent).toContain('Uncached input5,060 tok')
-    expect(details.textContent).toContain('Cached input4,940 tok')
-    expect(details.textContent).toContain('Cache write0 tok')
-    expect(details.textContent).toContain('Output5,800 tok (42 tok reasoning)')
-    expect(details.textContent).toContain('Total15,800 tok')
+    expect(details.textContent).toContain('Uncached input5,060 tokens')
+    expect(details.textContent).toContain('Cache read4,940 tokens')
+    expect(details.textContent).toContain('Cache write0 tokens')
+    expect(details.textContent).toContain('Output5,800 tokens (42 tokens reasoning)')
+    expect(details.textContent).toContain('Total15,800 tokens')
   })
 
   it('omits unavailable optional facts instead of inventing values', () => {
@@ -47,11 +47,11 @@ describe('TurnUsageDisclosure', () => {
     }
     const view = render(<TurnUsageDisclosure usage={usage} t={t} />)
 
-    expect(view.getByText('150 tok')).toBeTruthy()
+    expect(view.getByText('150 tokens')).toBeTruthy()
     expect(view.queryByText(/Cache hit/)).toBeNull()
     fireEvent.click(view.getByRole('button'))
     expect(view.queryByText('Provider / model')).toBeNull()
-    expect(view.queryByText('Cached input')).toBeNull()
+    expect(view.queryByText("Cache read")).toBeNull()
     expect(view.queryByText('Cache write')).toBeNull()
     expect(view.queryByText(/reasoning/)).toBeNull()
   })
@@ -64,7 +64,7 @@ describe('TurnUsageDisclosure', () => {
       totalTokens: 1_100,
     }
     const view = render(<TurnUsageDisclosure usage={usage} t={t} />)
-    expect(view.getByText('Usage 1.1K tok · 99.9% cache hit')).toBeTruthy()
+    expect(view.getByText('Usage 1.1K tokens · 99.9% cache hit')).toBeTruthy()
 
     const disclosure = view.getByRole('button')
     expect(disclosure.getAttribute('aria-expanded')).toBe('false')

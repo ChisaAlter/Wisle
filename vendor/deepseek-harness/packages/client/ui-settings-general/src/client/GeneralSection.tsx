@@ -29,7 +29,7 @@ export function GeneralSection({ renderSlot, useGroups, t }: GeneralSectionCompo
   const translate = t ?? ((key: SettingsKey) => en[key])
   return (
     <SettingsPage className={css.page}>
-      <SettingsPageHeader title={translate('general.nav')} description={translate('general.intro')} />
+      <SettingsPageHeader title={translate('general.nav')} />
       {groups.map((group) => {
         const id = `${headingId}-${encodeURIComponent(group.id)}`
         return (

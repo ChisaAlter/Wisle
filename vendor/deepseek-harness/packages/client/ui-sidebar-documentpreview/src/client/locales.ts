@@ -8,7 +8,7 @@
 
 /** Simplified Chinese dictionary and key-set source of truth. */
 export const zh = {
-  loading: '渲染中…',
+  loading: '正在打开…',
   loadMore: '加载更多',
   changed: '文件已更新',
   reloadNow: '重新加载',
@@ -21,14 +21,14 @@ export const zh = {
   'wrap.aria': '自动换行',
   openWith: '打开方式',
   'viewer.text': '纯文本',
-  resourceUnavailable: '文件资源服务不可用',
-  rendererUnavailable: '预览器 {name} 不可用',
+  resourceUnavailable: '无法读取文件，请重新加载或检查连接。',
+  rendererUnavailable: '无法使用「{name}」预览，请切换其他打开方式。',
   unsupportedFile: '暂不支持预览',
   'error.notFound': '文件不存在，可能已被移动或删除',
-  'error.tooLarge': '单页内容超过 {limit} 上限，无法读取',
+  'error.tooLarge': '单页内容超过 {limit} 上限，请用系统应用打开。',
   'error.notText': '暂不支持预览',
-  'error.notRegularFile': '非普通文件',
-  'error.unavailable': '读取失败：{message}',
+  'error.notRegularFile': '无法预览此文件',
+  'error.unavailable': '无法读取此文件，请重试。',
   retry: '重试',
   dismissFeedback: '关闭提示',
 } satisfies Record<string, string>
@@ -38,7 +38,7 @@ export type SidebarDocumentPreviewKey = keyof typeof zh
 
 /** English dictionary, checked against the Chinese key set. */
 export const en = {
-  loading: 'Rendering…',
+  loading: 'Opening…',
   loadMore: 'Load more',
   changed: 'File changed',
   reloadNow: 'Reload',
@@ -51,14 +51,14 @@ export const en = {
   'wrap.aria': 'Line wrap',
   openWith: 'Open with',
   'viewer.text': 'Plain text',
-  resourceUnavailable: 'The file resource service is unavailable.',
-  rendererUnavailable: 'The {name} preview is unavailable.',
+  resourceUnavailable: 'Couldn’t read the file. Reload or check your connection.',
+  rendererUnavailable: 'Couldn’t use the {name} preview. Choose another viewer.',
   unsupportedFile: 'Preview unavailable',
   'error.notFound': 'File not found. It may have been moved or deleted.',
-  'error.tooLarge': 'This page exceeds the {limit} limit and cannot be read.',
+  'error.tooLarge': 'This page exceeds the {limit} limit. Open it in a system app.',
   'error.notText': 'Preview unavailable',
-  'error.notRegularFile': 'Not a regular file',
-  'error.unavailable': 'Read failed: {message}',
+  'error.notRegularFile': 'This file can’t be previewed.',
+  'error.unavailable': 'Couldn’t read this file. Try again.',
   retry: 'Retry',
   dismissFeedback: 'Dismiss notification',
 } satisfies Record<SidebarDocumentPreviewKey, string>

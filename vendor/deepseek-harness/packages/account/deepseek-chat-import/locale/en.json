@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek chat import",
-    "description": "Import your chats in Settings → General, from your signed-in DeepSeek account or a chat export ZIP from the DeepSeek website; each conversation becomes a session in the workspace you choose."
+    "title": "DeepSeek session import",
+    "description": "Import DeepSeek chat history in Settings → General:\n• Directly from your signed-in DeepSeek account\n• By uploading a ZIP export from the DeepSeek website\nEach conversation becomes a separate session in the workspace you choose."
   }
 }

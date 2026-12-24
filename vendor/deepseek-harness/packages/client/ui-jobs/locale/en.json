@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-jobs"
+    "title": "Background tasks",
+    "description": "Lists background command jobs in the session activity panel with status, command previews, expandable live terminal output, and stop controls. Disabling only hides this view without stopping running background jobs."
   }
 }

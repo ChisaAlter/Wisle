@@ -9,7 +9,7 @@ export const zh = {
   close: '关闭',
   'action.cancel': '取消',
   'activation.later': '稍后',
-  'failure.details': '排障信息：{details}',
+  'failure.details': '查看详情',
   'notice.action-failed': '操作未完成，请重试',
 }
 
@@ -21,7 +21,7 @@ export const en: Record<ConnectorAccountKey, string> = {
   close: 'Close',
   'action.cancel': 'Cancel',
   'activation.later': 'Later',
-  'failure.details': 'Diagnostic: {details}',
+  'failure.details': 'View details',
   'notice.action-failed': 'The action did not finish. Try again.',
 }
 

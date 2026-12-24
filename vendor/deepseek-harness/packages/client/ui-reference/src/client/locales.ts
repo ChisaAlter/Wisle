@@ -13,17 +13,17 @@ export const NS = 'reference'
  * bucketing they name is the one shared {@link relativeTime} in ui-primitives.
  */
 export const zh = {
-  'menu.addToChat': '添加到对话',
-  'menu.addToChatFailed': '无法添加文件，请返回对话后重试',
-  'drop.reference': '引用此对话',
-  'drop.referenceFailed': '无法引用此对话，请重试',
+  'menu.addToChat': '添加到会话',
+  'menu.addToChatFailed': '无法添加文件，请返回会话后重试',
+  'drop.reference': '引用此会话',
+  'drop.referenceFailed': '无法引用此会话，请重试',
   'section.files': '文件与文件夹',
   'section.subagents': '子智能体',
-  'section.sessions': '对话',
+  'section.sessions': '会话',
   'candidate.noCwd': '通用对话',
   'crumb.root': '工作区',
   'fileOpen.title': '无法打开文件',
-  'fileOpen.failed': '无法打开“{path}”，请重试或关闭此提示',
+  'fileOpen.failed': '无法打开“{path}”，请重试。',
   'fileOpen.close': '关闭',
   'fileOpen.retry': '重试',
   'time.now': '刚刚',
@@ -46,8 +46,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'menu.addToChat': 'Add to chat',
-  'menu.addToChatFailed': 'Couldn’t add file. Return to the chat and try again.',
+  'menu.addToChat': 'Add to session',
+  'menu.addToChatFailed': 'Couldn’t add the file. Return to the session and try again.',
   'drop.reference': 'Reference this session',
   'drop.referenceFailed': 'Couldn’t reference this session. Try again.',
   'section.files': 'Files & folders',
@@ -56,7 +56,7 @@ export const en = {
   'candidate.noCwd': 'General',
   'crumb.root': 'Workspace',
   'fileOpen.title': 'Couldn’t open file',
-  'fileOpen.failed': 'Couldn’t open “{path}”. Try again or close this message.',
+  'fileOpen.failed': 'Couldn’t open “{path}”. Try again.',
   'fileOpen.close': 'Close',
   'fileOpen.retry': 'Retry',
   'time.now': 'now',

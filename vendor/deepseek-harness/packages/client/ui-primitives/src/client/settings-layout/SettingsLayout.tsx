@@ -234,6 +234,10 @@ function defaultSavingLabel(saveLabel: string): string {
   return /[\u4e00-\u9fff]/.test(saveLabel) ? '保存中…' : 'Saving…'
 }
 
+function defaultDiscardLabel(saveLabel: string): string {
+  return /[\u4e00-\u9fff]/.test(saveLabel) ? '丢弃' : 'Discard'
+}
+
 /**
  * Sticky frosted bottom action bar rendered only while a settings form has unsaved edits.
  * @param props - visibility, localized labels, and discard/save callbacks.
@@ -243,7 +247,7 @@ export function SettingsDirtyBar({
   dirty,
   visible,
   message = '有未保存的更改',
-  discardLabel = '放弃',
+  discardLabel,
   saveLabel = '保存更改',
   savingLabel,
   feedback,
@@ -257,6 +261,7 @@ export function SettingsDirtyBar({
 }: SettingsDirtyBarProps): ReactElement | null {
   const shown = visible ?? dirty ?? false
   if (!shown) return null
+  const shownDiscardLabel = discardLabel ?? defaultDiscardLabel(saveLabel)
   const busyFeedback = feedback ?? (busy ? (savingLabel ?? (saveAriaLabel !== undefined && saveAriaLabel !== saveLabel ? saveAriaLabel : defaultSavingLabel(saveLabel))) : undefined)
   return (
     <div className={clsx(css.dirtyBar, className)} role="region" aria-label={typeof message === 'string' ? message : saveLabel}>
@@ -267,7 +272,7 @@ export function SettingsDirtyBar({
       <div className={css.dirtyBarActions}>
         {onDiscard !== undefined && (
           <Button variant="ghost" size="sm" shape="pill" disabled={disabled || busy} onClick={onDiscard}>
-            {discardLabel}
+            {shownDiscardLabel}
           </Button>
         )}
         <Button

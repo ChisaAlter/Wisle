@@ -289,7 +289,7 @@ describe('SettingsDocumentAction', () => {
       useSnapshot={bindSnapshotSelector(controller.store)}
     />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open configuration file' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('Could not open configuration file')
+    expect((await screen.findByRole('alert')).textContent).toBe('Couldn’t open the configuration file. Try again.')
     expect(screen.getByRole('button', { name: 'Open configuration file' })).toBeTruthy()
   })
 })
@@ -300,7 +300,7 @@ it('reports a failed developer-tool write and allows retry', async () => {
   render(<DeveloperToolsRow {...kit} t={t} useDeveloperTools={bindSnapshotSelector(state)} setEnabled={setEnabled} />)
   const toggle = screen.getByRole('switch', { name: 'Show coding view' })
   fireEvent.click(toggle)
-  expect((await screen.findByRole('alert')).textContent).toBe('Could not save. Please try again.')
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not save. Try again.')
   expect(toggle.hasAttribute('disabled')).toBe(false)
   expect(toggle.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(toggle)
@@ -431,7 +431,7 @@ describe('Host release change confirmation', () => {
     cleanup()
     prompt({ page: { version: '0.2.1' }, previous: { version: '0.2.1' }, host: { version: '0.2.1', commit: 'bbbbbbb' } }, zh)
     expect(screen.getByRole('dialog', { name: '服务版本变化' }).textContent)
-      .toContain('服务未解析bbbbbbb页面未解析bbbbbbb')
+      .toContain('服务未知bbbbbbb页面未知bbbbbbb')
     cleanup()
     prompt({ page: undefined, previous: undefined, host: { version: '0.2.1' } })
     expect(screen.getByRole('dialog').textContent).toContain('ServiceUnknown0.2.1PageUnknown0.2.1')
@@ -507,7 +507,7 @@ it('keeps the failure toast after Settings unmounts and rolls back the remounted
     expect(screen.getByRole('button', { name: 'Update channel' }).getAttribute('aria-busy')).toBe('true')
     row.unmount()
     reply.resolve({ kind: 'failed', state, reason: 'permission' })
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('Could not save: permission denied') })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('Permission denied. Check file permissions and try again.') })
     render(<DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={select} />)
     expect(selectedText(screen.getByRole('button', { name: 'Update channel' }))).toBe('Nightly')
   } finally { source.dispose(); toast.unmount() }
@@ -554,21 +554,19 @@ it('uses the concise Chinese configuration error for the settings notification',
 })
 
 it('labels uncertain settings saves without claiming they were not written', () => {
-  expect(zh['desktop.channel.result.uncertain']).toBe('设置保存异常')
+  expect(zh['desktop.channel.result.uncertain']).toBe('无法确认设置是否已保存，请重新打开设置查看。')
 })
 
 it('does not describe a saved selection that failed to apply as unsaved', () => {
-  expect(zh['desktop.channel.result.apply']).toBe('设置保存异常')
-  expect(en['desktop.channel.result.apply']).toBe('Settings save error')
+  expect(zh['desktop.channel.result.apply']).toBe('设置未生效，请重试。')
+  expect(en['desktop.channel.result.apply']).toBe('Settings weren’t applied. Try again.')
 })
 
 it('aligns autoStartDesktop and features copy with dropdown options and Wisle naming', () => {
-  expect(zh['autoStartDesktop.description']).toContain(zh['autoStartDesktop.direct'])
-  expect(zh['autoStartDesktop.description']).toContain(zh['autoStartDesktop.launcher'])
-  expect(zh['autoStartDesktop.description']).not.toMatch(/^(是|否)：/)
-  expect(en['autoStartDesktop.description']).toContain(en['autoStartDesktop.direct'])
-  expect(en['autoStartDesktop.description']).toContain(en['autoStartDesktop.launcher'])
-  expect(en['autoStartDesktop.description']).not.toContain('Yes opens')
+  expect(zh['autoStartDesktop.direct']).toBe('直接进入桌面')
+  expect(zh['autoStartDesktop.launcher']).toBe('显示启动器')
+  expect(en['autoStartDesktop.direct']).toBe('Desktop directly')
+  expect(en['autoStartDesktop.launcher']).toBe('Launcher first')
   expect(zh['features.intro']).toContain('Wisle')
   expect(zh['features.intro']).not.toContain('Harness')
   expect(en['features.intro']).toContain('Wisle')

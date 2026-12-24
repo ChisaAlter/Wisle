@@ -124,13 +124,13 @@ describe('ui-files apply', () => {
     const injected = (b.slots.entries('sidebar.right.pane.tab')[0]?.inject as unknown as () => FilesShellInjected)()
     injected.mentionFile('sess', 'a.ts')
     await expect(injected.listDir('/tmp', '')).resolves.toEqual({
-      ok: false, message: 'Workspace listing is unavailable.',
+      ok: false, message: 'Workspace listing is unavailable. Open in the desktop app.',
     })
     await expect(injected.readFile('/tmp', 'a.ts')).resolves.toEqual({
-      ok: false, message: 'Workspace listing is unavailable.',
+      ok: false, message: 'Workspace file reading is unavailable. Open in the desktop app.',
     })
     await expect(injected.writeFile('/tmp', 'a.ts', 'x')).resolves.toEqual({
-      ok: false, message: 'Workspace listing is unavailable.',
+      ok: false, message: 'Workspace file editing is unavailable. Open in the desktop app.',
     })
     await b.fiber.dispose()
   })

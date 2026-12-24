@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-tool"
+    "title": "Tool call display",
+    "description": "Displays each agent tool call in sessions—including file reads/edits with diffs, terminal commands, web fetches, subagent tasks, and nested subcalls—expandable to inspect inputs, outputs, and error summaries.\nIf disabled, tool calls in sessions can no longer be displayed as dedicated cards."
   }
 }

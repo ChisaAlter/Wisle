@@ -32,7 +32,7 @@ import type {
   AuthorizationEntry, CredentialInfo, CredentialRecordInfo, LlmNativeAuth, SettingsNamespaceView, SettingsPathOpView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { Button, IconQuestionOutlineRegular, Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconQuestionOutlineRegular, InfoTip, Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   DeepSeekModelsEditor, modelDrafts, validateDeepSeekModels,
 } from './DeepSeekModelsEditor.tsx'
@@ -611,7 +611,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
     const defaultInput = schema.getPath(fallback, ['defaultInput'])
     const baseURL = stringAt(fallback, 'baseURL') ?? props.defaultBaseURL
-    const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
+    const endpointHint = family === 'deepseek'
+      ? undefined
       : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
     /** What both family editors take: the rows, whose layer owns them, and the two writes. */
     const catalogProps = {
@@ -684,7 +685,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       : null
     const baseUrlField = (
       <div className={styles['field']}>
-        <span className={styles['fieldLabel']}>{t('baseUrl')}</span>
+        <span className={styles['fieldLabel']}>
+          {t('baseUrl')}
+          {family === 'deepseek' ? <InfoTip subject={t('baseUrl')} content={t('deepSeekEndpointHint')} /> : null}
+        </span>
         <Input variant="form"
           className={styles['input']}
           type="text"

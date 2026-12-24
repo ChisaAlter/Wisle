@@ -1,3 +1,11 @@
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
 /** Desktop preview IPC the Electron preload exposes on `window.shell`. */
 
 /** Guest view rectangle in window content coordinates. */
@@ -196,7 +204,7 @@ interface PreviewShell {
 }
 
 function missing(): PreviewResult {
-  return { ok: false, message: 'Browser previews are only available in the desktop app.' }
+  return { ok: false, message: isZhCopy() ? '浏览器预览仅在桌面端可用。' : 'Browser previews are only available in the desktop app.' }
 }
 
 /**

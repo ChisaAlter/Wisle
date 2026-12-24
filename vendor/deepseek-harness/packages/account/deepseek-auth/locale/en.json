@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek request authentication"
+    "title": "DeepSeek auth",
+    "description": "Automatically authenticates requests to DeepSeek models and built-in tools such as search using your signed-in DeepSeek account or API key. Disabling this stops those services from authenticating."
   }
 }

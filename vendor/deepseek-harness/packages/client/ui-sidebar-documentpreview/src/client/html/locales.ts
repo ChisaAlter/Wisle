@@ -2,8 +2,8 @@
 export const zh = {
   title: 'HTML',
   frame: 'HTML 文档预览',
-  loading: '渲染中…',
-  failed: '无法预览这份 HTML 文档',
+  loading: '正在打开…',
+  failed: '无法预览此 HTML 文档，请检查文件或切换视图查看。',
 } satisfies Record<string, string>
 
 /** HTML renderer dictionary keys. */
@@ -13,8 +13,8 @@ export type HtmlPreviewKey = keyof typeof zh
 export const en = {
   title: 'HTML',
   frame: 'HTML document preview',
-  loading: 'Rendering…',
-  failed: 'This HTML document could not be previewed.',
+  loading: 'Opening…',
+  failed: 'Couldn’t preview this HTML document. Check the file or switch views.',
 } satisfies Record<HtmlPreviewKey, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

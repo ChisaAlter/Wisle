@@ -1,1 +1,1 @@
-Your sign-in session has expired. Please sign in again.
+Your sign-in has expired. Sign in again.

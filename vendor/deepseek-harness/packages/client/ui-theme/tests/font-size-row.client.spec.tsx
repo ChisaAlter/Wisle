@@ -76,6 +76,7 @@ describe('FontSizeRow', () => {
   it('renders the title and the current size with both arrows enabled mid-range', () => {
     mount(14)
     expect(screen.getByText('Font size')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'About Font size' }))
     expect(screen.getByText('Only affects conversation content')).toBeDefined()
     expect(screen.getByText('14')).toBeDefined()
     expect(arrow('Increase font size').disabled).toBe(false)

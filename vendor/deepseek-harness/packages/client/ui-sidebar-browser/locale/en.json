@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-sidebar-browser"
+    "title": "Browser panel",
+    "description": "Opens and browses HTTP/HTTPS web pages inside the right panel, with navigation, external open, and sandbox toggle. Turning it off disables embedded web browsing in the right panel."
   }
 }

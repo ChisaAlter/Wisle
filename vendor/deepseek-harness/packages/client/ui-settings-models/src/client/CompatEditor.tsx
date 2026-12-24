@@ -6,7 +6,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, InfoTip, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en, ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -211,19 +211,21 @@ export function CompatEditor(props: CompatEditorProps): ReactNode {
 
   return (
     <div className={styles['compatSection']}>
-      <Button
-        size="sm"
-        variant="ghost"
-        className={styles['compatToggle']}
-        icon={expanded ? <IconChevronDownOutlineRegular size={14} /> : <IconChevronRightOutlineRegular size={14} />}
-        aria-expanded={expanded}
-        onClick={() => { setExpanded(open => !open) }}
-      >
-        {t('compatTitle')}
-      </Button>
+      <div className={styles['compatHeader']}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={styles['compatToggle']}
+          icon={expanded ? <IconChevronDownOutlineRegular size={14} /> : <IconChevronRightOutlineRegular size={14} />}
+          aria-expanded={expanded}
+          onClick={() => { setExpanded(open => !open) }}
+        >
+          {t('compatTitle')}
+        </Button>
+        <InfoTip subject={t('compatTitle')} content={t('compatHint')} />
+      </div>
       {!expanded ? null : (
         <div className={styles['compatBody']}>
-          <span className={styles['advancedHint']}>{t('compatHint')}</span>
           {visibleFields.length === 0
             ? <span className={styles['advancedHint']}>{t('compatUnavailableForProtocol')}</span>
             : (

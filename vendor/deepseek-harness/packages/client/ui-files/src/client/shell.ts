@@ -157,24 +157,47 @@ interface FilesShell {
   openWithSystemDefault?: (cwd: string, relativePath: string) => Promise<{ ok: boolean, message?: string }>
 }
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
 function missingList(): ListDirResult {
-  return { ok: false, message: 'Workspace listing is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法列出工作区目录，请在桌面端打开。' : 'Workspace listing is unavailable. Open in the desktop app.',
+  }
 }
 
 function missingRead(): ReadFileResult {
-  return { ok: false, message: 'Workspace listing is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法读取工作区文件，请在桌面端打开。' : 'Workspace file reading is unavailable. Open in the desktop app.',
+  }
 }
 
 function missingMedia(): ReadFileMediaResult {
-  return { ok: false, message: 'Workspace listing is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法读取工作区媒体文件，请在桌面端打开。' : 'Workspace media reading is unavailable. Open in the desktop app.',
+  }
 }
 
 function missingWrite(): WriteFileResult {
-  return { ok: false, message: 'Workspace listing is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法修改工作区文件，请在桌面端打开。' : 'Workspace file editing is unavailable. Open in the desktop app.',
+  }
 }
 
 function missingSearch(): SearchContentResult {
-  return { ok: false, message: 'Workspace search is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法搜索工作区内容，请在桌面端打开。' : 'Workspace search is unavailable. Open in the desktop app.',
+  }
 }
 
 /** Minimal session metadata needed to classify a session as remote vs local. */
@@ -313,7 +336,15 @@ async function callRemoteWorkspaceFilesRpc(
     const message = error instanceof Error ? error.message : 'Remote workspace request failed.'
     return { ok: false, error: { message } }
   }
-  return { ok: false, error: { code: 'remote/unavailable', message: 'Remote workspace transport is unavailable.' } }
+  return {
+    ok: false,
+    error: {
+      code: 'remote/unavailable',
+      message: isZhCopy()
+        ? '无法访问远程工作区，请检查连接后重试。'
+        : 'Can’t reach the remote workspace. Check your connection and try again.',
+    },
+  }
 }
 
 /** List a remote (`cloud:*`) directory via `workspaceFiles/list` without touching local disk. */
@@ -328,7 +359,8 @@ export async function remoteListDir(
     return {
       ok: false,
       ...(code === undefined ? {} : { code }),
-      message: res.error?.message ?? 'Failed to list remote workspace directory.',
+      message: res.error?.message
+        ?? (isZhCopy() ? '无法列出远程文件夹，请重试。' : 'Couldn’t list the remote folder. Try again.'),
     }
   }
   const value = res.value as { entries?: unknown } | undefined
@@ -356,7 +388,10 @@ export async function remoteReadFile(
     if (res.error?.code === 'workspace-file/not-text') {
       return { ok: true, binary: true, text: '' }
     }
-    return { ok: false, message: res.error?.message ?? 'Failed to read remote file.' }
+    return {
+      ok: false,
+      message: res.error?.message ?? (isZhCopy() ? '无法读取远程文件，请重试。' : 'Couldn’t read the remote file. Try again.'),
+    }
   }
   const value = res.value as {
     text?: unknown
@@ -421,7 +456,9 @@ export async function remoteReadFileMedia(
   }
   return {
     ok: false,
-    message: imageRes.error?.message ?? bytesRes.error?.message ?? 'Failed to read remote image.',
+    message: imageRes.error?.message
+      ?? bytesRes.error?.message
+      ?? (isZhCopy() ? '无法读取远程图片，请重试。' : 'Couldn’t read the remote image. Try again.'),
   }
 }
 
@@ -437,7 +474,8 @@ export async function remoteStatFile(
     return {
       ok: false,
       ...(code === undefined ? {} : { code }),
-      message: res.error?.message ?? 'Failed to stat remote path.',
+      message: res.error?.message
+        ?? (isZhCopy() ? '无法读取远程路径信息，请重试。' : 'Couldn’t read remote path info. Try again.'),
     }
   }
   const val = res.value as {
@@ -504,7 +542,10 @@ export function readFilesShell(
     statFile: (cwd, relativePath, sessionId) => {
       const remoteScope = resolveScope(cwd, sessionId)
       if (remoteScope !== undefined) return remoteStatFile(remoteScope, relativePath, bridge)
-      return Promise.resolve({ ok: false, message: 'Workspace stat is only available for remote sessions.' })
+      return Promise.resolve({
+        ok: false,
+        message: isZhCopy() ? '仅远程会话可读取工作区信息。' : 'Workspace info is only available in remote sessions.',
+      })
     },
     writeFile: (cwd, relativePath, text, expectedText) => {
       if (resolveScope(cwd) !== undefined) return Promise.resolve(remoteReadOnly())
@@ -530,7 +571,11 @@ export function readFilesShell(
       ? undefined
       : (cwd, searchOptions) => {
           if (resolveScope(cwd) !== undefined) {
-            return Promise.resolve({ ok: false, code: 'remote/unsupported', message: 'Remote workspace file search uses directory listing.' })
+            return Promise.resolve({
+              ok: false,
+              code: 'remote/unsupported',
+              message: isZhCopy() ? '远程工作区通过目录列表进行文件搜索。' : 'Remote workspace file search uses directory listing.',
+            })
           }
           return shell.searchFiles!(cwd, searchOptions)
         },

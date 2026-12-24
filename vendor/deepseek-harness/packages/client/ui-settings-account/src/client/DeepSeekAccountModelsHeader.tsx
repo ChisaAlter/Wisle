@@ -1,6 +1,6 @@
 /** DeepSeek account sign-in, balance, and Platform billing card mounted in the Models header slot. */
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Button, IconPaperPlaneOutlineRegular, IconRightUpOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconPaperPlaneOutlineRegular, IconRightUpOutlineRegular, InfoTip, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -175,8 +175,7 @@ export function DeepSeekAccountModelsHeader({
         {failureNotice}
         <div className={css.headerRow}>
           <div className={css.signedOutIdentity}>
-            <span className={css.title}>{t('deepSeekAccountTitle')}</span>
-            <span className={css.hint}>{t('deepSeekAccountSearchBillingHint')}</span>
+            <span className={css.title}>{t('deepSeekAccountTitle')}<InfoTip subject={t('deepSeekAccountTitle')} content={t('deepSeekAccountSearchBillingHint')} /></span>
             {streamFailed || attempt?.phase === 'failed' || attempt?.phase === 'expired'
               ? <span className={css.subtitle} role="status">{statusText}</span>
               : null}
@@ -219,9 +218,8 @@ export function DeepSeekAccountModelsHeader({
             <AccountAvatar avatar={signedIn ? avatar : undefined} avatarFailed={avatarFailed} />
           </span>
           <div className={css.identityCopy}>
-            <span className={css.title}>{signedIn ? profile?.name ?? t('signedIn') : t('deepSeekAccountTitle')}</span>
+            <span className={css.title}>{signedIn ? profile?.name ?? t('signedIn') : t('deepSeekAccountTitle')}<InfoTip subject={t('deepSeekAccountTitle')} content={t('deepSeekAccountSearchBillingHint')} /></span>
             <span className={css.subtitle} role="status">{statusText}</span>
-            <span className={css.hint}>{t('deepSeekAccountSearchBillingHint')}</span>
           </div>
         </div>
         <div className={css.actions}>

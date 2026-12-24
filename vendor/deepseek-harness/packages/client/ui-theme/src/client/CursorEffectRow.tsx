@@ -1,4 +1,4 @@
-import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /**
  * Appearance pointer-effect row (指针特效): the switch plus a settings-gear
  * entry that opens the scheme dialog — one of two decorations (fading pixel
@@ -346,8 +346,7 @@ export function CursorEffectRow({
     <section className={css.block} aria-labelledby="appearance-cursor-fx-heading">
       <div className={css.effectRow}>
         <div className={css.effectText}>
-          <h2 id="appearance-cursor-fx-heading" className={css.rowTitle}>{t('cursorFx.title')}</h2>
-          <p className={css.hint}>{t('cursorFx.description')}</p>
+          <h2 id="appearance-cursor-fx-heading" className={css.rowTitle}>{t('cursorFx.title')}<InfoTip subject={t('cursorFx.title')} content={t('cursorFx.description')} /></h2>
         </div>
         <div className={css.effectActions}>
           <Tooltip label={t('effect.configure')} side="top" delayMs={500}>

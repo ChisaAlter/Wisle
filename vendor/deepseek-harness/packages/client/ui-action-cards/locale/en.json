@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Action card display",
-    "description": "Show optional action cards below answers, with each experiment's own controls."
+    "title": "Action cards",
+    "description": "Shows optional action cards below answers (such as built-in plugin recommendations or personalized page creation) and adds the Personalized recommendations switch in Settings → General. Showing or folding cards uses no extra model calls; turning this off hides all action cards."
   }
 }

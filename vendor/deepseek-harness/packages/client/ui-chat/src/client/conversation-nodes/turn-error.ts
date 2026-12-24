@@ -6,6 +6,15 @@ import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { chatNode } from './common.ts'
 import { displayFailure } from './event-projection.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 declare module '../contract/chat-nodes.ts' {
   interface ChatNodeDataMap {
     /** Terminal turn failure recorded on the turn's end reason. */
@@ -43,7 +52,12 @@ function endFailure(reason: TurnEndReason): { readonly message: string; readonly
         ? { message: 'Stopped because you signed out of DeepSeek.', code: 'ACCOUNT_SIGNED_OUT' }
         : undefined
     case 'interrupted':
-      return { message: 'The DSH process exited before this turn finished.', code: 'INTERRUPTED' }
+      return {
+        message: isZhCopy()
+          ? 'Wisle 服务在本轮完成前退出。'
+          : 'The Wisle service exited before this turn finished.',
+        code: 'INTERRUPTED',
+      }
     default:
       // Completed, blocked, max-tokens, forked, and plugin-merged endings have no failure row.
       return undefined

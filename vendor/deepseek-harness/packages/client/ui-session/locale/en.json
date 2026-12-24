@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-session"
+    "title": "Session state sync",
+    "description": "Syncs active session state and controls to the interface. Turning it off prevents session status and controls from working properly."
   }
 }

@@ -36,7 +36,6 @@ export function CreateBranchDialog({
       onClose={onClose}
       title={t('branch.createTitle')}
       closeLabel={t('branch.createCancel')}
-      description={t('branch.createDescription')}
       className={css.dialog}
       footer={(
         <>

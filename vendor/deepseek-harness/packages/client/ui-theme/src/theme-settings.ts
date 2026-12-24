@@ -173,7 +173,7 @@ export type WallpaperFavorite = {
 
 /** Built-in sources seeded when Host has never written `wallpaperSources`. */
 export const DEFAULT_WALLPAPER_SOURCES: WallpaperSource[] = [
-  { id: 'bing', kind: 'bing', name: '必应' },
+  { id: 'bing', kind: 'bing', name: 'Bing' },
   { id: 'wallhaven', kind: 'wallhaven', name: 'Wallhaven' },
 ]
 
@@ -763,7 +763,7 @@ export function sanitizeWallpaperSources(values: unknown): WallpaperSource[] {
     const row = raw as Record<string, unknown>
     if (row.kind === 'bing') {
       if (usedIds.has('bing')) continue
-      const name = trimSourceName(row.name) ?? '必应'
+      const name = trimSourceName(row.name) ?? 'Bing'
       result.push({ id: 'bing', kind: 'bing', name })
       usedIds.add('bing')
       continue

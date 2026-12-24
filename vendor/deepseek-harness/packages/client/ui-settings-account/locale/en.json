@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings-account"
+    "title": "Account & balance",
+    "description": "Manage DeepSeek sign-in and sign-out in Settings and the sidebar, view top-up and granted balances, and open the DeepSeek Platform for usage or top-up. Disabling this hides the account and balance UI."
   }
 }

@@ -82,6 +82,12 @@ export function fileUploadWorker(
   createXhr: () => UploadXhr = () => new XMLHttpRequest(),
   doFetch: UploadWorkerFetch = (input, init) => fetch(input, init),
 ): void {
+  const zh = (() => {
+    const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+    if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+    if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+    return true
+  })()
   scope.onmessage = (event: MessageEvent<UploadWorkerStart>) => {
     const request = event.data
     if (request.body instanceof Blob) {
@@ -100,13 +106,13 @@ export function fileUploadWorker(
         scope.postMessage({ kind: 'complete', status: xhr.status, body: xhr.responseText } satisfies UploadWorkerOutput)
       }
       xhr.onerror = () => {
-        scope.postMessage({ kind: 'error', message: 'background upload transport failed' } satisfies UploadWorkerOutput)
+        scope.postMessage({ kind: 'error', message: zh ? '上传失败，请检查网络后重试。' : 'Upload failed. Check your network and try again.' } satisfies UploadWorkerOutput)
       }
       xhr.send(request.body)
       return
     }
     if (!(request.body instanceof ReadableStream)) {
-      scope.postMessage({ kind: 'error', message: 'background upload worker received an invalid body' })
+      scope.postMessage({ kind: 'error', message: zh ? '上传失败，请重新选择文件。' : 'Upload failed. Choose the file again.' })
       return
     }
     const source = request.body

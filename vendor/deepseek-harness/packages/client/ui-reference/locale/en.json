@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-reference"
+    "title": "File & session references",
+    "description": "Type @ or drag files and sessions into the input box so the agent can read them directly; click file references in messages to open them. Turning it off disables @ mentions and drag-to-reference."
   }
 }

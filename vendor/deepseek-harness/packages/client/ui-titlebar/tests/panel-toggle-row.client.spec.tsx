@@ -57,7 +57,7 @@ describe('PanelToggleRow', () => {
   it('writes the surfaces Switch', () => {
     const b = props()
     render(<SurfacesToggleRow {...b.value} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Right panel button' }))
+    fireEvent.click(screen.getByRole('switch', { name: "Right sidebar button" }))
     expect(b.setVisible).toHaveBeenCalledWith(false)
   })
 })

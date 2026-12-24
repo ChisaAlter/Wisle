@@ -34,7 +34,9 @@ describe('ShellCard', () => {
   it('renders its one-liner alone in the summary view', () => {
     renderCard({}, 'summary')
 
-    expect(document.body.textContent).toBe(en.description)
+    const info = screen.getByRole('button', { name: `About ${en.title}` })
+    fireEvent.click(info)
+    expect(screen.getByText(en.description.split('\n')[0]!)).toBeTruthy()
     expect(screen.queryByLabelText(en.timeoutMs)).toBeNull()
   })
 
@@ -82,7 +84,7 @@ describe('ShellCard', () => {
   it('shows the sticky dirty bar only when edits are staged, and wires save and discard', () => {
     renderCard()
     expect(screen.queryByRole('button', { name: en.save })).toBeNull()
-    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.getAllByRole('button')).toHaveLength(2)
     cleanup()
 
     const actions = renderCard({ dirty: true, timeoutMs: field('9000', { overridden: true }) })

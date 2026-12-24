@@ -566,7 +566,7 @@ describe('DiffPanel', () => {
     })
     expect(screen.getByText('Binary or large file')).toBeTruthy()
     expect(document.querySelector('[data-diff-note="too-large"]')?.textContent)
-      .toBe('Untracked text file exceeds size limit; line diff omitted')
+      .toBe("File is too large; line diff omitted.")
   })
 
   it('collapses every file when the diff is large, expanding on demand', async () => {

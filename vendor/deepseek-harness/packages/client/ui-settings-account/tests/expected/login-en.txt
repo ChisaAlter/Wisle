@@ -1,1 +1,1 @@
-Get startedSign in to DeepSeek or add an API key to start. Projects and files stay local.Add API keySign in
+Get startedSign in to DeepSeek or add an API key to start. Files stay local.Add API keySign in

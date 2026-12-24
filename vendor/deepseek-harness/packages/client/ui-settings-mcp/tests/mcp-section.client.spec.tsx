@@ -169,7 +169,6 @@ describe('McpSection', () => {
     expect(await screen.findByText(en.managed)).toBeTruthy()
     expect(screen.getByText(en.active)).toBeTruthy()
     expect(screen.getByText('stdio · npx -y @mcp/github · /workspace')).toBeTruthy()
-    expect(screen.getByText(en.compositionNote)).toBeTruthy()
     expect(screen.getByText('HTTP · https://mcp.example.test/api')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Expand configuration/ })).toBeNull()
   })

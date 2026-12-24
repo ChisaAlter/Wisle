@@ -2,8 +2,8 @@
  * Custom-theme editor: name, three seed colors per half, contrast, and
  * optional alias-token overrides.
  */
-import { useEffect, useRef, useState } from 'react'
-import {
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { InfoTip,
   Button, Input, focusWithoutRing, foregroundModalSurfaces, observeComposition,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ThemeFamily, ThemeSeeds } from '../theme-family.ts'
@@ -100,8 +100,6 @@ export function ThemeEditor({
     <div ref={editorRef} className={css.editor}>
       <p className={css.hint}>
         {t(resolvedMode === 'dark' ? 'editor.previewHintDark' : 'editor.previewHintLight')}
-        {' '}
-        {t('editor.accentHint')}
       </p>
       <label className={css.field}>
         <span>{t('editor.name')}</span>
@@ -160,7 +158,7 @@ function HalfEditor({
         {current ? <span className={css.halfCurrent}>{t('library.currentMode')}</span> : null}
       </legend>
       <div className={css.colorRow}>
-        <ColorField label={t('editor.accent')} value={seeds.accent} onChange={(accent) => { onChange({ ...seeds, accent }) }} />
+        <ColorField label={t('editor.accent')} info={<InfoTip subject={t('editor.accent')} content={t('editor.accentHint')} />} value={seeds.accent} onChange={(accent) => { onChange({ ...seeds, accent }) }} />
         <ColorField label={t('editor.background')} value={seeds.background} onChange={(background) => { onChange({ ...seeds, background }) }} />
         <ColorField label={t('editor.foreground')} value={seeds.foreground} onChange={(foreground) => { onChange({ ...seeds, foreground }) }} />
       </div>
@@ -183,7 +181,7 @@ function HalfEditor({
               <span>{name}</span>
               <Input
                 value={seeds.overrides?.[name] ?? ''}
-                placeholder="Auto"
+                placeholder={t('editor.auto')}
                 onChange={(event) => {
                   const next = { ...seeds.overrides, [name]: event.currentTarget.value }
                   onChange({ ...seeds, overrides: next })
@@ -199,10 +197,12 @@ function HalfEditor({
 
 function ColorField({
   label,
+  info,
   value,
   onChange,
 }: {
   label: string
+  info?: ReactNode
   value: string
   onChange: (value: string) => void
 }) {
@@ -210,7 +210,7 @@ function ColorField({
     <label className={css.colorField}>
       <input type="color" value={value} onChange={(event) => { onChange(event.currentTarget.value) }} />
       <span>
-        <span className={css.colorLabel}>{label}</span>
+        <span className={css.colorLabel}>{label}{info}</span>
         <code>{value}</code>
       </span>
     </label>

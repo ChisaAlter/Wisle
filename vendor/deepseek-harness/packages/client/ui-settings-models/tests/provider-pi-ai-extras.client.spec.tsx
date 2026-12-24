@@ -329,7 +329,7 @@ describe('pi-ai provider extras', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: en.testConnection }))
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toBe('Connection failed: HTTP 401 unauthorized')
+      expect(screen.getByRole('status').textContent).toBe('Couldn’t connect. Check your base URL, API key, and network, then try again.')
     })
 
     // Unexpected transport rejection also surfaces an explicit error without wedging the button.
@@ -353,7 +353,7 @@ describe('pi-ai provider extras', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: en.testConnection }))
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toBe('Connection failed: ECONNREFUSED')
+      expect(screen.getByRole('status').textContent).toBe('Couldn’t connect. Check your base URL, API key, and network, then try again.')
     })
   })
 
@@ -420,7 +420,7 @@ describe('pi-ai provider extras', () => {
 
     // Verify zh translations are populated for all new UI keys.
     expect(zh.headersTitle).toBe('HTTP 请求头')
-    expect(zh.compatTitle).toBe('兼容性')
-    expect(zh.testConnection).toBe('检测连接')
+    expect(zh.compatTitle).toBe('接口兼容性')
+    expect(zh.testConnection).toBe('测试连接')
   })
 })

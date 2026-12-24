@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Responsive behavior",
-    "description": "Lets interface components follow the window's media queries and tell phones and tablets from desktop computers."
+    "title": "Adaptive layout",
+    "description": "Automatically adjusts layout for the window size and device type (desktop, tablet, or phone) to avoid overlap on narrow screens. Turning it off stops automatic layout adaptation."
   }
 }

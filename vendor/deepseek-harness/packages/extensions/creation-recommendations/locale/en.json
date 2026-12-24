@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Personalized pages",
-    "description": "Proposes a page or small tool you can keep, below the answer; after you click Create it is built in the background as a plugin page that you can cancel, undo and restore. A build takes minutes and many tokens."
+    "description": "Offers a creation card below answers when you want a reusable page or small tool.\n• Choose where it appears (right sidebar, session tab, global page, or custom), then click Create to build and install it in the background.\n• Generation typically takes a few minutes and uses more tokens.\n• You can cancel while building, or undo and restore anytime. Turn off Settings → General → Personalized recommendations to stop new cards."
   }
 }

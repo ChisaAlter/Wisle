@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-shortcuts"
+    "title": "Keyboard shortcut settings",
+    "description": "Provides the keyboard shortcuts reference and editor modal (accessible from Settings → General or via shortcut) to search commands, record or clear bindings, and restore defaults. When disabled, shortcut viewing and editing are unavailable in the UI."
   }
 }

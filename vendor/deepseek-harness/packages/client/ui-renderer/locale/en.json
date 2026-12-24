@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-renderer"
+    "title": "Interface rendering",
+    "description": "Assembles and renders each feature’s interface in the main window. Turning it off prevents the main interface from displaying."
   }
 }

@@ -22,19 +22,19 @@ describe('injected disclosure state', () => {
     function Group({ label }: { label: string }) {
       const { expanded, setExpanded } = useDisclosure()
       return <>
-        <output>{expanded ? label : 'Closed'}</output>
+        <output>{expanded ? label : 'closed'}</output>
         <button onClick={() => { setExpanded(true) }}>Reveal</button>
         <button onClick={() => { setExpanded(false) }}>Collapse</button>
       </>
     }
     const view = render(<Group label="First" />)
-    expect(view.getByText('Closed')).toBeTruthy()
+    expect(view.getByText('closed')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Reveal' }))
     expect(view.getByText('First')).toBeTruthy()
     view.rerender(<Group label="Updated" />)
     expect(view.getByText('Updated')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Collapse' }))
-    expect(view.getByText('Closed')).toBeTruthy()
+    expect(view.getByText('closed')).toBeTruthy()
   })
 
   it('subscribes only where the forwarded Hook is called and releases those subscriptions', () => {

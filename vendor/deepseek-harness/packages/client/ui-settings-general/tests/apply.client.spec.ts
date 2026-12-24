@@ -221,8 +221,8 @@ describe('ui-settings-general apply', () => {
       expect(() => { c.ctx.locale.register(NS, locale, {}) }).toThrow(`already has locale "${locale}"`)
     }
     expect(t('title')).toBe('设置')
-    expect(t('connection.error')).toBe('连接异常')
-    expect(t('connection.connecting')).toBe('重连中')
+    expect(t('connection.error')).toBe('连接已断开')
+    expect(t('connection.connecting')).toBe('正在重连')
     expect(t('connection.connected')).toBe('已连接')
     c.ctx.locale.setLocale('en')
     expect(t('close')).toBe('Close')

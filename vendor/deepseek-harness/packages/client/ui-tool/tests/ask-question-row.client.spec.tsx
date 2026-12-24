@@ -259,7 +259,7 @@ describe('AskQuestionRow', () => {
     expect(screen.queryByRole('button', { name: PILL.reopen })).toBeNull()
     expect(screen.queryByRole('button', { name: PILL.review })).toBeNull()
     fireEvent.click(screen.getByRole('button', { expanded: false }))
-    expect(screen.getByText('该问题已结束，结果见下方对话')).toBeTruthy()
+    expect(screen.getByText('问题已结束，结果见下方会话')).toBeTruthy()
     expect(screen.getByText('What do you want to accomplish?')).toBeTruthy()
     expect(screen.queryByText(/"pending"/)).toBeNull()
   })
@@ -271,7 +271,7 @@ describe('AskQuestionRow', () => {
     })
     render(<AskQuestionRow {...rowProps(repaired, { answerable: ['c1'], revealPanel })} />)
 
-    expect(screen.getByText('可继续回答')).toBeTruthy()
+    expect(screen.getByText('仍可回答')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: PILL.reopen }))
     expect(revealPanel).toHaveBeenCalledWith('c1')
   })
@@ -377,7 +377,7 @@ describe('AskQuestionRow', () => {
       { answerable: ['c1'] },
     )} />)
 
-    expect(screen.getByText('可继续回答')).toBeTruthy()
+    expect(screen.getByText('仍可回答')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(screen.getByText('等待中的问题仍可在输入框中回答')).toBeTruthy()
     expect(screen.getByText('What do you want to accomplish?')).toBeTruthy()

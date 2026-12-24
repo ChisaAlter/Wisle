@@ -65,7 +65,7 @@ function providePresentation(ctx: Context): PresentationCapture {
       return () => { capture.localeDisposed = true }
     },
     // Minimal bound-translate fake: zh dictionary lookup, key passthrough on miss.
-    bind: () => (key: string) => key === 'menu.userOnly' ? '仅用户' : key,
+    bind: () => (key: string) => key === 'menu.userOnly' ? '仅手动触发' : key,
   })
   return capture
 }
@@ -148,20 +148,20 @@ describe('apply', () => {
           'row.running': '加载中',
           'row.preparing': '准备中',
           'row.failed': '加载失败',
-          'row.stopped': '已中止',
+          'row.stopped': '已停止',
           'row.instructions': '说明',
           'row.inspect': '查看',
-          'menu.userOnly': '仅用户',
+          'menu.userOnly': '仅手动触发',
         },
         en: {
-          'row.title': 'Skill',
+          'row.title': 'Load skill',
           'row.running': 'Loading',
           'row.preparing': 'Preparing',
           'row.failed': 'Load failed',
           'row.stopped': 'Stopped',
           'row.instructions': 'Instructions',
           'row.inspect': 'Inspect',
-          'menu.userOnly': 'User only',
+          'menu.userOnly': 'Manual only',
         },
         ja: {
           'row.title': 'スキル',
@@ -493,7 +493,7 @@ describe('user-only marking', () => {
     const candidates = await source.candidates(proj('s1'), req(''))
     expect(candidates).toEqual([
       { name: 'shared-skill', description: 'both surfaces' },
-      { name: 'user-only-skill', description: '仅用户 · user surface only' },
+      { name: 'user-only-skill', description: '仅手动触发 · user surface only' },
     ])
   })
 })

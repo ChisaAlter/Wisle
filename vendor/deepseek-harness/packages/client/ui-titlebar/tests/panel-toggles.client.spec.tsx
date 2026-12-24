@@ -100,14 +100,14 @@ describe('PanelToggles', () => {
 
   it('calls toggleSurfaces when the right-panel icon is clicked', () => {
     const b = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle right panel' }))
+    fireEvent.click(screen.getByRole('button', { name: "Toggle right sidebar" }))
     expect(b.toggleSurfaces).toHaveBeenCalledOnce()
     expect(b.toggleTerminalDrawer).not.toHaveBeenCalled()
   })
 
   it('marks the right-panel toggle pressed when the shared panel is open', () => {
     mount({ rightbarShown: true })
-    expect(screen.getByRole('button', { name: 'Toggle right panel' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: "Toggle right sidebar" }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: 'Toggle terminal drawer' }).getAttribute('aria-pressed')).toBe('false')
   })
 
@@ -161,7 +161,7 @@ describe('PanelToggles', () => {
     expect(terminal.disabled).toBe(true)
     fireEvent.click(terminal)
     expect(b.toggleTerminalDrawer).not.toHaveBeenCalled()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Toggle right panel' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: "Toggle right sidebar" }).disabled).toBe(false)
     fireEvent.keyDown(window, { key: '`', ctrlKey: true })
     expect(b.toggleTerminalDrawer).not.toHaveBeenCalled()
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
@@ -173,7 +173,7 @@ describe('PanelToggles', () => {
   it('keeps shortcuts when both titlebar buttons are hidden', () => {
     const b = mount({ terminalToggle: false, surfacesToggle: false })
     expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Toggle right sidebar" })).toBeNull()
     expect(document.querySelector('[data-panel-layout-controls]')).toBeNull()
     fireEvent.keyDown(window, { key: '`', ctrlKey: true })
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
@@ -184,19 +184,19 @@ describe('PanelToggles', () => {
   it('omits only the hidden panel button', () => {
     mount({ terminalToggle: false })
     expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Toggle right panel' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: "Toggle right sidebar" })).toBeTruthy()
   })
 
   it('omits the surfaces button while the terminal toggle stays', () => {
     mount({ surfacesToggle: false })
     expect(screen.getByRole('button', { name: 'Toggle terminal drawer' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Toggle right sidebar" })).toBeNull()
   })
 
   it('unmounts panel layout toggles and skips DOM shortcuts when hideLayoutToggles is true', () => {
     const b = mount({ hideLayoutToggles: true })
     expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Toggle right sidebar" })).toBeNull()
     expect(document.querySelector('[data-panel-layout-controls]')).toBeNull()
     fireEvent.keyDown(window, { key: '`', ctrlKey: true })
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
@@ -207,7 +207,7 @@ describe('PanelToggles', () => {
   it('hides the rightbar button and routes Ctrl+\\ to dsh:toggle-bot-task-deck when presentation.rightbar is none', () => {
     const b = mount({ presentation: { owner: 'bots', title: 'Bot', rightbar: 'none' } })
     expect(screen.getByRole('button', { name: 'Toggle terminal drawer' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Toggle right sidebar" })).toBeNull()
 
     const deckToggle = vi.fn()
     window.addEventListener('dsh:toggle-bot-task-deck', deckToggle)

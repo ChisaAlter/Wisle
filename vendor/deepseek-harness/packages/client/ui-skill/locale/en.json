@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-skill"
+    "title": "Skill references and display",
+    "description": "Renders referenced skill names in messages as clickable chips and displays agent skill-loading calls as collapsible cards with status and instructions.\nIf disabled, skill chips and dedicated skill cards are no longer shown (falling back to generic tool cards)."
   }
 }

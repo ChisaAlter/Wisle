@@ -126,6 +126,8 @@ function ThemeLibraryImpl({
   const [draft, setDraft] = useState<ThemeFamily | null>(null)
   const [importError, setImportError] = useState<{ id: number; text: string } | null>(null)
   const importErrorId = useRef(0)
+  const [copied, setCopied] = useState<{ id: number; text: string } | null>(null)
+  const copiedId = useRef(0)
 
   // The preview layer belongs to the open editor; leaving the page (or
   // unmounting mid-edit) must restore the stored theme.
@@ -273,7 +275,13 @@ function ThemeLibraryImpl({
                           className={css.iconButton}
                           aria-label={t('library.export')}
                           title={t('library.export')}
-                          onClick={() => { void writeClipboard(serializeThemeFamily(family)) }}
+                          onClick={() => {
+                            void writeClipboard(serializeThemeFamily(family)).then((ok) => {
+                              if (!ok) return
+                              copiedId.current += 1
+                              setCopied({ id: copiedId.current, text: t('library.copied') })
+                            })
+                          }}
                         >
                           <IconRightUpOutline14 />
                         </button>
@@ -314,6 +322,14 @@ function ThemeLibraryImpl({
           tone="error"
           text={importError.text}
           onDone={() => { setImportError(null) }}
+        />
+      ) : null}
+      {copied !== null ? (
+        <Toast
+          key={`copied-${copied.id}`}
+          tone="success"
+          text={copied.text}
+          onDone={() => { setCopied(null) }}
         />
       ) : null}
     </div>

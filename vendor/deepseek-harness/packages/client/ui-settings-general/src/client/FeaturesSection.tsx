@@ -19,7 +19,7 @@ export function FeaturesSection({ renderSlot, t }: FeaturesSectionComponentProps
   const translate = t ?? ((key: SettingsKey) => en[key])
   return (
     <SettingsPage className={css.page}>
-      <SettingsPageHeader title={translate('features.nav')} description={translate('features.intro')} />
+      <SettingsPageHeader title={translate('features.nav')} info={translate('features.intro')} />
       <div className={css.card}>
         {renderSlot('settings.features.item', {})}
       </div>

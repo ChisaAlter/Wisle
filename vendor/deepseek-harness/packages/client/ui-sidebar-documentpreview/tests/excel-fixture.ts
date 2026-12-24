@@ -99,7 +99,7 @@ export async function meetingMinutesFixture(): Promise<Uint8Array<ArrayBuffer>> 
 /** Build scrollable sheets with each combination of frozen rows and columns. */
 export async function excelFreezeFixture(): Promise<Uint8Array<ArrayBuffer>> {
   const workbook = new ExcelJS.Workbook()
-  for (const [name, xSplit, ySplit] of [['Both', 1, 2], ['Rows', 0, 2], ['Columns', 1, 0], ['None', 0, 0]] as const) {
+  for (const [name, xSplit, ySplit] of [['Both', 1, 2], ['Rows', 0, 2], ['Columns', 1, 0], ['none', 0, 0]] as const) {
     const sheet = workbook.addWorksheet(name, { views: xSplit || ySplit ? [{ state: 'frozen', xSplit, ySplit }] : [] })
     sheet.columns = Array.from({ length: 12 }, () => ({ width: 16 }))
     for (let row = 1; row <= 80; row += 1) {

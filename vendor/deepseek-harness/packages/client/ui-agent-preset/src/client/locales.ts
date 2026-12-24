@@ -35,7 +35,6 @@ export type AgentPresetSettingsKey =
   | 'close'
   | 'creatorDraft'
   | 'createPlugin'
-  | 'createPluginDescription'
   | 'createPluginChecking'
   | 'createPluginUnavailable'
   | 'createPluginMissing'
@@ -44,14 +43,14 @@ export type AgentPresetSettingsKey =
 export const en: Record<AgentPresetSettingsKey, string> = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose agent tools and operating mode.',
+  sectionIntro: 'Choose the default operating mode for new sessions, which sets the agent’s tools and workflow.\n• Built-in modes include Standard, Chat, PTC, Minimal, and Creator (PTC and Minimal require coding view)\n• Create custom presets via Creator mode\n• A session’s preset is fixed after its first turn starts',
 
   seatHint: 'Choose the agent preset for your new task',
   composerSeatHint: 'Choose the agent preset this task continues with',
   composerSeatLabel: 'Agent preset: {name}',
   composerNoticeTitle: 'You can switch modes before starting the conversation',
   composerNoticeBody:
-    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
+    'Use Standard mode for tasks, or Chat mode for everyday conversation and search.',
   headerHint: 'The agent preset chosen when this task started',
   nav: 'Agent presets',
 
@@ -60,35 +59,34 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   presetStandardName: 'Standard mode',
   presetStandardDescription:
-    'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+    'Code editing, file work, and terminal commands',
   presetChatName: 'Chat mode',
   presetChatDescription:
-    'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
+    'Chat and web search; no files or commands',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
-    'Programmatic batch tool calls for filtering, aggregation, and bulk work.',
+    'Batch tool calls, filtering, and aggregation in code',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
-    'Terminal and image reader only; ideal for baselines.',
+    'Shell and image reading only, for baselines',
   presetCordisName: 'Creator mode',
   presetCordisDescription:
-    'Build plugins or custom presets through chat.',
+    'Create plugins or custom modes via chat',
 
   inUse: 'Default',
 
   noDescription: 'No description.',
-  brokenBadge: 'Failed to load',
+  brokenBadge: 'Couldn’t load',
 
-  switchRefused: 'Could not switch to {name}: {reason}',
-  standardUnavailable: 'Standard mode is unavailable. Restore it or choose another available mode.',
+  switchRefused: 'Couldn’t switch to “{name}”. Choose another mode.',
+  standardUnavailable: 'Standard mode is unavailable. Restore it or choose another mode.',
 
   close: 'Close',
 
   creatorDraft: 'Create custom preset',
   createPlugin: 'Create plugin',
-  createPluginDescription: 'Build a Wisle plugin in Creator mode',
   createPluginChecking: 'Checking availability…',
-  createPluginUnavailable: 'Unavailable; reopen to retry',
+  createPluginUnavailable: 'Unavailable. Reopen the menu and try again.',
   createPluginMissing: 'Creator mode unavailable',
 
 }
@@ -97,46 +95,45 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 export const zh: Record<AgentPresetSettingsKey, string> = {
   ...guideZh,
   builtInGroup: '内置', customGroup: '自定义',
-  sectionIntro: '选择智能体工具集与工作模式',
+  sectionIntro: '为新会话选择默认的工作模式，决定智能体可用的工具集与协作方式。\n• 内置包含标准、聊天、PTC、极简与创造模式（PTC 与极简模式需开启「显示代码工作视图」）\n• 可通过创造模式制作自定义预设\n• 会话在发送第一条消息后即固定所用模式',
 
-  seatHint: '选择新任务使用的 Agent 预设',
-  composerSeatHint: '选择继续本任务使用的 Agent 预设',
-  composerSeatLabel: 'Agent 预设：{name}',
+  seatHint: '选择新任务使用的智能体预设',
+  composerSeatHint: '选择继续本任务使用的智能体预设',
+  composerSeatLabel: '智能体预设：{name}',
   composerNoticeTitle: '开始对话前可以切换模式',
-  composerNoticeBody: '会话模式会影响工具调用、工作方式等，执行任务可选用「标准模式」，聊天和日常搜索可用「聊天模式」。',
-  headerHint: '本任务的 Agent 预设，在任务开始时确定',
-  nav: 'Agent 预设',
+  composerNoticeBody: '执行任务用「标准模式」，日常聊天搜索用「聊天模式」。',
+  headerHint: '本任务的智能体预设，在任务开始时确定',
+  nav: '智能体预设',
 
   setDefault: '设为默认',
   view: '查看配置',
 
   presetStandardName: '标准模式',
-  presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+  presetStandardDescription: '代码编辑、文件处理与终端命令',
   presetChatName: '聊天模式',
   presetChatDescription:
-    '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
+    '对话与联网搜索，不读写文件或运行命令',
   presetPtcName: 'PTC 模式',
-  presetPtcDescription: '支持代码化批量调用工具，适合筛选、汇总与批量处理。',
+  presetPtcDescription: '用代码批量调用、筛选与汇总',
   presetMinimalName: '极简模式',
-  presetMinimalDescription: '仅终端与图片读取，适合基准测试与对比。',
+  presetMinimalDescription: '仅终端与读图，适合基准对比',
   presetCordisName: '创造模式',
-  presetCordisDescription: '通过对话编写插件或自定义工作模式。',
+  presetCordisDescription: '通过对话创建插件或自定义模式',
 
   inUse: '默认',
 
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',
 
-  switchRefused: '无法切换到“{name}”：{reason}',
-  standardUnavailable: '标准模式不可用，请恢复该模式或选择其他可用模式。',
+  switchRefused: '无法切换到「{name}」，请改选其他模式。',
+  standardUnavailable: '标准模式不可用，请恢复或改选其他模式。',
 
   close: '关闭',
 
   creatorDraft: '创建自定义预设',
   createPlugin: '创建插件',
-  createPluginDescription: '在创造模式中制作 Wisle 插件',
   createPluginChecking: '检查可用性…',
-  createPluginUnavailable: '暂不可用，重开菜单重试',
+  createPluginUnavailable: '暂不可用，请重开菜单后重试',
   createPluginMissing: '当前配置未启用创造模式',
 
 }
@@ -182,7 +179,6 @@ export const ja = {
   'close': '閉じる',
   'creatorDraft': 'エージェントにプリセット作成を手伝ってもらう',
   'createPlugin': 'エージェントにプラグインを作成してもらう',
-  'createPluginDescription': 'クリエイターモードに入り、独自の Wisle プラグインを作成',
   'createPluginChecking': 'クリエイターモードが利用可能か確認中',
   'createPluginUnavailable': '一時的に利用できません。このメニューを開き直して再試行してください',
   'createPluginMissing': 'この構成にはクリエイターモードが含まれていません',
@@ -234,7 +230,6 @@ export const es = {
 
   creatorDraft: 'Deja que el agente me ayude a crear un preset',
   createPlugin: 'Deje que el agente cree un complemento',
-  createPluginDescription: 'Ingrese al modo Creador y cree su propio complemento de Wisle',
   createPluginChecking: 'Comprobando si el modo Creador está disponible',
   createPluginUnavailable: 'Temporalmente no disponible. Vuelve a abrir este menú para volver a intentarlo.',
   createPluginMissing: 'El modo creador no está incluido en esta configuración.',
@@ -287,7 +282,6 @@ export const fr = {
 
   creatorDraft: "Laissez l'agent m'aider à créer un préréglage",
   createPlugin: "Laissez l'agent créer un plugin",
-  createPluginDescription: 'Entrez en mode Créateur et créez votre propre plugin Wisle',
   createPluginChecking: 'Vérifier si le mode Créateur est disponible',
   createPluginUnavailable: 'Temporairement indisponible. Rouvrez ce menu pour réessayer',
   createPluginMissing: "Le mode Créateur n'est pas inclus dans cette configuration",
@@ -340,7 +334,6 @@ export const de = {
 
   creatorDraft: 'Lassen Sie sich vom Agenten beim Erstellen einer Voreinstellung helfen',
   createPlugin: 'Lassen Sie den Agenten ein Plugin erstellen',
-  createPluginDescription: 'Wechseln Sie in den Erstellermodus und erstellen Sie Ihr eigenes Wisle-Plugin',
   createPluginChecking: 'Prüfen, ob der Creator-Modus verfügbar ist',
   createPluginUnavailable: 'Vorübergehend nicht verfügbar. Öffnen Sie dieses Menü erneut, um es erneut zu versuchen',
   createPluginMissing: 'Der Creator-Modus ist in dieser Konfiguration nicht enthalten',
@@ -393,7 +386,6 @@ export const ru = {
 
   creatorDraft: 'Позвольте агенту помочь мне создать пресет',
   createPlugin: 'Позвольте агенту создать плагин',
-  createPluginDescription: 'Войдите в режим Creator и создайте свой собственный плагин Wisle.',
   createPluginChecking: 'Проверка доступности режима Creator',
   createPluginUnavailable: 'Временно недоступен. Откройте это меню еще раз, чтобы повторить попытку.',
   createPluginMissing: 'Режим Creator не включен в эту конфигурацию.',
@@ -446,7 +438,6 @@ export const pt = {
 
   creatorDraft: 'Deixe o agente me ajudar a criar uma predefinição',
   createPlugin: 'Deixe o agente criar um plugin',
-  createPluginDescription: 'Entre no modo Criador e crie seu próprio plug-in Wisle',
   createPluginChecking: 'Verificando se o modo Criador está disponível',
   createPluginUnavailable: 'Temporariamente indisponível. Reabra este menu para tentar novamente',
   createPluginMissing: 'O modo criador não está incluído nesta configuração',

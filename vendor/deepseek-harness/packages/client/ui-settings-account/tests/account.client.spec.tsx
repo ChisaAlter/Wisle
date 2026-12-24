@@ -350,6 +350,8 @@ it.each([en, zh])('renders Platform profile and recharge wallet balances', async
 it.each([en, zh])('shows the signed-out settings prompt without balance or Platform links', async (copy) => {
   mount({ status: 'signed-out', attempt: null }, copy)
   expect(screen.getByText(copy.settingsSignedOutTitle)).toBeTruthy()
+  const infoLabel = copy === en ? `About ${copy.settingsSignedOutTitle}` : `关于「${copy.settingsSignedOutTitle}」的说明`
+  fireEvent.click(screen.getByRole('button', { name: infoLabel }))
   expect(screen.getByText(copy.settingsSignedOutDescription)).toBeTruthy()
   expect(screen.queryByText(copy.balance)).toBeNull()
   expect(screen.queryByRole('link')).toBeNull()
@@ -660,7 +662,7 @@ it('reports a rejected settings login and disables login while initial state is 
   view.rerender(<AccountSection {...props} />)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.signIn })) })
   expect(screen.getByRole('alert').textContent).toBe(en.failed)
-  expect(screen.getByRole('status').textContent).toBe(en.settingsSignedOutDescription)
+  expect(screen.getByRole('button', { name: `About ${en.settingsSignedOutTitle}` })).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: en.signIn }).disabled).toBe(false)
   expect(props.start).toHaveBeenCalledOnce()
 })

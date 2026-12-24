@@ -1,6 +1,6 @@
 /** Desktop channel selection; persistence and updater transitions remain in Electron. */
 import { useCallback, useState } from 'react'
-import { SettingsSelect, Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsSelect, Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopChannelSnapshot, DesktopChannelSource } from './desktop-channel-source.ts'
 import type { DesktopUpdateChannel } from '../types.ts'
@@ -35,8 +35,7 @@ export function DesktopChannelRow({ useChannel, select, t }:
   }
   return <div className={css.row} role="group" aria-label={t('desktop.channel.title')}>
     <div className={css.rowText}>
-      <div className={css.title}>{t('desktop.channel.title')}</div>
-      <div className={css.description}>{t('desktop.channel.description')}</div>
+      <div className={css.title}>{t('desktop.channel.title')}<InfoTip subject={t('desktop.channel.title')} content={t('desktop.channel.description')} /></div>
     </div>
     <SettingsSelect
       align="end"

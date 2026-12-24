@@ -33,7 +33,7 @@ function setup(
   return { store, exitPlanMode, view }
 }
 
-const chip = () => screen.getByRole('button', { name: '计划模式已开启，按下关闭' })
+const chip = () => screen.getByRole('button', { name: '计划模式已开启，点击关闭' })
 
 describe('PlanChip', () => {
   it('renders nothing for an absent capability or a default-mode target', () => {
@@ -81,7 +81,7 @@ describe('PlanChip', () => {
     resolve(null)
     store.set({ value: { active: true, pending: true } })
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: '计划模式已开启，按下关闭' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '计划模式已开启，点击关闭' })).toBeNull()
     })
   })
 
@@ -97,7 +97,7 @@ describe('PlanChip', () => {
       .mockRejectedValueOnce('socket closed')
     setup({ active: true, pending: false }, exitPlanMode)
     fireEvent.click(chip())
-    expect((await screen.findByText('退出计划模式失败')).getAttribute('title')).toBe('host said no')
+    expect((await screen.findByText('无法退出计划模式，请重试。')).getAttribute('title')).toBe('host said no')
     expect(chip()).toBeTruthy()
     expect((chip() as HTMLButtonElement).disabled).toBe(false)
 

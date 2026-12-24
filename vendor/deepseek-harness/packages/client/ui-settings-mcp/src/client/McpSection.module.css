@@ -343,6 +343,12 @@ button.dangerAction:not(:disabled) {
   gap: 6px;
 }
 
+.labelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .label {
   color: var(--dsw-alias-label-primary);
   font-size: 13px;

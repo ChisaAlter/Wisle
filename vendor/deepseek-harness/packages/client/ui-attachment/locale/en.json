@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-attachment"
+    "title": "Attachment display",
+    "description": "Displays and previews file attachments and images in the input box, session messages, and run logs. Turning this off prevents attachments and images from appearing properly."
   }
 }

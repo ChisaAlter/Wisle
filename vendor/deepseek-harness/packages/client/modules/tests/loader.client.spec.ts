@@ -591,7 +591,7 @@ describe('import error record', () => {
 
   it('records a prefetch failure and invalidate clears the record', async () => {
     const b = bench([row('a')], { a: null })
-    await expect(b.loader.prefetch('a')).rejects.toThrow('without registering "a"')
+    await expect(b.loader.prefetch('a')).rejects.toThrow('did not register a')
     expect(b.loader.importError('a')).toBeDefined()
     b.loader.invalidate('a')
     expect(b.loader.importError('a')).toBeUndefined()
@@ -925,7 +925,7 @@ describe('failure modes', () => {
 
   it('a bundle that never registers its id is loud', async () => {
     const b = bench([row('a')], { a: null })
-    await expect(b.loader.import('a', '', {})).rejects.toThrow('without registering "a"')
+    await expect(b.loader.import('a', '', {})).rejects.toThrow('did not register a')
   })
 
   it('an unknown import specifier is loud', async () => {

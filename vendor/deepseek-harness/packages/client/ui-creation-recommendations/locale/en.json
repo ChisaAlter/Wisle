@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Personalized page cards",
-    "description": "Show the proposal card after an answer with location choice, creation progress, undo and restore."
+    "description": "Shows action cards below answers to create personalized pages, with placement options (right sidebar, session tab, global page, or custom), background progress, and undo/restore. Turning this off hides these cards."
   }
 }

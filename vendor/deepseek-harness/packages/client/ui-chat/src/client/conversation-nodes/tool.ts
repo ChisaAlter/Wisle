@@ -9,6 +9,15 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import type { ChatNode, ToolChatData } from '../contract/chat-nodes.ts'
 import { CHAT_SYNTHETIC_SEQ_OFFSETS, chatNode, contextLocation } from './common.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 declare module '../contract/chat-nodes.ts' {
   interface ChatNodeDataMap {
     /** Root Tool lifecycle with recursively nested subcalls. */
@@ -280,7 +289,7 @@ function projectBlock(
       callTime: block.time,
       content: [],
       isError: true,
-      error: { name: 'Interrupted', code: 'interrupted' },
+      error: { name: isZhCopy() ? '已中断' : 'Interrupted', code: 'interrupted' },
       subCalls: children,
     }
   projectedBlocks.set(block, { children, interruptionSeq, interruptionTime, value: projected })

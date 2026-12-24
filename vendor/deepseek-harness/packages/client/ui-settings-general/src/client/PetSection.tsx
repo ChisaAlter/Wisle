@@ -209,7 +209,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
 
   return (
     <SettingsPage className={css.page}>
-      <SettingsPageHeader title={t('pet.nav')} description={t('pet.intro')} />
+      <SettingsPageHeader title={t('pet.nav')} info={t('pet.intro')} />
       <SegmentedTabs
         label={t('pet.nav')}
         items={[
@@ -238,7 +238,6 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
           <SettingsGroup title={t('pet.group.look')}>
             <SettingsRow
               title={t('pet.enabled')}
-              description={t('pet.enabledDesc')}
               control={(
                 <Switch
                   label={t('pet.enabled')}
@@ -284,7 +283,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
             />
             <SettingsRow
               title={t('pet.personality')}
-              description={t('pet.personalityDesc')}
+              info={t('pet.personalityDesc')}
               control={(
                 <SettingsSelect
                   variant="inline"
@@ -303,7 +302,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
           <SettingsGroup title={t('pet.group.behavior')}>
             <SettingsRow
               title={t('pet.activity')}
-              description={t('pet.activityDesc')}
+              info={t('pet.activityDesc')}
               control={(
                 <SettingsSelect
                   variant="inline"
@@ -319,7 +318,6 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
             />
             <SettingsRow
               title={t('pet.autonomy')}
-              description={t('pet.autonomyDesc')}
               control={(
                 <div className={css.inlineControls}>
                   <span className={css.miniToggle}>
@@ -347,7 +345,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
             />
             <SettingsRow
               title={t('pet.dragMode')}
-              description={t('pet.dragModeDesc')}
+              info={t('pet.dragModeDesc')}
               control={(
                 <SettingsSelect
                   variant="inline"
@@ -371,7 +369,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
               <SettingsRow
                 key={key}
                 title={t(labelKey)}
-                description={key === 'powerSave' ? t('pet.powerSaveDesc') : undefined}
+                info={key === 'powerSave' ? t('pet.powerSaveDesc') : undefined}
                 control={(
                   <Switch
                     label={t(labelKey)}
@@ -388,7 +386,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
           <SettingsGroup title={t('pet.group.link')}>
             <SettingsRow
               title={t('pet.chat')}
-              description={t('pet.chatDesc')}
+              info={t('pet.chatDesc')}
               control={(
                 <Switch
                   label={t('pet.chat')}
@@ -401,7 +399,7 @@ export function PetSection({ t, modelCatalog, renderSlot }: PetSectionProps): Re
             />
             <SettingsRow
               title={t('pet.lookModel')}
-              description={t('pet.lookModelDesc')}
+              info={t('pet.lookModelDesc')}
               control={(
                 <SettingsSelect
                   variant="inline"

@@ -2,7 +2,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TitlebarKey } from './locales.ts'
 import { NS } from './locales.ts'
 import css from './PanelToggleRow.module.css'
@@ -36,8 +36,10 @@ function PanelToggleRow({
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t(titleKey)}</div>
-        <div className={css.desc}>{t(descriptionKey)}</div>
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t(titleKey)}</div>
+          <InfoTip content={t(descriptionKey)} subject={t(titleKey)} />
+        </div>
       </div>
       <Switch
         checked={visible}

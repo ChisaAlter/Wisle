@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session panel",
-    "description": "A floating panel opened from the Session header that gathers facts about the current Session, such as its working folder."
+    "description": "Opens a floating panel from the session header showing the linked folder, active tasks, and token usage, with controls to stop running tasks. Turning it off hides the header panel entry."
   }
 }

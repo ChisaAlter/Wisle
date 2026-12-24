@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "hmr"
+    "title": "Plugin hot reload",
+    "description": "Applies plugin toggles, config updates, and rebuilt plugin code to open pages automatically without restarting. Turning this off stops live UI updates when plugins change."
   }
 }

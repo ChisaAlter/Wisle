@@ -355,7 +355,7 @@ describe('SessionArchiveConfirmDialog', () => {
     expect(dialog.textContent).toContain('“Busy session”仍有正在进行的工作')
     const lines = [...screen.getByRole('list', { name: '将被停止的工作' }).querySelectorAll('li')].map(li => li.textContent)
     expect(lines).toEqual([
-      '进行中的回合',
+      "进行中的轮次",
       '2 个运行中的子智能体：reviewer、child-2',
       '1 个后台任务：pnpm run build',
       '1 条定时提醒：check the build',
@@ -722,8 +722,8 @@ describe('RowActionToast', () => {
   })
 
   it.each([
-    [{ kind: 'workspaceSessionsArchived', count: 1 } as const, 'Archived 1 session. You can view all sessions'],
-    [{ kind: 'workspaceSessionsArchived', count: 2 } as const, 'Archived 2 sessions. You can view all sessions'],
+    [{ kind: 'workspaceSessionsArchived', count: 1 } as const, 'Archived 1 session. You can View all sessions'],
+    [{ kind: 'workspaceSessionsArchived', count: 2 } as const, 'Archived 2 sessions. You can View all sessions'],
     [{ kind: 'workspaceSessionsActive', count: 1 } as const, '1 session is still running. Stop it and try again.'],
     [{ kind: 'workspaceSessionsActive', count: 2 } as const, '2 sessions are still running. Stop them and try again.'],
     [{ kind: 'workspaceSessionsArchiveFailed' } as const, 'Archive failed. Try again later.'],
@@ -758,8 +758,8 @@ describe('RowActionToast', () => {
   it.each([
     ['pinFailed', '置顶失败，请稍后重试'],
     ['unpinFailed', '取消置顶失败，请稍后重试'],
-    ['archivedNotOpenable', '已归档会话暂时无法打开，请取消归档后查看'],
-    ['defaultWorkspaceFailed', '无法创建默认工作区，请通过“选择工作区”选择文件夹'],
+    ['archivedNotOpenable', "已归档会话无法直接打开，请先取消归档。"],
+    ['defaultWorkspaceFailed', "无法创建默认工作区，请点「选择工作区」手动选择。"],
   ] as const)('shows the %s warning and takes it down when its hold ends', async (kind, text) => {
     const { dismissToast, notify } = await toastSurface()
     vi.useFakeTimers()
@@ -782,8 +782,13 @@ describe('RowActionToast', () => {
     try {
       notify({ kind: 'createFailed', message: 'agent-preset/invalid: agent-presets: preset "broken" failed to mount' })
       const alert = screen.getByRole('alert')
-      expect(alert.textContent).toBe('新建会话失败：agent-preset/invalid: agent-presets: preset "broken" failed to mount')
-      expect(alert.querySelector('button')).toBeNull()
+      expect(alert.textContent).toContain('无法新建会话，请重试。')
+      const details = alert.querySelector<HTMLButtonElement>('button[aria-expanded]')
+      expect(details).not.toBeNull()
+      expect(alert.textContent).not.toContain('agent-preset/invalid')
+      fireEvent.click(details!)
+      expect(alert.textContent).toContain('agent-preset/invalid: agent-presets: preset "broken" failed to mount')
+      fireEvent.click(details!)
       act(() => { vi.advanceTimersByTime(4000) })
       expect(dismissToast).not.toHaveBeenCalled()
       act(() => { vi.advanceTimersByTime(3000) })

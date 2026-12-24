@@ -1300,7 +1300,7 @@ describe('resolveThemeSettings wallpaper sources', () => {
       wallpaperSources: undefined as never,
     } as ThemeSettings)
     expect(resolved.wallpaperSources.map(source => source.id)).toEqual(['bing', 'wallhaven'])
-    expect(resolved.wallpaperSources[0]).toMatchObject({ kind: 'bing', name: '必应' })
+    expect(resolved.wallpaperSources[0]).toMatchObject({ kind: 'bing', name: 'Bing' })
     expect(resolved.wallpaperSources[1]).toMatchObject({ kind: 'wallhaven', name: 'Wallhaven' })
     expect(resolveThemeSettings(undefined).wallpaperSources).toEqual(DEFAULT_WALLPAPER_SOURCES)
   })

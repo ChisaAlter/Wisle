@@ -1201,7 +1201,7 @@ describe('workspace browser rows', () => {
   it.each([
     ['approval', 'Approval'],
     ['plan-review', 'Plan review'],
-    ['question', 'Answer'],
+    ['question', 'Awaiting answer'],
   ] as const)('uses the compact English %s row label', (pendingInteraction, compactLabel) => {
     const node: SessionNode = {
       id: sid(pendingInteraction), title: 'Needs input', blank: false,
@@ -1211,7 +1211,7 @@ describe('workspace browser rows', () => {
     render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} t={tEn} />)
     const row = screen.getByRole('treeitem')
     expect(screen.getByText('Needs input').parentElement?.nextElementSibling?.textContent).toBe(compactLabel)
-    expect(screen.getByText(compactLabel).getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getAllByText(compactLabel).some(element => element.getAttribute('aria-hidden') === 'true')).toBe(true)
     expect(row.textContent).not.toContain('now')
   })
 
@@ -1364,7 +1364,7 @@ describe('workspace browser rows', () => {
     // the pin marker stays off an archived row.
     expect(screen.queryByRole('img', { name: '已归档' })).toBeNull()
     expect(screen.queryByRole('img', { name: '已置顶' })).toBeNull()
-    expect(row.getAttribute('aria-description')).toBe('已归档会话暂时无法打开，请取消归档后查看')
+    expect(row.getAttribute('aria-description')).toBe("已归档会话无法直接打开，请先取消归档。")
   })
 
   it('double-clicking the title asks for the rename dialog with the current title, but not on a blank row', () => {

@@ -122,12 +122,11 @@ describe('WebSearchCard billing', () => {
     renderPage(apis())
     expect(billingMenu(en.searchSection).textContent).toBe('Auto')
     expect(billingMenu(en.fetchSection).textContent).toBe('DeepSeek account')
-    expect(region(en.searchSection).getByText(
-      'Follows session credentials; other models use API key first, then signed-in account.',
-      { exact: true },
-    )).toBeTruthy()
-    expect(region(en.fetchSection).getByText('Requires DeepSeek sign-in.', { exact: true }))
-      .toBeTruthy()
+    for (const section of [en.searchSection, en.fetchSection]) {
+      fireEvent.click(region(section).getByRole('button', { name: `About ${en.billing}` }))
+      expect(screen.getAllByText(en.billingAutoHint.split('\n')[0]!).length).toBeGreaterThan(0)
+      expect(screen.getAllByText('Auto (default): uses your signed-in account on DeepSeek account models (falling back to API key), only the API key on DeepSeek official API models, and API key first then signed-in account on other models.').length).toBeGreaterThan(0)
+    }
     expect(screen.queryByText(/^Overridden by /)).toBeNull()
   })
 
@@ -163,8 +162,8 @@ describe('WebSearchCard billing', () => {
   it('explains API-key billing', () => {
     renderPage({ ...shipped(), searchBilling: { value: 'api-key', overridden: true, advancedOverride: [] } })
     expect(billingMenu(en.searchSection).textContent).toBe('DeepSeek API key')
-    expect(region(en.searchSection).getByText('Uses API key from Models.', { exact: true }))
-      .toBeTruthy()
+    fireEvent.click(region(en.searchSection).getByRole('button', { name: `About ${en.billing}` }))
+    expect(screen.getAllByText('DeepSeek API key: always uses the DeepSeek API key from Settings → Models; never falls back to your account.').length).toBeGreaterThan(0)
   })
 
   it('shows no billing menu for local fetch, legacy search, or plugin providers', () => {
@@ -189,18 +188,14 @@ describe('WebSearchCard billing', () => {
       .toEqual(['Billing', 'Auto', 'DeepSeek account', 'DeepSeek API key'])
     expect([zh.billing, zh.billingAuto, zh.billingAccount, zh.billingApiKey])
       .toEqual(['计费方式', '自动', 'DeepSeek 账号', 'DeepSeek API 密钥'])
-    expect([zh.billingAutoHint, zh.billingAccountHint, zh.billingApiKeyHint, zh.billingAdvancedOverride]).toEqual([
-      '跟随会话凭据；非 DeepSeek 模型优先用 API 密钥，否则用已登录账号。',
-      '需先登录 DeepSeek 账号。',
-      '使用“模型”页密钥。',
-      '已被 {fields} 覆盖',
-    ])
-    expect([en.billingAutoHint, en.billingAccountHint, en.billingApiKeyHint, en.billingAdvancedOverride]).toEqual([
-      'Follows session credentials; other models use API key first, then signed-in account.',
-      'Requires DeepSeek sign-in.',
-      'Uses API key from Models.',
-      'Overridden by {fields}',
-    ])
+    expect(zh.billingAutoHint).toContain('自动（默认）')
+    expect(zh.billingAutoHint).toContain('DeepSeek 账号：')
+    expect(zh.billingAutoHint).toContain('DeepSeek API 密钥：')
+    expect(zh.billingAdvancedOverride).toBe('已被 {fields} 覆盖')
+    expect(en.billingAutoHint).toContain('Auto (default)')
+    expect(en.billingAutoHint).toContain('DeepSeek account:')
+    expect(en.billingAutoHint).toContain('DeepSeek API key:')
+    expect(en.billingAdvancedOverride).toBe('Overridden by {fields}')
   })
 })
 
@@ -228,7 +223,8 @@ describe('WebSearchCard', () => {
 
   it('renders its one-liner alone in the summary view', () => {
     renderPage(shipped(), 'summary')
-    expect(document.body.textContent).toBe(en.description)
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.title}` }))
+    expect(screen.getByText(en.description.split('\n')[0]!)).toBeTruthy()
     expect(screen.queryByLabelText(en.count)).toBeNull()
   })
 
@@ -268,7 +264,7 @@ describe('WebSearchCard', () => {
     renderPage(apis())
     expect(fetchMenu().textContent).toBe(en.providerDeepSeekFetch)
     expect(region(en.fetchSection).getByText(DESCRIPTIONS['deepseek-fetch-api']!.zh)).toBeTruthy()
-    expect(screen.getAllByRole('button').filter(button => button.hasAttribute('aria-expanded')).map(button => button.id)).toEqual([
+    expect(screen.getAllByRole('button').filter(button => button.hasAttribute('aria-expanded') && button.id !== '').map(button => button.id)).toEqual([
       'plugin-config-web-search-provider', 'plugin-config-web-search-billing',
       'plugin-config-web-fetch-provider', 'plugin-config-web-fetch-billing',
     ])
@@ -363,14 +359,14 @@ describe('WebSearchCard', () => {
         options: [...FETCH_OPTIONS, { id: 'jina', missing: false }],
       },
     })
-    expect(searchMenu().textContent).toBe('perplexity (not loaded)')
-    expect(zh.providerMissing).toBe('{id}（未加载）')
+    expect(searchMenu().textContent).toBe('perplexity (unavailable)')
+    expect(zh.providerMissing).toBe('{id}（不可用）')
     expect(fetchMenu().textContent).toBe('jina')
     expect(screen.getAllByText(en.pluginProviderHint)).toHaveLength(1)
     expect(screen.queryByText(en.credential)).toBeNull()
     fireEvent.click(searchMenu())
     expect(screen.getAllByRole('menuitem').map(item => item.textContent))
-      .toEqual([en.providerDeepSeek, en.providerLegacy, 'Exa', 'perplexity (not loaded)'])
+      .toEqual([en.providerDeepSeek, en.providerLegacy, 'Exa', 'perplexity (unavailable)'])
   })
 
   it('explains a plugin Search provider and an unselected Fetch provider', () => {
@@ -401,7 +397,9 @@ describe('WebSearchCard', () => {
     const base = shipped()
     renderPage({ ...base, search: { ...base.search, selected: '', kind: 'none', auto: true } })
     expect(searchMenu().textContent).toBe(en.providerAuto)
-    expect(screen.getByText(en.searchAutoHint)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.searchSection}` }))
+    expect(screen.getByText(en.searchAutoHint.split('\n')[0]!)).toBeTruthy()
+    expect(screen.getByText('DeepSeek models use DeepSeek server-side search, with no per-search fee. Model usage is still billed as usual.')).toBeTruthy()
     expect(screen.getByRole('link', { name: en.searchGuide }).getAttribute('href')).toBe(en.searchGuideUrl)
     expect(screen.queryByLabelText(en.count)).toBeNull()
   })
@@ -414,7 +412,6 @@ describe('WebSearchCard', () => {
       fetch: { ...base.fetch, selected: '', kind: 'none', auto: true },
     })
     expect(fetchMenu().textContent).toBe(en.providerAuto)
-    expect(screen.queryByText(en.searchAutoHint)).toBeNull()
     expect(screen.queryByRole('link', { name: en.searchGuide })).toBeNull()
   })
 
@@ -424,7 +421,7 @@ describe('WebSearchCard', () => {
       expect(region(name).getByRole('status').textContent).toBe(`${en.providersFailed}${en.retry}`)
       fireEvent.click(region(name).getByRole('button', { name: en.retry }))
     }
-    expect(zh.providersFailed).toBe('无法读取提供商列表，此菜单可能不完整。')
+    expect(zh.providersFailed).toBe('无法读取提供商列表，此菜单可能不完整，请稍后重试。')
     expect(actions.retryProviders).toHaveBeenCalledTimes(2)
     expect(searchMenu().textContent).toBe(en.providerDeepSeek)
   })

@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-commands"
+    "title": "Command menu",
+    "description": "Opens the slash-command menu when you type / in the input box, with command filtering and option picking. Turning this off disables the slash-command menu."
   }
 }

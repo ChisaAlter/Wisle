@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "product-analytics"
+    "title": "Desktop usage statistics",
+    "description": "Collects desktop interaction events and basic hardware info (OS, CPU, memory) to improve the app.\nExcludes API keys, account tokens, prompts, replies, and hostnames. Turning this off stops new collection (session feedback is controlled separately)."
   }
 }

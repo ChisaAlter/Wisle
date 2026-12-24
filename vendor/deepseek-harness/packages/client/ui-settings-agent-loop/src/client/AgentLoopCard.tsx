@@ -2,8 +2,9 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsGroup, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { InfoValueField } from './InfoValueField.tsx'
 import { formLabels } from './locales.ts'
 import type { AgentLoopCardFace } from './agent-loop-card-controller.ts'
 
@@ -23,14 +24,14 @@ export function AgentLoopCard(props: AgentLoopCardProps) {
   const state = props.useAgentLoopCard(snapshot => snapshot)
   const editMaxParallel = useCallback((text: string) => { edit('maxParallelToolCalls', text) }, [edit])
   const resetMaxParallel = useCallback(() => { resetField('maxParallelToolCalls') }, [resetField])
-  if (props.view === 'summary') return t('description')
+  if (props.view === 'summary') return <InfoTip subject={t('title')} content={t('description')} />
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsGroup>
-        <SettingsValueField
+        <InfoValueField
           id="plugin-config-agent-loop-parallel"
           label={t('maxParallel')}
-          hint={t('maxParallelHint')}
+          info={t('maxParallelHint')}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}
