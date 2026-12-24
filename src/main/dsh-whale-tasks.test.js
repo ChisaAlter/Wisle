@@ -43,7 +43,7 @@ const complete = (_ctx, task, policy) => ({ cancel() {}, done: (async () => {
 
 test('explicit source admission is durable and deduplicates before another execution', async t => {
   const { service, store, origin, events } = await setup(t, complete);
-  await assert.rejects(service.accept({ ...origin, eventId: 'invented' }), /可信/);
+  await assert.rejects(service.accept({ ...origin, eventId: 'invented' }), /未能保存/);
   const task = await service.accept(origin); const again = await service.accept(origin); assert.equal(task.id, again.id);
   await service.run(task.id);
   const saved = store.get(task.id); assert.equal(saved.state, 'completed'); assert.equal(saved.effects[0].state, 'sent');
@@ -54,7 +54,7 @@ test('explicit source admission is durable and deduplicates before another execu
 
 test('turn completed without structured evidence never means the goal completed', async t => {
   const { service, origin, store } = await setup(t, () => ({ cancel() {}, done: Promise.resolve({ seq: 3, kind: 'completed' }) }));
-  const task = await service.accept(origin); await service.run(task.id); assert.equal(store.get(task.id).state, 'failed'); assert.match(store.get(task.id).error, /没有有效/);
+  const task = await service.accept(origin); await service.run(task.id); assert.equal(store.get(task.id).state, 'failed'); assert.match(store.get(task.id).error, /未生成有效报告/);
 });
 
 test('unmet criteria and needs_user remain visible and are not success', async t => {
@@ -71,7 +71,7 @@ test('stop holds capacity through drain and late reports cannot revive cancellat
   while (!release) await new Promise(done => setImmediate(done));
   const stop = service.stop(task.id); await new Promise(done => setImmediate(done));
   assert.equal(cancelled, true); assert.equal(store.get(task.id).state, 'stopping');
-  await assert.rejects(policy.report({ summary: 'late', evidence: [], coveredCriteria: [], unmet: [], outcome: 'completed' }), /获准/);
+  await assert.rejects(policy.report({ summary: 'late', evidence: [], coveredCriteria: [], unmet: [], outcome: 'completed' }), /任务状态已变化/);
   release({ seq: 10, kind: 'completed' }); await Promise.all([stop, run]);
   assert.equal(store.get(task.id).state, 'cancelled'); assert.equal(store.get(task.id).hold, true); assert.deepEqual(store.get(task.id).effects, []);
   await service.recover(); assert.equal(store.get(task.id).state, 'cancelled');
@@ -158,22 +158,22 @@ test('task tools bind explicit human intent to one action and reject forged or e
   ] } } });
   const stopExec = execFor(`请停止 ${task.id}`);
   const resumeExec = execFor(`请继续 ${task.id}`, { kind: 'user' }, 'resume-human');
-  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, stopExec), /对应/);
-  await assert.rejects(tools.get('whale_task_stop').execute({ taskId: task.id }, resumeExec), /对应/);
-  await assert.rejects(tools.get('whale_task_status').execute({ taskId: task.id }, stopExec), /对应/);
-  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`不要继续 ${task.id}`)), /对应/);
-  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`请继续 ${task.id} 并改模型读取其他资料`)), /对应/);
-  await assert.rejects(service.resume(task.id, { actor: 'desktop-owner', eventId: 'forged', messageId: 'forged' }), /授权/);
+  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, stopExec), /任务编号和操作/);
+  await assert.rejects(tools.get('whale_task_stop').execute({ taskId: task.id }, resumeExec), /任务编号和操作/);
+  await assert.rejects(tools.get('whale_task_status').execute({ taskId: task.id }, stopExec), /任务编号和操作/);
+  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`不要继续 ${task.id}`)), /任务编号和操作/);
+  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`请继续 ${task.id} 并改模型读取其他资料`)), /任务编号和操作/);
+  await assert.rejects(service.resume(task.id, { actor: 'desktop-owner', eventId: 'forged', messageId: 'forged' }), /来源|授权/);
   const stopGrant = service.controlSource(stopExec, task.id, 'stop');
-  await assert.rejects(service.resume(task.id, stopGrant), /授权/);
+  await assert.rejects(service.resume(task.id, stopGrant), /不一致|授权/);
   const stale = service.controlSource(resumeExec, task.id, 'resume');
   await service.stop(task.id);
-  await assert.rejects(service.resume(task.id, stale), /过期/);
+  await assert.rejects(service.resume(task.id, stale), /失效|过期/);
   assert.equal(store.get(task.id).hold, true); assert.equal(scheduled, 0);
-  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`继续 ${task.id}`, { kind: 'dsh-im:inbound', eventId: 'made-up', rpcId: 'im-forged' })), /来源/);
+  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`继续 ${task.id}`, { kind: 'dsh-im:inbound', eventId: 'made-up', rpcId: 'im-forged' })), /原始 IM|来源/);
   const oldExec = execFor(`继续 ${task.id}`); const oldEvents = oldExec.agent.session.snapshotEvents(); oldEvents.push({ seq: 3, type: 'turn/end' }); oldExec.agent.session.snapshotEvents = () => oldEvents;
   await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, oldExec), /结束回合/);
-  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`/task ${JSON.stringify({ action: 'resume', taskId: task.id, model: 'other', files: ['outside'] })}`)), /对应/);
+  await assert.rejects(tools.get('whale_task_resume').execute({ taskId: task.id }, execFor(`/task ${JSON.stringify({ action: 'resume', taskId: task.id, model: 'other', files: ['outside'] })}`)), /任务编号和操作/);
   const replacedExec = execFor(`请继续 ${task.id}`); const replacedEvents = replacedExec.agent.session.snapshotEvents(); replacedExec.agent.session.snapshotEvents = () => replacedEvents;
   const replacedGrant = service.controlSource(replacedExec, task.id, 'resume');
   replacedEvents[1] = { ...replacedEvents[1], data: { ...replacedEvents[1].data, id: 'later-human' } };
@@ -206,7 +206,7 @@ test('a new stop invalidates an older resume still waiting for route validation'
   service.channels.set('feishu:bot', { status: () => { entered(); return new Promise(done => { release = done; }); } });
   const resume = service.resume(task.id, service.desktopControl(task.id, 'resume')); await waiting;
   await service.stop(task.id, 'user', service.desktopControl(task.id, 'stop')); release('ready');
-  await assert.rejects(resume, /过期/); assert.equal(store.get(task.id).hold, true); assert.equal(store.get(task.id).state, 'cancelled'); assert.equal(scheduled, 0);
+  await assert.rejects(resume, /失效|过期/); assert.equal(store.get(task.id).hold, true); assert.equal(store.get(task.id).state, 'cancelled'); assert.equal(scheduled, 0);
 });
 
 test('forbidden home descendants including two-dot names and hardlinks are rejected', async t => {

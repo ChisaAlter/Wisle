@@ -484,7 +484,7 @@ export function mapBriefResponse(body: unknown, query: StatusQuery): Map<ChangeR
 async function readPages<T>(
   connection: { nodes: T[]; pageInfo: PageInfo },
   limit: number,
-  label: string,
+  _label: string,
   read: (cursor: string, first: number) => Promise<PageResult<{ readonly nodes: readonly T[]; readonly pageInfo: PageInfo }>>,
 ): Promise<ForgeFailure | undefined> {
   const cursors = new Set<string>()
@@ -525,7 +525,7 @@ export function mapThreadPageResponse(body: unknown): ThreadPageResult {
  * @param label - what the connection lists, for failure messages.
  * @returns the page, or a failure for an error, a missing node, or unexpected fields.
  */
-function mapPageResponse<T>(body: unknown, page: z.ZodType<T>, label: string): PageResult<T> {
+function mapPageResponse<T>(body: unknown, page: z.ZodType<T>, _label: string): PageResult<T> {
   const parsed = z.object({
     data: z.object({ node: page.nullable() }).nullable().optional(),
     errors: z.array(z.object({ message: z.string() })).optional(),

@@ -1367,7 +1367,7 @@ describe('web e2e: long Chat scroll contract', () => {
           const rail = element.querySelector('nav[aria-label="Turn navigation"]')
           const button = element.querySelector('button[aria-label="Back to bottom"]')
           const composer = element.querySelector('[data-composer-seat]') ?? element.parentElement?.querySelector('[data-composer-seat]')
-          if (rail === null || button === null || composer === null) return Infinity
+          if (rail === null || button === null || composer == null) return Infinity
           const viewport = element.getBoundingClientRect()
           const railBox = rail.getBoundingClientRect()
           const buttonBox = button.getBoundingClientRect()

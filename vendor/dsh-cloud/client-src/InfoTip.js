@@ -35,7 +35,7 @@ function metaForElement(element) {
 }
 
 /** @param {unknown} subject */
-export function infoTipAriaLabel(subject) {
+function infoTipAriaLabel(subject) {
   const text = typeof subject === 'string' ? subject.trim() : '';
   if (!text) return '说明';
   return CJK_RE.test(text) ? `关于「${text}」的说明` : `About ${text}`;
@@ -371,5 +371,3 @@ export function CloudInfoTip(props) {
   }
   return h(FallbackInfoTip, { ...props, content, subject, ariaLabel });
 }
-
-export default CloudInfoTip;

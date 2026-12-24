@@ -90,7 +90,7 @@ function fixture(layout: { earlier: number; later: number; top: number; followin
   viewport.attach(list, column)
   const follow = new ScrollFollow(layout.following, 25)
   const reading = new ChatReading(viewport, { read: () => null, save: vi.fn() }, {
-    initialized: true, followingTail: layout.following, activeTurn: 1,
+    initialized: true, followingTail: layout.following, activeTurn: 1, atFloor: false,
   }, vi.fn(), follow)
   const unbind = reading.bindFolds()
   viewport.connect({

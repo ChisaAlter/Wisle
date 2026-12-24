@@ -54,7 +54,7 @@ function shortcutEntry(
 ): ShortcutCatalogEntry {
   const binding = options.binding === null
     ? null
-    : (options.binding ?? { code: 'KeyT', modifiers: ['meta'] }) as ShortcutCatalogEntry['binding']
+    : (options.binding ?? { code: 'KeyT', modifiers: ['meta'] }) as unknown as ShortcutCatalogEntry['binding']
   return {
     id: id as ShortcutCatalogEntry['id'],
     label: id,

@@ -38,8 +38,9 @@
     // 测试按路径打包/装载的渲染夹具
     "src/renderer/**/*.fixture.*",
     "src/renderer/pet-live2d/**!",
-    // renderer HTML 通过 <script src="../shared/..."> 加载的共享脚本
+    // renderer HTML 通过 <script src="../shared/..."> 或 <script src="../launcher/..."> 加载的共享脚本
     "src/shared/{focus,status-indicator}.js!",
+    "src/launcher/info-tip.js!",
     // mobile/web：app.js 由 index.html 引用；entry.mjs 是
     // daemon-client.bundle.js 的 esbuild 输入
     "mobile/web/app.js!",

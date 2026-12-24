@@ -11,7 +11,7 @@ function fixture() {
   vi.spyOn(viewport, 'confirmHistoryStart').mockReturnValue(true)
   const mode = vi.spyOn(viewport, 'historyConsumption').mockReturnValue('native')
   const reading = new ChatReading(viewport, { read: () => null, save: () => {} }, {
-    initialized: true, followingTail: false, activeTurn: 1,
+    initialized: true, followingTail: false, activeTurn: 1, atFloor: false,
   }, () => {}, new ScrollFollow(false, 24))
   const loadOlder = vi.fn()
   const consumeOlder = vi.fn(() => true)

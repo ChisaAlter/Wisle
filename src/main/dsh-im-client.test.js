@@ -167,12 +167,12 @@ function assertSharedBusy(button, label) {
 }
 
 for (const [channel, prefix, ariaLabel, emptyCtaLabel, connectedBot] of [
-  ['feishu', 'bxf', '扫码接入飞书机器人', '生成飞书二维码', {
+  ['feishu', 'bxf', '扫码连接飞书机器人', '生成飞书二维码', {
     botId: 'feishu-bot-1', state: 'connected', connected: true,
     bot: { name: 'Fixture Feishu bot', appIdMasked: 'cli_***' },
     health: { lastCheckedAt: null, summary: null },
   }],
-  ['dingtalk', 'ddt', '扫码接入钉钉机器人', '生成钉钉二维码', {
+  ['dingtalk', 'ddt', '扫码连接钉钉机器人', '生成钉钉二维码', {
     botId: 'dingtalk-bot-1', state: 'connected', connected: true,
     bot: { name: 'Fixture DingTalk bot', clientIdMasked: 'ding***' },
     health: { lastCheckedAt: null, summary: null },
@@ -193,19 +193,19 @@ for (const [channel, prefix, ariaLabel, emptyCtaLabel, connectedBot] of [
     assert.equal(button.dataset.sharedRef, 'true', 'The action ref reaches the shared primitive');
     assert.ok(button.querySelector('svg'), 'The existing leading icon is preserved');
     await bench.click(button);
-    assertSharedBusy(button, '扫码接入机器人');
+    assertSharedBusy(button, '扫码连接机器人');
     assert.equal(button.getAttribute('aria-label'), ariaLabel);
     assert.equal(bench.requests.filter(call => call.endpoint === 'provision.begin').length, 1);
     await bench.click(button);
     assert.equal(bench.requests.filter(call => call.endpoint === 'provision.begin').length, 1, 'A disabled action does not submit twice');
     await settle({ ok: false, error: { code: 'fixture/rejected', message: 'Fixture request failed' } });
-    assertSharedBusy(button, '扫码接入机器人');
+    assertSharedBusy(button, '扫码连接机器人');
     assert.match(bench.document.querySelector('[role="alert"]').textContent, /Fixture request failed/);
     await bench.click([...bench.document.querySelectorAll('button')].find(element => element.textContent === '关闭'));
     assert.equal(button.disabled, false);
     assert.equal(button.hasAttribute('data-loading'), false);
     assert.equal(button.hasAttribute('data-shared-loading'), false);
-    assert.equal(button.textContent, '扫码接入机器人');
+    assert.equal(button.textContent, '扫码连接机器人');
   });
 
   test(`${channel} top scan action becomes primary when bots are already connected`, async t => {
@@ -232,7 +232,7 @@ test('manual credentials use the shared busy button without changing form submis
   assert.equal(button.disabled, false);
   const settle = bench.defer('/dingtalk', 'bot.bind-credentials');
   await bench.click(button);
-  assertSharedBusy(button, '绑定并连接');
+  assertSharedBusy(button, '连接');
   assert.equal(button.type, 'submit');
   assert.equal(button.classList.contains('ddt-button'), true);
   assert.equal(button.dataset.kind, 'primary');
@@ -286,8 +286,8 @@ test('English IM captions reach the shared busy button without being shortened',
   const settle = bench.defer('/feishu', 'provision.begin');
   const button = bench.document.querySelector('.dim-scanButton');
   await bench.click(button);
-  assertSharedBusy(button, 'Scan QR code');
-  assert.equal(button.getAttribute('aria-label'), 'Connect Feishu bot by QR code');
+  assertSharedBusy(button, 'Scan to connect a bot');
+  assert.equal(button.getAttribute('aria-label'), 'Connect a Feishu bot by QR code');
   await settle({ ok: false, error: { message: 'Fixture request failed' } });
 });
 

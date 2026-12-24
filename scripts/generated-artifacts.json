@@ -61,8 +61,8 @@
           "mobile/web/chisacode/daemon-client.bundle.js",
           "mobile/web/chisacode/daemon-client.bundle.js.map"
         ],
-        "sourceHash": "7fe2f08aaab4e72b9f7191c91965167d233ff40c9d0977ed4f7404ce533d7ef3",
-        "artifactHash": "bb183e5313223fe1039d93cefdecb4154898582c95d0a05a4bdc5460a695663f",
+        "sourceHash": "9bafb4627a4d493d57f64132cbd70a8044a10ca03c238e66ef9ad124e263e697",
+        "artifactHash": "874f02ce11cbb7c51fbd86b3b7d14d615a520d9bcce06d4b4341a398c4f4d192",
         "recordCommands": [
           [
             "scripts/prepare-dshd-remote.mjs",

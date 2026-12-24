@@ -45,7 +45,7 @@ function props(block: SkillRowProps['block'], inspect?: () => void): SkillRowPro
     toolName: 'skill',
     ...('kind' in block ? { phase: 'result' as const, block }
       : block.phase === 'preparing' ? { phase: 'preparing' as const, block } : { phase: 'start' as const, block }),
-    useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() }),
+    useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn(), deferEnd: vi.fn(() => false) }),
     loadImage: vi.fn<ToolCallOwnerProps['loadImage']>(),
     openFile: vi.fn(),
     inspect,

@@ -403,7 +403,7 @@ function bindTriggerEvents(trigger, state) {
  * @param {{ text?: string, subject?: string, label?: string, ariaLabel?: string, delayMs?: number, className?: string }} [options]
  * @returns {Element | null}
  */
-export function attachInfoTip(trigger, options = {}) {
+function attachInfoTip(trigger, options = {}) {
   if (!trigger || typeof trigger.addEventListener !== 'function') return null;
   if (states.has(trigger)) return trigger;
   const text = String(options.text || attr(trigger, 'data-info-tip-text') || '');

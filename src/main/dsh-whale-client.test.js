@@ -1205,7 +1205,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   const whoChannelSelect = dom.window.document.querySelector('.dsh-bots-who-channel-select');
   assert.ok(whoChannelSelect, 'who-can-ask channel selector must include non-crushing class');
   const whoChannelLabels = [...whoChannelSelect.querySelectorAll('option')].map((o) => o.textContent);
-  assert.ok(whoChannelLabels.includes('飞书') && whoChannelLabels.includes('企微') && whoChannelLabels.includes('钉钉'), 'who-can-ask channel selector must show localized names');
+  assert.ok(whoChannelLabels.includes('飞书') && whoChannelLabels.includes('企业微信') && whoChannelLabels.includes('钉钉'), 'who-can-ask channel selector must show localized names');
   const whoDeclineBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '拒绝');
   assert.ok(whoDeclineBtn, 'who-can-ask decline button must render');
   const prevDeclineCount = rpcCalls.filter((c) => c.method === 'bots.access.decide' && c.params?.decision === 'declined').length;
@@ -1280,7 +1280,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
 
   // Toggling budget switches must NOT bypass SettingsDirtyBar to save unconfirmed numeric drafts.
   const budgetRpcBeforeSwitch = rpcCalls.filter((c) => c.method === 'bots.budget.set').length;
-  const pauseSwitch = dom.window.document.querySelector('[data-dsh-bots-subpage="budget"] [role="switch"][aria-label="超额自动挂起"]');
+  const pauseSwitch = dom.window.document.querySelector('[data-dsh-bots-subpage="budget"] [role="switch"][aria-label="超额后自动暂停"]');
   assert.ok(pauseSwitch, 'Pause on exceed switch must render');
   await act(async () => { pauseSwitch.click(); });
   await flush();
@@ -4830,7 +4830,7 @@ domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry,
   await flush();
 
   const retryBtn = firstCard.querySelector('[data-dsh-bots-first-retry]');
-  assert.match(retryBtn.textContent || '', /切换模型并重试/, 'selecting alternate model must switch CTA to switch & retry');
+  assert.match(retryBtn.textContent || '', /切换并重试/, 'selecting alternate model must switch CTA to switch & retry');
 
   rpcCalls.length = 0;
   let resolveRetry;

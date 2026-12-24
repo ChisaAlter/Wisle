@@ -881,6 +881,8 @@ app.whenReady().then(async () => {
     let delayedCancel = { skipped: !importBtnExists };
     if (importBtnExists) {
       await js(`document.getElementById('btn-import').click()`);
+      await waitForDom(js, `document.getElementById('app-confirm').hidden === false`);
+      await js(`document.getElementById('app-confirm-ok').click()`);
       await waitForMain(() => results.calls.some((c) => c.op === 'run-import'), 'run-import A IPC');
       const opA = results.calls.find((c) => c.op === 'run-import')?.opts?.opId;
       const cancelBefore = await js(`(() => { const b = document.getElementById('btn-import-cancel'), r = b.getBoundingClientRect(); return { width: r.width, height: r.height }; })()`);
@@ -897,6 +899,8 @@ app.whenReady().then(async () => {
       // the observable proof activeImportOpId was cleared before B starts.
       await waitForDom(js, `document.getElementById('btn-import').disabled === false`);
       await js(`document.getElementById('btn-import').click()`);
+      await waitForDom(js, `document.getElementById('app-confirm').hidden === false`);
+      await js(`document.getElementById('app-confirm-ok').click()`);
       await waitForMain(() => results.calls.filter((c) => c.op === 'run-import').length === 2, 'run-import B IPC');
       const runs = results.calls.filter((c) => c.op === 'run-import');
       const opB = runs.length > 1 ? runs[runs.length - 1].opts.opId : null;

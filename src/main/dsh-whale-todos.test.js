@@ -12,7 +12,7 @@ test('unreadable task storage reports unavailability without replacing establish
   const provided = new Map([['assistant', { sessionId: 'resident' }]]);
   const service = await mountWhaleTodos({ storageDomain: { open: async () => { throw new Error('invalid data'); } },
     provide: (key, value) => provided.set(key, value) }, {});
-  assert.equal(service.available, false); assert.match(service.error, /invalid data/);
+  assert.equal(service.available, false); assert.match(service.error, /任务卡读取失败/);
   assert.equal(provided.get('assistant').sessionId, 'resident');
 });
 

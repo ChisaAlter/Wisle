@@ -278,7 +278,7 @@ describe('forgePanel review page reads', () => {
     const url = pullUrl(7)
 
     await expect(panel.reviewDescription(url, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/description-failed', message: 'This provider does not read descriptions' })
+      .rejects.toMatchObject({ code: 'forgePanel/description-failed', message: '此提供商不读取描述' })
     const description: ChangeRequestDescription = {
       body: 'Fixes the parser', labels: [{ name: 'bug', color: 'd73a4a' }], labelsTruncated: false, images: {}, imagesExpireAt: null,
       createdAt: '2026-11-01T00:00:00Z',
@@ -300,7 +300,7 @@ describe('forgePanel review page reads', () => {
 
     // A comment reaches the provider as written; a blank one is refused before the host is asked.
     await expect(panel.reviewComment(url, 'Thanks', signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider adds no comments' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不支持添加评论' })
     const addComment = vi.fn<() => Promise<ForgeActionFailure | undefined>>(() => Promise.resolve(undefined))
     Object.assign(opened.provider, { addComment })
     await expect(panel.reviewComment(url, ' Thanks\n', signal)).resolves.toBeUndefined()
@@ -311,7 +311,7 @@ describe('forgePanel review page reads', () => {
     await expect(panel.reviewComment(url, 'Thanks', signal)).rejects.toMatchObject({ code: 'forgePanel/action-unknown', message: 'no answer' })
 
     await expect(panel.reviewChecks(url, HEAD, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/checks-failed', message: 'This provider does not support complete check reads' })
+      .rejects.toMatchObject({ code: 'forgePanel/checks-failed', message: '此提供商不支持完整检查读取' })
     Object.assign(opened.provider, { fetchChecks: () => Promise.resolve(snapshot(ref(7))) })
     await expect(panel.reviewChecks(url, HEAD, signal)).resolves.toEqual(snapshot(ref(7)))
     await expect(panel.reviewChecks(url, 'b'.repeat(40), signal)).rejects.toMatchObject({ code: 'forgePanel/stale-head' })
@@ -388,7 +388,7 @@ describe('forgePanel review page actions', () => {
     const viewed = { path: 'src/a.ts', viewed: true, headSha: HEAD }
 
     await expect(panel.reviewSetViewed(url, viewed, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider keeps no viewed marks' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不保存已查看标记' })
     const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>(() => Promise.resolve(undefined))
     Object.assign(opened.provider, { viewedFiles: () => Promise.resolve({ headSha: HEAD, files: {}, truncated: false }), setViewed })
     await expect(panel.reviewSetViewed(url, viewed, signal)).resolves.toBeUndefined()
@@ -418,7 +418,7 @@ describe('forgePanel review page actions', () => {
     // The automatic merge reaches the provider as asked; one that sets none fails without asking the host.
     const on = { enabled: true as const, method: 'squash' as const, headSha: HEAD }
     await expect(panel.reviewSetAutoMerge(url, on, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider sets no automatic merge' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不支持设置自动合并' })
     const setAutoMerge = vi.fn<NonNullable<ForgeProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
     Object.assign(opened.provider, { setAutoMerge })
     await expect(panel.reviewSetAutoMerge(url, on, signal)).resolves.toBeUndefined()
@@ -430,9 +430,9 @@ describe('forgePanel review page actions', () => {
     await expect(panel.reviewSetAutoMerge(url, on, signal)).rejects.toMatchObject({ code: 'forgePanel/action-unknown', message: 'no answer' })
 
     await expect(panel.reviewRerunChecks(url, { headSha: HEAD }, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider reruns no checks' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不支持重新运行检查' })
     await expect(panel.reviewReviewerCandidates(url, '', signal))
-      .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: 'This provider requests no reviews' })
+      .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: '此提供商不请求审查' })
     const candidates = [{ login: 'mona', name: 'Mona', avatarUrl: null, suggested: true }]
     const reviewers = [{ kind: 'user' as const, login: 'mona' }]
     const requestReviews = vi.fn<NonNullable<ForgeProvider['requestReviews']>>(() => Promise.resolve(undefined))
@@ -465,7 +465,7 @@ describe('forgePanel review page actions', () => {
 
     await expect(panel.reviewSubmit(url, comment, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
     await expect(panel.reviewThreadWrite(url, write, signal))
-      .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
+      .resolves.toEqual({ ok: false, code: 'unsupported', message: '此提供商不支持审查写入' })
     const submitReview = vi.fn<NonNullable<ForgeProvider['submitReview']>>(() => Promise.resolve({ ok: true, url: `${url}#discussion_r1` }))
     const writeReview = vi.fn<NonNullable<ForgeProvider['writeReview']>>(() => Promise.resolve({ ok: true }))
     Object.assign(opened.provider, { submitReview, writeReview })

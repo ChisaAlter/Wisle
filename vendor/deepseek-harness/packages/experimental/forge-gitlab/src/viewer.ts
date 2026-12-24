@@ -279,7 +279,7 @@ function projectPathOf(repository: ForgeViewerQuery['repository']): string | nul
  */
 async function readAsUser<User>(
   api: GitLabApi, host: string, query: string, variables: Readonly<Record<string, unknown>>,
-  schema: z.ZodType<{ readonly currentUser: User | null }>, subject: string, signal: AbortSignal,
+  schema: z.ZodType<{ readonly currentUser: User | null }>, _subject: string, signal: AbortSignal,
 ): Promise<User | ForgeFailure> {
   const read = await api.graphql(host, query, variables, signal)
   if (!read.ok) return read.failure

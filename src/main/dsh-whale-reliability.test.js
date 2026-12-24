@@ -105,7 +105,7 @@ test('partial replies retain error or aborted status through the real pet/chat R
     if (kind !== 'completed') assert.equal(result.value.error, `turn-${kind}`);
     const state = await instance.rpc('pet/state', { includeCatalog: false });
     assert.equal(state.value.history.at(-1).role, kind === 'completed' ? 'her' : 'err');
-    if (kind !== 'completed') assert.match(state.value.history.at(-1).text, /这轮/);
+    if (kind !== 'completed') assert.match(state.value.history.at(-1).text, /当前轮次出错|当前轮次已停止/);
   }
   assert.equal((await instance.rpc('pet/chat', { text: '甲'.repeat(2001) })).value.error, 'input-too-long');
 });

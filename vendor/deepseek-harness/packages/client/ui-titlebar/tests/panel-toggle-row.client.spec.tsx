@@ -27,7 +27,7 @@ function shortcutEntry(
     aliases: [],
     keys,
     aria,
-    binding: options.binding === null ? null : (options.binding ?? { code: 'KeyT', modifiers: ['meta'] }) as ShortcutCatalogEntry['binding'],
+    binding: options.binding === null ? null : (options.binding ?? { code: 'KeyT', modifiers: ['meta'] }) as unknown as ShortcutCatalogEntry['binding'],
     modified: options.modified ?? false,
     conflicts: [],
     issue: null,

@@ -47,7 +47,7 @@ const gallery = vi.fn((_name: string, input: MessageImagesContentInput) => (
 
 const useDisclosure: CuaActionRowProps['useDisclosure'] = () => {
   const [expanded, setExpanded] = useState(false)
-  return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) } }
+  return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) }, deferEnd: () => false }
 }
 
 function props(block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null): CuaActionRowProps {

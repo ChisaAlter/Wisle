@@ -67,16 +67,24 @@ export class DisclosureMemory {
  * @param id - disclosure identity within the row; omission keeps the state local.
  * @returns the open state, an explicit setter, a toggle action, and the held end of its work.
  */
-export function useDisclosure(version = 0, record?: DisclosureRecord, id?: string): ReturnType<UseDisclosure> {
+export function useDisclosure(id?: string): ReturnType<UseDisclosure>
+export function useDisclosure(version?: number, record?: DisclosureRecord, id?: string): ReturnType<UseDisclosure>
+export function useDisclosure(
+  versionOrId: number | string = 0,
+  record?: DisclosureRecord,
+  id?: string,
+): ReturnType<UseDisclosure> {
+  const version = typeof versionOrId === 'number' ? versionOrId : 0
+  const resolvedId = typeof versionOrId === 'string' ? versionOrId : id
   const [expandedVersion, setExpandedVersion] = useState<number | null>(() =>
-    id !== undefined && record?.isOpen(id) === true ? version : null)
+    resolvedId !== undefined && record?.isOpen(resolvedId) === true ? version : null)
   const expanded = expandedVersion === version
   useEffect(() => {
-    if (id !== undefined) record?.setOpen(id, expanded)
-  }, [record, id, expanded])
+    if (resolvedId !== undefined) record?.setOpen(resolvedId, expanded)
+  }, [record, resolvedId, expanded])
   useEffect(() => {
-    if (id !== undefined) return () => { record?.release(id) }
-  }, [record, id])
+    if (resolvedId !== undefined) return () => { record?.release(resolvedId) }
+  }, [record, resolvedId])
   const setExpanded = useCallback((open: boolean) => {
     setExpandedVersion(open ? version : null)
   }, [version])
@@ -84,7 +92,7 @@ export function useDisclosure(version = 0, record?: DisclosureRecord, id?: strin
     setExpandedVersion(previous => previous === version ? null : version)
   }, [version])
   const deferEnd = useCallback(
-    (end: () => void) => id !== undefined && record?.deferEnd(id, end) === true, [record, id])
+    (end: () => void) => resolvedId !== undefined && record?.deferEnd(resolvedId, end) === true, [record, resolvedId])
   return { expanded, setExpanded, toggle, deferEnd }
 }
 

@@ -6424,36 +6424,36 @@ var CLIENT_CAPS = {
 var CLAUDE_MODES = [
   {
     id: "default",
-    label: "Always Ask",
-    description: "Prompts for permission the first time a tool is used",
+    label: "\u6BCF\u6B21\u8BE2\u95EE",
+    description: "\u9996\u6B21\u4F7F\u7528\u5DE5\u5177\u65F6\u8BF7\u6C42\u6743\u9650",
     icon: "ShieldCheck",
     colorTier: "safe"
   },
   {
     id: "auto",
-    label: "Auto mode",
-    description: "Uses a model classifier to review permission prompts automatically",
+    label: "\u81EA\u52A8\u6A21\u5F0F",
+    description: "\u4F7F\u7528\u6A21\u578B\u5206\u7C7B\u5668\u81EA\u52A8\u5BA1\u67E5\u6743\u9650\u8BF7\u6C42",
     icon: "ShieldQuestionMark",
     colorTier: "moderate"
   },
   {
     id: "acceptEdits",
-    label: "Accept File Edits",
-    description: "Automatically approves edit-focused tools without prompting",
+    label: "\u63A5\u53D7\u6587\u4EF6\u7F16\u8F91",
+    description: "\u81EA\u52A8\u6279\u51C6\u4EE5\u7F16\u8F91\u4E3A\u4E3B\u7684\u5DE5\u5177\uFF0C\u65E0\u9700\u6BCF\u6B21\u8BE2\u95EE",
     icon: "ShieldAlert",
     colorTier: "moderate"
   },
   {
     id: "plan",
-    label: "Plan Mode",
-    description: "Analyze the codebase without executing tools or edits",
+    label: "\u8BA1\u5212\u6A21\u5F0F",
+    description: "\u5728\u4E0D\u6267\u884C\u5DE5\u5177\u6216\u7F16\u8F91\u7684\u60C5\u51B5\u4E0B\u5206\u6790\u4EE3\u7801\u5E93",
     icon: "ShieldCheck",
     colorTier: "planning"
   },
   {
     id: "bypassPermissions",
-    label: "Bypass",
-    description: "Skip all permission prompts (use with caution)",
+    label: "\u8DF3\u8FC7\u6743\u9650",
+    description: "\u8DF3\u8FC7\u5168\u90E8\u6743\u9650\u8BE2\u95EE\uFF08\u8BF7\u8C28\u614E\u4F7F\u7528\uFF09",
     icon: "ShieldAlert",
     colorTier: "dangerous",
     isUnattended: true
@@ -6462,22 +6462,22 @@ var CLAUDE_MODES = [
 var CODEX_MODES = [
   {
     id: "auto",
-    label: "Default Permissions",
-    description: "Edit files and run commands with Codex's default approval flow.",
+    label: "\u9ED8\u8BA4\u6743\u9650",
+    description: "\u4F7F\u7528 Codex \u7684\u9ED8\u8BA4\u5BA1\u6279\u6D41\u7A0B\u7F16\u8F91\u6587\u4EF6\u5E76\u8FD0\u884C\u547D\u4EE4\u3002",
     icon: "ShieldAlert",
     colorTier: "moderate"
   },
   {
     id: "auto-review",
     label: "Auto-review",
-    description: "Same workspace-write permissions as Default, but eligible `on-request` approvals are routed through the auto-reviewer subagent.",
+    description: "\u62E5\u6709\u9ED8\u8BA4\u5199\u5165\u6743\u9650\uFF0C\u4F46\u5E38\u89C4\u5BA1\u6279\u4EA4\u7531\u81EA\u52A8\u5BA1\u67E5\u5B50\u667A\u80FD\u4F53\u5904\u7406\u3002",
     icon: "ShieldQuestionMark",
     colorTier: "moderate"
   },
   {
     id: "full-access",
-    label: "Full Access",
-    description: "Edit files, run commands, and access the network without additional prompts.",
+    label: "\u5B8C\u5168\u6743\u9650",
+    description: "\u7F16\u8F91\u6587\u4EF6\u3001\u8FD0\u884C\u547D\u4EE4\u5E76\u8BBF\u95EE\u7F51\u7EDC\uFF0C\u65E0\u9700\u989D\u5916\u8BE2\u95EE\u3002",
     icon: "ShieldAlert",
     colorTier: "dangerous",
     isUnattended: true
@@ -6486,15 +6486,15 @@ var CODEX_MODES = [
 var OPENCODE_MODES = [
   {
     id: "build",
-    label: "Build",
-    description: "Allows edits and tool execution for implementation work",
+    label: "\u6784\u5EFA",
+    description: "\u5141\u8BB8\u7F16\u8F91\u548C\u6267\u884C\u5DE5\u5177\u4EE5\u5B8C\u6210\u5B9E\u73B0\u5DE5\u4F5C",
     icon: "Bot",
     colorTier: "moderate"
   },
   {
     id: "plan",
-    label: "Plan",
-    description: "Read-only planning mode that avoids file edits",
+    label: "\u8BA1\u5212",
+    description: "\u53EA\u8BFB\u89C4\u5212\u6A21\u5F0F\uFF0C\u4E0D\u4FEE\u6539\u6587\u4EF6",
     icon: "Bot",
     colorTier: "planning"
   }
@@ -6520,8 +6520,8 @@ var MOCK_SLOW_MODES = [
 var KIMI_MODES = [
   {
     id: "default",
-    label: "Default",
-    description: "Default Kimi Code agent mode",
+    label: "\u9ED8\u8BA4",
+    description: "Kimi Code \u667A\u80FD\u4F53\u9ED8\u8BA4\u6A21\u5F0F",
     icon: "Bot",
     colorTier: "moderate"
   }
@@ -6529,8 +6529,8 @@ var KIMI_MODES = [
 var DSH_MODES = [
   {
     id: "default",
-    label: "Default",
-    description: "Default DeepSeek Harness mode",
+    label: "\u9ED8\u8BA4",
+    description: "DeepSeek Harness \u9ED8\u8BA4\u6A21\u5F0F",
     icon: "Bot",
     colorTier: "moderate"
   }
@@ -6539,7 +6539,7 @@ var AGENT_PROVIDER_DEFINITIONS = [
   {
     id: "claude",
     label: "Claude",
-    description: "Anthropic's multi-tool assistant with MCP support, streaming, and deep reasoning",
+    description: "Anthropic \u591A\u5DE5\u5177\u52A9\u624B\uFF0C\u652F\u6301 MCP\u3001\u6D41\u5F0F\u8F93\u51FA\u4E0E\u6DF1\u5EA6\u63A8\u7406",
     defaultModeId: "default",
     modes: CLAUDE_MODES,
     voice: {
@@ -6551,7 +6551,7 @@ var AGENT_PROVIDER_DEFINITIONS = [
   {
     id: "codex",
     label: "Codex",
-    description: "OpenAI's Codex workspace agent with sandbox controls and optional network access",
+    description: "OpenAI \u7684\u5DE5\u4F5C\u533A\u667A\u80FD\u4F53\uFF0C\u652F\u6301\u6C99\u7BB1\u63A7\u5236\u548C\u53EF\u9009\u8054\u7F51\u3002",
     defaultModeId: "auto",
     modes: CODEX_MODES,
     voice: {
@@ -6563,7 +6563,7 @@ var AGENT_PROVIDER_DEFINITIONS = [
   {
     id: "opencode",
     label: "OpenCode",
-    description: "Open-source coding assistant with multi-provider model support",
+    description: "\u5F00\u6E90\u7F16\u7801\u52A9\u624B\uFF0C\u652F\u6301\u591A\u5BB6\u6A21\u578B\u63D0\u4F9B\u5546",
     defaultModeId: "build",
     modes: OPENCODE_MODES,
     voice: {
@@ -6574,28 +6574,28 @@ var AGENT_PROVIDER_DEFINITIONS = [
   {
     id: "pi",
     label: "Pi",
-    description: "Minimal terminal-based coding agent with multi-provider LLM support",
+    description: "\u6781\u7B80\u7684\u7EC8\u7AEF\u7F16\u7801\u667A\u80FD\u4F53\uFF0C\u652F\u6301\u591A\u5BB6 LLM \u63D0\u4F9B\u5546",
     defaultModeId: null,
     modes: []
   },
   {
     id: "kimi",
     label: "Kimi Code",
-    description: "Moonshot AI's open-source terminal coding agent via ACP",
+    description: "Moonshot AI \u7684\u5F00\u6E90\u7EC8\u7AEF\u7F16\u7801\u667A\u80FD\u4F53\uFF08\u901A\u8FC7 ACP\uFF09",
     defaultModeId: "default",
     modes: KIMI_MODES
   },
   {
     id: "grokbuild",
     label: "Grok Build",
-    description: "xAI's terminal coding agent via ACP",
+    description: "xAI \u7684\u7EC8\u7AEF\u7F16\u7801\u667A\u80FD\u4F53\uFF08\u901A\u8FC7 ACP\uFF09",
     defaultModeId: null,
     modes: []
   },
   {
     id: "dsh",
     label: "DeepSeek Harness",
-    description: "DeepSeek's official coding-agent harness via ACP (automation transport)",
+    description: "DeepSeek \u5B98\u65B9\u7F16\u7801\u667A\u80FD\u4F53\uFF08\u901A\u8FC7 ACP \u63A5\u5165\uFF09",
     defaultModeId: "default",
     modes: DSH_MODES
   }

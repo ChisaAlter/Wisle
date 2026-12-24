@@ -254,7 +254,7 @@ describe('GitLab viewer lists', () => {
   it.each([
     ['a list', 'merge request list'], ['the involved list', 'merge request list'], ['the counts', 'merge request count'],
     ['the username', 'user read'],
-  ] as const)('reports an answer to %s it cannot read as unavailable', async (label, read) => {
+  ] as const)('reports an answer to %s it cannot read as unavailable', async (label, _read) => {
     const unexpected = { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
     await expect(reads[label](api(json({ data: { currentUser: { username: 7 } } })).subject)).resolves.toEqual(unexpected)
     await expect(reads[label](api(json({ data: { project: null } })).subject)).resolves.toEqual(unexpected)

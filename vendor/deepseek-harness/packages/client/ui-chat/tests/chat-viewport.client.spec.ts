@@ -847,6 +847,6 @@ it('moves focus to the transcript when the focused row leaves the mounted window
   row.tabIndex = 0
   row.focus()
   row.remove()
-  h.viewport.retainFocus()
+  h.viewport.didCommit()
   expect(document.activeElement).toBe(h.column)
 })
