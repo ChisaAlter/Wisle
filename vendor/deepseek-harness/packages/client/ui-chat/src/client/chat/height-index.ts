@@ -3,13 +3,14 @@
  *
  * Provides O(log M) offset lookup, O(log M) binary-lifting scrollTop->index search,
  * O(log M) measured-height updates, O(M) linear rebuild on prepend/reorder, and
- * bounded visible-window calculation (<= 64 blocks, +/- 0.75 screen overscan).
+ * bounded visible-window calculation with +/- screen overscan. The mount budget
+ * only trims overscan; rows needed to cover the real viewport are never dropped.
  * Pure data: holds zero DOM, Observer, or React references.
  */
 
-/** Hard upper bound on simultaneously mounted top-level transcript blocks. */
+/** Overscan mount budget; visible rows are always included even when they exceed it. */
 export const DEFAULT_MAX_MOUNTED_BLOCKS = 64
-/** Strict initial switch/open mount budget: covers 1 visible screen to keep RecalcStyle <= 8ms. */
+/** Initial switch/open overscan budget; visible rows are always included. */
 export const INITIAL_SWITCH_MAX_MOUNTED_BLOCKS = 8
 /** Tight initial overscan margin (0.1 screen) to avoid mounting offscreen DOM on warm switch. */
 export const INITIAL_SWITCH_OVERSCAN_SCREENS = 0.1
@@ -27,6 +28,12 @@ const HEADLESS_SHORT_TRANSCRIPT_CAP = 28
 const MAX_REMEMBERED_HEIGHTS = 4096
 /** Ignore sub-quarter-pixel measurement jitter when updating heights. */
 const HEIGHT_EPSILON = 0.25
+
+/** A row's measured extent. `height` includes `gap`, the margin above the row, so extents add up to row offsets. */
+export interface RowExtent {
+  readonly height: number
+  readonly gap: number
+}
 
 /** Bounded render slice and spacer geometry produced for one viewport state. */
 export interface VisibleWindow {
@@ -51,18 +58,8 @@ export interface VisibleRangeQuery {
   readonly followingTail?: boolean
   readonly overscanScreens?: number
   readonly maxMountedBlocks?: number
-  /** Optional target index that must remain mounted (e.g., Turn jump or Ctrl+F hit). */
-  readonly pinnedIndex?: number | null
   /** Number of trailing blocks kept warm when following tail. */
   readonly tailPinnedCount?: number
-}
-
-/** Summary of structural changes applied by {@link TranscriptHeightIndex.syncKeys}. */
-export interface HeightIndexSyncResult {
-  readonly changed: boolean
-  readonly kind: 'unchanged' | 'append' | 'prepend' | 'replace'
-  readonly prependedCount: number
-  readonly prependedHeight: number
 }
 
 /**
@@ -72,7 +69,7 @@ export class TranscriptHeightIndex {
   private keys: string[] = []
   private readonly keyToIndex = new Map<string, number>()
   /** Measured heights remembered by stable entry key across mutations/sessions. */
-  private readonly measuredByKey = new Map<string, number>()
+  private readonly measuredByKey = new Map<string, RowExtent>()
   private heights = new Float64Array(64)
   private measured = new Uint8Array(64)
   /** 1-indexed Binary Indexed Tree storing prefix sums of `heights`. */
@@ -80,12 +77,10 @@ export class TranscriptHeightIndex {
   private count = 0
   private sum = 0
 
-  constructor(initialMeasured?: ReadonlyMap<string, number>) {
+  constructor(initialMeasured?: ReadonlyMap<string, RowExtent>) {
     if (initialMeasured !== undefined) {
-      for (const [key, height] of initialMeasured) {
-        if (Number.isFinite(height) && height >= 0) {
-          this.measuredByKey.set(key, height)
-        }
+      for (const [key, extent] of initialMeasured) {
+        if (Number.isFinite(extent.height) && extent.height >= 0) this.measuredByKey.set(key, extent)
       }
     }
   }
@@ -114,6 +109,17 @@ export class TranscriptHeightIndex {
   heightOf(index: number): number {
     if (index < 0 || index >= this.count) return 0
     return this.heights[index]!
+  }
+
+  /** Margin above the row at `index`, or 0 before it was measured below another row. */
+  gapOf(index: number): number {
+    const key = this.keys[index]
+    return key === undefined ? 0 : this.measuredByKey.get(key)?.gap ?? 0
+  }
+
+  /** Top edge of the row's own box, below its margin. */
+  rowTopOf(index: number): number {
+    return this.offsetOf(index) + (this.heightOf(index) === 0 ? 0 : this.gapOf(index))
   }
 
   /** Whether block at `index` has a real measured height. */
@@ -169,16 +175,19 @@ export class TranscriptHeightIndex {
 
   /**
    * O(log M) calibrate one block's measured height.
+   * @param index - row to calibrate.
+   * @param nextHeight - extent of the row including the margin above it.
+   * @param gap - margin above the row; omitted callers keep the known one.
    * @returns height delta (`next - previous`), or 0 when unchanged within epsilon.
    */
-  updateHeight(index: number, nextHeight: number): number {
+  updateHeight(index: number, nextHeight: number, gap = this.gapOf(index)): number {
     if (index < 0 || index >= this.count) return 0
     const normalized = Number.isFinite(nextHeight) && nextHeight >= 0 ? nextHeight : 0
     const previous = this.heights[index]!
     const delta = normalized - previous
     const key = this.keys[index]
     if (key !== undefined) {
-      this.rememberMeasured(key, normalized)
+      this.rememberMeasured(key, { height: normalized, gap })
     }
     this.measured[index] = 1
     if (Math.abs(delta) < HEIGHT_EPSILON) return 0
@@ -196,6 +205,19 @@ export class TranscriptHeightIndex {
   }
 
   /**
+   * Drop what was measured for one block and return it to an estimate.
+   * @param index - row whose measured extent no longer describes it.
+   * @param estimate - extent to assume until it is measured again.
+   */
+  forget(index: number, estimate: number): void {
+    this.updateHeight(index, sanitizeEstimate(estimate), 0)
+    const key = this.keys[index]
+    if (key === undefined) return
+    this.measuredByKey.delete(key)
+    this.measured[index] = 0
+  }
+
+  /**
    * Synchronize index with the latest ordered entry keys.
    * - Pure tail append runs in O(k log M).
    * - Prepend and arbitrary reorder run in O(M) linear Fenwick build, reusing
@@ -204,7 +226,7 @@ export class TranscriptHeightIndex {
   syncKeys(
     nextKeys: readonly string[],
     estimateHeight: (key: string, index: number) => number = () => DEFAULT_ESTIMATED_BLOCK_HEIGHT,
-  ): HeightIndexSyncResult {
+  ): void {
     const prevCount = this.count
     const nextCount = nextKeys.length
 
@@ -217,9 +239,7 @@ export class TranscriptHeightIndex {
           break
         }
       }
-      if (same) {
-        return { changed: false, kind: 'unchanged', prependedCount: 0, prependedHeight: 0 }
-      }
+      if (same) return
     }
 
     // Fast path: pure tail append (prefix [0, prevCount) unchanged).
@@ -238,29 +258,15 @@ export class TranscriptHeightIndex {
           const key = nextKeys[i]!
           this.keys.push(key)
           this.keyToIndex.set(key, i)
-          const known = this.measuredByKey.get(key)
+          const known = this.measuredByKey.get(key)?.height
           const h = known !== undefined ? known : sanitizeEstimate(estimateHeight(key, i))
           this.heights[i] = h
           this.measured[i] = known !== undefined ? 1 : 0
           this.sum += h
-          this.addFenwick(i + 1, h)
+          this.appendFenwick(i + 1, h)
         }
-        return { changed: true, kind: 'append', prependedCount: 0, prependedHeight: 0 }
+        return
       }
-    }
-
-    // Detect pure head prepend: previous keys appear as the exact suffix of nextKeys.
-    let prependedCount = 0
-    if (nextCount > prevCount && prevCount > 0) {
-      const shift = nextCount - prevCount
-      let isPrepend = true
-      for (let i = 0; i < prevCount; i++) {
-        if (this.keys[i] !== nextKeys[shift + i]) {
-          isPrepend = false
-          break
-        }
-      }
-      if (isPrepend) prependedCount = shift
     }
 
     // O(M) linear Fenwick rebuild.
@@ -269,52 +275,70 @@ export class TranscriptHeightIndex {
     this.keyToIndex.clear()
     this.count = nextCount
     this.sum = 0
-    let prependedHeight = 0
     for (let i = 0; i < nextCount; i++) {
       const key = nextKeys[i]!
       this.keyToIndex.set(key, i)
-      const known = this.measuredByKey.get(key)
+      const known = this.measuredByKey.get(key)?.height
       const h = known !== undefined ? known : sanitizeEstimate(estimateHeight(key, i))
       this.heights[i] = h
       this.measured[i] = known !== undefined ? 1 : 0
       this.sum += h
-      if (i < prependedCount) prependedHeight += h
     }
     this.rebuildTreeLinear()
-    return {
-      changed: true,
-      kind: prependedCount > 0 ? 'prepend' : 'replace',
-      prependedCount,
-      prependedHeight,
-    }
   }
 
   /**
    * Discard all measured heights (e.g. after column width, font size, or presentation mode changes)
    * and rebuild with fresh estimates in O(M).
+   * @param estimateHeight - extent of a row that has no known one.
+   * @param known - extents measured earlier under the layout that now applies.
    */
   invalidateMeasurements(
     estimateHeight: (key: string, index: number) => number = () => DEFAULT_ESTIMATED_BLOCK_HEIGHT,
+    known?: ReadonlyMap<string, RowExtent>,
   ): void {
     this.measuredByKey.clear()
+    for (const [key, extent] of known ?? []) this.measuredByKey.set(key, extent)
     this.sum = 0
     for (let i = 0; i < this.count; i++) {
-      const h = sanitizeEstimate(estimateHeight(this.keys[i]!, i))
+      const extent = this.measuredByKey.get(this.keys[i]!)
+      const h = extent?.height ?? sanitizeEstimate(estimateHeight(this.keys[i]!, i))
       this.heights[i] = h
-      this.measured[i] = 0
+      this.measured[i] = extent === undefined ? 0 : 1
       this.sum += h
     }
     this.rebuildTreeLinear()
   }
 
-  /** Snapshot of measured key->height pairs for cross-switch height warm-start (pure numbers only). */
-  exportMeasuredHeights(): Map<string, number> {
+  /** Snapshot of measured rows for cross-switch height warm-start (pure numbers only). */
+  exportMeasuredHeights(): Map<string, RowExtent> {
     return new Map(this.measuredByKey)
   }
 
   /**
+   * Describe a slice with current heights. The first mounted row has no margin of its own, so the top spacer
+   * ends where that row's box begins.
+   * @param start - first mounted index.
+   * @param end - index after the last mounted row.
+   * @returns the slice and the spacers that stand for the rows outside it.
+   */
+  windowOf(start: number, end: number): VisibleWindow {
+    let lead = start
+    while (lead < end - 1 && this.heightOf(lead) === 0) lead++
+    return {
+      start,
+      end,
+      topSpacer: start === 0 ? 0 : this.rowTopOf(lead),
+      bottomSpacer: end >= this.count ? 0 : Math.max(0, this.sum - this.offsetOf(end)),
+      totalHeight: this.sum,
+      virtualized: start > 0 || end < this.count,
+    }
+  }
+
+  /**
    * Compute the bounded visible slice `[start, end)` and top/bottom spacers in O(log M).
-   * Never mounts more than `maxMountedBlocks` (default 64) blocks in virtualized mode.
+   * `maxMountedBlocks` (default 64) trims overscan around the visible rows; when the real
+   * viewport itself spans more rows than the budget, those visible rows are all included.
    */
   computeVisibleRange(query: VisibleRangeQuery): VisibleWindow {
     const n = this.count
@@ -327,24 +351,10 @@ export class TranscriptHeightIndex {
 
     // Short transcripts within the mounted budget and without an oversized scrollable span mount directly.
     if (!hasRealViewport && n <= Math.max(maxBlocks, HEADLESS_SHORT_TRANSCRIPT_CAP)) {
-      return {
-        start: 0,
-        end: n,
-        topSpacer: 0,
-        bottomSpacer: 0,
-        totalHeight: this.sum,
-        virtualized: false,
-      }
+      return this.windowOf(0, n)
     }
     if (hasRealViewport && n <= maxBlocks && this.sum <= query.viewportHeight * (1 + overscanScreens * 2)) {
-      return {
-        start: 0,
-        end: n,
-        topSpacer: 0,
-        bottomSpacer: 0,
-        totalHeight: this.sum,
-        virtualized: false,
-      }
+      return this.windowOf(0, n)
     }
 
     const viewportHeight = hasRealViewport ? query.viewportHeight : DEFAULT_ESTIMATED_VIEWPORT_HEIGHT
@@ -354,31 +364,51 @@ export class TranscriptHeightIndex {
       ? maxScrollTop
       : Math.max(0, Math.min(maxScrollTop, Number.isFinite(query.scrollTop) ? query.scrollTop : 0))
 
+    const trimToBudget = (
+      rangeStart: number,
+      rangeEnd: number,
+      mandatoryStart: number,
+      mandatoryEnd: number,
+    ): readonly [number, number] => {
+      if (rangeEnd - rangeStart <= maxBlocks) return [rangeStart, rangeEnd]
+      const mandatoryCount = mandatoryEnd - mandatoryStart
+      if (mandatoryCount >= maxBlocks) return [mandatoryStart, mandatoryEnd]
+      const spare = maxBlocks - mandatoryCount
+      const above = Math.min(mandatoryStart - rangeStart, Math.floor(spare / 2))
+      const below = Math.min(rangeEnd - mandatoryEnd, spare - above)
+      let nextStart = mandatoryStart - above
+      let nextEnd = mandatoryEnd + below
+      const remaining = spare - above - below
+      if (remaining > 0) {
+        const extraAbove = Math.min(remaining, nextStart)
+        nextStart -= extraAbove
+        nextEnd += Math.min(remaining - extraAbove, n - nextEnd)
+      }
+      return [nextStart, nextEnd]
+    }
+
     let start: number
     let end: number
-    const pinned = query.pinnedIndex
 
-    if (pinned !== undefined && pinned !== null && pinned >= 0 && pinned < n) {
-      const pinnedOffset = this.offsetOf(pinned)
-      const topBound = Math.max(0, Math.min(effectiveScrollTop, pinnedOffset) - overscanPx)
-      const bottomBound = Math.max(effectiveScrollTop + viewportHeight, pinnedOffset + this.heightOf(pinned)) + overscanPx
+    if (hasRealViewport) {
+      // Compute the true visible range first, then let maxBlocks trim only overscan.
+      const visibleStart = this.findIndexAtOffset(effectiveScrollTop)
+      const visibleEnd = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight) + 1)
+      const topBound = Math.max(0, effectiveScrollTop - overscanPx)
+      const bottomBound = effectiveScrollTop + viewportHeight + overscanPx
       start = this.findIndexAtOffset(topBound)
       end = Math.min(n, this.findIndexAtOffset(bottomBound) + 1)
-      // If pinned is far from current scrollTop, center the bounded window around pinned.
-      if (end - start > maxBlocks) {
-        const half = Math.floor(maxBlocks / 2)
-        start = Math.max(0, Math.min(n - maxBlocks, pinned - half))
-        end = Math.min(n, start + maxBlocks)
-      }
-      if (pinned < start) {
-        start = pinned
-        end = Math.min(n, start + maxBlocks)
-      } else if (pinned >= end) {
-        end = pinned + 1
-        start = Math.max(0, end - maxBlocks)
+      start = Math.min(start, visibleStart)
+      end = Math.max(end, visibleEnd)
+      const trimmed = trimToBudget(start, end, visibleStart, visibleEnd)
+      start = trimmed[0]
+      end = trimmed[1]
+      if (query.followingTail === true) {
+        const tailPin = Math.min(n, Math.min(maxBlocks, Math.max(0, query.tailPinnedCount ?? 4)))
+        if (n - start < tailPin) start = Math.max(0, n - tailPin)
       }
     } else if (query.followingTail === true) {
-      // Tail mode only needs the visible bottom screen plus top overscan (never exceeds maxBlocks).
+      // Headless tail mode keeps the legacy bounded tail slice before a viewport is measured.
       const topBound = Math.max(0, this.sum - viewportHeight - overscanPx)
       start = this.findIndexAtOffset(topBound)
       end = n
@@ -388,29 +418,17 @@ export class TranscriptHeightIndex {
       const tailPin = Math.min(n, Math.min(maxBlocks, Math.max(0, query.tailPinnedCount ?? 4)))
       if (n - start < tailPin) start = Math.max(0, n - tailPin)
     } else {
-      const topBound = Math.max(0, effectiveScrollTop - overscanPx)
-      const bottomBound = effectiveScrollTop + viewportHeight + overscanPx
-      start = this.findIndexAtOffset(topBound)
-      end = Math.min(n, this.findIndexAtOffset(bottomBound) + 1)
+      // The estimated viewport only needs the row the position names and those after it, up to the budget.
+      start = this.findIndexAtOffset(Math.max(0, effectiveScrollTop - overscanPx))
+      end = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight + overscanPx) + 1)
       if (end - start > maxBlocks) {
-        const centerIndex = this.findIndexAtOffset(effectiveScrollTop + viewportHeight * 0.5)
-        const half = Math.floor(maxBlocks / 2)
-        start = Math.max(0, Math.min(n - maxBlocks, centerIndex - half))
-        end = Math.min(n, start + maxBlocks)
+        start = Math.min(this.findIndexAtOffset(effectiveScrollTop), n - maxBlocks)
+        end = start + maxBlocks
       }
     }
 
     if (start > end) start = end
-    const topSpacer = start === 0 ? 0 : this.offsetOf(start)
-    const bottomSpacer = end >= n ? 0 : Math.max(0, this.sum - this.offsetOf(end))
-    return {
-      start,
-      end,
-      topSpacer,
-      bottomSpacer,
-      totalHeight: this.sum,
-      virtualized: start > 0 || end < n,
-    }
+    return this.windowOf(start, end)
   }
 
   private addFenwick(oneBasedIndex: number, delta: number): void {
@@ -418,6 +436,15 @@ export class TranscriptHeightIndex {
     for (let i = oneBasedIndex; i <= n; i += i & -i) {
       this.tree[i] = this.tree[i]! + delta
     }
+  }
+
+  /** Set the node of a row added at the end; it also covers earlier rows, whose sums are in its child nodes. */
+  private appendFenwick(oneBasedIndex: number, height: number): void {
+    let covered = height
+    for (let step = 1; step < (oneBasedIndex & -oneBasedIndex); step <<= 1) {
+      covered += this.tree[oneBasedIndex - step]!
+    }
+    this.tree[oneBasedIndex] = covered
   }
 
   private rebuildTreeLinear(): void {
@@ -447,14 +474,14 @@ export class TranscriptHeightIndex {
     this.tree = nextTree
   }
 
-  private rememberMeasured(key: string, height: number): void {
+  private rememberMeasured(key: string, extent: RowExtent): void {
     if (this.measuredByKey.has(key)) {
       this.measuredByKey.delete(key)
     } else if (this.measuredByKey.size >= MAX_REMEMBERED_HEIGHTS) {
       const oldest = this.measuredByKey.keys().next().value
       if (oldest !== undefined) this.measuredByKey.delete(oldest)
     }
-    this.measuredByKey.set(key, height)
+    this.measuredByKey.set(key, extent)
   }
 }
 
@@ -466,7 +493,7 @@ function sanitizeEstimate(value: number): number {
 export interface CachedSessionHeights {
   readonly layoutMode: string
   readonly widthBucket: number
-  readonly heights: Map<string, number>
+  readonly heights: ReadonlyMap<string, RowExtent>
 }
 
 const MAX_CACHED_SESSIONS = 16
@@ -476,7 +503,7 @@ const MAX_CACHED_KEYS_PER_SESSION = 2048
 export class SessionHeightMemory {
   private readonly entries = new Map<string, CachedSessionHeights>()
 
-  read(sessionId: string, layoutMode: string, widthBucket: number): Map<string, number> | undefined {
+  read(sessionId: string, layoutMode: string, widthBucket: number): ReadonlyMap<string, RowExtent> | undefined {
     const cached = this.entries.get(sessionId)
     if (cached === undefined) return undefined
     if (cached.layoutMode !== layoutMode) return undefined
@@ -487,9 +514,9 @@ export class SessionHeightMemory {
     return cached.heights
   }
 
-  save(sessionId: string, layoutMode: string, widthBucket: number, heights: Map<string, number>): void {
+  save(sessionId: string, layoutMode: string, widthBucket: number, heights: ReadonlyMap<string, RowExtent>): void {
     if (heights.size === 0) return
-    const bounded = new Map<string, number>()
+    const bounded = new Map<string, RowExtent>()
     let count = 0
     for (const [k, v] of heights) {
       if (count >= MAX_CACHED_KEYS_PER_SESSION) break

@@ -951,21 +951,21 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(lightDerive['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-border']).toBe(lightDerive['--dsw-alias-border-l3'])
-    expect(lightDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
+    expect(lightDerive['--dsh-composer-inner-light']).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
-    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('inset 0 1px 0')
-    expect(darkDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
+    expect(darkDerive['--dsh-composer-focus-inner-light']).toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-composer-inner-light']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
     const lightGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'light', glassOpacity: 40 })
     const darkGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
     expect(lightGlass['--dsh-composer-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightGlass['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightGlass['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
-    expect(lightGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
+    expect(lightGlass['--dsh-composer-inner-light']).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightGlass['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkGlass['--dsh-composer-focus-shadow']).toContain('0 24px 52px -12px')
-    expect(darkGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
+    expect(darkGlass['--dsh-composer-inner-light']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
     // Base & Solid Light use a crisp 1px neutral rim so white composers stay clearly framed on white canvases,
     // while Base Dark explicitly overrides --dsh-composer-border so it never inherits light dark-ink strokes.

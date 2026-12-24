@@ -74,7 +74,7 @@ export const CHAT_NODE_INJECT: ChatNodeInjected = {
     turnData: (_standard, { turnData }) => function useTurnData(key) {
       return useTurnDataValue(turnData, key)
     },
-    disclosure: (_standard, { disclosureReset }) => bindDisclosure(disclosureReset),
+    disclosure: (_standard, { disclosureReset, disclosureRecord }) => bindDisclosure(disclosureReset, disclosureRecord),
     groupAction: (_standard, { useGroupAction }) => useGroupAction,
     presentation: (_standard, { usePresentation }) => usePresentation,
   },
@@ -332,7 +332,17 @@ export function apply(ctx: Context): void {
           if (position === null) chatScrollPositions.delete(sessionId)
           else {
             const snapshot = chat.getSnapshot()
-            const location = snapshot.nodes.get(position.anchorKey)?.location
+            let location = snapshot.nodes.get(position.anchorKey)?.location
+            if (location !== undefined && location.kind !== 'step' && location.kind !== 'turn') {
+              // An input row precedes the Turn it starts; borrow that Turn so trimmed history can be paged back.
+              const anchorIndex = snapshot.order.indexOf(position.anchorKey)
+              for (const key of anchorIndex < 0 ? [] : snapshot.order.slice(anchorIndex + 1)) {
+                const next = snapshot.nodes.get(key)?.location
+                if (next?.kind !== 'step' && next?.kind !== 'turn') continue
+                location = next
+                break
+              }
+            }
             const turn = location?.kind === 'step' || location?.kind === 'turn' ? location.turn
               : position.anchorTurn === undefined ? undefined : snapshot.timeline.turns.get(position.anchorTurn)
             const seq = turn?.start?.seq ?? turn?.end?.seq

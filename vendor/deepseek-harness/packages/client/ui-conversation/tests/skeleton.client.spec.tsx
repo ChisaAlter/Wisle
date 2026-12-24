@@ -712,30 +712,22 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('tab', { name: 'Trajectory' })).toBeTruthy()
   })
 
-  it('uses the delivered border box without a synchronous composer measurement or a stale frame', () => {
-    vi.useFakeTimers()
-    try {
-      const heights = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-      const widths = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
-      const b = mount(sessionSnapshotOf())
-      const host = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
-      const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
-      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
-      fireResize(seat, 740, 132)
-      fireResize(seat, 740, 151.8)
-      expect(host.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
-      expect(host.style.getPropertyValue('--dsh-composer-live-height')).toBe('152px')
-      act(() => { vi.advanceTimersByTime(20) })
-      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('152px')
-      expect(heights.mock.contexts).not.toContain(seat)
-      expect(widths.mock.contexts).not.toContain(host)
-      fireResize(seat, 740, 180)
-      b.view.unmount()
-      act(() => { vi.advanceTimersByTime(20) })
-      expect(host.style.getPropertyValue('--dsh-composer-reserve')).not.toBe('180px')
-    } finally {
-      vi.useRealTimers()
-    }
+  it('uses the delivered border box in the same frame, without a synchronous composer measurement', () => {
+    const heights = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    const widths = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+    const b = mount(sessionSnapshotOf())
+    const host = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+    const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+    const published = () => ['--dsh-composer-height', '--dsh-composer-live-height', '--dsh-composer-reserve']
+      .map(name => host.style.getPropertyValue(name))
+    expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
+    // The reserve is the transcript's floor: a frame later, the browser would already have clamped to the old one.
+    fireResize(seat, 740, 132)
+    expect(published()).toEqual(['132px', '132px', '132px'])
+    fireResize(seat, 740, 151.8)
+    expect(published()).toEqual(['152px', '152px', '152px'])
+    expect(heights.mock.contexts).not.toContain(seat)
+    expect(widths.mock.contexts).not.toContain(host)
   })
 
   it('viewport composer seat keeps resident composer outside the takeover chain slot', () => {

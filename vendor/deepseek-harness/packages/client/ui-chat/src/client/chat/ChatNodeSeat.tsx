@@ -1,16 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatNodeHookContext, ChatNodeOwnerProps, ChatFlowSlotProps, UsePresentation } from '../contract/slots.ts'
-import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import type { ChatNodeStore } from '../contract/snapshot.ts'
-import { isAtOrOutside } from '../contract/group-tree.ts'
-import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
+import { foldWindowReady, isKeptReply, isProcessMember, processStaysOpen } from './folded-rows.ts'
 import { stepRunsGrouped } from './step-process.ts'
+import type { DisclosureMemory } from './use-disclosure.ts'
 import css from './ChatView.module.css'
 
 interface ChatNodeSeatProps extends ChatNodeOwnerProps {
@@ -26,6 +25,8 @@ interface ChatNodeSeatProps extends ChatNodeOwnerProps {
   readonly t: ChatFlowSlotProps['t']
   readonly useChatNodeBottom: ChatFlowSlotProps['useChatNodeBottom']
   readonly deferCollapse: boolean
+  /** Open disclosures of the owning flow. */
+  readonly disclosures: DisclosureMemory
   readonly useGroupAction: ChatFlowSlotProps['useGroupAction']
   /** Whether a later user or steering message exists in the transcript flow. */
   readonly hasLaterUser?: boolean | undefined
@@ -53,7 +54,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, inspectRequest, forkAt,
-  loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
+  loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction, disclosures,
   hasLaterUser = false,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
@@ -66,7 +67,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && turnProcessOpen(state, processSpec, bottom === true && deferCollapse))
   const liveProcess = processPresentation !== undefined && !processPresentation.turnClosed
   const interleavedInput = processPresentation?.hasInterleavedInput === true
-  const alwaysOpen = liveProcess || interleavedInput || turnProcessAlwaysOpen(routedNode)
+  const alwaysOpen = processStaysOpen(routedNode, processPresentation)
   const processOpen = alwaysOpen || storedOpen
   const setOpen = useCallback((open: boolean) => {
     if (processSpec !== undefined && !alwaysOpen) {
@@ -75,31 +76,15 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   }, [actions, processSpec, alwaysOpen])
   const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
   const keepReplies = usePresentation(policy => policy.foldedReplies === 'all')
-  // A loaded end makes a partial historical Turn eligible without its start.
-  const processWindowReady = processSpec !== undefined
-    && processPresentation !== undefined
-    && foldCompleted
-    && processPresentation.turn === processSpec.turn
-    && (processPresentation.turnStarted || processPresentation.turnClosed)
-  // With every reply kept, an Assistant reply stays outside whole-Turn folding; its reasoning remains process content.
-  const replyRow = keepReplies
-    && routedNode?.kind === 'assistant-step'
-    && groupPart !== 'reasoning'
-    && hasAssistantReplyContent(routedNode.data.blocks)
-  const processMember = routedNode !== undefined
-    && processWindowReady
-    && routedNode.processVisibility !== 'independent'
-    && !replyRow
-    && !isAtOrOutside(routedNode, 'turn')
-    && routedNode.anchorSeq >= processSpec.processStartSeq
-    && (liveProcess || processSpec.answerAnchorSeq === null || routedNode.anchorSeq < processSpec.answerAnchorSeq
-      || (groupPart === 'reasoning' && routedNode.kind === 'assistant-step' && routedNode.data.step === processSpec.answerStep))
+  const processWindowReady = foldWindowReady(processPresentation, foldCompleted)
+  const replyRow = isKeptReply(routedNode, groupPart, keepReplies)
+  const processMember = isProcessMember(routedNode, groupPart, processPresentation, { foldCompleted, keepReplies })
   const processAnswer = routedNode !== undefined
     && processWindowReady
     && !liveProcess
     && groupPart !== 'reasoning'
     && routedNode.kind === 'assistant-step'
-    && routedNode.data.step === processSpec.answerStep
+    && routedNode.data.step === processSpec?.answerStep
   const ownsDisclosure = routedNode?.kind === 'turn-process' || processAnswer || replyRow
   const foldable = processWindowReady
     && (liveProcess || processMember || ownsDisclosure)
@@ -126,16 +111,21 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
+  const disclosureRecord = useMemo(
+    () => disclosures.row(JSON.stringify([nodeKey, groupPart ?? null])), [disclosures, nodeKey, groupPart])
+  // Layout cleanup precedes the disclosures' passive cleanup, so an unmounting row keeps their open state.
+  useLayoutEffect(() => disclosureRecord.mount(), [disclosureRecord])
   const turnData = turnDataOf(routedNode)
   const hookContext = useMemo<ChatNodeHookContext>(
-    () => ({ turnData, disclosureReset, useGroupAction, usePresentation }),
-    [turnData, disclosureReset, useGroupAction, usePresentation],
+    () => ({ turnData, disclosureReset, disclosureRecord, useGroupAction, usePresentation }),
+    [turnData, disclosureReset, disclosureRecord, useGroupAction, usePresentation],
   )
   useEffect(() => {
     if (processMember && processHidden && wrapperRef.current !== null && hiddenOrCollapsing(wrapperRef.current)) {
+      disclosureRecord.clear()
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
-  }, [processMember, processHidden, wrapperRef, disclosureReset])
+  }, [processMember, processHidden, wrapperRef, disclosureReset, disclosureRecord])
   const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
     ? routedNode.location.turn.status === 'open'
     : false

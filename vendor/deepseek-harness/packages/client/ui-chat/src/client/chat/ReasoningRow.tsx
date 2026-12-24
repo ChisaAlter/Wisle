@@ -42,21 +42,23 @@ function latestCompletedParagraphFirstLine(text: string): string {
  * @param props.running - whether this block is the streaming tail.
  * @param props.usePresentation - live display-policy selector for this reasoning row.
  * @param props.useDisclosure - independent open state with enclosing-Turn resets.
+ * @param props.disclosureId - identity within the Chat row, retaining the open state while scrolled away.
  * @param props.renderSlot - framework renderer for the standard reasoning Body Slot.
  * @param props.t - conversation locale seat for the disclosure and running status.
  * @returns the reasoning disclosure.
  */
 export const ReasoningRow = memo(function ReasoningRow({
-  text: rawText, running, textInteractionSource = false, usePresentation, useDisclosure, renderSlot, t,
+  text: rawText, running, textInteractionSource = false, usePresentation, useDisclosure, disclosureId, renderSlot, t,
 }: {
   text: string
   running: boolean
   textInteractionSource?: boolean
   useDisclosure: UseDisclosure
+  disclosureId?: string | undefined
   usePresentation: UsePresentation
   t: ChatViewSlotProps['t']
 } & Pick<PropsRenderSlots<'conversation.chat.reasoning.body'>, 'renderSlot'>) {
-  const { expanded, toggle } = useDisclosure()
+  const { expanded, toggle } = useDisclosure(disclosureId)
   const { text, hidden } = useMemo(() => {
     const text = reasoningText(rawText)
     return { text, hidden: text !== rawText && text.trim() === '' }

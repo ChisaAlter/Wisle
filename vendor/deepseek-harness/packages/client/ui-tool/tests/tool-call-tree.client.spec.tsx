@@ -166,7 +166,7 @@ describe('ToolCallTree', () => {
     expect(owners).toEqual([])
   })
 
-  it('forwards one stable disclosure Hook to nested calls and resets only their open state', async () => {
+  it('forwards one stable disclosure Hook to each nested call and resets only their open state', async () => {
     const reset = createSnapshotStore(0)
     const useDisclosure = bindDisclosure(reset)
     const owners: ToolCallOwnerProps[] = []
@@ -181,7 +181,7 @@ describe('ToolCallTree', () => {
     const view = render(<ToolCallTree {...props(block, undefined, owners)} useDisclosure={useDisclosure} />)
     const rows = [...view.container.querySelectorAll<HTMLElement>('[data-expandable]')]
     expect(rows).toHaveLength(2)
-    expect(owners.map(owner => owner.useDisclosure)).toEqual([useDisclosure, useDisclosure])
+    expect(owners.map(owner => owner.callId)).toEqual(['parent', 'child'])
     const dispatched = [...owners]
     fireEvent.click(rows[0]!)
     fireEvent.click(rows[1]!)

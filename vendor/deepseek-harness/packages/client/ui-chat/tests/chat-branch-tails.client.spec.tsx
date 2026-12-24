@@ -94,7 +94,7 @@ function MessageItem({
   }
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
     node: viewNode, t: translate, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory,
-    openFile: vi.fn(), useChat: useDetachedChat, stepRunsGrouped,
+    openFile: vi.fn(), useChat: useDetachedChat, useDisclosure, stepRunsGrouped,
   }
   switch (node.kind) {
     case 'user':

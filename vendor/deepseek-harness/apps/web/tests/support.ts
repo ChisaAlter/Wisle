@@ -556,11 +556,16 @@ export function credentialOnboardingStarted(page: Page): Promise<Request> {
  */
 export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Promise<void> {
   const labels = { en: ['Account menu', 'Settings'], zh: ['账号菜单', '设置'], ja: ['アカウントメニュー', '設定'] } as const
+  await revealNavigationDrawer(page, locale)
+  const direct = page.locator('button[data-dsh-settings-trigger]:visible').first()
+  if (await direct.count() > 0) {
+    await direct.click()
+    return
+  }
   const trigger = page.getByRole('button', {
     name: labels[locale][0], exact: true, includeHidden: true,
   })
   await trigger.waitFor({ state: 'attached' })
-  await revealNavigationDrawer(page, locale)
   if (!await trigger.isVisible()) {
     await page.getByRole('button', { name: { en: 'Open sidebar', zh: '打开侧边栏', ja: 'サイドバーを開く' }[locale], exact: true }).click()
   }

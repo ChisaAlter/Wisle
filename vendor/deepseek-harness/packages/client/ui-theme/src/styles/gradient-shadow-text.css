@@ -23,6 +23,9 @@ body {
      模糊、更低透明度的柔光。默认色只声明在 body 上，让表面的重绑沿继承
      传给真正消费投影的后代。 */
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l4);
+  /* 输入框描边在 1x 屏上的柔化边：1px 圆弧落在像素网格上会忽明忽暗，
+     外侧补半像素同色淡边让弧线连续；高分屏不需要。 */
+  --dsh-composer-rim-feather: 0 0 0 0 transparent;
   /* Blocking masks stay crisp without full-screen blur; scoped single-pass
      menu frosted glass routes by data-dsh-backdrop below (sole owner of
      --dsw-menu-backdrop-filter per menu-surfaces contract). */
@@ -54,6 +57,12 @@ html[data-dshd-window-blurred]:not([data-dsh-minimal]):not([data-dsh-skin='codex
 
 html[data-dshd-window-hidden]:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop] body {
   --dsw-menu-backdrop-filter: none;
+}
+
+@media (max-resolution: 1.49dppx) {
+  body {
+    --dsh-composer-rim-feather: 0 0 0 1.5px color-mix(in srgb, var(--dsh-composer-border, var(--dsw-alias-border-l2)) 40%, transparent);
+  }
 }
 
 body[data-ds-dark-theme] [data-menu-material] {

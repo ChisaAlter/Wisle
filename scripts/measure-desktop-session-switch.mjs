@@ -76,9 +76,10 @@ function appendToolTurn(session, dshLlm, sessionId, turn, step) {
   return nextStep;
 }
 
-/** @param {string} sessionId @param {string} title @param {number} turnCount @param {number} toolEvery @param {number} offsetMs @param {any} dshSession @param {any} dshLlm */
-function buildSessionEvents(sessionId, title, turnCount, toolEvery, offsetMs, dshSession, dshLlm) {
-  const session = dshSession.Session.create(sessionId);
+/** @param {string} sessionId @param {string} title @param {number} turnCount @param {number} toolEvery @param {number} offsetMs @param {any} dshLlm */
+export function buildSessionEvents(sessionId, title, turnCount, toolEvery, offsetMs, dshLlm) {
+  /** @type {Array<Record<string, any>>} */ const recorded = [];
+  const session = { append(/** @type {string} */ type, /** @type {any} */ data, /** @type {Record<string, any>} */ meta = {}) { const event = { type, seq: recorded.length, time: Date.now(), data, ...meta }; recorded.push(event); return event; }, snapshotEvents: () => recorded.map((event) => ({ ...event })) };
   const baseTime = Date.now() - offsetMs;
   for (let turn = 1; turn <= turnCount; turn += 1) {
     const user = session.append('user/message', dshLlm.createUserMessage({
@@ -133,7 +134,7 @@ async function seedSessions(userData, canonicalWorkspace) {
 
   /** @type {(id: string, title: string, turns: number, toolEvery: number, offsetMs: number) => Promise<void>} */
   const writeOne = async (id, title, turns, toolEvery, offsetMs) => {
-    const { baseTime, events } = buildSessionEvents(id, title, turns, toolEvery, offsetMs, dshSession, dshLlm);
+    const { baseTime, events } = buildSessionEvents(id, title, turns, toolEvery, offsetMs, dshLlm);
     const handle = await pers.create({
       version: dshSession.SESSION_FORMAT_VERSION,
       id, cwd: canonicalWorkspace, createdAt: baseTime, isSeeded: false, delegationDepth: 0,

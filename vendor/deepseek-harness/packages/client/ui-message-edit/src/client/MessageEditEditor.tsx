@@ -19,12 +19,12 @@ import css from './MessageEditEditor.module.css'
 
 /**
  * One message's editing-state bubble.
- * @param props - the addressed user message, cancelEdit, the beginEdit /
+ * @param props - the addressed user message, cancelEdit, the scrolled-away handover, the beginEdit /
  * endEdit verbs, the input state hook, and the shared interaction store.
  * @returns the editing-marked bubble row.
  */
 export function MessageEditEditor({
-  seq, content, cancelEdit, beginEdit, endEdit, useInput, actions, t,
+  seq, content, cancelEdit, resumed, deferEnd, beginEdit, endEdit, useInput, actions, t,
 }: MessageEditEditorProps) {
   const key = editKey(seq)
   const live = useInput(state => state.edit?.key === key)
@@ -35,15 +35,20 @@ export function MessageEditEditor({
 
   // Arm on mount. A refusal (another edit live, admission in flight)
   // restores the static bubble immediately — the refusal notice rides the
-  // composer's own channel.
+  // composer's own channel. A resumed bubble finds its edit still live, or
+  // ended from the composer while the bubble was scrolled away.
   useEffect(() => {
-    if (!beginEdit(seq, joinedText(content) ?? '')) {
+    if (resumed ? !live : !beginEdit(seq, joinedText(content) ?? '')) {
       cancelEdit()
       return
     }
     // Unmounting with the edit still live (session switch, view teardown)
     // cancels it, so the composer never keeps editing a bubble that is gone.
-    return () => { endEdit(seq) }
+    // A bubble that only scrolled away keeps the edit until it returns.
+    return () => {
+      const end = () => { endEdit(seq) }
+      if (!deferEnd(end)) end()
+    }
   }, [])
 
   // The composer side ended the edit — banner cancel, Escape, or a

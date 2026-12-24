@@ -40,17 +40,24 @@ describe('Turn tail slot spacing', () => {
     expect(read('MessageIconActions.module.css').match(/:has\([^)]*\)/g)).toEqual([':has([data-action-ongoing])'])
     expect(view).toMatch(/\.flowItem\[data-chat-steering-batch-start\]\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);/)
     expect(view).toMatch(/:not\(\.running\):not\(\[data-chat-steering-batch-start\]\)\s*\{\s*--dsh-chat-flow-gap:\s*12px;/)
-    expect(view).toMatch(/:not\(\.running\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(\[data-chat-steering-batch-start\]\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;/)
+    expect(view).toMatch(/:not\(\.running\):not\(\[data-chat-group-part="response"\]\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(\[data-chat-steering-batch-start\]\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;/)
   })
 
   it('keeps echoes after a running Turn\'s empty control at the input gap', () => {
     const view = read('ChatView.module.css')
     const header = view.slice(view.indexOf('/* The Turn header has 16px clearance'))
     const rule = header.slice(0, header.indexOf('}') + 1)
-    const followingRow = String.raw`:is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden])`
+    const followingRow = String.raw`:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden])`
     expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"]:not(:empty):not([data-chat-empty]) + ` + followingRow)
     expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"] + ` + followingRow + String.raw`:not(.flowItem:empty):not([data-chat-empty])`
-      + ':not(.running):not([data-submission-echo], [data-pending-steering])')
+      + ':not(.running):not([data-chat-group-part="response"]):not([data-submission-echo], [data-pending-steering])')
+  })
+
+  it('gives waiting echoes the same gap as the admitted rows that replace them', () => {
+    const view = read('ChatView.module.css')
+    const reader = view.slice(0, view.indexOf('margin-top: var(--dsh-chat-flow-gap'))
+    const selector = reader.slice(reader.lastIndexOf('*/'))
+    expect(selector.match(/:is\(\[data-chat-flow-key\], \[data-chat-running\], \[data-slot\], \[data-submission-echo\], \[data-pending-steering\]\)/g)).toHaveLength(2)
   })
 
   it('hides the trailing running status and preserves response spacing in the flat virtualized flow', () => {

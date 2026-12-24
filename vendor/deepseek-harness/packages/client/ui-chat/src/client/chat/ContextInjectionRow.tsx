@@ -1,5 +1,4 @@
-import { useCallback, useState } from 'react'
-import type { ChatViewSlotProps } from '../contract/slots.ts'
+import type { ChatViewSlotProps, UseDisclosure } from '../contract/slots.ts'
 import { DisclosureRow, IconBrowseOutlineRegular, IconContextInjectionOutlineRegular, ReferenceIconRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMessageNode } from '../contract/snapshot.ts'
 import { contextBody } from './ContextBody.tsx'
@@ -13,6 +12,8 @@ export interface ContextInjectionRowProps {
   producer: ContextMessageNode['producer']
   /** Producer-declared information form; null renders the opaque body. */
   form: ContextMessageNode['form']
+  /** Open state of the owning Chat row's disclosures. */
+  useDisclosure: UseDisclosure
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
@@ -28,9 +29,8 @@ export interface ContextInjectionRowProps {
  * @param props - Durable content, its projected producer role/name and form, and the locale seat.
  * @returns A collapsed context row with a bounded, form-specific body.
  */
-export function ContextInjectionRow({ content, source, producer, form, t }: ContextInjectionRowProps) {
-  const [open, setOpen] = useState(false)
-  const toggleOpen = useCallback(() => { setOpen(value => !value) }, [])
+export function ContextInjectionRow({ content, source, producer, form, useDisclosure, t }: ContextInjectionRowProps) {
+  const { expanded: open, toggle: toggleOpen } = useDisclosure('context')
   // Resolved rather than declared: a form whose fields are unreadable renders
   // the opaque body, and the marker must say what the row actually shows.
   const { rendered, summary, body } = contextBody(form, { content, source, t })
