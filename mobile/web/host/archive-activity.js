@@ -11,10 +11,10 @@ export const ARCHIVED_SESSIONS_PANEL_NOTE =
   '取消归档后，定时任务会恢复，其他工作不会自动继续。';
 
 export const LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR =
-  '当前连接的桌面端版本较旧，归档带有定时任务的会话会删除定时任务。请先升级桌面端，或先在桌面端暂停定时任务后再归档。';
+  '桌面端版本过旧，无法停止工作并归档。请更新桌面端，或等工作结束后再试。';
 
 export const LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR =
-  '当前会话有进行中的工作，且连接的桌面端版本较旧，不支持在移动端安全确认并停止。请先升级桌面端，或等待工作结束后再归档。';
+  '桌面端版本过旧，无法停止工作并归档。请更新桌面端，或等工作结束后再试。';
 
 /**
  * Extract structured active-session refusal metadata from a `workspace.archiveSession` error.

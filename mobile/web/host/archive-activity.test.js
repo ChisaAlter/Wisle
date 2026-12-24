@@ -83,6 +83,12 @@ test('archiveSessionPayload omits stopActivity until user confirms reported acti
     ARCHIVED_SESSIONS_PANEL_NOTE,
     '取消归档后，定时任务会恢复，其他工作不会自动继续。',
   );
-  assert.match(LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR, /升级桌面端/);
-  assert.match(LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR, /升级桌面端/);
+  assert.equal(
+    LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR,
+    '桌面端版本过旧，无法停止工作并归档。请更新桌面端，或等工作结束后再试。',
+  );
+  assert.equal(
+    LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR,
+    '桌面端版本过旧，无法停止工作并归档。请更新桌面端，或等工作结束后再试。',
+  );
 });
