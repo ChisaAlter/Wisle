@@ -157,6 +157,35 @@ describe('TranscriptHeightIndex (Fenwick Tree)', () => {
     expect(index.offsetOf(3)).toBe(360)
   })
 
+  it('keeps offsets and lookups exact while rows are appended, removed, and appended again', () => {
+    const index = new TranscriptHeightIndex()
+    const heightAt = (i: number): number => 20 + (i * 37) % 90
+    const expectExact = (count: number, height: (i: number) => number): void => {
+      let offset = 0
+      for (let i = 0; i < count; i++) {
+        expect(index.offsetOf(i)).toBe(offset)
+        expect(index.findIndexAtOffset(offset + 1)).toBe(i)
+        offset += height(i)
+      }
+      expect(index.totalHeight).toBe(offset)
+    }
+    const keysTo = (count: number, prefix = 'k'): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}`)
+
+    // Crosses the initial capacity and every power of two on the way.
+    for (let count = 1; count <= 140; count++) {
+      index.syncKeys(keysTo(count), (_, i) => heightAt(i))
+      expectExact(count, heightAt)
+    }
+
+    index.syncKeys(keysTo(9), (_, i) => heightAt(i))
+    index.syncKeys(keysTo(33), (_, i) => heightAt(i))
+    expectExact(33, heightAt)
+
+    index.updateHeight(2, 400)
+    index.syncKeys(keysTo(70), (_, i) => heightAt(i))
+    expectExact(70, i => (i === 2 ? 400 : heightAt(i)))
+  })
+
   it('invalidates SessionHeightMemory when layoutMode or widthBucket changes', () => {
     const memory = new SessionHeightMemory()
     memory.save('s1', 'standard:all', 720, new Map([['a', 120]]))

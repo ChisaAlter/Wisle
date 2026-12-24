@@ -244,7 +244,7 @@ export class TranscriptHeightIndex {
           this.heights[i] = h
           this.measured[i] = known !== undefined ? 1 : 0
           this.sum += h
-          this.addFenwick(i + 1, h)
+          this.appendFenwick(i + 1, h)
         }
         return { changed: true, kind: 'append', prependedCount: 0, prependedHeight: 0 }
       }
@@ -503,6 +503,15 @@ export class TranscriptHeightIndex {
     for (let i = oneBasedIndex; i <= n; i += i & -i) {
       this.tree[i] = this.tree[i]! + delta
     }
+  }
+
+  /** Set the node of a row added at the end; it also covers earlier rows, whose sums are in its child nodes. */
+  private appendFenwick(oneBasedIndex: number, height: number): void {
+    let covered = height
+    for (let step = 1; step < (oneBasedIndex & -oneBasedIndex); step <<= 1) {
+      covered += this.tree[oneBasedIndex - step]!
+    }
+    this.tree[oneBasedIndex] = covered
   }
 
   private rebuildTreeLinear(): void {
