@@ -340,9 +340,23 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const archiveConfirmInjected = (): SessionArchiveConfirmInjected => ({
     hooks: { archiveRequest },
     settleSessionArchive: () => { archiveRequest.set(null) },
-    stopAndArchiveSession: async (sessionId) => {
-      await uiWorkspace.archiveSession(sessionId, { stopActivity: true })
+    stopAndArchiveSession: async (sessionId, acknowledgedActivity) => {
+      try {
+        await uiWorkspace.archiveSession(sessionId, {
+          stopActivity: true,
+          ...(acknowledgedActivity === undefined ? {} : { acknowledgedActivity }),
+        })
+      } catch (reason: unknown) {
+        const updatedActivity = activeSessionRefusal(reason)
+        if (updatedActivity !== undefined) {
+          const displayTitle = sessions.list.getSnapshot().byId[sessionId]?.displayTitle ?? sessionId
+          archiveRequest.set({ sessionId, displayTitle, activity: updatedActivity })
+          return false
+        }
+        throw reason
+      }
       await archiveNotice(sessionId, 'stoppedAndArchived')
+      return true
     },
   })
   const forkInjected = (): ForkSessionInjected => ({

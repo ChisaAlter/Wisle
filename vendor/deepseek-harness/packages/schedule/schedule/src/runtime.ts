@@ -25,6 +25,7 @@ import {
   resolveRecurringOccurrence, type RecurringOccurrence,
 } from './domain.ts'
 import { formatScheduleLocalTime } from './domain.ts'
+import { suspensionPredicate } from './archive-suspension.ts'
 import { appendDelivery } from './delivery-history.ts'
 import { cloneScheduleMetadata, type ScheduleTask } from './storage.ts'
 import type {
@@ -207,7 +208,7 @@ export class ScheduleRuntime {
         }
         return
       }
-      if (source !== undefined && task.status !== 'active') {
+      if (source !== undefined && (task.status !== 'active' || suspensionPredicate(this.ctx)(task))) {
         throw new SourceError(`Automation task "${id}" is not active.`, 'SOURCE_TASK_INACTIVE')
       }
       if (this.executing.has(id)
@@ -284,7 +285,9 @@ export class ScheduleRuntime {
     const failed = new Set<ScheduleId>()
     const handled = new Set<ScheduleId>()
     const scanNow = Date.now()
+    const suspended = suspensionPredicate(this.ctx)
     const due = this.tasks().filter(task => task.status === 'active'
+      && !suspended(task)
       && !this.executing.has(task.record.id)
       && Date.parse(task.record.scheduledAt) <= scanNow)
     for (const task of due) {
@@ -296,7 +299,10 @@ export class ScheduleRuntime {
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
     if (this.stopping) return
+    // Deliveries above can outlast an archive, so the timer reads the archive set again.
+    const suspendedNow = suspensionPredicate(this.ctx)
     const next = this.tasks().filter(task => task.status === 'active'
+      && !suspendedNow(task)
       && !failed.has(task.record.id)
       && !this.executing.has(task.record.id))
       .reduce<number | undefined>((at, task) => {
@@ -323,7 +329,9 @@ export class ScheduleRuntime {
       }
       // The check precedes target resolution, so a target made future by clock rollback creates no Session.
       const checkedAt = Date.now()
-      admitted = candidates.filter(member => Date.parse(member.record.scheduledAt) <= checkedAt)
+      // An earlier delivery of this scan can outlast the archiving of this group's Session.
+      const suspended = suspensionPredicate(this.ctx)
+      admitted = candidates.filter(member => Date.parse(member.record.scheduledAt) <= checkedAt && !suspended(member))
       if (admitted.length === 0) return []
       const defaultLane: Array<{
         readonly task: ScheduleTask
@@ -466,6 +474,12 @@ export class ScheduleRuntime {
     return this.ctx.get('workspaceRegistry')?.archivedSessionIds.includes(sessionId) ?? false
   }
 
+  private assertNotArchived(sessionId: SessionIdType): void {
+    if (this.archived(sessionId)) {
+      throw new RemoteError('schedule/target-archived', `Session ${sessionId} is archived`, { sessionId })
+    }
+  }
+
   /**
    * Reconstruct a still-queued last delivery after a Host restart without storing model completion state.
    * @param task - Task whose last delivered message may still wait in its target inbox.
@@ -513,8 +527,10 @@ export class ScheduleRuntime {
   /**
    * Enqueue one reminder and wait for Session persistence to acknowledge it.
    * The held tasks hold their slots from the enqueue; a failure releases them.
+   * An archive that landed while the target was activated refuses the enqueue.
    */
   private async send(agent: Agent, text: string, held: readonly ScheduleId[]): Promise<SentReminder> {
+    this.assertNotArchived(agent.id)
     const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'schedule' } })
     for (const id of held) this.executing.add(id)
     try {
@@ -590,7 +606,21 @@ export class ScheduleRuntime {
     }
   }
 
-  /** Advance past a due occurrence that `schedule/before-deliver` skipped, without recording a delivery receipt. */
+  /**
+   * Pass over an occurrence that came due while the task was suspended.
+   * @param task - Suspended task about to become deliverable again.
+   * @param now - Resume time.
+   * @returns The same task when its occurrence is still ahead; otherwise the task at its next occurrence, or `ended`
+   * when the rule has none left, in both cases without a delivery receipt.
+   */
+  passMissed(task: ScheduleTask, now: number): ScheduleTask {
+    if (Date.parse(task.record.scheduledAt) > now) return task
+    return this.skipped(task, isRecurringScheduleRecord(task.record)
+      ? resolveRecurringOccurrence(task.record, now)
+      : { occurrenceAt: task.record.scheduledAt }, now)
+  }
+
+  /** Advance past a due occurrence without recording a delivery receipt. */
   private skipped(task: ScheduleTask, occurrence: RecurringOccurrence, now: number): ScheduleTask {
     const scheduledAt = occurrence.nextScheduledAt ?? occurrence.occurrenceAt
     const updatedAt = new Date(Math.max(
@@ -608,9 +638,7 @@ export class ScheduleRuntime {
 
   /** Activate a one-off overridden target Session while enforcing archive checks. */
   private async resolveOverriddenTarget(sessionId: SessionIdType): Promise<DeliveryTarget> {
-    if (this.archived(sessionId)) {
-      throw new RemoteError('schedule/target-archived', `Session ${sessionId} is archived`, { sessionId })
-    }
+    this.assertNotArchived(sessionId)
     return { sessionId, agent: await this.activate(sessionId) }
   }
 
@@ -626,9 +654,7 @@ export class ScheduleRuntime {
     const { target } = task
     const reserved = target.kind === 'new' ? task.pendingDelivery?.targetSessionId : target.sessionId
     // An archived Session cannot run the reminder, including a retry in an already-created reserved Session.
-    if (reserved !== undefined && this.archived(reserved)) {
-      throw new RemoteError('schedule/target-archived', `Session ${reserved} is archived`, { sessionId: reserved })
-    }
+    if (reserved !== undefined) this.assertNotArchived(reserved)
     if (target.kind === 'session') {
       return { sessionId: target.sessionId, agent: await this.activate(target.sessionId) }
     }

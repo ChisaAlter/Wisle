@@ -384,11 +384,32 @@ it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution who
   expect(test.runtime.isExecutionActive(tasks[0]!.record.id)).toBe(false)
 })
 
-it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its target Session is archived and delivers after unarchiving', async (kind) => {
+it.each(['session', 'new_once'] as const)('skips a due %s task silently while its target Session is archived', async (kind) => {
   const target = brandString<SessionId>('target')
-  const tasks = [task(kind === 'new' ? { kind, create: {} }
-    : kind === 'new_once' ? { kind, sessionId: target, create: {} } : { kind, sessionId: target }, undefined,
-  kind === 'new' ? { pendingDelivery: { targetSessionId: target } } : {})]
+  const tasks = [task(kind === 'new_once' ? { kind, sessionId: target, create: {} } : { kind, sessionId: target })]
+  const test = await setup(tasks)
+  const agent = await agentFor(test.ctx, target)
+  test.agents.set(target, agent)
+  const archived = archive(test, target)
+  const warn = vi.spyOn(test.ctx.logger, 'warn')
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(warn).not.toHaveBeenCalled()
+  expect(agent.followup).not.toHaveBeenCalled()
+  expect(test.resolve).not.toHaveBeenCalled()
+  expect(test.createSession).not.toHaveBeenCalled()
+  expect(tasks[0]?.status).toBe('active')
+  expect(tasks[0]?.lastDelivery).toBeUndefined()
+  archived.splice(0)
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(agent.followup).toHaveBeenCalledOnce()
+  expect(tasks[0]).toMatchObject({ status: 'ended', lastDelivery: { targetSessionId: target } })
+})
+
+it('keeps a due new task with an archived pending Session and delivers after unarchiving', async () => {
+  const target = brandString<SessionId>('target')
+  const tasks = [task({ kind: 'new', create: {} }, undefined, { pendingDelivery: { targetSessionId: target } })]
   const test = await setup(tasks)
   const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)

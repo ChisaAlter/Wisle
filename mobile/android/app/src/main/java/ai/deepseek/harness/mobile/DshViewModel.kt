@@ -434,6 +434,15 @@ class DshViewModel(
     internal var panelData by mutableStateOf(obj())
         private set
     internal var panelBusy by mutableStateOf(false)
+    internal data class PendingArchiveConfirmation(
+        val sessionId: String,
+        val title: String,
+        val activity: List<ArchiveActivityEntry>,
+        val remainingIds: List<String> = emptyList(),
+        val archivedCount: Int = 0,
+        val notice: String = "",
+    )
+    internal var pendingArchiveConfirm by mutableStateOf<PendingArchiveConfirmation?>(null)
         private set
     internal var gitRemaining by mutableStateOf(emptyList<String>())
         private set
@@ -4598,6 +4607,10 @@ class DshViewModel(
         report(message)
     }
     internal fun sessionAction(method: String, row: NativeSession, title: String = "") {
+        if (method == "workspace.archiveSession") {
+            archiveSessions(listOf(row.id))
+            return
+        }
         if (method == "session.delete" && activeTargetKind == ActiveTargetKind.CLOUD && row.isLivePeer()) {
             blockLivePeerSourceOnlyDelete("会话")
             return
@@ -4654,22 +4667,119 @@ class DshViewModel(
             report("已更新工作区顺序")
         }
     }
+    private fun archiveSessionTitle(sessionId: String): String =
+        allSessions.firstOrNull { it.id == sessionId }?.title?.ifBlank { sessionId } ?: sessionId
+
+    private suspend fun finishArchiveBatch(
+        connection: MobileSessionTransport,
+        epoch: Long,
+        archivedIds: List<String>,
+        totalArchived: Int,
+    ) {
+        if (epoch != generation) return
+        refreshCatalog(connection, epoch)
+        if (chat.sessionId in archivedIds) {
+            val next = allSessions.firstOrNull { !it.archived && it.origin != "subagent" && it.id !in archivedIds }
+            if (next != null) openSession(next.id)
+        }
+        report(if (totalArchived == 1) "已归档" else "已归档 $totalArchived 条会话")
+    }
+
+    internal fun dismissPendingArchive() {
+        if (panelBusy) return
+        pendingArchiveConfirm = null
+    }
+
+    internal fun confirmPendingArchive() = panelAction { connection, epoch ->
+        val pending = pendingArchiveConfirm ?: return@panelAction
+        try {
+            connection.host(
+                "workspace.archiveSession",
+                archiveSessionPayload(pending.sessionId, pending.activity),
+            )
+        } catch (error: Throwable) {
+            val refusal = error.parseArchiveActiveRefusal()
+            if (refusal != null) {
+                if (epoch == generation) {
+                    if (!refusal.pausesSchedules) {
+                        pendingArchiveConfirm = null
+                        val message = if (refusal.hasSchedule) {
+                            LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR
+                        } else {
+                            LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
+                        }
+                        panelError = message
+                        report(message)
+                    } else {
+                        pendingArchiveConfirm = pending.copy(
+                            activity = refusal.activity,
+                            notice = "会话新增了进行中的工作或定时任务，请重新确认。",
+                        )
+                    }
+                }
+                return@panelAction
+            }
+            throw error
+        }
+        if (epoch != generation) return@panelAction
+        pendingArchiveConfirm = null
+        val doneCount = pending.archivedCount + 1
+        if (pending.remainingIds.isEmpty()) {
+            finishArchiveBatch(connection, epoch, listOf(pending.sessionId), doneCount)
+        } else {
+            archiveSessionsRemaining(connection, epoch, pending.remainingIds, doneCount, listOf(pending.sessionId))
+        }
+    }
+
+    private suspend fun archiveSessionsRemaining(
+        connection: MobileSessionTransport,
+        epoch: Long,
+        ids: List<String>,
+        archivedSoFar: Int,
+        archivedIdsSoFar: List<String>,
+    ) {
+        var count = archivedSoFar
+        val archivedIds = archivedIdsSoFar.toMutableList()
+        for ((index, id) in ids.withIndex()) {
+            try {
+                connection.host("workspace.archiveSession", archiveSessionPayload(id))
+                count++
+                archivedIds += id
+            } catch (error: Throwable) {
+                val refusal = error.parseArchiveActiveRefusal()
+                if (refusal != null) {
+                    if (epoch == generation) {
+                        if (archivedIds.isNotEmpty()) refreshCatalog(connection, epoch)
+                        if (!refusal.pausesSchedules) {
+                            val message = if (refusal.hasSchedule) {
+                                LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR
+                            } else {
+                                LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
+                            }
+                            panelError = message
+                            report(message)
+                        } else {
+                            pendingArchiveConfirm = PendingArchiveConfirmation(
+                                sessionId = id,
+                                title = archiveSessionTitle(id),
+                                activity = refusal.activity,
+                                remainingIds = ids.drop(index + 1),
+                                archivedCount = count,
+                            )
+                        }
+                    }
+                    return
+                }
+                throw error
+            }
+        }
+        finishArchiveBatch(connection, epoch, archivedIds, count)
+    }
+
     internal fun archiveSessions(sessionIds: List<String>) = panelAction { connection, epoch ->
         val ids = sessionIds.distinct().filter { it.isNotBlank() }
         if (ids.isEmpty()) return@panelAction
-        var count = 0
-        for (id in ids) {
-            connection.host("workspace.archiveSession", obj("sessionId" to id))
-            count++
-        }
-        if (epoch == generation) {
-            refreshCatalog(connection, epoch)
-            if (chat.sessionId in ids) {
-                val next = allSessions.firstOrNull { !it.archived && it.origin != "subagent" && it.id !in ids }
-                if (next != null) openSession(next.id)
-            }
-            report("已归档 $count 条会话")
-        }
+        archiveSessionsRemaining(connection, epoch, ids, archivedSoFar = 0, archivedIdsSoFar = emptyList())
     }
     internal fun loadMentionFiles(query: String = "", force: Boolean = false) {
         val sid = chat.sessionId

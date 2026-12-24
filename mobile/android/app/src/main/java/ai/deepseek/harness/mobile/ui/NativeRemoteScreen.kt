@@ -2,7 +2,9 @@ package ai.deepseek.harness.mobile.ui
 
 import ai.deepseek.harness.mobile.ActiveTargetKind
 import ai.deepseek.harness.mobile.DshViewModel
+import ai.deepseek.harness.mobile.remote.ARCHIVE_ACTIVE_CONFIRM_DESC
 import ai.deepseek.harness.mobile.remote.flag
+import ai.deepseek.harness.mobile.remote.formatChineseLine
 import ai.deepseek.harness.mobile.remote.objects
 import ai.deepseek.harness.mobile.remote.string
 import ai.deepseek.harness.mobile.ui.theme.dsh
@@ -882,6 +884,39 @@ internal fun NativeRemoteScreen(
                     danger = !peerManagedWorkspace,
                     onClick = { confirmation = "workspace:${workspace.id}" },
                 )
+            }
+        }
+    }
+    vm.pendingArchiveConfirm?.let { pending ->
+        NativeDialog(
+            "停止并归档「${pending.title}」？",
+            onDismiss = { vm.dismissPendingArchive() },
+            feedback = pending.notice.ifBlank { connectionFeedback.ifBlank { vm.panelError } },
+            actions = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(enabled = !vm.panelBusy, onClick = { vm.dismissPendingArchive() }) { Text("取消") }
+                    TextButton(
+                        enabled = remoteAvailable,
+                        onClick = { vm.confirmPendingArchive() },
+                    ) { Text("停止并归档", color = colors.error) }
+                }
+            },
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    ARCHIVE_ACTIVE_CONFIRM_DESC,
+                    color = colors.labelPrimary,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                )
+                pending.activity.forEach { entry ->
+                    Text(
+                        "• ${entry.formatChineseLine()}",
+                        color = colors.labelSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
             }
         }
     }

@@ -116,7 +116,8 @@ export async function harness(options: {
   }
   const flush = vi.fn(async () => {})
   ctx.on('session/flush', flush)
-  ctx.provide('sessionPersistence', { stat } as never)
+  // Live Sessions come from the Session store; no case needs a stored listing.
+  ctx.provide('sessionPersistence', { stat, list: async () => [] } as never)
   await options.beforeService?.(ctx, facility)
   let fiber: Context['fiber']
   if (options.direct) {

@@ -2991,7 +2991,7 @@ describe('WorkspaceBrowser batch selection', () => {
     fireEvent.click(screen.getByRole('button', { name: '归档' }))
     const archive = screen.getByRole('dialog', { name: '归档 2 个会话？' })
     expect(within(archive).getByRole('list', { name: '已选会话' }).textContent).toBe('firstsecond')
-    expect(archive.textContent).toContain('停止其中正在进行的回合、子智能体、后台任务和定时任务')
+    expect(archive.textContent).toContain('进行中的工作会停止，定时任务会暂停。取消归档后，定时任务会恢复，其他工作不会自动继续。')
     fireEvent.click(within(archive).getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     const deletion = screen.getByRole('dialog', { name: '永久删除 2 个会话？' })

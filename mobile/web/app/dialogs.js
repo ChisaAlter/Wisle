@@ -1,5 +1,6 @@
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { createSurface } from '../ui/surfaces.js?v=20261025-anchored-menus';
+import { ARCHIVE_ACTIVE_CONFIRM_DESC, formatArchiveActivityLine } from '../host/archive-activity.js';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { copyText, setToast } from './chrome.js?v=20261117-app-split';
 import { dialogRoot, lightboxRoot, state } from './context.js?v=20261117-app-split';
@@ -216,6 +217,53 @@ function renderQueueEditDialog() {
   dialogRoot.append(layer);
 }
 
+/** @param {any} confirm */
+function sessionConfirmCopy(confirm) {
+  const isDelete = confirm.kind === 'delete';
+  const isWorkspace = confirm.kind === 'workspace-delete';
+  const isArchiveActive = confirm.kind === 'archive'
+    && Array.isArray(confirm.acknowledgedActivity)
+    && confirm.acknowledgedActivity.length > 0;
+  if (isWorkspace) {
+    return {
+      title: `移除工作区「${confirm.title}」？`,
+      desc: '仅从列表移除，保留本地目录。',
+      okLabel: '移除',
+      busyLabel: '移除中…',
+      danger: true,
+      isArchiveActive: false,
+    };
+  }
+  if (isDelete) {
+    return {
+      title: `删除「${confirm.title}」？`,
+      desc: state.transport === 'cloud' ? '永久删除此云端会话，不可恢复。' : '永久删除此会话，不可恢复。',
+      okLabel: '删除',
+      busyLabel: '删除中…',
+      danger: true,
+      isArchiveActive: false,
+    };
+  }
+  if (isArchiveActive) {
+    return {
+      title: `停止并归档「${confirm.title}」？`,
+      desc: ARCHIVE_ACTIVE_CONFIRM_DESC,
+      okLabel: '停止并归档',
+      busyLabel: '停止并归档中…',
+      danger: true,
+      isArchiveActive: true,
+    };
+  }
+  return {
+    title: `归档「${confirm.title}」？`,
+    desc: '移入「已归档会话」，可随时恢复。',
+    okLabel: '归档',
+    busyLabel: '归档中…',
+    danger: false,
+    isArchiveActive: false,
+  };
+}
+
 function renderSessionConfirmDialog() {
   const confirm = state.sessionConfirm;
   const close = () => {
@@ -224,25 +272,27 @@ function renderSessionConfirmDialog() {
     renderDialog();
   };
   const { layer, dialog } = dialogLayer(true, close);
-  const isDelete = confirm.kind === 'delete';
-  const isWorkspace = confirm.kind === 'workspace-delete';
-  dialogHead(
-    dialog,
-    isWorkspace ? `移除工作区「${confirm.title}」？` : isDelete ? `删除「${confirm.title}」？` : `归档「${confirm.title}」？`,
-    isWorkspace
-      ? '仅从列表移除，保留本地目录。'
-      : isDelete
-        ? (state.transport === 'cloud' ? '永久删除此云端会话，不可恢复。' : '永久删除此会话，不可恢复。')
-        : '移入「已归档会话」，可随时恢复。',
-  );
+  const copy = sessionConfirmCopy(confirm);
+  dialogHead(dialog, copy.title, copy.desc);
+  if (copy.isArchiveActive) {
+    const list = document.createElement('ul');
+    list.className = 'dialog-list';
+    list.setAttribute('aria-label', '将受影响的工作');
+    for (const entry of confirm.acknowledgedActivity) {
+      const li = document.createElement('li');
+      li.textContent = formatArchiveActivityLine(entry);
+      list.append(li);
+    }
+    dialog.append(list);
+  }
   if (confirm.error) dialog.append(errorNode(confirm.error));
   const cancelBtn = ghostButton('取消', close);
   cancelBtn.disabled = confirm.busy;
   const okBtn = document.createElement('button');
   okBtn.type = 'button';
-  okBtn.className = isDelete || isWorkspace ? 'danger-btn' : 'primary-btn';
-  okBtn.textContent = isWorkspace ? '移除' : isDelete ? '删除' : '归档';
-  buttonBusy(okBtn, confirm.busy, { label: isWorkspace ? '移除中…' : isDelete ? '删除中…' : '归档中…' });
+  okBtn.className = copy.danger ? 'danger-btn' : 'primary-btn';
+  okBtn.textContent = copy.okLabel;
+  buttonBusy(okBtn, confirm.busy, { label: copy.busyLabel });
   okBtn.disabled = confirm.busy || Boolean(confirm.permanentError);
   okBtn.addEventListener('click', () => runSessionConfirm());
   dialogFoot(dialog, [cancelBtn, okBtn]);

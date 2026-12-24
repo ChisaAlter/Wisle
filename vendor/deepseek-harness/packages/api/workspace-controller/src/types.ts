@@ -52,6 +52,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace/session-active': {
       readonly sessionId: SessionId
       readonly activity: readonly SessionActivity[]
+      /** Present when this Host pauses (rather than deletes) active schedules on archive. */
+      readonly pausesSchedules?: true
     }
     /**
      * At least one of the Workspace's unarchived Sessions still has running
@@ -138,13 +140,20 @@ export interface WorkspaceInsertSessionBeforeRequest {
 export interface WorkspaceArchiveSessionRequest {
   readonly sessionId: SessionId
   /**
-   * Stop the Session's running work — its turn, subagent descendants, owned
-   * background jobs, and active schedules — instead of refusing the archive
-   * as `workspace/session-active`. The stops are requested before the
-   * archive write and are not awaited; the response arrives once the archive
-   * set is durable.
+   * Stop the Session's running work — its turn, subagent descendants, and owned
+   * background jobs — and pause its active schedules instead of refusing the
+   * archive as `workspace/session-active`. The stops are requested after the
+   * archive write and are not awaited; active schedules resume when the Session
+   * is unarchived.
    */
   readonly stopActivity?: boolean
+  /**
+   * Activity the user confirmed to stop or pause, as reported by a prior
+   * `workspace/session-active` refusal. When supplied with `stopActivity`, any
+   * newly started work outside this list refuses again so unseen work is never
+   * stopped silently.
+   */
+  readonly acknowledgedActivity?: readonly SessionActivity[]
 }
 
 /** Session requested for restoration from the archived Session list. */
