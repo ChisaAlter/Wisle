@@ -345,24 +345,25 @@ describe('SessionArchiveConfirmDialog', () => {
     const pending = Promise.withResolvers<undefined>()
     const stopAndArchiveSession = vi.fn(() => pending.promise)
     const { settleSessionArchive, ask } = archiveDialog(stopAndArchiveSession)
-    ask([
-      { kind: 'turn' },
-      { kind: 'subagent', items: [{ id: 'child-1', label: 'reviewer' }, { id: 'child-2' }] },
-      { kind: 'job', items: [{ id: 'bash-1', label: 'pnpm run build' }] },
-      { kind: 'schedule', items: [{ id: 'schedule-1', label: 'check the build' }] },
-    ])
+    const activity = [
+      { kind: 'turn' as const },
+      { kind: 'subagent' as const, items: [{ id: 'child-1', label: 'reviewer' }, { id: 'child-2' }] },
+      { kind: 'job' as const, items: [{ id: 'bash-1', label: 'pnpm run build' }] },
+      { kind: 'schedule' as const, items: [{ id: 'schedule-1', label: 'check the build' }] },
+    ]
+    ask(activity)
     const dialog = screen.getByRole('dialog', { name: '停止并归档此会话？' })
-    expect(dialog.textContent).toContain('“Busy session”仍有正在进行的工作')
+    expect(dialog.textContent).toContain('进行中的工作会停止，定时任务会暂停。取消归档后，定时任务会恢复，其他工作不会自动继续。')
     const lines = [...screen.getByRole('list', { name: '将被停止的工作' }).querySelectorAll('li')].map(li => li.textContent)
     expect(lines).toEqual([
       '进行中的回合',
       '2 个运行中的子智能体：reviewer、child-2',
       '1 个后台任务：pnpm run build',
-      '1 条定时提醒：check the build',
+      '1 个定时任务（将暂停）：check the build',
     ])
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '停止并归档' })
     fireEvent.click(confirm)
-    expect(stopAndArchiveSession).toHaveBeenCalledWith(sid('one'))
+    expect(stopAndArchiveSession).toHaveBeenCalledWith(sid('one'), activity)
     // The same action caption stays mounted while its spinner is pending.
     expect(screen.getByRole('button', { name: '停止并归档' })).toBe(confirm)
     expect(confirm.disabled).toBe(true)
@@ -462,9 +463,20 @@ describe('SessionArchiveConfirmDialog', () => {
     expect(lines).toEqual([
       '1 running subagent: reviewer',
       '2 background jobs: bash-1, bash-2',
-      '2 scheduled reminders: check the build, stand-up',
+      '2 scheduled tasks (will pause): check the build, stand-up',
       '1 other item of work (probe)',
     ])
+  })
+
+  it('keeps the dialog open when stopAndArchiveSession returns false to re-prompt for newly added work', async () => {
+    const stopAndArchiveSession = vi.fn<SessionArchiveConfirmInjected['stopAndArchiveSession']>()
+      .mockResolvedValueOnce(false)
+    const { settleSessionArchive, ask } = archiveDialog(stopAndArchiveSession)
+    ask([{ kind: 'schedule', items: [{ id: 'schedule-1', label: 'Hourly' }] }])
+    fireEvent.click(screen.getByRole('button', { name: '停止并归档' }))
+    await waitFor(() => { expect(stopAndArchiveSession).toHaveBeenCalledOnce() })
+    expect(settleSessionArchive).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: '停止并归档此会话？' })).toBeTruthy()
   })
 })
 

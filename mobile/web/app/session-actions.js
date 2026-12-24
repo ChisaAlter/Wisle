@@ -1,4 +1,11 @@
 import { sessionTitle } from '../conversation/title.js';
+import {
+  LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR,
+  LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR,
+  archiveSessionPayload,
+  hasScheduleActivity,
+  parseArchiveActiveRefusal,
+} from '../host/archive-activity.js';
 import { hostCall } from '../host/backend.js';
 import { insertSessionMove } from '../host/catalog.js';
 import { isLivePeerDeleteSourceOnlyError } from '../host/peer-provenance.js';
@@ -146,9 +153,37 @@ export function startSessionConfirm(kind, row) {
     title: sessionTitle(row),
     busy: false,
     error: '',
+    acknowledgedActivity: null,
+    permanentError: false,
   };
   renderSheet();
   renderDialog();
+}
+
+/**
+ * @param {any} confirm
+ * @param {unknown} error
+ */
+function handleArchiveActiveRefusal(confirm, error) {
+  if (confirm.kind !== 'archive') return false;
+  const refusal = parseArchiveActiveRefusal(error);
+  if (!refusal) return false;
+  if (!refusal.pausesSchedules) {
+    confirm.permanentError = true;
+    confirm.acknowledgedActivity = null;
+    confirm.error = hasScheduleActivity(refusal.activity)
+      ? LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR
+      : LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR;
+    operationError(confirm.error);
+    renderDialog();
+    return true;
+  }
+  const hadAcknowledged = Array.isArray(confirm.acknowledgedActivity) && confirm.acknowledgedActivity.length > 0;
+  confirm.acknowledgedActivity = refusal.activity;
+  confirm.permanentError = false;
+  confirm.error = hadAcknowledged ? '会话新增了进行中的工作或定时任务，请重新确认。' : '';
+  renderDialog();
+  return true;
 }
 
 export async function runSessionConfirm() {
@@ -160,7 +195,11 @@ export async function runSessionConfirm() {
   renderDialog();
   try {
     if (confirm.kind === 'archive') {
-      await hostCall(paired.client, 'workspace.archiveSession', { sessionId: confirm.sessionId });
+      await hostCall(
+        paired.client,
+        'workspace.archiveSession',
+        archiveSessionPayload(confirm.sessionId, confirm.acknowledgedActivity),
+      );
     } else if (confirm.kind === 'delete') {
       await hostCall(paired.client, 'session.delete', { sessionId: confirm.sessionId });
     } else if (confirm.kind === 'workspace-delete') {
@@ -176,6 +215,7 @@ export async function runSessionConfirm() {
   } catch (error) {
     if (state.sessionConfirm !== confirm) return;
     confirm.busy = false;
+    if (handleArchiveActiveRefusal(confirm, error)) return;
     const sourceOnly = isLivePeerDeleteSourceOnlyError(error);
     confirm.permanentError = sourceOnly;
     confirm.error = sourceOnly

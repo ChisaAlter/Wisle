@@ -311,7 +311,7 @@ export function renderHistorySheet() {
   note.className = 'sheet-note';
   note.textContent = isCloudViewer()
     ? '只读权限'
-    : '取消归档不会重启任务';
+    : '取消归档后，定时任务会恢复，其他工作不会自动继续。';
   sheet.append(note);
   for (const row of view.rows) {
     if (isCloudViewer()) {

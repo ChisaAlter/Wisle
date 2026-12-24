@@ -170,7 +170,14 @@ export class WorkspaceCommands {
     try {
       await this.ctx.workspaceRegistry.archiveSession(
         request.sessionId,
-        request.stopActivity === true ? { stopActivity: true } : {},
+        request.stopActivity === true
+          ? {
+              stopActivity: true,
+              ...(request.acknowledgedActivity === undefined
+                ? {}
+                : { acknowledgedActivity: request.acknowledgedActivity }),
+            }
+          : {},
       )
     } catch (error) {
       if (error instanceof WorkspaceUnknownSessionError) {
@@ -180,7 +187,7 @@ export class WorkspaceCommands {
         throw new RemoteError(
           'workspace/session-active',
           error.message,
-          { sessionId: request.sessionId, activity: error.activity },
+          { sessionId: request.sessionId, activity: error.activity, pausesSchedules: true },
           { cause: error },
         )
       }

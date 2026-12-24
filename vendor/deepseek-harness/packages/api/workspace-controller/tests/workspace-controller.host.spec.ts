@@ -316,14 +316,28 @@ describe('WorkspaceController commands', () => {
       sessionId === session.id ? [...activity, ...(await next())] : next())
     await expect(controller.archiveSession({ sessionId: session.id })).rejects.toMatchObject({
       code: 'workspace/session-active',
-      details: { sessionId: session.id, activity },
+      details: { sessionId: session.id, activity, pausesSchedules: true },
     })
     expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
-    // Asking to stop the work archives the still-active Session and reaches
-    // the stop providers first.
+    // A stale acknowledgedActivity list refuses so newly added work is not stopped unseen.
+    await expect(controller.archiveSession({
+      sessionId: session.id,
+      stopActivity: true,
+      acknowledgedActivity: [{ kind: 'probe' as const }],
+    })).rejects.toMatchObject({
+      code: 'workspace/session-active',
+      details: { sessionId: session.id, activity, pausesSchedules: true },
+    })
+    expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
+    // Asking to stop the acknowledged work archives the still-active Session and reaches
+    // the stop providers.
     const stops: string[] = []
     const stopListening = ctx.on('workspace/session-stop', ({ sessionId }) => { stops.push(String(sessionId)) })
-    await expect(controller.archiveSession({ sessionId: session.id, stopActivity: true }))
+    await expect(controller.archiveSession({
+      sessionId: session.id,
+      stopActivity: true,
+      acknowledgedActivity: activity,
+    }))
       .resolves.toEqual({ archivedSessionIds: [session.id] })
     expect(stops).toEqual([String(session.id)])
     stopListening()

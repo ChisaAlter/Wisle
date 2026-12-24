@@ -384,7 +384,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
         <div className={css.detailActions}>
           {task !== undefined && <><Tooltip label={t(task.status === 'active' ? 'host.pause' : 'host.resume')} side="bottom" delayMs={500} portal>
             {/* Native disabling while busy would flash the not-allowed cursor and dimmed icon for the length of the request. */}
-            <span><Button size="sm" className={css.detailIconButton} disabled={dirty || executionActive || task.status === 'ended' || !props.authoritative}
+            <span><Button size="sm" className={css.detailIconButton} disabled={dirty || executionActive || task.status === 'ended' || targetArchived || !props.authoritative}
               aria-disabled={busy || undefined} aria-label={t(task.status === 'active' ? 'host.pause' : 'host.resume')}
               onClick={toggleActive}>
               {task.status === 'active' ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
@@ -419,9 +419,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
               ? <>{t('detail.nextRun')} <time dateTime={nextRunAt}>{next?.absolute}</time>{' '}
                 <span className={css.nextRunRelative}>{next?.relative}</span></>
               : t(`status.${task.status}`)}</p></div>
-            {linkedId !== undefined && linkedState !== 'available' && task.target.kind === 'session'
-              && <p className={css.detailNotice} role="status">{t(linkedState === 'archived' ? 'detail.sessionArchived'
-                : linkedState === 'loading' ? 'detail.sessionLoading' : 'detail.sessionUnavailable')}</p>}
+            {task.pausedByArchive === true
+              ? <p className={css.detailNotice} role="status">{t('detail.pausedByArchive')}</p>
+              : linkedId !== undefined && linkedState !== 'available' && task.target.kind === 'session'
+                && <p className={css.detailNotice} role="status">{t(linkedState === 'archived' ? 'detail.sessionArchived'
+                  : linkedState === 'loading' ? 'detail.sessionLoading' : 'detail.sessionUnavailable')}</p>}
             {/* A refused run states the same cause, so it alone reports a queued or running execution. */}
             {executionActive && failure !== 'host.executionPending'
               && <p className={css.detailNotice} role="status">{t('host.executionActive')}</p>}

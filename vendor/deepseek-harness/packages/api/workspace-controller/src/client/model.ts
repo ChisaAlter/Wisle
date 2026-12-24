@@ -198,12 +198,15 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   async archiveSession(
     sessionId: WorkspaceArchiveSessionRequest['sessionId'],
-    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity'> = {},
+    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity' | 'acknowledgedActivity'> = {},
   ): Promise<RemoteResult<WorkspaceArchiveValue>> {
     const requestSeq = ++this.archiveRequestSeq
     const result = await this.remote.archiveSession({
       sessionId,
       ...(options.stopActivity === true ? { stopActivity: true } : {}),
+      ...(options.acknowledgedActivity === undefined
+        ? {}
+        : { acknowledgedActivity: options.acknowledgedActivity }),
     })
     if (result.ok && requestSeq === this.archiveRequestSeq) {
       this.installArchived(result.value.archivedSessionIds)

@@ -553,7 +553,10 @@ export interface SessionArchiveConfirmInjected {
    * the archive set is durable (the stops settle in the background) and
    * raises the stopped-and-archived notice.
    */
-  stopAndArchiveSession: (sessionId: SessionId) => Promise<void>
+  stopAndArchiveSession: (
+    sessionId: SessionId,
+    acknowledgedActivity?: readonly SessionActivity[],
+  ) => Promise<boolean | void>
 }
 
 /** Fork action share. */

@@ -13,7 +13,11 @@ import kotlinx.serialization.json.JsonPrimitive
 private val EMPTY_BOTS_EVENTS_FLOW: SharedFlow<JsonObject> =
     MutableSharedFlow<JsonObject>().asSharedFlow()
 
-class MobileRpcException(val code: String, message: String) : IllegalStateException(message)
+class MobileRpcException(
+    val code: String,
+    message: String,
+    val details: JsonObject? = null,
+) : IllegalStateException(message)
 
 internal fun CompletableDeferred<JsonElement>.completeRpc(payload: JsonObject) {
     val value = payload["value"] ?: JsonNull
@@ -23,9 +27,11 @@ internal fun CompletableDeferred<JsonElement>.completeRpc(payload: JsonObject) {
         else -> { complete(value); return }
     }
     val error = failure["error"]
-    val code = error.objectValue().string("code").ifBlank { failure.string("code") }
+    val errorObj = error.objectValue()
+    val code = errorObj.string("code").ifBlank { failure.string("code") }
     val message = failure.string("message").ifBlank { errorText(error) }
-    completeExceptionally(MobileRpcException(code, message))
+    val details = (errorObj["details"] ?: failure["details"]) as? JsonObject
+    completeExceptionally(MobileRpcException(code, message, details))
 }
 
 fun Throwable.isMissingHostMethod(method: String): Boolean {
