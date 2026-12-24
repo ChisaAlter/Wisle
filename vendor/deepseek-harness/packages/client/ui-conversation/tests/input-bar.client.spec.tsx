@@ -419,6 +419,21 @@ describe('built-in next-prompt suggestions', () => {
 
   const suggestion = { turn: 1, seq: 12, text: '请补充一个具体例子' }
 
+  it.each([
+    { name: 'the bar is collapsed', text: '继续补充测试', collapsed: true, suggested: false },
+    { name: 'the bar is expanded', text: '继续补充测试', collapsed: false, suggested: true },
+    { name: 'the expanded bar got an empty suggestion', text: null, collapsed: false, suggested: false },
+  ])('keeps the ordinary placeholder unless a suggestion replaces it: $name', async ({ text, collapsed, suggested }) => {
+    const requestNextPrompt = vi.fn(() => Promise.resolve({ ...suggestion, text }))
+    const { view, props, session } = bench({ requestNextPrompt })
+    readySession(session)
+    await waitFor(() => { expect(requestNextPrompt).toHaveBeenCalledTimes(1) })
+    await act(async () => { await Promise.resolve() })
+    view.rerender(<InputBar {...props} collapsed={collapsed} />)
+    expect(view.container.querySelector('[data-next-prompt]') !== null).toBe(suggested)
+    expect(view.container.querySelector('[data-composer-placeholder]') !== null).toBe(!suggested)
+  })
+
   it('never auto-requests next-prompt when opening a historical idle session', () => {
     vi.useFakeTimers()
     try {

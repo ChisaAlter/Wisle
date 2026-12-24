@@ -779,6 +779,8 @@ export const InputBar = memo(function InputBar({
     return translated !== hintKey ? translated : rawHint
   })()
 
+  // The placeholder yields only to a suggestion that is actually drawn; the collapsed bar draws none.
+  const shownNextPrompt = !isCollapsed && canSuggest && nextPrompt?.text != null ? nextPrompt.text : null
   const placeholderText = placeholder ?? (disabled
     ? t('placeholder.unavailable')
     : managed
@@ -909,7 +911,7 @@ export const InputBar = memo(function InputBar({
             workspacePickerOpen={workspacePickerOpen}
             onWorkspaceKeyDown={onWorkspaceKeyDown}
             hint={hint}
-            showPlaceholder={draftEmpty && attachments.length === 0 && !claimActive && (!canSuggest || nextPrompt === null)}
+            showPlaceholder={draftEmpty && attachments.length === 0 && !claimActive && shownNextPrompt === null}
             inputStyle={inputStyle}
             typingFxCaret={typingFx && typingFxStyle.cursor !== 'native' ? typingFxStyle.cursor : undefined}
             layers={(
@@ -919,18 +921,18 @@ export const InputBar = memo(function InputBar({
                   enabled={typingFx}
                   style={typingFxStyle}
                 />
-                {!isCollapsed && canSuggest && nextPrompt?.text != null && (
+                {shownNextPrompt !== null && (
                   <div className={clsx(css.placeholder, css.nextPrompt)} data-next-prompt>
-                    <Tooltip label={`${nextPrompt.text} · ${t('input.nextPrompt.hint')}`} side="top" delayMs={500}>
+                    <Tooltip label={`${shownNextPrompt} · ${t('input.nextPrompt.hint')}`} side="top" delayMs={500}>
                       <button
                         type="button"
                         className={css.nextPromptAccept}
-                        aria-label={`${t('input.nextPrompt.accept')}: ${nextPrompt.text}`}
+                        aria-label={`${t('input.nextPrompt.accept')}: ${shownNextPrompt}`}
                         aria-keyshortcuts="Tab"
                         onMouseDown={keepFocus}
                         onClick={acceptNextPrompt}
                       >
-                        <span className={css.nextPromptText}>{nextPrompt.text}</span>
+                        <span className={css.nextPromptText}>{shownNextPrompt}</span>
                         <kbd className={css.nextPromptKey} aria-hidden>Tab</kbd>
                       </button>
                     </Tooltip>
