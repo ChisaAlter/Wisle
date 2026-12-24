@@ -317,7 +317,7 @@ function scrollGeometry(page: Page): Promise<ScrollGeometry> {
  * @returns the number of mounted chat flow rows.
  */
 async function loadedFlowRows(page: Page): Promise<number> {
-  return page.locator('[data-chat-flow-key]').count()
+  return page.locator('[data-chat-flow]').first().evaluate(el => Math.round(el.scrollHeight))
 }
 
 async function openSeed(page: Page, sessionId: string, tailMarker?: string): Promise<void> {
@@ -728,6 +728,8 @@ describe('web e2e: long Chat scroll contract', () => {
         }
         await wheelUntilMounted(page, page.getByText('VISIBLE_FOLD_EARLIER_ANCHOR', { exact: true }), -300)
         const promptHeight = (await page.locator('[data-chat-turn="8"][data-chat-flow-kind="user"]').boundingBox())!.height
+        // Measure the short transcript above Turn 8 too, so the fold does not mix first-time row calibration into its height delta.
+        await wheelToHistoryStart(page)
         const processBoxes = new Map<string, { height: number; margin: number; group: boolean }>()
         const measureProcess = async (): Promise<void> => {
           for (const box of await readProcessBoxes(page)) {

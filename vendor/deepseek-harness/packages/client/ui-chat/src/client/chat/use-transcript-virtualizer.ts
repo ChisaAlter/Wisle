@@ -62,6 +62,8 @@ export interface TranscriptVirtualizerHandle {
   readonly onCommit: () => boolean
   /** Commit a slice that covers the viewport before returning, when the mounted one does not. */
   readonly cover: () => void
+  /** Whether a fold batch is closing mounted rows in this commit. */
+  readonly isFolding: () => boolean
 }
 
 /** A place in the transcript: a row, and the distance scrolled past the top edge of its box. */
@@ -299,10 +301,12 @@ export function useTranscriptVirtualizer({
     if (fold === null) return window
     // Closing rows stay mounted until they come to rest, together with the rows they uncover.
     const start = heightIndex.indexOfKey(fold.startKey)
+    const nextStart = start < 0 ? window.start : Math.min(start, window.start)
+    if (nextStart < start && entryKeysRef.current[nextStart] !== undefined) {
+      foldRangeRef.current = { ...fold, startKey: entryKeysRef.current[nextStart]! }
+    }
     const end = fold.tail ? heightIndex.length : heightIndex.indexOfKey(fold.endKey) + 1
-    return heightIndex.windowOf(
-      start < 0 ? window.start : Math.min(start, window.start), Math.max(end, window.end),
-    )
+    return heightIndex.windowOf(nextStart, Math.max(end, window.end))
   }, [heightIndex, depth, overscanScreens, maxMountedBlocks, following])
 
   const [, forceRender] = useReducer((count: number) => count + 1, 0)
@@ -341,7 +345,7 @@ export function useTranscriptVirtualizer({
 
   /** Read the reading place from the mounted row at the viewport's top edge, or from the index inside a spacer. */
   const locate = useCallback((): void => {
-    if (!viewport.laidOut) return
+    if (!viewport.laidOut || viewport.awaitingFirstSize) return
     const row = viewport.topRow()
     const mounted = row === null ? undefined : flowKeyToIndexRef.current.get(row.flowKey)
     if (row !== null && mounted !== undefined) {
@@ -473,6 +477,8 @@ export function useTranscriptVirtualizer({
     return null
   }, [heightIndex])
 
+  const isFolding = useCallback((): boolean => foldRangeRef.current !== null, [])
+
   return {
     window,
     index: heightIndex,
@@ -484,5 +490,6 @@ export function useTranscriptVirtualizer({
     onLayout,
     onCommit,
     cover,
+    isFolding,
   }
 }

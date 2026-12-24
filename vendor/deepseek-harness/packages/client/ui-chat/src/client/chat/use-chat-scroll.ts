@@ -179,12 +179,12 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       },
       resize: () => {
         if (!content.current.opened) return
-        navigation.requestHistoryCheck()
         if (navigation.contentCommitted()) {
           navigation.reconcile()
           return
         }
         if (!content.current.input.deferCompletedTurns || !viewport.motion.foldActive()) reading.onResize()
+        navigation.requestHistoryCheck()
         navigation.reconcile()
       },
     })

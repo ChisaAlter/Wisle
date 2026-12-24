@@ -17,6 +17,8 @@ export interface VirtualViewportBridge {
   readonly onCommit?: () => boolean
   /** Commit rows for any part of the viewport that has none, before returning. */
   readonly cover?: () => void
+  /** Whether a fold batch is closing mounted rows in this commit, before FlowMotion's effect starts. */
+  readonly isFolding?: () => boolean
   readonly revealTurn?: (turn: number, preferAnchorKey?: string) => number | null
   readonly revealKey?: (key: string, alignTo?: 'top' | 'center') => number | null
   readonly turnAtOffset?: (offset: number) => number | null
@@ -345,6 +347,9 @@ export class ChatViewport {
     return this.turns.at(-1)?.turn ?? null
   }
 
+  /** Whether this viewport's resident slot owns the scrollport. */
+  get isActive(): boolean { return this.active }
+
   /**
    * Pause or resume a resident slot's viewport without detaching listeners or reading layout. A returning slot
    * asks for a layout delivery, from which the reading policy places it as it places any opened Session.
@@ -359,6 +364,7 @@ export class ChatViewport {
       return
     }
     this.pendingInitialLayout = false
+    this.stopPreserving()
     this.clearReaderIntent()
     this.dropClosing()
   }
@@ -459,7 +465,8 @@ export class ChatViewport {
   /** Whether visible content must not move: nothing else is positioning the scroller. */
   private get holdsContent(): boolean {
     return this.showing && this.reader?.follow.animating !== true
-      && (this.motion.foldActive() || !this.following)
+      && (this.motion.foldActive() || this.virtualizer?.isFolding?.() === true
+        || !this.following || this.reader?.pending() === true)
   }
 
   private contentOnScreen(): HeldElement[] {
@@ -508,7 +515,9 @@ export class ChatViewport {
     if (held !== null && (moved === null || Math.abs(this.displacementOf(held) ?? 0) > 0.5)) this.displaced = held
     const sliceOnly = this.virtualizer?.onCommit?.() === true
     // A new slice replaces estimated rows with real ones, which moves the floor a following reader rests on.
-    if (sliceOnly && this.following && !this.motion.foldActive() && this.reader?.follow.animating !== true) {
+    if (sliceOnly && this.following && !this.motion.foldActive()
+      && this.reader?.follow.animating !== true && this.reader?.pending() !== true
+      && this.readScroll()?.movedByReader !== true) {
       this.shiftWithLayout(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop)
     }
     this.recordOnScreen()
@@ -598,7 +607,7 @@ export class ChatViewport {
 
   /** Read the settled size of every mounted row and the margin above it. */
   measureRows(): MeasuredRow[] {
-    if (this.elements === null || !this.laidOut) return []
+    if (this.elements === null || !this.laidOut || this.motion.foldActive()) return []
     const measured: MeasuredRow[] = []
     let previousBottom: number | null = null
     let belowSpacer = false
@@ -853,11 +862,22 @@ export class ChatViewport {
           }
         }
         if (!tail) reference = this.readingReference()
-        const referenceBefore = reference === null ? 0 : screenTop(reference)
+        const snapAnchor = reference ?? this.readingReference()
+          ?? closing.find(box => box.element.getBoundingClientRect().top >= viewportTop)?.element ?? null
+        const snapBefore = snapAnchor === null ? 0 : screenTop(snapAnchor)
         elements.column.dataset.inputFold = ''
-        if (reference !== null) {
-          referenceTop = screenTop(reference)
-          above -= referenceTop - referenceBefore
+        if (snapAnchor !== null) {
+          const snap = screenTop(snapAnchor) - snapBefore
+          if (Math.abs(snap) > 0.5) {
+            if (tail) {
+              elements.scroller.scrollTop = Math.max(0, elements.scroller.scrollTop + snap)
+              start = elements.scroller.scrollTop
+              initialHeight = Math.max(elements.column.offsetHeight, elements.scroller.scrollHeight - originalRoom)
+            } else {
+              above -= snap
+            }
+          }
+          if (reference !== null) referenceTop = screenTop(reference)
         }
         base = Math.max(0, start - above)
         segmentTop = start
@@ -1572,6 +1592,7 @@ export class ChatViewport {
   confirmHistoryStart(): boolean {
     const scroller = this.elements?.scroller
     if (scroller === undefined || this.historyEdge === null || this.historyHeight <= 0) return false
+    if (!this.active || this.awaitingFirstSize) return false
     const distance = scroller.getBoundingClientRect().top - this.historyEdge.getBoundingClientRect().bottom
     return distance <= this.historyHeight * 2
   }
@@ -1634,6 +1655,9 @@ export class ChatViewport {
 
   private readonly onHistoryPointerDown = (): void => {
     if (!this.active) return
+    if (!this.awaitingFirstSize && this.elements !== null && this.elements.scroller.scrollTop !== this.top) {
+      this.onScroll({ target: this.elements.scroller } as unknown as Event)
+    }
     this.historyPointer = true
     this.events?.history?.()
   }

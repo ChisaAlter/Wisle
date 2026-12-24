@@ -298,6 +298,7 @@ export function ChatView({
       onLayout: (height, width) => { virtualizerRef.current.onLayout(height, width) },
       onCommit: () => virtualizerRef.current.onCommit(),
       cover: () => { virtualizerRef.current.cover() },
+      isFolding: () => virtualizerRef.current.isFolding(),
       revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
       revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),
       turnAtOffset: offset => virtualizerRef.current.turnAtOffset(offset),

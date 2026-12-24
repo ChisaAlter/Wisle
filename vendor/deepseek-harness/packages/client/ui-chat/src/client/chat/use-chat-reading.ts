@@ -75,7 +75,10 @@ export class ChatReading {
   /** Place the stored position from the next layout delivery on, or keep following the tail. */
   resume(): void {
     this.cancelPending()
-    if (this.store.read() === null) return
+    if (this.store.read() === null) {
+      this.publish({ ...this.state, followingTail: true, atFloor: false })
+      return
+    }
     this.restoring = true
     this.publish({ ...this.state, followingTail: false })
   }
