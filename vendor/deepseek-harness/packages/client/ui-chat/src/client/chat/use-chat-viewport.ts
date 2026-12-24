@@ -11,6 +11,9 @@ export interface VirtualViewportBridge {
   readonly onScrollTop?: (scrollTop: number, fromReader?: boolean) => void
   readonly onViewportResize?: (viewportHeight: number, columnWidth: number) => void
   readonly onBlocksResize?: (measurements: readonly { readonly flowKey: string; readonly height: number }[]) => void
+  readonly onTailLanding?: () => void
+  readonly onAnchorAligned?: () => void
+  readonly onContentCommit?: () => void
   readonly revealTurn?: (turn: number, preferAnchorKey?: string) => number | null
   readonly revealKey?: (key: string, alignTo?: 'top' | 'center') => number | null
   readonly turnAtOffset?: (offset: number) => number | null
@@ -323,9 +326,10 @@ export class ChatViewport {
   /**
    * Pause or resume a resident slot's viewport without detaching listeners or reading layout.
    * When moving to background, saves scroll state purely from memory; when returning to
-   * foreground on a shared scrollport, restores the slot's scroll position in a deferred rAF.
+   * foreground on a shared scrollport, restores the slot's scroll position in a deferred rAF
+   * unless the caller is restoring a cold semantic history position instead.
    */
-  setActive(active: boolean, followingTail: boolean): void {
+  setActive(active: boolean, followingTail: boolean, restoreParked = true): void {
     if (this.active === active) return
     if (!active) {
       this.active = false
@@ -338,6 +342,10 @@ export class ChatViewport {
     this.active = true
     const parked = this.parkedScroll
     this.parkedScroll = null
+    if (!restoreParked) {
+      this.clearDeferredLayout()
+      return
+    }
     if (this.elements === null || !this.isSharedHost || parked === null) return
     if (parked.followingTail) {
       this.deferInitialLayout()
@@ -428,6 +436,16 @@ export class ChatViewport {
   bindVirtualizer(bridge: VirtualViewportBridge): () => void {
     this.virtualizer = bridge
     return () => { if (this.virtualizer === bridge) this.virtualizer = null }
+  }
+
+  /** Read the attached scroller's actual scrollTop without forcing layout, or null when detached. */
+  currentScrollTop(): number | null {
+    return this.elements === null ? null : this.elements.scroller.scrollTop
+  }
+
+  /** Apply the virtualizer's relative prepend correction before DOM paging anchors correct absolutely. */
+  settleVirtualPrepend(): void {
+    this.virtualizer?.onContentCommit?.()
   }
 
   /**
@@ -730,6 +748,7 @@ export class ChatViewport {
         const metrics = scrollMetrics(elements.scroller)
         const landing = { metrics, position: null, turn: this.latestTurn }
         this.observation = { top: metrics.top, landing }
+        if (metrics.floor - metrics.top < 1) this.virtualizer?.onTailLanding?.()
         reader.landedAtTail(landing)
       },
     }
@@ -1265,6 +1284,7 @@ export class ChatViewport {
       turn: this.latestTurn,
     }
     this.observation = { top: landing.metrics.top, landing }
+    if (landing.metrics.floor - landing.metrics.top < 1) this.virtualizer?.onTailLanding?.()
     return landing
   }
 
@@ -1272,6 +1292,7 @@ export class ChatViewport {
     const metrics = this.metrics()
     if (metrics === null || this.elements === null) return null
     const top = row.getBoundingClientRect().top - this.elements.scroller.getBoundingClientRect().top
+    this.virtualizer?.onAnchorAligned?.()
     return this.write(metrics.top + top - offset, metrics, turn, {
       key: row.dataset.chatAnchorKey,
       top,

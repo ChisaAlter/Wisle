@@ -4,8 +4,10 @@
  * prepend anchor compensation, document-level Ctrl+F search across unmounted
  * history blocks, and document-level Ctrl+A / Ctrl+C full plain-text copy.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import type { NodeKey, RenderEntry } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -595,5 +597,456 @@ describe('Virtualized TranscriptViewport: prepend compensation, Ctrl+F across un
       host.remove()
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('scrolling away from the tail keeps the visible range mounted', () => {
+  const viewportHeight = 800
+
+  function renderScrollHook(initialFollowing: boolean) {
+    const nodes: ChatConversationViewNode[] = Array.from({ length: 120 }, (_, i) =>
+      makeNode(i + 1, i % 2 === 0 ? 'user' : 'assistant-step', `message ${i + 1}`, Math.floor(i / 2) + 1))
+    const entries: RenderEntry[] = nodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+    const nodeStore = makeFakeNodeStore(nodes)
+    const viewport = new ChatViewport()
+    const hook = renderHook(
+      ({ followingTail }: { followingTail: boolean }) => useTranscriptVirtualizer({
+        sessionId: 'sess-scroll',
+        entries,
+        nodeStore,
+        groupedView: undefined,
+        layoutMode: 'standard:all',
+        followingTail,
+        viewport,
+      }),
+      { initialProps: { followingTail: initialFollowing } },
+    )
+    return { ...hook, entries }
+  }
+
+  function expectCoversViewport(result: { current: ReturnType<typeof useTranscriptVirtualizer> }, top: number): void {
+    const { window, index } = result.current
+    expect(index.offsetOf(window.start)).toBeLessThanOrEqual(top)
+    expect(index.offsetOf(window.end)).toBeGreaterThanOrEqual(
+      Math.min(top + viewportHeight, index.totalHeight),
+    )
+  }
+
+  it('keeps covering the viewport after followingTail turns false and the reader scrolls up', () => {
+    const { result, rerender } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    rerender({ followingTail: false })
+
+    const total = result.current.index.totalHeight
+    for (const top of [Math.round(total * 0.5), Math.round(total * 0.25), 0]) {
+      act(() => { result.current.onScrollTop(top, true) })
+      expectCoversViewport(result, top)
+    }
+  })
+
+  it('covers the viewport when scrolling up while followingTail is still true', () => {
+    const { result } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+
+    const top = Math.round(result.current.index.totalHeight * 0.15)
+    act(() => { result.current.onScrollTop(top, true) })
+    expectCoversViewport(result, top)
+  })
+
+  it('resumes the tail window only after landing at the bottom', () => {
+    const { result, rerender, entries } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    rerender({ followingTail: false })
+
+    const total = result.current.index.totalHeight
+    const top = Math.round(total * 0.5)
+    act(() => { result.current.onScrollTop(top, true) })
+    expectCoversViewport(result, top)
+
+    // followingTail turns true before a smooth landing still follows the reader's real position.
+    rerender({ followingTail: true })
+    const midTop = Math.round(total * 0.6)
+    act(() => { result.current.onScrollTop(midTop, true) })
+    expectCoversViewport(result, midTop)
+
+    act(() => { result.current.onTailLanding() })
+    expect(result.current.window.end).toBe(entries.length)
+  })
+
+  it('covers the viewport after a programmatic scroll echo', () => {
+    const { result, rerender } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    rerender({ followingTail: false })
+
+    const top = Math.round(result.current.index.totalHeight * 0.5)
+    act(() => { result.current.onScrollTop(top, false) })
+    expectCoversViewport(result, top)
+  })
+
+  it('covers the real viewport when many 20px and 0px rows exceed maxMountedBlocks', () => {
+    const index = new TranscriptHeightIndex()
+    const keys = Array.from({ length: 200 }, (_, i) => `tiny-${i}`)
+    index.syncKeys(keys, (_, i) => (i % 2 === 0 ? 0 : 20))
+    const maxMountedBlocks = 16
+
+    for (const top of [0, 600, 1000]) {
+      const window = index.computeVisibleRange({
+        scrollTop: top,
+        viewportHeight,
+        overscanScreens: 0.5,
+        maxMountedBlocks,
+      })
+      expect(index.offsetOf(window.start)).toBeLessThanOrEqual(top)
+      expect(index.offsetOf(window.end)).toBeGreaterThanOrEqual(
+        Math.min(top + viewportHeight, index.totalHeight),
+      )
+      expect(window.end - window.start).toBeGreaterThan(maxMountedBlocks)
+    }
+
+    const tailTop = Math.max(0, index.totalHeight - viewportHeight)
+    const tail = index.computeVisibleRange({
+      scrollTop: 0,
+      viewportHeight,
+      followingTail: true,
+      overscanScreens: 0.5,
+      maxMountedBlocks,
+    })
+    expect(index.offsetOf(tail.start)).toBeLessThanOrEqual(tailTop)
+    expect(index.offsetOf(tail.end)).toBeGreaterThanOrEqual(
+      Math.min(tailTop + viewportHeight, index.totalHeight),
+    )
+    expect(tail.end - tail.start).toBeGreaterThan(maxMountedBlocks)
+  })
+
+  it('covers the viewport after scrolling 1.2 screens away from a revealed index', () => {
+    const { result, entries } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    act(() => {
+      result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 60 })))
+    })
+
+    let revealedTop = 0
+    act(() => { revealedTop = result.current.revealIndex(60) ?? 0 })
+    const top = revealedTop + viewportHeight * 1.2
+    act(() => { result.current.onScrollTop(top, true) })
+    expectCoversViewport(result, top)
+  })
+
+  function createAttachedViewport() {
+    const scroller = document.createElement('div')
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: viewportHeight })
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 20000 })
+    const column = document.createElement('div')
+    column.dataset.chatFlow = ''
+    scroller.appendChild(column)
+    document.body.appendChild(scroller)
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, viewportHeight))
+    const viewport = new ChatViewport()
+    viewport.attach(scroller, column)
+    return {
+      scroller,
+      column,
+      viewport,
+      dispose: () => {
+        viewport.detach()
+        scroller.remove()
+      },
+    }
+  }
+
+  function makePrependFixtures() {
+    const prependedCount = 10
+    const prependedNodes = Array.from({ length: prependedCount }, (_, i) =>
+      makeNode(i + 1, 'user', `older message ${i + 1}`, i + 1))
+    const baseNodes = Array.from({ length: 120 }, (_, i) =>
+      makeNode(1000 + i, i % 2 === 0 ? 'user' : 'assistant-step', `message ${i + 1}`, 1000 + i))
+    const allNodes = [...prependedNodes, ...baseNodes]
+    const nodeStore = makeFakeNodeStore(allNodes)
+    const entriesAfter: RenderEntry[] = allNodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+    const entriesBefore = entriesAfter.slice(prependedCount)
+    return { nodeStore, entriesBefore, entriesAfter, prependedCount }
+  }
+
+  function renderDynamicHook(
+    initialEntries: readonly RenderEntry[],
+    nodeStore: ChatNodeStore,
+    viewport: ChatViewport,
+    initialFollowing: boolean,
+  ) {
+    const renders: Array<{ count: number; window: ReturnType<typeof useTranscriptVirtualizer>['window'] }> = []
+    const hook = renderHook(
+      ({ entries, followingTail }: { entries: readonly RenderEntry[]; followingTail: boolean }) => {
+        const handle = useTranscriptVirtualizer({
+          sessionId: 'sess-prepend',
+          entries,
+          nodeStore,
+          groupedView: undefined,
+          layoutMode: 'standard:all',
+          followingTail,
+          viewport,
+        })
+        renders.push({ count: entries.length, window: handle.window })
+        return handle
+      },
+      { initialProps: { entries: initialEntries, followingTail: initialFollowing } },
+    )
+    return { ...hook, renders }
+  }
+
+  it('keeps the old visible key on the first prepend commit and settles once', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const { nodeStore, entriesBefore, entriesAfter, prependedCount } = makePrependFixtures()
+      const { result, rerender, renders } = renderDynamicHook(entriesBefore, nodeStore, fixture.viewport, true)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      rerender({ entries: entriesBefore, followingTail: false })
+
+      const scrollTop = 2000
+      fixture.scroller.scrollTop = scrollTop
+      act(() => { result.current.onScrollTop(scrollTop, true) })
+      const visibleIndex = result.current.index.findIndexAtOffset(scrollTop + 600)
+      const visibleKey = entriesBefore[visibleIndex]!.key
+
+      renders.length = 0
+      rerender({ entries: entriesAfter, followingTail: false })
+      const firstAfterPrepend = renders.find(entry => entry.count === entriesAfter.length)
+      expect(firstAfterPrepend).toBeDefined()
+      const firstWindow = firstAfterPrepend!.window
+      expect(entriesAfter.slice(firstWindow.start, firstWindow.end).map(entry => entry.key)).toContain(visibleKey)
+
+      const prependedHeight = result.current.index.offsetOf(prependedCount)
+      expect(fixture.scroller.scrollTop).toBeCloseTo(scrollTop + prependedHeight, 1)
+      act(() => { result.current.settlePrepend() })
+      act(() => { result.current.settlePrepend() })
+      expect(fixture.scroller.scrollTop).toBeCloseTo(scrollTop + prependedHeight, 1)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('keeps the native anchor position when the layout flush already compensated the prepend', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const { nodeStore, entriesBefore, entriesAfter } = makePrependFixtures()
+      const { result, rerender } = renderDynamicHook(entriesBefore, nodeStore, fixture.viewport, true)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      rerender({ entries: entriesBefore, followingTail: false })
+      act(() => { result.current.onScrollTop(300, true) })
+
+      // The render reads the clean pre-commit position. Chromium then applies scroll anchoring inside the
+      // layout forced by the first read after the rows are committed.
+      const nativeShift = 900
+      let top = 300
+      let reads = 0
+      Object.defineProperty(fixture.scroller, 'scrollTop', {
+        configurable: true,
+        get: () => {
+          reads += 1
+          if (reads === 2) top += nativeShift
+          return top
+        },
+        set: (next: number) => { top = next },
+      })
+      rerender({ entries: entriesAfter, followingTail: false })
+      expect(reads).toBeGreaterThanOrEqual(2)
+      expect(fixture.scroller.scrollTop).toBe(300 + nativeShift)
+      expectCoversViewport(result, 300 + nativeShift)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('does not stack pending prepend compensation with the DOM paging anchor', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const { nodeStore, entriesBefore, entriesAfter, prependedCount } = makePrependFixtures()
+      const anchor = document.createElement('div')
+      anchor.dataset.chatPagingAnchor = ''
+      anchor.dataset.chatAnchorKey = 'anchor-key'
+      anchor.dataset.chatFlowKey = 'anchor-key'
+      anchor.dataset.chatTurn = '1'
+      anchor.textContent = 'anchor'
+      fixture.column.appendChild(anchor)
+
+      const startScrollTop = 2000
+      let anchorDocumentTop = startScrollTop
+      vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() =>
+        new DOMRect(0, anchorDocumentTop - fixture.scroller.scrollTop, 500, 76))
+      fixture.scroller.scrollTop = startScrollTop
+      expect(fixture.viewport.beginHistoryPrepend()).toBe(true)
+
+      const { result, rerender, renders } = renderDynamicHook(entriesBefore, nodeStore, fixture.viewport, true)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      rerender({ entries: entriesBefore, followingTail: false })
+      fixture.scroller.scrollTop = startScrollTop
+      act(() => { result.current.onScrollTop(startScrollTop, true) })
+      const visibleIndex = result.current.index.findIndexAtOffset(startScrollTop + 600)
+      const visibleKey = entriesBefore[visibleIndex]!.key
+
+      renders.length = 0
+      rerender({ entries: entriesAfter, followingTail: false })
+      const prependedHeight = result.current.index.offsetOf(prependedCount)
+      const firstAfterPrepend = renders.find(entry => entry.count === entriesAfter.length)
+      const firstWindow = firstAfterPrepend!.window
+      expect(entriesAfter.slice(firstWindow.start, firstWindow.end).map(entry => entry.key)).toContain(visibleKey)
+
+      anchorDocumentTop += prependedHeight
+      expect(fixture.scroller.scrollTop).toBeCloseTo(startScrollTop + prependedHeight, 1)
+      const landing = fixture.viewport.finishHistoryPrepend()
+      expect(landing).not.toBeNull()
+      expect(fixture.scroller.scrollTop).toBeCloseTo(startScrollTop + prependedHeight, 1)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('skips onBlocksResize scroll compensation when native anchoring already moved the scroller', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const nodes = Array.from({ length: 120 }, (_, i) => makeNode(i + 1, 'user', `row ${i + 1}`, i + 1))
+      const nodeStore = makeFakeNodeStore(nodes)
+      const entries: RenderEntry[] = nodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+      const { result, rerender } = renderDynamicHook(entries, nodeStore, fixture.viewport, true)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      act(() => {
+        result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 120 })))
+      })
+      rerender({ entries, followingTail: false })
+      fixture.scroller.scrollTop = 2400
+      act(() => { result.current.onScrollTop(2400, true) })
+
+      fixture.scroller.scrollTop = 2450
+      act(() => {
+        result.current.onBlocksResize([{ flowKey: entries[5]!.key, height: 1500 }])
+      })
+      expect(fixture.scroller.scrollTop).toBeCloseTo(2450, 1)
+      expect(result.current.index.heightOf(5)).toBe(1500)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('compensates the full delta for an above-viewport row growing from 120px to 1500px', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const nodes = Array.from({ length: 120 }, (_, i) => makeNode(i + 1, 'user', `row ${i + 1}`, i + 1))
+      const nodeStore = makeFakeNodeStore(nodes)
+      const entries: RenderEntry[] = nodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+      const { result, rerender } = renderDynamicHook(entries, nodeStore, fixture.viewport, true)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      act(() => {
+        result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 120 })))
+      })
+      rerender({ entries, followingTail: false })
+      fixture.scroller.scrollTop = 1000
+      act(() => { result.current.onScrollTop(1000, true) })
+
+      act(() => {
+        result.current.onBlocksResize([{ flowKey: entries[0]!.key, height: 220 }])
+      })
+      expect(fixture.scroller.scrollTop).toBeCloseTo(1100, 1)
+      act(() => {
+        result.current.onBlocksResize([{ flowKey: entries[5]!.key, height: 1500 }])
+      })
+      expect(fixture.scroller.scrollTop).toBeCloseTo(2480, 1)
+      expect(result.current.index.heightOf(5)).toBe(1500)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('does not compensate the first measurement of rows an anchor alignment already laid out', () => {
+    const fixture = createAttachedViewport()
+    try {
+      const nodes = Array.from({ length: 120 }, (_, i) => makeNode(i + 1, 'user', `row ${i + 1}`, i + 1))
+      const nodeStore = makeFakeNodeStore(nodes)
+      const entries: RenderEntry[] = nodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+      const { result } = renderDynamicHook(entries, nodeStore, fixture.viewport, false)
+      act(() => { result.current.onViewportResize(viewportHeight, 720) })
+      const top = Math.round(result.current.index.offsetOf(60))
+      fixture.scroller.scrollTop = top
+      act(() => { result.current.onScrollTop(top, true) })
+      const above = result.current.window.start
+      expect(above).toBeLessThan(59)
+
+      // The alignment used the row's real 1500px layout while the index still held an estimate.
+      act(() => { result.current.onAnchorAligned() })
+      act(() => { result.current.onBlocksResize([{ flowKey: entries[above]!.key, height: 1500 }]) })
+      expect(fixture.scroller.scrollTop).toBe(top)
+
+      // Later growth of the same row is a real layout change.
+      act(() => { result.current.onScrollTop(top, false) })
+      const settledTop = fixture.scroller.scrollTop + 1500
+      fixture.scroller.scrollTop = settledTop
+      act(() => { result.current.onScrollTop(settledTop, false) })
+      act(() => { result.current.onBlocksResize([{ flowKey: entries[above]!.key, height: 1600 }]) })
+      expect(fixture.scroller.scrollTop).toBe(settledTop + 100)
+    } finally {
+      cleanup()
+      fixture.dispose()
+    }
+  })
+
+  it('keeps boundary rows mounted while the scroll position wobbles by a row margin', () => {
+    const { result, rerender } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    rerender({ followingTail: false })
+    const { index } = result.current
+    const middle = Math.round(index.totalHeight * 0.5)
+    act(() => { result.current.onScrollTop(middle, true) })
+    const { start, end } = result.current.window
+    // Every offset within one row margin keeps the slice, wherever the overscan boundary falls.
+    for (let delta = -40; delta <= 40; delta += 4) {
+      act(() => { result.current.onScrollTop(middle + delta, true) })
+      expect([result.current.window.start, result.current.window.end]).toEqual([start, end])
+      expectCoversViewport(result, middle + delta)
+    }
+    act(() => { result.current.onScrollTop(middle + viewportHeight, true) })
+    expect(result.current.window.start).toBeGreaterThan(start)
+    expectCoversViewport(result, middle + viewportHeight)
+  })
+
+  it('commits an uncovered scroll window synchronously before onScrollTop returns', () => {
+    const { result, rerender } = renderScrollHook(true)
+    act(() => { result.current.onViewportResize(viewportHeight, 720) })
+    rerender({ followingTail: false })
+
+    const top = Math.round(result.current.index.totalHeight * 0.5)
+    result.current.onScrollTop(top, true)
+    expectCoversViewport(result, top)
+  })
+
+  it('keeps the visible range mounted for a pinned reveal across many 20px rows', () => {
+    const index = new TranscriptHeightIndex()
+    const keys = Array.from({ length: 200 }, (_, i) => `row-${i}`)
+    index.syncKeys(keys, () => 20)
+    const top = 1600
+    const window = index.computeVisibleRange({
+      scrollTop: top,
+      viewportHeight,
+      followingTail: false,
+      overscanScreens: 0.5,
+      maxMountedBlocks: 16,
+      pinnedIndex: 95,
+    })
+    expect(index.offsetOf(window.start)).toBeLessThanOrEqual(top)
+    expect(index.offsetOf(window.end)).toBeGreaterThanOrEqual(
+      Math.min(top + viewportHeight, index.totalHeight),
+    )
+    expect(window.start).toBeLessThanOrEqual(95)
+    expect(window.end).toBeGreaterThan(95)
+  })
+
+  it('disables native scroll anchoring on virtual spacers only', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../src/client/chat/ChatView.module.css'), 'utf8')
+    const start = css.indexOf('.virtualSpacer {')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const rule = css.slice(start, css.indexOf('}', start) + 1)
+    expect(rule).toContain('overflow-anchor: none;')
   })
 })

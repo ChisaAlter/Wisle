@@ -290,6 +290,9 @@ export function ChatView({
       onScrollTop: (top, fromReader) => { virtualizerRef.current.onScrollTop(top, fromReader) },
       onViewportResize: (vh, cw) => { virtualizerRef.current.onViewportResize(vh, cw) },
       onBlocksResize: measurements => { virtualizerRef.current.onBlocksResize(measurements) },
+      onTailLanding: () => { virtualizerRef.current.onTailLanding() },
+      onAnchorAligned: () => { virtualizerRef.current.onAnchorAligned() },
+      onContentCommit: () => { virtualizerRef.current.settlePrepend() },
       revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
       revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),
       turnAtOffset: offset => virtualizerRef.current.turnAtOffset(offset),
@@ -440,10 +443,13 @@ export function ChatView({
               fileImages={fileImages}
               renderCode={renderCode}
             >
-              {flowMounted && renderSlot('conversation.chat.flow', {
-                entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
-              }, { hookContext: flowContext })}
+              {/* Tail-first hydration would leave a restored reading anchor out of the first layout. */}
+              <ChatProgressiveMountContext.Provider value={progressiveMount && scroll.followingTail}>
+                {flowMounted && renderSlot('conversation.chat.flow', {
+                  entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
+                  cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
+                }, { hookContext: flowContext })}
+              </ChatProgressiveMountContext.Provider>
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>

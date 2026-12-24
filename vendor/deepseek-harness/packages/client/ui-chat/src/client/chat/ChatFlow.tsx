@@ -15,6 +15,7 @@ import css from './ChatView.module.css'
 
 /**
  * Hydrate the tail first and defer earlier rows to subsequent animation frames.
+ * Only a view following the tail may enable it: a saved reading position needs its whole window at once.
  */
 export const ChatProgressiveMountContext = createContext(false)
 

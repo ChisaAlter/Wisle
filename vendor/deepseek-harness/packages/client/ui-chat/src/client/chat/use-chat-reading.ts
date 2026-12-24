@@ -115,6 +115,12 @@ export class ChatReading {
       this.store.save(null)
       return
     }
+    // A settled reader position is already in memory. By the time an outgoing view on a shared scrollport
+    // detaches, that scrollport can hold the incoming Session, whose geometry must not replace it.
+    if (this.viewport.isSharedHost && !this.pending && !this.viewport.hasReaderIntent && this.lastSavedPosition !== null) {
+      this.store.save(this.lastSavedPosition)
+      return
+    }
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
     const following = this.follow.nearBottom(scroll.metrics)
@@ -183,7 +189,10 @@ export class ChatReading {
     this.commit(landing, following, following ? this.viewport.latestTurn : this.state.activeTurn, following)
     if (!this.state.followingTail && landing.position === null) {
       const position = this.viewport.capturePosition()
-      if (position !== null) this.store.save(position)
+      if (position !== null) {
+        this.lastSavedPosition = position
+        this.store.save(position)
+      }
     }
     this.refreshActiveTurn()
   }

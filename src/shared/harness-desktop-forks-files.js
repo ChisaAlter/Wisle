@@ -374,6 +374,7 @@ const FORK_FILES = [
   'packages/client/ui-agent-preset/tests/apply.client.spec.ts',
   'packages/client/ui-approval/tests/ui-approval.client.spec.tsx',
   'packages/client/ui-brand-official/tests/home-whale.client.spec.tsx',
+  'packages/client/ui-chat/tests/apply-inject.client.spec.tsx',
   'packages/client/ui-chat/tests/approval-command.client.spec.tsx',
   'packages/client/ui-chat/tests/bot-quiet-and-blocked.client.spec.tsx',
   'packages/client/ui-chat/tests/chat-apply.client.spec.tsx',

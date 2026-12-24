@@ -74,6 +74,10 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }>({
     input, applied: null, opened: false, sessionId, switchedSession: false,
   })
+  // Capture the deactivated window head before inactive renders can advance firstSeq.
+  const latestFirstSeqRef = useRef(firstSeq)
+  latestFirstSeqRef.current = firstSeq
+  const parkedFirstSeqRef = useRef<{ readonly value: ChatScrollInput['firstSeq'] } | null>(null)
   // A fold batch owns layout and scrolling until it lands: at the tail for own input or a following
   // reader, otherwise with the reader's content still. Growth consumes any room the landing installed.
   const cancelPendingFollow = useCallback(() => { viewport.motion.cancelInput() }, [viewport])
@@ -144,7 +148,11 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
 
   useLayoutEffect(() => {
     const disconnectViewport = viewport.connect({
-      beforeDetach: () => { if (content.current.opened && !navigation.awaitingRestore) reading.rememberPosition() },
+      beforeDetach: () => {
+        // A deactivated slot already saved from memory; the shared scroller now belongs elsewhere.
+        if (content.current.input.active === false) return
+        if (content.current.opened && !navigation.awaitingRestore) reading.rememberPosition()
+      },
       scroll: (event) => {
         if (!content.current.opened) return
         if (!event.movedByReader && viewport.motion.foldActive()) return
@@ -189,10 +197,26 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [viewport, reading, navigation, processContent, cancelPendingFollow])
 
   useLayoutEffect(() => {
-    if (!active && content.current.opened && !navigation.awaitingRestore) {
-      reading.rememberPositionFromMemory()
+    let restoreParked = true
+    if (!active) {
+      parkedFirstSeqRef.current = { value: latestFirstSeqRef.current }
+      if (content.current.opened && !navigation.awaitingRestore) {
+        reading.rememberPositionFromMemory()
+      }
+    } else if (parkedFirstSeqRef.current !== null) {
+      const parkedFirstSeq = parkedFirstSeqRef.current.value
+      parkedFirstSeqRef.current = null
+      const saved = content.current.input.chatScroll.read()
+      if (saved !== null && content.current.opened && !reading.followingTail
+        && latestFirstSeqRef.current !== parkedFirstSeq) {
+        // History was trimmed while parked: reopen cold so the saved history/anchor restores.
+        content.current.opened = false
+        content.current.applied = null
+        content.current.switchedSession = true
+        restoreParked = false
+      }
     }
-    viewport.setActive(active, reading.followingTail)
+    viewport.setActive(active, reading.followingTail, restoreParked)
   }, [active, viewport, reading, navigation])
 
   useLayoutEffect(() => {
@@ -223,6 +247,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       reading.interruptFollow()
     }
     viewport.updateTurns(loadedTurns)
+    viewport.settleVirtualPrepend()
     const layoutChanged = sessionChanged || previous.order !== order || previous.isOpen !== isOpen
     const historyConsumed = !sessionChanged && previous.historyLoadStatus === 'pendingConsumption' && historyLoadStatus === 'idle'
     if (!isOpen || historyLoadStatus === 'error') viewport.cancelHistoryPrepend()

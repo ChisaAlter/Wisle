@@ -69,7 +69,7 @@ import { MAX_RESIDENT_SESSIONS, ResidentChatView } from '../src/client/chat/Resi
 import type { ResidentChatSessionBinding, ResidentChatViewSlotProps } from '../src/client/contract/slots.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
-import { ChatFlow } from '../src/client/chat/ChatFlow.tsx'
+import { ChatFlow, ChatProgressiveMountContext } from '../src/client/chat/ChatFlow.tsx'
 import { en, zh, pt } from '../src/client/locale.ts'
 import { AssistantNodeView } from '../src/client/chat/AssistantNodeView.tsx'
 import { CommandNodeView, ManualCompactionNodeView } from '../src/client/chat/CommandNodeView.tsx'
@@ -1733,7 +1733,7 @@ describe('ChatView', () => {
     const saved = { anchorKey: 'fixture:user:1', anchorTop: -45, scrollTop: 2400, history: { turn: 1, seq: SessionSeq(0) } }
     h.chatScroll.save(saved)
     let finish!: () => void
-    h.loadThrough.mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
+    h.loadThrough.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
     const jump = vi.spyOn(ChatViewport.prototype, 'scrollToTurn')
     const view = render(<h.ChatView {...h.props} />)
     expect(h.loadThrough).toHaveBeenCalledWith(0)
@@ -6298,6 +6298,208 @@ describe('ResidentChatView', () => {
       for (const ref of keepRefs) ref.release()
     } finally {
       await runtime.dispose()
+    }
+  })
+})
+
+describe('Chat scroll: resident session activation keeps the semantic position', () => {
+  function makeSharedHost() {
+    const layout = observeHostLayout()
+    const host = document.createElement('div')
+    host.setAttribute('data-conversation-scroll', '')
+    installScrollMetrics(host, 2_000, 500)
+    document.body.appendChild(host)
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 500))
+    return { layout, host }
+  }
+
+  function mockAnchorRow(host: HTMLElement, anchorKey: string, anchorOffset: () => number) {
+    return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === host) return new DOMRect(0, 0, 800, 500)
+      if (this.dataset.chatAnchorKey === anchorKey) {
+        const top = anchorOffset() - host.scrollTop
+        return new DOMRect(0, top, 800, 40)
+      }
+      return new DOMRect(0, 0, 800, 40)
+    })
+  }
+
+  it('keeps saved memory when an inactive slot unmounts after another session owns the scroller', () => {
+    const { layout, host } = makeSharedHost()
+    const rect = mockAnchorRow(host, 'fixture:user:1', () => 180)
+    try {
+      const h = makeHarness({ nodes: [user(1, 'session A'), assistant(2, 'reply A')] })
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      readerScroll(host, 100)
+      const saved = h.chatScroll.read()
+      expect(saved).not.toBeNull()
+
+      view.rerender(<h.ChatView {...h.props} active={false} />)
+      host.scrollTop = 1_500
+      view.unmount()
+      expect(h.chatScroll.read()).toEqual(saved)
+    } finally {
+      rect.mockRestore()
+      host.remove()
+    }
+  })
+
+  it('keeps the settled position when an active view unmounts after the shared scroller changed owner', () => {
+    const { layout, host } = makeSharedHost()
+    const rect = mockAnchorRow(host, 'fixture:user:1', () => 180)
+    try {
+      const h = makeHarness({ nodes: [user(1, 'session A'), assistant(2, 'reply A')] })
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      readerScroll(host, 100)
+      const saved = h.chatScroll.read()
+      expect(saved).not.toBeNull()
+
+      // The incoming session already replaced the content, clamping the shared scroller to its own floor.
+      host.scrollTop = 1_500
+      view.unmount()
+      expect(h.chatScroll.read()).toEqual(saved)
+    } finally {
+      rect.mockRestore()
+      host.remove()
+    }
+  })
+
+  it('mounts the whole restored window at once and hydrates tail-first only while following', () => {
+    const nodes = Array.from({ length: 6 }, (_, index) => [
+      userInTurn(index * 4 + 1, `prompt ${index + 1}`, index + 1),
+      assistant(index * 4 + 2, `reply ${index + 1}`, index + 1),
+    ]).flat()
+    const rowsAfterFirstCommit = (saved: boolean): number => {
+      const { host } = makeSharedHost()
+      const frame = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1)
+      try {
+        const h = makeHarness({ nodes })
+        if (saved) h.chatScroll.save({ anchorKey: 'fixture:user:5', anchorTop: 30, scrollTop: 300 })
+        const view = render(
+          <ChatProgressiveMountContext.Provider value><h.ChatView {...h.props} /></ChatProgressiveMountContext.Provider>,
+          { container: host },
+        )
+        const count = view.container.querySelectorAll('[data-chat-flow-key]').length
+        view.unmount()
+        return count
+      } finally {
+        frame.mockRestore()
+        host.remove()
+      }
+    }
+    expect(rowsAfterFirstCommit(false)).toBe(1)
+    expect(rowsAfterFirstCommit(true)).toBeGreaterThanOrEqual(nodes.length)
+  })
+
+  it('loads through saved history after firstSeq advanced while inactive', async () => {
+    const { layout, host } = makeSharedHost()
+    let anchorOffset = 300
+    const rect = mockAnchorRow(host, 'fixture:user:1', () => anchorOffset)
+    try {
+      const turn1 = [userInTurn(1, 'turn one prompt', 1), assistant(2, 'turn one reply', 1)]
+      const turn2 = [userInTurn(5, 'turn two prompt', 2), assistant(6, 'turn two reply', 2)]
+      const tail = [userInTurn(8, 'third prompt', 3), assistant(9, 'third response', 3)]
+      const saved = {
+        anchorKey: 'fixture:user:1', anchorTop: 20, scrollTop: 1_200, history: { turn: 1, seq: SessionSeq(0) },
+      }
+      const h = makeHarness({ nodes: [...turn1, ...turn2, ...tail] }, { hasMore: true })
+      h.chatScroll.save(saved)
+      // Mirror apply.ts enriching saved memory with the anchor turn's history boundary.
+      const saveMemory = h.chatScroll.save
+      vi.spyOn(h.chatScroll, 'save').mockImplementation((position) => {
+        if (position !== null && position.anchorKey === 'fixture:user:1' && position.history === undefined) {
+          saveMemory({ ...position, history: { turn: 1, seq: SessionSeq(0) } })
+        } else saveMemory(position)
+      })
+      const jump = vi.spyOn(ChatViewport.prototype, 'scrollToTurn')
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:1', anchorTop: 20 })
+
+      view.rerender(<h.ChatView {...h.props} active={false} />)
+      act(() => { h.setChat({ nodes: [...turn2, ...tail] }) })
+      let finish!: () => void
+      h.loadThrough.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+      act(() => { view.rerender(<h.ChatView {...h.props} active />) })
+      expect(h.loadThrough).toHaveBeenCalledWith(0)
+
+      anchorOffset = 700
+      act(() => { h.setChat({ nodes: [...turn1, ...turn2, ...tail] }) })
+      await waitFor(() => {
+        expect(view.container.querySelector('[data-chat-anchor-key="fixture:user:1"]')).not.toBeNull()
+      })
+      act(() => { finish() })
+      await waitFor(() => {
+        expect(jump).toHaveBeenCalledWith(1, expect.objectContaining({ anchorKey: 'fixture:user:1', anchorTop: 20 }))
+        expect(host.scrollTop).toBe(680)
+      })
+    } finally {
+      rect.mockRestore()
+      host.remove()
+    }
+  })
+
+  it('restores the saved anchor after firstSeq advanced while the anchor stays in the window', () => {
+    const { layout, host } = makeSharedHost()
+    let anchorOffset = 500
+    const rect = mockAnchorRow(host, 'fixture:user:5', () => anchorOffset)
+    try {
+      const turn1 = [userInTurn(1, 'turn one prompt', 1), assistant(2, 'turn one reply', 1)]
+      const turn2 = [userInTurn(5, 'turn two prompt', 2), assistant(6, 'turn two reply', 2)]
+      const tail = [userInTurn(8, 'third prompt', 3), assistant(9, 'third response', 3)]
+      const saved = {
+        anchorKey: 'fixture:user:5', anchorTop: 30, scrollTop: 1_100, history: { turn: 2, seq: SessionSeq(4) },
+      }
+      const h = makeHarness({ nodes: [...turn1, ...turn2, ...tail] }, { hasMore: true })
+      h.chatScroll.save(saved)
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      expect(host.scrollTop).toBe(470)
+
+      view.rerender(<h.ChatView {...h.props} active={false} />)
+      act(() => { h.setChat({ nodes: [...turn2, ...tail] }) })
+      anchorOffset = 120
+      act(() => { view.rerender(<h.ChatView {...h.props} active />) })
+      layout(host)
+      expect(h.loadThrough).not.toHaveBeenCalled()
+      expect(host.scrollTop).toBe(90)
+    } finally {
+      rect.mockRestore()
+      host.remove()
+    }
+  })
+
+  it('keeps the warm parked-pixel restore when firstSeq is unchanged', async () => {
+    const { layout, host } = makeSharedHost()
+    const rect = mockAnchorRow(host, 'fixture:user:5', () => 500)
+    try {
+      const nodes = [
+        userInTurn(1, 'turn one prompt', 1), assistant(2, 'turn one reply', 1),
+        userInTurn(5, 'turn two prompt', 2), assistant(6, 'turn two reply', 2),
+        userInTurn(8, 'third prompt', 3), assistant(9, 'third response', 3),
+      ]
+      const saved = {
+        anchorKey: 'fixture:user:5', anchorTop: 30, scrollTop: 1_100, history: { turn: 2, seq: SessionSeq(4) },
+      }
+      const h = makeHarness({ nodes }, { hasMore: true })
+      h.chatScroll.save(saved)
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      expect(host.scrollTop).toBe(470)
+
+      view.rerender(<h.ChatView {...h.props} active={false} />)
+      host.scrollTop = 0
+      act(() => { view.rerender(<h.ChatView {...h.props} active />) })
+      await act(async () => {
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+      })
+      expect(h.loadThrough).not.toHaveBeenCalled()
+      expect(host.scrollTop).toBe(470)
+    } finally {
+      rect.mockRestore()
+      host.remove()
     }
   })
 })

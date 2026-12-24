@@ -1,12 +1,13 @@
 /**
  * Fenwick-tree backed TranscriptViewport virtualizer hook.
  *
- * Computes bounded visible slices (<= 64 blocks, +/- 0.75 screen overscan),
- * calibrates actual block heights via a single shared ResizeObserver (zero
- * getComputedStyle / zero mount-time synchronous clientHeight reads), and
- * compensates anchor drift on prepend or above-viewport expansion (<= 2px).
+ * Computes bounded visible slices with screen overscan (visible rows are never
+ * trimmed by the mount budget), calibrates actual block heights via a single
+ * shared ResizeObserver (zero getComputedStyle / zero mount-time synchronous
+ * clientHeight reads), and compensates anchor drift on prepend or above-viewport
+ * expansion (<= 2px).
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import type {
   ConversationGroupData, ConversationGroupedView, RenderEntry,
@@ -57,7 +58,16 @@ export interface TranscriptVirtualizerHandle {
   readonly onBlocksResize: (measurements: readonly { readonly flowKey: string; readonly height: number }[]) => void
   /** Clear any temporary pinned target index (e.g. after reader scrolls away). */
   readonly clearPin: () => void
+  /** Resume following the tail after a landing at the real floor. */
+  readonly onTailLanding: () => void
+  /** An absolute alignment just used the mounted rows' real layout, including rows not measured yet. */
+  readonly onAnchorAligned: () => void
+  /** Apply any pending relative prepend scroll compensation once. */
+  readonly settlePrepend: () => void
 }
+
+/** Scroll distance absorbed without remounting boundary rows; well above one flow gap and below any overscan. */
+const WINDOW_SETTLE_PX = 48
 
 function sameWindow(a: VisibleWindow, b: VisibleWindow): boolean {
   return a.start === b.start
@@ -104,8 +114,16 @@ export function useTranscriptVirtualizer({
   const pinnedIndexRef = useRef<number | null>(null)
   /** Tight initial window on open/switch (<= 14 blocks, 0.2 screen overscan) until the reader scrolls. */
   const scrollExpandedRef = useRef<boolean>(false)
+  /** Once the reader scrolls manually, followingTail must not override the real scrollTop. */
+  const readerPositionedRef = useRef<boolean>(false)
+  const pendingPrependRef = useRef(0)
+  /** Rows measured from the DOM by this view; heights cached from an earlier view do not count. */
+  const observedRowsRef = useRef<Set<string>>(new Set())
+  /** Unobserved rows whose real layout an anchor alignment already used; their first measurement moves nothing. */
+  const alignedRowsRef = useRef<Set<string>>(new Set())
   const followingTailRef = useRef<boolean>(followingTail)
   followingTailRef.current = followingTail
+  const following = useCallback((): boolean => followingTailRef.current && !readerPositionedRef.current, [])
 
   const entriesRef = useRef(entries)
   entriesRef.current = entries
@@ -130,6 +148,10 @@ export function useTranscriptVirtualizer({
     pinnedIndexRef.current = null
     scrollTopRef.current = 0
     scrollExpandedRef.current = false
+    readerPositionedRef.current = false
+    pendingPrependRef.current = 0
+    observedRowsRef.current = new Set()
+    alignedRowsRef.current = new Set()
   }
   const heightIndex = heightIndexRef.current
 
@@ -171,24 +193,39 @@ export function useTranscriptVirtualizer({
     }
   }
 
-  // Synchronize height index with entries synchronously during render (pure math, 0 DOM reads).
-  // Increment syncVersion only when the entry key sequence actually changed, so callers that
-  // allocate fresh wrapper arrays with identical keys never trigger redundant window resets.
-  const syncVersionRef = useRef(0)
+  // Synchronize height index with entries synchronously during render (pure math; only a prepend reads scrollTop).
+  // Callers that allocate fresh wrapper arrays with identical keys keep the existing index entries.
   const syncResult = useMemo(() => {
     const res = heightIndex.syncKeys(entryKeys, (_key, idx) => {
       const entry = entries[idx]
       if (entry === undefined) return DEFAULT_ESTIMATED_BLOCK_HEIGHT
       return estimateEntryHeight(entry, nodeStore, groupedView)
     })
-    if (res.changed) {
-      syncVersionRef.current += 1
-      if (res.kind === 'prepend' && res.prependedCount > 0 && pinnedIndexRef.current !== null) {
-        pinnedIndexRef.current += res.prependedCount
-      }
+    if (res.changed && res.kind === 'prepend' && res.prependedCount > 0 && pinnedIndexRef.current !== null) {
+      pinnedIndexRef.current += res.prependedCount
     }
-    return { ...res, version: syncVersionRef.current }
-  }, [heightIndex, entryKeys, entries, nodeStore, groupedView])
+    if (res.changed && res.kind === 'prepend' && res.prependedHeight > 0 && !following()) {
+      // The last scroll event may still be undelivered. Rows are not committed yet, so this read is the true base.
+      const base = pendingPrependRef.current === 0 ? viewport.currentScrollTop() : null
+      scrollTopRef.current = (base ?? scrollTopRef.current) + res.prependedHeight
+      pendingPrependRef.current += res.prependedHeight
+    }
+    return res
+  }, [heightIndex, entryKeys, entries, nodeStore, groupedView, following, viewport])
+
+  const entryKeysRef = useRef(entryKeys)
+  entryKeysRef.current = entryKeys
+  /** Last chosen slice and the scrollTop it was chosen for. */
+  const settledWindowRef = useRef<{
+    readonly keys: readonly string[]
+    readonly scrollTop: number
+    readonly window: VisibleWindow
+  } | null>(null)
+  const coversViewport = useCallback((candidate: VisibleWindow): boolean => {
+    const top = scrollTopRef.current
+    const bottom = Math.min(top + viewportHeightRef.current, heightIndex.totalHeight)
+    return heightIndex.offsetOf(candidate.start) <= top && heightIndex.offsetOf(candidate.end) >= bottom
+  }, [heightIndex])
 
   const computeWindow = useCallback((): VisibleWindow => {
     const pinned = pinnedIndexRef.current
@@ -197,77 +234,71 @@ export function useTranscriptVirtualizer({
       ?? (expanded ? STEADY_MAX_MOUNTED_BLOCKS : INITIAL_SWITCH_MAX_MOUNTED_BLOCKS)
     const effectiveOverscan = overscanScreens
       ?? (expanded ? DEFAULT_OVERSCAN_SCREENS : INITIAL_SWITCH_OVERSCAN_SCREENS)
+    // Row margins are outside measured heights, so mounting a boundary row can shift native anchoring by a few
+    // pixels and ask for the opposite window. Keep a slice that still covers the viewport within that range.
+    const settled = settledWindowRef.current
+    if (settled !== null && settled.keys === entryKeysRef.current && !following()
+      && Math.abs(scrollTopRef.current - settled.scrollTop) <= WINDOW_SETTLE_PX
+      && settled.window.virtualized && (pinned === null || (pinned >= settled.window.start && pinned < settled.window.end))
+      && settled.window.end <= heightIndex.length && coversViewport(settled.window)) {
+      return heightIndex.windowOf(settled.window.start, settled.window.end)
+    }
     return heightIndex.computeVisibleRange({
       scrollTop: scrollTopRef.current,
       viewportHeight: viewportHeightRef.current,
-      followingTail: pinned !== null ? false : followingTailRef.current,
+      followingTail: pinned === null && following(),
       overscanScreens: effectiveOverscan,
       maxMountedBlocks: effectiveMaxBlocks,
       pinnedIndex: pinned,
     })
-  }, [heightIndex, overscanScreens, maxMountedBlocks])
+  }, [heightIndex, overscanScreens, maxMountedBlocks, following, coversViewport])
 
-  const [windowState, setWindowState] = useState<{ readonly version: number; readonly window: VisibleWindow }>(
-    () => ({ version: syncResult.version, window: computeWindow() }),
-  )
-  const syncVersionCurrentRef = useRef(syncResult.version)
-  syncVersionCurrentRef.current = syncResult.version
-  const visibleWindowRef = useRef(windowState.window)
-
-  // Recompute synchronously when entries/followingTail change so the returned window never lags entries.length.
-  const derivedWindow = useMemo(
-    () => computeWindow(),
-    [computeWindow, syncResult.version, followingTail, entries.length],
-  )
-  const effectiveWindow = useMemo(() => {
-    if (!derivedWindow.virtualized) return derivedWindow
-    if (windowState.version !== syncResult.version) return derivedWindow
-    const current = windowState.window
-    if (pinnedIndexRef.current !== null) {
-      if (current.end <= entries.length && current.start <= current.end) {
-        return current
-      }
-    }
-    if (current.end > entries.length || current.start > entries.length) return derivedWindow
-    if (followingTail && current.end !== entries.length) return derivedWindow
-    return current
-  }, [windowState, syncResult.version, derivedWindow, entries.length, followingTail])
-  visibleWindowRef.current = effectiveWindow
+  const [, forceRender] = useReducer((count: number) => count + 1, 0)
+  const visibleWindowRef = useRef<VisibleWindow | null>(null)
+  const computedWindow = computeWindow()
+  const window = visibleWindowRef.current !== null && sameWindow(visibleWindowRef.current, computedWindow)
+    ? visibleWindowRef.current
+    : computedWindow
+  visibleWindowRef.current = window
+  const settledWindow = settledWindowRef.current
+  if (settledWindow === null || settledWindow.keys !== entryKeys
+    || settledWindow.window.start !== window.start || settledWindow.window.end !== window.end) {
+    settledWindowRef.current = { keys: entryKeys, scrollTop: scrollTopRef.current, window }
+  }
 
   const commitWindow = useCallback((sync = false) => {
     const next = computeWindow()
-    const currentVersion = syncVersionCurrentRef.current
-    if (sameWindow(visibleWindowRef.current, next)) return
-    visibleWindowRef.current = next
+    if (visibleWindowRef.current !== null && sameWindow(visibleWindowRef.current, next)) return
     if (sync) {
-      flushSync(() => { setWindowState({ version: currentVersion, window: next }) })
+      flushSync(() => { forceRender() })
     } else {
-      setWindowState({ version: currentVersion, window: next })
+      forceRender()
     }
   }, [computeWindow])
 
-  // Keep state synchronized with derived changes when entries changed or no explicit pin is active.
-  useLayoutEffect(() => {
-    if (windowState.version !== syncResult.version) {
-      setWindowState({ version: syncResult.version, window: derivedWindow })
-      return
+  const settlePrepend = useCallback(() => {
+    const pending = pendingPrependRef.current
+    if (pending === 0) return
+    pendingPrependRef.current = 0
+    const base = scrollTopRef.current - pending
+    const actual = viewport.currentScrollTop()
+    // Reading scrollTop flushes layout, and native anchoring has already moved the scroller by then when
+    // the old rows stayed mounted above a nonzero offset. Adding the estimate again would shift it twice.
+    const anchored = actual !== null && actual - base > pending / 2
+    if (visibleWindowRef.current?.virtualized === true && !anchored) {
+      viewport.compensateVirtualOffset(pending)
+      scrollTopRef.current = viewport.currentScrollTop() ?? scrollTopRef.current
+    } else {
+      scrollTopRef.current = actual ?? Math.max(0, base)
     }
-    if (pinnedIndexRef.current !== null) return
-    if (!sameWindow(windowState.window, derivedWindow)) {
-      setWindowState({ version: syncResult.version, window: derivedWindow })
-    }
-  }, [derivedWindow, windowState, syncResult.version])
+  }, [viewport])
 
-  // Compensate scrollTop when prepending older history in virtualized mode while reader is not pinned to tail.
+  // Fallback relative compensation when no content-commit bridge settled the prepend first.
   useLayoutEffect(() => {
-    if (syncResult.kind === 'prepend' && syncResult.prependedHeight > 0 && !followingTailRef.current) {
-      if (visibleWindowRef.current.virtualized) {
-        viewport.compensateVirtualOffset(syncResult.prependedHeight)
-        scrollTopRef.current = Math.max(0, scrollTopRef.current + syncResult.prependedHeight)
-        commitWindow(false)
-      }
+    if (syncResult.kind === 'prepend' && syncResult.prependedHeight > 0 && !following()) {
+      settlePrepend()
     }
-  }, [syncResult, viewport, commitWindow])
+  }, [syncResult, following, settlePrepend])
 
   // Invalidate measured heights when presentation layoutMode changes.
   useLayoutEffect(() => {
@@ -297,46 +328,76 @@ export function useTranscriptVirtualizer({
     let deltaAbove = 0
     let changedAny = false
     const anchorOffset = scrollTopRef.current
+    const actual = viewport.currentScrollTop()
+    const externallyMoved = actual !== null && Math.abs(actual - anchorOffset) >= 0.5
+    if (externallyMoved) scrollTopRef.current = actual
     for (const { flowKey, height: measured } of measurements) {
       const idx = flowKeyToIndexRef.current.get(flowKey)
       if (idx === undefined) continue
+      const aligned = alignedRowsRef.current.has(flowKey)
+      observedRowsRef.current.add(flowKey)
       const blockTop = heightIndex.offsetOf(idx)
+      const oldHeight = heightIndex.heightOf(idx)
       const delta = heightIndex.updateHeight(idx, measured)
       if (delta !== 0) {
         changedAny = true
-        // Compensate blocks strictly above the viewport top to keep anchor drift <= 2px.
-        if (!followingTailRef.current && blockTop + heightIndex.heightOf(idx) <= anchorOffset + 2) {
+        // Compensate blocks that were above the viewport before this batch's growth.
+        if (!following() && !aligned && blockTop + oldHeight <= anchorOffset + deltaAbove + 2) {
           deltaAbove += delta
         }
       }
     }
-    if (Math.abs(deltaAbove) >= 0.5 && !followingTailRef.current && visibleWindowRef.current.virtualized) {
+    alignedRowsRef.current = new Set()
+    if (!externallyMoved && Math.abs(deltaAbove) >= 0.5 && !following() && visibleWindowRef.current?.virtualized === true) {
       viewport.compensateVirtualOffset(deltaAbove)
       scrollTopRef.current = Math.max(0, scrollTopRef.current + deltaAbove)
     }
-    if (changedAny && visibleWindowRef.current.virtualized) {
+    if (changedAny && visibleWindowRef.current?.virtualized === true) {
       commitWindow(false)
     }
-  }, [heightIndex, viewport, commitWindow])
+  }, [heightIndex, viewport, commitWindow, following])
 
   // Register currently mounted blocks on the viewport's single ResizeObserver only while virtualized (O(V), V <= 64).
   useLayoutEffect(() => {
-    viewport.syncVirtualBlockObservation(effectiveWindow.virtualized)
-  }, [viewport, effectiveWindow.virtualized, effectiveWindow.start, effectiveWindow.end, entries])
+    viewport.syncVirtualBlockObservation(window.virtualized)
+  }, [viewport, window.virtualized, window.start, window.end, entries])
 
   const onScrollTop = useCallback((nextScrollTop: number, fromReader = true) => {
     scrollTopRef.current = Math.max(0, nextScrollTop)
-    if (!fromReader) return
-    scrollExpandedRef.current = true
-    // Once the reader scrolls manually, release any stale jump pin if far away.
-    if (pinnedIndexRef.current !== null && viewportHeightRef.current > 0) {
-      const pinnedOffset = heightIndex.offsetOf(pinnedIndexRef.current)
-      if (Math.abs(pinnedOffset - nextScrollTop) > viewportHeightRef.current * 2.5) {
-        pinnedIndexRef.current = null
+    if (fromReader) {
+      scrollExpandedRef.current = true
+      readerPositionedRef.current = true
+      // Release a jump pin once its block leaves the reader's surrounding viewport band.
+      if (pinnedIndexRef.current !== null && viewportHeightRef.current > 0) {
+        const vh = viewportHeightRef.current
+        const pinnedTop = heightIndex.offsetOf(pinnedIndexRef.current)
+        const pinnedBottom = pinnedTop + heightIndex.heightOf(pinnedIndexRef.current)
+        if (pinnedBottom < scrollTopRef.current - vh * 0.5 || pinnedTop > scrollTopRef.current + vh * 1.5) {
+          pinnedIndexRef.current = null
+        }
       }
     }
+    const currentWindow = visibleWindowRef.current
+    commitWindow(currentWindow !== null && currentWindow.virtualized && !coversViewport(currentWindow))
+  }, [heightIndex, commitWindow, coversViewport])
+
+  const onAnchorAligned = useCallback(() => {
+    const mounted = visibleWindowRef.current
+    const aligned = new Set<string>()
+    if (mounted !== null) {
+      for (const entry of entriesRef.current.slice(mounted.start, mounted.end)) {
+        const flowKey = entryFlowKey(entry)
+        if (!observedRowsRef.current.has(flowKey)) aligned.add(flowKey)
+      }
+    }
+    alignedRowsRef.current = aligned
+  }, [])
+
+  const onTailLanding = useCallback(() => {
+    readerPositionedRef.current = false
+    pinnedIndexRef.current = null
     commitWindow(false)
-  }, [heightIndex, commitWindow])
+  }, [commitWindow])
 
   const onViewportResize = useCallback((nextViewportHeight: number, nextColumnWidth: number) => {
     let shouldRecompute = false
@@ -415,7 +476,7 @@ export function useTranscriptVirtualizer({
   }, [])
 
   return {
-    window: effectiveWindow,
+    window,
     index: heightIndex,
     revealIndex,
     revealKey,
@@ -425,5 +486,8 @@ export function useTranscriptVirtualizer({
     onViewportResize,
     onBlocksResize,
     clearPin,
+    onTailLanding,
+    onAnchorAligned,
+    settlePrepend,
   }
 }

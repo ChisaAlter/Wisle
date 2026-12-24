@@ -3,13 +3,14 @@
  *
  * Provides O(log M) offset lookup, O(log M) binary-lifting scrollTop->index search,
  * O(log M) measured-height updates, O(M) linear rebuild on prepend/reorder, and
- * bounded visible-window calculation (<= 64 blocks, +/- 0.75 screen overscan).
+ * bounded visible-window calculation with +/- screen overscan. The mount budget
+ * only trims overscan; rows needed to cover the real viewport are never dropped.
  * Pure data: holds zero DOM, Observer, or React references.
  */
 
-/** Hard upper bound on simultaneously mounted top-level transcript blocks. */
+/** Overscan mount budget; visible rows are always included even when they exceed it. */
 export const DEFAULT_MAX_MOUNTED_BLOCKS = 64
-/** Strict initial switch/open mount budget: covers 1 visible screen to keep RecalcStyle <= 8ms. */
+/** Initial switch/open overscan budget; visible rows are always included. */
 export const INITIAL_SWITCH_MAX_MOUNTED_BLOCKS = 8
 /** Tight initial overscan margin (0.1 screen) to avoid mounting offscreen DOM on warm switch. */
 export const INITIAL_SWITCH_OVERSCAN_SCREENS = 0.1
@@ -313,8 +314,26 @@ export class TranscriptHeightIndex {
   }
 
   /**
+   * Describe an already chosen slice with current heights.
+   * @param start - first mounted index.
+   * @param end - index after the last mounted row.
+   * @returns the same slice with refreshed spacers.
+   */
+  windowOf(start: number, end: number): VisibleWindow {
+    return {
+      start,
+      end,
+      topSpacer: start === 0 ? 0 : this.offsetOf(start),
+      bottomSpacer: end >= this.count ? 0 : Math.max(0, this.sum - this.offsetOf(end)),
+      totalHeight: this.sum,
+      virtualized: start > 0 || end < this.count,
+    }
+  }
+
+  /**
    * Compute the bounded visible slice `[start, end)` and top/bottom spacers in O(log M).
-   * Never mounts more than `maxMountedBlocks` (default 64) blocks in virtualized mode.
+   * `maxMountedBlocks` (default 64) trims overscan around the visible rows; when the real
+   * viewport itself spans more rows than the budget, those visible rows are all included.
    */
   computeVisibleRange(query: VisibleRangeQuery): VisibleWindow {
     const n = this.count
@@ -354,31 +373,87 @@ export class TranscriptHeightIndex {
       ? maxScrollTop
       : Math.max(0, Math.min(maxScrollTop, Number.isFinite(query.scrollTop) ? query.scrollTop : 0))
 
+    const trimToBudget = (
+      rangeStart: number,
+      rangeEnd: number,
+      mandatoryStart: number,
+      mandatoryEnd: number,
+    ): readonly [number, number] => {
+      if (rangeEnd - rangeStart <= maxBlocks) return [rangeStart, rangeEnd]
+      const mandatoryCount = mandatoryEnd - mandatoryStart
+      if (mandatoryCount >= maxBlocks) return [mandatoryStart, mandatoryEnd]
+      const spare = maxBlocks - mandatoryCount
+      const above = Math.min(mandatoryStart - rangeStart, Math.floor(spare / 2))
+      const below = Math.min(rangeEnd - mandatoryEnd, spare - above)
+      let nextStart = mandatoryStart - above
+      let nextEnd = mandatoryEnd + below
+      const remaining = spare - above - below
+      if (remaining > 0) {
+        const extraAbove = Math.min(remaining, nextStart)
+        nextStart -= extraAbove
+        nextEnd += Math.min(remaining - extraAbove, n - nextEnd)
+      }
+      return [nextStart, nextEnd]
+    }
+
     let start: number
     let end: number
     const pinned = query.pinnedIndex
 
     if (pinned !== undefined && pinned !== null && pinned >= 0 && pinned < n) {
       const pinnedOffset = this.offsetOf(pinned)
+      const pinnedHeight = this.heightOf(pinned)
       const topBound = Math.max(0, Math.min(effectiveScrollTop, pinnedOffset) - overscanPx)
-      const bottomBound = Math.max(effectiveScrollTop + viewportHeight, pinnedOffset + this.heightOf(pinned)) + overscanPx
+      const bottomBound = Math.max(effectiveScrollTop + viewportHeight, pinnedOffset + pinnedHeight) + overscanPx
       start = this.findIndexAtOffset(topBound)
       end = Math.min(n, this.findIndexAtOffset(bottomBound) + 1)
-      // If pinned is far from current scrollTop, center the bounded window around pinned.
-      if (end - start > maxBlocks) {
-        const half = Math.floor(maxBlocks / 2)
-        start = Math.max(0, Math.min(n - maxBlocks, pinned - half))
-        end = Math.min(n, start + maxBlocks)
+      const pinNearViewport = hasRealViewport
+        && pinnedOffset + pinnedHeight >= effectiveScrollTop - viewportHeight
+        && pinnedOffset <= effectiveScrollTop + viewportHeight * 2
+      if (pinNearViewport) {
+        const visibleStart = this.findIndexAtOffset(effectiveScrollTop)
+        const visibleEnd = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight) + 1)
+        const mandatoryStart = Math.min(visibleStart, pinned)
+        const mandatoryEnd = Math.max(visibleEnd, pinned + 1)
+        start = Math.min(start, mandatoryStart)
+        end = Math.max(end, mandatoryEnd)
+        const trimmed = trimToBudget(start, end, mandatoryStart, mandatoryEnd)
+        start = trimmed[0]
+        end = trimmed[1]
+      } else {
+        // Keep the pin centered while scrollTop has not caught up with a fresh jump.
+        if (end - start > maxBlocks) {
+          const half = Math.floor(maxBlocks / 2)
+          start = Math.max(0, Math.min(n - maxBlocks, pinned - half))
+          end = Math.min(n, start + maxBlocks)
+        }
+        if (pinned < start) {
+          start = pinned
+          end = Math.min(n, start + maxBlocks)
+        } else if (pinned >= end) {
+          end = pinned + 1
+          start = Math.max(0, end - maxBlocks)
+        }
       }
-      if (pinned < start) {
-        start = pinned
-        end = Math.min(n, start + maxBlocks)
-      } else if (pinned >= end) {
-        end = pinned + 1
-        start = Math.max(0, end - maxBlocks)
+    } else if (hasRealViewport) {
+      // Compute the true visible range first, then let maxBlocks trim only overscan.
+      const visibleStart = this.findIndexAtOffset(effectiveScrollTop)
+      const visibleEnd = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight) + 1)
+      const topBound = Math.max(0, effectiveScrollTop - overscanPx)
+      const bottomBound = effectiveScrollTop + viewportHeight + overscanPx
+      start = this.findIndexAtOffset(topBound)
+      end = Math.min(n, this.findIndexAtOffset(bottomBound) + 1)
+      start = Math.min(start, visibleStart)
+      end = Math.max(end, visibleEnd)
+      const trimmed = trimToBudget(start, end, visibleStart, visibleEnd)
+      start = trimmed[0]
+      end = trimmed[1]
+      if (query.followingTail === true) {
+        const tailPin = Math.min(n, Math.min(maxBlocks, Math.max(0, query.tailPinnedCount ?? 4)))
+        if (n - start < tailPin) start = Math.max(0, n - tailPin)
       }
     } else if (query.followingTail === true) {
-      // Tail mode only needs the visible bottom screen plus top overscan (never exceeds maxBlocks).
+      // Headless tail mode keeps the legacy bounded tail slice before a viewport is measured.
       const topBound = Math.max(0, this.sum - viewportHeight - overscanPx)
       start = this.findIndexAtOffset(topBound)
       end = n
