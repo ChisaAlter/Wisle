@@ -125,6 +125,69 @@ function turnTailKey(turn: number): string {
   return conversationContextKey('turn-tail', String(turn))
 }
 
+/** Oldest Turn present in the loaded window, read from the virtualized rail's loaded/unloaded marks. */
+async function oldestLoadedTurn(page: Page): Promise<number> {
+  const rail = page.getByRole('navigation', { name: 'Turn navigation' })
+  const scroller = rail.locator('[class*="scroller"]')
+  const metrics = await scroller.evaluate(element => ({
+    height: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+  }))
+  const maxTop = Math.max(0, metrics.scrollHeight - metrics.height)
+  const step = Math.max(10, metrics.height - 20)
+  const tops: number[] = []
+  for (let top = 0; top < maxTop; top += step) tops.push(top)
+  tops.push(maxTop)
+  const loaded = new Set<number>()
+  for (const top of tops) {
+    await scroller.evaluate((element, value) => {
+      element.scrollTop = value
+      element.dispatchEvent(new Event('scroll'))
+    }, top)
+    await nextPaint(page)
+    const labels = await rail.getByRole('button').evaluateAll(buttons => (
+      buttons.map(button => button.getAttribute('aria-label') ?? '')
+    ))
+    for (const label of labels) {
+      const match = /^Jump to turn (\d+)$/.exec(label)
+      if (match !== null) loaded.add(Number(match[1]))
+    }
+  }
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0
+    element.dispatchEvent(new Event('scroll'))
+  })
+  await nextPaint(page)
+  if (loaded.size === 0) throw new Error('turn rail exposed no loaded turns')
+  return Math.min(...loaded)
+}
+
+/** Visible settled row key and its top offset inside the transcript scrollport. */
+async function visibleAnchor(page: Page): Promise<{ key: string; top: number }> {
+  return page.locator('[data-conversation-scroll]').evaluate((host) => {
+    const rows = [...host.querySelectorAll<HTMLElement>('[data-chat-anchor-key]:not([hidden])')]
+    const viewport = host.getBoundingClientRect()
+    const composer = host.querySelector<HTMLElement>('[data-composer-seat]') ?? host.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+    const visibleBottom = composer?.getBoundingClientRect().top ?? viewport.bottom
+    const row = rows.find((candidate) => {
+      const rect = candidate.getBoundingClientRect()
+      return rect.bottom > viewport.top && rect.top < visibleBottom
+    })
+    const key = row?.dataset.chatAnchorKey
+    if (row === undefined || key === undefined) throw new Error('no visible settled Chat row')
+    return { key, top: row.getBoundingClientRect().top - viewport.top }
+  })
+}
+
+function anchorTop(page: Page, key: string): Promise<number> {
+  return page.locator('[data-conversation-scroll]').evaluate((host, anchorKey) => {
+    const row = [...host.querySelectorAll<HTMLElement>('[data-chat-anchor-key]')]
+      .find(candidate => candidate.dataset.chatAnchorKey === anchorKey)
+    if (row === undefined) throw new Error(`stable Chat anchor ${anchorKey} is not mounted`)
+    return row.getBoundingClientRect().top - host.getBoundingClientRect().top
+  }, key)
+}
+
 describe('web e2e: long Chat interaction contract', () => {
   let browser: Browser
   let page: Page
@@ -218,11 +281,14 @@ describe('web e2e: long Chat interaction contract', () => {
     expect(await markPitch()).toBe(10)
 
     // Paging extends the loaded window even when old pages release their DOM.
-    const oldestLoaded = () => page.locator('[data-chat-page], [data-chat-flow-kind="user"]').first()
-      .evaluate(row => Number(row.getAttribute('data-chat-page') ?? row.getAttribute('data-chat-turn')))
-    const loadedBefore = await oldestLoaded()
+    const loadedBefore = await oldestLoadedTurn(page)
+    const readerAnchor = await visibleAnchor(page)
     await loadEarlierChatPage(page)
-    await expect.poll(oldestLoaded, { timeout: 15_000 }).toBeLessThan(loadedBefore)
+    await expect.poll(() => oldestLoadedTurn(page), { timeout: 15_000 }).toBeLessThan(loadedBefore)
+    await expect.poll(async () => Math.abs((await anchorTop(page, readerAnchor.key)) - readerAnchor.top), {
+      timeout: 10_000,
+      message: `flow row ${readerAnchor.key} moved relative to the transcript viewport while older history loaded`,
+    }).toBeLessThanOrEqual(2)
     await railScroller.hover()
     await page.mouse.wheel(0, -FIXTURE_TURNS * 10)
     await expect.poll(() => railScroller.evaluate(element => element.scrollTop)).toBe(0)
@@ -246,7 +312,7 @@ describe('web e2e: long Chat interaction contract', () => {
     await page.setViewportSize({ width: 1_680, height: 900 })
     await turnNavigation.waitFor({ state: 'visible', timeout: 5_000 })
 
-    await wheelUntilMounted(page, `[data-chat-call-id="${TARGET_CALL_2}"]`, -1_100)
+    await wheelUntilMounted(page, `[data-chat-call-id="${TARGET_CALL_2}"]`, 4_000)
     const toolUserKey = messageKey(toolUserEvent)
     const toolAssistantKey = assistantKey(toolAssistantEvent)
     const toolUserRow = page.locator(`[data-chat-anchor-key="${toolUserKey}"]`)
@@ -308,7 +374,7 @@ describe('web e2e: long Chat interaction contract', () => {
 
     const existing = new Set(scaffold.ctx.agents.list().map(agent => agent.id))
     await turnTailRow.hover()
-    await turnTailRow.getByRole('button', { name: 'Branch into a new conversation', exact: true }).click()
+    await turnTailRow.getByRole('button', { name: 'Branch here', exact: true }).click()
     await expect.poll(
       () => scaffold.ctx.agents.list().find(agent => !existing.has(agent.id)),
       { timeout: 15_000 },
