@@ -464,7 +464,7 @@ open class RelayClient(
                 }
                 runCatching { drained?.close(code, reason) }
             },
-            onDecryptedPlaintext = { plaintext -> handleDecryptedPlaintext(plaintext) },
+            onDecryptedBytes = ::handleDecryptedBytes,
             onModeChanged = { mode -> _transportMode.value = mode },
             onFatalError = { error -> fail(error) },
         )
@@ -472,16 +472,18 @@ open class RelayClient(
         controller.startUpgrade()
     }
 
-    private fun send(frame: JsonObject) {
+    private fun sendRaw(payload: ByteArray) {
         val controller = upgradeController
         if (controller != null) {
-            controller.sendAppFrame(frame)
+            controller.sendRawFrame(payload)
         } else {
             synchronized(sendLock) {
-                check(socket?.send(crypto.encrypt(frame.toString())) == true) { "连接已断开" }
+                check(socket?.send(crypto.encryptBytes(payload)) == true) { "连接已断开" }
             }
         }
     }
+
+    private fun send(frame: JsonObject) = sendRaw(frame.toString().toByteArray(Charsets.UTF_8))
     private fun sendSession(frame: JsonObject) = send(obj("type" to "session", "message" to frame))
     private suspend fun rpc(type: String, fields: JsonObject, timeout: Long): JsonElement {
         check(connected) { "连接已断开，草稿已保留" }
@@ -506,9 +508,7 @@ open class RelayClient(
     }
     override fun sendBinaryFrame(frame: ByteArray) {
         check(connected) { "连接已断开，草稿已保留" }
-        synchronized(sendLock) {
-            check(socket?.send(crypto.encryptBytes(frame)) == true) { "连接已断开" }
-        }
+        sendRaw(frame)
     }
     override fun addTerminalFrameListener(listener: (TerminalStreamFrame) -> Unit): () -> Unit {
         terminalFrameListeners.add(listener)
