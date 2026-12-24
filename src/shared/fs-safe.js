@@ -289,12 +289,12 @@ function atomicWriteFileIfChangedSync(file, data, options = {}) {
  * paths where a removal failure must not overwrite an otherwise good result
  * or corrupt long-lived service state.
  * @param {import('node:fs').PathLike} target
- * @param {{ log?: (target: import('node:fs').PathLike, error: unknown) => void }} [options]
+ * @param {{ log?: (target: import('node:fs').PathLike, error: unknown) => void, rmOptions?: import('node:fs').RmOptions }} [options]
  * @returns {Promise<{ ok: boolean, error: unknown }>}
  */
 async function safeRemove(target, options = {}) {
   try {
-    await fs.promises.rm(target, { recursive: true, force: true });
+    await fs.promises.rm(target, { ...options.rmOptions, recursive: true, force: true });
     return { ok: true, error: null };
   } catch (error) {
     if (typeof options.log === 'function') options.log(target, error);

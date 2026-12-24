@@ -238,6 +238,28 @@ test('safeRemove does not throw and reports failure', async (t) => {
   assert.equal(fs.existsSync(target), true);
 });
 
+test('safeRemove forwards rmOptions without allowing recursive or force overrides', async (t) => {
+  const dir = workspace(t);
+  const target = path.join(dir, 'opt-target');
+  fs.writeFileSync(target, 'x');
+  let capturedOptions;
+  const realRm = fs.promises.rm.bind(fs.promises);
+  const mocked = t.mock.method(fs.promises, 'rm', (p, opts) => {
+    capturedOptions = opts;
+    return realRm(p, opts);
+  });
+  const result = await safeRemove(target, {
+    rmOptions: { maxRetries: 4, retryDelay: 15, recursive: false, force: false },
+  });
+  mocked.mock.restore();
+  assert.equal(result.ok, true);
+  assert.equal(capturedOptions.maxRetries, 4);
+  assert.equal(capturedOptions.retryDelay, 15);
+  assert.equal(capturedOptions.recursive, true);
+  assert.equal(capturedOptions.force, true);
+  assert.equal(fs.existsSync(target), false);
+});
+
 test('safeRemoveSync does not throw and reports failure', (t) => {
   const dir = workspace(t);
   const target = path.join(dir, 'busy');
