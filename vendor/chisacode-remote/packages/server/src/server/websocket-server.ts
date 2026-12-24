@@ -689,12 +689,19 @@ export class VoiceAssistantWebSocketServer {
     request: IncomingMessage,
     password: string | undefined,
   ): Promise<void> {
+    const requestMetadata = extractSocketRequestMetadata(request);
+    const handlePreAuthError = (error: unknown) => {
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.logger.warn({ ...requestMetadata, err }, "ws_pre_auth_error");
+    };
+    ws.on("error", handlePreAuthError);
+
     if (!password) {
       await this.attachSocket(ws, request);
+      ws.off("error", handlePreAuthError);
       return;
     }
 
-    const requestMetadata = extractSocketRequestMetadata(request);
     const earlyMessages: Array<Buffer | ArrayBuffer | Buffer[] | string> = [];
     let earlyMessageBytes = 0;
     const queueEarlyMessage = (data: Buffer | ArrayBuffer | Buffer[] | string) => {
@@ -735,6 +742,7 @@ export class VoiceAssistantWebSocketServer {
       return;
     }
     await this.attachSocket(ws, request);
+    ws.off("error", handlePreAuthError);
     for (const data of earlyMessages) {
       await this.handleRawMessage(ws, data);
     }
@@ -743,11 +751,7 @@ export class VoiceAssistantWebSocketServer {
   public broadcast(message: WSOutboundMessage): void {
     const payload = JSON.stringify(message);
     for (const ws of this.sessions.keys()) {
-      // WebSocket.OPEN = 1
-      if (ws.readyState === 1) {
-        ws.send(payload);
-        this.runtimeMetrics.recordOutboundMessage(message, ws.bufferedAmount);
-      }
+      this.sendSerializedToClient(ws, payload, message);
     }
   }
 
@@ -854,7 +858,11 @@ export class VoiceAssistantWebSocketServer {
     this.wss.close();
   }
 
-  private sendToClient(ws: WebSocketLike, message: WSOutboundMessage): void {
+  private sendSerializedToClient(
+    ws: WebSocketLike,
+    payload: string,
+    message: WSOutboundMessage,
+  ): void {
     // WebSocket.OPEN = 1. The check is a fast path; the socket can still
     // transition to closed between here and ws.send(), so guard the send too —
     // a synchronous throw here would propagate as an uncaughtException.
@@ -862,11 +870,18 @@ export class VoiceAssistantWebSocketServer {
       return;
     }
     try {
-      ws.send(JSON.stringify(message));
+      ws.send(payload);
       this.runtimeMetrics.recordOutboundMessage(message, ws.bufferedAmount);
     } catch (err) {
       this.logger.warn({ err }, "ws_send_failed");
     }
+  }
+
+  private sendToClient(ws: WebSocketLike, message: WSOutboundMessage): void {
+    if (ws.readyState !== 1) {
+      return;
+    }
+    this.sendSerializedToClient(ws, JSON.stringify(message), message);
   }
 
   private sendBinaryToClient(ws: WebSocketLike, frame: Uint8Array): void {

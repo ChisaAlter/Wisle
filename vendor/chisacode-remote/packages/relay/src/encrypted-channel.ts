@@ -405,33 +405,40 @@ export class EncryptedChannel {
     }
   }
 
-  private failChannelFatally(err: Error): void {
-    const closeCode = err.message.includes("replay") ? REPLAY_PROTECTION_CLOSE_CODE : 1011;
-    const closeReason = err.message.includes("replay")
-      ? REPLAY_PROTECTION_CLOSE_REASON
-      : err.message;
+  private closeAndNotify(code: number, reason: string): void {
     this.clearDrainTimer();
     this.reorderBuffer?.dispose();
     this.reorderBuffer = null;
     this.rtcReassembler?.clear();
     if (this.dcTransport) {
       try {
-        this.dcTransport.close(closeCode, closeReason);
+        this.dcTransport.close(code, reason);
       } catch {
         // ignore
       }
     }
     if (!this.primaryLegDrained) {
       try {
-        this.transport.close(closeCode, closeReason);
+        this.transport.close(code, reason);
       } catch {
         // ignore
       }
     }
-    this.emitChannelClosed(closeCode, closeReason);
+    this.emitChannelClosed(code, reason);
+  }
+
+  private failChannelFatally(err: Error): void {
+    const closeCode = err.message.includes("replay") ? REPLAY_PROTECTION_CLOSE_CODE : 1011;
+    const closeReason = err.message.includes("replay")
+      ? REPLAY_PROTECTION_CLOSE_REASON
+      : err.message;
+    this.closeAndNotify(closeCode, closeReason);
   }
 
   setState(state: ChannelState): void {
+    if (this.state === "closed" || this.state === state) {
+      return;
+    }
     this.state = state;
     if (state === "open") {
       // Initialise the send direction when entering open. The receive
@@ -857,10 +864,9 @@ export class EncryptedChannel {
     }
 
     // A different key on an already-open encrypted channel is not an
-    // authenticated reconnect. Close and require a fresh transport instead of
-    // allowing the relay to switch this channel to an attacker-chosen key.
-    this.state = "closed";
-    this.transport.close(
+    // authenticated reconnect. Close and notify upper layers instead of
+    // leaving the channel closed silently without cleanup.
+    this.closeAndNotify(
       REHANDSHAKE_KEY_MISMATCH_CLOSE_CODE,
       REHANDSHAKE_KEY_MISMATCH_CLOSE_REASON,
     );

@@ -321,4 +321,97 @@ describe("EncryptedChannel", () => {
     expect(daemonMessages).toEqual(["first message"]);
     void daemonChannel;
   });
+
+  it("keeps a closed channel closed when setState('open') is called", async () => {
+    const [daemonTransport, clientTransport] = createMockTransportPair();
+
+    const daemonKeyPair = generateKeyPair();
+    const daemonPubKeyB64 = exportPublicKey(daemonKeyPair.publicKey);
+
+    let clientOpenedResolve: (() => void) | null = null;
+    const clientOpened = new Promise<void>((resolve) => {
+      clientOpenedResolve = resolve;
+    });
+
+    const daemonChannelPromise = createDaemonChannel(daemonTransport, daemonKeyPair);
+    await createClientChannel(clientTransport, daemonPubKeyB64, {
+      onopen: () => clientOpenedResolve?.(),
+    });
+    const daemonChannel = await daemonChannelPromise;
+    await clientOpened;
+
+    daemonChannel.close(1000, "done");
+    expect(daemonChannel.isOpen()).toBe(false);
+
+    daemonChannel.setState("open");
+    expect(daemonChannel.isOpen()).toBe(false);
+  });
+
+  it("preserves send sequence and salt when setState('open') is called on an open channel", async () => {
+    const [daemonTransport, clientTransport] = createMockTransportPair();
+
+    const daemonKeyPair = generateKeyPair();
+    const daemonPubKeyB64 = exportPublicKey(daemonKeyPair.publicKey);
+    const clientMessages: (string | ArrayBuffer)[] = [];
+
+    let clientOpenedResolve: (() => void) | null = null;
+    const clientOpened = new Promise<void>((resolve) => {
+      clientOpenedResolve = resolve;
+    });
+
+    const daemonChannelPromise = createDaemonChannel(daemonTransport, daemonKeyPair);
+    await createClientChannel(clientTransport, daemonPubKeyB64, {
+      onmessage: (data) => clientMessages.push(data),
+      onopen: () => clientOpenedResolve?.(),
+    });
+    const daemonChannel = await daemonChannelPromise;
+    await clientOpened;
+
+    await daemonChannel.send("message-0");
+    await waitForAsyncDelivery();
+    expect(daemonChannel.peekNextSendSeq()).toBe(1n);
+
+    daemonChannel.setState("open");
+    expect(daemonChannel.peekNextSendSeq()).toBe(1n);
+
+    await daemonChannel.send("message-1");
+    await waitForAsyncDelivery();
+    expect(clientMessages).toEqual(["message-0", "message-1"]);
+  });
+
+  it("notifies onclose once with 1008 when a different client key sends hello on an open channel", async () => {
+    const [daemonTransport, clientTransport] = createMockTransportPair();
+
+    const daemonKeyPair = generateKeyPair();
+    const daemonPubKeyB64 = exportPublicKey(daemonKeyPair.publicKey);
+    const onclose = vi.fn();
+
+    let clientOpenedResolve: (() => void) | null = null;
+    const clientOpened = new Promise<void>((resolve) => {
+      clientOpenedResolve = resolve;
+    });
+
+    const daemonChannelPromise = createDaemonChannel(daemonTransport, daemonKeyPair, {
+      onclose,
+    });
+    await createClientChannel(clientTransport, daemonPubKeyB64, {
+      onopen: () => clientOpenedResolve?.(),
+    });
+    const daemonChannel = await daemonChannelPromise;
+    await clientOpened;
+
+    const otherKeyPair = generateKeyPair();
+    const otherHello = JSON.stringify({
+      type: "e2ee_hello",
+      key: exportPublicKey(otherKeyPair.publicKey),
+    });
+
+    daemonTransport.onmessage?.(otherHello);
+    await waitForAsyncDelivery();
+
+    expect(daemonChannel.isOpen()).toBe(false);
+    expect(daemonTransport.close).toHaveBeenCalledWith(1008, "E2EE re-handshake key mismatch");
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(onclose).toHaveBeenCalledWith(1008, "E2EE re-handshake key mismatch");
+  });
 });
