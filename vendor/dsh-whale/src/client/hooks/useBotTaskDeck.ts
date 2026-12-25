@@ -28,7 +28,9 @@ export type TaskCardStatus =
   | 'running'
   | 'completed'
   | 'failed'
-  | 'stopped';
+  | 'stopped'
+  | 'needs_you'
+  | 'interrupted';
 
 export type StandingCardKind = 'schedule' | 'look-around' | 'webhook' | 'folder-watch';
 export type StandingCardStatus = 'active' | 'paused' | 'ended' | 'tripped' | 'unarmed';
@@ -828,8 +830,9 @@ function normalizeTaskStatusFromWorker(state: BotWorkerRow['state'] | string | u
     case 'working':
       return 'running';
     case 'failed':
-    case 'unreachable':
       return 'failed';
+    case 'unreachable':
+      return 'interrupted';
     case 'parked':
     case 'sleeping':
       return 'stopped';

@@ -132,15 +132,40 @@ export function persistSubagentWake(runtime, row, result) {
  * Called from runtime resume/startup and unpause paths.
  * @param {any} runtime @param {{ botId?: string }} [opts]
  */
+/** Rows stuck in `delivering` longer than this are re-deliverable: the process
+ * either died mid-delivery or the delivery attempt hung. */
+const STALE_DELIVERING_MS = 120_000;
+
+/**
+ * Return rows stuck in `delivering` to `pending`. Delivery completion is not
+ * atomic with the channel ack, so a row re-delivered this way can duplicate a
+ * notice that actually landed before the crash — an acceptable cost next to
+ * losing the completion notice entirely.
+ * @param {any} db @param {{ staleBeforeMs?: number, resetAll?: boolean }} [opts]
+ */
+function recoverStaleDeliveringWakes(db, { staleBeforeMs = Date.now() - STALE_DELIVERING_MS, resetAll = false } = {}) {
+  try {
+    if (resetAll) {
+      return db.prepare("UPDATE bot_subagent_wakes SET status = 'pending', updated_at = ? WHERE status = 'delivering'").run(Date.now()).changes ?? 0;
+    }
+    return db.prepare("UPDATE bot_subagent_wakes SET status = 'pending', updated_at = ? WHERE status = 'delivering' AND updated_at < ?").run(Date.now(), staleBeforeMs).changes ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** @param {any} runtime @param {any} [opts] */
 export async function drainSubagentWakes(runtime, opts = {}) {
   const db = runtime?.db;
   if (!db || runtime.isClosed?.()) return { delivered: 0, failed: 0 };
   const counts = { delivered: 0, failed: 0 };
+  recoverStaleDeliveringWakes(db);
   const rows = db.prepare(
     "SELECT * FROM bot_subagent_wakes WHERE status = 'pending' ORDER BY created_at LIMIT 50",
   ).all();
   for (const entry of rows) {
-    if (opts.botId && entry.bot_id !== opts.botId) continue;
+    const wake = /** @type {any} */ (entry);
+    if (opts.botId && wake.bot_id !== opts.botId) continue;
     const outcome = await drainOneWake(runtime, db, entry);
     if (outcome === 'delivered') counts.delivered++;
     if (outcome === 'failed') counts.failed++;
@@ -190,19 +215,62 @@ async function drainOneWake(runtime, db, entry) {
   }
 }
 
+/** Mirror of cordis FiberState.ACTIVE (numeric enum; vendor/cordis/src/fiber.ts). */
+const FIBER_STATE_ACTIVE = 2;
+
+/**
+ * Mirror of the Harness `isSessionParked` scan (manager.js): latest
+ * `subagent/parked` event wins unless a later `turn/start` cleared it.
+ * @param {any[]} events
+ */
+function sessionEventsParked(events) {
+  if (!Array.isArray(events)) return false;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i];
+    if (event?.type === 'turn/start') return false;
+    if (event?.type === 'subagent/parked') return event?.data?.parked === true;
+  }
+  return false;
+}
+
+/**
+ * Look up a live agent WITHOUT loading it. `resolveLiveAgent` goes through
+ * `controller.resolveAgent`, which materializes an offline session as a side
+ * effect — after which the Harness settlement notice would be delivered to a
+ * freshly-loaded parent, except the Harness already dropped it, so neither
+ * path would fire. The Harness `notifySettlement` itself only consults the
+ * live registry (`ctx.agents.get`), so the online check must do the same.
+ * @param {any} ctx @param {string} sessionId
+ */
+function liveAgentFromRegistry(ctx, sessionId) {
+  try {
+    const agents = typeof ctx?.get === 'function' ? ctx.get('agents') : null;
+    const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : null;
+    return agent ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * True when the parent agent can receive the Harness-native settlement notice
- * right now. The Harness drops its notice silently when the parent is offline,
- * parked, or inactive (see manager.ts notifySettlement); in those cases Wisle's
- * persisted wake is the only delivery path.
+ * right now, replicating manager.js notifySettlement exactly: the parent must
+ * be live in the agents registry (never load it), its fiber must be ACTIVE
+ * (numeric enum value 2), and the session must not be parked. In every other
+ * case the Harness drops its notice silently and Wisle's persisted wake is the
+ * only delivery path.
  * @param {any} runtime @param {string} sessionId
  */
 async function parentAgentOnline(runtime, sessionId) {
   try {
-    const controller = controllerFrom(runtime.ctx);
-    const agent = await resolveLiveAgent(runtime.ctx, controller, sessionId).catch(() => null);
+    const agent = liveAgentFromRegistry(runtime.ctx, sessionId);
     if (!agent) return false;
-    if (agent.ctx?.fiber?.state != null && String(agent.ctx.fiber.state) !== 'active') return false;
+    const fiberState = agent.ctx?.fiber?.state;
+    if (fiberState !== FIBER_STATE_ACTIVE) return false;
+    const events = typeof agent.session?.snapshotEvents === 'function'
+      ? agent.session.snapshotEvents()
+      : [];
+    if (sessionEventsParked(events)) return false;
     return true;
   } catch {
     return false;
@@ -287,6 +355,10 @@ const counts0 = { delivered: 0, failed: 0 };
 export async function recoverSubagentsOnStartup(runtime) {
   const store = runtime?.subagentStore;
   if (!store) return { interrupted: 0 };
+  // A process restart means no delivery can still be in flight: every row
+  // stuck in `delivering` is a crash leftover and goes back to pending so the
+  // drain below (and every future drain) can complete it.
+  if (runtime?.db) recoverStaleDeliveringWakes(runtime.db, { resetAll: true });
   const rows = store.markOpenSubagentsInterrupted();
   for (const row of rows) {
     try {

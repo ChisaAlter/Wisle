@@ -8,6 +8,7 @@
  *   return contract.
  */
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   NON_OWNER_IM_REFUSAL_TEXT,
@@ -400,9 +401,46 @@ function duplicateDelegationResult(runtime, caller, existing, parsed) {
 }
 
 /**
+ * Resolve the git working-tree identity for one directory: the top-level of the
+ * worktree containing it, or the directory itself when it is not inside a git
+ * worktree. Synchronous because the delegation conflict check must not yield
+ * between inspection and registration.
+ * @param {string} dir
+ */
+function resolveGitWorktreeRootSync(dir) {
+  try {
+    const res = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
+      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const top = typeof res.stdout === 'string' ? res.stdout.trim() : '';
+    if (res.status === 0 && top) return normalizeComparePath(top);
+  } catch {
+    /* Fall through to the directory itself. */
+  }
+  return normalizeComparePath(dir);
+}
+
+/**
+ * Two write delegations conflict when they share one git working tree — not
+ * only when their cwds are byte-identical. A subagent delegated at a repo root
+ * conflicts with a new write delegation anywhere inside that same worktree
+ * (and vice versa); a subagent already isolated into its own managed worktree
+ * never conflicts with the shared tree it forked from.
+ * @param {any} row @param {string} targetTreeRoot
+ */
+function rowSharesWorktree(row, targetTreeRoot) {
+  if (row.mode === 'read-only' || row.sandboxMode === 'read-only') return false;
+  // A row already isolated into a managed worktree owns that tree alone.
+  if (row.worktreePath) return false;
+  const rowCwd = row.effectiveCwd ?? row.cwd ?? '';
+  if (!rowCwd) return false;
+  return resolveGitWorktreeRootSync(rowCwd) === targetTreeRoot;
+}
+
+/**
  * Concurrent write tasks in the same repository must not share one working
- * tree: when an open write-capable subagent already works this cwd, the new
- * write delegation automatically isolates into its own Git worktree.
+ * tree: when an open write-capable subagent already works this git worktree,
+ * the new write delegation automatically isolates into its own Git worktree.
  * @param {any} runtime @param {any} caller @param {string} targetPath
  */
 function hasOpenWriteConflict(runtime, caller, targetPath) {
@@ -410,12 +448,8 @@ function hasOpenWriteConflict(runtime, caller, targetPath) {
     const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { limit: 200 });
     const open = [...(grouped?.values() ?? [])].flat().filter((/** @type {any} */ row) =>
       row.state === 'running' || row.state === 'needs_you');
-    const normTarget = normalizeComparePath(targetPath);
-    return open.some((/** @type {any} */ row) => {
-      if (row.mode === 'read-only' || row.sandboxMode === 'read-only') return false;
-      const rowCwd = row.effectiveCwd ?? row.cwd ?? '';
-      return rowCwd && normalizeComparePath(rowCwd) === normTarget;
-    });
+    const targetTreeRoot = resolveGitWorktreeRootSync(targetPath);
+    return open.some((/** @type {any} */ row) => rowSharesWorktree(row, targetTreeRoot));
   } catch {
     /* Auto-isolation is best-effort; explicit isolation still applies. */
     return false;
@@ -438,12 +472,19 @@ async function provisionDelegationWorktree(runtime, caller, parsed, workspaceRes
     });
     return { ok: true, worktreeSpec };
   } catch (err) {
-    if (!autoWorktree) {
-      const e = /** @type {any} */ (err);
-      return { ok: false, error: `worktree_create_failed: ${(e && e.message) || String(err)}` };
-    }
-    // Auto-isolation falls back to the shared tree rather than failing the delegation.
-    return { ok: true, worktreeSpec: null };
+    // Explicit or automatic: when isolation is required and cannot be provided,
+    // the delegation must not proceed into the shared tree. Failing closed is
+    // what keeps two write-capable subagents out of one working directory; the
+    // error is returned to the bot so it can report or retry instead of
+    // silently corrupting the checkout.
+    const e = /** @type {any} */ (err);
+    const reason = (e && e.message) || String(err);
+    return {
+      ok: false,
+      error: autoWorktree
+        ? `worktree_create_failed: 检测到同仓库已有写入子代理在跑，需要隔离到新 worktree，但创建失败（${reason}）。任务未派出，请稍候重试或先处理在跑的子代理。`
+        : `worktree_create_failed: ${reason}`,
+    };
   }
 }
 
@@ -468,10 +509,44 @@ function buildSubagentRegistrationRow(linkage, started, worktreeSpec, built, par
   };
 }
 
+
+/**
+ * Per-bot promise chains serializing local write delegations. The conflict
+ * check reads durable rows, but registration happens only after the activation
+ * start resolves — without serialization two delegations issued in the same
+ * turn (the common "连发三句" case) can both pass the check before either
+ * registers and both land in one working tree.
+ * @type {Map<string, Promise<any>>}
+ */
+const delegationChains = new Map();
+
+/**
+ * Run `fn` after every prior delegation for this bot settled, regardless of
+ * their outcomes.
+ * @param {string} botId @param {() => Promise<any>} fn
+ */
+function serializeDelegation(botId, fn) {
+  const key = String(botId ?? '');
+  const prior = delegationChains.get(key) ?? Promise.resolve();
+  const run = prior.catch(() => {
+    /* A failed earlier delegation must not block later ones in the chain. */
+  }).then(fn);
+  // The chain stores a never-releasing tail so one failure cannot reject every
+  // later delegation; the entry is dropped once this run is the chain's end.
+  const tail = run.catch(() => {
+    /* The tail exists only to keep the chain unrolled; errors surface to callers. */
+  });
+  delegationChains.set(key, tail);
+  void tail.then(() => {
+    if (delegationChains.get(key) === tail) delegationChains.delete(key);
+  });
+  return run;
+}
+
 /**
  * @param {any} runtime @param {any} caller @param {any} parsed @param {any} state @param {any} deps
  */
-async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
+async function executeLocalDelegationSerialized(runtime, caller, parsed, state, deps) {
   const { exec, options, reportToolAsyncError } = deps;
   const workspaceRes = resolveLocalWorkspace(runtime, caller, parsed.workspace);
   if (!workspaceRes.ok) return errOut(workspaceRes.error);
@@ -525,6 +600,22 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
     sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval, worktree,
     notice: '\u4efb\u52a1\u5df2\u6d3e\u51fa\u3002\u7528\u4e00\u53e5\u8bdd\u544a\u8bc9\u7528\u6237\u4ea4\u7ed9\u4e86\u8c01\uff0c\u7136\u540e\u6b63\u5e38\u7ed3\u675f\u672c\u8f6e\uff0c\u4e0d\u8981\u7b49\u5f85\u3001\u4e0d\u8981\u8f6e\u8be2\u3001\u4e0d\u8981\u81ea\u5df1\u91cd\u505a\uff1b\u5b8c\u6210\u540e\u7cfb\u7edf\u4f1a\u81ea\u52a8\u53eb\u9192\u4f60\u6838\u5bf9\u7ed3\u679c\u3002',
   }));
+}
+
+
+/**
+ * Local write delegations for one bot run one at a time so the same-worktree
+ * conflict check stays accurate against rows registered by earlier parallel
+ * delegations (see serializeDelegation).
+ * @param {any} runtime @param {any} caller @param {any} parsed @param {any} state @param {any} deps
+ */
+function executeLocalDelegation(runtime, caller, parsed, state, deps) {
+  if (parsed.mode === 'read-only') {
+    // Read-only workers never write, so they neither need isolation nor contend
+    // for the shared tree — no need to queue them behind write delegations.
+    return executeLocalDelegationSerialized(runtime, caller, parsed, state, deps);
+  }
+  return serializeDelegation(caller?.bot?.id, () => executeLocalDelegationSerialized(runtime, caller, parsed, state, deps));
 }
 
 /** @param {string} raw */

@@ -526,3 +526,253 @@ function ownerDesktopEvents() {
     { seq: 2, type: 'user/message', data: { source: { kind: 'user' } } },
   ];
 }
+test('worktree isolation: auto-worktree failure refuses instead of falling back to the shared tree', async () => {
+  const { executeBotDelegate } = await importBots('bot-tools-delegate.js');
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createSubagentStore } = await importBots('subagent-store.js');
+  await withTempDir('iso-refuse', async ({ root }) => {
+    // Real git repo so the worktree-root resolution sees a genuine worktree.
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    require('node:child_process').execFileSync('git', ['add', '-A'], { cwd: repo });
+    require('node:child_process').execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: repo });
+
+    const handle = openBotsDatabase({ dshHome: path.join(root, 'dsh') });
+    try {
+      const store = createSubagentStore(handle.db);
+      // Existing write subagent already running at the repo root.
+      store.registerSubagent({
+        botId: 'b1', parentSessionId: 'home-1', childSessionId: 'child-running',
+        title: 'first write task', cwd: repo, effectiveCwd: repo, mode: 'workspace-write', sandboxMode: 'workspace-write',
+      });
+      const runtime = {
+        db: handle.db, subagentStore: store, eventBus: { emit() {} }, isClosed: () => false,
+        ctx: null, botsStore: { listBots: () => [], getBot: () => null },
+      };
+      const caller = { bot: { id: 'b1', permissionMode: 'workspace-write' }, sessionId: 'home-1' };
+      const subagents = {
+        startActivation: async () => { throw new Error('must never start when isolation fails'); },
+      };
+      const deps = {
+        exec: { agent: { ctx: null } },
+        options: {
+          subagents,
+          // Force the worktree provision to fail.
+          createSubagentWorktree: async () => { throw new Error('disk full'); },
+        },
+        reportToolAsyncError() {},
+      };
+      const out = await executeBotDelegate(runtime, caller, {
+        target: 'local', workspace: repo, description: 'second write task', prompt: 'change things',
+      }, deps);
+      assert.equal(out.ok, false, `delegation must fail closed, got: ${out.detail}`);
+      const failureText = String(out.detail ?? '') + String(out.error ?? '');
+      assert.match(failureText, /worktree_create_failed/);
+      assert.match(failureText, /未派出/);
+    } finally {
+      handle.close?.();
+    }
+  });
+});
+
+test('worktree isolation: parallel delegations in one git worktree serialize and isolate the second', async () => {
+  const { executeBotDelegate } = await importBots('bot-tools-delegate.js');
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createSubagentStore } = await importBots('subagent-store.js');
+  await withTempDir('iso-race', async ({ root }) => {
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    require('node:child_process').execFileSync('git', ['add', '-A'], { cwd: repo });
+    require('node:child_process').execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: repo });
+
+    const handle = openBotsDatabase({ dshHome: path.join(root, 'dsh') });
+    try {
+      const store = createSubagentStore(handle.db);
+      const runtime = {
+        db: handle.db, subagentStore: store, eventBus: { emit() {} }, isClosed: () => false,
+        ctx: null, botsStore: { listBots: () => [], getBot: () => null },
+      };
+      const caller = { bot: { id: 'b1', permissionMode: 'workspace-write' }, sessionId: 'home-1' };
+      let activationCount = 0;
+      const worktreeRequests = [];
+      const subagents = {
+        startActivation: async (spec) => {
+          activationCount += 1;
+          const childId = `child-${activationCount}`;
+          // Slow start: without serialization the second delegation's conflict
+          // check runs before this activation's row is registered.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return { childId, name: childId, result: new Promise(() => {}) };
+        },
+      };
+      const deps = {
+        exec: { agent: { ctx: null } },
+        options: {
+          subagents,
+          createSubagentWorktree: async (cwd, opts) => {
+            worktreeRequests.push(cwd);
+            const wt = path.join(root, `wt-${worktreeRequests.length}`);
+            fs.mkdirSync(wt, { recursive: true });
+            return { path: wt, childCwd: wt, repoRoot: repo, branch: `wt-${worktreeRequests.length}`, baseCommit: 'abc' };
+          },
+        },
+        reportToolAsyncError() {},
+      };
+      // Fire two write delegations into the SAME repo concurrently — no awaiting between them.
+      const [out1, out2] = await Promise.all([
+        executeBotDelegate(runtime, caller, { target: 'local', workspace: repo, description: 'write task one', prompt: 'p1' }, deps),
+        executeBotDelegate(runtime, caller, { target: 'local', workspace: repo, description: 'write task two', prompt: 'p2' }, deps),
+      ]);
+      const d1 = JSON.parse(out1.detail ?? '{}');
+      const d2 = JSON.parse(out2.detail ?? '{}');
+      assert.equal(out1.ok, true, `first delegation failed: ${out1.detail} ${out1.error ?? ''}`);
+      assert.equal(out2.ok, true, `second delegation failed: ${out2.detail} ${out2.error ?? ''}`);
+      // Exactly one of the two may use the shared tree; the other must be isolated.
+      const cwds = [d1.effectiveCwd, d2.effectiveCwd].sort();
+      const sharedCount = cwds.filter((c) => c === repo).length;
+      assert.ok(sharedCount <= 1, `both delegations landed in the shared tree: ${JSON.stringify(cwds)}`);
+      assert.equal(worktreeRequests.length >= 1, true, 'the conflicting delegation must provision a worktree');
+      // Both rows must be registered (visibility for future conflict checks).
+      assert.ok(store.getByChildSessionId(d1.childId), 'first row registered');
+      assert.ok(store.getByChildSessionId(d2.childId), 'second row registered');
+    } finally {
+      handle.close?.();
+    }
+  });
+});
+
+test('worktree isolation: repo root and its subdirectory count as the same worktree', async () => {
+  const { executeBotDelegate } = await importBots('bot-tools-delegate.js');
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createSubagentStore } = await importBots('subagent-store.js');
+  await withTempDir('iso-subdir', async ({ root }) => {
+    const repo = path.join(root, 'repo');
+    const subdir = path.join(repo, 'pkg');
+    fs.mkdirSync(subdir, { recursive: true });
+    require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    require('node:child_process').execFileSync('git', ['add', '-A'], { cwd: repo });
+    require('node:child_process').execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: repo });
+
+    const handle = openBotsDatabase({ dshHome: path.join(root, 'dsh') });
+    try {
+      const store = createSubagentStore(handle.db);
+      // First write subagent works at the REPO ROOT; new one targets a SUBDIRECTORY.
+      store.registerSubagent({
+        botId: 'b1', parentSessionId: 'home-1', childSessionId: 'child-root',
+        title: 'root write task', cwd: repo, effectiveCwd: repo, mode: 'workspace-write', sandboxMode: 'workspace-write',
+      });
+      const runtime = {
+        db: handle.db, subagentStore: store, eventBus: { emit() {} }, isClosed: () => false,
+        ctx: null, botsStore: { listBots: () => [], getBot: () => null },
+      };
+      const caller = { bot: { id: 'b1', permissionMode: 'workspace-write' }, sessionId: 'home-1' };
+      const worktreeRequests = [];
+      const subagents = {
+        startActivation: async () => ({ childId: 'child-subdir', name: 'child-subdir', result: new Promise(() => {}) }),
+      };
+      const deps = {
+        exec: { agent: { ctx: null } },
+        options: {
+          subagents,
+          createSubagentWorktree: async (cwd) => {
+            worktreeRequests.push(cwd);
+            const wt = path.join(root, 'wt-sub');
+            fs.mkdirSync(wt, { recursive: true });
+            return { path: wt, childCwd: wt, repoRoot: repo, branch: 'wt-sub', baseCommit: 'abc' };
+          },
+        },
+        reportToolAsyncError() {},
+      };
+      const out = await executeBotDelegate(runtime, caller, {
+        target: 'local', workspace: subdir, description: 'subdir write task', prompt: 'p',
+      }, deps);
+      assert.equal(out.ok, true, `delegation failed: ${out.detail} ${out.error ?? ''}`);
+      assert.equal(worktreeRequests.length, 1, 'subdirectory of a conflicting repo must also isolate into a worktree');
+    } finally {
+      handle.close?.();
+    }
+  });
+});
+
+test('wake contract: online idle/busy parents get zero Wisle wakes; offline/parked/inactive exactly one; check never loads the parent', async () => {
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createSubagentStore } = await importBots('subagent-store.js');
+  const { watchSubagentSettlement } = await importBots('subagent-lifecycle.js');
+  await withTempDir('wake-contract', async ({ root }) => {
+    // FiberState numeric enum from vendor/cordis/src/fiber.ts: PENDING=0, LOADING=1, ACTIVE=2.
+    const scenarios = [
+      { name: 'online idle', fiberState: 2, loaded: true, parked: false, wantWakes: 0, wantLoads: 0 },
+      { name: 'online busy', fiberState: 2, loaded: true, parked: false, wantWakes: 0, wantLoads: 0 },
+      { name: 'offline', fiberState: 2, loaded: false, parked: false, wantWakes: 1, wantLoads: 1 },
+      { name: 'parked', fiberState: 2, loaded: true, parked: true, wantWakes: 1, wantLoads: 0 },
+      { name: 'inactive fiber', fiberState: 0, loaded: true, parked: false, wantWakes: 1, wantLoads: 0 },
+    ];
+    for (const sc of scenarios) {
+      const handle = openBotsDatabase({ dshHome: path.join(root, sc.name.replace(/\s+/g, '-')) });
+      try {
+        const store = createSubagentStore(handle.db);
+        store.registerSubagent({ botId: 'b1', parentSessionId: 'P', childSessionId: 'C', title: 't' });
+        const sent = [];
+        let loads = 0;
+        let live = sc.loaded;
+        const events = sc.parked ? [{ type: 'subagent/parked', data: { parked: true } }] : [];
+        const agent = {
+          id: 'P', status: 'idle',
+          ctx: { get: () => null, fiber: { state: sc.fiberState } },
+          followup: async (x) => { sent.push(x); return true; },
+          session: { id: 'P', snapshotEvents: () => events },
+        };
+        const agents = { get: (id) => (id === 'P' && live ? agent : undefined) };
+        const controller = {
+          resolveAgent: async () => { loads++; live = true; return { agent }; },
+          prompt: async () => ({ accepted: true }),
+        };
+        const ctx = {
+          get: (k) => (k === 'agents' ? agents : (/controller/i.test(k) ? controller : null)),
+          agents, sessionController: controller,
+        };
+        const runtime = { db: handle.db, ctx, subagentStore: store, eventBus: { emit() {} }, isClosed: () => false };
+        watchSubagentSettlement(runtime, { childId: 'C' }, {
+          result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'ok' }] }),
+        });
+        await new Promise((r) => setTimeout(r, 100));
+        assert.equal(sent.length, sc.wantWakes, `${sc.name}: expected ${sc.wantWakes} Wisle wakes, got ${sent.length}`);
+        assert.equal(loads, sc.wantLoads, `${sc.name}: parent loaded ${loads} times, expected ${sc.wantLoads}`);
+      } finally {
+        handle.close();
+      }
+    }
+  });
+});
+
+test('stuck delivering wake recovers to pending and delivers after restart', async () => {
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createSubagentStore } = await importBots('subagent-store.js');
+  const { persistSubagentWake, recoverSubagentsOnStartup, drainSubagentWakes } = await importBots('subagent-lifecycle.js');
+  await withTempDir('wake-stuck', async ({ root }) => {
+    const handle = openBotsDatabase({ dshHome: root });
+    try {
+      const store = createSubagentStore(handle.db);
+      store.registerSubagent({ botId: 'b1', parentSessionId: 'P', childSessionId: 'C', title: 't' });
+      const sent = [];
+      const agent = { id: 'P', ctx: { fiber: { state: 2 } }, followup: async (x) => { sent.push(x); return true; } };
+      const ctx = { get: (k) => (k === 'agents' ? { get: () => agent } : null), agents: { get: () => agent } };
+      const runtime = { db: handle.db, ctx, subagentStore: store, eventBus: { emit() {} }, isClosed: () => false };
+      const row = store.settleSubagent('C', { state: 'done', closeReason: 'completed' });
+      persistSubagentWake(runtime, row, { outputText: 'ok' });
+      // Simulate a process death mid-delivery.
+      handle.db.exec("UPDATE bot_subagent_wakes SET status='delivering'");
+      await recoverSubagentsOnStartup(runtime);
+      await drainSubagentWakes(runtime);
+      assert.equal(sent.length, 1, 'wake must be delivered after restart');
+      assert.equal(handle.db.prepare('SELECT status FROM bot_subagent_wakes').get().status, 'delivered');
+    } finally {
+      handle.close();
+    }
+  });
+});

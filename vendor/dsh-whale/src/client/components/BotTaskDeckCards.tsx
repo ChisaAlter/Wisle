@@ -155,6 +155,20 @@ function renderTaskStatusBadge(status: TaskCardStatus, zh: boolean): ReactNode {
           <span>{zh ? '失败' : 'Failed'}</span>
         </span>
       );
+    case 'needs_you':
+      return (
+        <span className="dsh-td-status-pill dsh-td-status-warn">
+          <span className="dsh-td-dot dsh-td-dot-warn" aria-hidden="true" />
+          <span>{zh ? '需要你决定' : 'Needs you'}</span>
+        </span>
+      );
+    case 'interrupted':
+      return (
+        <span className="dsh-td-status-pill dsh-td-status-muted">
+          <span aria-hidden="true">⊘</span>
+          <span>{zh ? '已中断' : 'Interrupted'}</span>
+        </span>
+      );
     case 'stopped':
       return (
         <span className="dsh-td-status-pill dsh-td-status-muted">
@@ -213,7 +227,7 @@ export const RunningTaskCardView = memo(function RunningTaskCardView({
       <div className="dsh-td-card-top">
         {renderTaskStatusBadge(task.status, zh)}
         <div className="dsh-td-card-inline-actions" onClick={(e) => e.stopPropagation()}>
-          {task.status === 'waiting_approval' && onJumpApproval && (
+          {(task.status === 'waiting_approval' || task.status === 'needs_you') && onJumpApproval && (
             <button
               type="button"
               className="dsh-td-card-action dsh-td-card-action-warn"
@@ -221,9 +235,11 @@ export const RunningTaskCardView = memo(function RunningTaskCardView({
                 e.stopPropagation();
                 onJumpApproval(task);
               }}
-              title={zh ? '跳转到会话审批' : 'Jump to the session to approve'}
+              title={task.status === 'needs_you'
+                ? (zh ? '跳转到会话处理' : 'Jump to the session to handle it')
+                : (zh ? '跳转到会话审批' : 'Jump to the session to approve')}
             >
-              {zh ? '去审批 →' : 'Approve →'}
+              {task.status === 'needs_you' ? (zh ? '去处理 →' : 'Handle →') : (zh ? '去审批 →' : 'Approve →')}
             </button>
           )}
           {task.status === 'review_ready' && onJumpReview && (

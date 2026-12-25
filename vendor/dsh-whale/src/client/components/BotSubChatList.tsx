@@ -261,7 +261,7 @@ function BotChatWorkerRows({
           : worker.state === 'unreachable' ? (zh ? '已中断' : 'Interrupted')
           : worker.state === 'done' ? (zh ? '已完成' : 'Done')
           : worker.state === 'running' || worker.state === 'working' ? (zh ? '运行中' : 'Running') : '';
-        const label = status ? name + ' · ' + status : name;
+        const label = name;
         const active = isWorkerActive(worker);
         const stoppableState = active || worker.state === 'needs-you' || worker.state === 'parked' || worker.state === 'verifying';
         const elapsed = active
@@ -306,8 +306,11 @@ function BotChatWorkerRows({
               onOpenWorkerContextMenu(worker, menuKey, label, isRowActive, canStop, e.clientX, e.clientY, e.currentTarget);
             } : undefined}
             title={worker.statusText || worker.taskId || label}
-            trailing={(elapsed || settledAgo || hasMenu) ? (
+            trailing={(status || elapsed || settledAgo || hasMenu) ? (
               <span className="dsh-bots-worker-tail">
+                {status && (
+                  <span className="dsh-bots-worker-state" data-state={worker.state}>{status}</span>
+                )}
                 {elapsed && (
                   <span className="dsh-bots-worker-elapsed">{elapsed}</span>
                 )}
