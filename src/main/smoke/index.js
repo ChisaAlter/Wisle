@@ -211,6 +211,52 @@ async function firstRunWorkspaceIsClear(wc) {
   })()`), 5_000);
 }
 
+/** Blank Hero has no titlebar target until the blank composer creates a session. */
+async function prepareBlankHeroForSurfaceProbe(/** @type {any} */ wc, /** @type {boolean | undefined} */ deferBlankHeroWorkspaceTools) {
+  // Fresh Desktop Tabs launches use an orphan-free Hero screen. There is no
+  // titlebar control to click until the blank composer creates an active
+  // session, so activate it before probing surfaces in the plain smoke run.
+  // Release QA deliberately defers this mutation because its workspace
+  // connection flow creates the session and records that transition itself.
+  const blankHero = await wc.executeJavaScript(`(() => (
+      Boolean(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))
+      && !document.querySelector('[data-workspace-tools]')
+      && !document.querySelector('#dshd-shell-titlebar-trailing')
+      && !document.querySelector('[data-desktop-header-overflow-btn="true"]')
+      && !document.querySelector('[data-desktop-trailing-bar]')
+    ))()`).catch(() => false);
+  if (!blankHero || deferBlankHeroWorkspaceTools) return true;
+  return activateBlankHeroForWorkspaceTools(wc, clickClientCenter);
+}
+
+/** Shell landmarks turn a missing surfaces control into an actionable failure. */
+async function collectSurfacesToggleDiagnostics(/** @type {any} */ wc) {
+  return wc.executeJavaScript(`(() => ({
+        phase: document.querySelector('[data-phase]')?.getAttribute('data-phase') || null,
+        modeToggle: Boolean(document.querySelector('[data-dsh-shell-mode-toggle="true"]')),
+        frame: Boolean(document.querySelector('[data-dsh-frame]')),
+        topbar: Boolean(document.querySelector('[data-desktop-topbar]')),
+        tabs: Boolean(document.querySelector('[data-desktop-trailing-bar]')),
+        composer: Boolean(document.querySelector('[data-composer-card], [data-composer-seat]')),
+        buttons: Array.from(document.querySelectorAll('button')).slice(0, 20).map((el) => (el.getAttribute('aria-label') || el.textContent || '').trim()).filter(Boolean),
+      }))()`).catch(() => null);
+}
+
+/** Deferred release QA owns blank-session creation; plain smoke activates it here. */
+async function prepareWorkspaceTitlebarTarget(/** @type {any} */ wc, /** @type {boolean | undefined} */ deferBlankHeroWorkspaceTools) {
+  const onBlankHeroWithoutTools = await wc.executeJavaScript(`(() => (
+      Boolean(document.querySelector('[data-phase="hero"]'))
+      && !document.querySelector('[data-workspace-tools]')
+    ))()`).catch(() => false);
+  const branchSnap = onBlankHeroWithoutTools
+    ? await titlebarMenuSnapshot(wc, SMOKE_BRANCH).catch(() => null)
+    : null;
+  if (!onBlankHeroWithoutTools || branchSnap?.found) return { deferred: false };
+  if (deferBlankHeroWorkspaceTools) return { deferred: true };
+  await activateBlankHeroForWorkspaceTools(wc, clickClientCenter);
+  return { deferred: false };
+}
+
 /** Real-coordinate clicks after surfaces opens. Zero hits fail the smoke. */
 async function probeTitlebarHits(wc, /** @type {{ deferBlankHeroWorkspaceTools?: boolean }} */ options = {}) {
   const hits = { surfaces: 0, branch: 0, git: 0 };
@@ -222,11 +268,15 @@ async function probeTitlebarHits(wc, /** @type {{ deferBlankHeroWorkspaceTools?:
     if (!await firstRunWorkspaceIsClear(wc)) {
       return { hits, error: 'onboarding still open' };
     }
+    if (!await prepareBlankHeroForSurfaceProbe(wc, options.deferBlankHeroWorkspaceTools)) {
+      return { hits, error: 'blank hero session activation failed' };
+    }
     const surfaces = await waitUntil(() => titlebarButtonRect(wc, SMOKE_SURFACES), 5_000);
     if (surfaces) {
       await clickClientCenter(wc, surfaces.x, surfaces.y);
     } else if (!await clickTitlebarButton(wc, SMOKE_SURFACES)) {
-      return { hits, error: 'surfaces toggle missing' };
+      const diagnostics = await collectSurfacesToggleDiagnostics(wc);
+      return { hits, error: `surfaces toggle missing ${JSON.stringify(diagnostics)}` };
     }
     hits.surfaces += 1;
     // The single visible right panel is the native rightbar; the retired
@@ -251,18 +301,9 @@ async function probeTitlebarHits(wc, /** @type {{ deferBlankHeroWorkspaceTools?:
       };
     }
 
-    const onBlankHeroWithoutTools = await wc.executeJavaScript(`(() => (
-      Boolean(document.querySelector('[data-phase="hero"]'))
-      && !document.querySelector('[data-workspace-tools]')
-    ))()`).catch(() => false);
-    const branchSnap = onBlankHeroWithoutTools
-      ? await titlebarMenuSnapshot(wc, SMOKE_BRANCH).catch(() => null)
-      : null;
-    if (onBlankHeroWithoutTools && !branchSnap?.found) {
-      if (options.deferBlankHeroWorkspaceTools) {
-        return { hits, error: null, deferredWorkspaceTools: true };
-      }
-      await activateBlankHeroForWorkspaceTools(wc, clickClientCenter);
+    const target = await prepareWorkspaceTitlebarTarget(wc, options.deferBlankHeroWorkspaceTools);
+    if (target.deferred) {
+      return { hits, error: null, deferredWorkspaceTools: true };
     }
 
     return await probeWorkspaceTitlebarMenus(wc, hits);
