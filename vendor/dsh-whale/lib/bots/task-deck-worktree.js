@@ -10,71 +10,12 @@ import { readCordisService } from './cordis-service.js';
 import { detectGitRepository } from './worktree-runner.js';
 import { firstTrimmed, makeTaggedError, trimmedStr } from './schedules-timing.js';
 import { excerptPromptTitle } from './work-store-helpers.js';
-
-const ISOLATED_WORKTREE_MARKERS = Object.freeze(['.agents/worktrees', '.agent-worktrees']);
-
-/** @param {string} target */
-function resolveCanonicalPath(target) {
-  const resolved = path.resolve(target);
-  let cursor = resolved;
-  /** @type {string[]} */
-  const missingSegments = [];
-  for (let depth = 0; depth < 64; depth += 1) {
-    try {
-      const real = fs.realpathSync.native(cursor);
-      const joined = missingSegments.length > 0 ? path.join(real, ...missingSegments.reverse()) : real;
-      return process.platform === 'win32' ? joined.toLowerCase() : joined;
-    } catch {
-      const parent = path.dirname(cursor);
-      if (parent === cursor) break;
-      missingSegments.push(path.basename(cursor));
-      cursor = parent;
-    }
-  }
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
-/** @param {string} root @param {string} target */
-function isStrictlyInsideDir(root, target) {
-  const normRoot = resolveCanonicalPath(root);
-  const normTarget = resolveCanonicalPath(target);
-  const rel = path.relative(normRoot, normTarget);
-  return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-/** @param {string} candidatePath */
-export function inferRepoRootFromSubagentWorktreePath(candidatePath) {
-  const normalized = path.resolve(candidatePath).replace(/\\/gu, '/');
-  for (const marker of ISOLATED_WORKTREE_MARKERS) {
-    const token = `/${marker}/`;
-    const idx = normalized.lastIndexOf(token);
-    if (idx > 0) return path.resolve(normalized.slice(0, idx));
-  }
-  return null;
-}
-
-/**
- * Verify `worktreePath` lives inside an isolated worktree pool or canonically matches
- * a tracked DB/runtime worktree record, and never points at `repoRoot`.
- * @param {string} worktreePath
- * @param {string | null} repoRoot
- * @param {string | null} metaRoot
- * @param {string | null} trackedWorktreePath
- */
-function isAllowedIsolatedWorktreePath(worktreePath, repoRoot, metaRoot, trackedWorktreePath) {
-  const canonicalWt = resolveCanonicalPath(worktreePath);
-  if (repoRoot && resolveCanonicalPath(repoRoot) === canonicalWt) return false;
-  if (trackedWorktreePath && resolveCanonicalPath(trackedWorktreePath) === canonicalWt) {
-    return true;
-  }
-  if (metaRoot && isStrictlyInsideDir(path.join(metaRoot, 'worktrees'), worktreePath)) {
-    return true;
-  }
-  const inferred = inferRepoRootFromSubagentWorktreePath(worktreePath);
-  if (!inferred || resolveCanonicalPath(inferred) === canonicalWt) return false;
-  if (repoRoot && resolveCanonicalPath(repoRoot) !== resolveCanonicalPath(inferred)) return false;
-  return ISOLATED_WORKTREE_MARKERS.some((m) => isStrictlyInsideDir(path.join(inferred, m), worktreePath));
-}
+import {
+  inferRepoRootFromSubagentWorktreePath,
+  isAllowedIsolatedWorktreePath,
+  managedWorktreeRoots,
+  resolveCanonicalPath,
+} from './worktree-boundary.js';
 
 /** @param {any} ctx @param {string} workspacePath */
 function findRegisteredWorkspaceName(ctx, workspacePath) {
@@ -548,10 +489,12 @@ export function createTaskDetailAndWorktreeBridge(runtime, { gitManager, metaRoo
     if (desc.dispatchId && desc.worktreeRec && typeof runtime.worktreeRunner?.cleanupWorktree === 'function') {
       return runtime.worktreeRunner.cleanupWorktree(desc.dispatchId);
     }
+    const managedRoots = managedWorktreeRoots(metaRoot, desc.trackedWorktreePath);
     const cleanup = await gitManager.reclaim({
       repoPath: effectiveRepoRoot || desc.repoRoot || undefined,
       worktreePath: desc.worktreePath || undefined,
       branchName: branch || undefined,
+      managedRoots,
       force: true,
     });
     if (cleanup && cleanup.ok && desc.dispatchId && runtime.workStore && runtime.workStore.markWorktreeCleaned) {
