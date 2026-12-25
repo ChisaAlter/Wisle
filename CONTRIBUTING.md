@@ -4,6 +4,8 @@
 
 从[源码启动说明](README.zh-CN.md#从源码运行)开始。首次运行 `npm run setup` 会安装本地 `pre-commit` 钩子；只需启用钩子时可运行 `npm run hooks:install`。
 
+根目录依赖一律使用 npm，只维护 `package-lock.json`。pnpm 是 `vendor/deepseek-harness`、`src/whale-ui` 和桌面插件运行时的内部工具；前两者各自维护 lockfile，插件 profile 在运行时生成自己的 lockfile。不要用 pnpm 安装根目录依赖，也不要提交根级 pnpm lockfile。
+
 ## DSH 生态兼容
 
 鲸屿是 DeepSeek Harness（DSH）的桌面客户端。支持相应 DSH 版本和 Web 环境的通用插件，应能用同一份插件包在鲸屿完成原来的操作。本地会话不应依赖鲸屿云登录或大肥鱼队友。

@@ -4,6 +4,8 @@
 
 Start with [Run from source](README.md#run-from-source). The initial `npm run setup` installs the local `pre-commit` hook. To install just the hooks, run `npm run hooks:install`.
 
+Use npm for root dependencies and keep `package-lock.json` as their only lockfile. The pnpm executable is an internal tool for `vendor/deepseek-harness`, `src/whale-ui`, and the desktop plugin runtime; the first two keep their own lockfiles, and plugin profiles generate theirs at runtime. Do not use pnpm to install root dependencies or commit root-level pnpm lockfiles.
+
 ## DSH ecosystem compatibility
 
 Wisle is a desktop client for DeepSeek Harness (DSH). Plugins that support the relevant DSH version and Web environment should work in Wisle without a separate desktop edition. Local sessions must not depend on Wisle Cloud sign-in or Whale Bots.
