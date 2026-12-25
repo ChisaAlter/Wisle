@@ -53,6 +53,15 @@ if (renameLimit > 0) {
     return out;
   };
 }
+if (crashMidCopy === 'txn-tmp') {
+  const realRenameSync = fs.renameSync.bind(fs);
+  fs.renameSync = (from, to) => {
+    if (String(to).includes('.import-txn-') && String(from).endsWith('.tmp')) {
+      process.exit(9);
+    }
+    return realRenameSync(from, to);
+  };
+}
 if (crashMidCopy === 'session' || crashMidCopy === 'attachments') {
   const realCopyFile = fs.promises.copyFile.bind(fs.promises);
   const needle = crashMidCopy === 'attachments' ? 'attachments.import-tmp-' : 'sess-a.import-tmp-';

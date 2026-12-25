@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync, renameWithRetry, renameWithRetrySync, removeTreeSync, safeRemove } = require('../shared/fs-safe');
+const { atomicWriteFileSync, isTempPathFor, renameWithRetry, renameWithRetrySync, removeTreeSync, safeRemove } = require('../shared/fs-safe');
 
 /**
  * Journaled directory replacement: stages the new tree under a unique
@@ -201,12 +201,6 @@ function txnJournalOwnsPath(txnFilePath, root, journal) {
   return samePath(path.resolve(txnFilePath), txnName(journal.dest, journal.opId));
 }
 
-/**
- * Detect whether an *existing* path inside staging/dest is a symlink or
- * junction before overlaying it — readdir's isSymbolicLink only covers the
- * source side. A stale destination link must never be followed during a
- * merge or the copy escapes the staging boundary.
- */
 /**
  * Classify a path as a junction/symlink target. Four verdicts — 'link',
  * 'clean' (exists, not a link), 'missing', or 'error' — because "could not
@@ -664,6 +658,29 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
   return { recovered, pending, removedTmp };
 }
 
+/** @param {Record<string, string> | undefined} txnDests @param {string} opId @param {string} dest */
+function isBoundDest(txnDests, opId, dest) {
+  const bound = txnDests && typeof txnDests === 'object' ? txnDests[opId] : undefined;
+  return typeof bound === 'string' && Boolean(bound) && samePath(bound, dest);
+}
+
+/** Clean a registered atomicWriteFileSync `.tmp` file for a txn journal if all 3 ownership checks pass. @param {string} abs @param {Set<string>} opIds @param {Record<string, string> | undefined} txnDests @param {Array<Record<string, unknown>>} pending */
+function tryCleanTxnTempSync(abs, opIds, txnDests, pending) {
+  if (!abs.endsWith('.tmp') || !txnDests || typeof txnDests !== 'object') return false;
+  const dir = path.dirname(abs);
+  const base = path.basename(abs);
+  for (const opId of opIds) {
+    const dest = txnDests[opId];
+    if (typeof dest === 'string' && dest && samePath(dir, path.dirname(dest)) && isTempPathFor(txnName(dest, opId), base)) {
+      try { removeTreeSync(abs, CLEANUP_RM_OPTIONS); } catch (error) {
+        pending.push({ opId, reason: error instanceof Error ? error.message : String(error), path: abs });
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Synchronous twin of {@link recoverImportTransactions}, used by the
  * cold-start recovery path. Walks `root` recursively (sessions/skills/
@@ -675,6 +692,7 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
   const recovered = [];
   const pending = [];
   const removedTmp = [];
+  const opIds = allowedOpIds instanceof Set ? allowedOpIds : EMPTY_SET;
   const stack = [root];
   while (stack.length) {
     const dir = stack.pop();
@@ -708,31 +726,20 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
         continue;
       }
       if (!entry.isFile() || !entry.name.includes(TXN_SUFFIX)) continue;
+      if (tryCleanTxnTempSync(abs, opIds, allowedTxnDests, pending)) continue;
       const journal = (() => { try { return JSON.parse(fs.readFileSync(abs, 'utf8')); } catch { return null; } })();
       const opIdFromName = entry.name.slice(entry.name.lastIndexOf(`${TXN_SUFFIX}-`) + TXN_SUFFIX.length + 1);
       if (!journal || journal.version !== JOURNAL_VERSION) {
         pending.push({ opId: opIdFromName, reason: 'unreadable-journal', path: abs });
         continue;
       }
-      // Importer-owned inventory is MANDATORY: no ownership evidence means
-      // no recovery mutation. Callers that omit context get the default
-      // empty inventory — every journal is then unregistered and preserved,
-      // never executed. An explicit empty set is the same zero
-      // authorization; only a positively registered opId may be followed.
-      const opIds = allowedOpIds instanceof Set ? allowedOpIds : EMPTY_SET;
+      // Importer-owned inventory is mandatory: only registered opIds may mutate.
       if (!opIds.has(journal.opId)) {
         pending.push({ opId: opIdFromName, reason: 'unregistered-journal', path: abs });
         continue;
       }
-      // Destination binding parity with the async reconciler: a registered
-      // opId only authorizes the transaction when its own valid binding
-      // matches the recorded destination. Missing map/key/non-string value
-      // or a mismatched binding all preserve the sidecar unbound — an ID
-      // alone never proves destination authority.
-      const bound = (allowedTxnDests && typeof allowedTxnDests === 'object')
-        ? allowedTxnDests[journal.opId]
-        : undefined;
-      if (typeof bound !== 'string' || !bound || !samePath(bound, journal.dest)) {
+      // Destination binding parity with recoverImportTransactions.
+      if (!isBoundDest(allowedTxnDests, journal.opId, journal.dest)) {
         pending.push({ opId: opIdFromName, reason: 'unbound-destination', path: abs });
         continue;
       }

@@ -284,6 +284,8 @@ function atomicWriteFileIfChangedSync(file, data, options = {}) {
   return true;
 }
 
+const REMOVE_RETRY_CODES = ['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM'];
+
 /**
  * Remove a file or directory tree without throwing. Intended for cleanup
  * paths where a removal failure must not overwrite an otherwise good result
@@ -293,12 +295,23 @@ function atomicWriteFileIfChangedSync(file, data, options = {}) {
  * @returns {Promise<{ ok: boolean, error: unknown }>}
  */
 async function safeRemove(target, options = {}) {
-  try {
-    await fs.promises.rm(target, { ...options.rmOptions, recursive: true, force: true });
-    return { ok: true, error: null };
-  } catch (error) {
-    if (typeof options.log === 'function') options.log(target, error);
-    return { ok: false, error };
+  const { maxRetries = 0, retryDelay = 100, ...restRmOptions } = options.rmOptions || {};
+  const retries = Number.isFinite(maxRetries) && maxRetries > 0 ? Math.floor(maxRetries) : 0;
+  const delay = Number.isFinite(retryDelay) && retryDelay >= 0 ? retryDelay : 100;
+  const rmOptions = { ...restRmOptions, recursive: true, force: true };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.promises.rm(target, rmOptions);
+      return { ok: true, error: null };
+    } catch (error) {
+      const code = /** @type {{ code?: unknown } | null | undefined} */ (error)?.code;
+      if (attempt < retries && typeof code === 'string' && REMOVE_RETRY_CODES.includes(code)) {
+        await renameRetryWait((attempt + 1) * delay);
+        continue;
+      }
+      if (typeof options.log === 'function') options.log(target, error);
+      return { ok: false, error };
+    }
   }
 }
 
@@ -321,7 +334,7 @@ function removeTreeSync(target, { io = fs, maxRetries = 0, retryDelay = 100 } = 
     } catch (error) {
       const code = /** @type {NodeJS.ErrnoException} */ (error).code;
       if (code === 'ENOENT' && !io.lstatSync(target, { throwIfNoEntry: false })) return;
-      if (attempt >= maxRetries || !['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM'].includes(code || '')) throw error;
+      if (attempt >= maxRetries || !REMOVE_RETRY_CODES.includes(code || '')) throw error;
       renameRetryWaitSync((attempt + 1) * retryDelay);
     }
   }

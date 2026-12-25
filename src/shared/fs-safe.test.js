@@ -238,26 +238,58 @@ test('safeRemove does not throw and reports failure', async (t) => {
   assert.equal(fs.existsSync(target), true);
 });
 
-test('safeRemove forwards rmOptions without allowing recursive or force overrides', async (t) => {
+test('safeRemove retries retryable errors in outer loop without forwarding maxRetries or allowing recursive/force overrides', async (t) => {
   const dir = workspace(t);
   const target = path.join(dir, 'opt-target');
   fs.writeFileSync(target, 'x');
-  let capturedOptions;
+  const seenOptions = [];
   const realRm = fs.promises.rm.bind(fs.promises);
+  let transientCalls = 0;
   const mocked = t.mock.method(fs.promises, 'rm', (p, opts) => {
-    capturedOptions = opts;
+    seenOptions.push(opts);
+    transientCalls += 1;
+    if (transientCalls <= 2) {
+      return Promise.reject(Object.assign(new Error('EBUSY transient'), { code: 'EBUSY' }));
+    }
     return realRm(p, opts);
   });
   const result = await safeRemove(target, {
-    rmOptions: { maxRetries: 4, retryDelay: 15, recursive: false, force: false },
+    rmOptions: { maxRetries: 4, retryDelay: 5, recursive: false, force: false },
   });
   mocked.mock.restore();
   assert.equal(result.ok, true);
-  assert.equal(capturedOptions.maxRetries, 4);
-  assert.equal(capturedOptions.retryDelay, 15);
-  assert.equal(capturedOptions.recursive, true);
-  assert.equal(capturedOptions.force, true);
+  assert.equal(transientCalls, 3);
+  assert.equal('maxRetries' in seenOptions[0], false);
+  assert.equal('retryDelay' in seenOptions[0], false);
+  assert.equal(seenOptions[0].recursive, true);
+  assert.equal(seenOptions[0].force, true);
   assert.equal(fs.existsSync(target), false);
+
+  // Persistent retryable error stops after 1 + maxRetries attempts.
+  const locked = path.join(dir, 'locked');
+  fs.writeFileSync(locked, 'x');
+  let persistentCalls = 0;
+  const mockedPersistent = t.mock.method(fs.promises, 'rm', () => {
+    persistentCalls += 1;
+    return Promise.reject(Object.assign(new Error('EPERM locked'), { code: 'EPERM' }));
+  });
+  const failed = await safeRemove(locked, { rmOptions: { maxRetries: 3, retryDelay: 5 } });
+  mockedPersistent.mock.restore();
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, 'EPERM');
+  assert.equal(persistentCalls, 4);
+
+  // Non-retryable error fails immediately without retrying.
+  let nonRetryCalls = 0;
+  const mockedNonRetry = t.mock.method(fs.promises, 'rm', () => {
+    nonRetryCalls += 1;
+    return Promise.reject(Object.assign(new Error('EACCES denied'), { code: 'EACCES' }));
+  });
+  const denied = await safeRemove(locked, { rmOptions: { maxRetries: 3, retryDelay: 5 } });
+  mockedNonRetry.mock.restore();
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error.code, 'EACCES');
+  assert.equal(nonRetryCalls, 1);
 });
 
 test('safeRemoveSync does not throw and reports failure', (t) => {

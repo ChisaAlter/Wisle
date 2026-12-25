@@ -571,25 +571,66 @@ test('replaceDirJournaled refuses source trees with abs/rel/broken/dir symlinks 
   }
 });
 
-test('post-commit bak cleanup passes bounded retry options and succeeds after transient EBUSY', async (ctx) => {
+test('post-commit bak cleanup retries in outer loop without forwarding maxRetries and succeeds after transient EBUSY', async (ctx) => {
   const t = makeRoot();
-  fs.mkdirSync(t.src, { recursive: true });
+  fs.mkdirSync(path.join(t.src, 'artifacts'), { recursive: true });
   fs.writeFileSync(path.join(t.src, 'v.txt'), 'new');
-  fs.mkdirSync(t.dest, { recursive: true });
+  fs.writeFileSync(path.join(t.src, 'artifacts', 'a.bin'), 'new-bin');
+  fs.mkdirSync(path.join(t.dest, 'artifacts'), { recursive: true });
   fs.writeFileSync(path.join(t.dest, 'v.txt'), 'old');
+  fs.writeFileSync(path.join(t.dest, 'artifacts', 'a.bin'), 'old-bin');
   const realRm = fs.promises.rm.bind(fs.promises);
+  let bakCalls = 0;
   let bakOptions = null;
   ctx.mock.method(fs.promises, 'rm', (target, opts) => {
-    if (String(target).includes('.import-bak-')) bakOptions = opts;
+    if (String(target).includes('.import-bak-')) {
+      bakCalls += 1;
+      bakOptions = opts;
+      if (bakCalls <= 2) {
+        return Promise.reject(Object.assign(new Error('EBUSY transient'), { code: 'EBUSY' }));
+      }
+    }
     return realRm(target, opts);
   });
   const r = await replaceDirJournaled(t.src, t.dest, { opId: 'retry-opts' });
   assert.equal(r.ok, true);
   assert.equal(r.cleanupPending, undefined);
-  assert.equal(bakOptions?.maxRetries, 8);
-  assert.equal(bakOptions?.retryDelay, 50);
+  assert.equal(bakCalls, 3);
+  assert.equal(bakOptions?.maxRetries, undefined);
+  assert.equal(bakOptions?.retryDelay, undefined);
+  assert.equal(bakOptions?.recursive, true);
+  assert.equal(bakOptions?.force, true);
   assert.equal(fs.readFileSync(path.join(t.dest, 'v.txt'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(t.root).filter((n) => n.includes('.import-')), []);
+  t.cleanup();
+});
+
+test('persistent EBUSY/EPERM on nested bak runs bounded outer retries (~1.8s) without forwarding maxRetries', async (ctx) => {
+  const t = makeRoot();
+  fs.mkdirSync(path.join(t.src, 'artifacts', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(t.src, 'artifacts', 'deep', 'a.bin'), 'new');
+  fs.mkdirSync(path.join(t.dest, 'artifacts', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(t.dest, 'artifacts', 'deep', 'a.bin'), 'old');
+  const realRm = fs.promises.rm.bind(fs.promises);
+  let bakCalls = 0;
+  const seenOpts = [];
+  const mocked = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      bakCalls += 1;
+      seenOpts.push(opts);
+      return Promise.reject(Object.assign(new Error('EPERM nested lock'), { code: 'EPERM' }));
+    }
+    return realRm(target, opts);
+  });
+  const started = Date.now();
+  const r = await replaceDirJournaled(t.src, t.dest, { opId: 'nested-lock' });
+  const elapsedMs = Date.now() - started;
+  mocked.mock.restore();
+  assert.equal(r.ok, true);
+  assert.equal(r.cleanupPending, true);
+  assert.equal(bakCalls, 9, '1 initial attempt + 8 outer retries regardless of nesting depth');
+  assert.ok(seenOpts.every((o) => o?.maxRetries === undefined && o?.retryDelay === undefined));
+  assert.ok(elapsedMs < 5000, `expected bounded ~1.8s retry window, got ${elapsedMs}ms`);
   t.cleanup();
 });
 
@@ -821,4 +862,156 @@ test('commit journal write failure and double-rename failure still record needsR
   assert.equal(rec2.pending.length, 1);
   assert.equal(rec2.pending[0].reason, 'needsRecovery');
   t2.cleanup();
+});
+
+test('reconcileImportTransactionsSync cleans registered txn .tmp files and blocks on unregistered or mismatched ones', () => {
+  const t = makeRoot();
+  const opId = 'reg-tmp-1';
+  const registeredTmp = `${t.dest}.import-txn-${opId}.12345.0123456789abcdef.tmp`;
+  fs.writeFileSync(registeredTmp, '{"partial":');
+  const cleanOut = reconcileImportTransactionsSync(t.root, {
+    allowedOpIds: new Set([opId]),
+    allowedTxnDests: { [opId]: t.dest },
+  });
+  assert.deepEqual(cleanOut.pending, []);
+  assert.equal(fs.existsSync(registeredTmp), false);
+
+  // Unregistered opId .tmp must be preserved and block startup.
+  const unregisteredTmp = `${t.dest}.import-txn-other-op.12345.0123456789abcdef.tmp`;
+  fs.writeFileSync(unregisteredTmp, '{"partial":');
+  const unregOut = reconcileImportTransactionsSync(t.root, {
+    allowedOpIds: new Set([opId]),
+    allowedTxnDests: { [opId]: t.dest },
+  });
+  assert.equal(unregOut.pending.length, 1);
+  assert.equal(fs.existsSync(unregisteredTmp), true);
+  fs.unlinkSync(unregisteredTmp);
+
+  // Registered opId in a different parent directory must be preserved and block startup.
+  const otherDir = path.join(t.root, 'elsewhere');
+  fs.mkdirSync(otherDir, { recursive: true });
+  const wrongDirTmp = path.join(otherDir, `${path.basename(t.dest)}.import-txn-${opId}.12345.0123456789abcdef.tmp`);
+  fs.writeFileSync(wrongDirTmp, '{"partial":');
+  const wrongDirOut = reconcileImportTransactionsSync(t.root, {
+    allowedOpIds: new Set([opId]),
+    allowedTxnDests: { [opId]: t.dest },
+  });
+  assert.equal(wrongDirOut.pending.length, 1);
+  assert.equal(fs.existsSync(wrongDirTmp), true);
+  fs.unlinkSync(wrongDirTmp);
+
+  // Malformed .tmp name (bare .tmp) must be preserved and block startup.
+  const bareTmp = `${t.dest}.import-txn-${opId}.tmp`;
+  fs.writeFileSync(bareTmp, '{"partial":');
+  const bareOut = reconcileImportTransactionsSync(t.root, {
+    allowedOpIds: new Set([opId]),
+    allowedTxnDests: { [opId]: t.dest },
+  });
+  assert.equal(bareOut.pending.length, 1);
+  assert.equal(fs.existsSync(bareTmp), true);
+  t.cleanup();
+});
+
+test('startup cleanup (reconcileImportTransactionsSync) and sweep cleanup (recoverImportTransactions) use bounded retries', async (ctx) => {
+  // Startup cleanup passes bounded retry options on POSIX (or retries EBUSY on win32).
+  const t1 = makeRoot();
+  const op1 = 'startup-retry';
+  const bak1 = `${t1.dest}.import-bak-${op1}`;
+  const txn1 = `${t1.dest}.import-txn-${op1}`;
+  fs.mkdirSync(t1.dest, { recursive: true });
+  fs.mkdirSync(bak1, { recursive: true });
+  fs.writeFileSync(path.join(bak1, 'old.txt'), 'old');
+  fs.writeFileSync(txn1, JSON.stringify({
+    version: 1, opId: op1, dest: t1.dest, tmp: `${t1.dest}.import-tmp-${op1}`, bak: bak1, state: 'committed',
+  }));
+  if (process.platform === 'win32') {
+    const realUnlink = fs.unlinkSync.bind(fs);
+    let attempts = 0;
+    const m = ctx.mock.method(fs, 'unlinkSync', (p) => {
+      if (String(p).includes('.import-bak-') && ++attempts === 1) {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      return realUnlink(p);
+    });
+    const out1 = reconcileImportTransactionsSync(t1.root, {
+      allowedOpIds: new Set([op1]), allowedTxnDests: { [op1]: t1.dest },
+    });
+    m.mock.restore();
+    assert.deepEqual(out1.pending, []);
+    assert.equal(attempts >= 2, true);
+  } else {
+    const realRmSync = fs.rmSync.bind(fs);
+    let capturedOpts = null;
+    const m = ctx.mock.method(fs, 'rmSync', (p, opts) => {
+      if (String(p).includes('.import-bak-')) capturedOpts = opts;
+      return realRmSync(p, opts);
+    });
+    const out1 = reconcileImportTransactionsSync(t1.root, {
+      allowedOpIds: new Set([op1]), allowedTxnDests: { [op1]: t1.dest },
+    });
+    m.mock.restore();
+    assert.deepEqual(out1.pending, []);
+    assert.equal(capturedOpts?.maxRetries, 8);
+    assert.equal(capturedOpts?.retryDelay, 50);
+  }
+  t1.cleanup();
+
+  // Sweep cleanup (recoverImportTransactions) retries transient EBUSY in outer loop.
+  const t2 = makeRoot();
+  const op2 = 'sweep-retry';
+  const bak2 = `${t2.dest}.import-bak-${op2}`;
+  const txn2 = `${t2.dest}.import-txn-${op2}`;
+  fs.mkdirSync(t2.dest, { recursive: true });
+  fs.mkdirSync(bak2, { recursive: true });
+  fs.writeFileSync(path.join(bak2, 'old.txt'), 'old');
+  fs.writeFileSync(txn2, JSON.stringify({
+    version: 1, opId: op2, dest: t2.dest, tmp: `${t2.dest}.import-tmp-${op2}`, bak: bak2, state: 'committed',
+  }));
+  const realRm = fs.promises.rm.bind(fs.promises);
+  let sweepCalls = 0;
+  let sweepOpts = null;
+  const m2 = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      sweepCalls += 1;
+      sweepOpts = opts;
+      if (sweepCalls <= 2) {
+        return Promise.reject(Object.assign(new Error('EBUSY sweep'), { code: 'EBUSY' }));
+      }
+    }
+    return realRm(target, opts);
+  });
+  const out2 = await recoverImportTransactions(t2.dest, {
+    allowedOpIds: new Set([op2]), allowedTxnDests: { [op2]: t2.dest },
+  });
+  m2.mock.restore();
+  assert.deepEqual(out2.pending, []);
+  assert.deepEqual(out2.recovered, [op2]);
+  assert.equal(sweepCalls, 3);
+  assert.equal(sweepOpts?.maxRetries, undefined);
+  assert.equal(fs.existsSync(bak2), false);
+  assert.equal(fs.existsSync(txn2), false);
+  t2.cleanup();
+});
+
+test('replaceDirJournaled aborts without touching dest or creating tmp when beginStaging journal write fails', async (ctx) => {
+  const t = makeRoot();
+  fs.mkdirSync(t.src, { recursive: true });
+  fs.writeFileSync(path.join(t.src, 'v.txt'), 'new');
+  fs.mkdirSync(t.dest, { recursive: true });
+  fs.writeFileSync(path.join(t.dest, 'v.txt'), 'old');
+  const realOpenSync = fs.openSync.bind(fs);
+  const m = ctx.mock.method(fs, 'openSync', (p, ...rest) => {
+    if (String(p).includes('.import-txn-stage-fail')) {
+      throw Object.assign(new Error('ENOSPC staging journal'), { code: 'ENOSPC' });
+    }
+    return realOpenSync(p, ...rest);
+  });
+  const r = await replaceDirJournaled(t.src, t.dest, { opId: 'stage-fail' });
+  m.mock.restore();
+  assert.equal(r.ok, false);
+  assert.equal(r.needsRecovery, undefined);
+  assert.match(r.error, /ENOSPC/);
+  assert.equal(fs.readFileSync(path.join(t.dest, 'v.txt'), 'utf8'), 'old');
+  assert.deepEqual(fs.readdirSync(t.root).filter((n) => n.includes('.import-')), []);
+  t.cleanup();
 });

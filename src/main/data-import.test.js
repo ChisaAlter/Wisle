@@ -2046,3 +2046,67 @@ test('cancelling runImport while cleanup is pending preserves registration for n
   );
   clearDesktopDshHome();
 });
+
+test('attachment merge aborts without touching dest or creating tmp when beginStaging journal write fails', async (ctx) => {
+  const tree = makeTree();
+  const destAttach = path.join(tree.dest, 'attachments');
+  fs.mkdirSync(destAttach, { recursive: true });
+  fs.writeFileSync(path.join(destAttach, 'keep.bin'), 'original');
+
+  const realOpenSync = fs.openSync.bind(fs);
+  const m = ctx.mock.method(fs, 'openSync', (p, ...rest) => {
+    if (String(p).includes('attachments.import-txn-')) {
+      throw Object.assign(new Error('ENOSPC attachments staging'), { code: 'ENOSPC' });
+    }
+    return realOpenSync(p, ...rest);
+  });
+  const { importSessions } = require('./data-import');
+  const res = await importSessions({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    selectedRels: [],
+    importAttachments: true,
+    overwrite: true,
+  });
+  m.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.needsRecovery, false);
+  assert.match(res.attachments, /^failed:.*ENOSPC/);
+  assert.equal(fs.readFileSync(path.join(destAttach, 'keep.bin'), 'utf8'), 'original');
+  assert.deepEqual(fs.readdirSync(tree.dest).filter((n) => n.includes('.import-')), []);
+  clearDesktopDshHome();
+});
+
+test('attachment merge cleans up staging dir and journal when copy fails mid-overlay', async (ctx) => {
+  const tree = makeTree();
+  const destAttach = path.join(tree.dest, 'attachments');
+  fs.mkdirSync(destAttach, { recursive: true });
+  fs.writeFileSync(path.join(destAttach, 'keep.bin'), 'original');
+
+  const realCopyFile = fs.promises.copyFile.bind(fs.promises);
+  const m = ctx.mock.method(fs.promises, 'copyFile', (src, dst, ...rest) => {
+    if (String(dst).includes('attachments.import-tmp-')) {
+      return Promise.reject(Object.assign(new Error('EIO copy failed'), { code: 'EIO' }));
+    }
+    return realCopyFile(src, dst, ...rest);
+  });
+  const { importSessions } = require('./data-import');
+  const res = await importSessions({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    selectedRels: [],
+    importAttachments: true,
+    overwrite: true,
+  });
+  m.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.needsRecovery, false);
+  assert.match(res.attachments, /^failed:.*EIO/);
+  assert.equal(fs.readFileSync(path.join(destAttach, 'keep.bin'), 'utf8'), 'original');
+  assert.deepEqual(fs.readdirSync(tree.dest).filter((n) => n.includes('.import-')), []);
+  clearDesktopDshHome();
+});
