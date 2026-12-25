@@ -12,6 +12,11 @@ import {
   resolveWindowsSpawnTarget,
   runVerifyCommand,
 } from './verify-command.mjs';
+import {
+  VERIFY_VALUE_FLAGS,
+  takeFlagValue,
+  takesValue,
+} from './verify-value-flags.mjs';
 
 function makeScopedTempDir(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -395,4 +400,232 @@ test('canonicalExistingPath rejects dangling symlinks/junctions (fail-closed)', 
     () => canonicalExistingPath(path.join(linkPath, 'child.txt')),
     (err) => err?.code === 'DANGLING_SYMLINK',
   );
+});
+
+test('takesValue and takeFlagValue enforce per-tool case rules and value forms', () => {
+  assert.equal(Object.isFrozen(VERIFY_VALUE_FLAGS), true);
+  assert.equal(Object.isFrozen(VERIFY_VALUE_FLAGS.jsTool), true);
+  assert.equal(takesValue(null, '-t', '-t'), false);
+  assert.equal(takesValue(undefined, '--filter', '--filter'), false);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.jsTool.vitest, '-t', '-t'), true);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.jsTool.vitest, '-T', '-t'), false);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.jsTool.vitest, '--testNamePattern', '--testnamepattern'), true);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.go, '-run', '-run'), true);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.go, '-RUN', '-run'), false);
+  assert.equal(takesValue(VERIFY_VALUE_FLAGS.go, '--RUN', '--run'), true);
+
+  assert.deepEqual(takeFlagValue('-t', 'suite:case', undefined), { error: '', consumeNext: false });
+  assert.deepEqual(takeFlagValue('-run', '', './...'), { error: '', consumeNext: false });
+  assert.equal(takeFlagValue('-t', '-v', undefined).error.length > 0, true);
+  assert.deepEqual(takeFlagValue('-t', null, 'suite:case'), { error: '', consumeNext: true });
+  assert.match(takeFlagValue('-t', null, undefined).error, /requires a value/i);
+  assert.match(takeFlagValue('-t', null, '').error, /requires a value/i);
+  assert.equal(takeFlagValue('-t', null, '-v').error.length > 0, true);
+});
+
+test('verify-command value-flag tables reject forbidden next args across all tools', () => {
+  const toolCases = [
+    { prefix: ['npm', 'test'], table: VERIFY_VALUE_FLAGS.packageManager, forbidden: ['--eval', '--config'] },
+    { prefix: ['pnpm', 'test'], table: VERIFY_VALUE_FLAGS.packageManager, forbidden: ['--eval', '--config'] },
+    { prefix: ['yarn', 'test'], table: VERIFY_VALUE_FLAGS.packageManager, forbidden: ['--eval', '--config'] },
+    { prefix: ['bun', 'test'], table: VERIFY_VALUE_FLAGS.packageManager, forbidden: ['--eval', '--config'] },
+    { prefix: ['node', '--test'], table: VERIFY_VALUE_FLAGS.node, forbidden: ['--eval', '-e'] },
+    { prefix: ['vitest', 'run'], table: VERIFY_VALUE_FLAGS.jsTool.vitest, forbidden: ['--config', '-c'] },
+    { prefix: ['jest'], table: VERIFY_VALUE_FLAGS.jsTool.jest, forbidden: ['--config', '-c'] },
+    { prefix: ['mocha'], table: VERIFY_VALUE_FLAGS.jsTool.mocha, forbidden: ['--require', '-r'] },
+    { prefix: ['pytest'], table: VERIFY_VALUE_FLAGS.python, forbidden: ['--config', '-c'] },
+    { prefix: ['python3', '-m', 'pytest'], table: VERIFY_VALUE_FLAGS.python, forbidden: ['--config', '-o'] },
+    { prefix: ['cargo', 'test'], table: VERIFY_VALUE_FLAGS.cargo, forbidden: ['--config', '--manifest-path'] },
+    { prefix: ['go', 'test'], table: VERIFY_VALUE_FLAGS.go, forbidden: ['-exec', '--exec'] },
+    { prefix: ['dotnet', 'test'], table: VERIFY_VALUE_FLAGS.dotnet, forbidden: ['-p', '/p:Configuration=Release'] },
+  ];
+
+  for (const { prefix, table, forbidden } of toolCases) {
+    for (const bad of forbidden) {
+      const standalone = parseAndValidateVerifyCommand([...prefix, bad]);
+      assert.equal(standalone.ok, false, `expected standalone forbidden flag rejected: ${[...prefix, bad].join(' ')}`);
+      for (const flag of table) {
+        const combined = [...prefix, flag, bad];
+        const res = parseAndValidateVerifyCommand(combined);
+        assert.equal(res.ok, false, `expected rejected: ${combined.join(' ')}`);
+      }
+    }
+  }
+});
+
+test('verify-command boolean and unrecognized flags do not consume subsequent forbidden flags', () => {
+  const cases = [
+    ['go', 'test', '--race', '-exec=tool', './...'],
+    ['go', 'test', '-race', '-toolexec=tool', './...'],
+    ['node', '--test', '--test', '-e', '1'],
+    ['node', '--test', '--unknown-flag', '--eval', '1'],
+    ['eslint', '--quiet', '--fix', 'src/a.js'],
+    ['biome', 'check', '--verbose', '--write', 'src'],
+    ['tsc', '--noEmit', '--outDir', 'dist'],
+    ['mypy', '--strict', '--config-file', 'mypy.ini', 'src'],
+    ['ruff', 'check', '--quiet', '--fix', 'src'],
+    ['pytest', '--verbose', '-c', 'cfg.ini'],
+    ['vitest', 'run', '--run', '--config', 'cfg.js'],
+    ['jest', '--runInBand', '--config', 'cfg.js'],
+    ['mocha', '--bail', '--require', 'hook.js'],
+    ['cargo', 'test', '--all-targets', '--config', 'cfg.toml'],
+    ['dotnet', 'test', '--no-build', '-p', 'Foo=Bar'],
+    ['npm', 'test', '--silent', '--config', 'cfg'],
+  ];
+  for (const argv of cases) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, false, `expected rejected: ${argv.join(' ')}`);
+  }
+});
+
+test('verify-command value flags enforce missing, empty, dash-prefixed, and inline-empty rules', () => {
+  const missingCases = [
+    ['npm', 'test', '--filter'],
+    ['node', '--test', '--test-name-pattern'],
+    ['vitest', 'run', '-t'],
+    ['jest', '--maxWorkers'],
+    ['mocha', '-g'],
+    ['pytest', '-k'],
+    ['cargo', 'test', '--package'],
+    ['go', 'test', '-run'],
+    ['dotnet', 'test', '--filter'],
+    ['vitest', 'run', '-t', ''],
+    ['pytest', '-k', ''],
+    ['go', 'test', '-run', ''],
+  ];
+  for (const argv of missingCases) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, false, `expected missing-value rejection: ${argv.join(' ')}`);
+    assert.match(res.error, /requires a value/i);
+  }
+
+  const dashValueCases = [
+    ['vitest', 'run', '-t', '-v'],
+    ['vitest', 'run', '-t=-v'],
+    ['go', 'test', '-run', '-v'],
+    ['go', 'test', '-run=-v'],
+    ['node', '--test', '--test-name-pattern', '-v'],
+    ['node', '--test', '--test-name-pattern=-v'],
+    ['dotnet', 'test', '--filter', '-v'],
+    ['dotnet', 'test', '--filter=-v'],
+    ['cargo', 'test', '--package', '-v'],
+    ['cargo', 'test', '--package=-v'],
+  ];
+  for (const argv of dashValueCases) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, false, `expected dash-prefixed value rejection: ${argv.join(' ')}`);
+  }
+
+  const inlineEmptyAccepted = [
+    ['go', 'test', '-run=', './...'],
+    ['node', '--test', '--test-name-pattern=', 'tests/a.test.mjs'],
+  ];
+  for (const argv of inlineEmptyAccepted) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, true, `expected inline empty value accepted: ${argv.join(' ')} (${res.error})`);
+  }
+
+  const inlineEmptyFollowedByForbidden = [
+    ['go', 'test', '-run=', '-exec=tool', './...'],
+    ['node', '--test', '--test-name-pattern=', '-e', '1'],
+  ];
+  for (const argv of inlineEmptyFollowedByForbidden) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, false, `expected inline empty not to consume forbidden next arg: ${argv.join(' ')}`);
+  }
+});
+
+test('verify-command handles short-flag case sensitivity and double-dash table scoping', () => {
+  const rejected = [
+    ['vitest', 'run', '-T', 'suite:case'],
+    ['vitest', 'run', '-T', '--config', 'cfg.js'],
+    ['pytest', '-K', 'suite:case'],
+    ['mocha', '-G', 'suite:case'],
+    ['cargo', 'test', '-J', 'suite:case'],
+    ['cargo', 'test', '--', '--package', 'suite:case'],
+    ['cargo', 'test', '--', '--test', '--config', 'cfg.toml'],
+    ['npm', 'test', '--', '-t', '--eval'],
+    ['yarn', 'test', '--', '--filter', '-e'],
+  ];
+  for (const argv of rejected) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, false, `expected rejected: ${argv.join(' ')}`);
+  }
+
+  const accepted = [
+    ['vitest', 'run', '-t', 'suite:case'],
+    ['vitest', 'run', '--testNamePattern', 'suite:case'],
+    ['pytest', '-k', 'suite:case'],
+    ['mocha', '-g', 'suite:case'],
+    ['cargo', 'test', '-j', '4'],
+    ['cargo', 'test', '--package', 'core', '--', '--nocapture'],
+    ['npm', 'test', '--', '-t', 'suite:case'],
+    ['pnpm', 'run', 'test:unit', '--', '--testNamePattern', 'a/b:c'],
+  ];
+  for (const argv of accepted) {
+    const res = parseAndValidateVerifyCommand(argv);
+    assert.equal(res.ok, true, `expected accepted: ${argv.join(' ')} (${res.error})`);
+  }
+});
+
+test('verify-command preserves file and args for valid commands with spaces, colons, or slashes', () => {
+  const cases = [
+    {
+      input: 'vitest run --testNamePattern "suite: sub/case" tests/a.test.ts',
+      file: 'vitest',
+      args: ['run', '--testNamePattern', 'suite: sub/case', 'tests/a.test.ts'],
+    },
+    {
+      input: 'jest -t "group: a/b" --maxWorkers 2 tests/a.test.js',
+      file: 'jest',
+      args: ['-t', 'group: a/b', '--maxWorkers', '2', 'tests/a.test.js'],
+    },
+    {
+      input: 'mocha --grep "api: v1/users" --timeout 5000 tests/api.test.js',
+      file: 'mocha',
+      args: ['--grep', 'api: v1/users', '--timeout', '5000', 'tests/api.test.js'],
+    },
+    {
+      input: 'node --test --test-name-pattern "pkg: a/b" --test-concurrency 2 tests/a.test.mjs',
+      file: 'node',
+      args: ['--test', '--test-name-pattern', 'pkg: a/b', '--test-concurrency', '2', 'tests/a.test.mjs'],
+    },
+    {
+      input: 'pytest -k "test_a or test_b" --timeout 30 tests/test_ok.py',
+      file: 'pytest',
+      args: ['-k', 'test_a or test_b', '--timeout', '30', 'tests/test_ok.py'],
+    },
+    {
+      input: 'python3 -m pytest -k "ns:case/1" tests/test_ok.py',
+      file: 'python3',
+      args: ['-m', 'pytest', '-k', 'ns:case/1', 'tests/test_ok.py'],
+    },
+    {
+      input: 'cargo test --package my_pkg --features "feat_a feat_b" -j 4',
+      file: 'cargo',
+      args: ['test', '--package', 'my_pkg', '--features', 'feat_a feat_b', '-j', '4'],
+    },
+    {
+      input: 'go test -run "TestPkg/Sub:Case" -count 1 -timeout 30s ./...',
+      file: 'go',
+      args: ['test', '-run', 'TestPkg/Sub:Case', '-count', '1', '-timeout', '30s', './...'],
+    },
+    {
+      input: 'dotnet test --filter "FullyQualifiedName~Suite/Case:1"',
+      file: 'dotnet',
+      args: ['test', '--filter', 'FullyQualifiedName~Suite/Case:1'],
+    },
+    {
+      input: 'npm run test:unit -- -t "suite: a/b"',
+      file: 'npm',
+      args: ['run', 'test:unit', '--', '-t', 'suite: a/b'],
+    },
+  ];
+  for (const { input, file, args } of cases) {
+    const res = parseAndValidateVerifyCommand(input);
+    assert.equal(res.ok, true, `expected accepted: ${input} (${res.error})`);
+    assert.equal(res.file, file);
+    assert.deepEqual(res.args, args);
+    assert.deepEqual(res.argv, [file, ...args]);
+  }
 });
