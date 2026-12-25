@@ -252,11 +252,11 @@ function resolveInsideAuthorizedBase(base, relativePath) {
   return resolved ? resolved.target : null;
 }
 
-function safeListedWorkspaces(listRegisteredWorkspaces) {
+function safeListedWorkspaces(/** @type {() => unknown} */ listRegisteredWorkspaces) {
   try { const listed = listRegisteredWorkspaces(); return Array.isArray(listed) ? listed : []; } catch { return []; }
 }
 
-function collectRoots(candidates) {
+function collectRoots(/** @type {Iterable<unknown>} */ candidates) {
   const seen = new Set();
   const roots = [];
   for (const raw of candidates) {
@@ -327,7 +327,10 @@ function realPathOrNull(target) {
  * @returns {boolean}
  */
 function isAbsentNode(node) {
-  try { fs.lstatSync(node); return false; } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; }
+  try { fs.lstatSync(node); return false; } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
 }
 /** @param {string} root @param {string} candidate */
 function containedIn(root, candidate) { return !escapesBase(path.relative(root, candidate)); }
@@ -339,7 +342,7 @@ function containedIn(root, candidate) { return !escapesBase(path.relative(root, 
  * under a subdirectory) yields exactly that relative form. Only `..` itself and
  * a `..<separator>` prefix are actual traversal.
  */
-function escapesBase(fromBase) {
+function escapesBase(/** @type {string} */ fromBase) {
   if (path.isAbsolute(fromBase)) return true;
   return fromBase === '..' || fromBase.startsWith(`..${path.sep}`);
 }
@@ -391,7 +394,7 @@ function hasGitDirSegment(relativePath) {
 
 /** Native identity detects DOS short names such as GIT~1 without using the
  * physical LocalCache location for workspace containment. */
-function hasGitMetadataTarget(target) {
+function hasGitMetadataTarget(/** @type {string} */ target) {
   try {
     return hasGitDirSegment(fs.realpathSync.native(target));
   } catch {
@@ -535,7 +538,7 @@ function workspaceRootRefusal(dir) {
     return 'missing';
   }
   if (isFilesystemRoot(real)) return 'root';
-  const canonical = (candidate) => {
+  const canonical = (/** @type {string} */ candidate) => {
     try { return fs.realpathSync.native(path.resolve(candidate)); } catch { return ''; }
   };
   const home = os.homedir() ? canonical(os.homedir()) : '';
@@ -559,13 +562,13 @@ function workspaceRootRefusal(dir) {
 function filterRegisteredWorkspaceRoots(listed) {
   const rows = Array.isArray(listed) ? listed : [];
   const anchors = highRiskAnchorPaths();
-  return rows.filter((raw) => {
-    if (typeof raw !== 'string' || raw.trim() === '') return false;
+  return rows.flatMap((raw) => {
+    if (typeof raw !== 'string' || raw.trim() === '') return [];
     try {
       const real = fs.realpathSync.native(path.resolve(raw));
-      return !isFilesystemRoot(real) && !isHighRiskWorkspaceRoot(real, anchors);
+      return !isFilesystemRoot(real) && !isHighRiskWorkspaceRoot(real, anchors) ? [raw] : [];
     } catch {
-      return false;
+      return [];
     }
   });
 }

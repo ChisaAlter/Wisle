@@ -20,6 +20,7 @@
 
 - **本地钩子分层**：`pre-commit` 仅检查已暂存内容（合并冲突标记、敏感信息扫描、暂存区 ESLint），保持秒级反馈；可选的 `pre-push` 钩子可通过 `WISLE_PRE_PUSH=1` 或 `node scripts/install-hooks.mjs --enable-pre-push` 启用（执行 `docs:check`、`check:guards`、`check:generated`），设置 `WISLE_SKIP_PRE_PUSH=1` 或 `WISLE_PRE_PUSH=0` 可临时跳过。CI 的 `Core CI` 仍强制执行完整门禁。
 - `npm run check` 对应 `Core CI` 的 `tools` 检查；`npm test` 覆盖产品行为，`npm run test:tools` 覆盖工具。
+- checkJs 类型基线的消减、配额与收紧流程见[类型基线消减计划](docs/maintenance/typecheck-baseline.md)；收紧后的基线与源码修复同批提交。
 - 改动 `.github/workflows/` 或 `.github/actions/` 时，`Core CI` 的 `workflow-lint` 任务会执行 `actionlint` 和 `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions`。本地也可按需运行这两项检查。
 - 文档改动运行 `npm run docs:check`。改动[移动网页](tools/mobile-web-qa/README.md)或[内置模块](vendor/README.md)时，按对应说明选择检查。
 - 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 的 `Core Gate` 与 `Windows Gate` 均通过后，由维护者先在 main 手动触发 `Build Release Candidate`（生成不可变候选清单），再触发 `Release` 分发。

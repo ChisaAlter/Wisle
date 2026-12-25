@@ -3532,24 +3532,6 @@
         "Variable 'socket' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/boot-log-dump.js": {
-      "TS2339": {
-        "Property 'error' does not exist on type '{}'.": 1,
-        "Property 'failure' does not exist on type '{}'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
-        "Property 'pluginRecovery' does not exist on type '{}'.": 1,
-        "Property 'recovery' does not exist on type '{}'.": 1,
-        "Property 'savedAt' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1,
-        "Property 'state' does not exist on type '{}'.": 1,
-        "Property 'version' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1
-      },
-      "TS7006": {
-        "Parameter 'value' implicitly has an 'any' type.": 2
-      },
-      "TS7031": {
-        "Binding element 'logs' implicitly has an 'any[]' type.": 1
-      }
-    },
     "src/main/browser-guests.js": {
       "TS2339": {
         "Property 'getOrigin' does not exist on type '() => object | undefined'.": 1,
@@ -4492,9 +4474,6 @@
       "TS2345": {
         "Argument of type '{ title?: any; properties: string[]; defaultPath: any; }' is not assignable to parameter of type 'OpenDialogOptions'.": 1
       },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'version' does not exist in type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1
-      },
       "TS2554": {
         "Expected 0 arguments, but got 1.": 1
       },
@@ -4829,17 +4808,6 @@
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ natural: string; genki: string; tsundere: string; poison: string; }'.": 1
       }
     },
-    "src/main/pet-dsh-watch-host.js": {
-      "TS2339": {
-        "Property 'message' does not exist on type '{}'.": 1,
-        "Property 'promise' does not exist on type '{ id: number; }'.": 2,
-        "Property 'reject' does not exist on type '{ id: number; }'.": 2,
-        "Property 'resolve' does not exist on type '{ id: number; }'.": 1
-      },
-      "TS7006": {
-        "Parameter 'effects' implicitly has an 'any' type.": 1
-      }
-    },
     "src/main/pet-dsh-watch-worker.js": {
       "TS18047": {
         "'parentPort' is possibly 'null'.": 3
@@ -5025,25 +4993,6 @@
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ x: number; y: number; width: number; height: number; }'.": 1
-      }
-    },
-    "src/main/plugin-forensics.js": {
-      "TS2339": {
-        "Property 'summary' does not exist on type '{ genericCause: string | null; desktopRuntimeDamage: boolean; pluginTreeFailure: boolean; recovery: { skipUserPlugins: boolean; reason: any; at: any; appVersion: any; }; suspects: { name: string; }[]; orphanSuspects: { ...; }[]; evidence: { ...; }[]; plugins: { ...; }[]; }'.": 1
-      },
-      "TS7005": {
-        "Variable 'evidence' implicitly has an 'any[]' type.": 1
-      },
-      "TS7006": {
-        "Parameter 'forensics' implicitly has an 'any' type.": 1,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'rawLine' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 2
-      },
-      "TS7034": {
-        "Variable 'evidence' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
     "src/main/plugin-runtime-files.js": {
@@ -6118,21 +6067,6 @@
         "Variable 'mainWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'pluginBootWatch' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'timer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/main/workspace-authority.js": {
-      "TS18046": {
-        "'error' is of type 'unknown'.": 2
-      },
-      "TS2322": {
-        "Type 'unknown[]' is not assignable to type 'string[]'.": 1
-      },
-      "TS7006": {
-        "Parameter 'candidate' implicitly has an 'any' type.": 1,
-        "Parameter 'candidates' implicitly has an 'any' type.": 1,
-        "Parameter 'fromBase' implicitly has an 'any' type.": 1,
-        "Parameter 'listRegisteredWorkspaces' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1
       }
     },
     "src/main/workspace-fs.js": {

@@ -74,7 +74,7 @@ function isInBoxPackageName(name) {
   return false;
 }
 
-function classifyGenericFailure(text) {
+function classifyGenericFailure(/** @type {unknown} */ text) {
   const blob = String(text || '');
   if (GENERIC_OOM.test(blob)) return 'oom';
   if (GENERIC_PORT_EXCLUDED.test(blob)) return 'port-excluded';
@@ -84,11 +84,11 @@ function classifyGenericFailure(text) {
   return '';
 }
 
-function extractSuspectNames(text) {
-  return [...new Set(extractEvidence(text).map((row) => row.name))];
+function extractSuspectNames(/** @type {unknown} */ text) {
+  return [...new Set(extractEvidence(String(text || '')).map((row) => row.name))];
 }
 
-function truncateLine(line) {
+function truncateLine(/** @type {unknown} */ line) {
   const text = String(line || '').trim();
   if (text.length <= EVIDENCE_LINE_MAX) {
     return text;
@@ -103,9 +103,10 @@ function truncateLine(line) {
 function extractEvidence(corpus) {
   const blob = String(corpus || '');
   const lines = blob.split('\n');
+  /** @type {Array<{ name: string, line: string }>} */
   const evidence = [];
   const seen = new Set();
-  const addEvidence = (name, rawLine) => {
+  const addEvidence = (/** @type {string} */ name, /** @type {string} */ rawLine) => {
     const key = `${name}\0${rawLine}`;
     if (name && !seen.has(key)) {
       seen.add(key);
@@ -139,6 +140,15 @@ function extractEvidence(corpus) {
   return evidence;
 }
 
+/**
+ * @param {{
+ *   genericCause?: unknown,
+ *   suspects?: unknown,
+ *   orphanSuspects?: unknown,
+ *   pluginTreeFailure?: unknown,
+ *   desktopRuntimeDamage?: unknown,
+ * } | null | undefined} forensics
+ */
 function buildForensicsSummary(forensics) {
   if (!forensics || typeof forensics !== 'object') {
     return {
@@ -172,7 +182,7 @@ function inspectPlugins({
   const logText = Array.isArray(logs) ? logs.join('\n') : String(logs || '');
   const corpus = [logText, lastStartError, recovery?.reason].filter(Boolean).join('\n');
   const genericCause = classifyGenericFailure(corpus);
-  const pluginNames = new Set((plugins || []).map((row) => row.name || row));
+  const pluginNames = new Set((plugins || []).map((/** @type {{ name?: unknown } | string} */ row) => (typeof row === 'string' ? row : row?.name || row)));
   const seenEvidence = new Set();
   const evidence = extractEvidence(corpus).map((row) => {
     // Profile dependencies and disableable bundles use the package root.
@@ -235,11 +245,10 @@ function inspectPlugins({
     evidence,
     plugins: rows,
   };
-  payload.summary = buildForensicsSummary(payload);
-  return payload;
+  return { ...payload, summary: buildForensicsSummary(payload) };
 }
 
-function isPresetPlugin(name) {
+function isPresetPlugin(/** @type {unknown} */ name) {
   return PRESET_PLUGINS.has(String(name || ''));
 }
 
