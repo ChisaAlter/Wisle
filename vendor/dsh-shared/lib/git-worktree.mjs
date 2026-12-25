@@ -196,7 +196,10 @@ async function authorizeReclaimTarget(runGit, mainRoot, worktreePath, managedRoo
     return { allowed: true, exists: true };
   }
   if (realMainRoot) {
-    const targetMainRoot = await gitMainRepositoryRoot(runGit, realTarget);
+    const targetTop = await gitRepositoryRoot(runGit, realTarget);
+    const targetMainRoot = targetTop && isStrictlyInsideAnyRoot(managedRoots, canonicalIfExists(targetTop) || targetTop)
+      ? await gitMainRepositoryRoot(runGit, realTarget)
+      : null;
     const realTargetMain = targetMainRoot ? (canonicalIfExists(targetMainRoot) || targetMainRoot) : null;
     if (realTargetMain && !samePath(realMainRoot, realTargetMain)) {
       return { allowed: false, exists: true, error: `Refusing to reclaim worktree belonging to another repository: "${worktreePath}".` };

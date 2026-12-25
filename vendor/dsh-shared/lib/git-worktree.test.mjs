@@ -336,6 +336,9 @@ test('reclaim enforces ownership checks for unmanaged directories, repo subdirec
   const manager = createGitWorktreeManager();
   const wtB = path.join(wtPool, 'wt-b');
   await manager.prepare({ repoPath: repoB, worktreePath: wtB, dispatchId: 'cross-b' });
+  const wtBSubdir = path.join(wtB, 'nested');
+  fs.mkdirSync(wtBSubdir, { recursive: true });
+  fs.writeFileSync(path.join(wtBSubdir, 'child.txt'), 'nested-b\n', 'utf8');
 
   // Unmanaged ordinary directory
   const resOrdinary = await manager.reclaim({ worktreePath: ordinaryDir, branchName: 'main', force: true });
@@ -365,12 +368,19 @@ test('reclaim enforces ownership checks for unmanaged directories, repo subdirec
   assert.equal(resSymMain.code, 'WORKTREE_NOT_MANAGED');
   assert.equal(fs.existsSync(path.join(repoA, 'README.md')), true);
 
-  // Repo A parameters cannot reclaim Repo B worktree
+  // Repo A parameters cannot reclaim Repo B worktree or a subdirectory inside it
   const resCrossRepo = await manager.reclaim({ repoPath: repoA, worktreePath: wtB, managedRoots: [wtPool], force: true });
   assert.equal(resCrossRepo.ok, false);
   assert.equal(resCrossRepo.retryable, false);
   assert.equal(resCrossRepo.code, 'WORKTREE_NOT_MANAGED');
   assert.equal(fs.existsSync(wtB), true);
+  assert.equal(fs.readFileSync(path.join(wtBSubdir, 'child.txt'), 'utf8'), 'nested-b\n');
+
+  const resCrossRepoSubdir = await manager.reclaim({ repoPath: repoA, worktreePath: wtBSubdir, managedRoots: [wtPool], force: true });
+  assert.equal(resCrossRepoSubdir.ok, false);
+  assert.equal(resCrossRepoSubdir.retryable, false);
+  assert.equal(resCrossRepoSubdir.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.readFileSync(path.join(wtBSubdir, 'child.txt'), 'utf8'), 'nested-b\n');
 
   // Legitimate Repo B cleanup still succeeds
   const cleanB = await manager.reclaim({ repoPath: repoB, worktreePath: wtB, branchName: 'bot/cross-b', managedRoots: [wtPool], force: true });
@@ -403,5 +413,73 @@ test('reclaim cleans residuals inside managedRoots after main repository deletio
   assert.equal(res.ok, true);
   assert.equal(res.removed, true);
   assert.equal(res.branchDeleted, false);
+  assert.equal(fs.existsSync(wtPath), false);
+});
+
+test('reclaim retries and removes residual directory under managedRoots when an ancestor directory is a Git repository', async (t) => {
+  const ancestorGitDir = makeTempDir(t, 'dsh-wt-ancestor-git-');
+  initGitRepo(ancestorGitDir);
+  const wtPool = path.join(ancestorGitDir, '.dsh', 'worktrees');
+  fs.mkdirSync(wtPool, { recursive: true });
+
+  const repoDir = makeTempDir(t, 'dsh-wt-target-repo-');
+  initGitRepo(repoDir);
+
+  const manager = createGitWorktreeManager();
+  const wtPath = path.join(wtPool, 'retry-under-ancestor-git');
+  await manager.prepare({ repoPath: repoDir, worktreePath: wtPath, dispatchId: 'retry-ancestor' });
+  fs.writeFileSync(path.join(wtPath, 'residual.txt'), 'leftover\n', 'utf8');
+
+  // Simulate mid-way cleanup failure where .git is removed and Git worktree registration is pruned,
+  // but fallback directory removal fails (leaving a cleanup_pending residual directory on disk).
+  const partialFailMgr = createGitWorktreeManager({
+    execGit: async (cwd, args) => {
+      const wtIdx = args.indexOf('worktree');
+      if (wtIdx >= 0 && args[wtIdx + 1] === 'remove') {
+        fs.rmSync(path.join(wtPath, '.git'), { recursive: true, force: true });
+        gitSync(repoDir, ['worktree', 'prune']);
+        return { ok: false, code: 1, stdout: '', stderr: 'failed to delete directory: EBUSY' };
+      }
+      try {
+        const stdout = gitSync(cwd, args);
+        return { ok: true, code: 0, stdout, stderr: '' };
+      } catch (error) {
+        return {
+          ok: false,
+          code: typeof error?.status === 'number' ? error.status : 1,
+          stdout: String(error?.stdout || ''),
+          stderr: String(error?.stderr || error?.message || ''),
+        };
+      }
+    },
+    removeDir: async () => {
+      throw new Error('EBUSY: residual file locked');
+    },
+  });
+
+  const firstAttempt = await partialFailMgr.reclaim({
+    repoPath: repoDir,
+    worktreePath: wtPath,
+    branchName: 'bot/retry-ancestor',
+    managedRoots: [wtPool],
+    force: true,
+  });
+  assert.equal(firstAttempt.ok, false);
+  assert.equal(firstAttempt.retryable, true);
+  assert.equal(fs.existsSync(path.join(wtPath, '.git')), false);
+  assert.equal(fs.existsSync(path.join(wtPath, 'residual.txt')), true);
+
+  // Retry reclaim should recognize the residual as managed and delete it rather than
+  // misclassifying it as belonging to the outer ancestor Git repository.
+  const retry = await manager.reclaim({
+    repoPath: repoDir,
+    worktreePath: wtPath,
+    branchName: 'bot/retry-ancestor',
+    managedRoots: [wtPool],
+    force: true,
+  });
+  assert.equal(retry.ok, true);
+  assert.equal(retry.removed, true);
+  assert.equal(retry.branchDeleted, true);
   assert.equal(fs.existsSync(wtPath), false);
 });
