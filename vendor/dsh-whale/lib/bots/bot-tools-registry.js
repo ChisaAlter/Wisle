@@ -41,6 +41,7 @@ import { createToolWalManager } from './tool-wal.js';
 import { createWorktreeRunner } from './worktree-runner.js';
 import { BOT_WORK_START_PARAMETERS, executeWorkStart } from './bot-tools-work.js';
 import { buildDelegateTools } from './bot-tools-delegate.js';
+import { buildSubagentTools, buildWorkerReportTool } from './bot-tools-subagent.js';
 import { buildMachineTools } from './bot-tools-machines.js';
 import { buildBotScheduleTools } from './bot-tools-schedule.js';
 import { buildWorkspaceTools } from './bot-tools-workspaces.js';
@@ -67,6 +68,7 @@ export const READ_ONLY_ALLOWED_TOOLS = Object.freeze([
   'bot_memory_search',
   'bot_machine_list',
   'bot_list_workspaces',
+  'bot_worker_list',
   'schedule_list',
   'schedule_view',
   ...READONLY_SCM_TOOL_NAMES,
@@ -77,6 +79,7 @@ export const WORKER_ALLOWED_TOOLS = Object.freeze([
   'bot_item_link',
   'bot_decision_append',
   'bot_memory_search',
+  'bot_worker_report',
 ]);
 
 const WORKER_ALLOWED_SET = new Set(WORKER_ALLOWED_TOOLS);
@@ -723,6 +726,15 @@ export function buildBotToolDefinitions(getRuntime = getActiveBotsRuntime, optio
     ...buildMachineTools(getRuntime, options, {
       resolveCallerBot,
       requireConfirm,
+      makeTool,
+    }),
+    ...buildSubagentTools(getRuntime, {
+      resolveCallerBot,
+      makeTool,
+      timeoutMs: CONFIRM_TOOL_TIMEOUT_MS,
+    }),
+    ...buildWorkerReportTool(getRuntime, {
+      resolveCallerBot,
       makeTool,
     }),
   ].map((def) => wrapWithLookAroundPolicy(def, getRuntime));
