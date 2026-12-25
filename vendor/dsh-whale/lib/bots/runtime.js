@@ -9,6 +9,8 @@ import { botsDbPath, openBotsDatabase } from './db.js';
 import { createItemsStore } from './items-store.js';
 import { createGroupsStore } from './groups-store.js';
 import { createWorkStore } from './work-store.js';
+import { createSubagentStore } from './subagent-store.js';
+import { recoverSubagentsOnStartup, drainSubagentWakes } from './subagent-lifecycle.js';
 import { botMetaDir, botsRootDir } from './fs-home.js';
 import { createMemoryService } from './memory-service.js';
 import { migrateLegacyWhaleIfNeeded } from './legacy-migration.js';
@@ -246,6 +248,7 @@ export function createBotsRuntime(options) {
   const itemsStore = createItemsStore(db, { dshHome, botsStore });
   const groupsStore = createGroupsStore(db);
   const workStore = createWorkStore(db);
+  const subagentStore = createSubagentStore(db);
   const memoryService = createMemoryService({ metaRoot, db, ctx });
 
   // Zero-LLM monthly journal hook: drain transactional `bot_journal_outbox` on item close
@@ -275,7 +278,7 @@ export function createBotsRuntime(options) {
 
   /** @type {any} */
   const runtime = {
-    ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
+    ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, subagentStore, memoryService, eventBus,
     migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator,
     whaleDomainCodec: createWhaleDomainCodec({ dshHome, db }),
     offlineReconcile: createOfflineReconcileToolkit(),
@@ -314,6 +317,7 @@ export function createBotsRuntime(options) {
     botsStore,
     itemsStore,
     workStore,
+    subagentStore,
     eventBus,
     budgetService,
     installAgentPermissionSync: options.installAgentPermissionSync,
@@ -353,6 +357,7 @@ export function createBotsRuntime(options) {
     getGroupsList: () => runtime.groupsService?.list() ?? [],
     onBotResumed: (/** @type {string} */ botId) => {
       void runtime.executionEngine.drainWakeOutbox({ botId }).catch((/** @type {unknown} */ err) => reportRuntimeError('worker_unpause', err));
+      void drainSubagentWakes(runtime, { botId }).catch((/** @type {unknown} */ err) => reportRuntimeError('subagent_unpause', err));
     },
     onPetBotChanged: (bot) => { runtime.legacyCompat?.syncLegacySettingsProjection(bot); },
     onToolsChanged: (/** @type {string} */ botId) => mcpManager.syncBotMcps(botId),
@@ -544,6 +549,14 @@ export function createBotsRuntime(options) {
         wakeOutbox = await runtime.executionEngine.drainWakeOutbox().catch((/** @type {any} */ err) => ({
           ok: false, delivered: 0, failed: 0, error: String(err?.message ?? err),
         }));
+        await recoverSubagentsOnStartup(runtime).catch((/** @type {any} */ err) => {
+          reportRuntimeError('subagent_recovery', err);
+          return { interrupted: 0 };
+        });
+        await drainSubagentWakes(runtime).catch((/** @type {any} */ err) => {
+          reportRuntimeError('subagent_wake_drain', err);
+          return { delivered: 0, failed: 0 };
+        });
         const allBots = botsStore.listBots();
         for (const bot of allBots) {
           // Skip fenced (frozen / retired) old-epoch bots during startup recovery.

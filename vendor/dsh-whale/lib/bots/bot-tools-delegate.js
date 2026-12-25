@@ -18,6 +18,7 @@ import {
 } from '../call-origin.js';
 import { BOT_WORKER_PRESET_ID } from '../preset.js';
 import { executeWorkStart } from './bot-tools-work.js';
+import { watchSubagentSettlement } from './subagent-lifecycle.js';
 import { checkSensitiveTurnRefusal, collectKnownWorkspacesSync } from './bot-tools-workspaces.js';
 import { readCordisService, unwrapCordisHost } from './cordis-service.js';
 import {
@@ -375,6 +376,24 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
   const workspaceRes = resolveLocalWorkspace(runtime, caller, parsed.workspace);
   if (!workspaceRes.ok) return errOut(workspaceRes.error);
 
+  // Same-task dedup within this parent chat: an open subagent with an identical
+  // normalized title means the model re-delegated instead of continuing it.
+  try {
+    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { chatIds: [caller.sessionId] });
+    const existing = (grouped?.get(caller.sessionId) ?? []).find((row) =>
+      (row.state === 'running' || row.state === 'needs_you')
+      && String(row.title ?? '').trim().toLowerCase() === String(parsed.description ?? '').trim().toLowerCase());
+    if (existing) {
+      return okOut(JSON.stringify({
+        ok: true, kind: 'local', target: 'local', childId: existing.childSessionId, name: existing.title,
+        deduplicated: true, description: parsed.description,
+        notice: '\u5df2\u6709\u540c\u4e00\u4e8b\u7684\u5b50\u4ee3\u7406\u5728\u8dd1\uff0c\u6ca1\u6709\u91cd\u590d\u65b0\u5f00\u3002\u8981\u8865\u5145\u6216\u7ea0\u6b63\u8bf7\u7528 bot_worker_send \u53d1\u7ed9\u5b83\uff1b\u7136\u540e\u6b63\u5e38\u7ed3\u675f\u672c\u8f6e\u3002',
+      }));
+    }
+  } catch {
+    /* Dedup is best-effort; delegation continues on lookup failure. */
+  }
+
   const subRt = resolveLocalSubagentRuntime(runtime, exec, options);
   if (!subRt.ok) return errOut(subRt.error);
 
@@ -411,11 +430,38 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
   };
   recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportToolAsyncError);
 
+  // Durable registration + settlement watch: drives the sidebar rows, the
+  // continuation tools, and the parent-chat wake on completion.
+  try {
+    runtime.subagentStore?.registerSubagent?.({
+      id: linkage.childId,
+      botId: caller.bot.id,
+      parentSessionId: caller.sessionId,
+      childSessionId: started.childId,
+      title: parsed.description,
+      prompt: parsed.prompt,
+      cwd: workspaceRes.canonicalPath,
+      effectiveCwd,
+      mode: built.sandboxModeOverride,
+      isolation: parsed.isolation,
+      sandboxMode: built.sandboxModeOverride,
+      worktreePath: worktreeSpec?.path ?? null,
+      repoRoot: worktreeSpec?.repoRoot ?? null,
+      branchName: worktreeSpec?.branch ?? null,
+      baseSha: worktreeSpec?.baseCommit ?? null,
+    });
+    watchSubagentSettlement(runtime, linkage, started);
+    runtime.eventBus?.emit?.({ botIds: [caller.bot.id], kinds: ['workers', 'chats', 'status'] });
+  } catch (err) {
+    reportToolAsyncError(runtime, 'bot_delegate:subagent-register', err, { childId: linkage.childId });
+  }
+
   return okOut(JSON.stringify({
     ok: true, kind: 'local', target: 'local', childId: started.childId, name: childName, callId,
     description: parsed.description, workspace: workspaceRes.canonicalPath, effectiveCwd,
     mode: built.sandboxModeOverride, isolation: parsed.isolation,
     sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval, worktree,
+    notice: '\u4efb\u52a1\u5df2\u6d3e\u51fa\u3002\u7528\u4e00\u53e5\u8bdd\u544a\u8bc9\u7528\u6237\u4ea4\u7ed9\u4e86\u8c01\uff0c\u7136\u540e\u6b63\u5e38\u7ed3\u675f\u672c\u8f6e\uff0c\u4e0d\u8981\u7b49\u5f85\u3001\u4e0d\u8981\u8f6e\u8be2\u3001\u4e0d\u8981\u81ea\u5df1\u91cd\u505a\uff1b\u5b8c\u6210\u540e\u7cfb\u7edf\u4f1a\u81ea\u52a8\u53eb\u9192\u4f60\u6838\u5bf9\u7ed3\u679c\u3002',
   }));
 }
 
