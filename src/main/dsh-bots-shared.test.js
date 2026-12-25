@@ -450,7 +450,7 @@ test('bot-sidebar-logic: search, 5-avatar preview, 11-tier row line, sort/filter
     { chatId: 'home', origin: 'home', closed: false, live: 'idle', running: [], lastActiveAt: 1 },
   ]);
   assert.deepEqual(orderedChats.map((c) => c.chatId), ['home', 'side-need', 'side-reply', 'side-active', 'closed']);
-  assert.deepEqual(shared.CHAT_TREE_CAPS, { runningShown: 5, finishedShown: 2, step: 8 });
+  assert.deepEqual(shared.CHAT_TREE_CAPS, { runningShown: 5, finishedShown: 4, step: 8 });
 
   // botHasSubChats & botOwnChatTree: home workers count as expandable sub-items, sleeping workers honor filter,
   // and group-member sessions without chatId still merge into home chat.

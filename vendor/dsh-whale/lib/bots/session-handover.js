@@ -219,7 +219,7 @@ function classifyQuietCloseReason(chat, chatItems, live, now, quietMs) {
  */
 export function createSessionHandoverOps(deps) {
   const {
-    ctx = null, db = null, botsStore, itemsStore = null, workStore, eventBus,
+    ctx = null, db = null, botsStore, itemsStore = null, workStore, subagentStore = null, eventBus,
     liveBySession, startingSessions, inFlightTurns, controllerOf, requireBot,
     cancelSession, openHomeChat = null, resolveLiveAgent, buildInternalUserMessage,
   } = deps;
@@ -298,6 +298,28 @@ export function createSessionHandoverOps(deps) {
       throw Object.assign(new Error('workId or sessionId is required'), { code: 'invalid_argument' });
     }
     const { work, matchedChat } = resolveWorkForStop(bot.id, wid, sid);
+
+    // Native subagent rows carry no bot_work record; stopping one interrupts
+    // the live child session and settles the durable row as interrupted.
+    if (!work && subagentStore) {
+      const ref = sid || wid;
+      const sub = ref
+        ? (subagentStore.getByChildSessionId(ref) ?? subagentStore.getById?.(ref) ?? null)
+        : null;
+      if (sub && sub.botId === bot.id) {
+        const now = Date.now();
+        await cancelSession(sub.childSessionId);
+        if (sub.state !== 'done' && sub.state !== 'failed') {
+          subagentStore.settleSubagent(sub.childSessionId, { state: 'interrupted', closeReason: 'stopped_by_owner' });
+        }
+        eventBus.emit({ botIds: [bot.id], kinds: ['workers', 'chats', 'status'] });
+        return {
+          ok: true, stopped: true, botId: bot.id, workId: null, dispatchId: null,
+          cancelledSessionIds: [sub.childSessionId], work: null, subagent: true,
+        };
+      }
+    }
+
     if (!work && (!matchedChat || matchedChat.kind !== 'worker')) {
       throw Object.assign(new Error(`Work not found: ${wid || sid}`), { code: 'not_found' });
     }

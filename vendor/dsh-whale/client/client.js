@@ -792,7 +792,7 @@ function sortAndFilterBots(entries, view = DEFAULT_BOT_SIDEBAR_VIEW, activityOf 
 }
 var CHAT_TREE_CAPS = Object.freeze({
   runningShown: 5,
-  finishedShown: 2,
+  finishedShown: 4,
   step: 8
 });
 var BOT_CHAT_FOLDS_MAX = 500;
