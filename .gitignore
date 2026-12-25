@@ -100,12 +100,25 @@ mobile/android/local.properties
 
 tmp/
 
+# CI/local pipeline scratch output (work/ci-plan.json, work/build-bundle,
+# work/mutation/report.json) — regenerated on every run, never source.
+/work/
+
 # Agent / QA tool dirs (local-only, generated)
 .omc/
 .workbuddy-ai/
 _pin-ws/
 logs/
 /cli-client-id
+# Root-anchored on purpose: vendor/deepseek-harness/.claude/skills is tracked
+# vendored content, so an unanchored `.claude/` rule would silently hide any
+# future additions to it.
+/.claude/
+/.chisacode-home/
+# Container of nested git worktree checkouts created by local agent
+# orchestration; previously only covered by .git/info/exclude, which other
+# clones and worktrees do not inherit.
+/.cindy-worktrees/
 
 # Local test/QA artifacts (large binaries, logs)
 .artifacts/
