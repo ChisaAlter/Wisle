@@ -88,7 +88,7 @@ type RelayWebSocketFactory = (
 ) => RelayWebSocketLike;
 
 type ControlMessage =
-  | { type: "sync"; connectionIds: string[] }
+  | { type: "sync"; connectionIds: string[]; complete: boolean }
   | { type: "connected"; connectionId: string }
   | { type: "disconnected"; connectionId: string }
   | { type: "ping" }
@@ -189,10 +189,12 @@ function tryParseControlMessage(raw: unknown): ControlMessage | null {
     if (parsed.type === "sync" && Array.isArray(parsed.connectionIds)) {
       const connectionIds: string[] = [];
       const seenConnectionIds = new Set<string>();
+      const rawLength = parsed.connectionIds.length;
       const inspectionLimit = Math.min(
-        parsed.connectionIds.length,
+        rawLength,
         MAX_RELAY_SYNC_CONNECTION_IDS_INSPECTED,
       );
+      let truncatedByCap = false;
       for (let index = 0; index < inspectionLimit; index += 1) {
         const value = parsed.connectionIds[index];
         const connectionId = normalizeRelayConnectionId(value);
@@ -202,10 +204,15 @@ function tryParseControlMessage(raw: unknown): ControlMessage | null {
         seenConnectionIds.add(connectionId);
         connectionIds.push(connectionId);
         if (connectionIds.length >= MAX_RELAY_CONNECTION_IDS) {
+          if (index < inspectionLimit - 1) {
+            truncatedByCap = true;
+          }
           break;
         }
       }
-      return { type: "sync", connectionIds };
+      const complete =
+        rawLength <= MAX_RELAY_SYNC_CONNECTION_IDS_INSPECTED && !truncatedByCap;
+      return { type: "sync", connectionIds, complete };
     }
     if (parsed.type === "connected") {
       const connectionId = normalizeRelayConnectionId(parsed.connectionId);
@@ -253,6 +260,18 @@ export function startRelayTransport({
   const resetDataSocketCapacityWarning = (): void => {
     if (dataSockets.size < MAX_RELAY_CONNECTION_IDS) {
       dataSocketCapacityWarningEmitted = false;
+    }
+  };
+
+  const closeDataSocket = (
+    socket: RelayWebSocketLike,
+    code = 1001,
+    reason = "Client disconnected",
+  ): void => {
+    try {
+      socket.close(code, reason);
+    } catch {
+      // ignore
     }
   };
 
@@ -443,6 +462,17 @@ export function startRelayTransport({
       }
       if (msg.type === "pong") return;
       if (msg.type === "sync") {
+        if (msg.complete) {
+          const activeConnectionIds = new Set(msg.connectionIds);
+          for (const [existingConnectionId, existingSocket] of dataSockets.entries()) {
+            if (
+              !activeConnectionIds.has(existingConnectionId) &&
+              existingSocket.readyState === WebSocket.OPEN
+            ) {
+              closeDataSocket(existingSocket, 1001, "Client disconnected");
+            }
+          }
+        }
         for (const clientConnectionId of msg.connectionIds) {
           ensureClientDataSocket(clientConnectionId);
         }
@@ -455,11 +485,7 @@ export function startRelayTransport({
       if (msg.type === "disconnected") {
         const existing = dataSockets.get(msg.connectionId);
         if (existing) {
-          try {
-            existing.close(1001, "Client disconnected");
-          } catch {
-            // ignore
-          }
+          closeDataSocket(existing, 1001, "Client disconnected");
         }
       }
     });
@@ -559,7 +585,15 @@ export function startRelayTransport({
           },
         );
       } else {
-        void attachSocket(socket, externalMetadata);
+        const handleAttachError = (err: unknown) => {
+          relayLogger.warn({ err, connectionId }, "relay_data_attach_failed");
+          closeDataSocket(socket, 1011, "Socket attach failed");
+        };
+        try {
+          void Promise.resolve(attachSocket(socket, externalMetadata)).catch(handleAttachError);
+        } catch (err) {
+          handleAttachError(err);
+        }
       }
     });
 
@@ -721,16 +755,30 @@ export async function attachEncryptedSocket(
       }
       emitter.emit("close", code, reason);
     };
+    const reportError = (error: unknown) => {
+      if (closeFinalized) {
+        return;
+      }
+      const err = error instanceof Error ? error : new Error(String(error));
+      logger.warn({ err }, "relay_e2ee_error");
+      if (emitter.listenerCount("error") > 0) {
+        emitter.emit("error", err);
+        return;
+      }
+      try {
+        socket.close(1011, "E2EE transport error");
+      } catch {
+        // ignore
+      }
+      finalizeClose(1011, "E2EE transport error");
+    };
     const channel = await createDaemonChannelWithTimeout(
       relayTransport,
       daemonKeyPair,
       {
         onmessage: emitMessage,
         onclose: finalizeClose,
-        onerror: (error) => {
-          logger.warn({ err: error }, "relay_e2ee_error");
-          emitter.emit("error", error);
-        },
+        onerror: reportError,
       },
       socket,
       upgradeOptions?.handshakeTimeoutMs ?? DEFAULT_E2EE_HANDSHAKE_TIMEOUT_MS,
@@ -738,6 +786,18 @@ export async function attachEncryptedSocket(
         handshakeTimedOut = true;
       },
     );
+    if (closeFinalized) {
+      return;
+    }
+    if (!channel.isOpen()) {
+      try {
+        socket.close(1011, "E2EE channel closed");
+      } catch {
+        // ignore
+      }
+      finalizeClose(1011, "E2EE channel closed");
+      return;
+    }
     if (upgradeOptions?.enableWebRtcUpgrade !== false) {
       rtcController = new WebRtcHostSessionController({
         channel,
@@ -750,6 +810,7 @@ export async function attachEncryptedSocket(
     const encryptedSocket = createEncryptedSocket(
       channel,
       emitter,
+      reportError,
       () => {
         rtcController?.markAuthenticated();
       },
@@ -772,8 +833,15 @@ export async function attachEncryptedSocket(
         }
       : undefined;
     await attachSocket(encryptedSocket, boundMetadata);
+    if (closeFinalized || !channel.isOpen()) {
+      pendingMessages.length = 0;
+      return;
+    }
     attached = true;
     for (const message of pendingMessages) {
+      if (closeFinalized || !channel.isOpen()) {
+        break;
+      }
       const signaling = tryExtractRtcUpgradeSignaling(message);
       if (signaling && rtcController) {
         rtcController.handleSignalingMessage(signaling);
@@ -834,12 +902,11 @@ function createRelayTransportAdapter(
 function createEncryptedSocket(
   channel: EncryptedChannel,
   emitter: EventEmitter,
+  onError: (error: unknown) => void,
   onAuthResultSent?: () => void,
   onClose?: (code?: number, reason?: string) => void,
 ): RelaySocketLike {
   let readyState = 1;
-
-  channel.setState("open");
 
   const close = (code?: number, reason?: string) => {
     if (readyState === 3) return;
@@ -863,7 +930,7 @@ function createEncryptedSocket(
         onAuthResultSent();
       }
       void channel.send(outbound).catch((error) => {
-        emitter.emit("error", error);
+        onError(error);
       });
     },
     close,
