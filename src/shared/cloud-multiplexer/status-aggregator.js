@@ -137,5 +137,4 @@ function createSessionStatusFollowOpener(deps) {
 
 module.exports = {
   createSessionStatusFollowOpener,
-  extractStatusBaselineItems,
 };

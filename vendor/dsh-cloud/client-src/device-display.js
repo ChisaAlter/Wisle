@@ -17,7 +17,7 @@ function firstTruthyString(values) {
 }
 
 /** @param {unknown} raw */
-export function cleanDeviceDisplayName(raw) {
+function cleanDeviceDisplayName(raw) {
   const trimmed = typeof raw === 'string' ? raw.trim() : String(raw || '').trim();
   if (!trimmed) return '';
   const stripped = trimmed.replace(/\.local$/i, '').trim();
@@ -25,7 +25,7 @@ export function cleanDeviceDisplayName(raw) {
 }
 
 /** @param {any} dev */
-export function isRevokedDevice(dev) {
+function isRevokedDevice(dev) {
   if (!dev || typeof dev !== 'object') return false;
   if (dev.revoked === true || Boolean(dev.revokedAtMs) || Boolean(dev.revokedAt)) return true;
   return decodeDevicePresence(dev).revoked;
@@ -63,7 +63,7 @@ function mergeUniqueDeviceRecord(base, next) {
  * @param {any[]} rawList
  * @returns {any[]}
  */
-export function dedupeActiveDevices(rawList) {
+function dedupeActiveDevices(rawList) {
   if (!Array.isArray(rawList) || rawList.length === 0) return [];
   /** @type {Array<Record<string, any> | null>} */
   const merged = [];

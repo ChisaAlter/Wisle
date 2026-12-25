@@ -2622,8 +2622,7 @@ var require_status_aggregator = __commonJS({
       };
     }
     module2.exports = {
-      createSessionStatusFollowOpener,
-      extractStatusBaselineItems
+      createSessionStatusFollowOpener
     };
   }
 });
@@ -3794,110 +3793,6 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/repo-grouping.js
-var require_repo_grouping = __commonJS({
-  "src/shared/cloud-multiplexer/repo-grouping.js"(exports, module2) {
-    "use strict";
-    var SUPPORTED_SCHEMES = /* @__PURE__ */ new Set(["http:", "https:", "ssh:", "git:", "git+http:", "git+https:", "git+ssh:"]);
-    var DEFAULT_PORTS = Object.freeze({
-      "http:": "80",
-      "git+http:": "80",
-      "https:": "443",
-      "git+https:": "443",
-      "ssh:": "22",
-      "git+ssh:": "22",
-      "git:": "9418"
-    });
-    function normalizeRepoPath(rawPath) {
-      let clean = rawPath.replaceAll("\\", "/").replace(/\/+/g, "/");
-      clean = clean.replace(/^\/+/, "").replace(/\/+$/, "");
-      if (!clean) return "";
-      if (clean.toLowerCase().endsWith(".git")) {
-        clean = clean.slice(0, -4).replace(/\/+$/, "");
-      }
-      return clean.toLowerCase();
-    }
-    function normalizeSchemeUrl(trimmed) {
-      let parsed;
-      try {
-        parsed = new URL(trimmed);
-      } catch {
-        return "";
-      }
-      const proto = parsed.protocol.toLowerCase();
-      if (!SUPPORTED_SCHEMES.has(proto)) return "";
-      const host = parsed.hostname.toLowerCase();
-      if (!host) return "";
-      const port = parsed.port && parsed.port !== DEFAULT_PORTS[
-        /** @type {keyof typeof DEFAULT_PORTS} */
-        proto
-      ] ? `:${parsed.port}` : "";
-      const repoPath = normalizeRepoPath(parsed.pathname);
-      if (!repoPath) return "";
-      return `${host}${port}/${repoPath}`;
-    }
-    function normalizeScpUrl(trimmed) {
-      if (/^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith(".")) return "";
-      const colonIdx = trimmed.indexOf(":");
-      if (colonIdx <= 0) return "";
-      const authority = trimmed.slice(0, colonIdx);
-      const rawPath = trimmed.slice(colonIdx + 1).split(/[?#]/)[0];
-      if (!rawPath || authority.includes("/") || authority.includes("\\")) return "";
-      const atIdx = authority.lastIndexOf("@");
-      const hostPart = (atIdx >= 0 ? authority.slice(atIdx + 1) : authority).trim().toLowerCase();
-      if (!hostPart || hostPart.length < 2) return "";
-      if (atIdx < 0 && !hostPart.includes(".") && hostPart !== "localhost") return "";
-      const repoPath = normalizeRepoPath(rawPath);
-      if (!repoPath) return "";
-      return `${hostPart}/${repoPath}`;
-    }
-    function normalizeGitRemoteUrl(rawUrl) {
-      if (typeof rawUrl !== "string") return "";
-      const trimmed = rawUrl.trim();
-      if (!trimmed || /\s/.test(trimmed)) return "";
-      if (trimmed.includes("://")) return normalizeSchemeUrl(trimmed);
-      return normalizeScpUrl(trimmed);
-    }
-    function parseRemoteSectionName(line) {
-      const secMatch = line.match(/^\[([^\]]+)\]/);
-      if (!secMatch) return null;
-      const remoteMatch = secMatch[1].trim().match(/^remote\s+"([^"]+)"$/i);
-      return remoteMatch ? remoteMatch[1] : null;
-    }
-    function parseRemoteUrlEntry(line) {
-      const eqIdx = line.indexOf("=");
-      if (eqIdx <= 0) return "";
-      if (line.slice(0, eqIdx).trim().toLowerCase() !== "url") return "";
-      const raw = line.slice(eqIdx + 1).trim();
-      if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
-        return raw.slice(1, -1).trim();
-      }
-      return raw.replace(/\s+[#;].*$/, "").trim();
-    }
-    function extractGitRemoteUrlFromConfigText(configText) {
-      if (typeof configText !== "string" || !configText) return "";
-      const remotes = /* @__PURE__ */ new Map();
-      let currentRemote = null;
-      for (const rawLine of configText.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("#") || line.startsWith(";")) continue;
-        if (line.startsWith("[")) {
-          currentRemote = parseRemoteSectionName(line);
-          continue;
-        }
-        if (!currentRemote) continue;
-        const url = parseRemoteUrlEntry(line);
-        if (url) remotes.set(currentRemote, url);
-      }
-      return remotes.get("origin") || remotes.values().next().value || "";
-    }
-    module2.exports = {
-      normalizeGitRemoteUrl,
-      extractGitRemoteUrlFromConfigText
-    };
-  }
-});
-
 // src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
   "src/shared/cloud-multiplexer/index.js"(exports, module2) {
@@ -3925,10 +3820,6 @@ var require_cloud_multiplexer = __commonJS({
     var { createDualBackendTransport } = require_transport_mux();
     var { createDualFileUpload } = require_upload_mux();
     var { AsyncQueue } = require_stream_utils();
-    var {
-      extractGitRemoteUrlFromConfigText,
-      normalizeGitRemoteUrl
-    } = require_repo_grouping();
     var {
       isManagedBotOwnerTag: isManagedBotOwnerTag2,
       isStagingVisibility
@@ -4010,14 +3901,12 @@ var require_cloud_multiplexer = __commonJS({
       decodeCloudId: decodeCloudId8,
       encodeCloudEventId,
       encodeCloudId: encodeCloudId3,
-      extractGitRemoteUrlFromConfigText,
       extractTargetFromCall,
       isHostGlobalEndpoint,
       isLivePeerSelfEcho,
       isPeerVirtualId: isPeerVirtualId4,
       isManagedBotOwnerTag: isManagedBotOwnerTag2,
       isStagingVisibility,
-      normalizeGitRemoteUrl,
       parsePeerRawId,
       parsePeerVirtualId: parsePeerVirtualId2,
       rewritePayloadToRaw,

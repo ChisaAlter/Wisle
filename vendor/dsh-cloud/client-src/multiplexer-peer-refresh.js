@@ -22,7 +22,7 @@ function extractOnlinePeerKey(dev, selfDeviceId, selfMachineId) {
  * @param {Record<string, any> | null | undefined} state
  * @returns {Set<string>}
  */
-export function collectOnlinePeerKeys(state) {
+function collectOnlinePeerKeys(state) {
   const keys = new Set();
   if (!state || typeof state !== 'object') return keys;
   const selfDeviceId = String(state.deviceState?.deviceId || '').trim();
@@ -39,7 +39,7 @@ export function collectOnlinePeerKeys(state) {
 }
 
 /** @param {Set<string>} prevKeys @param {Set<string>} nextKeys */
-export function hasNewlyOnlinePeer(prevKeys, nextKeys) {
+function hasNewlyOnlinePeer(prevKeys, nextKeys) {
   for (const key of nextKeys) {
     if (!prevKeys.has(key)) return true;
   }
