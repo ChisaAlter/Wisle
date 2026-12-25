@@ -88,6 +88,7 @@ tasks.named("preBuild") {
 dependencies {
     implementation(project(":protocol"))
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.webkit:webkit:1.14.0")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

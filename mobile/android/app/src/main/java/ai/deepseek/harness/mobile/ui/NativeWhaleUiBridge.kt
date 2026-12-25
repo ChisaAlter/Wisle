@@ -8,14 +8,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.HorizontalScrollView
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -62,84 +62,48 @@ internal class WhaleUiRenderSyncState(
     var lastThemeVars: Map<String, String>? = null,
 )
 
-internal class WhaleUiBridgeController(
-    val webView: WebView,
-    var callbacks: WhaleUiBridgeCallbacks = WhaleUiBridgeCallbacks(),
-) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val destroyed = AtomicBoolean(false)
-    var isReady: Boolean = false
-    var missingAssetsError: String = ""
-    val renderSync = WhaleUiRenderSyncState()
+private const val WHALE_UI_ORIGIN = "https://whale-ui.local"
+private const val WHALE_UI_HOST_JS_OBJECT = "AndroidWhaleUiHost"
 
-    fun postToViewer(message: JsonObject) {
-        if (destroyed.get()) return
-        val encoded = Json.encodeToString(JsonObject.serializer(), message)
-        val jsLiteral = Json.encodeToString(encoded)
-        webView.evaluateJavascript("window.__dshReceiveFromHost && window.__dshReceiveFromHost($jsLiteral);", null)
-    }
+internal fun isWhaleUiOrigin(scheme: String?, host: String?, port: Int): Boolean =
+    scheme?.equals("https", ignoreCase = true) == true &&
+        host?.equals("whale-ui.local", ignoreCase = true) == true &&
+        (port == -1 || port == 443)
 
-    fun postStatePatch(instanceId: String, patch: JsonObject): Boolean {
-        if (destroyed.get() || !isReady || !isValidWhaleUiStatePatch(patch)) return false
-        postToViewer(buildWhaleUiStatePatchMessage(instanceId, patch))
-        return true
-    }
+internal fun isWhaleUiViewerSupported(): Boolean =
+    runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) }
+        .getOrDefault(false)
 
-    fun destroy() {
-        if (!destroyed.compareAndSet(false, true)) return
-        callbacks = WhaleUiBridgeCallbacks()
-        scope.cancel()
-        runCatching {
-            (webView.parent as? ViewGroup)?.removeView(webView)
-            webView.stopLoading()
-            webView.removeJavascriptInterface("AndroidWhaleUiHost")
-            webView.destroy()
-        }
-    }
+internal interface PooledWhaleUiView {
+    val isDestroyed: Boolean
+    fun attach()
+    fun detach()
+    fun destroy()
 }
 
-internal object WhaleUiWebViewPool {
-    private const val MAX_POOLED = 4
-    private val idlePool = LinkedHashMap<String, WhaleUiBridgeController>(MAX_POOLED + 1, 0.75f, true)
+internal class WhaleUiIdlePool<T : PooledWhaleUiView>(
+    private val maxPooled: Int = 4,
+) {
+    private val idlePool = LinkedHashMap<String, T>(maxPooled + 1, 0.75f, true)
 
     private fun keyOf(scopeKey: String, instanceId: String): String =
         "${scopeKey.ifBlank { "default" }}::$instanceId"
 
-    fun acquireOrCreate(
-        context: Context,
-        scopeKey: String,
-        instanceId: String,
-        callbacks: WhaleUiBridgeCallbacks,
-    ): WhaleUiBridgeController {
+    fun acquire(scopeKey: String, instanceId: String): T? {
         val key = keyOf(scopeKey, instanceId)
-        val existing = idlePool.remove(key)
-        if (existing != null && !existing.destroyed.get()) {
-            existing.callbacks = callbacks
-            (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
-            runCatching { existing.webView.onResume() }
-            if (existing.missingAssetsError.isNotBlank()) {
-                callbacks.onMissingAssets(existing.missingAssetsError)
-            } else if (existing.isReady) {
-                callbacks.onReady(existing)
-            }
-            return existing
-        }
-        return createSandboxedWhaleUiWebView(
-            context = context,
-            instanceId = instanceId,
-            callbacks = callbacks,
-        )
+        val existing = idlePool.remove(key) ?: return null
+        if (existing.isDestroyed) return null
+        existing.attach()
+        return existing
     }
 
-    fun release(scopeKey: String, instanceId: String, controller: WhaleUiBridgeController) {
-        if (controller.destroyed.get()) return
+    fun release(scopeKey: String, instanceId: String, view: T) {
+        if (view.isDestroyed) return
         val key = keyOf(scopeKey, instanceId)
-        controller.callbacks = WhaleUiBridgeCallbacks()
-        (controller.webView.parent as? ViewGroup)?.removeView(controller.webView)
-        runCatching { controller.webView.onPause() }
-        idlePool.remove(key)?.takeIf { it !== controller }?.destroy()
-        idlePool[key] = controller
-        while (idlePool.size > MAX_POOLED) {
+        view.detach()
+        idlePool.remove(key)?.takeIf { it !== view }?.destroy()
+        idlePool[key] = view
+        while (idlePool.size > maxPooled) {
             val eldestKey = idlePool.entries.firstOrNull()?.key ?: break
             idlePool.remove(eldestKey)?.destroy()
         }
@@ -161,6 +125,111 @@ internal object WhaleUiWebViewPool {
         val entries = idlePool.values.toList()
         idlePool.clear()
         entries.forEach { it.destroy() }
+    }
+}
+
+internal class WhaleUiBridgeController(
+    val webView: WebView,
+    var callbacks: WhaleUiBridgeCallbacks = WhaleUiBridgeCallbacks(),
+) : PooledWhaleUiView {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val destroyed = AtomicBoolean(false)
+    override val isDestroyed: Boolean get() = destroyed.get()
+    var attached: Boolean = true
+        private set
+    var isReady: Boolean = false
+    var missingAssetsError: String = ""
+    val renderSync = WhaleUiRenderSyncState()
+
+    fun postToViewer(message: JsonObject) {
+        if (destroyed.get()) return
+        val encoded = Json.encodeToString(JsonObject.serializer(), message)
+        val jsLiteral = Json.encodeToString(encoded)
+        webView.evaluateJavascript("window.__dshReceiveFromHost && window.__dshReceiveFromHost($jsLiteral);", null)
+    }
+
+    fun postStatePatch(instanceId: String, patch: JsonObject): Boolean {
+        if (destroyed.get() || !isReady || !isValidWhaleUiStatePatch(patch)) return false
+        postToViewer(buildWhaleUiStatePatchMessage(instanceId, patch))
+        return true
+    }
+
+    override fun attach() {
+        if (destroyed.get()) return
+        val wasAttached = attached
+        attached = true
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        if (!wasAttached) {
+            runCatching { webView.onResume() }
+        }
+    }
+
+    fun attach(newCallbacks: WhaleUiBridgeCallbacks) {
+        if (destroyed.get()) return
+        callbacks = newCallbacks
+        attach()
+        if (missingAssetsError.isNotBlank()) {
+            newCallbacks.onMissingAssets(missingAssetsError)
+        } else if (isReady) {
+            newCallbacks.onReady(this)
+        }
+    }
+
+    override fun detach() {
+        if (destroyed.get()) return
+        attached = false
+        callbacks = WhaleUiBridgeCallbacks()
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        runCatching { webView.onPause() }
+    }
+
+    override fun destroy() {
+        if (!destroyed.compareAndSet(false, true)) return
+        attached = false
+        callbacks = WhaleUiBridgeCallbacks()
+        scope.cancel()
+        runCatching {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.stopLoading()
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.removeWebMessageListener(webView, WHALE_UI_HOST_JS_OBJECT)
+            }
+            webView.destroy()
+        }
+    }
+}
+
+internal object WhaleUiWebViewPool {
+    private val pool = WhaleUiIdlePool<WhaleUiBridgeController>(maxPooled = 4)
+
+    fun acquireOrCreate(
+        context: Context,
+        scopeKey: String,
+        instanceId: String,
+        callbacks: WhaleUiBridgeCallbacks,
+    ): WhaleUiBridgeController {
+        val existing = pool.acquire(scopeKey, instanceId)
+        if (existing != null) {
+            existing.attach(callbacks)
+            return existing
+        }
+        return createSandboxedWhaleUiWebView(
+            context = context,
+            instanceId = instanceId,
+            callbacks = callbacks,
+        )
+    }
+
+    fun release(scopeKey: String, instanceId: String, controller: WhaleUiBridgeController) {
+        pool.release(scopeKey, instanceId, controller)
+    }
+
+    fun evictScope(scopePrefix: String) {
+        pool.evictScope(scopePrefix)
+    }
+
+    fun trimMemory() {
+        pool.trimMemory()
     }
 }
 
@@ -230,12 +299,20 @@ internal fun createSandboxedWhaleUiWebView(
         cacheMode = WebSettings.LOAD_NO_CACHE
     }
 
-    val bridge = object {
-        @JavascriptInterface
-        fun onViewerMessage(rawJson: String) {
-            if (controller.destroyed.get()) return
-            val parsed = runCatching { Json.parseToJsonElement(rawJson).objectValue() }.getOrNull() ?: return
-            if (parsed.string("channel") != "whale-ui") return
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        WebViewCompat.addWebMessageListener(
+            webView,
+            WHALE_UI_HOST_JS_OBJECT,
+            setOf(WHALE_UI_ORIGIN),
+        ) { _, message, sourceOrigin, isMainFrame, _ ->
+            if (controller.destroyed.get()) return@addWebMessageListener
+            if (!isMainFrame || !isWhaleUiOrigin(sourceOrigin.scheme, sourceOrigin.host, sourceOrigin.port)) {
+                return@addWebMessageListener
+            }
+            val rawJson = message.data ?: return@addWebMessageListener
+            val parsed = runCatching { Json.parseToJsonElement(rawJson).objectValue() }.getOrNull()
+                ?: return@addWebMessageListener
+            if (parsed.string("channel") != "whale-ui") return@addWebMessageListener
             val type = parsed.string("type")
             controller.scope.launch {
                 if (controller.destroyed.get()) return@launch
@@ -329,41 +406,45 @@ internal fun createSandboxedWhaleUiWebView(
                     }
                     "action" -> {
                         val requestId = parsed.string("requestId")
-                        val nested = parsed["action"] as? JsonObject
-                        val actionKind = if (nested != null) nested.string("kind") else parsed.string("action")
-                        val sourceObj = nested ?: parsed
-                        val (actionOk, actionError) = when (actionKind) {
-                            "assistant" -> {
-                                val prompt = formatWhaleUiAssistantPrompt(
-                                    message = sourceObj.string("message"),
-                                    formState = sourceObj["formState"],
-                                    context = sourceObj["context"],
-                                )
-                                sendWhaleUiAction(prompt, activeCallbacks.onAssistantAction)
-                            }
-                            "clipboard" -> {
-                                val text = sourceObj.string("text")
-                                if (text.isNotEmpty()) {
-                                    activeCallbacks.onClipboardAction(text)
-                                    true to null
-                                } else {
-                                    false to "Clipboard text is empty."
+                        val (actionOk, actionError) = if (!controller.attached) {
+                            false to "会话已关闭，请重新打开卡片。"
+                        } else {
+                            val nested = parsed["action"] as? JsonObject
+                            val actionKind = if (nested != null) nested.string("kind") else parsed.string("action")
+                            val sourceObj = nested ?: parsed
+                            when (actionKind) {
+                                "assistant" -> {
+                                    val prompt = formatWhaleUiAssistantPrompt(
+                                        message = sourceObj.string("message"),
+                                        formState = sourceObj["formState"],
+                                        context = sourceObj["context"],
+                                    )
+                                    sendWhaleUiAction(prompt, activeCallbacks.onAssistantAction)
                                 }
+                                "clipboard" -> {
+                                    val text = sourceObj.string("text")
+                                    if (text.isNotEmpty()) {
+                                        activeCallbacks.onClipboardAction(text)
+                                        true to null
+                                    } else {
+                                        false to "Clipboard text is empty."
+                                    }
+                                }
+                                "open-url" -> {
+                                    openExternalWhaleUiUrl(context, sourceObj.string("url"), activeCallbacks.onNotify)
+                                }
+                                "download" -> {
+                                    shareWhaleUiDownload(
+                                        context = context,
+                                        filename = sourceObj.string("filename").ifBlank { "whale-ui-export.txt" },
+                                        mimeType = sourceObj.string("mime").ifBlank { sourceObj.string("mimeType").ifBlank { "text/plain" } },
+                                        content = sourceObj.string("content"),
+                                        encoding = sourceObj.string("encoding"),
+                                        onNotify = activeCallbacks.onNotify,
+                                    )
+                                }
+                                else -> false to "Unsupported action: $actionKind"
                             }
-                            "open-url" -> {
-                                openExternalWhaleUiUrl(context, sourceObj.string("url"), activeCallbacks.onNotify)
-                            }
-                            "download" -> {
-                                shareWhaleUiDownload(
-                                    context = context,
-                                    filename = sourceObj.string("filename").ifBlank { "whale-ui-export.txt" },
-                                    mimeType = sourceObj.string("mime").ifBlank { sourceObj.string("mimeType").ifBlank { "text/plain" } },
-                                    content = sourceObj.string("content"),
-                                    encoding = sourceObj.string("encoding"),
-                                    onNotify = activeCallbacks.onNotify,
-                                )
-                            }
-                            else -> false to "Unsupported action: $actionKind"
                         }
                         if (requestId.isNotBlank() && !controller.destroyed.get()) {
                             val resultObj = if (actionOk) {
@@ -386,9 +467,10 @@ internal fun createSandboxedWhaleUiWebView(
                 }
             }
         }
+    } else {
+        runCatching { webView.destroy() }
+        throw UnsupportedOperationException("WebView does not support WEB_MESSAGE_LISTENER")
     }
-
-    webView.addJavascriptInterface(bridge, "AndroidWhaleUiHost")
 
     webView.webViewClient = object : WebViewClient() {
         override fun shouldInterceptRequest(
@@ -396,9 +478,7 @@ internal fun createSandboxedWhaleUiWebView(
             request: WebResourceRequest?,
         ): WebResourceResponse? {
             val url = request?.url ?: return null
-            val scheme = url.scheme?.lowercase() ?: ""
-            val host = url.host?.lowercase() ?: ""
-            if (scheme != "https" || host != "whale-ui.local") {
+            if (!isWhaleUiOrigin(url.scheme, url.host, url.port)) {
                 return null
             }
             val rawPath = url.path?.trimStart('/').orEmpty().ifBlank { "viewer.html" }
@@ -450,9 +530,14 @@ internal fun createSandboxedWhaleUiWebView(
             view: WebView?,
             request: WebResourceRequest?,
         ): Boolean {
-            val url = request?.url?.toString().orEmpty()
-            if (url.isNotBlank() && !url.startsWith("https://whale-ui.local")) {
-                openExternalWhaleUiUrl(context, url, controller.callbacks.onNotify)
+            val url = request?.url
+            if (
+                request?.isForMainFrame == true &&
+                controller.attached &&
+                url != null &&
+                !isWhaleUiOrigin(url.scheme, url.host, url.port)
+            ) {
+                openExternalWhaleUiUrl(context, url.toString(), controller.callbacks.onNotify)
             }
             return true
         }
