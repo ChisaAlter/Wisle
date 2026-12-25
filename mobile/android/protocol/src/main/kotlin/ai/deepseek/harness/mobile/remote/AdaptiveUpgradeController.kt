@@ -71,7 +71,7 @@ class AdaptiveUpgradeController(
     private val iceServers: List<IceServerConfig>,
     private val sendRelayEncrypted: (String) -> Boolean,
     private val closeDrainedRelay: (Int, String) -> Unit,
-    private val onDecryptedPlaintext: (String) -> Unit,
+    private val onDecryptedBytes: (ByteArray) -> Unit,
     private val onModeChanged: (TransportMode) -> Unit,
     private val onFatalError: (Throwable) -> Unit,
     private val fallbackToDefaultStun: Boolean = true,
@@ -147,12 +147,12 @@ class AdaptiveUpgradeController(
     private val messageIdGen = RtcMessageIdGenerator()
     private var reorderBuffer: SequencedCiphertextReorderBuffer? = null
 
-    private data class InboundAction(val plaintext: String, val shouldCloseRelay: Boolean)
+    private class InboundAction(val payload: ByteArray, val shouldCloseRelay: Boolean)
 
     private val inboundDispatchQueue = ArrayDeque<InboundAction>()
     private var inboundDispatchActive: Boolean = false
 
-    private data class QueuedFrame(val text: String, val byteSize: Int)
+    private class QueuedFrame(val payload: ByteArray)
 
     private val sendQueue = ArrayDeque<QueuedFrame>()
     private var sendQueueBytes: Int = 0
@@ -286,37 +286,40 @@ class AdaptiveUpgradeController(
     }
 
     /**
-     * Routes an outbound application frame through the appropriate active transport:
+     * Routes an outbound raw application frame through the appropriate active transport:
      * - IDLE / NEGOTIATING / FALLBACK: Relay WS directly (ordered under outboundLock).
      * - ACTIVATING: queued safely until rtc_upgrade_activated (flush to DC) or abort (flush to Relay WS).
      * - ACTIVE: queued into bounded serial DataChannel sender (DSHU + RTCH).
+     *
+     * Callers must not mutate [payload] after passing it to this method.
      */
-    fun sendAppFrame(frame: JsonObject) {
-        val text = frame.toString()
-        val approxBytes = text.toByteArray(Charsets.UTF_8).size
-        if (approxBytes > RTC_MAX_APP_FRAME_BYTES) {
+    fun sendRawFrame(payload: ByteArray) {
+        val byteSize = payload.size
+        if (byteSize > RTC_MAX_APP_FRAME_BYTES) {
             throw IllegalArgumentException(
                 "消息内容过大，无法发送，请精简后重试。",
-                IllegalStateException("消息内容超过单帧大小上限 ($approxBytes > $RTC_MAX_APP_FRAME_BYTES)"),
+                IllegalStateException("消息内容超过单帧大小上限 ($byteSize > $RTC_MAX_APP_FRAME_BYTES)"),
             )
         }
         synchronized(outboundLock) {
             when (state) {
                 State.IDLE, State.NEGOTIATING, State.FALLBACK -> {
-                    val encrypted = crypto.encrypt(text)
+                    val encrypted = crypto.encryptBytes(payload)
                     check(sendRelayEncrypted(encrypted)) { "连接已断开" }
                 }
                 State.ACTIVATING -> {
-                    enqueueBoundedLocked(QueuedFrame(text, approxBytes))
+                    enqueueBoundedLocked(QueuedFrame(payload))
                 }
                 State.ACTIVE -> {
-                    enqueueBoundedLocked(QueuedFrame(text, approxBytes))
+                    enqueueBoundedLocked(QueuedFrame(payload))
                     scheduleDataChannelDrainLocked()
                 }
                 State.CLOSED -> throw IllegalStateException("连接已断开")
             }
         }
     }
+
+    fun sendAppFrame(frame: JsonObject) = sendRawFrame(frame.toString().toByteArray(Charsets.UTF_8))
 
     /**
      * Notes inbound peer activity so ACTIVE keepalive and DISCONNECTED grace timers reset.
@@ -698,13 +701,13 @@ class AdaptiveUpgradeController(
                 }
             }
 
-            // Keep reorderBuffer.push, crypto.decryptFromBytes, and relay-drain check
+            // Keep reorderBuffer.push, crypto.decryptRawFromBytes, and relay-drain check
             // under the same inboundLock so concurrent WS/DC threads can never
             // advance RelayCrypto.receivedSeq out of order.
             for ((orderedSeq, orderedBundle) in readyToDecrypt) {
-                val plaintext = crypto.decryptFromBytes(orderedBundle)
+                val payload = crypto.decryptRawFromBytes(orderedBundle)
                 val shouldCloseRelay = tryClaimRelayDrainLocked(orderedSeq)
-                inboundDispatchQueue.addLast(InboundAction(plaintext, shouldCloseRelay))
+                inboundDispatchQueue.addLast(InboundAction(payload, shouldCloseRelay))
             }
 
             if (!inboundDispatchActive && inboundDispatchQueue.isNotEmpty()) {
@@ -749,7 +752,7 @@ class AdaptiveUpgradeController(
                     }
                 } ?: return
 
-                onDecryptedPlaintext(next.plaintext)
+                onDecryptedBytes(next.payload)
                 if (next.shouldCloseRelay) {
                     cancelTimer(TimerKind.DRAIN)
                     closeDrainedRelay(1000, "upgraded_to_webrtc")
@@ -835,7 +838,7 @@ class AdaptiveUpgradeController(
                 }
                 // Flush any app frames buffered during ACTIVATING back onto Relay WS in exact order.
                 for (queued in queuedToFlush) {
-                    val encrypted = crypto.encrypt(queued.text)
+                    val encrypted = crypto.encryptBytes(queued.payload)
                     if (!sendRelayEncrypted(encrypted)) break
                 }
             }
@@ -860,11 +863,11 @@ class AdaptiveUpgradeController(
         if (sendQueue.size + 1 > RTC_SERIAL_SEND_MAX_FRAMES) {
             throw IllegalStateException("发送队列已满，请稍后重试。", IllegalStateException("WebRTC 发送队列帧数超限 ($RTC_SERIAL_SEND_MAX_FRAMES)"))
         }
-        if (sendQueueBytes + frame.byteSize > RTC_SERIAL_SEND_MAX_BYTES) {
+        if (sendQueueBytes + frame.payload.size > RTC_SERIAL_SEND_MAX_BYTES) {
             throw IllegalStateException("发送队列已满，请稍后重试。", IllegalStateException("WebRTC 发送队列字节数超限 ($RTC_SERIAL_SEND_MAX_BYTES)"))
         }
         sendQueue.addLast(frame)
-        sendQueueBytes += frame.byteSize
+        sendQueueBytes += frame.payload.size
     }
 
     private fun scheduleDataChannelDrainLocked() {
@@ -892,11 +895,11 @@ class AdaptiveUpgradeController(
                     return
                 }
                 next = sendQueue.removeFirst()
-                sendQueueBytes -= next.byteSize
+                sendQueueBytes -= next.payload.size
                 dc = channel
             }
             try {
-                val (seq, bundle) = crypto.encryptToBytesWithSeq(next.text)
+                val (seq, bundle) = crypto.encryptBytesToBytesWithSeq(next.payload)
                 val dshu = DshuFrameCodec.encode(seq, bundle)
                 val chunks = RtcChunkCodec.encode(dshu, messageIdGen::next)
                 for (chunk in chunks) {

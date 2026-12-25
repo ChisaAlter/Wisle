@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okio.ByteString
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,27 +52,42 @@ class AdaptiveUpgradeTest {
             box = TweetNaclFast.Box(clientPub, keys.secretKey)
         }
 
-        fun encryptRawWithSeq(plaintext: String): Pair<Long, ByteArray> {
+        fun encryptBytesWithSeq(payload: ByteArray): Pair<Long, ByteArray> {
             val seq = sendSeq++
             val nonce = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).put(salt).putLong(seq).array()
-            val cipher = box.box(plaintext.toByteArray(Charsets.UTF_8), nonce)!!
+            val cipher = box.box(payload, nonce)!!
             return seq to (nonce + cipher)
         }
 
-        fun encryptBase64WithSeq(plaintext: String): Pair<Long, String> {
-            val (seq, raw) = encryptRawWithSeq(plaintext)
+        fun encryptRawWithSeq(plaintext: String): Pair<Long, ByteArray> =
+            encryptBytesWithSeq(plaintext.toByteArray(Charsets.UTF_8))
+
+        fun encryptBytesBase64WithSeq(payload: ByteArray): Pair<Long, String> {
+            val (seq, raw) = encryptBytesWithSeq(payload)
             return seq to Base64.getEncoder().encodeToString(raw)
         }
 
-        fun decryptRaw(bundle: ByteArray): Pair<Long, String> {
+        fun encryptBase64WithSeq(plaintext: String): Pair<Long, String> =
+            encryptBytesBase64WithSeq(plaintext.toByteArray(Charsets.UTF_8))
+
+        fun decryptRawBytes(bundle: ByteArray): Pair<Long, ByteArray> {
             val nonce = bundle.copyOfRange(0, 24)
             val seq = ByteBuffer.wrap(nonce, 16, 8).order(ByteOrder.LITTLE_ENDIAN).long
             val plain = box.open(bundle.copyOfRange(24, bundle.size), nonce)!!
             lastReceivedSeq = seq
+            return seq to plain
+        }
+
+        fun decryptRaw(bundle: ByteArray): Pair<Long, String> {
+            val (seq, plain) = decryptRawBytes(bundle)
             return seq to plain.toString(Charsets.UTF_8)
         }
 
-        fun decryptBase64(b64: String): Pair<Long, String> = decryptRaw(Base64.getDecoder().decode(b64))
+        fun decryptBase64Bytes(b64: String): Pair<Long, ByteArray> =
+            decryptRawBytes(Base64.getDecoder().decode(b64))
+
+        fun decryptBase64(b64: String): Pair<Long, String> =
+            decryptRaw(Base64.getDecoder().decode(b64))
     }
 
     private class FakeDataChannel(override val label: String) : WebRtcDataChannel {
@@ -205,7 +221,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { code, reason -> relayClosed.complete(code to reason) },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 decryptedMessages.add(frame)
                 if (frame.string("type").startsWith("rtc_upgrade_")) {
@@ -252,7 +269,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { code, reason -> relayClosedDef.complete(code to reason) },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 when (frame.string("type")) {
                     "rtc_upgrade_answer", "rtc_upgrade_ice", "rtc_upgrade_activated", "rtc_upgrade_abort" ->
@@ -405,7 +423,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { _, _ -> throw AssertionError("Relay should NOT be closed on fallback") },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 if (frame.string("type").startsWith("rtc_upgrade_")) ctrl.onSignalingFrame(frame)
             },
@@ -699,7 +718,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { _, _ -> },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 when (frame.string("type")) {
                     "rtc_upgrade_answer", "rtc_upgrade_ice", "rtc_upgrade_activated", "rtc_upgrade_abort" ->
@@ -815,7 +835,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { _, _ -> },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 if (frame.string("type").startsWith("rtc_upgrade_")) ctrl.onSignalingFrame(frame)
             },
@@ -928,7 +949,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { _, _ -> },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 if (frame.string("type").startsWith("rtc_upgrade_")) ctrl.onSignalingFrame(frame)
             },
@@ -993,7 +1015,8 @@ class AdaptiveUpgradeTest {
                 true
             },
             closeDrainedRelay = { _, _ -> },
-            onDecryptedPlaintext = { plain ->
+            onDecryptedBytes = { bytes ->
+                val plain = bytes.toString(Charsets.UTF_8)
                 val frame = Json.parseToJsonElement(plain).objectValue()
                 if (frame.string("type").startsWith("rtc_upgrade_")) ctrl.onSignalingFrame(frame)
             },
@@ -1038,6 +1061,502 @@ class AdaptiveUpgradeTest {
         } finally {
             ctrl.close()
             scope.cancel()
+        }
+    }
+
+    private fun allByteValuesPayload(repeatCount: Int = 1): ByteArray =
+        ByteArray(256 * repeatCount) { index -> (index and 0xFF).toByte() }
+
+    private fun setClientTransportMode(client: RelayClient, mode: TransportMode) {
+        val modeField = RelayClient::class.java.getDeclaredField("_transportMode").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (modeField.get(client) as kotlinx.coroutines.flow.MutableStateFlow<TransportMode?>).value = mode
+    }
+
+    private suspend fun awaitCount(list: List<*>, expected: Int, timeoutMs: Long = 3_000L) {
+        withTimeout(timeoutMs) {
+            while (list.size < expected) {
+                delay(10)
+            }
+        }
+    }
+
+    @Test
+    fun relayClientRoutesTerminalBinaryFramesAcrossNegotiatingActivatingAndActiveUpgrade() = runBlocking {
+        val hostCrypto = MockHostCrypto()
+        val peerFactory = FakeWebRtcPeerFactory()
+        val offer = Offer(
+            v = 2,
+            serverId = "rtc-terminal-active",
+            daemonPublicKeyB64 = hostCrypto.publicKeyB64,
+            relay = RelayOffer("127.0.0.1:1", false),
+            authBootstrap = AuthBootstrap(1, "pairing-token-0123456789", System.currentTimeMillis() + 60_000),
+        )
+        val offerReceived = CompletableDeferred<String>()
+        val activateReceived = CompletableDeferred<Pair<Long, JsonObject>>()
+        val relayClosed = CompletableDeferred<Pair<Int, String?>>()
+        val relayReceivedPayloads = CopyOnWriteArrayList<Pair<Long, ByteArray>>()
+        val dcReceivedPayloads = CopyOnWriteArrayList<Pair<Long, ByteArray>>()
+        val receivedTerminalFrames = CopyOnWriteArrayList<TerminalStreamFrame>()
+        val hostChunkDecoder = RtcChunkDecoder()
+        val hostMsgIdGen = RtcMessageIdGenerator()
+
+        val client = RelayClient(
+            offer = offer,
+            saved = null,
+            deviceName = "Terminal phone",
+            persist = {},
+            onMux = {},
+            onComputerName = {},
+            webRtcPeerFactory = peerFactory,
+        )
+        val removeListener = client.addTerminalFrameListener { receivedTerminalFrames.add(it) }
+
+        lateinit var fakeWs: WebSocket
+        fakeWs = object : WebSocket {
+            override fun request() = Request.Builder().url("http://127.0.0.1/ws").build()
+            override fun queueSize() = 0L
+            override fun send(bytes: ByteString) = send(bytes.utf8())
+            override fun send(text: String): Boolean {
+                if (text.startsWith("{")) {
+                    val hello = Json.parseToJsonElement(text).objectValue()
+                    if (hello.string("type") == "e2ee_hello") {
+                        hostCrypto.attachClient(hello.string("key"))
+                        client.onMessage(
+                            fakeWs,
+                            obj("type" to "e2ee_ready", "authChallenge" to "challenge-term-active").toString(),
+                        )
+                    }
+                    return true
+                }
+                val (seq, raw) = hostCrypto.decryptBase64Bytes(text)
+                relayReceivedPayloads.add(seq to raw)
+                if (decodeTerminalStreamFrame(raw) != null) {
+                    return true
+                }
+                val frame = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).objectValue()
+                when (frame.string("type")) {
+                    "hello" -> {
+                        val (_, authRes) = hostCrypto.encryptBase64WithSeq(
+                            obj("type" to "relay_device_auth_result", "version" to 1, "ok" to true, "deviceSecret" to "issued-secret-term").toString(),
+                        )
+                        val (_, infoRes) = hostCrypto.encryptBase64WithSeq(
+                            obj("type" to "session", "message" to obj("type" to "status", "payload" to obj("status" to "server_info", "hostname" to "Terminal Host"))).toString(),
+                        )
+                        client.onMessage(fakeWs, authRes)
+                        client.onMessage(fakeWs, infoRes)
+                    }
+                    "rtc_upgrade_offer" -> {
+                        offerReceived.complete(frame.string("attemptId"))
+                    }
+                    "rtc_upgrade_activate" -> {
+                        activateReceived.complete(seq to frame)
+                    }
+                }
+                return true
+            }
+
+            override fun close(code: Int, reason: String?): Boolean {
+                relayClosed.complete(code to reason)
+                client.onClosed(fakeWs, code, reason.orEmpty())
+                return true
+            }
+
+            override fun cancel() {}
+        }
+
+        try {
+            setClientTransportMode(client, TransportMode.RELAY)
+            val resp = Response.Builder().request(fakeWs.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build()
+            client.onOpen(fakeWs, resp)
+            assertTrue(client.connected)
+
+            val attemptId = withTimeout(3_000) { offerReceived.await() }
+            val pc = withTimeout(3_000) { peerFactory.firstConnection.await() }
+            val dc = withTimeout(3_000) { pc.channelCreated.await() }
+            dc.onSendHook = { chunk ->
+                val reassembled = hostChunkDecoder.feed(chunk)
+                if (reassembled != null) {
+                    val dshu = DshuFrameCodec.decode(reassembled)
+                    dcReceivedPayloads.add(hostCrypto.decryptRawBytes(dshu.bundle))
+                }
+            }
+
+            // 1. NEGOTIATING: inbound terminal OUTPUT over relay must arrive byte-identically without disconnecting
+            val negOutputPayload = allByteValuesPayload()
+            val (_, negOutputB64) = hostCrypto.encryptBytesBase64WithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.OUTPUT, 1, negOutputPayload),
+            )
+            client.onMessage(fakeWs, negOutputB64)
+            awaitCount(receivedTerminalFrames, 1)
+            assertTrue(client.connected)
+            assertEquals(TerminalStreamOpcode.OUTPUT, receivedTerminalFrames[0].opcode)
+            assertEquals(1, receivedTerminalFrames[0].slot)
+            assertArrayEquals(negOutputPayload, receivedTerminalFrames[0].payload)
+
+            // 2. NEGOTIATING: outbound terminal INPUT must go over relay byte-identically
+            val negInputFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 1, allByteValuesPayload())
+            client.sendBinaryFrame(negInputFrame)
+            assertArrayEquals(negInputFrame, relayReceivedPayloads.last().second)
+
+            // Move to ACTIVATING by answering and opening DataChannel
+            val (_, answerB64) = hostCrypto.encryptBase64WithSeq(
+                obj("type" to "rtc_upgrade_answer", "attemptId" to attemptId, "sdp" to "v=0\r\ns=host-answer\r\n").toString(),
+            )
+            client.onMessage(fakeWs, answerB64)
+            withTimeout(3_000) { pc.remoteDescriptionSet.await() }
+            dc.simulateOpen()
+
+            val (activateSeq, activateFrame) = withTimeout(3_000) { activateReceived.await() }
+            assertEquals(activateSeq, activateFrame["clientPreviousLegEndSeq"].number())
+
+            // 3. ACTIVATING: send INPUT, JSON, RESIZE -> none should hit relay WS
+            val relayCountAtActivate = relayReceivedPayloads.size
+            val actInputFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 2, allByteValuesPayload())
+            val actJsonMessage = obj("type" to "terminal_marker", "tag" to "activating-mid")
+            val actJsonExpected = obj("type" to "session", "message" to actJsonMessage).toString().toByteArray(Charsets.UTF_8)
+            val actResizeFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.RESIZE, 2, allByteValuesPayload())
+
+            client.sendBinaryFrame(actInputFrame)
+            client.sendSessionMessage(actJsonMessage)
+            client.sendBinaryFrame(actResizeFrame)
+            assertEquals(relayCountAtActivate, relayReceivedPayloads.size)
+
+            // 4. Activate upgrade + cross-leg out-of-order terminal frames (DC arrives before preceding Relay frame)
+            val hostEndSeq = hostCrypto.sendSeq + 1L
+            val (_, activatedB64) = hostCrypto.encryptBase64WithSeq(
+                obj(
+                    "type" to "rtc_upgrade_activated",
+                    "attemptId" to attemptId,
+                    "mode" to "p2p",
+                    "hostPreviousLegEndSeq" to hostEndSeq,
+                ).toString(),
+            )
+            val relayReorderPayload = allByteValuesPayload()
+            val (relayReorderSeq, relayReorderB64) = hostCrypto.encryptBytesBase64WithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.OUTPUT, 10, relayReorderPayload),
+            )
+            assertEquals(hostEndSeq, relayReorderSeq)
+
+            val dcReorderPayload = allByteValuesPayload().reversedArray()
+            val (dcReorderSeq, dcReorderBundle) = hostCrypto.encryptBytesWithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.OUTPUT, 11, dcReorderPayload),
+            )
+            assertEquals(hostEndSeq + 1L, dcReorderSeq)
+
+            // Deliver activated on relay, then DC frame (seq H+1) BEFORE relay frame (seq H)
+            client.onMessage(fakeWs, activatedB64)
+            assertEquals(TransportMode.P2P, client.transportMode.value)
+            dc.simulateMessage(DshuFrameCodec.encode(dcReorderSeq, dcReorderBundle))
+            delay(50)
+            assertEquals(1, receivedTerminalFrames.size) // Held until seq H arrives
+
+            // Deliver seq H on relay -> both seq H and seq H+1 are delivered in order, and relay drains/closes
+            client.onMessage(fakeWs, relayReorderB64)
+            awaitCount(receivedTerminalFrames, 3)
+            assertEquals(10, receivedTerminalFrames[1].slot)
+            assertArrayEquals(relayReorderPayload, receivedTerminalFrames[1].payload)
+            assertEquals(11, receivedTerminalFrames[2].slot)
+            assertArrayEquals(dcReorderPayload, receivedTerminalFrames[2].payload)
+            assertEquals(1000 to "upgraded_to_webrtc", withTimeout(3_000) { relayClosed.await() })
+
+            // Verify the 3 frames queued during ACTIVATING flushed to DC in order with first seq == activateSeq + 1
+            awaitCount(dcReceivedPayloads, 3)
+            assertEquals(activateSeq + 1L, dcReceivedPayloads[0].first)
+            assertArrayEquals(actInputFrame, dcReceivedPayloads[0].second)
+            assertEquals(activateSeq + 2L, dcReceivedPayloads[1].first)
+            assertArrayEquals(actJsonExpected, dcReceivedPayloads[1].second)
+            assertEquals(activateSeq + 3L, dcReceivedPayloads[2].first)
+            assertArrayEquals(actResizeFrame, dcReceivedPayloads[2].second)
+
+            // 5. 256 KB RESTORE over DataChannel (chunked) must reassemble byte-identically
+            val restorePayload = allByteValuesPayload(repeatCount = 1024)
+            assertEquals(256 * 1024, restorePayload.size)
+            val (restoreSeq, restoreBundle) = hostCrypto.encryptBytesWithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.RESTORE, 3, restorePayload),
+            )
+            val restoreChunks = RtcChunkCodec.encode(DshuFrameCodec.encode(restoreSeq, restoreBundle), hostMsgIdGen::next)
+            assertTrue("Expected multi-chunk RESTORE frame", restoreChunks.size > 1)
+            for (chunk in restoreChunks) {
+                dc.simulateMessage(chunk)
+            }
+            awaitCount(receivedTerminalFrames, 4)
+            assertEquals(TerminalStreamOpcode.RESTORE, receivedTerminalFrames[3].opcode)
+            assertEquals(3, receivedTerminalFrames[3].slot)
+            assertArrayEquals(restorePayload, receivedTerminalFrames[3].payload)
+
+            // 6. After ACTIVE and relay WS closed, send INPUT and RESIZE over DataChannel without error
+            val postInputFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 4, allByteValuesPayload())
+            val postResizeFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.RESIZE, 4, allByteValuesPayload().reversedArray())
+            client.sendBinaryFrame(postInputFrame)
+            client.sendBinaryFrame(postResizeFrame)
+            awaitCount(dcReceivedPayloads, 5)
+            assertArrayEquals(postInputFrame, dcReceivedPayloads[3].second)
+            assertArrayEquals(postResizeFrame, dcReceivedPayloads[4].second)
+
+            // 7. Single oversized binary frame fails locally without disconnecting
+            val oversizedFrame = encodeTerminalStreamFrame(
+                TerminalStreamOpcode.INPUT,
+                4,
+                ByteArray(RTC_MAX_APP_FRAME_BYTES),
+            )
+            var oversizedError: IllegalArgumentException? = null
+            try {
+                client.sendBinaryFrame(oversizedFrame)
+            } catch (error: IllegalArgumentException) {
+                oversizedError = error
+            }
+            assertNotNull(oversizedError)
+            assertTrue(client.connected)
+
+            val afterOversizedFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 5, allByteValuesPayload())
+            client.sendBinaryFrame(afterOversizedFrame)
+            awaitCount(dcReceivedPayloads, 6)
+            assertArrayEquals(afterOversizedFrame, dcReceivedPayloads[5].second)
+        } finally {
+            removeListener()
+            client.close()
+        }
+    }
+
+    @Test
+    fun relayClientFlushesQueuedTerminalBinaryFramesOnFallbackAndContinuesOverRelay() = runBlocking {
+        val hostCrypto = MockHostCrypto()
+        val peerFactory = FakeWebRtcPeerFactory()
+        val offer = Offer(
+            v = 2,
+            serverId = "rtc-terminal-fallback",
+            daemonPublicKeyB64 = hostCrypto.publicKeyB64,
+            relay = RelayOffer("127.0.0.1:1", false),
+            authBootstrap = AuthBootstrap(1, "pairing-token-0123456789", System.currentTimeMillis() + 60_000),
+        )
+        val offerReceived = CompletableDeferred<String>()
+        val activateReceived = CompletableDeferred<Pair<Long, JsonObject>>()
+        val relayReceivedPayloads = CopyOnWriteArrayList<Pair<Long, ByteArray>>()
+        val receivedTerminalFrames = CopyOnWriteArrayList<TerminalStreamFrame>()
+
+        val client = RelayClient(
+            offer = offer,
+            saved = null,
+            deviceName = "Fallback phone",
+            persist = {},
+            onMux = {},
+            onComputerName = {},
+            webRtcPeerFactory = peerFactory,
+        )
+        val removeListener = client.addTerminalFrameListener { receivedTerminalFrames.add(it) }
+
+        lateinit var fakeWs: WebSocket
+        fakeWs = object : WebSocket {
+            override fun request() = Request.Builder().url("http://127.0.0.1/ws").build()
+            override fun queueSize() = 0L
+            override fun send(bytes: ByteString) = send(bytes.utf8())
+            override fun send(text: String): Boolean {
+                if (text.startsWith("{")) {
+                    val hello = Json.parseToJsonElement(text).objectValue()
+                    if (hello.string("type") == "e2ee_hello") {
+                        hostCrypto.attachClient(hello.string("key"))
+                        client.onMessage(
+                            fakeWs,
+                            obj("type" to "e2ee_ready", "authChallenge" to "challenge-term-fallback").toString(),
+                        )
+                    }
+                    return true
+                }
+                val (seq, raw) = hostCrypto.decryptBase64Bytes(text)
+                relayReceivedPayloads.add(seq to raw)
+                if (decodeTerminalStreamFrame(raw) != null) {
+                    return true
+                }
+                val frame = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).objectValue()
+                when (frame.string("type")) {
+                    "hello" -> {
+                        val (_, authRes) = hostCrypto.encryptBase64WithSeq(
+                            obj("type" to "relay_device_auth_result", "version" to 1, "ok" to true, "deviceSecret" to "issued-secret-fb").toString(),
+                        )
+                        val (_, infoRes) = hostCrypto.encryptBase64WithSeq(
+                            obj("type" to "session", "message" to obj("type" to "status", "payload" to obj("status" to "server_info", "hostname" to "Fallback Host"))).toString(),
+                        )
+                        client.onMessage(fakeWs, authRes)
+                        client.onMessage(fakeWs, infoRes)
+                    }
+                    "rtc_upgrade_offer" -> offerReceived.complete(frame.string("attemptId"))
+                    "rtc_upgrade_activate" -> activateReceived.complete(seq to frame)
+                }
+                return true
+            }
+
+            override fun close(code: Int, reason: String?): Boolean = true
+            override fun cancel() {}
+        }
+
+        try {
+            setClientTransportMode(client, TransportMode.RELAY)
+            val resp = Response.Builder().request(fakeWs.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build()
+            client.onOpen(fakeWs, resp)
+            assertTrue(client.connected)
+
+            val attemptId = withTimeout(3_000) { offerReceived.await() }
+            val pc = withTimeout(3_000) { peerFactory.firstConnection.await() }
+            val dc = withTimeout(3_000) { pc.channelCreated.await() }
+
+            val (_, answerB64) = hostCrypto.encryptBase64WithSeq(
+                obj("type" to "rtc_upgrade_answer", "attemptId" to attemptId, "sdp" to "v=0\r\ns=host-answer\r\n").toString(),
+            )
+            client.onMessage(fakeWs, answerB64)
+            withTimeout(3_000) { pc.remoteDescriptionSet.await() }
+            dc.simulateOpen()
+
+            val (activateSeq, activateFrame) = withTimeout(3_000) { activateReceived.await() }
+            assertEquals(activateSeq, activateFrame["clientPreviousLegEndSeq"].number())
+
+            val relayCountAtActivate = relayReceivedPayloads.size
+            val actInputFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 1, allByteValuesPayload())
+            val actJsonMessage = obj("type" to "terminal_marker", "tag" to "fallback-mid")
+            val actJsonExpected = obj("type" to "session", "message" to actJsonMessage).toString().toByteArray(Charsets.UTF_8)
+            val actResizeFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.RESIZE, 1, allByteValuesPayload().reversedArray())
+
+            client.sendBinaryFrame(actInputFrame)
+            client.sendSessionMessage(actJsonMessage)
+            client.sendBinaryFrame(actResizeFrame)
+            assertEquals(relayCountAtActivate, relayReceivedPayloads.size)
+
+            // Host aborts upgrade -> queued frames flush to relay in exact order
+            val (_, abortB64) = hostCrypto.encryptBase64WithSeq(
+                obj("type" to "rtc_upgrade_abort", "attemptId" to attemptId, "reason" to "ice_failed").toString(),
+            )
+            client.onMessage(fakeWs, abortB64)
+
+            awaitCount(relayReceivedPayloads, relayCountAtActivate + 3)
+            assertArrayEquals(actInputFrame, relayReceivedPayloads[relayCountAtActivate].second)
+            assertArrayEquals(actJsonExpected, relayReceivedPayloads[relayCountAtActivate + 1].second)
+            assertArrayEquals(actResizeFrame, relayReceivedPayloads[relayCountAtActivate + 2].second)
+            assertTrue(client.connected)
+            assertEquals(TransportMode.RELAY, client.transportMode.value)
+
+            // Continue sending and receiving terminal frames after FALLBACK
+            val fbOutputPayload = allByteValuesPayload()
+            val (_, fbOutputB64) = hostCrypto.encryptBytesBase64WithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.OUTPUT, 7, fbOutputPayload),
+            )
+            client.onMessage(fakeWs, fbOutputB64)
+            awaitCount(receivedTerminalFrames, 1)
+            assertEquals(TerminalStreamOpcode.OUTPUT, receivedTerminalFrames[0].opcode)
+            assertEquals(7, receivedTerminalFrames[0].slot)
+            assertArrayEquals(fbOutputPayload, receivedTerminalFrames[0].payload)
+
+            val fbInputFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 7, allByteValuesPayload().reversedArray())
+            client.sendBinaryFrame(fbInputFrame)
+            assertArrayEquals(fbInputFrame, relayReceivedPayloads.last().second)
+        } finally {
+            removeListener()
+            client.close()
+        }
+    }
+
+    @Test
+    fun relayClientWithoutUpgradeControllerSendsTerminalBinaryFramesDirectlyAndFailsWhenDisconnected() = runBlocking {
+        val hostCrypto = MockHostCrypto()
+        val offer = Offer(
+            v = 2,
+            serverId = "direct-terminal",
+            daemonPublicKeyB64 = hostCrypto.publicKeyB64,
+            relay = RelayOffer("127.0.0.1:1", false),
+            authBootstrap = AuthBootstrap(1, "pairing-token-0123456789", System.currentTimeMillis() + 60_000),
+        )
+        val receivedOnSocket = CopyOnWriteArrayList<ByteArray>()
+        val receivedTerminalFrames = CopyOnWriteArrayList<TerminalStreamFrame>()
+        var socketAcceptsSend = true
+
+        val client = RelayClient(
+            offer = offer,
+            saved = null,
+            deviceName = "Direct phone",
+            persist = {},
+            onMux = {},
+            onComputerName = {},
+            webRtcPeerFactory = null,
+        )
+        val removeListener = client.addTerminalFrameListener { receivedTerminalFrames.add(it) }
+
+        val sampleFrame = encodeTerminalStreamFrame(TerminalStreamOpcode.INPUT, 1, allByteValuesPayload())
+        var disconnectedError: IllegalStateException? = null
+        try {
+            client.sendBinaryFrame(sampleFrame)
+        } catch (error: IllegalStateException) {
+            disconnectedError = error
+        }
+        assertNotNull(disconnectedError)
+        assertTrue(disconnectedError!!.message?.contains("连接已断开") == true)
+
+        lateinit var fakeWs: WebSocket
+        fakeWs = object : WebSocket {
+            override fun request() = Request.Builder().url("http://127.0.0.1/ws").build()
+            override fun queueSize() = 0L
+            override fun send(bytes: ByteString) = send(bytes.utf8())
+            override fun send(text: String): Boolean {
+                if (!socketAcceptsSend) return false
+                if (text.startsWith("{")) {
+                    val hello = Json.parseToJsonElement(text).objectValue()
+                    if (hello.string("type") == "e2ee_hello") {
+                        hostCrypto.attachClient(hello.string("key"))
+                        client.onMessage(
+                            fakeWs,
+                            obj("type" to "e2ee_ready", "authChallenge" to "challenge-direct").toString(),
+                        )
+                    }
+                    return true
+                }
+                val (_, raw) = hostCrypto.decryptBase64Bytes(text)
+                receivedOnSocket.add(raw)
+                if (decodeTerminalStreamFrame(raw) != null) return true
+                val frame = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).objectValue()
+                if (frame.string("type") == "hello") {
+                    val (_, authRes) = hostCrypto.encryptBase64WithSeq(
+                        obj("type" to "relay_device_auth_result", "version" to 1, "ok" to true, "deviceSecret" to "issued-secret-direct").toString(),
+                    )
+                    val (_, infoRes) = hostCrypto.encryptBase64WithSeq(
+                        obj("type" to "session", "message" to obj("type" to "status", "payload" to obj("status" to "server_info", "hostname" to "Direct Host"))).toString(),
+                    )
+                    client.onMessage(fakeWs, authRes)
+                    client.onMessage(fakeWs, infoRes)
+                }
+                return true
+            }
+
+            override fun close(code: Int, reason: String?): Boolean = true
+            override fun cancel() {}
+        }
+
+        try {
+            setClientTransportMode(client, TransportMode.LAN)
+            val resp = Response.Builder().request(fakeWs.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build()
+            client.onOpen(fakeWs, resp)
+            assertTrue(client.connected)
+
+            client.sendBinaryFrame(sampleFrame)
+            assertArrayEquals(sampleFrame, receivedOnSocket.last())
+
+            val outputPayload = allByteValuesPayload()
+            val (_, outputB64) = hostCrypto.encryptBytesBase64WithSeq(
+                encodeTerminalStreamFrame(TerminalStreamOpcode.OUTPUT, 1, outputPayload),
+            )
+            client.onMessage(fakeWs, outputB64)
+            awaitCount(receivedTerminalFrames, 1)
+            assertArrayEquals(outputPayload, receivedTerminalFrames[0].payload)
+
+            socketAcceptsSend = false
+            var sendFailError: IllegalStateException? = null
+            try {
+                client.sendBinaryFrame(sampleFrame)
+            } catch (error: IllegalStateException) {
+                sendFailError = error
+            }
+            assertNotNull(sendFailError)
+            assertEquals("连接已断开", sendFailError!!.message)
+        } finally {
+            removeListener()
+            client.close()
         }
     }
 }
