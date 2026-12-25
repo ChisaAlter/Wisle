@@ -410,6 +410,14 @@ test('summarizeImport and importProgressText keep their user-facing shapes', () 
   assert.match(summary, /p：denied/);
   assert.equal(context.importProgressText({ phase: 'sessions', done: 2, total: 5, rel: 'a/b' }), '正在导入 会话 2/5：a/b');
   assert.equal(context.importProgressText({ phase: 'done' }), '导入完成。');
+  const cleanupPending = context.summarizeImport({
+    ok: false,
+    error: 'import-cleanup-pending',
+    sessions: [{ status: 'copied' }],
+    skills: [], plugins: [], mcp: [], settings: [], credentials: [], presets: [],
+  });
+  assert.match(cleanupPending, /数据已导入，旧文件还被占用。重启后会自动清理。/);
+  assert.match(cleanupPending, /会话 已复制 1/);
 });
 
 test('component manage dropdown toggles cleanly, closes on outside/Esc, enforces sibling exclusivity, and binds once', async () => {

@@ -4397,8 +4397,8 @@
     },
     "src/main/import-transaction.js": {
       "TS18046": {
-        "'error' is of type 'unknown'.": 5,
-        "'renameError' is of type 'unknown'.": 4,
+        "'error' is of type 'unknown'.": 4,
+        "'renameError' is of type 'unknown'.": 3,
         "'restoreError' is of type 'unknown'.": 1
       },
       "TS18048": {

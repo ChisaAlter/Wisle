@@ -98,6 +98,7 @@ function summarizeImport(result) {
     'import-recovery-blocked': '存在未完成的导入任务，已阻止导入以防损坏数据，请重启桌面端完成恢复或清理残留。',
     'ambiguous-destination': '所选技能有同名文件夹冲突，每个名称只能保留一个来源，请取消冲突项后重试。',
     'transaction-needs-recovery': '导入替换失败，已停止后续写入。请重启桌面端完成恢复后再导入。',
+    'import-cleanup-pending': '数据已导入，旧文件还被占用。重启后会自动清理。',
     'shutdown-committed': '应用正在退出，导入已取消。',
     'import-in-progress': '已有导入任务进行中，请等待完成后再试。',
   };

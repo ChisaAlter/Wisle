@@ -169,13 +169,13 @@ test('fresh-process: a changed file blocks configuration recovery without overwr
   assert.ok(fs.readdirSync(h.dest).some(name => name.includes('settings.yaml.import-bak-')));
 });
 
-// staged journal write (journal rename #1): staging never began replacing —
+// staged journal write: staging never began replacing —
 // recovery drops tmp and keeps the ORIGINAL dest bytes.
 test('fresh-process: staged crash keeps original dest bytes and recovers cleanly', async () => {
   const h = makeHome();
   fs.mkdirSync(path.dirname(path.join(h.dest, SESS_REL)), { recursive: true });
   fs.writeFileSync(path.join(h.dest, SESS_REL), OLD_BYTES);
-  await assertRecovered(h, ['0', '1'], OLD_BYTES, 'staged-crash');
+  await assertRecovered(h, ['0', 'staged'], OLD_BYTES, 'staged-crash');
 });
 
 // dest->bak rename (fs.promises.rename #1): replacing, dest absent, tmp+bak
@@ -196,11 +196,68 @@ test('fresh-process: tmp->dest crash keeps new content and drops backup', async 
   await assertRecovered(h, ['2'], SRC_BYTES, 'tmp-to-dest-crash');
 });
 
-// committed journal write (journal rename #3): commit recorded but bak not
+// committed journal write: commit recorded but bak not
 // yet cleaned — recovery drops bak => new source bytes stay.
 test('fresh-process: committed crash before bak cleanup finalizes and is idempotent', async () => {
   const h = makeHome();
   fs.mkdirSync(path.dirname(path.join(h.dest, SESS_REL)), { recursive: true });
   fs.writeFileSync(path.join(h.dest, SESS_REL), OLD_BYTES);
-  await assertRecovered(h, ['0', '3'], SRC_BYTES, 'committed-crash');
+  await assertRecovered(h, ['0', 'committed'], SRC_BYTES, 'committed-crash');
+});
+
+test('fresh-process: mid-copy session exit leaves staging journal and cleans up without blocking', async () => {
+  const h = makeHome();
+  fs.mkdirSync(path.dirname(path.join(h.dest, SESS_REL)), { recursive: true });
+  fs.writeFileSync(path.join(h.dest, SESS_REL), OLD_BYTES);
+  fs.writeFileSync(path.join(h.source, 'sessions', 'proj', 'sess-a', 'extra.txt'), 'more');
+  const { verdict } = await runCrashThenRecover(h, ['0', '0', '', 'session']);
+  assert.equal(verdict.outcome.blocked, false);
+  assert.equal(verdict.journalPhase, 'recovered');
+  assert.equal(readDestBytes(h), OLD_BYTES);
+  assert.deepEqual(txnArtifacts(h), []);
+});
+
+test('fresh-process: mid-copy attachment merge exit leaves staging journal and cleans up without blocking', async () => {
+  const h = makeHome();
+  fs.mkdirSync(path.join(h.dest, 'attachments'), { recursive: true });
+  fs.writeFileSync(path.join(h.dest, 'attachments', 'existing.bin'), 'keep');
+  fs.writeFileSync(path.join(h.source, 'attachments', 'second.bin'), 'more');
+  const { verdict } = await runCrashThenRecover(h, ['0', '0', '', 'attachments']);
+  assert.equal(verdict.outcome.blocked, false);
+  assert.equal(verdict.journalPhase, 'recovered');
+  assert.equal(fs.readFileSync(path.join(h.dest, 'attachments', 'existing.bin'), 'utf8'), 'keep');
+  assert.deepEqual(fs.readdirSync(h.dest).filter((n) => n.includes('.import-')), []);
+});
+
+test('fresh-process: crash mid-txn-journal write leaves registered .tmp that auto-cleans without blocking; unregistered .tmp blocks', async () => {
+  const h = makeHome();
+  fs.mkdirSync(path.dirname(path.join(h.dest, SESS_REL)), { recursive: true });
+  fs.writeFileSync(path.join(h.dest, SESS_REL), OLD_BYTES);
+  const crash = await runChild(CRASH_CHILD, [h.source, h.dest, h.userData, '0', '0', '', 'txn-tmp']);
+  assert.equal(crash.code, 9, `expected crash mid-txn write (got ${crash.code}: ${crash.errOut || crash.out})`);
+  const sessParent = path.join(h.dest, 'sessions', 'proj');
+  const leftTmps = fs.readdirSync(sessParent).filter((n) => n.includes('.import-txn-') && n.endsWith('.tmp'));
+  assert.equal(leftTmps.length, 1, 'real atomicWriteFileSync .tmp must exist on disk after mid-write kill');
+
+  const recover = await runChild(RECOVER_CHILD, [h.userData, h.dest]);
+  assert.equal(recover.timedOut, false);
+  assert.equal(recover.code, 0, recover.errOut);
+  const verdict = JSON.parse(recover.out);
+  assert.equal(verdict.outcome.blocked, false);
+  assert.equal(verdict.journalPhase, 'recovered');
+  assert.equal(readDestBytes(h), OLD_BYTES);
+  assert.deepEqual(fs.readdirSync(sessParent).filter((n) => n.includes('.import-')), []);
+
+  // An unregistered .tmp file in the same directory must still be preserved and block startup.
+  const unregTmp = path.join(sessParent, 'sess-a.import-txn-unregistered-op.99999.0123456789abcdef.tmp');
+  fs.writeFileSync(unregTmp, '{"partial":');
+  const journalFile = path.join(h.userData, 'import-journal.json');
+  const currentJournal = JSON.parse(fs.readFileSync(journalFile, 'utf8'));
+  fs.writeFileSync(journalFile, JSON.stringify({ ...currentJournal, phase: 'copying' }));
+  const blockedRecover = await runChild(RECOVER_CHILD, [h.userData, h.dest]);
+  assert.equal(blockedRecover.code, 0, blockedRecover.errOut);
+  const blockedVerdict = JSON.parse(blockedRecover.out);
+  assert.equal(blockedVerdict.outcome.blocked, true);
+  assert.equal(blockedVerdict.journalPhase, 'blocked');
+  assert.equal(fs.existsSync(unregTmp), true);
 });

@@ -14,7 +14,18 @@ const { atomicWriteFileSync, removeTreeSync } = require('../shared/fs-safe');
 const { isPathInside } = require('./workspace-authority');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPluginsAsync, withUserPatchLock } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
-const { replaceDirJournaled, commitStagedDir, recoverImportTransactions, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
+const {
+  beginStaging,
+  abandonStaging,
+  replaceDirJournaled,
+  commitStagedDir,
+  recoverImportTransactions,
+  reconcileImportTransactionsSync,
+  overlayDir,
+  nextOpId,
+  txnName,
+  parentChainIsLinkFree,
+} = require('./import-transaction');
 const {
   IDE_PRESET_IDS,
   buildIdeScanPayload,
@@ -710,6 +721,40 @@ function samePath(left, right) {
 }
 
 /**
+ * @param {string} journalFile
+ * @param {Record<string, any>} journal
+ * @param {boolean} alreadyBlocked
+ * @param {{ removedTmp: string[], pending: unknown[] }} outcome
+ */
+function finishRecoveredJournal(journalFile, journal, alreadyBlocked, outcome) {
+  const blocked = outcome.pending.length > 0;
+  // An already-`blocked` journal that still has pending transactions must
+  // keep reporting unresolved recovery (recovered:false) so the gate holds;
+  // reporting `recovered` again would let a later launch auto-start past the
+  // preserved staging dirs. Only when pending is fully cleared does the
+  // journal move to `recovered` (or `done` when the only reason it blocked was
+  // pending post-commit cleanup, so cold start proceeds without prompting to
+  // re-import).
+  const stillUnresolved = alreadyBlocked && blocked;
+  const cleanupOnlyResolved = alreadyBlocked && !blocked && journal.blockedReason === 'import-cleanup-pending';
+  const nextJournal = { ...journal };
+  if (cleanupOnlyResolved) delete nextJournal.blockedReason;
+  writeJournal(journalFile, {
+    ...nextJournal,
+    phase: blocked ? 'blocked' : (cleanupOnlyResolved ? 'done' : 'recovered'),
+    recoveredAt: new Date().toISOString(),
+    removedTmp: outcome.removedTmp,
+    pendingTxns: outcome.pending,
+  });
+  return {
+    recovered: !stillUnresolved && !cleanupOnlyResolved,
+    removedTmp: outcome.removedTmp,
+    pendingTxns: outcome.pending,
+    blocked,
+  };
+}
+
+/**
  * Consume a `phase: 'copying'` journal left behind by a crash mid-import:
  * remove stale `.import-tmp` staging dirs under the desktop home (sessions,
  * skills, and the attachments staging dir) and mark the journal `recovered`
@@ -745,21 +790,6 @@ function recoverInterruptedImport({ userDataDir, destHome: dest } = {}) {
   if (journal.phase !== 'copying' && !alreadyBlocked) {
     return { recovered: false, removedTmp: [] };
   }
-  // Reconcile per-operation transaction journals: they carry the
-  // authoritative state for staged/replacing/committed swaps. Legacy bare
-  // `.import-tmp`/`.import-bak` dirs without a journal are preserved, not
-  // deleted — they may be the only surviving copy of the user's data.
-  // Importer-owned inventory: only opIds the importer itself registered in
-  // the userData-owned top journal may be followed. A transaction file
-  // discovered inside imported payload is preserved as `unregistered`, not
-  // executed.
-  // A field-less legacy journal authorizes NOTHING: matching filenames and
-  // internally consistent paths establish where a record points, not who
-  // created it — imported payload can carry such a record, so absent
-  // ownership evidence must mean an empty authorized set, not permissive
-  // discovery-based mutation. Registered IDs are additionally bound to
-  // their recorded destinations via `txnDests` so an owned opId cannot
-  // authorize a lookalike sidecar elsewhere in the tree.
   if (journal.configTxn) {
     try {
       reconcileConfigFiles(target, journal.configTxn);
@@ -774,24 +804,7 @@ function recoverInterruptedImport({ userDataDir, destHome: dest } = {}) {
     ? journal.txnDests
     : undefined;
   const outcome = reconcileImportTransactionsSync(target, { allowedOpIds, allowedTxnDests });
-  const blocked = outcome.pending.length > 0;
-  // An already-`blocked` journal that still has pending transactions must
-  // keep reporting unresolved recovery (recovered:false) so the gate holds;
-  // reporting `recovered` again would let a later launch auto-start past the
-  // preserved staging dirs. Only when pending is fully cleared does the
-  // journal move to `recovered`.
-  const stillUnresolved = alreadyBlocked && blocked;
-  writeJournal(journalPath(journalDir), {
-    ...journal,
-    phase: blocked ? 'blocked' : 'recovered',
-    recoveredAt: new Date().toISOString(),
-    removedTmp: outcome.removedTmp,
-    pendingTxns: outcome.pending,
-  });
-  // `recovered` reports that the recovery pass ran (journal was consumed),
-  // not that everything resolved — `blocked`/`pendingTxns` carry the unsafe
-  // remainder that must hold the launcher.
-  return { recovered: !stillUnresolved, removedTmp: outcome.removedTmp, pendingTxns: outcome.pending, blocked };
+  return finishRecoveredJournal(journalPath(journalDir), journal, alreadyBlocked, outcome);
 }
 
 function importIsCancelled(signal) {
@@ -871,6 +884,47 @@ async function copyDirAtomic(from, to, { journalFile } = {}) {
 }
 
 /**
+ * Read the importer-owned transaction inventory from the top-level journal.
+ * @param {string} journalFile
+ * @returns {{ txnIds: string[], txnDests: Record<string, string> }}
+ */
+function readTxnInventory(journalFile) {
+  try {
+    const existing = readImportJournal(path.dirname(journalFile));
+    const txnIds = Array.isArray(existing?.txnIds) ? existing.txnIds : [];
+    const txnDests = (existing?.txnDests && typeof existing.txnDests === 'object' && !Array.isArray(existing.txnDests))
+      ? existing.txnDests
+      : {};
+    return { txnIds, txnDests };
+  } catch {
+    return { txnIds: [], txnDests: {} };
+  }
+}
+
+/**
+ * Retry cleanup for transactions registered in this run's `txnDests` whose
+ * `.import-txn-<opId>` file is still on disk. Only checks opIds registered
+ * by this run, ignoring unrelated historical leftovers in the same parent.
+ * @param {string} journalFile
+ * @returns {Promise<{ cleanupPending: boolean, txnIds: string[], txnDests: Record<string, string> }>}
+ */
+async function sweepPendingRunTransactions(journalFile) {
+  const { txnIds, txnDests } = readTxnInventory(journalFile);
+  const allowedOpIds = new Set(txnIds);
+  let cleanupPending = false;
+  for (const [opId, dest] of Object.entries(txnDests)) {
+    if (!allowedOpIds.has(opId) || typeof dest !== 'string' || !dest) continue;
+    const txnFile = txnName(dest, opId);
+    if (!fs.existsSync(txnFile)) continue;
+    await recoverImportTransactions(dest, { allowedOpIds, allowedTxnDests: txnDests });
+    if (fs.existsSync(txnFile)) {
+      cleanupPending = true;
+    }
+  }
+  return { cleanupPending, txnIds, txnDests };
+}
+
+/**
  * Merge `sourceDir` into the tree at `destDir` without deleting files that
  * exist only at the destination. `overwrite` controls whether a source file
  * replaces a same-path destination file; destination-only entries always
@@ -908,10 +962,13 @@ async function mergeDirJournaled(sourceDir, destDir, { overwrite, journalFile } 
       throw error;
     }
   }
-  const tmp = `${destDir}.import-tmp-${opId}`;
-  const parent = path.dirname(destDir);
-  await fs.promises.mkdir(parent, { recursive: true });
-  await fs.promises.rm(tmp, { recursive: true, force: true });
+  let tmp;
+  try {
+    tmp = beginStaging(destDir, opId);
+  } catch (error) {
+    const wrapped = Object.assign(error instanceof Error ? error : new Error(String(error)), { needsRecovery: false });
+    throw wrapped;
+  }
   try {
     // Stage the union: destination first, then overlay source files.
     if (fs.existsSync(destDir)) {
@@ -923,7 +980,7 @@ async function mergeDirJournaled(sourceDir, destDir, { overwrite, journalFile } 
       await overlayDir(sourceDir, tmp, { overwrite });
     }
   } catch (error) {
-    await fs.promises.rm(tmp, { recursive: true, force: true });
+    await abandonStaging(destDir, opId, error, { tmp });
     throw error;
   }
   const result = await commitStagedDir(tmp, destDir, { opId });
@@ -932,6 +989,48 @@ async function mergeDirJournaled(sourceDir, destDir, { overwrite, journalFile } 
     error.needsRecovery = result.needsRecovery === true;
     throw error;
   }
+}
+
+/**
+ * @param {{ deferJournalDone: boolean, journalFile: string, scan: { sourceHome: string, destHome: string }, results: Array<{ status: string } & Record<string, any>>, attachments: string, attachmentsFailed: boolean, needsRecovery: boolean }} params
+ * @returns {Promise<{ ok: boolean, cancelled?: boolean, error?: string, sessions: Array<{ status: string } & Record<string, any>>, attachments: string, journal: string, needsRecovery: boolean }>}
+ */
+async function buildSessionsImportResult({
+  deferJournalDone,
+  journalFile,
+  scan,
+  results,
+  attachments,
+  attachmentsFailed,
+  needsRecovery,
+}) {
+  const baseOk = results.every((row) => row.status !== 'failed') && !attachmentsFailed;
+  if (deferJournalDone) {
+    return { ok: baseOk, sessions: results, attachments, journal: journalFile, needsRecovery };
+  }
+  const { cleanupPending, txnIds, txnDests } = await sweepPendingRunTransactions(journalFile);
+  const blocked = needsRecovery || cleanupPending;
+  const blockedReason = needsRecovery
+    ? 'transaction-needs-recovery'
+    : (cleanupPending ? 'import-cleanup-pending' : undefined);
+  writeJournal(journalFile, {
+    phase: blocked ? 'blocked' : 'done',
+    ...(blockedReason ? { blockedReason } : {}),
+    txnIds,
+    txnDests,
+    sourceHome: scan.sourceHome,
+    destHome: scan.destHome,
+    items: results,
+    attachments,
+  });
+  return {
+    ok: baseOk && !cleanupPending,
+    ...(blockedReason ? { error: blockedReason } : {}),
+    sessions: results,
+    attachments,
+    journal: journalFile,
+    needsRecovery,
+  };
 }
 
 async function importSessions({
@@ -1030,42 +1129,17 @@ async function importSessions({
   const needsRecovery = attachmentsNeedsRecovery || sessionsNeedRecovery;
   // runImport() commits the journal only after every phase lands; an
   // interrupted later phase must remain recoverable instead of looking done.
-  // An unresolved transaction is reported `blocked`, never `done` — even on
-  // the standalone importSessions() path used directly by callers/tests.
-  if (!deferJournalDone) {
-    // Preserve the importer-owned txnIds inventory through this transition —
-    // rebuilding the journal without it would drop the registry precisely
-    // when recovery consults it to authorize per-transaction journals.
-    const priorTxnIds = (() => {
-      try {
-        const existing = readImportJournal(path.dirname(journalFile));
-        return Array.isArray(existing?.txnIds) ? existing.txnIds : [];
-      } catch {
-        return [];
-      }
-    })();
-    const priorTxnDests = (() => {
-      try {
-        const existing = readImportJournal(path.dirname(journalFile));
-        return (existing?.txnDests && typeof existing.txnDests === 'object' && !Array.isArray(existing.txnDests))
-          ? existing.txnDests
-          : {};
-      } catch {
-        return {};
-      }
-    })();
-    writeJournal(journalFile, {
-      phase: needsRecovery ? 'blocked' : 'done',
-      txnIds: priorTxnIds,
-      txnDests: priorTxnDests,
-      sourceHome: scan.sourceHome,
-      destHome: scan.destHome,
-      items: results,
-      attachments,
-    });
-  }
-  const ok = results.every((row) => row.status !== 'failed') && !attachmentsFailed;
-  return { ok, sessions: results, attachments, journal: journalFile, needsRecovery };
+  // An unresolved transaction or pending cleanup is reported `blocked`, never
+  // `done` — even on the standalone importSessions() path.
+  return buildSessionsImportResult({
+    deferJournalDone,
+    journalFile,
+    scan,
+    results,
+    attachments,
+    attachmentsFailed,
+    needsRecovery,
+  });
 }
 
 /** @param {{sourceHome?:string, destHome?:string, selectedNames?:string[], overwrite?:boolean,
@@ -1467,37 +1541,23 @@ async function runImport(options = {}) {
     : await importPresets({ scan, selectedIds: selectedPresetIds, overwrite: options.overwrite === true, signal, onProgress, journalFile });
   recoverySoFar = recoverySoFar || presets.needsRecovery === true;
 
-  // Combine recovery flags from every mutating phase.
+  // Combine recovery flags from every mutating phase, then give any leftover
+  // per-operation transactions from this run one final cleanup pass before
+  // deciding between blocked, cancelled, and done.
   const needsRecovery = recoverySoFar
     || skills.needsRecovery === true
     || presets.needsRecovery === true;
+  const {
+    cleanupPending,
+    txnIds: priorTxnIds,
+    txnDests: priorTxnDests,
+  } = await sweepPendingRunTransactions(journalFile);
 
-  if (needsRecovery) {
+  if (needsRecovery || cleanupPending) {
+    const blockedReason = needsRecovery ? 'transaction-needs-recovery' : 'import-cleanup-pending';
     // Leave a persistent blocked journal the cold-start gate and every
     // direct start path must honor. Never record `done` here — that would
     // read as "settled" and let recovery be skipped.
-    // Preserve the importer-owned txnIds inventory across this transition:
-    // recovery consults it to decide which per-transaction journals are
-    // authorized. Rebuilding the journal without it would drop the registry
-    // precisely when recovery needs it most.
-    const priorTxnIds = (() => {
-      try {
-        const existing = readImportJournal(path.dirname(journalFile));
-        return Array.isArray(existing?.txnIds) ? existing.txnIds : [];
-      } catch {
-        return [];
-      }
-    })();
-    const priorTxnDests = (() => {
-      try {
-        const existing = readImportJournal(path.dirname(journalFile));
-        return (existing?.txnDests && typeof existing.txnDests === 'object' && !Array.isArray(existing.txnDests))
-          ? existing.txnDests
-          : {};
-      } catch {
-        return {};
-      }
-    })();
     writeJournal(journalFile, {
       phase: 'blocked',
       configTxn: settingsOutcome.configTxn,
@@ -1505,7 +1565,7 @@ async function runImport(options = {}) {
       txnDests: priorTxnDests,
       sourceHome: scan.sourceHome,
       destHome: scan.destHome,
-      blockedReason: 'transaction-needs-recovery',
+      blockedReason,
       sessions: sessions.sessions,
       skills,
       presets,
@@ -1516,8 +1576,8 @@ async function runImport(options = {}) {
     return {
       ok: false,
       empty: false,
-      needsRecovery: true,
-      error: 'transaction-needs-recovery',
+      needsRecovery,
+      error: blockedReason,
       sessions: sessions.sessions,
       skills,
       plugins: plugins.plugins,

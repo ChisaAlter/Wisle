@@ -1839,3 +1839,274 @@ test('runImport rejects sessions and presets containing symlinks without plantin
   assert.equal(fs.existsSync(path.join(tree.dest, '.agent-presets', 'preset-one')), false);
   clearDesktopDshHome();
 });
+
+test('runImport recovers from transient bak EBUSY on end-of-run sweep and finishes done', async (ctx) => {
+  const tree = makeTree();
+  const destSess = path.join(tree.dest, 'sessions', 'proj', 'sess-a');
+  fs.mkdirSync(destSess, { recursive: true });
+  fs.writeFileSync(path.join(destSess, 'session.jsonl'), 'old-session');
+  const realRm = fs.promises.rm.bind(fs.promises);
+  let bakCalls = 0;
+  const mocked = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      bakCalls += 1;
+      if (bakCalls === 1) {
+        return Promise.reject(Object.assign(new Error('EBUSY transient'), { code: 'EBUSY' }));
+      }
+    }
+    return realRm(target, opts);
+  });
+  const { runImport, readImportJournal } = require('./data-import');
+  const res = await runImport({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'no-agents'),
+    selectedRels: ['proj/sess-a'],
+    importAttachments: false,
+    overwrite: true,
+  });
+  mocked.mock.restore();
+  assert.equal(res.ok, true);
+  assert.equal(res.error, undefined);
+  assert.equal(bakCalls >= 2, true);
+  assert.equal(readImportJournal(tree.userData).phase, 'done');
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(destSess)).filter((n) => n.includes('.import-')),
+    [],
+  );
+  clearDesktopDshHome();
+});
+
+test('runImport keeps copied status and continues later phases on persistent bak failure, then auto-recovers on next launch', async (ctx) => {
+  const tree = makeTree();
+  const destSess = path.join(tree.dest, 'sessions', 'proj', 'sess-a');
+  fs.mkdirSync(destSess, { recursive: true });
+  fs.writeFileSync(path.join(destSess, 'session.jsonl'), 'old-session');
+  const skillDir = path.join(tree.source, 'skills', 'alpha-skill');
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: Alpha\n---\n');
+
+  const realRm = fs.promises.rm.bind(fs.promises);
+  const mockedRm = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      return Promise.reject(Object.assign(new Error('EBUSY locked'), { code: 'EBUSY' }));
+    }
+    return realRm(target, opts);
+  });
+
+  const { runImport, readImportJournal, recoverInterruptedImport } = require('./data-import');
+  const res = await runImport({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'no-agents'),
+    selectedRels: ['proj/sess-a'],
+    selectedSkillIds: ['home:alpha-skill'],
+    importAttachments: false,
+    overwrite: true,
+  });
+  mockedRm.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.needsRecovery, false);
+  assert.equal(res.error, 'import-cleanup-pending');
+  assert.equal(res.sessions[0].status, 'copied', 'committed session must be reported copied');
+  assert.equal(res.skills[0].status, 'copied', 'later skill phase must still run');
+  assert.equal(fs.existsSync(path.join(tree.dest, 'skills', 'alpha-skill', 'SKILL.md')), true);
+
+  const journal = readImportJournal(tree.userData);
+  assert.equal(journal.phase, 'blocked');
+  assert.equal(journal.blockedReason, 'import-cleanup-pending');
+  assert.ok(Array.isArray(journal.txnIds) && journal.txnIds.length >= 1);
+  assert.ok(journal.txnDests && Object.keys(journal.txnDests).length >= 1);
+  const siblings = fs.readdirSync(path.dirname(destSess));
+  const txnFile = siblings.find((n) => n.includes('.import-txn-'));
+  assert.ok(txnFile, 'per-op txn file must remain on disk');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(destSess), txnFile), 'utf8')).state, 'committed');
+
+  // While still locked on next launch, recovery stays blocked.
+  const realRmSync = fs.rmSync.bind(fs);
+  const mockedSync = ctx.mock.method(fs, 'rmSync', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      throw Object.assign(new Error('EBUSY still locked'), { code: 'EBUSY' });
+    }
+    return realRmSync(target, opts);
+  });
+  const stillLocked = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
+  mockedSync.mock.restore();
+  assert.equal(stillLocked.blocked, true);
+  assert.equal(stillLocked.recovered, false);
+  assert.equal(readImportJournal(tree.userData).phase, 'blocked');
+  assert.equal(readImportJournal(tree.userData).blockedReason, 'import-cleanup-pending');
+
+  // Once unlocked on a subsequent launch, recovery cleans up and returns recovered:false, blocked:false.
+  const unlocked = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
+  assert.equal(unlocked.blocked, false);
+  assert.equal(unlocked.recovered, false);
+  assert.equal(readImportJournal(tree.userData).phase, 'done');
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(destSess)).filter((n) => n.includes('.import-')),
+    [],
+  );
+  assert.equal(
+    fs.readFileSync(path.join(destSess, 'session.jsonl'), 'utf8'),
+    fs.readFileSync(path.join(tree.source, 'sessions', 'proj', 'sess-a', 'session.jsonl'), 'utf8'),
+  );
+  clearDesktopDshHome();
+});
+
+test('standalone importSessions marks blocked with import-cleanup-pending when bak cannot be removed', async (ctx) => {
+  const tree = makeTree();
+  const destSess = path.join(tree.dest, 'sessions', 'proj', 'sess-a');
+  fs.mkdirSync(destSess, { recursive: true });
+  fs.writeFileSync(path.join(destSess, 'session.jsonl'), 'old-session');
+
+  const realRm = fs.promises.rm.bind(fs.promises);
+  const mocked = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      return Promise.reject(Object.assign(new Error('EBUSY standalone'), { code: 'EBUSY' }));
+    }
+    return realRm(target, opts);
+  });
+  const { importSessions, readImportJournal, recoverInterruptedImport } = require('./data-import');
+  const res = await importSessions({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    selectedRels: ['proj/sess-a'],
+    importAttachments: false,
+    overwrite: true,
+  });
+  mocked.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.error, 'import-cleanup-pending');
+  assert.equal(res.sessions[0].status, 'copied');
+  assert.equal(readImportJournal(tree.userData).phase, 'blocked');
+  assert.equal(readImportJournal(tree.userData).blockedReason, 'import-cleanup-pending');
+
+  const rec = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
+  assert.equal(rec.blocked, false);
+  assert.equal(rec.recovered, false);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(destSess)).filter((n) => n.includes('.import-')),
+    [],
+  );
+  clearDesktopDshHome();
+});
+
+test('cancelling runImport while cleanup is pending preserves registration for next startup cleanup', async (ctx) => {
+  const tree = makeTree();
+  const sess2 = path.join(tree.source, 'sessions', 'proj', 'sess-b');
+  fs.mkdirSync(sess2, { recursive: true });
+  fs.writeFileSync(path.join(sess2, 'session.jsonl'), '{"type":"session","id":"sess-b","cwd":"/tmp","createdAt":2}\n');
+  const destSessA = path.join(tree.dest, 'sessions', 'proj', 'sess-a');
+  fs.mkdirSync(destSessA, { recursive: true });
+  fs.writeFileSync(path.join(destSessA, 'session.jsonl'), 'old-a');
+
+  const ac = new AbortController();
+  const realRm = fs.promises.rm.bind(fs.promises);
+  const mocked = ctx.mock.method(fs.promises, 'rm', (target, opts) => {
+    if (String(target).includes('.import-bak-')) {
+      return Promise.reject(Object.assign(new Error('EBUSY cancel'), { code: 'EBUSY' }));
+    }
+    return realRm(target, opts);
+  });
+
+  const { runImport, readImportJournal, recoverInterruptedImport } = require('./data-import');
+  const res = await runImport({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'no-agents'),
+    selectedRels: ['proj/sess-a', 'proj/sess-b'],
+    importAttachments: false,
+    overwrite: true,
+    signal: ac.signal,
+    onProgress: (ev) => {
+      if (ev.phase === 'sessions' && ev.done === 1) ac.abort();
+    },
+  });
+  mocked.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.error, 'import-cleanup-pending');
+  const journal = readImportJournal(tree.userData);
+  assert.equal(journal.phase, 'blocked');
+  assert.equal(journal.blockedReason, 'import-cleanup-pending');
+  assert.ok(journal.txnIds.length >= 1);
+
+  const rec = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
+  assert.equal(rec.blocked, false);
+  assert.equal(rec.recovered, false);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(destSessA)).filter((n) => n.includes('.import-')),
+    [],
+  );
+  clearDesktopDshHome();
+});
+
+test('attachment merge aborts without touching dest or creating tmp when beginStaging journal write fails', async (ctx) => {
+  const tree = makeTree();
+  const destAttach = path.join(tree.dest, 'attachments');
+  fs.mkdirSync(destAttach, { recursive: true });
+  fs.writeFileSync(path.join(destAttach, 'keep.bin'), 'original');
+
+  const realOpenSync = fs.openSync.bind(fs);
+  const m = ctx.mock.method(fs, 'openSync', (p, ...rest) => {
+    if (String(p).includes('attachments.import-txn-')) {
+      throw Object.assign(new Error('ENOSPC attachments staging'), { code: 'ENOSPC' });
+    }
+    return realOpenSync(p, ...rest);
+  });
+  const { importSessions } = require('./data-import');
+  const res = await importSessions({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    selectedRels: [],
+    importAttachments: true,
+    overwrite: true,
+  });
+  m.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.needsRecovery, false);
+  assert.match(res.attachments, /^failed:.*ENOSPC/);
+  assert.equal(fs.readFileSync(path.join(destAttach, 'keep.bin'), 'utf8'), 'original');
+  assert.deepEqual(fs.readdirSync(tree.dest).filter((n) => n.includes('.import-')), []);
+  clearDesktopDshHome();
+});
+
+test('attachment merge cleans up staging dir and journal when copy fails mid-overlay', async (ctx) => {
+  const tree = makeTree();
+  const destAttach = path.join(tree.dest, 'attachments');
+  fs.mkdirSync(destAttach, { recursive: true });
+  fs.writeFileSync(path.join(destAttach, 'keep.bin'), 'original');
+
+  const realCopyFile = fs.promises.copyFile.bind(fs.promises);
+  const m = ctx.mock.method(fs.promises, 'copyFile', (src, dst, ...rest) => {
+    if (String(dst).includes('attachments.import-tmp-')) {
+      return Promise.reject(Object.assign(new Error('EIO copy failed'), { code: 'EIO' }));
+    }
+    return realCopyFile(src, dst, ...rest);
+  });
+  const { importSessions } = require('./data-import');
+  const res = await importSessions({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    selectedRels: [],
+    importAttachments: true,
+    overwrite: true,
+  });
+  m.mock.restore();
+
+  assert.equal(res.ok, false);
+  assert.equal(res.needsRecovery, false);
+  assert.match(res.attachments, /^failed:.*EIO/);
+  assert.equal(fs.readFileSync(path.join(destAttach, 'keep.bin'), 'utf8'), 'original');
+  assert.deepEqual(fs.readdirSync(tree.dest).filter((n) => n.includes('.import-')), []);
+  clearDesktopDshHome();
+});

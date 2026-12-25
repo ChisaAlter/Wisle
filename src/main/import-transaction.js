@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync, renameWithRetry, renameWithRetrySync, removeTreeSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, isTempPathFor, renameWithRetry, renameWithRetrySync, removeTreeSync, safeRemove } = require('../shared/fs-safe');
 
 /**
  * Journaled directory replacement: stages the new tree under a unique
@@ -22,6 +22,8 @@ const JOURNAL_VERSION = 1;
 const TMP_SUFFIX = '.import-tmp';
 const BAK_SUFFIX = '.import-bak';
 const TXN_SUFFIX = '.import-txn';
+// Bounded linear-backoff retry (~1.8s total) matching renameWithRetry's 2s budget.
+const CLEANUP_RM_OPTIONS = { maxRetries: 8, retryDelay: 50 };
 // Shared zero-authorization inventory: callers that omit ownership context
 // get this set so recovery fails closed (inspect/report only, never mutate).
 const EMPTY_SET = new Set();
@@ -33,6 +35,47 @@ const HIDDEN_SWEEP_DIRS = new Set(['.agent-presets']);
 function tmpName(dest, opId) { return `${dest}${TMP_SUFFIX}-${opId}`; }
 function bakName(dest, opId) { return `${dest}${BAK_SUFFIX}-${opId}`; }
 function txnName(dest, opId) { return `${dest}${TXN_SUFFIX}-${opId}`; }
+
+/** @typedef {{ ok: boolean, opId: string, error?: string, needsRecovery?: boolean, cleanupPending?: boolean }} TxnResult */
+
+/** @param {string} dest @param {string} opId @param {string} state @param {{ tmp?: string, startedAt?: string }} [opts] */
+function buildJournal(dest, opId, state, { tmp = tmpName(dest, opId), startedAt = new Date().toISOString() } = {}) {
+  return {
+    version: JOURNAL_VERSION, opId,
+    dest: path.resolve(dest), tmp: path.resolve(tmp), bak: path.resolve(bakName(dest, opId)),
+    state, startedAt,
+  };
+}
+
+/** Write `state: 'staging'` before copying; throws on write failure without touching `dest`. @param {string} dest @param {string} opId */
+function beginStaging(dest, opId) {
+  const tmp = tmpName(dest, opId);
+  writeJsonAtomic(txnName(dest, opId), buildJournal(dest, opId, 'staging', { tmp }));
+  return tmp;
+}
+
+/** Remove directory first, then journal (never delete journal while dir remains). Never throws. @param {string | null} dirPath @param {string} txnFile */
+async function cleanupTxnArtifacts(dirPath, txnFile) {
+  if (dirPath) {
+    const dirResult = await safeRemove(dirPath, { rmOptions: CLEANUP_RM_OPTIONS });
+    if (!dirResult.ok) return dirResult.error;
+  }
+  const txnResult = await safeRemove(txnFile, { rmOptions: CLEANUP_RM_OPTIONS });
+  return txnResult.ok ? null : txnResult.error;
+}
+
+/** @param {string} target */
+async function removeWithRetry(target) {
+  const res = await safeRemove(target, { rmOptions: CLEANUP_RM_OPTIONS });
+  if (!res.ok) throw res.error;
+}
+
+/** Shared teardown when `dest` was untouched (staging failure or rolled-back rename). @param {string} dest @param {string} opId @param {unknown} error @param {{ tmp?: string }} [opts] @returns {Promise<TxnResult>} */
+async function abandonStaging(dest, opId, error, { tmp = tmpName(dest, opId) } = {}) {
+  const message = error instanceof Error ? error.message : String(error);
+  const cleanupError = await cleanupTxnArtifacts(tmp, txnName(dest, opId));
+  return { ok: false, opId, error: message, ...(cleanupError ? { cleanupPending: true } : {}) };
+}
 
 let opCounter = 0;
 function nextOpId() {
@@ -158,12 +201,6 @@ function txnJournalOwnsPath(txnFilePath, root, journal) {
   return samePath(path.resolve(txnFilePath), txnName(journal.dest, journal.opId));
 }
 
-/**
- * Detect whether an *existing* path inside staging/dest is a symlink or
- * junction before overlaying it — readdir's isSymbolicLink only covers the
- * source side. A stale destination link must never be followed during a
- * merge or the copy escapes the staging boundary.
- */
 /**
  * Classify a path as a junction/symlink target. Four verdicts — 'link',
  * 'clean' (exists, not a link), 'missing', or 'error' — because "could not
@@ -322,21 +359,14 @@ async function overlayDir(from, staging, { overwrite = true } = {}) {
  * journaled transaction: dest -> bak, staging -> dest, record commit,
  * drop backup. Callers that need a pre-populated staging tree (the
  * attachment merge) build it themselves and then call this.
+ * @returns {Promise<TxnResult>}
  */
 async function commitStagedDir(stagingDir, dest, { opId } = {}) {
   const id = opId || nextOpId();
   const tmp = stagingDir;
   const bak = bakName(dest, id);
   const txnFile = txnName(dest, id);
-  const baseJournal = {
-    version: JOURNAL_VERSION,
-    opId: id,
-    dest: path.resolve(dest),
-    tmp: path.resolve(tmp),
-    bak: path.resolve(bak),
-    state: 'staged',
-    startedAt: new Date().toISOString(),
-  };
+  const baseJournal = buildJournal(dest, id, 'staged', { tmp });
   const destParent = path.dirname(dest);
   if (!isInside(destParent, tmp) || !isInside(destParent, bak)) {
     return { ok: false, opId: id, error: 'unsafe-destination' };
@@ -376,15 +406,19 @@ async function commitStagedDir(stagingDir, dest, { opId } = {}) {
           return { ok: false, opId: id, needsRecovery: true, error: renameError.message };
         }
       }
-      writeJsonAtomic(txnFile, { ...baseJournal, state: 'rolledBack', error: renameError.message });
-      await fs.promises.rm(txnFile, { force: true });
-      return { ok: false, opId: id, error: renameError.message };
+      writeJsonAtomic(txnFile, { ...baseJournal, state: 'staged', error: renameError.message });
+      return abandonStaging(dest, id, renameError, { tmp });
     }
     writeJsonAtomic(txnFile, { ...baseJournal, state: 'committed', hadDest });
-    if (hadDest) {
-      await fs.promises.rm(bak, { recursive: true, force: true });
+    const cleanupError = await cleanupTxnArtifacts(hadDest ? bak : null, txnFile);
+    if (cleanupError) {
+      return {
+        ok: true,
+        opId: id,
+        cleanupPending: true,
+        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+      };
     }
-    await fs.promises.rm(txnFile, { force: true });
     return { ok: true, opId: id };
   } catch (error) {
     // Recording the recovery requirement is itself best-effort: if THIS
@@ -441,10 +475,10 @@ async function copyDirSafe(from, to) {
 /**
  * Transactionally replace the directory at `dest` with the contents of
  * `from`: stages `from` under the transaction tmp name first, then commits.
+ * @returns {Promise<TxnResult>}
  */
 async function replaceDirJournaled(from, dest, { opId } = {}) {
   const id = opId || nextOpId();
-  const tmp = tmpName(dest, id);
   if (samePath(from, dest) || isInside(from, dest) || isInside(dest, from)) {
     return { ok: false, opId: id, error: 'source-dest-overlap' };
   }
@@ -463,13 +497,17 @@ async function replaceDirJournaled(from, dest, { opId } = {}) {
   } catch (srcError) {
     return { ok: false, opId: id, error: srcError instanceof Error ? srcError.message : String(srcError) };
   }
+  let tmp;
   try {
-    await fs.promises.rm(tmp, { recursive: true, force: true });
-    await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+    tmp = beginStaging(dest, id);
+  } catch (error) {
+    return { ok: false, opId: id, error: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    await removeWithRetry(tmp);
     await copyDirSafe(from, tmp);
   } catch (error) {
-    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => { /* Return the original import failure even if removal of the task temporary copy fails. */ });
-    return { ok: false, opId: id, error: error.message || String(error) };
+    return abandonStaging(dest, id, error, { tmp });
   }
   return commitStagedDir(tmp, dest, { opId: id });
 }
@@ -557,20 +595,10 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
       pending.push({ opId, reason: 'unregistered-journal' });
       continue;
     }
-    // Destination binding is REQUIRED whenever the caller supplied an
-    // ownership inventory (allowedOpIds as a Set — even empty). A registered
-    // opId only authorizes the transaction when its own valid binding
-    // matches the recorded destination: a missing map, missing key,
-    // non-string value, or mismatched binding all leave the sidecar
-    // preserved and unbound — an ID alone (older ID-only inventories) is
-    // never enough to prove destination authority. When no inventory was
-    // supplied at all (bare reconciler call outside import recovery), the
-    // trust-boundary checks below remain the only gate.
-    // ownership inventory (always true — omitted context yields the empty
-    // set above). A registered opId only authorizes the transaction when its
-    // own valid binding matches the recorded destination: a missing map,
-    // missing key, non-string value, or mismatched binding all preserve the
-    // sidecar unbound — an ID alone never proves destination authority.
+    // Destination binding is REQUIRED: a registered opId only authorizes the
+    // transaction when its own valid binding matches the recorded destination.
+    // Missing map, missing key, non-string value, or mismatched binding all
+    // preserve the sidecar unbound — an ID alone never proves authority.
     {
       const bound = (allowedTxnDests && typeof allowedTxnDests === 'object')
         ? allowedTxnDests[journal.opId]
@@ -607,13 +635,13 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
         } else if (op.rename === 'bak->dest') {
           await renameWithRetry(bak, dest);
         } else if (op.rm === 'tmp' && op.when) {
-          await fs.promises.rm(tmp, { recursive: true, force: true });
+          await removeWithRetry(tmp);
           removedTmp.push(tmp);
         } else if (op.rm === 'bak' && op.when) {
-          await fs.promises.rm(bak, { recursive: true, force: true });
+          await removeWithRetry(bak);
         }
       }
-      fs.rmSync(txnPath, { force: true });
+      await removeWithRetry(txnPath);
       recovered.push(opId);
     } catch (error) {
       pending.push({ opId, reason: error.message || String(error) });
@@ -630,6 +658,29 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
   return { recovered, pending, removedTmp };
 }
 
+/** @param {Record<string, string> | undefined} txnDests @param {string} opId @param {string} dest */
+function isBoundDest(txnDests, opId, dest) {
+  const bound = txnDests && typeof txnDests === 'object' ? txnDests[opId] : undefined;
+  return typeof bound === 'string' && Boolean(bound) && samePath(bound, dest);
+}
+
+/** Clean a registered atomicWriteFileSync `.tmp` file for a txn journal if all 3 ownership checks pass. @param {string} abs @param {Set<string>} opIds @param {Record<string, string> | undefined} txnDests @param {Array<Record<string, unknown>>} pending */
+function tryCleanTxnTempSync(abs, opIds, txnDests, pending) {
+  if (!abs.endsWith('.tmp') || !txnDests || typeof txnDests !== 'object') return false;
+  const dir = path.dirname(abs);
+  const base = path.basename(abs);
+  for (const opId of opIds) {
+    const dest = txnDests[opId];
+    if (typeof dest === 'string' && dest && samePath(dir, path.dirname(dest)) && isTempPathFor(txnName(dest, opId), base)) {
+      try { removeTreeSync(abs, CLEANUP_RM_OPTIONS); } catch (error) {
+        pending.push({ opId, reason: error instanceof Error ? error.message : String(error), path: abs });
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Synchronous twin of {@link recoverImportTransactions}, used by the
  * cold-start recovery path. Walks `root` recursively (sessions/skills/
@@ -641,6 +692,7 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
   const recovered = [];
   const pending = [];
   const removedTmp = [];
+  const opIds = allowedOpIds instanceof Set ? allowedOpIds : EMPTY_SET;
   const stack = [root];
   while (stack.length) {
     const dir = stack.pop();
@@ -674,31 +726,20 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
         continue;
       }
       if (!entry.isFile() || !entry.name.includes(TXN_SUFFIX)) continue;
+      if (tryCleanTxnTempSync(abs, opIds, allowedTxnDests, pending)) continue;
       const journal = (() => { try { return JSON.parse(fs.readFileSync(abs, 'utf8')); } catch { return null; } })();
       const opIdFromName = entry.name.slice(entry.name.lastIndexOf(`${TXN_SUFFIX}-`) + TXN_SUFFIX.length + 1);
       if (!journal || journal.version !== JOURNAL_VERSION) {
         pending.push({ opId: opIdFromName, reason: 'unreadable-journal', path: abs });
         continue;
       }
-      // Importer-owned inventory is MANDATORY: no ownership evidence means
-      // no recovery mutation. Callers that omit context get the default
-      // empty inventory — every journal is then unregistered and preserved,
-      // never executed. An explicit empty set is the same zero
-      // authorization; only a positively registered opId may be followed.
-      const opIds = allowedOpIds instanceof Set ? allowedOpIds : EMPTY_SET;
+      // Importer-owned inventory is mandatory: only registered opIds may mutate.
       if (!opIds.has(journal.opId)) {
         pending.push({ opId: opIdFromName, reason: 'unregistered-journal', path: abs });
         continue;
       }
-      // Destination binding parity with the async reconciler: a registered
-      // opId only authorizes the transaction when its own valid binding
-      // matches the recorded destination. Missing map/key/non-string value
-      // or a mismatched binding all preserve the sidecar unbound — an ID
-      // alone never proves destination authority.
-      const bound = (allowedTxnDests && typeof allowedTxnDests === 'object')
-        ? allowedTxnDests[journal.opId]
-        : undefined;
-      if (typeof bound !== 'string' || !bound || !samePath(bound, journal.dest)) {
+      // Destination binding parity with recoverImportTransactions.
+      if (!isBoundDest(allowedTxnDests, journal.opId, journal.dest)) {
         pending.push({ opId: opIdFromName, reason: 'unbound-destination', path: abs });
         continue;
       }
@@ -725,13 +766,13 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
           } else if (op.rename === 'bak->dest') {
             renameWithRetrySync(bak, dest);
           } else if (op.rm === 'tmp' && op.when) {
-            removeTreeSync(tmp);
+            removeTreeSync(tmp, CLEANUP_RM_OPTIONS);
             removedTmp.push(tmp);
           } else if (op.rm === 'bak' && op.when) {
-            removeTreeSync(bak);
+            removeTreeSync(bak, CLEANUP_RM_OPTIONS);
           }
         }
-        fs.rmSync(abs, { force: true });
+        removeTreeSync(abs, CLEANUP_RM_OPTIONS);
         recovered.push(journal.opId);
       } catch (error) {
         pending.push({ opId: journal.opId, reason: error.message || String(error), path: abs });
@@ -745,11 +786,14 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
 }
 
 module.exports = {
+  beginStaging,
+  abandonStaging,
   replaceDirJournaled,
   commitStagedDir,
   recoverImportTransactions,
   reconcileImportTransactionsSync,
   overlayDir,
   nextOpId,
+  txnName,
   parentChainIsLinkFree,
 };
