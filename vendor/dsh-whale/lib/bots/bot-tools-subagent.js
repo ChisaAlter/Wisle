@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   NON_OWNER_IM_REFUSAL_TEXT,
+  TAINTED_SESSION_REFUSAL_TEXT,
   isNonOwnerImTurn,
   isSessionTainted,
   isUnattendedPulseTurn,
@@ -24,24 +25,48 @@ import { resolveLiveAgent } from './session-work.js';
 import { controllerFrom } from '../shared.js';
 import { persistSubagentWake, drainSubagentWakes } from './subagent-lifecycle.js';
 
+/** @param {string} detail */
 const okOut = (detail) => ({ ok: true, detail });
+/** @param {string} detail */
 const errOut = (detail) => ({ ok: false, detail });
 
 /** Lazily resolve the Harness internal host-prompt delivery helpers. */
+/** @type {any} */
 let cachedInternal = null;
 async function loadSubagentInternal() {
   if (cachedInternal) return cachedInternal;
+  // Resolution order: (1) DSH_HARNESS_ROOT — set by the desktop launcher for
+  // the harness child process, correct in packaged installs where the runtime
+  // is extracted under userData/runtime/<version> instead of the repo layout;
+  // (2) the repo layout vendor/deepseek-harness, correct in development.
+  // Resolving through apps/cli/package.json uses the harness's own dependency
+  // tree so the loaded module instance matches the running harness.
+  const candidates = [];
+  if (typeof process.env.DSH_HARNESS_ROOT === 'string' && process.env.DSH_HARNESS_ROOT) {
+    candidates.push(path.join(process.env.DSH_HARNESS_ROOT, 'apps', 'cli', 'package.json'));
+  }
   const here = path.dirname(fileURLToPath(import.meta.url));
-  // vendor/dsh-whale/lib/bots -> repoRoot/vendor/deepseek-harness/apps/cli/package.json
   const repoRoot = path.resolve(here, '..', '..', '..', '..');
-  const cliPkg = path.join(repoRoot, 'vendor', 'deepseek-harness', 'apps', 'cli', 'package.json');
-  const req = createRequire(cliPkg);
-  const internalPath = req.resolve('@deepseek-ai/dsh-subagent/internal');
-  cachedInternal = await import(`file://${internalPath}`);
+  candidates.push(path.join(repoRoot, 'vendor', 'deepseek-harness', 'apps', 'cli', 'package.json'));
+  /** @type {string | null} */
+  let resolved = null;
+  for (const cliPkg of candidates) {
+    try {
+      const req = createRequire(cliPkg);
+      resolved = req.resolve('@deepseek-ai/dsh-subagent/internal');
+      break;
+    } catch {
+      /* Try the next candidate layout. */
+    }
+  }
+  if (!resolved) {
+    throw new Error('subagent_internal_unavailable: cannot resolve @deepseek-ai/dsh-subagent/internal in this installation.');
+  }
+  cachedInternal = await import(`file://${resolved}`);
   return cachedInternal;
 }
 
-/** @param {any} runtime */
+/** @param {any} runtime @param {any} exec */
 function subagentsService(runtime, exec) {
   const parentAgent = exec ? (exec.agent ?? null) : null;
   return (readCordisService(parentAgent ? parentAgent.ctx : null, 'subagents')
@@ -79,26 +104,36 @@ function resolveOwnSubagent(runtime, bot, ref) {
 
 /**
  * Execute `bot_worker_send`: queue or steer a message into an existing subagent.
- * @param {any} runtime @param {any} caller @param {any} args @param {any} deps
+ * @param {any} runtime @param {any} caller @param {any} args @param {{ exec: any }} deps
  */
-export async function executeWorkerSend(runtime, caller, args, deps) {
-  const { exec } = deps;
-  if (isNonOwnerImTurn(exec)) return errOut(NON_OWNER_IM_REFUSAL_TEXT);
-  if (isUnattendedPulseTurn(exec)) return errOut('UNATTENDED 回合禁止向子代理续发写入指令。');
-  const ref = String(args.childSessionId ?? args.worker ?? args.id ?? '').trim();
-  const message = String(args.message ?? '').trim();
-  if (!ref) return errOut('invalid_argument: childSessionId is required.');
-  if (!message) return errOut('invalid_argument: message is required.');
-  const delivery = String(args.delivery ?? 'queue').trim().toLowerCase() === 'steer' ? 'steer' : 'queue';
+/** @param {any} exec */
+function workerSendOriginRefusal(exec) {
+  if (isNonOwnerImTurn(exec)) return NON_OWNER_IM_REFUSAL_TEXT;
+  if (isUnattendedPulseTurn(exec)) return 'UNATTENDED 回合禁止向子代理续发写入指令。';
+  if (isSessionTainted(exec)) return TAINTED_SESSION_REFUSAL_TEXT;
+  return null;
+}
 
-  const row = resolveOwnSubagent(runtime, caller.bot, ref);
-  if (!row) return errOut(`subagent_not_found: no own subagent matches "${ref}". Use bot_worker_list to inspect.`);
+/**
+ * Validate one send request against the caller's permissions and the target row.
+ * @param {any} caller @param {any} row
+ */
+function workerSendPermissionRefusal(caller, row) {
+  // Continuing a write-capable worker is the same privilege as delegating one,
+  // so read-only bots may only continue workers delegated read-only themselves.
+  const workerIsWriteCapable = row.mode !== 'read-only' && row.sandboxMode !== 'read-only';
+  if (workerIsWriteCapable && caller?.bot?.permissionMode === 'read-only') {
+    return 'read_only_mode: 当前 Bot 处于 read-only 权限模式，禁止续写具有写权限的子代理。';
+  }
+  return null;
+}
 
+/** @param {any} runtime @param {any} caller @param {any} row @param {string} message @param {string} delivery @param {any} exec */
+async function deliverWorkerMessage(runtime, caller, row, message, delivery, exec) {
   const subagents = subagentsService(runtime, exec);
   if (!subagents) return errOut('subagents_unavailable: Harness subagents service is unavailable.');
   const parentAgent = await parentAgentFor(runtime, exec);
   if (!parentAgent) return errOut('parent_agent_unavailable: the bot chat agent is not live; try again after the chat is open.');
-
   try {
     const internal = await loadSubagentInternal();
     const deliver = delivery === 'steer' ? internal.steerHostSubagentPrompt : internal.queueHostSubagentPrompt;
@@ -109,7 +144,11 @@ export async function executeWorkerSend(runtime, caller, args, deps) {
       { kind: 'dsh-bots:worker-send', form: 'notice', botId: caller.bot.id, parentSessionId: caller.sessionId },
       signal,
     );
-    if (row.state === 'interrupted') runtime.subagentStore?.reopenSubagent?.(row.childSessionId);
+    // Every continuation is a new run: back to running, stale report cleared
+    // (it would otherwise outrank the new outcome), generation incremented so
+    // the completion wake re-arms. Settlement is picked up by the subagent/end
+    // lifecycle listener installed on the runtime.
+    runtime.subagentStore?.beginRun?.(row.childSessionId);
     runtime.eventBus?.emit?.({ botIds: [caller.bot.id], kinds: ['workers', 'chats', 'status'] });
     return okOut(JSON.stringify({
       ok: true, childSessionId: row.childSessionId, title: row.title, delivery, messageId,
@@ -118,10 +157,28 @@ export async function executeWorkerSend(runtime, caller, args, deps) {
         : '已排队给该子代理，它做完手头的事就会处理。告诉用户一句，然后正常结束本轮。',
     }));
   } catch (err) {
-    const e = err;
+    const e = /** @type {any} */ (err);
     const code = e?.code ? `${e.code}: ` : '';
     return errOut(`${code}${e?.message ?? String(err)}`);
   }
+}
+
+/** @param {any} runtime @param {any} caller @param {any} args @param {any} deps */
+export async function executeWorkerSend(runtime, caller, args, deps) {
+  const { exec } = deps;
+  const originRefusal = workerSendOriginRefusal(exec);
+  if (originRefusal) return errOut(originRefusal);
+  const ref = String(args.childSessionId ?? args.worker ?? args.id ?? '').trim();
+  const message = String(args.message ?? '').trim();
+  if (!ref) return errOut('invalid_argument: childSessionId is required.');
+  if (!message) return errOut('invalid_argument: message is required.');
+  const delivery = String(args.delivery ?? 'queue').trim().toLowerCase() === 'steer' ? 'steer' : 'queue';
+
+  const row = resolveOwnSubagent(runtime, caller.bot, ref);
+  if (!row) return errOut(`subagent_not_found: no own subagent matches "${ref}". Use bot_worker_list to inspect.`);
+  const permissionRefusal = workerSendPermissionRefusal(caller, row);
+  if (permissionRefusal) return errOut(permissionRefusal);
+  return deliverWorkerMessage(runtime, caller, row, message, delivery, exec);
 }
 
 /** Compact per-row digest, capped well under 2KB total for typical lists. @param {any} row @param {number} now */
@@ -151,6 +208,7 @@ export function executeWorkerList(runtime, caller) {
   const grouped = runtime?.subagentStore?.listSubagentsByBot?.(caller.bot.id, { limit: 200 }) ?? new Map();
   const all = [...grouped.values()].flat();
   const now = Date.now();
+  /** @type {Record<string, number>} */
   const order = { needs_you: 0, running: 1, interrupted: 2, done: 3, failed: 3 };
   all.sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || (b.createdAt - a.createdAt));
   return okOut(JSON.stringify({
@@ -165,9 +223,29 @@ export function executeWorkerList(runtime, caller) {
  * Execute `bot_worker_stop`: interrupt a live child (or close an interrupted record).
  * @param {any} runtime @param {any} caller @param {any} args @param {any} deps
  */
+/** @param {any} runtime @param {any} exec @param {any} row */
+async function tryInterruptWorker(runtime, exec, row) {
+  const subagents = subagentsService(runtime, exec);
+  const parentAgent = await parentAgentFor(runtime, exec);
+  if (!subagents || !parentAgent || typeof subagents.interrupt !== 'function') return { interrupted: false, error: null };
+  try {
+    await subagents.interrupt(row.childSessionId, { kind: 'ancestor', agent: parentAgent });
+    return { interrupted: true, error: null };
+  } catch (err) {
+    // Cold rows have nothing to interrupt; closing the record is enough.
+    const e = /** @type {any} */ (err);
+    if (/NOT_RESUMABLE|UNAUTHORIZED|unavailable/i.test(String(e?.message ?? err))) {
+      return { interrupted: false, error: null };
+    }
+    return { interrupted: false, error: `interrupt_failed: ${e?.message ?? String(err)}` };
+  }
+}
+
+/** @param {any} runtime @param {any} caller @param {any} args @param {any} deps */
 export async function executeWorkerStop(runtime, caller, args, deps) {
   const { exec } = deps;
   if (isNonOwnerImTurn(exec)) return errOut(NON_OWNER_IM_REFUSAL_TEXT);
+  if (isSessionTainted(exec)) return errOut(TAINTED_SESSION_REFUSAL_TEXT);
   const ref = String(args.childSessionId ?? args.worker ?? args.id ?? '').trim();
   if (!ref) return errOut('invalid_argument: childSessionId is required.');
   const row = resolveOwnSubagent(runtime, caller.bot, ref);
@@ -177,26 +255,50 @@ export async function executeWorkerStop(runtime, caller, args, deps) {
     return okOut(JSON.stringify({ ok: true, childSessionId: row.childSessionId, already: row.state }));
   }
 
-  const subagents = subagentsService(runtime, exec);
-  const parentAgent = await parentAgentFor(runtime, exec);
-  let interrupted = false;
-  if (subagents && parentAgent && typeof subagents.interrupt === 'function') {
-    try {
-      await subagents.interrupt(row.childSessionId, { kind: 'ancestor', agent: parentAgent });
-      interrupted = true;
-    } catch (err) {
-      // Cold rows have nothing to interrupt; closing the record is enough.
-      if (!/NOT_RESUMABLE|UNAUTHORIZED|unavailable/i.test(String(err?.message ?? err))) {
-        return errOut(`interrupt_failed: ${err?.message ?? String(err)}`);
-      }
-    }
-  }
-  runtime.subagentStore?.settleSubagent?.(row.childSessionId, { state: 'interrupted', closeReason: interrupted ? 'stopped_by_owner' : 'closed_by_owner' });
+  const { interrupted, error } = await tryInterruptWorker(runtime, exec, row);
+  if (error) return errOut(error);
+  runtime.subagentStore?.interruptSubagent?.(row.childSessionId, { closeReason: interrupted ? 'stopped_by_owner' : 'closed_by_owner' });
   runtime.eventBus?.emit?.({ botIds: [caller.bot.id], kinds: ['workers', 'chats', 'status'] });
   return okOut(JSON.stringify({ ok: true, childSessionId: row.childSessionId, interrupted }));
 }
 
 const REPORT_STATUS = new Set(['completed', 'failed', 'blocked']);
+
+/**
+ * A blocked report must reach the owner exactly once for this run, and the
+ * total wake count including the Harness settlement notice must stay one.
+ * Online parents are covered by the Harness itself: blocked workers end
+ * their turn, so the settlement notice is imminent and carries the closing
+ * message. Wisle persists + delivers only when the parent is offline — the
+ * generation-scoped claim is shared with the settlement watcher so the two
+ * paths can never both fire.
+ * @param {any} runtime @param {any} updated @param {any} report
+ */
+function kickOfflineBlockedWake(runtime, updated, report) {
+  void (async () => {
+    const controller = controllerFrom(runtime.ctx);
+    const agent = await resolveLiveAgent(runtime.ctx, controller, updated.parentSessionId).catch(() => null);
+    const online = Boolean(agent) && (agent.ctx?.fiber?.state == null || String(agent.ctx.fiber.state) === 'active');
+    if (online) return;
+    persistSubagentWake(runtime, updated, { outputText: report.decision || report.result });
+    await drainSubagentWakes(runtime, { botId: updated.botId }).catch(() => {
+      /* Offline wake delivery failure is retried at next resume/drain. */
+    });
+  })().catch(() => {
+    /* Blocked-report wake is best-effort; the settlement path is the backstop. */
+  });
+}
+
+/** @param {any} args */
+function parseWorkerReportPayload(args) {
+  return {
+    result: typeof args.result === 'string' ? args.result.trim() : '',
+    changes: typeof args.changes === 'string' ? args.changes.trim() : '',
+    verification: typeof args.verification === 'string' ? args.verification.trim() : '',
+    remaining: typeof args.remaining === 'string' ? args.remaining.trim() : '',
+    decision: typeof args.decision === 'string' ? args.decision.trim() : '',
+  };
+}
 
 /**
  * Execute `bot_worker_report` inside a worker session. The worker's parent bot
@@ -215,23 +317,11 @@ export function executeWorkerReport(runtime, caller, args) {
   if (!row) {
     return errOut('subagent_not_registered: this worker session has no delegation record; report verbally in your final answer instead.');
   }
-  const report = {
-    result: typeof args.result === 'string' ? args.result.trim() : '',
-    changes: typeof args.changes === 'string' ? args.changes.trim() : '',
-    verification: typeof args.verification === 'string' ? args.verification.trim() : '',
-    remaining: typeof args.remaining === 'string' ? args.remaining.trim() : '',
-    decision: typeof args.decision === 'string' ? args.decision.trim() : '',
-  };
+  const report = parseWorkerReportPayload(args);
   const updated = store.recordReport(childSessionId, { status, report });
   runtime.eventBus?.emit?.({ botIds: [row.botId], kinds: ['workers', 'chats', 'status'] });
-
-  // A blocked report must reach the owner immediately: persist + deliver the wake now.
   if (status === 'blocked' && updated) {
-    const wakeKey = `${childSessionId}:needs_you:${updated.lastReportAt ?? Date.now()}`;
-    if (store.claimWake?.(childSessionId, wakeKey)) {
-      persistSubagentWake(runtime, updated, { outputText: report.decision || report.result });
-      void drainSubagentWakes(runtime, { botId: row.botId }).catch(() => {});
-    }
+    kickOfflineBlockedWake(runtime, updated, report);
   }
   return okOut(JSON.stringify({ ok: true, status, state: updated?.state ?? null }));
 }
@@ -257,7 +347,7 @@ export function buildSubagentTools(getRuntime, deps) {
         message: { type: 'string', description: 'The follow-up content for the subagent.', required: true },
         delivery: { type: 'string', description: '"queue" (default, handle after current step) or "steer" (redirect immediately).' },
       },
-      async (args, exec) => {
+      async (/** @type {any} */ args, /** @type {any} */ exec) => {
         const runtime = getRuntime();
         if (!runtime) return errOut('Bots runtime unavailable.');
         const caller = resolveCallerBot(runtime, exec);
@@ -270,7 +360,7 @@ export function buildSubagentTools(getRuntime, deps) {
       'bot_worker_list',
       'List your delegated subagents with compact digests: state (running / needs_you / done / failed / interrupted), elapsed time, workspace, and latest report summary. Answers "how is it going" without opening full transcripts.',
       {},
-      async (_args, exec) => {
+      async (/** @type {any} */ _args, /** @type {any} */ exec) => {
         const runtime = getRuntime();
         if (!runtime) return errOut('Bots runtime unavailable.');
         const caller = resolveCallerBot(runtime, exec);
@@ -282,7 +372,7 @@ export function buildSubagentTools(getRuntime, deps) {
       'bot_worker_stop',
       'Stop one of your running delegated subagents. The user can also stop it from the sidebar. Stopped subagents can later be continued with bot_worker_send.',
       WORKER_REF_PARAMETERS,
-      async (args, exec) => {
+      async (/** @type {any} */ args, /** @type {any} */ exec) => {
         const runtime = getRuntime();
         if (!runtime) return errOut('Bots runtime unavailable.');
         const caller = resolveCallerBot(runtime, exec);
@@ -312,7 +402,7 @@ export function buildWorkerReportTool(getRuntime, deps) {
         remaining: { type: 'string', description: 'What is left or known limitations.' },
         decision: { type: 'string', description: 'For blocked: the exact question the user must answer.' },
       },
-      async (args, exec) => {
+      async (/** @type {any} */ args, /** @type {any} */ exec) => {
         const runtime = getRuntime();
         if (!runtime) return errOut('Bots runtime unavailable.');
         const caller = resolveCallerBot(runtime, exec);

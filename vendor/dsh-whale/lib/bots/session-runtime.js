@@ -172,6 +172,7 @@ async function resolveRouteToApply(ctrl, launch, fallbackDefault, strictRequire)
  *   workStore: any,
  *   eventBus: any,
  *   getController?: () => any,
+ *   subagentStore?: any,
  *   budgetService?: any,
  *   getBudgetService?: () => any,
  *   getLookAroundUpNext?: (botId: string) => any[],

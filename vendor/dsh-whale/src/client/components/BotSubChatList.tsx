@@ -64,7 +64,7 @@ function workerStopWorkId(worker: SidebarWorkerRow): string | null {
 }
 
 function isWorkerActive(worker: BotWorkerRow): boolean {
-  return worker.state === 'running' || worker.state === 'working';
+  return worker.state === 'running' || worker.state === 'working' || worker.state === 'needs-you';
 }
 
 function formatElapsedDuration(startedAt: number | undefined, tickNow: number): string {
@@ -83,6 +83,26 @@ function formatElapsedDuration(startedAt: number | undefined, tickNow: number): 
   const hrs = Math.floor(mins / 60);
   const remMin = mins % 60;
   return `${hrs}h ${String(remMin).padStart(2, '0')}m`;
+}
+
+function formatSettledAgo(settledAt: number | undefined, tickNow: number, zh: boolean): string {
+  if (typeof settledAt !== 'number' || !Number.isFinite(settledAt) || settledAt <= 0) {
+    return '';
+  }
+  const sec = Math.max(0, Math.floor((tickNow - settledAt) / 1000));
+  if (sec < 60) {
+    return zh ? '刚刚' : 'just now';
+  }
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) {
+    return zh ? `${mins} 分钟前` : `${mins}m ago`;
+  }
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) {
+    return zh ? `${hrs} 小时前` : `${hrs}h ago`;
+  }
+  const days = Math.floor(hrs / 24);
+  return zh ? `${days} 天前` : `${days}d ago`;
 }
 
 function triggerChatPaneRimFlash(botId: string, sessionId: string): void {
@@ -235,13 +255,22 @@ function BotChatWorkerRows({
         const name = worker.title ?? worker.label ?? worker.statusText ?? (zh ? '后台任务' : 'Worker');
         const status = worker.state === 'preparing' || worker.state === 'queued' ? (zh ? '等待接收' : 'Pending')
           : worker.state === 'parked' ? (zh ? '等待重连' : 'Reconnecting')
-          : worker.state === 'verifying' ? (zh ? '验证中' : 'Verifying') : '';
+          : worker.state === 'verifying' ? (zh ? '验证中' : 'Verifying')
+          : worker.state === 'needs-you' ? (zh ? '需要你决定' : 'Needs you')
+          : worker.state === 'failed' ? (zh ? '失败' : 'Failed')
+          : worker.state === 'unreachable' ? (zh ? '已中断' : 'Interrupted')
+          : worker.state === 'done' ? (zh ? '已完成' : 'Done')
+          : worker.state === 'running' || worker.state === 'working' ? (zh ? '运行中' : 'Running') : '';
         const label = status ? name + ' · ' + status : name;
         const active = isWorkerActive(worker);
+        const stoppableState = active || worker.state === 'needs-you' || worker.state === 'parked' || worker.state === 'verifying';
         const elapsed = active
           ? formatElapsedDuration(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow)
           : '';
-        const canStop = (active || worker.state === 'parked' || worker.state === 'verifying') && Boolean(workerStopWorkId(worker));
+        const settledAgo = !active && (worker.state === 'done' || worker.state === 'failed' || worker.state === 'unreachable')
+          ? formatSettledAgo(worker.settledAt ?? worker.closedAt ?? worker.updatedAt, tickNow, zh)
+          : '';
+        const canStop = stoppableState && Boolean(workerStopWorkId(worker));
         const hasSession = Boolean(worker.sessionId);
         const hasMenu = hasSession || canStop;
         const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
@@ -277,10 +306,13 @@ function BotChatWorkerRows({
               onOpenWorkerContextMenu(worker, menuKey, label, isRowActive, canStop, e.clientX, e.clientY, e.currentTarget);
             } : undefined}
             title={worker.statusText || worker.taskId || label}
-            trailing={(elapsed || hasMenu) ? (
+            trailing={(elapsed || settledAgo || hasMenu) ? (
               <span className="dsh-bots-worker-tail">
                 {elapsed && (
                   <span className="dsh-bots-worker-elapsed">{elapsed}</span>
+                )}
+                {settledAgo && (
+                  <span className="dsh-bots-worker-elapsed" data-kind="settled">{settledAgo}</span>
                 )}
                 {canStop && (
                   <button

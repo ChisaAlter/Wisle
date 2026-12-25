@@ -32465,7 +32465,7 @@ function workerStopWorkId(worker) {
   return workId ? String(workId) : null;
 }
 function isWorkerActive(worker) {
-  return worker.state === "running" || worker.state === "working";
+  return worker.state === "running" || worker.state === "working" || worker.state === "needs-you";
 }
 function formatElapsedDuration2(startedAt, tickNow) {
   if (typeof startedAt !== "number" || !Number.isFinite(startedAt) || startedAt <= 0) {
@@ -32483,6 +32483,25 @@ function formatElapsedDuration2(startedAt, tickNow) {
   const hrs = Math.floor(mins / 60);
   const remMin = mins % 60;
   return `${hrs}h ${String(remMin).padStart(2, "0")}m`;
+}
+function formatSettledAgo(settledAt, tickNow, zh) {
+  if (typeof settledAt !== "number" || !Number.isFinite(settledAt) || settledAt <= 0) {
+    return "";
+  }
+  const sec = Math.max(0, Math.floor((tickNow - settledAt) / 1e3));
+  if (sec < 60) {
+    return zh ? "\u521A\u521A" : "just now";
+  }
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) {
+    return zh ? `${mins} \u5206\u949F\u524D` : `${mins}m ago`;
+  }
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) {
+    return zh ? `${hrs} \u5C0F\u65F6\u524D` : `${hrs}h ago`;
+  }
+  const days = Math.floor(hrs / 24);
+  return zh ? `${days} \u5929\u524D` : `${days}d ago`;
 }
 function triggerChatPaneRimFlash(botId, sessionId) {
   if (typeof window === "undefined" || typeof document === "undefined") {
@@ -32583,11 +32602,13 @@ function BotChatWorkerRows({
       const key = workerRowKey(worker, `${keyPrefix}-w-${idx}`);
       const menuKey = `worker:${key}`;
       const name2 = worker.title ?? worker.label ?? worker.statusText ?? (zh ? "\u540E\u53F0\u4EFB\u52A1" : "Worker");
-      const status = worker.state === "preparing" || worker.state === "queued" ? zh ? "\u7B49\u5F85\u63A5\u6536" : "Pending" : worker.state === "parked" ? zh ? "\u7B49\u5F85\u91CD\u8FDE" : "Reconnecting" : worker.state === "verifying" ? zh ? "\u9A8C\u8BC1\u4E2D" : "Verifying" : "";
+      const status = worker.state === "preparing" || worker.state === "queued" ? zh ? "\u7B49\u5F85\u63A5\u6536" : "Pending" : worker.state === "parked" ? zh ? "\u7B49\u5F85\u91CD\u8FDE" : "Reconnecting" : worker.state === "verifying" ? zh ? "\u9A8C\u8BC1\u4E2D" : "Verifying" : worker.state === "needs-you" ? zh ? "\u9700\u8981\u4F60\u51B3\u5B9A" : "Needs you" : worker.state === "failed" ? zh ? "\u5931\u8D25" : "Failed" : worker.state === "unreachable" ? zh ? "\u5DF2\u4E2D\u65AD" : "Interrupted" : worker.state === "done" ? zh ? "\u5DF2\u5B8C\u6210" : "Done" : worker.state === "running" || worker.state === "working" ? zh ? "\u8FD0\u884C\u4E2D" : "Running" : "";
       const label = status ? name2 + " \xB7 " + status : name2;
       const active = isWorkerActive(worker);
+      const stoppableState = active || worker.state === "needs-you" || worker.state === "parked" || worker.state === "verifying";
       const elapsed = active ? formatElapsedDuration2(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow) : "";
-      const canStop = (active || worker.state === "parked" || worker.state === "verifying") && Boolean(workerStopWorkId(worker));
+      const settledAgo = !active && (worker.state === "done" || worker.state === "failed" || worker.state === "unreachable") ? formatSettledAgo(worker.settledAt ?? worker.closedAt ?? worker.updatedAt, tickNow, zh) : "";
+      const canStop = stoppableState && Boolean(workerStopWorkId(worker));
       const hasSession = Boolean(worker.sessionId);
       const hasMenu = hasSession || canStop;
       const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
@@ -32622,8 +32643,9 @@ function BotChatWorkerRows({
             onOpenWorkerContextMenu(worker, menuKey, label, isRowActive, canStop, e.clientX, e.clientY, e.currentTarget);
           } : void 0,
           title: worker.statusText || worker.taskId || label,
-          trailing: elapsed || hasMenu ? /* @__PURE__ */ (0, import_jsx_runtime40.jsxs)("span", { className: "dsh-bots-worker-tail", children: [
+          trailing: elapsed || settledAgo || hasMenu ? /* @__PURE__ */ (0, import_jsx_runtime40.jsxs)("span", { className: "dsh-bots-worker-tail", children: [
             elapsed && /* @__PURE__ */ (0, import_jsx_runtime40.jsx)("span", { className: "dsh-bots-worker-elapsed", children: elapsed }),
+            settledAgo && /* @__PURE__ */ (0, import_jsx_runtime40.jsx)("span", { className: "dsh-bots-worker-elapsed", "data-kind": "settled", children: settledAgo }),
             canStop && /* @__PURE__ */ (0, import_jsx_runtime40.jsxs)(
               "button",
               {

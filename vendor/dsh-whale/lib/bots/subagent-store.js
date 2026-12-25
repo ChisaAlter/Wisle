@@ -12,13 +12,32 @@ import { withTransaction } from './db.js';
 export const SUBAGENT_STATES = Object.freeze(['running', 'needs_you', 'done', 'failed', 'interrupted']);
 const OPEN_STATES = new Set(['running', 'needs_you']);
 
+/** @param {unknown} v */
 const trimStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+
+/** @param {any} row */
+function parseReportJson(row) {
+  try { return row.report_json ? JSON.parse(row.report_json) : null; } catch { return null; }
+}
+
+/** @param {any} row */
+function mapSubagentWorkspace(row) {
+  return {
+    cwd: row.cwd ?? null,
+    effectiveCwd: row.effective_cwd ?? null,
+    mode: row.mode ?? null,
+    isolation: row.isolation ?? null,
+    sandboxMode: row.sandbox_mode ?? null,
+    worktreePath: row.worktree_path ?? null,
+    repoRoot: row.repo_root ?? null,
+    branchName: row.branch_name ?? null,
+    baseSha: row.base_sha ?? null,
+  };
+}
 
 /** @param {any} row */
 function mapSubagentRow(row) {
   if (!row) return null;
-  let report = null;
-  try { report = row.report_json ? JSON.parse(row.report_json) : null; } catch { report = null; }
   return {
     id: row.id,
     botId: row.bot_id,
@@ -29,17 +48,9 @@ function mapSubagentRow(row) {
     dispatchId: row.id,
     title: row.title,
     prompt: row.prompt ?? null,
-    cwd: row.cwd ?? null,
-    effectiveCwd: row.effective_cwd ?? null,
-    mode: row.mode ?? null,
-    isolation: row.isolation ?? null,
-    sandboxMode: row.sandbox_mode ?? null,
-    worktreePath: row.worktree_path ?? null,
-    repoRoot: row.repo_root ?? null,
-    branchName: row.branch_name ?? null,
-    baseSha: row.base_sha ?? null,
+    ...mapSubagentWorkspace(row),
     state: row.state,
-    report,
+    report: parseReportJson(row),
     lastReportAt: row.last_report_at ?? null,
     runId: row.run_id ?? null,
     generation: Number.isInteger(row.generation) ? row.generation : 1,
@@ -145,6 +156,7 @@ export function createSubagentStore(db) {
   /**
    * Record a worker self-report (`bot_worker_report`). `status` is one of
    * `completed | failed | blocked`; blocked maps to the `needs_you` row state.
+   * @param {string} childSessionId @param {{ status: string, report: any, now?: number }} input
    */
   function recordReport(childSessionId, { status, report, now = Date.now() }) {
     const row = db.prepare('SELECT * FROM bot_subagents WHERE child_session_id = ?').get(trimStr(childSessionId));
@@ -160,19 +172,66 @@ export function createSubagentStore(db) {
 
   /**
    * Mark a subagent settled from the Harness activation result.
-   * A formal `bot_worker_report` already on file wins over the fallback state.
+   * - An interrupted row stays interrupted: owner stops and restart sweeps are
+   *   terminal decisions, so a late activation settlement (`aborted`) must not
+   *   flip them to failed (and must not wake the owner again).
+   * - Otherwise a formal `bot_worker_report` already on file wins over the
+   *   fallback state derived from the stop reason.
+   * @param {string} childSessionId @param {{ state: string, closeReason?: string | null, runId?: string | null, now?: number }} input
    */
   function settleSubagent(childSessionId, { state, closeReason = null, runId = null, now = Date.now() }) {
     const row = db.prepare('SELECT * FROM bot_subagents WHERE child_session_id = ?').get(trimStr(childSessionId));
     if (!row) return null;
+    const terminalStates = new Set(['done', 'failed', 'needs_you']);
     const hasFormalReport = Boolean(row.report_json && row.last_report_at);
-    const nextState = hasFormalReport && (row.state === 'done' || row.state === 'failed' || row.state === 'needs_you')
-      ? row.state
-      : (SUBAGENT_STATES.includes(state) ? state : 'done');
+    /** @type {string} */
+    let nextState;
+    if (row.state === 'interrupted') {
+      nextState = 'interrupted';
+    } else if (hasFormalReport && terminalStates.has(String(row.state)) && state !== 'interrupted') {
+      nextState = String(row.state);
+    } else {
+      nextState = SUBAGENT_STATES.includes(state) ? state : 'done';
+    }
+    const nextReason = row.state === 'interrupted' ? (row.close_reason ?? closeReason) : closeReason;
     db.prepare(`
       UPDATE bot_subagents SET state = ?, close_reason = ?, run_id = coalesce(?, run_id), updated_at = ?, settled_at = ?
       WHERE child_session_id = ?
-    `).run(nextState, closeReason, runId, now, now, trimStr(childSessionId));
+    `).run(nextState, nextReason, runId, now, now, trimStr(childSessionId));
+    return getByChildSessionId(childSessionId);
+  }
+
+  /**
+   * Explicitly settle a row as interrupted (owner stop / restart sweep).
+   * Wins over any formal report state: a blocked or running subagent the owner
+   * stopped is interrupted, not needs_you.
+   * @param {string} childSessionId @param {{ closeReason?: string, now?: number }} [input]
+   */
+  function interruptSubagent(childSessionId, { closeReason = 'stopped_by_owner', now = Date.now() } = {}) {
+    const row = db.prepare('SELECT * FROM bot_subagents WHERE child_session_id = ?').get(trimStr(childSessionId));
+    if (!row) return null;
+    db.prepare(`
+      UPDATE bot_subagents SET state = 'interrupted', close_reason = ?, updated_at = ?, settled_at = ?
+      WHERE child_session_id = ?
+    `).run(closeReason, now, now, trimStr(childSessionId));
+    return getByChildSessionId(childSessionId);
+  }
+
+  /**
+   * Begin a new run after a continuation is delivered: the row returns to
+   * running, the previous run's report is cleared (a stale report would
+   * outrank the new run's outcome), settlement timestamps reset, and the
+   * generation increments so wake keys never collide across runs.
+   * @param {string} childSessionId @param {{ now?: number }} [input]
+   */
+  function beginRun(childSessionId, { now = Date.now() } = {}) {
+    const row = db.prepare('SELECT * FROM bot_subagents WHERE child_session_id = ?').get(trimStr(childSessionId));
+    if (!row) return null;
+    db.prepare(`
+      UPDATE bot_subagents SET state = 'running', report_json = NULL, last_report_at = NULL,
+        settled_at = NULL, close_reason = NULL, generation = generation + 1, updated_at = ?
+      WHERE child_session_id = ?
+    `).run(now, trimStr(childSessionId));
     return getByChildSessionId(childSessionId);
   }
 
@@ -193,6 +252,7 @@ export function createSubagentStore(db) {
     const openRows = db.prepare(
       "SELECT * FROM bot_subagents WHERE state IN ('running','needs_you')",
     ).all();
+    /** @type {any[]} */
     const interrupted = [];
     withTransaction(db, () => {
       for (const row of openRows) {
@@ -202,11 +262,14 @@ export function createSubagentStore(db) {
         interrupted.push(mapSubagentRow(db.prepare('SELECT * FROM bot_subagents WHERE id = ?').get(row.id)));
       }
     });
+    // note: restart interruption applies uniformly, including needs_you rows — after a
+    // restart the activation is gone, so the honest state is interrupted.
     return interrupted;
   }
 
   /**
    * Reopen an interrupted subagent when a continuation is delivered to it.
+   * @param {string} childSessionId @param {{ now?: number }} [opts]
    */
   function reopenSubagent(childSessionId, { now = Date.now() } = {}) {
     db.prepare(
@@ -248,6 +311,8 @@ export function createSubagentStore(db) {
     listByParentSession,
     recordReport,
     settleSubagent,
+    interruptSubagent,
+    beginRun,
     setState,
     markOpenSubagentsInterrupted,
     reopenSubagent,

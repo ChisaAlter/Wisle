@@ -30,6 +30,23 @@ export function formatReportSection(report) {
  * Compose the settlement notice text delivered into the parent bot chat.
  * @param {any} row @param {{ stopReason?: string, outputText?: string }} result
  */
+/** @param {any} row @param {{ outputText?: string }} result */
+function settlementResultSection(row, result) {
+  const reportSection = formatReportSection(row?.report);
+  if (reportSection) return reportSection;
+  if (result.outputText) return `结果(未正式回报，取最后输出): ${result.outputText}`;
+  return '结果: (子代理结束，无正式回报，也无输出)';
+}
+
+/** @param {any} row */
+function settlementGuidance(row) {
+  if (row?.state === 'needs_you' && row?.report?.decision) {
+    return '该子代理在等你决定：请先回答用户，再用 bot_worker_send 把决定发回同一个子代理。';
+  }
+  return '请核对结果是否符合要求，再用自己的话汇报给用户；缺漏时用 bot_worker_send 发回同一子代理补做。';
+}
+
+/** @param {any} row @param {any} [result] */
 export function formatSettlementNotice(row, result = {}) {
   const title = row?.title || row?.childSessionId || '子代理';
   const stateLabel = row?.state === 'failed' ? '失败'
@@ -38,20 +55,9 @@ export function formatSettlementNotice(row, result = {}) {
   const lines = [
     `[Wisle: 子代理${stateLabel}回报]`,
     `任务: ${title} | childSessionId: ${row?.childSessionId ?? ''}`,
+    settlementResultSection(row, result),
+    settlementGuidance(row),
   ];
-  const reportSection = formatReportSection(row?.report);
-  if (reportSection) {
-    lines.push(reportSection);
-  } else if (result.outputText) {
-    lines.push(`结果(未正式回报，取最后输出): ${result.outputText}`);
-  } else {
-    lines.push('结果: (子代理结束，无正式回报，也无输出)');
-  }
-  if (row?.state === 'needs_you' && row?.report?.decision) {
-    lines.push('该子代理在等你决定：请先回答用户，再用 bot_worker_send 把决定发回同一个子代理。');
-  } else {
-    lines.push('请核对结果是否符合要求，再用自己的话汇报给用户；缺漏时用 bot_worker_send 发回同一子代理补做。');
-  }
   return lines.join('\n');
 }
 
@@ -83,8 +89,14 @@ export async function deliverWakeToParentSession(runtime, sessionId, text, sourc
 export function persistSubagentWake(runtime, row, result) {
   const db = runtime?.db;
   if (!db) return null;
-  const wakeKey = `${row.childSessionId}:${row.runId ?? row.settledAt ?? 'settled'}`;
+  // One pending wake per generation: a blocked report followed by settlement
+  // of the same run must not queue two notices.
+  const wakeKey = `gen${row.generation ?? 1}`;
   try {
+    const pending = db.prepare(
+      "SELECT id, status FROM bot_subagent_wakes WHERE child_session_id = ? AND wake_key = ? AND status IN ('pending','delivering')",
+    ).get(row.childSessionId, wakeKey);
+    if (pending) return { id: pending.id, duplicate: true };
     const existing = db.prepare(
       "SELECT id, status FROM bot_subagent_wakes WHERE child_session_id = ? AND wake_key = ?",
     ).get(row.childSessionId, wakeKey);
@@ -129,66 +141,128 @@ export async function drainSubagentWakes(runtime, opts = {}) {
   ).all();
   for (const entry of rows) {
     if (opts.botId && entry.bot_id !== opts.botId) continue;
-    let payload = null;
-    try { payload = JSON.parse(String(entry.payload_json ?? '{}')); } catch { payload = null; }
-    if (!payload?.childSessionId) {
-      db.prepare("UPDATE bot_subagent_wakes SET status = 'failed', last_error = 'malformed_payload', updated_at = ? WHERE id = ?").run(Date.now(), entry.id);
-      continue;
-    }
-    const sub = runtime.subagentStore?.getByChildSessionId?.(payload.childSessionId);
-    const row = sub ?? {
-      childSessionId: payload.childSessionId, title: payload.title, state: payload.state,
-      botId: entry.bot_id, parentSessionId: entry.parent_session_id, report: null, runId: payload.runId,
-    };
-    const text = formatSettlementNotice(row, { outputText: payload.summary ?? '' });
-    const rpcId = `bot-subagent-wake-${entry.id}`;
-    try {
-      const ack = await deliverWakeToParentSession(runtime, entry.parent_session_id, text, {
-        kind: 'dsh-bots:subagent-settlement', form: 'notice', rpcId,
-        childSessionId: payload.childSessionId, wakeId: entry.id,
-      });
-      if (!ack) throw new Error('subagent_wake_unacknowledged');
-      db.prepare("UPDATE bot_subagent_wakes SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ?")
-        .run(Date.now(), Date.now(), entry.id);
-      counts.delivered++;
-    } catch (err) {
-      db.prepare("UPDATE bot_subagent_wakes SET attempts = attempts + 1, last_error = ?, updated_at = ? WHERE id = ?")
-        .run(String(err?.message ?? err).slice(0, 1000), Date.now(), entry.id);
-      counts.failed++;
-    }
+    const outcome = await drainOneWake(runtime, db, entry);
+    if (outcome === 'delivered') counts.delivered++;
+    if (outcome === 'failed') counts.failed++;
   }
   return counts;
 }
 
 /**
- * Watch one activation's result promise; on settlement, persist outcome and
- * wake the parent. Wake deduplication is per (childSessionId, runId).
+ * Claim and deliver one pending wake entry. The claim is an atomic
+ * compare-and-swap on status='pending', so concurrent drains cannot both
+ * deliver the same entry. A failed delivery returns the entry to pending —
+ * the wake must survive until delivered, otherwise a transient offline parent
+ * loses the completion notice forever.
+ * @param {any} runtime @param {any} db @param {any} entry
+ * @returns {Promise<'delivered' | 'failed' | 'skipped'>}
+ */
+async function drainOneWake(runtime, db, entry) {
+  let payload = null;
+  try { payload = JSON.parse(String(entry.payload_json ?? '{}')); } catch { payload = null; }
+  if (!payload?.childSessionId) {
+    db.prepare("UPDATE bot_subagent_wakes SET status = 'failed', last_error = 'malformed_payload', updated_at = ? WHERE id = ?").run(Date.now(), entry.id);
+    return 'skipped';
+  }
+  const claim = db.prepare(
+    "UPDATE bot_subagent_wakes SET status = 'delivering', updated_at = ? WHERE id = ? AND status = 'pending'",
+  ).run(Date.now(), entry.id);
+  if (Number(claim.changes ?? 0) === 0) return 'skipped';
+  const sub = runtime.subagentStore?.getByChildSessionId?.(payload.childSessionId);
+  const row = sub ?? {
+    childSessionId: payload.childSessionId, title: payload.title, state: payload.state,
+    botId: entry.bot_id, parentSessionId: entry.parent_session_id, report: null, runId: payload.runId,
+  };
+  const text = formatSettlementNotice(row, { outputText: payload.summary ?? '' });
+  try {
+    const ack = await deliverWakeToParentSession(runtime, entry.parent_session_id, text, {
+      kind: 'dsh-bots:subagent-settlement', form: 'notice', rpcId: `bot-subagent-wake-${entry.id}`,
+      childSessionId: payload.childSessionId, wakeId: entry.id,
+    });
+    if (!ack) throw new Error('subagent_wake_unacknowledged');
+    db.prepare("UPDATE bot_subagent_wakes SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ?")
+      .run(Date.now(), Date.now(), entry.id);
+    return 'delivered';
+  } catch (err) {
+    db.prepare("UPDATE bot_subagent_wakes SET status = 'pending', attempts = attempts + 1, last_error = ?, updated_at = ? WHERE id = ?")
+      .run(String(/** @type {any} */ (err)?.message ?? err).slice(0, 1000), Date.now(), entry.id);
+    return 'failed';
+  }
+}
+
+/**
+ * True when the parent agent can receive the Harness-native settlement notice
+ * right now. The Harness drops its notice silently when the parent is offline,
+ * parked, or inactive (see manager.ts notifySettlement); in those cases Wisle's
+ * persisted wake is the only delivery path.
+ * @param {any} runtime @param {string} sessionId
+ */
+async function parentAgentOnline(runtime, sessionId) {
+  try {
+    const controller = controllerFrom(runtime.ctx);
+    const agent = await resolveLiveAgent(runtime.ctx, controller, sessionId).catch(() => null);
+    if (!agent) return false;
+    if (agent.ctx?.fiber?.state != null && String(agent.ctx.fiber.state) !== 'active') return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Watch one activation's result promise; on settlement, finalize the durable
+ * record and wake the parent exactly once per run.
+ *
+ * Wake ownership: the Harness delivers its own settlement notice to an online
+ * parent, so Wisle persists + delivers its richer wake only when the parent is
+ * offline — both paths together still yield exactly one wake. Interrupted rows
+ * (owner stop, restart sweep) never wake: the owner already knows.
  * @param {any} runtime @param {any} linkage @param {any} started
  */
 export function watchSubagentSettlement(runtime, linkage, started) {
   if (!started?.result || typeof started.result.then !== 'function') return;
-  started.result.then(async (res) => {
+  /** @param {any} res @param {string} outputText */
+  const settle = async (res, outputText) => {
+    if (runtime.isClosed?.()) return;
+    const store = runtime.subagentStore;
+    if (!store) return;
+    const stopReason = res?.stopReason ?? 'completed';
+    const state = stopReason === 'completed' ? 'done' : 'failed';
+    const row = store.settleSubagent(linkage.childId, {
+      state, closeReason: stopReason, runId: res?.runId ?? linkage.runId ?? null,
+    });
+    if (!row) return;
+    runtime.eventBus?.emit?.({ botIds: [row.botId], kinds: ['workers', 'chats', 'status'] });
+    // Owner-stopped and restart-interrupted rows are terminal decisions the
+    // owner already knows about: no wake, no "failed" noise.
+    if (row.state === 'interrupted') return;
+    // When the parent is online the Harness itself delivers the settlement
+    // notice; persisting ours too would double-wake. Offline parents get the
+    // durable wake instead — deduped per generation inside persistSubagentWake,
+    // so a blocked report that already persisted one stays a single wake, and
+    // redelivery on resume repeats until it lands.
+    if (await parentAgentOnline(runtime, row.parentSessionId)) return;
+    persistSubagentWake(runtime, row, { outputText });
+    await drainSubagentWakes(runtime, { botId: row.botId });
+  };
+  started.result.then(async (/** @type {any} */ res) => {
     try {
-      if (runtime.isClosed?.()) return;
-      const store = runtime.subagentStore;
-      if (!store) return;
-      const stopReason = res?.stopReason ?? 'completed';
-      const outputText = extractClosingText(res);
-      const state = stopReason === 'completed' ? 'done' : 'failed';
-      const row = store.settleSubagent(linkage.childId, {
-        state, closeReason: stopReason, runId: res?.runId ?? linkage.runId ?? null,
-      });
-      if (!row) return;
-      runtime.eventBus?.emit?.({ botIds: [row.botId], kinds: ['workers', 'chats', 'status'] });
-      const wakeKey = `${row.childSessionId}:${row.runId ?? row.settledAt ?? Date.now()}`;
-      if (!store.claimWake(row.childSessionId, wakeKey)) return;
-      persistSubagentWake(runtime, row, { outputText });
-      await drainSubagentWakes(runtime, { botId: row.botId });
+      await settle(res, extractClosingText(res));
     } catch {
       /* Best-effort settlement watch. */
     }
-  }, () => {
-    /* Activation rejections are settlement-less; the record stays open until restart sweeps. */
+  }, async (/** @type {any} */ err) => {
+    // A rejected activation result is still a settlement: the child is gone.
+    // Leaving the row running forever would ghost the sidebar, so finalize it
+    // as failed with the rejection as its close reason.
+    try {
+      await settle(
+        { stopReason: 'error', output: [] },
+        String(/** @type {any} */ (err)?.message ?? err ?? '').slice(0, 1000),
+      );
+    } catch {
+      /* Best-effort. */
+    }
   });
 }
 
@@ -196,7 +270,7 @@ export function watchSubagentSettlement(runtime, linkage, started) {
 function extractClosingText(res) {
   try {
     const blocks = Array.isArray(res?.output) ? res.output : [];
-    const texts = blocks.filter((b) => b?.type === 'text' && b.text).map((b) => String(b.text));
+    const texts = blocks.filter((/** @type {any} */ b) => b?.type === 'text' && b.text).map((/** @type {any} */ b) => String(b.text));
     return texts.join('\n').trim().slice(0, 2000);
   } catch {
     return '';
@@ -227,4 +301,74 @@ export async function recoverSubagentsOnStartup(runtime) {
     await drainSubagentWakes(runtime).catch(() => counts0);
   }
   return { interrupted: rows.length };
+}
+
+/** @param {any} info */
+function endClosingText(info) {
+  const blocks = Array.isArray(info?.lastAssistantMessage) ? info.lastAssistantMessage : [];
+  return blocks
+    .filter((/** @type {any} */ b) => b?.type === 'text' && b.text)
+    .map((/** @type {any} */ b) => String(b.text))
+    .join('\n').trim().slice(0, 2000);
+}
+
+/**
+ * Settle one still-open registered row at `subagent/end` time and wake an
+ * offline parent. Settled rows were already handled by their own watcher (or
+ * an owner stop) and must not be resurrected or re-notified here.
+ * @param {any} runtime @param {any} info
+ */
+function handleSubagentEnd(runtime, info) {
+  if (!runtime || runtime.isClosed?.()) return;
+  const store = runtime.subagentStore;
+  if (!store) return;
+  const childSessionId = String(info?.id ?? '').trim();
+  if (!childSessionId) return;
+  const row = store.getByChildSessionId(childSessionId);
+  if (!row) return;
+  if (row.state !== 'running' && row.state !== 'needs_you') return;
+  const stopReason = String(info?.stopReason ?? 'completed');
+  const settled = store.settleSubagent(childSessionId, {
+    state: stopReason === 'completed' ? 'done' : 'failed',
+    closeReason: stopReason,
+    runId: info?.runId ?? null,
+  });
+  if (!settled) return;
+  runtime.eventBus?.emit?.({ botIds: [settled.botId], kinds: ['workers', 'chats', 'status'] });
+  if (settled.state === 'interrupted') return;
+  void (async () => {
+    if (await parentAgentOnline(runtime, settled.parentSessionId)) return;
+    persistSubagentWake(runtime, settled, { outputText: endClosingText(info) });
+    await drainSubagentWakes(runtime, { botId: settled.botId });
+  })().catch((/** @type {any} */ err) => {
+    try { runtime?.onError?.('subagent_end_wake', err); } catch { /* Error reporting must not recurse. */ }
+  });
+}
+
+/**
+ * Install a `subagent/end` lifecycle listener covering subagent runs Wisle did
+ * not start watching — above all continuation runs re-materialized by
+ * `bot_worker_send`, whose activation receipt Wisle never sees. The first
+ * activation's own watcher settles the row and claims the generation's wake;
+ * this listener is the backstop: it settles rows still open at `subagent/end`
+ * time and reuses the same generation-scoped claim, so the wake count stays
+ * exactly one per run no matter which path fires first.
+ * @param {any} ctx @param {() => any} getRuntime
+ * @returns {() => void} unsubscribe
+ */
+export function installSubagentEndListener(ctx, getRuntime) {
+  if (!ctx || typeof ctx.on !== 'function') return () => {};
+  const off = ctx.on('subagent/end', (/** @type {any} */ info) => {
+    try {
+      handleSubagentEnd(getRuntime?.(), info);
+    } catch {
+      /* Best-effort lifecycle backstop. */
+    }
+  }, { global: true });
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    try { off?.(); } catch { /* Best-effort unsubscribe. */ }
+  };
 }

@@ -61,12 +61,17 @@ const BASE_READ_ONLY_TOOLS = Object.freeze([
   // Read-only dsh-pad metadata inspection (never `pad_test_source` or mutations)
   'pad_list', 'pad_get', 'pad_guide', 'pad_models',
   // Native read-only non-memory bot tools & silent turn conclusion
-  'bot_list', 'bot_chats', 'bot_work_list', 'bot_item_list', 'bot_item_show', 'end_turn', 'bot_worker_list',
+  'bot_list', 'bot_chats', 'bot_work_list', 'bot_item_list', 'bot_item_show', 'end_turn',
 ]);
+
+// Worker digests expose task titles, directories, branches, and pending decisions:
+// safe for the owner even in read-only mode, never for non-owner IM turns.
+const OWNER_READ_ONLY_EXTRA_TOOLS = Object.freeze(['bot_worker_list']);
 
 /** Explicit fail-closed allowlist for Bot `permissionMode === 'read-only'`. */
 export const BOT_READ_ONLY_ALLOWED_TOOLS = Object.freeze(new Set([
   ...BASE_READ_ONLY_TOOLS,
+  ...OWNER_READ_ONLY_EXTRA_TOOLS,
   'ask_user_question',
   'web_fetch',
   'schedule_list',
@@ -87,6 +92,8 @@ export const BOT_TAINT_SENSITIVE_TOOLS = Object.freeze(new Set([
   'bot_workspace_move',
   'bot_list_workspaces',
   'bot_delegate',
+  'bot_worker_send',
+  'bot_worker_stop',
   'render_ui',
   'whale_ui_guide',
   'schedule_create',

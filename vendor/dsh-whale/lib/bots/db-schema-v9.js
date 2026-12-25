@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS bot_subagent_wakes (
   parent_session_id TEXT NOT NULL,
   wake_key TEXT,
   payload_json TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','delivered','failed')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','delivering','delivered','failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
   created_at INTEGER NOT NULL,

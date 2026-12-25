@@ -371,44 +371,121 @@ async function startActivationWithRollback(subagents, spec, worktreeSpec, ctxInf
  * @param {any} state
  * @param {any} deps
  */
+/**
+ * Same-task dedup within this parent chat: an open subagent with an identical
+ * normalized title means the model re-delegated instead of continuing it.
+ * @param {any} runtime @param {any} caller @param {any} parsed
+ */
+function findDuplicateDelegation(runtime, caller, parsed) {
+  try {
+    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { chatIds: [caller.sessionId] });
+    const existing = (grouped?.get(caller.sessionId) ?? []).find((/** @type {any} */ row) =>
+      (row.state === 'running' || row.state === 'needs_you')
+      && String(row.title ?? '').trim().toLowerCase() === String(parsed.description ?? '').trim().toLowerCase());
+    return existing ?? null;
+  } catch {
+    /* Dedup is best-effort; delegation continues on lookup failure. */
+    return null;
+  }
+}
+
+/** @param {any} runtime @param {any} caller @param {any} existing @param {any} parsed */
+function duplicateDelegationResult(runtime, caller, existing, parsed) {
+  void runtime; void caller;
+  return okOut(JSON.stringify({
+    ok: true, kind: 'local', target: 'local', childId: existing.childSessionId, name: existing.title,
+    deduplicated: true, description: parsed.description,
+    notice: '已有同一事的子代理在跑，没有重复新开。要补充或纠正请用 bot_worker_send 发给它；然后正常结束本轮。',
+  }));
+}
+
+/**
+ * Concurrent write tasks in the same repository must not share one working
+ * tree: when an open write-capable subagent already works this cwd, the new
+ * write delegation automatically isolates into its own Git worktree.
+ * @param {any} runtime @param {any} caller @param {string} targetPath
+ */
+function hasOpenWriteConflict(runtime, caller, targetPath) {
+  try {
+    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { limit: 200 });
+    const open = [...(grouped?.values() ?? [])].flat().filter((/** @type {any} */ row) =>
+      row.state === 'running' || row.state === 'needs_you');
+    const normTarget = normalizeComparePath(targetPath);
+    return open.some((/** @type {any} */ row) => {
+      if (row.mode === 'read-only' || row.sandboxMode === 'read-only') return false;
+      const rowCwd = row.effectiveCwd ?? row.cwd ?? '';
+      return rowCwd && normalizeComparePath(rowCwd) === normTarget;
+    });
+  } catch {
+    /* Auto-isolation is best-effort; explicit isolation still applies. */
+    return false;
+  }
+}
+
+/**
+ * @param {any} runtime @param {any} caller @param {any} parsed @param {any} workspaceRes
+ * @param {any} subRt @param {any} signal @param {any} options
+ */
+async function provisionDelegationWorktree(runtime, caller, parsed, workspaceRes, subRt, signal, options) {
+  let autoWorktree = false;
+  if (parsed.isolation !== 'worktree' && parsed.mode !== 'read-only') {
+    autoWorktree = hasOpenWriteConflict(runtime, caller, workspaceRes.canonicalPath);
+  }
+  if (parsed.isolation !== 'worktree' && !autoWorktree) return { ok: true, worktreeSpec: null };
+  try {
+    const worktreeSpec = await provisionSubagentWorktree(workspaceRes.canonicalPath, {
+      nameHint: sanitizeNameHint(parsed.description), signal, options, subagents: subRt.subagents,
+    });
+    return { ok: true, worktreeSpec };
+  } catch (err) {
+    if (!autoWorktree) {
+      const e = /** @type {any} */ (err);
+      return { ok: false, error: `worktree_create_failed: ${(e && e.message) || String(err)}` };
+    }
+    // Auto-isolation falls back to the shared tree rather than failing the delegation.
+    return { ok: true, worktreeSpec: null };
+  }
+}
+
+/** @param {any} linkage @param {any} started @param {any} worktreeSpec @param {any} built @param {any} parsed @param {any} workspaceRes @param {string} effectiveCwd */
+function buildSubagentRegistrationRow(linkage, started, worktreeSpec, built, parsed, workspaceRes, effectiveCwd) {
+  return {
+    id: linkage.childId,
+    botId: linkage.botId,
+    parentSessionId: linkage.parentSessionId,
+    childSessionId: started.childId,
+    title: parsed.description,
+    prompt: parsed.prompt,
+    cwd: workspaceRes.canonicalPath,
+    effectiveCwd,
+    mode: built.sandboxModeOverride,
+    isolation: parsed.isolation,
+    sandboxMode: built.sandboxModeOverride,
+    worktreePath: worktreeSpec?.path ?? null,
+    repoRoot: worktreeSpec?.repoRoot ?? null,
+    branchName: worktreeSpec?.branch ?? null,
+    baseSha: worktreeSpec?.baseCommit ?? null,
+  };
+}
+
+/**
+ * @param {any} runtime @param {any} caller @param {any} parsed @param {any} state @param {any} deps
+ */
 async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
   const { exec, options, reportToolAsyncError } = deps;
   const workspaceRes = resolveLocalWorkspace(runtime, caller, parsed.workspace);
   if (!workspaceRes.ok) return errOut(workspaceRes.error);
 
-  // Same-task dedup within this parent chat: an open subagent with an identical
-  // normalized title means the model re-delegated instead of continuing it.
-  try {
-    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { chatIds: [caller.sessionId] });
-    const existing = (grouped?.get(caller.sessionId) ?? []).find((row) =>
-      (row.state === 'running' || row.state === 'needs_you')
-      && String(row.title ?? '').trim().toLowerCase() === String(parsed.description ?? '').trim().toLowerCase());
-    if (existing) {
-      return okOut(JSON.stringify({
-        ok: true, kind: 'local', target: 'local', childId: existing.childSessionId, name: existing.title,
-        deduplicated: true, description: parsed.description,
-        notice: '\u5df2\u6709\u540c\u4e00\u4e8b\u7684\u5b50\u4ee3\u7406\u5728\u8dd1\uff0c\u6ca1\u6709\u91cd\u590d\u65b0\u5f00\u3002\u8981\u8865\u5145\u6216\u7ea0\u6b63\u8bf7\u7528 bot_worker_send \u53d1\u7ed9\u5b83\uff1b\u7136\u540e\u6b63\u5e38\u7ed3\u675f\u672c\u8f6e\u3002',
-      }));
-    }
-  } catch {
-    /* Dedup is best-effort; delegation continues on lookup failure. */
-  }
+  const duplicate = findDuplicateDelegation(runtime, caller, parsed);
+  if (duplicate) return duplicateDelegationResult(runtime, caller, duplicate, parsed);
 
   const subRt = resolveLocalSubagentRuntime(runtime, exec, options);
   if (!subRt.ok) return errOut(subRt.error);
 
   const signal = (exec && exec.signal) || new AbortController().signal;
-  let worktreeSpec = null;
-  if (parsed.isolation === 'worktree') {
-    try {
-      worktreeSpec = await provisionSubagentWorktree(workspaceRes.canonicalPath, {
-        nameHint: sanitizeNameHint(parsed.description), signal, options, subagents: subRt.subagents,
-      });
-    } catch (err) {
-      const e = /** @type {any} */ (err);
-      return errOut(`worktree_create_failed: ${(e && e.message) || String(err)}`);
-    }
-  }
+  const wt = await provisionDelegationWorktree(runtime, caller, parsed, workspaceRes, subRt, signal, options);
+  if (!wt.ok) return errOut(String(wt.error ?? 'worktree_create_failed'));
+  const worktreeSpec = wt.worktreeSpec;
 
   const effectiveCwd = (worktreeSpec && (worktreeSpec.childCwd || worktreeSpec.path)) || workspaceRes.canonicalPath;
   const built = buildLocalActivationSpec(parsed, state, {
@@ -433,23 +510,8 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
   // Durable registration + settlement watch: drives the sidebar rows, the
   // continuation tools, and the parent-chat wake on completion.
   try {
-    runtime.subagentStore?.registerSubagent?.({
-      id: linkage.childId,
-      botId: caller.bot.id,
-      parentSessionId: caller.sessionId,
-      childSessionId: started.childId,
-      title: parsed.description,
-      prompt: parsed.prompt,
-      cwd: workspaceRes.canonicalPath,
-      effectiveCwd,
-      mode: built.sandboxModeOverride,
-      isolation: parsed.isolation,
-      sandboxMode: built.sandboxModeOverride,
-      worktreePath: worktreeSpec?.path ?? null,
-      repoRoot: worktreeSpec?.repoRoot ?? null,
-      branchName: worktreeSpec?.branch ?? null,
-      baseSha: worktreeSpec?.baseCommit ?? null,
-    });
+    runtime.subagentStore?.registerSubagent?.(
+      buildSubagentRegistrationRow(linkage, started, worktreeSpec, built, parsed, workspaceRes, effectiveCwd));
     watchSubagentSettlement(runtime, linkage, started);
     runtime.eventBus?.emit?.({ botIds: [caller.bot.id], kinds: ['workers', 'chats', 'status'] });
   } catch (err) {

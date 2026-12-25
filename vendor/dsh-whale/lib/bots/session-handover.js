@@ -205,7 +205,7 @@ function classifyQuietCloseReason(chat, chatItems, live, now, quietMs) {
 
 /**
  * @param {{
- *   ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, eventBus: any,
+ *   ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, subagentStore?: any, eventBus: any,
  *   liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>,
  *   startingSessions: Set<string>,
  *   inFlightTurns: Map<string, Set<{ abort: () => void }>>,
@@ -289,6 +289,36 @@ export function createSessionHandoverOps(deps) {
     return cancelledSessionIds;
   }
 
+  /**
+   * Native subagent rows carry no bot_work record; stopping one interrupts the
+   * live child session and settles the durable row as interrupted.
+   * @param {string} botId @param {string} wid @param {string} sid @param {any} work
+   * @returns {Promise<any | null>} the stop result, or null when no own subagent matches
+   */
+  /** @param {string} botId @param {string} wid @param {string} sid @param {any} work */
+  function matchSubagentForStop(botId, wid, sid, work) {
+    if (work || !subagentStore) return null;
+    const ref = sid || wid;
+    const sub = ref
+      ? (subagentStore.getByChildSessionId(ref) ?? subagentStore.getById?.(ref) ?? null)
+      : null;
+    if (!sub || sub.botId !== botId) return null;
+    return sub;
+  }
+
+  /** @param {string} botId @param {any} sub */
+  async function executeStopSubagent(botId, sub) {
+    await cancelSession(sub.childSessionId);
+    if (sub.state !== 'done' && sub.state !== 'failed') {
+      subagentStore.interruptSubagent(sub.childSessionId, { closeReason: 'stopped_by_owner' });
+    }
+    eventBus.emit({ botIds: [botId], kinds: ['workers', 'chats', 'status'] });
+    return {
+      ok: true, stopped: true, botId, workId: null, dispatchId: null,
+      cancelledSessionIds: [sub.childSessionId], work: null, subagent: true,
+    };
+  }
+
   /** @param {string} botId @param {string} workId @param {{ sessionId?: string | null }} [options] */
   async function stopWork(botId, workId, options = {}) {
     const bot = requireBot(botId);
@@ -299,26 +329,10 @@ export function createSessionHandoverOps(deps) {
     }
     const { work, matchedChat } = resolveWorkForStop(bot.id, wid, sid);
 
-    // Native subagent rows carry no bot_work record; stopping one interrupts
-    // the live child session and settles the durable row as interrupted.
-    if (!work && subagentStore) {
-      const ref = sid || wid;
-      const sub = ref
-        ? (subagentStore.getByChildSessionId(ref) ?? subagentStore.getById?.(ref) ?? null)
-        : null;
-      if (sub && sub.botId === bot.id) {
-        const now = Date.now();
-        await cancelSession(sub.childSessionId);
-        if (sub.state !== 'done' && sub.state !== 'failed') {
-          subagentStore.settleSubagent(sub.childSessionId, { state: 'interrupted', closeReason: 'stopped_by_owner' });
-        }
-        eventBus.emit({ botIds: [bot.id], kinds: ['workers', 'chats', 'status'] });
-        return {
-          ok: true, stopped: true, botId: bot.id, workId: null, dispatchId: null,
-          cancelledSessionIds: [sub.childSessionId], work: null, subagent: true,
-        };
-      }
-    }
+    // Sync lookup first: an ordinary work stop must not yield microtasks here,
+    // or a just-started turn can settle before its cancellation is issued.
+    const stopTargetSub = matchSubagentForStop(bot.id, wid, sid, work);
+    if (stopTargetSub) return executeStopSubagent(bot.id, stopTargetSub);
 
     if (!work && (!matchedChat || matchedChat.kind !== 'worker')) {
       throw Object.assign(new Error(`Work not found: ${wid || sid}`), { code: 'not_found' });

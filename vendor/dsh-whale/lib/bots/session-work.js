@@ -9,6 +9,7 @@ import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
 import { isSilentTurnEndReason } from './runtime-live-wiring.js';
 import { ACTIVE_LIVE_STATES, createSessionHandoverOps } from './session-handover.js';
+import { mergeSubagentWorkers } from './subagent-projection.js';
 import { getOrCreateBotAgentLifecycleGate } from './agent-lifecycle-gate.js';
 
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
@@ -51,7 +52,7 @@ export function liveKindFromDot(state) {
 
 /**
  * Create chat/work management and view projection helpers bound to a session runtime.
- * @param {{ ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, openHomeChat?: (botId: string, opts?: any) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
+ * @param {{ ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, subagentStore?: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, openHomeChat?: (botId: string, opts?: any) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
  */
 export function createSessionWorkOps(deps) {
   const {
@@ -183,65 +184,6 @@ export function createSessionWorkOps(deps) {
     };
   }
 
-  /**
-   * Project one durable subagent row into the sidebar worker shape.
-   * Open subagents (running / needs_you) never have a closedAt, so they land
-   * in `running`; settled rows land in `finished` with failed/done/interrupted.
-   * @param {any} row
-   */
-  function projectSubagentWorker(row) {
-    const base = {
-      id: row.id,
-      dispatchId: row.id,
-      sessionId: row.childSessionId,
-      title: row.title,
-      statusText: row.report?.result ?? null,
-      workspaceId: row.repoRoot ?? row.cwd ?? row.effectiveCwd ?? null,
-      worktreePath: row.worktreePath ?? undefined,
-      repoRoot: row.repoRoot ?? undefined,
-      branch: row.branchName ?? undefined,
-      startedAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      subagent: true,
-    };
-    if (row.state === 'running' || row.state === 'needs_you') {
-      return { ...base, state: row.state === 'needs_you' ? 'needs-you' : 'working', createdAt: row.createdAt };
-    }
-    if (row.state === 'interrupted') {
-      return { ...base, state: 'unreachable', createdAt: row.createdAt, closedAt: row.settledAt ?? row.updatedAt, settledAt: row.settledAt ?? undefined };
-    }
-    return {
-      ...base,
-      state: row.state === 'failed' ? 'failed' : 'done',
-      createdAt: row.createdAt,
-      closedAt: row.settledAt ?? row.updatedAt,
-      settledAt: row.settledAt ?? undefined,
-    };
-  }
-
-  /**
-   * Merge durable subagent rows for one chat into the worker list the sidebar projects.
-   * Rows keyed by parentSessionId equal to the chat session id only.
-   * @param {any[]} workers @param {string} botId @param {string} chatSessionId
-   */
-  function mergeSubagentWorkers(workers, botId, chatSessionId) {
-    if (!subagentStore) return workers;
-    let rows = [];
-    try {
-      rows = subagentStore.listSubagentsByBot(botId, { chatIds: [chatSessionId] }).get(chatSessionId) ?? [];
-    } catch {
-      return workers;
-    }
-    if (rows.length === 0) return workers;
-    const existingIds = new Set(workers.map((w) => String(w?.sessionId ?? w?.workerSessionId ?? '')));
-    const merged = [...workers];
-    for (const row of rows) {
-      if (existingIds.has(String(row.childSessionId))) continue;
-      merged.push(projectSubagentWorker(row));
-    }
-    return merged;
-  }
-
   /** @param {any[]} workers @param {ReturnType<typeof linkWorkersAndChats> | null} linkCtx */
   function partitionChatWorkers(workers, linkCtx) {
     const running = [];
@@ -264,6 +206,7 @@ export function createSessionWorkOps(deps) {
       }
     }
     // needs_you first, then running, then finished by recency.
+    /** @param {any} w */
     const rank = (w) => (w.state === 'needs-you' ? 0 : 1);
     running.sort((a, b) => rank(a) - rank(b) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
     finished.sort((a, b) => (b.settledAt ?? b.closedAt ?? 0) - (a.settledAt ?? a.closedAt ?? 0));
@@ -302,7 +245,7 @@ export function createSessionWorkOps(deps) {
     const baseWorkers = Array.isArray(preloadedWorkers)
       ? preloadedWorkers
       : (workStore.listChatWorkersByBot(bot.id, { chatIds: [chat.sessionId] }).get(chat.sessionId) ?? []);
-    const workers = mergeSubagentWorkers(baseWorkers, bot.id, chat.sessionId);
+    const workers = mergeSubagentWorkers(baseWorkers, subagentStore, bot.id, chat.sessionId);
     const { running, finished } = partitionChatWorkers(workers, linkCtx);
     return {
       ...chat, id: chat.sessionId, chatId: chat.chatId ?? chat.sessionId, isHome: bot.chatSessionId === chat.sessionId, closed: Boolean(chat.closedAt),

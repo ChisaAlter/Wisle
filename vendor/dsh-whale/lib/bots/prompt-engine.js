@@ -2,6 +2,8 @@
  * Bot prompt assembler, live prompt/tool snapshot inspector, and turn-end lifecycle guardrails.
  */
 import crypto from 'node:crypto';
+import { trackExplorationStreak, maybeNudgeDelegation } from './delegation-nudge.js';
+import { extractToolNameFromEvent, extractToolCallId, isToolResultFailure, isNotesReadToolEvent } from './tool-event-parsing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOT_PROMPT_SNAPSHOT_LIMIT, isBotCreatedKickoff } from '../../src/shared/index.js';
@@ -385,70 +387,6 @@ const COMPACTION_EVENT_TYPES = new Set(['compaction/end', 'session/compacted', '
 const HANDLED_SESSION_EVENT_TYPES = new Set(['turn/start', 'user/message', 'assistant/message', 'turn/end', ...COMPACTION_EVENT_TYPES]);
 const NOTES_READ_TOOLS = new Set(['read', 'read_file', 'view_file']);
 
-/** @param {any} event */
-function extractToolNameFromEvent(event) {
-  if (!String(event?.type ?? '').startsWith('tool/')) return null;
-  const name = event?.data?.name ?? event?.data?.toolName ?? event?.data?.tool ?? '';
-  return typeof name === 'string' && name.trim() ? name.trim() : null;
-}
-
-/** @param {unknown} raw */
-function parseToolArgsObject(raw) {
-  if (raw && typeof raw === 'object') return /** @type {Record<string, any>} */ (raw);
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch { return null; }
-}
-
-/** @param {any} event */
-function extractToolTargetPath(event) {
-  const data = event?.data;
-  const args = parseToolArgsObject(data?.arguments)
-    ?? parseToolArgsObject(data?.args)
-    ?? parseToolArgsObject(data?.input)
-    ?? (data && typeof data === 'object' ? data : null);
-  if (!args) return '';
-  for (const key of ['path', 'filePath', 'file_path', 'target', 'Path']) {
-    if (typeof args[key] === 'string' && args[key].trim()) return args[key].trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function extractToolCallId(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return '';
-  const msg = d.message && typeof d.message === 'object' ? d.message : null;
-  const candidates = [d.callId, d.toolCallId, d.tool_call_id, msg?.toolCallId, msg?.callId, msg?.tool_call_id, d.id];
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim()) return val.trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function isToolResultFailure(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return false;
-  return d.isError === true || d.message?.isError === true || Boolean(d.error)
-    || d.ok === false || d.status === 'error' || d.status === 'failed';
-}
-
-/** @param {string | null} toolName @param {any} event @param {string} homeDir */
-function isNotesReadToolEvent(toolName, event, homeDir) {
-  if (!toolName || !NOTES_READ_TOOLS.has(toolName.toLowerCase())) return false;
-  const rawTarget = extractToolTargetPath(event);
-  if (!rawTarget) return false;
-  const normalized = rawTarget.replace(/\\/gu, '/');
-  if (normalized === 'NOTES.md' || normalized === './NOTES.md') return true;
-  if (!homeDir) return false;
-  try { return samePath(rawTarget, path.join(homeDir, 'NOTES.md')); } catch { return false; }
-}
-
 const PROJECT_MEMORY_QUERY_MAX_CHARS = 2000;
 
 /** @param {any} source */
@@ -506,6 +444,7 @@ function resolveProjectMemoryQuery(assembleCtx, activeTurn) {
 
 /** @param {any} ctx @param {any} runtimeOrGetter */
 export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
+  /** @param {any} hint */
   const resolveRuntime = (hint) => (typeof runtimeOrGetter === 'function' ? runtimeOrGetter(hint) : runtimeOrGetter);
   /** @type {Map<string, any>} */
   const activeTurns = new Map();
@@ -517,6 +456,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   const promptDisposers = [];
   const trackDisposer = (/** @type {unknown} */ fn) => { if (typeof fn === 'function') promptDisposers.push(/** @type {() => void} */ (fn)); };
 
+  /** @param {any} sessionOrCtx */
   const getRuntimeForSession = (sessionOrCtx) => {
     const preset = resolveLiveAgentPreset(sessionOrCtx, ctx);
     return resolveRuntime({ forceForBotPreset: preset === BOT_PRESET_ID || preset === BOT_WORKER_PRESET_ID });
@@ -711,49 +651,22 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     pendingNotesReadCalls.set(sid, byCall);
   };
 
-  /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {string | null} toolName @param {any} event */
-  const EXPLORATION_TOOLS = new Set(['read', 'read_file', 'view_file', 'glob', 'grep', 'list_dir', 'web_fetch', 'bot_git_inspect', 'bot_gh_inspect']);
-  const DELEGATION_TOOLS = new Set(['bot_delegate', 'bot_work_start', 'bot_worker_send']);
-  const NUDGE_THRESHOLD = 5;
-
-  /** @param {any} runtime @param {string} sid @param {any} turn */
-  const maybeNudgeDelegation = (runtime, sid, turn) => {
-    if (!turn || turn.delegationNudged || turn.isWorker) return;
-    if ((turn.exploreStreak ?? 0) < NUDGE_THRESHOLD) return;
-    turn.delegationNudged = true;
-    const agent = runtime.ctx?.get?.('agents')?.get?.(sid);
-    if (!agent || typeof agent.steer !== 'function') return;
-    try {
-      agent.steer({
-        role: 'user',
-        content: [{
-          type: 'text',
-          text: '[Wisle] 提醒：这一轮你已经连续做了很多读取和搜索，还没有派活。如果这是实质性工作（改代码、跑测试、多步调研、大范围读代码），按规则 9/9a 应该用 bot_delegate 派给子代理，说一句后结束本轮。简单问答或看一两个文件可以直接答，忽略这条。',
-        }],
-        source: { kind: 'dsh-bots:delegation-nudge', form: 'notice' },
-      });
-    } catch {
-      /* Nudge is advisory only. */
+  /** @param {any} runtime @param {string} sid @param {string | null} toolName @param {any} event */
+  const trackTurnToolUsage = (runtime, sid, toolName, event) => {
+    if (!toolName) return;
+    const turn = activeTurns.get(sid);
+    turn?.toolsUsed.add(toolName);
+    // The streak counts invocations, not events: tool/call and tool/result
+    // both carry the tool name, so only the call/start edge increments.
+    const isInvocationEdge = event?.type === 'tool/call' || event?.type === 'tool/start';
+    if (turn && isInvocationEdge) {
+      trackExplorationStreak(turn, toolName);
+      maybeNudgeDelegation(runtime, sid, turn);
     }
   };
 
-  const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
-    if (toolName) {
-      const turn = activeTurns.get(sid);
-      turn?.toolsUsed.add(toolName);
-      if (turn) {
-        if (DELEGATION_TOOLS.has(toolName)) {
-          turn.exploreStreak = 0;
-          turn.hasDelegated = true;
-        } else if (EXPLORATION_TOOLS.has(toolName) && !turn.hasDelegated) {
-          turn.exploreStreak = (turn.exploreStreak ?? 0) + 1;
-          maybeNudgeDelegation(runtime, sid, turn);
-        }
-      }
-    }
-    const callId = extractToolCallId(event);
-    if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
-    const eventType = String(event?.type ?? '');
+  /** @param {any} runtime @param {string} sid @param {any} event @param {string} eventType @param {string} callId @param {string | null} toolName @param {any} resolved @param {any} session */
+  const handleNotesReadTracking = (runtime, sid, event, eventType, callId, toolName, resolved, session) => {
     if (eventType === 'tool/call' || eventType === 'tool/start') {
       recordPendingNotesReadCall(runtime, sid, resolved, toolName, callId, event);
       return;
@@ -764,6 +677,14 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     byCall?.delete(callId);
     if (!pending || isToolResultFailure(event)) return;
     runtime.memoryService?.markNotesRead?.({ botId: pending.botId, sessionId: sid, compactionGeneration: pending.compactionGeneration });
+  };
+
+  /** @param {any} runtime @param {any} sid @param {any} resolved @param {any} session @param {any} toolName @param {any} event */
+  const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
+    trackTurnToolUsage(runtime, sid, toolName, event);
+    const callId = extractToolCallId(event);
+    if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
+    handleNotesReadTracking(runtime, sid, event, String(event?.type ?? ''), callId, toolName, resolved, session);
   };
 
   /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {any} event */
@@ -806,7 +727,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   };
 
   const off = typeof ctx.on === 'function'
-    ? ctx.on('session/event', (session, event) => { try { dispatchSessionEvent(session, event); } catch { /* Ignore. */ } }, { global: true })
+    ? ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => { try { dispatchSessionEvent(session, event); } catch { /* Ignore. */ } }, { global: true })
     : null;
   const offClaimed = typeof ctx.on === 'function'
     ? ctx.on('agent/inbox/claimed', (/** @type {any} */ payload) => { try { handleInboxClaimed(payload); } catch { /* Ignore. */ } }, { global: true })

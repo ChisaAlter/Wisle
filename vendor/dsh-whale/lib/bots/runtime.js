@@ -10,7 +10,8 @@ import { createItemsStore } from './items-store.js';
 import { createGroupsStore } from './groups-store.js';
 import { createWorkStore } from './work-store.js';
 import { createSubagentStore } from './subagent-store.js';
-import { recoverSubagentsOnStartup, drainSubagentWakes } from './subagent-lifecycle.js';
+import { recoverSubagentsOnStartup, drainSubagentWakes, installSubagentEndListener } from './subagent-lifecycle.js';
+import { createDesktopCapabilityBridges } from './desktop-capability-bridges.js';
 import { botMetaDir, botsRootDir } from './fs-home.js';
 import { createMemoryService } from './memory-service.js';
 import { migrateLegacyWhaleIfNeeded } from './legacy-migration.js';
@@ -53,69 +54,9 @@ import { bindRuntimeImBridges, createLazyImOutboundBridge } from './im-group-bri
 import { installScheduleBeforeDeliverHook } from './schedules-bridge.js';
 import { installSchedulesAndTaskDeck } from './task-deck-service.js';
 
-const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
-const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
 const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
 const installConfirmIfCtx = (/** @type {any} */ ctx, /** @type {string} */ dshHome) => (ctx ? installHarnessApprovalConfirmationProvider({ ctx, dshHome }) : null);
 
-/**
- * Create safe desktop bridge methods (`recordSkillDraft`, `voiceState`, `voiceToggle`)
- * that gracefully degrade to `capture_unavailable` / `voice_unavailable` in headless
- * or hardware-absent environments.
- * @param {{ ctx?: any, options?: any }} params
- */
-function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
-  async function recordSkillDraft(params = {}) {
-    const provider = options.recordSkillDraft ?? ctx?.get?.('desktopSkillRecorder') ?? /** @type {Record<symbol, any>} */ (globalThis)[SKILL_RECORDER_SYMBOL] ?? null;
-    const fn = typeof provider === 'function' ? provider : (typeof provider?.recordSkillDraft === 'function' ? provider.recordSkillDraft.bind(provider) : null);
-    if (!fn) return { ok: false, reason: 'capture_unavailable', message: 'Desktop screen capture is unavailable in this environment.' };
-    try {
-      const res = await fn(params ?? {});
-      return res && typeof res === 'object' ? res : { ok: false, reason: 'capture_unavailable', message: 'Empty skill recording draft response.' };
-    } catch (error) {
-      const err = /** @type {any} */ (error);
-      return { ok: false, reason: String(err?.code || 'capture_unavailable'), message: String(err?.message ?? err) };
-    }
-  }
-
-  const resolveVoiceBridge = () => options.voiceBridge ?? ctx?.get?.('petVoiceBridge') ?? /** @type {Record<symbol, any>} */ (globalThis)[PET_VOICE_BRIDGE_SYMBOL] ?? null;
-  const voiceUnavailable = (message = 'Desktop pet voice is unavailable in this environment.') => ({
-    ok: false, available: false, enabled: false, state: 'unavailable', reason: 'voice_unavailable', message,
-  });
-
-  async function voiceState() {
-    const bridge = resolveVoiceBridge();
-    const fn = typeof bridge?.getVoiceState === 'function' ? bridge.getVoiceState.bind(bridge) : (typeof bridge?.getState === 'function' ? bridge.getState.bind(bridge) : null);
-    if (!fn) return voiceUnavailable();
-    try {
-      const raw = await fn();
-      if (!raw || typeof raw !== 'object') return voiceUnavailable();
-      const available = raw.available !== false && raw.reason !== 'voice_unavailable';
-      return { ok: available, available, enabled: Boolean(raw.enabled), state: available ? (raw.state ?? 'idle') : 'unavailable', ...(!available ? { reason: raw.reason ?? 'voice_unavailable' } : {}), ...raw };
-    } catch (error) {
-      return voiceUnavailable(String(/** @type {any} */ (error)?.message ?? error));
-    }
-  }
-
-  /** @param {boolean} enabled */
-  async function voiceToggle(enabled) {
-    const bridge = resolveVoiceBridge();
-    const fn = typeof bridge?.toggleVoice === 'function' ? bridge.toggleVoice.bind(bridge) : (typeof bridge?.toggle === 'function' ? bridge.toggle.bind(bridge) : null);
-    if (!fn) return voiceUnavailable();
-    try {
-      const raw = await fn(Boolean(enabled));
-      if (!raw || typeof raw !== 'object') return voiceUnavailable();
-      if (raw.ok === false || raw.reason === 'voice_unavailable' || raw.available === false) {
-        return { ...voiceUnavailable(raw.message), ...raw, ok: false, available: false, reason: raw.reason ?? 'voice_unavailable' };
-      }
-      return { ok: true, available: true, enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(enabled), state: raw.state ?? (enabled ? 'listening' : 'idle'), ...raw };
-    } catch (error) {
-      return voiceUnavailable(String(/** @type {any} */ (error)?.message ?? error));
-    }
-  }
-
-  return { recordSkillDraft, voiceState, voiceToggle };
-}
 
 /** @param {any} runtime @param {{ db: any, botsStore: any, dshHome: string }} deps @param {number} now */
 function drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now) {
@@ -335,6 +276,7 @@ export function createBotsRuntime(options) {
   const disposeInlineDelivery = ctx?.on?.('session/event', runtime.executionEngine.onSessionEvent, { global: true });
   const disposeBriefWake = installBriefAggregatorWakeSubscription(runtime, { getController: options.getController, wakeCaptain: options.wakeCaptain, onError: options.onError });
   const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
+  const disposeSubagentEndListener = installSubagentEndListener(ctx, () => runtime);
   const disposeConfirmProvider = installConfirmIfCtx(ctx, dshHome);
 
   runtime.botsService = createBotsService({
@@ -636,7 +578,7 @@ export function createBotsRuntime(options) {
     closed = true;
     if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
     runtime.executionEngine.detach();
-    disposeBriefListener(); disposeBriefWake(); disposeInlineDelivery?.(); disposeConfirmProvider?.();
+    disposeBriefListener(); disposeSubagentEndListener(); disposeBriefWake(); disposeInlineDelivery?.(); disposeConfirmProvider?.();
     imBridges.dispose(); schedulesDeck.dispose();
     runtime.briefAggregator.close(); runtime.automationsService.close(); runtime.lookAroundService.close();
     runtime.mcpManager.close(); runtime.sessionRuntime.close(); runtime.eventBus.close();
@@ -784,6 +726,7 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
       if (!rt) return { ok: false, resumed: false };
       await rt.groupsService?.resumePending?.();
       await rt.executionEngine?.drainWakeOutbox?.();
+      await drainSubagentWakes(rt).catch((/** @type {any} */ err) => rt?.onError?.(err, { phase: 'subagent_resume_drain' }));
       await rt.worktreeRunner?.retryPendingCleanups?.();
       return { ok: true, resumed: true };
     },
