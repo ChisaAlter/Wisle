@@ -137,4 +137,59 @@ describe('Whale UI Pin to panel', () => {
     expect(renderMsg?.language).toBe('whale-ui')
     expect(renderMsg?.state).toEqual({ rps: 250, burst: 40 })
   })
+
+  it('plumbs openWhaleUiFile into pinned WhaleUiSurfaceView frames', async () => {
+    installMockShell()
+    const instanceId = 's1:pinned:0'
+    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number) => ({ ok: true as const }))
+    const neverHook = (() => { throw new Error('unexpected hook read') }) as never
+    const surfaceView = render(
+      <WhaleUiSurfaceView
+        {...allowAllAccess}
+        {...responsiveHooks()}
+        {...themeHooks()}
+        sessionId={'s1' as SessionId}
+        instanceId={instanceId}
+        title="Pinned Card"
+        code="root = Text('sim')"
+        active
+        onClose={vi.fn()}
+        useWhaleUiTheme={selector => selector(null)}
+        useWhaleUiLocale={selector => selector('en')}
+        useSession={neverHook}
+        useSessions={(() => undefined) as never}
+        useWorkspaces={neverHook}
+        useProjection={neverHook}
+        useConversation={neverHook}
+        useSessionStatus={neverHook}
+        useSessionRetainInfo={neverHook}
+        useInput={neverHook}
+        inputActions={undefined}
+        useContextMenu={contextMenuHook()}
+        usePanelInfo={((selector: (s: unknown) => unknown) => selector({ activePanelId: null })) as never}
+        useResource={(() => ({ status: 'none' as const, value: undefined, failure: undefined })) as never}
+        sendWhaleUiAction={vi.fn(async () => ({ ok: true as const }))}
+        readWhaleUiState={readWhaleUiState}
+        saveWhaleUiState={saveWhaleUiState}
+        openWhaleUiFile={openWhaleUiFile}
+        t={t}
+      />,
+    )
+
+    const iframe = await waitFor(() => {
+      const el = surfaceView.container.querySelector('iframe')
+      expect(el).not.toBeNull()
+      return el as HTMLIFrameElement
+    })
+    const bridge = attachFrameBridge(iframe)
+    act(() => { bridge.emit({ instanceId, type: 'ready' }) })
+    expect(bridge.posted.find(m => m.type === 'render')?.capabilities).toMatchObject({
+      actions: expect.arrayContaining(['open-file']),
+    })
+
+    act(() => {
+      bridge.emit({ instanceId, type: 'action', action: 'open-file', requestId: 'surface-open', path: 'src/index.ts', line: 7 })
+    })
+    await waitFor(() => { expect(openWhaleUiFile).toHaveBeenCalledWith('src/index.ts', 7) })
+  })
 })

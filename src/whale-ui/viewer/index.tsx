@@ -10,6 +10,7 @@ import { compileDocument, genuiComponents } from '../runtime/genui-adapter.tsx';
 import { RenderDiagnosticsContext } from '../runtime/render-diagnostics.ts';
 import { createPersistentStore, documentState, restoreDocumentState } from '../runtime/state.ts';
 import { setGenuiAssetLoader, setGenuiBundleLoader, setGenuiDownloadHandler, setGenuiLocale, setGenuiMapConfig } from '../genui/embed.ts';
+import { GenuiFileLinkContext } from '../genui/client/file-link-context.tsx';
 import { createHostBridge } from './bridge.ts';
 import { applyTheme } from './theme.ts';
 import {
@@ -334,6 +335,14 @@ function Viewer() {
     else throw new Error(`Action "${event.type}" is not supported.`);
     return { ok: true };
   }, [bridge]);
+  const openFileAction = useCallback((path: string, line?: number) => {
+    setHostFault(null);
+    const key = currentKey.current;
+    void bridge.action({ action: 'open-file', path, ...(line === undefined ? {} : { line }) })
+      .catch(error => { if (currentKey.current === key) fault(error, 'action'); });
+  }, [bridge, fault]);
+  const canOpenFile = hostContext?.capabilities.actions.includes('open-file') === true;
+  const fileOpener = canOpenFile ? openFileAction : undefined;
   const locale = hostContext?.locale === 'zh' ? 'zh' : 'en';
   const compileFailed = compiled?.failed === true;
   const hasRenderedRoot = !stateError && compiled !== null && !compileFailed && parse !== null && parse.root !== null;
@@ -342,8 +351,10 @@ function Viewer() {
   return <main ref={root} className="whale-viewer-root">
     {renderDoc && compiled && !stateError && !compileFailed && <RenderDiagnosticsContext.Provider value={renderDiagnosticsOwner}>
       <RenderBoundary program={compiled.program} rawProgram={renderDoc.program} locale={locale} onError={fault}>
-        <Renderer response={compiled.program} library={library} isStreaming={renderDoc.streaming} store={store}
-          initialState={initialState.current?.values ?? {}} onAction={onAction} onError={onError} onParseResult={onParseResult} />
+        <GenuiFileLinkContext.Provider value={fileOpener}>
+          <Renderer response={compiled.program} library={library} isStreaming={renderDoc.streaming} store={store}
+            initialState={initialState.current?.values ?? {}} onAction={onAction} onError={onError} onParseResult={onParseResult} />
+        </GenuiFileLinkContext.Provider>
       </RenderBoundary>
     </RenderDiagnosticsContext.Provider>}
     {showFallback && renderDoc && <FallbackCard locale={locale} program={renderDoc.program} hasDiagnostics={diagnostics.length > 0} />}

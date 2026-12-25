@@ -72,9 +72,10 @@ const TOKEN_MAP = [
   ['--accent', '--dsw-alias-brand-primary'],
 ] as const
 
-function detectCapabilities(shell: WhaleUiShell | undefined): WhaleCapabilities {
+function detectCapabilities(shell: WhaleUiShell | undefined, canOpenFile: boolean): WhaleCapabilities {
   const actions: WhaleActionName[] = ['assistant', 'clipboard', 'download']
   if (typeof shell?.openExternal === 'function') actions.push('open-url')
+  if (canOpenFile) actions.push('open-file')
   const resources = typeof shell?.whaleUiApi === 'function' ? [...API_PATHS] : []
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   return { actions, resources, offline }
@@ -232,6 +233,7 @@ export function WhaleUiFrame({
     readonly panel: boolean
     readonly theme: AssistantWhaleUi['theme']
     readonly locale: 'zh' | 'en'
+    readonly canOpenFile: boolean
     readonly t: ChatViewSlotProps['t']
   } | null>(null)
 
@@ -290,7 +292,8 @@ export function WhaleUiFrame({
     const locale = props.whaleUi.locale ?? 'en'
     const theme = resolveTheme(frame.current, props.whaleUi.theme)
     const shell = (window as Window & { shell?: WhaleUiShell }).shell
-    const capabilities = detectCapabilities(shell)
+    const canOpenFile = typeof props.whaleUi.openWhaleUiFile === 'function'
+    const capabilities = detectCapabilities(shell, canOpenFile)
     const previous = lastRenderedMetaRef.current
     if (previous !== null) {
       lastRenderedMetaRef.current = {
@@ -298,6 +301,7 @@ export function WhaleUiFrame({
         panel: props.panel,
         theme: props.whaleUi.theme,
         locale,
+        canOpenFile,
         t: props.t,
       }
     }
@@ -311,7 +315,8 @@ export function WhaleUiFrame({
     const locale = props.whaleUi.locale ?? 'en'
     const theme = resolveTheme(frame.current, props.whaleUi.theme)
     const shell = (window as Window & { shell?: WhaleUiShell }).shell
-    const capabilities = detectCapabilities(shell)
+    const canOpenFile = typeof props.whaleUi.openWhaleUiFile === 'function'
+    const capabilities = detectCapabilities(shell, canOpenFile)
     lastRenderAtRef.current = typeof performance === 'undefined' ? Date.now() : performance.now()
     hasRenderedRef.current = true
     lastRenderedMetaRef.current = {
@@ -321,6 +326,7 @@ export function WhaleUiFrame({
       panel: props.panel,
       theme: props.whaleUi.theme,
       locale,
+      canOpenFile,
       t: props.t,
     }
     post('render', {
@@ -333,6 +339,7 @@ export function WhaleUiFrame({
     if (!ready.current || frame.current === null || !alive.current) return
     const props = current.current
     const locale = props.whaleUi.locale ?? 'en'
+    const canOpenFile = typeof props.whaleUi.openWhaleUiFile === 'function'
     const lastMeta = lastRenderedMetaRef.current
     if (hasRenderedRef.current && lastMeta !== null) {
       const sourceChanged = lastMeta.program !== props.program
@@ -341,6 +348,7 @@ export function WhaleUiFrame({
       const contextChanged = lastMeta.panel !== props.panel
         || lastMeta.theme !== props.whaleUi.theme
         || lastMeta.locale !== locale
+        || lastMeta.canOpenFile !== canOpenFile
       if (!sourceChanged) {
         if (contextChanged) postContextNow()
         else if (lastMeta.t !== props.t) {
@@ -354,6 +362,7 @@ export function WhaleUiFrame({
       || lastMeta.panel !== props.panel
       || lastMeta.theme !== props.whaleUi.theme
       || lastMeta.locale !== locale
+      || lastMeta.canOpenFile !== canOpenFile
       || lastMeta.t !== props.t
     if (!props.streaming || !hasRenderedRef.current || metaChanged) {
       renderNow()
@@ -515,6 +524,16 @@ export function WhaleUiFrame({
           }
           download(data.filename, data.mime, data.content, current.current.t)
           return { ok: true }
+        case 'open-file': {
+          if (typeof data.path !== 'string' || data.path.trim() === '') throw new Error(label('whaleUi.invalidAction'))
+          const line = data.line
+          if (line !== undefined && (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1)) {
+            throw new Error(label('whaleUi.invalidAction'))
+          }
+          const openFile = current.current.whaleUi.openWhaleUiFile
+          if (typeof openFile !== 'function') throw new Error(label('whaleUi.desktopOnly'))
+          return openFile(data.path, line)
+        }
         default: throw new Error(label('whaleUi.invalidAction'))
       }
     }
@@ -654,10 +673,11 @@ export function WhaleUiFrame({
     }
   }, [instanceId])
 
+  const canOpenFile = typeof whaleUi.openWhaleUiFile === 'function'
   useEffect(() => {
     if (hibernated) return
     scheduleRender()
-  }, [hibernated, program, language, streaming, panel, whaleUi.theme, whaleUi.locale, t])
+  }, [hibernated, program, language, streaming, panel, whaleUi.theme, whaleUi.locale, canOpenFile, t])
 
   const visibleError = error ?? (actionError !== null && sameSource(actionError.source, { program, language, streaming })
     ? actionError.error : null) ?? viewerError

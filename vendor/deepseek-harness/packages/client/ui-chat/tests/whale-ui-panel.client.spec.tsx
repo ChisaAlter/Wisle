@@ -430,4 +430,68 @@ describe('Whale UI composer panel', () => {
     await waitFor(() => { expect(document.querySelector('iframe')).not.toBeNull() })
     expect(screen.queryByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeNull()
   })
+
+  it('plumbs openWhaleUiFile through both WhaleUiToolView and WhaleUiPanel', async () => {
+    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number) => ({ ok: true as const }))
+    const h = fixture()
+    const toolProps = {
+      ...h.props,
+      openWhaleUiFile,
+      callId: 'open-call',
+      seq: 30,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: '{"items":[]}' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const toolView = render(<WhaleUiToolView {...toolProps} />)
+    await waitFor(() => { expect(toolView.container.querySelector('iframe')).not.toBeNull() })
+    const toolFrame = toolView.container.querySelector('iframe')!
+    const toolInstanceId = 'panel-session:tool:open-call'
+    const toolMessages = vi.spyOn(toolFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: toolFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: toolInstanceId, type: 'ready' },
+      }))
+    })
+    expect(toolMessages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      capabilities: expect.objectContaining({ actions: expect.arrayContaining(['open-file']) }),
+    })
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: toolFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: toolInstanceId, type: 'action', action: 'open-file', requestId: 'tool-open', path: 'src/tool.ts', line: 9 },
+      }))
+    })
+    await waitFor(() => { expect(openWhaleUiFile).toHaveBeenCalledWith('src/tool.ts', 9) })
+    toolView.unmount()
+
+    h.store.actions.publish({
+      sourceId: 'source-open',
+      order: [1, 0, 0],
+      append: false,
+      spec: { title: 'Panel', items: [{ type: 'text', text: 'Body' }] },
+    })
+    const panelView = render(<WhaleUiPanel {...h.props} openWhaleUiFile={openWhaleUiFile} />)
+    await waitFor(() => { expect(panelView.container.querySelector('iframe')).not.toBeNull() })
+    const panelFrame = panelView.container.querySelector('iframe')!
+    const panelInstanceId = 'panel-session:panel:document'
+    const panelMessages = vi.spyOn(panelFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: panelFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: panelInstanceId, type: 'ready' },
+      }))
+    })
+    expect(panelMessages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      capabilities: expect.objectContaining({ actions: expect.arrayContaining(['open-file']) }),
+    })
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: panelFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: panelInstanceId, type: 'action', action: 'open-file', requestId: 'panel-open', path: 'src/panel.ts', line: 15 },
+      }))
+    })
+    await waitFor(() => { expect(openWhaleUiFile).toHaveBeenCalledWith('src/panel.ts', 15) })
+  })
 })
