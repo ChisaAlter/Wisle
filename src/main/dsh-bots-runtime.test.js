@@ -452,7 +452,7 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
         return allowConfirm ? { ok: true } : { ok: false };
       },
     });
-    assert.equal(defs.length, 36);
+    assert.equal(defs.length, 40);
     const byName = new Map(defs.map((d) => [d.name, d]));
     assert.equal(byName.has('bot_memory_forget'), false);
     assert.equal(byName.has('schedule_create'), true);
