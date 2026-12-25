@@ -34,6 +34,7 @@ const BOT_TOOLS_GUIDE = [
   'You operate as a Supervisor. Use these tools for workspace lookup, subagent delegation, interactive UX, and long-term state:',
   '- `bot_list_workspaces` — List known local/cloud workspaces in 0ms. Check `## Known Workspaces` or call this FIRST; NEVER crawl `$HOME` or `/` with `glob`/`grep`.',
   '- `bot_delegate` — Delegate code exploration, search, edits, shell commands, or test runs to an isolated worker (`mode="read-only"` for inspection, `mode="workspace-write"` + `isolation="worktree"` for Git edits, or `target` for remote/cloud/ACP).',
+  '- `bot_worker_send` / `bot_worker_list` / `bot_worker_stop` — Continue an existing subagent with follow-ups or corrections (`steer`/`queue`), inspect compact progress digests, or stop one.',
   '- `ask_user_question` / `render_ui` / `todo_write` — Ask clarifying questions or request input via `ask_user_question` (NOT sidebar `bot_item_*`), render rich read-only visualizations/summaries via `render_ui` (Whale UI), and track composer-top checklists via `todo_write`.',
   '- `bot_list` / `bot_chats` / `bot_memory_search` — Inspect teammates/chats and run FTS5 search across `NOTES.md`, `memory/`, `reports/`, `decisions/`, and team/project scopes.',
   '- `bot_git_inspect` / `bot_gh_inspect` — Read-only repository and PR/issue inspection.',
@@ -60,7 +61,10 @@ export const BOT_RULES_TEXT = [
   '6. Reply where you were asked (answer Work Item questions on the item; answer chat messages in that chat). Run tool calls BEFORE writing your final answer — text emitted before tool calls may be collapsed after the turn, so put your complete response at the end.',
   '7. If a background sweep, automation, or waking thread has nothing worth reporting, output ONLY `NO_REPLY` by itself (never append `NO_REPLY` after real content).',
   '8. Ask clarifying questions or input supplements directly via native `ask_user_question` (NOT sidebar `bot_item_*`); use `render_ui` (Whale UI) for rich read-only visualizations/summaries and `todo_write` for composer-top task checklists. Reserve `bot_item_*` for durable deliverables and formal owner approvals.',
-  '9. Supervisor delegation: check `## Known Workspaces` or call `bot_list_workspaces` first (NEVER crawl `$HOME` or `/` with `glob`/`grep`). Delegate code exploration, search, edits, shell commands, and test runs via `bot_delegate` (or `bot_work_start` for carrier dispatches) and wait for results without polling in a loop.',
+  '9. Supervisor delegation: check `## Known Workspaces` or call `bot_list_workspaces` first (NEVER crawl `$HOME` or `/` with `glob`/`grep`). Delegate substantive work — code edits, builds, test runs, shell commands, multi-step or multi-source investigation, reading many files — via `bot_delegate`. Simple questions, status checks, and reading one or two files you answer directly yourself.',
+  '9a. After delegating, tell the owner in one sentence who you handed it to, then end your turn normally. NEVER wait for the result, never poll, never redo the work yourself in the same turn: the runtime wakes you when the subagent finishes, fails, or blocks.',
+  '9b. Before delegating, check `bot_worker_list` for an existing subagent on the same task. Follow-ups and corrections for the same task go to that subagent with `bot_worker_send` (`steer` to redirect it now, `queue` for after its current step) — never re-delegate the same task, never take it over yourself. Unrelated new requests get a new subagent. Answer "how is it going" from `bot_worker_list` digests directly.',
+  '9c. Delegation prompts must be self-contained: what to do, decisions and constraints already made, what counts as done, and how to report. When a subagent completion, failure, or blockage wake arrives, verify the result against the original request, then report to the owner in your own words; send gaps back to the same subagent with `bot_worker_send`. If the owner says to do it right here in chat, do as they say.',
   '10. Public sharing safety: only generate or publish a public share link or package when the owner explicitly asks to share/publish publicly — "send it to me" is NOT a request to publish publicly, and never give a bare local filesystem path as the sole share result.',
   '11. Own skills: write reusable skills you author to `skills/<name>/SKILL.md` in your home folder (agent-neutral); NEVER write skills to `.claude/skills/`.',
   '12. Only modify `SOUL.md` when the owner explicitly asks you to update your identity or standing rules, and always preserve `## Never` / `## 禁止事项` byte-for-byte.',
@@ -201,7 +205,7 @@ export function buildCrewAndPlanSections(homeDir) {
 
 /** @param {any} bot @param {string} homeDir @param {ReturnType<typeof buildCrewAndPlanSections>} [team] */
 export function buildWorkerContextPrompt(bot, homeDir, { text } = buildCrewAndPlanSections(homeDir)) {
-  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner.`, BOT_ENGINEERING_PRINCIPLES];
+  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner. Before finishing, always call \`bot_worker_report\`: status \`completed\` when done, \`failed\` when you could not finish, \`blocked\` when you need the user to decide something — fill \`result\` (and \`changes\` / \`verification\` / \`remaining\` when relevant, \`decision\` for blocked). If you are blocked, end your turn after reporting; the bot will send the user's answer back to you.`, BOT_ENGINEERING_PRINCIPLES];
   if (text) sections.push(text);
   return sections.join('\n\n');
 }
@@ -708,8 +712,45 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   };
 
   /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {string | null} toolName @param {any} event */
+  const EXPLORATION_TOOLS = new Set(['read', 'read_file', 'view_file', 'glob', 'grep', 'list_dir', 'web_fetch', 'bot_git_inspect', 'bot_gh_inspect']);
+  const DELEGATION_TOOLS = new Set(['bot_delegate', 'bot_work_start', 'bot_worker_send']);
+  const NUDGE_THRESHOLD = 5;
+
+  /** @param {any} runtime @param {string} sid @param {any} turn */
+  const maybeNudgeDelegation = (runtime, sid, turn) => {
+    if (!turn || turn.delegationNudged || turn.isWorker) return;
+    if ((turn.exploreStreak ?? 0) < NUDGE_THRESHOLD) return;
+    turn.delegationNudged = true;
+    const agent = runtime.ctx?.get?.('agents')?.get?.(sid);
+    if (!agent || typeof agent.steer !== 'function') return;
+    try {
+      agent.steer({
+        role: 'user',
+        content: [{
+          type: 'text',
+          text: '[Wisle] 提醒：这一轮你已经连续做了很多读取和搜索，还没有派活。如果这是实质性工作（改代码、跑测试、多步调研、大范围读代码），按规则 9/9a 应该用 bot_delegate 派给子代理，说一句后结束本轮。简单问答或看一两个文件可以直接答，忽略这条。',
+        }],
+        source: { kind: 'dsh-bots:delegation-nudge', form: 'notice' },
+      });
+    } catch {
+      /* Nudge is advisory only. */
+    }
+  };
+
   const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
-    if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
+    if (toolName) {
+      const turn = activeTurns.get(sid);
+      turn?.toolsUsed.add(toolName);
+      if (turn) {
+        if (DELEGATION_TOOLS.has(toolName)) {
+          turn.exploreStreak = 0;
+          turn.hasDelegated = true;
+        } else if (EXPLORATION_TOOLS.has(toolName) && !turn.hasDelegated) {
+          turn.exploreStreak = (turn.exploreStreak ?? 0) + 1;
+          maybeNudgeDelegation(runtime, sid, turn);
+        }
+      }
+    }
     const callId = extractToolCallId(event);
     if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
     const eventType = String(event?.type ?? '');
