@@ -318,16 +318,36 @@ function checkSchema(name, entry) {
   return problems;
 }
 
-/** Declared artifact paths (files and directories) owned by an entry. */
-function declaredArtifactPaths(entry) {
-  if (entry.kind === 'rebuild') return entry.rebuild?.outputs ?? [];
-  if (entry.kind === 'hashed') return entry.hashed?.artifacts ?? [];
-  return entry.artifacts?.paths ?? [];
+/**
+ * Resolve effective declared artifact paths for an entry.
+ * For `token-mirrors`, include every output declared in
+ * `scripts/token-mirrors.config.json` so newly added targets (e.g. Android
+ * `DshGeneratedTokens.kt`) are always verified and tracking-checked by
+ * `npm run check:generated` even before `generated-artifacts.json` is updated.
+ */
+function declaredArtifactPaths(entry, name, rootDir) {
+  const base = entry.kind === 'rebuild'
+    ? (entry.rebuild?.outputs ?? [])
+    : entry.kind === 'hashed'
+      ? (entry.hashed?.artifacts ?? [])
+      : (entry.artifacts?.paths ?? []);
+  if (name !== 'token-mirrors' || !rootDir) return base;
+  const configPath = path.join(rootDir, 'scripts', 'token-mirrors.config.json');
+  if (!fs.existsSync(configPath)) return base;
+  try {
+    const mirrorConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const configured = Object.values(mirrorConfig.targets ?? {})
+      .map((t) => t?.output)
+      .filter((out) => typeof out === 'string' && out.length > 0);
+    return [...new Set([...base, ...configured])];
+  } catch {
+    return base;
+  }
 }
 
 /** Every tracked file the entry claims as generated output. */
-function ownedTrackedFiles(rootDir, entry) {
-  const declared = declaredArtifactPaths(entry);
+function ownedTrackedFiles(rootDir, entry, name) {
+  const declared = declaredArtifactPaths(entry, name, rootDir);
   if (!declared.length) return new Set();
   const { files } = trackedFiles(rootDir, declared);
   return new Set(files);
@@ -339,7 +359,7 @@ function ownedTrackedFiles(rootDir, entry) {
  */
 function trackingProblems(name, entry, rootDir, trackedSet) {
   const problems = [];
-  for (const rel of declaredArtifactPaths(entry)) {
+  for (const rel of declaredArtifactPaths(entry, name, rootDir)) {
     const abs = path.join(rootDir, rel);
     if (!fs.existsSync(abs)) continue;
     if (fs.statSync(abs).isFile()) {
@@ -372,8 +392,8 @@ const GENERATED_PATTERNS = /\.(?:bundle|min)\.js$/;
 
 function sweepProblems(rootDir, entries, trackedSet) {
   const owned = new Set();
-  for (const entry of Object.values(entries)) {
-    for (const file of ownedTrackedFiles(rootDir, entry)) owned.add(file);
+  for (const [name, entry] of Object.entries(entries)) {
+    for (const file of ownedTrackedFiles(rootDir, entry, name)) owned.add(file);
   }
   const problems = [];
   for (const rel of trackedSet) {
@@ -410,7 +430,10 @@ export async function checkGeneratedArtifacts(rootDir, { only } = {}) {
       }
     }
     if (entry.kind === 'rebuild') {
-      for (const problem of await checkRebuildEntry(name, entry.rebuild, rootDir, entry.rebuildCommand)) {
+      const effectiveSpec = name === 'token-mirrors'
+        ? { ...entry.rebuild, outputs: declaredArtifactPaths(entry, name, rootDir) }
+        : entry.rebuild;
+      for (const problem of await checkRebuildEntry(name, effectiveSpec, rootDir, entry.rebuildCommand)) {
         problems.push(`${name}: ${problem}`);
       }
     } else if (entry.kind === 'hashed') {

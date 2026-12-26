@@ -2,6 +2,136 @@
   "version": 1,
   "source": "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css",
   "rebuildCommand": "npm run generate:tokens",
+  "palettes": {
+    "mobileSchemeA": {
+      "light": {
+        "bgBase": "#FAF9F5",
+        "bgLayer1": "#F4F2EC",
+        "bgLayer2": "#FFFDF8",
+        "bgLayer3": "#FFFFFF",
+        "bgModule": "#EFECE4",
+        "borderL1": { "r": 26, "g": 25, "b": 23, "a": "0x14" },
+        "borderL2": { "r": 26, "g": 25, "b": 23, "a": "0x22" },
+        "borderL3": { "r": 26, "g": 25, "b": 23, "a": "0x2E" },
+        "borderHair": { "r": 26, "g": 25, "b": 23, "a": "0x18" },
+        "buttonPrimaryFill": "#1A1917",
+        "buttonPrimaryHover": "#34322E",
+        "buttonInfoFill": "rgb(65, 118, 230)",
+        "buttonInfoHover": "rgb(103, 158, 254)",
+        "buttonElevated": "#FFFDF8",
+        "buttonFloating": "#FFFDF8",
+        "interactiveHover": { "r": 26, "g": 25, "b": 23, "a": "0x0D" },
+        "interactiveActive": { "r": 26, "g": 25, "b": 23, "a": "0x1A" },
+        "hoverDanger": { "r": 186, "g": 39, "b": 35, "a": "0x14" },
+        "labelPrimary": "#1A1917",
+        "labelPrimaryForeground": "#FAF9F5",
+        "labelSecondary": "#6B6860",
+        "labelTertiary": "#88847B",
+        "labelCaption": "#9B978E",
+        "error": "rgb(186, 39, 35)",
+        "success": "rgb(1, 162, 65)",
+        "warn": "rgb(217, 119, 6)",
+        "warnSecondary": "rgb(234, 154, 42)",
+        "warnTertiary": "rgb(253, 243, 231)",
+        "bubble": "#EFECE4",
+        "sidebarFill": "#F4F2EC",
+        "navActive": "#E7E3D8",
+        "navActiveAccent": "#F6E7E1",
+        "navHover": "#EAE6DC",
+        "inputMajor": { "r": 255, "g": 253, "b": 248, "a": "0xE6" },
+        "composerSurface": "#FFFDF8",
+        "composerRim": { "r": 255, "g": 255, "b": 255, "a": "0xE6" },
+        "newSessionFill": "#FFFDF8",
+        "selectorFill": "#EAE6DC",
+        "cardFill": "#FFFDF8",
+        "specificMenu": "#FFFDF8",
+        "toastBg": { "r": 255, "g": 253, "b": 248, "a": "0xEB" },
+        "toastLabel": "#1A1917",
+        "markdownInlineCode": { "r": 38, "g": 49, "b": 72, "a": "0x0F" },
+        "diffAddedBg": "rgb(230, 244, 231)",
+        "diffDeletedBg": "rgb(252, 230, 226)",
+        "diffAddedGutter": "rgb(237, 247, 237)",
+        "diffAddedMarker": "rgb(1, 162, 65)",
+        "diffDeletedGutter": "rgb(253, 236, 233)",
+        "diffDeletedMarker": "rgb(186, 39, 35)",
+        "mask": { "r": 20, "g": 18, "b": 14, "a": "0x45" },
+        "lightboxBackdrop": { "r": 16, "g": 15, "b": 13, "a": "0xEC" },
+        "lightboxInk": "rgb(250, 249, 245)",
+        "lightboxMutedInk": "rgb(196, 192, 184)",
+        "lightboxControlFill": { "r": 255, "g": 255, "b": 255, "a": "0x24" },
+        "accent": "#C96442",
+        "accentSoft": { "hex": "#C96442", "alpha": 0.13 },
+        "switchTrackChecked": "#1A1917",
+        "switchTrackUnchecked": "#DAD5CA",
+        "switchThumbChecked": "#FFFFFF",
+        "switchThumbUnchecked": "#FFFFFF",
+        "topRim": { "r": 255, "g": 255, "b": 255, "a": "0xE6" }
+      },
+      "dark": {
+        "bgBase": "#1E1D1B",
+        "bgLayer1": "#242320",
+        "bgLayer2": "#282724",
+        "bgLayer3": "#302F2B",
+        "bgModule": "#242320",
+        "borderL1": { "r": 255, "g": 255, "b": 255, "a": "0x17" },
+        "borderL2": { "r": 255, "g": 255, "b": 255, "a": "0x24" },
+        "borderL3": { "r": 255, "g": 255, "b": 255, "a": "0x33" },
+        "borderHair": { "r": 255, "g": 255, "b": 255, "a": "0x15" },
+        "buttonPrimaryFill": "#F2EFE9",
+        "buttonPrimaryHover": "#DCD8CF",
+        "buttonInfoFill": "rgb(122, 170, 255)",
+        "buttonInfoHover": "rgb(100, 152, 245)",
+        "buttonElevated": "#33312D",
+        "buttonFloating": "#282724",
+        "interactiveHover": { "r": 255, "g": 255, "b": 255, "a": "0x14" },
+        "interactiveActive": { "r": 255, "g": 255, "b": 255, "a": "0x22" },
+        "hoverDanger": { "r": 250, "g": 66, "b": 62, "a": "0x26" },
+        "labelPrimary": "#F2EFE9",
+        "labelPrimaryForeground": "#1E1D1B",
+        "labelSecondary": "#ACA89F",
+        "labelTertiary": "#8B877E",
+        "labelCaption": "#7B7770",
+        "error": "rgb(250, 66, 62)",
+        "success": "rgb(65, 201, 119)",
+        "warn": "rgb(245, 166, 35)",
+        "warnSecondary": "rgb(247, 173, 49)",
+        "warnTertiary": "rgb(42, 36, 28)",
+        "bubble": "#302F2B",
+        "sidebarFill": "#191816",
+        "navActive": "#34322E",
+        "navActiveAccent": "#3B2D28",
+        "navHover": "#2A2926",
+        "inputMajor": { "r": 40, "g": 39, "b": 36, "a": "0xE6" },
+        "composerSurface": "#282724",
+        "composerRim": { "r": 255, "g": 255, "b": 255, "a": "0x1C" },
+        "newSessionFill": "#282724",
+        "selectorFill": "#32302C",
+        "cardFill": "#282724",
+        "specificMenu": "#2C2B27",
+        "toastBg": { "r": 48, "g": 47, "b": 43, "a": "0xEB" },
+        "toastLabel": "#F2EFE9",
+        "markdownInlineCode": { "r": 255, "g": 255, "b": 255, "a": "0x14" },
+        "diffAddedBg": "rgb(31, 49, 36)",
+        "diffDeletedBg": "rgb(60, 31, 27)",
+        "diffAddedGutter": "rgb(19, 32, 22)",
+        "diffAddedMarker": "rgb(65, 201, 119)",
+        "diffDeletedGutter": "rgb(40, 19, 14)",
+        "diffDeletedMarker": "rgb(250, 66, 62)",
+        "mask": { "r": 0, "g": 0, "b": 0, "a": "0x80" },
+        "lightboxBackdrop": { "r": 10, "g": 10, "b": 9, "a": "0xEC" },
+        "lightboxInk": "rgb(242, 239, 233)",
+        "lightboxMutedInk": "rgb(172, 168, 159)",
+        "lightboxControlFill": { "r": 255, "g": 255, "b": 255, "a": "0x24" },
+        "accent": "#DA7756",
+        "accentSoft": { "hex": "#DA7756", "alpha": 0.16 },
+        "switchTrackChecked": "#F2EFE9",
+        "switchTrackUnchecked": "#3D3B37",
+        "switchThumbChecked": "#1E1D1B",
+        "switchThumbUnchecked": "#ACA89F",
+        "topRim": { "r": 255, "g": 255, "b": 255, "a": "0x1C" }
+      }
+    }
+  },
   "targets": {
     "desktop": {
       "output": "src/shared/dsh-webui-tokens.css",
@@ -375,7 +505,8 @@
       "format": "css",
       "headerLines": [
         "Official dsh web semantic tokens for mobile WebViews that cannot import ui-theme.",
-        "Values mirror vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css."
+        "Scheme A (Warm Paper Editorial light / Warm Charcoal Editorial dark) values mirror",
+        "scripts/token-mirrors.config.json palettes.mobileSchemeA (shared with Android DshGeneratedTokens.kt)."
       ],
       "lightSelector": ":root",
       "darkSelector": "html[data-ds-dark-theme],\nbody[data-ds-dark-theme]",
@@ -417,6 +548,7 @@
         "--dsw-alias-bg-base",
         "--dsw-alias-bg-layer-1",
         "--dsw-alias-bg-layer-2",
+        "--dsw-alias-bg-layer-3",
         "--dsw-alias-settings-card-fill",
         "--dsh-panel-card-bg",
         "--dsw-alias-markdown-code-block",
@@ -428,6 +560,7 @@
         "--dsw-alias-bg-module-platform",
         "--dsw-alias-border-l1",
         "--dsw-alias-border-l2",
+        "--dsw-alias-border-l3",
         "--dsw-alias-border-l2-darkmode-thin",
         "--dsw-alias-border-inverted",
         "--dsw-alias-brand-primary",
@@ -448,12 +581,16 @@
         "--dsw-alias-label-caption",
         "--dsw-alias-label-dimmed",
         "--dsw-alias-state-business-primary",
+        "--dsh-accent-soft",
         "--dsw-alias-state-error-primary",
         "--dsw-alias-state-success-primary",
         "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
+        "--dsw-alias-switch-thumb",
+        "--dsw-alias-switch-thumb-checked",
+        "--dsw-alias-switch-track-checked",
         "--dsw-alias-code-diff-added",
         "--dsw-alias-code-diff-deleted",
         "--dsw-specific-bubble",
@@ -467,6 +604,7 @@
         "--dsw-alias-bg-base",
         "--dsw-alias-bg-layer-1",
         "--dsw-alias-bg-layer-2",
+        "--dsw-alias-bg-layer-3",
         "--dsw-alias-settings-card-fill",
         "--dsh-panel-card-bg",
         "--dsw-alias-markdown-code-block",
@@ -478,6 +616,7 @@
         "--dsw-alias-bg-module-platform",
         "--dsw-alias-border-l1",
         "--dsw-alias-border-l2",
+        "--dsw-alias-border-l3",
         "--dsw-alias-border-l2-darkmode-thin",
         "--dsw-alias-border-inverted",
         "--dsw-alias-brand-primary",
@@ -498,12 +637,16 @@
         "--dsw-alias-label-caption",
         "--dsw-alias-label-dimmed",
         "--dsw-alias-state-business-primary",
+        "--dsh-accent-soft",
         "--dsw-alias-state-error-primary",
         "--dsw-alias-state-success-primary",
         "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
+        "--dsw-alias-switch-thumb",
+        "--dsw-alias-switch-thumb-checked",
+        "--dsw-alias-switch-track-checked",
         "--dsw-alias-code-diff-added",
         "--dsw-alias-code-diff-deleted",
         "--dsw-specific-bubble",
@@ -516,99 +659,457 @@
       "overrides": {
         "light": {
           "--dsw-alias-glass-opacity": {
-            "value": "80%",
-            "reason": "Mobile WebView surfaces have no desktop acrylic backdrop; 80% keeps translucent surfaces legible."
+            "value": "90%",
+            "reason": "Matches Scheme A inputMajor alpha (0xE6 ≈ 90%) on opaque mobile WebView surfaces."
+          },
+          "--dsw-alias-bg-base": {
+            "value": "$palette:mobileSchemeA.bgBase",
+            "reason": "Scheme A Warm Paper Editorial base surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-1": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light surface for mobile WebViews."
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Paper Editorial recessed surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-2": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light elevated surface for mobile WebViews."
+            "value": "$palette:mobileSchemeA.bgLayer2",
+            "reason": "Scheme A Warm Paper Editorial elevated card/sheet surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-bg-layer-3": {
+            "value": "$palette:mobileSchemeA.bgLayer3",
+            "reason": "Scheme A Warm Paper Editorial highest surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff)."
+            "reason": "Binds settings cards to Scheme A elevated layer-2 surface."
+          },
+          "--dsh-panel-card-bg": {
+            "value": "$palette:mobileSchemeA.cardFill",
+            "reason": "Scheme A Warm Paper Editorial panel card surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-markdown-code-block": {
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Paper Editorial code block surface shared with Android."
+          },
+          "--dsh-codeblock-bg": {
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Paper Editorial code block surface shared with Android."
+          },
+          "--dsw-alias-toast-bg": {
+            "value": "$palette:mobileSchemeA.toastBg",
+            "reason": "Scheme A Warm Paper Editorial toast surface shared with Android."
+          },
+          "--dsw-alias-toast-label": {
+            "value": "$palette:mobileSchemeA.toastLabel",
+            "reason": "Scheme A Warm Paper Editorial toast text shared with Android."
+          },
+          "--dsw-alias-toast-action": {
+            "value": "$palette:mobileSchemeA.accent",
+            "reason": "Scheme A terracotta accent for toast actions shared with Android."
+          },
+          "--dsw-alias-bg-mask-1": {
+            "value": "$palette:mobileSchemeA.mask",
+            "reason": "Scheme A warm scrim shared with Android."
+          },
+          "--dsw-alias-bg-module-platform": {
+            "value": "$palette:mobileSchemeA.bgModule",
+            "reason": "Scheme A Warm Paper Editorial module surface shared with Android."
+          },
+          "--dsw-alias-border-l1": {
+            "value": "$palette:mobileSchemeA.borderL1",
+            "reason": "Scheme A warm ink border L1 shared with Android."
+          },
+          "--dsw-alias-border-l2": {
+            "value": "$palette:mobileSchemeA.borderL2",
+            "reason": "Scheme A warm ink border L2 shared with Android."
+          },
+          "--dsw-alias-border-l3": {
+            "value": "$palette:mobileSchemeA.borderL3",
+            "reason": "Scheme A warm ink border L3 shared with Android."
+          },
+          "--dsw-alias-border-l2-darkmode-thin": {
+            "value": "$palette:mobileSchemeA.borderHair",
+            "reason": "Scheme A hairline border shared with Android."
+          },
+          "--dsw-alias-brand-primary": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryFill",
+            "reason": "Scheme A monochrome warm ink primary brand token shared with Android."
+          },
+          "--dsw-alias-button-primary-fill": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryFill",
+            "reason": "Scheme A monochrome warm ink primary button fill shared with Android."
+          },
+          "--dsw-alias-button-primary-hover": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryHover",
+            "reason": "Scheme A primary button hover fill shared with Android."
+          },
+          "--dsw-alias-button-info-fill": {
+            "value": "$palette:mobileSchemeA.buttonInfoFill",
+            "reason": "Scheme A info button fill shared with Android."
+          },
+          "--dsw-alias-button-info-hover": {
+            "value": "$palette:mobileSchemeA.buttonInfoHover",
+            "reason": "Scheme A info button hover fill shared with Android."
+          },
+          "--dsw-alias-button-elevated-fill": {
+            "value": "$palette:mobileSchemeA.buttonElevated",
+            "reason": "Scheme A elevated button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-fill": {
+            "value": "$palette:mobileSchemeA.buttonFloating",
+            "reason": "Scheme A floating button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-hover": {
+            "value": "$palette:mobileSchemeA.navHover",
+            "reason": "Scheme A warm floating button hover fill shared with Android."
+          },
+          "--dsw-alias-interactive-bg-hover": {
+            "value": "$palette:mobileSchemeA.interactiveHover",
+            "reason": "Scheme A warm ink hover tint shared with Android."
+          },
+          "--dsw-alias-interactive-bg-active": {
+            "value": "$palette:mobileSchemeA.interactiveActive",
+            "reason": "Scheme A warm ink active tint shared with Android."
+          },
+          "--dsw-alias-label-primary": {
+            "value": "$palette:mobileSchemeA.labelPrimary",
+            "reason": "Scheme A warm charcoal primary text shared with Android."
+          },
+          "--dsw-alias-label-primary-foreground": {
+            "value": "$palette:mobileSchemeA.labelPrimaryForeground",
+            "reason": "Scheme A warm paper foreground on primary ink button shared with Android."
+          },
+          "--dsw-alias-label-secondary": {
+            "value": "$palette:mobileSchemeA.labelSecondary",
+            "reason": "Scheme A secondary ink text shared with Android (5.28:1 on bgBase)."
+          },
+          "--dsw-alias-label-tertiary": {
+            "value": "$palette:mobileSchemeA.labelSecondary",
+            "reason": "WCAG AA (>= 4.5:1) warm ink remediation for Mobile Web tertiary text across Warm Paper Editorial surfaces."
           },
           "--dsw-alias-label-caption": {
-            "value": "rgb(100, 109, 126)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation on light base and sidebar surfaces (PR #822)."
+            "value": "$palette:mobileSchemeA.labelSecondary",
+            "reason": "WCAG AA (>= 4.5:1) warm ink remediation for Mobile Web captions across Warm Paper Editorial surfaces."
           },
           "--dsw-alias-state-business-primary": {
-            "value": "rgb(29, 86, 224)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for accent text and links on light surfaces (PR #822)."
+            "value": "rgb(176, 76, 43)",
+            "reason": "WCAG AA (>= 4.5:1) deep terracotta derived from Scheme A accent #C96442 for Mobile Web links, running labels, and focus rings."
+          },
+          "--dsh-accent-soft": {
+            "value": "$palette:mobileSchemeA.accentSoft",
+            "reason": "Scheme A soft terracotta accent tint shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-state-error-primary": {
-            "value": "rgb(220, 18, 18)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for error text on light surfaces (PR #822)."
+            "value": "$palette:mobileSchemeA.error",
+            "reason": "Scheme A error ink shared with Android (5.86:1 on bgBase)."
           },
           "--dsw-alias-state-success-primary": {
             "value": "rgb(21, 128, 61)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light Warm Paper surfaces."
           },
           "--dsw-alias-state-warn-label": {
             "value": "rgb(158, 86, 0)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light base, sidebar, and tint surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light Warm Paper surfaces."
           },
           "--dsw-alias-state-warn-primary": {
             "value": "rgb(180, 100, 0)",
-            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light surfaces (PR #822)."
+            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light Warm Paper surfaces."
+          },
+          "--dsw-alias-state-warn-secondary": {
+            "value": "$palette:mobileSchemeA.warnSecondary",
+            "reason": "Scheme A warning secondary tone shared with Android."
+          },
+          "--dsw-alias-state-warn-tertiary": {
+            "value": "$palette:mobileSchemeA.warnTertiary",
+            "reason": "Scheme A warning tint background shared with Android."
+          },
+          "--dsw-alias-switch-thumb": {
+            "value": "$palette:mobileSchemeA.switchThumbUnchecked",
+            "reason": "Scheme A monochrome switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-thumb-checked": {
+            "value": "$palette:mobileSchemeA.switchThumbChecked",
+            "reason": "Scheme A monochrome checked switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-track-checked": {
+            "value": "$palette:mobileSchemeA.switchTrackChecked",
+            "reason": "Scheme A monochrome checked switch track shared with Android."
+          },
+          "--dsw-alias-code-diff-added": {
+            "value": "$palette:mobileSchemeA.diffAddedBg",
+            "reason": "Scheme A diff added background shared with Android."
+          },
+          "--dsw-alias-code-diff-deleted": {
+            "value": "$palette:mobileSchemeA.diffDeletedBg",
+            "reason": "Scheme A diff deleted background shared with Android."
+          },
+          "--dsw-specific-bubble": {
+            "value": "$palette:mobileSchemeA.bubble",
+            "reason": "Scheme A warm user bubble surface shared with Android."
           },
           "--dsw-specific-input-major": {
-            "value": "rgba(255, 255, 255, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:mobileSchemeA.inputMajor",
+            "reason": "Scheme A warm composer rgba() fallback for older WebViews; upgraded via @supports."
           },
           "--dsw-specific-menu": {
-            "value": "rgba(255, 255, 255, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:mobileSchemeA.specificMenu",
+            "reason": "Scheme A warm menu fallback for older WebViews; upgraded via @supports."
+          },
+          "--dsw-specific-sidebar-fill": {
+            "value": "$palette:mobileSchemeA.sidebarFill",
+            "reason": "Scheme A Warm Paper Editorial drawer/sidebar fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active": {
+            "value": "$palette:mobileSchemeA.navActive",
+            "reason": "Scheme A active nav item fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active-accent": {
+            "value": "$palette:mobileSchemeA.navActiveAccent",
+            "reason": "Scheme A warm terracotta active nav tint shared with Android."
           }
         },
         "dark": {
+          "--dsw-alias-bg-base": {
+            "value": "$palette:mobileSchemeA.bgBase",
+            "reason": "Scheme A Warm Charcoal Editorial base surface shared with Android DshGeneratedTokens.kt."
+          },
           "--dsw-alias-bg-layer-1": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark surface for mobile WebViews."
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Charcoal Editorial recessed surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-2": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark elevated surface for mobile WebViews."
+            "value": "$palette:mobileSchemeA.bgLayer2",
+            "reason": "Scheme A Warm Charcoal Editorial elevated card/sheet surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-bg-layer-3": {
+            "value": "$palette:mobileSchemeA.bgLayer3",
+            "reason": "Scheme A Warm Charcoal Editorial highest surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229)."
+            "reason": "Binds settings cards to Scheme A elevated layer-2 surface."
+          },
+          "--dsh-panel-card-bg": {
+            "value": "$palette:mobileSchemeA.cardFill",
+            "reason": "Scheme A Warm Charcoal Editorial panel card surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-markdown-code-block": {
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Charcoal Editorial code block surface shared with Android."
+          },
+          "--dsh-codeblock-bg": {
+            "value": "$palette:mobileSchemeA.bgLayer1",
+            "reason": "Scheme A Warm Charcoal Editorial code block surface shared with Android."
+          },
+          "--dsw-alias-toast-bg": {
+            "value": "$palette:mobileSchemeA.toastBg",
+            "reason": "Scheme A Warm Charcoal Editorial toast surface shared with Android."
+          },
+          "--dsw-alias-toast-label": {
+            "value": "$palette:mobileSchemeA.toastLabel",
+            "reason": "Scheme A Warm Charcoal Editorial toast text shared with Android."
+          },
+          "--dsw-alias-toast-action": {
+            "value": "$palette:mobileSchemeA.accent",
+            "reason": "Scheme A warm terracotta accent for dark toast actions shared with Android."
+          },
+          "--dsw-alias-bg-mask-1": {
+            "value": "$palette:mobileSchemeA.mask",
+            "reason": "Scheme A dark scrim shared with Android."
+          },
+          "--dsw-alias-bg-module-platform": {
+            "value": "$palette:mobileSchemeA.bgModule",
+            "reason": "Scheme A Warm Charcoal Editorial module surface shared with Android."
+          },
+          "--dsw-alias-border-l1": {
+            "value": "$palette:mobileSchemeA.borderL1",
+            "reason": "Scheme A dark border L1 shared with Android."
+          },
+          "--dsw-alias-border-l2": {
+            "value": "$palette:mobileSchemeA.borderL2",
+            "reason": "Scheme A dark border L2 shared with Android."
+          },
+          "--dsw-alias-border-l3": {
+            "value": "$palette:mobileSchemeA.borderL3",
+            "reason": "Scheme A dark border L3 shared with Android."
+          },
+          "--dsw-alias-border-l2-darkmode-thin": {
+            "value": "$palette:mobileSchemeA.borderHair",
+            "reason": "Scheme A dark hairline border shared with Android."
+          },
+          "--dsw-alias-brand-primary": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryFill",
+            "reason": "Scheme A monochrome warm cream primary brand token shared with Android."
+          },
+          "--dsw-alias-button-primary-fill": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryFill",
+            "reason": "Scheme A monochrome warm cream primary button fill shared with Android."
+          },
+          "--dsw-alias-button-primary-hover": {
+            "value": "$palette:mobileSchemeA.buttonPrimaryHover",
+            "reason": "Scheme A dark primary button hover fill shared with Android."
+          },
+          "--dsw-alias-button-info-fill": {
+            "value": "$palette:mobileSchemeA.buttonInfoFill",
+            "reason": "Scheme A dark info button fill shared with Android."
+          },
+          "--dsw-alias-button-info-hover": {
+            "value": "$palette:mobileSchemeA.buttonInfoHover",
+            "reason": "Scheme A dark info button hover fill shared with Android."
+          },
+          "--dsw-alias-button-elevated-fill": {
+            "value": "$palette:mobileSchemeA.buttonElevated",
+            "reason": "Scheme A dark elevated button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-fill": {
+            "value": "$palette:mobileSchemeA.buttonFloating",
+            "reason": "Scheme A dark floating button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-hover": {
+            "value": "$palette:mobileSchemeA.navHover",
+            "reason": "Scheme A dark floating button hover fill shared with Android."
+          },
+          "--dsw-alias-interactive-bg-hover": {
+            "value": "$palette:mobileSchemeA.interactiveHover",
+            "reason": "Scheme A dark hover tint shared with Android."
+          },
+          "--dsw-alias-interactive-bg-active": {
+            "value": "$palette:mobileSchemeA.interactiveActive",
+            "reason": "Scheme A dark active tint shared with Android."
+          },
+          "--dsw-alias-label-primary": {
+            "value": "$palette:mobileSchemeA.labelPrimary",
+            "reason": "Scheme A warm off-white primary text shared with Android."
+          },
+          "--dsw-alias-label-primary-foreground": {
+            "value": "$palette:mobileSchemeA.labelPrimaryForeground",
+            "reason": "Scheme A warm charcoal foreground on primary cream button shared with Android."
+          },
+          "--dsw-alias-label-secondary": {
+            "value": "$palette:mobileSchemeA.labelSecondary",
+            "reason": "Scheme A warm secondary text shared with Android (7.10:1 on bgBase)."
+          },
+          "--dsw-alias-label-tertiary": {
+            "value": "rgb(154, 150, 142)",
+            "reason": "WCAG AA (>= 4.5:1) warm gray remediation for Mobile Web tertiary text across Warm Charcoal surfaces."
           },
           "--dsw-alias-label-caption": {
-            "value": "rgb(136, 144, 160)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
+            "value": "rgb(154, 150, 142)",
+            "reason": "WCAG AA (>= 4.5:1) warm gray remediation for Mobile Web captions across Warm Charcoal surfaces."
+          },
+          "--dsw-alias-state-business-primary": {
+            "value": "$palette:mobileSchemeA.accent",
+            "reason": "Scheme A dark terracotta accent shared with Android (5.42:1 on bgBase, 4.80:1 on bgLayer2)."
+          },
+          "--dsh-accent-soft": {
+            "value": "$palette:mobileSchemeA.accentSoft",
+            "reason": "Scheme A dark soft terracotta accent tint shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-state-error-primary": {
+            "value": "rgb(255, 107, 103)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for error text across Warm Charcoal dark surfaces."
           },
           "--dsw-alias-state-success-primary": {
-            "value": "rgb(74, 222, 128)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on dark surfaces (PR #822)."
+            "value": "$palette:mobileSchemeA.success",
+            "reason": "Scheme A dark success tone shared with Android (7.90:1 on bgBase)."
           },
           "--dsw-alias-state-warn-label": {
             "value": "rgb(245, 166, 66)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark Warm Charcoal surfaces."
+          },
+          "--dsw-alias-state-warn-primary": {
+            "value": "$palette:mobileSchemeA.warn",
+            "reason": "Scheme A dark warning tone shared with Android (8.31:1 on bgBase)."
+          },
+          "--dsw-alias-state-warn-secondary": {
+            "value": "$palette:mobileSchemeA.warnSecondary",
+            "reason": "Scheme A dark warning secondary tone shared with Android."
+          },
+          "--dsw-alias-state-warn-tertiary": {
+            "value": "$palette:mobileSchemeA.warnTertiary",
+            "reason": "Scheme A dark warning tint background shared with Android."
+          },
+          "--dsw-alias-switch-thumb": {
+            "value": "$palette:mobileSchemeA.switchThumbUnchecked",
+            "reason": "Scheme A monochrome dark switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-thumb-checked": {
+            "value": "$palette:mobileSchemeA.switchThumbChecked",
+            "reason": "Scheme A monochrome dark checked switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-track-checked": {
+            "value": "$palette:mobileSchemeA.switchTrackChecked",
+            "reason": "Scheme A monochrome dark checked switch track shared with Android."
+          },
+          "--dsw-alias-code-diff-added": {
+            "value": "$palette:mobileSchemeA.diffAddedBg",
+            "reason": "Scheme A dark diff added background shared with Android."
+          },
+          "--dsw-alias-code-diff-deleted": {
+            "value": "$palette:mobileSchemeA.diffDeletedBg",
+            "reason": "Scheme A dark diff deleted background shared with Android."
+          },
+          "--dsw-specific-bubble": {
+            "value": "$palette:mobileSchemeA.bubble",
+            "reason": "Scheme A dark warm user bubble surface shared with Android."
           },
           "--dsw-specific-input-major": {
-            "value": "rgba(34, 37, 45, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:mobileSchemeA.inputMajor",
+            "reason": "Scheme A warm dark composer rgba() fallback for older WebViews; upgraded via @supports."
           },
           "--dsw-specific-menu": {
-            "value": "rgba(48, 49, 54, 0.88)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:mobileSchemeA.specificMenu",
+            "reason": "Scheme A warm dark menu fallback for older WebViews; upgraded via @supports."
+          },
+          "--dsw-specific-sidebar-fill": {
+            "value": "$palette:mobileSchemeA.sidebarFill",
+            "reason": "Scheme A Warm Charcoal Editorial drawer/sidebar fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active": {
+            "value": "$palette:mobileSchemeA.navActive",
+            "reason": "Scheme A dark active nav item fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active-accent": {
+            "value": "$palette:mobileSchemeA.navActiveAccent",
+            "reason": "Scheme A dark warm terracotta active nav tint shared with Android."
           }
         }
       },
       "extraTokens": {
         "light": {
-          "--dsw-alias-border-control": "rgba(17, 20, 26, 0.46)",
+          "--dsh-accent": "$palette:mobileSchemeA.accent",
+          "--dsh-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+          "--dsh-composer-surface": "$palette:mobileSchemeA.composerSurface",
+          "--dsh-composer-rim": "$palette:mobileSchemeA.composerRim",
+          "--dsh-top-rim": "$palette:mobileSchemeA.topRim",
+          "--dsh-new-session-fill": "$palette:mobileSchemeA.newSessionFill",
+          "--dsh-selector-fill": "$palette:mobileSchemeA.selectorFill",
+          "--dsh-card-fill": "$palette:mobileSchemeA.cardFill",
+          "--dsh-bg-base": "$palette:mobileSchemeA.bgBase",
+          "--dsh-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+          "--dsh-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+          "--dsh-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+          "--dsh-border-hair": "$palette:mobileSchemeA.borderHair",
+          "--dsh-nav-active": "$palette:mobileSchemeA.navActive",
+          "--dsh-nav-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+          "--dsh-nav-hover": "$palette:mobileSchemeA.navHover",
+          "--dsh-hover-danger": "$palette:mobileSchemeA.hoverDanger",
+          "--dsh-markdown-inline-code": "$palette:mobileSchemeA.markdownInlineCode",
+          "--dsh-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+          "--dsh-switch-track-unchecked": "$palette:mobileSchemeA.switchTrackUnchecked",
+          "--dsh-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+          "--dsh-switch-thumb-unchecked": "$palette:mobileSchemeA.switchThumbUnchecked",
+          "--dsh-diff-added-gutter": "$palette:mobileSchemeA.diffAddedGutter",
+          "--dsh-diff-added-marker": "$palette:mobileSchemeA.diffAddedMarker",
+          "--dsh-diff-deleted-gutter": "$palette:mobileSchemeA.diffDeletedGutter",
+          "--dsh-diff-deleted-marker": "$palette:mobileSchemeA.diffDeletedMarker",
+          "--dsw-alias-border-control": "rgba(26, 25, 23, 0.46)",
           "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
           "--dsw-focus-ring-width": "2px",
           "--dsw-focus-ring-offset": "2px",
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
-          "--dsh-panel-elevated-surface-bg": "rgb(255, 255, 255)",
-          "--dsw-specific-dialog": "rgba(255, 255, 255, 0.8)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(241, 243, 245)",
+          "--dsh-panel-elevated-surface-bg": "$palette:mobileSchemeA.bgLayer3",
+          "--dsw-specific-dialog": "$palette:mobileSchemeA.inputMajor",
+          "--dsw-specific-sidebar-nav-item-hover": "$palette:mobileSchemeA.navHover",
           "--mobile-touch-min": "44px",
           "--mobile-focus-ring-width": "2px",
           "--mobile-focus-ring-offset": "-2px",
@@ -638,14 +1139,40 @@
           "--mobile-connect-grain": "\n    radial-gradient(1px 1px at 18% 34%, rgba(51, 96, 119, 0.28) 50%, transparent 60%),\n    radial-gradient(1px 1px at 72% 58%, rgba(51, 96, 119, 0.24) 50%, transparent 60%),\n    radial-gradient(1px 1px at 42% 76%, rgba(51, 96, 119, 0.22) 50%, transparent 60%)"
         },
         "dark": {
+          "--dsh-accent": "$palette:mobileSchemeA.accent",
+          "--dsh-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+          "--dsh-composer-surface": "$palette:mobileSchemeA.composerSurface",
+          "--dsh-composer-rim": "$palette:mobileSchemeA.composerRim",
+          "--dsh-top-rim": "$palette:mobileSchemeA.topRim",
+          "--dsh-new-session-fill": "$palette:mobileSchemeA.newSessionFill",
+          "--dsh-selector-fill": "$palette:mobileSchemeA.selectorFill",
+          "--dsh-card-fill": "$palette:mobileSchemeA.cardFill",
+          "--dsh-bg-base": "$palette:mobileSchemeA.bgBase",
+          "--dsh-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+          "--dsh-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+          "--dsh-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+          "--dsh-border-hair": "$palette:mobileSchemeA.borderHair",
+          "--dsh-nav-active": "$palette:mobileSchemeA.navActive",
+          "--dsh-nav-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+          "--dsh-nav-hover": "$palette:mobileSchemeA.navHover",
+          "--dsh-hover-danger": "$palette:mobileSchemeA.hoverDanger",
+          "--dsh-markdown-inline-code": "$palette:mobileSchemeA.markdownInlineCode",
+          "--dsh-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+          "--dsh-switch-track-unchecked": "$palette:mobileSchemeA.switchTrackUnchecked",
+          "--dsh-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+          "--dsh-switch-thumb-unchecked": "$palette:mobileSchemeA.switchThumbUnchecked",
+          "--dsh-diff-added-gutter": "$palette:mobileSchemeA.diffAddedGutter",
+          "--dsh-diff-added-marker": "$palette:mobileSchemeA.diffAddedMarker",
+          "--dsh-diff-deleted-gutter": "$palette:mobileSchemeA.diffDeletedGutter",
+          "--dsh-diff-deleted-marker": "$palette:mobileSchemeA.diffDeletedMarker",
           "--dsw-alias-border-control": "rgba(255, 255, 255, 0.38)",
-          "--dsw-alias-state-success-text": "rgb(74, 222, 128)",
+          "--dsw-alias-state-success-text": "$palette:mobileSchemeA.success",
           "--dsw-focus-ring-width": "2px",
           "--dsw-focus-ring-offset": "2px",
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
-          "--dsw-specific-dialog": "rgba(31, 34, 41, 0.8)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(31, 34, 41)",
+          "--dsh-panel-elevated-surface-bg": "$palette:mobileSchemeA.bgLayer3",
+          "--dsw-specific-dialog": "$palette:mobileSchemeA.inputMajor",
+          "--dsw-specific-sidebar-nav-item-hover": "$palette:mobileSchemeA.navHover",
           "--mobile-connect-ink": "rgb(234, 240, 244)",
           "--mobile-connect-muted": "rgb(151, 170, 182)",
           "--mobile-connect-mark": "rgb(186, 221, 236)",
@@ -701,6 +1228,17 @@
         "  --dsw-focus-ring-color: transparent;",
         "  outline-color: transparent;",
         "}"
+      ]
+    },
+    "android": {
+      "output": "mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/theme/DshGeneratedTokens.kt",
+      "format": "kotlin",
+      "packageName": "ai.deepseek.harness.mobile.ui.theme",
+      "objectName": "DshGeneratedTokens",
+      "palette": "mobileSchemeA",
+      "headerLines": [
+        "Official Wisle Scheme A mobile palette tokens for Android Compose.",
+        "Values mirror the shared mobileSchemeA SSOT in scripts/token-mirrors.config.json."
       ]
     },
     "genui": {

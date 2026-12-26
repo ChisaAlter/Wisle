@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import {
   auditSemanticParity,
+  formatPaletteColorCss,
+  formatPaletteColorKotlin,
   generateTokenMirrors,
   loadConfig,
   parseDesignPlatformCss,
@@ -25,12 +27,12 @@ test('parseDesignPlatformCss extracts :root, light body, and dark body[data-ds-d
   assert.equal(parsed.dark.get('--dsw-alias-toast-label'), '#f4f6fa');
 });
 
-test('generateTokenMirrors matches all three committed mirrors deterministically in under 2s', () => {
+test('generateTokenMirrors matches all four committed mirrors deterministically in under 2s', () => {
   const start = performance.now();
   const { outputs } = generateTokenMirrors(repoRoot, { write: false });
   const elapsedMs = performance.now() - start;
 
-  assert.equal(outputs.length, 3);
+  assert.equal(outputs.length, 4);
   assert.ok(elapsedMs < 2000, `expected generation under 2000ms, took ${elapsedMs.toFixed(1)}ms`);
 
   for (const { output, content } of outputs) {
@@ -41,9 +43,27 @@ test('generateTokenMirrors matches all three committed mirrors deterministically
   }
 });
 
-test('generated mirrors resolve known non-optical drift and preserve target contracts', () => {
+test('palette color formatters emit lossless Kotlin Color literals and CSS values', () => {
+  assert.equal(formatPaletteColorCss('#FAF9F5'), 'rgb(250, 249, 245)');
+  assert.equal(formatPaletteColorKotlin('#FAF9F5'), 'Color(0xFFFAF9F5)');
+  assert.equal(formatPaletteColorCss({ r: 26, g: 25, b: 23, a: '0x14' }), 'rgba(26, 25, 23, 0.078)');
+  assert.equal(formatPaletteColorKotlin({ r: 26, g: 25, b: 23, a: '0x14' }), 'Color(26, 25, 23, 0x14)');
+  assert.equal(formatPaletteColorCss({ hex: '#C96442', alpha: 0.13 }), 'rgba(201, 100, 66, 0.13)');
+  assert.equal(formatPaletteColorKotlin({ hex: '#C96442', alpha: 0.13 }), 'Color(0xFFC96442).copy(alpha = 0.13f)');
+  assert.equal(formatPaletteColorCss('rgb(65, 118, 230)'), 'rgb(65, 118, 230)');
+  assert.equal(formatPaletteColorKotlin('rgb(65, 118, 230)'), 'Color(65, 118, 230)');
+});
+
+test('generated mirrors resolve known non-optical drift and preserve Scheme A mobile/Android contracts', () => {
   const desktop = fs.readFileSync(path.join(repoRoot, 'src/shared/dsh-webui-tokens.css'), 'utf8');
   const mobile = fs.readFileSync(path.join(repoRoot, 'mobile/web/tokens.css'), 'utf8');
+  const android = fs.readFileSync(
+    path.join(
+      repoRoot,
+      'mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/theme/DshGeneratedTokens.kt',
+    ),
+    'utf8',
+  );
   const genui = fs.readFileSync(
     path.join(repoRoot, 'src/whale-ui/genui/client/artifact/standalone-theme.ts'),
     'utf8',
@@ -51,12 +71,27 @@ test('generated mirrors resolve known non-optical drift and preserve target cont
 
   // Desktop dark toast label fixed
   assert.match(desktop, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-toast-label:\s*rgb\(244, 246, 250\);/);
-  // Mobile light button/diff drift fixed + WebView rgba() fallback & @supports preserved
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-button-info-hover:\s*rgb\(34, 91, 230\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-button-floating-hover:\s*rgb\(239, 241, 245\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-code-diff-added:\s*rgb\(34 197 94 \/ 8%\);/);
-  assert.match(mobile, /--dsw-specific-input-major:\s*rgba\(255, 255, 255, 0\.8\);/);
+  // Mobile Scheme A Warm Paper Editorial light & Warm Charcoal Editorial dark + @supports preserved
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-bg-base:\s*rgb\(250, 249, 245\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent:\s*rgb\(201, 100, 66\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent-soft:\s*rgba\(201, 100, 66, 0\.13\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-sidebar-fill:\s*rgb\(244, 242, 236\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-composer-surface:\s*rgb\(255, 253, 248\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-top-rim:\s*rgba\(255, 255, 255, 0\.902\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-new-session-fill:\s*rgb\(255, 253, 248\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-selector-fill:\s*rgb\(234, 230, 220\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-card-fill:\s*rgb\(255, 253, 248\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-bg-base:\s*rgb\(30, 29, 27\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-accent:\s*rgb\(218, 119, 86\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-card-fill:\s*rgb\(40, 39, 36\);/);
+  assert.match(mobile, /--dsw-specific-input-major:\s*rgba\(255, 253, 248, 0\.902\);/);
   assert.match(mobile, /@supports \(color: color-mix\(in srgb, currentColor, transparent\)\)/);
+  // Android generated Kotlin object preserves exact Scheme A colors
+  assert.match(android, /object DshGeneratedTokens \{/);
+  assert.match(android, /val bgBase: Color = Color\(0xFFFAF9F5\)/);
+  assert.match(android, /val accent: Color = Color\(0xFFC96442\)/);
+  assert.match(android, /val bgBase: Color = Color\(0xFF1E1D1B\)/);
+  assert.match(android, /val accent: Color = Color\(0xFFDA7756\)/);
   // GenUI light caption & dark switch-thumb fixed + STANDALONE_THEME_CSS & #genui-root preserved
   assert.match(genui, /export const STANDALONE_THEME_CSS = `/);
   assert.match(genui, /:root\s*\{[\s\S]*--dsw-alias-label-caption:\s*rgb\(141, 150, 166\);/);
@@ -83,29 +118,49 @@ test('auditSemanticParity reports zero unallowlisted mismatches and rejects plan
 
     // Plant unallowlisted drift in mobile/web/tokens.css
     const mobilePath = path.join(tmp, 'mobile/web/tokens.css');
-    const mutated = fs.readFileSync(mobilePath, 'utf8').replace(
-      '--dsw-alias-button-info-hover: rgb(34, 91, 230);',
-      '--dsw-alias-button-info-hover: rgb(1, 2, 3);',
+    const origMobile = fs.readFileSync(mobilePath, 'utf8');
+    fs.writeFileSync(
+      mobilePath,
+      origMobile.replace(
+        '--dsw-alias-label-dimmed: rgb(225, 229, 238);',
+        '--dsw-alias-label-dimmed: rgb(1, 2, 3);',
+      ),
+      'utf8',
     );
-    fs.writeFileSync(mobilePath, mutated, 'utf8');
 
-    const mismatches = auditSemanticParity(tmp);
+    let mismatches = auditSemanticParity(tmp);
     assert.equal(mismatches.length, 1);
-    assert.match(mismatches[0], /mobile light --dsw-alias-button-info-hover/);
+    assert.match(mismatches[0], /mobile light --dsw-alias-label-dimmed/);
+    fs.writeFileSync(mobilePath, origMobile, 'utf8');
+
+    // Plant drift in Android DshGeneratedTokens.kt
+    const androidRel = config.targets.android.output;
+    const androidPath = path.join(tmp, androidRel);
+    const origAndroid = fs.readFileSync(androidPath, 'utf8');
+    fs.writeFileSync(
+      androidPath,
+      origAndroid.replace('Color(0xFFFAF9F5)', 'Color(0xFF000000)'),
+      'utf8',
+    );
+
+    mismatches = auditSemanticParity(tmp);
+    assert.equal(mismatches.length, 1);
+    assert.match(mismatches[0], /android.*DshGeneratedTokens\.kt/);
   });
 });
 
-test('checkGeneratedArtifacts fails with rebuild command when design-platform.css or a mirror drifts', async () => {
+test('checkGeneratedArtifacts fails with rebuild command when design-platform.css or any mirror drifts', async () => {
   await withOwnedTempDir('token-mirrors-rebuild-', async (tmp) => {
     const config = loadConfig(repoRoot);
     const registry = JSON.parse(fs.readFileSync(registryPath(repoRoot), 'utf8'));
     const tokenEntry = registry.artifacts['token-mirrors'];
     assert.ok(tokenEntry, 'token-mirrors must be registered in scripts/generated-artifacts.json');
 
-    const filesToCopy = [
+    const filesToCopy = new Set([
       ...tokenEntry.rebuild.inputs,
       ...tokenEntry.rebuild.outputs,
-    ];
+      ...Object.values(config.targets).map((t) => t.output),
+    ]);
     for (const rel of filesToCopy) {
       const dst = path.join(tmp, rel);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -124,7 +179,7 @@ test('checkGeneratedArtifacts fails with rebuild command when design-platform.cs
     // Clean state passes
     assert.deepEqual(await checkGeneratedArtifacts(tmp), []);
 
-    // Hand-edit one mirror -> fails with rebuild command
+    // Hand-edit one CSS mirror -> fails with rebuild command
     const mobilePath = path.join(tmp, 'mobile/web/tokens.css');
     const origMobile = fs.readFileSync(mobilePath, 'utf8');
     fs.writeFileSync(mobilePath, `${origMobile}/* hand edit */\n`, 'utf8');
@@ -133,12 +188,22 @@ test('checkGeneratedArtifacts fails with rebuild command when design-platform.cs
     assert.ok(problems.some((p) => p.includes('npm run generate:tokens')));
     fs.writeFileSync(mobilePath, origMobile, 'utf8');
 
+    // Hand-edit Android Kotlin mirror -> fails with rebuild command
+    const androidRel = config.targets.android.output;
+    const androidPath = path.join(tmp, androidRel);
+    const origAndroid = fs.readFileSync(androidPath, 'utf8');
+    fs.writeFileSync(androidPath, `${origAndroid}// hand edit\n`, 'utf8');
+    problems = await checkGeneratedArtifacts(tmp);
+    assert.ok(problems.some((p) => p.includes('DshGeneratedTokens.kt')));
+    assert.ok(problems.some((p) => p.includes('npm run generate:tokens')));
+    fs.writeFileSync(androidPath, origAndroid, 'utf8');
+
     // Edit upstream design-platform.css without regenerating -> fails with rebuild command
     const dpPath = path.join(tmp, config.source);
     const origDp = fs.readFileSync(dpPath, 'utf8');
     fs.writeFileSync(
       dpPath,
-      origDp.replace('--dsw-alias-button-info-hover: #225be6;', '--dsw-alias-button-info-hover: #123456;'),
+      origDp.replace('--dsw-static-deepseek-400: rgb(94, 155, 255);', '--dsw-static-deepseek-400: rgb(18, 52, 86);'),
       'utf8',
     );
     problems = await checkGeneratedArtifacts(tmp);

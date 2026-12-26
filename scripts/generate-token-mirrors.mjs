@@ -1,30 +1,36 @@
 #!/usr/bin/env node
 /**
- * Deterministically generates Wisle's three DSH token mirrors from upstream
+ * Deterministically generates Wisle's DSH token mirrors from upstream
  * `vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css`
- * and the versioned override manifest `scripts/token-mirrors.config.json`:
+ * and the versioned override & palette manifest `scripts/token-mirrors.config.json`:
  *
  *   - src/shared/dsh-webui-tokens.css
  *   - mobile/web/tokens.css
  *   - src/whale-ui/genui/client/artifact/standalone-theme.ts
+ *   - mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/theme/DshGeneratedTokens.kt
  *
  * Pure Node.js (zero third-party dependencies) so `scripts/check-generated.mjs`
- * can verify all three outputs byte-for-byte in an isolated temp directory.
+ * can verify all four outputs byte-for-byte in an isolated temp directory.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
+ * @typedef {string | { r: number, g: number, b: number, a: string | number } | { hex: string, alpha: number }} PaletteColor
+ * @typedef {{ light: Record<string, PaletteColor>, dark: Record<string, PaletteColor> }} PaletteDefinition
  * @typedef {{ value: string, reason: string }} TokenOverride
  * @typedef {{
  *   output: string,
- *   format: 'css' | 'ts',
+ *   format: 'css' | 'ts' | 'kotlin',
  *   headerLines?: string[],
  *   exportName?: string,
  *   docComment?: string,
- *   lightSelector: string,
- *   darkSelector: string,
+ *   packageName?: string,
+ *   objectName?: string,
+ *   palette?: string,
+ *   lightSelector?: string,
+ *   darkSelector?: string,
  *   lightPreamble?: string[],
  *   darkPreamble?: string[],
  *   staticTokens?: string[],
@@ -39,6 +45,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  *   version: number,
  *   source: string,
  *   rebuildCommand: string,
+ *   palettes?: Record<string, PaletteDefinition>,
  *   targets: Record<string, TargetConfig>,
  * }} MirrorConfig
  * @typedef {{ root: Map<string, string>, light: Map<string, string>, dark: Map<string, string> }} ParsedDesignPlatform
@@ -222,11 +229,133 @@ function renderRuleBlock(selector, lines) {
 }
 
 /**
+ * Convert a hex string `#RRGGBB` to `[r, g, b]`.
+ * @param {string} hex
+ * @returns {[number, number, number]}
+ */
+function parseHexRgb(hex) {
+  const m = hex.trim().match(/^#([0-9a-fA-F]{6})$/);
+  if (!m) throw new Error(`Invalid #RRGGBB hex color "${hex}"`);
+  const body = m[1];
+  return [
+    Number.parseInt(body.slice(0, 2), 16),
+    Number.parseInt(body.slice(2, 4), 16),
+    Number.parseInt(body.slice(4, 6), 16),
+  ];
+}
+
+/**
+ * Format a numeric alpha channel (0..1) cleanly without trailing zeros.
+ * @param {number} alpha
+ * @returns {string}
+ */
+function formatAlpha(alpha) {
+  return String(Number(alpha.toFixed(3)));
+}
+
+/**
+ * Parse a palette byte alpha (`0x14` or `20`) to integer 0..255.
+ * @param {string | number} raw
+ * @returns {number}
+ */
+function parseByteAlpha(raw) {
+  const value = typeof raw === 'number'
+    ? raw
+    : Number.parseInt(raw.trim(), raw.trim().toLowerCase().startsWith('0x') ? 16 : 10);
+  if (!Number.isInteger(value) || value < 0 || value > 255) {
+    throw new Error(`Invalid byte alpha "${raw}"`);
+  }
+  return value;
+}
+
+/**
+ * Render a structured SSOT palette color to a CSS color value.
+ * @param {PaletteColor} color
+ * @returns {string}
+ */
+export function formatPaletteColorCss(color) {
+  if (typeof color === 'string') {
+    const trimmed = color.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+      const [r, g, b] = parseHexRgb(trimmed);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+    if (/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(trimmed)) {
+      return trimmed.replace(/\s+/g, ' ').replace(/,\s*/g, ', ');
+    }
+    if (/^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*[\d.]+\s*\)$/i.test(trimmed)) {
+      return trimmed.replace(/\s+/g, ' ').replace(/,\s*/g, ', ');
+    }
+    throw new Error(`Unsupported palette color string "${color}"`);
+  }
+  if ('hex' in color) {
+    const [r, g, b] = parseHexRgb(color.hex);
+    return `rgba(${r}, ${g}, ${b}, ${formatAlpha(color.alpha)})`;
+  }
+  const aByte = parseByteAlpha(color.a);
+  return `rgba(${color.r}, ${color.g}, ${color.b}, ${formatAlpha(aByte / 255)})`;
+}
+
+/**
+ * Render a structured SSOT palette color to a Jetpack Compose `Color(...)` expression.
+ * @param {PaletteColor} color
+ * @returns {string}
+ */
+export function formatPaletteColorKotlin(color) {
+  if (typeof color === 'string') {
+    const trimmed = color.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+      return `Color(0xFF${trimmed.slice(1).toUpperCase()})`;
+    }
+    const rgbMatch = trimmed.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
+    if (rgbMatch) {
+      return `Color(${Number(rgbMatch[1])}, ${Number(rgbMatch[2])}, ${Number(rgbMatch[3])})`;
+    }
+    throw new Error(`Unsupported Kotlin palette color string "${color}"`);
+  }
+  if ('hex' in color) {
+    const hex = color.hex.trim().slice(1).toUpperCase();
+    return `Color(0xFF${hex}).copy(alpha = ${color.alpha}f)`;
+  }
+  const aByte = parseByteAlpha(color.a);
+  const aHex = aByte.toString(16).toUpperCase().padStart(2, '0');
+  return `Color(${color.r}, ${color.g}, ${color.b}, 0x${aHex})`;
+}
+
+/**
+ * Resolve `$palette:<paletteName>.<tokenName>` references against `config.palettes`.
+ * @param {string} value
+ * @param {'light' | 'dark'} scopeName
+ * @param {MirrorConfig} config
+ * @returns {string}
+ */
+function resolvePaletteRef(value, scopeName, config) {
+  if (!value.startsWith('$palette:')) return value;
+  const ref = value.slice('$palette:'.length).trim();
+  const dot = ref.indexOf('.');
+  if (dot === -1) {
+    throw new Error(`Invalid palette reference "${value}" (expected "$palette:<name>.<token>")`);
+  }
+  const paletteName = ref.slice(0, dot);
+  const tokenName = ref.slice(dot + 1);
+  const palette = config.palettes?.[paletteName];
+  if (!palette) {
+    throw new Error(`Unknown palette "${paletteName}" referenced by "${value}"`);
+  }
+  const color = palette[scopeName]?.[tokenName];
+  if (color === undefined) {
+    throw new Error(`Palette "${paletteName}.${scopeName}" is missing token "${tokenName}"`);
+  }
+  return formatPaletteColorCss(color);
+}
+
+/**
  * @param {TargetConfig} target
  * @param {ParsedDesignPlatform} parsed
+ * @param {MirrorConfig} config
  * @returns {string[]}
  */
-function collectLightLines(target, parsed) {
+function collectLightLines(target, parsed, config) {
   /** @type {string[]} */
   const lines = [];
   for (const line of target.lightPreamble ?? []) {
@@ -234,15 +363,17 @@ function collectLightLines(target, parsed) {
   }
   const lightOverrides = target.overrides?.light ?? {};
   for (const token of target.staticTokens ?? []) {
-    const value = lightOverrides[token]?.value ?? resolveUpstreamToken(token, 'static', parsed);
+    const raw = lightOverrides[token]?.value;
+    const value = raw !== undefined ? resolvePaletteRef(raw, 'light', config) : resolveUpstreamToken(token, 'static', parsed);
     lines.push(formatDeclaration(token, value));
   }
   for (const token of target.lightTokens ?? []) {
-    const value = lightOverrides[token]?.value ?? resolveUpstreamToken(token, 'light', parsed);
+    const raw = lightOverrides[token]?.value;
+    const value = raw !== undefined ? resolvePaletteRef(raw, 'light', config) : resolveUpstreamToken(token, 'light', parsed);
     lines.push(formatDeclaration(token, value));
   }
   for (const [token, value] of Object.entries(target.extraTokens?.light ?? {})) {
-    lines.push(formatDeclaration(token, value));
+    lines.push(formatDeclaration(token, resolvePaletteRef(value, 'light', config)));
   }
   return lines;
 }
@@ -250,9 +381,10 @@ function collectLightLines(target, parsed) {
 /**
  * @param {TargetConfig} target
  * @param {ParsedDesignPlatform} parsed
+ * @param {MirrorConfig} config
  * @returns {string[]}
  */
-function collectDarkLines(target, parsed) {
+function collectDarkLines(target, parsed, config) {
   /** @type {string[]} */
   const lines = [];
   for (const line of target.darkPreamble ?? []) {
@@ -260,25 +392,76 @@ function collectDarkLines(target, parsed) {
   }
   const darkOverrides = target.overrides?.dark ?? {};
   for (const token of target.darkTokens ?? []) {
-    const value = darkOverrides[token]?.value ?? resolveUpstreamToken(token, 'dark', parsed);
+    const raw = darkOverrides[token]?.value;
+    const value = raw !== undefined ? resolvePaletteRef(raw, 'dark', config) : resolveUpstreamToken(token, 'dark', parsed);
     lines.push(formatDeclaration(token, value));
   }
   for (const [token, value] of Object.entries(target.extraTokens?.dark ?? {})) {
-    lines.push(formatDeclaration(token, value));
+    lines.push(formatDeclaration(token, resolvePaletteRef(value, 'dark', config)));
   }
   return lines;
 }
 
 /**
- * Render one mirror target (`css` or `ts`) deterministically.
+ * Render a deterministic Jetpack Compose Kotlin token object from a shared SSOT palette.
+ * @param {TargetConfig} target
+ * @param {MirrorConfig} config
+ * @returns {string}
+ */
+function renderKotlinTarget(target, config) {
+  if (!target.palette) {
+    throw new Error(`Kotlin target "${target.output}" requires a "palette" name`);
+  }
+  const palette = config.palettes?.[target.palette];
+  if (!palette) {
+    throw new Error(`Kotlin target "${target.output}" references unknown palette "${target.palette}"`);
+  }
+  const pkg = target.packageName;
+  const objName = target.objectName;
+  if (!pkg || !objName) {
+    throw new Error(`Kotlin target "${target.output}" requires "packageName" and "objectName"`);
+  }
+  /** @param {string} scope @param {Record<string, PaletteColor>} entries */
+  const renderScope = (scope, entries) => {
+    const props = Object.entries(entries).map(
+      ([name, color]) => `        val ${name}: Color = ${formatPaletteColorKotlin(color)}`,
+    );
+    return `    object ${scope} {\n${props.join('\n')}\n    }`;
+  };
+  const headerLines = [
+    ...(target.headerLines ?? []),
+    `AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY.`,
+    `Source: scripts/token-mirrors.config.json (palettes.${target.palette}).`,
+    `Regenerate with: ${config.rebuildCommand}`,
+  ].map((line) => `// ${line}`);
+  return [
+    ...headerLines,
+    `package ${pkg}`,
+    ``,
+    `import androidx.compose.ui.graphics.Color`,
+    ``,
+    `object ${objName} {`,
+    renderScope('Light', palette.light),
+    ``,
+    renderScope('Dark', palette.dark),
+    `}`,
+    ``,
+  ].join('\n');
+}
+
+/**
+ * Render one mirror target (`css`, `ts`, or `kotlin`) deterministically.
  * @param {TargetConfig} target
  * @param {ParsedDesignPlatform} parsed
  * @param {MirrorConfig} config
  * @returns {string}
  */
 function renderTarget(target, parsed, config) {
-  const lightBlock = renderRuleBlock(target.lightSelector, collectLightLines(target, parsed));
-  const darkBlock = renderRuleBlock(target.darkSelector, collectDarkLines(target, parsed));
+  if (target.format === 'kotlin') {
+    return renderKotlinTarget(target, config);
+  }
+  const lightBlock = renderRuleBlock(target.lightSelector ?? ':root', collectLightLines(target, parsed, config));
+  const darkBlock = renderRuleBlock(target.darkSelector ?? 'body[data-ds-dark-theme]', collectDarkLines(target, parsed, config));
   const sections = [lightBlock];
   if (target.betweenBlocksCss?.length) {
     sections.push(target.betweenBlocksCss.join('\n'));
@@ -443,7 +626,14 @@ export function auditSemanticParity(rootDir = defaultRootDir) {
   const mismatches = [];
 
   for (const [targetName, target] of Object.entries(config.targets)) {
-    const rawText = fs.readFileSync(path.join(rootDir, target.output), 'utf8');
+    const rawText = fs.readFileSync(path.join(rootDir, target.output), 'utf8').replace(/\r\n/g, '\n');
+    if (target.format === 'kotlin') {
+      const expected = renderKotlinTarget(target, config);
+      if (rawText !== expected) {
+        mismatches.push(`${targetName} (${target.output}): does not match generated SSOT palette output`);
+      }
+      continue;
+    }
     const { light, dark } = parseMirrorScopes(extractMirrorCss(target, rawText));
     const lightAllow = target.overrides?.light ?? {};
     const darkAllow = target.overrides?.dark ?? {};
