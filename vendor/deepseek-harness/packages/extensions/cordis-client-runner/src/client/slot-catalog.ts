@@ -490,7 +490,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.aside\', () => ctx.slots.register(\n      { name: \'conversation.chat.aside\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:575',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:616',
   },
   {
     key: 'conversation.chat.assistant-actions',
@@ -561,7 +561,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.assistant-actions\', () => ctx.slots.register(\n      { name: \'conversation.chat.assistant-actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:650',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:691',
   },
   {
     key: 'conversation.chat.commandview',
@@ -619,7 +619,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.commandview\', () => ctx.slots.register(\n      { name: \'conversation.chat.commandview\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:630',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:671',
   },
   {
     key: 'conversation.chat.flow',
@@ -672,7 +672,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.flow\', () => ctx.slots.register(\n      { name: \'conversation.chat.flow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:578',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:619',
   },
   {
     key: 'conversation.chat.markdown.fence',
@@ -742,7 +742,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'wraps-owner-content',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.markdown.fence\', () => ctx.slots.register(\n      { name: \'conversation.chat.markdown.fence\', id: \'my-layer\', order: 100 },\n      ({ children }) => React.createElement(\'div\', null, children),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:561',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:602',
   },
   {
     key: 'conversation.chat.message.images',
@@ -793,7 +793,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.message.images\', () => ctx.slots.register(\n      { name: \'conversation.chat.message.images\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:614',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:655',
   },
   {
     key: 'conversation.chat.node',
@@ -872,7 +872,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.node\', () => ctx.slots.register(\n      { name: \'conversation.chat.node\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:590',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:631',
   },
   {
     key: 'conversation.chat.reasoning.body',
@@ -921,7 +921,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.reasoning.body\', () => ctx.slots.register(\n      { name: \'conversation.chat.reasoning.body\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:636',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:677',
   },
   {
     key: 'conversation.chat.selection-actions',
@@ -1045,7 +1045,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.text-interaction\', () => ctx.slots.register(\n      { name: \'conversation.chat.text-interaction\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:559',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:600',
   },
   {
     key: 'conversation.chat.turnTail',
@@ -1118,7 +1118,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.turnTail\', () => ctx.slots.register(\n      { name: \'conversation.chat.turnTail\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:642',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:683',
   },
   {
     key: 'conversation.chat.user-actions',
@@ -1188,7 +1188,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.user-actions\', () => ctx.slots.register(\n      { name: \'conversation.chat.user-actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:656',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:697',
   },
   {
     key: 'conversation.chat.user-editor',
@@ -1198,7 +1198,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'Replacement body for one finalized user message while it is in\ninline-edit mode. Only the `user` node declares this seat.',
     registerOptions: [],
     ownerProps: [
-      '/**\n * Owner currency of the inline user-message editor: same seq/content as the\n * action strip, plus the callback that restores the static bubble.\n */\nexport interface UserEditorOwnerProps {\n  /** Durable `user/message` event seq the editor addresses. */\n  seq: number\n  /** The user message\'s content blocks (frozen node payload). */\n  content: readonly UserActionContentBlock[]\n  /** Restore the static bubble and IconActions row. */\n  cancelEdit: () => void\n}',
+      '/**\n * Owner currency of the inline user-message editor: same seq/content as the\n * action strip, plus the callback that restores the static bubble.\n */\nexport interface UserEditorOwnerProps {\n  /** Durable `user/message` event seq the editor addresses. */\n  seq: number\n  /** The user message\'s content blocks (frozen node payload). */\n  content: readonly UserActionContentBlock[]\n  /** Restore the static bubble and IconActions row. */\n  cancelEdit: () => void\n  /** Whether this mount continues an edit whose bubble had scrolled out of the mounted range. */\n  resumed: boolean\n  /**\n   * Hand over the end of the edit while unmounting.\n   * @param end - ends the edit; runs if the view goes away before the bubble returns.\n   * @returns false when the bubble did not scroll away, so the occupant ends the edit itself.\n   */\n  deferEnd: (end: () => void) => boolean\n}',
     ],
     ownerPropsReferences: [
       'UserActionContentBlock',
@@ -1238,7 +1238,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.user-editor\', () => ctx.slots.register(\n      { name: \'conversation.chat.user-editor\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:661',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:702',
   },
   {
     key: 'conversation.chat.user.before',
@@ -1293,7 +1293,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.user.before\', () => ctx.slots.register(\n      { name: \'conversation.chat.user.before\', select: owner => null },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:604',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:645',
   },
   {
     key: 'conversation.chat.user.images',
@@ -1344,7 +1344,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.user.images\', () => ctx.slots.register(\n      { name: \'conversation.chat.user.images\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:616',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:657',
   },
   {
     key: 'conversation.composer',
@@ -1949,7 +1949,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.hero.workspace.directoryFlow\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:162',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:184',
   },
   {
     key: 'conversation.hero.workspace.directoryFlow.remote',
@@ -2015,9 +2015,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows. */\n  readonly workspaceId: WorkspaceId\n}',
+      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows (the primary Workspace when merged across hosts). */\n  readonly workspaceId: WorkspaceId\n  /** All backing Workspace ids in this group (length > 1 for a merged multi-host repo). */\n  readonly mergedWorkspaceIds?: readonly WorkspaceId[] | undefined\n  /** All backing Workspace views in this group (primary first). */\n  readonly mergedWorkspaces?: readonly WorkspaceView[] | undefined\n  /** True when this group merges workspaces from more than one host/machine. */\n  readonly isMergedMultiHost?: boolean | undefined\n  /** True when every workspace in this group is remote (`cloud:*`). */\n  readonly isRemoteOnly?: boolean | undefined\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'WorkspaceView',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -2042,7 +2044,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.hero.workspace.row.badge\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.row.badge\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:204',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:226',
   },
   {
     key: 'conversation.image.preview',
@@ -2090,7 +2092,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.image.preview\', () => ctx.slots.register(\n      { name: \'conversation.image.preview\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:624',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:665',
   },
   {
     key: 'conversation.input.activity',
@@ -7486,7 +7488,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'shell.quota-notice\', () => ctx.slots.register(\n      { name: \'shell.quota-notice\', select: owner => null },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/contract/slots.ts:669',
+    source: 'packages/client/ui-chat/src/client/contract/slots.ts:710',
   },
   {
     key: 'shell.terminalDrawer',
@@ -7627,7 +7629,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'shell.titlebar.tabs.leading\', () => ctx.slots.register(\n      { name: \'shell.titlebar.tabs.leading\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:213',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:235',
   },
   {
     key: 'shell.titlebar.trailing',
@@ -9301,10 +9303,10 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/**\n * Owner share of the Session-row decoration seats. Each receives only the\n * row\'s Session identity: the occupant reads that Session\'s own data (such\n * as its scheduled tasks), and reading it activates nothing.\n */\nexport interface SessionRowScheduleOwnerProps {\n  /** Session this row shows; the occupant addresses its own data by this id. */\n  readonly sessionId: SessionId\n}',
+      '/**\n * Owner share of the `sidebar.session.row.badge` seat: carries the row\'s\n * Session identity plus enclosing layout and workspace-group provenance so\n * badge occupants avoid repeating icons already shown on a single-source remote folder.\n */\nexport interface SessionRowBadgeOwnerProps extends SessionRowScheduleOwnerProps {\n  /** True in flat card mode; false in directory tree, pinned, archived, and search rows. */\n  readonly cardLayout?: boolean | undefined\n  /** True when rendered inside a merged multi-host Git repo workspace group. */\n  readonly isMergedMultiHost?: boolean | undefined\n  /** True when rendered inside a purely remote (`cloud:*`) workspace group. */\n  readonly isRemoteOnly?: boolean | undefined\n}',
     ],
     ownerPropsReferences: [
-      'SessionId',
+      'SessionRowScheduleOwnerProps',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -9330,7 +9332,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.badge\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.badge\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:197',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:219',
   },
   {
     key: 'sidebar.session.row.hover',
@@ -9391,7 +9393,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.hover\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.hover\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:218',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:240',
   },
   {
     key: 'sidebar.session.row.leading',
@@ -9452,7 +9454,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.leading\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.leading\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:182',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:204',
   },
   {
     key: 'sidebar.session.row.trailing',
@@ -9512,7 +9514,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.trailing\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.trailing\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:191',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:213',
   },
   {
     key: 'sidebar.settings',
@@ -9617,9 +9619,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows. */\n  readonly workspaceId: WorkspaceId\n}',
+      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows (the primary Workspace when merged across hosts). */\n  readonly workspaceId: WorkspaceId\n  /** All backing Workspace ids in this group (length > 1 for a merged multi-host repo). */\n  readonly mergedWorkspaceIds?: readonly WorkspaceId[] | undefined\n  /** All backing Workspace views in this group (primary first). */\n  readonly mergedWorkspaces?: readonly WorkspaceView[] | undefined\n  /** True when this group merges workspaces from more than one host/machine. */\n  readonly isMergedMultiHost?: boolean | undefined\n  /** True when every workspace in this group is remote (`cloud:*`). */\n  readonly isRemoteOnly?: boolean | undefined\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'WorkspaceView',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -9644,7 +9648,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspace.row.badge\', () => ctx.slots.register(\n      { name: \'sidebar.workspace.row.badge\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:202',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:224',
   },
   {
     key: 'sidebar.workspaces',
@@ -9723,7 +9727,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.directoryFlow\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:164',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:186',
   },
   {
     key: 'sidebar.workspaces.directoryFlow.remote',
@@ -9814,7 +9818,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.sections\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.sections\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:160',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:182',
   },
   {
     key: 'sidebar.workspaces.session.menu.item',
@@ -9872,7 +9876,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    const copyLabel = \'Copy session title\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.session.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.menu.item\', id: \'copy-session-title\', order: 500 },\n      ({ displayTitle, useMenuOpenState }) => {\n        const [, setMenuOpen] = useMenuOpenState()\n        return React.createElement(\n          \'button\',\n          {\n            type: \'button\', role: \'menuitem\',\n            onClick: () => { setMenuOpen(false); void navigator.clipboard.writeText(displayTitle) },\n          },\n          copyLabel,\n        )\n      },\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:248',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:270',
   },
   {
     key: 'sidebar.workspaces.session.row.action',
@@ -9933,7 +9937,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.session.row.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.row.action\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:267',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:289',
   },
   {
     key: 'sidechat.conversation',
@@ -10672,7 +10676,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.picker.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.picker.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:172',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:194',
   },
   {
     key: 'workspace.picker.directoryFlow.remote',
@@ -10738,9 +10742,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows. */\n  readonly workspaceId: WorkspaceId\n}',
+      '/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */\nexport interface WorkspaceRowBadgeOwnerProps {\n  /** Workspace this row shows (the primary Workspace when merged across hosts). */\n  readonly workspaceId: WorkspaceId\n  /** All backing Workspace ids in this group (length > 1 for a merged multi-host repo). */\n  readonly mergedWorkspaceIds?: readonly WorkspaceId[] | undefined\n  /** All backing Workspace views in this group (primary first). */\n  readonly mergedWorkspaces?: readonly WorkspaceView[] | undefined\n  /** True when this group merges workspaces from more than one host/machine. */\n  readonly isMergedMultiHost?: boolean | undefined\n  /** True when every workspace in this group is remote (`cloud:*`). */\n  readonly isRemoteOnly?: boolean | undefined\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'WorkspaceView',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -10765,7 +10771,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.picker.row.badge\', () => ctx.slots.register(\n      { name: \'workspace.picker.row.badge\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:206',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:228',
   },
   {
     key: 'workspace.toast',
@@ -10824,7 +10830,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.toast\', () => ctx.slots.register(\n      { name: \'workspace.toast\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/toast.ts:57',
+    source: 'packages/client/ui-workspace/src/client/contract/toast.ts:59',
   },
 ]
 /* jscpd:ignore-end */
