@@ -1205,15 +1205,27 @@
   display: none;
   align-items: center;
   gap: 2px;
-  padding-left: 6px;
-  background: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
 }
 
+/* While the actions are visible they REPLACE the state glyph: no overlap, no
+   background swatch, and the row's right edge stays exactly where it was. */
 @media (hover: hover) {
   .dsh-bots-worker-row:hover .dsh-bots-worker-hover-actions,
   .dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-hover-actions {
     display: inline-flex;
   }
+  .dsh-bots-worker-row:hover .dsh-bots-worker-slot,
+  .dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-slot {
+    visibility: hidden;
+  }
+}
+
+/* Keyboard users see the same affordance when focus lands inside the row. */
+.dsh-bots-worker-row:focus-within .dsh-bots-worker-hover-actions {
+  display: inline-flex;
+}
+.dsh-bots-worker-row:focus-within .dsh-bots-worker-slot {
+  visibility: hidden;
 }
 
 .dsh-bots-worker-more {

@@ -207,7 +207,7 @@ export function buildCrewAndPlanSections(homeDir) {
 
 /** @param {any} bot @param {string} homeDir @param {ReturnType<typeof buildCrewAndPlanSections>} [team] */
 export function buildWorkerContextPrompt(bot, homeDir, { text } = buildCrewAndPlanSections(homeDir)) {
-  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner. Before finishing, always call \`bot_worker_report\`: status \`completed\` when done, \`failed\` when you could not finish, \`blocked\` when you need the user to decide something — fill \`result\` (and \`changes\` / \`verification\` / \`remaining\` when relevant, \`decision\` for blocked). If you are blocked, end your turn after reporting; the bot will send the user's answer back to you.`, BOT_ENGINEERING_PRINCIPLES];
+  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner. Before finishing, always call \`bot_worker_report\`: status \`completed\` when done, \`failed\` when you could not finish, \`blocked\` when you need the user to decide something — fill \`result\` (and \`changes\` / \`verification\` / \`remaining\` when relevant, \`decision\` for blocked). If you are blocked, end your turn after reporting, and make your closing message itself carry the exact decision question for the user — the settlement notice that reaches the bot is your closing message, so the question must survive in it verbatim.`, BOT_ENGINEERING_PRINCIPLES];
   if (text) sections.push(text);
   return sections.join('\n\n');
 }

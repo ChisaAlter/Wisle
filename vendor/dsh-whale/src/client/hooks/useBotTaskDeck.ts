@@ -112,6 +112,10 @@ export interface SessionStatusEntryLike {
     readonly label?: string;
     readonly title?: string;
     readonly summary?: string;
+    readonly requester?: {
+      readonly sessionId?: string;
+      readonly label?: string;
+    };
   };
   readonly completionUnread?: boolean;
   readonly completionFailed?: boolean;
@@ -1065,9 +1069,16 @@ function deriveTasksFromSources(params: {
         ?? null;
       const isRunning = liveStatus?.running ?? summary?.running ?? false;
       const pending = liveStatus?.pendingInteraction;
-      const waitingApproval = Boolean(pending);
-      const approvalSummary = pending
-        ? String(pending.summary ?? pending.title ?? pending.label ?? pending.kind ?? '')
+      // Delegated approvals are registered against the PARENT session scope,
+      // not the child's: the parent's pendingInteraction carries the child in
+      // `requester.sessionId`. Attribute it back so the worker counts as
+      // waiting_approval (and the strip reads 待审批 instead of 运行中).
+      const parentPending = parentSid ? statusMap?.get(parentSid)?.pendingInteraction : undefined;
+      const delegatedPending = parentPending?.requester?.sessionId === entry.id ? parentPending : undefined;
+      const effectivePending = pending ?? delegatedPending;
+      const waitingApproval = Boolean(effectivePending);
+      const approvalSummary = effectivePending
+        ? String(effectivePending.summary ?? effectivePending.title ?? effectivePending.label ?? effectivePending.kind ?? '')
         : null;
       const completionFailed = Boolean(liveStatus?.completionFailed);
 
@@ -2105,7 +2116,7 @@ export function useBotTaskDeck(
         let el: HTMLElement | null = null;
         if (anchor.focusApproval) {
           el = document.querySelector<HTMLElement>(
-            '[data-approval-card], [data-dsh-approval], [data-slot="conversation.input.dock"] [role="region"]',
+            '[data-approval-key], [data-approval-card], [data-dsh-approval], [data-slot="conversation.input.dock"] [role="region"]',
           );
         }
         if (!el && anchor.focusReview) {

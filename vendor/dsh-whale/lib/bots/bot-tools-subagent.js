@@ -23,7 +23,7 @@ import {
 import { readCordisService, unwrapCordisHost } from './cordis-service.js';
 import { resolveLiveAgent } from './session-work.js';
 import { controllerFrom } from '../shared.js';
-import { persistSubagentWake, drainSubagentWakes } from './subagent-lifecycle.js';
+import { persistSubagentWake, drainSubagentWakes, parentAgentOnline } from './subagent-lifecycle.js';
 
 /** @param {string} detail */
 const okOut = (detail) => ({ ok: true, detail });
@@ -276,10 +276,11 @@ const REPORT_STATUS = new Set(['completed', 'failed', 'blocked']);
  */
 function kickOfflineBlockedWake(runtime, updated, report) {
   void (async () => {
-    const controller = controllerFrom(runtime.ctx);
-    const agent = await resolveLiveAgent(runtime.ctx, controller, updated.parentSessionId).catch(() => null);
-    const online = Boolean(agent) && (agent.ctx?.fiber?.state == null || String(agent.ctx.fiber.state) === 'active');
-    if (online) return;
+    // Shared online check with the settlement watcher: consult the live
+    // registry only (never load the parent — loading would fabricate online),
+    // numeric FiberState.ACTIVE, not parked. An online parent is covered by the
+    // Harness settlement notice, so a Wisle wake here would duplicate it.
+    if (await parentAgentOnline(runtime, updated.parentSessionId)) return;
     persistSubagentWake(runtime, updated, { outputText: report.decision || report.result });
     await drainSubagentWakes(runtime, { botId: updated.botId }).catch(() => {
       /* Offline wake delivery failure is retried at next resume/drain. */

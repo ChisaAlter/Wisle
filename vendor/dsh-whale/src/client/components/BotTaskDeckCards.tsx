@@ -25,6 +25,7 @@ import {
   IconEye,
   IconFolder,
   IconPlay,
+  IconPlug,
   IconPlus,
   IconSpinner,
   IconStopSquare,
@@ -160,6 +161,26 @@ function renderTaskStatusBadge(status: TaskCardStatus, zh: boolean): ReactNode {
         <span className="dsh-td-status-pill dsh-td-status-muted">
           <span aria-hidden="true">⊘</span>
           <span>{zh ? '已停止' : 'Stopped'}</span>
+        </span>
+      );
+    case 'needs_you':
+      return (
+        <span
+          className="dsh-td-status-pill dsh-td-status-warn"
+          title={zh ? '需要你决定' : 'Needs you'}
+          aria-label={zh ? '需要你决定' : 'Needs you'}
+        >
+          <IconAlertTriangle size={11} />
+        </span>
+      );
+    case 'interrupted':
+      return (
+        <span
+          className="dsh-td-status-pill dsh-td-status-muted"
+          title={zh ? '已中断' : 'Interrupted'}
+          aria-label={zh ? '已中断' : 'Interrupted'}
+        >
+          <IconPlug size={11} />
         </span>
       );
     case 'completed':

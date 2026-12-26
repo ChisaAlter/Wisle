@@ -19,6 +19,8 @@ import {
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
 import { botHostScopeOf } from '../store/peer-routing';
+import { readOptionalService, useOptionalServicesVersion } from '../store/ctx-service';
+import { getTaskDeckClientContext, useCachedExternalSnapshot, type SessionStatusEntryLike } from '../hooks/useBotTaskDeck';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, SplitRow } from './Primitives';
@@ -212,6 +214,35 @@ function ChatLiveBadge({ live }: { live?: BotChatRow['live'] }) {
   return <span className="dsh-bots-subrow-badge" data-live={tone} />;
 }
 
+/**
+ * Reactive map of sessionId -> live status, shared with the task deck. Used to
+ * attribute delegated approvals (registered on the PARENT session scope) back
+ * to the requesting worker child session through `requester.sessionId`.
+ */
+function useSessionStatusMap(): ReadonlyMap<string, SessionStatusEntryLike> | undefined {
+  useOptionalServicesVersion();
+  const ctx = getTaskDeckClientContext();
+  const source = readOptionalService<{ getSnapshot?: () => ReadonlyMap<string, SessionStatusEntryLike>; subscribe?: (l: () => void) => () => void }>(
+    ctx,
+    'uiSession.sessionStatus',
+  );
+  return useCachedExternalSnapshot(source);
+}
+
+/** Sessions (parent or child) whose pendingInteraction requests approval for `childSessionId`. */
+function approvalPendingForChild(
+  statusMap: ReadonlyMap<string, SessionStatusEntryLike> | undefined,
+  childSessionId: string | null | undefined,
+  parentSessionId: string | null | undefined,
+): boolean {
+  if (!statusMap || !childSessionId) return false;
+  const own = statusMap.get(childSessionId)?.pendingInteraction;
+  if (own) return true;
+  if (!parentSessionId) return false;
+  const parentPending = statusMap.get(parentSessionId)?.pendingInteraction;
+  return parentPending?.requester?.sessionId === childSessionId;
+}
+
 function BotChatWorkerRows({
   bot,
   botId,
@@ -264,6 +295,7 @@ function BotChatWorkerRows({
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const [extraShown, setExtraShown] = useState(0);
+  const statusMap = useSessionStatusMap();
 
   const running = useMemo(
     () => rawRunning.filter((w) => !hideSleepingWorkers || w.state !== 'sleeping'),
@@ -315,7 +347,17 @@ function BotChatWorkerRows({
         const hasMenu = Boolean(targetSession) || canStop;
         const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
         const menuOpen = openMenuKey === menuKey;
-        const stateName = workerStateLabel(worker.state, zh);
+        const waitingApproval = approvalPendingForChild(
+          statusMap,
+          worker.sessionId ?? null,
+          worker.parentSessionId ?? null,
+        );
+        const effectiveState = waitingApproval && isWorkerActive(worker) ? 'needs-you' : worker.state;
+        // The glyph is the same needs-you triangle, but a delegated approval
+        // waiting on the user is not a worker decision: title it 待审批.
+        const stateName = waitingApproval && isWorkerActive(worker)
+          ? (zh ? '待审批' : 'Needs approval')
+          : workerStateLabel(worker.state, zh);
 
         return (
           <SplitRow
@@ -337,9 +379,29 @@ function BotChatWorkerRows({
             primaryTitle={worker.statusText || worker.taskId || label}
             onPrimaryClick={(e) => {
               e.stopPropagation();
-              if (targetSession) {
-                onOpenSession(targetSession, isRowActive);
+              if (!targetSession) return;
+              if (waitingApproval) {
+                // Handling belongs in the bot conversation: open the parent
+                // session and scroll to the approval card there, never the
+                // child session.
+                const parentSid = worker.parentSessionId;
+                if (parentSid) {
+                  onOpenSession(parentSid, activeSessionId === parentSid);
+                  if (typeof document !== 'undefined') {
+                    const scrollToApproval = () => {
+                      const el = document.querySelector(
+                        '[data-approval-key], [data-approval-card], [data-dsh-approval]',
+                      );
+                      if (el && typeof el.scrollIntoView === 'function') {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }
+                    };
+                    if (typeof window !== 'undefined') window.setTimeout(scrollToApproval, 120);
+                  }
+                  return;
+                }
               }
+              onOpenSession(targetSession, isRowActive);
             }}
             onContextMenu={hasMenu ? (e) => {
               e.preventDefault();
@@ -383,14 +445,14 @@ function BotChatWorkerRows({
                 </span>
                 <span
                   className="dsh-bots-worker-slot"
-                  data-state={worker.state}
+                  data-state={effectiveState}
                   role="img"
                   aria-label={stateName}
                   title={stateName}
                 >
-                  {worker.state === 'done'
+                  {effectiveState === 'done'
                     ? (settledAgo ? <span className="dsh-bots-worker-settled">{settledAgo}</span> : null)
-                    : <WorkerStateGlyph state={worker.state} />}
+                    : <WorkerStateGlyph state={effectiveState} />}
                 </span>
               </span>
             )}

@@ -261,7 +261,7 @@ function liveAgentFromRegistry(ctx, sessionId) {
  * only delivery path.
  * @param {any} runtime @param {string} sessionId
  */
-async function parentAgentOnline(runtime, sessionId) {
+export async function parentAgentOnline(runtime, sessionId) {
   try {
     const agent = liveAgentFromRegistry(runtime.ctx, sessionId);
     if (!agent) return false;
