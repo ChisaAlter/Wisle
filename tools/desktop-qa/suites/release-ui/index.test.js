@@ -579,7 +579,7 @@ test('release walk helpers stay injectable into the harness page', () => {
 test('release walk source clicks Mention and asserts the composer markdown link', () => {
   const walk = readReleaseUiSources();
   assert.match(walk, /files\.mentionAppended/);
-  assert.match(walk, /mention in composer\|引用到输入框/);
+  assert.match(walk, /mention in composer\|引用到输入框\|add reference\|引用到对话\|引用到会话/);
   assert.match(walk, /typeIntoComposer\(wc, ''\)/);
   assert.match(walk, /\\\[note\\\.md\\\]\\\(note\\\.md\\\)/);
   assert.match(walk, /mention click missed/);
