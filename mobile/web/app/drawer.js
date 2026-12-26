@@ -410,7 +410,7 @@ function sortDrawerRows(rows) {
   return [...rows].sort((a, b) => rowUpdatedAt(b) - rowUpdatedAt(a));
 }
 
-/** @param {any[]} rows */
+/** @param {any[]} rows @param {string} query */
 function filterDrawerRowsInline(rows, query) {
   const q = query.trim().toLowerCase();
   if (!q) return rows;
@@ -441,7 +441,7 @@ function drawerSections(rows) {
     const grouped = workspaceDrawerSections(sorted, state.workspaces);
     const hasQuery = Boolean((state.drawerFilterQuery || '').trim());
     const visibleSections = hasQuery
-      ? grouped.sections.filter((s) => s.rows.length > 0 || String(s.workspace.title || s.workspace.path || '').toLowerCase().includes(state.drawerFilterQuery.trim().toLowerCase()))
+      ? grouped.sections.filter((/** @type {any} */ s) => s.rows.length > 0 || String(s.workspace.title || s.workspace.path || '').toLowerCase().includes(state.drawerFilterQuery.trim().toLowerCase()))
       : grouped.sections;
     return { sections: visibleSections, ungrouped: grouped.ungrouped, filter, workspaceCount: visibleSections.length };
   }
@@ -607,7 +607,7 @@ search.addEventListener('input', () => {
   }, 200);
 });
 
-el('drawer-filter-input')?.addEventListener('input', (event) => {
+el('drawer-filter-input')?.addEventListener('input', (/** @type {Event} */ event) => {
   state.drawerFilterQuery = /** @type {HTMLInputElement} */ (event.target).value || '';
   renderDrawer();
 });

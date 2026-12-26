@@ -1,20 +1,31 @@
 // app/workspace-panel.js — First-class #workspace-page overlay decoupled from #settings.
+// @ts-expect-error -- browser cache-busting query string
 import { gitStatusLine } from '../ui/settings-hub.js?v=20261028-mobile';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
+// @ts-expect-error -- browser cache-busting query string
 import { clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
 import { surfaceBusy } from './chrome.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { state, workspaceBody, workspacePage, workspaceTitle } from './context.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { descNode, tabListNode } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { clearExclusiveDialogs, currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { detachTerminalView, openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
 import { openChangesTab, renderDiffInto } from './work-panes.js?v=20261117-app-split';
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);

@@ -128,6 +128,7 @@ function composerChoiceHint(/** @type {boolean} */ peerOffline) {
   return composerOffline() ? '等待连接恢复' : currentReadOnlyReason();
 }
 
+/** @type {Record<string, { shortLabel: string, tone: string }>} */
 const PERMISSION_META = {
   'read-only': { shortLabel: '仅可查看', tone: 'readonly' },
   'workspace-write': { shortLabel: '工作区内', tone: 'workspace' },

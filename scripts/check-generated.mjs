@@ -324,6 +324,9 @@ function checkSchema(name, entry) {
  * `scripts/token-mirrors.config.json` so newly added targets (e.g. Android
  * `DshGeneratedTokens.kt`) are always verified and tracking-checked by
  * `npm run check:generated` even before `generated-artifacts.json` is updated.
+ * @param {any} entry
+ * @param {string} name
+ * @param {string} rootDir
  */
 function declaredArtifactPaths(entry, name, rootDir) {
   const base = entry.kind === 'rebuild'
@@ -346,7 +349,7 @@ function declaredArtifactPaths(entry, name, rootDir) {
 }
 
 /** Every tracked file the entry claims as generated output. */
-function ownedTrackedFiles(rootDir, entry, name) {
+function ownedTrackedFiles(rootDir, entry, /** @type {string} */ name) {
   const declared = declaredArtifactPaths(entry, name, rootDir);
   if (!declared.length) return new Set();
   const { files } = trackedFiles(rootDir, declared);

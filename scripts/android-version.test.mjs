@@ -8,13 +8,13 @@ import { fileURLToPath } from 'node:url'
 import { parseAndroidVersion, readAndroidVersion } from './android-version.mjs'
 import { validateAndroidApkAssets, validateAndroidManifest } from './record-android-release.mjs'
 
-const gradle = (version = '0.3.17', code = '6') => `android {\n    defaultConfig {\n        versionCode = ${code}\n        versionName = "${version}"\n    }\n}\n`
-const manifest = (version = '0.3.17', code = '6') => `E: manifest\n  A: package="ai.deepseek.harness.mobile"\n  A: android:versionCode(0x0101021b)=(type 0x10)0x${code}\n  A: android:versionName(0x0101021c)="${version}"\n  E: uses-sdk\n    A: android:minSdkVersion(0x0101020c)=(type 0x10)0x1a\n    A: android:targetSdkVersion(0x01010270)=(type 0x10)0x24\n`
+const gradle = (version = '0.3.19', code = '7') => `android {\n    defaultConfig {\n        versionCode = ${code}\n        versionName = "${version}"\n    }\n}\n`
+const manifest = (version = '0.3.19', code = '7') => `E: manifest\n  A: package="ai.deepseek.harness.mobile"\n  A: android:versionCode(0x0101021b)=(type 0x10)0x${code}\n  A: android:versionName(0x0101021c)="${version}"\n  E: uses-sdk\n    A: android:minSdkVersion(0x0101020c)=(type 0x10)0x1a\n    A: android:targetSdkVersion(0x01010270)=(type 0x10)0x24\n`
 
-// This also catches accidentally reverting code 6 while the published code 4/5 APKs
+// This also catches accidentally reverting code 7 while the published code 4/5/6 APKs
 // remain the baseline for the same-certificate upgrade check.
-test('Android candidate identity is 0.3.17/code 6 with its matching APK filename', async () => {
-  assert.deepEqual(await readAndroidVersion(), { version: '0.3.17', versionCode: 6, apkName: 'Wisle-0.3.17-android.apk' })
+test('Android candidate identity is 0.3.19/code 7 with its matching APK filename', async () => {
+  assert.deepEqual(await readAndroidVersion(), { version: '0.3.19', versionCode: 7, apkName: 'Wisle-0.3.19-android.apk' })
 })
 
 test('version and APK name follow literal Gradle values without running Gradle', async t => {
@@ -29,9 +29,9 @@ test('version and APK name follow literal Gradle values without running Gradle',
 test('missing, duplicate, nonliteral or invalid Gradle versions fail closed', () => {
   const invalid = [
     '', gradle().replace('versionName', '// versionName'), gradle().replace('versionCode', '// versionCode'),
-    gradle() + gradle(), gradle().replace('"0.3.17"', 'providers.gradleProperty("version").get()'),
-    gradle('0.3.17-rc.1'), gradle('00.3.17'), gradle('9007199254740992.0.0'),
-    gradle('0.3.17', '-1'), gradle('0.3.17', '0'), gradle('0.3.17', '5.5'), gradle('0.3.17', '2100000001'),
+    gradle() + gradle(), gradle().replace('"0.3.19"', 'providers.gradleProperty("version").get()'),
+    gradle('0.3.19-rc.1'), gradle('00.3.19'), gradle('9007199254740992.0.0'),
+    gradle('0.3.19', '-1'), gradle('0.3.19', '0'), gradle('0.3.19', '5.5'), gradle('0.3.19', '2100000001'),
   ]
   for (const source of invalid) assert.throws(() => parseAndroidVersion(source), /Android/)
 })

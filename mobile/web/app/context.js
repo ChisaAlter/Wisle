@@ -160,8 +160,6 @@ export const search = /** @type {HTMLInputElement} */ (el('search'));
 
 export const workspacePage = el('workspace-page');
 
-export const workspaceBack = el('workspace-back');
-
 export const workspaceTitle = el('workspace-title');
 
 export const workspaceBody = el('workspace-body');

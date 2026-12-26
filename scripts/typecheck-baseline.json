@@ -304,8 +304,7 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       }
     },
     "mobile/web/app/header.js": {
@@ -680,7 +679,6 @@
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
@@ -1659,7 +1657,7 @@
         "Parameter 'commands' implicitly has an 'any' type.": 1,
         "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'entries' implicitly has an 'any' type.": 1,
-        "Parameter 'entry' implicitly has an 'any' type.": 7,
+        "Parameter 'entry' implicitly has an 'any' type.": 6,
         "Parameter 'name' implicitly has an 'any' type.": 7,
         "Parameter 'rebuildCommand' implicitly has an 'any' type.": 1,
         "Parameter 'relPaths' implicitly has an 'any' type.": 2,
