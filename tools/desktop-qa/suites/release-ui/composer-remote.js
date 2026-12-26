@@ -62,7 +62,7 @@ async function probeRemoteEntry(wc, timeoutMs = 5_000) {
   if (entry.account) {
     menuEntry = Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
       const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(dshShown);
-      const remote = menu && dshFind('^remote$|^远程$', menu);
+      const remote = menu && dshFind('^remote connection$|^远程连接$', menu);
       if (!remote || remote.disabled) return null;
       remote.click();
       return true;
@@ -72,7 +72,7 @@ async function probeRemoteEntry(wc, timeoutMs = 5_000) {
     pageEvalHelpers(wc, ({ dshShown, dshLabel, dshHeading }) => {
       const panel = document.querySelector('[data-dsh-remote-panel]');
       return panel && dshShown(panel) && panel.getAttribute('role') === 'dialog'
-        && /^remote$|^远程$/i.test(dshLabel(panel)) && dshHeading('^remote$|^远程$', panel) ? true : null;
+        && /^remote connection$|^远程连接$/i.test(dshLabel(panel)) && dshHeading('^remote connection$|^远程连接$', panel) ? true : null;
     }), timeoutMs));
   return {
     ok: REMOTE_FEATURE_ENABLED

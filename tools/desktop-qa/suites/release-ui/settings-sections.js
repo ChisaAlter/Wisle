@@ -112,12 +112,12 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
     const nav = document.querySelector('[data-dsh-settings-section="models"]');
     if (!dialog || nav?.getAttribute('aria-current') !== 'true') return null;
     const text = dialog.innerText || '';
-    const customAdd = Boolean(dshFind('add model provider|添加模型提供商', dialog));
+    const customAdd = Boolean(dshFind('add provider|添加提供商', dialog));
     if (!customAdd) return null;
     return {
       heading: Boolean(dshHeading('^models$|^模型$', dialog) || /模型|models/i.test(text)),
       customAdd,
-      thinking: /supported thinking intensity|思考强度/i.test(text),
+      thinking: /supported reasoning levels|支持的推理等级/i.test(text),
     };
   }), 10_000, 200, (state) => state?.heading && state?.customAdd);
   const vision = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialog, dshFind }) => {
@@ -125,7 +125,7 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
     return Boolean(dialog && dshFind('vision model|识图模型', dialog));
   }), 10_000);
   rec('models.heading', Boolean(modelsOpened && models?.heading), modelsOpened ? '' : 'models section missing');
-  rec('models.customAdd', Boolean(models?.customAdd), models?.customAdd ? '' : 'add model provider control missing');
+  rec('models.customAdd', Boolean(models?.customAdd), models?.customAdd ? '' : 'add provider control missing');
   rec('models.visionPicker', Boolean(vision), vision ? '' : 'vision fallback picker missing');
   rec('models.thinking', Boolean(models?.thinking), models?.thinking ? '' : 'thinking intensity editor not shown', true);
 

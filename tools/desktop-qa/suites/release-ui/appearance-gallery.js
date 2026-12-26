@@ -9,10 +9,10 @@ const { clickNamed } = require('./workspace');
 function probeSignedOutAccountMenu(wc, timeoutMs = 5_000) {
   return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
     const menu = Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
-      dshShown(el) && (dshFind('^manage accounts$|^账号管理$', el) || dshFind('^sign in$|^登录$|^contact us$|^联系我们$', el)));
+      dshShown(el) && (dshFind('^account settings$|^账号设置$', el) || dshFind('^sign in$|^登录$|^contact us$|^联系我们$', el)));
     if (!menu) return null;
     const [accountManage, signIn, contact] = [
-      '^manage accounts$|^账号管理$',
+      '^account settings$|^账号设置$',
       '^sign in$|^登录$',
       '^contact us$|^联系我们$',
     ].map((re) => Boolean(dshFind(re, menu)));
@@ -83,7 +83,7 @@ async function walkAppearanceThemeAndLocalCrop(wc, rec) {
     return dshAssignFile(input, dshQaPngFile());
   });
   const cropOpened = localPicked
-    ? await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) => Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 8_000)
+    ? await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) => Boolean(dshDialogNamed('调整壁纸|adjust wallpaper|crop wallpaper|crop'))), 8_000)
     : false;
   if (cropOpened) {
     await clickNamed(wc, '使用此图片|use this image|^use$');
@@ -150,10 +150,10 @@ async function walkBingGallerySelection(wc, frostAfterLocal, rec) {
     return Boolean(btn);
   });
   const confirm = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    Boolean(dshDialogNamed('将这张图设为背景|set this image as the wallpaper'))), 8_000);
+    Boolean(dshDialogNamed('将这张图设为壁纸|set this image as wallpaper'))), 8_000);
   if (confirm) await clickNamed(wc, '设为壁纸|set wallpaper');
   const cropAfterGallery = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 20_000);
+    Boolean(dshDialogNamed('调整壁纸|adjust wallpaper|crop wallpaper|crop'))), 20_000);
   if (cropAfterGallery) await clickNamed(wc, '使用此图片|use this image|^use$');
   rec(
     'gallery.confirmSet',

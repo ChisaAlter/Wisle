@@ -4,7 +4,7 @@ const path = require('node:path');
 
 /** @import { DshPageHelpers, QaRecorder, QaWebContents } from '../../core/page-globals' */
 
-const PICKER_DIALOG_PATTERN = 'select workspace directory|选择工作区目录';
+const PICKER_DIALOG_PATTERN = 'select workspace folder|选择工作区文件夹';
 
 /**
  * Extract the lowercased target folder basename for both POSIX and Windows paths.
@@ -207,8 +207,8 @@ async function settlePickerCloseAndComposer(wc, helpers, deps) {
     !dshDialogNamed(pattern), PICKER_DIALOG_PATTERN), 12_000));
   const connected = Boolean(await deps.waitUntil(() => deps.pageEvalHelpers(wc, ({ dshComposerReady }) => dshComposerReady()), 15_000));
   if (connected && !pickerClosed) {
-    await deps.pageEvalHelpers(wc, ({ dshDialogNamed, dshShown, dshLabel }) => {
-      const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
+    await deps.pageEvalHelpers(wc, ({ dshDialogNamed, dshShown, dshLabel }, pattern) => {
+      const dialog = dshDialogNamed(pattern);
       if (!dialog) return false;
       const close = Array.from(dialog.querySelectorAll('button')).find((el) =>
         dshShown(el) && /^(cancel|取消|close|关闭)$/i.test(dshLabel(el)));
@@ -217,7 +217,7 @@ async function settlePickerCloseAndComposer(wc, helpers, deps) {
         return true;
       }
       return false;
-    });
+    }, PICKER_DIALOG_PATTERN);
     if (typeof helpers.pressEscape === 'function') {
       for (let i = 0; i < 4; i += 1) {
         await helpers.pressEscape(wc);
@@ -265,8 +265,8 @@ async function connectWorkspaceViaPicker(wc, helpers, rec, deps) {
     return true;
   });
 
-  const picker = await deps.waitUntil(() => deps.pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    Boolean(dshDialogNamed('select workspace directory|选择工作区目录'))), 10_000);
+  const picker = await deps.waitUntil(() => deps.pageEvalHelpers(wc, ({ dshDialogNamed }, pattern) =>
+    Boolean(dshDialogNamed(pattern)), PICKER_DIALOG_PATTERN), 10_000);
   rec('workspace.picker', Boolean(picker), picker ? '' : 'directory picker missing');
   if (!picker) {
     rec('workspace.connected', false, 'picker did not open');

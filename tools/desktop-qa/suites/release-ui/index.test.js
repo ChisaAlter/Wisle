@@ -107,6 +107,24 @@ test('account probe reports failure when the missing signed-out action never mou
   );
 });
 
+test('account probe matches Account settings / 账号设置 and rejects retired Manage accounts / 账号管理', async () => {
+  const cloudZh = pageWorld({ '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, '设置'), pageNode({}, '账号设置')] })] });
+  const zhRes = await probeSignedOutAccountMenu(cloudZh.wc, 20);
+  assert.equal(zhRes?.ok, true);
+  assert.equal(zhRes?.accountManage, true);
+
+  const cloudEn = pageWorld({ '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, 'Settings'), pageNode({}, 'Account settings')] })] });
+  const enRes = await probeSignedOutAccountMenu(cloudEn.wc, 20);
+  assert.equal(enRes?.ok, true);
+  assert.equal(enRes?.accountManage, true);
+
+  const staleZh = pageWorld({ '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, '设置'), pageNode({}, '账号管理')] })] });
+  assert.equal(await probeSignedOutAccountMenu(staleZh.wc, 20), null);
+
+  const staleEn = pageWorld({ '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, 'Settings'), pageNode({}, 'Manage accounts')] })] });
+  assert.equal(await probeSignedOutAccountMenu(staleEn.wc, 20), null);
+});
+
 test('appearance probe waits for the active Settings page and both wallpaper controls', async () => {
   const navAttrs = { 'aria-current': 'false' };
   const controls = [];
@@ -451,8 +469,8 @@ test('Git Commit probe ignores outer Scheme 2A overflow menu even if it contains
 test('remote gate clicks the account menu and requires its actual pairing dialog', async () => {
   const queries = { controls: [], '[role="menu"]': [], '[data-dsh-remote-panel]': [] };
   const account = pageNode({ 'aria-label': '账号菜单' });
-  const remote = pageNode({}, '远程');
-  const panel = pageNode({ role: 'dialog', 'aria-label': '远程' }, '', { 'h1, h2, h3': [pageNode({}, '远程')] });
+  const remote = pageNode({}, '远程连接');
+  const panel = pageNode({ role: 'dialog', 'aria-label': '远程连接' }, '', { 'h1, h2, h3': [pageNode({}, '远程连接')] });
   let accountClicks = 0;
   let remoteClicks = 0;
   account.click = () => { accountClicks += 1; queries['[role="menu"]'] = [pageNode({}, '', { controls: [remote] })]; };
@@ -580,7 +598,7 @@ test('release walk source clicks Mention and asserts the composer markdown link'
   assert.match(walk, /data-dockkit-tab-close/);
   assert.match(walk, /data-sidebar-terminal/);
   assert.match(walk, /account\.signedOutMenu/);
-  assert.match(walk, /add model provider\|添加模型提供商/);
+  assert.match(walk, /add provider\|添加提供商/);
   assert.match(walk, /custom\(\?: model\)\? api\|自定义\(\?:模型\)\?\\s\*api/);
   assert.doesNotMatch(walk, /dshd-open-surface', \{ detail/);
   assert.match(walk, /git\.commitDialog/);
@@ -797,7 +815,7 @@ function makeDirectoryPickerHarness({ landOnTargetAtAttempt }) {
   };
 
   const dialog = {
-    getAttribute: (name) => (name === 'aria-label' ? 'Select workspace directory' : null),
+    getAttribute: (name) => (name === 'aria-label' ? 'Select workspace folder' : null),
     closest: () => null,
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 680, height: 500 }),
     querySelector: (selector) => (selector === '[role="navigation"]' ? navNode : null),
