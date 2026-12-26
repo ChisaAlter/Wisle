@@ -25,11 +25,12 @@ import {
   SCHEMA_V6_SQL,
   SCHEMA_V7_SQL,
   SCHEMA_V8_SQL,
+  SCHEMA_V9_SQL,
 } from './db-schema.js';
 import { buildBotsStore } from './db-bots-store.js';
 import { initHostBootMetaInTx, readHostBootMeta, reconcilePublishingReviews } from './db-startup.js';
 
-export const BOTS_SCHEMA_VERSION = 8;
+export const BOTS_SCHEMA_VERSION = 9;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
 const BUSY_TIMEOUT_MS = 5_000;
@@ -152,6 +153,7 @@ const MIGRATIONS = [
   { version: 6, sql: SCHEMA_V6_SQL },
   { version: 7, sql: SCHEMA_V7_SQL },
   { version: 8, sql: SCHEMA_V8_SQL },
+  { version: 9, sql: SCHEMA_V9_SQL },
 ];
 
 /**

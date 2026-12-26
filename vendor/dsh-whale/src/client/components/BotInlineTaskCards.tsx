@@ -5,7 +5,7 @@
 //   Wave 2 CAS RPCs (`bots.taskDeck.work.{diff,merge,discard}`) + ConfirmDialogShell.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { botsStore, useBotById, useBotBySessionId, useBotsLocale } from '../store/bots-store';
+import { botsStore, useBotById, useBotBySessionId, useBotsLocale, useBotsState } from '../store/bots-store';
 import { readOptionalService, useOptionalServicesVersion } from '../store/ctx-service';
 import { RPC_METHODS, callBotRpc } from '../store/rpc';
 import {
@@ -29,10 +29,12 @@ import {
   IconChevronRight,
   IconEye,
   IconFolder,
+  IconPlug,
   IconRefresh,
   IconSpinner,
   IconTrash,
   IconUndo,
+  IconX,
 } from './Icons';
 
 // ---- Trusted Inline Worktree Diff Review Card ----
@@ -643,6 +645,23 @@ export function BotDelegateToolView({
   const [reviewExpanded, setReviewExpanded] = useState(false);
 
   const childId = parsedResult.childId || parsedResult.dispatchId || parsedResult.executionId || callId || '';
+  // Durable subagent rows surface in the chats worker projection (same source
+  // as the sidebar), so inline cards share one state truth with the sidebar:
+  // needs-you and interrupted-after-restart are invisible to the live session
+  // status map because the child session is cold or settled.
+  const workerRow = useBotsState((state) => {
+    if (!childId || !resolvedBotId) return undefined;
+    const chats = state.chatsByBot?.[resolvedBotId]?.chats;
+    if (!Array.isArray(chats)) return undefined;
+    for (const chat of chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        const hit = pool.find((w) => w && (w.sessionId === childId || w.id === childId || w.dispatchId === childId));
+        if (hit) return hit;
+      }
+    }
+    return undefined;
+  });
   const liveSummary = childId ? sessionList?.byId?.[childId] : undefined;
   const liveProj = childId ? sessionList?.projectionsBySession?.[childId]?.values : undefined;
   const liveStatus = childId ? statusMap?.get(childId) : undefined;
@@ -667,11 +686,15 @@ export function BotDelegateToolView({
   let status: TaskCardStatus;
   if (liveStatus?.pendingInteraction) {
     status = 'waiting_approval';
-  } else if (!isSettledToolCall || liveStatus?.running || liveSummary?.running) {
+  } else if (workerRow?.state === 'needs-you') {
+    status = 'needs_you';
+  } else if (workerRow?.state === 'unreachable') {
+    status = 'interrupted';
+  } else if (!isSettledToolCall || liveStatus?.running || liveSummary?.running || workerRow?.state === 'running' || workerRow?.state === 'working') {
     status = 'running';
   } else if (blockStopped) {
     status = 'stopped';
-  } else if (blockIsError || liveStatus?.completionFailed) {
+  } else if (blockIsError || liveStatus?.completionFailed || workerRow?.state === 'failed') {
     status = 'failed';
   } else if (hasWorktree && worktreePath && parsedResult.worktree?.status !== 'cleaned') {
     status = 'review_ready';
@@ -702,14 +725,14 @@ export function BotDelegateToolView({
     : blockIsError && resultText
       ? resultText.slice(0, 140)
       : status === 'running'
-        ? (zh ? '子智能体正在执行…' : 'Subagent running…')
-        : status === 'review_ready'
-          ? (zh ? '工作树改动待审阅' : 'Worktree changes ready for review')
-          : status === 'completed'
-            ? (zh ? '已完成 · 点击查看详情' : 'Completed · View details')
-            : status === 'stopped'
-              ? (zh ? '已停止' : 'Stopped')
-              : null;
+            ? (zh ? '子智能体正在执行…' : 'Subagent running…')
+            : status === 'review_ready'
+              ? (zh ? '工作树改动待审阅' : 'Worktree changes ready for review')
+              : status === 'completed'
+                ? (zh ? '已完成 · 点击查看详情' : 'Completed · View details')
+                : status === 'stopped'
+                  ? (zh ? '已停止' : 'Stopped')
+                  : null;
 
   const handleOpenDetail = () => {
     if (!childId && !resolvedBotId) return;
@@ -767,7 +790,18 @@ export function BotDelegateToolView({
             title={title}
             onClick={handleOpenDetail}
           >
-            <span className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`} aria-hidden="true" />
+            {status === 'needs_you' || status === 'interrupted' ? (
+              <span
+                className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`}
+                role="img"
+                aria-label={status === 'needs_you' ? (zh ? '需要你决定' : 'Needs you') : (zh ? '已中断' : 'Interrupted')}
+                title={status === 'needs_you' ? (zh ? '需要你决定' : 'Needs you') : (zh ? '已中断' : 'Interrupted')}
+              >
+                {status === 'needs_you' ? <IconAlertTriangle size={12} /> : <IconPlug size={12} />}
+              </span>
+            ) : (
+              <span className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`} aria-hidden="true" />
+            )}
             <span className="dsh-td-inline-title">{title}</span>
           </button>
 

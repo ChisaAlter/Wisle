@@ -28,7 +28,9 @@ export type TaskCardStatus =
   | 'running'
   | 'completed'
   | 'failed'
-  | 'stopped';
+  | 'stopped'
+  | 'needs_you'
+  | 'interrupted';
 
 export type StandingCardKind = 'schedule' | 'look-around' | 'webhook' | 'folder-watch';
 export type StandingCardStatus = 'active' | 'paused' | 'ended' | 'tripped' | 'unarmed';
@@ -110,6 +112,10 @@ export interface SessionStatusEntryLike {
     readonly label?: string;
     readonly title?: string;
     readonly summary?: string;
+    readonly requester?: {
+      readonly sessionId?: string;
+      readonly label?: string;
+    };
   };
   readonly completionUnread?: boolean;
   readonly completionFailed?: boolean;
@@ -828,8 +834,9 @@ function normalizeTaskStatusFromWorker(state: BotWorkerRow['state'] | string | u
     case 'working':
       return 'running';
     case 'failed':
-    case 'unreachable':
       return 'failed';
+    case 'unreachable':
+      return 'interrupted';
     case 'parked':
     case 'sleeping':
       return 'stopped';
@@ -1062,9 +1069,16 @@ function deriveTasksFromSources(params: {
         ?? null;
       const isRunning = liveStatus?.running ?? summary?.running ?? false;
       const pending = liveStatus?.pendingInteraction;
-      const waitingApproval = Boolean(pending);
-      const approvalSummary = pending
-        ? String(pending.summary ?? pending.title ?? pending.label ?? pending.kind ?? '')
+      // Delegated approvals are registered against the PARENT session scope,
+      // not the child's: the parent's pendingInteraction carries the child in
+      // `requester.sessionId`. Attribute it back so the worker counts as
+      // waiting_approval (and the strip reads 待审批 instead of 运行中).
+      const parentPending = parentSid ? statusMap?.get(parentSid)?.pendingInteraction : undefined;
+      const delegatedPending = parentPending?.requester?.sessionId === entry.id ? parentPending : undefined;
+      const effectivePending = pending ?? delegatedPending;
+      const waitingApproval = Boolean(effectivePending);
+      const approvalSummary = effectivePending
+        ? String(effectivePending.summary ?? effectivePending.title ?? effectivePending.label ?? effectivePending.kind ?? '')
         : null;
       const completionFailed = Boolean(liveStatus?.completionFailed);
 
@@ -1145,7 +1159,22 @@ function deriveTasksFromSources(params: {
           : (workerEndedAt ?? workerStartedAt);
         const workerWorkspacePath = worker.repoRoot ?? worker.workspaceId ?? null;
         const existing = tasksById.get(wid);
-        const derivedStatus = normalizeTaskStatusFromWorker(worker.state);
+        // Delegated approvals are registered against the PARENT session scope:
+        // the parent's pendingInteraction carries the child in
+        // `requester.sessionId`. A live worker waiting on one counts as
+        // waiting_approval even though its durable state stays 'working'.
+        const workerPending = worker.sessionId ? statusMap?.get(worker.sessionId)?.pendingInteraction : undefined;
+        const workerParentPending = worker.sessionId && (worker.parentSessionId || chat.sessionId)
+          ? statusMap?.get(worker.parentSessionId || chat.sessionId)?.pendingInteraction
+          : undefined;
+        const workerDelegatedPending = workerParentPending?.requester?.sessionId === worker.sessionId
+          ? workerParentPending
+          : undefined;
+        const workerWaitingApproval = Boolean(workerPending ?? workerDelegatedPending)
+          && (worker.state === 'working' || worker.state === 'running' || worker.state === 'needs-you');
+        const derivedStatus = workerWaitingApproval
+          ? 'waiting_approval'
+          : normalizeTaskStatusFromWorker(worker.state);
         if (existing) {
           const betterTitle = workerTitle && existing.title === existing.id ? workerTitle : existing.title;
           const mergedStartedAt = existing.startedAt ?? workerStartedAt;
@@ -2102,7 +2131,7 @@ export function useBotTaskDeck(
         let el: HTMLElement | null = null;
         if (anchor.focusApproval) {
           el = document.querySelector<HTMLElement>(
-            '[data-approval-card], [data-dsh-approval], [data-slot="conversation.input.dock"] [role="region"]',
+            '[data-approval-key], [data-approval-card], [data-dsh-approval], [data-slot="conversation.input.dock"] [role="region"]',
           );
         }
         if (!el && anchor.focusReview) {

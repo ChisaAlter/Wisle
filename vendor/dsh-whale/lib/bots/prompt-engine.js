@@ -2,6 +2,8 @@
  * Bot prompt assembler, live prompt/tool snapshot inspector, and turn-end lifecycle guardrails.
  */
 import crypto from 'node:crypto';
+import { trackExplorationStreak, maybeNudgeDelegation } from './delegation-nudge.js';
+import { extractToolNameFromEvent, extractToolCallId, isToolResultFailure, isNotesReadToolEvent } from './tool-event-parsing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOT_PROMPT_SNAPSHOT_LIMIT, isBotCreatedKickoff } from '../../src/shared/index.js';
@@ -34,6 +36,7 @@ const BOT_TOOLS_GUIDE = [
   'You operate as a Supervisor. Use these tools for workspace lookup, subagent delegation, interactive UX, and long-term state:',
   '- `bot_list_workspaces` — List known local/cloud workspaces in 0ms. Check `## Known Workspaces` or call this FIRST; NEVER crawl `$HOME` or `/` with `glob`/`grep`.',
   '- `bot_delegate` — Delegate code exploration, search, edits, shell commands, or test runs to an isolated worker (`mode="read-only"` for inspection, `mode="workspace-write"` + `isolation="worktree"` for Git edits, or `target` for remote/cloud/ACP).',
+  '- `bot_worker_send` / `bot_worker_list` / `bot_worker_stop` — Continue an existing subagent with follow-ups or corrections (`steer`/`queue`), inspect compact progress digests, or stop one.',
   '- `ask_user_question` / `render_ui` / `todo_write` — Ask clarifying questions or request input via `ask_user_question` (NOT sidebar `bot_item_*`), render rich read-only visualizations/summaries via `render_ui` (Whale UI), and track composer-top checklists via `todo_write`.',
   '- `bot_list` / `bot_chats` / `bot_memory_search` — Inspect teammates/chats and run FTS5 search across `NOTES.md`, `memory/`, `reports/`, `decisions/`, and team/project scopes.',
   '- `bot_git_inspect` / `bot_gh_inspect` — Read-only repository and PR/issue inspection.',
@@ -60,7 +63,10 @@ export const BOT_RULES_TEXT = [
   '6. Reply where you were asked (answer Work Item questions on the item; answer chat messages in that chat). Run tool calls BEFORE writing your final answer — text emitted before tool calls may be collapsed after the turn, so put your complete response at the end.',
   '7. If a background sweep, automation, or waking thread has nothing worth reporting, output ONLY `NO_REPLY` by itself (never append `NO_REPLY` after real content).',
   '8. Ask clarifying questions or input supplements directly via native `ask_user_question` (NOT sidebar `bot_item_*`); use `render_ui` (Whale UI) for rich read-only visualizations/summaries and `todo_write` for composer-top task checklists. Reserve `bot_item_*` for durable deliverables and formal owner approvals.',
-  '9. Supervisor delegation: check `## Known Workspaces` or call `bot_list_workspaces` first (NEVER crawl `$HOME` or `/` with `glob`/`grep`). Delegate code exploration, search, edits, shell commands, and test runs via `bot_delegate` (or `bot_work_start` for carrier dispatches) and wait for results without polling in a loop.',
+  '9. Supervisor delegation: check `## Known Workspaces` or call `bot_list_workspaces` first (NEVER crawl `$HOME` or `/` with `glob`/`grep`). Delegate substantive work — code edits, builds, test runs, shell commands, multi-step or multi-source investigation, reading many files — via `bot_delegate`. Simple questions, status checks, and reading one or two files you answer directly yourself.',
+  '9a. After delegating, tell the owner in one sentence who you handed it to, then end your turn normally. NEVER wait for the result, never poll, never redo the work yourself in the same turn: the runtime wakes you when the subagent finishes, fails, or blocks.',
+  '9b. Before delegating, check `bot_worker_list` for an existing subagent on the same task. Follow-ups and corrections for the same task go to that subagent with `bot_worker_send` (`steer` to redirect it now, `queue` for after its current step) — never re-delegate the same task, never take it over yourself. Unrelated new requests get a new subagent. Answer "how is it going" from `bot_worker_list` digests directly.',
+  '9c. Delegation prompts must be self-contained: what to do, decisions and constraints already made, what counts as done, and how to report. When a subagent completion, failure, or blockage wake arrives, verify the result against the original request, then report to the owner in your own words; send gaps back to the same subagent with `bot_worker_send`. If the owner says to do it right here in chat, do as they say.',
   '10. Public sharing safety: only generate or publish a public share link or package when the owner explicitly asks to share/publish publicly — "send it to me" is NOT a request to publish publicly, and never give a bare local filesystem path as the sole share result.',
   '11. Own skills: write reusable skills you author to `skills/<name>/SKILL.md` in your home folder (agent-neutral); NEVER write skills to `.claude/skills/`.',
   '12. Only modify `SOUL.md` when the owner explicitly asks you to update your identity or standing rules, and always preserve `## Never` / `## 禁止事项` byte-for-byte.',
@@ -201,7 +207,7 @@ export function buildCrewAndPlanSections(homeDir) {
 
 /** @param {any} bot @param {string} homeDir @param {ReturnType<typeof buildCrewAndPlanSections>} [team] */
 export function buildWorkerContextPrompt(bot, homeDir, { text } = buildCrewAndPlanSections(homeDir)) {
-  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner.`, BOT_ENGINEERING_PRINCIPLES];
+  const sections = [`You are a coding Worker dispatched by Whale Bot "${bot.name}". Carry out the assigned task and report results or blockers to the owner. Before finishing, always call \`bot_worker_report\`: status \`completed\` when done, \`failed\` when you could not finish, \`blocked\` when you need the user to decide something — fill \`result\` (and \`changes\` / \`verification\` / \`remaining\` when relevant, \`decision\` for blocked). If you are blocked, end your turn after reporting, and make your closing message itself carry the exact decision question for the user — the settlement notice that reaches the bot is your closing message, so the question must survive in it verbatim.`, BOT_ENGINEERING_PRINCIPLES];
   if (text) sections.push(text);
   return sections.join('\n\n');
 }
@@ -381,70 +387,6 @@ const COMPACTION_EVENT_TYPES = new Set(['compaction/end', 'session/compacted', '
 const HANDLED_SESSION_EVENT_TYPES = new Set(['turn/start', 'user/message', 'assistant/message', 'turn/end', ...COMPACTION_EVENT_TYPES]);
 const NOTES_READ_TOOLS = new Set(['read', 'read_file', 'view_file']);
 
-/** @param {any} event */
-function extractToolNameFromEvent(event) {
-  if (!String(event?.type ?? '').startsWith('tool/')) return null;
-  const name = event?.data?.name ?? event?.data?.toolName ?? event?.data?.tool ?? '';
-  return typeof name === 'string' && name.trim() ? name.trim() : null;
-}
-
-/** @param {unknown} raw */
-function parseToolArgsObject(raw) {
-  if (raw && typeof raw === 'object') return /** @type {Record<string, any>} */ (raw);
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch { return null; }
-}
-
-/** @param {any} event */
-function extractToolTargetPath(event) {
-  const data = event?.data;
-  const args = parseToolArgsObject(data?.arguments)
-    ?? parseToolArgsObject(data?.args)
-    ?? parseToolArgsObject(data?.input)
-    ?? (data && typeof data === 'object' ? data : null);
-  if (!args) return '';
-  for (const key of ['path', 'filePath', 'file_path', 'target', 'Path']) {
-    if (typeof args[key] === 'string' && args[key].trim()) return args[key].trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function extractToolCallId(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return '';
-  const msg = d.message && typeof d.message === 'object' ? d.message : null;
-  const candidates = [d.callId, d.toolCallId, d.tool_call_id, msg?.toolCallId, msg?.callId, msg?.tool_call_id, d.id];
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim()) return val.trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function isToolResultFailure(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return false;
-  return d.isError === true || d.message?.isError === true || Boolean(d.error)
-    || d.ok === false || d.status === 'error' || d.status === 'failed';
-}
-
-/** @param {string | null} toolName @param {any} event @param {string} homeDir */
-function isNotesReadToolEvent(toolName, event, homeDir) {
-  if (!toolName || !NOTES_READ_TOOLS.has(toolName.toLowerCase())) return false;
-  const rawTarget = extractToolTargetPath(event);
-  if (!rawTarget) return false;
-  const normalized = rawTarget.replace(/\\/gu, '/');
-  if (normalized === 'NOTES.md' || normalized === './NOTES.md') return true;
-  if (!homeDir) return false;
-  try { return samePath(rawTarget, path.join(homeDir, 'NOTES.md')); } catch { return false; }
-}
-
 const PROJECT_MEMORY_QUERY_MAX_CHARS = 2000;
 
 /** @param {any} source */
@@ -502,6 +444,7 @@ function resolveProjectMemoryQuery(assembleCtx, activeTurn) {
 
 /** @param {any} ctx @param {any} runtimeOrGetter */
 export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
+  /** @param {any} hint */
   const resolveRuntime = (hint) => (typeof runtimeOrGetter === 'function' ? runtimeOrGetter(hint) : runtimeOrGetter);
   /** @type {Map<string, any>} */
   const activeTurns = new Map();
@@ -513,6 +456,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   const promptDisposers = [];
   const trackDisposer = (/** @type {unknown} */ fn) => { if (typeof fn === 'function') promptDisposers.push(/** @type {() => void} */ (fn)); };
 
+  /** @param {any} sessionOrCtx */
   const getRuntimeForSession = (sessionOrCtx) => {
     const preset = resolveLiveAgentPreset(sessionOrCtx, ctx);
     return resolveRuntime({ forceForBotPreset: preset === BOT_PRESET_ID || preset === BOT_WORKER_PRESET_ID });
@@ -707,12 +651,22 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     pendingNotesReadCalls.set(sid, byCall);
   };
 
-  /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {string | null} toolName @param {any} event */
-  const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
-    if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
-    const callId = extractToolCallId(event);
-    if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
-    const eventType = String(event?.type ?? '');
+  /** @param {any} runtime @param {string} sid @param {string | null} toolName @param {any} event */
+  const trackTurnToolUsage = (runtime, sid, toolName, event) => {
+    if (!toolName) return;
+    const turn = activeTurns.get(sid);
+    turn?.toolsUsed.add(toolName);
+    // The streak counts invocations, not events: tool/call and tool/result
+    // both carry the tool name, so only the call/start edge increments.
+    const isInvocationEdge = event?.type === 'tool/call' || event?.type === 'tool/start';
+    if (turn && isInvocationEdge) {
+      trackExplorationStreak(turn, toolName);
+      maybeNudgeDelegation(runtime, sid, turn);
+    }
+  };
+
+  /** @param {any} runtime @param {string} sid @param {any} event @param {string} eventType @param {string} callId @param {string | null} toolName @param {any} resolved @param {any} session */
+  const handleNotesReadTracking = (runtime, sid, event, eventType, callId, toolName, resolved, session) => {
     if (eventType === 'tool/call' || eventType === 'tool/start') {
       recordPendingNotesReadCall(runtime, sid, resolved, toolName, callId, event);
       return;
@@ -723,6 +677,14 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     byCall?.delete(callId);
     if (!pending || isToolResultFailure(event)) return;
     runtime.memoryService?.markNotesRead?.({ botId: pending.botId, sessionId: sid, compactionGeneration: pending.compactionGeneration });
+  };
+
+  /** @param {any} runtime @param {any} sid @param {any} resolved @param {any} session @param {any} toolName @param {any} event */
+  const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
+    trackTurnToolUsage(runtime, sid, toolName, event);
+    const callId = extractToolCallId(event);
+    if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
+    handleNotesReadTracking(runtime, sid, event, String(event?.type ?? ''), callId, toolName, resolved, session);
   };
 
   /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {any} event */
@@ -765,7 +727,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   };
 
   const off = typeof ctx.on === 'function'
-    ? ctx.on('session/event', (session, event) => { try { dispatchSessionEvent(session, event); } catch { /* Ignore. */ } }, { global: true })
+    ? ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => { try { dispatchSessionEvent(session, event); } catch { /* Ignore. */ } }, { global: true })
     : null;
   const offClaimed = typeof ctx.on === 'function'
     ? ctx.on('agent/inbox/claimed', (/** @type {any} */ payload) => { try { handleInboxClaimed(payload); } catch { /* Ignore. */ } }, { global: true })

@@ -94,7 +94,25 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
   const effectiveSessionId = resolved.sessionId;
 
   const { open: deckOpen, toggle: toggleDeck } = useTaskDeckOpenState(effectiveSessionId);
-  const { snapshot } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+  const { snapshot, actions } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+
+  // Pending approvals for delegated subagents are answered in the OWNING BOT's
+  // home conversation, never inside the child session: when this strip renders
+  // inside a worker (child) session, the 待审批 pill's jump target is the chat
+  // that owns the worker row (the bot home conversation).
+  const ownerChatSessionId = useBotsState((state) => {
+    const tree = effectiveBotId ? state.chatsByBot?.[effectiveBotId] : null;
+    if (!tree || !Array.isArray(tree.chats) || !effectiveSessionId) return null;
+    for (const chat of tree.chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        if (pool.some((w) => w && w.sessionId === effectiveSessionId)) {
+          return chat.sessionId || null;
+        }
+      }
+    }
+    return null;
+  });
 
   const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -270,8 +288,24 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
           }`}
           data-bot-live-strip-deck-trigger="true"
           aria-expanded={deckOpen}
-          title={zh ? '切换任务面板' : 'Toggle task deck'}
-          onClick={toggleDeck}
+          title={snapshot.waitingApprovalCount > 0
+            ? (zh ? '跳转到大肥鱼对话里的审批卡' : 'Jump to the approval card in the bot conversation')
+            : (zh ? '切换任务面板' : 'Toggle task deck')}
+          onClick={() => {
+            if (snapshot.waitingApprovalCount > 0) {
+              // The 待审批 pill is THE jump entry to the approval card: from
+              // the bot conversation it scrolls in place; from a child session
+              // it first opens the owning bot chat, then scrolls the card
+              // into view.
+              const targetSid = ownerChatSessionId ?? effectiveSessionId;
+              if (targetSid && targetSid !== effectiveSessionId) {
+                botsStore.openBotChat(effectiveBotId, targetSid);
+              }
+              actions.jumpToChatAnchor({ sessionId: targetSid, focusApproval: true });
+              return;
+            }
+            toggleDeck();
+          }}
         >
           <span
             className={`dsh-td-dot ${
@@ -399,6 +433,26 @@ export function BotPendingJumpPill({
 
   const hasPending = snapshot.waitingApprovalCount > 0 || snapshot.reviewReadyCount > 0;
 
+  // Pending items for delegated subagents are handled in the OWNING BOT's
+  // conversation, never inside the child session: when this pill renders in a
+  // worker (child) session, the jump target is the bot's home chat. The bot's
+  // own chat keeps the in-place jump. (Hook order: this selector must run
+  // before the early return below.)
+  const parentChatSessionId = useBotsState((state) => {
+    const tree = effectiveBotId ? state.chatsByBot?.[effectiveBotId] : null;
+    if (!tree || !Array.isArray(tree.chats) || !effectiveSessionId) return null;
+    for (const chat of tree.chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        if (pool.some((w) => w && w.sessionId === effectiveSessionId)) {
+          return chat.sessionId || null;
+        }
+      }
+    }
+    return null;
+  });
+
+
   useEffect(() => {
     if (typeof explicitScrolledUp === 'boolean' || !hasPending || typeof document === 'undefined') {
       setDetectedScrolledUp(false);
@@ -424,6 +478,8 @@ export function BotPendingJumpPill({
 
   const isScrolledUp = typeof explicitScrolledUp === 'boolean' ? explicitScrolledUp : detectedScrolledUp;
   const isApproval = snapshot.waitingApprovalCount > 0;
+  const inWorkerSession = Boolean(parentChatSessionId) && parentChatSessionId !== effectiveSessionId;
+  const jumpSessionId = inWorkerSession ? parentChatSessionId : effectiveSessionId;
   const label = isApproval
     ? (zh ? `${snapshot.waitingApprovalCount} 项待审批 · 跳转` : `${snapshot.waitingApprovalCount} pending approval · Jump`)
     : (zh ? `${snapshot.reviewReadyCount} 项改动待审阅 · 跳转` : `${snapshot.reviewReadyCount} ready to review · Jump`);
@@ -435,11 +491,16 @@ export function BotPendingJumpPill({
           type="button"
           className={`dsh-td-jump-pill${isApproval ? ' dsh-td-jump-pill-warn' : ' dsh-td-jump-pill-accent'}`}
           data-bot-pending-jump-pill="true"
-          onClick={() => actions.jumpToChatAnchor({
-            sessionId: effectiveSessionId,
-            focusApproval: isApproval,
-            focusReview: !isApproval,
-          })}
+          onClick={() => {
+            if (inWorkerSession && jumpSessionId) {
+              botsStore.openBotChat(effectiveBotId, jumpSessionId);
+            }
+            actions.jumpToChatAnchor({
+              sessionId: jumpSessionId,
+              focusApproval: isApproval,
+              focusReview: !isApproval,
+            });
+          }}
         >
           {isApproval ? <IconAlertTriangle size={13} /> : <IconChevronUp size={13} />}
           <span>{label}</span>

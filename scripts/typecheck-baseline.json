@@ -8445,14 +8445,6 @@
         "Variable 'timer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "vendor/dsh-whale/lib/bots/prompt-engine.js": {
-      "TS7006": {
-        "Parameter 'event' implicitly has an 'any' type.": 1,
-        "Parameter 'hint' implicitly has an 'any' type.": 1,
-        "Parameter 'session' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionOrCtx' implicitly has an 'any' type.": 1
-      }
-    },
     "vendor/dsh-whale/lib/bots/rpc-router.js": {
       "TS7006": {
         "Parameter 'p' implicitly has an 'any' type.": 1,

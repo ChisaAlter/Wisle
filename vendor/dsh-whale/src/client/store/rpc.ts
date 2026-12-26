@@ -147,6 +147,7 @@ export interface BotWorkerRow {
   repoRoot?: string;
   branch?: string;
   sessionId?: string;
+  parentSessionId?: string | null;
   title?: string;
   label?: string;
   state: 'queued' | 'preparing' | 'verifying' | 'running' | 'working' | 'needs-you' | 'parked' | 'failed' | 'done' | 'sleeping' | 'unreachable';

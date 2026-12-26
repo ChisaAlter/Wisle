@@ -19,19 +19,25 @@ import {
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
 import { botHostScopeOf } from '../store/peer-routing';
+import { readOptionalService, useOptionalServicesVersion } from '../store/ctx-service';
+import { getTaskDeckClientContext, useCachedExternalSnapshot, type SessionStatusEntryLike } from '../hooks/useBotTaskDeck';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, SplitRow } from './Primitives';
 import { formatBotRelativeTime, stripMarkdownPreview } from './bot-ui-helpers';
 import {
+  IconAlertTriangle,
   IconExternalLink,
   IconGlobe,
+  IconInfo,
   IconMessageSquare,
   IconMoreHorizontal,
+  IconPlug,
   IconSpinner,
   IconStopSquare,
   IconTrash,
   IconWrench,
+  IconX,
   IconZap,
 } from './Icons';
 
@@ -64,7 +70,7 @@ function workerStopWorkId(worker: SidebarWorkerRow): string | null {
 }
 
 function isWorkerActive(worker: BotWorkerRow): boolean {
-  return worker.state === 'running' || worker.state === 'working';
+  return worker.state === 'running' || worker.state === 'working' || worker.state === 'needs-you';
 }
 
 function formatElapsedDuration(startedAt: number | undefined, tickNow: number): string {
@@ -83,6 +89,26 @@ function formatElapsedDuration(startedAt: number | undefined, tickNow: number): 
   const hrs = Math.floor(mins / 60);
   const remMin = mins % 60;
   return `${hrs}h ${String(remMin).padStart(2, '0')}m`;
+}
+
+function formatSettledAgo(settledAt: number | undefined, tickNow: number, zh: boolean): string {
+  if (typeof settledAt !== 'number' || !Number.isFinite(settledAt) || settledAt <= 0) {
+    return '';
+  }
+  const sec = Math.max(0, Math.floor((tickNow - settledAt) / 1000));
+  if (sec < 60) {
+    return zh ? '刚刚' : 'just now';
+  }
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) {
+    return zh ? `${mins} 分钟前` : `${mins}m ago`;
+  }
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) {
+    return zh ? `${hrs} 小时前` : `${hrs}h ago`;
+  }
+  const days = Math.floor(hrs / 24);
+  return zh ? `${days} 天前` : `${days}d ago`;
 }
 
 function triggerChatPaneRimFlash(botId: string, sessionId: string): void {
@@ -113,6 +139,53 @@ function triggerChatPaneRimFlash(botId: string, sessionId: string): void {
   }
 }
 
+const WORKER_STATE_LABELS: Record<string, { zh: string; en: string }> = {
+  running: { zh: '运行中', en: 'Running' },
+  working: { zh: '运行中', en: 'Running' },
+  'needs-you': { zh: '需要你决定', en: 'Needs you' },
+  failed: { zh: '失败', en: 'Failed' },
+  unreachable: { zh: '已中断', en: 'Interrupted' },
+  done: { zh: '已完成', en: 'Done' },
+  preparing: { zh: '等待接收', en: 'Pending' },
+  queued: { zh: '等待接收', en: 'Pending' },
+  parked: { zh: '等待重连', en: 'Reconnecting' },
+  verifying: { zh: '验证中', en: 'Verifying' },
+  sleeping: { zh: '休眠', en: 'Sleeping' },
+};
+
+function workerStateLabel(state: string | undefined, zh: boolean): string {
+  const entry = WORKER_STATE_LABELS[String(state ?? '')];
+  if (!entry) return zh ? '后台任务' : 'Worker';
+  return zh ? entry.zh : entry.en;
+}
+
+/**
+ * Single-shape-per-state glyph for worker rows. Icons differentiate by shape
+ * (spinner / triangle / cross / plug / clock), never by color alone; colors
+ * reuse the existing Wisle state variables through the data-state CSS.
+ */
+function WorkerStateGlyph({ state, size = 13 }: { state?: string; size?: number }) {
+  switch (state) {
+    case 'needs-you':
+      return <IconAlertTriangle size={size} />;
+    case 'failed':
+      return <IconX size={size} />;
+    case 'unreachable':
+      return <IconPlug size={size} />;
+    case 'running':
+    case 'working':
+    case 'verifying':
+    case 'preparing':
+    case 'queued':
+    case 'parked':
+      return <IconSpinner size={size} />;
+    case 'sleeping':
+      return <IconClock size={size} />;
+    default:
+      return null;
+  }
+}
+
 function ChatOriginIcon({ origin }: { origin: string }) {
   if (origin === 'automation') {
     return <IconZap size={14} />;
@@ -139,6 +212,35 @@ function ChatLiveBadge({ live }: { live?: BotChatRow['live'] }) {
   }
   const tone = live === 'needs-you' || live === 'usage-limit' ? 'attention' : 'working';
   return <span className="dsh-bots-subrow-badge" data-live={tone} />;
+}
+
+/**
+ * Reactive map of sessionId -> live status, shared with the task deck. Used to
+ * attribute delegated approvals (registered on the PARENT session scope) back
+ * to the requesting worker child session through `requester.sessionId`.
+ */
+function useSessionStatusMap(): ReadonlyMap<string, SessionStatusEntryLike> | undefined {
+  useOptionalServicesVersion();
+  const ctx = getTaskDeckClientContext();
+  const source = readOptionalService<{ getSnapshot?: () => ReadonlyMap<string, SessionStatusEntryLike>; subscribe?: (l: () => void) => () => void }>(
+    ctx,
+    'uiSession.sessionStatus',
+  );
+  return useCachedExternalSnapshot(source);
+}
+
+/** Sessions (parent or child) whose pendingInteraction requests approval for `childSessionId`. */
+function approvalPendingForChild(
+  statusMap: ReadonlyMap<string, SessionStatusEntryLike> | undefined,
+  childSessionId: string | null | undefined,
+  parentSessionId: string | null | undefined,
+): boolean {
+  if (!statusMap || !childSessionId) return false;
+  const own = statusMap.get(childSessionId)?.pendingInteraction;
+  if (own) return true;
+  if (!parentSessionId) return false;
+  const parentPending = statusMap.get(parentSessionId)?.pendingInteraction;
+  return parentPending?.requester?.sessionId === childSessionId;
 }
 
 function BotChatWorkerRows({
@@ -193,6 +295,7 @@ function BotChatWorkerRows({
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const [extraShown, setExtraShown] = useState(0);
+  const statusMap = useSessionStatusMap();
 
   const running = useMemo(
     () => rawRunning.filter((w) => !hideSleepingWorkers || w.state !== 'sleeping'),
@@ -233,19 +336,28 @@ function BotChatWorkerRows({
         const key = workerRowKey(worker, `${keyPrefix}-w-${idx}`);
         const menuKey = `worker:${key}`;
         const name = worker.title ?? worker.label ?? worker.statusText ?? (zh ? '后台任务' : 'Worker');
-        const status = worker.state === 'preparing' || worker.state === 'queued' ? (zh ? '等待接收' : 'Pending')
-          : worker.state === 'parked' ? (zh ? '等待重连' : 'Reconnecting')
-          : worker.state === 'verifying' ? (zh ? '验证中' : 'Verifying') : '';
-        const label = status ? name + ' · ' + status : name;
+        const label = name;
         const active = isWorkerActive(worker);
-        const elapsed = active
-          ? formatElapsedDuration(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow)
+        const stoppableState = active || worker.state === 'needs-you' || worker.state === 'parked' || worker.state === 'verifying';
+        const settledAgo = worker.state === 'done'
+          ? formatSettledAgo(worker.settledAt ?? worker.closedAt ?? worker.updatedAt, tickNow, zh)
           : '';
-        const canStop = (active || worker.state === 'parked' || worker.state === 'verifying') && Boolean(workerStopWorkId(worker));
-        const hasSession = Boolean(worker.sessionId);
-        const hasMenu = hasSession || canStop;
+        const canStop = stoppableState && Boolean(workerStopWorkId(worker));
+        const targetSession = worker.sessionId ?? null;
+        const hasMenu = Boolean(targetSession) || canStop;
         const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
         const menuOpen = openMenuKey === menuKey;
+        const waitingApproval = approvalPendingForChild(
+          statusMap,
+          worker.sessionId ?? null,
+          worker.parentSessionId ?? null,
+        );
+        const effectiveState = waitingApproval && isWorkerActive(worker) ? 'needs-you' : worker.state;
+        // The glyph is the same needs-you triangle, but a delegated approval
+        // waiting on the user is not a worker decision: title it 待审批.
+        const stateName = waitingApproval && isWorkerActive(worker)
+          ? (zh ? '待审批' : 'Needs approval')
+          : workerStateLabel(worker.state, zh);
 
         return (
           <SplitRow
@@ -254,21 +366,24 @@ function BotChatWorkerRows({
             data-active={isRowActive ? 'true' : 'false'}
             data-active-worker={active ? 'true' : 'false'}
             data-menu-open={menuOpen ? 'true' : 'false'}
-            draggable={hasSession}
-            onDragStart={worker.sessionId ? (e) => {
+            draggable={Boolean(targetSession)}
+            onDragStart={targetSession ? (e) => {
               e.stopPropagation();
-              const dragSessionId = botsStore.prepareSessionDrag(bot, worker.sessionId, 'dsh-bots:worker', label);
+              const dragSessionId = botsStore.prepareSessionDrag(bot, targetSession, 'dsh-bots:worker', label);
               if (!dragSessionId || !e.dataTransfer) return;
               e.dataTransfer.effectAllowed = 'copy';
               e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
             } : undefined}
-            primaryDisabled={!hasSession}
+            primaryDisabled={!targetSession}
             primaryAriaCurrent={isRowActive ? 'page' : undefined}
             primaryTitle={worker.statusText || worker.taskId || label}
             onPrimaryClick={(e) => {
               e.stopPropagation();
-              if (worker.sessionId) {
-                onOpenSession(worker.sessionId, isRowActive);
+              // The row is always view-only navigation into the child session,
+              // in every state including pending approval — handling stays in
+              // the bot conversation, reached through the 待审批 strip pill.
+              if (targetSession) {
+                onOpenSession(targetSession, isRowActive);
               }
             }}
             onContextMenu={hasMenu ? (e) => {
@@ -276,49 +391,55 @@ function BotChatWorkerRows({
               e.stopPropagation();
               onOpenWorkerContextMenu(worker, menuKey, label, isRowActive, canStop, e.clientX, e.clientY, e.currentTarget);
             } : undefined}
-            title={worker.statusText || worker.taskId || label}
-            trailing={(elapsed || hasMenu) ? (
+            title={`${label} · ${stateName}`}
+            trailing={(
               <span className="dsh-bots-worker-tail">
-                {elapsed && (
-                  <span className="dsh-bots-worker-elapsed">{elapsed}</span>
-                )}
-                {canStop && (
-                  <button
-                    type="button"
-                    className="dsh-bots-worker-stop-btn"
-                    disabled={stoppingKey === key}
-                    aria-label={zh ? `停止 ${label}` : `Stop ${label}`}
-                    title={zh ? '停止运行' : 'Stop worker'}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void onStopWorker(worker, key);
-                    }}
-                  >
-                    <IconStopSquare size={9} />
-                    <span>{zh ? '停止' : 'Stop'}</span>
-                  </button>
-                )}
-                {hasMenu && (
-                  <button
-                    type="button"
-                    className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
-                    aria-label={zh ? '更多子智能体操作' : 'Worker actions'}
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleWorkerMenu(worker, menuKey, label, isRowActive, canStop, e.currentTarget);
-                    }}
-                  >
-                    <IconMoreHorizontal size={13} />
-                  </button>
-                )}
+                <span className="dsh-bots-worker-hover-actions" aria-hidden="false">
+                  {canStop && (
+                    <button
+                      type="button"
+                      className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
+                      disabled={stoppingKey === key}
+                      aria-label={zh ? `停止 ${label}` : `Stop ${label}`}
+                      title={zh ? '停止运行' : 'Stop worker'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onStopWorker(worker, key);
+                      }}
+                    >
+                      <IconStopSquare size={12} />
+                    </button>
+                  )}
+                  {hasMenu && (
+                    <button
+                      type="button"
+                      className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
+                      aria-label={zh ? '更多子智能体操作' : 'Worker actions'}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleWorkerMenu(worker, menuKey, label, isRowActive, canStop, e.currentTarget);
+                      }}
+                    >
+                      <IconMoreHorizontal size={13} />
+                    </button>
+                  )}
+                </span>
+                <span
+                  className="dsh-bots-worker-slot"
+                  data-state={effectiveState}
+                  role="img"
+                  aria-label={stateName}
+                  title={stateName}
+                >
+                  {effectiveState === 'done'
+                    ? (settledAgo ? <span className="dsh-bots-worker-settled">{settledAgo}</span> : null)
+                    : <WorkerStateGlyph state={effectiveState} />}
+                </span>
               </span>
-            ) : undefined}
+            )}
           >
-            <span className="dsh-bots-worker-icon" aria-hidden="true">
-              <span className="dsh-bots-worker-dot" data-state={worker.state} />
-            </span>
             <span className="dsh-bots-subrow-title">{label}</span>
           </SplitRow>
         );

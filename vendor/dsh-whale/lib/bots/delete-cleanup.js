@@ -66,6 +66,8 @@ export function purgeBotRowsInTransaction(db, botId) {
     execIfTable('bot_placement_fences', 'DELETE FROM bot_placement_fences WHERE bot_id = ?', botId);
     execIfTable('bot_fenced_cron_claims', 'DELETE FROM bot_fenced_cron_claims WHERE bot_id = ?', botId);
     execIfTable('bot_executions', 'DELETE FROM bot_executions WHERE bot_id = ?', botId);
+    execIfTable('bot_subagents', 'DELETE FROM bot_subagents WHERE bot_id = ?', botId);
+    execIfTable('bot_subagent_wakes', 'DELETE FROM bot_subagent_wakes WHERE bot_id = ?', botId);
     execIfTable('bot_wake_outbox', 'DELETE FROM bot_wake_outbox WHERE bot_id = ?', botId);
     execIfTable('memory_fts', "DELETE FROM memory_fts WHERE bot_id = ? OR (scope = 'bot' AND scope_id = ?)", botId, botId);
     execIfTable('memory_index_meta', "DELETE FROM memory_index_meta WHERE bot_id = ? OR (scope = 'bot' AND scope_id = ?)", botId, botId);
