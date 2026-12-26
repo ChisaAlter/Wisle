@@ -38,9 +38,10 @@ test('setup-whale composite action enforces release isolation, out-of-workspace 
 
     const paths = String(step.with?.path || '').trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     for (const cachePath of paths) {
+      assert.equal(cachePath.includes('..'), false, `${step.name} cache path must not contain ..: ${cachePath}`);
       if (!cachePath.replace(/^!/, '').startsWith('vendor/deepseek-harness/')) {
-        const outsideWorkspace = cachePath.startsWith('${{ runner.temp }}/../');
-        if (!outsideWorkspace) {
+        const insideRunnerTemp = cachePath.startsWith('${{ runner.temp }}/');
+        if (!insideRunnerTemp) {
           assert.equal(cachePath, 'build/office-runtime-cache');
           assert.equal(
             packagedPatterns.some((pattern) => pattern === 'build/office-runtime-cache' || pattern.startsWith('build/office-runtime-cache/')),
@@ -52,9 +53,29 @@ test('setup-whale composite action enforces release isolation, out-of-workspace 
     }
   }
 
+  const pnpmCache = cacheSteps.find((step) => step.name === 'Cache pnpm store');
+  assert.ok(pnpmCache, 'pnpm store cache step must exist');
+  assert.equal(pnpmCache.with?.path, '${{ runner.temp }}/wisle-cache/pnpm-store');
+  assert.match(String(pnpmCache.with?.key || ''), /^pnpm-store-v2-/);
+  assert.match(String(pnpmCache.with?.key || ''), /'src\/launcher-ui\/pnpm-lock\.yaml'/);
+  assert.match(String(pnpmCache.with?.['restore-keys'] || ''), /^pnpm-store-v2-/);
+
+  const electronCache = cacheSteps.find((step) => step.name === 'Cache Electron binary');
+  assert.ok(electronCache, 'electron cache step must exist');
+  assert.equal(electronCache.with?.path, '${{ runner.temp }}/wisle-cache/electron-cache');
+  assert.match(String(electronCache.with?.key || ''), /^electron-bin-v2-/);
+
+  const pwCache = cacheSteps.find((step) => step.name === 'Cache Playwright Chromium');
+  assert.ok(pwCache, 'playwright cache step must exist');
+  assert.equal(pwCache.with?.path, '${{ runner.temp }}/wisle-cache/ms-playwright');
+  assert.match(String(pwCache.with?.key || ''), /^pw-chromium-v2-/);
+
   const envStep = steps.find((step) => step.name === 'Configure cache environment and PR build scope');
   assert.ok(envStep, 'Configure cache environment step must exist');
   const envRun = String(envStep.run || '');
+  assert.match(envRun, /wisle-cache/);
+  assert.match(envRun, /pnpm_config_store_dir/);
+  assert.match(envRun, /mkdirSync\(tempBase,\s*\{\s*recursive:\s*true\s*\}\)/);
   assert.match(envRun, /DSH_CLIENT_COMMIT_HASH/);
   assert.match(envRun, /isPr && !harnessChanged && !isRelease/);
 });
@@ -86,7 +107,7 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(androidNodeStep?.with?.cache, 'npm', 'ci-core.yml job android must enable npm cache');
   assert.equal(androidJavaStep?.with?.cache, 'gradle', 'ci-core.yml job android must enable gradle cache');
 
-  for (const jobName of ['tools', 'build-harness', 'harness-source', 'harness-built', 'harness-assembly', 'web']) {
+  for (const jobName of ['tools', 'build-harness', 'harness-source', 'harness-built', 'harness-assembly', 'linux-unit', 'web']) {
     const setupStep = getSetupWhaleStep(coreWf, jobName);
     assert.ok(setupStep, `ci-core.yml job ${jobName} must use ./.github/actions/setup-whale`);
     assert.equal(setupStep.with?.['is-release'], 'false', `ci-core.yml job ${jobName} must set is-release false`);
@@ -95,9 +116,15 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
     assert.equal(setupStep.with?.['cache-harness-stages'], expectedStages, `ci-core.yml job ${jobName} cache-harness-stages mismatch`);
   }
   assert.equal(getSetupWhaleStep(coreWf, 'tools')?.with?.['cache-electron'], 'true', 'ci-core.yml job tools must cache Electron binary');
+  assert.equal(getSetupWhaleStep(coreWf, 'linux-unit')?.with?.['cache-electron'], 'true', 'ci-core.yml job linux-unit must cache Electron binary');
+  assert.ok(
+    (coreWf.jobs['core-gate']?.needs || []).includes('linux-unit'),
+    'ci-core.yml core-gate must wait on linux-unit',
+  );
 
   const winWf = readYaml('.github/workflows/ci-windows.yml');
-  for (const jobName of ['windows-tools-contracts', 'windows-build', 'windows-harness', 'windows-desktop']) {
+  assert.equal(winWf.jobs['windows-desktop'], undefined, 'monolithic windows-desktop must be split into parallel jobs');
+  for (const jobName of ['windows-tools-contracts', 'windows-build', 'windows-harness', 'windows-unit', 'windows-electron-qa', 'windows-packaging']) {
     const setupStep = getSetupWhaleStep(winWf, jobName);
     assert.ok(setupStep, `ci-windows.yml job ${jobName} must use ./.github/actions/setup-whale`);
     assert.equal(setupStep.with?.['is-release'], 'false', `ci-windows.yml job ${jobName} must set is-release false`);
@@ -107,6 +134,15 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(winBuildSetup.with['cache-harness-stages'], 'true');
   assert.equal(winBuildSetup.with['harness-changed'], '${{ needs.plan.outputs.harness_changed }}');
 
+  const winBundleCache = (winWf.jobs['windows-build']?.steps || []).find(
+    (step) => String(step.uses || '').startsWith('actions/cache@') && step.id === 'bundle_cache',
+  );
+  assert.ok(winBundleCache, 'ci-windows.yml windows-build must restore/save bundle cache');
+  assert.equal(winBundleCache.with?.path, 'work/build-bundle');
+  assert.equal(String(winBundleCache.with?.path || '').includes('..'), false);
+  assert.equal(winBundleCache.with?.['restore-keys'], undefined, 'windows-build bundle cache must use exact key without restore-keys');
+  assert.match(String(winBundleCache.with?.key || ''), /^windows-build-bundle-v1-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.digest\.outputs\.digest\s*\}\}$/);
+
   const winHarnessSetup = getSetupWhaleStep(winWf, 'windows-harness');
   assert.equal(winHarnessSetup.with['cache-harness'], 'true');
   assert.equal(winHarnessSetup.with['cache-harness-stages'], 'false');
@@ -114,11 +150,31 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(winHarnessSetup.with['cache-office'], 'false');
   assert.equal(winHarnessSetup.with['harness-changed'], '${{ needs.plan.outputs.harness_changed }}');
 
-  const winDesktopSetup = getSetupWhaleStep(winWf, 'windows-desktop');
-  assert.equal(winDesktopSetup.with['cache-electron'], 'true');
-  assert.equal(winDesktopSetup.with['cache-harness'], 'true');
-  assert.equal(winDesktopSetup.with['cache-harness-stages'], 'false');
-  assert.equal(winDesktopSetup.with['cache-office'], '${{ needs.plan.outputs.run_windows_packaging }}');
+  const winUnitSetup = getSetupWhaleStep(winWf, 'windows-unit');
+  assert.equal(winUnitSetup.with['cache-electron'], 'true');
+  assert.equal(winUnitSetup.with['cache-harness'], 'true');
+  assert.equal(winUnitSetup.with['cache-harness-stages'], 'false');
+  assert.equal(winUnitSetup.with['cache-office'], 'false');
+  assert.deepEqual(winWf.jobs['windows-unit']?.strategy?.matrix?.shard, ['1/2', '2/2']);
+
+  const winQaSetup = getSetupWhaleStep(winWf, 'windows-electron-qa');
+  assert.equal(winQaSetup.with['cache-electron'], 'true');
+  assert.equal(winQaSetup.with['cache-harness'], 'true');
+  assert.equal(winQaSetup.with['cache-harness-stages'], 'false');
+  assert.equal(winQaSetup.with['cache-office'], 'false');
+
+  const winPkgSetup = getSetupWhaleStep(winWf, 'windows-packaging');
+  assert.equal(winPkgSetup.with['cache-electron'], 'true');
+  assert.equal(winPkgSetup.with['cache-harness'], 'true');
+  assert.equal(winPkgSetup.with['cache-harness-stages'], 'false');
+  assert.equal(winPkgSetup.with['cache-office'], 'true');
+
+  for (const jobName of ['windows-unit', 'windows-electron-qa', 'windows-packaging']) {
+    assert.ok(
+      (winWf.jobs['windows-gate']?.needs || []).includes(jobName),
+      `ci-windows.yml windows-gate must wait on ${jobName}`,
+    );
+  }
 
   const nightlyWf = readYaml('.github/workflows/ci-nightly.yml');
   for (const jobName of ['linux-build', 'windows-build', 'macos-desktop']) {
@@ -126,6 +182,10 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
     assert.ok(setupStep, `ci-nightly.yml job ${jobName} must use ./.github/actions/setup-whale`);
     assert.equal(setupStep.with['cache-harness-stages'], 'true');
     assert.equal(setupStep.with['is-release'], 'false');
+    assert.ok(
+      (nightlyWf.jobs[jobName]?.steps || []).some((step) => String(step.run || '').includes('npm run prepare:launcher-ui')),
+      `ci-nightly.yml job ${jobName} must run npm run prepare:launcher-ui`,
+    );
   }
   for (const jobName of ['linux-harness-source', 'linux-harness-built', 'harness-assembly', 'windows-harness', 'linux-desktop', 'windows-packaging-smoke']) {
     const setupStep = getSetupWhaleStep(nightlyWf, jobName);
@@ -140,6 +200,10 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
     assert.ok(setupStep, `build-release.yml job ${jobName} must use ./.github/actions/setup-whale`);
     assert.equal(setupStep.with['is-release'], 'true', `build-release.yml job ${jobName} must set is-release true`);
     assert.equal(setupStep.with['cache-harness-stages'], 'false', `build-release.yml job ${jobName} must disable stage cache restoration`);
+    assert.ok(
+      (buildRelWf.jobs[jobName]?.steps || []).some((step) => String(step.run || '').includes('npm run prepare:launcher-ui')),
+      `build-release.yml job ${jobName} must run npm run prepare:launcher-ui`,
+    );
   }
 
   const flakyWf = readYaml('.github/workflows/flaky.yml');

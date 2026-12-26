@@ -136,6 +136,8 @@ jobs:
         run: node scripts/check-harness-client-freshness.mjs
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Verify macOS release icon dimensions
@@ -262,6 +264,8 @@ jobs:
           echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - run: npm test

@@ -4,15 +4,25 @@ on:
   merge_group:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Optional reason for manual Core CI run
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
-  group: ci-core-${{ github.event.pull_request.number || github.ref }}
+  group: ci-core-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       plan_version: ${{ steps.plan.outputs.plan_version }}
       event_intent: ${{ steps.plan.outputs.event_intent }}
@@ -28,6 +38,7 @@ jobs:
       run_harness_source: ${{ steps.plan.outputs.run_harness_source }}
       run_harness_built: ${{ steps.plan.outputs.run_harness_built }}
       run_assembly_verify: ${{ steps.plan.outputs.run_assembly_verify }}
+      run_linux_unit: ${{ steps.plan.outputs.run_linux_unit }}
       run_web: ${{ steps.plan.outputs.run_web }}
       run_android: ${{ steps.plan.outputs.run_android }}
       linux_source_shards: ${{ steps.plan.outputs.linux_source_shards }}
@@ -42,11 +53,21 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .nvmrc
+      - id: base
+        name: Resolve validation base SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/resolve-ci-base-sha.mjs --workflow ci-core.yml
       - id: plan
         name: Compute Linux validation plan
         env:
           CI_PLATFORM: linux
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ steps.base.outputs.base_sha }}
           HEAD_SHA: ${{ github.sha }}
           CI_PLAN_OUT: work/ci-plan.json
         run: node scripts/ci-scope.mjs --plan
@@ -107,6 +128,12 @@ jobs:
         run: npm run prepare:whale-ui
       - name: Whale UI TypeScript check
         run: npm run typecheck:whale-ui
+      - name: Prepare Launcher UI
+        run: npm run prepare:launcher-ui
+      - name: Launcher UI unit tests
+        run: npm run test:launcher-ui
+      - name: Launcher UI TypeScript check
+        run: npm run typecheck:launcher-ui
 
   workflow-lint:
     needs: plan
@@ -156,6 +183,10 @@ jobs:
         run: node scripts/check-harness-client-freshness.mjs
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
+      - name: Build vendored DSHD remote
+        run: npm run prepare:dshd-remote
       - name: Package Linux Harness and Whale UI build bundle
         run: node scripts/ci-build-bundle.mjs pack --flavor linux --out-dir work/build-bundle --name harness-build-linux
       - name: Upload Linux Harness build bundle
@@ -212,7 +243,7 @@ jobs:
           CI_PLAN_PATH: work/ci-plan.json
           CI_SHARD_ID: ${{ matrix.shard.id }}
           CI_REPORT_OUT: work/shard-reports/${{ matrix.shard.id }}.json
-          CI_MAX_WORKERS: '2'
+          CI_MAX_WORKERS: '3'
         run: node scripts/ci-scope.mjs --run-harness-shard
       - name: Upload shard execution report
         if: always()
@@ -267,7 +298,7 @@ jobs:
           CI_PLAN_PATH: work/ci-plan.json
           CI_SHARD_ID: ${{ matrix.shard.id }}
           CI_REPORT_OUT: work/shard-reports/${{ matrix.shard.id }}.json
-          CI_MAX_WORKERS: '2'
+          CI_MAX_WORKERS: '3'
         run: node scripts/ci-scope.mjs --run-harness-shard
       - name: Upload shard execution report
         if: always()
@@ -289,6 +320,7 @@ jobs:
       actions: read
     env:
       LEFTHOOK: '0'
+      CI_MAX_WORKERS: '3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -320,6 +352,55 @@ jobs:
         env:
           CI_PLAN_PATH: work/ci-plan.json
         run: node scripts/ci-scope.mjs --run-assembly-contracts
+
+  linux-unit:
+    needs: [plan, build-harness]
+    if: needs.plan.outputs.run_linux_unit == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download and verify Linux build bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name harness-build-linux --dir work/build-bundle
+          node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name harness-build-linux
+      - name: Ensure vendored plugin runtime dependencies
+        run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Allow Chromium sandbox user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Desktop behavior tests
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
+      - name: Install Whale UI test dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
+      - name: Whale UI behavior tests
+        run: |
+          set -euo pipefail
+          test -f src/renderer/whale-ui/host.cjs
+          node --test src/whale-ui/tests/*.mjs
 
   web:
     # Browser lanes for desktop forks of the web composition. They follow the
@@ -447,7 +528,7 @@ jobs:
   core-gate:
     name: Core Gate
     if: always()
-    needs: [plan, tools, workflow-lint, build-harness, harness-source, harness-built, harness-assembly, web, android]
+    needs: [plan, tools, workflow-lint, build-harness, harness-source, harness-built, harness-assembly, linux-unit, web, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

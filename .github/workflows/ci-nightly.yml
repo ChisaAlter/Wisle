@@ -87,6 +87,8 @@ jobs:
         run: npm run setup:harness
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
       - name: Package Linux nightly build bundle
         run: node scripts/ci-build-bundle.mjs pack --flavor linux --out-dir work/build-bundle --name nightly-build-linux
       - name: Upload Linux nightly build bundle
@@ -277,6 +279,8 @@ jobs:
         run: npm run setup:harness
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
       - name: Package Windows nightly build bundle
         shell: bash
         run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name nightly-build-windows
@@ -458,6 +462,8 @@ jobs:
         run: npm run test:whale-ui
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
       - name: Desktop behavior tests
         run: npm test
       - name: Desktop plugin SDK tests

@@ -4,15 +4,24 @@ on:
   merge_group:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      include_packaging:
+        description: Include Windows installer and launcher packaging smoke
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: ci-windows-${{ github.event.pull_request.number || github.ref }}
+  group: ci-windows-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       plan_version: ${{ steps.plan.outputs.plan_version }}
       event_intent: ${{ steps.plan.outputs.event_intent }}
@@ -28,6 +37,8 @@ jobs:
       windows_harness_tier: ${{ steps.plan.outputs.windows_harness_tier }}
       windows_harness_needs_build: ${{ steps.plan.outputs.windows_harness_needs_build }}
       run_windows_desktop: ${{ steps.plan.outputs.run_windows_desktop }}
+      run_windows_unit: ${{ steps.plan.outputs.run_windows_unit }}
+      run_windows_electron_qa: ${{ steps.plan.outputs.run_windows_electron_qa }}
       run_windows_plugins: ${{ steps.plan.outputs.run_windows_plugins }}
       run_windows_remote: ${{ steps.plan.outputs.run_windows_remote }}
       run_windows_motion: ${{ steps.plan.outputs.run_windows_motion }}
@@ -43,13 +54,24 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .nvmrc
+      - id: base
+        name: Resolve validation base SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/resolve-ci-base-sha.mjs --workflow ci-windows.yml
       - id: plan
         name: Compute Windows validation plan
         env:
           CI_PLATFORM: windows
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ steps.base.outputs.base_sha }}
           HEAD_SHA: ${{ github.sha }}
           CI_PLAN_OUT: work/ci-plan.json
+          CI_INCLUDE_PACKAGING: ${{ inputs.include_packaging || 'false' }}
         run: node scripts/ci-scope.mjs --plan
       - name: Upload Windows validation plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -85,6 +107,8 @@ jobs:
     if: needs.plan.outputs.run_windows_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      bundle_input_digest: ${{ steps.digest.outputs.digest }}
     env:
       LEFTHOOK: '0'
       WHALE_REQUIRE_NATIVE_HELPERS: '1'
@@ -103,24 +127,69 @@ jobs:
           cache-office: 'false'
           is-release: 'false'
           harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - name: Compute Windows build input digest
+        id: digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest=$(node scripts/ci-build-bundle.mjs input-digest --flavor windows)
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Restore Windows build bundle cache
+        id: bundle_cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: work/build-bundle
+          key: windows-build-bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.digest.outputs.digest }}
+      - name: Verify cached Windows build bundle digest
+        if: steps.bundle_cache.outputs.cache-hit == 'true'
+        shell: bash
+        env:
+          INPUT_DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { existsSync, readFileSync } from "node:fs";
+            const manifestPath = "work/build-bundle/windows-build-x64.sha256.json";
+            if (!existsSync(manifestPath)) throw new Error("Missing cached manifest: " + manifestPath);
+            if (!existsSync("work/build-bundle/windows-build-x64.tar.gz")) throw new Error("Missing cached bundle archive");
+            const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+            if (manifest.inputDigest !== process.env.INPUT_DIGEST) {
+              throw new Error(`Cached bundle inputDigest mismatch: expected ${process.env.INPUT_DIGEST}, got ${manifest.inputDigest || "(empty)"}`);
+            }
+            console.log(`Verified cached windows-build-x64 (inputDigest=${manifest.inputDigest.slice(0, 12)}...)`);
+          '
       - name: Harness CSS invalidation gate
         run: node --test src/shared/harness-css-invalidation.test.js
-      - run: npm ci
+      - if: steps.bundle_cache.outputs.cache-hit != 'true'
+        run: npm ci
       - name: Check remote dependency lock
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --dry-run --no-audit --no-fund
         working-directory: vendor/chisacode-remote
       - name: Build the shipped Harness profile
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run setup:harness
       - name: Harness client artifact freshness
-        if: needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_packaging == 'true'
+        if: steps.bundle_cache.outputs.cache-hit != 'true' && (needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_packaging == 'true')
         run: node scripts/check-harness-client-freshness.mjs
       - name: Build Whale UI host runtime
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
+        run: npm run prepare:launcher-ui
+      - name: Build vendored DSHD remote
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
+        run: npm run prepare:dshd-remote
       - name: Windows sandbox ACL revoke contract
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: node --test scripts/windows-sandbox-revoke.test.mjs
       - name: Package Windows Harness and Whale UI build bundle
+        if: steps.bundle_cache.outputs.cache-hit != 'true'
         shell: bash
-        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64
+        env:
+          INPUT_DIGEST: ${{ steps.digest.outputs.digest }}
+        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
       - name: Upload Windows Harness build bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -178,17 +247,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
       - name: Run planned Windows Harness shard
         env:
           CI_PLAN_PATH: work/ci-plan.json
           CI_SHARD_ID: ${{ matrix.shard.id }}
           CI_REPORT_OUT: work/shard-reports/${{ matrix.shard.id }}.json
-          CI_MAX_WORKERS: '2'
+          CI_MAX_WORKERS: '3'
         run: node scripts/ci-scope.mjs --run-harness-shard
       - name: Upload shard execution report
         if: always()
@@ -200,11 +270,94 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  windows-desktop:
+  windows-unit:
     needs: [plan, windows-build]
-    if: needs.plan.outputs.run_windows_desktop == 'true'
+    if: needs.plan.outputs.run_windows_unit == 'true'
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    env:
+      LEFTHOOK: '0'
+      WHALE_REQUIRE_TEST_PREREQS: '1'
+      WHALE_REQUIRE_NATIVE_HELPERS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          cache-office: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download and verify Windows build bundle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+      - name: Ensure vendored plugin runtime dependencies
+        run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Install Whale UI test dependencies
+        if: matrix.shard == '1/2'
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
+      - name: Whale UI behavior tests
+        if: matrix.shard == '1/2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f src/renderer/whale-ui/host.cjs
+          node --test src/whale-ui/tests/*.mjs
+      - name: Verify bundled DSHD remote client
+        if: matrix.shard == '1/2'
+        shell: bash
+        run: test -f mobile/web/chisacode/daemon-client.bundle.js
+      - name: Desktop plugin SDK tests
+        if: matrix.shard == '1/2'
+        run: node --test packages/desktop-sdk/index.test.js
+      - name: Install vendored remote test dependencies
+        if: matrix.shard == '1/2' && needs.plan.outputs.run_windows_remote == 'true'
+        working-directory: vendor/chisacode-remote
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Remote transport and fork delta tests
+        if: matrix.shard == '1/2' && needs.plan.outputs.run_windows_remote == 'true'
+        run: npm run test:remote:ci
+      - name: Desktop behavior tests
+        shell: bash
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: npm test -- "--test-shard=${TEST_SHARD}"
+      - name: Bundled plugin tests
+        if: matrix.shard == '2/2' && needs.plan.outputs.run_windows_plugins == 'true'
+        run: npm run test:plugins
+      - name: Built desktop composition
+        if: matrix.shard == '2/2' && (needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true')
+        run: node scripts/check-skip-compose-contract.js vendor/deepseek-harness
+      - name: Built desktop styling
+        if: matrix.shard == '2/2' && (needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true')
+        run: node scripts/check-built-shell.mjs
+
+  windows-electron-qa:
+    needs: [plan, windows-build]
+    if: needs.plan.outputs.run_windows_electron_qa == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -221,7 +374,7 @@ jobs:
           cache-electron: 'true'
           cache-harness: 'true'
           cache-harness-stages: 'false'
-          cache-office: ${{ needs.plan.outputs.run_windows_packaging }}
+          cache-office: 'false'
           is-release: 'false'
           harness-changed: ${{ needs.plan.outputs.harness_changed }}
       - run: npm ci
@@ -232,30 +385,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
-      - name: Install Whale UI test dependencies
-        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
-      - name: Whale UI behavior tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f src/renderer/whale-ui/host.cjs
-          node --test src/whale-ui/tests/*.mjs
-      - name: Build the vendored DSHD remote
-        run: npm run prepare:dshd-remote
-      - name: Remote transport and fork delta tests
-        if: needs.plan.outputs.run_windows_remote == 'true'
-        run: npm run test:remote:ci
-      - name: Desktop behavior tests
-        run: npm test
-      - name: Desktop plugin SDK tests
-        run: node --test packages/desktop-sdk/index.test.js
       - name: Windows caption drag WM_NCHITTEST regression gate
         run: npm run qa:caption-drag
       - name: Scripted source UI walkthrough
@@ -277,34 +414,61 @@ jobs:
         run: |
           npm run test:eval-harness
           node scripts/eval-harness.mjs --mode offline
-      - name: Bundled plugin tests
-        if: needs.plan.outputs.run_windows_plugins == 'true'
-        run: npm run test:plugins
-      - name: Built desktop composition
-        if: needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true'
-        run: node scripts/check-skip-compose-contract.js vendor/deepseek-harness
-      - name: Built desktop styling
-        if: needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true'
-        run: node scripts/check-built-shell.mjs
       - name: Native window behavior
         if: needs.plan.outputs.run_windows_motion == 'true'
         run: node scripts/run-window-motion-qa.mjs
+
+  windows-packaging:
+    needs: [plan, windows-build]
+    if: needs.plan.outputs.run_windows_packaging == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+      WHALE_REQUIRE_TEST_PREREQS: '1'
+      WHALE_REQUIRE_NATIVE_HELPERS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          cache-office: 'true'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download and verify Windows build bundle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+      - name: Ensure vendored plugin runtime dependencies
+        run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Verify macOS release icon dimensions
-        if: needs.plan.outputs.run_windows_packaging == 'true'
         run: node scripts/check-mac-icon.js
       - name: Build Windows installer smoke
-        if: needs.plan.outputs.run_windows_packaging == 'true'
         run: npm run dist
       - name: Start the packaged application
-        if: needs.plan.outputs.run_windows_packaging == 'true'
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
       - name: Build Windows launcher package
-        if: needs.plan.outputs.run_windows_packaging == 'true'
         run: npm run pack:launcher
       - name: Verify Windows launcher package artifacts
-        if: needs.plan.outputs.run_windows_packaging == 'true'
         run: |
           node --input-type=module -e '
             import { statSync } from "node:fs";
@@ -319,7 +483,7 @@ jobs:
   windows-gate:
     name: Windows Gate
     if: always()
-    needs: [plan, windows-tools-contracts, windows-build, windows-harness, windows-desktop]
+    needs: [plan, windows-tools-contracts, windows-build, windows-harness, windows-unit, windows-electron-qa, windows-packaging]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

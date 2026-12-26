@@ -60,11 +60,16 @@ runs:
           const fs = require("node:fs");
           const path = require("node:path");
           const envFile = process.env.GITHUB_ENV;
-          const tempBase = path.resolve(process.env.RUNNER_TEMP, "..");
+          const tempBase = path.join(path.resolve(process.env.RUNNER_TEMP), "wisle-cache");
+          fs.mkdirSync(tempBase, { recursive: true });
           const lines = [];
           if (process.env.INPUT_CACHE_HARNESS === "true") {
             const storeDir = path.join(tempBase, "pnpm-store");
-            lines.push(`PNPM_STORE_DIR=${storeDir}`, `npm_config_store_dir=${storeDir}`);
+            lines.push(
+              `PNPM_STORE_DIR=${storeDir}`,
+              `npm_config_store_dir=${storeDir}`,
+              `pnpm_config_store_dir=${storeDir}`,
+            );
           }
           if (process.env.INPUT_CACHE_ELECTRON === "true") {
             lines.push(`ELECTRON_CACHE=${path.join(tempBase, "electron-cache")}`);
@@ -91,10 +96,10 @@ runs:
       if: inputs.cache-harness == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: ${{ runner.temp }}/../pnpm-store
-        key: pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/deepseek-harness/pnpm-lock.yaml', 'src/whale-ui/pnpm-lock.yaml') }}
+        path: ${{ runner.temp }}/wisle-cache/pnpm-store
+        key: pnpm-store-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/deepseek-harness/pnpm-lock.yaml', 'src/whale-ui/pnpm-lock.yaml', 'src/launcher-ui/pnpm-lock.yaml') }}
         restore-keys: |
-          pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-
+          pnpm-store-v2-${{ runner.os }}-${{ runner.arch }}-
     - name: Cache deepseek-harness stage artifacts
       if: inputs.cache-harness == 'true' && inputs.cache-harness-stages == 'true' && inputs.is-release != 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -126,12 +131,12 @@ runs:
       if: inputs.cache-electron == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: ${{ runner.temp }}/../electron-cache
-        key: electron-bin-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+        path: ${{ runner.temp }}/wisle-cache/electron-cache
+        key: electron-bin-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
     - name: Cache Playwright Chromium
       id: pw_cache
       if: inputs.cache-playwright == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: ${{ runner.temp }}/../ms-playwright
-        key: pw-chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/deepseek-harness/pnpm-lock.yaml') }}
+        path: ${{ runner.temp }}/wisle-cache/ms-playwright
+        key: pw-chromium-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/deepseek-harness/pnpm-lock.yaml') }}

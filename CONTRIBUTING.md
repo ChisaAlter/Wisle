@@ -16,7 +16,7 @@
 
 ## 验证与提交
 
-使用工作分支提出 PR，说明需求、改动和验证结果，由维护者决定是否合入 main。PR 与 main 提交由两条独立门禁自动验证：`Core CI`（`Core Gate`，Ubuntu：静态门禁、Harness 分片、Web E2E、Android）与 `Windows CI`（`Windows Gate`，Windows：原生脚本契约、W0/W1 Harness、Electron 桌面 QA）；完整全平台矩阵与覆盖审计在 `Nightly CI` 定期运行。本地只做改动相关的检查；影响界面、安装或数据时，还要核对真实操作结果。
+使用工作分支提出 PR，说明需求、改动和验证结果，由维护者决定是否合入 main。PR、`merge_group`、`main` 提交与手动 `workflow_dispatch` 均由两条独立门禁验证：`Core CI`（`Core Gate`，Ubuntu：静态门禁、Launcher UI 与 Whale UI 检查、Harness 分片、`linux-unit` 桌面单元测试、Web E2E、Android）与 `Windows CI`（`Windows Gate`，Windows：原生脚本契约、W0/W1 Harness、以及并行拆分的 `windows-unit` 2 分片、`windows-electron-qa` 与 `windows-packaging`）。`main` 推送通过 `resolve-ci-base-sha.mjs` 自动选择最近一次绿色运行的提交作为增量基线（无可用绿色基线时 fail-closed 回退全量）；手动 `workflow_dispatch` 触发全量验证（`Windows CI` 可选 `include_packaging`）。完整全平台矩阵与覆盖审计在 `Nightly CI` 定期运行。本地只做改动相关的检查；影响界面、安装或数据时，还要核对真实操作结果。
 
 - **本地钩子分层**：`pre-commit` 仅检查已暂存内容（合并冲突标记、敏感信息扫描、暂存区 ESLint），保持秒级反馈；可选的 `pre-push` 钩子可通过 `WISLE_PRE_PUSH=1` 或 `node scripts/install-hooks.mjs --enable-pre-push` 启用（执行 `docs:check`、`check:guards`、`check:generated`），设置 `WISLE_SKIP_PRE_PUSH=1` 或 `WISLE_PRE_PUSH=0` 可临时跳过。CI 的 `Core CI` 仍强制执行完整门禁。
 - `npm run check` 对应 `Core CI` 的 `tools` 检查；`npm test` 覆盖产品行为，`npm run test:tools` 覆盖工具。
