@@ -88,12 +88,20 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
     }, h(Icon, { size: tab ? 16 : 13 }));
   }
 
+  /** @param {any} sessionMeta */
+  function isManagedBotSession(sessionMeta) {
+    if (!sessionMeta || typeof sessionMeta !== 'object') return false;
+    const owner = typeof sessionMeta.presentation?.owner === 'string' ? sessionMeta.presentation.owner : '';
+    return owner.startsWith('dsh-bots:') || Boolean(sessionMeta.botId);
+  }
+
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
   function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === 'function'
       ? useSessions((/** @type {any} */ s) => s?.byId?.[sessionId])
       : undefined;
+    if (tab && isManagedBotSession(sessionMeta)) return null;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
     if (kind === 'cloud-unconfirmed') {
@@ -684,12 +692,15 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
     const sessionMeta = typeof useSessions === 'function'
       ? useSessions((s) => s?.byId?.[sessionId])
       : undefined;
+    const owner = typeof sessionMeta?.presentation?.owner === 'string' ? sessionMeta.presentation.owner : '';
+    const isManagedBotSession = owner.startsWith('dsh-bots:') || Boolean(sessionMeta?.botId);
     const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
     const localHostRef = React.useRef(null);
     const { controller, LocalOverlayHost } = resolveHeaderController(localHostRef, sessionController, cloudStore, useCloudState, getUiWorkspace, t);
     const uiSnap = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const [menuOpen, setMenuOpen] = React.useState(false);
 
+    if (isManagedBotSession) return null;
     if (!cloudStore.isAvailable() || !state.signedIn) return null;
 
     const isBusy = Boolean(state.busy || uiSnap?.busy);

@@ -23,6 +23,11 @@ const {
   readFileNoFollowSync,
 } = require('./crypto-envelope');
 const { EXCLUDED_LOCAL_ONLY_CODE } = require('./cloud-share-exclusions');
+const {
+  buildCatalogBotSummary,
+  extractBotsSnapshot,
+  rebuildBotSessionsIndex,
+} = require('./cloud-share-bot-summary');
 const { resolveGitRemoteKeyForDir } = require('./git-remote-key');
 const {
   TUNNEL_FRAME_TYPES,
@@ -38,6 +43,7 @@ const MAX_CATALOG_SESSIONS = 2000;
 const MAX_CATALOG_BOTS = 200;
 const MAX_CONCURRENT_STREAMS = 32;
 const MAX_STREAM_OUTBOX_BYTES = 1024 * 1024;
+const MAX_SINGLE_SNAPSHOT_FRAME_BYTES = 8 * 1024 * 1024;
 const DEFAULT_COALESCE_INTERVAL_MS = 80;
 
 const ALLOWED_STREAM_ENDPOINTS = Object.freeze(new Set([
@@ -124,26 +130,6 @@ function buildCatalogWorkspaceSummary(ws, allowedSessionIds, provenance, now = (
     createdAt,
     updatedAt,
     ...(gitRemoteKey ? { gitRemoteKey } : {}),
-    ...provenance,
-  };
-}
-
-/**
- * Extract compact Bot summary (no heavy files/transcripts) for ephemeral gateway RAM catalog.
- * @param {Record<string, any>} bot
- * @param {Record<string, unknown>} provenance
- */
-function buildCatalogBotSummary(bot, provenance) {
-  const botId = cleanStr(bot.id || bot.botId);
-  return {
-    id: botId,
-    botId,
-    name: typeof bot.name === 'string' ? bot.name : botId,
-    role: typeof bot.role === 'string' ? bot.role : undefined,
-    status: typeof bot.status === 'string' ? bot.status : undefined,
-    paused: Boolean(bot.paused),
-    homePath: typeof bot.homePath === 'string' ? bot.homePath : undefined,
-    hostKind: 'device-shared',
     ...provenance,
   };
 }
@@ -487,14 +473,29 @@ function createCloudShareStreamMultiplexer(deps) {
     deps.sendTunnelFrame(buildStreamErrorFrame(streamId, code, message));
   }
 
+  /** @param {unknown} value */
+  function sanitizeSessionFollowSnapshot(value) {
+    if (!isRecord(value) || !Array.isArray(value.records)) return value;
+    const filtered = value.records.filter((r) => !(isRecord(r) && isRecord(r.event) && r.event.type === 'assistant/chunk'));
+    return filtered.length === value.records.length ? value : { ...value, records: filtered };
+  }
+
   /** @param {string} streamId @param {unknown} value */
   function emitStreamItemWithBackpressure(streamId, value) {
     const entry = activeStreams.get(streamId);
     if (!entry) return;
-    const frame = buildStreamItemFrame(streamId, value, ++entry.seq);
+    const isSnapshot = entry.endpoint === 'session/follow'
+      && isRecord(value)
+      && (value.type === 'snapshot' || value.type === 'baseline');
+    const outboundValue = isSnapshot ? sanitizeSessionFollowSnapshot(value) : value;
+    const frame = buildStreamItemFrame(streamId, outboundValue, ++entry.seq);
     const frameBytes = Buffer.byteLength(JSON.stringify(frame), 'utf8');
-    if (deps.getTunnelBufferedAmount() + frameBytes > maxOutboxBytes) {
-      failAndRemoveStream(streamId, 'BACKPRESSURE_OVERFLOW', `Tunnel outbox exceeded ${maxOutboxBytes} bytes`);
+    const buffered = deps.getTunnelBufferedAmount();
+    const effectiveCap = isSnapshot && buffered === 0
+      ? Math.max(maxOutboxBytes, MAX_SINGLE_SNAPSHOT_FRAME_BYTES)
+      : maxOutboxBytes;
+    if (buffered + frameBytes > effectiveCap) {
+      failAndRemoveStream(streamId, 'BACKPRESSURE_OVERFLOW', `Tunnel outbox exceeded ${effectiveCap} bytes`);
       return;
     }
     if (!deps.sendTunnelFrame(frame)) {
@@ -745,11 +746,8 @@ async function fetchLoopbackCatalogSnapshot({ origin, cookie = '', fetchImpl = f
   ]);
   const wsVal = wsRes.status === 'fulfilled' && isPlainObject(wsRes.value) && wsRes.value.ok === true && isPlainObject(wsRes.value.value) ? wsRes.value.value : null;
   const sessVal = sessRes.status === 'fulfilled' && isPlainObject(sessRes.value) && sessRes.value.ok === true && isPlainObject(sessRes.value.value) ? sessRes.value.value : null;
-  const botsVal = botsRes.status === 'fulfilled' && isPlainObject(botsRes.value) && botsRes.value.ok === true
-    ? /** @type {any} */ (botsRes.value.value)
-    : null;
-  const bots = Array.isArray(botsVal) ? botsVal : (Array.isArray(botsVal?.bots) ? botsVal.bots : null);
-  return { wsVal, sessVal, bots };
+  const { bots, chatsByBot } = extractBotsSnapshot(botsRes.status === 'fulfilled' ? botsRes.value : null);
+  return { wsVal, sessVal, bots, chatsByBot };
 }
 
 module.exports = {
@@ -758,8 +756,11 @@ module.exports = {
   MAX_CATALOG_SESSIONS,
   MAX_CATALOG_BOTS,
   buildBoundedCatalogSyncFrame,
+  buildCatalogBotSummary,
   buildCatalogWorkspaceSummary,
   collectClaimedWorkspaceSessionIds,
+  extractBotsSnapshot,
+  rebuildBotSessionsIndex,
   formatCatalogSession,
   filterDshBotsEvent,
   consumeDshBotsEventsSse,

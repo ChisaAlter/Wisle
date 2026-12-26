@@ -13,6 +13,7 @@
 const { isPlainObject } = require('./crypto-envelope');
 const { buildCatalogDeltaFrame } = require('./tunnel-protocol');
 const {
+  buildCatalogBotSummary,
   buildCatalogWorkspaceSummary,
   collectClaimedWorkspaceSessionIds,
   formatCatalogSession,
@@ -83,6 +84,10 @@ function createCloudShareDeltaController(deps) {
       sessionsUpsert: new Map(),
       /** @type {Set<string>} */
       sessionsRemove: new Set(),
+      /** @type {Map<string, Record<string, any>>} */
+      botsUpsert: new Map(),
+      /** @type {Set<string>} */
+      botsRemove: new Set(),
       /** @type {Map<string, Record<string, any>>} */
       sessionStatuses: new Map(),
       pinnedDirty: false,
@@ -170,6 +175,32 @@ function createCloudShareDeltaController(deps) {
     scheduleCatalogDelta();
   }
 
+  /** @param {{ botsUpsert?: Array<Record<string, any>>, botsRemove?: string[] }} diff */
+  function queueBotsDiff(diff = {}) {
+    if (exclusionsStore.isCorrupt()) return;
+    let touched = false;
+    const provenance = buildProvenance();
+    for (const rawBot of Array.isArray(diff.botsUpsert) ? diff.botsUpsert : []) {
+      if (!isPlainObject(rawBot)) continue;
+      const bid = cleanStr(rawBot.id || rawBot.botId);
+      if (!bid || exclusionsStore.isBotExcluded(bid)) continue;
+      pendingDelta.botsRemove.delete(bid);
+      pendingDelta.botsUpsert.set(bid, buildCatalogBotSummary(rawBot, provenance));
+      touched = true;
+    }
+    for (const rawId of Array.isArray(diff.botsRemove) ? diff.botsRemove : []) {
+      const bid = cleanStr(rawId);
+      if (!bid || exclusionsStore.isBotExcluded(bid)) continue;
+      pendingDelta.botsUpsert.delete(bid);
+      pendingDelta.botsRemove.add(bid);
+      touched = true;
+    }
+    if (touched) {
+      pendingDelta.botsChanged = true;
+      scheduleCatalogDelta();
+    }
+  }
+
   /** @param {Record<string, any>} session */
   function queueSessionUpsert(session) {
     const sid = cleanStr(session.sessionId || session.id);
@@ -194,14 +225,14 @@ function createCloudShareDeltaController(deps) {
     scheduleCatalogDelta();
   }
 
-  function flushPendingDelta() {
-    deltaTimer = null;
-    if (!deps.isSharingOnline() || exclusionsStore.isCorrupt()) {
-      pendingDelta = createEmptyDelta();
-      return;
-    }
-    const batch = pendingDelta;
-    pendingDelta = createEmptyDelta();
+  function collectAllowedBotsUpsert(/** @type {Map<string, Record<string, any>>} */ map) {
+    return [...map.values()].filter((b) => {
+      const bid = cleanStr(b.id || b.botId);
+      return Boolean(bid && !exclusionsStore.isBotExcluded(bid));
+    });
+  }
+
+  function buildDeltaFrameFromBatch(/** @type {ReturnType<typeof createEmptyDelta>} */ batch) {
     const workspacesUpsert = [...batch.workspacesUpsert.values()]
       .map((w) => sanitizeWorkspaceForDelta(w))
       .filter(/** @returns {w is Record<string, any>} */ (w) => Boolean(w));
@@ -212,14 +243,16 @@ function createCloudShareDeltaController(deps) {
     const sessionsRemove = [...batch.sessionsRemove];
     const sessionStatuses = [...batch.sessionStatuses.values()]
       .filter((st) => isSessionIdAllowed(cleanStr(st.sessionId)));
-    const hasChanges = workspacesUpsert.length > 0 || workspacesRemove.length > 0
-      || sessionsUpsert.length > 0 || sessionsRemove.length > 0
-      || sessionStatuses.length > 0 || batch.pinnedDirty || batch.archivedDirty
-      || batch.orderDirty || batch.botsChanged;
-    if (!hasChanges) return;
-
+    const botsUpsert = collectAllowedBotsUpsert(batch.botsUpsert);
+    const botsRemove = [...batch.botsRemove].filter((bid) => bid && !exclusionsStore.isBotExcluded(bid));
+    const botsChanged = batch.botsChanged || botsUpsert.length > 0 || botsRemove.length > 0;
+    const hasChanges = Boolean(
+      workspacesUpsert.length || workspacesRemove.length || sessionsUpsert.length || sessionsRemove.length
+      || sessionStatuses.length || batch.pinnedDirty || batch.archivedDirty || batch.orderDirty || botsChanged,
+    );
+    if (!hasChanges) return null;
     const devId = cleanStr(deps.getDeviceId());
-    const frame = buildCatalogDeltaFrame({
+    return buildCatalogDeltaFrame({
       machineId,
       ...(devId ? { deviceId: devId } : {}),
       hostName,
@@ -229,7 +262,9 @@ function createCloudShareDeltaController(deps) {
       workspacesRemove,
       sessionsUpsert,
       sessionsRemove,
-      botsChanged: batch.botsChanged,
+      botsChanged,
+      ...(botsUpsert.length > 0 ? { botsUpsert } : {}),
+      ...(botsRemove.length > 0 ? { botsRemove } : {}),
       ...(batch.pinnedDirty ? { pinnedSessionIds: deps.getPinnedSessionIds().filter((id) => isSessionIdAllowed(id)) } : {}),
       ...(batch.archivedDirty ? { archivedSessionIds: deps.getArchivedSessionIds().filter((id) => isSessionIdAllowed(id)) } : {}),
       ...(batch.orderDirty ? {
@@ -237,7 +272,18 @@ function createCloudShareDeltaController(deps) {
       } : {}),
       ...(sessionStatuses.length > 0 ? { sessionStatuses } : {}),
     });
-    deps.sendHubFrame(frame);
+  }
+
+  function flushPendingDelta() {
+    deltaTimer = null;
+    if (!deps.isSharingOnline() || exclusionsStore.isCorrupt()) {
+      pendingDelta = createEmptyDelta();
+      return;
+    }
+    const batch = pendingDelta;
+    pendingDelta = createEmptyDelta();
+    const frame = buildDeltaFrameFromBatch(batch);
+    if (frame) deps.sendHubFrame(frame);
   }
 
   /** @param {Record<string, any>} snapshot @param {boolean} emitDelta */
@@ -516,6 +562,7 @@ function createCloudShareDeltaController(deps) {
   return {
     clear,
     markBotsChanged,
+    queueBotsDiff,
     handleLoopbackWorkspaceItem,
     handleLoopbackEventsItem,
     handleLoopbackSessionControlItem,
@@ -523,6 +570,36 @@ function createCloudShareDeltaController(deps) {
   };
 }
 
+/**
+ * Diff a fresh local `bots.list` snapshot against `botsById`, mutating `botsById` in place
+ * and returning `{ botsUpsert, botsRemove }`.
+ * @param {Map<string, Record<string, any>>} botsById
+ * @param {Array<Record<string, any>>} nextBots
+ * @param {string} machineId
+ */
+function diffAndReplaceBotsCatalog(botsById, nextBots, machineId) {
+  const keyOf = (/** @type {Record<string, any>} */ bot) => JSON.stringify(
+    buildCatalogBotSummary(bot, { shareSource: 'live-peer', originMachineId: machineId }),
+  );
+  /** @type {Map<string, Record<string, any>>} */
+  const nextMap = new Map();
+  /** @type {Array<Record<string, any>>} */
+  const botsUpsert = [];
+  for (const bot of nextBots) {
+    if (!isPlainObject(bot)) continue;
+    const id = cleanStr(bot.id || bot.botId);
+    if (!id) continue;
+    nextMap.set(id, bot);
+    const prev = botsById.get(id);
+    if (!prev || keyOf(prev) !== keyOf(bot)) botsUpsert.push(bot);
+  }
+  const botsRemove = [...botsById.keys()].filter((oldId) => !nextMap.has(oldId));
+  botsById.clear();
+  for (const [id, bot] of nextMap.entries()) botsById.set(id, bot);
+  return { botsUpsert, botsRemove };
+}
+
 module.exports = {
   createCloudShareDeltaController,
+  diffAndReplaceBotsCatalog,
 };

@@ -41,7 +41,7 @@ const CLOUD_SHARE_RPC_METHODS = Object.freeze(new Set([
   'host.workspaceFiles.readImage', 'host.workspaceFiles.changes',
   'host.session.page', 'host.session.projections', 'host.session.catalog',
   'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
-  'host.session.rename',
+  'host.session.rename', 'host.session.selectModel',
   'host.workspace.pinSession', 'host.workspace.unpinSession',
   'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
   'host.sessionStatus.mark',
@@ -605,6 +605,13 @@ function createCloudShareDispatchHandlers(deps) {
       const inner = unwrapSessionRequestParams(params);
       assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
       return await callHarnessSessionRpc(ctx, 'session.rename', params, 'SESSION_RENAME_FAILED', 'session/rename failed');
+    },
+
+    'host.session.selectModel': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'session.selectModel', params, 'SESSION_SELECT_MODEL_FAILED', 'session/selectModel failed');
     },
 
     'host.workspace.pinSession': async (params, request) => {

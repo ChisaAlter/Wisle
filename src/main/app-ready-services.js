@@ -280,12 +280,18 @@ function installDesktopCloudRuntime(state, dsh, { remote, taskProtection, presen
     powerMonitor.on('unlock-screen', onSystemResume);
     powerMonitor.on('suspend', onSystemSuspend);
   }
+  const disposeHarnessOriginChange = onHarnessOriginChange((/** @type {string} */ origin) => {
+    void state.cloudRuntime?.handleHarnessOriginChange?.(origin)?.catch((/** @type {any} */ error) => {
+      dsh.log(`云端共享同步 Harness 地址失败：${error?.message || String(error)}`, 'app');
+    });
+  });
   taskProtection.onCommitCleanup(() => {
     if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
       powerMonitor.removeListener('resume', onSystemResume);
       powerMonitor.removeListener('unlock-screen', onSystemResume);
       powerMonitor.removeListener('suspend', onSystemSuspend);
     }
+    if (typeof disposeHarnessOriginChange === 'function') disposeHarnessOriginChange();
     stopRemote?.();
     return state.cloudRuntime?.stop();
   });

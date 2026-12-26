@@ -1211,3 +1211,48 @@ test('BUG-D1: PeerOfflineOverlayBanner clears remembered Account A session on si
   const greenDots = findAll(selTree, (n) => typeof n.props?.className === 'string' && n.props.className.includes('dshc-machineDotOnline'));
   assert.equal(greenDots.length, 0, 'signed-out peer session must NEVER render a green online dot');
 });
+
+test('formatDisambiguatedDeviceName ignores offline legacy rows without machineId when active device has machineId', async () => {
+  const { formatDisambiguatedDeviceName } = await import('../client-src/device-display.js');
+  const devices = [
+    { deviceId: 'dev_active', machineId: 'mch_0fb2670220284d4284a62a3d8730d9ea', name: 'Ayase', online: true },
+    { deviceId: 'dev_old1', machineId: null, name: 'Ayase', online: false, status: 'offline' },
+    { deviceId: 'dev_old2', machineId: null, name: 'Ayase', online: false, status: 'offline' },
+  ];
+  assert.equal(formatDisambiguatedDeviceName('Ayase', 'mch_0fb2670220284d4284a62a3d8730d9ea', devices), 'Ayase');
+});
+
+test('createSessionHandoffActions and tab CloudSessionRowBadge return null for managed bot sessions', () => {
+  const { mod, renderTree } = loadBundledClient();
+  const t = (key) => key;
+  const peerSessId = 'cloud:sp_hub:peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home';
+  const cloudState = {
+    signedIn: true,
+    user: { id: 'u_alice' },
+    accountHubSpaceId: 'sp_hub',
+    activeSpaceId: 'sp_hub',
+    spaces: [{ id: 'sp_hub', spaceId: 'sp_hub', kind: 'personal' }],
+    serverDevices: [{ deviceId: 'dev_a', machineId: 'mch_0fb2670220284d4284a62a3d8730d9ea', name: 'Ayase', online: true, cloudShareEnabled: true }],
+    devices: [],
+    localDevices: [],
+    deviceState: { deviceId: 'dev_self', state: 'active', canConnect: true },
+    tunnelConnected: true,
+    sessionTargets: {},
+    sessionTargetMeta: {},
+  };
+  const useCloudState = () => cloudState;
+  const cloudStore = { isAvailable: () => true, getSnapshot: () => cloudState, subscribe: () => () => {} };
+  const useSessions = (sel) => sel({
+    byId: {
+      [peerSessId]: {
+        id: peerSessId,
+        botId: 'peer~mch_0fb2670220284d4284a62a3d8730d9ea~bot_fish',
+        presentation: { owner: 'dsh-bots:home' },
+      },
+    },
+  });
+  const HeaderActions = mod.createSessionHandoffActions({ cloudStore, useCloudState });
+  assert.equal(renderTree(HeaderActions, { sessionId: peerSessId, useSessions, t }), null);
+  const TabBadge = mod.createSessionRowBadge({ useCloudState, tab: true });
+  assert.equal(renderTree(TabBadge, { sessionId: peerSessId, useSessions, t }), null);
+});

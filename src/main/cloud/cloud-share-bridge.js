@@ -14,27 +14,31 @@
 
 const os = require('node:os');
 const path = require('node:path');
-const { forwardRemoteEventResult } = require('../../shared/dshd-host-tunnel');
+const { forwardDshBotsRpc, forwardRemoteEventResult } = require('../../shared/dshd-host-tunnel');
 const { getSharedLoopbackMux, notifyRemoteApprovalSettled } = require('../approval-monitor/wire');
 const { createCloudError, isPlainObject } = require('./crypto-envelope');
 const { loadOrCreateMachineId } = require('./cloud-share-id');
 const { createCloudShareExclusionsStore } = require('./cloud-share-exclusions');
 const { TUNNEL_FRAME_TYPES, buildShareEvictFrame } = require('./tunnel-protocol');
-const { createCloudShareDeltaController } = require('./cloud-share-delta');
+const { createCloudShareDeltaController, diffAndReplaceBotsCatalog } = require('./cloud-share-delta');
 const {
   buildBoundedCatalogSyncFrame,
   computeCloudShareOwnerKey,
   consumeDshBotsEventsSse,
   createCloudShareStreamMultiplexer,
+  extractBotsSnapshot,
   fetchLoopbackCatalogSnapshot,
   filterDshBotsEvent,
   loadPersistedCloudShareConfig,
+  rebuildBotSessionsIndex,
   resolvePowerSaveBlocker,
   savePersistedCloudShareConfig,
 } = require('./cloud-share-streams');
 
 const CLOUD_SHARE_CONFIG_FILENAME = 'cloud-share-config.json';
 const DEFAULT_CATALOG_DELTA_DEBOUNCE_MS = 300;
+const CATALOG_RETRY_DELAYS_MS = Object.freeze([1_000, 2_000, 4_000]);
+const BOTS_REFRESH_DEBOUNCE_MS = 150;
 const SETTLED_APPROVAL_TTL_MS = 60_000;
 const MAX_SETTLED_APPROVAL_ENTRIES = 512;
 const SHARE_CAPABILITIES = Object.freeze(['conversations', 'workspaces', 'bots', 'streams']);
@@ -104,6 +108,8 @@ function createCloudShareBridge(options) {
   /** @type {Map<string, Record<string, any>>} */
   const sessionsById = new Map();
   /** @type {Map<string, Record<string, any>>} */
+  const botSessionsById = new Map();
+  /** @type {Map<string, Record<string, any>>} */
   const botsById = new Map();
   /** @type {string[]} */
   let pinnedSessionIds = [];
@@ -116,6 +122,13 @@ function createCloudShareBridge(options) {
   /** @type {AbortController | null} */
   let botsSseAbort = null;
   let activeLoopbackKey = '';
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let catalogRetryTimer = null;
+  let catalogRetryAttempt = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let botsRefreshTimer = null;
+  let botsRefreshInFlight = false;
+  let botsRefreshPending = false;
   /** @type {Set<(event: Record<string, any>) => void>} */
   const botEventListeners = new Set();
   /** @type {Map<string, { eventId: string, sessionId: string, clientId: string }>} */
@@ -195,14 +208,65 @@ function createCloudShareBridge(options) {
     now,
   });
 
-  function clearDeltaTimer() {
-    deltaController.clear();
+  function clearTimerRef(/** @type {ReturnType<typeof setTimeout> | null} */ ref) {
+    if (ref !== null) clearTimeout(ref);
+    return null;
+  }
+  function clearCatalogRetryTimer() { catalogRetryTimer = clearTimerRef(catalogRetryTimer); catalogRetryAttempt = 0; }
+  function clearBotsRefreshTimer() { botsRefreshTimer = clearTimerRef(botsRefreshTimer); botsRefreshPending = false; }
+  function clearDeltaTimer() { deltaController.clear(); }
+
+  /** @param {string | null | undefined} [explicitOrigin] */
+  function resolveHarnessOrigin(explicitOrigin) {
+    return cleanStr(explicitOrigin) || cleanStr(options.getHarnessOrigin?.());
+  }
+
+  /** @param {string | null | undefined} [explicitOrigin] */
+  function scheduleCatalogRetry(explicitOrigin) {
+    const origin = resolveHarnessOrigin(explicitOrigin);
+    if (disposed || !isEffectivelyEnabled() || !online || !origin) return;
+    if (catalogRetryTimer !== null || catalogRetryAttempt >= CATALOG_RETRY_DELAYS_MS.length) return;
+    catalogRetryTimer = setTimeout(() => { catalogRetryTimer = null; void syncCatalogNow(origin); }, CATALOG_RETRY_DELAYS_MS[catalogRetryAttempt++]);
+    catalogRetryTimer.unref?.();
+  }
+
+  /** @param {string | null | undefined} [explicitOrigin] */
+  async function refreshLocalBotsAndQueueDelta(explicitOrigin) {
+    if (botsRefreshInFlight) { botsRefreshPending = true; return; }
+    const origin = resolveHarnessOrigin(explicitOrigin);
+    if (!origin || disposed || !isEffectivelyEnabled() || !online) return;
+    botsRefreshInFlight = true;
+    try {
+      const { bots: nextBots, chatsByBot } = extractBotsSnapshot(await forwardDshBotsRpc({
+        origin, payload: { method: 'bots.list', params: {} }, cookie: options.getHarnessCookie?.() || '', fetchImpl, accessMode: 'read',
+      }));
+      if (disposed || !isEffectivelyEnabled() || !online) return;
+      if (!nextBots) { deltaController.markBotsChanged(); return; }
+      rebuildBotSessionsIndex(botSessionsById, nextBots, chatsByBot);
+      const diff = diffAndReplaceBotsCatalog(botsById, nextBots, machineId);
+      if (diff.botsUpsert.length > 0 || diff.botsRemove.length > 0) deltaController.queueBotsDiff(diff);
+    } catch {
+      deltaController.markBotsChanged();
+    } finally {
+      botsRefreshInFlight = false;
+      if (botsRefreshPending && !disposed && isEffectivelyEnabled() && online) { botsRefreshPending = false; scheduleBotsRefresh(explicitOrigin); }
+      else botsRefreshPending = false;
+    }
+  }
+
+  /** @param {string | null | undefined} [explicitOrigin] */
+  function scheduleBotsRefresh(explicitOrigin) {
+    const origin = resolveHarnessOrigin(explicitOrigin);
+    if (disposed || !isEffectivelyEnabled() || !online || !origin) return;
+    if (botsRefreshTimer !== null) return;
+    botsRefreshTimer = setTimeout(() => { botsRefreshTimer = null; void refreshLocalBotsAndQueueDelta(origin); }, BOTS_REFRESH_DEBOUNCE_MS);
+    botsRefreshTimer.unref?.();
   }
 
   /** @param {string} sessionId */
   function resolveSessionContext(sessionId) {
     const clean = cleanStr(sessionId);
-    return clean ? (sessionsById.get(clean) || null) : null;
+    return clean ? (sessionsById.get(clean) || botSessionsById.get(clean) || null) : null;
   }
 
   /** @param {string} parentSessionId */
@@ -266,8 +330,9 @@ function createCloudShareBridge(options) {
     }
   }
 
-  function startLoopbackSubscriptions() {
-    const origin = cleanStr(options.getHarnessOrigin?.());
+  /** @param {string | null | undefined} [explicitOrigin] */
+  function startLoopbackSubscriptions(explicitOrigin) {
+    const origin = resolveHarnessOrigin(explicitOrigin);
     if (!origin || !isEffectivelyEnabled()) {
       stopLoopbackSubscriptions();
       return;
@@ -288,10 +353,7 @@ function createCloudShareBridge(options) {
     const sseController = new AbortController();
     botsSseAbort = sseController;
     void consumeDshBotsEventsSse({
-      origin,
-      cookie,
-      fetchImpl,
-      signal: sseController.signal,
+      origin, cookie, fetchImpl, signal: sseController.signal,
       onEvent: (rawEvent) => {
         if (sseController.signal.aborted || !isEffectivelyEnabled() || !online) return;
         const filtered = filterDshBotsEvent(exclusionsStore, rawEvent);
@@ -300,7 +362,7 @@ function createCloudShareBridge(options) {
         for (const listener of [...botEventListeners]) {
           try { listener(filtered); } catch { /* isolate */ }
         }
-        deltaController.markBotsChanged();
+        scheduleBotsRefresh(origin);
       },
       onError: (err) => log(`cloud-share bots SSE warning: ${err instanceof Error ? err.message : String(err)}`),
     });
@@ -316,11 +378,11 @@ function createCloudShareBridge(options) {
     }
   }
 
-  /** Fetch fresh workspace/session/bot catalog from loopback Harness and populate live caches. */
-  async function refreshLocalCatalog() {
-    const origin = cleanStr(options.getHarnessOrigin?.());
-    if (!origin) return;
-    const { wsVal, sessVal, bots } = await fetchLoopbackCatalogSnapshot({
+  /** Fetch fresh workspace/session/bot catalog from loopback Harness and populate live caches. @param {string | null | undefined} [explicitOrigin] */
+  async function refreshLocalCatalog(explicitOrigin) {
+    const origin = resolveHarnessOrigin(explicitOrigin);
+    if (!origin) return { hasOrigin: false, fetchedAny: false, botsFetched: false };
+    const { wsVal, sessVal, bots, chatsByBot } = await fetchLoopbackCatalogSnapshot({
       origin, cookie: options.getHarnessCookie?.() || '', fetchImpl, WebSocketImpl: options.WebSocketImpl,
     });
     if (wsVal) {
@@ -330,48 +392,67 @@ function createCloudShareBridge(options) {
       if (typeof wsVal.scratchCwd === 'string') scratchCwd = wsVal.scratchCwd;
     }
     if (sessVal) replaceIndexedMap(sessionsById, sessVal.items, 'sessionId', 'id');
-    if (bots) replaceIndexedMap(botsById, bots, 'id', 'botId');
+    if (bots) {
+      replaceIndexedMap(botsById, bots, 'id', 'botId');
+      rebuildBotSessionsIndex(botSessionsById, bots, chatsByBot);
+    }
+    return { hasOrigin: true, fetchedAny: Boolean(wsVal || sessVal || bots), botsFetched: Boolean(bots) };
   }
 
-  /** Build and push bounded `share.catalog_sync` to the Account Hub tunnel. */
-  async function syncCatalogNow() {
+  /** Build and push bounded `share.catalog_sync` to the Account Hub tunnel. @param {string | null | undefined} [explicitOrigin] */
+  async function syncCatalogNow(explicitOrigin) {
     if (!isEffectivelyEnabled() || !online) return null;
     if (exclusionsStore.isCorrupt()) {
       haltOnCorruptExclusions();
       return null;
     }
-    await refreshLocalCatalog();
+    const effectiveOrigin = resolveHarnessOrigin(explicitOrigin);
+    if (!effectiveOrigin) return null;
+    const status = await refreshLocalCatalog(effectiveOrigin);
     if (!isEffectivelyEnabled() || !online) return null;
+    if (!status.hasOrigin) return null;
+    if (!status.fetchedAny) {
+      scheduleCatalogRetry(effectiveOrigin);
+      return null;
+    }
+    if (!status.botsFetched) scheduleCatalogRetry(effectiveOrigin);
+    else clearCatalogRetryTimer();
     const frame = buildBoundedCatalogSyncFrame({
-      machineId,
-      deviceId: options.getDeviceId?.() || null,
-      hostName,
-      platform,
-      exclusionsStore,
-      workspaces: [...workspacesById.values()],
-      sessions: [...sessionsById.values()],
-      bots: [...botsById.values()],
-      pinnedSessionIds,
-      archivedSessionIds,
-      scratchCwd,
-      maxBytes: options.maxCatalogBytes,
-      now,
+      machineId, deviceId: options.getDeviceId?.() || null, hostName, platform, exclusionsStore,
+      workspaces: [...workspacesById.values()], sessions: [...sessionsById.values()], bots: [...botsById.values()],
+      pinnedSessionIds, archivedSessionIds, scratchCwd, maxBytes: options.maxCatalogBytes, now,
     });
     options.sendHubFrame?.(frame);
     return frame;
   }
 
+  /** Reconcile loopback subscriptions & initial catalog push once Harness origin appears or changes. @param {string | null | undefined} [nextOrigin] */
+  async function handleHarnessOriginChange(nextOrigin) {
+    clearCatalogRetryTimer();
+    const effectiveOrigin = cleanStr(nextOrigin !== undefined ? nextOrigin : options.getHarnessOrigin?.());
+    if (!effectiveOrigin) {
+      clearBotsRefreshTimer();
+      stopLoopbackSubscriptions();
+      return null;
+    }
+    if (!isEffectivelyEnabled()) return null;
+    if (!online && !options.isHubTunnelConnected?.()) return null;
+    online = true;
+    startLoopbackSubscriptions(effectiveOrigin);
+    syncPowerSaveBlocker();
+    emitStateChanged();
+    return await syncCatalogNow(effectiveOrigin);
+  }
+
   /** @param {string} reason @param {string} message */
   function abortActiveStreamsNotified(reason, message) {
-    streamMux.abortAll(reason, {
-      notify: online || Boolean(options.isHubTunnelConnected?.()),
-      code: 'CLOUD_SHARE_DISABLED',
-      message,
-    });
+    streamMux.abortAll(reason, { notify: online || Boolean(options.isHubTunnelConnected?.()), code: 'CLOUD_SHARE_DISABLED', message });
   }
 
   function haltOnCorruptExclusions() {
     clearDeltaTimer();
+    clearCatalogRetryTimer();
+    clearBotsRefreshTimer();
     abortActiveStreamsNotified('exclusions-corrupt', 'Cloud sharing halted because local exclusions are corrupt');
     stopLoopbackSubscriptions();
     stopPowerSaveBlocker();
@@ -403,6 +484,8 @@ function createCloudShareBridge(options) {
   function handleHubDisconnected(reason = 'hub-disconnected') {
     online = false;
     clearDeltaTimer();
+    clearCatalogRetryTimer();
+    clearBotsRefreshTimer();
     streamMux.abortAll(reason, { notify: false });
     stopLoopbackSubscriptions();
     stopPowerSaveBlocker();
@@ -445,6 +528,8 @@ function createCloudShareBridge(options) {
 
     if (!nextEnabled) {
       clearDeltaTimer();
+      clearCatalogRetryTimer();
+      clearBotsRefreshTimer();
       abortActiveStreamsNotified('cloud-share-disabled', 'Cloud sharing has been disabled on this device');
       stopLoopbackSubscriptions();
       stopPowerSaveBlocker();
@@ -668,6 +753,8 @@ function createCloudShareBridge(options) {
     disposed = true;
     online = false;
     clearDeltaTimer();
+    clearCatalogRetryTimer();
+    clearBotsRefreshTimer();
     streamMux.abortAll('disposed', { notify: false });
     stopLoopbackSubscriptions();
     stopPowerSaveBlocker();
@@ -687,6 +774,7 @@ function createCloudShareBridge(options) {
     setExclusion,
     handleHubConnected,
     handleHubDisconnected,
+    handleHarnessOriginChange,
     handleIncomingStreamFrame: (/** @type {Record<string, any>} */ frame) => streamMux.handleStreamFrame(frame),
     handleSystemSuspend,
     reconcileAccountSession,

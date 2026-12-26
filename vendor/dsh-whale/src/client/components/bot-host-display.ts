@@ -125,12 +125,19 @@ export function resolvePeerDeviceDisplayName(
 
   const targetNorm = rawName.toLowerCase();
   const distinctKeys = new Set<string>();
-
-  for (const dev of cloudDevices) {
-    if (!dev) continue;
+  const sameNameDevices = cloudDevices.filter((dev) => {
+    if (!dev) return false;
     const label = firstNonEmpty(dev.alias, dev.name, dev.hostname);
-    if (!label || label.toLowerCase() !== targetNorm) continue;
-    const key = firstNonEmpty(dev.machineId, dev.deviceId, dev.id) || label;
+    return Boolean(label && label.toLowerCase() === targetNorm);
+  });
+  const hasSameNameWithMachineId = sameNameDevices.some((dev) => Boolean(firstNonEmpty(dev.machineId)));
+
+  for (const dev of sameNameDevices) {
+    const devMachineId = firstNonEmpty(dev.machineId);
+    const devOnline = dev.online === true || String(dev.status || '').toLowerCase() === 'online';
+    if (hasSameNameWithMachineId && !devMachineId && !devOnline) continue;
+    const label = firstNonEmpty(dev.alias, dev.name, dev.hostname);
+    const key = firstNonEmpty(devMachineId, dev.deviceId, dev.id) || label;
     distinctKeys.add(key);
   }
   for (const candidate of allBots) {

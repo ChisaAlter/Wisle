@@ -152,6 +152,11 @@ export function formatDisambiguatedDeviceName(rawName, id, devices = [], extraSe
       .filter(Boolean),
   );
   let matchedSelf = false;
+  const sameNameDevices = activeDevices.filter((dev) => {
+    const label = cleanDeviceDisplayName(firstTruthyString([dev.alias, dev.name, dev.hostname]));
+    return Boolean(label && label.toLowerCase() === targetNorm);
+  });
+  const hasSameNameWithMachineId = sameNameDevices.some((dev) => Boolean(firstTruthyString([dev.machineId])));
   for (const dev of activeDevices) {
     const devIds = collectDeviceIdentifiers(dev);
     if (devIds.some((devId) => selfIdSet.has(devId))) {
@@ -159,6 +164,7 @@ export function formatDisambiguatedDeviceName(rawName, id, devices = [], extraSe
     }
     const label = cleanDeviceDisplayName(firstTruthyString([dev.alias, dev.name, dev.hostname]));
     if (!label || label.toLowerCase() !== targetNorm) continue;
+    if (hasSameNameWithMachineId && !firstTruthyString([dev.machineId]) && !isDeviceOnline(dev)) continue;
     const key = firstTruthyString([dev.machineId, dev.deviceId, dev.id]) || label;
     seenKeys.add(key);
   }

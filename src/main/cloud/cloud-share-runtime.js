@@ -332,6 +332,7 @@ function createCloudShareRuntimeOps(deps) {
     cloudShareSet,
     cloudShareSetExclusion,
     handleSystemSuspend: () => deps.cloudShareBridge.handleSystemSuspend(),
+    handleHarnessOriginChange: (/** @type {string | null | undefined} */ origin) => deps.cloudShareBridge.handleHarnessOriginChange(origin),
     handleTunnelHelloAckForShare,
     handleTunnelDisconnectedForShare,
     handleTunnelStreamFrame,

@@ -38,7 +38,6 @@ import {
   formatPlatformLabel,
   isCloudSandboxOrTargetBot,
   isDeviceSharedBot,
-  resolveBotSourceBadge,
   resolvePeerDeviceDisplayName,
 } from './bot-host-display';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
@@ -414,12 +413,6 @@ export function BotSidebarCard({
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
-  const allBots = useBotsState((state) => state.bots);
-  const cloudDevices = useBotsState((state) => state.cloudDevices);
-  const sourceBadge = useMemo(
-    () => resolveBotSourceBadge(bot, allBots, cloudDevices, locale),
-    [allBots, bot, cloudDevices, locale],
-  );
   const hostScope = useMemo(() => botHostScopeOf(bot), [bot]);
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
   const pendingDraftCount = bot.pendingDraftCount ?? 0;
@@ -895,15 +888,6 @@ export function BotSidebarCard({
                 ) : (
                   bot.name
                 )}
-              </span>
-            )}
-            {!renaming && sourceBadge && (
-              <span
-                className="dsh-bots-source-badge"
-                data-source-kind={sourceBadge.kind}
-                title={sourceBadge.tooltip}
-              >
-                <span className="dsh-bots-source-badge-text">{sourceBadge.label}</span>
               </span>
             )}
             {!renaming && isSwitching && (

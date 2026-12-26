@@ -25,6 +25,9 @@ const {
   MAX_CATALOG_SYNC_BYTES,
   MAX_CATALOG_WORKSPACES,
   buildBoundedCatalogSyncFrame,
+  buildCatalogBotSummary,
+  createCloudShareStreamMultiplexer,
+  rebuildBotSessionsIndex,
 } = require('./cloud-share-streams');
 const { TUNNEL_FRAME_TYPES } = require('./tunnel-protocol');
 
@@ -2017,6 +2020,634 @@ test('BUG-12: incremental sync filters excluded sessionIds from workspace deltas
       await waitUntil(() => sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).length > prevDeltaCount);
       const delta2 = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).at(-1);
       assert.deepEqual(delta2.sessionsRemove, ['s_pub']);
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('cold-start race: handleHubConnected before Harness origin skips empty catalog_sync and syncs once handleHarnessOriginChange fires', async () => {
+  await withOwnedTempDir('wisle-csb-coldstart-', async (tmpDir) => {
+    /** @type {string | null} */
+    let harnessOrigin = null;
+    /** @type {Array<Record<string, any>>} */
+    const sentHubFrames = [];
+    /** @type {FakeLoopbackWs[]} */
+    const sockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class extends FakeLoopbackWs {
+        /** @param {string} url @param {any} opts */
+        constructor(url, opts) { super(url, opts); sockets.push(this); }
+      },
+    });
+    const fetchImpl = async (/** @type {string | URL} */ input, /** @type {any} */ init) => {
+      const url = String(input);
+      if (url.endsWith('/dsh-bots/rpc')) {
+        return new Response(JSON.stringify({ ok: true, result: { bots: [{ id: 'bot_yuyu', name: '鱼鱼', status: 'idle' }] } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/dsh-bots/events')) {
+        return new Response(new ReadableStream({ start() { /* keep open */ } }), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.includes('/api/workspace/list') || url.includes('/api/session/list') || url.endsWith('/api')) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const isWs = body.method === 'workspace/list' || url.includes('workspace/list');
+        const value = isWs
+          ? { items: [{ workspaceId: 'ws_1', title: 'Wisle', path: tmpDir, sessionIds: ['s_1'] }] }
+          : { items: [{ sessionId: 's_1', workspaceId: 'ws_1', title: '你好', updatedAtMs: 100 }] };
+        return new Response(JSON.stringify({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub_alice',
+      getDeviceId: () => 'dev_mac',
+      getHarnessOrigin: () => harnessOrigin,
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (frame) => { sentHubFrames.push(frame); return true; },
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: /** @type {any} */ (fetchImpl),
+      WebSocketImpl: class extends FakeLoopbackWs {
+        /** @param {string} url @param {any} opts */
+        constructor(url, opts) {
+          super(url, opts);
+          queueMicrotask(() => {
+            this.openNow();
+          });
+        }
+        /** @param {string} raw */
+        send(raw) {
+          super.send(raw);
+          const msg = JSON.parse(raw);
+          if (msg.type === 'client-request' && msg.method === 'workspace/list') {
+            this.receive({ type: 'server-response', rpcId: msg.rpcId, result: { ok: true, value: { items: [{ workspaceId: 'ws_1', title: 'Wisle', path: tmpDir, sessionIds: ['s_1'] }] } } });
+          } else if (msg.type === 'client-request' && msg.method === 'session/list') {
+            this.receive({ type: 'server-response', rpcId: msg.rpcId, result: { ok: true, value: { items: [{ sessionId: 's_1', workspaceId: 'ws_1', title: '你好', updatedAtMs: 100 }] } } });
+          }
+        }
+      },
+    });
+
+    try {
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      assert.equal(
+        sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC),
+        false,
+        'must NOT send empty share.catalog_sync while Harness origin is unset',
+      );
+      assert.equal(sockets.length, 0, 'must NOT open loopback mux while Harness origin is unset');
+
+      harnessOrigin = 'http://127.0.0.1:41234';
+      await bridge.handleHarnessOriginChange(harnessOrigin);
+      assert.equal(sockets.length, 1, 'should start loopback mux once Harness origin is ready');
+      const syncFrame = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC);
+      assert.ok(syncFrame, 'should send share.catalog_sync once Harness origin is ready');
+      assert.equal(syncFrame.workspaces.length, 1);
+      assert.equal(syncFrame.sessions.length, 1);
+      assert.equal(syncFrame.bots.length, 1);
+      assert.equal(syncFrame.bots[0].id, 'bot_yuyu');
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('bot SSE events trigger bots.list refresh and emit botsUpsert/botsRemove in share.catalog_delta respecting exclusions', async () => {
+  await withOwnedTempDir('wisle-csb-botdelta-', async (tmpDir) => {
+    /** @type {Array<Record<string, any>>} */
+    const sentHubFrames = [];
+    /** @type {Array<Record<string, any>>} */
+    let currentBots = [
+      { id: 'bot_keep', name: '鱼鱼', status: 'idle' },
+      { id: 'bot_remove', name: 'OldBot', status: 'idle' },
+    ];
+    /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+    let sseController = null;
+    const encoder = new TextEncoder();
+    const sharedMux = createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs });
+    const fetchImpl = async (/** @type {string | URL} */ input) => {
+      const url = String(input);
+      if (url.endsWith('/dsh-bots/rpc')) {
+        return new Response(JSON.stringify({ ok: true, result: { bots: currentBots } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/dsh-bots/events')) {
+        const stream = new ReadableStream({
+          start(controller) { sseController = controller; },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub_alice',
+      getDeviceId: () => 'dev_mac',
+      getHarnessOrigin: () => 'http://127.0.0.1:41235',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (frame) => { sentHubFrames.push(frame); return true; },
+      catalogDeltaDebounceMs: 20,
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: /** @type {any} */ (fetchImpl),
+    });
+
+    try {
+      await bridge.setExclusion({ kind: 'bot', botId: 'bot_secret', excluded: true });
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      await waitUntil(() => Boolean(sseController));
+
+      currentBots = [
+        { id: 'bot_keep', name: '鱼鱼', status: 'idle' },
+        { id: 'bot_new', name: '剁椒鱼头', status: 'idle' },
+        { id: 'bot_secret', name: 'SecretBot', status: 'idle' },
+      ];
+      sseController?.enqueue(encoder.encode('data: {"type":"bots:changed","botId":"bot_new"}\n\n'));
+
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA));
+      const delta = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA);
+      assert.equal(delta.botsChanged, true);
+      assert.deepEqual(delta.botsRemove, ['bot_remove']);
+      assert.deepEqual((delta.botsUpsert || []).map((/** @type {any} */ b) => b.id), ['bot_new']);
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('buildCatalogBotSummary preserves lightweight bot fields and bounds oversized strings', () => {
+  const longText = 'x'.repeat(260);
+  const summary = buildCatalogBotSummary({
+    id: 'bot_fish',
+    name: '剁椒鱼头',
+    avatar: 'upload:v3',
+    avatarColor: 'ocean',
+    description: longText,
+    purpose: longText,
+    activityLine: { kind: 'replying', text: longText, place: { source: 'chat', label: 'y'.repeat(160) } },
+    dotState: 'working',
+    chatDotState: 'idle',
+    unread: true,
+    needsYouCount: 2,
+    upNextCount: 1,
+    lastActiveAt: 1700000000000,
+    chatSessionId: 'sess_home_1',
+    homeSessionId: 'sess_home_1',
+    activeRawSessionId: 'sess_home_1',
+    model: 'deepseek-reasoner',
+    agent: 'coder',
+    usageLimit: { place: 'api', text: longText, at: 123, extraNested: { drop: true } },
+    kickoff: { status: 'ready', step: 'done', sessionId: 'sess_k1', scanItems: [{ huge: true }] },
+    files: ['should-not-leak'],
+  }, { shareSource: 'live-peer', originMachineId: 'mch_0123456789abcdef0123456789abcdef' });
+
+  assert.equal(summary.avatar, 'upload:v3');
+  assert.equal(summary.avatarColor, 'ocean');
+  assert.equal(summary.description.length, 200);
+  assert.equal(summary.purpose.length, 200);
+  assert.equal(summary.activityLine.text.length, 160);
+  assert.equal(summary.activityLine.place.label.length, 120);
+  assert.equal(summary.dotState, 'working');
+  assert.equal(summary.chatSessionId, 'sess_home_1');
+  assert.equal(summary.homeSessionId, 'sess_home_1');
+  assert.equal(summary.model, 'deepseek-reasoner');
+  assert.equal(summary.usageLimit.text.length, 200);
+  assert.equal(summary.usageLimit.extraNested, undefined);
+  assert.equal(summary.kickoff.sessionId, 'sess_k1');
+  assert.equal(summary.kickoff.scanItems, undefined);
+  assert.equal(summary.files, undefined);
+});
+
+test('rebuildBotSessionsIndex resolves managed bot sessions without leaking into sessions catalog', () => {
+  const index = new Map();
+  rebuildBotSessionsIndex(index, [
+    { id: 'bot_1', homePath: '/repo/fish', chatSessionId: 'sess_home', kickoff: { sessionId: 'sess_kickoff' } },
+  ], {
+    bot_1: {
+      chats: [
+        {
+          chatId: 'chat_1',
+          sessionId: 'sess_chat',
+          running: [{ sessionId: 'sess_worker', worktreePath: '/repo/worktree' }],
+        },
+      ],
+    },
+  });
+  assert.deepEqual(index.get('sess_home'), { sessionId: 'sess_home', botId: 'bot_1', cwd: '/repo/fish' });
+  assert.deepEqual(index.get('sess_kickoff'), { sessionId: 'sess_kickoff', botId: 'bot_1', cwd: '/repo/fish' });
+  assert.deepEqual(index.get('sess_worker'), { sessionId: 'sess_worker', botId: 'bot_1', cwd: '/repo/worktree', parentSessionId: 'sess_chat' });
+});
+
+test('stream mux allows single >1 MiB session/follow snapshot when idle and strips assistant/chunk', async () => {
+  await withOwnedTempDir('wisle-snap-cap-', async (tmpDir) => {
+    const exclusionsStore = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    /** @type {Record<string, any>[]} */
+    const sent = [];
+    let buffered = 0;
+    /** @type {((value: any) => void) | null} */
+    let onItemCb = null;
+    const sharedMux = {
+      openStream(/** @type {any} */ opts) {
+        onItemCb = opts.onItem;
+        return { cancel() {} };
+      },
+      subscribeSharedStream() { return () => {}; },
+    };
+    const mux = createCloudShareStreamMultiplexer({
+      exclusionsStore,
+      sharedMux: /** @type {any} */ (sharedMux),
+      sendTunnelFrame: (frame) => { sent.push(frame); return true; },
+      getTunnelBufferedAmount: () => buffered,
+      isSharingActive: () => true,
+      resolveSessionContext: () => ({ sessionId: 'sess_1' }),
+      resolveParentSession: () => null,
+      subscribeBotEvents: () => () => {},
+      maxOutboxBytes: 1024 * 1024,
+    });
+
+    mux.handleStreamFrame({
+      type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+      streamId: 'str_snap',
+      endpoint: 'session/follow',
+      payload: { args: { request: { address: { kind: 'session', sessionId: 'sess_1' } } } },
+    });
+    assert.ok(onItemCb);
+    const bigText = 'a'.repeat(1_200_000);
+    onItemCb({
+      type: 'snapshot',
+      header: { id: 'sess_1' },
+      records: [
+        { event: { type: 'assistant/chunk', data: { delta: 'drop-me' } } },
+        { event: { type: 'user/message', data: { text: bigText } } },
+      ],
+    });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, TUNNEL_FRAME_TYPES.STREAM_ITEM);
+    assert.equal(sent[0].value.records.length, 1);
+    assert.equal(sent[0].value.records[0].event.type, 'user/message');
+
+    // When tunnel already has buffered bytes > 0, >1 MiB must still fail closed with BACKPRESSURE_OVERFLOW
+    buffered = 16;
+    onItemCb({
+      type: 'snapshot',
+      header: { id: 'sess_1' },
+      records: [{ event: { type: 'user/message', data: { text: bigText } } }],
+    });
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].type, TUNNEL_FRAME_TYPES.STREAM_ERROR);
+    assert.equal(sent[1].error.code, 'BACKPRESSURE_OVERFLOW');
+  });
+});
+
+test('security fix: blocked tool/connector mutators, writableDirs/dirs checks, dispatchId work preflight, and aggregate filtering', async () => {
+  await withOwnedTempDir('wisle-csb-sec-', async (tmpDir) => {
+    const allowedRepo = path.join(tmpDir, 'allowed-repo');
+    const excludedRepo = path.join(tmpDir, 'excluded-repo');
+    const outsideRepo = path.join(tmpDir, 'outside-repo');
+    fs.mkdirSync(allowedRepo, { recursive: true });
+    fs.mkdirSync(excludedRepo, { recursive: true });
+    fs.mkdirSync(outsideRepo, { recursive: true });
+
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setWorkspaceExcluded({ workspaceId: 'ws_priv', path: excludedRepo, excluded: true });
+    store.setBotExcluded('bot_priv', true);
+    store.setSessionExcluded('sess_priv', true);
+
+    /** @type {Array<{ method: string, params: any }>} */
+    const forwarded = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const method = body.method;
+      const params = body.params || {};
+      forwarded.push({ method, params });
+
+      if (String(rawUrl).endsWith('/dsh-bots/rpc')) {
+        if (method === 'bots.groups.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              groups: [
+                { id: 'grp_clean', memberBotIds: ['bot_pub'] },
+                { id: 'grp_mixed', memberBotIds: ['bot_pub', 'bot_priv'] },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.work.diff' || method === 'bots.taskDeck.work.diff') {
+          if (params.dispatchId === 'disp_priv_bot') {
+            return new Response(JSON.stringify({ ok: true, result: { repoPath: allowedRepo, botId: 'bot_priv' } }), { status: 200 });
+          }
+          if (params.dispatchId === 'disp_excluded_repo') {
+            return new Response(JSON.stringify({ ok: true, result: { repoPath: excludedRepo, botId: 'bot_pub' } }), { status: 200 });
+          }
+          if (params.dispatchId === 'disp_outside_repo') {
+            return new Response(JSON.stringify({ ok: true, result: { repoPath: outsideRepo, botId: 'bot_pub' } }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ ok: true, result: { repoPath: allowedRepo, botId: 'bot_pub' } }), { status: 200 });
+        }
+        if (method === 'bots.projects.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              workspaces: [
+                { id: 'ws_pub', title: 'Pub', path: allowedRepo, kind: 'workspace' },
+                { id: 'ws_priv', title: 'Priv', path: excludedRepo, kind: 'workspace' },
+              ],
+              projects: [
+                { id: 'ws_pub', title: 'Pub', path: allowedRepo, kind: 'workspace' },
+                { id: 'p_priv_path', title: 'PrivPath', path: excludedRepo, kind: 'project' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.crew.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              adoptions: [
+                { botId: 'bot_pub', sessionId: 'sess_pub' },
+                { botId: 'bot_priv', sessionId: 'sess_other' },
+                { botId: 'bot_pub', sessionId: 'sess_priv' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.crew.candidates') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              sessions: [
+                { sessionId: 'sess_pub', cwd: allowedRepo },
+                { sessionId: 'sess_priv', cwd: allowedRepo },
+                { sessionId: 'sess_ex_cwd', cwd: excludedRepo },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.connectors.routes') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              routes: {
+                r_pub: { botId: 'bot_pub' },
+                r_priv: { botId: 'bot_priv' },
+                r_mixed: { groupId: 'grp_mixed' },
+              },
+              items: [
+                { botId: 'bot_pub' },
+                { botId: 'bot_priv' },
+                { groupId: 'grp_mixed' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.connectors.webhooks.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              webhooks: [
+                { id: 'wh_pub', botId: 'bot_pub' },
+                { id: 'wh_priv', botId: 'bot_priv' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.automations.claims') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              claims: [
+                { id: 'cl_pub', botId: 'bot_pub' },
+                { id: 'cl_priv', botId: 'bot_priv' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (method === 'bots.taskDeck.standing.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              items: [
+                { id: 'st_pub', botId: 'bot_pub' },
+                { id: 'st_priv', botId: 'bot_priv' },
+              ],
+            },
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { ok: true, method } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    });
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: () => null,
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43125',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: allowedRepo }),
+      resolveAuthorizedTarget: () => ({ cwd: allowedRepo, targetPath: null }),
+    });
+
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    // 1. Blocker #1: tools & split connector mutators are permanently blocked.
+    for (const blocked of [
+      'bots.tools.add', 'bots.tools.update', 'bots.tools.remove',
+      'bots.connectors.setRoute', 'bots.connectors.setTaskEnabled',
+      'bots.connectors.webhooks.create', 'bots.connectors.webhooks.delete',
+    ]) {
+      await assert.rejects(
+        () => handlers['host.dshBots.mutate']({ method: blocked, params: { botId: 'bot_pub' } }, hubReq),
+        { code: 'DSH_BOTS_METHOD_FORBIDDEN' },
+        `${blocked} must be rejected`,
+      );
+    }
+    assert.equal(forwarded.length, 0, 'blocked methods must never forward to Harness');
+
+    // 2. Major #2a: writableDirs / dirs checked against workspace-authority & exclusions.
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.writableDirs.validate', params: { writableDirs: [excludedRepo] } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.writableDirs.validate', params: { dirs: [outsideRepo] } }, hubReq),
+      { code: 'WORKSPACE_UNAUTHORIZED' },
+    );
+    await handlers['host.dshBots.read']({ method: 'bots.writableDirs.validate', params: { writableDirs: [allowedRepo] } }, hubReq);
+
+    // 3. Major #2b: dispatchId-only work diff/merge/discard preflight checks paths and botId before mutation.
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.taskDeck.work.diff', params: { dispatchId: 'disp_excluded_repo' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    for (const mutMethod of ['bots.work.merge', 'bots.work.discard', 'bots.taskDeck.work.merge', 'bots.taskDeck.work.discard']) {
+      const beforeMut = forwarded.filter((f) => f.method === mutMethod).length;
+      await assert.rejects(
+        () => handlers['host.dshBots.mutate']({ method: mutMethod, params: { dispatchId: 'disp_priv_bot' } }, hubReq),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+      );
+      await assert.rejects(
+        () => handlers['host.dshBots.mutate']({ method: mutMethod, params: { dispatchId: 'disp_outside_repo' } }, hubReq),
+        { code: 'WORKSPACE_UNAUTHORIZED' },
+      );
+      assert.equal(forwarded.filter((f) => f.method === mutMethod).length, beforeMut, `${mutMethod} must not execute when preflight fails`);
+      const okMut = await handlers['host.dshBots.mutate']({ method: mutMethod, params: { dispatchId: 'disp_clean' } }, hubReq);
+      assert.equal(okMut.method, mutMethod);
+    }
+
+    // 4. Major #2c: aggregate list/history/routes/claims stripping.
+    const projRes = await handlers['host.dshBots.read']({ method: 'bots.projects.list', params: {} }, hubReq);
+    assert.deepEqual(projRes.workspaces.map((/** @type {any} */ w) => w.id), ['ws_pub']);
+    assert.deepEqual(projRes.projects.map((/** @type {any} */ p) => p.id), ['ws_pub']);
+
+    const crewList = await handlers['host.dshBots.read']({ method: 'bots.crew.list', params: {} }, hubReq);
+    assert.equal(crewList.adoptions.length, 1);
+    assert.equal(crewList.adoptions[0].sessionId, 'sess_pub');
+
+    const crewCands = await handlers['host.dshBots.read']({ method: 'bots.crew.candidates', params: { botId: 'bot_pub' } }, hubReq);
+    assert.deepEqual(crewCands.sessions.map((/** @type {any} */ s) => s.sessionId), ['sess_pub']);
+
+    const routesRes = await handlers['host.dshBots.read']({ method: 'bots.connectors.routes', params: {} }, hubReq);
+    assert.deepEqual(Object.keys(routesRes.routes), ['r_pub']);
+    assert.equal(routesRes.items.length, 1);
+
+    const whRes = await handlers['host.dshBots.read']({ method: 'bots.connectors.webhooks.list', params: {} }, hubReq);
+    assert.deepEqual(whRes.webhooks.map((/** @type {any} */ w) => w.id), ['wh_pub']);
+
+    const claimsRes = await handlers['host.dshBots.read']({ method: 'bots.automations.claims', params: {} }, hubReq);
+    assert.deepEqual(claimsRes.claims.map((/** @type {any} */ c) => c.id), ['cl_pub']);
+
+    const standingRes = await handlers['host.dshBots.read']({ method: 'bots.taskDeck.standing.list', params: {} }, hubReq);
+    assert.deepEqual(standingRes.items.map((/** @type {any} */ i) => i.id), ['st_pub']);
+  });
+});
+
+test('origin-change uses nextOrigin despite lagging getter, retries when bots.list fails, and filters excluded botsRemove', async () => {
+  await withOwnedTempDir('wisle-csb-origin-delta-', async (tmpDir) => {
+    const sharedMux = createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs, reconnectDelayMs: 50 });
+    /** @type {any[]} */
+    const sentHubFrames = [];
+    /** @type {string[]} */
+    const seenOrigins = [];
+    let botsFailCount = 1;
+    let currentBots = [{ id: 'bot_pub', name: 'Public' }, { id: 'bot_secret', name: 'Secret' }];
+    /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+    let sseController = null;
+    const encoder = new TextEncoder();
+
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = new URL(String(rawUrl));
+      seenOrigins.push(url.origin);
+      if (url.pathname === '/dsh-bots/events') {
+        const stream = new ReadableStream({
+          start(controller) {
+            sseController = controller;
+            init.signal?.addEventListener('abort', () => { try { controller.close(); } catch { /* ignore */ } }, { once: true });
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const parsedBody = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: parsedBody.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+      if (url.pathname === '/api/workspace/list') return okRpc({ items: [] });
+      if (url.pathname === '/api/session/list') return okRpc({ items: [] });
+      if (url.pathname === '/dsh-bots/rpc') {
+        if (botsFailCount > 0) {
+          botsFailCount -= 1;
+          return new Response(JSON.stringify({ ok: false, error: { message: 'cold start' } }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { bots: currentBots } }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      // Deliberately lags behind handleHarnessOriginChange('http://127.0.0.1:43200')!
+      getHarnessOrigin: () => '',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (frame) => { sentHubFrames.push(frame); return true; },
+      publishHubCloudShare: () => true,
+      sharedMux,
+      fetchImpl: fakeFetch,
+      catalogDeltaDebounceMs: 25,
+    });
+
+    try {
+      bridge.exclusionsStore.setBotExcluded('bot_secret', true);
+      await bridge.setConfig({ enabled: true });
+
+      const firstSync = await bridge.handleHarnessOriginChange('http://127.0.0.1:43200');
+      assert.ok(firstSync, 'initial sync must run using nextOrigin even when getter lags');
+      assert.ok(seenOrigins.every((o) => o === 'http://127.0.0.1:43200'));
+      assert.equal(firstSync.bots.length, 0);
+
+      // Bounded retry must still run because !status.botsFetched on first sync!
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC && f.bots?.length === 1), 2500);
+      const retriedSync = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC).at(-1);
+      assert.deepEqual(retriedSync.bots.map((/** @type {any} */ b) => b.id), ['bot_pub']);
+
+      // Minor #5: deleting ONLY excluded bot_secret must NOT emit botsRemove or spurious botsChanged delta.
+      sentHubFrames.length = 0;
+      currentBots = [{ id: 'bot_pub', name: 'Public' }];
+      sseController?.enqueue(encoder.encode('data: {"type":"bots:changed","botId":"bot_secret"}\n\n'));
+      await new Promise((r) => setTimeout(r, 300));
+      const leakedDeltas = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA);
+      assert.equal(leakedDeltas.length, 0, 'excluded bot removal must not emit catalog delta');
+
+      // Minor #7: buildCatalogBotSummary caps name, role, status, homePath, and passthrough strings.
+      const huge = 'z'.repeat(2000);
+      const bounded = buildCatalogBotSummary({
+        id: 'bot_len',
+        name: huge,
+        role: huge,
+        status: huge,
+        homePath: huge,
+        avatar: huge,
+        model: huge,
+      }, { shareSource: 'live-peer', originMachineId: 'mch_0123456789abcdef0123456789abcdef' });
+      assert.equal(bounded.name.length, 160);
+      assert.equal(bounded.role.length, 120);
+      assert.equal(bounded.status.length, 64);
+      assert.equal(bounded.homePath.length, 1024);
+      assert.equal(bounded.avatar.length, 512);
+      assert.equal(bounded.model.length, 256);
     } finally {
       bridge.dispose();
       sharedMux.dispose();

@@ -8469,6 +8469,11 @@ function formatDisambiguatedDeviceName(rawName, id, devices = [], extraSelfIds =
     [selfId, ...Array.isArray(extraSelfIds) ? extraSelfIds : []].map((val) => String(val || "").trim()).filter(Boolean)
   );
   let matchedSelf = false;
+  const sameNameDevices = activeDevices.filter((dev) => {
+    const label = cleanDeviceDisplayName(firstTruthyString([dev.alias, dev.name, dev.hostname]));
+    return Boolean(label && label.toLowerCase() === targetNorm);
+  });
+  const hasSameNameWithMachineId = sameNameDevices.some((dev) => Boolean(firstTruthyString([dev.machineId])));
   for (const dev of activeDevices) {
     const devIds = collectDeviceIdentifiers(dev);
     if (devIds.some((devId) => selfIdSet.has(devId))) {
@@ -8476,6 +8481,7 @@ function formatDisambiguatedDeviceName(rawName, id, devices = [], extraSelfIds =
     }
     const label = cleanDeviceDisplayName(firstTruthyString([dev.alias, dev.name, dev.hostname]));
     if (!label || label.toLowerCase() !== targetNorm) continue;
+    if (hasSameNameWithMachineId && !firstTruthyString([dev.machineId]) && !(0, import_device_status3.isDeviceOnline)(dev)) continue;
     const key = firstTruthyString([dev.machineId, dev.deviceId, dev.id]) || label;
     seenKeys.add(key);
   }
@@ -15793,9 +15799,15 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
       title
     }, h15(Icon, { size: tab ? 16 : 13 }));
   }
+  function isManagedBotSession2(sessionMeta) {
+    if (!sessionMeta || typeof sessionMeta !== "object") return false;
+    const owner = typeof sessionMeta.presentation?.owner === "string" ? sessionMeta.presentation.owner : "";
+    return owner.startsWith("dsh-bots:") || Boolean(sessionMeta.botId);
+  }
   function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
+    if (tab && isManagedBotSession2(sessionMeta)) return null;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
     if (kind === "cloud-unconfirmed") {
@@ -16334,11 +16346,14 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
   function CloudSessionHeaderActionsInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
+    const owner = typeof sessionMeta?.presentation?.owner === "string" ? sessionMeta.presentation.owner : "";
+    const isManagedBotSession2 = owner.startsWith("dsh-bots:") || Boolean(sessionMeta?.botId);
     const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
     const localHostRef = React14.useRef(null);
     const { controller, LocalOverlayHost } = resolveHeaderController(localHostRef, sessionController, cloudStore, useCloudState, getUiWorkspace, t);
     const uiSnap = React14.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const [menuOpen, setMenuOpen] = React14.useState(false);
+    if (isManagedBotSession2) return null;
     if (!cloudStore.isAvailable() || !state.signedIn) return null;
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);

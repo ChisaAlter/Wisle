@@ -38,11 +38,33 @@ const AGGREGATE_BOT_FILTER_METHODS = Object.freeze(new Set([
   'bots.list', 'bots.groups.list', 'bots.memory.teamRead', 'bots.memory.team.read',
   'bots.memory.search', 'bots.chats.search', 'bots.roster', 'bots.activity', 'bots.work.list',
   'bots.items.list', 'bots.items.owner.list', 'bots.automations.list', 'bots.access.list', 'bots.upNext.list',
+  'bots.projects.list', 'bots.projects.history',
+  'bots.crew.list', 'bots.crew.candidates',
+  'bots.connectors.routes', 'bots.connectors.webhooks.list',
+  'bots.automations.claims', 'bots.taskDeck.standing.list',
 ]));
 
 const AGGREGATE_LIST_KEYS = Object.freeze([
   'bots', 'groups', 'items', 'chats', 'results', 'hits', 'roster', 'entries',
   'activity', 'work', 'works', 'automations', 'requests', 'accessRequests', 'suggestions', 'upNext',
+  'projects', 'workspaces', 'tasks', 'adoptions', 'sessions', 'webhooks', 'claims',
+]);
+
+const WORK_PATH_CHECK_METHODS = Object.freeze(new Set([
+  'bots.work.diff', 'bots.work.merge', 'bots.work.discard',
+  'bots.taskDeck.work.diff', 'bots.taskDeck.work.merge', 'bots.taskDeck.work.discard',
+]));
+
+const WORK_MUTATE_PREFLIGHT_DIFF = Object.freeze(/** @type {Record<string, string>} */ ({
+  'bots.work.merge': 'bots.work.diff',
+  'bots.work.discard': 'bots.work.diff',
+  'bots.taskDeck.work.merge': 'bots.taskDeck.work.diff',
+  'bots.taskDeck.work.discard': 'bots.taskDeck.work.diff',
+}));
+
+const WORK_TARGET_PARAM_KEYS = Object.freeze([
+  'dispatchId', 'taskId', 'childSessionId', 'executionId', 'itemUid', 'uid', 'reviewUid',
+  'botId', 'id', 'repoPath', 'repoRoot', 'worktreePath', 'branchName', 'branch', 'baseRef', 'baseSha', 'targetRef',
 ]);
 
 const ENTRY_BOT_ID_KEYS = Object.freeze([
@@ -55,7 +77,7 @@ const ENTRY_BOT_LIST_KEYS = Object.freeze([
 ]);
 
 const BOT_DIR_PATH_KEYS = Object.freeze(new Set([
-  'repoPath', 'worktreePath', 'repoRoot', 'cwd', 'workspacePath', 'rootPath', 'dir', 'directory',
+  'repoPath', 'worktreePath', 'repoRoot', 'cwd', 'workspacePath', 'rootPath', 'dir', 'directory', 'writableDirs', 'dirs',
 ]));
 
 const BOT_FILE_PATH_KEYS = Object.freeze(new Set([
@@ -220,12 +242,14 @@ function isGroupIdExcluded(groupId, idx, groupFilter) {
  * @returns {boolean}
  */
 function isResourceFieldsExcluded(idx, rec, isPathExcludedFn) {
-  const sid = cleanBotStr(rec.sessionId ?? rec.chatId);
+  const sid = cleanBotStr(rec.sessionId ?? rec.chatId ?? rec.childSessionId);
   if (sid && idx.sessionIds.has(sid)) return true;
-  const wid = cleanBotStr(rec.workspaceId);
+  const wid = cleanBotStr(rec.workspaceId ?? (typeof rec.kind === 'string' && (rec.kind === 'workspace' || rec.kind === 'project') ? rec.id : ''));
   if (wid && idx.workspaceIds.has(wid)) return true;
-  const cwd = cleanBotStr(rec.cwd ?? rec.workspacePath ?? rec.repoPath ?? rec.worktreePath);
-  return Boolean(cwd && isPathExcludedFn(idx.state, cwd, { platform: idx.platform }));
+  const cwd = cleanBotStr(rec.cwd ?? rec.workspacePath ?? rec.repoPath ?? rec.worktreePath ?? rec.repoRoot);
+  if (cwd && isPathExcludedFn(idx.state, cwd, { platform: idx.platform })) return true;
+  const rawPath = cleanBotStr(rec.path);
+  return Boolean(rawPath && isAbsoluteLikePath(rawPath) && isPathExcludedFn(idx.state, rawPath, { platform: idx.platform }));
 }
 
 /**
@@ -241,6 +265,7 @@ function shouldStripAggregateEntry(idx, entry, method, groupFilter, isPathExclud
   const includeSelfId = method === 'bots.list' || method === 'bots.roster';
   if (extractBotIdsFromEntry(entry, includeSelfId).some((id) => idx.botIds.has(id))) return true;
   const rec = /** @type {Record<string, unknown>} */ (entry);
+  if (method === 'bots.projects.list' && idx.workspaceIds.has(cleanBotStr(rec.id))) return true;
   if (isPlainObject(rec.item) && extractBotIdsFromEntry(rec.item, false).some((id) => idx.botIds.has(id))) return true;
   const gid = extractGroupIdFromObject(rec) || (isPlainObject(rec.item) ? extractGroupIdFromObject(rec.item) : '');
   if (gid) {
@@ -273,6 +298,15 @@ function stripExcludedFromPayload(idx, payload, method, groupFilter, isPathExclu
     const kept = arr.filter((entry) => !shouldStripAggregateEntry(idx, entry, method, groupFilter, isPathExcludedFn));
     strippedCount += arr.length - kept.length;
     next[key] = kept;
+  }
+  if (method === 'bots.connectors.routes' && isPlainObject(next.routes)) {
+    /** @type {Record<string, unknown>} */
+    const keptRoutes = {};
+    for (const [routeKey, routeVal] of Object.entries(next.routes)) {
+      if (shouldStripAggregateEntry(idx, routeVal, method, groupFilter, isPathExcludedFn)) strippedCount += 1;
+      else keptRoutes[routeKey] = routeVal;
+    }
+    next.routes = keptRoutes;
   }
   return { payload: next, strippedCount };
 }
@@ -599,12 +633,57 @@ function createDshBotsRpcHandler(deps) {
 
   /** @param {any} store @param {string} botMethod @param {unknown} value */
   function assertWorkDiffResponsePaths(store, botMethod, value) {
-    if (botMethod !== 'bots.work.diff' || !isPlainObject(value)) return;
+    if (!WORK_PATH_CHECK_METHODS.has(botMethod) || !isPlainObject(value)) return;
     for (const key of ['repoPath', 'worktreePath', 'repoRoot']) {
       if (typeof value[key] === 'string' && value[key].trim()) {
         assertAuthorizedBotDirPath(store, value[key], `Bot diff ${key}`);
       }
     }
+    if (isPlainObject(value.cleanup)) {
+      for (const key of ['repoPath', 'worktreePath', 'repoRoot']) {
+        if (typeof value.cleanup[key] === 'string' && value.cleanup[key].trim()) {
+          assertAuthorizedBotDirPath(store, value.cleanup[key], `Bot cleanup ${key}`);
+        }
+      }
+    }
+  }
+
+  /** @param {Record<string, any>} botParams @returns {Record<string, any>} */
+  function pickWorkTargetParams(botParams) {
+    /** @type {Record<string, any>} */
+    const out = {};
+    for (const key of WORK_TARGET_PARAM_KEYS) {
+      if (botParams[key] !== undefined) out[key] = botParams[key];
+    }
+    return out;
+  }
+
+  /** @param {any} store @param {{ origin: string, cookie: string, fetchImpl: typeof fetch }} harness @param {string} botMethod @param {Record<string, any>} botParams */
+  async function preflightWorkTarget(store, harness, botMethod, botParams) {
+    const diffMethod = WORK_MUTATE_PREFLIGHT_DIFF[botMethod];
+    if (!diffMethod) return;
+    let diffRes;
+    try {
+      diffRes = await forwardDshBotsRpc({
+        ...harness,
+        payload: { method: diffMethod, params: pickWorkTargetParams(botParams) },
+        accessMode: 'read',
+      });
+    } catch (err) {
+      throw createCloudError(excludedCode, `Failed to verify work target fail-closed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!diffRes?.ok) {
+      throw createCloudError(excludedCode, 'Failed to verify work target fail-closed');
+    }
+    assertWorkDiffResponsePaths(store, diffMethod, diffRes.value);
+    if (!store) return;
+    const groupInfo = await resolvePostGroupInfo(store, harness, diffMethod, diffRes.value, null);
+    const check = store.filterMixedGroupOrAggregate({
+      method: diffMethod,
+      ...(groupInfo ? { excludedGroupIds: groupInfo.excludedGroupIds, allowedGroupIds: groupInfo.allowedGroupIds } : {}),
+      payload: diffRes.value,
+    });
+    if (!check.allowed) throw createCloudError(check.code || excludedCode, check.reason || 'Excluded local-only bot');
   }
 
   /** @param {any} store @param {{ origin: string, cookie: string, fetchImpl: typeof fetch }} harness @param {string} botMethod @param {unknown} value @param {ReturnType<typeof classifyAuthoritativeGroups> | null} existing */
@@ -627,6 +706,7 @@ function createDshBotsRpcHandler(deps) {
     assertDshBotsParamsAllowed(ctx, store, botMethod, botParams);
     const harness = requireHarnessConnection(ctx);
     const checked = await resolveCheckedGroupMembers(store, harness, botMethod, botParams);
+    await preflightWorkTarget(store, harness, botMethod, botParams);
     const forwarded = await forwardDshBotsRpc({
       ...harness, payload: { method: botMethod, params: botParams }, accessMode: isMutate ? 'mutate' : 'read',
     });

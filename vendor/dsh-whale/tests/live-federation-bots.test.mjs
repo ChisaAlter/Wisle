@@ -502,12 +502,13 @@ domTest('compiled client bundle renders host badges on all 3 missing surfaces, p
       await new Promise((r) => setTimeout(r, 40));
     });
 
-    // 1. Source badges on sidebar cards: `云端` for sandbox, `云端 · Studio Mac · 1234` / `9a8b` for duplicate peers
+    // 1. Source badges on sidebar cards: inline pill removed on narrow sidebar cards; avatar host mark aria-label carries full disambiguated label
     const sidebarHost = document.getElementById('sidebar-host');
-    const sidebarBadges = [...sidebarHost.querySelectorAll('.dsh-bots-source-badge')].map((el) => el.textContent);
-    assert.ok(sidebarBadges.includes('云端'), `expected sandbox badge 云端, got ${JSON.stringify(sidebarBadges)}`);
-    assert.ok(sidebarBadges.includes('云端 · Studio Mac · 1234'), `expected disambiguated peer A badge, got ${JSON.stringify(sidebarBadges)}`);
-    assert.ok(sidebarBadges.includes('云端 · Studio Mac · 9a8b'), `expected disambiguated peer B badge, got ${JSON.stringify(sidebarBadges)}`);
+    assert.equal(sidebarHost.querySelectorAll('.dsh-bots-source-badge').length, 0);
+    const sidebarAvatarLabels = [...sidebarHost.querySelectorAll('.dsh-bots-avatar-host')].map((el) => el.getAttribute('aria-label') || '');
+    assert.ok(sidebarAvatarLabels.some((label) => label.includes('云端')), `expected sandbox aria-label 云端, got ${JSON.stringify(sidebarAvatarLabels)}`);
+    assert.ok(sidebarAvatarLabels.some((label) => label.includes('云端 · Studio Mac · 1234')), `expected disambiguated peer A aria-label, got ${JSON.stringify(sidebarAvatarLabels)}`);
+    assert.ok(sidebarAvatarLabels.some((label) => label.includes('云端 · Studio Mac · 9a8b')), `expected disambiguated peer B aria-label, got ${JSON.stringify(sidebarAvatarLabels)}`);
 
     // 2. GlobalBotsSettings renders `host={bot}` avatar badge + source badge
     const settingsHost = document.getElementById('settings-host');

@@ -766,7 +766,7 @@ function createCloudRuntime(options) {
     acceptAccountRemoteInvitation: (/** @type {{ code: string }} */ b) => withAuth(a => apiClient.acceptAccountRemoteInvitation(a, b)),
     revokeAccountRemoteGrant: (/** @type {string} */ id) => withAuth(a => apiClient.revokeAccountRemoteGrant(a, id)),
     start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
-    handleSystemResume: recoveryController.handleSystemResume, handleSystemSuspend: cloudShareOps.handleSystemSuspend,
+    handleSystemResume: recoveryController.handleSystemResume, handleSystemSuspend: cloudShareOps.handleSystemSuspend, handleHarnessOriginChange: cloudShareOps.handleHarnessOriginChange,
     cloudShareGet: cloudShareOps.cloudShareGet, cloudShareSet: cloudShareOps.cloudShareSet, resolveWorkspaceGitRemotes,
     cloudShareStatus: cloudShareOps.cloudShareStatus, cloudShareSetExclusion: cloudShareOps.cloudShareSetExclusion,
     cloudProfileSyncGet: planeB.cloudProfileSyncGet, cloudProfileSyncSet: planeB.cloudProfileSyncSet, cloudProfileSyncNow: planeB.cloudProfileSyncNow,

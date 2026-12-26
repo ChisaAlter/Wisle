@@ -40,23 +40,31 @@ const HOST_RPC_METHODS = new Set([
 /** Read-only Whale Bots RPC methods allowed for `host.dshBots.read` (no native prompt). */
 const DSH_BOTS_READ_METHODS = new Set([
   'bots.list', 'bots.get', 'bots.roster',
+  'bots.agentChoices', 'bots.workerAgents',
   'bots.chats', 'bots.chats.own', 'bots.chats.search', 'bots.chatTree', 'bots.activity',
   'bots.avatar.read', 'bots.soul.read', 'bots.files.list', 'bots.files.read',
   'bots.memory.list', 'bots.memory.read', 'bots.memory.search', 'bots.memory.teamRead', 'bots.memory.team.read',
   'bots.items.list', 'bots.items.detail', 'bots.items.show', 'bots.items.owner.list', 'bots.items.owner.show',
   'bots.work.list', 'bots.work.diff', 'bots.upNext.list', 'bots.request.outcome', 'bots.models',
-  'bots.automations.list',
+  'bots.projects.list', 'bots.projects.history',
+  'bots.taskDeck.standing.list', 'bots.taskDeck.standing.detail', 'bots.taskDeck.task.detail', 'bots.taskDeck.work.diff',
+  'bots.crew.list', 'bots.crew.candidates',
+  'bots.automations.list', 'bots.automations.claims',
   'bots.groups.list', 'bots.groups.read', 'bots.groups.messages', 'bots.groups.items',
   'bots.budget.get', 'bots.budget.usage', 'bots.decisions.read',
   'bots.prompt.inspect', 'bots.prompt.diff',
   'bots.tools.list', 'bots.tools.details', 'bots.tools.problems',
-  'bots.connectors', 'bots.connectors.list', 'bots.access.list', 'bots.permissions.resolved',
+  'bots.connectors', 'bots.connectors.list', 'bots.connectors.routes', 'bots.connectors.webhooks.list',
+  'bots.voice.state', 'bots.writableDirs.validate',
+  'bots.access.list', 'bots.permissions.resolved',
 ]);
 
 /** Mutating Whale Bots RPC methods allowed for `host.dshBots.mutate` (gated by Owner Live-Share Run Grant). */
 const DSH_BOTS_MUTATE_METHODS = new Set([
-  'bots.chat.open', 'bots.chat.reset', 'bots.chats.seen', 'bots.chats.unseen',
+  'bots.chat.open', 'bots.chat.reset', 'bots.chat.delete', 'bots.chats.seen', 'bots.chats.unseen', 'bots.chats.sweepQuiet',
   'bots.upNext.seen', 'bots.upNext.unseen', 'bots.session.start',
+  'bots.kickoff.retry', 'bots.kickoff.dismiss', 'bots.sendRunAgain', 'bots.takeOver',
+  'bots.avatar.upload',
   'bots.files.write', 'bots.soul.write',
   'bots.memory.add', 'bots.memory.edit', 'bots.memory.teamWrite', 'bots.memory.team.write',
   'bots.items.owner.opened',
@@ -65,14 +73,24 @@ const DSH_BOTS_MUTATE_METHODS = new Set([
   'bots.items.owner.reassign', 'bots.items.owner.review',
   'bots.groups.send', 'bots.groups.stop', 'bots.groups.approvePlan', 'bots.groups.newThread',
   'bots.groups.create', 'bots.groups.rename',
+  'bots.projects.continue',
+  'bots.taskDeck.standing.toggle', 'bots.taskDeck.standing.runNow', 'bots.taskDeck.standing.create', 'bots.taskDeck.standing.delete',
+  'bots.taskDeck.work.merge', 'bots.taskDeck.work.discard',
   'bots.automations.create', 'bots.automations.update', 'bots.automations.delete',
   'bots.automations.runNow', 'bots.automations.cancelWait',
-  'bots.access.decide', 'bots.update', 'bots.work.stop',
+  'bots.lookAround.set', 'bots.lookAround.lookNow',
+  'bots.budget.set', 'bots.decisions.append',
+  'bots.crew.adopt', 'bots.crew.release',
+  'bots.skill.recordDraft', 'bots.skill.recordSave',
+  'bots.access.decide', 'bots.update', 'bots.work.stop', 'bots.work.merge', 'bots.work.discard',
 ]);
 
 /** High-risk Bot admin methods permanently blocked from remote callers. */
 const DSH_BOTS_BLOCKED_METHODS = Object.freeze(new Set([
   'bots.delete', 'bots.settings.set', 'bots.settings.update', 'bots.connectors.update',
+  'bots.tools.add', 'bots.tools.update', 'bots.tools.remove',
+  'bots.connectors.setRoute', 'bots.connectors.setTaskEnabled',
+  'bots.connectors.webhooks.create', 'bots.connectors.webhooks.delete',
 ]));
 
 /** Combined safe read/mutate subset allowed over loopback `/dsh-bots/rpc` (excludes blocked admin methods). */
@@ -89,7 +107,7 @@ const CLOUD_SHARE_SESSION_READ_METHODS = new Set([
 /** Cloud Share `run` session tunnel RPC methods. */
 const CLOUD_SHARE_SESSION_RUN_METHODS = new Set([
   'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
-  'host.session.rename',
+  'host.session.rename', 'host.session.selectModel',
   'host.workspace.pinSession', 'host.workspace.unpinSession',
   'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
   'host.sessionStatus.mark',
