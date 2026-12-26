@@ -2,7 +2,7 @@ import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
-import { settingsGroups, gitStatusLine, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
+import { settingsGroups, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -14,16 +14,15 @@ import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillin
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
-import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentModeState, currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, isCloudViewer } from './selectors.js?v=20261117-app-split';
 import { loadSessionModels, refreshProjections } from './session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
-import { detachTerminalView, openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
-import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
+import { detachTerminalView } from './terminal.js?v=20261209-terminal-auto';
+import { EXT_PANES, extToggle, loadExtensions, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const forceLogout = (/** @type {any} */ msg = undefined, /** @type {any} */ opts = undefined) => emit(AppEvents.CONNECT_FORCE_LOGOUT, { msg, opts });
@@ -83,6 +82,10 @@ export function openSettings(pane = '') {
   state.gitDialog = '';
   clearExclusiveDialogs();
   renderSheet(); renderDialog();
+  if (state.workspaceOpen) {
+    detachTerminalView();
+    state.workspaceOpen = false;
+  }
   state.settingsOpen = true;
   state.settingsPane = pane;
   state.settingsParentPane = '';
@@ -103,17 +106,26 @@ export function closeSettings() {
 
 /** @type {Record<string, Element[]>} */
 const SETTINGS_ROW_ICON_CHILDREN = {
+  '电脑与连接': [h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5' }), h('path', { d: 'M7 16.5h6M10 13.5v3' })],
+  'Wisle 账号与云空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
   '高级网络与迁移': [h('rect', { x: '7.5', y: '3', width: '5', height: '4', rx: '1' }), h('rect', { x: '3', y: '13', width: '5', height: '4', rx: '1' }), h('rect', { x: '12', y: '13', width: '5', height: '4', rx: '1' }), h('path', { d: 'M10 7v3M5.5 13v-2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2' })],
+  '会话与输入': [h('path', { d: 'M4 14.5 3 17l3.2-1.1A7 7 0 1 0 4 14.5Z' })],
   '阅读与输入': [h('path', { d: 'M4 14.5 3 17l3.2-1.1A7 7 0 1 0 4 14.5Z' })],
+  '当前会话用量': [h('path', { d: 'M4 16.5V11M8.5 16.5V7M13 16.5V9.5M17 16.5V4' })],
   '会话用量': [h('path', { d: 'M4 16.5V11M8.5 16.5V7M13 16.5V9.5M17 16.5V4' })],
+  '会话模型与权限': [h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z' })],
   '权限': [h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z' })],
+  '模型与提供商': [h('path', { d: 'M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8' })],
   '模型': [h('path', { d: 'M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8' })],
+  '归档会话': [h('rect', { x: '3', y: '4', width: '14', height: '3.5', rx: '1' }), h('path', { d: 'M4.5 7.5v8a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-8M8 11.5h4' })],
   '文件': [h('path', { d: 'M5 2.5h6.5L15 6v11.5H5v-15Z' }), h('path', { d: 'M11 2.5V6.5h4' })],
+  '外观与排版': [h('path', { d: 'M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5Z' })],
   '外观': [h('path', { d: 'M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5Z' })],
   '电脑外观': [h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5' }), h('path', { d: 'M7 16.5h6M10 13.5v3' })],
   '界面设置': [h('path', { d: 'M4 6.5h12M4 13.5h12' }), h('circle', { cx: '8', cy: '6.5', r: '2' }), h('circle', { cx: '13', cy: '13.5', r: '2' })],
+  'MCP 服务器': [h('path', { d: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0V7ZM10 15v2.5' })],
   'MCP': [h('path', { d: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0V7ZM10 15v2.5' })],
   '技能': [h('path', { d: 'M4 3.5h9.5A2.5 2.5 0 0 1 16 6v10.5H6.5A2.5 2.5 0 0 1 4 14V3.5Z' }), h('path', { d: 'M4 14a2.5 2.5 0 0 1 2.5-2.5H16' })],
   '插件': [h('path', { d: 'M8 3.5v3M8 13.5v3M3.5 8h3M13.5 8h3' }), h('path', { d: 'M5.5 5.5h9v9h-9z' })],
@@ -128,17 +140,15 @@ function settingsRowIcon(pane) {
       ...children.map((child) => child.cloneNode(true))));
 }
 
-export function openWorkspaceTab(/** @type {string} */ tab) {
-  state.wsTab = tab;
-  if (!state.settingsOpen) openSettings('工作区');
-  refreshGit();
-  if (state.wsTab === 'files') openFilesPane();
-  else if (state.wsTab === 'terminal') openTerminalTab();
-  else if (state.wsTab === 'automation') openAutomationPane();
-  else openChangesTab();
-}
-
 function openSettingsRow(pane, parentPane = '') {
+  if (pane === '归档会话') {
+    state.settingsOpen = false;
+    state.settingsPane = '';
+    state.settingsParentPane = '';
+    renderScreen();
+    emit(AppEvents.SESSION_OPEN_HISTORY);
+    return;
+  }
   if (pane === '模型' || pane === '权限') {
     state.settingsOpen = false;
     state.settingsPane = '';
@@ -149,7 +159,6 @@ function openSettingsRow(pane, parentPane = '') {
   }
   state.settingsPane = pane;
   state.settingsParentPane = parentPane;
-  if (pane === '工作区') openWorkspaceTab(state.wsTab);
   if (pane === '文件') openFilesPane();
   if (pane === '自动化') openAutomationPane();
   if (pane === '模型') state.modelPane = null;
@@ -178,33 +187,11 @@ function renderSettingsHub() {
   computer.addEventListener('click', () => openSettingsRow('连接详情'));
   options.append(computer);
 
-  // Current workspace card (only when a workspace/title is known).
-  const row = currentRow();
-  const wsTitle = row?.workspaceTitle || state.cwd;
-  if (wsTitle) {
-    const card = document.createElement('div');
-    card.className = 'group promo';
-    const h = document.createElement('h3');
-    h.textContent = wsTitle;
-    const p = document.createElement('p');
-    p.textContent = state.gitAuthError || gitStatusLine(state.gitStatus);
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'primary-btn promo-btn';
-    open.dataset.focusKey = 'settings:hub:workspace';
-    open.textContent = '打开工作区';
-    open.addEventListener('click', () => openSettingsRow('工作区'));
-    card.append(h, p, open);
-    options.append(card);
-  }
-
-  // One card per settings group, no group labels; rows already represented
-  // elsewhere (连接详情 / 工作区 / logout) are skipped.
+  // Unified 5-group Settings taxonomy aligned with Android.
   const cloudSummary = state.transport === 'cloud' ? getCloudConnectionSummary(state, renderSettings) : null;
   const groups = settingsGroups({
     channel: connectionLabel(),
     accessMode: currentModeState().currentLabel,
-    gitLine: state.gitAuthError || gitStatusLine(state.gitStatus),
     scheme: store.scheme,
     usage: usageSummary(),
     transport: state.transport,
@@ -212,17 +199,21 @@ function renderSettingsHub() {
     billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText}` : '',
   });
   for (const group of groups) {
-    const rows = group.rows.filter((item) => (
-      !item.danger && item.action !== 'logout' && item.pane !== '连接详情' && item.pane !== '工作区'
-    ));
+    const rows = group.rows.filter((item) => !item.danger && item.action !== 'logout');
     if (!rows.length) continue;
+    const section = document.createElement('div');
+    section.className = 'settings-hub-group';
+    const heading = document.createElement('h3');
+    heading.className = 'settings-group-label';
+    heading.textContent = group.label;
     const body = document.createElement('div');
     body.className = 'group';
     for (const item of rows) {
+      const target = item.targetPane || item.pane;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'link-row';
-      button.dataset.focusKey = `settings:hub:${item.pane}`;
+      button.dataset.focusKey = `settings:hub:${target}`;
       button.append(settingsRowIcon(item.pane));
       const main = document.createElement('span');
       main.className = 'link-main';
@@ -237,10 +228,14 @@ function renderSettingsHub() {
       chev.className = 'chev';
       chev.textContent = '›';
       button.append(main, chev);
-      button.addEventListener('click', () => openSettingsRow(item.pane));
+      button.addEventListener('click', () => {
+        if (item.action === 'history') openSettingsRow('归档会话');
+        else openSettingsRow(target);
+      });
       body.append(button);
     }
-    options.append(body);
+    section.append(heading, body);
+    options.append(section);
   }
 
   // Danger card at the bottom, then the notice as a bare caption.
@@ -521,61 +516,6 @@ function renderModelPane() {
   }
 }
 
-function renderWorkspacePane() {
-  if (state.sessionId && state.cwd) {
-    const gitBlock = document.createElement('div');
-    gitBlock.className = 'git-block';
-    if (!state.gitAuthError && !isCloudViewer()) gitBlock.append(gitCapsuleNode());
-    gitBlock.append(descNode(state.gitAuthError || gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
-    options.append(gitBlock);
-  }
-  const tabs = tabListNode({
-    tabs: [
-      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:changes' },
-      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:files' },
-      { id: 'terminal', label: '终端', idAttr: 'ws-tab-terminal', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:terminal' },
-      { id: 'automation', label: '自动化', idAttr: 'ws-tab-automation', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:automation' },
-    ],
-    activeId: state.wsTab,
-    label: '工作区视图',
-    className: 'ws-tabs',
-    tabClassName: 'ws-tab',
-    onSelect: (/** @type {string} */ id) => {
-      state.wsTab = id;
-      if (id === 'files') openFilesPane();
-      if (id === 'changes') openChangesTab();
-      if (id === 'terminal') openTerminalTab();
-      if (id === 'automation') openAutomationPane();
-      renderSettings();
-    },
-  });
-  options.append(tabs);
-  const panel = document.createElement('div');
-  panel.id = 'ws-tabpanel';
-  panel.setAttribute('role', 'tabpanel');
-  const activeWsTabId = state.wsTab === 'files' || state.wsTab === 'terminal' || state.wsTab === 'automation'
-    ? `ws-tab-${state.wsTab}`
-    : 'ws-tab-changes';
-  panel.setAttribute('aria-labelledby', activeWsTabId);
-  panel.style.display = 'flex';
-  panel.style.flexDirection = 'column';
-  panel.style.gap = state.wsTab === 'changes' ? '12px' : '24px';
-  if (state.wsTab === 'files') {
-    renderFilesInto(panel);
-  } else if (state.wsTab === 'terminal') {
-    renderTerminalInto(panel);
-  } else if (state.wsTab === 'automation') {
-    renderAutomationInto(panel);
-  } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    renderDiffInto(panel);
-  } else {
-    panel.append(descNode(state.gitStatus.hasWorkingTreeChanges
-      ? '有未提交更改'
-      : '暂无未提交更改'));
-  }
-  options.append(panel);
-}
-
 function renderHostRequestPane(pane) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
     options.append(noticeNode(`「${pane}」暂不支持在当前设备配置。`));
@@ -727,14 +667,13 @@ function renderAboutPane() {
   ));
 }
 
-const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
+const TASK_PANES = new Set(['文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
 
 /** @type {Record<string, () => void>} */
 const PANE_RENDERERS = {
   '': renderSettingsHub,
   '外观': renderPhoneAppearance,
   '阅读与输入': renderReadingPane,
-  '工作区': renderWorkspacePane,
   '文件': () => renderFilesInto(options),
   '自动化': () => renderAutomationInto(options),
   '连接详情': () => renderConnectionDetailsPane({

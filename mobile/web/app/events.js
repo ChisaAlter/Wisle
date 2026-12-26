@@ -8,6 +8,9 @@
  */
 export const AppEvents = Object.freeze({
   RENDER_SCREEN: 'render:screen',
+  RENDER_WORKSPACE: 'render:workspace',
+  WORKSPACE_OPEN: 'workspace:open',
+  WORKSPACE_CLOSE: 'workspace:close',
   RENDER_SETTINGS: 'render:settings',
   RENDER_SETTINGS_FOR_SESSION: 'render:settings-for-session',
   RENDER_SHEET: 'render:sheet',

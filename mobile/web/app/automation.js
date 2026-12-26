@@ -22,6 +22,7 @@ import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 
 /**
  * @param {Element} el
@@ -71,15 +72,13 @@ function ensureAutomationPane() {
   return state.automationPane;
 }
 
-function automationPaneVisible() {
-  return state.settingsOpen && (
-    state.settingsPane === '自动化' ||
-    (state.settingsPane === '工作区' && state.wsTab === 'automation')
-  );
+function automationInWorkspace() {
+  return Boolean(state.workspaceOpen) && state.wsTab === 'automation';
 }
 
 function refreshAutomationView() {
-  if (automationPaneVisible()) renderSettings();
+  if (automationInWorkspace()) renderWorkspace();
+  else if (state.settingsOpen && state.settingsPane === '自动化') renderSettings();
 }
 
 export function resetAutomationPane() {

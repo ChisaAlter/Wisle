@@ -407,23 +407,25 @@ function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions, /*
   return nodes;
 }
 
-/** Mount/update the drawer navigation button for opening the compact Bots view. */
+/** Mount/update the elevated Scheme A card entry for opening the compact Bots view. */
 export function syncBotsDrawerEntry(/** @type {{ drawer: HTMLElement | null, state: any, onOpen: () => void }} */ { drawer, state, onOpen }) {
-  if (!drawer) return;
-  const nav = drawer.querySelector('.drawer-nav');
-  if (!nav) return;
-  let btn = /** @type {HTMLButtonElement | null} */ (nav.querySelector('[data-nav-bots="true"]'));
+  const slot = drawer?.querySelector('#drawer-bots-slot') || drawer?.querySelector('.drawer-nav');
+  if (!slot) return;
+  let btn = /** @type {HTMLButtonElement | null} */ (slot.querySelector('[data-nav-bots="true"]'));
   if (!btn) {
-    btn = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'drawer-nav-row', dataset: { navBots: 'true' } },
-      h('span', { class: 'nav-label' }, '大肥鱼'), h('span', { class: 'nav-count', dataset: { navBotsCount: 'true' } }, '')));
-    btn.addEventListener('click', onOpen);
-    nav.append(btn);
+    btn = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'drawer-bots-card', dataset: { navBots: 'true' } },
+      h('svg', { class: 'drawer-bots-icon', width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('path', { d: 'M8 1.5 9.6 6.1 14.2 7.7 9.6 9.3 8 13.9 6.4 9.3 1.8 7.7 6.4 6.1 8 1.5Z', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linejoin': 'round' })),
+      h('span', { class: 'drawer-bots-label' }, '大肥鱼'),
+      h('span', { class: 'drawer-bots-badge hidden', dataset: { navBotsCount: 'true' } }, ''),
+      h('svg', { class: 'drawer-bots-chev', width: '12', height: '12', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('path', { d: 'm6 4 4 4-4 4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))));
+    btn.addEventListener('click', onOpen); slot.append(btn);
   }
-  if (state.cloud?.role === 'viewer') btn.classList.add('hidden');
-  else btn.classList.remove('hidden');
+  btn.classList[state.cloud?.role === 'viewer' ? 'add' : 'remove']('hidden');
   const countEl = btn.querySelector('[data-nav-bots-count="true"]');
-  const pendingCount = ensureBotsState(state).digest?.needsYou?.count || 0;
-  if (countEl) countEl.textContent = pendingCount > 0 ? String(pendingCount) : '';
+  const n = ensureBotsState(state).digest?.needsYou?.count || 0;
+  if (countEl) { countEl.textContent = n > 0 ? String(n) : ''; countEl.classList[n > 0 ? 'remove' : 'add']('hidden'); }
 }
 
 function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rerender, /** @type {(fn: (bridge: any) => Promise<any>, refresh?: boolean | 'always') => Promise<void>} */ runAction, /** @type {any} */ state) {

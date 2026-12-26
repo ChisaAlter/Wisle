@@ -11,6 +11,7 @@ import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, 
 
 const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 
 function ensureDiffPane() {
   if (!state.diffPane) {
@@ -20,7 +21,8 @@ function ensureDiffPane() {
 }
 
 function refreshDiffBody() {
-  if (state.settingsOpen && state.settingsPane === '工作区' && state.wsTab === 'changes') renderSettings();
+  if (state.workspaceOpen && state.wsTab === 'changes') renderWorkspace();
+  else if (state.settingsOpen && state.settingsPane === '工作区' && state.wsTab === 'changes') renderSettings();
 }
 
 /** Git diff of the session workspace: uncommitted changes, or against a base ref. */

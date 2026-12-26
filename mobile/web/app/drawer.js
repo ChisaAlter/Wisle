@@ -399,19 +399,90 @@ export function renderSessions() {
   scheduleNativeSnapshot();
 }
 
+/** @param {any} row */
+function rowUpdatedAt(row) {
+  return Number(row?.updatedAtMs ?? row?.updatedAt ?? row?.lastActivityAtMs ?? 0) || 0;
+}
+
+/** @param {any[]} rows */
+function sortDrawerRows(rows) {
+  if (state.drawerSortMode !== 'recent') return rows;
+  return [...rows].sort((a, b) => rowUpdatedAt(b) - rowUpdatedAt(a));
+}
+
+/** @param {any[]} rows */
+function filterDrawerRowsInline(rows, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((row) => {
+    const title = sessionTitle(row).toLowerCase();
+    const ws = String(row.workspaceTitle || row.cwd || '').toLowerCase();
+    return title.includes(q) || ws.includes(q);
+  });
+}
+
 /** @param {any[]} rows */
 function drawerSections(rows) {
   const filter = state.statusFilter || 'all';
   for (const button of el('session-filters')?.querySelectorAll('button') || []) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
   }
-  if (filter === 'all') return { ...workspaceDrawerSections(rows, state.workspaces), filter };
-  const ungrouped = rows.filter((row) => {
+  const inlineFiltered = filterDrawerRowsInline(rows, state.drawerFilterQuery || '');
+  const sorted = sortDrawerRows(inlineFiltered);
+  if (state.sessionView === 'flat') {
+    const matched = filter === 'all' ? sorted : sorted.filter((row) => {
+      if (filter === 'waiting') return Boolean(pendingLabel(row.sessionId));
+      if (filter === 'running') return row.running;
+      return state.resultFeed.unread.has(row.sessionId);
+    });
+    return { sections: [], ungrouped: matched, filter, workspaceCount: (state.workspaces?.items || []).length };
+  }
+  if (filter === 'all') {
+    const grouped = workspaceDrawerSections(sorted, state.workspaces);
+    const hasQuery = Boolean((state.drawerFilterQuery || '').trim());
+    const visibleSections = hasQuery
+      ? grouped.sections.filter((s) => s.rows.length > 0 || String(s.workspace.title || s.workspace.path || '').toLowerCase().includes(state.drawerFilterQuery.trim().toLowerCase()))
+      : grouped.sections;
+    return { sections: visibleSections, ungrouped: grouped.ungrouped, filter, workspaceCount: visibleSections.length };
+  }
+  const ungrouped = sorted.filter((row) => {
     if (filter === 'waiting') return Boolean(pendingLabel(row.sessionId));
     if (filter === 'running') return row.running;
     return state.resultFeed.unread.has(row.sessionId);
   });
-  return { sections: [], ungrouped, filter };
+  return { sections: [], ungrouped, filter, workspaceCount: (state.workspaces?.items || []).length };
+}
+
+function syncDrawerToolbar() {
+  const filterToggle = el('drawer-filter-toggle');
+  const filterBox = el('drawer-inline-filter');
+  const fulltextLabel = el('drawer-fulltext-label');
+  const filterOpen = Boolean(state.drawerFilterOpen);
+  filterToggle?.setAttribute('aria-expanded', String(filterOpen));
+  filterBox?.classList.toggle('hidden', !filterOpen);
+  if (fulltextLabel) {
+    const q = (state.drawerFilterQuery || '').trim();
+    fulltextLabel.textContent = q
+      ? (state.transport === 'cloud' ? `在云端全文搜索「${q}」` : `在桌面端全文搜索「${q}」`)
+      : '全文搜索会话…';
+  }
+  const sortToggle = el('drawer-sort-toggle');
+  const viewBar = el('drawer-view-bar');
+  const viewBtn = el('drawer-view-toggle');
+  const sortBtn = el('drawer-sort-mode');
+  const sortOpen = Boolean(state.drawerSortMenuOpen);
+  sortToggle?.setAttribute('aria-expanded', String(sortOpen));
+  viewBar?.classList.toggle('hidden', !sortOpen);
+  if (viewBtn) {
+    const grouped = state.sessionView !== 'flat';
+    viewBtn.textContent = grouped ? '分组' : '平铺';
+    viewBtn.setAttribute('aria-pressed', String(grouped));
+  }
+  if (sortBtn) {
+    const recent = state.drawerSortMode === 'recent';
+    sortBtn.textContent = recent ? '最近更新' : '默认顺序';
+    sortBtn.setAttribute('aria-pressed', String(recent));
+  }
 }
 
 /** @param {boolean} viewer @param {string} filter */
@@ -440,7 +511,10 @@ export function renderDrawer(visibleRows) {
   drawerDirectory.setAttribute('aria-busy', String(busy));
   /** @type {any[]} */
   const nodes = [];
-  const { sections, ungrouped, filter } = drawerSections(rows);
+  const { sections, ungrouped, filter, workspaceCount } = drawerSections(rows);
+  const wsHeading = el('drawer-ws-heading');
+  if (wsHeading) wsHeading.textContent = `工作区 · ${workspaceCount}`;
+  syncDrawerToolbar();
   for (const section of sections) {
     const group = document.createElement('div');
     group.className = 'drawer-workspace';
@@ -531,4 +605,22 @@ search.addEventListener('input', () => {
   searchTimer = setTimeout(() => {
     void runSessionSearch(state.query.trim());
   }, 200);
+});
+
+el('drawer-filter-input')?.addEventListener('input', (event) => {
+  state.drawerFilterQuery = /** @type {HTMLInputElement} */ (event.target).value || '';
+  renderDrawer();
+});
+
+el('drawer-fulltext-search')?.addEventListener('click', () => {
+  const q = (state.drawerFilterQuery || '').trim();
+  openSessionsPage();
+  if (q) {
+    search.value = q;
+    state.query = q;
+    state.searchLoading = true;
+    renderSessions();
+    void runSessionSearch(q);
+  }
+  search.focus();
 });

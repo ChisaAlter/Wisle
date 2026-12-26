@@ -5,13 +5,13 @@ import { createTerminalBuffer } from '../ui/terminal-buffer.js';
 // @ts-expect-error -- browser cache-busting query string
 import { composerOffline, setToast } from './chrome.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { options, state } from './context.js?v=20261117-app-split';
+import { options, state, workspaceBody } from './context.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { descNode, errorNode, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 
-const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 const UNREGISTERED_TERMINAL = 'Terminal cwd is outside registered workspace directories:';
 
 /** @type {Promise<any> | null} */
@@ -76,8 +76,9 @@ function flushTerminalOutput() {
   if (!pane || state.terminalPane !== pane || !terminalTabVisible() || pane.activeId !== terminalId || !rendererModule) return;
   const buf = pane.buffers.get(terminalId);
   if (!buf) return;
-  const updated = rendererModule.updateTerminalOutputDom(options, terminalId, buf.getText());
-  if (!updated) renderSettings();
+  const root = workspaceBody || options;
+  const updated = rendererModule.updateTerminalOutputDom(root, terminalId, buf.getText());
+  if (!updated) renderWorkspace();
 }
 
 /**
@@ -130,11 +131,11 @@ function ensureTerminalPane() {
 }
 
 function terminalTabVisible() {
-  return state.settingsOpen && state.settingsPane === '工作区' && state.wsTab === 'terminal';
+  return Boolean(state.workspaceOpen) && state.wsTab === 'terminal';
 }
 
 function refreshTerminalView() {
-  if (terminalTabVisible()) renderSettings();
+  if (terminalTabVisible()) renderWorkspace();
 }
 
 /**

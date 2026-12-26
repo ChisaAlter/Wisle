@@ -8,7 +8,6 @@ import { runStackedGit } from '../git/stack.js?v=20260906-interaction';
 import { openPullRequest, operationError, renderToast, setToast, showBanner, toastTimer } from './chrome.js?v=20261117-app-split';
 import { gitPill, phone, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
 const copyGitError = (/** @type {any} */ text = undefined) => emit(AppEvents.DIALOG_COPY_GIT_ERROR, text);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
@@ -356,15 +355,7 @@ export function gitCapsuleNode() {
 }
 
 gitPill.addEventListener('click', () => {
-  // Desktop title-bar parity: the branch pill opens the Git action sheet
-  // (branch switch + fetch / pull / commit / push / PR) in place.
-  clearExclusiveDialogs();
-  state.pickerSheet = '';
-  state.pickerPage = '';
-  state.attachOpen = false;
-  state.gitDialog = 'menu';
-  renderSheet();
-  refreshGit().then(() => {
-    if (state.gitDialog === 'menu') renderSheet();
-  }).catch((error) => { console.warn('[mobile/web/app.js] background operation failed', error); });
+  // Scheme A two-line topbar center opens the dedicated Workspace overlay
+  // (where the Git capsule, Changes, Files, Terminal & Automation live).
+  emit(AppEvents.WORKSPACE_OPEN);
 });

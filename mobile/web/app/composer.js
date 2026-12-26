@@ -11,7 +11,7 @@ import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { syncNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { composerOffline, operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { accessChip, attachRail, composer, composerBehavior, composerNote, composerNotice, composerRetry, draft, fileCamera, fileGallery, modelChip, nextPromptBar, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
+import { accessChip, attachRail, composer, composerBehavior, composerNote, composerNotice, composerRetry, draft, draftExpandToggle, fileCamera, fileGallery, modelChip, modelEffortDot, nextPromptBar, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { scheduleNavigation } from './navigation.js?v=20261117-app-split';
@@ -128,19 +128,50 @@ function composerChoiceHint(/** @type {boolean} */ peerOffline) {
   return composerOffline() ? '等待连接恢复' : currentReadOnlyReason();
 }
 
+const PERMISSION_META = {
+  'read-only': { shortLabel: '仅可查看', tone: 'readonly' },
+  'workspace-write': { shortLabel: '工作区内', tone: 'workspace' },
+  auto: { shortLabel: '自动审查', tone: 'auto' },
+  'danger-full-access': { shortLabel: '完全权限', tone: 'danger' },
+};
+
+function isLongDraft(/** @type {string} */ value) {
+  if (!value) return false;
+  if (value.length > 220) return true;
+  return value.split('\n').length > 5;
+}
+
+function syncDraftExpand() {
+  const long = isLongDraft(draft.value);
+  if (!long && state.draftExpanded) state.draftExpanded = false;
+  composer.classList.toggle('is-draft-expanded', long && Boolean(state.draftExpanded));
+  if (!draftExpandToggle) return;
+  draftExpandToggle.classList.toggle('hidden', !long);
+  draftExpandToggle.textContent = state.draftExpanded ? '收起' : '展开';
+  draftExpandToggle.setAttribute('aria-expanded', String(Boolean(long && state.draftExpanded)));
+}
+
 function syncComposerChips(/** @type {boolean} */ choiceDisabled, /** @type {string} */ choiceHint) {
   accessChip.disabled = choiceDisabled;
   modelChip.disabled = choiceDisabled;
-  const accessLabel = currentModeState().currentLabel || '权限';
-  // #access-chip's first child is a whitespace text node; the visually-hidden
-  // .chip-label span is the label slot (the shield icon stays visible alone).
-  accessChip.querySelector('.chip-label').textContent = accessLabel;
-  accessChip.title = choiceDisabled ? choiceHint : `权限：${accessLabel}`;
-  accessChip.setAttribute('aria-label', `权限：${accessLabel}`);
-  const modelLabel = currentModelState().label || '模型';
+  const modeState = currentModeState();
+  const modeId = modeState.currentModeId || '';
+  const meta = PERMISSION_META[modeId] || { shortLabel: modeState.currentLabel || '权限', tone: 'workspace' };
+  const accessFullLabel = modeState.currentLabel || meta.shortLabel;
+  accessChip.dataset.tone = meta.tone;
+  const accessLabelEl = accessChip.querySelector('.chip-label');
+  if (accessLabelEl) accessLabelEl.textContent = meta.shortLabel;
+  accessChip.title = choiceDisabled ? choiceHint : `权限：${accessFullLabel}`;
+  accessChip.setAttribute('aria-label', `权限：${accessFullLabel}`);
+
+  const modelState = currentModelState();
+  const modelLabel = modelState.label || '模型';
+  const hasEffort = Boolean(modelState.current?.reasoningEffort) && modelLabel.includes(' · ');
+  modelEffortDot?.classList.toggle('hidden', !hasEffort);
   // The label span (not a bare text node) is what lets the chip ellipsize
   // "model · effort" on a narrow phone instead of wrapping the tool row.
-  modelChip.querySelector('.chip-label').textContent = modelLabel;
+  const modelLabelEl = modelChip.querySelector('.chip-label');
+  if (modelLabelEl) modelLabelEl.textContent = modelLabel;
   modelChip.title = choiceDisabled ? choiceHint : modelLabel;
   modelChip.setAttribute('aria-label', choiceDisabled ? `模型：${choiceHint}` : `模型：${modelLabel}`);
   planChip.classList.toggle('hidden', !state.permission.planOn || Boolean(currentReadOnlyReason()));
@@ -149,6 +180,7 @@ function syncComposerChips(/** @type {boolean} */ choiceDisabled, /** @type {str
 export function renderComposer({ nativeSnapshot = true } = {}) {
   renderComposerNotice();
   renderNextPromptBar();
+  syncDraftExpand();
   composerBehavior.refresh();
   const peerOffline = Boolean(state.offlinePeerBanner);
   const sendBlocked = composerOffline() || peerOffline;
@@ -517,3 +549,9 @@ for (const input of [fileCamera, fileGallery]) {
   input.addEventListener('click', () => { fileSelectionOwner = sessionOwner(state); });
   input.addEventListener('cancel', () => { fileSelectionOwner = null; });
 }
+
+draftExpandToggle?.addEventListener('click', () => {
+  state.draftExpanded = !state.draftExpanded;
+  syncDraftExpand();
+  composerBehavior.refresh();
+});

@@ -2,7 +2,7 @@ import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/naviga
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { captureFocusSnapshot, restoreFocusSnapshot } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { hasOfferFragment } from '../chisacode/session.js';
-import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
+import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot, workspacePage } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 
 const getBotsOverlayElement = (/** @type {any} */ root = undefined) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
@@ -82,6 +82,7 @@ function dismissBasicSurface(target) {
   else if (target === 'approvalInbox') state.approvalInboxOpen = false;
   else if (target === 'subagents') state.subagentSheet = false;
   else if (target === 'sessions') state.sessionsOpen = false;
+  else if (target === 'workspace') emit(AppEvents.WORKSPACE_CLOSE);
   else if (target === 'bots') stepBackBotsView(state);
 }
 
@@ -108,6 +109,7 @@ function activeSurfaceElement() {
   const top = lightboxRoot.firstElementChild || dialogRoot.firstElementChild || sheetRoot.firstElementChild;
   if (top) return top;
   if (state.settingsOpen) return settings;
+  if (state.workspaceOpen) return workspacePage;
   if (state.sessionsOpen) return sessionsPage;
   if (state.botsOpen) return getBotsOverlayElement(phone);
   return state.drawerOpen ? el('drawer') : null;

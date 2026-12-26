@@ -351,8 +351,7 @@ test('terminal.js coalesces streaming output via requestAnimationFrame and reset
   };
   let streamCallback = null;
   const paneState = {
-    settingsOpen: true,
-    settingsPane: '工作区',
+    workspaceOpen: true,
     wsTab: 'terminal',
     transport: 'chisacode',
     cwd: '/repo',
@@ -373,6 +372,7 @@ test('terminal.js coalesces streaming output via requestAnimationFrame and reset
   const ctx = {
     state: paneState,
     options: container,
+    workspaceBody: container,
     document: { createElement: (tag) => new FakeElement(tag) },
     sessionOwner: () => ({ client: fakeClient, owns: () => true }),
     createTerminalBuffer: () => {
@@ -386,7 +386,7 @@ test('terminal.js coalesces streaming output via requestAnimationFrame and reset
     },
     composerOffline: () => false,
     setToast: () => {},
-    AppEvents: { RENDER_SETTINGS: 'render-settings' },
+    AppEvents: { RENDER_SETTINGS: 'render-settings', RENDER_WORKSPACE: 'render-workspace' },
     emit: () => {},
     descNode: (text) => Object.assign(new FakeElement('p'), { textContent: text }),
     noticeNode: (text) => Object.assign(new FakeElement('p'), { textContent: text }),

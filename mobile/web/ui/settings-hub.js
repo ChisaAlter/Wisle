@@ -161,68 +161,77 @@ async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = f
   }
 }
 
-// 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
-// 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
+// 统一 5 组设置分类（对齐 Android NativeSettingsScreen.kt SETTINGS_GROUP_ORDER）。
+// 每一行保留 targetPane 路由到现有页面，label 使用跨端一致的规范文案。
 /**
  * @param {{ channel?: string, accessMode?: string, gitLine?: string, scheme?: string, usage?: string, transport?: string, spaceName?: string, billingHint?: string, onlineSharedCount?: number }} [opts]
  */
-function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint, onlineSharedCount = 0 } = {}) {
-  /** @type {Array<{ pane: string, desc?: string, danger?: boolean, action?: string }>} */
+function settingsGroups({ channel, accessMode, scheme, usage, transport, spaceName, billingHint, onlineSharedCount = 0 } = {}) {
+  const isCloud = transport === 'cloud';
+  /** @type {Array<{ pane: string, targetPane?: string, desc?: string, danger?: boolean, action?: string }>} */
   const connectionRows = [
-    { pane: '连接详情', desc: channel || '' },
+    { pane: '电脑与连接', targetPane: '连接详情', desc: channel || '' },
   ];
-  if (transport === 'cloud') {
+  if (isCloud) {
     const sharedText = onlineSharedCount > 0 ? `${onlineSharedCount} 台设备在线共享` : '';
     const spaceDesc = [spaceName || '空间与算力', sharedText].filter(Boolean).join(' · ');
     connectionRows.push(
-      { pane: '云端空间', desc: spaceDesc },
-      { pane: '账号与账单', desc: billingHint || '余额 · 配额 · 兑换码' },
+      { pane: 'Wisle 账号与云空间', targetPane: '云端空间', desc: spaceDesc },
     );
   }
   connectionRows.push(
-    transport === 'cloud'
+    { pane: '高级网络与迁移', targetPane: '高级网络与迁移', desc: isCloud ? '中继 · 会话迁移' : '中继 · 代理 · 会话迁移' },
+  );
+  if (isCloud) {
+    connectionRows.push(
+      { pane: '账号与账单', targetPane: '账号与账单', desc: billingHint || '余额 · 配额 · 兑换码' },
+    );
+  }
+  connectionRows.push(
+    isCloud
       ? { pane: '断开云端连接', desc: '保留登录状态', danger: true, action: 'logout' }
       : { pane: '断开此电脑', desc: '清除当前设备配对凭据', danger: true, action: 'logout' },
   );
+
+  /** @type {Array<{ pane: string, targetPane?: string, desc?: string }>} */
+  const preferenceRows = [
+    { pane: '外观与排版', targetPane: '外观', desc: schemeLabel(scheme) },
+    { pane: '会话与输入', targetPane: '阅读与输入', desc: '字号 · 思考 · 发送键' },
+    { pane: '会话模型与权限', targetPane: '权限', desc: accessMode || '由提供商决定' },
+  ];
+  if (transport === 'lan') {
+    preferenceRows.push({ pane: '电脑外观', targetPane: '电脑外观', desc: '在桌面端打开外观设置' });
+  }
+
   return [
     {
-      label: '当前连接',
+      label: '连接与账号',
       rows: connectionRows,
     },
     {
-      label: '当前会话',
+      label: '偏好与交互',
+      rows: preferenceRows,
+    },
+    {
+      label: '模型与扩展',
       rows: [
-        { pane: '权限', desc: accessMode || '由提供商决定' },
-        { pane: '模型' },
-        { pane: '会话用量', desc: usage || '' },
+        { pane: '模型与提供商', targetPane: '模型', desc: '当前模型 · 推理等级' },
+        { pane: 'MCP 服务器', targetPane: 'MCP', desc: '状态 · 授权 · 工具 · 测试' },
+        { pane: '技能', targetPane: '技能', desc: '本地技能 · 启停 · 详情' },
+        { pane: '插件', targetPane: '插件', desc: '插件包 · 启停 · 运行状态' },
+        { pane: '市场', targetPane: '市场', desc: isCloud ? '需在桌面端浏览' : '浏览与管理扩展' },
       ],
     },
     {
-      label: '工作区',
+      label: '数据与用量',
       rows: [
-        { pane: '工作区', desc: gitLine || '' },
-        { pane: '文件', desc: '文件夹浏览 · 预览' },
-      ],
-    },
-    {
-      label: '当前设备',
-      rows: [
-        { pane: '外观', desc: schemeLabel(scheme) },
-        { pane: '阅读与输入', desc: '字号 · 思考 · 发送键' },
-      ],
-    },
-    {
-      label: transport === 'cloud' ? '云端空间' : '桌面端',
-      rows: [
-        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑' : '定时任务 · 自主循环' },
-        { pane: 'MCP' },
-        { pane: '技能' },
-        { pane: '插件' },
+        { pane: '归档会话', targetPane: '归档会话', desc: '查看与恢复历史会话', action: 'history' },
+        { pane: '当前会话用量', targetPane: '会话用量', desc: usage || '' },
       ],
     },
     {
       label: '关于',
-      rows: [{ pane: '关于', desc: 'Wisle（鲸屿）' }],
+      rows: [{ pane: '关于', targetPane: '关于', desc: 'Wisle（鲸屿）' }],
     },
   ];
 }

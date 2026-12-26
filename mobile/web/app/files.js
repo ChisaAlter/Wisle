@@ -5,7 +5,7 @@ import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { copyText, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { options, state } from './context.js?v=20261117-app-split';
+import { options, state, workspaceBody } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
@@ -16,6 +16,7 @@ import { openTerminalTab, resetTerminalPane } from './terminal.js?v=20261209-ter
 const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 
 // —— 电脑功能：文件 / 更改 / MCP / 技能 / 插件（已配对 Host 正式服务）—— //
 
@@ -29,12 +30,14 @@ export function resetWorkPanes() {
 
 /** @param {boolean} online */
 export function reconnectWorkPanes(online) {
-  if (!state.settingsOpen) return;
-  const workspace = state.settingsPane === '工作区';
-  const terminal = workspace && state.wsTab === 'terminal';
-  const automation = state.settingsPane === '自动化' || (workspace && state.wsTab === 'automation');
+  const inWorkspace = Boolean(state.workspaceOpen);
+  const inSettings = Boolean(state.settingsOpen);
+  if (!inWorkspace && !inSettings) return;
+  const terminal = inWorkspace && state.wsTab === 'terminal';
+  const automation = (inWorkspace && state.wsTab === 'automation') || (inSettings && state.settingsPane === '自动化');
   if (!online) {
-    if (terminal || automation) renderSettings();
+    if (inWorkspace && (terminal || automation)) renderWorkspace();
+    else if (inSettings && automation) renderSettings();
     return;
   }
   if (terminal) openTerminalTab();
@@ -51,12 +54,21 @@ function ensureFilesPane() {
   return state.filesPane;
 }
 
+function filesInWorkspace() {
+  return Boolean(state.workspaceOpen) && state.wsTab === 'files';
+}
+
 function filesPaneVisible() {
-  return state.settingsOpen && (state.settingsPane === '文件' || (state.settingsPane === '工作区' && state.wsTab === 'files'));
+  return filesInWorkspace() || (Boolean(state.settingsOpen) && state.settingsPane === '文件');
+}
+
+function filesScrollEl() {
+  return filesInWorkspace() && workspaceBody ? workspaceBody : options;
 }
 
 function refreshFilesBody() {
-  if (filesPaneVisible()) renderSettings();
+  if (filesInWorkspace()) renderWorkspace();
+  else if (state.settingsOpen && state.settingsPane === '文件') renderSettings();
 }
 
 function closeFilePreview() {
@@ -74,7 +86,7 @@ async function loadFilesPath(path = ensureFilesPane().path) {
     refreshFilesBody();
     return;
   }
-  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = options.scrollTop;
+  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = filesScrollEl().scrollTop;
   pane.preview = null;
   const seq = ++pane.seq;
   pane.loading = true;
@@ -102,7 +114,7 @@ async function openFilePreview(entry, offset = 1) {
   const pane = ensureFilesPane();
   const owner = sessionOwner(state);
   if (!owner.client || !owner.sessionId) return;
-  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = options.scrollTop;
+  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = filesScrollEl().scrollTop;
   const image = isImagePath(entry.path);
   const preview = {
     path: entry.path, name: entry.name || entry.path.split('/').pop() || entry.path,
@@ -338,6 +350,6 @@ export function renderFilesInto(target) {
   if (pane.pendingScroll !== null) {
     const top = pane.pendingScroll;
     pane.pendingScroll = null;
-    queueMicrotask(() => { options.scrollTop = top; });
+    queueMicrotask(() => { filesScrollEl().scrollTop = top; });
   }
 }

@@ -69,6 +69,12 @@ export const chatTitle = el('chat-title');
 
 export const hostLine = el('host-line');
 
+export const topbarStatusDot = el('topbar-status-dot');
+
+export const topbarSourceBadge = el('topbar-source-badge');
+
+export const topbarGitSep = el('topbar-git-sep');
+
 export const gitPill = el('git-pill');
 
 export const gitPillLabel = el('git-pill-label');
@@ -76,6 +82,8 @@ export const gitPillLabel = el('git-pill-label');
 export const gitPillCount = el('git-pill-count');
 
 export const subagentsBtn = el('subagents-btn');
+
+export const subagentsCount = el('subagents-count');
 
 export const approvalInboxBtn = el('approval-inbox-btn');
 
@@ -116,6 +124,8 @@ export const composerRetry = /** @type {HTMLButtonElement} */ (el('composer-retr
 
 export const draft = /** @type {HTMLTextAreaElement} */ (el('draft'));
 
+export const draftExpandToggle = el('draft-expand-toggle');
+
 export const attachRail = el('attach-rail');
 
 export const sendBtn = el('send-btn');
@@ -127,6 +137,8 @@ export const accessChip = el('access-chip');
 export const planChip = el('plan-chip');
 
 export const modelChip = el('model-chip');
+
+export const modelEffortDot = el('model-effort-dot');
 
 export const approval = el('approval');
 
@@ -145,6 +157,14 @@ export const readonlyNote = el('readonly-note');
 export const sessionList = el('session-list');
 
 export const search = /** @type {HTMLInputElement} */ (el('search'));
+
+export const workspacePage = el('workspace-page');
+
+export const workspaceBack = el('workspace-back');
+
+export const workspaceTitle = el('workspace-title');
+
+export const workspaceBody = el('workspace-body');
 
 export const settings = el('settings');
 
@@ -239,8 +259,14 @@ export const state = {
   settingsOpen: false,
   settingsPane: '',
   settingsParentPane: '',
+  workspaceOpen: false,
   sessionsOpen: false,
   drawerOpen: false,
+  drawerFilterOpen: false,
+  drawerFilterQuery: '',
+  drawerSortMenuOpen: false,
+  drawerSortMode: 'manual',
+  draftExpanded: false,
   sessionEpoch: 0,
   sendBusy: false,
   sendFailure: /** @type {{ text: string; images: any[]; message: string } | null} */ (null),
