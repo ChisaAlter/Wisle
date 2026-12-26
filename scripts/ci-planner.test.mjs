@@ -1386,3 +1386,27 @@ test('P0/P1 audit: path blind spots, planVersion 3 job split, workflow self-veri
     rmSync(tmpDir, { recursive: true, force: true })
   }
 })
+
+test('P2-3: CI trust-root scripts trigger fail-closed full fallback with planner_changed:<path>', () => {
+  const realGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
+  const inventory = discoverTestInventory({ rootDir: process.cwd() })
+  const trustRoots = [
+    'scripts/resolve-ci-base-sha.mjs',
+    'scripts/run-tests.mjs',
+    'scripts/ci-build-bundle.mjs',
+  ]
+  for (const path of trustRoots) {
+    const plan = createPlan({ intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' }, {
+      paths: [path],
+      graph: realGraph,
+      inventory,
+    })
+    assert.equal(plan.fallbackFull, true, `${path} must trigger fallbackFull`)
+    assert.ok(
+      plan.fallbackReasons.includes(`planner_changed:${path}`),
+      `${path} must record planner_changed:${path}, got ${JSON.stringify(plan.fallbackReasons)}`,
+    )
+    assert.equal(plan.windowsHarnessTier, 'W2', `${path} must expand to Windows W2`)
+    assert.equal(plan.releaseAuthorized, false, `${path} must not authorize release`)
+  }
+})
