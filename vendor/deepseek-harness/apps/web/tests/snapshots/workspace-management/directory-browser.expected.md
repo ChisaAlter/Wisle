@@ -1,5 +1,5 @@
-- dialog "Select Workspace Directory":
-  - heading "Select Workspace Directory" [level=2]
+- dialog "Select workspace folder":
+  - heading "Select workspace folder" [level=2]
   - button "Go to Home": Home
   - navigation:
     - button "{{ancestry}}"

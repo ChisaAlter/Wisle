@@ -99,7 +99,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
    */
   async function browseTo(path: string): Promise<Locator> {
     await page.getByRole('button', { name: 'Add workspace' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+    const dialog = page.getByRole('dialog', { name: 'Select workspace folder' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Edit path' }).click()
     const pathInput = dialog.locator('input[aria-label="Edit path"]')
