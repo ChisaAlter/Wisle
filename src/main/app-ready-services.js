@@ -199,8 +199,7 @@ function createDesktopWhaleCodec(dsh) {
     async activateBotPlacement(ctx) {
       if (!ctx?.botId) return null;
       return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
-        const fence = fencing.activateBotPlacement(db, {
-          botId: String(ctx.botId),
+        const fence = fencing.activateBotPlacement(db, String(ctx.botId), {
           activeHostKind: ctx.activeHostKind || 'local',
           activeHostId: ctx.activeHostId || 'local',
           targetInstanceId: ctx.targetInstanceId ?? 'local-desktop',

@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /**
  * Unified Execution Switch Engine (`src/main/cloud/execution-switch.js`).
@@ -419,10 +419,13 @@ class ExecutionSwitchEngine {
       await syncBotFenceOnLocalToCloudCommit(this.deps.whaleCodec, localRecord, this.store.getDshHome(), nextEpoch, this.log);
     } else if (!activated) {
       try {
-        activationResult = this.localTransport.activate({
-          operationId: localRecord.operationId, resourceKind: localRecord.resourceKind, resourceId: localRecord.resourceId,
-          rootDigest: updatedBase.rootDigest, rawSessionId: updatedBase.verifiedReceipt?.rawSessionId || updatedBase.preallocatedTargetIds?.rawSessionId, leaseEpoch: nextEpoch,
-        });
+        if (!activationResult?.activated) {
+          // Local promotion runs once; retries only finish bot fencing because the live session file may have new events.
+          activationResult = this.localTransport.activate({
+            operationId: localRecord.operationId, resourceKind: localRecord.resourceKind, resourceId: localRecord.resourceId,
+            rootDigest: updatedBase.rootDigest, rawSessionId: updatedBase.verifiedReceipt?.rawSessionId || updatedBase.preallocatedTargetIds?.rawSessionId, leaseEpoch: nextEpoch,
+          });
+        }
         await syncBotFenceOnCloudToLocalCommit(this.deps.whaleCodec, localRecord, this.store.getDshHome(), nextEpoch, updatedBase.rootDigest);
         activated = true;
       } catch (err) {
