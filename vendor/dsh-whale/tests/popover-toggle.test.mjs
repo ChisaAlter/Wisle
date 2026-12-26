@@ -2107,3 +2107,30 @@ domTest('icons displayMode BotSidebarIconTile remains draggable with application
   assert.equal(written['application/x-dsh-session'], 'sess-whale-home');
   assert.equal(dt.effectAllowed, 'copy');
 });
+
+nodeTest('round-3 source contract: pending handling lives in the bot conversation, child sessions stay view-only', () => {
+  const stripSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotLiveStrip.tsx'), 'utf8');
+  // The pending jump pill must detect a worker (child) session and redirect the
+  // jump target to the parent bot chat instead of jumping inside the child.
+  assert.match(stripSrc, /parentChatSessionId/, 'BotPendingJumpPill must resolve the parent chat session');
+  assert.match(stripSrc, /inWorkerSession/, 'BotPendingJumpPill must detect worker sessions');
+  assert.match(stripSrc, /openBotChat\(effectiveBotId, jumpSessionId\)/, 'pill must open the parent bot chat before jumping');
+
+  const rowsSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotSubChatList.tsx'), 'utf8');
+  // Rows open the child session for VIEWING (spec correction: 子代理是可以点进去看的).
+  assert.match(rowsSrc, /onOpenSession\(targetSession, isRowActive\)/, 'worker rows must still open the child session');
+  // No state text anywhere: the labels map may exist for aria/tooltip only.
+  assert.ok(!/dsh-bots-worker-state/.test(rowsSrc), 'round-3: no state text badge element in rows');
+  assert.ok(!/dsh-bots-worker-elapsed/.test(rowsSrc), 'round-3: no running timer text in rows');
+  // aria + tooltip carry the state name.
+  assert.match(rowsSrc, /aria-label=\{stateName\}/, 'state name must survive as aria-label');
+  assert.match(rowsSrc, /title=\{stateName\}/, 'state name must survive as hover tooltip');
+
+  const deckSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotTaskDeckCards.tsx'), 'utf8');
+  // The round-2 去处理 → variant for needs_you/interrupted must stay removed;
+  // only waiting_approval carries the 去审批 jump (which targets parentSessionId).
+  assert.ok(!/去处理/.test(deckSrc), 'round-3: 去处理 jump variant must be gone from deck cards');
+
+  const popoverSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotTaskDeckPopover.tsx'), 'utf8');
+  assert.match(popoverSrc, /task\.parentSessionId \?\? effectiveSessionId/, 'approval jump must target the parent (bot) conversation');
+});
