@@ -94,7 +94,25 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
   const effectiveSessionId = resolved.sessionId;
 
   const { open: deckOpen, toggle: toggleDeck } = useTaskDeckOpenState(effectiveSessionId);
-  const { snapshot } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+  const { snapshot, actions } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+
+  // Pending approvals for delegated subagents are answered in the OWNING BOT's
+  // home conversation, never inside the child session: when this strip renders
+  // inside a worker (child) session, the 待审批 pill's jump target is the chat
+  // that owns the worker row (the bot home conversation).
+  const ownerChatSessionId = useBotsState((state) => {
+    const tree = effectiveBotId ? state.chatsByBot?.[effectiveBotId] : null;
+    if (!tree || !Array.isArray(tree.chats) || !effectiveSessionId) return null;
+    for (const chat of tree.chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        if (pool.some((w) => w && w.sessionId === effectiveSessionId)) {
+          return chat.sessionId || null;
+        }
+      }
+    }
+    return null;
+  });
 
   const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -270,8 +288,24 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
           }`}
           data-bot-live-strip-deck-trigger="true"
           aria-expanded={deckOpen}
-          title={zh ? '切换任务面板' : 'Toggle task deck'}
-          onClick={toggleDeck}
+          title={snapshot.waitingApprovalCount > 0
+            ? (zh ? '跳转到大肥鱼对话里的审批卡' : 'Jump to the approval card in the bot conversation')
+            : (zh ? '切换任务面板' : 'Toggle task deck')}
+          onClick={() => {
+            if (snapshot.waitingApprovalCount > 0) {
+              // The 待审批 pill is THE jump entry to the approval card: from
+              // the bot conversation it scrolls in place; from a child session
+              // it first opens the owning bot chat, then scrolls the card
+              // into view.
+              const targetSid = ownerChatSessionId ?? effectiveSessionId;
+              if (targetSid && targetSid !== effectiveSessionId) {
+                botsStore.openBotChat(effectiveBotId, targetSid);
+              }
+              actions.jumpToChatAnchor({ sessionId: targetSid, focusApproval: true });
+              return;
+            }
+            toggleDeck();
+          }}
         >
           <span
             className={`dsh-td-dot ${

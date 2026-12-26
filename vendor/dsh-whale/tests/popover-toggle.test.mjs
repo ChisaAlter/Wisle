@@ -2134,3 +2134,23 @@ nodeTest('round-3 source contract: pending handling lives in the bot conversatio
   const popoverSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotTaskDeckPopover.tsx'), 'utf8');
   assert.match(popoverSrc, /task\.parentSessionId \?\? effectiveSessionId/, 'approval jump must target the parent (bot) conversation');
 });
+
+nodeTest('round-3-review source contract: rows open the child in every state, strip pill is the approval jump entry', () => {
+  const rowsSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotSubChatList.tsx'), 'utf8');
+  // Round-3-review correction: the row click must open the CHILD session in
+  // every state including pending approval — no waitingApproval branch may
+  // redirect the row click to the parent conversation.
+  const clickBlock = rowsSrc.match(/onPrimaryClick=\{\(e\) => \{([\s\S]*?)\n            \}\}/);
+  assert.ok(clickBlock, 'row primary click handler must exist');
+  assert.ok(!/waitingApproval/.test(clickBlock[1]), 'row click must not branch on waitingApproval');
+  assert.ok(!/parentSessionId/.test(clickBlock[1]), 'row click must never target the parent session');
+  assert.match(clickBlock[1], /onOpenSession\(targetSession, isRowActive\)/, 'row click opens the child session');
+
+  const stripSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotLiveStrip.tsx'), 'utf8');
+  // The 待审批 strip pill is THE jump entry to the approval card: it must jump
+  // (not merely toggle the deck) whenever waitingApprovalCount > 0, and target
+  // the owning bot chat when clicked inside a child session.
+  assert.match(stripSrc, /jumpToChatAnchor\(\{ sessionId: targetSid, focusApproval: true \}\)/, 'strip pill must jump to the approval card');
+  assert.match(stripSrc, /if \(snapshot\.waitingApprovalCount > 0\)[\s\S]{0,900}jumpToChatAnchor/, 'the approval-count branch must own the jump');
+  assert.match(stripSrc, /ownerChatSessionId/, 'strip must resolve the owning chat session for child-session clicks');
+});

@@ -24006,7 +24006,11 @@ function deriveTasksFromSources(params) {
         const workerUpdatedAt = typeof worker.updatedAt === "number" && Number.isFinite(worker.updatedAt) ? worker.updatedAt : workerEndedAt ?? workerStartedAt;
         const workerWorkspacePath = worker.repoRoot ?? worker.workspaceId ?? null;
         const existing = tasksById.get(wid);
-        const derivedStatus = normalizeTaskStatusFromWorker(worker.state);
+        const workerPending = worker.sessionId ? statusMap?.get(worker.sessionId)?.pendingInteraction : void 0;
+        const workerParentPending = worker.sessionId && (worker.parentSessionId || chat.sessionId) ? statusMap?.get(worker.parentSessionId || chat.sessionId)?.pendingInteraction : void 0;
+        const workerDelegatedPending = workerParentPending?.requester?.sessionId === worker.sessionId ? workerParentPending : void 0;
+        const workerWaitingApproval = Boolean(workerPending ?? workerDelegatedPending) && (worker.state === "working" || worker.state === "running" || worker.state === "needs-you");
+        const derivedStatus = workerWaitingApproval ? "waiting_approval" : normalizeTaskStatusFromWorker(worker.state);
         if (existing) {
           const betterTitle = workerTitle && existing.title === existing.id ? workerTitle : existing.title;
           const mergedStartedAt = existing.startedAt ?? workerStartedAt;
@@ -26476,7 +26480,20 @@ function BotLiveStrip({ sessionId, botId, ctx }) {
   const effectiveBotId = bot?.id ?? "";
   const effectiveSessionId = resolved.sessionId;
   const { open: deckOpen, toggle: toggleDeck } = useTaskDeckOpenState(effectiveSessionId);
-  const { snapshot } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+  const { snapshot, actions } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
+  const ownerChatSessionId = useBotsState((state) => {
+    const tree = effectiveBotId ? state.chatsByBot?.[effectiveBotId] : null;
+    if (!tree || !Array.isArray(tree.chats) || !effectiveSessionId) return null;
+    for (const chat of tree.chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        if (pool.some((w) => w && w.sessionId === effectiveSessionId)) {
+          return chat.sessionId || null;
+        }
+      }
+    }
+    return null;
+  });
   const [projects, setProjects] = (0, import_react28.useState)([]);
   const [menuOpen, setMenuOpen] = (0, import_react28.useState)(false);
   const [switchingId, setSwitchingId] = (0, import_react28.useState)(null);
@@ -26614,8 +26631,18 @@ function BotLiveStrip({ sessionId, botId, ctx }) {
         className: `dsh-td-strip-pill${snapshot.waitingApprovalCount > 0 ? " dsh-td-strip-pill-warn" : snapshot.reviewReadyCount > 0 ? " dsh-td-strip-pill-accent" : " dsh-td-strip-pill-running"}`,
         "data-bot-live-strip-deck-trigger": "true",
         "aria-expanded": deckOpen,
-        title: zh ? "\u5207\u6362\u4EFB\u52A1\u9762\u677F" : "Toggle task deck",
-        onClick: toggleDeck,
+        title: snapshot.waitingApprovalCount > 0 ? zh ? "\u8DF3\u8F6C\u5230\u5927\u80A5\u9C7C\u5BF9\u8BDD\u91CC\u7684\u5BA1\u6279\u5361" : "Jump to the approval card in the bot conversation" : zh ? "\u5207\u6362\u4EFB\u52A1\u9762\u677F" : "Toggle task deck",
+        onClick: () => {
+          if (snapshot.waitingApprovalCount > 0) {
+            const targetSid = ownerChatSessionId ?? effectiveSessionId;
+            if (targetSid && targetSid !== effectiveSessionId) {
+              botsStore.openBotChat(effectiveBotId, targetSid);
+            }
+            actions.jumpToChatAnchor({ sessionId: targetSid, focusApproval: true });
+            return;
+          }
+          toggleDeck();
+        },
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
             "span",
@@ -32748,26 +32775,9 @@ function BotChatWorkerRows({
           primaryTitle: worker.statusText || worker.taskId || label,
           onPrimaryClick: (e) => {
             e.stopPropagation();
-            if (!targetSession) return;
-            if (waitingApproval) {
-              const parentSid = worker.parentSessionId;
-              if (parentSid) {
-                onOpenSession(parentSid, activeSessionId === parentSid);
-                if (typeof document !== "undefined") {
-                  const scrollToApproval = () => {
-                    const el = document.querySelector(
-                      "[data-approval-key], [data-approval-card], [data-dsh-approval]"
-                    );
-                    if (el && typeof el.scrollIntoView === "function") {
-                      el.scrollIntoView({ behavior: "smooth", block: "center" });
-                    }
-                  };
-                  if (typeof window !== "undefined") window.setTimeout(scrollToApproval, 120);
-                }
-                return;
-              }
+            if (targetSession) {
+              onOpenSession(targetSession, isRowActive);
             }
-            onOpenSession(targetSession, isRowActive);
           },
           onContextMenu: hasMenu ? (e) => {
             e.preventDefault();

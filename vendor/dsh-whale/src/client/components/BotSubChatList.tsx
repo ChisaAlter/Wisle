@@ -379,29 +379,12 @@ function BotChatWorkerRows({
             primaryTitle={worker.statusText || worker.taskId || label}
             onPrimaryClick={(e) => {
               e.stopPropagation();
-              if (!targetSession) return;
-              if (waitingApproval) {
-                // Handling belongs in the bot conversation: open the parent
-                // session and scroll to the approval card there, never the
-                // child session.
-                const parentSid = worker.parentSessionId;
-                if (parentSid) {
-                  onOpenSession(parentSid, activeSessionId === parentSid);
-                  if (typeof document !== 'undefined') {
-                    const scrollToApproval = () => {
-                      const el = document.querySelector(
-                        '[data-approval-key], [data-approval-card], [data-dsh-approval]',
-                      );
-                      if (el && typeof el.scrollIntoView === 'function') {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }
-                    };
-                    if (typeof window !== 'undefined') window.setTimeout(scrollToApproval, 120);
-                  }
-                  return;
-                }
+              // The row is always view-only navigation into the child session,
+              // in every state including pending approval — handling stays in
+              // the bot conversation, reached through the 待审批 strip pill.
+              if (targetSession) {
+                onOpenSession(targetSession, isRowActive);
               }
-              onOpenSession(targetSession, isRowActive);
             }}
             onContextMenu={hasMenu ? (e) => {
               e.preventDefault();

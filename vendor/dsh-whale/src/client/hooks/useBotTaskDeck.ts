@@ -1159,7 +1159,22 @@ function deriveTasksFromSources(params: {
           : (workerEndedAt ?? workerStartedAt);
         const workerWorkspacePath = worker.repoRoot ?? worker.workspaceId ?? null;
         const existing = tasksById.get(wid);
-        const derivedStatus = normalizeTaskStatusFromWorker(worker.state);
+        // Delegated approvals are registered against the PARENT session scope:
+        // the parent's pendingInteraction carries the child in
+        // `requester.sessionId`. A live worker waiting on one counts as
+        // waiting_approval even though its durable state stays 'working'.
+        const workerPending = worker.sessionId ? statusMap?.get(worker.sessionId)?.pendingInteraction : undefined;
+        const workerParentPending = worker.sessionId && (worker.parentSessionId || chat.sessionId)
+          ? statusMap?.get(worker.parentSessionId || chat.sessionId)?.pendingInteraction
+          : undefined;
+        const workerDelegatedPending = workerParentPending?.requester?.sessionId === worker.sessionId
+          ? workerParentPending
+          : undefined;
+        const workerWaitingApproval = Boolean(workerPending ?? workerDelegatedPending)
+          && (worker.state === 'working' || worker.state === 'running' || worker.state === 'needs-you');
+        const derivedStatus = workerWaitingApproval
+          ? 'waiting_approval'
+          : normalizeTaskStatusFromWorker(worker.state);
         if (existing) {
           const betterTitle = workerTitle && existing.title === existing.id ? workerTitle : existing.title;
           const mergedStartedAt = existing.startedAt ?? workerStartedAt;
