@@ -455,6 +455,29 @@ export function buildItemRpcHandlers(runtime, ownerPrincipal, triggerOwedMail, s
       eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
       return res;
     },
+    'bots.items.recordVerdict': (/** @type {any} */ p) => {
+      const res = hostAdapter.apply({
+        type: 'record_review_verdict',
+        uid: p?.uid ?? p?.id,
+        reviewUid: p?.reviewUid,
+        verdict: p?.verdict,
+        requireClaim: p?.requireClaim === true,
+        summary: p?.summary ?? p?.note,
+      });
+      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
+      return res;
+    },
+    'bots.items.claimVerdict': (/** @type {any} */ p) => {
+      const res = hostAdapter.apply({
+        type: 'claim_review_verdict',
+        uid: p?.uid ?? p?.id,
+        reviewUid: p?.reviewUid,
+        note: p?.note ?? p?.reason,
+        ...(p?.overrideBlocking === true ? { overrideBlocking: true } : {}),
+      });
+      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
+      return res;
+    },
     'bots.items.list': (/** @type {any} */ p) => itemsStore.list({
       ...(p ?? {}),
       ...(p?.botId !== undefined ? { botId: p.botId } : {}),

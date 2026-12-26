@@ -322,7 +322,7 @@ test('bot_delegate: local startActivation (environment.cwd + agentPreset + sandb
   assert.equal(spec.sandboxModeOverride, 'workspace-write');
   assert.equal(spec.delegatedApproval, true);
   assert.equal(spec.worktree.branch, 'subagent/fix-auth-bug');
-  assert.deepEqual(spec.agentOptions, { model: 'deepseek-reasoner' });
+  assert.deepEqual(spec.agentOptions, { model: 'deepseek-reasoner', reasoningEffort: 'high' });
   assert.equal(h.runtime.delegationLinks.get('child-1')?.callId, 'call-wt-1');
   assert.equal(h.worktreeRecords.length >= 1, true);
 
@@ -425,6 +425,65 @@ test('bot_delegate: local startActivation (environment.cwd + agentPreset + sandb
   assert.equal(remotePayload.childId, 'dsp-cloud-1');
   assert.equal(submittedSpecs.length, 1);
   assert.equal(submittedSpecs[0].machineKind, 'cloud');
+
+  // 7. Major #3: local bot_delegate validates deliverableChecks early and runs them on completion
+  const badCheckRes = await delegateTool.execute({
+    description: 'Bad check',
+    prompt: 'Write report',
+    mode: 'workspace-write',
+    deliverableChecks: [{ type: 'bogus_type', path: 'out.md' }],
+  }, h.makeExec());
+  assert.equal(badCheckRes.ok, false);
+  assert.match(badCheckRes.detail, /Unsupported deliverable check type/);
+
+  const reportFile = path.join(repo, 'deliverable.md');
+  fs.writeFileSync(reportFile, '# Final Report\n\nAll good.\n', 'utf8');
+  let resolveLocalChild;
+  const checkHarness = makeBotTestHarness(t, {
+    projectId: 'ws-app',
+    workspaces: [{ id: 'ws-app', title: 'App Repo', path: repo }],
+  });
+  checkHarness.runtime.subagents = {
+    providers: () => [{ name: 'spawn', local: true }],
+    startActivation: async (spec) => {
+      checkHarness.startCalls.push(spec);
+      return {
+        childId: 'child-check-1',
+        name: 'child-check-1',
+        result: new Promise((resolve) => { resolveLocalChild = resolve; }),
+      };
+    },
+  };
+  const checkDelegate = new Map(buildBotToolDefinitions(() => checkHarness.runtime, {}).map((d) => [d.name, d])).get('bot_delegate');
+  const localCheckExec = checkHarness.makeExec({ callId: 'call-chk-1' });
+  // Also exercise Major #4: live llm.listProviders + session.modelSelection.provider
+  localCheckExec.agent.session.modelSelection = { provider: 'deepseek' };
+  localCheckExec.agent.ctx = {
+    subagents: checkHarness.runtime.subagents,
+    llm: { listProviders: () => [{ id: 'deepseek' }, { id: 'openai' }] },
+  };
+  const checkRes = await checkDelegate.execute({
+    description: 'Write report',
+    prompt: 'Generate deliverable.md',
+    mode: 'workspace-write',
+    model: 'od/kimi-k3.2-flash',
+    deliverableChecks: [{ type: 'heading', path: 'deliverable.md', text: 'Final Report' }],
+  }, localCheckExec);
+  assert.equal(checkRes.ok, true, checkRes.detail);
+  const checkPayload = JSON.parse(checkRes.detail);
+  assert.equal(checkPayload.deliverableChecksCount, 1);
+  assert.equal(checkPayload.deliverableChecksMode, 'on_completion');
+  // Since 'od' is not in llm.listProviders(), keep parentProvider 'deepseek' and full model id
+  assert.deepEqual(checkHarness.startCalls[0].agentOptions, {
+    provider: 'deepseek',
+    model: 'od/kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  });
+  resolveLocalChild({ status: 'completed' });
+  await new Promise((r) => setTimeout(r, 20));
+  const settledLink = checkHarness.runtime.delegationLinks.get('child-check-1');
+  assert.equal(settledLink.deliverableCheckReport.status, 'passed');
+  assert.match(settledLink.deliverableChecksSummary, /交付校验通过 \(1\/1\)/);
 });
 
 test('security guards: render_ui, schedule_* scoping, bot_list_workspaces/bot_delegate, Look Around, and worker preset ask-user removal', async (t) => {

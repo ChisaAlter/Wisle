@@ -12,6 +12,7 @@ import {
   projectDelivery,
 } from './review-delivery.js';
 import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
+import { assertVerdictClaimedIfRequired } from './review-verdict-gate.js';
 import {
   HEX_OID_RE,
   candidateDigestsMatch,
@@ -473,6 +474,7 @@ export function createItemReviewOps(deps) {
       throw new BotItemError('item_closed', `Item ${item.uid} is already closed`);
     }
     assertDependenciesSatisfied(db, item.uid);
+    assertVerdictClaimedIfRequired(db, item.uid, review.reviewUid, command);
 
     db.prepare(`
       UPDATE bot_item_reviews
@@ -576,6 +578,7 @@ export function createItemReviewOps(deps) {
     assertDependenciesSatisfied(db, item.uid);
 
     const reviewUid = settleOwnerAcceptReviewInTx(item, command, principal, now);
+    assertVerdictClaimedIfRequired(db, item.uid, reviewUid, command);
     const tx = createTxContext(db, item.uid);
     const note = normalizeOptionalText(command.note, 'note', ITEM_LIMITS.note);
     const next = itemMutableState(item);

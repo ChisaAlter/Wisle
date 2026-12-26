@@ -31,6 +31,7 @@ import {
   type CroppedAvatarImage,
 } from './AvatarPicker';
 import { BotAvatar } from './BotAvatar';
+import { BotChevron, BotDisclosure } from './BotDisclosure';
 import {
   BotAgentSubpage,
   BotComputerSubpage,
@@ -95,11 +96,19 @@ type SubpageId =
   | 'inspector'
   | 'budget';
 
+const CORE_SUBPAGE_IDS: ReadonlySet<SubpageId> = new Set([
+  'agent',
+  'permissions',
+  'computer',
+  'soul',
+  'memory',
+  'connectors',
+]);
+
 const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; infoZh?: string; infoEn?: string }> = [
   { id: 'agent', zh: '智能体和模型', en: 'Agent & model' },
   { id: 'permissions', zh: '权限', en: 'Permissions' },
   { id: 'computer', zh: '电脑与文件夹', en: 'Computer and folder' },
-  { id: 'look-around', zh: '定期巡视', en: 'Look around' },
   { id: 'soul', zh: '人设与指令', en: 'Persona & instructions' },
   { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes' },
   {
@@ -109,13 +118,17 @@ const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; infoZh?: stri
     infoZh: '配置该队友的外部消息入口：\n• 设置飞书、企业微信、钉钉、微信、Telegram、Slack 等 IM 渠道的路由与 /task 后台任务开关。\n• 创建并管理带 HMAC 签名的本地 Webhook，接收外部系统推送。',
     infoEn: 'Configure external message channels for this teammate:\n• Set up IM routing and /task background toggles for Feishu, WeCom, DingTalk, WeChat, Telegram, Slack, and more.\n• Create and manage HMAC-signed local webhooks for inbound events.',
   },
+  { id: 'look-around', zh: '定期巡视', en: 'Look around' },
   { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask' },
   { id: 'tools', zh: '扩展工具', en: 'Tools' },
   { id: 'skills', zh: '技能', en: 'Skills' },
   { id: 'sharing', zh: '分享与导入', en: 'Sharing' },
-  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools' },
   { id: 'budget', zh: '预算与低峰策略', en: 'Budget & off-peak' },
+  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools' },
 ];
+
+const CORE_SUBPAGES = SUBPAGE_META.filter((item) => CORE_SUBPAGE_IDS.has(item.id));
+const ADVANCED_SUBPAGES = SUBPAGE_META.filter((item) => !CORE_SUBPAGE_IDS.has(item.id));
 
 function renderSubpageIcon(id: SubpageId) {
   switch (id) {
@@ -203,6 +216,10 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
   const bot = useBotById(resolvedBotId);
 
   const [subpage, setSubpage] = useState<SubpageId | null>((route?.page as SubpageId | null) ?? null);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(() => {
+    const initial = route?.page as SubpageId | null | undefined;
+    return Boolean(initial && !CORE_SUBPAGE_IDS.has(initial));
+  });
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [pickerRect, setPickerRect] = useState<DOMRect | null>(null);
@@ -220,7 +237,11 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
   }, []);
 
   useEffect(() => {
-    setSubpage((route?.page as SubpageId | null) ?? null);
+    const nextPage = (route?.page as SubpageId | null) ?? null;
+    setSubpage(nextPage);
+    if (nextPage && !CORE_SUBPAGE_IDS.has(nextPage)) {
+      setAdvancedOpen(true);
+    }
   }, [route?.page, resolvedBotId]);
 
   useEffect(() => () => {
@@ -252,6 +273,9 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
   }, [subpage]);
 
   const openSubpage = useCallback((target: SubpageId) => {
+    if (!CORE_SUBPAGE_IDS.has(target)) {
+      setAdvancedOpen(true);
+    }
     if (scrollContainerRef.current) {
       savedRootScrollRef.current = scrollContainerRef.current.scrollTop;
     }
@@ -604,9 +628,9 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             ))}
           </SettingsGroup>
 
-          {/* All drill-down subpage rows grouped into one clean Settings card */}
-          <SettingsGroup title={zh ? '能力与高级设置' : 'Capabilities & settings'}>
-            {SUBPAGE_META.map((item) => (
+          {/* Core drill-down subpages always visible; advanced subpages collapsed by default */}
+          <SettingsGroup title={zh ? '常用设置' : 'Core settings'}>
+            {CORE_SUBPAGES.map((item) => (
               <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <button
                   type="button"
@@ -631,6 +655,54 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
                 ) : null}
               </div>
             ))}
+          </SettingsGroup>
+
+          <SettingsGroup>
+            <button
+              type="button"
+              data-dsh-bots-advanced-settings-toggle=""
+              className="dsh-bots-settings-nav-row"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+            >
+              <div className="dsh-bots-row-left" style={{ gap: 9 }}>
+                <BotChevron open={advancedOpen} size={14} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 500 }}>
+                    {zh ? `高级设置（${ADVANCED_SUBPAGES.length}）` : `Advanced settings (${ADVANCED_SUBPAGES.length})`}
+                  </div>
+                </div>
+              </div>
+            </button>
+            <BotDisclosure open={advancedOpen}>
+              <div className="dsh-bots-settings-advanced-list">
+                {ADVANCED_SUBPAGES.map((item) => (
+                  <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button
+                      type="button"
+                      data-settings-subpage-row={item.id}
+                      className="dsh-bots-settings-nav-row"
+                      style={{ flex: 1, minWidth: 0 }}
+                      onClick={() => openSubpage(item.id)}
+                    >
+                      <div className="dsh-bots-row-left" style={{ gap: 9 }}>
+                        {renderSubpageIcon(item.id)}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 500 }}>{zh ? item.zh : item.en}</div>
+                        </div>
+                      </div>
+                      <IconChevronRight size={14} style={{ opacity: 0.6 }} />
+                    </button>
+                    {item.infoZh || item.infoEn ? (
+                      <InfoTip
+                        subject={zh ? item.zh : item.en}
+                        content={zh ? item.infoZh : item.infoEn}
+                      />
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </BotDisclosure>
           </SettingsGroup>
 
           <button

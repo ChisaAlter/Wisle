@@ -3,36 +3,25 @@
 // with pending approvals or worktree reviews).
 
 import {
-  useCallback,
   useEffect,
-  useLayoutEffect,
-  useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  botsStore,
   useBotById,
   useBotBySessionId,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
-import { listBotProjects, type BotProjectOption, type BotRecord } from '../store/rpc';
+import type { BotRecord } from '../store/rpc';
 import {
-  isElementBehindModal,
   useBotTaskDeck,
   useTaskDeckOpenState,
   type TaskDeckCtxLike,
 } from '../hooks/useBotTaskDeck';
 import {
   IconAlertTriangle,
-  IconCheck,
-  IconChevronDown,
   IconChevronUp,
-  IconFolder,
-  IconSettings,
 } from './Icons';
 
 function resolveBotAndSession(
@@ -54,13 +43,6 @@ function resolveBotAndSession(
     || activeSessionId
     || '';
   return { bot, sessionId };
-}
-
-function basenameOf(rawPath: string | null | undefined): string {
-  if (!rawPath || typeof rawPath !== 'string') return '';
-  const clean = rawPath.replace(/[/\\]+$/u, '');
-  const parts = clean.split(/[/\\]/u);
-  return parts[parts.length - 1] || clean;
 }
 
 // ---- BotLiveStrip (`conversation.input.dock`) ----
@@ -96,138 +78,16 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
   const { open: deckOpen, toggle: toggleDeck } = useTaskDeckOpenState(effectiveSessionId);
   const { snapshot } = useBotTaskDeck(ctx, effectiveBotId, effectiveSessionId);
 
-  const [projects, setProjects] = useState<BotProjectOption[]>([]);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [switchingId, setSwitchingId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ left: number; top: number; minWidth: number } | null>(null);
-
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!effectiveBotId) return undefined;
-    let cancelled = false;
-    void listBotProjects()
-      .then((list) => {
-        if (!cancelled) setProjects(list);
-      })
-      .catch(() => {
-        // Non-fatal.
-      });
-    return () => { cancelled = true; };
-  }, [effectiveBotId]);
-
-  const computeAnchorPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger || typeof window === 'undefined') return;
-    const rect = trigger.getBoundingClientRect();
-    const pad = 8;
-    const menuEl = menuRef.current;
-    const measuredH = menuEl?.getBoundingClientRect().height || 180;
-    const measuredW = Math.max(220, menuEl?.getBoundingClientRect().width || 240);
-    // Prefer opening upward above the composer dock pill; flip below only if insufficient space above
-    let top = rect.top - measuredH - 6;
-    if (top < pad) {
-      top = Math.min(window.innerHeight - measuredH - pad, rect.bottom + 6);
-    }
-    top = Math.max(pad, top);
-    let left = rect.left;
-    if (left + measuredW > window.innerWidth - pad) {
-      left = Math.max(pad, window.innerWidth - pad - measuredW);
-    }
-    setMenuPos({
-      left: Math.round(left),
-      top: Math.round(top),
-      minWidth: Math.max(220, Math.round(rect.width)),
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!menuOpen) return;
-    computeAnchorPosition();
-  }, [menuOpen, projects.length, computeAnchorPosition]);
-
-  // Dismiss body-portaled dropdown on outside pointer, Escape, scroll, or resize (always resets aria-expanded)
-  useEffect(() => {
-    if (!menuOpen || typeof document === 'undefined' || typeof window === 'undefined') return undefined;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (menuRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (isElementBehindModal(menuRef.current)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setMenuOpen(false);
-      triggerRef.current?.focus();
-    };
-
-    const handleViewportChange = () => {
-      setMenuOpen(false);
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
-    window.addEventListener('resize', handleViewportChange);
-    window.addEventListener('scroll', handleViewportChange, true);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
-      window.removeEventListener('resize', handleViewportChange);
-      window.removeEventListener('scroll', handleViewportChange, true);
-    };
-  }, [menuOpen]);
-
-  const currentProject = useMemo(
-    () => (bot?.projectId ? projects.find((p) => p.id === bot.projectId) ?? null : null),
-    [bot?.projectId, projects],
-  );
-
-  const handleSelectWorkspace = async (project: BotProjectOption | null) => {
-    if (!bot || switchingId !== null) return;
-    const nextId = project?.id ?? null;
-    if ((bot.projectId ?? null) === nextId) {
-      setMenuOpen(false);
-      return;
-    }
-    setSwitchingId(nextId ?? '__none__');
-    try {
-      await botsStore.updateBot(bot.id, { projectId: nextId });
-      botsStore.pushToast({
-        message: project
-          ? (zh ? `已切换默认工作区：${project.title || basenameOf(project.path)}` : `Switched workspace: ${project.title || basenameOf(project.path)}`)
-          : (zh ? '已清除默认工作区绑定' : 'Cleared default workspace'),
-        tone: 'success',
-      });
-      setMenuOpen(false);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    } finally {
-      setSwitchingId(null);
-    }
-  };
-
   if (!bot || !effectiveSessionId) {
     return null;
   }
 
-  const showWorkspacePill = Boolean(currentProject || projects.length > 0);
   const showRunningPill = snapshot.runningCount > 0 || snapshot.waitingApprovalCount > 0 || snapshot.reviewReadyCount > 0;
 
-  // Empty-collapsing: render nothing when neither workspace switcher nor live activity is present
-  if (!showWorkspacePill && !showRunningPill) {
+  // Empty-collapsing: render nothing when no live activity is present
+  if (!showRunningPill) {
     return null;
   }
-
-  const workspaceLabel = currentProject
-    ? (currentProject.title || basenameOf(currentProject.path) || currentProject.id)
-    : (zh ? '选择工作区' : 'Workspace');
 
   const activityLabel = snapshot.waitingApprovalCount > 0
     ? (zh ? `${snapshot.waitingApprovalCount} 项待审批` : `${snapshot.waitingApprovalCount} needs approval`)
@@ -235,122 +95,34 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
       ? (zh ? `${snapshot.reviewReadyCount} 项待审阅` : `${snapshot.reviewReadyCount} ready to review`)
       : (zh ? `${snapshot.runningCount} 项运行中` : `${snapshot.runningCount} running`);
 
-  const portalStyle: CSSProperties = menuPos
-    ? { position: 'fixed', left: menuPos.left, top: menuPos.top, minWidth: menuPos.minWidth }
-    : { position: 'fixed', left: -9999, top: -9999, minWidth: 220 };
-
   return (
     <div className="dsh-td-live-strip" data-bot-live-strip={bot.id}>
-      {showWorkspacePill && (
-        <button
-          ref={triggerRef}
-          type="button"
-          className="dsh-td-strip-pill"
-          data-bot-workspace-switcher="true"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          title={currentProject?.path || workspaceLabel}
-          onClick={() => setMenuOpen((prev) => !prev)}
-        >
-          <IconFolder size={13} />
-          <span className="dsh-td-ellipsis">{workspaceLabel}</span>
-          <IconChevronDown size={12} />
-        </button>
-      )}
-
-      {showRunningPill && (
-        <button
-          type="button"
-          className={`dsh-td-strip-pill${
+      <button
+        type="button"
+        className={`dsh-td-strip-pill${
+          snapshot.waitingApprovalCount > 0
+            ? ' dsh-td-strip-pill-warn'
+            : snapshot.reviewReadyCount > 0
+              ? ' dsh-td-strip-pill-accent'
+              : ' dsh-td-strip-pill-running'
+        }`}
+        data-bot-live-strip-deck-trigger="true"
+        aria-expanded={deckOpen}
+        title={zh ? '切换任务面板' : 'Toggle task deck'}
+        onClick={toggleDeck}
+      >
+        <span
+          className={`dsh-td-dot ${
             snapshot.waitingApprovalCount > 0
-              ? ' dsh-td-strip-pill-warn'
+              ? 'dsh-td-dot-warn'
               : snapshot.reviewReadyCount > 0
-                ? ' dsh-td-strip-pill-accent'
-                : ' dsh-td-strip-pill-running'
+                ? 'dsh-td-dot-accent'
+                : 'dsh-td-dot-running'
           }`}
-          data-bot-live-strip-deck-trigger="true"
-          aria-expanded={deckOpen}
-          title={zh ? '切换任务面板' : 'Toggle task deck'}
-          onClick={toggleDeck}
-        >
-          <span
-            className={`dsh-td-dot ${
-              snapshot.waitingApprovalCount > 0
-                ? 'dsh-td-dot-warn'
-                : snapshot.reviewReadyCount > 0
-                  ? 'dsh-td-dot-accent'
-                  : 'dsh-td-dot-running'
-            }`}
-            aria-hidden="true"
-          />
-          <span className="dsh-td-ellipsis">{activityLabel}</span>
-        </button>
-      )}
-
-      {menuOpen && typeof document !== 'undefined' && createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={zh ? '切换默认工作区' : 'Switch default workspace'}
-          className="dsh-td-ws-dropdown"
-          data-dsh-bots-popover="workspace-switcher"
-          style={portalStyle}
-        >
-          <div className="dsh-td-ws-dropdown-head">
-            {zh ? '默认工作区' : 'Default workspace'}
-          </div>
-          {projects.map((project) => {
-            const selected = bot.projectId === project.id;
-            const label = project.title || basenameOf(project.path) || project.id;
-            return (
-              <button
-                key={project.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                disabled={switchingId !== null}
-                className={`dsh-td-ws-dropdown-item${selected ? ' dsh-td-ws-dropdown-item-selected' : ''}`}
-                title={project.path || label}
-                onClick={() => void handleSelectWorkspace(project)}
-              >
-                <IconFolder size={13} />
-                <span className="dsh-td-ws-dropdown-copy">
-                  <span className="dsh-td-ellipsis">{label}</span>
-                  {project.path && (
-                    <span className="dsh-td-ws-dropdown-path dsh-td-ellipsis">{project.path}</span>
-                  )}
-                </span>
-                {selected && <IconCheck size={13} />}
-              </button>
-            );
-          })}
-          {bot.projectId && (
-            <button
-              type="button"
-              role="menuitem"
-              disabled={switchingId !== null}
-              className="dsh-td-ws-dropdown-item"
-              onClick={() => void handleSelectWorkspace(null)}
-            >
-              <span className="dsh-td-ellipsis">{zh ? '取消默认绑定' : 'Clear default'}</span>
-            </button>
-          )}
-          <div className="dsh-td-ws-dropdown-sep" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="dsh-td-ws-dropdown-item"
-            onClick={() => {
-              setMenuOpen(false);
-              botsStore.openBotSettings(bot.id, { host: 'page', page: 'workspaces' });
-            }}
-          >
-            <IconSettings size={13} />
-            <span className="dsh-td-ellipsis">{zh ? '管理工作区…' : 'Manage workspaces…'}</span>
-          </button>
-        </div>,
-        document.body,
-      )}
+          aria-hidden="true"
+        />
+        <span className="dsh-td-ellipsis">{activityLabel}</span>
+      </button>
     </div>
   );
 }

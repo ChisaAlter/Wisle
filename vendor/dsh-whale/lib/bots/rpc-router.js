@@ -346,6 +346,8 @@ function buildMemoryAndGovernanceRpcHandlers(runtime) {
         { code: 'method_retired' },
       );
     },
+    'bots.memory.slim': (p) => botsService.memorySlim(p?.botId ?? p?.id, p ?? {}),
+    'bots.memory.unforget': (p) => botsService.memoryUnforget(p?.botId ?? p?.id, p?.match ?? p?.text ?? ''),
     'bots.memory.search': (p) => handleMemorySearchRpc(runtime, memoryService, p),
     'bots.memory.teamRead': readTeam,
     'bots.memory.team.read': readTeam,

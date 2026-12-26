@@ -24,6 +24,7 @@ import {
   validateSetArgs,
 } from './items-helpers.js';
 import { addDependencyInTx } from './items-reviews.js';
+import { claimReviewVerdictInTx, recordReviewVerdictInTx } from './review-verdict-gate.js';
 import {
   BotItemError,
   ITEM_LIMITS,
@@ -700,6 +701,8 @@ export function createItemCommandProcessor(deps) {
     reject_review: (c, p, n) => ({ ...reviewOps.rejectReviewInTx(c, p, n), closeEvents: [] }),
     settle_publish: (c, p, n) => wrapCloseEvent(reviewOps.settlePublishInTx(c, p, n)),
     owner_accept: (c, p, n) => wrapCloseEvent(reviewOps.ownerAcceptInTx(c, p, n)),
+    record_review_verdict: (c, p, n) => recordReviewVerdictInTx(db, { requireItem, getReview: reviewOps.getReview, getActiveReview: reviewOps.getActiveReview, persistItemMeta }, c, p, n),
+    claim_review_verdict: (c, p, n) => claimReviewVerdictInTx(db, { requireItem, getReview: reviewOps.getReview, getActiveReview: reviewOps.getActiveReview, persistItemMeta }, c, p, n),
   };
 
   /** @param {any} command @param {any} principal @param {number} now @param {any} options */

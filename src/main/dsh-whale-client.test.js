@@ -1176,11 +1176,20 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
       await act(async () => { backToSettings.click(); });
       await flush();
     }
-    const navBtn = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')]
+    const findNavBtn = () => [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')]
       .find((b) => b.querySelector('div[style*="font-weight: 500"], div[style*="fontWeight"]')?.textContent?.trim() === labelText
         || b.getAttribute('data-settings-subpage-row') === labelText)
       ?? [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')]
         .find((b) => b.textContent?.includes(labelText));
+    let navBtn = findNavBtn();
+    if (!navBtn) {
+      const advToggle = dom.window.document.querySelector('[data-dsh-bots-advanced-settings-toggle]');
+      if (advToggle && advToggle.getAttribute('aria-expanded') !== 'true') {
+        await act(async () => { advToggle.click(); });
+        await flush();
+        navBtn = findNavBtn();
+      }
+    }
     assert.ok(navBtn, `settings subpage row "${labelText}" must exist`);
     await act(async () => { navBtn.click(); });
     await flush();
@@ -2010,7 +2019,15 @@ domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create
   });
   await flush();
   const settingsHost = dom.window.document.querySelector('#settings-host');
-  const lookNavBtn = findButtonByText(settingsHost, /巡视|Look around/);
+  let lookNavBtn = findButtonByText(settingsHost, /巡视|Look around/);
+  if (!lookNavBtn) {
+    const advToggle = settingsHost.querySelector('[data-dsh-bots-advanced-settings-toggle]');
+    if (advToggle && advToggle.getAttribute('aria-expanded') !== 'true') {
+      await act(async () => { advToggle.click(); });
+      await flush();
+      lookNavBtn = findButtonByText(settingsHost, /巡视|Look around/);
+    }
+  }
   assert.ok(lookNavBtn, 'settings home must expose Look around subpage row');
   await act(async () => { lookNavBtn.click(); });
   await flush();
@@ -2984,6 +3001,11 @@ domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves
     root.render(h(BotSettingsPageComp, {}));
   });
   await flush();
+  const advToggle = dom.window.document.querySelector('[data-dsh-bots-advanced-settings-toggle]');
+  if (advToggle && advToggle.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => { advToggle.click(); });
+    await flush();
+  }
   const whoNavBtn = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes('谁可以提问'));
   assert.ok(whoNavBtn);
   await act(async () => { whoNavBtn.click(); });

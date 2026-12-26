@@ -15,7 +15,7 @@ import { RPC_METHODS, callBotRpc, modelRoute, type BotRecord } from '../store/rp
 import { BotAvatar } from './BotAvatar';
 import { BotFirstScreenSurfaceContext } from './BotConversationChrome';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { isImeComposing } from './bot-ui-helpers';
+import { humanizeBotErrorMessage, isImeComposing } from './bot-ui-helpers';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -342,9 +342,10 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
   const errorCode = typeof kickoff.errorCode === 'string' && kickoff.errorCode.trim()
     ? kickoff.errorCode.trim()
     : null;
-  const errorMessage = typeof kickoff.errorMessage === 'string' && kickoff.errorMessage.trim()
+  const rawErrorMessage = typeof kickoff.errorMessage === 'string' && kickoff.errorMessage.trim()
     ? kickoff.errorMessage.trim()
     : null;
+  const errorMessage = rawErrorMessage ? humanizeBotErrorMessage(rawErrorMessage, zh) : null;
   const errorDetail = typeof kickoff.errorDetail === 'string' && kickoff.errorDetail.trim()
     ? kickoff.errorDetail.trim()
     : null;
@@ -441,7 +442,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               ? result.error.trim()
               : '')
             || fallbackMsg;
-          setRetryError(msg);
+          setRetryError(humanizeBotErrorMessage(msg, zh));
         }
       }
       await botsStore.refresh();
@@ -449,7 +450,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
       const msg = err instanceof Error && err.message.trim()
         ? err.message.trim()
         : tr('bots.firstScreen.errorUnreachable', 'Unable to reach this teammate. Please try again.');
-      setRetryError(msg);
+      setRetryError(humanizeBotErrorMessage(msg, zh));
     } finally {
       retryingRef.current = false;
       setRetrying(false);

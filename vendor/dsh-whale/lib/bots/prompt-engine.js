@@ -5,6 +5,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOT_PROMPT_SNAPSHOT_LIMIT, isBotCreatedKickoff } from '../../src/shared/index.js';
+import {
+  buildBotMemoryPrecheckText,
+  extractToolCallId,
+  extractToolNameFromEvent,
+  extractToolTargetPath,
+  isToolResultFailure,
+  isToolStartEventType,
+  maybeRecordRoundBudgetAndSteer,
+  renderActiveWorkWithBaseline,
+} from './prompt-turn-context.js';
 import { isStrictlyQuietResult, normalizeQuietDelivery } from '../../src/shared/bot-quiet-result.js';
 import { isSessionTainted, isTaintingEvent } from '../call-origin.js';
 import { appendPetOutbox, BOT_WORKER_PRESET_ID, resolveLiveAgentPreset, WHALE_PRESET_ID } from '../preset.js';
@@ -64,6 +74,7 @@ export const BOT_RULES_TEXT = [
   '10. Public sharing safety: only generate or publish a public share link or package when the owner explicitly asks to share/publish publicly — "send it to me" is NOT a request to publish publicly, and never give a bare local filesystem path as the sole share result.',
   '11. Own skills: write reusable skills you author to `skills/<name>/SKILL.md` in your home folder (agent-neutral); NEVER write skills to `.claude/skills/`.',
   '12. Only modify `SOUL.md` when the owner explicitly asks you to update your identity or standing rules, and always preserve `## Never` / `## 禁止事项` byte-for-byte.',
+  '13. Lead with conclusions: first sentence states the outcome and deliverable status; follow with at most 3 high-signal insights (never narrate step-by-step tool calls); point to the exact file or task for details and skip filler closings such as "需要的话我可以展开".',
 ].join('\n');
 
 export const FIRST_RUN_RULES = [
@@ -381,59 +392,6 @@ const COMPACTION_EVENT_TYPES = new Set(['compaction/end', 'session/compacted', '
 const HANDLED_SESSION_EVENT_TYPES = new Set(['turn/start', 'user/message', 'assistant/message', 'turn/end', ...COMPACTION_EVENT_TYPES]);
 const NOTES_READ_TOOLS = new Set(['read', 'read_file', 'view_file']);
 
-/** @param {any} event */
-function extractToolNameFromEvent(event) {
-  if (!String(event?.type ?? '').startsWith('tool/')) return null;
-  const name = event?.data?.name ?? event?.data?.toolName ?? event?.data?.tool ?? '';
-  return typeof name === 'string' && name.trim() ? name.trim() : null;
-}
-
-/** @param {unknown} raw */
-function parseToolArgsObject(raw) {
-  if (raw && typeof raw === 'object') return /** @type {Record<string, any>} */ (raw);
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch { return null; }
-}
-
-/** @param {any} event */
-function extractToolTargetPath(event) {
-  const data = event?.data;
-  const args = parseToolArgsObject(data?.arguments)
-    ?? parseToolArgsObject(data?.args)
-    ?? parseToolArgsObject(data?.input)
-    ?? (data && typeof data === 'object' ? data : null);
-  if (!args) return '';
-  for (const key of ['path', 'filePath', 'file_path', 'target', 'Path']) {
-    if (typeof args[key] === 'string' && args[key].trim()) return args[key].trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function extractToolCallId(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return '';
-  const msg = d.message && typeof d.message === 'object' ? d.message : null;
-  const candidates = [d.callId, d.toolCallId, d.tool_call_id, msg?.toolCallId, msg?.callId, msg?.tool_call_id, d.id];
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim()) return val.trim();
-  }
-  return '';
-}
-
-/** @param {any} event */
-function isToolResultFailure(event) {
-  const d = event?.data;
-  if (!d || typeof d !== 'object') return false;
-  return d.isError === true || d.message?.isError === true || Boolean(d.error)
-    || d.ok === false || d.status === 'error' || d.status === 'failed';
-}
-
 /** @param {string | null} toolName @param {any} event @param {string} homeDir */
 function isNotesReadToolEvent(toolName, event, homeDir) {
   if (!toolName || !NOTES_READ_TOOLS.has(toolName.toLowerCase())) return false;
@@ -507,8 +465,13 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   const activeTurns = new Map();
   /** @type {Map<string, any>} */
   const lastAssembled = new Map();
+  /** @type {Map<string, { deltaKey: string, compactionGeneration: number, snapshotText: string, turnId: number }>} */
+  const activeWorkBaselines = new Map();
+  /** @type {Map<string, any>} */
+  const activeAgents = new Map();
   /** @type {Map<string, Map<string, { compactionGeneration: number, botId: string }>>} */
   const pendingNotesReadCalls = new Map();
+  let turnCounter = 0;
   /** @type {Array<() => void>} */
   const promptDisposers = [];
   const trackDisposer = (/** @type {unknown} */ fn) => { if (typeof fn === 'function') promptDisposers.push(/** @type {() => void} */ (fn)); };
@@ -592,6 +555,15 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     },
   }));
   trackDisposer(systemPrompt?.context?.({
+    name: 'dsh-bots:memory-precheck', order: 311, required: true, interpolate: false,
+    text: (/** @type {any} */ assembleCtx) => {
+      const runtime = getRuntimeForSession(assembleCtx);
+      const resolved = runtime ? resolveBotForSession(runtime, assembleCtx, ctx) : null;
+      if (!resolved || !isV2BodyResolved(runtime, resolved, assembleCtx) || isOwnerDynamicContextBlocked(runtime, resolved, assembleCtx)) return '';
+      return buildBotMemoryPrecheckText(runtime, resolved.bot, resolveProjectMemoryQuery(assembleCtx, activeTurns.get(resolved.sessionId)));
+    },
+  }));
+  trackDisposer(systemPrompt?.context?.({
     name: 'dsh-bots:known-workspaces', order: 312, required: true, interpolate: false,
     text: (/** @type {any} */ assembleCtx) => {
       const runtime = getRuntimeForSession(assembleCtx);
@@ -615,21 +587,25 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       const runtime = getRuntimeForSession(assembleCtx);
       const resolved = runtime ? resolveBotForSession(runtime, assembleCtx, ctx) : null;
       if (!resolved || isOwnerDynamicContextBlocked(runtime, resolved, assembleCtx)) return '';
-      return buildActiveWorkSection(resolved.bot, {
-        itemsStore: runtime.itemsStore, workStore: runtime.workStore,
-      }).text;
+      if (assembleCtx?.agent) activeAgents.set(resolved.sessionId, assembleCtx.agent);
+      return renderActiveWorkWithBaseline(activeWorkBaselines, runtime, resolved, Number(activeTurns.get(resolved.sessionId)?.turnSeq ?? 0));
     },
   }));
 
   /** @param {any} runtime @param {string} sessionId @param {any} resolved */
   const handleTurnStart = (runtime, sessionId, resolved) => {
     const homeDir = path.join(botsRootDir(runtime.dshHome), resolved.bot.folder);
+    turnCounter += 1;
+    const isV2Body = isV2BodyResolved(runtime, resolved, null);
     activeTurns.set(sessionId, {
       botId: resolved.bot.id, homeDir, isWorker: Boolean(resolved.isWorker),
-      isV2Body: isV2BodyResolved(runtime, resolved, null),
+      isV2Body, turnSeq: turnCounter,
       isKickoff: false, hasOwnerMsg: false, stepQuery: '', tainted: false,
       ownerMessages: [], assistantTexts: [], toolsUsed: new Set(),
     });
+    if (isV2Body && !resolved.isWorker) {
+      runtime.roundBudget?.resetTurn?.(sessionId);
+    }
   };
 
   /** @param {any} runtime @param {string} sessionId @param {any} turn */
@@ -649,6 +625,8 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     void resolved;
     const turn = activeTurns.get(sessionId);
     activeTurns.delete(sessionId);
+    activeAgents.delete(sessionId);
+    runtime.roundBudget?.clearTurn?.(sessionId);
     if (!turn) return;
     persistTurnSnapshot(runtime, sessionId, turn);
     if (turn.isWorker || !turn.isV2Body) return;
@@ -711,18 +689,18 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   const handleToolSessionEvent = (runtime, sid, resolved, session, toolName, event) => {
     if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
     const callId = extractToolCallId(event);
-    if (!callId || !isV2BodyResolved(runtime, resolved, { session })) return;
-    const eventType = String(event?.type ?? '');
-    if (eventType === 'tool/call' || eventType === 'tool/start') {
-      recordPendingNotesReadCall(runtime, sid, resolved, toolName, callId, event);
+    if (!isV2BodyResolved(runtime, resolved, { session })) return;
+    if (isToolStartEventType(event)) {
+      if (callId) recordPendingNotesReadCall(runtime, sid, resolved, toolName, callId, event);
+      if (!resolved.isWorker) maybeRecordRoundBudgetAndSteer(runtime, sid, toolName, callId, event, activeAgents.get(sid) ?? session?.agent ?? null);
       return;
     }
-    if (eventType !== 'tool/result') return;
-    const byCall = pendingNotesReadCalls.get(sid);
-    const pending = byCall?.get(callId) ?? null;
-    byCall?.delete(callId);
-    if (!pending || isToolResultFailure(event)) return;
-    runtime.memoryService?.markNotesRead?.({ botId: pending.botId, sessionId: sid, compactionGeneration: pending.compactionGeneration });
+    if (!callId || event?.type !== 'tool/result') return;
+    const pending = pendingNotesReadCalls.get(sid)?.get(callId) ?? null;
+    pendingNotesReadCalls.get(sid)?.delete(callId);
+    if (pending && !isToolResultFailure(event)) {
+      runtime.memoryService?.markNotesRead?.({ botId: pending.botId, sessionId: sid, compactionGeneration: pending.compactionGeneration });
+    }
   };
 
   /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} session @param {any} event */
@@ -738,6 +716,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     if (!isV2BodyResolved(runtime, resolved, { session })) return;
     const data = event.data;
     if (data?.error !== undefined || (event.type === 'compaction/end' && !data?.compactionId)) return;
+    activeWorkBaselines.delete(sid);
     runtime.memoryService?.recordCompaction?.({
       botId: resolved.bot.id, sessionId: sid,
       compactionGeneration: data?.compactionGeneration ?? data?.generation,
@@ -775,6 +754,8 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   return () => {
     activeTurns.clear();
     lastAssembled.clear();
+    activeWorkBaselines.clear();
+    activeAgents.clear();
     pendingNotesReadCalls.clear();
     while (promptDisposers.length > 0) {
       try { promptDisposers.pop()?.(); } catch { /* Ignore. */ }

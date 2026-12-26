@@ -120,3 +120,44 @@ export function toLocalDateTimeInputValue(ms: number = Date.now()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+export function humanizeBotErrorMessage(err: unknown, zh: boolean): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const code = typeof (err as { code?: unknown })?.code === 'string'
+    ? String((err as { code?: string }).code)
+    : '';
+  const combined = `${code} ${raw}`;
+  if (/review_verdict_blocking|review_verdict_unclaimed/iu.test(combined)) {
+    return zh
+      ? '独立评审结论尚未处理，请先查看评审意见并确认或退回补充。'
+      : 'Independent review verdict is still pending acknowledgement or revision.';
+  }
+  if (/review_candidate_mismatch|review_changed|oid_drift/iu.test(combined)) {
+    return zh
+      ? '目标分支或交付快照已变化，建议刷新改动或退回补充。'
+      : 'Target branch or deliverable snapshot changed. Reload diff or request revision.';
+  }
+  if (/workspace_required|workspace_needs_rebind/iu.test(combined)) {
+    return zh
+      ? '尚未绑定有效本地工作区，请先到「队友设置 → 电脑与工作区」选择目录。'
+      : 'No valid local workspace bound. Select a workspace in Teammate Settings → Computer.';
+  }
+  if (/STALE_LEASE_EPOCH|stale lease epoch|membership_epoch_mismatch/iu.test(combined)) {
+    return zh
+      ? '队友运行位置或成员状态已切换，请刷新后重试。'
+      : 'Teammate placement or membership changed. Refresh and try again.';
+  }
+  if (/node_offline_during_verify/iu.test(combined)) {
+    return zh ? '验证期间目标设备已离线，稍后会自动重试。' : 'Target device went offline during verification.';
+  }
+  if (/node_offline/iu.test(combined)) {
+    return zh ? '目标设备当前离线，连接恢复后可继续。' : 'Target device is offline and will resume when reconnected.';
+  }
+  if (/runner_paused/iu.test(combined)) {
+    return zh ? '远端执行已暂停，可稍后恢复或取消。' : 'Remote execution is paused.';
+  }
+  if (/resume_failed/iu.test(combined)) {
+    return zh ? '远端任务恢复失败，请检查设备连接后重试。' : 'Failed to resume remote execution. Check device connectivity and retry.';
+  }
+  return raw;
+}

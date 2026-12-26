@@ -1912,3 +1912,358 @@ test('items-only SSE reconciles bot dotState/activityLine when needsYou changes 
 
   botsStore.stop();
 });
+
+test('device-shared peer bots lazily hydrate missing avatar and session bindings via bots.get and preserve them across slim refreshes', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const peerBotId = 'peer~mch_0fb2670220284d4284a62a3d8730d9ea~bot_fish';
+  const calls = [];
+  let stateListener = null;
+
+  class FakeEventSource {
+    constructor() { this.listeners = new Map(); }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    close() {}
+  }
+
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    navigator: { language: 'zh-CN' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    EventSource: FakeEventSource,
+    shell: {
+      cloud: {
+        getState: async () => ({
+          signedIn: true,
+          serverOrigin: 'https://wisle.net',
+          user: { id: 'u1' },
+          proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+          accountHubSpaceId: 'sp_hub',
+          activeSpaceId: 'sp_hub',
+          spaces: [{ id: 'sp_hub', spaceId: 'sp_hub', kind: 'personal', ownerUserId: 'u1' }],
+          deviceState: { state: 'active', canConnect: true, deviceId: 'dev_self' },
+        }),
+        onStateChanged: (fn) => { stateListener = fn; return () => {}; },
+        cloudShareGet: async () => ({ enabled: true, machineId: 'mch_98db5951e68d4d1db7d14834273385d7' }),
+      },
+    },
+  };
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+      AbortController,
+      Response,
+      EventSource: FakeEventSource,
+      window: fakeWindow,
+      fetch: async (url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const urlStr = String(url);
+        calls.push({ url: urlStr, method: body.method, params: body.params });
+        if (urlStr.includes('/spaces/sp_hub/') && body.method === 'bots.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              bots: [{
+                id: peerBotId,
+                name: '剁椒鱼头',
+                shareSource: 'live-peer',
+                hostKind: 'device-shared',
+                originMachineId: 'mch_0fb2670220284d4284a62a3d8730d9ea',
+                originHostName: 'Ayase',
+              }],
+            },
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (body.method === 'bots.list') {
+          return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (body.method === 'bots.get') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              id: peerBotId,
+              name: '剁椒鱼头',
+              avatar: 'upload:v7',
+              chatSessionId: 'peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home',
+              homeSessionId: 'peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home',
+              description: 'Windows peer bot',
+            },
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: true, result: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    },
+  )((id) => {
+    if (id === 'react') return harness.React;
+    throw new Error(`Unexpected require: ${id}`);
+  }, storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  botsStore.start();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  await botsStore.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const hydrated = botsStore.getState().bots.find((b) => b.id === peerBotId);
+  assert.ok(hydrated, 'peer bot should be present');
+  assert.equal(hydrated.avatar, 'upload:v7', 'lazy bots.get must populate missing avatar');
+  assert.equal(
+    hydrated.chatSessionId,
+    'cloud:sp_hub:peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home',
+    'lazy bots.get must project chatSessionId into cloud:<spaceId>:...',
+  );
+  assert.equal(
+    botsStore.getBotBySessionId('cloud:sp_hub:peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home')?.id,
+    peerBotId,
+    'sessionToBotIndex must resolve hydrated peer bot session',
+  );
+
+  // Subsequent slim bots.list omitting avatar/chatSessionId must preserve hydrated values and NOT spam bots.get.
+  const getCallsBefore = calls.filter((c) => c.method === 'bots.get').length;
+  await botsStore.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const afterSlim = botsStore.getState().bots.find((b) => b.id === peerBotId);
+  assert.equal(afterSlim.avatar, 'upload:v7');
+  assert.equal(afterSlim.chatSessionId, 'cloud:sp_hub:peer~mch_0fb2670220284d4284a62a3d8730d9ea~sess_home');
+  assert.equal(calls.filter((c) => c.method === 'bots.get').length, getCallsBefore, 'should not re-fetch bots.get redundantly');
+  assert.ok(typeof stateListener === 'function' || stateListener === null);
+
+  botsStore.stop();
+});
+
+test('mergeHydratedPeerBot fills missing static metadata without clobbering fresher SSE live state', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const storeMod = { exports: {} };
+  new Function(
+    'require',
+    'module',
+    'exports',
+    storeBundle,
+  )((id) => {
+    if (id === 'react') return harness.React;
+    throw new Error(`Unexpected require: ${id}`);
+  }, storeMod, storeMod.exports);
+
+  const { mergeHydratedPeerBot } = storeMod.exports;
+  assert.equal(typeof mergeHydratedPeerBot, 'function');
+
+  const existing = {
+    id: 'peer~m1~b1',
+    name: 'Fish',
+    activeHostKind: 'device-shared',
+    spaceId: 'sp_1',
+    avatar: null,
+    chatSessionId: null,
+    dotState: 'working',
+    activityLine: { kind: 'working', text: 'Running tests…' },
+    needsYouCount: 2,
+    updatedAt: 2000,
+  };
+  const staleHydration = {
+    id: 'peer~m1~b1',
+    name: 'Fish',
+    activeHostKind: 'device-shared',
+    spaceId: 'sp_1',
+    avatar: 'upload:v9',
+    chatSessionId: 'cloud:sp_1:peer~m1~s1',
+    homeSessionId: 'cloud:sp_1:peer~m1~s1',
+    description: 'Remote teammate',
+    dotState: 'idle',
+    activityLine: { kind: 'idle', text: 'Stale idle' },
+    needsYouCount: 0,
+    updatedAt: 1000,
+  };
+
+  const merged = mergeHydratedPeerBot(existing, staleHydration);
+  assert.equal(merged.avatar, 'upload:v9');
+  assert.equal(merged.chatSessionId, 'cloud:sp_1:peer~m1~s1');
+  assert.equal(merged.description, 'Remote teammate');
+  assert.equal(merged.dotState, 'working', 'must keep fresher SSE dotState');
+  assert.equal(merged.activityLine.text, 'Running tests…', 'must keep fresher SSE activityLine');
+  assert.equal(merged.needsYouCount, 2, 'must keep fresher SSE needsYouCount');
+  assert.equal(merged.updatedAt, 2000, 'must keep fresher updatedAt');
+
+  const newerHydration = {
+    ...staleHydration,
+    dotState: 'idle',
+    activityLine: { kind: 'idle', text: 'Done' },
+    needsYouCount: 0,
+    updatedAt: 3000,
+  };
+  const mergedNewer = mergeHydratedPeerBot(existing, newerHydration);
+  assert.equal(mergedNewer.dotState, 'idle', 'newer response updates live state');
+  assert.equal(mergedNewer.activityLine.text, 'Done');
+  assert.equal(mergedNewer.needsYouCount, 0);
+  assert.equal(mergedNewer.updatedAt, 3000);
+});
+
+test('hydratePeerBotDetails clears retry timers on stop() and ignores stale in-flight completions', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const peerBotId = 'peer~mch_stale~bot_1';
+  let getAttempt = 0;
+  let resolveStaleGet = null;
+  const scheduled = new Map();
+  let nextTimerId = 1;
+  const clearedIds = new Set();
+
+  class FakeEventSource {
+    constructor() { this.readyState = 1; }
+    addEventListener() {}
+    close() {}
+  }
+
+  const fakeSetTimeout = (fn, delay) => {
+    const id = nextTimerId++;
+    scheduled.set(id, { fn, delay });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    clearedIds.add(id);
+    scheduled.delete(id);
+  };
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    navigator: { language: 'zh-CN' },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+    EventSource: FakeEventSource,
+    shell: {
+      cloud: {
+        getState: async () => ({
+          signedIn: true,
+          serverOrigin: 'https://wisle.net',
+          user: { id: 'u1' },
+          proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+          accountHubSpaceId: 'sp_hub',
+          activeSpaceId: 'sp_hub',
+          spaces: [{ id: 'sp_hub', spaceId: 'sp_hub', kind: 'personal', ownerUserId: 'u1' }],
+          deviceState: { state: 'active', canConnect: true, deviceId: 'dev_self' },
+        }),
+        onStateChanged: () => () => {},
+        cloudShareGet: async () => ({ enabled: true, machineId: 'mch_self' }),
+      },
+    },
+  };
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) {\n${storeBundle}\n})`,
+    {
+      console,
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout,
+      setInterval: () => 0,
+      clearInterval() {},
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+      AbortController,
+      Response,
+      EventSource: FakeEventSource,
+      window: fakeWindow,
+      fetch: async (url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const urlStr = String(url);
+        if (urlStr.includes('/spaces/sp_hub/') && body.method === 'bots.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              bots: [{
+                id: peerBotId,
+                name: 'PeerStale',
+                shareSource: 'live-peer',
+                hostKind: 'device-shared',
+                originMachineId: 'mch_stale',
+                originHostName: 'Box',
+              }],
+            },
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (body.method === 'bots.list') {
+          return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (body.method === 'bots.get') {
+          getAttempt += 1;
+          if (getAttempt === 1) {
+            return new Response(JSON.stringify({ ok: false, error: 'transient' }), {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Promise((resolve) => {
+            resolveStaleGet = () => resolve(new Response(JSON.stringify({
+              ok: true,
+              result: { id: peerBotId, name: 'PeerStale', avatar: 'upload:stale' },
+            }), { status: 200, headers: { 'content-type': 'application/json' } }));
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, result: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    },
+  )((id) => {
+    if (id === 'react') return harness.React;
+    throw new Error(`Unexpected require: ${id}`);
+  }, storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  botsStore.start();
+  await new Promise((r) => setTimeout(r, 25));
+  await botsStore.refresh();
+  await new Promise((r) => setTimeout(r, 25));
+
+  const retryEntries = [...scheduled.entries()].filter(([, v]) => v.delay === 2500);
+  assert.equal(retryEntries.length, 1, 'should schedule one 2.5s retry timer on transient bots.get failure');
+  const [retryId] = retryEntries[0];
+
+  botsStore.stop();
+  assert.equal(clearedIds.has(retryId), true, 'stop() must clear pending 2.5s hydrate retry timer');
+
+  // Restart and verify a stale in-flight bots.get resolving after stop() does not mutate state
+  botsStore.start();
+  await new Promise((r) => setTimeout(r, 25));
+  await botsStore.refresh();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(typeof resolveStaleGet, 'function');
+  botsStore.stop();
+  resolveStaleGet();
+  await new Promise((r) => setTimeout(r, 25));
+  const afterStale = botsStore.getState().bots.find((b) => b.id === peerBotId);
+  assert.equal(afterStale?.avatar ?? null, null, 'stale bots.get after stop() must not mutate bot avatar');
+});

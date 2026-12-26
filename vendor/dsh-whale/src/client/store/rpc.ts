@@ -304,6 +304,7 @@ export interface BotRecord {
   reasoningEffort?: string | null;
   defaultWorkerAgent?: string | null;
   defaultWorkerModel?: string | null;
+  defaultWorkerReasoningEffort?: string | null;
   homePath?: string | null;
   chatSessionId?: string | null;
   homeSessionId?: string | null;

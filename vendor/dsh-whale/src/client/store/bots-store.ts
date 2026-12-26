@@ -520,6 +520,54 @@ function isBotLivePeer(bot: Pick<BotRecord, 'id' | 'activeHostKind' | 'shareSour
     || isPeerEntityId(bot.id);
 }
 
+const PEER_HYDRATION_LIVE_KEYS = [
+  'dotState',
+  'status',
+  'activityLine',
+  'workers',
+  'needsYouCount',
+  'upNextCount',
+  'paused',
+  'disconnected',
+  'usageLimit',
+  'updatedAt',
+] as const;
+
+function hasLiveFieldValue(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+/**
+ * Monotone merge for lazy `bots.get` hydration of device-shared peer bots:
+ * fills in missing static metadata (`avatar`, `chatSessionId`, `description`, etc.)
+ * without letting a slower response clobber fresher SSE/catalog live state.
+ */
+export function mergeHydratedPeerBot(entry: BotRecord, patch: Partial<BotRecord>): BotRecord {
+  const entryRec = entry as unknown as Record<string, unknown>;
+  const patchRec = patch as unknown as Record<string, unknown>;
+  const entryUpdatedAt = typeof entryRec.updatedAt === 'number' && Number.isFinite(entryRec.updatedAt) ? entryRec.updatedAt : 0;
+  const patchUpdatedAt = typeof patchRec.updatedAt === 'number' && Number.isFinite(patchRec.updatedAt) ? patchRec.updatedAt : 0;
+  const entryIsNewer = entryUpdatedAt > 0 && patchUpdatedAt > 0 && entryUpdatedAt > patchUpdatedAt;
+  const patchNotNewer = patchUpdatedAt === 0 || (entryUpdatedAt > 0 && patchUpdatedAt <= entryUpdatedAt);
+
+  const merged: Record<string, unknown> = { ...entryRec, ...patchRec };
+  for (const key of PEER_HYDRATION_LIVE_KEYS) {
+    if (entryIsNewer && hasLiveFieldValue(entryRec[key])) {
+      merged[key] = entryRec[key];
+      continue;
+    }
+    if (patchNotNewer && hasLiveFieldValue(entryRec[key])) {
+      merged[key] = entryRec[key];
+    }
+  }
+  if (entryUpdatedAt > patchUpdatedAt) {
+    merged.updatedAt = entryRec.updatedAt;
+  }
+  return merged as unknown as BotRecord;
+}
+
 /**
  * Deduplicate and merge bot snapshots from local + cloud hosts so each `botId` always
  * resolves to exactly ONE card governed by the highest authoritative `placementEpoch`.
@@ -906,6 +954,11 @@ class BotsStore {
   private readonly deletedBotTimestamps = new Map<string, number>();
   private readonly staleToastAtByBot = new Map<string, number>();
   private readonly offlinePeerMachineIds = new Set<string>();
+  private peerBotHydrateGen = 0;
+  private readonly hydratedPeerBotIds = new Set<string>();
+  private readonly hydratingPeerBotIds = new Set<string>();
+  private readonly peerBotHydrateAttempts = new Map<string, number>();
+  private readonly peerBotHydrateTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   getState = (): BotsState => this.state;
 
@@ -1037,6 +1090,14 @@ class BotsStore {
     const evictedIds = new Set(toEvict.map((b) => b.id));
     for (const botId of evictedIds) {
       setBotHostPlacement(botId, null);
+      const pendingTimer = this.peerBotHydrateTimers.get(botId);
+      if (pendingTimer !== undefined) {
+        clearTimeout(pendingTimer);
+        this.peerBotHydrateTimers.delete(botId);
+      }
+      this.hydratedPeerBotIds.delete(botId);
+      this.hydratingPeerBotIds.delete(botId);
+      this.peerBotHydrateAttempts.delete(botId);
     }
 
     this.setState((prev) => {
@@ -1451,6 +1512,14 @@ class BotsStore {
     this.cloudDevicesInFlight = null;
     this.cloudDevicesInFlightKey = null;
     this.lastCloudAccountKey = null;
+    this.peerBotHydrateGen += 1;
+    for (const timerId of this.peerBotHydrateTimers.values()) {
+      clearTimeout(timerId);
+    }
+    this.peerBotHydrateTimers.clear();
+    this.hydratedPeerBotIds.clear();
+    this.hydratingPeerBotIds.clear();
+    this.peerBotHydrateAttempts.clear();
     this.scheduleInboxRefresh(null);
     this.closeAllSseStreams();
     this.unsubCloudState?.();
@@ -1643,6 +1712,21 @@ class BotsStore {
     if (offlineMachine) {
       this.evictOfflinePeerMachines([offlineMachine]);
     }
+    if (scope.botIds && scope.botIds.length > 0) {
+      for (const id of scope.botIds) {
+        this.hydratedPeerBotIds.delete(id);
+        this.peerBotHydrateAttempts.delete(id);
+      }
+    } else if (!scope.kinds || scope.kinds.some((k) => k === 'bots' || k === 'roster' || k === 'chats')) {
+      this.peerBotHydrateGen += 1;
+      for (const timerId of this.peerBotHydrateTimers.values()) {
+        clearTimeout(timerId);
+      }
+      this.peerBotHydrateTimers.clear();
+      this.hydratedPeerBotIds.clear();
+      this.hydratingPeerBotIds.clear();
+      this.peerBotHydrateAttempts.clear();
+    }
     if (scope.needsYou) this.scheduleInboxRefresh(scope.needsYou.staleInMs ?? null);
     const kinds = scope.kinds ?? [];
     const itemsOnly = kinds.length === 1 && kinds[0] === 'items' && Boolean(scope.needsYou);
@@ -1764,9 +1848,34 @@ class BotsStore {
       if (!existing || (botEpoch ?? 0) >= (resolveEpoch(existing) ?? 0)) {
         const prev = prevById.get(bot.id);
         const sameEpoch = Boolean(prev && (resolveEpoch(prev) ?? 0) === (botEpoch ?? 0));
+        const isPeer = isBotLivePeer(normalizedBot);
+        const pickKnown = <K extends keyof BotRecord>(key: K, treatNullAsMissing = false): BotRecord[K] => {
+          const nextVal = normalizedBot[key];
+          if (!isPeer || !prev) return nextVal;
+          if (nextVal === undefined) return prev[key];
+          if (treatNullAsMissing && (nextVal === null || nextVal === '')) return prev[key];
+          return nextVal;
+        };
         const mergedBot: BotRecord = sameEpoch && prev
           ? {
             ...normalizedBot,
+            ...(isPeer ? {
+              avatar: pickKnown('avatar', true),
+              avatarColor: pickKnown('avatarColor', true),
+              description: pickKnown('description', true),
+              purpose: pickKnown('purpose', true),
+              activityLine: pickKnown('activityLine'),
+              dotState: pickKnown('dotState'),
+              chatDotState: pickKnown('chatDotState'),
+              lastActiveAt: pickKnown('lastActiveAt', true),
+              chatSessionId: pickKnown('chatSessionId', true),
+              homeSessionId: pickKnown('homeSessionId', true),
+              activeRawSessionId: pickKnown('activeRawSessionId', true),
+              agent: pickKnown('agent', true),
+              model: pickKnown('model', true),
+              reasoningEffort: pickKnown('reasoningEffort', true),
+              permissionMode: pickKnown('permissionMode', true),
+            } : {}),
             hostState: normalizedBot.hostState !== undefined ? normalizedBot.hostState : prev.hostState,
             pendingDraftCount: normalizedBot.pendingDraftCount !== undefined ? normalizedBot.pendingDraftCount : prev.pendingDraftCount,
             pendingConflictCount: normalizedBot.pendingConflictCount !== undefined ? normalizedBot.pendingConflictCount : prev.pendingConflictCount,
@@ -1813,7 +1922,13 @@ class BotsStore {
     this.scheduleInboxRefresh(needs.staleInMs);
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
     syncProjectsFirstAttribute(sidebarProjectsFirst);
-    const chatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
+    const incomingChatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
+    const chatsMap: Record<string, BotChatTree> = { ...incomingChatsMap };
+    for (const bot of sortedBots) {
+      if (isBotLivePeer(bot) && !chatsMap[bot.id] && this.state.chatsByBot[bot.id]) {
+        chatsMap[bot.id] = this.state.chatsByBot[bot.id];
+      }
+    }
     /** @type {Array<{ sessionId: string; bot: BotRecord }>} */
     const sessionsToResync: Array<{ sessionId: string; bot: BotRecord }> = [];
     const seenResyncIds = new Set<string>();
@@ -1898,6 +2013,90 @@ class BotsStore {
         originHostName: bot.originHostName ?? null,
         originPlatform: bot.originPlatform ?? null,
       });
+    }
+    this.scheduleIncompletePeerBotsHydration(sortedBots);
+  }
+
+  private scheduleIncompletePeerBotsHydration(bots: readonly BotRecord[]): void {
+    for (const bot of bots) {
+      if (!isBotLivePeer(bot) || !bot.id) continue;
+      const missingAvatar = !bot.avatar;
+      const missingSessions = !bot.chatSessionId && !bot.homeSessionId;
+      if (!missingAvatar && !missingSessions) continue;
+      if (this.hydratedPeerBotIds.has(bot.id) || this.hydratingPeerBotIds.has(bot.id)) continue;
+      this.hydratingPeerBotIds.add(bot.id);
+      void this.hydratePeerBotDetails(bot);
+    }
+  }
+
+  private async hydratePeerBotDetails(bot: BotRecord): Promise<void> {
+    const botId = bot.id;
+    const gen = this.peerBotHydrateGen;
+    try {
+      const res = await callBotRpc<{ bot?: BotRecord } | BotRecord>('bots.get', { botId });
+      if (!this.started || gen !== this.peerBotHydrateGen) return;
+      const raw = (res && typeof res === 'object' && 'bot' in res && res.bot ? res.bot : res) as BotRecord | null;
+      if (!raw || typeof raw !== 'object') return;
+      this.hydratedPeerBotIds.add(botId);
+      this.peerBotHydrateAttempts.delete(botId);
+      const effectiveSpaceId = bot.spaceId ?? this.state.accountHubSpaceId ?? null;
+      const {
+        placement: _ignoredPlacement,
+        hostId: _ignoredHostId,
+        activeHostId: _ignoredActiveHostId,
+        activeHostKind: _ignoredActiveHostKind,
+        hostKind: _ignoredHostKind,
+        ...safeRaw
+      } = raw as BotRecord & { hostKind?: unknown };
+      const projectedPatch: Partial<BotRecord> = {
+        ...safeRaw,
+        id: botId,
+        activeHostKind: bot.activeHostKind ?? 'device-shared',
+        ...(bot.hostId !== undefined ? { hostId: bot.hostId } : {}),
+        ...(bot.activeHostId !== undefined ? { activeHostId: bot.activeHostId } : {}),
+        ...(bot.placement !== undefined ? { placement: bot.placement } : {}),
+        spaceId: effectiveSpaceId,
+        shareSource: bot.shareSource ?? safeRaw.shareSource ?? 'live-peer',
+        originMachineId: bot.originMachineId ?? safeRaw.originMachineId,
+        originDeviceId: bot.originDeviceId ?? safeRaw.originDeviceId,
+        originHostName: bot.originHostName ?? safeRaw.originHostName,
+        originPlatform: bot.originPlatform ?? safeRaw.originPlatform,
+        ...(effectiveSpaceId ? {
+          chatSessionId: encodeCloudSessionId(effectiveSpaceId, safeRaw.chatSessionId ?? safeRaw.activeRawSessionId),
+          homeSessionId: encodeCloudSessionId(effectiveSpaceId, safeRaw.homeSessionId ?? safeRaw.activeRawSessionId),
+        } : {}),
+      };
+      this.setState((prev) => {
+        if (!prev.bots.some((entry) => entry.id === botId)) return prev;
+        return {
+          ...prev,
+          bots: prev.bots.map((entry) => (entry.id === botId ? mergeHydratedPeerBot(entry, projectedPatch) : entry)),
+        };
+      });
+    } catch {
+      if (!this.started || gen !== this.peerBotHydrateGen) return;
+      const attempts = (this.peerBotHydrateAttempts.get(botId) ?? 0) + 1;
+      this.peerBotHydrateAttempts.set(botId, attempts);
+      if (attempts >= 3) {
+        this.hydratedPeerBotIds.add(botId);
+      } else if (typeof setTimeout === 'function') {
+        const existingTimer = this.peerBotHydrateTimers.get(botId);
+        if (existingTimer !== undefined) clearTimeout(existingTimer);
+        const timerId = setTimeout(() => {
+          this.peerBotHydrateTimers.delete(botId);
+          if (!this.started || gen !== this.peerBotHydrateGen) return;
+          const current = this.state.bots.find((entry) => entry.id === botId);
+          if (!current || !isBotLivePeer(current)) return;
+          if (!current.avatar || (!current.chatSessionId && !current.homeSessionId)) {
+            this.scheduleIncompletePeerBotsHydration([current]);
+          }
+        }, 2500);
+        this.peerBotHydrateTimers.set(botId, timerId);
+      }
+    } finally {
+      if (gen === this.peerBotHydrateGen) {
+        this.hydratingPeerBotIds.delete(botId);
+      }
     }
   }
 
@@ -2343,6 +2542,7 @@ class BotsStore {
       offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
     }));
     if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
+    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
     if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
     try {
       const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId });
@@ -2391,6 +2591,7 @@ class BotsStore {
       offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
     }));
     this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
+    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
     void this.markChatSeen(botId, uiSid, true);
   }
 

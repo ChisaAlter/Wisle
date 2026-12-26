@@ -10,7 +10,7 @@ import { createItemsStore } from './items-store.js';
 import { createGroupsStore } from './groups-store.js';
 import { createWorkStore } from './work-store.js';
 import { botMetaDir, botsRootDir } from './fs-home.js';
-import { createMemoryService } from './memory-service.js';
+import { createMemoryService } from './memory-service.js'; import { sweepBotsNotesHygiene } from './memory-hygiene.js';
 import { migrateLegacyWhaleIfNeeded } from './legacy-migration.js';
 import { createBotsEventBus } from './event-bus.js';
 import { createSessionRuntime } from './session-runtime.js';
@@ -30,6 +30,7 @@ import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
 import { createBriefAggregator } from './brief-aggregator.js';
+import { createBotRoundBudgetController } from './bot-round-budget.js';
 import { deliverExecutionWake, ensureBuiltinEndTurnTool, installBriefAggregatorWakeSubscription, installSubagentBriefListener } from './runtime-live-wiring.js';
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
@@ -148,7 +149,7 @@ async function executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsS
   const pendingCleanups = await runtime.worktreeRunner?.retryPendingCleanups?.();
   const { wakeOutbox, expiredParked } = await drainExecutionQueues(runtime, now);
   const journalOutbox = drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now);
-  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, expiredParked, journalOutbox, governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
+  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, expiredParked, journalOutbox, notesHygiene: sweepBotsNotesHygiene(runtime, { botsStore, dshHome, now }), governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
 }
 
 /** @param {any} runtime @param {any} workStore */
@@ -223,7 +224,7 @@ function resolveWebhookRateOptions(options) {
  *   installAgentPermissionSync?: boolean,
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   sweepIntervalMs?: number,
- *   webhookRateLimitPerMin?: number, webhookIpRateLimitPerMin?: number, briefAggregator?: any, wakeCaptain?: any,
+ *   webhookRateLimitPerMin?: number, webhookIpRateLimitPerMin?: number, briefAggregator?: any, roundBudget?: any, wakeCaptain?: any,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -269,14 +270,14 @@ export function createBotsRuntime(options) {
   const budgetService = createBudgetService({ workStore, botsStore, itemsStore, eventBus });
   const imOutboundBridge = createLazyImOutboundBridge({ explicitBridge: options.imOutboundBridge, ctx, db });
   const briefAggregator = createBriefAggregator(options.briefAggregator);
+  const roundBudget = createBotRoundBudgetController(options.roundBudget);
   const desktopBridges = createDesktopCapabilityBridges({ ctx, options });
 
   const connectionRevocations = new ConnectionRevocationRegistry();
-
   /** @type {any} */
   const runtime = {
     ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
-    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator,
+    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator, roundBudget,
     whaleDomainCodec: createWhaleDomainCodec({ dshHome, db }),
     offlineReconcile: createOfflineReconcileToolkit(),
     connectionRevocations,
