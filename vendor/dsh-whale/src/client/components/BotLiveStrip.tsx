@@ -399,6 +399,26 @@ export function BotPendingJumpPill({
 
   const hasPending = snapshot.waitingApprovalCount > 0 || snapshot.reviewReadyCount > 0;
 
+  // Pending items for delegated subagents are handled in the OWNING BOT's
+  // conversation, never inside the child session: when this pill renders in a
+  // worker (child) session, the jump target is the bot's home chat. The bot's
+  // own chat keeps the in-place jump. (Hook order: this selector must run
+  // before the early return below.)
+  const parentChatSessionId = useBotsState((state) => {
+    const tree = effectiveBotId ? state.chatsByBot?.[effectiveBotId] : null;
+    if (!tree || !Array.isArray(tree.chats) || !effectiveSessionId) return null;
+    for (const chat of tree.chats) {
+      for (const pool of [chat.running, chat.finished]) {
+        if (!Array.isArray(pool)) continue;
+        if (pool.some((w) => w && w.sessionId === effectiveSessionId)) {
+          return chat.sessionId || null;
+        }
+      }
+    }
+    return null;
+  });
+
+
   useEffect(() => {
     if (typeof explicitScrolledUp === 'boolean' || !hasPending || typeof document === 'undefined') {
       setDetectedScrolledUp(false);
@@ -424,6 +444,8 @@ export function BotPendingJumpPill({
 
   const isScrolledUp = typeof explicitScrolledUp === 'boolean' ? explicitScrolledUp : detectedScrolledUp;
   const isApproval = snapshot.waitingApprovalCount > 0;
+  const inWorkerSession = Boolean(parentChatSessionId) && parentChatSessionId !== effectiveSessionId;
+  const jumpSessionId = inWorkerSession ? parentChatSessionId : effectiveSessionId;
   const label = isApproval
     ? (zh ? `${snapshot.waitingApprovalCount} 项待审批 · 跳转` : `${snapshot.waitingApprovalCount} pending approval · Jump`)
     : (zh ? `${snapshot.reviewReadyCount} 项改动待审阅 · 跳转` : `${snapshot.reviewReadyCount} ready to review · Jump`);
@@ -435,11 +457,16 @@ export function BotPendingJumpPill({
           type="button"
           className={`dsh-td-jump-pill${isApproval ? ' dsh-td-jump-pill-warn' : ' dsh-td-jump-pill-accent'}`}
           data-bot-pending-jump-pill="true"
-          onClick={() => actions.jumpToChatAnchor({
-            sessionId: effectiveSessionId,
-            focusApproval: isApproval,
-            focusReview: !isApproval,
-          })}
+          onClick={() => {
+            if (inWorkerSession && jumpSessionId) {
+              botsStore.openBotChat(effectiveBotId, jumpSessionId);
+            }
+            actions.jumpToChatAnchor({
+              sessionId: jumpSessionId,
+              focusApproval: isApproval,
+              focusReview: !isApproval,
+            });
+          }}
         >
           {isApproval ? <IconAlertTriangle size={13} /> : <IconChevronUp size={13} />}
           <span>{label}</span>

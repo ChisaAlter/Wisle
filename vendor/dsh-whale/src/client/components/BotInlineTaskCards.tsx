@@ -29,10 +29,12 @@ import {
   IconChevronRight,
   IconEye,
   IconFolder,
+  IconPlug,
   IconRefresh,
   IconSpinner,
   IconTrash,
   IconUndo,
+  IconX,
 } from './Icons';
 
 // ---- Trusted Inline Worktree Diff Review Card ----
@@ -722,11 +724,7 @@ export function BotDelegateToolView({
     ? String(liveStatus.pendingInteraction.summary ?? liveStatus.pendingInteraction.title ?? (zh ? '等待审批' : 'Needs approval'))
     : blockIsError && resultText
       ? resultText.slice(0, 140)
-      : status === 'needs_you'
-        ? (zh ? '需要你决定 · 点击查看详情' : 'Needs your decision · View details')
-        : status === 'interrupted'
-          ? (zh ? '已中断 · 可续做' : 'Interrupted · Can resume')
-          : status === 'running'
+      : status === 'running'
             ? (zh ? '子智能体正在执行…' : 'Subagent running…')
             : status === 'review_ready'
               ? (zh ? '工作树改动待审阅' : 'Worktree changes ready for review')
@@ -792,7 +790,18 @@ export function BotDelegateToolView({
             title={title}
             onClick={handleOpenDetail}
           >
-            <span className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`} aria-hidden="true" />
+            {status === 'needs_you' || status === 'interrupted' ? (
+              <span
+                className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`}
+                role="img"
+                aria-label={status === 'needs_you' ? (zh ? '需要你决定' : 'Needs you') : (zh ? '已中断' : 'Interrupted')}
+                title={status === 'needs_you' ? (zh ? '需要你决定' : 'Needs you') : (zh ? '已中断' : 'Interrupted')}
+              >
+                {status === 'needs_you' ? <IconAlertTriangle size={12} /> : <IconPlug size={12} />}
+              </span>
+            ) : (
+              <span className={`dsh-td-inline-dot dsh-td-inline-dot-${status}`} aria-hidden="true" />
+            )}
             <span className="dsh-td-inline-title">{title}</span>
           </button>
 

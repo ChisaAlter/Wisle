@@ -15,6 +15,7 @@ export function projectSubagentWorker(row) {
     id: row.id,
     dispatchId: row.id,
     sessionId: row.childSessionId,
+    parentSessionId: row.parentSessionId ?? null,
     title: row.title,
     statusText: row.report?.result ?? null,
     workspaceId: row.repoRoot ?? row.cwd ?? row.effectiveCwd ?? null,
