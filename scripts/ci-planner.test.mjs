@@ -257,8 +257,12 @@ test('I-05: fail-closed fallback expands to full relevant platforms INCLUDING Wi
     assert.equal(plan.fallbackFull, true, `${label} must trigger fallbackFull`)
     assert.ok(plan.fallbackReasons.length > 0, `${label} must record fallbackReasons`)
     assert.equal(plan.windowsHarnessTier, 'W2', `${label} fallback must include Windows W2`)
+    assert.equal(plan.planVersion, 3, `${label} must emit planVersion 3`)
     assert.equal(out.run_windows_tools, 'true', `${label} fallback must include Windows tools contracts`)
-    assert.equal(out.run_windows_desktop, 'true', `${label} fallback must include Windows desktop`)
+    assert.equal(out.run_windows_unit, 'true', `${label} fallback must include windows-unit`)
+    assert.equal(out.run_windows_electron_qa, 'true', `${label} fallback must include windows-electron-qa`)
+    assert.equal(out.run_windows_desktop, 'true', `${label} fallback must include Windows desktop alias`)
+    assert.equal(out.run_linux_unit, 'true', `${label} fallback must include linux-unit`)
     assert.equal(out.run_windows_harness, 'true', `${label} fallback must include Windows harness`)
     assert.equal(out.run_harness_source, 'true', `${label} fallback must include Linux harness`)
     assert.equal(out.release_authorized, 'false', `${label} fallback must NEVER authorize formal release`)
@@ -721,9 +725,16 @@ test('I-10 & I-15: Gate verifier fails on missing/cancelled/failed/unexpected-sk
 
 test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_request, merge_group, main, nightly, release)', () => {
   // 1. Pure docs -> lightweight plan + stable Gate, no product/harness/web/android/windows-desktop
-  const docs = formatGithubOutputs(createPlan({ intent: 'pull_request' }, { paths: ['docs/features/remote.md'] }), 'all')
+  const docsPlan = createPlan({ intent: 'pull_request' }, { paths: ['docs/features/remote.md'] })
+  const docs = formatGithubOutputs(docsPlan, 'all')
+  assert.equal(docsPlan.planVersion, 3)
+  assert.equal(docs.plan_version, '3')
   assert.equal(docs.run_harness_source, 'false')
   assert.equal(docs.run_web, 'false')
+  assert.equal(docs.run_linux_unit, 'false')
+  assert.equal(docs.run_windows_unit, 'false')
+  assert.equal(docs.run_windows_electron_qa, 'false')
+  assert.equal(docs.run_windows_packaging, 'false')
   assert.equal(docs.run_windows_desktop, 'false')
   assert.equal(docs.windows_harness_tier, 'none')
   assert.equal(docs.linux_source_shards, '[]')
@@ -735,15 +746,19 @@ test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_requ
   assert.equal(leafOut.run_harness_source, 'true')
   assert.equal(leafOut.run_assembly_verify, 'true')
   assert.equal(leafOut.run_web, 'true')
+  assert.equal(leafOut.run_linux_unit, 'false', 'pure Harness leaf UI PR must not trigger linux-unit')
   assert.equal(leafOut.windows_harness_tier, 'W0')
   assert.equal(leafOut.run_windows_harness, 'true')
   assert.equal(leafOut.run_tools, 'false', 'pure Harness leaf UI PR must not trigger tools')
   assert.equal(leafOut.run_workflow_lint, 'false', 'pure Harness leaf UI PR must not trigger workflow-lint')
   assert.equal(leafOut.run_windows_tools, 'false', 'pure Harness leaf UI PR must not trigger windows-tools-contracts')
-  assert.equal(leafOut.run_windows_desktop, 'false', 'pure Harness leaf UI PR must not trigger 90m windows-desktop')
+  assert.equal(leafOut.run_windows_unit, 'false', 'pure Harness leaf UI PR must not trigger windows-unit')
+  assert.equal(leafOut.run_windows_electron_qa, 'false', 'pure Harness leaf UI PR must not trigger windows-electron-qa')
+  assert.equal(leafOut.run_windows_packaging, 'false', 'pure Harness leaf UI PR must not trigger windows-packaging')
+  assert.equal(leafOut.run_windows_desktop, 'false', 'pure Harness leaf UI PR must not trigger windows-desktop alias')
   assert.equal(leafOut.run_android, 'false')
 
-  // 2b. P1-3: Non-harness vendor plugins, provenance manifests, harness pin/lock, and src/** STILL trigger tools + windows-desktop
+  // 2b. P1-3: Non-harness vendor plugins, provenance manifests, harness pin/lock, and src/** STILL trigger tools + unit + electron-qa
   for (const [label, path] of [
     ['vendor plugin (dsh-whale)', 'vendor/dsh-whale/src/client/index.tsx'],
     ['external vendor tree (dsh-acp)', 'dsh-acp/client/client.js'],
@@ -756,8 +771,12 @@ test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_requ
     const p = createPlan({ intent: 'pull_request' }, { paths: [path] })
     const o = formatGithubOutputs(p, 'all')
     assert.equal(o.run_tools, 'true', `${label} must trigger tools (provenance/lint/typecheck)`)
+    assert.equal(o.run_linux_unit, 'true', `${label} must trigger linux-unit`)
+    assert.equal(o.run_build_harness, 'true', `${label} must trigger build-harness`)
     assert.equal(o.run_windows_tools, 'true', `${label} must trigger windows-tools-contracts`)
-    assert.equal(o.run_windows_desktop, 'true', `${label} must trigger windows-desktop`)
+    assert.equal(o.run_windows_unit, 'true', `${label} must trigger windows-unit`)
+    assert.equal(o.run_windows_electron_qa, 'true', `${label} must trigger windows-electron-qa`)
+    assert.equal(o.run_windows_desktop, 'true', `${label} must trigger windows-desktop alias`)
   }
 
   // 3. ui-workspace -> bounded transitive closure (<100 pkgs), bundle assembly, minimal Windows impact (<= 25 files), no spurious Android
@@ -1164,4 +1183,206 @@ test('I-03 + wisle-shipped scope: PR harness edits preserve subset monotonicity 
   }
   assert.equal(prLinux.has('packages/session/session-persistence-sqlite/tests/persistence.spec.ts'), false)
   assert.equal(prWin.has('packages/session/session-persistence-sqlite/tests/persistence.spec.ts'), false)
+})
+
+test('P0/P1 audit: path blind spots, planVersion 3 job split, workflow self-verification, and manual dispatch packaging', () => {
+  const realGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
+  const inventory = discoverTestInventory({ rootDir: process.cwd() })
+  /** @param {string[]} paths @param {Record<string, unknown>} [event] */
+  const planFor = (paths, event = { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' }) => (
+    createPlan(event, { paths, graph: realGraph, inventory })
+  )
+
+  // 1. launcher-ui source & tsconfig trigger tools + product (linux-unit, windows-unit, windows-electron-qa)
+  for (const path of ['src/launcher-ui/src/App.tsx', 'src/launcher-ui/tsconfig.json']) {
+    const p = planFor([path])
+    const o = formatGithubOutputs(p, 'all')
+    assert.equal(p.planVersion, 3)
+    assert.equal(p.fallbackFull, false, `${path} should be targeted, not fallbackFull`)
+    assert.equal(p.domains.tools, true, `${path} must trigger tools`)
+    assert.equal(p.domains.product, true, `${path} must trigger product`)
+    assert.equal(o.run_tools, 'true')
+    assert.equal(o.run_build_harness, 'true')
+    assert.equal(o.run_linux_unit, 'true')
+    assert.equal(o.run_windows_build, 'true')
+    assert.equal(o.run_windows_unit, 'true')
+    assert.equal(o.run_windows_electron_qa, 'true')
+    assert.equal(o.run_windows_packaging, 'false')
+  }
+
+  // 2. Nested lockfiles trigger fail-closed workspace_config fallbackFull
+  for (const lockPath of [
+    'src/launcher-ui/pnpm-lock.yaml',
+    'src/whale-ui/pnpm-lock.yaml',
+    'vendor/dsh-cloud/package-lock.json',
+    'vendor/dsh-whale/pnpm-lock.yaml',
+  ]) {
+    const p = planFor([lockPath])
+    assert.equal(p.fallbackFull, true, `${lockPath} must trigger fallbackFull`)
+    assert.ok(
+      p.fallbackReasons.includes(`workspace_config:${lockPath}`),
+      `${lockPath} must record workspace_config:${lockPath}, got ${JSON.stringify(p.fallbackReasons)}`,
+    )
+    assert.equal(p.windowsHarnessTier, 'W2')
+    assert.equal(p.releaseAuthorized, false)
+  }
+
+  // 2b. harness pnpm-lock.yaml keeps harness_global_config fallbackFull
+  const harnessLock = planFor(['vendor/deepseek-harness/pnpm-lock.yaml'])
+  assert.equal(harnessLock.fallbackFull, true)
+  assert.ok(harnessLock.fallbackReasons.includes('harness_global_config:vendor/deepseek-harness/pnpm-lock.yaml'))
+
+  // 3. Android Gradle catalog & wrapper properties trigger android domain cleanly
+  for (const androidPath of [
+    'mobile/android/gradle/libs.versions.toml',
+    'mobile/android/gradle/wrapper/gradle-wrapper.properties',
+  ]) {
+    const p = planFor([androidPath])
+    const o = formatGithubOutputs(p, 'linux')
+    assert.equal(p.fallbackFull, false, `${androidPath} must not trigger fallbackFull`)
+    assert.equal(p.domains.android, true, `${androidPath} must trigger android`)
+    assert.equal(o.run_android, 'true')
+  }
+
+  // 4. account-remote-* triggers remote + high-risk W1 + product + tools
+  const accountRemote = planFor(['src/main/account-remote-client.js'])
+  assert.equal(accountRemote.domains.remote, true)
+  assert.equal(accountRemote.domains.product, true)
+  assert.equal(accountRemote.domains.tools, true)
+  assert.equal(accountRemote.windowsHarnessTier, 'W1')
+  assert.equal(formatGithubOutputs(accountRemote, 'windows').run_windows_remote, 'true')
+
+  // 5. All src/preload/* and src/host/* files act as harness bridges
+  for (const bridgePath of [
+    'src/preload/preview.js',
+    'src/preload/launcher.js',
+    'src/host/remote-bridge.js',
+  ]) {
+    const p = planFor([bridgePath])
+    assert.equal(p.domains.harness, true, `${bridgePath} must trigger harness`)
+    assert.equal(p.domains.harnessChanged, true, `${bridgePath} must set harnessChanged`)
+    assert.equal(p.domains.whaleWeb, true, `${bridgePath} must trigger whaleWeb`)
+    assert.ok(p.assemblyContracts.includes('contract:desktop-plugin-loading'))
+    assert.ok(p.assemblyContracts.includes('packages/bundle/web-app'))
+    assert.equal(p.windowsHarnessTier, 'W1')
+  }
+
+  // 6. High-risk Wisle boundaries bump W1 and enable product + tools
+  for (const riskPath of [
+    'src/main/ipc-authorization.js',
+    'src/main/workspace-fs.js',
+    'src/main/logical-realpath.js',
+    'src/main/local-url.js',
+    'src/main/guest-network-policy.js',
+    'src/main/qa-gate.js',
+    'src/main/cloud/cloud-share-bridge.js',
+    'src/shared/secret.js',
+    'src/shared/fs-safe.js',
+    'src/shared/env-path.js',
+    'src/shared/cloud-config.js',
+    'src/main/dsh-win-process.js',
+    'src/main/git-exec.js',
+    'src/main/pty.js',
+    'src/main/ssh-bridge.js',
+    'src/main/marketplace-client.js',
+    'src/main/update.js',
+    'src/launcher/index.js',
+    'src/main-launcher/index.js',
+    'tools/desktop-qa/smoke.mjs',
+    'scripts/qa-header-alignment.mjs',
+  ]) {
+    const p = planFor([riskPath])
+    assert.equal(p.domains.product, true, `${riskPath} must trigger product`)
+    assert.equal(p.domains.tools, true, `${riskPath} must trigger tools`)
+    assert.equal(p.windowsHarnessTier, 'W1', `${riskPath} must bump Windows tier to W1`)
+  }
+
+  // 7. Workflow self-verification: ci-windows.yml and ci-core.yml
+  const winWfPlan = planFor(['.github/workflows/ci-windows.yml'])
+  const winWfOut = formatGithubOutputs(winWfPlan, 'windows')
+  assert.equal(winWfPlan.domains.product, true)
+  assert.equal(winWfPlan.domains.windowsTools, true)
+  assert.equal(winWfOut.run_windows_build, 'true')
+  assert.equal(winWfOut.run_windows_unit, 'true')
+  assert.equal(winWfOut.run_windows_electron_qa, 'true')
+  assert.equal(winWfOut.run_windows_tools, 'true')
+  assert.equal(winWfOut.run_windows_packaging, 'false')
+
+  const coreWfPlan = planFor(['.github/workflows/ci-core.yml'])
+  const coreWfOut = formatGithubOutputs(coreWfPlan, 'linux')
+  assert.equal(coreWfPlan.domains.tools, true)
+  assert.equal(coreWfPlan.domains.product, true)
+  assert.equal(coreWfOut.run_tools, 'true')
+  assert.equal(coreWfOut.run_linux_unit, 'true')
+  assert.equal(coreWfOut.run_build_harness, 'true')
+
+  // 8. workflow_dispatch manual full & CI_INCLUDE_PACKAGING=true
+  const manualNoPkg = planFor(['docs/README.md'], { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678', manual: true })
+  const manualNoPkgOut = formatGithubOutputs(manualNoPkg, 'all')
+  assert.equal(manualNoPkg.fallbackFull, true)
+  assert.ok(manualNoPkg.fallbackReasons.includes('manual_dispatch'))
+  assert.equal(manualNoPkg.domains.packaging, false)
+  assert.equal(manualNoPkg.releaseAuthorized, false)
+  assert.equal(manualNoPkgOut.run_windows_packaging, 'false')
+
+  const manualWithPkg = planFor(['docs/README.md'], { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678', manual: true, includePackaging: true })
+  const manualWithPkgOut = formatGithubOutputs(manualWithPkg, 'all')
+  assert.equal(manualWithPkg.fallbackFull, true)
+  assert.equal(manualWithPkg.domains.packaging, true)
+  assert.equal(manualWithPkg.releaseAuthorized, false)
+  assert.equal(manualWithPkgOut.run_windows_packaging, 'true')
+  assert.notEqual(manualNoPkg.planDigest, manualWithPkg.planDigest, 'includePackaging must affect planDigest deterministically')
+
+  // CLI verification: GITHUB_EVENT_NAME=workflow_dispatch + CI_INCLUDE_PACKAGING=true
+  const tmpDir = mkdtempSync(join(tmpdir(), 'wisle-dispatch-cli-'))
+  try {
+    const planFile = join(tmpDir, 'dispatch-plan.json')
+    const ghOut = join(tmpDir, 'dispatch-out.txt')
+    const cliRun = spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--plan',
+      '--platform', 'windows',
+      '--base', 'abc1234',
+      '--plan-out', planFile,
+    ], {
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+        CI_INCLUDE_PACKAGING: 'true',
+        GITHUB_OUTPUT: ghOut,
+      },
+      encoding: 'utf8',
+    })
+    assert.equal(cliRun.status, 0, cliRun.stderr)
+    const dispatchPlan = JSON.parse(readFileSync(planFile, 'utf8'))
+    assert.equal(dispatchPlan.planVersion, 3)
+    assert.equal(dispatchPlan.fallbackFull, true)
+    assert.ok(dispatchPlan.fallbackReasons.includes('manual_dispatch'))
+    assert.equal(dispatchPlan.domains.packaging, true)
+    assert.equal(dispatchPlan.releaseAuthorized, false)
+    const outText = readFileSync(ghOut, 'utf8')
+    assert.match(outText, /^run_windows_unit=true$/m)
+    assert.match(outText, /^run_windows_electron_qa=true$/m)
+    assert.match(outText, /^run_windows_packaging=true$/m)
+    assert.match(outText, /^plan_version=3$/m)
+
+    // --include-packaging bare flag
+    const flagPlanFile = join(tmpDir, 'flag-plan.json')
+    const flagRun = spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--plan',
+      '--include-packaging',
+      '--platform', 'windows',
+      '--base', 'abc1234',
+      '--plan-out', flagPlanFile,
+    ], {
+      env: { ...process.env, GITHUB_EVENT_NAME: 'workflow_dispatch', CI_INCLUDE_PACKAGING: '' },
+      encoding: 'utf8',
+    })
+    assert.equal(flagRun.status, 0, flagRun.stderr)
+    const flagPlan = JSON.parse(readFileSync(flagPlanFile, 'utf8'))
+    assert.equal(flagPlan.domains.packaging, true)
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
 })

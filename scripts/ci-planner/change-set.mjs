@@ -13,6 +13,7 @@ import { resolve } from 'node:path'
  *   baseSha?: string,
  *   headSha?: string,
  *   manual?: boolean,
+ *   includePackaging?: boolean,
  * }} PlannerEventInput
  */
 /**
@@ -25,6 +26,7 @@ import { resolve } from 'node:path'
  *   deletedPaths: string[],
  *   renamedPaths: { oldPath: string, newPath: string }[],
  *   fallbackReasons: string[],
+ *   includePackaging: boolean,
  * }} ChangeSet
  */
 
@@ -209,6 +211,7 @@ export function createChangeSet(event = {}, snapshot = {}) {
   const eventIntent = resolveEventIntent(event)
   const baseSha = normalizeSha(event.baseSha)
   const headSha = typeof event.headSha === 'string' && event.headSha.trim() ? event.headSha.trim() : 'HEAD'
+  const includePackaging = Boolean(event.includePackaging)
   /** @type {string[]} */
   const fallbackReasons = []
 
@@ -218,13 +221,13 @@ export function createChangeSet(event = {}, snapshot = {}) {
 
   if (Array.isArray(snapshot.changes)) {
     const finalized = finalizeChangeEntries([...snapshot.changes])
-    return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons }
+    return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons, includePackaging }
   }
 
   if (Array.isArray(snapshot.paths)) {
     const raw = snapshot.paths.map((p) => /** @type {ChangeEntry} */ ({ status: 'M', path: p }))
     const finalized = finalizeChangeEntries(raw)
-    return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons }
+    return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons, includePackaging }
   }
 
   if (eventIntent === 'nightly' || eventIntent === 'release') {
@@ -238,6 +241,7 @@ export function createChangeSet(event = {}, snapshot = {}) {
         deletedPaths: [],
         renamedPaths: [],
         fallbackReasons,
+        includePackaging,
       }
     }
   }
@@ -253,6 +257,7 @@ export function createChangeSet(event = {}, snapshot = {}) {
       deletedPaths: [],
       renamedPaths: [],
       fallbackReasons,
+      includePackaging,
     }
   }
 
@@ -269,9 +274,10 @@ export function createChangeSet(event = {}, snapshot = {}) {
       deletedPaths: [],
       renamedPaths: [],
       fallbackReasons,
+      includePackaging,
     }
   }
 
   const finalized = finalizeChangeEntries(diff.entries)
-  return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons }
+  return { eventIntent, baseSha, headSha, ...finalized, fallbackReasons, includePackaging }
 }

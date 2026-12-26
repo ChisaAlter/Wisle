@@ -42,7 +42,7 @@ const MUTATION_GATED_TESTS = new Set(mutationModules.map((item) => item.test))
 const TIER_ORDER = /** @type {const} */ ({ none: 0, W0: 1, W1: 2, W2: 3 })
 
 const PACKAGE_MANIFEST_RE = /^package(-lock)?\.json$/
-const LOCK_OR_WORKSPACE_RE = /^(?:package(-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$/
+const LOCK_OR_WORKSPACE_RE = /^(?:package(-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc|src\/(?:launcher-ui|whale-ui)\/pnpm-lock\.yaml|vendor\/(?!deepseek-harness\/)[^/]+\/(?:package-lock\.json|pnpm-lock\.yaml))$/
 const HARNESS_GLOBAL_CONFIG_RE = /^vendor\/deepseek-harness\/(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|vitest[^/]*\.ts|scripts\/test-[^/]+\.ts)$/
 const PLANNER_SELF_RE = /^scripts\/(?:ci-scope\.mjs|ci-planner\/.+)$/
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/.+\.ya?ml$/
@@ -52,11 +52,12 @@ const RELEASE_WORKFLOW_RE = /^\.github\/workflows\/(?:build-release|release|rele
 const TOOL_ONLY_SCRIPT_RE = /^scripts\/(?:verify-md-links\.mjs|check-regression-guards\.mjs|check-project-guards\.mjs|lib\/(?:gate|cnb-client)\.mjs|sync-cnb\.mjs|sync-magpie-cnb\.mjs|release-download\.mjs|pre-commit\.mjs|pre-push\.mjs|install-hooks\.mjs)$/
 const WINDOWS_TOOL_SCRIPT_RE = /^scripts\/(?:lib\/windows-integrity\.|windows-directory-installer\.|windows-sandbox-revoke\.|bundled-pnpm\.|measure-package-footprint\.|after-pack\.|run-electron-builder\.|build-window-acrylic\.|build-bg-desktop-host\.|install-harness\.|check-generated\.|typecheck\.)/
 const PACKAGING_SCRIPT_RE = /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|build-window-acrylic\.cjs|build-bg-desktop-host\.cjs|run-packaged-smoke\.mjs|smoke-workspace\.mjs|windows-directory-installer\.cjs|lib\/windows-integrity\.cjs|lib\/release-candidate\.mjs|publish-release\.mjs|publish-macos-supplement\.mjs|refresh-signed-release-meta\.mjs|production-runtime\.js|runtime-archive\.js|runtime-instance-graph\.js|install-harness\.cjs|check-app-asar-qa\.js|check-mac-icon\.js|plugin-build-esbuild\.mjs|check-release-assets\.mjs|setup-harness\.js|check-harness-client-freshness\.mjs)$/
-const HARNESS_BRIDGE_RE = /^(?:vendor\/harness-upstream\.json|src\/shared\/harness-(?:desktop-forks.*|upstream\.js|sync\.js)|src\/(?:preload\/index|main\/(?:dsh|harness-chrome-inject))\.js|scripts\/(?:setup-harness\.js|sync-upstream\.js|check-skip-compose-contract\.js|check-built-shell\.mjs))$/
-const REMOTE_PATH_RE = /^(?:vendor\/chisacode-remote\/|mobile\/web\/|src\/main\/(?:dshd-|dsh-remote|mobile-web|remote-)|src\/shared\/(?:dshd-|lan\.)|scripts\/(?:prepare-dshd-remote|bundle-chisacode-mobile-client|link-chisacode-deps|test-remote-ci|lib\/dshd-remote-runtime))/
+const HARNESS_BRIDGE_RE = /^(?:vendor\/harness-upstream\.json|src\/shared\/harness-(?:desktop-forks.*|upstream\.js|sync\.js)|src\/(?:preload|host)\/.*|src\/main\/(?:dsh|harness-chrome-inject)\.js|scripts\/(?:setup-harness\.js|sync-upstream\.js|check-skip-compose-contract\.js|check-built-shell\.mjs))$/
+const REMOTE_PATH_RE = /^(?:vendor\/chisacode-remote\/|mobile\/web\/|src\/main\/(?:account-remote|dshd-|dsh-remote|mobile-web|remote-)|src\/shared\/(?:dshd-|lan\.)|scripts\/(?:prepare-dshd-remote|bundle-chisacode-mobile-client|link-chisacode-deps|test-remote-ci|lib\/dshd-remote-runtime))/
 const MOTION_PATH_RE = /^(?:src\/main\/(?:native-window-motion|window-|index\.js|chrome-theme|shell-silhouette)|src\/native\/|scripts\/build-window-acrylic\.cjs|vendor\/deepseek-harness\/(?:packages\/client\/(?:web|ui-theme|ui-layout)|apps\/desktop)\/)/
 const WINDOWS_NATIVE_WISLE_RE = /^(?:src\/shared\/(?:file-lock|process-tree|dsh-install-anchor)\.js|src\/native\/|src\/main\/(?:wisle-desktop-host|dsh-cli-runner|parent-lifeline))/
-const TYPECHECK_SOURCE_RE = /^(?:tsconfig\.check(?:\.(?:dom|launcher|pet))?\.json|(?:src\/(?:shared|preload|main|main-launcher|host|launcher|renderer|whale-ui)\/|mobile\/web\/|types\/).+)$/
+const HIGH_RISK_WISLE_RE = /^(?:src\/main\/(?:ipc-authorization|workspace-|logical-realpath|local-url|guest-network-policy|qa-gate|cloud\/|account-remote|dsh-win-process|git-exec|pty|ssh-bridge|marketplace-|update)|src\/shared\/(?:secret|fs-safe|env-path|cloud-)|src\/(?:launcher|main-launcher)\/|tools\/desktop-qa\/|scripts\/qa-)/
+const TYPECHECK_SOURCE_RE = /^(?:tsconfig\.check(?:\.(?:dom|launcher|pet))?\.json|(?:src\/(?:shared|preload|main|main-launcher|host|launcher|launcher-ui|renderer|whale-ui)\/|mobile\/web\/|types\/).+)$/
 const DYNAMIC_PLUGIN_REGISTRY_RE = /^(?:src\/shared\/harness-desktop-forks.*\.js|vendor\/deepseek-harness\/packages\/(?:bundle\/[^/]+\/(?:cordis\.patch\.yml|presets\/.+\.yml)|boot\/plugin-manager\/|client\/modules\/|extensions\/cordis-client-runner\/))/
 const VENDOR_TOP_LEVEL_FILE_RE = /^vendor\/[^/]+$/
 
@@ -185,6 +186,28 @@ function classifyScriptPath(path, ctx) {
 }
 
 /**
+ * Classify CI workflow and composite action paths, including workflow self-verification.
+ * @param {string} path
+ * @param {PathClassifyContext} ctx
+ */
+function classifyWorkflowAndActionPath(path, ctx) {
+  ctx.domains.workflowLint = true
+  ctx.domains.tools = true
+  if (RELEASE_WORKFLOW_RE.test(path)) ctx.domains.packaging = true
+  if (WORKFLOW_FILE_RE.test(path) && !NON_PRODUCT_WORKFLOW_RE.test(path)) {
+    ctx.domains.windowsTools = true
+  }
+  if (path === '.github/workflows/ci-windows.yml') {
+    ctx.domains.product = true
+    ctx.domains.windowsTools = true
+  }
+  if (path === '.github/workflows/ci-core.yml') {
+    ctx.domains.tools = true
+    ctx.domains.product = true
+  }
+}
+
+/**
  * Classify CI workflow, hook, policy, script, and typecheck/generated watch paths.
  * @param {string} path
  * @param {UnifiedGraph} graph
@@ -192,12 +215,7 @@ function classifyScriptPath(path, ctx) {
  */
 function classifyInfraAndScriptPath(path, graph, ctx) {
   if (path === '.github/zizmor.yml' || WORKFLOW_FILE_RE.test(path) || ACTION_FILE_RE.test(path)) {
-    ctx.domains.workflowLint = true
-    ctx.domains.tools = true
-    if (RELEASE_WORKFLOW_RE.test(path)) ctx.domains.packaging = true
-    if (WORKFLOW_FILE_RE.test(path) && !NON_PRODUCT_WORKFLOW_RE.test(path)) {
-      ctx.domains.windowsTools = true
-    }
+    classifyWorkflowAndActionPath(path, ctx)
   }
   if (path.startsWith('.githooks/') || path === 'knip.json' || path === '.gitattributes' || path.startsWith('.cursor/rules/') || isAgentPolicyPath(path)) {
     ctx.domains.tools = true
@@ -238,6 +256,11 @@ function classifyProductAndSurfacePath(path, ctx) {
   if (MOTION_PATH_RE.test(path)) ctx.domains.motion = true
   if (isAndroidPath(path)) ctx.domains.android = true
   if (WINDOWS_NATIVE_WISLE_RE.test(path)) ctx.bumpWindowsTier('W1')
+  if (HIGH_RISK_WISLE_RE.test(path)) {
+    ctx.domains.product = true
+    ctx.domains.tools = true
+    ctx.bumpWindowsTier('W1')
+  }
 }
 
 /**
@@ -434,6 +457,9 @@ export function resolveImpact(changeSet, graph) {
     bumpWindowsTier('W2')
   } else if (domains.product || domains.harness || closure.affectedPackages.length > 0) {
     bumpWindowsTier('W0')
+  }
+  if (changeSet.includePackaging) {
+    domains.packaging = true
   }
 
   // Note P0-2: ordinary `push:main` runs incremental verification (NO forced packaging, NO release authority)

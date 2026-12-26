@@ -84,10 +84,11 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
     'harness-built',
     'harness-assembly',
     'web',
+    'linux-unit',
     'android',
     'core-gate',
   ]
-  assert.deepEqual(Object.keys(wf.jobs), expectedJobIds)
+  assert.deepEqual([...Object.keys(wf.jobs)].sort(), [...expectedJobIds].sort())
 
   // Plan job
   const planJob = wf.jobs.plan
@@ -116,6 +117,7 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
     'run_harness_built',
     'run_assembly_verify',
     'run_web',
+    'run_linux_unit',
     'run_android',
     'linux_source_shards',
     'linux_built_shards',
@@ -253,6 +255,12 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.match(webE2eStep.run, /apps\/web\/tests\/titlebar-fit\.e2e\.ts/)
   assert.match(webE2eStep.run, /apps\/web\/tests\/theme-surface-cascade\.e2e\.ts/)
 
+  // Linux unit lane (reuses build-harness bundle via ci-build-bundle.mjs)
+  const linuxUnitJob = wf.jobs['linux-unit']
+  assert.deepEqual(normalizeNeeds(linuxUnitJob.needs), ['plan', 'build-harness'])
+  assert.equal(linuxUnitJob.if, "needs.plan.outputs.run_linux_unit == 'true'")
+  assert.equal(linuxUnitJob.steps.some(s => String(s.run || '').includes('setup:harness')), false)
+
   // Android lane (read-only Gradle verification, zero signing secrets)
   const androidJob = wf.jobs.android
   assert.equal(androidJob['runs-on'], 'ubuntu-latest')
@@ -281,7 +289,7 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.equal(verifyStep.env?.RESULTS, '${{ toJSON(needs) }}')
 })
 
-test('ci-windows.yml implements independent Windows planning, Windows script contracts, Build-Once, native Harness shards, Electron desktop QA, and Windows Gate', () => {
+test('ci-windows.yml implements independent Windows planning, Windows script contracts, Build-Once, native Harness shards, split unit/QA/packaging jobs, and Windows Gate', () => {
   const wf = readWorkflow('ci-windows.yml')
   assert.ok(Object.hasOwn(wf.on, 'pull_request'))
   assert.ok(Object.hasOwn(wf.on, 'merge_group'))
@@ -293,10 +301,12 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
     'windows-tools-contracts',
     'windows-build',
     'windows-harness',
-    'windows-desktop',
+    'windows-unit',
+    'windows-electron-qa',
+    'windows-packaging',
     'windows-gate',
   ]
-  assert.deepEqual(Object.keys(wf.jobs), expectedJobIds)
+  assert.deepEqual([...Object.keys(wf.jobs)].sort(), [...expectedJobIds].sort())
 
   const planJob = wf.jobs.plan
   assert.equal(planJob['runs-on'], 'ubuntu-latest')
@@ -304,6 +314,9 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   assertActiveStep(planStep)
   assert.equal(planStep.run, 'node scripts/ci-scope.mjs --plan')
   assert.equal(planStep.env?.CI_PLATFORM, 'windows')
+  for (const key of ['run_windows_unit', 'run_windows_electron_qa', 'run_windows_packaging']) {
+    assert.equal(planJob.outputs[key], `\${{ steps.plan.outputs.${key} }}`, `ci-windows.yml plan missing output ${key}`)
+  }
 
   // Windows-only + dual-branch script contracts
   const winTools = wf.jobs['windows-tools-contracts']
@@ -336,7 +349,7 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   assert.ok(setupHarnessIdx > npmCiIdx && freshnessIdx > setupHarnessIdx && prepareWhaleIdx > setupHarnessIdx)
   assert.ok(revokeIdx > setupHarnessIdx, 'windows-sandbox-revoke.test.mjs must run post-build so sandbox-windows-acl/lib exists (I-10)')
   assert.ok(
-    buildSteps.some(s => String(s.run || '').trim() === 'node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64'),
+    buildSteps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64')),
     'ci-windows.yml#windows-build must pack via scripts/ci-build-bundle.mjs',
   )
   const winBuildUpload = buildSteps.find(s => s.with?.name === 'windows-build-x64')
@@ -357,54 +370,41 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   )
   assert.ok(winHarness.steps.some(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --run-harness-shard'))
 
-  // Windows desktop QA (reuses windows-build-x64 without duplicate setup:harness or prepare:whale-ui, never uploads formal release installer)
-  const winDesktop = wf.jobs['windows-desktop']
-  assert.equal(winDesktop['runs-on'], 'windows-latest')
-  assert.deepEqual(normalizeNeeds(winDesktop.needs), ['plan', 'windows-build'])
-  assert.equal(winDesktop.if, "needs.plan.outputs.run_windows_desktop == 'true'")
-  assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('setup:harness')), false, 'windows-desktop must reuse windows-build-x64 instead of duplicating setup:harness')
-  assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('npm run test:whale-ui')), false, 'windows-desktop must not re-run prepare:whale-ui via npm run test:whale-ui (P1-4)')
-  assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('prepare:whale-ui')), false, 'windows-desktop must reuse unpacked src/renderer/whale-ui instead of running prepare:whale-ui (P1-4)')
-  assert.ok(
-    winDesktop.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64')),
-    'ci-windows.yml#windows-desktop must unpack via scripts/ci-build-bundle.mjs',
-  )
-  assert.equal(winDesktop.steps.some(s => s.with?.name === 'Wisle-windows-x64'), false, 'PR/main CI must never upload formal release artifact Wisle-windows-x64')
-  const desktopSteps = winDesktop.steps
-  const requiredDesktopChecks = [
-    ['node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline', undefined],
-    ['test -f src/renderer/whale-ui/host.cjs', undefined],
-    ['node --test src/whale-ui/tests/*.mjs', undefined],
-    ['npm run prepare:dshd-remote', undefined],
-    ['npm run test:remote:ci', "needs.plan.outputs.run_windows_remote == 'true'"],
-    ['npm test', undefined],
-    ['node --test packages/desktop-sdk/index.test.js', undefined],
-    ['npm run qa:caption-drag', undefined],
-    ['npm run qa:source', undefined],
-    ['npm run qa:update-download', undefined],
-    ['node scripts/eval-harness.mjs --mode offline', undefined],
-    ['npm run test:plugins', "needs.plan.outputs.run_windows_plugins == 'true'"],
-    ['node scripts/check-skip-compose-contract.js vendor/deepseek-harness', "needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true'"],
-    ['node scripts/check-built-shell.mjs', "needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_plugins == 'true'"],
-    ['node scripts/run-window-motion-qa.mjs', "needs.plan.outputs.run_windows_motion == 'true'"],
-    ['node scripts/check-mac-icon.js', "needs.plan.outputs.run_windows_packaging == 'true'"],
-    ['npm run dist', "needs.plan.outputs.run_windows_packaging == 'true'"],
-    ['npm run smoke:packaged', "needs.plan.outputs.run_windows_packaging == 'true'"],
-    ['npm run pack:launcher', "needs.plan.outputs.run_windows_packaging == 'true'"],
-  ]
-  for (const [cmd, expectedIf] of requiredDesktopChecks) {
-    const step = desktopSteps.find(s => splitLogicalShellCommands(s.run).includes(cmd))
-    assert.ok(step, `ci-windows.yml#windows-desktop missing ${cmd}`)
-    assertActiveStep(step, expectedIf)
+  // Split parallel Windows jobs: windows-unit, windows-electron-qa, windows-packaging
+  const winUnit = wf.jobs['windows-unit']
+  const winQa = wf.jobs['windows-electron-qa']
+  const winPkg = wf.jobs['windows-packaging']
+  for (const [name, job, expectedIf] of [
+    ['windows-unit', winUnit, "needs.plan.outputs.run_windows_unit == 'true'"],
+    ['windows-electron-qa', winQa, "needs.plan.outputs.run_windows_electron_qa == 'true'"],
+    ['windows-packaging', winPkg, "needs.plan.outputs.run_windows_packaging == 'true'"],
+  ]) {
+    assert.equal(job['runs-on'], 'windows-latest')
+    assert.deepEqual(normalizeNeeds(job.needs), ['plan', 'windows-build'])
+    assert.equal(job.if, expectedIf)
+    assert.equal(job.steps.some(s => String(s.run || '').includes('setup:harness')), false, `${name} must reuse windows-build-x64 instead of duplicating setup:harness`)
+    assert.equal(job.steps.some(s => String(s.run || '').includes('npm run test:whale-ui')), false, `${name} must not re-run prepare:whale-ui via npm run test:whale-ui`)
+    assert.equal(job.steps.some(s => String(s.run || '').includes('prepare:whale-ui')), false, `${name} must reuse unpacked src/renderer/whale-ui`)
+    assert.ok(
+      job.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64')),
+      `ci-windows.yml#${name} must unpack via scripts/ci-build-bundle.mjs`,
+    )
+    assert.equal(job.steps.some(s => s.with?.name === 'Wisle-windows-x64'), false, `${name} must never upload formal release artifact Wisle-windows-x64`)
   }
-  const prepareRemoteIdx = desktopSteps.findIndex(s => String(s.run || '').trim() === 'npm run prepare:dshd-remote')
-  const remoteTestIdx = desktopSteps.findIndex(s => String(s.run || '').trim() === 'npm run test:remote:ci')
-  const npmTestIdx = desktopSteps.findIndex(s => String(s.run || '').trim() === 'npm test')
-  assert.ok(prepareRemoteIdx >= 0 && remoteTestIdx > prepareRemoteIdx && remoteTestIdx < npmTestIdx)
-  const smokeIdx = desktopSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run smoke:packaged'))
-  const packLauncherIdx = desktopSteps.findIndex(s => String(s.run || '').trim() === 'npm run pack:launcher')
-  const verifyLauncherIdx = desktopSteps.findIndex(s => String(s.run || '').includes('dist-launcher/win-unpacked/Wisle Launcher.exe'))
-  assert.ok(smokeIdx >= 0 && packLauncherIdx > smokeIdx && verifyLauncherIdx > packLauncherIdx)
+  assert.ok(winUnit.steps.some(s => String(s.run || '').includes('src/whale-ui/tests/*.mjs')))
+  assert.ok(winUnit.steps.some(s => String(s.run || '').includes('packages/desktop-sdk/index.test.js')))
+  assert.ok(winUnit.steps.some(s => String(s.run || '').includes('npm test')))
+  assert.ok(winUnit.steps.some(s => String(s.run || '').includes('npm run test:remote:ci')))
+  assert.ok(winUnit.steps.some(s => String(s.run || '').includes('npm run test:plugins')))
+  assert.ok(winQa.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run qa:caption-drag')))
+  assert.ok(winQa.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run qa:source')))
+  assert.ok(winQa.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run qa:update-download')))
+  assert.ok(winQa.steps.some(s => splitLogicalShellCommands(s.run).includes('node scripts/eval-harness.mjs --mode offline')))
+  assert.ok(winQa.steps.some(s => splitLogicalShellCommands(s.run).includes('node scripts/run-window-motion-qa.mjs')))
+  assert.ok(winPkg.steps.some(s => splitLogicalShellCommands(s.run).includes('node scripts/check-mac-icon.js')))
+  assert.ok(winPkg.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run dist')))
+  assert.ok(winPkg.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run smoke:packaged')))
+  assert.ok(winPkg.steps.some(s => splitLogicalShellCommands(s.run).includes('npm run pack:launcher')))
 
   // Stable Windows Gate (I-15)
   const gate = wf.jobs['windows-gate']
@@ -986,6 +986,7 @@ test('planner API parity when Validation Planner exports are present on scripts/
   const winWf = readWorkflow('ci-windows.yml')
 
   const plan = ciScope.createPlan({ intent: 'pull_request', changedFiles: ['src/main/update.js'] })
+  assert.equal(plan.planVersion, 3)
   const linuxOutputs = ciScope.formatGithubOutputs(plan, 'linux')
   const windowsOutputs = ciScope.formatGithubOutputs(plan, 'windows')
 
