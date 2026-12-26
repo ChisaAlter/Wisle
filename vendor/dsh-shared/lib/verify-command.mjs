@@ -7,6 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withinPath } from './path-guard.mjs';
+import { VERIFY_VALUE_FLAGS, takeFlagValue, takesValue } from './verify-value-flags.mjs';
 
 export const MAX_VERIFY_CMD_LENGTH = 2_000;
 export const MAX_VERIFY_ARGS = 64;
@@ -64,11 +65,6 @@ const GO_FORBIDDEN = Object.freeze(new Set([
   '-modfile', '--modfile', '-o', '--o', '-c', '--c', '-vettool', '--vettool', '-pkgdir', '--pkgdir',
 ]));
 const DOTNET_FORBIDDEN = Object.freeze(new Set(['-p', '--property', '-o', '--output', '--artifacts-path', '-t', '--target']));
-const NON_PATH_VALUE_FLAGS = Object.freeze(new Set([
-  '-t', '--test-name-pattern', '-g', '--grep', '-k', '-run', '--run', '--filter',
-  '--test-concurrency', '--test-shard', '--timeout', '--maxworkers', '--max-workers',
-  '-j', '--jobs', '--package', '--features', '--test', '--bin', '--count', '--race',
-]));
 
 export const ALLOWED_VERIFY_EXECUTABLES = Object.freeze(new Set([
   'npm', 'pnpm', 'yarn', 'bun', 'node', 'vitest', 'jest', 'mocha', 'tsc', 'eslint', 'biome',
@@ -208,23 +204,35 @@ function validateExecutable(/** @type {string} */ executable) {
   return { ok: true, bare };
 }
 
-/** @param {string} bare @param {string[]} args @param {number} startIdx @param {{ forbidden: ReadonlySet<string>, allowDoubleDash?: boolean, checkToken?: (token: string) => string, checkFlag?: (name: string, lower: string, value: string | null, nextArg: string | undefined) => { error?: string, consumeNext?: boolean } }} spec */
+/** @param {string} bare @param {string} token @param {string | undefined} nextArg @param {{ forbidden: ReadonlySet<string>, checkFlag?: (name: string, lower: string, value: string | null, nextArg: string | undefined) => { error?: string, consumeNext?: boolean } }} spec @param {ReadonlySet<string> | null | undefined} activeValueFlags */
+function checkFlagToken(bare, token, nextArg, spec, activeValueFlags) {
+  const { name, value } = splitFlag(token);
+  const lower = name.toLowerCase();
+  if (spec.forbidden.has(lower)) return { error: `Flag "${name}" is not allowed for "${bare}" verification commands.`, consumeNext: false };
+  const checked = spec.checkFlag?.(name, lower, value, nextArg);
+  if (checked?.error) return { error: checked.error, consumeNext: false };
+  if (checked?.consumeNext) return { error: '', consumeNext: true };
+  if (takesValue(activeValueFlags, name, lower)) return takeFlagValue(name, value, nextArg);
+  return { error: '', consumeNext: false };
+}
+
+/** @param {string} bare @param {string[]} args @param {number} startIdx @param {{ forbidden: ReadonlySet<string>, allowDoubleDash?: boolean, valueFlags?: ReadonlySet<string> | null, valueFlagsAfterDoubleDash?: ReadonlySet<string> | null, checkToken?: (token: string) => string, checkFlag?: (name: string, lower: string, value: string | null, nextArg: string | undefined) => { error?: string, consumeNext?: boolean } }} spec */
 function validateArgsLoop(bare, args, startIdx, spec) {
-  let skipNextPath = false;
+  let afterDoubleDash = false;
   for (let i = startIdx; i < args.length; i += 1) {
     const token = args[i];
-    if (spec.allowDoubleDash && token === '--') continue;
-    if (skipNextPath) { skipNextPath = false; continue; }
+    if (spec.allowDoubleDash && token === '--') { afterDoubleDash = true; continue; }
     const tokenErr = spec.checkToken?.(token);
     if (tokenErr) return tokenErr;
     if (token.startsWith('-')) {
-      const { name, value } = splitFlag(token);
-      const lower = name.toLowerCase();
-      if (spec.forbidden.has(lower)) return `Flag "${name}" is not allowed for "${bare}" verification commands.`;
-      const checked = spec.checkFlag?.(name, lower, value, args[i + 1]);
-      if (checked?.error) return checked.error;
-      if (checked?.consumeNext) { i += 1; continue; }
-      if (value === null && NON_PATH_VALUE_FLAGS.has(lower)) skipNextPath = true;
+      const activeValueFlags = afterDoubleDash ? spec.valueFlagsAfterDoubleDash : spec.valueFlags;
+      const flagResult = checkFlagToken(bare, token, args[i + 1], spec, activeValueFlags);
+      if (flagResult.error) return flagResult.error;
+      if (flagResult.consumeNext) {
+        const nextErr = spec.checkToken?.(args[i + 1]);
+        if (nextErr) return nextErr;
+        i += 1;
+      }
       continue;
     }
     const pathErr = validateSafeRelativePathArg(token);
@@ -267,6 +275,8 @@ function validatePackageManagerSpec(bare, args) {
   return validateArgsLoop(bare, args, startIdx, {
     forbidden: PKG_MGR_FORBIDDEN,
     allowDoubleDash: true,
+    valueFlags: VERIFY_VALUE_FLAGS.packageManager,
+    valueFlagsAfterDoubleDash: VERIFY_VALUE_FLAGS.packageManager,
     checkFlag: (name) => (/^-[cerp]/i.test(name) ? { error: `Flag "${name}" is not allowed for "${bare}".` } : {}),
   });
 }
@@ -277,8 +287,10 @@ function validateJsToolSpec(bare, args) {
   if (bare === 'biome' && args[0] && !new Set(['check', 'lint', 'ci']).has(args[0])) {
     return 'biome verifyCmd only allows check, lint, or ci.';
   }
+  const valueFlags = bare === 'vitest' || bare === 'jest' ? VERIFY_VALUE_FLAGS.jsTool[bare] : bare === 'mocha' ? VERIFY_VALUE_FLAGS.jsTool.mocha : null;
   return validateArgsLoop(bare, args, 0, {
     forbidden: JS_TOOL_FORBIDDEN,
+    valueFlags,
     checkFlag: (name, lower, value, nextArg) => {
       if (isLinter && LINT_WRITE_FORBIDDEN.has(lower)) {
         return { error: `Flag "${name}" is not allowed for "${bare}" verification commands.` };
@@ -306,6 +318,7 @@ function validatePythonSpec(bare, args) {
   }
   return validateArgsLoop(bare, args, startIdx, {
     forbidden: PY_FORBIDDEN,
+    valueFlags: bare === 'mypy' || bare === 'ruff' ? null : VERIFY_VALUE_FLAGS.python,
     checkFlag: (name) => (/^-[cop]/u.test(name) ? { error: `Flag "${name}" is not allowed for "${bare}".` } : {}),
   });
 }
@@ -321,6 +334,8 @@ function validateCargoSpec(args) {
   return validateArgsLoop('cargo', args, 1, {
     forbidden: CARGO_FORBIDDEN,
     allowDoubleDash: true,
+    valueFlags: VERIFY_VALUE_FLAGS.cargo,
+    valueFlagsAfterDoubleDash: null,
     checkFlag: (name) => (name.startsWith('-Z') ? { error: `Flag "${name}" is not allowed for cargo.` } : {}),
   });
 }
@@ -331,6 +346,7 @@ function validateDotnetSpec(args) {
   if (!new Set(['test', 'build']).has(sub)) return 'dotnet verifyCmd only allows test or build.';
   return validateArgsLoop('dotnet', args, 1, {
     forbidden: DOTNET_FORBIDDEN,
+    valueFlags: VERIFY_VALUE_FLAGS.dotnet,
     checkToken: (token) => (/^(?:\/|-)(?:p|property|t):/iu.test(token) || token.toLowerCase().startsWith('--property:')
       ? `MSBuild property/target flag "${token}" is not allowed for dotnet verification commands.`
       : ''),
@@ -344,14 +360,14 @@ function validateCommandSpec(bare, args) {
     if (!new Set(['--test', '--check', '-v', '--version']).has(args[0] || '')) {
       return 'node verifyCmd only allows --test, --check, -v, or --version as the first argument.';
     }
-    return validateArgsLoop('node', args, 1, { forbidden: NODE_FORBIDDEN, checkFlag: checkNodeFlag });
+    return validateArgsLoop('node', args, 1, { forbidden: NODE_FORBIDDEN, valueFlags: VERIFY_VALUE_FLAGS.node, checkFlag: checkNodeFlag });
   }
   if (new Set(['vitest', 'jest', 'mocha', 'tsc', 'eslint', 'biome']).has(bare)) return validateJsToolSpec(bare, args);
   if (new Set(['pytest', 'ruff', 'mypy', 'python', 'python3']).has(bare)) return validatePythonSpec(bare, args);
   if (bare === 'cargo') return validateCargoSpec(args);
   if (bare === 'go') {
     if (!new Set(['test', 'vet', 'build']).has(args[0] || '')) return 'go verifyCmd only allows test, vet, or build.';
-    return validateArgsLoop('go', args, 1, { forbidden: GO_FORBIDDEN });
+    return validateArgsLoop('go', args, 1, { forbidden: GO_FORBIDDEN, valueFlags: VERIFY_VALUE_FLAGS.go });
   }
   if (bare === 'dotnet') return validateDotnetSpec(args);
   return `Verification executable "${bare}" is not in the strict allowlist.`;
