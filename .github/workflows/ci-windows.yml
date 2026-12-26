@@ -107,8 +107,6 @@ jobs:
     if: needs.plan.outputs.run_windows_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
-    outputs:
-      bundle_input_digest: ${{ steps.digest.outputs.digest }}
     env:
       LEFTHOOK: '0'
       WHALE_REQUIRE_NATIVE_HELPERS: '1'
@@ -127,69 +125,27 @@ jobs:
           cache-office: 'false'
           is-release: 'false'
           harness-changed: ${{ needs.plan.outputs.harness_changed }}
-      - name: Compute Windows build input digest
-        id: digest
-        shell: bash
-        run: |
-          set -euo pipefail
-          digest=$(node scripts/ci-build-bundle.mjs input-digest --flavor windows)
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-      - name: Restore Windows build bundle cache
-        id: bundle_cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: work/build-bundle
-          key: windows-build-bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.digest.outputs.digest }}
-      - name: Verify cached Windows build bundle digest
-        if: steps.bundle_cache.outputs.cache-hit == 'true'
-        shell: bash
-        env:
-          INPUT_DIGEST: ${{ steps.digest.outputs.digest }}
-        run: |
-          set -euo pipefail
-          node --input-type=module -e '
-            import { existsSync, readFileSync } from "node:fs";
-            const manifestPath = "work/build-bundle/windows-build-x64.sha256.json";
-            if (!existsSync(manifestPath)) throw new Error("Missing cached manifest: " + manifestPath);
-            if (!existsSync("work/build-bundle/windows-build-x64.tar.gz")) throw new Error("Missing cached bundle archive");
-            const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-            if (manifest.inputDigest !== process.env.INPUT_DIGEST) {
-              throw new Error(`Cached bundle inputDigest mismatch: expected ${process.env.INPUT_DIGEST}, got ${manifest.inputDigest || "(empty)"}`);
-            }
-            console.log(`Verified cached windows-build-x64 (inputDigest=${manifest.inputDigest.slice(0, 12)}...)`);
-          '
       - name: Harness CSS invalidation gate
         run: node --test src/shared/harness-css-invalidation.test.js
-      - if: steps.bundle_cache.outputs.cache-hit != 'true'
-        run: npm ci
+      - run: npm ci
       - name: Check remote dependency lock
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --dry-run --no-audit --no-fund
         working-directory: vendor/chisacode-remote
       - name: Build the shipped Harness profile
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run setup:harness
       - name: Harness client artifact freshness
-        if: steps.bundle_cache.outputs.cache-hit != 'true' && (needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_packaging == 'true')
+        if: needs.plan.outputs.harness_changed == 'true' || needs.plan.outputs.run_windows_packaging == 'true'
         run: node scripts/check-harness-client-freshness.mjs
       - name: Build Whale UI host runtime
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run prepare:whale-ui
       - name: Build Launcher UI
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run prepare:launcher-ui
       - name: Build vendored DSHD remote
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: npm run prepare:dshd-remote
       - name: Windows sandbox ACL revoke contract
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
         run: node --test scripts/windows-sandbox-revoke.test.mjs
       - name: Package Windows Harness and Whale UI build bundle
-        if: steps.bundle_cache.outputs.cache-hit != 'true'
-        shell: bash
-        env:
-          INPUT_DIGEST: ${{ steps.digest.outputs.digest }}
-        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Upload Windows Harness build bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -247,12 +203,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Run planned Windows Harness shard
         env:
           CI_PLAN_PATH: work/ci-plan.json
@@ -306,12 +261,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Install Whale UI test dependencies
@@ -332,7 +286,6 @@ jobs:
         if: matrix.shard == '1/2'
         run: node --test packages/desktop-sdk/index.test.js
       - name: Install vendored remote test dependencies
-        if: matrix.shard == '1/2' && needs.plan.outputs.run_windows_remote == 'true'
         working-directory: vendor/chisacode-remote
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Remote transport and fork delta tests
@@ -385,12 +338,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Windows caption drag WM_NCHITTEST regression gate
@@ -450,12 +402,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_DIGEST: ${{ needs.windows-build.outputs.bundle_input_digest }}
         run: |
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64 --input-digest "$INPUT_DIGEST"
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Verify macOS release icon dimensions

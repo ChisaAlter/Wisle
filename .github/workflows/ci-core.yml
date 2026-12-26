@@ -363,6 +363,7 @@ jobs:
       actions: read
     env:
       LEFTHOOK: '0'
+      WHALE_REQUIRE_TEST_PREREQS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -390,6 +391,9 @@ jobs:
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Allow Chromium sandbox user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install remote test dependencies
+        working-directory: vendor/chisacode-remote
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Desktop behavior tests
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
       - name: Desktop plugin SDK tests

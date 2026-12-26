@@ -117,6 +117,12 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   }
   assert.equal(getSetupWhaleStep(coreWf, 'tools')?.with?.['cache-electron'], 'true', 'ci-core.yml job tools must cache Electron binary');
   assert.equal(getSetupWhaleStep(coreWf, 'linux-unit')?.with?.['cache-electron'], 'true', 'ci-core.yml job linux-unit must cache Electron binary');
+  assert.equal(coreWf.jobs['linux-unit']?.env?.WHALE_REQUIRE_TEST_PREREQS, '1', 'ci-core.yml job linux-unit must set WHALE_REQUIRE_TEST_PREREQS=1');
+  const linuxUnitRemoteInstall = (coreWf.jobs['linux-unit']?.steps || []).find(
+    (step) => step['working-directory'] === 'vendor/chisacode-remote' && String(step.run || '').includes('npm ci --ignore-scripts --no-audit --no-fund'),
+  );
+  assert.ok(linuxUnitRemoteInstall, 'ci-core.yml job linux-unit must install vendor/chisacode-remote dependencies');
+  assert.equal(linuxUnitRemoteInstall.if, undefined, 'ci-core.yml job linux-unit must install remote deps unconditionally');
   assert.ok(
     (coreWf.jobs['core-gate']?.needs || []).includes('linux-unit'),
     'ci-core.yml core-gate must wait on linux-unit',
@@ -134,14 +140,17 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(winBuildSetup.with['cache-harness-stages'], 'true');
   assert.equal(winBuildSetup.with['harness-changed'], '${{ needs.plan.outputs.harness_changed }}');
 
-  const winBundleCache = (winWf.jobs['windows-build']?.steps || []).find(
+  const winBuildSteps = winWf.jobs['windows-build']?.steps || [];
+  const winBundleCache = winBuildSteps.find(
     (step) => String(step.uses || '').startsWith('actions/cache@') && step.id === 'bundle_cache',
   );
-  assert.ok(winBundleCache, 'ci-windows.yml windows-build must restore/save bundle cache');
-  assert.equal(winBundleCache.with?.path, 'work/build-bundle');
-  assert.equal(String(winBundleCache.with?.path || '').includes('..'), false);
-  assert.equal(winBundleCache.with?.['restore-keys'], undefined, 'windows-build bundle cache must use exact key without restore-keys');
-  assert.match(String(winBundleCache.with?.key || ''), /^windows-build-bundle-v1-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.digest\.outputs\.digest\s*\}\}$/);
+  assert.equal(winBundleCache, undefined, 'ci-windows.yml windows-build must not use cross-run bundle cache');
+  assert.equal(winWf.jobs['windows-build']?.outputs?.bundle_input_digest, undefined, 'ci-windows.yml windows-build must not emit bundle_input_digest');
+  for (const needle of ['windows-sandbox-revoke.test.mjs', 'prepare:launcher-ui']) {
+    const step = winBuildSteps.find((s) => String(s.run || '').includes(needle));
+    assert.ok(step, `ci-windows.yml windows-build must run ${needle}`);
+    assert.equal(step.if, undefined, `ci-windows.yml windows-build step running ${needle} must be unconditional`);
+  }
 
   const winHarnessSetup = getSetupWhaleStep(winWf, 'windows-harness');
   assert.equal(winHarnessSetup.with['cache-harness'], 'true');
@@ -156,6 +165,11 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(winUnitSetup.with['cache-harness-stages'], 'false');
   assert.equal(winUnitSetup.with['cache-office'], 'false');
   assert.deepEqual(winWf.jobs['windows-unit']?.strategy?.matrix?.shard, ['1/2', '2/2']);
+  const winUnitRemoteInstall = (winWf.jobs['windows-unit']?.steps || []).find(
+    (step) => step['working-directory'] === 'vendor/chisacode-remote' && String(step.run || '').includes('npm ci --ignore-scripts --no-audit --no-fund'),
+  );
+  assert.ok(winUnitRemoteInstall, 'ci-windows.yml job windows-unit must install vendor/chisacode-remote dependencies');
+  assert.equal(winUnitRemoteInstall.if, undefined, 'ci-windows.yml job windows-unit must install remote deps unconditionally');
 
   const winQaSetup = getSetupWhaleStep(winWf, 'windows-electron-qa');
   assert.equal(winQaSetup.with['cache-electron'], 'true');
