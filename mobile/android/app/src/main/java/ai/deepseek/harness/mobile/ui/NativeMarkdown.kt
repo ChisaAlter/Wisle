@@ -301,10 +301,10 @@ internal object SharedMarkdownPool {
     private val partsCache = BoundedLruCache<PartsKey, List<NativeMarkdownPart>>(MAX_PARSED_PARTS)
     private val spannedCache = BoundedLruCache<SpannedKey, Spanned>(MAX_SPANNED_ENTRIES)
 
-    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
         spannedCache.clear()
         partsCache.clear()
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             cache.clear()
         }
     }

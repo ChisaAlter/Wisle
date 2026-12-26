@@ -1,6 +1,7 @@
 package ai.deepseek.harness.mobile.remote
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArchiveActivityTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `completeRpc preserves details and parseArchiveActiveRefusal extracts activity and pausesSchedules`() {
         val deferred = CompletableDeferred<JsonElement>()

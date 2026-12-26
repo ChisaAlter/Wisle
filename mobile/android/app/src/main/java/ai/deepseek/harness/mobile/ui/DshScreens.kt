@@ -579,9 +579,9 @@ private fun PermissionScreen(
 @Composable
 internal fun ConnectionTargetTitleRow(
     title: String,
+    modifier: Modifier = Modifier,
     connecting: Boolean = false,
     statusHint: String = "",
-    modifier: Modifier = Modifier,
 ) {
     val palette = dsh()
     val connection = palette.connection

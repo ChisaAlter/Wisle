@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -124,7 +125,7 @@ internal fun WisleSwitch(
         ) {
             Box(
                 Modifier
-                    .offset(x = thumbOffset, y = 2.dp)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 2.dp.roundToPx()) }
                     .size(20.dp)
                     .shadow(2.dp, CircleShape, clip = false)
                     .clip(CircleShape)
@@ -222,7 +223,7 @@ internal fun WisleSegmentedControl(
             )
             Box(
                 Modifier
-                    .offset(x = thumbX)
+                    .offset { IntOffset(thumbX.roundToPx(), 0) }
                     .width(segWidth)
                     .height(36.dp)
                     .shadow(2.dp, RoundedCornerShape(9.dp), clip = false)

@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile.store
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -93,7 +94,9 @@ class EncryptedDeviceStore private constructor(
         get() = prefs.getString("nativeDrafts", "{}").orEmpty()
         set(value) { prefs.edit().putString("nativeDrafts", value).apply() }
 
+    @SuppressLint("ApplySharedPref")
     override fun flushDraftsSync(json: String) {
+        // Synchronous commit is required here because MainActivity invokes this in onStop/onSaveInstanceState before process exit.
         prefs.edit().putString("nativeDrafts", json).commit()
     }
 
@@ -119,7 +122,7 @@ class EncryptedDeviceStore private constructor(
 
     override var cloudLinkedServersJson: String
         get() = prefs.getString("wisleCloudLinkedServers", "").orEmpty()
-        set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).commit() }
+        set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).apply() }
 
     override fun clearLegacyHttpCredentials() {
         if (prefs.getBoolean("httpV1CredentialsCleared", false)) return
