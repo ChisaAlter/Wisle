@@ -269,7 +269,6 @@ jobs:
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Install Whale UI test dependencies
-        if: matrix.shard == '1/2'
         run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Whale UI behavior tests
         if: matrix.shard == '1/2'

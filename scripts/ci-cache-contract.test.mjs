@@ -118,11 +118,23 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(getSetupWhaleStep(coreWf, 'tools')?.with?.['cache-electron'], 'true', 'ci-core.yml job tools must cache Electron binary');
   assert.equal(getSetupWhaleStep(coreWf, 'linux-unit')?.with?.['cache-electron'], 'true', 'ci-core.yml job linux-unit must cache Electron binary');
   assert.equal(coreWf.jobs['linux-unit']?.env?.WHALE_REQUIRE_TEST_PREREQS, '1', 'ci-core.yml job linux-unit must set WHALE_REQUIRE_TEST_PREREQS=1');
-  const linuxUnitRemoteInstall = (coreWf.jobs['linux-unit']?.steps || []).find(
+  const linuxUnitSteps = coreWf.jobs['linux-unit']?.steps || [];
+  const linuxUnitRemoteInstall = linuxUnitSteps.find(
     (step) => step['working-directory'] === 'vendor/chisacode-remote' && String(step.run || '').includes('npm ci --ignore-scripts --no-audit --no-fund'),
   );
   assert.ok(linuxUnitRemoteInstall, 'ci-core.yml job linux-unit must install vendor/chisacode-remote dependencies');
   assert.equal(linuxUnitRemoteInstall.if, undefined, 'ci-core.yml job linux-unit must install remote deps unconditionally');
+  const linuxWhaleDepsIndex = linuxUnitSteps.findIndex((step) => step.name === 'Install Whale UI test dependencies');
+  const linuxDesktopTestsIndex = linuxUnitSteps.findIndex(
+    (step) => step.name === 'Desktop behavior tests' && String(step.run || '').includes('npm test'),
+  );
+  assert.ok(linuxWhaleDepsIndex >= 0, 'ci-core.yml job linux-unit must have Install Whale UI test dependencies step');
+  assert.equal(linuxUnitSteps[linuxWhaleDepsIndex].if, undefined, 'ci-core.yml job linux-unit Install Whale UI test dependencies must be unconditional');
+  assert.ok(linuxDesktopTestsIndex >= 0, 'ci-core.yml job linux-unit must have Desktop behavior tests step running npm test');
+  assert.ok(
+    linuxWhaleDepsIndex < linuxDesktopTestsIndex,
+    'ci-core.yml job linux-unit must install Whale UI test dependencies before Desktop behavior tests',
+  );
   assert.ok(
     (coreWf.jobs['core-gate']?.needs || []).includes('linux-unit'),
     'ci-core.yml core-gate must wait on linux-unit',
@@ -165,11 +177,23 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
   assert.equal(winUnitSetup.with['cache-harness-stages'], 'false');
   assert.equal(winUnitSetup.with['cache-office'], 'false');
   assert.deepEqual(winWf.jobs['windows-unit']?.strategy?.matrix?.shard, ['1/2', '2/2']);
-  const winUnitRemoteInstall = (winWf.jobs['windows-unit']?.steps || []).find(
+  const winUnitSteps = winWf.jobs['windows-unit']?.steps || [];
+  const winUnitRemoteInstall = winUnitSteps.find(
     (step) => step['working-directory'] === 'vendor/chisacode-remote' && String(step.run || '').includes('npm ci --ignore-scripts --no-audit --no-fund'),
   );
   assert.ok(winUnitRemoteInstall, 'ci-windows.yml job windows-unit must install vendor/chisacode-remote dependencies');
   assert.equal(winUnitRemoteInstall.if, undefined, 'ci-windows.yml job windows-unit must install remote deps unconditionally');
+  const winWhaleDepsIndex = winUnitSteps.findIndex((step) => step.name === 'Install Whale UI test dependencies');
+  const winDesktopTestsIndex = winUnitSteps.findIndex(
+    (step) => step.name === 'Desktop behavior tests' && String(step.run || '').includes('npm test'),
+  );
+  assert.ok(winWhaleDepsIndex >= 0, 'ci-windows.yml job windows-unit must have Install Whale UI test dependencies step');
+  assert.equal(winUnitSteps[winWhaleDepsIndex].if, undefined, 'ci-windows.yml job windows-unit Install Whale UI test dependencies must be unconditional');
+  assert.ok(winDesktopTestsIndex >= 0, 'ci-windows.yml job windows-unit must have Desktop behavior tests step running npm test');
+  assert.ok(
+    winWhaleDepsIndex < winDesktopTestsIndex,
+    'ci-windows.yml job windows-unit must install Whale UI test dependencies before Desktop behavior tests',
+  );
 
   const winQaSetup = getSetupWhaleStep(winWf, 'windows-electron-qa');
   assert.equal(winQaSetup.with['cache-electron'], 'true');

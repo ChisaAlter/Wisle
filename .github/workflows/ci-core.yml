@@ -394,12 +394,12 @@ jobs:
       - name: Install remote test dependencies
         working-directory: vendor/chisacode-remote
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Whale UI test dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Desktop behavior tests
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
       - name: Desktop plugin SDK tests
         run: node --test packages/desktop-sdk/index.test.js
-      - name: Install Whale UI test dependencies
-        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Whale UI behavior tests
         run: |
           set -euo pipefail
