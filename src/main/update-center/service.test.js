@@ -804,3 +804,268 @@ test('pause during the real checksum request survives restart and automatic chec
   assert.equal(checks, 2);
   assert.equal(f.calls.download.length, 1);
 });
+
+test('retry after exhausted rename retries promotes the completed .part without re-downloading, also after restart', async (t) => {
+  for (const restart of [false, true]) {
+    let blockRename = true;
+    const fsProxy = Object.create(fs);
+    fsProxy.renameSync = (from, to) => {
+      if (blockRename && String(from).endsWith('.part')) {
+        throw Object.assign(new Error('EPERM: persistent antivirus lock'), { code: 'EPERM' });
+      }
+      return fs.renameSync(from, to);
+    };
+    const f = fixture(t, { fs: fsProxy, platform: 'win32', sleep: async () => {} });
+    f.control.plan = { ok: false, reason: 'no-base' };
+    const first = f.make();
+    first.start();
+    await first.command('check');
+    const failed = await settle(first, ['ready', 'error']);
+    assert.equal(failed.phase, 'error');
+    assert.equal(f.calls.download.length, 1);
+    const finalPath = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
+    assert.equal(fs.statSync(`${finalPath}.part`).size, f.payload.length);
+
+    blockRename = false;
+    let active = first;
+    if (restart) {
+      await first.stop();
+      active = f.make();
+      active.start();
+      assert.equal(active.snapshot().phase, 'paused');
+    }
+    await active.command(restart ? 'resume' : 'download');
+    const ready = await settle(active, ['ready', 'error']);
+    assert.equal(ready.phase, 'ready');
+    assert.equal(f.calls.download.length, 1, 'completed .part must be verified and promoted without re-downloading');
+    assert.ok(fs.readFileSync(finalPath).equals(f.payload));
+    assert.equal(fs.existsSync(`${finalPath}.part`), false);
+    await active.command('install');
+    assert.equal(f.calls.install.length, 1);
+    await active.stop();
+  }
+});
+
+test('runFull preserves an existing final installer when verification fails with a lock error and succeeds on retry', async (t) => {
+  let locked = true;
+  const f = fixture(t, {
+    verifyFile: async (file, expected) => {
+      if (locked) throw Object.assign(new Error('EBUSY: file locked'), { code: 'EBUSY' });
+      if (sha(fs.readFileSync(file)) !== expected) {
+        throw Object.assign(new Error('mismatch'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+      }
+    },
+  });
+  f.config.autoDownload = false;
+  f.control.plan = { ok: false };
+  const finalPath = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+  fs.writeFileSync(finalPath, f.payload);
+  await center.command('download');
+  const failed = await settle(center, ['ready', 'error']);
+  assert.equal(failed.phase, 'error');
+  assert.equal(failed.error.code, 'EBUSY');
+  assert.equal(fs.existsSync(finalPath), true);
+  assert.equal(f.calls.download.length, 0);
+
+  locked = false;
+  await center.command('download');
+  const ready = await settle(center, ['ready', 'error']);
+  assert.equal(ready.phase, 'ready');
+  assert.equal(f.calls.download.length, 0);
+  assert.equal(fs.existsSync(finalPath), true);
+  await center.stop();
+});
+
+test('checksum mismatch after download removes partial and final files, clears progress, and restores as available after restart', async (t) => {
+  const f = fixture(t);
+  f.control.plan = { ok: false };
+  const finalPath = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
+  const partialPath = `${finalPath}.part`;
+  f.deps.downloadFile = async (_url, dest, onProgress, options) => {
+    const corrupted = Buffer.alloc(f.payload.length, 0xaa);
+    options.resumeState.total = corrupted.length;
+    options.resumeState.offset = corrupted.length;
+    fs.writeFileSync(dest, corrupted);
+    fs.writeFileSync(finalPath, corrupted);
+    onProgress({ phase: 'download', received: corrupted.length, total: corrupted.length, bytesPerSecond: 100 });
+  };
+  const first = f.make();
+  first.start();
+  await first.command('check');
+  const failed = await settle(first, ['ready', 'error']);
+  assert.equal(failed.phase, 'error');
+  assert.equal(failed.error.code, 'ERR_UPDATER_CHECKSUM_MISMATCH');
+  assert.equal(failed.error.canResume, false);
+  assert.equal(failed.progress, null);
+  assert.equal(fs.existsSync(partialPath), false);
+  assert.equal(fs.existsSync(finalPath), false);
+
+  await first.stop();
+  const second = f.make();
+  second.start();
+  assert.equal(second.snapshot().phase, 'available');
+  assert.equal(second.snapshot().progress, null);
+  assert.equal(second.snapshot().userPaused, false);
+  await second.stop();
+});
+
+test('installNow discards the installer only on checksum mismatch and preserves it on read failures', async (t) => {
+  let injectReadError = false;
+  const f = fixture(t, {
+    verifyFile: async (file, expected) => {
+      if (injectReadError) throw Object.assign(new Error('EACCES: read failed'), { code: 'EACCES' });
+      if (sha(fs.readFileSync(file)) !== expected) {
+        throw Object.assign(new Error('mismatch'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+      }
+    },
+  });
+  f.control.plan = { ok: false };
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  await settle(center, ['ready', 'error']);
+  const finalPath = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
+
+  fs.writeFileSync(finalPath, 'tampered');
+  const mismatch = await center.command('install');
+  assert.equal(mismatch.phase, 'error');
+  assert.equal(mismatch.error.code, 'ERR_UPDATER_CHECKSUM_MISMATCH');
+  assert.equal(f.calls.install.length, 0);
+  assert.equal(fs.existsSync(finalPath), false);
+
+  await center.command('download');
+  assert.equal((await settle(center, ['ready', 'error'])).phase, 'ready');
+  assert.equal(f.calls.download.length, 2);
+
+  injectReadError = true;
+  const readFailed = await center.command('install');
+  assert.equal(readFailed.phase, 'error');
+  assert.equal(readFailed.error.code, 'EACCES');
+  assert.equal(f.calls.install.length, 0);
+  assert.equal(fs.existsSync(finalPath), true);
+  await center.stop();
+});
+
+test('setRoute during an in-flight check immediately re-checks on the new route and ignores the stale result', async (t) => {
+  const oldCheck = Promise.withResolvers();
+  const f = fixture(t, {
+    resolveRelease: async (route, tag) => {
+      f.calls.resolve.push([route, tag]);
+      return route === 'cnb' ? oldCheck.promise : release('0.3.14');
+    },
+  });
+  f.config.autoDownload = false;
+  const center = f.make();
+  center.start();
+  const pending = center.command('check');
+  assert.equal(center.snapshot().phase, 'checking');
+  const switched = await center.command('setRoute', 'github');
+  assert.equal(switched.phase, 'available');
+  assert.equal(switched.route, 'github');
+  assert.equal(switched.target.version, '0.3.14');
+  oldCheck.resolve(release('0.3.13'));
+  await pending;
+  assert.equal(center.snapshot().target.version, '0.3.14');
+  assert.equal(center.snapshot().target.route, 'github');
+  assert.deepEqual(f.calls.resolve, [['cnb', null], ['github', null]]);
+  await center.stop();
+});
+
+test('setChannel succeeding while installVersion is resolving cancels that install and uses the new channel', async (t) => {
+  const pendingVersion = Promise.withResolvers();
+  let storedChannel = 'stable';
+  const f = fixture(t, {
+    compareVersions: require('../update').compareVersions,
+    getPackagedChannel: () => 'stable',
+    getChannel: () => storedChannel,
+    saveChannel: (ch) => { storedChannel = ch; },
+    resolveRelease: async (_route, tag, { channel } = {}) => {
+      if (tag === 'v0.3.10') return pendingVersion.promise;
+      return channel === 'nightly' ? release('0.3.14-nightly.1') : release('0.3.13');
+    },
+  });
+  f.config.autoDownload = false;
+  const center = f.make();
+  center.start();
+  const installReq = center.command('installVersion', 'v0.3.10');
+  assert.equal(center.snapshot().phase, 'checking');
+  const switched = await center.setChannel('nightly');
+  assert.equal(switched.kind, 'applied');
+  pendingVersion.resolve(release('0.3.10'));
+  await installReq;
+  assert.equal(f.calls.download.length, 0);
+  assert.equal(f.calls.install.length, 0);
+  assert.equal(center.snapshot().channel, 'nightly');
+  assert.equal(center.snapshot().target?.version, '0.3.14-nightly.1');
+  assert.equal(center.snapshot().phase, 'available');
+  await center.stop();
+});
+
+test('setChannel failing to persist while installVersion is resolving lets the original install continue', async (t) => {
+  const pendingVersion = Promise.withResolvers();
+  const f = fixture(t, {
+    compareVersions: require('../update').compareVersions,
+    getPackagedChannel: () => 'stable',
+    getChannel: () => 'stable',
+    saveChannel: () => { throw Object.assign(new Error('disk full'), { code: 'EACCES' }); },
+    resolveRelease: async (_route, tag) => (tag === 'v0.3.10' ? pendingVersion.promise : release('0.3.13')),
+  });
+  f.config.autoDownload = false;
+  const center = f.make();
+  center.start();
+  const installReq = center.command('installVersion', 'v0.3.10');
+  await assert.rejects(() => center.setChannel('nightly'), (err) => err.channelFailureReason === 'permission');
+  pendingVersion.resolve(release('0.3.10'));
+  await installReq;
+  await settle(center, ['installing', 'error']);
+  for (let i = 0; i < 50 && f.calls.install.length === 0; i++) await tick();
+  assert.equal(f.calls.install.length, 1);
+  assert.equal(f.calls.install[0].version, '0.3.10');
+  await center.stop();
+});
+
+test('switching route or proxy while installVersion is resolving does not interrupt the install', async (t) => {
+  for (const [cmd, arg] of [['setRoute', 'github'], ['setProxy', 'http://127.0.0.1:7890']]) {
+    const pendingVersion = Promise.withResolvers();
+    const f = fixture(t, {
+      resolveRelease: async (_route, tag) => (tag === 'v0.3.10' ? pendingVersion.promise : release('0.3.14')),
+    });
+    f.config.autoDownload = false;
+    const center = f.make();
+    center.start();
+    const installReq = center.command('installVersion', 'v0.3.10');
+    await center.command(cmd, arg);
+    pendingVersion.resolve(release('0.3.10'));
+    await installReq;
+    await settle(center, ['installing', 'error']);
+    for (let i = 0; i < 50 && f.calls.install.length === 0; i++) await tick();
+    assert.equal(f.calls.install.length, 1, `${cmd} must not interrupt installVersion`);
+    assert.equal(f.calls.install[0].version, '0.3.10');
+    await center.stop();
+  }
+});
+
+test('a failing saveRoute does not interrupt an active download', async (t) => {
+  const f = fixture(t, {
+    saveRoute: () => { throw new Error('disk full'); },
+  });
+  f.control.plan = { ok: false };
+  f.control.stallAt = 400;
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  for (let i = 0; i < 200 && (center.snapshot().progress?.received || 0) < 400; i++) await tick();
+  await assert.rejects(() => center.command('setRoute', 'github'), /disk full/);
+  assert.equal(center.snapshot().phase, 'downloading');
+  assert.equal(f.config.route, 'cnb');
+  f.control.stallAt = null;
+  const ready = await settle(center, ['ready', 'error']);
+  assert.equal(ready.phase, 'ready');
+  assert.equal(f.calls.download.length, 1);
+  await center.stop();
+});
+

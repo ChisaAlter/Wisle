@@ -31,6 +31,10 @@ function isNetworkError(error) {
   return /超时|中断|timed? ?out|ECONN|ENOTFOUND|net::ERR_|fetch failed|socket/i.test(String(error?.message || ''));
 }
 
+function isChecksumMismatch(/** @type {unknown} */ error) {
+  return /** @type {any} */ (error)?.code === 'ERR_UPDATER_CHECKSUM_MISMATCH';
+}
+
 function installMaintenanceBlocker(/** @type {string | undefined} */ userDataDir) {
   try {
     const importGuard = require('../import-guard');
@@ -166,6 +170,7 @@ function createUpdateCenter(deps) {
   let autoTimer = null;
   /** @type {symbol | null} */
   let latestCheck = null;
+  let latestInstallVersion = /** @type {symbol | null} */ (null);
 
   function channelState() {
     return {
@@ -436,13 +441,13 @@ function createUpdateCenter(deps) {
         await verifyFile(final, expected, { signal });
         return { file: final, expected, installerArgs: [] };
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (signal.aborted || !isChecksumMismatch(error)) throw error;
         safeRemoveSync(final);
       }
     }
     let resume = saved.job?.method === 'full' && saved.job.expected === expected ? saved.job.resume : null;
     const onDisk = fileSize(partial, fsx);
-    if (resume && resume.total > 0 && onDisk > 0 && onDisk < resume.total) {
+    if (resume && resume.total > 0 && onDisk > 0 && onDisk <= resume.total) {
       resume.offset = onDisk;
       // Another host serves the same bytes under different validators; the
       // final SHA512 decides, so resume without If-Range across routes.
@@ -454,9 +459,11 @@ function createUpdateCenter(deps) {
     resume.route = target.route;
     saved.job = { method: 'full', expected, resume };
     persist();
-    await downloadFile(target.assetUrl, partial, onProgress(resume.offset), {
-      resume: true, resumeState: resume, keepPartial: true, signal,
-    });
+    if (resume.total === 0 || resume.offset < resume.total) {
+      await downloadFile(target.assetUrl, partial, onProgress(resume.offset), {
+        resume: true, resumeState: resume, keepPartial: true, signal,
+      });
+    }
     set({ phase: 'verifying' });
     await verifyFile(partial, expected, { signal });
     await renameWithRetry(partial, final, {
@@ -526,6 +533,7 @@ function createUpdateCenter(deps) {
           persist();
           set({ phase: 'available', progress: null });
         } else {
+          if (isChecksumMismatch(error)) { discardJob(); model.progress = null; }
           fail('download', error, { route: target.route });
         }
       } finally {
@@ -579,8 +587,7 @@ function createUpdateCenter(deps) {
       try {
         await verifyFile(file, expected, {});
       } catch (error) {
-        discardJob();
-        persist();
+        if (isChecksumMismatch(error)) discardJob();
         return fail('install', error);
       }
       const outcome = await commitInstall(file, installerArgs);
@@ -592,15 +599,19 @@ function createUpdateCenter(deps) {
   }
 
   async function installVersion(tag) {
-    if (BUSY.has(model.phase)) return snapshot();
+    if (BUSY.has(model.phase) || channelSwitchCount > 0) return snapshot();
+    const owner = Symbol('install version');
+    latestInstallVersion = owner;
+    const isCurrent = () => latestInstallVersion === owner;
     set({ phase: 'checking', error: null, explicit: true });
     try {
       let resolved;
       try {
-        resolved = await resolveWithFallback(String(tag || ''));
+        resolved = await resolveWithFallback(String(tag || ''), isCurrent);
       } catch (error) {
-        return fail('check', error, { route: error.route });
+        return isCurrent() ? fail('check', error, { route: error.route }) : snapshot();
       }
+      if (!isCurrent()) return snapshot();
       if (!resolved.release?.assetUrl) return fail('check', new Error(`版本 ${tag} 没有适用于本机的安装包`));
       if (!resolved.release?.checksumUrl) return fail('check', new Error(`版本 ${tag} 缺少验证文件，无法安全安装，请稍后重试或前往发布页下载。`));
       const target = toTarget(resolved.release, resolved.route);
@@ -611,7 +622,9 @@ function createUpdateCenter(deps) {
       model.phase = 'available';
       return startDownload({ full: true, explicit: true, installWhenReady: true });
     } catch (error) {
-      return fail('check', error);
+      return isCurrent() ? fail('check', error) : snapshot();
+    } finally {
+      if (isCurrent()) latestInstallVersion = null;
     }
   }
 
@@ -652,6 +665,7 @@ function createUpdateCenter(deps) {
         throw Object.assign(failure, { channelFailureReason: channelSaveFailureReason(error) });
       }
       latestCheck = null;
+      latestInstallVersion = null;
       await stopActive('cancel');
       discardJob();
       saved.target = null;
@@ -699,6 +713,15 @@ function createUpdateCenter(deps) {
     cleanup();
   }
 
+  async function applyNetworkChange(/** @type {() => Promise<unknown> | unknown} */ save) {
+    await save();
+    const wasDownloading = Boolean(controller);
+    if (wasDownloading) await stopActive('pause');
+    if (wasDownloading && saved.job?.userPaused) { saved.job.userPaused = false; persist(); }
+    if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
+    return check({ manual: true, replace: true });
+  }
+
   const commands = {
     check: () => check({ manual: true }),
     download: () => startDownload({ explicit: true }),
@@ -727,29 +750,9 @@ function createUpdateCenter(deps) {
     installVersion: (tag) => installVersion(tag),
     setRoute: async (route) => {
       if (!routes.some((row) => row.id === route)) throw new Error(`unknown route ${route}`);
-      const wasDownloading = Boolean(controller);
-      if (wasDownloading) await stopActive('pause');
-      await saveRoute(route);
-      if (wasDownloading && saved.job?.userPaused) {
-        saved.job.userPaused = false;
-        persist();
-      }
-      if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
-      return check({ manual: true });
+      return applyNetworkChange(() => saveRoute(route));
     },
-    // Same shape as setRoute: the transfer is interrupted, the new network path is saved, then re-checked.
-    // saveProxy validates first, so an invalid address changes nothing.
-    setProxy: async (/** @type {string} */ value) => {
-      await saveProxy(value);
-      const wasDownloading = Boolean(controller);
-      if (wasDownloading) await stopActive('pause');
-      if (wasDownloading && saved.job?.userPaused) {
-        saved.job.userPaused = false;
-        persist();
-      }
-      if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
-      return check({ manual: true, replace: true });
-    },
+    setProxy: (/** @type {string} */ value) => applyNetworkChange(() => saveProxy(value)),
     setAutoDownload: async (enabled) => {
       await saveAutoDownload(enabled === true);
       if (enabled === true && model.phase === 'available') return startDownload({ explicit: false });
