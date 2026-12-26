@@ -558,8 +558,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       if (res && res.ok === false) {
         throw new Error(String(res.error ?? 'save-refused'));
       }
-      lastCommittedRouteRef.current = routeId;
       if (gen === routeSaveGenRef.current) {
+        lastCommittedRouteRef.current = routeId;
         await refreshStatus();
         void refreshComponents(true, false);
         if (activeTab === 'versions') void refreshReleases();

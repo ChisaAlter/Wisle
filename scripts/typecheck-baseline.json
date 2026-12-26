@@ -6053,7 +6053,6 @@
         "Parameter 'channel' implicitly has an 'any' type.": 2,
         "Parameter 'covered' implicitly has an 'any' type.": 1,
         "Parameter 'frame' implicitly has an 'any' type.": 1,
-        "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'ok' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 3,
         "Parameter 'sectionId' implicitly has an 'any' type.": 1,
