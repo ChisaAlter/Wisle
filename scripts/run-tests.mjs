@@ -25,6 +25,81 @@ const SETTLE_POLL_MS = 100;
 const SETTLE_TIMEOUT_MS = 2_000;
 const MAX_RESIDUE_REPORT = 50;
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const TEST_VALUE_FLAGS = new Set([
+  '--test-shard',
+  '--test-concurrency',
+  '--test-name-pattern',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-timeout',
+  '--test-isolation',
+  '--test-global-setup',
+  '--test-skip-pattern',
+]);
+
+/**
+ * Separate Node test-runner flags (`--test-*`, including `--flag=val` and
+ * `--flag val` for known value flags) from positional test globs/files so
+ * flags are placed BEFORE positional globs where Node actually honors them.
+ * @param {string[]} argv
+ * @returns {{ testFlags: string[], globs: string[] }}
+ */
+export function parseRunnerArgs(argv) {
+  /** @type {string[]} */
+  const testFlags = [];
+  /** @type {string[]} */
+  const globs = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--') {
+      globs.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--test-')) {
+      if (arg.includes('=')) {
+        testFlags.push(arg);
+      } else if (TEST_VALUE_FLAGS.has(arg) && i + 1 < argv.length) {
+        testFlags.push(arg, argv[i + 1]);
+        i += 1;
+      } else {
+        testFlags.push(arg);
+      }
+    } else {
+      globs.push(arg);
+    }
+  }
+  return { testFlags, globs };
+}
+
+/**
+ * @param {string[]} args
+ * @param {string} flagName
+ * @returns {boolean}
+ */
+function hasFlag(args, flagName) {
+  return args.some((arg) => arg === flagName || arg.startsWith(`${flagName}=`));
+}
+
+/**
+ * Remove a flag (and its separate value token if present) from an arg array.
+ * @param {string[]} args
+ * @param {string} flagName
+ * @returns {string[]}
+ */
+function stripFlag(args, flagName) {
+  /** @type {string[]} */
+  const result = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg.startsWith(`${flagName}=`)) continue;
+    if (arg === flagName) {
+      if (i + 1 < args.length && !args[i + 1].startsWith('-')) i += 1;
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+}
 
 /**
  * Node 24 的 `node --test` 只对 SIGINT/SIGTERM 取消并等待工作进程，
@@ -129,10 +204,13 @@ function stillExists(target) {
 
 /**
  * @param {string[]} globs 传给 `node --test` 的位置参数（glob / 文件路径）
- * @param {{ nodeArgs?: string[], env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ nodeArgs?: string[], testFlags?: string[], env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{code: number | null, signal: NodeJS.Signals | null, residue: string[], interrupted: NodeJS.Signals | null, leftover: boolean, ownedPath: string | null}>}
  */
-export async function runSuite(globs, { nodeArgs = [], env: extraEnv = {} } = {}) {
+export async function runSuite(globs, { nodeArgs = [], testFlags = [], env: extraEnv = {} } = {}) {
+  const effectiveNodeArgs = hasFlag(testFlags, '--test-concurrency')
+    ? stripFlag(nodeArgs, '--test-concurrency')
+    : nodeArgs;
   // 取消信号的转发处理器覆盖整个运行期——包括子进程退出后的收敛轮询和
   // 专属目录回收。期间收到信号只记录并转发（有监听就不会触发默认终止），
   // 等 withOwnedTempDir 完成回收后由调用方按原信号结束进程（#478）。
@@ -162,7 +240,7 @@ export async function runSuite(globs, { nodeArgs = [], env: extraEnv = {} } = {}
       // mkdtemp 已落在 os.tmpdir() 下；规范化为真实路径（macOS /var → /private/var），
       // 保证子进程写入的路径与残留检查看的是同一棵目录。
       const owned = fs.realpathSync.native(dir);
-      const child = spawn(process.execPath, [...nodeArgs, '--test', ...globs], {
+      const child = spawn(process.execPath, [...effectiveNodeArgs, '--test', ...testFlags, ...globs], {
         env: childTempEnv(owned, extraEnv),
         stdio: 'inherit',
         shell: false,
@@ -209,15 +287,17 @@ export async function runSuite(globs, { nodeArgs = [], env: extraEnv = {} } = {}
 }
 
 async function main() {
-  const globs = process.argv.slice(2);
+  const { testFlags, globs } = parseRunnerArgs(process.argv.slice(2));
   if (globs.length === 0) {
-    console.error('用法：node scripts/run-tests.mjs <测试 glob> [...]');
+    console.error('用法：node scripts/run-tests.mjs [--test-* ...] <测试 glob> [...]');
     process.exitCode = 2;
     return;
   }
   // Concurrent Electron launches on macOS can stall before the first window is ready.
-  const nodeArgs = process.platform === 'darwin' ? ['--test-concurrency=2'] : [];
-  const { code, signal, residue, interrupted, leftover, ownedPath } = await runSuite(globs, { nodeArgs });
+  const nodeArgs = process.platform === 'darwin' && !hasFlag(testFlags, '--test-concurrency')
+    ? ['--test-concurrency=2']
+    : [];
+  const { code, signal, residue, interrupted, leftover, ownedPath } = await runSuite(globs, { nodeArgs, testFlags });
   if (leftover) {
     console.error(`\n测试运行的专属临时目录未能回收：${ownedPath}`);
   }

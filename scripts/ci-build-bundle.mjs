@@ -24,6 +24,7 @@ import { pathToFileURL } from 'node:url'
  *   entries: number,
  *   flavor: BundleFlavor,
  *   sourceSha: string,
+ *   inputDigest?: string,
  *   os: string,
  *   arch: string,
  * }} BuildBundleManifest
@@ -32,6 +33,7 @@ import { pathToFileURL } from 'node:url'
 const VALID_FLAVORS = new Set(['linux', 'windows'])
 const SAFE_BASENAME_RE = /^[A-Za-z0-9._-]+$/
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/
+const TSCONFIG_JSON_RE = /^tsconfig.*\.json$/
 const EXCLUDED_HARNESS_LIBS = new Set([
   'vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib',
 ])
@@ -42,13 +44,48 @@ const COMMON_EXACT_PATHS = [
   'vendor/deepseek-harness/apps/web/dist',
   'vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts',
   'src/renderer/whale-ui',
+  'src/renderer/launcher-ui',
   'mobile/web/whale-ui',
+  'mobile/web/chisacode',
   'src/main/preview-guest-preload.bundle.js',
 ]
 
 const WINDOWS_EXTRA_EXACT_PATHS = [
   'vendor/chisacode-remote/.tmp/desktop-runtime',
-  'mobile/web/chisacode',
+]
+
+const INPUT_DIGEST_EXACT_FILES = [
+  'package-lock.json',
+  'vendor/harness-upstream.json',
+  'vendor/deepseek-harness/package.json',
+  'vendor/deepseek-harness/pnpm-lock.yaml',
+  'vendor/deepseek-harness/pnpm-workspace.yaml',
+  'vendor/deepseek-harness/tsdown.config.ts',
+  'scripts/setup-harness.js',
+  'scripts/prepare-whale-ui.mjs',
+  'scripts/prepare-launcher-ui.mjs',
+  'scripts/prepare-preview-guest-preload.cjs',
+  'scripts/prepare-dshd-remote.mjs',
+  'scripts/ci-build-bundle.mjs',
+]
+
+const HARNESS_INPUT_EXCLUDES = new Set(['lib', 'dist', '.dsh-build', 'node_modules', '.git'])
+const WHALE_UI_INPUT_EXCLUDES = new Set(['node_modules', '.git'])
+const LAUNCHER_UI_INPUT_EXCLUDES = new Set(['node_modules', '__tests__', '.git'])
+const REMOTE_INPUT_EXCLUDES = new Set(['node_modules', '.tmp', 'dist', '.git'])
+const NATIVE_INPUT_EXCLUDES = new Set(['.git'])
+
+/** @type {readonly { dir: string, excludes: ReadonlySet<string> }[]} */
+const INPUT_DIGEST_DIRS = [
+  { dir: 'vendor/deepseek-harness/packages', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'vendor/deepseek-harness/vendor', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'vendor/deepseek-harness/apps', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'vendor/deepseek-harness/native/system', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'vendor/deepseek-harness/scripts', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'src/whale-ui', excludes: WHALE_UI_INPUT_EXCLUDES },
+  { dir: 'src/launcher-ui', excludes: LAUNCHER_UI_INPUT_EXCLUDES },
+  { dir: 'src/native', excludes: NATIVE_INPUT_EXCLUDES },
+  { dir: 'vendor/chisacode-remote', excludes: REMOTE_INPUT_EXCLUDES },
 ]
 
 /**
@@ -186,6 +223,7 @@ export function collectBuildBundlePaths(rootDir, flavor) {
   collectGlob(resolvedRoot, 'vendor/deepseek-harness/vendor', 1, ['lib'], collected)
   collectGlob(resolvedRoot, 'vendor/deepseek-harness/vendor/im', 1, ['lib'], collected)
   collectGlob(resolvedRoot, 'vendor/deepseek-harness/native/system/packages', 1, ['bin', 'lib'], collected)
+  collectGlob(resolvedRoot, 'vendor/chisacode-remote/packages', 1, ['dist'], collected)
 
   if (resolvedFlavor === 'windows') {
     collectGlob(resolvedRoot, 'vendor/deepseek-harness/packages/computer-use', 1, ['native/bin'], collected)
@@ -255,6 +293,98 @@ function assertSafeTarEntries(tarArchiveArg, cwd) {
 }
 
 /**
+ * Recursively collect regular file paths under `baseRel` relative to `rootDir`,
+ * skipping excluded directory names. Missing directories are ignored cleanly.
+ * @param {string} rootDir
+ * @param {string} baseRel
+ * @param {ReadonlySet<string>} excludeDirs
+ * @param {Set<string>} outSet
+ */
+function collectInputFiles(rootDir, baseRel, excludeDirs, outSet) {
+  const absBase = join(rootDir, baseRel)
+  if (!existsSync(absBase)) return
+
+  /** @param {string} relDir */
+  const walk = (relDir) => {
+    const entries = readdirSync(join(rootDir, relDir), { withFileTypes: true })
+      .sort((a, b) => compareCodeUnit(a.name, b.name))
+    for (const entry of entries) {
+      if (excludeDirs.has(entry.name)) continue
+      const nextRel = toPosixPath(`${relDir}/${entry.name}`)
+      if (entry.isDirectory()) {
+        walk(nextRel)
+      } else if (entry.isFile()) {
+        outSet.add(nextRel)
+      }
+    }
+  }
+
+  walk(toPosixPath(baseRel))
+}
+
+/**
+ * Compute a deterministic SHA-256 hex digest over build-affecting inputs and
+ * bundle flavor so cached bundles from earlier commits with identical build
+ * inputs can be safely validated and reused.
+ * @param {string} rootDir
+ * @param {BundleFlavor} flavor
+ * @returns {string}
+ */
+export function computeBuildInputDigest(rootDir, flavor) {
+  const resolvedFlavor = assertFlavor(flavor)
+  const resolvedRoot = resolve(rootDir)
+  /** @type {Set<string>} */
+  const files = new Set()
+
+  for (const relPath of INPUT_DIGEST_EXACT_FILES) {
+    const posixRel = toPosixPath(relPath)
+    if (existsSync(join(resolvedRoot, posixRel))) {
+      files.add(posixRel)
+    }
+  }
+
+  const harnessRoot = join(resolvedRoot, 'vendor/deepseek-harness')
+  if (existsSync(harnessRoot)) {
+    const entries = readdirSync(harnessRoot, { withFileTypes: true })
+      .sort((a, b) => compareCodeUnit(a.name, b.name))
+    for (const entry of entries) {
+      if (entry.isFile() && TSCONFIG_JSON_RE.test(entry.name)) {
+        files.add(toPosixPath(`vendor/deepseek-harness/${entry.name}`))
+      }
+    }
+  }
+
+  for (const { dir, excludes } of INPUT_DIGEST_DIRS) {
+    collectInputFiles(resolvedRoot, dir, excludes, files)
+  }
+
+  const sortedFiles = [...files].sort(compareCodeUnit)
+  const hash = createHash('sha256')
+  hash.update(`flavor:${resolvedFlavor}\0`)
+  for (const relPath of sortedFiles) {
+    const content = readFileSync(join(resolvedRoot, relPath))
+    hash.update(`file:${relPath}\0${content.length}\0`)
+    hash.update(content)
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+/**
+ * Validate an optional SHA-256 hex digest string.
+ * @param {unknown} raw
+ * @param {string} label
+ * @returns {string}
+ */
+function assertOptionalSha256(raw, label) {
+  if (raw === undefined || raw === null || raw === '') return ''
+  if (typeof raw !== 'string' || !SHA256_HEX_RE.test(raw)) {
+    throw new Error(`Invalid ${label}: ${JSON.stringify(raw)}`)
+  }
+  return raw
+}
+
+/**
  * Pack built outputs into `<outDir>/<name>.tar.gz` and write `<outDir>/<name>.sha256.json`.
  * Fails closed if zero build outputs are collected.
  * @param {{
@@ -263,6 +393,7 @@ function assertSafeTarEntries(tarArchiveArg, cwd) {
  *   outDir?: string,
  *   name: string,
  *   sourceSha?: string,
+ *   inputDigest?: string,
  *   os?: string,
  *   arch?: string,
  * }} options
@@ -274,11 +405,13 @@ export function packBuildBundle({
   outDir = 'work/build-bundle',
   name,
   sourceSha = process.env.GITHUB_SHA || '',
+  inputDigest = '',
   os = process.env.RUNNER_OS || process.platform,
   arch = process.env.RUNNER_ARCH || process.arch,
 }) {
   const resolvedFlavor = assertFlavor(flavor)
   const bundleName = assertBundleName(name)
+  const normalizedInputDigest = assertOptionalSha256(inputDigest, 'build bundle inputDigest')
   const resolvedRoot = resolve(rootDir)
   const resolvedOutDir = resolve(resolvedRoot, outDir)
   const paths = collectBuildBundlePaths(resolvedRoot, resolvedFlavor)
@@ -311,6 +444,7 @@ export function packBuildBundle({
     entries: paths.length,
     flavor: resolvedFlavor,
     sourceSha: String(sourceSha || ''),
+    ...(normalizedInputDigest ? { inputDigest: normalizedInputDigest } : {}),
     os: String(os || ''),
     arch: String(arch || ''),
   }
@@ -338,12 +472,14 @@ function validateManifestFile(rawFile, expectedName) {
 }
 
 /**
- * Validate manifest digest, entry count, flavor, and optional sourceSha.
+ * Validate manifest digest, entry count, flavor, optional inputDigest, and sourceSha.
+ * When `expectedInputDigest` is supplied, it becomes the freshness gate and `sourceSha`
+ * is allowed to differ so cached bundles from earlier commits remain reusable.
  * @param {Record<string, unknown>} m
- * @param {{ expectedFlavor?: BundleFlavor, expectedSha?: string }} checks
- * @returns {{ sha256: string, entries: number, flavor: BundleFlavor, sourceSha: string }}
+ * @param {{ expectedFlavor?: BundleFlavor, expectedSha?: string, expectedInputDigest?: string }} checks
+ * @returns {{ sha256: string, entries: number, flavor: BundleFlavor, sourceSha: string, inputDigest: string }}
  */
-function validateManifestIntegrity(m, { expectedFlavor, expectedSha }) {
+function validateManifestIntegrity(m, { expectedFlavor, expectedSha, expectedInputDigest }) {
   const sha256 = typeof m.sha256 === 'string' ? m.sha256 : ''
   if (!SHA256_HEX_RE.test(sha256)) {
     throw new Error(`Invalid build bundle manifest sha256: ${JSON.stringify(m.sha256)}`)
@@ -356,26 +492,37 @@ function validateManifestIntegrity(m, { expectedFlavor, expectedSha }) {
   if (expectedFlavor && flavor !== expectedFlavor) {
     throw new Error(`Build bundle flavor mismatch: expected ${expectedFlavor}, got ${flavor}`)
   }
+  const inputDigest = assertOptionalSha256(m.inputDigest, 'build bundle manifest inputDigest')
   const sourceSha = typeof m.sourceSha === 'string' ? m.sourceSha : ''
-  if (expectedSha && sourceSha !== expectedSha) {
+  if (expectedInputDigest) {
+    if (!inputDigest || inputDigest !== expectedInputDigest) {
+      throw new Error(
+        `Build bundle inputDigest mismatch: expected ${expectedInputDigest}, got ${inputDigest || '(empty)'}`,
+      )
+    }
+  } else if (expectedSha && sourceSha !== expectedSha) {
     throw new Error(`Build bundle sourceSha mismatch: expected ${expectedSha}, got ${sourceSha || '(empty)'}`)
   }
-  return { sha256, entries, flavor, sourceSha }
+  return { sha256, entries, flavor, sourceSha, inputDigest }
 }
 
 /**
- * Validate manifest structure, expected flavor/sourceSha, and archive SHA-256.
+ * Validate manifest structure, expected flavor/inputDigest/sourceSha, and archive SHA-256.
  * @param {unknown} raw
- * @param {{ expectedName?: string, expectedFlavor?: BundleFlavor, expectedSha?: string }} checks
+ * @param {{ expectedName?: string, expectedFlavor?: BundleFlavor, expectedSha?: string, expectedInputDigest?: string }} checks
  * @returns {BuildBundleManifest}
  */
-function validateManifest(raw, { expectedName, expectedFlavor, expectedSha }) {
+function validateManifest(raw, { expectedName, expectedFlavor, expectedSha, expectedInputDigest }) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Invalid build bundle manifest: expected JSON object')
   }
   const m = /** @type {Record<string, unknown>} */ (raw)
   const file = validateManifestFile(m.file, expectedName)
-  const { sha256, entries, flavor, sourceSha } = validateManifestIntegrity(m, { expectedFlavor, expectedSha })
+  const { sha256, entries, flavor, sourceSha, inputDigest } = validateManifestIntegrity(m, {
+    expectedFlavor,
+    expectedSha,
+    expectedInputDigest,
+  })
   return {
     schemaVersion: Number(m.schemaVersion || 1),
     file,
@@ -383,6 +530,7 @@ function validateManifest(raw, { expectedName, expectedFlavor, expectedSha }) {
     entries,
     flavor,
     sourceSha,
+    ...(inputDigest ? { inputDigest } : {}),
     os: typeof m.os === 'string' ? m.os : '',
     arch: typeof m.arch === 'string' ? m.arch : '',
   }
@@ -397,6 +545,7 @@ function validateManifest(raw, { expectedName, expectedFlavor, expectedSha }) {
  *   name: string,
  *   flavor?: BundleFlavor,
  *   expectedSha?: string,
+ *   expectedInputDigest?: string,
  * }} options
  * @returns {{ archivePath: string, manifestPath: string, manifest: BuildBundleManifest }}
  */
@@ -406,9 +555,11 @@ export function unpackBuildBundle({
   name,
   flavor,
   expectedSha = process.env.GITHUB_SHA || '',
+  expectedInputDigest = '',
 }) {
   const bundleName = assertBundleName(name)
   const expectedFlavor = flavor ? assertFlavor(flavor) : undefined
+  const normalizedExpectedInputDigest = assertOptionalSha256(expectedInputDigest, 'expected inputDigest')
   const resolvedRoot = resolve(rootDir)
   const resolvedOutDir = resolve(resolvedRoot, outDir)
   const manifestPath = join(resolvedOutDir, `${bundleName}.sha256.json`)
@@ -420,6 +571,7 @@ export function unpackBuildBundle({
     expectedName: bundleName,
     expectedFlavor,
     expectedSha: String(expectedSha || ''),
+    expectedInputDigest: normalizedExpectedInputDigest,
   })
 
   const archivePath = join(resolvedOutDir, manifest.file)
@@ -474,6 +626,13 @@ function runCli(argv) {
   const outDir = flags['out-dir'] || flags.dir || 'work/build-bundle'
   const rootDir = flags.root || process.cwd()
 
+  if (command === 'input-digest') {
+    const flavor = assertFlavor(flags.flavor)
+    const digest = computeBuildInputDigest(rootDir, flavor)
+    console.log(digest)
+    return
+  }
+
   if (command === 'pack') {
     const flavor = assertFlavor(flags.flavor)
     const name = assertBundleName(flags.name)
@@ -483,6 +642,7 @@ function runCli(argv) {
       outDir,
       name,
       sourceSha: flags['source-sha'] ?? process.env.GITHUB_SHA ?? '',
+      inputDigest: flags['input-digest'] ?? '',
     })
     console.log(
       `Packed ${res.manifest.file} (${res.manifest.flavor}, ${res.manifest.entries} entries, sha256=${res.manifest.sha256.slice(0, 12)}...)`,
@@ -499,6 +659,7 @@ function runCli(argv) {
       name,
       flavor,
       expectedSha: flags['expected-sha'] ?? process.env.GITHUB_SHA ?? '',
+      expectedInputDigest: flags['input-digest'] ?? '',
     })
     console.log(
       `Verified and unpacked ${res.manifest.file} (${res.manifest.flavor}, ${res.manifest.entries} entries, sha256=${res.manifest.sha256.slice(0, 12)}...)`,
@@ -507,7 +668,7 @@ function runCli(argv) {
   }
 
   throw new Error(
-    'Usage: node scripts/ci-build-bundle.mjs <pack|unpack> --name <basename> [--flavor linux|windows] [--out-dir <dir>] [--root <dir>]',
+    'Usage: node scripts/ci-build-bundle.mjs <pack|unpack|input-digest> --flavor <linux|windows> [--name <basename>] [--input-digest <hex>] [--out-dir <dir>] [--root <dir>]',
   )
 }
 

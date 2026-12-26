@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseRunnerArgs } from './run-tests.mjs';
 
 // #478：证明 run-tests.mjs 的门禁确实生效——泄漏夹具触发非零退出并列出
 // 残留项，干净夹具正常通过；能回收时 runner 的专属目录都会被回收，
@@ -240,3 +241,94 @@ test(
   { skip: process.platform === 'win32' && 'Windows 无法捕获外部 SIGHUP' },
   () => assertSignalStopsWorkerAndReclaimsDir('SIGHUP'),
 );
+
+test('parseRunnerArgs separates --test-* flags (both =val and space-separated) from positional globs', () => {
+  const parsed = parseRunnerArgs([
+    'a.test.mjs',
+    '--test-shard=1/2',
+    'b.test.mjs',
+    '--test-name-pattern',
+    'alpha',
+    '--test-only',
+    '--test-concurrency',
+    '4',
+    '--test-reporter=spec',
+    '--test-reporter-destination',
+    'stdout',
+    '--test-timeout=5000',
+    '--test-isolation',
+    'none',
+    '--test-global-setup',
+    'setup.mjs',
+    '--test-skip-pattern=skip',
+  ]);
+  assert.deepEqual(parsed.testFlags, [
+    '--test-shard=1/2',
+    '--test-name-pattern',
+    'alpha',
+    '--test-only',
+    '--test-concurrency',
+    '4',
+    '--test-reporter=spec',
+    '--test-reporter-destination',
+    'stdout',
+    '--test-timeout=5000',
+    '--test-isolation',
+    'none',
+    '--test-global-setup',
+    'setup.mjs',
+    '--test-skip-pattern=skip',
+  ]);
+  assert.deepEqual(parsed.globs, ['a.test.mjs', 'b.test.mjs']);
+});
+
+test('parseRunnerArgs treats args after -- as positional globs', () => {
+  const parsed = parseRunnerArgs(['--test-shard=1/2', '--', 'a.test.mjs', '--test-name-pattern=literal']);
+  assert.deepEqual(parsed.testFlags, ['--test-shard=1/2']);
+  assert.deepEqual(parsed.globs, ['a.test.mjs', '--test-name-pattern=literal']);
+});
+
+test('runner splits execution into disjoint halves when --test-shard is passed AFTER globs', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-runner-shard-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fileA = path.join(dir, 'a.test.mjs');
+  const fileB = path.join(dir, 'b.test.mjs');
+  fs.writeFileSync(fileA, 'import test from "node:test";\ntest("a", () => { console.log("SHARD_RAN_A"); });\n');
+  fs.writeFileSync(fileB, 'import test from "node:test";\ntest("b", () => { console.log("SHARD_RAN_B"); });\n');
+
+  const shard1 = runRunner([fileA, fileB, '--test-shard=1/2']);
+  const shard2 = runRunner([fileA, fileB, '--test-shard=2/2']);
+  assert.equal(shard1.status, 0, shard1.stderr + shard1.stdout);
+  assert.equal(shard2.status, 0, shard2.stderr + shard2.stdout);
+
+  const ran1 = ['SHARD_RAN_A', 'SHARD_RAN_B'].filter((m) => shard1.stdout.includes(m));
+  const ran2 = ['SHARD_RAN_A', 'SHARD_RAN_B'].filter((m) => shard2.stdout.includes(m));
+  assert.equal(ran1.length, 1, `shard 1/2 must run exactly 1 file, got: ${ran1.join(', ')}`);
+  assert.equal(ran2.length, 1, `shard 2/2 must run exactly 1 file, got: ${ran2.join(', ')}`);
+  assert.notEqual(ran1[0], ran2[0], 'shards 1/2 and 2/2 must be disjoint');
+
+  // Also verify space-separated --test-shard 1/2 after globs works identically
+  const shard1Spaced = runRunner([fileA, fileB, '--test-shard', '1/2']);
+  assert.equal(shard1Spaced.status, 0, shard1Spaced.stderr + shard1Spaced.stdout);
+  const ran1Spaced = ['SHARD_RAN_A', 'SHARD_RAN_B'].filter((m) => shard1Spaced.stdout.includes(m));
+  assert.deepEqual(ran1Spaced, ran1);
+});
+
+test('runner honors --test-name-pattern and explicit --test-concurrency placed after globs', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-runner-flags-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'sample.test.mjs');
+  fs.writeFileSync(
+    file,
+    [
+      'import test from "node:test";',
+      'test("keep-me", () => { console.log("RAN_KEEP"); });',
+      'test("drop-me", () => { console.log("RAN_DROP"); });',
+    ].join('\n') + '\n',
+  );
+
+  const res = runRunner([file, '--test-name-pattern=keep-me', '--test-concurrency=1']);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /RAN_KEEP/);
+  assert.doesNotMatch(res.stdout, /RAN_DROP/);
+});

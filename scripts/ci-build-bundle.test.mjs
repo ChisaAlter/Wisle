@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   collectBuildBundlePaths,
+  computeBuildInputDigest,
   packBuildBundle,
   sha256File,
   toPosixPath,
@@ -53,12 +54,19 @@ function seedBuiltWorkspace(rootDir) {
   writeFixture(rootDir, 'vendor/deepseek-harness/native/system/packages/landlock/bin/launcher', 'elf\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/native/system/packages/landlock/lib/index.js', 'export const native = 1\n')
   writeFixture(rootDir, 'src/renderer/whale-ui/host.cjs', 'module.exports = { ok: true }\n')
+  writeFixture(rootDir, 'src/renderer/launcher-ui/launcher-app.js', 'console.log("launcher")\n')
+  writeFixture(rootDir, 'src/renderer/launcher-ui/launcher-app.css', 'body {}\n')
+  writeFixture(rootDir, 'src/renderer/launcher-ui/build.json', '{"version":1}\n')
   writeFixture(rootDir, 'mobile/web/whale-ui/viewer.html', '<!doctype html>\n')
   writeFixture(rootDir, 'src/main/preview-guest-preload.bundle.js', '/* bundle */\n')
+  // prepare:dshd-remote build outputs (server stack + mobile client bundle)
+  for (const pkg of ['highlight', 'relay', 'protocol', 'client', 'server', 'cli']) {
+    writeFixture(rootDir, `vendor/chisacode-remote/packages/${pkg}/dist/index.js`, `export const pkg = "${pkg}"\n`)
+  }
+  writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js', '/* remote */\n')
   // Windows-specific build outputs
   writeFixture(rootDir, 'vendor/deepseek-harness/packages/computer-use/cua-windows/native/bin/win-x64/dsh-cua-windows.exe', 'mz\n')
   writeFixture(rootDir, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules/pkg/index.js', 'module.exports = 1\n')
-  writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js', '/* remote */\n')
 }
 
 test('toPosixPath normalizes Windows backslashes and leading ./ cleanly', () => {
@@ -100,8 +108,16 @@ test('collectBuildBundlePaths includes all 6 vendor/im/*/lib packages, apps/cli/
     'vendor/deepseek-harness/native/system/packages/landlock/bin',
     'vendor/deepseek-harness/native/system/packages/landlock/lib',
     'src/renderer/whale-ui',
+    'src/renderer/launcher-ui',
     'mobile/web/whale-ui',
+    'mobile/web/chisacode',
     'src/main/preview-guest-preload.bundle.js',
+    'vendor/chisacode-remote/packages/highlight/dist',
+    'vendor/chisacode-remote/packages/relay/dist',
+    'vendor/chisacode-remote/packages/protocol/dist',
+    'vendor/chisacode-remote/packages/client/dist',
+    'vendor/chisacode-remote/packages/server/dist',
+    'vendor/chisacode-remote/packages/cli/dist',
   ]) {
     assert.ok(linuxPaths.includes(required), `linux bundle missing ${required}`)
     assert.ok(windowsPaths.includes(required), `windows bundle missing ${required}`)
@@ -121,7 +137,6 @@ test('collectBuildBundlePaths includes all 6 vendor/im/*/lib packages, apps/cli/
   for (const winOnly of [
     'vendor/deepseek-harness/packages/computer-use/cua-windows/native/bin',
     'vendor/chisacode-remote/.tmp/desktop-runtime',
-    'mobile/web/chisacode',
   ]) {
     assert.equal(linuxPaths.includes(winOnly), false, `linux bundle should not pack windows-only path ${winOnly}`)
     assert.ok(windowsPaths.includes(winOnly), `windows bundle missing ${winOnly}`)
@@ -205,6 +220,14 @@ test('pack -> checksum manifest -> POSIX tar entries -> clean unpack preserves v
   assert.equal(
     readFileSync(join(dstRoot, 'src/renderer/whale-ui/host.cjs'), 'utf8'),
     'module.exports = { ok: true }\n',
+  )
+  assert.equal(
+    readFileSync(join(dstRoot, 'src/renderer/launcher-ui/launcher-app.js'), 'utf8'),
+    'console.log("launcher")\n',
+  )
+  assert.equal(
+    readFileSync(join(dstRoot, 'vendor/chisacode-remote/packages/server/dist/index.js'), 'utf8'),
+    'export const pkg = "server"\n',
   )
   assert.equal(
     readFileSync(join(dstRoot, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules/pkg/index.js'), 'utf8'),
@@ -323,4 +346,196 @@ test('CLI pack and unpack subcommands succeed end-to-end and fail closed on inva
   const badRes = spawnSync(process.execPath, [SCRIPT_PATH, 'unknown'], { encoding: 'utf8' })
   assert.notEqual(badRes.status, 0)
   assert.match(badRes.stderr, /Usage: node scripts\/ci-build-bundle\.mjs/)
+})
+
+test('computeBuildInputDigest is deterministic, flavor-sensitive, ignores excluded dirs, and reacts to build inputs', (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), 'wisle-bundle-digest-'))
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }))
+
+  writeFixture(rootDir, 'package-lock.json', '{"lockfileVersion":3}\n')
+  writeFixture(rootDir, 'vendor/harness-upstream.json', '{"commit":"abc"}\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/package.json', '{"name":"dsh"}\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/tsconfig.base.json', '{}\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/src/index.ts', 'export const a = 1\n')
+  writeFixture(rootDir, 'src/whale-ui/src/index.ts', 'export const w = 1\n')
+  writeFixture(rootDir, 'src/launcher-ui/src/App.tsx', 'export function App() { return null }\n')
+  writeFixture(rootDir, 'src/native/helper.c', 'int main() { return 0; }\n')
+  writeFixture(rootDir, 'vendor/chisacode-remote/packages/server/src/index.ts', 'export const r = 1\n')
+  writeFixture(rootDir, 'scripts/prepare-launcher-ui.mjs', '// script\n')
+
+  const linux1 = computeBuildInputDigest(rootDir, 'linux')
+  const linux2 = computeBuildInputDigest(rootDir, 'linux')
+  const win1 = computeBuildInputDigest(rootDir, 'windows')
+
+  assert.match(linux1, /^[0-9a-f]{64}$/)
+  assert.equal(linux1, linux2, 'digest must be deterministic across repeated calls')
+  assert.notEqual(linux1, win1, 'digest must differ between linux and windows flavors')
+
+  // Excluded build outputs / caches / tests must NOT change the digest
+  writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/lib/index.js', 'compiled\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/dist/index.js', 'dist\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/.dsh-build/state.json', '{}')
+  writeFixture(rootDir, 'src/whale-ui/node_modules/pkg/index.js', 'ignored\n')
+  writeFixture(rootDir, 'src/launcher-ui/__tests__/App.test.tsx', 'ignored\n')
+  writeFixture(rootDir, 'src/launcher-ui/node_modules/vite/index.js', 'ignored\n')
+  writeFixture(rootDir, 'vendor/chisacode-remote/.tmp/desktop-runtime/x.js', 'ignored\n')
+  writeFixture(rootDir, 'vendor/chisacode-remote/packages/server/dist/index.js', 'ignored\n')
+  writeFixture(rootDir, 'vendor/chisacode-remote/node_modules/ts/index.js', 'ignored\n')
+  assert.equal(computeBuildInputDigest(rootDir, 'linux'), linux1)
+
+  // Editing any included source file must change the digest
+  writeFixture(rootDir, 'src/launcher-ui/src/App.tsx', 'export function App() { return "v2" }\n')
+  const linuxAfterLauncher = computeBuildInputDigest(rootDir, 'linux')
+  assert.notEqual(linuxAfterLauncher, linux1)
+
+  // CLI input-digest prints the exact raw 64-char hex digest
+  const cliRes = spawnSync(
+    process.execPath,
+    [SCRIPT_PATH, 'input-digest', '--flavor', 'linux', '--root', rootDir],
+    { encoding: 'utf8' },
+  )
+  assert.equal(cliRes.status, 0, cliRes.stderr)
+  assert.equal(cliRes.stdout.trim(), linuxAfterLauncher)
+})
+
+test('pack/unpack --input-digest allows different sourceSha on match and rejects mismatch, missing, or tampered archive', (t) => {
+  const srcRoot = mkdtempSync(join(tmpdir(), 'wisle-bundle-idigest-src-'))
+  const dstRoot = mkdtempSync(join(tmpdir(), 'wisle-bundle-idigest-dst-'))
+  const bundleDir = mkdtempSync(join(tmpdir(), 'wisle-bundle-idigest-out-'))
+  t.after(() => {
+    rmSync(srcRoot, { recursive: true, force: true })
+    rmSync(dstRoot, { recursive: true, force: true })
+    rmSync(bundleDir, { recursive: true, force: true })
+  })
+
+  seedBuiltWorkspace(srcRoot)
+  writeFixture(srcRoot, 'src/launcher-ui/src/App.tsx', 'export const v = 1\n')
+  const digest = computeBuildInputDigest(srcRoot, 'windows')
+  const buildSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const newerSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+
+  const packRes = spawnSync(
+    process.execPath,
+    [
+      SCRIPT_PATH,
+      'pack',
+      '--flavor',
+      'windows',
+      '--out-dir',
+      bundleDir,
+      '--name',
+      'windows-build-x64',
+      '--root',
+      srcRoot,
+      '--source-sha',
+      buildSha,
+      '--input-digest',
+      digest,
+    ],
+    { encoding: 'utf8' },
+  )
+  assert.equal(packRes.status, 0, packRes.stderr)
+
+  const manifest = JSON.parse(readFileSync(join(bundleDir, 'windows-build-x64.sha256.json'), 'utf8'))
+  assert.equal(manifest.inputDigest, digest)
+  assert.equal(manifest.sourceSha, buildSha)
+
+  // Matching --input-digest succeeds even when GITHUB_SHA differs from manifest.sourceSha
+  const unpackRes = spawnSync(
+    process.execPath,
+    [
+      SCRIPT_PATH,
+      'unpack',
+      '--flavor',
+      'windows',
+      '--out-dir',
+      bundleDir,
+      '--name',
+      'windows-build-x64',
+      '--root',
+      dstRoot,
+      '--input-digest',
+      digest,
+    ],
+    { env: { ...process.env, GITHUB_SHA: newerSha }, encoding: 'utf8' },
+  )
+  assert.equal(unpackRes.status, 0, unpackRes.stderr)
+  assert.equal(existsSync(join(dstRoot, 'src/renderer/launcher-ui/launcher-app.js')), true)
+
+  // Mismatched --input-digest is rejected before extraction
+  const badDst = mkdtempSync(join(tmpdir(), 'wisle-bundle-idigest-bad-'))
+  t.after(() => rmSync(badDst, { recursive: true, force: true }))
+  assert.throws(
+    () => unpackBuildBundle({
+      rootDir: badDst,
+      outDir: bundleDir,
+      name: 'windows-build-x64',
+      flavor: 'windows',
+      expectedSha: buildSha,
+      expectedInputDigest: '0'.repeat(64),
+    }),
+    /inputDigest mismatch/,
+  )
+  assert.equal(existsSync(join(badDst, 'src/renderer/launcher-ui/launcher-app.js')), false)
+
+  // Malformed expectedInputDigest is rejected fail-closed
+  assert.throws(
+    () => unpackBuildBundle({
+      rootDir: badDst,
+      outDir: bundleDir,
+      name: 'windows-build-x64',
+      flavor: 'windows',
+      expectedInputDigest: 'not-a-sha256',
+    }),
+    /Invalid expected inputDigest/,
+  )
+
+  // Omitting --input-digest keeps strict sourceSha checking
+  assert.throws(
+    () => unpackBuildBundle({
+      rootDir: badDst,
+      outDir: bundleDir,
+      name: 'windows-build-x64',
+      flavor: 'windows',
+      expectedSha: newerSha,
+    }),
+    /sourceSha mismatch/,
+  )
+
+  // Legacy manifest without inputDigest fails closed when expectedInputDigest is supplied
+  const legacyBundleDir = mkdtempSync(join(tmpdir(), 'wisle-bundle-legacy-'))
+  t.after(() => rmSync(legacyBundleDir, { recursive: true, force: true }))
+  const legacyPacked = packBuildBundle({
+    rootDir: srcRoot,
+    flavor: 'windows',
+    outDir: legacyBundleDir,
+    name: 'legacy-win',
+    sourceSha: buildSha,
+  })
+  assert.equal(legacyPacked.manifest.inputDigest, undefined)
+  assert.throws(
+    () => unpackBuildBundle({
+      rootDir: badDst,
+      outDir: legacyBundleDir,
+      name: 'legacy-win',
+      flavor: 'windows',
+      expectedInputDigest: digest,
+    }),
+    /inputDigest mismatch/,
+  )
+
+  // Tampered archive is rejected even when inputDigest matches
+  const archiveBytes = readFileSync(join(bundleDir, 'windows-build-x64.tar.gz'))
+  archiveBytes[archiveBytes.length - 1] ^= 0xff
+  writeFileSync(join(bundleDir, 'windows-build-x64.tar.gz'), archiveBytes)
+  assert.throws(
+    () => unpackBuildBundle({
+      rootDir: badDst,
+      outDir: bundleDir,
+      name: 'windows-build-x64',
+      flavor: 'windows',
+      expectedInputDigest: digest,
+    }),
+    /SHA-256 mismatch/,
+  )
 })
