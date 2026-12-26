@@ -71,6 +71,7 @@ function ensureDependencies() {
   if (fs.existsSync(lockfile)) {
     args.push('--frozen-lockfile');
   }
+  args.push('--ignore-scripts');
   const result = spawnSync(process.execPath, [pnpm, ...args], {
     cwd: root,
     stdio: 'inherit',
