@@ -358,7 +358,7 @@ test('all --dsw-* tokens referenced by renderer, client package, and plugin styl
 
 test('all canonical switch stylesheets keep monochrome checked tracks (no blue regression)', () => {
   const switchFiles = [
-    'src/renderer/launcher.css',
+    'src/launcher-ui/src/styles/tokens.css',
     'src/renderer/update-center.css',
     'src/renderer/bg-desktop-panel.css',
     'vendor/deepseek-harness/packages/client/ui-primitives/src/client/Switch.module.css',
@@ -463,7 +463,13 @@ test('every desktop renderer HTML shell has a non-empty <title> and key shells e
   }
   assert.deepEqual(missingTitles, [], `renderer HTML files missing non-empty <title>: ${missingTitles.join(', ')}`);
 
-  for (const name of ['launcher.html', 'boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
+  const launcherHtml = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'launcher.html'), 'utf8');
+  assert.match(launcherHtml, /<div\s+id=["']launcher-root["']\s*>/i, 'launcher.html must expose #launcher-root mount');
+  const launcherAppShell = fs.readFileSync(path.join(ROOT, 'src', 'launcher-ui', 'src', 'components', 'AppShell.tsx'), 'utf8');
+  assert.match(launcherAppShell, /<main\b/i, 'AppShell.tsx must expose a <main> landmark');
+  assert.match(launcherAppShell, /<h1\b/i, 'AppShell.tsx must expose an <h1> heading');
+
+  for (const name of ['boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
     const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
     assert.match(html, /<main\b/i, `${name} must expose a <main> landmark`);
     assert.match(html, /<h1\b/i, `${name} must expose an <h1> heading`);

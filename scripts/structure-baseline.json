@@ -405,36 +405,6 @@
     "src/renderer/boot.js": {
       "renderState": 45
     },
-    "src/renderer/launcher-home.js": {
-      "askPluginRecovery": 26,
-      "installDelta": 40,
-      "installPhaseText": 22,
-      "installRuntime": 34,
-      "installTag": 38,
-      "launcherState": 22,
-      "paintProgress": 24,
-      "renderHomeStatus": 43,
-      "syncDesktopControls": 26,
-      "updateCheckNotice": 26
-    },
-    "src/renderer/launcher-import.js": {
-      "refreshImport": 30,
-      "summarizeImport": 22
-    },
-    "src/renderer/launcher-plugins.js": {
-      "actPlugin": 21,
-      "renderHomeRecovery": 37
-    },
-    "src/renderer/launcher-routes.js": {
-      "renderRouteControls": 30
-    },
-    "src/renderer/launcher-versions.js": {
-      "renderReleases": 27,
-      "renderVersionLead": 27
-    },
-    "src/renderer/launcher.js": {
-      "bind": 28
-    },
     "src/renderer/pet-dialogue.js": {
       "5ca753592a9c68ba/formatWithSpec": 53,
       "5ca753592a9c68ba/safeGetField": 21

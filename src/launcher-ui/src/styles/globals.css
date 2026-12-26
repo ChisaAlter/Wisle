@@ -1,0 +1,370 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where([data-ds-dark-theme], [data-ds-dark-theme] *));
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body, #launcher-root {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Continuous corners (Squircle) with graceful fallback */
+@supports (corner-shape: superellipse(1.25)) {
+  .squircle,
+  [data-slot] {
+    corner-shape: var(--launcher-corner-shape);
+  }
+
+  [data-shape="round"] {
+    corner-shape: round;
+  }
+}
+
+/* Shell window frame */
+.launcher-shell {
+  position: relative;
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-window);
+  corner-shape: round;
+  background: var(--bg-canvas);
+}
+
+.launcher-shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border: var(--dsh-window-hairline, 1px) solid var(--border-window);
+  border-radius: var(--radius-window);
+  corner-shape: round;
+  pointer-events: none;
+  z-index: 200;
+}
+
+html[data-fullscreen] .launcher-shell::after,
+html[data-window-maximized] .launcher-shell::after {
+  border: 0;
+}
+
+/* Frameless window drag regions */
+.launcher-drag {
+  -webkit-app-region: drag;
+}
+
+.launcher-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Text selectability opt-in for logs, paths, release notes & errors */
+.selectable {
+  user-select: text;
+}
+
+/* Custom restrained scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 136, 150, 0.28);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 136, 150, 0.46);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Surface helpers */
+.launcher-card {
+  background: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  border-radius: var(--radius-surface);
+  transition: box-shadow var(--duration-panel) var(--ease-spring);
+}
+
+.launcher-card-interactive:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+
+.launcher-popover {
+  background: var(--bg-popover);
+  backdrop-filter: var(--backdrop-popover);
+  box-shadow: var(--popover-shadow);
+  border-radius: var(--radius-inset);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--duration-fast) var(--ease-spring),
+    transform var(--duration-base) var(--ease-spring);
+}
+
+.launcher-popover[data-starting-style],
+.launcher-popover[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96) translateY(-4px);
+}
+
+.launcher-dialog-backdrop {
+  background: var(--bg-mask);
+  backdrop-filter: var(--backdrop-mask);
+  transition: opacity var(--duration-base) var(--ease-spring);
+}
+
+.launcher-dialog-backdrop[data-starting-style],
+.launcher-dialog-backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.launcher-dialog-popup {
+  background: var(--bg-surface-elevated);
+  box-shadow: var(--dialog-shadow);
+  border-radius: var(--radius-surface);
+  transition:
+    opacity var(--duration-base) var(--ease-spring),
+    transform var(--duration-panel) var(--ease-spring);
+}
+
+.launcher-dialog-popup[data-starting-style],
+.launcher-dialog-popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96) translateY(6px);
+}
+
+.launcher-collapsible-panel {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition:
+    height var(--duration-panel) var(--ease-spring),
+    opacity var(--duration-base) var(--ease-spring);
+}
+
+.launcher-collapsible-panel[data-starting-style],
+.launcher-collapsible-panel[data-ending-style] {
+  height: 0;
+  opacity: 0;
+}
+
+/* Tactile button variants (Vibe Design Tips pressed key feel) */
+.btn-primary-tactile {
+  background: var(--btn-primary-bg);
+  color: var(--ink-on-primary-btn);
+  box-shadow: var(--primary-shadow);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-spring),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.btn-primary-tactile:hover:not(:disabled) {
+  background: var(--btn-primary-hover);
+  box-shadow: var(--primary-shadow-hover);
+}
+
+.btn-primary-tactile:active:not(:disabled) {
+  background: var(--btn-primary-active);
+  box-shadow: var(--primary-shadow-active);
+  transform: scale(0.98);
+}
+
+.btn-secondary-tactile {
+  background: var(--key-bg);
+  color: var(--ink-primary);
+  box-shadow: var(--key-shadow);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-spring),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.btn-secondary-tactile:hover:not(:disabled) {
+  background: var(--key-bg-hover);
+  box-shadow: var(--key-shadow-hover);
+}
+
+.btn-secondary-tactile:active:not(:disabled) {
+  background: var(--key-bg-active);
+  box-shadow: var(--key-shadow-active);
+  transform: scale(0.98);
+}
+
+.btn-ghost-tactile {
+  background: transparent;
+  color: var(--ink-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.btn-ghost-tactile:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.btn-ghost-tactile:active:not(:disabled) {
+  background: var(--bg-active);
+  transform: scale(0.98);
+}
+
+.btn-danger-tactile {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  box-shadow: 0 0 0 1px var(--danger-border);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-spring),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.btn-danger-tactile:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 42%, transparent);
+}
+
+.btn-danger-tactile:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* View entrance transition */
+@keyframes launcher-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.launcher-view-enter {
+  animation: launcher-view-in var(--duration-panel) var(--ease-spring);
+}
+
+@keyframes launcher-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.launcher-spinner {
+  animation: launcher-spin 720ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Screen-reader only */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Feedback / Toast stack */
+.shell-feedback-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.shell-feedback-stack > * {
+  pointer-events: auto;
+}
+
+.launcher-toast-enter {
+  animation: launcher-toast-in var(--duration-panel) var(--ease-spring);
+}
+
+@keyframes launcher-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Subtle pulsing status indicator for busy/starting state */
+@keyframes launcher-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.status-dot-pulse {
+  animation: launcher-pulse 1.4s var(--ease-standard) infinite;
+}

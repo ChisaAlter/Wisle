@@ -36,7 +36,6 @@ const TSC = resolve(ROOT, 'node_modules/typescript/bin/tsc');
 const DEFAULT_PROJECTS = [
   resolve(ROOT, 'tsconfig.check.json'),
   resolve(ROOT, 'tsconfig.check.dom.json'),
-  resolve(ROOT, 'tsconfig.check.launcher.json'),
   resolve(ROOT, 'tsconfig.check.pet.json'),
 ];
 const DEFAULT_BASELINE = resolve(SCRIPT_DIR, 'typecheck-baseline.json');

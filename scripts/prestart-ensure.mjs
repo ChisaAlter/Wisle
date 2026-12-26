@@ -10,6 +10,7 @@ import { createFileScanner } from './source-scan.mjs';
 import { readStageCredentials, stagesToRun } from '../vendor/deepseek-harness/scripts/build-stage-credentials.mjs';
 import { preparePreviewGuestPreload } from './prepare-preview-guest-preload.cjs';
 import { prepareWhaleUi } from './prepare-whale-ui.mjs';
+import { prepareLauncherUi } from './prepare-launcher-ui.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const harness = path.join(root, 'vendor', 'deepseek-harness');
@@ -186,6 +187,7 @@ async function main() {
 
   // Absolute node paths with spaces break under shell:true on Windows.
   preparePreviewGuestPreload();
+  await prepareLauncherUi();
   run(process.execPath, ['scripts/prepare-dshd-remote.mjs'], root, { shell: false });
   run(process.execPath, ['scripts/prepare-dsh-remote-client.mjs'], root, { shell: false });
   run(process.execPath, ['scripts/build-dsh-whale-client.mjs'], root, { shell: false });

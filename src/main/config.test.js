@@ -552,20 +552,30 @@ test('backgroundDesktopEnabled defaults off, persists, and is renderer-writable'
   }
 });
 
-test('launcher config patch accepts shell booleans plus downloadRoute', () => {
+test('launcher config patch accepts shell booleans plus downloadRoute, locale, and launcherTheme', () => {
   assert.deepEqual(normalizeLauncherConfigPatch({
     quitAfterStart: false,
     autoStartDesktop: false,
     askOnUpdate: false,
     downloadRoute: 'cnb',
+    locale: 'en',
+    launcherTheme: 'dark',
   }), {
     quitAfterStart: false,
     autoStartDesktop: false,
     askOnUpdate: false,
     downloadRoute: 'cnb',
+    locale: 'en',
+    launcherTheme: 'dark',
   });
   assert.deepEqual(normalizeLauncherConfigPatch({ downloadRoute: '' }), { downloadRoute: '' });
+  assert.deepEqual(normalizeLauncherConfigPatch({ locale: 'zh', launcherTheme: 'system' }), {
+    locale: 'zh',
+    launcherTheme: 'system',
+  });
   assert.throws(() => normalizeLauncherConfigPatch({ downloadRoute: 'gitlab' }));
+  assert.throws(() => normalizeLauncherConfigPatch({ locale: 'ja' }));
+  assert.throws(() => normalizeLauncherConfigPatch({ launcherTheme: 'midnight' }));
   assert.throws(() => normalizeLauncherConfigPatch({ quitAfterStart: 'yes' }));
   assert.throws(() => normalizeLauncherConfigPatch({ disabledPlugins: ['evil'] }));
   assert.throws(() => normalizeLauncherConfigPatch({ apiKey: 'sk-stolen' }));

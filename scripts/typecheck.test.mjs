@@ -238,7 +238,6 @@ test('classic page programs resolve their own shared globals and keep the two pa
   const { default: ts } = await import('typescript');
   for (const [page, file, symbol, other] of [
     ['pet', 'pet-live2d-animation.js', 'ctx2d', 'launcher-home.js'],
-    ['launcher', 'launcher-home.js', '$', 'pet-live2d-animation.js'],
   ]) {
     const project = fileURLToPath(new URL(`../tsconfig.check.${page}.json`, import.meta.url));
     const parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(project, ts.sys.readFile).config, ts.sys, fileURLToPath(new URL('../', import.meta.url)));

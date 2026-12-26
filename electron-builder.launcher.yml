@@ -16,6 +16,7 @@ files:
   - '!**/*.test.js'
   - '!src/native/**'
   - '!src/whale-ui/**'
+  - '!src/launcher-ui/**'
   - '!src/renderer/whale-ui/**'
   - '!src/renderer/pet-live2d/**'
   - '!src/renderer/pet/**'

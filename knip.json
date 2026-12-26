@@ -32,7 +32,13 @@
     // renderer：<script src>（boot/launcher/magpie-shell/pet/file-preview/update-dialog/
     // update-center/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
     // readFileSync 注入与 wasm 载荷——knip 不解析 HTML
-    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import,launcher-import-feedback}.js!",
+    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery}.js!",
+    "src/renderer/launcher-ui/launcher-app.js!",
+    "src/launcher-ui/src/main.tsx!",
+    "src/launcher-ui/vite.config.ts!",
+    "src/launcher-ui/vitest.config.ts!",
+    "src/launcher-ui/src/__tests__/setup.ts",
+    "src/launcher-ui/src/**/*.test.{ts,tsx}",
     "src/renderer/pet-live2d-*.js!",
     "src/renderer/**/*.child.cjs",
     // 测试按路径打包/装载的渲染夹具
@@ -110,7 +116,7 @@
     "!src/main/test-fixtures/**!",
     "!src/renderer/**/*.child.cjs!",
     "!src/renderer/**/*.fixture.*!",
-    "!src/renderer/{fixture-wait,launcher-test-kit}.cjs!",
+    "!src/renderer/fixture-wait.cjs!",
     "!src/whale-ui/tests/*.mjs!",
     "!vendor/{dsh-continuous-mode,dsh-deepseek-tools,dsh-engineering-policy}/tests/**!",
     // 仅由 scripts/、tools/ 或单测消费的既有 src/ 模块（非打包生产入口，普通 knip 模式仍覆盖）
@@ -174,6 +180,7 @@
     // whale-ui 由 esbuild 别名（@whale-ui/*、@openuidev/*）装载，knip 无法
     // 还原别名消费方；exports/types 报告不属于真实死代码
     "src/whale-ui/**": ["unlisted", "exports", "types"],
+    "src/launcher-ui/**": ["unlisted", "exports", "types"],
     // host.cjs keeps host-validator.cjs external so validation stays lazy until render_ui runs.
     "src/whale-ui/runtime/host.ts": ["unresolved"],
     "vendor/dsh-whale/src/**": ["exports", "types", "duplicates"],

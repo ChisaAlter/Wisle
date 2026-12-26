@@ -126,6 +126,7 @@ test('startup guidance names only installed disableable users and asks before ch
   assert.deepEqual(guidance.names, ['dsh-tavern']);
   assert.equal(guidance.confirmText, '禁用并启动 Wisle');
   assert.match(guidance.body, /不删插件或会话数据/);
+  assert.match(guidance.body, /设置 → 维护与插件排查/);
 });
 
 test('automatic skip retains the targeted recommendation even after successful boot', () => {
@@ -171,4 +172,51 @@ test('recoveryVerdict summarizes verbose multi-line lastStart errors and appends
     null,
   );
   assert.equal(withSeparateDetail, '上次启动失败，请查看日志或重试。');
+});
+
+test('explicit locale=en returns English copy with zero CJK across all recovery branches', () => {
+  const cjk = /[\u4e00-\u9fff]/;
+  const en = { locale: 'en' };
+  const suspectStatus = failedPluginStatus();
+  const skipStatus = failedPluginStatus({ forensics: { pluginTreeFailure: true, plugins: [] } });
+  const damageForensics = {
+    desktopRuntimeDamage: true,
+    orphanSuspects: [{ name: '@deepseek-ai/dsh-client-ui-settings-market', inBox: true }],
+  };
+  const skippedStart = { ok: true, skipped: [{ label: 'Usage stats', error: 'missing-zod' }] };
+
+  const disableGuidance = startupRecoveryGuidance(suspectStatus, en);
+  assert.equal(disableGuidance.kind, 'disable');
+  assert.match(disableGuidance.body, /Settings → Maintenance & Plugin Diagnostics/);
+  assert.doesNotMatch(disableGuidance.title + disableGuidance.body + disableGuidance.confirmText, cjk);
+
+  const skipGuidance = startupRecoveryGuidance(skipStatus, en);
+  assert.equal(skipGuidance.kind, 'skip');
+  assert.doesNotMatch(skipGuidance.title + skipGuidance.body + skipGuidance.confirmText, cjk);
+
+  const outputs = [
+    pluginErrorLabel('official-template', en),
+    pluginErrorLabel('unknown-code', en),
+    desktopRuntimeDamageVerdict(damageForensics, en),
+    skippedBuiltinsVerdict(skippedStart, en),
+    recoveryVerdict(null, { skipUserPlugins: true }, { genericCause: 'session-cache' }, en),
+    recoveryVerdict(null, { skipUserPlugins: true }, damageForensics, en),
+    recoveryVerdict(null, { skipUserPlugins: true }, { genericCause: 'port-excluded' }, en),
+    recoveryVerdict(null, { skipUserPlugins: true }, suspectStatus.forensics, en),
+    recoveryVerdict(null, { skipUserPlugins: true }, null, en),
+    recoveryVerdict(null, null, { genericCause: 'oom' }, en),
+    recoveryVerdict(null, null, { suspects: [{ name: 'evil-pack' }] }, en),
+    recoveryVerdict({ ok: false, error: 'tree failed' }, null, null, en),
+    recoveryVerdict(skippedStart, null, null, en),
+    recoveryVerdict(null, null, null, en),
+  ];
+
+  for (const out of outputs) {
+    assert.ok(out.length > 0);
+    assert.doesNotMatch(out, cjk, `Unexpected CJK in English output: ${out}`);
+  }
+  assert.match(recoveryVerdict({ ok: false, error: 'tree failed' }, null, null, en), /Last startup failed/);
+  assert.match(desktopRuntimeDamageVerdict(damageForensics, en), /Built-in desktop components are damaged/);
+  assert.match(skippedBuiltinsVerdict(skippedStart, en), /Usage stats \(missing-zod\)/);
+  assert.equal(pluginErrorLabel('official-template', en), 'Official template plugins cannot be disabled.');
 });

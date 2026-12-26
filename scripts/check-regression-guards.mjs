@@ -149,6 +149,7 @@ function checkRetiredDocBloat(root, violations) {
 function isIgnoredDesignAsset(r) {
   return r.includes('/node_modules/')
     || r.startsWith('src/renderer/whale-ui/')
+    || r.startsWith('src/renderer/launcher-ui/')
     || r.startsWith('mobile/web/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/pet-live2d/anime4k.js';
