@@ -1926,15 +1926,27 @@ test('runImport keeps copied status and continues later phases on persistent bak
   assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(destSess), txnFile), 'utf8')).state, 'committed');
 
   // While still locked on next launch, recovery stays blocked.
+  // Mock rmSync (POSIX) plus rmdirSync/unlinkSync (Windows removeTreeSync).
   const realRmSync = fs.rmSync.bind(fs);
-  const mockedSync = ctx.mock.method(fs, 'rmSync', (target, opts) => {
+  const realRmdirSync = fs.rmdirSync.bind(fs);
+  const realUnlinkSync = fs.unlinkSync.bind(fs);
+  const mockBakLocked = (realFn) => (target, ...rest) => {
     if (String(target).includes('.import-bak-')) {
       throw Object.assign(new Error('EBUSY still locked'), { code: 'EBUSY' });
     }
-    return realRmSync(target, opts);
-  });
-  const stillLocked = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
-  mockedSync.mock.restore();
+    return realFn(target, ...rest);
+  };
+  const mockedSyncs = [
+    ctx.mock.method(fs, 'rmSync', mockBakLocked(realRmSync)),
+    ctx.mock.method(fs, 'rmdirSync', mockBakLocked(realRmdirSync)),
+    ctx.mock.method(fs, 'unlinkSync', mockBakLocked(realUnlinkSync)),
+  ];
+  let stillLocked;
+  try {
+    stillLocked = recoverInterruptedImport({ userDataDir: tree.userData, destHome: tree.dest });
+  } finally {
+    for (const mocked of mockedSyncs) mocked.mock.restore();
+  }
   assert.equal(stillLocked.blocked, true);
   assert.equal(stillLocked.recovered, false);
   assert.equal(readImportJournal(tree.userData).phase, 'blocked');
