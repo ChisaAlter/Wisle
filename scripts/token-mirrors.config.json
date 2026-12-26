@@ -803,8 +803,8 @@
             "reason": "Scheme A error ink shared with Android (5.86:1 on bgBase)."
           },
           "--dsw-alias-state-success-primary": {
-            "value": "rgb(21, 128, 61)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light Warm Paper surfaces."
+            "value": "rgb(19, 118, 56)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light Warm Paper surfaces (5.10:1 on bgLayer1, 5.42:1 on bgBase)."
           },
           "--dsw-alias-state-warn-label": {
             "value": "rgb(158, 86, 0)",
@@ -1102,7 +1102,7 @@
           "--dsh-diff-added-marker": "$palette:mobileSchemeA.diffAddedMarker",
           "--dsh-diff-deleted-gutter": "$palette:mobileSchemeA.diffDeletedGutter",
           "--dsh-diff-deleted-marker": "$palette:mobileSchemeA.diffDeletedMarker",
-          "--dsw-alias-border-control": "rgba(26, 25, 23, 0.46)",
+          "--dsw-alias-border-control": "rgba(26, 25, 23, 0.48)",
           "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
           "--dsw-focus-ring-width": "2px",
           "--dsw-focus-ring-offset": "2px",

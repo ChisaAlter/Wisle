@@ -81,6 +81,36 @@ function wcagContrast(fg, bg) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
+function resolveManifestColor(value, scopeName, palette) {
+  if (!value.startsWith('$palette:')) return value;
+  const ref = value.slice('$palette:'.length).trim();
+  const [, tokenName] = ref.split('.');
+  const color = palette[scopeName]?.[tokenName];
+  assert.ok(color !== undefined, `missing palette color ${ref} in ${scopeName}`);
+  if (typeof color === 'string') {
+    const trimmed = color.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+      const r = Number.parseInt(trimmed.slice(1, 3), 16);
+      const g = Number.parseInt(trimmed.slice(3, 5), 16);
+      const b = Number.parseInt(trimmed.slice(5, 7), 16);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+    return trimmed.replace(/\s+/g, ' ').replace(/,\s*/g, ', ');
+  }
+  if ('hex' in color) {
+    const hex = color.hex.trim();
+    const r = Number.parseInt(hex.slice(1, 3), 16);
+    const g = Number.parseInt(hex.slice(3, 5), 16);
+    const b = Number.parseInt(hex.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${String(Number(color.alpha.toFixed(3)))})`;
+  }
+  const rawAlpha = color.a;
+  const aByte = typeof rawAlpha === 'number'
+    ? rawAlpha
+    : Number.parseInt(rawAlpha.trim(), rawAlpha.trim().toLowerCase().startsWith('0x') ? 16 : 10);
+  return `rgba(${color.r}, ${color.g}, ${color.b}, ${String(Number((aByte / 255).toFixed(3)))})`;
+}
+
 test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 and SC 1.4.11', () => {
   const mobileTokensCss = fs.readFileSync(path.join(rendererDir, '../../mobile/web/tokens.css'), 'utf8');
   const mobileAppCss = fs.readFileSync(path.join(rendererDir, '../../mobile/web/app.css'), 'utf8');
@@ -88,6 +118,11 @@ test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 an
   const bootCss = fs.readFileSync(path.join(rendererDir, 'boot.css'), 'utf8');
   const whaleViewerCss = fs.readFileSync(path.join(rendererDir, '../whale-ui/viewer/styles.css'), 'utf8');
   const whaleComponentsCss = fs.readFileSync(path.join(rendererDir, '../whale-ui/components/styles.css'), 'utf8');
+  const mirrorConfig = JSON.parse(
+    fs.readFileSync(path.join(rendererDir, '../../scripts/token-mirrors.config.json'), 'utf8'),
+  );
+  const mobileSchemeA = mirrorConfig.palettes.mobileSchemeA;
+  const mobileTarget = mirrorConfig.targets.mobile;
 
   const rootRe = /:root\s*\{([\s\S]*?)\n\}/;
   const darkRe = /html\[data-ds-dark-theme\],\s*body\[data-ds-dark-theme\]\s*\{([\s\S]*?)\n\}/;
@@ -106,9 +141,24 @@ test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 an
     '--dsw-alias-state-warn-label',
     '--dsw-alias-state-warn-primary',
   ];
+  const expectedMobileValue = (key, mode, fallback) => {
+    const raw = mobileTarget.overrides?.[mode]?.[key]?.value
+      ?? mobileTarget.extraTokens?.[mode]?.[key];
+    return raw !== undefined ? resolveManifestColor(raw, mode, mobileSchemeA) : fallback;
+  };
   for (const key of syncedKeys) {
-    assert.equal(mobileLight[key], desktopLight[key], `mobile light ${key} must match desktop`);
-    assert.equal(mobileDark[key], desktopDark[key], `mobile dark ${key} must match desktop`);
+    assert.ok(mobileLight[key] !== undefined, `mobile light ${key} must be defined`);
+    assert.ok(mobileDark[key] !== undefined, `mobile dark ${key} must be defined`);
+    assert.equal(
+      mobileLight[key],
+      expectedMobileValue(key, 'light', desktopLight[key]),
+      `mobile light ${key} must match Scheme A manifest (or desktop fallback)`,
+    );
+    assert.equal(
+      mobileDark[key],
+      expectedMobileValue(key, 'dark', desktopDark[key]),
+      `mobile dark ${key} must match Scheme A manifest (or desktop fallback)`,
+    );
   }
 
   const assertPair = (label, fgColor, bgColor, minRatio) => {
@@ -162,6 +212,63 @@ test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 an
   assertPair('dark border-control on layer-1', darkBorderControl, darkLayer1, 3.0);
   assertPair('dark border-control on layer-3', darkBorderControl, darkLayer3, 3.0);
   assertPair('dark warn-primary on layer-1', parseRgbColor(desktopDark['--dsw-alias-state-warn-primary']), darkLayer1, 3.0);
+
+  // Mobile Web Scheme A light mode text pairs (>= 4.5:1)
+  const mobileLightBase = parseRgbColor(mobileLight['--dsw-alias-bg-base']);
+  const mobileLightLayer1 = parseRgbColor(mobileLight['--dsw-alias-bg-layer-1']);
+  const mobileLightSidebar = parseRgbColor(mobileLight['--dsw-specific-sidebar-fill']);
+  const mobileLightWarnTint = parseRgbColor(mobileLight['--dsw-alias-state-warn-tertiary']);
+  const mobileLightSuccess = parseRgbColor(mobileLight['--dsw-alias-state-success-primary']);
+  const mobileLightSuccessTint = blendOver({ ...mobileLightSuccess, a: 0.14 }, parseRgbColor('rgb(229, 239, 243)'));
+
+  assertPair('mobile light caption on base', parseRgbColor(mobileLight['--dsw-alias-label-caption']), mobileLightBase, 4.5);
+  assertPair('mobile light caption on layer-1', parseRgbColor(mobileLight['--dsw-alias-label-caption']), mobileLightLayer1, 4.5);
+  assertPair('mobile light caption on sidebar', parseRgbColor(mobileLight['--dsw-alias-label-caption']), mobileLightSidebar, 4.5);
+  assertPair('mobile light warn-label on base', parseRgbColor(mobileLight['--dsw-alias-state-warn-label']), mobileLightBase, 4.5);
+  assertPair('mobile light warn-label on layer-1', parseRgbColor(mobileLight['--dsw-alias-state-warn-label']), mobileLightLayer1, 4.5);
+  assertPair('mobile light warn-label on sidebar', parseRgbColor(mobileLight['--dsw-alias-state-warn-label']), mobileLightSidebar, 4.5);
+  assertPair('mobile light warn-label on warn-tertiary', parseRgbColor(mobileLight['--dsw-alias-state-warn-label']), mobileLightWarnTint, 4.5);
+  assertPair('mobile light business-primary on base', parseRgbColor(mobileLight['--dsw-alias-state-business-primary']), mobileLightBase, 4.5);
+  assertPair('mobile light business-primary on layer-1', parseRgbColor(mobileLight['--dsw-alias-state-business-primary']), mobileLightLayer1, 4.5);
+  assertPair('mobile light business-primary on sidebar', parseRgbColor(mobileLight['--dsw-alias-state-business-primary']), mobileLightSidebar, 4.5);
+  assertPair('mobile light avatar fg on business-primary', parseRgbColor(mobileLight['--dsw-alias-label-primary-foreground']), parseRgbColor(mobileLight['--dsw-alias-state-business-primary']), 4.5);
+  assertPair('mobile light success-primary on base', mobileLightSuccess, mobileLightBase, 4.5);
+  assertPair('mobile light success-primary on layer-1', mobileLightSuccess, mobileLightLayer1, 4.5);
+  assertPair('mobile light success-text on 14% tint', parseRgbColor(mobileLight['--dsw-alias-state-success-text']), mobileLightSuccessTint, 4.5);
+
+  // Mobile Web Scheme A light mode non-text borders & indicators (>= 3.0:1)
+  const mobileLightBorderControl = parseRgbColor(mobileLight['--dsw-alias-border-control']);
+  assertPair('mobile light border-control on base', mobileLightBorderControl, mobileLightBase, 3.0);
+  assertPair('mobile light border-control on layer-1', mobileLightBorderControl, mobileLightLayer1, 3.0);
+  assertPair('mobile light border-control on sidebar', mobileLightBorderControl, mobileLightSidebar, 3.0);
+  assertPair('mobile light warn-primary on base', parseRgbColor(mobileLight['--dsw-alias-state-warn-primary']), mobileLightBase, 3.0);
+  assertPair('mobile light warn-primary on layer-1', parseRgbColor(mobileLight['--dsw-alias-state-warn-primary']), mobileLightLayer1, 3.0);
+  assertPair('mobile light warn-primary on sidebar', parseRgbColor(mobileLight['--dsw-alias-state-warn-primary']), mobileLightSidebar, 3.0);
+  assertPair('mobile light success-primary indicator on base', mobileLightSuccess, mobileLightBase, 3.0);
+
+  // Mobile Web Scheme A dark mode text pairs (>= 4.5:1)
+  const mobileDarkBase = parseRgbColor(mobileDark['--dsw-alias-bg-base']);
+  const mobileDarkLayer1 = parseRgbColor(mobileDark['--dsw-alias-bg-layer-1']);
+  const mobileDarkLayer2 = parseRgbColor(mobileDark['--dsw-alias-bg-layer-2']);
+  const mobileDarkLayer3 = parseRgbColor(mobileDark['--dsw-alias-bg-layer-3']);
+  assertPair('mobile dark caption on base', parseRgbColor(mobileDark['--dsw-alias-label-caption']), mobileDarkBase, 4.5);
+  assertPair('mobile dark caption on layer-1', parseRgbColor(mobileDark['--dsw-alias-label-caption']), mobileDarkLayer1, 4.5);
+  assertPair('mobile dark caption on layer-3', parseRgbColor(mobileDark['--dsw-alias-label-caption']), mobileDarkLayer3, 4.5);
+  assertPair('mobile dark warn-label on base', parseRgbColor(mobileDark['--dsw-alias-state-warn-label']), mobileDarkBase, 4.5);
+  assertPair('mobile dark warn-label on layer-1', parseRgbColor(mobileDark['--dsw-alias-state-warn-label']), mobileDarkLayer1, 4.5);
+  assertPair('mobile dark business-primary on base', parseRgbColor(mobileDark['--dsw-alias-state-business-primary']), mobileDarkBase, 4.5);
+  assertPair('mobile dark business-primary on layer-1', parseRgbColor(mobileDark['--dsw-alias-state-business-primary']), mobileDarkLayer1, 4.5);
+  assertPair('mobile dark business-primary on layer-2', parseRgbColor(mobileDark['--dsw-alias-state-business-primary']), mobileDarkLayer2, 4.5);
+  assertPair('mobile dark avatar fg on business-primary', parseRgbColor(mobileDark['--dsw-alias-label-primary-foreground']), parseRgbColor(mobileDark['--dsw-alias-state-business-primary']), 4.5);
+  assertPair('mobile dark success-primary on base', parseRgbColor(mobileDark['--dsw-alias-state-success-primary']), mobileDarkBase, 4.5);
+  assertPair('mobile dark success-text on base', parseRgbColor(mobileDark['--dsw-alias-state-success-text']), mobileDarkBase, 4.5);
+
+  // Mobile Web Scheme A dark mode non-text borders & indicators (>= 3.0:1)
+  const mobileDarkBorderControl = parseRgbColor(mobileDark['--dsw-alias-border-control']);
+  assertPair('mobile dark border-control on base', mobileDarkBorderControl, mobileDarkBase, 3.0);
+  assertPair('mobile dark border-control on layer-1', mobileDarkBorderControl, mobileDarkLayer1, 3.0);
+  assertPair('mobile dark border-control on layer-3', mobileDarkBorderControl, mobileDarkLayer3, 3.0);
+  assertPair('mobile dark warn-primary on layer-1', parseRgbColor(mobileDark['--dsw-alias-state-warn-primary']), mobileDarkLayer1, 3.0);
 
   // Boot screen tokens (>= 4.5:1)
   const bootLight = parseCssBlockVars(bootTokensCss, rootRe);

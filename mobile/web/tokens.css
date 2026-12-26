@@ -74,7 +74,7 @@
   --dsw-alias-state-business-primary: rgb(176, 76, 43);
   --dsh-accent-soft: rgba(201, 100, 66, 0.13);
   --dsw-alias-state-error-primary: rgb(186, 39, 35);
-  --dsw-alias-state-success-primary: rgb(21, 128, 61);
+  --dsw-alias-state-success-primary: rgb(19, 118, 56);
   --dsw-alias-state-warn-label: rgb(158, 86, 0);
   --dsw-alias-state-warn-primary: rgb(180, 100, 0);
   --dsw-alias-state-warn-secondary: rgb(234, 154, 42);
@@ -116,7 +116,7 @@
   --dsh-diff-added-marker: rgb(1, 162, 65);
   --dsh-diff-deleted-gutter: rgb(253, 236, 233);
   --dsh-diff-deleted-marker: rgb(186, 39, 35);
-  --dsw-alias-border-control: rgba(26, 25, 23, 0.46);
+  --dsw-alias-border-control: rgba(26, 25, 23, 0.48);
   --dsw-alias-state-success-text: rgb(17, 108, 51);
   --dsw-focus-ring-width: 2px;
   --dsw-focus-ring-offset: 2px;

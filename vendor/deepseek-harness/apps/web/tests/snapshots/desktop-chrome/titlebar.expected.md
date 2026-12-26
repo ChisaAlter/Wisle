@@ -5,4 +5,4 @@
 - button "Git actions"
 - button "Session panel"
 - button "Toggle terminal drawer"
-- button "Toggle right panel"
+- button "Toggle right sidebar"

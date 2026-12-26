@@ -66,7 +66,7 @@ describe('web e2e: right-panel titlebar fit', () => {
     const actions = row.locator('[class*="headerActions"]')
     const utilities = row.locator('[class*="headerUtilities"]')
     const trailing = page.locator('[data-titlebar-trailing]')
-    const toggle = trailing.getByRole('button', { name: 'Toggle right panel' })
+    const toggle = trailing.getByRole('button', { name: 'Toggle right sidebar' })
     if (await toggle.getAttribute('aria-pressed') === 'true') await toggle.click()
     await expect.poll(() => page.locator('[data-titlebar-density]').first()
       .getAttribute('data-rightbar-collapsed')).toBe('true')

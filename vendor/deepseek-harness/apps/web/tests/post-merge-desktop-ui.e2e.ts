@@ -115,7 +115,7 @@ describe('web e2e: post-merge assembled desktop UI', () => {
     await waitVisible(cluster.getByRole('button', { name: 'Commit' }))
     await waitVisible(cluster.getByRole('button', { name: 'Git actions' }))
     await waitVisible(cluster.getByRole('button', { name: 'Toggle terminal drawer' }))
-    await waitVisible(cluster.getByRole('button', { name: 'Toggle right panel' }))
+    await waitVisible(cluster.getByRole('button', { name: 'Toggle right sidebar' }))
     expect(tripwire.pageErrors, tripwire.pageErrors.join('\n')).toEqual([])
   })
 
@@ -168,7 +168,7 @@ describe('web e2e: post-merge assembled desktop UI', () => {
   it('opens the sidebar guide, then Files, Agents, and Terminal', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-post-merge-surfaces'))
     await dismissOverlays(page)
-    await pressUntilReleased(page, 'Toggle right panel', true)
+    await pressUntilReleased(page, 'Toggle right sidebar', true)
 
     const guide = page.locator('[data-sidebar-right-guide]')
     await waitVisible(guide)

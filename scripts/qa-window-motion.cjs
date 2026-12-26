@@ -22,6 +22,17 @@ async function until(predicate, label) {
   while (!predicate() && Date.now() < deadline) await delay(25);
   assert.ok(predicate(), label);
 }
+/** @param {Electron.BrowserWindow} win @param {string} selector @param {string} label */
+async function waitForAppearanceReady(win, selector, label) {
+  const deadline = Date.now() + 5000;
+  const probe = `Boolean(document.querySelector('${selector}')) && parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-window-hairline')) > 0`;
+  let ready = false;
+  while (!ready && Date.now() < deadline) {
+    ready = await win.webContents.executeJavaScript(probe);
+    if (!ready) await delay(25);
+  }
+  assert.ok(ready, label);
+}
 app.whenReady().then(async () => {
   const windows = require('../src/main/window');
   const { rendererFile } = require('../src/main/paths');
@@ -138,10 +149,12 @@ app.whenReady().then(async () => {
     assert.equal(native.nonClientRendering, false, `${name}: no DWM rectangle outside the page silhouette`);
     win.setBounds({ x: 80, y: 80, width: 1000, height: 700 });
     await delay(300);
+    const rootSelector = name === 'main' ? '.scene' : '.launcher-shell';
+    await waitForAppearanceReady(win, rootSelector, `${name}: root "${rootSelector}" and --dsh-window-hairline must be ready before measuring appearance`);
     const appearance = await win.webContents.executeJavaScript(`({
       platform: document.documentElement.dataset.platform,
       nativeFrame: document.documentElement.hasAttribute('data-native-window-frame'),
-      radius: getComputedStyle(document.querySelector('${name === 'main' ? '.scene' : '.shell'}')).borderTopLeftRadius,
+      radius: getComputedStyle(document.querySelector('${rootSelector}')).borderTopLeftRadius,
       hairlinePixels: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-window-hairline')) * devicePixelRatio,
     })`);
     assert.equal(appearance.platform, 'win32', `${name}: stamp win32 platform attribute`);

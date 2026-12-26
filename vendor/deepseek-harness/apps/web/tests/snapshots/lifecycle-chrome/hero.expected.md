@@ -85,5 +85,5 @@
   - img
 - button "Toggle terminal drawer":
   - img
-- button "Toggle right panel":
+- button "Toggle right sidebar":
   - img
