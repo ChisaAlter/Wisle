@@ -379,3 +379,68 @@ test('heavy visualization nodes render streaming placeholder until settled', asy
     assert.equal(app.events.filter(event => event.type === 'bundle' && event.name === 'echarts-core.js').length, 1, 'settled EChart reuses prefetched bundle without duplicate fetch');
   } finally { await app.close(); }
 });
+
+test('workspace file links require explicit open-file capability, toggle at runtime, work offline, and preserve form state on failure', async () => {
+  const app = await mount();
+  try {
+    const program = JSON.stringify({
+      items: [
+        { type: 'input', id: 'note', label: 'Note', value: '' },
+        { type: 'link', label: 'app.ts:42', href: 'src/app.ts#L42' },
+        { type: 'link', label: 'README.md', href: 'README.md' },
+      ],
+    });
+    // Without capabilities, DEFAULT_WHALE_CAPABILITIES excludes open-file -> plain non-focusable span.
+    await app.render(program);
+    assert.equal(app.element.querySelector('button[aria-label*="src/app.ts"]'), null);
+    const plainSpan = app.element.querySelector('span[title="src/app.ts"]');
+    assert.ok(plainSpan, 'renders plain span when open-file is omitted');
+    assert.equal(plainSpan.getAttribute('tabindex'), null);
+
+    // Fill an input to confirm runtime capability changes and failed opens never lose form state.
+    const input = app.element.querySelector('input[type="text"]');
+    assert.ok(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'keep-me');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(input.value, 'keep-me');
+
+    // Enabling open-file at runtime (even offline) promotes file links to buttons.
+    await app.context({
+      capabilities: { actions: ['assistant', 'clipboard', 'download', 'open-file'], resources: [], offline: true },
+    });
+    const fileBtn = app.element.querySelector('button[aria-label*="src/app.ts"]');
+    const readmeBtn = app.element.querySelector('button[aria-label*="README.md"]');
+    assert.ok(fileBtn, 'open-file capability renders file link as button');
+    assert.ok(readmeBtn, 'file link without line renders as button');
+    assert.equal(app.element.querySelector('input[type="text"]'), input);
+    assert.equal(input.value, 'keep-me');
+
+    await click(fileBtn);
+    const openWithLine = app.events.findLast(event => event.type === 'action');
+    assert.equal(openWithLine?.action, 'open-file');
+    assert.equal(openWithLine?.path, 'src/app.ts');
+    assert.equal(openWithLine?.line, 42);
+    await app.respond(openWithLine, { ok: true });
+
+    await click(readmeBtn);
+    const openNoLine = app.events.findLast(event => event.type === 'action');
+    assert.equal(openNoLine?.action, 'open-file');
+    assert.equal(openNoLine?.path, 'README.md');
+    assert.equal('line' in openNoLine, false);
+    await app.respond(openNoLine, { ok: false, error: 'Outside workspace' });
+    await act(async () => { await new Promise(resolve => setImmediate(resolve)); });
+    assert.ok(app.diagnostics().at(-1).diagnostics.some(error => error.phase === 'action' && error.message.includes('Outside workspace')));
+    assert.equal(app.element.querySelector('input[type="text"]'), input, 'failed open-file preserves card inputs');
+    assert.equal(input.value, 'keep-me');
+
+    // Removing open-file at runtime reverts buttons back to plain spans.
+    await app.context({
+      capabilities: { actions: ['assistant', 'clipboard', 'download'], resources: [], offline: false },
+    });
+    assert.equal(app.element.querySelector('button[aria-label*="src/app.ts"]'), null);
+    assert.ok(app.element.querySelector('span[title="src/app.ts"]'));
+    assert.equal(input.value, 'keep-me');
+  } finally { await app.close(); }
+});

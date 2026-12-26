@@ -12,6 +12,8 @@ function parseViewerProtocol(source) {
   const framePrefix = /export const WHALE_FRAME_PREFIX = '([^']+)'/.exec(source)?.[1];
   const resourceLine = /export type ResourcePath = ([^;\n]+)/.exec(source)?.[1] ?? '';
   const apiPaths = [...resourceLine.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const actionLine = /export type WhaleActionName = ([^;\n]+)/.exec(source)?.[1] ?? '';
+  const actionNames = [...actionLine.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
   const hasContextMessage = /\btype\s*:\s*['"]context['"]/.test(source);
   const hasStatePatchMessage = /\btype\s*:\s*['"]state-patch['"]/.test(source);
   const hasCapabilitiesType = /export\s+(?:type|interface)\s+WhaleCapabilities\b/.test(source);
@@ -20,6 +22,7 @@ function parseViewerProtocol(source) {
     version: versionRaw !== undefined ? Number(versionRaw) : undefined,
     framePrefix,
     apiPaths,
+    actionNames,
     hasContextMessage,
     hasStatePatchMessage,
     hasCapabilitiesType,
@@ -112,11 +115,21 @@ function parseAndroidBridge(cacheSource, bridgeSource) {
 }
 
 /**
+ * Parse mirrored WhaleActionName union from vendored `ui-chat/src/client/chat/whale-ui.ts`.
+ * @param {string} source
+ */
+function parseVendorWhaleActionNames(source) {
+  const actionLine = /export type WhaleActionName = ([^;\n]+)/.exec(source)?.[1] ?? '';
+  return [...actionLine.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+}
+
+/**
  * Assert host viewer protocol constants match the vendored ui-chat copy.
  * @param {string} viewerSource
  * @param {string} vendorSource
+ * @param {string} [vendorTypesSource]
  */
-function assertProtocolConstantsInSync(viewerSource, vendorSource) {
+function assertProtocolConstantsInSync(viewerSource, vendorSource, vendorTypesSource) {
   const viewer = parseViewerProtocol(viewerSource);
   const vendor = parseVendorWhaleUiFrame(vendorSource);
   assert.ok(viewer.channel, 'viewer protocol.ts must define WHALE_CHANNEL');
@@ -128,6 +141,14 @@ function assertProtocolConstantsInSync(viewerSource, vendorSource) {
   assert.equal(vendor.version, viewer.version, 'WhaleUiFrame VERSION must match WHALE_VERSION');
   assert.equal(vendor.framePrefix, viewer.framePrefix, 'WhaleUiFrame iframe name prefix must match WHALE_FRAME_PREFIX');
   assert.deepEqual(vendor.apiPaths, viewer.apiPaths, 'WhaleUiFrame API_PATHS must match ResourcePath');
+  if (vendorTypesSource !== undefined) {
+    assert.ok(viewer.actionNames.length > 0, 'viewer protocol.ts must define WhaleActionName');
+    assert.deepEqual(
+      parseVendorWhaleActionNames(vendorTypesSource),
+      viewer.actionNames,
+      'ui-chat whale-ui.ts WhaleActionName must match viewer protocol.ts',
+    );
+  }
 }
 
 /**
@@ -160,6 +181,10 @@ test('src/whale-ui/viewer/protocol.ts stays in sync across Desktop, Mobile Web, 
     new URL('../vendor/deepseek-harness/packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', import.meta.url),
     'utf8',
   );
+  const vendorTypesSource = readFileSync(
+    new URL('../vendor/deepseek-harness/packages/client/ui-chat/src/client/chat/whale-ui.ts', import.meta.url),
+    'utf8',
+  );
   const mainSource = readFileSync(new URL('../src/main/whale-ui.js', import.meta.url), 'utf8');
   const mobileWebSource = readFileSync(new URL('../mobile/web/app/whale-ui.js', import.meta.url), 'utf8');
   const androidCacheSource = readFileSync(
@@ -175,7 +200,7 @@ test('src/whale-ui/viewer/protocol.ts stays in sync across Desktop, Mobile Web, 
     'utf8',
   );
 
-  assertProtocolConstantsInSync(viewerSource, vendorSource);
+  assertProtocolConstantsInSync(viewerSource, vendorSource, vendorTypesSource);
 
   const viewer = parseViewerProtocol(viewerSource);
   const vendor = parseVendorWhaleUiFrame(vendorSource);
@@ -210,6 +235,7 @@ test('assertProtocolConstantsInSync catches channel, version, frame prefix, and 
     'export const WHALE_VERSION = 2 as const;',
     "export const WHALE_FRAME_PREFIX = 'whale-ui:';",
     "export type ResourcePath = '/api/wiki' | '/api/image-search';",
+    "export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download' | 'open-file';",
   ].join('\n');
   const matchingVendor = [
     "const CHANNEL = 'whale-ui'",
@@ -218,7 +244,13 @@ test('assertProtocolConstantsInSync catches channel, version, frame prefix, and 
     "const BUNDLES = new Set(['mermaid.js'])",
     'const node = <iframe name={`whale-ui:${instanceId}`} />',
   ].join('\n');
-  assert.doesNotThrow(() => assertProtocolConstantsInSync(viewer, matchingVendor));
+  const matchingVendorTypes = "export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download' | 'open-file'";
+  assert.doesNotThrow(() => assertProtocolConstantsInSync(viewer, matchingVendor, matchingVendorTypes));
+
+  assert.throws(
+    () => assertProtocolConstantsInSync(viewer, matchingVendor, "export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download'"),
+    /WhaleActionName must match/,
+  );
 
   assert.throws(
     () => assertProtocolConstantsInSync(viewer, matchingVendor.replace('VERSION = 2', 'VERSION = 3')),

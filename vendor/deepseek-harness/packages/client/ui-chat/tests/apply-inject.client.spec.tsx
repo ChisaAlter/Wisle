@@ -272,6 +272,72 @@ describe('Chat inject API', () => {
     }
   })
 
+  it('gates openWhaleUiFile on desktop listDir, openPath, and live session directory with surfaceOnly and worktree support', async () => {
+    const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
+    const b = await bench()
+    const worktreeSession = sessionFakeFor()
+    const worktreeId = 'worktree-session' as SessionId
+    try {
+      const entry = b.runtime.slots.entries('conversation.chat.node').find(row => row.options.key === 'assistant-step')!
+      const inject = entry.inject as unknown as (id: SessionId) => WhaleUiInjected
+
+      // Without window.shell.listDir, openWhaleUiFile is omitted.
+      Reflect.deleteProperty(window, 'shell')
+      expect(inject(ROOT).openWhaleUiFile).toBeUndefined()
+
+      // Enable desktop listDir.
+      Object.defineProperty(window, 'shell', {
+        configurable: true,
+        value: { listDir: vi.fn(async () => []) },
+      })
+
+      await b.runtime.sessions.add({
+        id: worktreeId,
+        summary: { title: 'WT', displayTitle: 'WT', cwd: '/repo/worktrees/feat' },
+        session: worktreeSession,
+      })
+      const worktreeRef = b.runtime.sessions.retain(worktreeId)
+      await worktreeRef.ready
+
+      const injected = inject(worktreeId)
+      expect(typeof injected.openWhaleUiFile).toBe('function')
+
+      // Valid relative path opens with surfaceOnly: true and the session's own workingDirectory.
+      expect(await injected.openWhaleUiFile!('src/index.ts', 24)).toEqual({ ok: true })
+      expect(b.openPath).toHaveBeenLastCalledWith('/repo/worktrees/feat/src/index.ts', {
+        sessionId: worktreeId,
+        line: 24,
+        workingDirectory: '/repo/worktrees/feat',
+        surfaceOnly: true,
+      })
+
+      // Outside workspace path is rejected without calling openPath.
+      b.openPath.mockClear()
+      const outside = await injected.openWhaleUiFile!('../secret.txt')
+      expect(outside.ok).toBe(false)
+      expect(b.openPath).not.toHaveBeenCalled()
+
+      // When openPath rejects (e.g. surfaceOnly error), returns { ok: false, error }.
+      b.openPath.mockRejectedValueOnce(new Error('Unable to open this file in the workspace sidebar.'))
+      expect(await injected.openWhaleUiFile!('src/index.ts')).toEqual({
+        ok: false,
+        error: 'Unable to open this file in the workspace sidebar.',
+      })
+
+      // Once session is closed/released, opener fails without calling openPath.
+      b.openPath.mockClear()
+      worktreeRef.release()
+      await b.runtime.sessions.remove(worktreeId)
+      const closed = await injected.openWhaleUiFile!('src/index.ts')
+      expect(closed.ok).toBe(false)
+      expect(b.openPath).not.toHaveBeenCalled()
+    } finally {
+      if (previousShell === undefined) Reflect.deleteProperty(window, 'shell')
+      else Object.defineProperty(window, 'shell', previousShell)
+      await b.runtime.dispose()
+    }
+  })
+
   it('resolves keyed Group sources across registration, activation, and removal', async () => {
     const b = await bench(undefined, true, false)
     try {

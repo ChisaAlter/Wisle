@@ -1051,4 +1051,66 @@ describe('Whale UI performance optimization guards', () => {
     view.rerender(<WhaleUiFrame {...h.props} rightbarDisabled whaleUi={{ ...h.props.whaleUi, pinToPanel }} />)
     expect(screen.queryByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeNull()
   })
+
+  it('advertises open-file only when openWhaleUiFile is provided, updates via context, and validates/dispatches open-file actions', async () => {
+    const h = harness()
+    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number) => ({ ok: true as const }))
+    const view = render(
+      <WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, openWhaleUiFile }} />,
+    )
+    const { frame, outbound } = await connect(view)
+    expect(outbound.mock.calls[0]?.[0]).toMatchObject({
+      type: 'render',
+      capabilities: {
+        actions: ['assistant', 'clipboard', 'download', 'open-url', 'open-file'],
+      },
+    })
+
+    // Valid open-file with and without line
+    emit(frame, { type: 'action', action: 'open-file', requestId: 'open-1', path: 'src/app.ts', line: 42 })
+    await waitFor(() => { expectAction(outbound, 'open-1', { ok: true }) })
+    expect(openWhaleUiFile).toHaveBeenCalledWith('src/app.ts', 42)
+
+    emit(frame, { type: 'action', action: 'open-file', requestId: 'open-2', path: 'README.md' })
+    await waitFor(() => { expectAction(outbound, 'open-2', { ok: true }) })
+    expect(openWhaleUiFile).toHaveBeenLastCalledWith('README.md', undefined)
+
+    // Invalid path or line values are rejected with whaleUi.invalidAction
+    const invalidPayloads: Array<Record<string, unknown>> = [
+      { path: '' },
+      { path: '   ' },
+      { path: 123 },
+      { path: 'src/app.ts', line: 0 },
+      { path: 'src/app.ts', line: -3 },
+      { path: 'src/app.ts', line: 1.5 },
+      { path: 'src/app.ts', line: '10' },
+      { path: 'src/app.ts', line: Number.NaN },
+    ]
+    for (const [index, payload] of invalidPayloads.entries()) {
+      const requestId = `bad-open-${index}`
+      emit(frame, { type: 'action', action: 'open-file', requestId, ...payload })
+      await waitFor(() => { expectAction(outbound, requestId, { ok: false, error: en['whaleUi.invalidAction'] }) })
+    }
+    expect(openWhaleUiFile).toHaveBeenCalledTimes(2)
+
+    // Failure from opener shows alert without unmounting the iframe
+    openWhaleUiFile.mockResolvedValueOnce({ ok: false, error: 'Outside workspace' })
+    emit(frame, { type: 'action', action: 'open-file', requestId: 'open-fail', path: '../secret' })
+    await waitFor(() => { expectAction(outbound, 'open-fail', { ok: false, error: 'Outside workspace' }) })
+    expect(screen.getByRole('alert').textContent).toContain('Outside workspace')
+    expect(view.container.querySelector('iframe')).toBe(frame)
+
+    // Removing openWhaleUiFile sends context without open-file and rejects open-file with desktopOnly
+    outbound.mockClear()
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, openWhaleUiFile: undefined }} />)
+    expect(outbound).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'context',
+      capabilities: expect.objectContaining({
+        actions: ['assistant', 'clipboard', 'download', 'open-url'],
+      }),
+    }), '*')
+
+    emit(frame, { type: 'action', action: 'open-file', requestId: 'open-disabled', path: 'src/app.ts' })
+    await waitFor(() => { expectAction(outbound, 'open-disabled', { ok: false, error: en['whaleUi.desktopOnly'] }) })
+  })
 })

@@ -81,4 +81,30 @@ describe('Whale UI direct Markdown fence hook', () => {
     expect(view.container.textContent).toContain('const kept = 1')
     expect(view.container.textContent).toContain('{"items":[]}')
   })
+
+  it('forwards openWhaleUiFile to inline WhaleUiFrame and advertises open-file capability', async () => {
+    Object.defineProperty(window, 'shell', { configurable: true, value: {
+      whaleUiViewer: async () => '<!doctype html><main></main>',
+    } })
+    const openWhaleUiFile = vi.fn(async () => ({ ok: true as const }))
+    const whaleUi: AssistantWhaleUi = { ...owner(), openWhaleUiFile }
+    const text = '```whale-ui\nroot = Col([])\n```'
+    const instanceId = `${whaleUi.identity}:0:0`
+    const view = render(<AssistantMarkdown {...props(whaleUi, text, false)} />)
+    await waitFor(() => { expect(view.container.querySelectorAll('iframe')).toHaveLength(1) })
+    const frame = view.container.querySelector('iframe')!
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    ready(frame, instanceId)
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      capabilities: { actions: expect.arrayContaining(['open-file']) },
+    })
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'action', requestId: 'open-1', action: 'open-file', path: 'src/app.ts', line: 12 },
+      }))
+    })
+    await waitFor(() => { expect(openWhaleUiFile).toHaveBeenCalledWith('src/app.ts', 12) })
+  })
 })

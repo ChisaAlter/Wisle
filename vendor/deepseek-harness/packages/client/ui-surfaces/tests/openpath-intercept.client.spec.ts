@@ -218,4 +218,64 @@ describe('wrapOpenPath', () => {
     expect(original).toHaveBeenCalledWith('/tmp/proj/a.ts')
     expect(original.mock.calls[0]).toHaveLength(1)
   })
+
+  it('throws without calling the original openPath when surfaceOnly is set and takeover is disabled', async () => {
+    const original = vi.fn(async () => {})
+    const workspaces = service(original)
+    wrapOpenPath(workspaces, {
+      takeoverEnabled: () => false,
+      currentSessionId: () => 'sess-1',
+      openInSurfaces: () => true,
+    })
+    await expect(workspaces.openPath('/tmp/proj/a.ts', { surfaceOnly: true })).rejects.toThrow()
+    expect(original).not.toHaveBeenCalled()
+  })
+
+  it('throws without calling the original openPath when surfaceOnly is set and no session is available', async () => {
+    const original = vi.fn(async () => {})
+    const workspaces = service(original)
+    wrapOpenPath(workspaces, {
+      takeoverEnabled: () => true,
+      currentSessionId: () => undefined,
+      openInSurfaces: () => true,
+    })
+    await expect(workspaces.openPath('/tmp/proj/a.ts', { surfaceOnly: true })).rejects.toThrow()
+    expect(original).not.toHaveBeenCalled()
+  })
+
+  it('throws without calling the original openPath when surfaceOnly is set and openInSurfaces rejects', async () => {
+    const original = vi.fn(async () => {})
+    const openInSurfaces = vi.fn(() => false)
+    const workspaces = service(original)
+    wrapOpenPath(workspaces, {
+      takeoverEnabled: () => true,
+      currentSessionId: () => 'sess-1',
+      openInSurfaces,
+    })
+    await expect(workspaces.openPath('/tmp/proj/a.ts', {
+      sessionId: 'sess-2',
+      line: 12,
+      workingDirectory: '/tmp/proj',
+      surfaceOnly: true,
+    })).rejects.toThrow()
+    expect(openInSurfaces).toHaveBeenCalledWith('/tmp/proj/a.ts', 'sess-2', {
+      line: 12,
+      workingDirectory: '/tmp/proj',
+    })
+    expect(original).not.toHaveBeenCalled()
+  })
+
+  it('succeeds when surfaceOnly is set and openInSurfaces accepts without forwarding surfaceOnly', async () => {
+    const original = vi.fn(async () => {})
+    const openInSurfaces = vi.fn(() => true)
+    const workspaces = service(original)
+    wrapOpenPath(workspaces, {
+      takeoverEnabled: () => true,
+      currentSessionId: () => 'sess-1',
+      openInSurfaces,
+    })
+    await workspaces.openPath('/tmp/proj/a.ts', { sessionId: 'sess-1', surfaceOnly: true })
+    expect(openInSurfaces).toHaveBeenCalledWith('/tmp/proj/a.ts', 'sess-1')
+    expect(original).not.toHaveBeenCalled()
+  })
 })

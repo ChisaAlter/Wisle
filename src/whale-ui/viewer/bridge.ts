@@ -19,7 +19,8 @@ type ActionPayload =
   | { action: 'assistant'; message: string; formState?: unknown; context?: unknown }
   | { action: 'clipboard'; text: string }
   | { action: 'open-url'; url: string }
-  | { action: 'download'; filename: string; mime: string; content: string };
+  | { action: 'download'; filename: string; mime: string; content: string }
+  | { action: 'open-file'; path: string; line?: number };
 
 export type HostBridgeHandlers = {
   onContext?: (message: ContextMessage) => void;

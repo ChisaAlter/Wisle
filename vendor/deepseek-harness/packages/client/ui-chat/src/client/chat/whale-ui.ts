@@ -10,7 +10,7 @@ export type WhaleActionResult = { ok: true } | { ok: false; error: string }
 export type WhaleSourceLanguage = 'whale-ui'
 
 /** Host action names advertised via Whale UI capability negotiation. */
-export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download'
+export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download' | 'open-file'
 
 /** Host capability summary negotiated with the isolated Whale UI viewer. */
 export interface WhaleCapabilities {
@@ -58,6 +58,7 @@ export interface WhaleUiInjected {
   readWhaleUiState(instanceId: string): Record<string, unknown>
   saveWhaleUiState(instanceId: string, state: Record<string, unknown>): void
   pinWhaleUiToPanel?: (target: WhaleUiPanelTarget) => void
+  openWhaleUiFile?: (path: string, line?: number) => Promise<WhaleActionResult>
 }
 
 /** Plain capabilities passed from the Assistant slot into its prose renderer. */
@@ -73,6 +74,7 @@ export interface AssistantWhaleUi {
   readonly saveState: WhaleUiInjected['saveWhaleUiState']
   readonly publishPanel?: (operation: WhalePanelOperation) => void
   readonly pinToPanel?: WhaleUiInjected['pinWhaleUiToPanel']
+  readonly openWhaleUiFile?: WhaleUiInjected['openWhaleUiFile']
 }
 
 /** Keep populated fields in the replayable prompt; plain buttons send only their label. */
