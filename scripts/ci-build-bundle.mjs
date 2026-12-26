@@ -46,7 +46,8 @@ const COMMON_EXACT_PATHS = [
   'src/renderer/whale-ui',
   'src/renderer/launcher-ui',
   'mobile/web/whale-ui',
-  'mobile/web/chisacode',
+  'mobile/web/chisacode/daemon-client.bundle.js',
+  'mobile/web/chisacode/daemon-client.bundle.js.map',
   'src/main/preview-guest-preload.bundle.js',
 ]
 
@@ -55,19 +56,32 @@ const WINDOWS_EXTRA_EXACT_PATHS = [
 ]
 
 const INPUT_DIGEST_EXACT_FILES = [
+  '.nvmrc',
+  '.npmrc',
+  '.github/actions/setup-whale/action.yml',
   'package-lock.json',
   'vendor/harness-upstream.json',
   'vendor/deepseek-harness/package.json',
   'vendor/deepseek-harness/pnpm-lock.yaml',
   'vendor/deepseek-harness/pnpm-workspace.yaml',
   'vendor/deepseek-harness/tsdown.config.ts',
+  'src/shared/dsh-webui-tokens.css',
+  'src/main/preview-guest-preload.js',
   'scripts/setup-harness.js',
   'scripts/prepare-whale-ui.mjs',
+  'scripts/whale-ui-dependencies.mjs',
   'scripts/prepare-launcher-ui.mjs',
   'scripts/prepare-preview-guest-preload.cjs',
   'scripts/prepare-dshd-remote.mjs',
+  'scripts/bundle-chisacode-mobile-client.mjs',
   'scripts/ci-build-bundle.mjs',
 ]
+
+const INPUT_DIGEST_EXCLUDED_PATHS = new Set([
+  'vendor/deepseek-harness/apps/cli/docs',
+  'mobile/web/chisacode/daemon-client.bundle.js',
+  'mobile/web/chisacode/daemon-client.bundle.js.map',
+])
 
 const HARNESS_INPUT_EXCLUDES = new Set(['lib', 'dist', '.dsh-build', 'node_modules', '.git'])
 const WHALE_UI_INPUT_EXCLUDES = new Set(['node_modules', '.git'])
@@ -78,6 +92,7 @@ const NATIVE_INPUT_EXCLUDES = new Set(['.git'])
 /** @type {readonly { dir: string, excludes: ReadonlySet<string> }[]} */
 const INPUT_DIGEST_DIRS = [
   { dir: 'vendor/deepseek-harness/packages', excludes: HARNESS_INPUT_EXCLUDES },
+  { dir: 'vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib', excludes: WHALE_UI_INPUT_EXCLUDES },
   { dir: 'vendor/deepseek-harness/vendor', excludes: HARNESS_INPUT_EXCLUDES },
   { dir: 'vendor/deepseek-harness/apps', excludes: HARNESS_INPUT_EXCLUDES },
   { dir: 'vendor/deepseek-harness/native/system', excludes: HARNESS_INPUT_EXCLUDES },
@@ -311,6 +326,7 @@ function collectInputFiles(rootDir, baseRel, excludeDirs, outSet) {
     for (const entry of entries) {
       if (excludeDirs.has(entry.name)) continue
       const nextRel = toPosixPath(`${relDir}/${entry.name}`)
+      if (INPUT_DIGEST_EXCLUDED_PATHS.has(nextRel)) continue
       if (entry.isDirectory()) {
         walk(nextRel)
       } else if (entry.isFile()) {

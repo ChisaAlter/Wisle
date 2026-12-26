@@ -106,26 +106,42 @@ function defaultGitAncestorCheck(ancestorSha, descendantSha) {
 }
 
 /**
+ * Return the trimmed `head_sha` when `rawRun` is a successful `push` or `workflow_dispatch`
+ * run on `main` originating from `repo` itself; otherwise return `''`.
+ * @param {unknown} rawRun
+ * @param {string} repo
+ * @returns {string}
+ */
+function getEligibleMainRunSha(rawRun, repo) {
+  if (!rawRun || typeof rawRun !== 'object' || Array.isArray(rawRun)) return '';
+  const run = /** @type {Record<string, unknown>} */ (rawRun);
+  if (run.conclusion !== 'success' || run.head_branch !== 'main') return '';
+  if (run.event !== 'push' && run.event !== 'workflow_dispatch') return '';
+  const headRepo = run.head_repository;
+  if (!headRepo || typeof headRepo !== 'object' || Array.isArray(headRepo)) return '';
+  if (/** @type {Record<string, unknown>} */ (headRepo).full_name !== repo) return '';
+  const candidate = typeof run.head_sha === 'string' ? run.head_sha.trim() : '';
+  return SHA_RE.test(candidate) ? candidate : '';
+}
+
+/**
  * Pick the first green `main` workflow run whose `head_sha` is a valid strict ancestor of `headSha`.
+ * Only accepts `push` or `workflow_dispatch` runs originating from `repo` itself.
  * @param {unknown} payload
  * @param {string} headSha
+ * @param {string} repo
  * @param {(ancestorSha: string, descendantSha: string) => boolean} gitAncestorCheck
  * @returns {string}
  */
-function pickLastGreenMainSha(payload, headSha, gitAncestorCheck) {
+function pickLastGreenMainSha(payload, headSha, repo, gitAncestorCheck) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
   const runs = /** @type {{ workflow_runs?: unknown }} */ (payload).workflow_runs;
   if (!Array.isArray(runs)) return '';
 
   const normalizedHead = headSha.toLowerCase();
   for (const rawRun of runs) {
-    if (!rawRun || typeof rawRun !== 'object' || Array.isArray(rawRun)) continue;
-    const run = /** @type {Record<string, unknown>} */ (rawRun);
-    if (run.conclusion !== 'success') continue;
-    if (run.head_branch !== 'main') continue;
-    const candidate = typeof run.head_sha === 'string' ? run.head_sha.trim() : '';
-    if (!SHA_RE.test(candidate)) continue;
-    if (candidate.toLowerCase() === normalizedHead) continue;
+    const candidate = getEligibleMainRunSha(rawRun, repo);
+    if (!candidate || candidate.toLowerCase() === normalizedHead) continue;
     let isAncestor = false;
     try {
       isAncestor = Boolean(gitAncestorCheck(candidate, headSha));
@@ -161,7 +177,7 @@ function resolvePushMainBaseSha({ workflowFile, repo, headSha, ghRunner, gitAnce
   } catch {
     return { baseSha: '', source: 'fallback_full_no_green_base' };
   }
-  const baseSha = pickLastGreenMainSha(payload, headSha, gitAncestorCheck);
+  const baseSha = pickLastGreenMainSha(payload, headSha, repo, gitAncestorCheck);
   return baseSha
     ? { baseSha, source: 'last_green_main_run' }
     : { baseSha: '', source: 'fallback_full_no_green_base' };

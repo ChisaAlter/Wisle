@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { resolveCiBaseSha } from './resolve-ci-base-sha.mjs';
 
 const SCRIPT_PATH = fileURLToPath(new URL('./resolve-ci-base-sha.mjs', import.meta.url));
+const REPO = 'ChisaAlter/Wisle';
 const HEAD_SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const GREEN_SHA = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const OLDER_GREEN_SHA = 'cccccccccccccccccccccccccccccccccccccccc';
 const NON_ANCESTOR_SHA = 'dddddddddddddddddddddddddddddddddddddddd';
+const FORK_SHA = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+const PR_MAIN_SHA = 'ffffffffffffffffffffffffffffffffffffffff';
 
 test('resolveCiBaseSha returns prBaseSha for pull_request and pull_request_target', () => {
   assert.deepEqual(
@@ -76,13 +79,55 @@ test('resolveCiBaseSha picks last green ancestor on push:refs/heads/main and ski
       seenEndpoints.push(endpoint);
       return JSON.stringify({
         workflow_runs: [
-          { conclusion: 'failure', head_branch: 'main', head_sha: '1111111111111111111111111111111111111111' },
-          { conclusion: 'success', head_branch: 'main', head_sha: HEAD_SHA.toUpperCase() },
-          { conclusion: 'success', head_branch: 'feature/x', head_sha: '2222222222222222222222222222222222222222' },
-          { conclusion: 'success', head_branch: 'main', head_sha: 'not-a-sha!' },
-          { conclusion: 'success', head_branch: 'main', head_sha: NON_ANCESTOR_SHA },
-          { conclusion: 'success', head_branch: 'main', head_sha: GREEN_SHA },
-          { conclusion: 'success', head_branch: 'main', head_sha: OLDER_GREEN_SHA },
+          {
+            conclusion: 'failure',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: '1111111111111111111111111111111111111111',
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: HEAD_SHA.toUpperCase(),
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'feature/x',
+            head_repository: { full_name: REPO },
+            head_sha: '2222222222222222222222222222222222222222',
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: 'not-a-sha!',
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: NON_ANCESTOR_SHA,
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: GREEN_SHA,
+          },
+          {
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'main',
+            head_repository: { full_name: REPO },
+            head_sha: OLDER_GREEN_SHA,
+          },
         ],
       });
     },
@@ -100,6 +145,56 @@ test('resolveCiBaseSha picks last green ancestor on push:refs/heads/main and ski
     [NON_ANCESTOR_SHA, HEAD_SHA],
     [GREEN_SHA, HEAD_SHA],
   ]);
+});
+
+test('resolveCiBaseSha skips pull_request and fork runs whose head_branch is main, and accepts workflow_dispatch on repo main', () => {
+  /** @type {string[]} */
+  const checkedShas = [];
+  const res = resolveCiBaseSha({
+    eventName: 'push',
+    ref: 'refs/heads/main',
+    workflowFile: 'ci-core.yml',
+    repo: REPO,
+    headSha: HEAD_SHA,
+    ghRunner: () => JSON.stringify({
+      workflow_runs: [
+        {
+          conclusion: 'success',
+          event: 'pull_request',
+          head_branch: 'main',
+          head_repository: { full_name: REPO },
+          head_sha: PR_MAIN_SHA,
+        },
+        {
+          conclusion: 'success',
+          event: 'push',
+          head_branch: 'main',
+          head_repository: { full_name: 'other/fork' },
+          head_sha: FORK_SHA,
+        },
+        {
+          conclusion: 'success',
+          event: 'push',
+          head_branch: 'main',
+          head_sha: '3333333333333333333333333333333333333333',
+        },
+        {
+          conclusion: 'success',
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          head_repository: { full_name: REPO },
+          head_sha: GREEN_SHA,
+        },
+      ],
+    }),
+    gitAncestorCheck: (ancestor) => {
+      checkedShas.push(ancestor);
+      return true;
+    },
+  });
+
+  assert.deepEqual(res, { baseSha: GREEN_SHA, source: 'last_green_main_run' });
+  assert.deepEqual(checkedShas, [GREEN_SHA]);
 });
 
 test('resolveCiBaseSha fails closed on API error, malformed JSON, no green ancestor, or missing fields', () => {
@@ -135,7 +230,13 @@ test('resolveCiBaseSha fails closed on API error, malformed JSON, no green ances
       repo: 'ChisaAlter/Wisle',
       headSha: HEAD_SHA,
       ghRunner: () => JSON.stringify({
-        workflow_runs: [{ conclusion: 'success', head_branch: 'main', head_sha: NON_ANCESTOR_SHA }],
+        workflow_runs: [{
+          conclusion: 'success',
+          event: 'push',
+          head_branch: 'main',
+          head_repository: { full_name: REPO },
+          head_sha: NON_ANCESTOR_SHA,
+        }],
       }),
       gitAncestorCheck: () => false,
     }),

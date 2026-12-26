@@ -64,6 +64,10 @@ function seedBuiltWorkspace(rootDir) {
     writeFixture(rootDir, `vendor/chisacode-remote/packages/${pkg}/dist/index.js`, `export const pkg = "${pkg}"\n`)
   }
   writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js', '/* remote */\n')
+  writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js.map', '{"version":3}\n')
+  // Tracked source files under mobile/web/chisacode must never be packed or overwritten
+  writeFixture(rootDir, 'mobile/web/chisacode/session.js', 'export const trackedSource = true\n')
+  writeFixture(rootDir, 'mobile/web/chisacode/session.test.js', '/* tracked test */\n')
   // Windows-specific build outputs
   writeFixture(rootDir, 'vendor/deepseek-harness/packages/computer-use/cua-windows/native/bin/win-x64/dsh-cua-windows.exe', 'mz\n')
   writeFixture(rootDir, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules/pkg/index.js', 'module.exports = 1\n')
@@ -110,7 +114,8 @@ test('collectBuildBundlePaths includes all 6 vendor/im/*/lib packages, apps/cli/
     'src/renderer/whale-ui',
     'src/renderer/launcher-ui',
     'mobile/web/whale-ui',
-    'mobile/web/chisacode',
+    'mobile/web/chisacode/daemon-client.bundle.js',
+    'mobile/web/chisacode/daemon-client.bundle.js.map',
     'src/main/preview-guest-preload.bundle.js',
     'vendor/chisacode-remote/packages/highlight/dist',
     'vendor/chisacode-remote/packages/relay/dist',
@@ -122,6 +127,32 @@ test('collectBuildBundlePaths includes all 6 vendor/im/*/lib packages, apps/cli/
     assert.ok(linuxPaths.includes(required), `linux bundle missing ${required}`)
     assert.ok(windowsPaths.includes(required), `windows bundle missing ${required}`)
   }
+
+  assert.equal(
+    linuxPaths.includes('mobile/web/chisacode'),
+    false,
+    'mobile/web/chisacode directory must not be packed wholesale',
+  )
+  assert.equal(
+    linuxPaths.includes('mobile/web/chisacode/session.js'),
+    false,
+    'tracked mobile/web/chisacode/session.js must not be packed',
+  )
+  assert.equal(
+    windowsPaths.includes('mobile/web/chisacode'),
+    false,
+    'mobile/web/chisacode directory must not be packed wholesale on windows too',
+  )
+  assert.equal(
+    windowsPaths.includes('mobile/web/chisacode/session.js'),
+    false,
+    'tracked mobile/web/chisacode/session.js must not be packed on windows too',
+  )
+
+  rmSync(join(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js.map'))
+  const withoutMap = collectBuildBundlePaths(rootDir, 'linux')
+  assert.equal(withoutMap.includes('mobile/web/chisacode/daemon-client.bundle.js'), true)
+  assert.equal(withoutMap.includes('mobile/web/chisacode/daemon-client.bundle.js.map'), false)
 
   assert.equal(
     linuxPaths.includes('vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib'),
@@ -232,6 +263,19 @@ test('pack -> checksum manifest -> POSIX tar entries -> clean unpack preserves v
   assert.equal(
     readFileSync(join(dstRoot, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules/pkg/index.js'), 'utf8'),
     'module.exports = 1\n',
+  )
+  assert.equal(
+    readFileSync(join(dstRoot, 'mobile/web/chisacode/daemon-client.bundle.js'), 'utf8'),
+    '/* remote */\n',
+  )
+  assert.equal(
+    readFileSync(join(dstRoot, 'mobile/web/chisacode/daemon-client.bundle.js.map'), 'utf8'),
+    '{"version":3}\n',
+  )
+  assert.equal(
+    existsSync(join(dstRoot, 'mobile/web/chisacode/session.js')),
+    false,
+    'tracked chisacode source file must not be extracted from bundle',
   )
   assert.equal(
     existsSync(join(dstRoot, 'vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib/index.js')),
@@ -352,16 +396,24 @@ test('computeBuildInputDigest is deterministic, flavor-sensitive, ignores exclud
   const rootDir = mkdtempSync(join(tmpdir(), 'wisle-bundle-digest-'))
   t.after(() => rmSync(rootDir, { recursive: true, force: true }))
 
+  writeFixture(rootDir, '.nvmrc', '22\n')
+  writeFixture(rootDir, '.npmrc', 'engine-strict=true\n')
+  writeFixture(rootDir, '.github/actions/setup-whale/action.yml', 'name: setup-whale\n')
   writeFixture(rootDir, 'package-lock.json', '{"lockfileVersion":3}\n')
   writeFixture(rootDir, 'vendor/harness-upstream.json', '{"commit":"abc"}\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/package.json', '{"name":"dsh"}\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/tsconfig.base.json', '{}\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/src/index.ts', 'export const a = 1\n')
+  writeFixture(rootDir, 'vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib/index.js', 'export const s = 1\n')
+  writeFixture(rootDir, 'src/shared/dsh-webui-tokens.css', ':root { --x: 1; }\n')
+  writeFixture(rootDir, 'src/main/preview-guest-preload.js', '// preload\n')
   writeFixture(rootDir, 'src/whale-ui/src/index.ts', 'export const w = 1\n')
   writeFixture(rootDir, 'src/launcher-ui/src/App.tsx', 'export function App() { return null }\n')
   writeFixture(rootDir, 'src/native/helper.c', 'int main() { return 0; }\n')
   writeFixture(rootDir, 'vendor/chisacode-remote/packages/server/src/index.ts', 'export const r = 1\n')
   writeFixture(rootDir, 'scripts/prepare-launcher-ui.mjs', '// script\n')
+  writeFixture(rootDir, 'scripts/whale-ui-dependencies.mjs', '// deps\n')
+  writeFixture(rootDir, 'scripts/bundle-chisacode-mobile-client.mjs', '// bundle\n')
 
   const linux1 = computeBuildInputDigest(rootDir, 'linux')
   const linux2 = computeBuildInputDigest(rootDir, 'linux')
@@ -372,9 +424,12 @@ test('computeBuildInputDigest is deterministic, flavor-sensitive, ignores exclud
   assert.notEqual(linux1, win1, 'digest must differ between linux and windows flavors')
 
   // Excluded build outputs / caches / tests must NOT change the digest
+  writeFixture(rootDir, 'vendor/deepseek-harness/apps/cli/docs/gen.md', '# Generated\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/lib/index.js', 'compiled\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/packages/core/dist/index.js', 'dist\n')
   writeFixture(rootDir, 'vendor/deepseek-harness/.dsh-build/state.json', '{}')
+  writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js', '/* generated */\n')
+  writeFixture(rootDir, 'mobile/web/chisacode/daemon-client.bundle.js.map', '{"version":3}\n')
   writeFixture(rootDir, 'src/whale-ui/node_modules/pkg/index.js', 'ignored\n')
   writeFixture(rootDir, 'src/launcher-ui/__tests__/App.test.tsx', 'ignored\n')
   writeFixture(rootDir, 'src/launcher-ui/node_modules/vite/index.js', 'ignored\n')
@@ -383,10 +438,22 @@ test('computeBuildInputDigest is deterministic, flavor-sensitive, ignores exclud
   writeFixture(rootDir, 'vendor/chisacode-remote/node_modules/ts/index.js', 'ignored\n')
   assert.equal(computeBuildInputDigest(rootDir, 'linux'), linux1)
 
-  // Editing any included source file must change the digest
+  // Editing any included source or config file must change the digest
+  writeFixture(rootDir, 'src/shared/dsh-webui-tokens.css', ':root { --x: 2; }\n')
+  const linuxAfterTokens = computeBuildInputDigest(rootDir, 'linux')
+  assert.notEqual(linuxAfterTokens, linux1, 'digest must change when dsh-webui-tokens.css changes')
+
+  writeFixture(rootDir, '.nvmrc', '24\n')
+  const linuxAfterNvmrc = computeBuildInputDigest(rootDir, 'linux')
+  assert.notEqual(linuxAfterNvmrc, linuxAfterTokens, 'digest must change when .nvmrc changes')
+
+  writeFixture(rootDir, 'vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib/index.js', 'export const s = 2\n')
+  const linuxAfterSidebar = computeBuildInputDigest(rootDir, 'linux')
+  assert.notEqual(linuxAfterSidebar, linuxAfterNvmrc, 'digest must change when ui-codex-sidebar/lib/index.js changes')
+
   writeFixture(rootDir, 'src/launcher-ui/src/App.tsx', 'export function App() { return "v2" }\n')
   const linuxAfterLauncher = computeBuildInputDigest(rootDir, 'linux')
-  assert.notEqual(linuxAfterLauncher, linux1)
+  assert.notEqual(linuxAfterLauncher, linuxAfterSidebar)
 
   // CLI input-digest prints the exact raw 64-char hex digest
   const cliRes = spawnSync(
