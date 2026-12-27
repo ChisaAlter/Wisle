@@ -1,3 +1,4 @@
+import { whaleMessages } from './locale.ts';
 import {
   DEFAULT_WHALE_CAPABILITIES,
   isHostMessage,
@@ -36,6 +37,7 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
   let source = '';
   let disposed = false;
   let capabilities: Required<WhaleCapabilities> = DEFAULT_WHALE_CAPABILITIES;
+  let locale: 'zh' | 'en' = 'en';
   const pending = new Map<string, Pending>();
   const post = (event: ViewerEvent) => {
     window.parent.postMessage({ channel: WHALE_CHANNEL, version: WHALE_VERSION, instanceId, ...event }, parentOrigin);
@@ -60,12 +62,14 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
     if (event.origin !== 'null') parentOrigin = event.origin;
     const message = event.data;
     if (message.type === 'render') {
+      locale = message.locale;
       if (message.capabilities !== undefined) capabilities = resolveWhaleCapabilities(message.capabilities);
       const next = JSON.stringify([message.language, message.program, message.streaming]);
       if (next !== source) { source = next; sourceRevision++; }
       onRender(message); return;
     }
     if (message.type === 'context') {
+      if (message.locale !== undefined) locale = message.locale;
       if (message.capabilities !== undefined) capabilities = resolveWhaleCapabilities(message.capabilities);
       handlers?.onContext?.(message); return;
     }
@@ -80,24 +84,24 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
   window.addEventListener('message', receive);
   const action = async (payload: ActionPayload) => {
     if (!capabilities.actions.includes(payload.action)) {
-      throw new Error(`Action "${payload.action}" is not supported.`);
+      throw new Error(whaleMessages(locale).unsupportedAction(payload.action));
     }
     if (capabilities.offline && payload.action === 'assistant') {
-      throw new Error('Sending messages to the assistant is unavailable offline.');
+      throw new Error(whaleMessages(locale).offlineAssistant);
     }
     const response = await request({ type: 'action', ...payload } as Omit<Extract<ViewerEvent, { requestId: string }>, 'requestId'>);
-    if (response.type !== 'action-response') throw new Error('Whale UI action response is invalid.');
+    if (response.type !== 'action-response') throw new Error(whaleMessages(locale).invalidActionResponse);
     if (!response.result.ok) throw new Error(response.result.error);
   };
   const openUrl = async (value: string) => {
     const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP(S) links can be opened.');
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error(whaleMessages(locale).onlyHttpLinks);
     await action({ action: 'open-url', url: url.href });
   };
   const bundle = async (name: string) => {
     const response = await request({ type: 'bundle', name } as Omit<Extract<ViewerEvent, { requestId: string }>, 'requestId'>);
-    if (response.type !== 'bundle-response' || response.name !== name) throw new Error('Whale UI asset response is invalid.');
-    if (response.error || !response.base64) throw new Error(response.error ?? `Whale UI asset ${name} is empty.`);
+    if (response.type !== 'bundle-response' || response.name !== name) throw new Error(whaleMessages(locale).invalidAssetResponse);
+    if (response.error || !response.base64) throw new Error(response.error ?? whaleMessages(locale).emptyAsset(name));
     return Uint8Array.from(atob(response.base64), character => character.charCodeAt(0));
   };
   const installBrowserAdapters = (onError: (error: unknown) => void) => {
@@ -110,13 +114,13 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
       const url = new URL(raw, 'https://whale-ui.invalid');
       if (!raw.startsWith('/') || !resourcePaths.has(url.pathname)) return originalFetch(input, init);
       if (capabilities.offline || !capabilities.resources.includes(url.pathname as ResourcePath)) {
-        return new Response(JSON.stringify({ error: 'Requested resource is unavailable.' }), {
+        return new Response(JSON.stringify({ error: whaleMessages(locale).unavailableResource }), {
           status: 503,
           headers: { 'Content-Type': 'application/json' },
         });
       }
       const response = await request({ type: 'resource', path: url.pathname, query: Object.fromEntries(url.searchParams) } as Omit<Extract<ViewerEvent, { requestId: string }>, 'requestId'>, init?.signal ?? (input instanceof Request ? input.signal : undefined));
-      if (response.type !== 'resource-response') throw new Error('Whale UI resource response is invalid.');
+      if (response.type !== 'resource-response') throw new Error(whaleMessages(locale).invalidResourceResponse);
       return new Response([204, 205, 304].includes(response.status) ? null : JSON.stringify(response.body), { status: response.status, headers: { 'Content-Type': 'application/json' } });
     };
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => action({ action: 'clipboard', text }) } });

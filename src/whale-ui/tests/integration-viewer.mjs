@@ -143,6 +143,21 @@ test('actual Viewer reports unsupported business operations even when their resu
   } finally { await app.close(); }
 });
 
+test('actual Viewer updates fallback and diagnostic copy when the host locale changes', async () => {
+  const app = await mount();
+  try {
+    const source = `${good}\nvalue = Query("some_tool")`;
+    await app.render(source, { locale: 'en' });
+    assert.match(app.element.querySelector('.whale-viewer-diagnostics').textContent, /no business-tool provider/);
+    await app.context({ locale: 'zh' });
+    assert.match(app.element.querySelector('.whale-viewer-diagnostics').textContent, /不支持直接调用业务工具/);
+    assert.match(app.element.querySelector('.whale-viewer-diagnostics-count').getAttribute('aria-label'), /项诊断/);
+    await app.context({ locale: 'en' });
+    assert.match(app.element.querySelector('.whale-viewer-diagnostics').textContent, /no business-tool provider/);
+    assert.match(app.element.querySelector('.whale-viewer-diagnostics-count').getAttribute('aria-label'), /diagnostics/);
+  } finally { await app.close(); }
+});
+
 test('valid streaming source receives complete success on settlement without changing text', async () => {
   const app = await mount();
   try {
