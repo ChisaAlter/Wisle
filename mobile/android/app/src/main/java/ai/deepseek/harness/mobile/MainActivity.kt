@@ -10,12 +10,14 @@ import ai.deepseek.harness.mobile.ui.NativeToastHost
 import ai.deepseek.harness.mobile.ui.NativeToastTone
 import ai.deepseek.harness.mobile.ui.LocalMobilePreferences
 import ai.deepseek.harness.mobile.ui.MobilePreferences
+import ai.deepseek.harness.mobile.ui.normalizeMobileLanguage
 import ai.deepseek.harness.mobile.ui.ScanScreen
 import ai.deepseek.harness.mobile.ui.theme.DshTheme
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -23,6 +25,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import java.util.Locale
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -48,6 +51,20 @@ import kotlinx.coroutines.withTimeout
 import ai.deepseek.harness.mobile.wisleLogW
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = normalizeMobileLanguage(
+            newBase.getSharedPreferences("native_interface", Context.MODE_PRIVATE).getString("language", "system"),
+        )
+        val localized = if (language == "system") {
+            newBase
+        } else {
+            val configuration = Configuration(newBase.resources.configuration)
+            configuration.setLocale(if (language == "en") Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE)
+            configuration.setLayoutDirection(if (language == "en") Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE)
+            newBase.createConfigurationContext(configuration)
+        }
+        super.attachBaseContext(localized)
+    }
     private val store by lazy { EncryptedDeviceStore(applicationContext) }
     private val webRtcFactory by lazy { AndroidWebRtcPeerFactory(applicationContext) }
     private val attentionNotifier by lazy { AndroidAttentionNotifier(applicationContext) }
