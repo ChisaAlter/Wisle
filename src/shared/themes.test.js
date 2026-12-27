@@ -99,7 +99,7 @@ test('resolveTheme follows system preference and lists builtin families', () => 
 
 test('officialShellBackground follows the official dsh web canvas, not wallpaper seeds', () => {
   assert.equal(officialShellBackground({ scheme: 'light', bg: '#f3efe6' }), '#FFFFFF');
-  assert.equal(officialShellBackground({ scheme: 'dark', bg: '#14100b' }), '#181a1f');
+  assert.equal(officialShellBackground({ scheme: 'dark', bg: '#14100b' }), '#151517');
 });
 
 test('usesOfficialShellChrome is true for launcher and the floating file preview', () => {
@@ -115,7 +115,7 @@ test('windowBackgroundForShell uses official canvas on launcher, wallpaper seed 
   const paper = { scheme: 'light', bg: '#f3efe6' };
   const grove = { scheme: 'dark', bg: '#14100b' };
   assert.equal(windowBackgroundForShell(paper, { role: 'launcher' }), '#FFFFFF');
-  assert.equal(windowBackgroundForShell(grove, { url: 'file:///x/launcher.html' }), '#181a1f');
+  assert.equal(windowBackgroundForShell(grove, { url: 'file:///x/launcher.html' }), '#151517');
   assert.equal(windowBackgroundForShell(paper, { url: 'file:///x/boot.html' }), '#f3efe6');
   assert.equal(windowBackgroundForShell(grove, { role: 'main' }), '#14100b');
 });

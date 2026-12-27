@@ -310,14 +310,6 @@
             "value": "80%",
             "reason": "Standalone desktop shells lack a native acrylic/vibrancy backdrop; 80% keeps translucent overlays legible."
           },
-          "--dsw-alias-bg-layer-1": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light surface for desktop shells without window vibrancy."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light elevated surface for desktop shells without window vibrancy."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff; asserted by launcher-theme.test.js)."
@@ -356,20 +348,12 @@
           }
         },
         "dark": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark surface for desktop shells without window vibrancy."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark elevated surface for desktop shells without window vibrancy."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229; asserted by launcher-theme.test.js)."
+            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #2c2c2e; asserted by launcher-theme.test.js)."
           },
           "--dsw-alias-label-caption": {
-            "value": "rgb(136, 144, 160)",
+            "value": "rgb(173, 178, 184)",
             "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
           },
           "--dsw-alias-state-success-primary": {
@@ -381,7 +365,7 @@
             "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
           },
           "--dsw-specific-input-major": {
-            "value": "color-mix(in srgb, rgb(34, 37, 45) 80%, transparent)",
+            "value": "color-mix(in srgb, rgb(44, 44, 46) 80%, transparent)",
             "reason": "Dense 80% glass fill for dark inputs on non-vibrancy desktop shells."
           },
           "--dsw-specific-menu": {
@@ -411,9 +395,9 @@
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
           "--dsw-elevation-stroke-color": "var(--dsw-alias-border-l3)",
           "--dsw-alias-settings-card-stroke": "var(--dsw-alias-border-l4)",
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
-          "--dsw-alias-bg-panel-solid": "rgb(31, 34, 41)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(31, 34, 41)"
+          "--dsh-panel-elevated-surface-bg": "var(--dsw-alias-bg-layer-2)",
+          "--dsw-alias-bg-panel-solid": "var(--dsw-alias-bg-layer-2)",
+          "--dsw-specific-sidebar-nav-item-hover": "var(--dsw-alias-interactive-bg-hover)"
         }
       },
       "betweenBlocksCss": [
@@ -1388,14 +1372,6 @@
       ],
       "overrides": {
         "light": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "var(--dsw-static-neutral-bluish-00)",
-            "reason": "Opaque light surface for standalone exported GenUI HTML documents."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "var(--dsw-static-neutral-bluish-00)",
-            "reason": "Opaque light elevated surface for standalone exported GenUI HTML documents."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff)."
@@ -1410,20 +1386,12 @@
           }
         },
         "dark": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "var(--dsw-static-neutral-bluish-875)",
-            "reason": "Opaque dark surface for standalone exported GenUI HTML documents."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "var(--dsw-static-neutral-bluish-875)",
-            "reason": "Opaque dark elevated surface for standalone exported GenUI HTML documents."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229)."
+            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #2c2c2e)."
           },
           "--dsw-specific-input-major": {
-            "value": "var(--dsw-alias-bg-layer-1)",
+            "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Opaque dark input surface for standalone exported GenUI HTML documents."
           },
           "--dsw-specific-menu": {
@@ -1439,7 +1407,7 @@
           "--dsw-alias-markdown-hr": "var(--dsw-alias-border-l2)"
         },
         "dark": {
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
+          "--dsh-panel-elevated-surface-bg": "var(--dsw-alias-bg-layer-2)",
           "--dsw-alias-fill-hover": "var(--dsw-alias-interactive-bg-hover)",
           "--dsw-alias-markdown-hr": "var(--dsw-alias-border-l2)"
         }
