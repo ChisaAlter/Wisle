@@ -52,7 +52,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -266,6 +268,7 @@ private fun ConnectScreen(
     onPasteExpandedChange: (Boolean) -> Unit,
 ) {
     val palette = dsh()
+    val context = LocalContext.current
     val connection = palette.connection
     val pasteFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -301,7 +304,7 @@ private fun ConnectScreen(
                 Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .semantics { contentDescription = "设置" }
+                    .semantics { contentDescription = context.getString(R.string.settings) }
                     .dshClickable(enabled = !isBlockingConnect, onClick = {
                         if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
                         vm.openSettings()
@@ -345,7 +348,7 @@ private fun ConnectScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        "配对链接",
+                        stringResource(R.string.connect_pairing_link),
                         color = connection.ink,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
@@ -361,7 +364,7 @@ private fun ConnectScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "收起粘贴输入",
+                            stringResource(R.string.settings_back),
                             color = connection.muted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -382,7 +385,7 @@ private fun ConnectScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
-                ConnectionField(vm.paste, { vm.paste = it }, "粘贴完整配对链接", Modifier.focusRequester(pasteFocusRequester))
+                ConnectionField(vm.paste, { vm.paste = it }, stringResource(R.string.connect_paste_full), Modifier.focusRequester(pasteFocusRequester))
             }
             else -> {
                 if (vm.error.isNotEmpty()) {
@@ -414,7 +417,7 @@ private fun ConnectScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    "重试",
+                                    stringResource(R.string.connect_retry),
                                     color = palette.error,
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp,
@@ -450,7 +453,7 @@ private fun ConnectScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                "重试",
+                                stringResource(R.string.connect_retry),
                                 color = connection.ink,
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
@@ -497,20 +500,20 @@ private fun ConnectScreen(
                     Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
                 }
 
-                ConnectionButton("扫描二维码", primary = true, onClick = {
+                ConnectionButton(stringResource(R.string.connect_scan), primary = true, onClick = {
                     if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
                     onRequestScan()
                 })
                 if (cloudSession == null) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) {
-                            ConnectionButton("粘贴配对链接", primary = false, onClick = {
+                            ConnectionButton(stringResource(R.string.connect_paste), primary = false, onClick = {
                                 if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
                                 onPasteExpandedChange(true)
                             })
                         }
                         Box(Modifier.weight(1f)) {
-                            ConnectionButton("登录云端", primary = false, onClick = {
+                            ConnectionButton(stringResource(R.string.connect_login), primary = false, onClick = {
                                 if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
                                 vm.cloudAuthError = ""
                                 showCloudLogin = true
@@ -518,7 +521,7 @@ private fun ConnectScreen(
                         }
                     }
                 } else {
-                    ConnectionButton("粘贴配对链接", primary = false, onClick = {
+                    ConnectionButton(stringResource(R.string.connect_paste), primary = false, onClick = {
                         if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
                         onPasteExpandedChange(true)
                     })
@@ -559,20 +562,20 @@ private fun PermissionScreen(
     BackHandler(onBack = onBack)
     ConnectionLayout {
         Text(
-            "需要相机权限",
+                stringResource(R.string.permission_camera_title),
             color = connection.ink,
             fontSize = 16.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            "请在系统设置中允许相机权限，以扫描配对二维码。",
+            stringResource(R.string.permission_camera_body),
             color = connection.muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,
         )
-        ConnectionButton("前往系统设置", primary = true, onClick = onOpenAppSettings)
-        ConnectionButton("粘贴配对链接", onClick = onUsePaste)
+        ConnectionButton(stringResource(R.string.permission_open_settings), primary = true, onClick = onOpenAppSettings)
+        ConnectionButton(stringResource(R.string.connect_paste), onClick = onUsePaste)
     }
 }
 

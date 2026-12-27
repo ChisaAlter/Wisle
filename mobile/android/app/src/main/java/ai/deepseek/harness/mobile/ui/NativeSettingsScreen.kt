@@ -6,6 +6,7 @@ import ai.deepseek.harness.mobile.Route
 import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.activity.compose.BackHandler
+import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,26 +49,27 @@ internal data class SettingsSection(
     val groupTitle: String = "",
 )
 
-internal val settingsSections = listOf(
-    SettingsSection("devices", "电脑与连接", "配对 · 切换 · 重连 · 移除设备", NativeGlyph.Monitor, "连接与账号"),
-    SettingsSection("wisle-account", "Wisle 账号与云空间", "空间 · 共享设备 · 账单 · 算力", NativeGlyph.Cloud, "连接与账号"),
-    SettingsSection("account", "DeepSeek 账号", "模型 · 余额 · 搜索 · 充值", NativeGlyph.Spark, "连接与账号"),
-    SettingsSection("appearance", "外观与排版", "主题 · 字号 · 动效 · 紧凑排版", NativeGlyph.Palette, "偏好与交互"),
-    SettingsSection("conversation", "会话与输入", "思考过程 · 回车发送 · 默认权限", NativeGlyph.Chat, "偏好与交互"),
-    SettingsSection("models", "会话模型与权限", "模型 · 推理等级 · 权限 · 计划", NativeGlyph.Cpu, "偏好与交互"),
-    SettingsSection("presets", "智能体预设", "", NativeGlyph.Spark, "偏好与交互"),
-    SettingsSection("providers", "模型与提供商", "接口 · 模型列表 · API 密钥", NativeGlyph.Settings, "模型与扩展"),
-    SettingsSection("mcp", "MCP 服务器", "状态 · 授权 · 工具 · 测试", NativeGlyph.Plug, "模型与扩展"),
-    SettingsSection("skills", "技能", "本地技能 · 在线技能库", NativeGlyph.Spark, "模型与扩展"),
-    SettingsSection("plugins", "插件", "插件包 · 启停 · 运行状态", NativeGlyph.Puzzle, "模型与扩展"),
-    SettingsSection("automation", "自动化", "定时任务 · 自主循环 · 日志", NativeGlyph.Spark, "模型与扩展"),
-    SettingsSection("settings", "电脑全部设置", "桌面端高级配置 · 凭据", NativeGlyph.Settings, "模型与扩展"),
-    SettingsSection("archived", "归档会话", "", NativeGlyph.Archive, "数据与用量"),
-    SettingsSection("usage", "当前会话用量", "输入 · 输出 · 缓存 · Token", NativeGlyph.Chart, "数据与用量"),
-    SettingsSection("about", "关于", "", NativeGlyph.Info, "关于"),
-)
+private val SETTINGS_GROUP_ORDER = listOf(R.string.settings_group_connection, R.string.settings_group_preferences, R.string.settings_group_models, R.string.settings_group_data, R.string.settings_group_about)
 
-private val SETTINGS_GROUP_ORDER = listOf("连接与账号", "偏好与交互", "模型与扩展", "数据与用量", "关于")
+@Composable
+internal fun localizedSettingsSections(): List<SettingsSection> = listOf(
+    SettingsSection("devices", stringResource(R.string.settings_devices), stringResource(R.string.settings_devices_detail), NativeGlyph.Monitor, stringResource(R.string.settings_group_connection)),
+    SettingsSection("wisle-account", stringResource(R.string.settings_wisle_account), stringResource(R.string.settings_wisle_account_detail), NativeGlyph.Cloud, stringResource(R.string.settings_group_connection)),
+    SettingsSection("account", stringResource(R.string.settings_account), stringResource(R.string.settings_account_detail), NativeGlyph.Spark, stringResource(R.string.settings_group_connection)),
+    SettingsSection("appearance", stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_detail), NativeGlyph.Palette, stringResource(R.string.settings_group_preferences)),
+    SettingsSection("conversation", stringResource(R.string.settings_conversation), stringResource(R.string.settings_conversation_detail), NativeGlyph.Chat, stringResource(R.string.settings_group_preferences)),
+    SettingsSection("models", stringResource(R.string.settings_models), stringResource(R.string.settings_models_detail), NativeGlyph.Cpu, stringResource(R.string.settings_group_preferences)),
+    SettingsSection("presets", stringResource(R.string.settings_presets), "", NativeGlyph.Spark, stringResource(R.string.settings_group_preferences)),
+    SettingsSection("providers", stringResource(R.string.settings_providers), stringResource(R.string.settings_providers_detail), NativeGlyph.Settings, stringResource(R.string.settings_group_models)),
+    SettingsSection("mcp", stringResource(R.string.settings_mcp), stringResource(R.string.settings_mcp_detail), NativeGlyph.Plug, stringResource(R.string.settings_group_models)),
+    SettingsSection("skills", stringResource(R.string.settings_skills), stringResource(R.string.settings_skills_detail), NativeGlyph.Spark, stringResource(R.string.settings_group_models)),
+    SettingsSection("plugins", stringResource(R.string.settings_plugins), stringResource(R.string.settings_plugins_detail), NativeGlyph.Puzzle, stringResource(R.string.settings_group_models)),
+    SettingsSection("automation", stringResource(R.string.settings_automation), stringResource(R.string.settings_automation_detail), NativeGlyph.Spark, stringResource(R.string.settings_group_models)),
+    SettingsSection("settings", stringResource(R.string.settings_desktop), stringResource(R.string.settings_desktop_detail), NativeGlyph.Settings, stringResource(R.string.settings_group_models)),
+    SettingsSection("archived", stringResource(R.string.settings_archived), "", NativeGlyph.Archive, stringResource(R.string.settings_group_data)),
+    SettingsSection("usage", stringResource(R.string.settings_usage), stringResource(R.string.settings_usage_detail), NativeGlyph.Chart, stringResource(R.string.settings_group_data)),
+    SettingsSection("about", stringResource(R.string.settings_about), "", NativeGlyph.Info, stringResource(R.string.settings_group_about)),
+)
 private const val INFO_AUTOMATION = "管理电脑端的定时任务与自主循环，并查看运行日志。\n• 本地定时任务与自主循环需先配对直连电脑才能使用\n• 同账号下云端共享的会话、文件夹与大肥鱼无需扫码即可直接使用"
 private const val INFO_DEVICES = "配对、切换、重连或移除你的电脑，用于使用直连终端和本地自动化（定时任务与自主循环）。同账号下的云端共享会话、文件夹与大肥鱼无需扫码即可使用。"
 private const val INFO_DISCONNECT_CLOUD = "仅断开此设备与云端空间的当前连接，保留登录状态，不会停止正在运行的云端任务，之后可随时重新连接。"
@@ -92,7 +95,9 @@ private val HOST_BACKED_SETTINGS_SECTIONS = setOf("conversation", "models", "pro
 @Composable
 internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
     val colors = dsh()
+    val settingsSections = localizedSettingsSections()
     val preferences = LocalMobilePreferences.current
+    val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val ime = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val section = vm.settingsSection
@@ -129,11 +134,11 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
         }
     }
     val backLabel = when {
-        ime -> "收起键盘"
+        ime -> stringResource(R.string.settings_back)
         chosenModel != null -> "返回模型列表"
-        backToList -> "返回设置"
-        vm.route == Route.Chat -> "返回会话"
-        else -> "返回"
+        backToList -> stringResource(R.string.settings_back)
+        vm.route == Route.Chat -> stringResource(R.string.settings_back_chat)
+        else -> stringResource(R.string.settings_back)
     }
     BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize(), color = colors.bgBase) {
@@ -141,14 +146,14 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 NativeIconButton(NativeGlyph.Back, backLabel, back, tint = colors.labelSecondary)
                 Text(
-                    if (chosenModel != null) "推理等级" else settingsSections.find { it.id == section }?.title ?: "设置",
+                    if (chosenModel != null) "推理等级" else if (section == "appearance") stringResource(R.string.settings_appearance) else settingsSections.find { it.id == section }?.title ?: stringResource(R.string.settings),
                     Modifier.weight(1f),
                     color = colors.labelPrimary,
                     fontSize = 16.sp,
                     lineHeight = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                NativeIconButton(NativeGlyph.Close, "关闭设置", ::closeSettings, tint = colors.labelSecondary)
+                NativeIconButton(NativeGlyph.Close, stringResource(R.string.settings_close), ::closeSettings, tint = colors.labelSecondary)
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.borderHair))
             Column(
@@ -160,12 +165,13 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (section.isBlank()) {
-                    NativeField(query, { query = it }, "搜索设置", leadingGlyph = NativeGlyph.Search)
+                    NativeField(query, { query = it }, stringResource(R.string.settings_search), leadingGlyph = NativeGlyph.Search)
                     val matches = settingsSections.filter { query.isBlank() || (it.title + it.detail).contains(query.trim(), true) }
                     if (matches.isEmpty()) {
-                        SettingsNote("没有匹配的设置")
+                        SettingsNote(stringResource(R.string.settings_no_match))
                     } else {
-                        val grouped = SETTINGS_GROUP_ORDER.mapNotNull { title ->
+                        val grouped = SETTINGS_GROUP_ORDER.mapNotNull { titleId ->
+                            val title = stringResource(titleId)
                             val items = matches.filter { it.groupTitle == title }
                             if (items.isEmpty()) null else title to items
                         }
@@ -311,20 +317,41 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                         }
                     }
                     "appearance" -> {
-                        NativeSectionHeader("外观与色盘")
+                        NativeSectionHeader(stringResource(R.string.settings_appearance))
                         NativeGroupCard {
                             Column(
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text("颜色模式", color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.settings_color_mode), color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 WisleSegmentedControl(
-                                    options = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+                                    options = listOf("system" to stringResource(R.string.settings_system), "light" to stringResource(R.string.settings_light), "dark" to stringResource(R.string.settings_dark)),
                                     selectedKey = vm.scheme.ifBlank { "system" },
                                     onSelect = vm::persistScheme,
                                 )
                                 if (preferences != null) {
-                                    Text("质感色盘", color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.language), color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    WisleSegmentedControl(
+                                        options = listOf(
+                                            "system" to stringResource(R.string.language_system),
+                                            "zh" to stringResource(R.string.language_chinese),
+                                            "en" to stringResource(R.string.language_english),
+                                        ),
+                                        selectedKey = preferences.language,
+                                        onSelect = { value ->
+                                            preferences.updateLanguage(value)
+                                            (context as? Activity)?.recreate()
+                                        },
+                                    )
+                                    Text(
+                                        stringResource(R.string.settings_language_detail),
+                                        color = colors.labelSecondary,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+                                if (preferences != null) {
+                                    Text(stringResource(R.string.settings_palette), color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                     WisleSegmentedControl(
                                         options = listOf("claude" to "暖纸", "wisle" to "丝缎", "slate" to "石墨"),
                                         selectedKey = preferences.paletteFamily,
@@ -335,7 +362,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                         }
                         if (preferences != null) {
                             val proseIndex = nearestProseScaleIndex(preferences.messageScale)
-                            NativeSectionHeader("正文字号缩放", trailing = { WisleInfoTip("正文字号缩放", INFO_FONT_SCALE) })
+                            NativeSectionHeader(stringResource(R.string.settings_text_scale), trailing = { WisleInfoTip(stringResource(R.string.settings_text_scale), INFO_FONT_SCALE) })
                             NativeGroupCard {
                                 Column(
                                     Modifier.fillMaxWidth().padding(14.dp),
@@ -391,7 +418,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                     }
                                 }
                             }
-                            NativeSectionHeader("排版与动效")
+                            NativeSectionHeader(stringResource(R.string.settings_typography))
                             NativeGroupCard {
                                 SettingsToggle(
                                     "输入框流光边框",

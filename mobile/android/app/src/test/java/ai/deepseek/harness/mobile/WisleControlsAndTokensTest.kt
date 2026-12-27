@@ -6,6 +6,7 @@ import ai.deepseek.harness.mobile.ui.buildUnifiedHunkPatch
 import ai.deepseek.harness.mobile.ui.foldNativeHistory
 import ai.deepseek.harness.mobile.ui.localizeTimelineError
 import ai.deepseek.harness.mobile.ui.nearestProseScaleIndex
+import ai.deepseek.harness.mobile.ui.normalizeMobileLanguage
 import ai.deepseek.harness.mobile.ui.theme.DshTokens
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
@@ -14,6 +15,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WisleControlsAndTokensTest {
+    @Test fun mobileLanguagePreferenceHasStableSupportedValues() {
+        assertEquals("system", normalizeMobileLanguage(null))
+        assertEquals("system", normalizeMobileLanguage("unknown"))
+        assertEquals("zh", normalizeMobileLanguage("zh"))
+        assertEquals("en", normalizeMobileLanguage("en"))
+    }
+
     @Test fun warmPaperEditorialPalettesAvoidPureBlackAndKeepMonochromeSwitches() {
         val light = DshTokens.palette(dark = false, family = "claude")
         val dark = DshTokens.palette(dark = true, family = "claude")
