@@ -330,6 +330,11 @@ function createMinimalDoc() {
         attrs.set(k, String(v));
         if (k === 'class') this.className = v;
       },
+      hasAttribute(k) { return attrs.has(k); },
+      toggleAttribute(k, enabled) {
+        if (enabled) attrs.set(k, '');
+        else attrs.delete(k);
+      },
       getAttribute(k) {
         return attrs.has(k) ? attrs.get(k) : null;
       },
@@ -363,6 +368,33 @@ function createMinimalDoc() {
     },
   };
 }
+
+test('switching back to DeepSeek clears custom shell colors and follows both DSH palettes', () => {
+  const { resolveTheme } = require('../shared/themes');
+  const document = createMinimalDoc();
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(rendererDir, 'theme.js'), 'utf8'), { document, window });
+  const root = document.documentElement;
+  for (const [scheme, bg, fg, accent] of [
+    ['light', '#ffffff', '#0f1115', '#4176e6'],
+    ['dark', '#151517', '#f9fafb', '#7aaaff'],
+  ]) {
+    const harness = { preference: scheme };
+    const custom = resolveTheme({ theme: 'celadon' }, { harness });
+    window.applyShellTheme(custom);
+    assert.equal(root.style['--dsw-alias-bg-base'], custom.bg);
+    const theme = resolveTheme({}, { harness });
+    assert.deepEqual([theme.bg, theme.fg, theme.accent], [bg, fg, accent]);
+    window.applyShellTheme(theme);
+    for (const element of [root, document.body]) {
+      assert.equal(element.hasAttribute('data-ds-dark-theme'), scheme === 'dark');
+    }
+    assert.equal(root.style['--dsw-alias-bg-base'], undefined);
+    assert.equal(root.style['--dsw-specific-sidebar-fill'], undefined);
+    assert.equal(root.style['--dsw-alias-state-business-primary'], undefined);
+    assert.equal(document.body.style.background, undefined);
+  }
+});
 
 test('feedback.js exposes announce(message, options) backed by persistent polite/assertive live regions', () => {
   const liveAnnouncerSrc = fs.readFileSync(path.join(__dirname, '../shared/live-announcer.js'), 'utf8');

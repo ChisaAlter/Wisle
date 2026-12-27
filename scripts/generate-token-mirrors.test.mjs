@@ -20,11 +20,11 @@ test('parseDesignPlatformCss extracts :root, light body, and dark body[data-ds-d
   const css = fs.readFileSync(path.join(repoRoot, config.source), 'utf8');
   const parsed = parseDesignPlatformCss(css);
 
-  assert.equal(parsed.root.get('--dsw-static-deepseek-500'), 'rgb(47, 107, 255)');
+  assert.equal(parsed.root.get('--dsw-static-deepseek-500'), 'rgb(65, 118, 230)');
   assert.equal(parsed.light.get('--dsw-alias-glass-opacity'), '40%');
   assert.equal(parsed.dark.get('--dsw-alias-glass-opacity'), '40%');
-  assert.equal(parsed.light.get('--dsw-alias-button-info-hover'), '#225be6');
-  assert.equal(parsed.dark.get('--dsw-alias-toast-label'), '#f4f6fa');
+  assert.equal(parsed.light.get('--dsw-alias-button-info-hover'), 'var(--dsw-static-deepseek-400)');
+  assert.equal(parsed.dark.get('--dsw-alias-toast-label'), 'var(--dsw-static-neutral-bluish-00)');
 });
 
 test('generateTokenMirrors matches all four committed mirrors deterministically in under 2s', () => {
@@ -70,7 +70,7 @@ test('generated mirrors resolve known non-optical drift and preserve Scheme A mo
   );
 
   // Desktop dark toast label fixed
-  assert.match(desktop, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-toast-label:\s*rgb\(244, 246, 250\);/);
+  assert.match(desktop, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-toast-label:\s*rgb\(255, 255, 255\);/);
   // Mobile Scheme A Warm Paper Editorial light & Warm Charcoal Editorial dark + @supports preserved
   assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-bg-base:\s*rgb\(250, 249, 245\);/);
   assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent:\s*rgb\(201, 100, 66\);/);
@@ -94,8 +94,8 @@ test('generated mirrors resolve known non-optical drift and preserve Scheme A mo
   assert.match(android, /val accent: Color = Color\(0xFFDA7756\)/);
   // GenUI light caption & dark switch-thumb fixed + STANDALONE_THEME_CSS & #genui-root preserved
   assert.match(genui, /export const STANDALONE_THEME_CSS = `/);
-  assert.match(genui, /:root\s*\{[\s\S]*--dsw-alias-label-caption:\s*rgb\(141, 150, 166\);/);
-  assert.match(genui, /body\[data-ds-dark-theme\]\s*\{[\s\S]*--dsw-alias-switch-thumb:\s*rgb\(136, 144, 160\);/);
+  assert.match(genui, /:root\s*\{[\s\S]*--dsw-alias-label-caption:\s*rgb\(173, 178, 184\);/);
+  assert.match(genui, /body\[data-ds-dark-theme\]\s*\{[\s\S]*--dsw-alias-switch-thumb:\s*rgb\(173, 178, 184\);/);
   assert.match(genui, /#genui-root\s*\{/);
 });
 
@@ -203,7 +203,7 @@ test('checkGeneratedArtifacts fails with rebuild command when design-platform.cs
     const origDp = fs.readFileSync(dpPath, 'utf8');
     fs.writeFileSync(
       dpPath,
-      origDp.replace('--dsw-static-deepseek-400: rgb(94, 155, 255);', '--dsw-static-deepseek-400: rgb(18, 52, 86);'),
+      origDp.replace('--dsw-static-deepseek-400: rgb(122, 170, 255);', '--dsw-static-deepseek-400: rgb(18, 52, 86);'),
       'utf8',
     );
     problems = await checkGeneratedArtifacts(tmp);

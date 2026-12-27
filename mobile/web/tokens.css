@@ -29,7 +29,7 @@
   --dsw-target-size-touch: 44px;
   --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-static-amber-500: rgb(245, 158, 11);
-  --dsw-static-deepseek-400: rgb(94, 155, 255);
+  --dsw-static-deepseek-400: rgb(122, 170, 255);
   --dsw-static-green-400: rgb(78, 209, 126);
   --dsw-static-green-500: rgb(34, 197, 94);
   --dsw-static-red-400: rgb(242, 90, 90);
@@ -197,7 +197,7 @@ body[data-ds-dark-theme] {
   --dsw-alias-label-secondary: rgb(172, 168, 159);
   --dsw-alias-label-tertiary: rgb(154, 150, 142);
   --dsw-alias-label-caption: rgb(154, 150, 142);
-  --dsw-alias-label-dimmed: rgb(58, 63, 74);
+  --dsw-alias-label-dimmed: rgb(67, 69, 74);
   --dsw-alias-state-business-primary: rgb(218, 119, 86);
   --dsh-accent-soft: rgba(218, 119, 86, 0.16);
   --dsw-alias-state-error-primary: rgb(255, 107, 103);
