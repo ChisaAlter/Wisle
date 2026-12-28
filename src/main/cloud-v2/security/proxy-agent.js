@@ -168,7 +168,7 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
 
     const cleanupHandshake = () => {
       proxySocket.off('data', onData);
-      proxySocket.off('error', fail);
+      proxySocket.off('error', onHandshakeError);
       proxySocket.off('end', onPrematureClose);
       proxySocket.off('close', onPrematureClose);
     };
@@ -182,6 +182,14 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
       proxySocket.on('error', () => {});
       proxySocket.destroy();
       if (typeof cb === 'function') cb(err, /** @type {any} */ (undefined));
+    };
+
+    const onHandshakeError = (/** @type {Error} */ err) => {
+      const code = err && typeof err === 'object' && 'code' in err ? err.code : undefined;
+      const wrapped = (typeof code === 'string' && /^(?:PROXY_|SSRF_)/.test(code))
+        ? err
+        : createCloudError('PROXY_CONNECT_FAILED', `Proxy CONNECT socket error: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+      fail(wrapped);
     };
 
     const onPrematureClose = () => {
@@ -227,7 +235,7 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
       if (typeof cb === 'function') cb(null, finalSocket);
     };
 
-    proxySocket.on('error', fail);
+    proxySocket.on('error', onHandshakeError);
     proxySocket.on('end', onPrematureClose);
     proxySocket.on('close', onPrematureClose);
     proxySocket.on('data', onData);

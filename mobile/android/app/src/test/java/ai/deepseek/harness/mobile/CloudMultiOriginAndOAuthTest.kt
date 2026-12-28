@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
@@ -224,6 +225,12 @@ class CloudMultiOriginAndOAuthTest {
         override suspend fun deleteLinkedServer(serverUrl: String, accessToken: String, id: String) {}
     }
 
+    private suspend fun awaitUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+        withTimeout(timeoutMs) {
+            while (!predicate()) delay(10)
+        }
+    }
+
     private fun withMainDispatcher(block: suspend () -> Unit) {
         val executor = Executors.newSingleThreadExecutor()
         val dispatcher = executor.asCoroutineDispatcher()
@@ -264,7 +271,7 @@ class CloudMultiOriginAndOAuthTest {
 
         // Sign in to a self-hosted Linked Server — Official Cloud credentials MUST stay preserved!
         vm.signInCloudToken("https://tokyo.example.com", "jwt-tokyo-1", "sp-tokyo", autoConnect = false)
-        delay(80)
+        awaitUntil { vm.cloudSession?.serverOrigin == "https://tokyo.example.com" && vm.savedCloudSessions.size == 2 }
         assertEquals("https://tokyo.example.com", vm.cloudSession?.serverOrigin)
         assertEquals("jwt-tokyo-1", vm.cloudSession?.accessToken)
         assertEquals(2, vm.savedCloudSessions.size)
@@ -313,7 +320,8 @@ class CloudMultiOriginAndOAuthTest {
 
         // Start external OAuth with PKCE for Tokyo VPS
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState.isNotBlank() && !vm.cloudAuthBusy }
+        val firstState = api.lastStartState
         assertEquals(WISLE_ANDROID_OAUTH_REDIRECT_URI, api.lastStartRedirectUri)
         assertEquals("S256", api.lastStartCodeChallengeMethod)
         assertTrue(api.lastStartCodeChallenge.isNotBlank())
@@ -326,10 +334,10 @@ class CloudMultiOriginAndOAuthTest {
 
         // Start again and deliver valid callback deep link
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState != firstState && !vm.cloudAuthBusy }
         val expectedState = api.lastStartState
         vm.handleDeepLink(PairingIntent.ACTION_VIEW, "wisle://auth/callback?code=ok_code_99&state=$expectedState")
-        delay(100)
+        awaitUntil { api.exchangeCalls == 1 && vm.cloudSession?.accessToken == "jwt-oauth-ok_code_99" && !vm.cloudAuthBusy }
 
         assertEquals(1, api.exchangeCalls)
         assertEquals("ok_code_99", api.lastExchangeCode)
@@ -363,7 +371,7 @@ class CloudMultiOriginAndOAuthTest {
         // 1. Linked server attempting to redirect to Official Wisle Cloud is rejected before opening browser
         api.startAuthorizeUrlOverride = "https://wisle.net/oauth/authorize?client_id=attacker"
         vm.startExternalCloudAuth("https://evil.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.cloudAuthError.isNotBlank() && !vm.cloudAuthBusy }
         assertEquals("", vm.externalUrl)
         assertTrue(vm.cloudAuthError.isNotBlank())
         assertEquals("", store.pendingOAuthJson)
@@ -373,7 +381,7 @@ class CloudMultiOriginAndOAuthTest {
         api.startStateOverride = "server_chosen_override_state"
         api.startRequireIssuer = true
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState.isNotBlank() && !vm.cloudAuthBusy }
         val clientState = api.lastStartState
         assertNotEquals("server_chosen_override_state", clientState)
         assertEquals(clientState, vm.pendingExternalOAuth?.expectedState)
@@ -391,7 +399,7 @@ class CloudMultiOriginAndOAuthTest {
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=official_code&state=$clientState&iss=https%3A%2F%2Fwisle.net",
         )
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth == null && store.pendingOAuthJson.isEmpty() }
         assertEquals(0, api.exchangeCalls)
         assertEquals(FeedbackTone.Error, vm.chat.bannerTone)
         assertNull(vm.pendingExternalOAuth)
@@ -399,25 +407,25 @@ class CloudMultiOriginAndOAuthTest {
 
         // Missing iss when server requires RFC 9207 iss is also rejected
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState != clientState && !vm.cloudAuthBusy }
         val requiredIssState = api.lastStartState
         vm.handleDeepLink(
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=no_iss_code&state=$requiredIssState",
         )
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth == null && vm.chat.bannerTone == FeedbackTone.Error }
         assertEquals(0, api.exchangeCalls)
         assertEquals(FeedbackTone.Error, vm.chat.bannerTone)
 
         // Valid matching iss + client state succeeds!
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState != requiredIssState && !vm.cloudAuthBusy }
         val goodState = api.lastStartState
         vm.handleDeepLink(
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=good_code&state=$goodState&iss=https%3A%2F%2Ftokyo.example.com%2F",
         )
-        delay(100)
+        awaitUntil { api.exchangeCalls == 1 && vm.cloudSession?.accessToken == "jwt-oauth-good_code" && !vm.cloudAuthBusy }
         assertEquals(1, api.exchangeCalls)
         assertEquals("https://tokyo.example.com", vm.cloudSession?.serverOrigin)
         assertEquals("jwt-oauth-good_code", vm.cloudSession?.accessToken)
@@ -432,7 +440,7 @@ class CloudMultiOriginAndOAuthTest {
         vm.createCloudClient = { _, _, _ -> noopCloudTransport() }
 
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState.isNotBlank() && !vm.cloudAuthBusy }
         val expectedState = api.lastStartState
         assertNotNull(vm.pendingExternalOAuth)
 
@@ -462,14 +470,14 @@ class CloudMultiOriginAndOAuthTest {
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=busy_code&state=$expectedState",
         )
-        delay(100)
+        awaitUntil { api.exchangeCalls == 1 && vm.cloudSession?.accessToken == "jwt-oauth-busy_code" && !vm.cloudAuthBusy }
         assertEquals(1, api.exchangeCalls)
         assertEquals("jwt-oauth-busy_code", vm.cloudSession?.accessToken)
         assertEquals("", store.pendingOAuthJson)
 
         // Even when state matches on an error callback, attacker error_description is NEVER shown verbatim
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState != expectedState && !vm.cloudAuthBusy }
         val errState = api.lastStartState
         vm.handleDeepLink(
             PairingIntent.ACTION_VIEW,
@@ -493,7 +501,7 @@ class CloudMultiOriginAndOAuthTest {
         }
 
         vmBeforeDeath.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vmBeforeDeath.pendingExternalOAuth != null && api.lastStartState.isNotBlank() && !vmBeforeDeath.cloudAuthBusy }
         val expectedState = api.lastStartState
         val expectedVerifier = vmBeforeDeath.pendingExternalOAuth!!.codeVerifier
         assertTrue(store.pendingOAuthJson.contains(expectedState))
@@ -510,7 +518,7 @@ class CloudMultiOriginAndOAuthTest {
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=cold_code&state=$expectedState",
         )
-        delay(100)
+        awaitUntil { api.exchangeCalls == 1 && vmAfterColdStart.cloudSession?.accessToken == "jwt-oauth-cold_code" && !vmAfterColdStart.cloudAuthBusy }
 
         assertEquals(1, api.exchangeCalls)
         assertEquals("cold_code", api.lastExchangeCode)
@@ -525,12 +533,11 @@ class CloudMultiOriginAndOAuthTest {
             PairingIntent.ACTION_VIEW,
             "wisle://auth/callback?code=cold_code&state=$expectedState",
         )
-        delay(60)
         assertEquals(1, api.exchangeCalls)
 
         // TTL expiry deletes persisted verifier cleanly
         vmAfterColdStart.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vmAfterColdStart.pendingExternalOAuth != null && api.lastStartState != expectedState && !vmAfterColdStart.cloudAuthBusy }
         val expiringState = api.lastStartState
         assertTrue(store.pendingOAuthJson.contains(expiringState))
         val vmAfterTtl = DshViewModel(store, deferInitialStoreLoad = true).apply {
@@ -589,17 +596,17 @@ class CloudMultiOriginAndOAuthTest {
         }
 
         vm.startExternalCloudAuth("https://tokyo.example.com", "wisle")
-        delay(60)
+        awaitUntil { vm.pendingExternalOAuth != null && api.lastStartState.isNotBlank() && !vm.cloudAuthBusy }
         val state = api.lastStartState
         vm.handleDeepLink(PairingIntent.ACTION_VIEW, "wisle://auth/callback?code=tok_bg&state=$state")
-        exchangeStarted.await()
+        withTimeout(5_000L) { exchangeStarted.await() }
 
         // User switches active origin to Osaka VPS while Tokyo OAuth code exchange is in flight
         assertTrue(vm.switchSavedCloudOrigin("https://osaka.example.com", autoConnect = false))
         assertEquals("https://osaka.example.com", vm.cloudSession?.serverOrigin)
 
         exchangeGate.complete(Unit)
-        delay(100)
+        awaitUntil { vm.savedCloudSessionForOrigin("https://tokyo.example.com")?.accessToken == "jwt-oauth-tok_bg" && !vm.cloudAuthBusy }
 
         // Active origin MUST stay Osaka VPS while Tokyo session is persisted in background map!
         assertEquals("https://osaka.example.com", vm.cloudSession?.serverOrigin)
@@ -664,7 +671,7 @@ class CloudMultiOriginAndOAuthTest {
 
         // Trigger 401 refresh on Origin A
         vm.refreshCloudBilling("sp-a")
-        refreshStarted.await()
+        withTimeout(5_000L) { refreshStarted.await() }
 
         // Mid-refresh, user switches active origin to Origin B (bumping cloudAccountEpoch)
         assertTrue(vm.switchSavedCloudOrigin(originB, autoConnect = false))
@@ -672,7 +679,7 @@ class CloudMultiOriginAndOAuthTest {
 
         // Release Origin A's single-use token rotation
         refreshGate.complete(Unit)
-        delay(120)
+        awaitUntil { vm.savedCloudSessionForOrigin(originA)?.refreshToken == "rt-a-2" }
 
         // Active origin remains Origin B, AND Origin A's rotated tokens were persisted (NOT dropped!)
         assertEquals(originB, vm.cloudSession?.serverOrigin)

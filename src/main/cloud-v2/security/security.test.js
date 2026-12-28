@@ -1010,9 +1010,9 @@ describe('security/proxy-agent', () => {
     const rawProxy = net.createServer((socket) => {
       socket.once('data', () => {
         if (mode === 'reject403') {
-          socket.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n', () => {
-            socket.resetAndDestroy?.() ?? socket.destroy();
-          });
+          socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+        } else if (mode === 'rst') {
+          socket.resetAndDestroy?.() ?? socket.destroy();
         } else {
           // Close cleanly before sending \r\n\r\n
           socket.write('HTTP/1.1 200 Connection');
@@ -1030,6 +1030,16 @@ describe('security/proxy-agent', () => {
           { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
         ),
         (err) => err && err.code === 'PROXY_CONNECT_FAILED' && err.status === 403,
+      );
+
+      mode = 'rst';
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        { code: 'PROXY_CONNECT_FAILED' },
       );
 
       mode = 'eof';

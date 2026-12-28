@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1655,7 +1655,7 @@ test('TargetSwitcher uses actual target displayName when offline and StatusStrip
 });
 
 test('switch-feedback and cloud-v2.css cover all commercial error codes, semantic shadows, and radius floor guards', async () => {
-  const { switchFailureText } = await import(path.join(PLUGIN_ROOT, 'src', 'client', 'switch-feedback.js'));
+  const { switchFailureText } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'src', 'client', 'switch-feedback.js')).href);
   const requiredCodes = [
     'TARGET_MODEL_UNAVAILABLE',
     'V1_ACTIVATION_TIMEOUT',
