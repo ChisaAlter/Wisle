@@ -3,6 +3,7 @@ package ai.deepseek.harness.mobile.ui
 import ai.deepseek.harness.mobile.ActiveTargetKind
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.Route
+import ai.deepseek.harness.mobile.R
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
