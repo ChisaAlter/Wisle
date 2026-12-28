@@ -1794,7 +1794,7 @@ if (typeof document !== "undefined") {
   scroll-padding-block: var(--dsw-inset-menu);
   border-radius: var(--dsh-popover-radius);
   background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay));
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2), var(--dsh-popover-shadow, 0 12px 32px rgba(17, 20, 26, 0.12), 0 2px 8px rgba(17, 20, 26, 0.06));
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2), var(--dsh-popover-shadow, 0 12px 32px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.12), 0 2px 8px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.06));
   padding: var(--dsw-inset-menu);
   display: flex;
   flex-direction: column;
@@ -1901,6 +1901,10 @@ if (typeof document !== "undefined") {
   .dshc-menu-row:not(.dshc-menu-back):hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.dshc-menu-row--muted {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .dshc-menu-row:disabled {
@@ -2047,6 +2051,32 @@ if (typeof document !== "undefined") {
   gap: var(--dsw-gap-icon);
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+.dshc-diag-drawer {
+  flex-basis: 100%;
+  margin-top: var(--dsw-space-2);
+  padding: var(--dsw-space-2) var(--dsw-space-3);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dsw-space-2);
+}
+
+.dshc-diag-pre {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.dshc-diag-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .dshc-trigger-row {
@@ -2270,7 +2300,7 @@ if (typeof document !== "undefined") {
   color: var(--dsw-alias-label-primary);
   pointer-events: auto;
   background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay));
-  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2), var(--dsh-modal-shadow, 0 24px 64px rgba(17, 20, 26, 0.2), 0 4px 16px rgba(17, 20, 26, 0.08));
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2), var(--dsh-modal-shadow, 0 24px 64px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.2), 0 4px 16px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.08));
   padding: var(--dsw-inset-card);
   flex-direction: column;
   gap: var(--dsw-inset-card);
@@ -2436,7 +2466,7 @@ if (typeof document !== "undefined") {
 .dshc-settings-card {
   container: cloud-settings-card / inline-size;
   background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-base));
-  --dshc-row-radius: calc(var(--dsw-radius-dialog) - var(--dsw-inset-card));
+  --dshc-row-radius: max(8px, calc(var(--dsw-radius-dialog) - var(--dsw-inset-card)));
   border-radius: var(--dsw-radius-dialog);
   box-shadow: inset 0 0 0 1px var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
   padding: var(--dsw-inset-card);
@@ -2583,7 +2613,7 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-settings-card :is(.dshc-inline-form, .dshc-settings-row) :is(.dshc-text-input, .dshc-btn-sm) {
-  border-radius: calc(var(--dshc-row-radius) - var(--dsw-inset-control));
+  border-radius: max(4px, calc(var(--dshc-row-radius) - var(--dsw-inset-control)));
 }
 
 .dshc-settings-row-left > svg {
@@ -3467,6 +3497,7 @@ async function workspaceSnapshot(client, signal) {
 }
 function createTargetRouter({ registry, bridge, getState, host = {}, onOffline = () => {
 }, onCatalog = () => {
+}, onTargetStateChange = () => {
 } }) {
   const ids = createTargetAddresses(registry, getState);
   const watches = /* @__PURE__ */ new Map();
@@ -3690,6 +3721,8 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     } else if (watch.observation) return;
     if (!host.sessions || !bridge?.ensureReady) return;
     clearTimeout(watch.timer);
+    watch.timer = null;
+    onTargetStateChange(watch.client, null);
     const attempt = new AbortController();
     const signal = AbortSignal.any([attempt.signal, controller.signal]);
     const observation = { attempt, signal, live: false };
@@ -3712,11 +3745,16 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
         offline.ready(watch, result.probe?.capabilities || {});
       }
       observation.live = true;
+      onTargetStateChange(client, "Connected");
       await Promise.all([refreshTarget(client), ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
     } catch {
       if (signal.aborted) return;
       client.setState("Reconnecting");
-      watch.timer = setTimeout(() => void observe(watch), Math.min(3e4, 1e3 * 2 ** watch.retries++));
+      onTargetStateChange(client, "Reconnecting");
+      watch.timer = setTimeout(() => {
+        watch.timer = null;
+        void observe(watch);
+      }, Math.min(3e4, 1e3 * 2 ** watch.retries++));
     } finally {
       attempt.abort();
       if (watch.observation === observation) {
@@ -3749,6 +3787,8 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     watch.controller.abort();
     offline.disconnect(watch);
     clearTimeout(watch.timer);
+    watch.timer = null;
+    onTargetStateChange(watch.client, null);
     if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id));
     for (const id of watch.sessions.keys()) host.sessions?.handleSessionRemoved?.(id);
     for (const id of watch.workspaces.keys()) workspaceSink?.removeView?.(id);
@@ -4011,6 +4051,15 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     refreshOffline() {
       for (const watch of watches.values()) if (watch.offline) void observe(watch);
     },
+    wakeReconnecting() {
+      for (const watch of watches.values()) {
+        if (!watch.timer) continue;
+        clearTimeout(watch.timer);
+        watch.timer = null;
+        watch.retries = 0;
+        void observe(watch);
+      }
+    },
     install,
     uninstall,
     attach,
@@ -4270,7 +4319,8 @@ function getTargetDisplayName(target, otherClouds = []) {
 function getTargetSubtitle(kind) {
   if (kind === "primary-cloud") return "\u4E91\u7AEF\u6C99\u7BB1";
   if (kind === "other-cloud") return "\u5916\u90E8\u4E91\u7AEF";
-  return "Worktree";
+  if (kind === "peer-device") return "\u5176\u4ED6\u8BBE\u5907";
+  return "\u5DE5\u4F5C\u6811";
 }
 function getPreloadBridge() {
   if (typeof window === "undefined") return null;
@@ -4293,6 +4343,7 @@ function createInitialState() {
     ledgerCursor: null,
     ledgerEntries: [],
     offlineTargets: {},
+    targetStates: {},
     ledgerExpanded: true,
     activeTransfers: [],
     entityTargets: {},
@@ -4354,9 +4405,21 @@ function createCloudV2Store(options = {}) {
     onCatalog: emit,
     onOffline(client, offline) {
       const offlineTargets = { ...state.offlineTargets };
-      if (offline) offlineTargets[client.targetKey] = client.generationId;
-      else delete offlineTargets[client.targetKey];
-      setState({ offlineTargets });
+      const targetStates = { ...state.targetStates };
+      if (offline) {
+        offlineTargets[client.targetKey] = client.generationId;
+        targetStates[client.targetKey] = "Sleeping";
+      } else {
+        delete offlineTargets[client.targetKey];
+        if (targetStates[client.targetKey] === "Sleeping") targetStates[client.targetKey] = "Connected";
+      }
+      setState({ offlineTargets, targetStates });
+    },
+    onTargetStateChange(client, nextState) {
+      const targetStates = { ...state.targetStates };
+      if (nextState) targetStates[client.targetKey] = nextState;
+      else delete targetStates[client.targetKey];
+      setState({ targetStates });
     }
   });
   const registrations = /* @__PURE__ */ new Map();
@@ -4366,6 +4429,7 @@ function createCloudV2Store(options = {}) {
   let creditRevision = -1;
   let stopped = false;
   let blankVersion = 0;
+  let reconnectingAll = false;
   function emit() {
     for (const fn of [...listeners]) {
       try {
@@ -4504,6 +4568,16 @@ function createCloudV2Store(options = {}) {
     );
     const heroTarget = state.heroTarget.kind === "local" ? state.heroTarget : targets.find((t) => t.targetKey === state.heroTarget.targetKey && t.available !== false) ?? state.heroTarget;
     const selectedOtherCloudId = state.selectedOtherCloudId && otherClouds.some((c) => c.id === state.selectedOtherCloudId) ? state.selectedOtherCloudId : otherClouds[0]?.id ?? null;
+    const nextTargetStates = { ...state.targetStates };
+    for (const t of targets) {
+      if (!t?.targetKey || t.kind === "local") continue;
+      const reported = t.connectionState || t.state;
+      if (typeof reported === "string" && reported) {
+        nextTargetStates[t.targetKey] = reported;
+      } else if (t.available === false) {
+        nextTargetStates[t.targetKey] = "Disconnected";
+      }
+    }
     setState({
       ...reconcileBindings(state, snapshot),
       loaded: true,
@@ -4521,6 +4595,7 @@ function createCloudV2Store(options = {}) {
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
+      targetStates: nextTargetStates,
       devices: signedIn ? devices : [],
       otherClouds,
       credits: nextCredits,
@@ -4576,10 +4651,31 @@ function createCloudV2Store(options = {}) {
       return null;
     }
   }
-  function syncAccount() {
-    if (stopped || !state.signedIn) return;
+  async function reconnectAll() {
+    if (stopped) return null;
+    router.wakeReconnecting?.();
     router.refreshOffline();
-    if (!state.creditsLoading) void refreshCredits();
+    if (reconnectingAll || !bridge?.authAction && !bridge?.reconnectAll) return null;
+    reconnectingAll = true;
+    try {
+      const res = typeof bridge.reconnectAll === "function" ? await bridge.reconnectAll() : await bridge.authAction({ action: "reconnectAll" });
+      if (!stopped && res?.ok === true) await refresh();
+      return res;
+    } catch {
+      return null;
+    } finally {
+      reconnectingAll = false;
+    }
+  }
+  function syncAccount() {
+    if (stopped) return;
+    router.wakeReconnecting?.();
+    router.refreshOffline();
+    const needsReconnect = !state.signedIn || state.connections.some(
+      (conn) => conn.authenticated === false || conn.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(conn.connectionState)
+    );
+    if (needsReconnect) void reconnectAll();
+    if (state.signedIn && !state.creditsLoading) void refreshCredits();
   }
   function start() {
     stopped = false;
@@ -4609,10 +4705,10 @@ function createCloudV2Store(options = {}) {
     router.uninstall();
     registrations.clear();
   }
-  function setIssue(entityId, text, retry) {
+  function setIssue(entityId, text, retry, meta) {
     if (!entityId || stopped) return;
     const issues = { ...state.issues };
-    if (text) issues[entityId] = { text, retry };
+    if (text) issues[entityId] = { text, retry, ...meta ? { meta } : {} };
     else if (issues[entityId]) delete issues[entityId];
     else return;
     setState({ issues });
@@ -4726,6 +4822,7 @@ function createCloudV2Store(options = {}) {
     registry,
     router,
     authenticate,
+    reconnectAll,
     refreshCredits,
     resolveSavedSession,
     bridge,
@@ -4771,13 +4868,31 @@ var descriptions = {
   TRANSFER_NOT_FOUND: "\u672A\u627E\u5230\u672C\u6B21\u5207\u6362\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u8BD5",
   AUTH_REQUIRED: "\u8BF7\u91CD\u65B0\u767B\u5F55\u539F\u8D26\u53F7",
   AUTH_EXPIRED: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  AUTH_REVOKED: "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  DEVICE_REVOKED: "\u5F53\u524D\u8BBE\u5907\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
   CONNECTION_CHANGED: "\u8FDE\u63A5\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u5F53\u524D\u4F1A\u8BDD\u91CD\u65B0\u9009\u62E9\u8FD0\u884C\u4F4D\u7F6E",
   SPACE_CHANGED: "\u5F53\u524D\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u5207\u56DE\u539F\u7A7A\u95F4\u518D\u8BD5",
+  SPACE_ID_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u8981\u4F7F\u7528\u7684\u4E91\u7AEF\u7A7A\u95F4",
   SWITCH_SCOPE_MISMATCH: "\u8BF7\u5148\u5207\u56DE\u539F\u8D26\u53F7\u548C\u7A7A\u95F4",
   INSUFFICIENT_CREDITS: "\u4E91\u7AEF\u70B9\u6570\u4E0D\u8DB3\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u8865\u5145\u70B9\u6570",
   CLOUD_TIMEOUT: "\u4E91\u7AEF\u6C99\u7BB1\u54CD\u5E94\u8D85\u65F6",
   CLOUD_OFFLINE: "\u4E91\u7AEF\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC",
   RUNTIME_UNAVAILABLE: "\u4E91\u7AEF\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  RUNTIME_NOT_RUNNING: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
+  RUNTIME_STOPPED: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
+  RUNTIME_STARTING: "\u4E91\u7AEF\u6B63\u5728\u542F\u52A8\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  MODEL_CATALOG_NOT_READY: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u5217\u8868\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  TARGET_MODEL_UNAVAILABLE: "\u5F53\u524D\u6A21\u578B\u5728\u76EE\u6807\u73AF\u5883\u4E0D\u53EF\u7528\uFF0C\u5DF2\u5C1D\u8BD5\u81EA\u52A8\u5207\u6362\u9ED8\u8BA4\u6A21\u578B",
+  V1_ACTIVATION_TIMEOUT: "\u4E91\u7AEF\u6FC0\u6D3B\u8017\u65F6\u8F83\u957F\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  UI_HYDRATION_TIMEOUT: "\u76EE\u6807\u4F1A\u8BDD\u52A0\u8F7D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_MODEL_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u914D\u7F6E\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_HISTORY_INCOMPLETE: "\u76EE\u6807\u4F1A\u8BDD\u5386\u53F2\u5C1A\u672A\u540C\u6B65\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  SSRF_PRIVATE_IP_BLOCKED: "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u786E\u8BA4\u4FE1\u4EFB\u8BE5\u79C1\u6709\u7F51\u7EDC\u670D\u52A1",
+  SSRF_LOOPBACK_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
+  SSRF_INSECURE_HTTP_BLOCKED: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
+  SSRF_TIMEOUT: "\u8FDE\u63A5\u76EE\u6807\u4E91\u7AEF\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216\u4EE3\u7406\u8BBE\u7F6E",
+  SSRF_DNS_EMPTY: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u4E91\u7AEF\u57DF\u540D\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216 DNS \u8BBE\u7F6E",
+  INSECURE_ORIGIN: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
   CAPABILITY_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u6682\u4E0D\u652F\u6301\u8FD9\u6B21\u5207\u6362\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u7248\u672C",
   SESSION_BUSY: "\u8BF7\u7B49\u5F85\u5F53\u524D\u56DE\u590D\u7ED3\u675F\uFF0C\u6216\u5148\u505C\u6B62\u751F\u6210",
   SESSION_EMPTY: "\u8BF7\u5148\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\u53D1\u9001\u4E00\u6761\u6D88\u606F",
@@ -4873,7 +4988,12 @@ function createSwitchTransactionController(store, host = {}) {
     if (cancelled) return store.setIssue(req.entityId);
     const refund = result.refundReceiptId || result.creditRefundReceiptId;
     const reason = switchFailureText(result);
-    store.setIssue(req.entityId, `\u5207\u6362\u5931\u8D25\uFF0C${reason}${refund ? " \xB7 \u672A\u6263\u9664\u70B9\u6570" : ""}`, () => switchEntity(req));
+    const meta = {
+      ...code ? { code } : {},
+      ...op.opId ? { opId: op.opId } : {},
+      ...req.dstTarget?.displayName || req.dstTarget?.origin ? { target: req.dstTarget.displayName || req.dstTarget.origin } : {}
+    };
+    store.setIssue(req.entityId, `\u5207\u6362\u5931\u8D25\uFF0C${reason}${refund ? " \xB7 \u672A\u6263\u9664\u70B9\u6570" : ""}`, () => switchEntity(req), meta);
   }
   function acceptResult(op, res) {
     const record = res?.transfer ?? res?.entry;
@@ -5327,10 +5447,53 @@ function TargetKindIcon({ kind, size = 16 }) {
 // vendor/dsh-cloud-v2/src/client/components/TargetDestinations.jsx
 var import_react4 = __toESM(require("react"), 1);
 var import_jsx_runtime2 = require("react/jsx-runtime");
+function listCloudDestinations(state) {
+  const primaryAccounts = (state.connections || []).filter((c) => c.kind === "primary-cloud");
+  const primaryOptions = [];
+  for (const conn of primaryAccounts) {
+    const spaces = Array.isArray(conn.spaces) ? conn.spaces : [];
+    if (spaces.length > 1) {
+      for (const sp of spaces) {
+        const spName = sp.name || sp.id;
+        primaryOptions.push({
+          key: `${conn.connectionId}:${sp.id}`,
+          kind: "primary-cloud",
+          connectionId: conn.connectionId,
+          spaceId: sp.id,
+          name: primaryAccounts.length > 1 ? `${conn.displayName || "Wisle \u4E91\u7AEF"} \xB7 ${spName}` : spName,
+          origin: conn.origin,
+          authenticated: conn.authenticated !== false,
+          available: conn.available !== false,
+          activeSpaceId: conn.spaceId
+        });
+      }
+    } else {
+      const onlySpace = spaces[0];
+      primaryOptions.push({
+        key: `${conn.connectionId}:${conn.spaceId || "default"}`,
+        kind: "primary-cloud",
+        connectionId: conn.connectionId,
+        spaceId: conn.spaceId || onlySpace?.id || null,
+        name: primaryAccounts.length > 1 ? conn.displayName || conn.userId || "Wisle \u4E91\u7AEF" : onlySpace?.name || conn.displayName || "Wisle \u4E91\u7AEF",
+        origin: conn.origin,
+        authenticated: conn.authenticated !== false,
+        available: conn.available !== false,
+        activeSpaceId: conn.spaceId
+      });
+    }
+  }
+  const otherClouds = state.otherClouds || [];
+  const total = primaryOptions.length + otherClouds.length;
+  const hasMultipleClouds = total > 1 || !state.signedIn && otherClouds.length > 0;
+  return { primaryOptions, otherClouds, hasMultipleClouds };
+}
 function DeviceRows({ state, isHero, onPick }) {
+  const [showOffline, setShowOffline] = (0, import_react4.useState)(false);
   const peers = state.devices.filter((device) => !device.current);
   if (!peers.length) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(EmptyRow, { label: "\u6682\u65E0\u5176\u4ED6\u8BBE\u5907" });
-  return peers.map((device) => {
+  const onlinePeers = peers.filter((d) => d.online);
+  const offlinePeers = peers.filter((d) => !d.online);
+  const renderPeer = (device) => {
     const connectionId = device.deviceId || device.id;
     const selector = { kind: "peer-device", connectionId };
     let reason = "";
@@ -5347,19 +5510,48 @@ function DeviceRows({ state, isHero, onPick }) {
       },
       connectionId
     );
-  });
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+    onlinePeers.map(renderPeer),
+    offlinePeers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+      onlinePeers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dshc-pop-divider" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-menu-row dshc-menu-row--muted",
+          role: "menuitem",
+          "data-dshc-action": "toggle-offline-peers",
+          "aria-expanded": showOffline ? "true" : "false",
+          onClick: (event) => {
+            event.stopPropagation();
+            setShowOffline((v) => !v);
+          },
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-machineDot", "aria-hidden": "true" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-label", children: "\u79BB\u7EBF" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { className: "dshc-menu-trailing dshc-tabular", children: [
+              offlinePeers.length,
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 })
+            ] })
+          ]
+        }
+      ),
+      showOffline && offlinePeers.map(renderPeer)
+    ] })
+  ] });
 }
 function EmptyRow({ label }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dshc-menu-row", role: "menuitem", disabled: true, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-label", children: label }) });
 }
-function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick }) {
+function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick, dataAttr }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
     "button",
     {
       type: "button",
       className: "dshc-menu-row dshc-destination",
       role: "menuitem",
-      "data-dshc-sub-cloud": cloud?.id,
+      "data-dshc-sub-cloud": cloud?.id || dataAttr,
       "aria-current": current || void 0,
       disabled: Boolean(reason),
       title: cloud?.origin || name2,
@@ -5375,35 +5567,74 @@ function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick }
     }
   );
 }
-function TargetDestinations({ store, isHero, onPick }) {
+function TargetDestinations({ store, isHero, transferBlock, onPick }) {
   const state = useCloudV2State(store);
   if (state.activeSubmenu === "devices") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DeviceRows, { state, isHero, onPick });
-  if (!state.otherClouds.length) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(EmptyRow, { label: "\u6682\u65E0\u5916\u90E8\u4E91\u7AEF" });
+  const { primaryOptions, otherClouds } = listCloudDestinations(state);
+  if (!primaryOptions.length && !otherClouds.length) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(EmptyRow, { label: "\u6682\u65E0\u4E91\u7AEF\u73AF\u5883" });
   const target = state.targetMenuCurrentTarget;
   const currentId = target?.connectionId ?? state.selectedOtherCloudId;
-  return state.otherClouds.map((cloud) => {
-    const current = target?.kind === "other-cloud" && currentId === cloud.connectionId;
-    let reason = "";
-    if (cloud.authenticated === false) reason = "\u8BF7\u91CD\u65B0\u767B\u5F55";
-    else if (cloud.available === false) reason = "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5";
-    else if (!isHero && target?.kind && target.kind !== "local") reason = current ? "\u5F53\u524D\u8FD0\u884C\u73AF\u5883" : "\u8BF7\u5148\u79FB\u81F3\u672C\u673A";
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+    !state.signedIn && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       Destination,
       {
-        icon: import_dsh_client_ui_primitives2.IconGlobeOutlineRegular,
-        name: cloud.name,
-        reason,
-        current,
-        cloud,
-        onPick: () => onPick("other-cloud", {
-          connectionId: cloud.connectionId,
-          otherCloudId: cloud.id,
-          displayName: cloud.name
-        })
-      },
-      cloud.id
-    );
-  });
+        icon: IconCloud,
+        name: "\u767B\u5F55 Wisle \u4E91\u7AEF",
+        reason: "",
+        current: false,
+        onPick: () => onPick("primary-cloud")
+      }
+    ),
+    primaryOptions.map((opt) => {
+      const current = target?.kind === "primary-cloud" && target?.connectionId === opt.connectionId && (!opt.spaceId || !target?.spaceId || target.spaceId === opt.spaceId);
+      let reason = "";
+      if (opt.authenticated === false) reason = "\u8BF7\u91CD\u65B0\u767B\u5F55";
+      else if (opt.available === false) reason = "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5";
+      else if (transferBlock) reason = transferBlock;
+      else if (!isHero && target?.kind && target.kind !== "local") reason = current ? "\u5F53\u524D\u8FD0\u884C\u73AF\u5883" : "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        Destination,
+        {
+          icon: IconCloud,
+          name: opt.name,
+          reason,
+          current,
+          cloud: opt,
+          dataAttr: opt.key,
+          onPick: () => onPick("primary-cloud", {
+            connectionId: opt.connectionId,
+            spaceId: opt.spaceId,
+            displayName: opt.name
+          })
+        },
+        opt.key
+      );
+    }),
+    (primaryOptions.length > 0 || !state.signedIn) && otherClouds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dshc-pop-divider" }),
+    otherClouds.map((cloud) => {
+      const current = target?.kind === "other-cloud" && currentId === cloud.connectionId;
+      let reason = "";
+      if (cloud.authenticated === false) reason = "\u8BF7\u91CD\u65B0\u767B\u5F55";
+      else if (cloud.available === false) reason = "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5";
+      else if (!isHero && target?.kind && target.kind !== "local") reason = current ? "\u5F53\u524D\u8FD0\u884C\u73AF\u5883" : "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        Destination,
+        {
+          icon: import_dsh_client_ui_primitives2.IconGlobeOutlineRegular,
+          name: cloud.name,
+          reason,
+          current,
+          cloud,
+          onPick: () => onPick("other-cloud", {
+            connectionId: cloud.connectionId,
+            otherCloudId: cloud.id,
+            displayName: cloud.name
+          })
+        },
+        cloud.id
+      );
+    })
+  ] });
 }
 
 // vendor/dsh-cloud-v2/src/client/target-menu-layout.js
@@ -5484,8 +5715,16 @@ function ComposerTargetTrigger({
   const entityTarget = useCloudV2State(store, (s) => sessionId ? s.entityTargets[sessionId] ?? null : null);
   const lifecycleInfo = useCloudV2State(store, (s) => sessionId ? s.entityLifecycles[entityId] ?? null : null);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const currentTarget = !sessionId ? heroTarget : entityTarget || sessionTarget || { kind: "local", connectionId: "local", displayName: "\u672C\u673A" };
   const kind = currentTarget?.kind || "local";
+  const targetConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
+  const isTargetPaused = Boolean(
+    currentTarget?.targetKey && (targetConnState === "Sleeping" || currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)
+  );
+  const isTargetDegraded = ["Reconnecting", "Degraded", "Warming"].includes(targetConnState);
+  const isTargetDisconnected = targetConnState === "Disconnected" || currentTarget?.available === false;
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const isBusy = lifecycle === "SWITCHING";
   const isConfirming = lifecycle === "CONFIRMING";
@@ -5493,8 +5732,10 @@ function ComposerTargetTrigger({
   const isRemoteOwned = lifecycle === "REMOTE_OWNED";
   const isOffline = kind === "peer-device" && currentTarget?.online === false;
   const disabled = creatingBlank || isBusy || isConfirming || isUnhealthy || isRemoteOwned || isOffline;
-  const label = creatingBlank ? "\u6B63\u5728\u521B\u5EFA\u4F1A\u8BDD\u2026" : isBusy ? `\u6B63\u5728\u5207\u6362\u5230${lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds)}\u2026` : isConfirming ? "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026" : isUnhealthy ? "Wisle \u4E91\u7AEF \xB7 \u6682\u672A\u5C31\u7EEA" : getTargetDisplayName(currentTarget, otherClouds);
-  const dotClass = isBusy ? null : isConfirming || isUnhealthy ? "dshc-machineDot warn" : isOffline ? "dshc-machineDot" : kind === "primary-cloud" ? "dshc-machineDot cloud" : kind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
+  const targetDisplayName = getTargetDisplayName(currentTarget, otherClouds);
+  const dstDisplayName = lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds);
+  const label = creatingBlank ? "\u6B63\u5728\u521B\u5EFA\u4F1A\u8BDD\u2026" : isBusy ? lifecycleInfo?.dstKind === "local" ? "\u6B63\u5728\u79FB\u56DE\u672C\u673A\u2026" : `\u6B63\u5728\u79FB\u5230 ${dstDisplayName}\u2026` : isConfirming ? "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026" : isUnhealthy ? `${targetDisplayName} \xB7 \u6682\u672A\u5C31\u7EEA` : targetDisplayName;
+  const dotClass = isBusy ? null : isConfirming || isUnhealthy || isTargetDegraded || isTargetPaused ? "dshc-machineDot warn" : isOffline || isTargetDisconnected ? "dshc-machineDot" : kind === "primary-cloud" ? "dshc-machineDot cloud" : kind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
   const handleClick = (0, import_react5.useCallback)((e) => {
     e.stopPropagation();
     if (disabled) return;
@@ -5534,7 +5775,7 @@ function ComposerTargetTrigger({
         }
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineIcon", children: isBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-spinner dshc-spinner--sm" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetKindIcon, { kind: isUnhealthy ? "primary-cloud" : kind, size: 14 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineIcon", children: isBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-spinner dshc-spinner--sm" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetKindIcon, { kind, size: 14 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineName", children: label }),
         dotClass ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotClass, "aria-hidden": "true" }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronUpOutlineRegular, { size: 12, className: "dshc-machineChevron" })
@@ -5573,9 +5814,13 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const anchorRect = useCloudV2State(store, (s) => s.targetMenuAnchorRect);
   const currentTarget = useCloudV2State(store, (s) => s.targetMenuCurrentTarget);
   const activeSubmenu = useCloudV2State(store, (s) => s.activeSubmenu);
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
   const credits = useCloudV2State(store, (s) => s.credits);
   const signedIn = useCloudV2State(store, (s) => s.signedIn);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const reservation = useCloudV2State(store, (s) => s.targets.find((t) => t.connectionId === s.primaryConnectionId && t.kind === "primary-cloud")?.transferHoldMilliCredits);
   const popRef = (0, import_react5.useRef)(null);
   const subRef = (0, import_react5.useRef)(null);
@@ -5694,8 +5939,15 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const transferBlock = isExhausted ? "\u70B9\u6570\u4E0D\u8DB3" : reservationShortfall ? `\u9700\u9884\u7559 ${reservation / 1e3} \u70B9` : null;
   const headName = getTargetDisplayName(currentTarget, otherClouds);
   const headSub = getTargetSubtitle(curKind);
-  const dotCls = curKind === "peer-device" ? "dshc-machineDot" : curKind === "primary-cloud" ? "dshc-machineDot cloud" : curKind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
-  const handlePickTarget = (destKind, extra = {}) => {
+  const curConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
+  const curPaused = Boolean(
+    currentTarget?.targetKey && (curConnState === "Sleeping" || currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)
+  );
+  const curDegraded = ["Reconnecting", "Degraded", "Warming"].includes(curConnState);
+  const dotCls = curDegraded || curPaused ? "dshc-machineDot warn" : curKind === "peer-device" || curConnState === "Disconnected" ? "dshc-machineDot" : curKind === "primary-cloud" ? "dshc-machineDot cloud" : curKind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
+  const { hasMultipleClouds } = listCloudDestinations({ connections, otherClouds, signedIn });
+  const peerDevices = devices.filter((device) => !device.current);
+  const handlePickTarget = async (destKind, extra = {}) => {
     clearSubmenuTimer();
     const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
     trigger?.focus({ preventScroll: true });
@@ -5704,13 +5956,32 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       onOpenSettings?.();
       return;
     }
-    const sameTarget = destKind === curKind && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId);
+    const sameTarget = destKind === curKind && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId) && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
     if (isHero || sameTarget) {
       store.closeTargetMenu();
-      if (!sameTarget) {
-        void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === "hero_new" ? null : entityId);
+      if (sameTarget) return;
+      if (destKind === "primary-cloud" && extra.connectionId) {
+        const snap = store.getState();
+        const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
+        if (extra.connectionId !== snap.primaryConnectionId) {
+          await store.authenticate({ action: "selectAccount", connectionId: extra.connectionId });
+        }
+        if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
+          await store.authenticate({ action: "selectSpace", connectionId: extra.connectionId, spaceId: extra.spaceId });
+        }
       }
+      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === "hero_new" ? null : entityId);
       return;
+    }
+    if (destKind === "primary-cloud" && extra.connectionId) {
+      const snap = store.getState();
+      const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
+      if (extra.connectionId !== snap.primaryConnectionId) {
+        await store.authenticate({ action: "selectAccount", connectionId: extra.connectionId });
+      }
+      if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
+        await store.authenticate({ action: "selectSpace", connectionId: extra.connectionId, spaceId: extra.spaceId });
+      }
     }
     if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
     void controller.switchEntity({
@@ -5722,6 +5993,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       dstTarget: {
         kind: destKind,
         ...extra.connectionId ? { connectionId: extra.connectionId } : {},
+        ...extra.spaceId ? { spaceId: extra.spaceId } : {},
         ...extra.otherCloudId ? { otherCloudId: extra.otherCloudId } : {},
         ...extra.displayName ? { displayName: extra.displayName } : {}
       }
@@ -5788,7 +6060,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 "aria-checked": curKind === "local",
                 "data-dshc-pick": "local",
                 onPointerMove: (event) => openSubmenu(event, null),
-                onClick: () => handlePickTarget("local"),
+                onClick: () => void handlePickTarget("local"),
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconLocal, { size: 16 }) }),
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u672C\u673A" }),
@@ -5796,7 +6068,21 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 ]
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            hasMultipleClouds ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: `dshc-menu-row${activeSubmenu === "clouds" ? " submenu-active" : ""}`,
+                role: "menuitem",
+                "data-dshc-pick": "primary-cloud",
+                ...submenuProps("clouds"),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconCloud, { size: 16 }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u4E91\u7AEF" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) })
+                ]
+              }
+            ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
               "button",
               {
                 type: "button",
@@ -5806,7 +6092,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 "data-dshc-pick": "primary-cloud",
                 disabled: isExhausted,
                 onPointerMove: (event) => openSubmenu(event, null),
-                onClick: () => handlePickTarget("primary-cloud"),
+                onClick: () => void handlePickTarget("primary-cloud"),
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconCloud, { size: 16 }) }),
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: signedIn ? "\u4E91\u7AEF" : "\u767B\u5F55 Wisle \u4E91\u7AEF" }),
@@ -5823,14 +6109,28 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 role: "menuitem",
                 "data-dshc-pick": "local",
                 onPointerMove: (event) => openSubmenu(event, null),
-                onClick: () => handlePickTarget("local"),
+                onClick: () => void handlePickTarget("local"),
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconLocal, { size: 16 }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u79FB\u81F3\u672C\u673A" })
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u79FB\u56DE\u672C\u673A" })
                 ]
               }
             ) : null,
-            curKind === "local" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            curKind === "local" ? hasMultipleClouds ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: `dshc-menu-row${activeSubmenu === "clouds" ? " submenu-active" : ""}`,
+                role: "menuitem",
+                "data-dshc-pick": "primary-cloud",
+                ...submenuProps("clouds"),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconCloud, { size: 16 }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u79FB\u5230\u4E91\u7AEF" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) })
+                ]
+              }
+            ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
               "button",
               {
                 type: "button",
@@ -5839,16 +6139,29 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 "data-dshc-pick": "primary-cloud",
                 disabled: Boolean(transferBlock),
                 onPointerMove: (event) => openSubmenu(event, null),
-                onClick: () => handlePickTarget("primary-cloud"),
+                onClick: () => void handlePickTarget("primary-cloud"),
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconCloud, { size: 16 }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: signedIn ? "\u79FB\u81F3\u4E91\u7AEF" : "\u767B\u5F55 Wisle \u4E91\u7AEF" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: signedIn ? "\u79FB\u5230\u4E91\u7AEF" : "\u767B\u5F55 Wisle \u4E91\u7AEF" }),
                   transferBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: transferBlock })
+                ]
+              }
+            ) : hasMultipleClouds ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: `dshc-menu-row${activeSubmenu === "clouds" ? " submenu-active" : ""}`,
+                role: "menuitem",
+                ...submenuProps("clouds"),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconCloud, { size: 16 }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u79FB\u5230\u4E91\u7AEF" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) })
                 ]
               }
             ) : null
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          peerDevices.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
             "button",
             {
               type: "button",
@@ -5857,25 +6170,11 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
               ...submenuProps("devices"),
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconPeer, { size: 16 }) }),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: isHero ? "\u5176\u4ED6\u8BBE\u5907" : "\u79FB\u81F3\u5176\u4ED6\u8BBE\u5907" }),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: isHero ? "\u5176\u4ED6\u8BBE\u5907" : "\u79FB\u5230\u5176\u4ED6\u8BBE\u5907" }),
                 /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) })
               ]
             }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-            "button",
-            {
-              type: "button",
-              className: `dshc-menu-row${activeSubmenu === "clouds" ? " submenu-active" : ""}`,
-              role: "menuitem",
-              ...submenuProps("clouds"),
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconGlobeOutlineRegular, { size: 16 }) }),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: isHero ? "\u5176\u4ED6\u4E91\u7AEF" : "\u79FB\u81F3\u5176\u4ED6\u4E91\u7AEF" }),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) })
-              ]
-            }
-          )
+          ) : null
         ]
       }
     ),
@@ -5885,7 +6184,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
         ref: subRef,
         className: "dshc-popover dshc-popover--submenu",
         role: "menu",
-        "aria-label": "\u9009\u62E9\u76EE\u6807\u8BBE\u5907\u6216\u5916\u90E8\u4E91\u7AEF",
+        "aria-label": "\u9009\u62E9\u76EE\u6807\u8BBE\u5907\u6216\u4E91\u7AEF",
         "data-dshc-popover": "submenu",
         tabIndex: -1,
         style: layout.secondary,
@@ -5903,7 +6202,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) }),
             "\u8FD4\u56DE\u8FD0\u884C\u73AF\u5883"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetDestinations, { store, isHero, onPick: handlePickTarget })
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetDestinations, { store, isHero, transferBlock, onPick: (...args) => void handlePickTarget(...args) })
         ]
       }
     ) : null
@@ -5913,8 +6212,55 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
 // vendor/dsh-cloud-v2/src/client/components/StatusStrips.jsx
 var import_react6 = __toESM(require("react"), 1);
 var import_jsx_runtime4 = require("react/jsx-runtime");
-function PausedSession({ store, target }) {
+var AUTH_EXPIRED_REASONS = /* @__PURE__ */ new Set(["AUTH_REQUIRED", "AUTH_EXPIRED", "AUTH_REVOKED", "DEVICE_REVOKED"]);
+function DiagnosticsDrawer({ open, diagnostics }) {
+  const [copied, setCopied] = import_react6.default.useState(false);
+  if (!open || !diagnostics) return null;
+  const payload = JSON.stringify(diagnostics, null, 2);
+  const copy = () => {
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+    void Promise.resolve(clipboard?.writeText?.(payload)).catch(() => {
+    }).finally(() => {
+      setCopied(true);
+      if (typeof setTimeout === "function") {
+        setTimeout(() => setCopied(false), 1400);
+      }
+    });
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-diag-drawer", "data-dshc-diagnostics": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("pre", { className: "dshc-diag-pre dshc-mono", children: payload }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-diag-actions", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dshc-btn-sm neutral",
+        "data-dshc-action": "copy-diagnostics",
+        onClick: copy,
+        children: copied ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconCheckOutlineRegular, { size: 12 }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u5DF2\u590D\u5236" })
+        ] }) : "\u590D\u5236"
+      }
+    ) })
+  ] });
+}
+function DiagnosticsToggle({ open, onToggle, hasDetails }) {
+  if (!hasDetails) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    "button",
+    {
+      type: "button",
+      className: "dshc-btn-sm ghost",
+      "data-dshc-action": "toggle-diagnostics",
+      "aria-expanded": open ? "true" : "false",
+      onClick: onToggle,
+      children: open ? "\u6536\u8D77" : "\u8BE6\u60C5"
+    }
+  );
+}
+function PausedSession({ store, target, onReturnLocal }) {
   const [state, setState] = import_react6.default.useState("idle");
+  const [diagOpen, setDiagOpen] = import_react6.default.useState(false);
   const starting = state === "starting";
   const resume = async () => {
     if (starting) return;
@@ -5927,19 +6273,38 @@ function PausedSession({ store, target }) {
       setState("failed");
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "runtime-paused", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", children: [
-    state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "alert", children: "\u672A\u80FD\u542F\u52A8\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u53EF\u7528\u70B9\u6570" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "status", children: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u53EF\u67E5\u770B\u8BB0\u5F55\u6216\u5207\u56DE\u672C\u673A" }),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-      "button",
-      {
-        type: "button",
-        className: "dshc-btn-sm ghost",
-        "data-dshc-action": "wake-runtime",
-        disabled: starting,
-        onClick: () => void resume(),
-        children: starting ? "\u6B63\u5728\u542F\u52A8\u2026" : "\u542F\u52A8\u4E91\u7AEF"
-      }
-    )
+  const diagnostics = {
+    code: state === "failed" ? "RUNTIME_WAKE_FAILED" : "RUNTIME_NOT_RUNNING",
+    ...target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "runtime-paused", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip", role: "status", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-main", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", role: "alert", children: "\u672A\u80FD\u542F\u52A8\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u53EF\u7528\u70B9\u6570" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", children: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u53EF\u67E5\u770B\u8BB0\u5F55\u6216\u79FB\u56DE\u672C\u673A" }) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm primary",
+          "data-dshc-action": "wake-runtime",
+          disabled: starting,
+          onClick: () => void resume(),
+          children: starting ? "\u6B63\u5728\u542F\u52A8\u2026" : "\u542F\u52A8\u4E91\u7AEF"
+        }
+      ),
+      onReturnLocal ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm neutral",
+          "data-dshc-action": "paused-return-local",
+          disabled: starting,
+          onClick: onReturnLocal,
+          children: "\u79FB\u56DE\u672C\u673A"
+        }
+      ) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: true })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics })
   ] }) });
 }
 function ComposerStatusStrip({
@@ -5960,20 +6325,87 @@ function ComposerStatusStrip({
   const signedIn = useCloudV2State(store, (s) => s.signedIn);
   const forkedEntityId = useCloudV2State(store, (s) => sessionId ? s.forkLinks[entityId] ?? null : null);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const [diagOpen, setDiagOpen] = import_react6.default.useState(false);
   const issueId = entityId ?? "hero_new";
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
-  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === "ACTIVE")) return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", "data-dshc-issue": issueId, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "alert", children: issue.text }),
-    issue.retry ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => void issue.retry(), children: "\u91CD\u8BD5" }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => store.setIssue(issueId), children: "\u5173\u95ED" })
-  ] });
+  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === "ACTIVE")) {
+    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-wrap", "data-dshc-issue": issueId, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "alert", children: issue.text }),
+        issue.retry ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => void issue.retry(), children: "\u91CD\u8BD5" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: Boolean(issueDiag) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => {
+          setDiagOpen(false);
+          store.setIssue(issueId);
+        }, children: "\u5173\u95ED" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: issueDiag })
+    ] });
+  }
   if (!sessionId) return null;
   const target = entityTarget || sessionTarget || null;
   const targetKind = target?.kind || "local";
+  const targetConn = target?.connectionId ? connections.find((c) => c.connectionId === target.connectionId) ?? null : null;
+  const targetConnState = target?.targetKey ? targetStates?.[target.targetKey] : targetConn?.connectionState ?? null;
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const transfer = lifecycleInfo?.transfer || null;
   const opId = lifecycleInfo?.opId || transfer?.opId || null;
   if (lifecycle === "SWITCHING") return null;
+  const buildDiag = (fallbackCode) => ({
+    code: transfer?.lastErrorCode || targetConn?.disabledReason || fallbackCode,
+    ...opId ? { opId } : {},
+    ...target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}
+  });
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetConn?.authenticated === false && AUTH_EXPIRED_REASONS.has(targetConn.disabledReason)) {
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "auth-expired", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip danger-muted", role: "status", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 16 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-text", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u767B\u5F55\u5DF2\u8FC7\u671F" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: "\u91CD\u65B0\u767B\u5F55\u540E\u5373\u53EF\u7EE7\u7EED\u4F7F\u7528\u8BE5\u4E91\u7AEF\u4F1A\u8BDD\u3002" })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "dshc-btn-sm primary",
+            "data-dshc-action": "relogin",
+            onClick: () => onOpenSettings?.(),
+            children: "\u91CD\u65B0\u767B\u5F55"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: true })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("AUTH_EXPIRED") })
+    ] }) });
+  }
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && ["Reconnecting", "Degraded"].includes(targetConnState)) {
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "reconnecting", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip amber", role: "status", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-status-dot amber", "aria-hidden": "true" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u65AD\u7F51\u81EA\u52A8\u91CD\u8FDE\u4E2D \xB7 \u5DF2\u4FDD\u7559\u767B\u5F55\u6001" }) })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "dshc-btn-sm primary",
+            "data-dshc-action": "retry-reconnect",
+            onClick: () => void store.reconnectAll?.(),
+            children: "\u7ACB\u5373\u91CD\u8BD5"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: true })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("TRANSPORT_RECONNECTING") })
+    ] }) });
+  }
   if (targetKind === "peer-device" && target?.online === false) {
     const deviceName = target.displayName || "\u5BF9\u7AEF\u8BBE\u5907";
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "target-offline", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", role: "status", children: [
@@ -6003,50 +6435,70 @@ function ComposerStatusStrip({
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: canColdExport ? "\u5B8C\u6574\u8BB0\u5F55\u4ECD\u53EF\u9605\u8BFB\u4E0E\u590D\u5236\uFF0C\u4E00\u952E\u8FC1\u56DE\u672C\u673A\u5373\u53EF\u4F7F\u7528\u672C\u5730\u6A21\u578B\u7EE7\u7EED\u5BF9\u8BDD\u3002" : "\u5F53\u524D\u4E91\u7AEF\u670D\u52A1\u6682\u4E0D\u652F\u6301\u65E0\u70B9\u6570\u65F6\u8FC1\u51FA\uFF0C\u8BF7\u8865\u5145\u70B9\u6570\u6216\u5347\u7EA7\u670D\u52A1\u7AEF\u540E\u518D\u8FC1\u56DE\u672C\u673A\u3002" })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-actions", children: canColdExport ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+        canColdExport ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "dshc-btn-sm primary",
+              "data-dshc-action": "escape-to-local",
+              onClick: () => void controller.switchEntity({
+                entityId,
+                entityKind,
+                botAutomationState,
+                displayName,
+                srcTarget: target,
+                dstTarget: { kind: "local", connectionId: "local", displayName: "\u672C\u673A" },
+                coldExport: true,
+                fromEscapeHatch: true
+              }),
+              children: "\u5207\u56DE\u672C\u673A\u7EE7\u7EED"
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "dshc-btn-sm neutral",
+              "data-dshc-action": "open-settings-credits",
+              onClick: () => onOpenSettings?.(),
+              children: "\u67E5\u770B\u70B9\u6570"
+            }
+          )
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
             type: "button",
             className: "dshc-btn-sm primary",
-            "data-dshc-action": "escape-to-local",
-            onClick: () => void controller.switchEntity({
-              entityId,
-              entityKind,
-              botAutomationState,
-              displayName,
-              srcTarget: target,
-              dstTarget: { kind: "local", connectionId: "local", displayName: "\u672C\u673A" },
-              coldExport: true,
-              fromEscapeHatch: true
-            }),
-            children: "\u5207\u56DE\u672C\u673A\u7EE7\u7EED"
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "dshc-btn-sm neutral",
             "data-dshc-action": "open-settings-credits",
             onClick: () => onOpenSettings?.(),
-            children: "\u67E5\u770B\u70B9\u6570"
+            children: "\u8865\u5145\u70B9\u6570"
           }
-        )
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "dshc-btn-sm primary",
-          "data-dshc-action": "open-settings-credits",
-          onClick: () => onOpenSettings?.(),
-          children: "\u8865\u5145\u70B9\u6570"
-        }
-      ) })
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: true })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("CREDITS_EXHAUSTED") })
     ] }) });
   }
   if (lifecycle === "ACTIVE" && target?.generationId && offlineTargets?.[target.targetKey] === target.generationId) {
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PausedSession, { store, target }, target.targetKey + target.generationId);
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      PausedSession,
+      {
+        store,
+        target,
+        onReturnLocal: controller ? () => void controller.switchEntity({
+          entityId,
+          entityKind,
+          botAutomationState,
+          displayName,
+          srcTarget: target,
+          dstTarget: { kind: "local", connectionId: "local", displayName: "\u672C\u673A" },
+          coldExport: true
+        }) : void 0
+      },
+      target.targetKey + target.generationId
+    );
   }
   if (lifecycle === "CONFIRMING") {
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "confirming", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip amber", role: "status", children: [
@@ -6057,16 +6509,20 @@ function ComposerStatusStrip({
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: issue?.text ?? "\u6682\u65F6\u9501\u5B9A\u7F16\u8F91\uFF0C\u5F85\u786E\u8BA4\u4F1A\u8BDD\u5F52\u5C5E\u540E\u7EE7\u7EED\u3002" })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-actions", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "dshc-btn-sm primary",
-          "data-dshc-action": "reconcile-now",
-          onClick: () => void controller.recoverTransfer({ action: "retryActivation", opId, entityId, displayName }),
-          children: "\u7ACB\u5373\u67E5\u8BE2"
-        }
-      ) })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "dshc-btn-sm primary",
+            "data-dshc-action": "reconcile-now",
+            onClick: () => void controller.recoverTransfer({ action: "retryActivation", opId, entityId, displayName }),
+            children: "\u7ACB\u5373\u67E5\u8BE2"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: Boolean(opId) })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("SWITCH_CONFIRMING") })
     ] }) });
   }
   if (lifecycle === "COMMITTED_UNHEALTHY") {
@@ -6123,8 +6579,10 @@ function ComposerStatusStrip({
             }),
             children: "\u521B\u5EFA\u672C\u5730\u5206\u652F\u2026"
           }
-        )
-      ] })
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: Boolean(opId || transfer?.lastErrorCode) })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("COMMITTED_UNHEALTHY") })
     ] }) });
   }
   if (lifecycle === "REMOTE_OWNED") {
@@ -6537,8 +6995,19 @@ function failure(result) {
       return "\u6B64\u5730\u5740\u5C5E\u4E8E Wisle \u4E91\u7AEF\uFF0C\u8BF7\u5728\u4E3B\u8D26\u53F7\u533A\u57DF\u767B\u5F55";
     case "SPACE_ACCESS_DENIED":
       return "\u8BF7\u786E\u8BA4\u4F60\u4ECD\u662F\u8FD9\u4E2A\u7A7A\u95F4\u7684\u6210\u5458";
+    case "SPACE_ID_REQUIRED":
+      return "\u8BE5\u8D26\u53F7\u5C5E\u4E8E\u591A\u4E2A\u7A7A\u95F4\uFF0C\u8BF7\u5148\u9009\u62E9\u9ED8\u8BA4\u7A7A\u95F4\u540E\u91CD\u8BD5";
+    case "SSRF_PRIVATE_IP_BLOCKED":
     case "SSRF_PRIVATE_NETWORK":
       return "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u786E\u8BA4\u4F60\u4FE1\u4EFB\u8BE5\u670D\u52A1";
+    case "SSRF_LOOPBACK_BLOCKED":
+      return "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740";
+    case "SSRF_INSECURE_HTTP_BLOCKED":
+    case "INSECURE_ORIGIN":
+      return "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\uFF0C\u6216\u52FE\u9009\u4FE1\u4EFB\u5185\u7F51\u670D\u52A1";
+    case "SSRF_TIMEOUT":
+    case "SSRF_DNS_EMPTY":
+      return "\u65E0\u6CD5\u8FDE\u63A5\u5230\u76EE\u6807\u4E91\u7AEF\u5730\u5740\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u3001DNS \u6216\u4EE3\u7406\u8BBE\u7F6E";
     case "CONNECTION_CHANGED":
       return "\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u7A7A\u95F4";
     case "VALIDATION_ERROR":
@@ -6586,7 +7055,7 @@ function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyC
         onComplete?.();
         return;
       }
-      const target = ["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED"].includes(result?.code) ? "password" : external && result?.code === "SSRF_PRIVATE_NETWORK" ? "private" : external && result?.code === "PRIMARY_ORIGIN_MISMATCH" ? "origin" : null;
+      const target = ["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED"].includes(result?.code) ? "password" : external && ["SSRF_PRIVATE_IP_BLOCKED", "SSRF_PRIVATE_NETWORK"].includes(result?.code) ? "private" : external && ["PRIMARY_ORIGIN_MISMATCH", "SSRF_LOOPBACK_BLOCKED", "SSRF_INSECURE_HTTP_BLOCKED", "INSECURE_ORIGIN"].includes(result?.code) ? "origin" : null;
       report(target, failure(result));
     });
   }

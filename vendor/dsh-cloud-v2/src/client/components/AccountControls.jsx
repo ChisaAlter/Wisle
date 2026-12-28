@@ -8,7 +8,14 @@ function failure(result) {
     case 'UNAUTHORIZED': return '请检查账号和密码后重新登录';
     case 'PRIMARY_ORIGIN_MISMATCH': return '此地址属于 Wisle 云端，请在主账号区域登录';
     case 'SPACE_ACCESS_DENIED': return '请确认你仍是这个空间的成员';
+    case 'SPACE_ID_REQUIRED': return '该账号属于多个空间，请先选择默认空间后重试';
+    case 'SSRF_PRIVATE_IP_BLOCKED':
     case 'SSRF_PRIVATE_NETWORK': return '这是内网地址，请先确认你信任该服务';
+    case 'SSRF_LOOPBACK_BLOCKED': return '禁止连接未授权的本地回环地址';
+    case 'SSRF_INSECURE_HTTP_BLOCKED':
+    case 'INSECURE_ORIGIN': return '请使用受信任的 HTTPS 地址，或勾选信任内网服务';
+    case 'SSRF_TIMEOUT':
+    case 'SSRF_DNS_EMPTY': return '无法连接到目标云端地址，请检查网络、DNS 或代理设置';
     case 'CONNECTION_CHANGED': return '连接已变化，请重新选择空间';
     case 'VALIDATION_ERROR': return '请检查网络地址和登录信息';
     default: return '未能连接云端，请检查服务地址、登录信息和网络';
@@ -54,8 +61,8 @@ export function SignIn({ store, external = false, opened, onComplete, onCancel, 
         return;
       }
       const target = ['INVALID_CREDENTIALS', 'AUTH_REQUIRED', 'UNAUTHORIZED'].includes(result?.code)
-        ? 'password' : external && result?.code === 'SSRF_PRIVATE_NETWORK' ? 'private'
-        : external && result?.code === 'PRIMARY_ORIGIN_MISMATCH' ? 'origin' : null;
+        ? 'password' : external && ['SSRF_PRIVATE_IP_BLOCKED', 'SSRF_PRIVATE_NETWORK'].includes(result?.code) ? 'private'
+        : external && ['PRIMARY_ORIGIN_MISMATCH', 'SSRF_LOOPBACK_BLOCKED', 'SSRF_INSECURE_HTTP_BLOCKED', 'INSECURE_ORIGIN'].includes(result?.code) ? 'origin' : null;
       report(target, failure(result));
     });
   }

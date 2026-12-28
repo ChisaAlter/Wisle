@@ -542,6 +542,10 @@ export function BotSidebarCard({
   const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
 
   const { lineText, lineTone } = useMemo(() => {
+    if (bot.disconnected && normalizeTargetKind(bot) !== 'local') {
+      // Bot avatar already carries the bottom-right cloud/origin badge; keep line 2 concise.
+      return { lineText: zh ? '离线' : 'Offline', lineTone: 'default' as const };
+    }
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
       return { lineText: kickoffFailedTitle, lineTone: 'error' as const };
     }

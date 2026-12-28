@@ -184,6 +184,16 @@ export function buildBotSessionIndex(
   return index;
 }
 
+export interface RemoteTargetHealth {
+  targetKey: string;
+  kind: BotHostKind;
+  displayName: string;
+  spaceId: string | null;
+  offline: boolean;
+  lastSyncedAt: number | null;
+  error: string | null;
+}
+
 export interface BotsState extends BotGlobalSettings {
   loaded: boolean;
   loading: boolean;
@@ -216,6 +226,7 @@ export interface BotsState extends BotGlobalSettings {
   cloudShareEnabled: boolean;
   cloudShareExcludedBotIds: string[];
   cloudDevices: CloudDeviceSummary[];
+  remoteTargetHealth: Record<string, RemoteTargetHealth>;
   offlineActiveBotBanner: OfflineActiveBotBanner | null;
   voiceState: PetVoiceState | null;
   changeSeq: number;
@@ -783,6 +794,7 @@ interface CloudV2BridgeLike {
   getState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
   listTargets?: () => Promise<ExecutionTargetRef[]> | ExecutionTargetRef[];
   transferStart?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  transferRespond?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onStateChanged?: (listener: (next: Record<string, unknown>) => void) => (() => void) | void;
 }
 
@@ -840,6 +852,7 @@ function buildInitialState(): BotsState {
     cloudShareEnabled: false,
     cloudShareExcludedBotIds: [],
     cloudDevices: [],
+    remoteTargetHealth: {},
     offlineActiveBotBanner: null,
     voiceState: null, changeSeq: 0, lastChangeScope: null,
   };
@@ -873,6 +886,7 @@ class BotsStore {
   private readonly deletedBotTimestamps = new Map<string, number>();
   private readonly staleToastAtByBot = new Map<string, number>();
   private readonly offlinePeerMachineIds = new Set<string>();
+  private readonly lastRemoteSnapshots = new Map<string, HostBotSnapshot>();
   private peerBotHydrateGen = 0;
   private readonly hydratedPeerBotIds = new Set<string>();
   private readonly hydratingPeerBotIds = new Set<string>();
@@ -1073,6 +1087,7 @@ class BotsStore {
     }
     this.toastTimers.clear();
     this.deletedBotTimestamps.clear();
+    this.lastRemoteSnapshots.clear();
   }
 
   applyReconcileSummary(summary: BotReconcileSummary): BotRecord | null {
@@ -1200,24 +1215,78 @@ class BotsStore {
     this.setState({ loading: true, error: null });
     try {
       const remoteTargets = registeredBotTargets();
+      const activeRemoteKeys = new Set(remoteTargets.map((remote) => remote.targetKey));
+      for (const cachedKey of [...this.lastRemoteSnapshots.keys()]) {
+        if (!activeRemoteKeys.has(cachedKey)) {
+          this.lastRemoteSnapshots.delete(cachedKey);
+        }
+      }
       const localPromise = callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'local', targetKey: 'local' });
       const remotePromises = remoteTargets.map((remote) => (
         callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId })
-          .then((payload) => ({ remote, payload }))
-          .catch(() => ({ remote, payload: null as BotListPayload | null }))
+          .then((payload) => ({ remote, payload, error: null as string | null }))
+          .catch((err) => ({
+            remote,
+            payload: null as BotListPayload | null,
+            error: err instanceof Error ? err.message : String(err ?? 'Remote sync failed'),
+          }))
       ));
       const [localPayload, ...remoteResults] = await Promise.all([localPromise, ...remotePromises]);
       if (gen !== this.refreshGen) return;
       if (startVersion !== this.editVersion) { this.scheduleRefresh(); return; }
       const snapshots: HostBotSnapshot[] = [{ hostKind: 'local', spaceId: null, payload: localPayload }];
-      for (const { remote, payload } of remoteResults) {
+      const nextRemoteHealth: Record<string, RemoteTargetHealth> = {};
+      const now = Date.now();
+      for (const { remote, payload, error } of remoteResults) {
+        const prevHealth = this.state.remoteTargetHealth[remote.targetKey];
         if (payload) {
-          snapshots.push({ hostKind: remote.kind, spaceId: remote.spaceId, target: remote, payload });
+          const snap: HostBotSnapshot = { hostKind: remote.kind, spaceId: remote.spaceId, target: remote, payload };
+          this.lastRemoteSnapshots.set(remote.targetKey, snap);
+          snapshots.push(snap);
+          nextRemoteHealth[remote.targetKey] = {
+            targetKey: remote.targetKey,
+            kind: remote.kind,
+            displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+            spaceId: remote.spaceId ?? null,
+            offline: false,
+            lastSyncedAt: now,
+            error: null,
+          };
+        } else {
+          nextRemoteHealth[remote.targetKey] = {
+            targetKey: remote.targetKey,
+            kind: remote.kind,
+            displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+            spaceId: remote.spaceId ?? null,
+            offline: true,
+            lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+            error: error ?? 'Remote target unavailable',
+          };
+          const cached = this.lastRemoteSnapshots.get(remote.targetKey);
+          const fallbackBots = cached?.payload.bots
+            ?? this.state.bots.filter((bot) => (bot.target?.targetKey ?? getBotTargetKey(bot.id)) === remote.targetKey);
+          if (fallbackBots.length > 0) {
+            const offlineBots: BotRecord[] = fallbackBots.map((bot) => ({
+              ...bot,
+              disconnected: true,
+              dotState: 'disconnected',
+            }));
+            snapshots.push({
+              hostKind: remote.kind,
+              spaceId: remote.spaceId,
+              target: remote,
+              payload: {
+                ...(cached?.payload ?? {}),
+                bots: offlineBots,
+              },
+            });
+          }
         }
       }
       const merged = snapshots.length > 1
         ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId })
         : localPayload;
+      this.setState({ remoteTargetHealth: nextRemoteHealth });
       this.applyListPayload(merged);
     } catch (err) {
       if (gen !== this.refreshGen) return;
@@ -1526,13 +1595,32 @@ class BotsStore {
       return { ok: false, state: 'ABORTED' };
     }
 
+    const autoState = botAutomationState(bot);
+    if ((autoState.runningWorkers ?? 0) > 0) {
+      this.pushToast({
+        message: this.formatSwitchErrorMessage('BOT_SWITCH_BLOCKED_ACTIVE_WORKER', ''),
+        tone: 'error',
+      }, 6000);
+      return { ok: false, state: 'ABORTED' };
+    }
+
     const targets = typeof cloudV2.listTargets === 'function'
       ? await Promise.resolve(cloudV2.listTargets()).catch(() => [] as ExecutionTargetRef[])
       : [];
     const srcRef = resolveBotTargetRef(bot);
     const source = switchEndpoint(targets, srcRef);
     const destination = switchEndpoint(targets, dstTarget);
-    if (!source || !destination || (source.kind === 'local') === (destination.kind === 'local')) {
+    const sameEndpoint = Boolean(
+      source && destination && (
+        (source.kind === 'local' && destination.kind === 'local')
+        || (
+          source.targetKey && destination.targetKey
+            ? source.targetKey === destination.targetKey
+            : source.connectionId === destination.connectionId && source.spaceId === destination.spaceId
+        )
+      ),
+    );
+    if (!source || !destination || sameEndpoint) {
       this.pushToast({
         message: zh ? '请先在账号设置中连接目标云端环境' : 'Connect the destination cloud target in Settings first',
         tone: 'error',
@@ -1540,20 +1628,47 @@ class BotsStore {
       return { ok: false, state: 'ABORTED' };
     }
 
-    const res = await cloudV2.transferStart({
-      entityId: bot.id,
-      entityKind: 'bot',
-      srcTarget: { connectionId: source.connectionId, ...(source.spaceId ? { spaceId: source.spaceId } : {}) },
-      dstTarget: { connectionId: destination.connectionId, ...(destination.spaceId ? { spaceId: destination.spaceId } : {}) },
-      botAutomationState: botAutomationState(bot),
-    });
-    if (res && res.ok === true) {
-      void this.refresh();
-      return { ok: true, state: String(res.state ?? 'COMMITTED'), opId: typeof res.opId === 'string' ? res.opId : undefined };
+    let res: Record<string, unknown> | null = null;
+    try {
+      res = await cloudV2.transferStart({
+        entityId: bot.id,
+        entityKind: 'bot',
+        srcTarget: {
+          connectionId: source.connectionId,
+          ...(source.targetKey ? { targetKey: source.targetKey } : {}),
+          ...(source.spaceId ? { spaceId: source.spaceId } : {}),
+          ...(source.generationId !== undefined ? { generationId: source.generationId } : {}),
+        },
+        dstTarget: {
+          connectionId: destination.connectionId,
+          ...(destination.targetKey ? { targetKey: destination.targetKey } : {}),
+          ...(destination.spaceId ? { spaceId: destination.spaceId } : {}),
+          ...(destination.generationId !== undefined ? { generationId: destination.generationId } : {}),
+        },
+        botAutomationState: autoState,
+      });
+    } catch (err) {
+      const errMsg = this.formatSwitchErrorMessage('', err instanceof Error ? err.message : String(err ?? ''));
+      this.pushToast({ message: errMsg, tone: 'error' }, 6000);
+      return { ok: false, state: 'ABORTED' };
     }
-    const errMsg = typeof res?.error === 'string'
+    if (res && res.ok === true) {
+      const opId = typeof res.opId === 'string' ? res.opId : undefined;
+      const newSessionId = typeof res.newSessionId === 'string' ? res.newSessionId : null;
+      if (newSessionId) {
+        const hydrated = await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
+        if (hydrated && opId && typeof cloudV2.transferRespond === 'function') {
+          await Promise.resolve(cloudV2.transferRespond({ opId, action: 'ui_hydrated' })).catch(() => {});
+        }
+      }
+      void this.refresh();
+      return { ok: true, state: String(res.state ?? 'COMMITTED'), opId };
+    }
+    const rawCode = typeof res?.code === 'string' ? res.code : '';
+    const rawFallback = typeof res?.error === 'string'
       ? res.error
-      : (typeof res?.message === 'string' ? res.message : this.formatSwitchErrorMessage(String(res?.code ?? ''), ''));
+      : (typeof res?.message === 'string' ? res.message : '');
+    const errMsg = this.formatSwitchErrorMessage(rawCode, rawFallback);
     this.pushToast({ message: errMsg, tone: 'error' }, 6000);
     return { ok: false, state: String(res?.state ?? 'ABORTED'), opId: typeof res?.opId === 'string' ? res.opId : undefined };
   }

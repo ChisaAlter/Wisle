@@ -846,3 +846,170 @@ test('botsStore delegates target switches to Cloud v2 switch controller and cons
 
   botsStore.stop();
 });
+
+test('botsStore tracks per-targetKey remoteTargetHealth, preserves last-known remote bots in read-only offline state on transient outage, and recovers on retry', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  let remoteShouldFail = false;
+
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+
+  const remoteClient = {
+    targetKey: 'tk-cloud-1',
+    generationId: 1,
+    targetRef: {
+      kind: 'primary-cloud',
+      targetKey: 'tk-cloud-1',
+      displayName: 'Wisle 云端',
+      spaceId: 'sp-1',
+      available: true,
+      authenticated: true,
+    },
+    async botsRpc() {
+      if (remoteShouldFail) {
+        throw new Error('network timeout');
+      }
+      return {
+        ok: true,
+        result: {
+          bots: [{ id: 'bot-cloud-1', name: '云端小鱼', dotState: 'idle', activeHostKind: 'primary-cloud', spaceId: 'sp-1' }],
+        },
+      };
+    },
+  };
+
+  const ctx = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    URL,
+    URLSearchParams,
+    AbortController,
+    Response,
+    window: fakeWindow,
+    __DSH_ENV_REGISTRY__: {
+      get: (key) => (key === 'tk-cloud-1' ? remoteClient : null),
+      list: () => [remoteClient],
+    },
+    fetch: async () => new Response(JSON.stringify({
+      ok: true,
+      result: {
+        bots: [{ id: 'bot-local-1', name: '本机小鱼', dotState: 'idle', activeHostKind: 'local' }],
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  };
+  ctx.globalThis = ctx;
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    ctx,
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+
+  // 1. Initial refresh succeeds for both local and remote target
+  await botsStore.refresh();
+  let state = botsStore.getState();
+  assert.equal(state.bots.length, 2);
+  assert.equal(state.remoteTargetHealth['tk-cloud-1']?.offline, false);
+  const initialCloudBot = state.bots.find((b) => b.id === 'bot-cloud-1');
+  assert.ok(initialCloudBot);
+  assert.notEqual(initialCloudBot.disconnected, true);
+
+  // 2. Transient remote outage preserves last-known remote bot in read-only offline state
+  remoteShouldFail = true;
+  await botsStore.refresh();
+  state = botsStore.getState();
+  assert.equal(state.bots.length, 2, 'remote bot must NOT silently vanish on transient bots.list failure');
+  assert.equal(state.remoteTargetHealth['tk-cloud-1']?.offline, true);
+  const offlineCloudBot = state.bots.find((b) => b.id === 'bot-cloud-1');
+  assert.ok(offlineCloudBot);
+  assert.equal(offlineCloudBot.disconnected, true);
+  assert.equal(offlineCloudBot.dotState, 'disconnected');
+
+  // 3. Recovery clears offline state on retry
+  remoteShouldFail = false;
+  await botsStore.refresh();
+  state = botsStore.getState();
+  assert.equal(state.remoteTargetHealth['tk-cloud-1']?.offline, false);
+  const recoveredCloudBot = state.bots.find((b) => b.id === 'bot-cloud-1');
+  assert.ok(recoveredCloudBot);
+  assert.notEqual(recoveredCloudBot.disconnected, true);
+
+  botsStore.stop();
+});
+
+test('requestBotTargetSwitch fallback blocks active workers cleanly before starting a doomed transfer', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  let transferStartCalls = 0;
+
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    shell: {
+      cloudV2: {
+        listTargets: async () => [
+          { kind: 'primary-cloud', connectionId: 'conn-1', targetKey: 'tk-1', spaceId: 'sp-1', available: true, authenticated: true },
+        ],
+        transferStart: async () => {
+          transferStartCalls += 1;
+          return { ok: true, state: 'COMMITTED', opId: 'op-1' };
+        },
+      },
+    },
+  };
+
+  const ctx = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    URL,
+    URLSearchParams,
+    AbortController,
+    Response,
+    window: fakeWindow,
+    fetch: async () => new Response(JSON.stringify({ ok: true, result: { bots: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  };
+  ctx.globalThis = ctx;
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    ctx,
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  botsStore.applyListPayload({
+    bots: [{ id: 'bot-busy', name: '忙碌鱼', workers: { working: 1 }, target: { kind: 'local', targetKey: 'local' } }],
+  });
+
+  const blocked = await botsStore.requestBotTargetSwitch('bot-busy', { kind: 'primary-cloud', spaceId: 'sp-1' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.state, 'ABORTED');
+  assert.equal(transferStartCalls, 0, 'fallback must block before transferStart when workers are active');
+  assert.ok(botsStore.getState().toasts.some((t) => t.message.includes('后台任务') || t.message.includes('background workers')));
+
+  botsStore.stop();
+});

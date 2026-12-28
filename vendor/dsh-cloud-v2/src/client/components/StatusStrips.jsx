@@ -1,12 +1,60 @@
 import React from 'react';
-import { IconWarn } from '../icons.jsx';
+import { IconCheck, IconWarn } from '../icons.jsx';
 import {
   isCreditsExhausted,
   useCloudV2State,
 } from '../store.js';
 
-function PausedSession({ store, target }) {
+const AUTH_EXPIRED_REASONS = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED', 'AUTH_REVOKED', 'DEVICE_REVOKED']);
+
+function DiagnosticsDrawer({ open, diagnostics }) {
+  const [copied, setCopied] = React.useState(false);
+  if (!open || !diagnostics) return null;
+  const payload = JSON.stringify(diagnostics, null, 2);
+  const copy = () => {
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+    void Promise.resolve(clipboard?.writeText?.(payload)).catch(() => {}).finally(() => {
+      setCopied(true);
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => setCopied(false), 1400);
+      }
+    });
+  };
+  return (
+    <div className="dshc-diag-drawer" data-dshc-diagnostics="true">
+      <pre className="dshc-diag-pre dshc-mono">{payload}</pre>
+      <div className="dshc-diag-actions">
+        <button
+          type="button"
+          className="dshc-btn-sm neutral"
+          data-dshc-action="copy-diagnostics"
+          onClick={copy}
+        >
+          {copied ? <><IconCheck size={12} /><span>已复制</span></> : '复制'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DiagnosticsToggle({ open, onToggle, hasDetails }) {
+  if (!hasDetails) return null;
+  return (
+    <button
+      type="button"
+      className="dshc-btn-sm ghost"
+      data-dshc-action="toggle-diagnostics"
+      aria-expanded={open ? 'true' : 'false'}
+      onClick={onToggle}
+    >
+      {open ? '收起' : '详情'}
+    </button>
+  );
+}
+
+function PausedSession({ store, target, onReturnLocal }) {
   const [state, setState] = React.useState('idle');
+  const [diagOpen, setDiagOpen] = React.useState(false);
   const starting = state === 'starting';
   const resume = async () => {
     if (starting) return;
@@ -19,15 +67,34 @@ function PausedSession({ store, target }) {
       setState('failed');
     }
   };
+  const diagnostics = {
+    code: state === 'failed' ? 'RUNTIME_WAKE_FAILED' : 'RUNTIME_NOT_RUNNING',
+    ...(target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}),
+  };
   return (
     <div className="dshc-strip-wrap" data-dshc-strip="runtime-paused">
-      <div className="dshc-inline-issue">
-        {state === 'failed' ? <span role="alert">未能启动云端，请检查连接和可用点数</span> :
-          <span role="status">云端已暂停，可查看记录或切回本机</span>}
-        <button type="button" className="dshc-btn-sm ghost" data-dshc-action="wake-runtime"
-          disabled={starting} onClick={() => void resume()}>
-          {starting ? '正在启动…' : '启动云端'}
-        </button>
+      <div className="dshc-status-strip" role="status">
+        <div className="dshc-strip-main">
+          <div className="dshc-strip-text">
+            {state === 'failed'
+              ? <span className="dshc-strip-title" role="alert">未能启动云端，请检查连接和可用点数</span>
+              : <span className="dshc-strip-title">云端已暂停，可查看记录或移回本机</span>}
+          </div>
+        </div>
+        <div className="dshc-strip-actions">
+          <button type="button" className="dshc-btn-sm primary" data-dshc-action="wake-runtime"
+            disabled={starting} onClick={() => void resume()}>
+            {starting ? '正在启动…' : '启动云端'}
+          </button>
+          {onReturnLocal ? (
+            <button type="button" className="dshc-btn-sm neutral" data-dshc-action="paused-return-local"
+              disabled={starting} onClick={onReturnLocal}>
+              移回本机
+            </button>
+          ) : null}
+          <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails />
+        </div>
+        <DiagnosticsDrawer open={diagOpen} diagnostics={diagnostics} />
       </div>
     </div>
   );
@@ -53,25 +120,102 @@ export function ComposerStatusStrip({
   const forkedEntityId = useCloudV2State(store, (s) => (sessionId ? s.forkLinks[entityId] ?? null : null));
 
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const [diagOpen, setDiagOpen] = React.useState(false);
   const issueId = entityId ?? 'hero_new';
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
-  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === 'ACTIVE')) return (
-    <div className="dshc-inline-issue" data-dshc-issue={issueId}>
-      <span role="alert">{issue.text}</span>
-      {issue.retry ? <button className="dshc-btn-sm ghost" type="button" onClick={() => void issue.retry()}>重试</button> : null}
-      <button className="dshc-btn-sm ghost" type="button" onClick={() => store.setIssue(issueId)}>关闭</button>
-    </div>
-  );
+  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === 'ACTIVE')) {
+    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
+    return (
+      <div className="dshc-strip-wrap" data-dshc-issue={issueId}>
+        <div className="dshc-inline-issue">
+          <span role="alert">{issue.text}</span>
+          {issue.retry ? <button className="dshc-btn-sm ghost" type="button" onClick={() => void issue.retry()}>重试</button> : null}
+          <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails={Boolean(issueDiag)} />
+          <button className="dshc-btn-sm ghost" type="button" onClick={() => { setDiagOpen(false); store.setIssue(issueId); }}>关闭</button>
+        </div>
+        <DiagnosticsDrawer open={diagOpen} diagnostics={issueDiag} />
+      </div>
+    );
+  }
   if (!sessionId) return null;
 
   const target = entityTarget || sessionTarget || null;
   const targetKind = target?.kind || 'local';
+  const targetConn = target?.connectionId
+    ? connections.find((c) => c.connectionId === target.connectionId) ?? null
+    : null;
+  const targetConnState = target?.targetKey ? targetStates?.[target.targetKey] : targetConn?.connectionState ?? null;
   const lifecycle = lifecycleInfo?.lifecycle || 'ACTIVE';
   const transfer = lifecycleInfo?.transfer || null;
   const opId = lifecycleInfo?.opId || transfer?.opId || null;
 
   // In-progress transfers already own the environment control.
   if (lifecycle === 'SWITCHING') return null;
+
+  const buildDiag = (fallbackCode) => ({
+    code: transfer?.lastErrorCode || targetConn?.disabledReason || fallbackCode,
+    ...(opId ? { opId } : {}),
+    ...(target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}),
+  });
+
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetConn?.authenticated === false &&
+      AUTH_EXPIRED_REASONS.has(targetConn.disabledReason)) {
+    return (
+      <div className="dshc-strip-wrap" data-dshc-strip="auth-expired">
+        <div className="dshc-status-strip danger-muted" role="status">
+          <div className="dshc-strip-main">
+            <span className="dshc-strip-icon dshc-strip-icon--danger"><IconWarn size={16} /></span>
+            <div className="dshc-strip-text">
+              <div className="dshc-strip-title">登录已过期</div>
+              <div className="dshc-strip-sub">重新登录后即可继续使用该云端会话。</div>
+            </div>
+          </div>
+          <div className="dshc-strip-actions">
+            <button
+              type="button"
+              className="dshc-btn-sm primary"
+              data-dshc-action="relogin"
+              onClick={() => onOpenSettings?.()}
+            >
+              重新登录
+            </button>
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails />
+          </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={buildDiag('AUTH_EXPIRED')} />
+        </div>
+      </div>
+    );
+  }
+
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' &&
+      ['Reconnecting', 'Degraded'].includes(targetConnState)) {
+    return (
+      <div className="dshc-strip-wrap" data-dshc-strip="reconnecting">
+        <div className="dshc-status-strip amber" role="status">
+          <div className="dshc-strip-main">
+            <span className="dshc-status-dot amber" aria-hidden="true" />
+            <div className="dshc-strip-text">
+              <div className="dshc-strip-title">断网自动重连中 · 已保留登录态</div>
+            </div>
+          </div>
+          <div className="dshc-strip-actions">
+            <button
+              type="button"
+              className="dshc-btn-sm primary"
+              data-dshc-action="retry-reconnect"
+              onClick={() => void store.reconnectAll?.()}
+            >
+              立即重试
+            </button>
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails />
+          </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={buildDiag('TRANSPORT_RECONNECTING')} />
+        </div>
+      </div>
+    );
+  }
 
   if (targetKind === 'peer-device' && target?.online === false) {
     const deviceName = target.displayName || '对端设备';
@@ -148,7 +292,9 @@ export function ComposerStatusStrip({
                 补充点数
               </button>
             )}
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails />
           </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={buildDiag('CREDITS_EXHAUSTED')} />
         </div>
       </div>
     );
@@ -156,7 +302,22 @@ export function ComposerStatusStrip({
 
   if (lifecycle === 'ACTIVE' && target?.generationId &&
       offlineTargets?.[target.targetKey] === target.generationId) {
-    return <PausedSession key={target.targetKey + target.generationId} store={store} target={target} />;
+    return (
+      <PausedSession
+        key={target.targetKey + target.generationId}
+        store={store}
+        target={target}
+        onReturnLocal={controller ? () => void controller.switchEntity({
+          entityId,
+          entityKind,
+          botAutomationState,
+          displayName,
+          srcTarget: target,
+          dstTarget: { kind: 'local', connectionId: 'local', displayName: '本机' },
+          coldExport: true,
+        }) : undefined}
+      />
+    );
   }
 
   // S10: Network dropped mid-switch — uncertain CONFIRMING state
@@ -180,7 +341,9 @@ export function ComposerStatusStrip({
             >
               立即查询
             </button>
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails={Boolean(opId)} />
           </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={buildDiag('SWITCH_CONFIRMING')} />
         </div>
       </div>
     );
@@ -242,7 +405,9 @@ export function ComposerStatusStrip({
                 创建本地分支…
               </button>
             )}
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails={Boolean(opId || transfer?.lastErrorCode)} />
           </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={buildDiag('COMMITTED_UNHEALTHY')} />
         </div>
       </div>
     );

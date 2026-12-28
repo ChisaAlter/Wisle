@@ -38,7 +38,8 @@ export function getTargetDisplayName(target, otherClouds = []) {
 export function getTargetSubtitle(kind) {
   if (kind === 'primary-cloud') return '云端沙箱';
   if (kind === 'other-cloud') return '外部云端';
-  return 'Worktree';
+  if (kind === 'peer-device') return '其他设备';
+  return '工作树';
 }
 
 function getPreloadBridge() {
@@ -60,6 +61,7 @@ function createInitialState() {
     credits: emptyCredits(),
     creditScope: '', creditError: null, ledgerCursor: null, ledgerEntries: [],
     offlineTargets: {},
+    targetStates: {},
     ledgerExpanded: true,
     activeTransfers: [],
     entityTargets: {},
@@ -128,9 +130,21 @@ export function createCloudV2Store(options = {}) {
     registry, bridge, getState, host: options.host, onCatalog: emit,
     onOffline(client, offline) {
       const offlineTargets = { ...state.offlineTargets };
-      if (offline) offlineTargets[client.targetKey] = client.generationId;
-      else delete offlineTargets[client.targetKey];
-      setState({ offlineTargets });
+      const targetStates = { ...state.targetStates };
+      if (offline) {
+        offlineTargets[client.targetKey] = client.generationId;
+        targetStates[client.targetKey] = 'Sleeping';
+      } else {
+        delete offlineTargets[client.targetKey];
+        if (targetStates[client.targetKey] === 'Sleeping') targetStates[client.targetKey] = 'Connected';
+      }
+      setState({ offlineTargets, targetStates });
+    },
+    onTargetStateChange(client, nextState) {
+      const targetStates = { ...state.targetStates };
+      if (nextState) targetStates[client.targetKey] = nextState;
+      else delete targetStates[client.targetKey];
+      setState({ targetStates });
     },
   });
   const registrations = new Map();
@@ -140,6 +154,7 @@ export function createCloudV2Store(options = {}) {
   let creditRevision = -1;
   let stopped = false;
   let blankVersion = 0;
+  let reconnectingAll = false;
 
   function emit() {
     for (const fn of [...listeners]) {
@@ -299,6 +314,17 @@ export function createCloudV2Store(options = {}) {
       ? state.selectedOtherCloudId
       : (otherClouds[0]?.id ?? null);
 
+    const nextTargetStates = { ...state.targetStates };
+    for (const t of targets) {
+      if (!t?.targetKey || t.kind === 'local') continue;
+      const reported = t.connectionState || t.state;
+      if (typeof reported === 'string' && reported) {
+        nextTargetStates[t.targetKey] = reported;
+      } else if (t.available === false) {
+        nextTargetStates[t.targetKey] = 'Disconnected';
+      }
+    }
+
     setState({
       ...reconcileBindings(state, snapshot),
       loaded: true,
@@ -316,6 +342,7 @@ export function createCloudV2Store(options = {}) {
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
+      targetStates: nextTargetStates,
       devices: signedIn ? devices : [],
       otherClouds,
       credits: nextCredits,
@@ -371,11 +398,37 @@ export function createCloudV2Store(options = {}) {
     }
   }
 
-  // Usage may change on another device while the window is in the background.
-  function syncAccount() {
-    if (stopped || !state.signedIn) return;
+  async function reconnectAll() {
+    if (stopped) return null;
+    router.wakeReconnecting?.();
     router.refreshOffline();
-    if (!state.creditsLoading) void refreshCredits();
+    if (reconnectingAll || (!bridge?.authAction && !bridge?.reconnectAll)) return null;
+    reconnectingAll = true;
+    try {
+      const res = typeof bridge.reconnectAll === 'function'
+        ? await bridge.reconnectAll()
+        : await bridge.authAction({ action: 'reconnectAll' });
+      if (!stopped && res?.ok === true) await refresh();
+      return res;
+    } catch {
+      return null;
+    } finally {
+      reconnectingAll = false;
+    }
+  }
+
+  // Usage or connectivity may change while the window is offline or in the background.
+  function syncAccount() {
+    if (stopped) return;
+    router.wakeReconnecting?.();
+    router.refreshOffline();
+    const needsReconnect = !state.signedIn || state.connections.some((conn) =>
+      conn.authenticated === false ||
+      conn.available === false ||
+      ['Degraded', 'Reconnecting', 'Disconnected'].includes(conn.connectionState),
+    );
+    if (needsReconnect) void reconnectAll();
+    if (state.signedIn && !state.creditsLoading) void refreshCredits();
   }
 
   function start() {
@@ -412,10 +465,10 @@ export function createCloudV2Store(options = {}) {
   // ---- UI state actions ----
 
   // Failure state belongs to its origin, never to the foreground tab.
-  function setIssue(entityId, text, retry) {
+  function setIssue(entityId, text, retry, meta) {
     if (!entityId || stopped) return;
     const issues = { ...state.issues };
-    if (text) issues[entityId] = { text, retry };
+    if (text) issues[entityId] = { text, retry, ...(meta ? { meta } : {}) };
     else if (issues[entityId]) delete issues[entityId];
     else return;
     setState({ issues });
@@ -545,7 +598,7 @@ export function createCloudV2Store(options = {}) {
   }
 
   return {
-    registry, router, authenticate, refreshCredits, resolveSavedSession,
+    registry, router, authenticate, reconnectAll, refreshCredits, resolveSavedSession,
     bridge,
     getState,
     subscribe,

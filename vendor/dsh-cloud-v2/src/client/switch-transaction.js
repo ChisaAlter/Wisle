@@ -71,7 +71,12 @@ export function createSwitchTransactionController(store, host = {}) {
     if (cancelled) return store.setIssue(req.entityId);
     const refund = result.refundReceiptId || result.creditRefundReceiptId;
     const reason = switchFailureText(result);
-    store.setIssue(req.entityId, `切换失败，${reason}${refund ? ' · 未扣除点数' : ''}`, () => switchEntity(req));
+    const meta = {
+      ...(code ? { code } : {}),
+      ...(op.opId ? { opId: op.opId } : {}),
+      ...(req.dstTarget?.displayName || req.dstTarget?.origin ? { target: req.dstTarget.displayName || req.dstTarget.origin } : {}),
+    };
+    store.setIssue(req.entityId, `切换失败，${reason}${refund ? ' · 未扣除点数' : ''}`, () => switchEntity(req), meta);
   }
 
   function acceptResult(op, res) {
