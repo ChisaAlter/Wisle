@@ -155,7 +155,7 @@ function isEnLocale() {
   return String(loadConfig().locale || '').toLowerCase().startsWith('en');
 }
 
-function supervisedComponentsLabel() {
+function supervisedComponentsLabel(locale = loadConfig().locale) {
   try {
     const snap = ipcComponents.contributeStatus()?.components;
     const { isPidAlive } = require('../launcher/components/lifecycle');
@@ -170,7 +170,7 @@ function supervisedComponentsLabel() {
       }
       return c.state === 'running' && (!c.pid || isPidAlive(c.pid));
     }).length : 0;
-    if (isEnLocale()) {
+    if (String(locale || '').toLowerCase().startsWith('en')) {
       return running > 0 ? `Components running: ${running}` : 'No components running';
     }
     return running > 0 ? `运行中的组件：${running} 个` : '暂无运行中的组件';
@@ -542,4 +542,5 @@ module.exports = {
   confirmUnverified,
   runStartupDeltaRecovery,
   contributeDeltaRecoveryStatus,
+  supervisedComponentsLabel,
 };

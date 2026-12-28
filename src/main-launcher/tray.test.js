@@ -5,6 +5,19 @@ const { EventEmitter } = require('node:events');
 const Module = require('node:module');
 const test = require('node:test');
 
+const originalLoad = Module._load;
+const trayPath = require.resolve('./tray');
+try {
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron' && parent?.filename === trayPath) {
+      return { Tray: class {}, Menu: {}, nativeImage: {} };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  require('./tray');
+} finally {
+  Module._load = originalLoad;
+}
 const { launcherTrayTemplate } = require('./tray');
 
 test('slim tray menu is reopen + quit only — components outlive the window', () => {
@@ -20,6 +33,35 @@ test('slim tray menu is reopen + quit only — components outlive the window', (
   actions[0].click();
   actions[1].click();
   assert.deepEqual(calls, ['show', 'quit']);
+});
+
+test('slim tray keeps the live component status in the selected locale', () => {
+  const options = {
+    onShow() {},
+    onQuit() {},
+  };
+  const en = launcherTrayTemplate({
+    ...options,
+    locale: 'en-GB',
+    statusLabel: 'Components running: 2',
+  });
+  const zh = launcherTrayTemplate({
+    ...options,
+    locale: 'zh-CN',
+    statusLabel: '运行中的组件：2 个',
+  });
+  assert.equal(en[0].label, 'Components running: 2');
+  assert.equal(zh[0].label, '运行中的组件：2 个');
+});
+
+test('slim tray menu actions localize to English', () => {
+  const template = launcherTrayTemplate({
+    onShow() {},
+    onQuit() {},
+    locale: 'en',
+  });
+  const actions = template.filter((row) => row.click);
+  assert.deepEqual(actions.map((row) => row.label), ['Show window', 'Quit']);
 });
 
 function createFakeImage(width, height, { representations = null } = {}) {

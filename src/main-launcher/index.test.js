@@ -101,7 +101,7 @@ function createHarness(t, overrides = {}) {
     '../main/chrome': { watchSystemTheme() {} },
     '../main/config': { loadConfig: () => ({}), saveConfig: () => ({}) },
     '../main/close-behavior': { hideOnClose: () => false },
-    '../main/ipc-components': { contributeStatus: () => ({ components: [] }) },
+    '../main/ipc-components': { contributeStatus: () => ({ components: [{ state: 'running' }] }) },
     './tray': { createLauncherTray: () => ({ destroy() {} }) },
     '../launcher/product': { desktopStateDir: () => desktopDir },
     '../shared/dsh-home': {
@@ -221,6 +221,12 @@ test('gateInstallUpdate acquires importGuard during installRuntime and releases 
   });
   await assert.rejects(() => h.mod.gateInstallUpdate(() => {}, { tag: 'v0.3.18' }), /installer boom/);
   assert.equal(importGuard.isMaintenanceHeld(), false);
+});
+
+test('supervised component tray status localizes in English and Chinese', (t) => {
+  const h = createHarness(t, { autoReady: true });
+  assert.equal(h.mod.supervisedComponentsLabel('en'), 'Components running: 1');
+  assert.equal(h.mod.supervisedComponentsLabel('zh-CN'), '运行中的组件：1 个');
 });
 
 test('gateInstallUpdate refuses concurrent execution when importGuard is held or import journal is blocked', async (t) => {

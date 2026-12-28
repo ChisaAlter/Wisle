@@ -266,7 +266,7 @@ function makeNode(id = '') {
   };
 }
 
-function loadPet() {
+function loadPet(shellI18n = null) {
   let now = 100000;
   let rand = () => 0.5;
   const rafQueue = [];
@@ -296,6 +296,7 @@ function loadPet() {
       ...makeNode('window'),
       matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
       shell: {},
+      shellI18n: shellI18n || undefined,
       whaleDom: require('../shared/dom'),
     },
     performance: { now: () => now },
@@ -1813,6 +1814,7 @@ test('panel runs are optically centered on real ink boxes; chip icon+label group
   }
   // Waking label + hovered cell re-draw stays centered.
   texts.length = 0;
+  pet.context.window.shellI18n = require('../shared/shell-i18n');
   pet.run('sleeping = true; panel.cells = panelCells(); panel.hover = 2; drawPanel()');
   assert.equal(pet.run(`panel.cells.some((c) => c.label === '叫醒')`), true, 'waking label');
   assertChips();
@@ -3065,6 +3067,17 @@ test('Live2D quick-chat UI localizes static and generated copy while retaining C
       assert.equal(/[\u4e00-\u9fff]/u.test(text), locale !== 'en', `${locale} copy: ${text}`);
     }
   }
+  shellI18n.setLocale('zh');
+});
+
+test('Live2D pet Settings action follows locale changes while its panel is open', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('zh');
+  const pet = loadPet(shellI18n);
+  pet.run('openPanel()');
+  assert.equal(pet.run("panel.cells.find((cell) => cell.id === 'settings').label"), '设置');
+  shellI18n.setLocale('en');
+  assert.equal(pet.run("panel.cells.find((cell) => cell.id === 'settings').label"), 'Settings');
   shellI18n.setLocale('zh');
 });
 

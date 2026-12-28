@@ -32,6 +32,9 @@ const PANEL_ACTIONS = [
   { id: 'settings', icon: '⚙', label: '设置' },
   { id: 'hide', icon: '🌙', label: '隐藏' },
 ];
+const panelT = (key) => window.shellI18n?.getLocale
+  ? window.shellI18n.t(`pet.panel.${key}`)
+  : PANEL_ACTIONS.find((action) => action.id === key)?.label || key;
 // Grid rows follow the action list — 6 cells = 3 rows.
 const PANEL_ROWS = Math.ceil(PANEL_ACTIONS.length / 2);
 const PANEL_H = PANEL_GRID_TOP + PANEL_CHIP_H * PANEL_ROWS
@@ -122,9 +125,19 @@ function panelCells() {
     .filter((a) => a.id !== 'look' || settings.lookAvailable === true)
     .map((a) => ({
       ...a,
-      label: a.id === 'nap' && sleeping ? '叫醒' : a.label,
+      label: a.id === 'settings' ? panelT('settings')
+        : a.id === 'nap' && sleeping ? panelT('wake') : a.label,
       enabled: true,
     }));
+}
+
+if (window.shellI18n?.subscribe) {
+  window.shellI18n.subscribe(() => {
+    if (panel) {
+      panel.cells = panelCells();
+      requestFrame();
+    }
+  });
 }
 
 function openPanel() {
@@ -664,4 +677,3 @@ function drawPanel() {
   return { x: p.x - PANEL_PAD_MARGIN, y: p.y - PANEL_PAD_MARGIN,
     w: p.w + PANEL_PAD_MARGIN * 2, h: p.h + PANEL_PAD_MARGIN * 2 };
 }
-

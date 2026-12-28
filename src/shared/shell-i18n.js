@@ -164,6 +164,8 @@ const shellI18n = (() => {
     'pet.chat.turnFailed': ['本轮未能完成', 'This turn could not be completed'],
     'pet.chat.openMainDetails': ['{status}，请点击 ↗ 在主会话查看详情', '{status}. Click ↗ to view details in the main chat.'],
     'pet.chat.connectionFailed': ['无法连接到服务，请稍后重试。', 'Could not connect to the service. Try again later.'],
+    'pet.panel.settings': ['设置', 'Settings'],
+    'pet.panel.wake': ['叫醒', 'Wake up'],
 
     'boot.error.bridgeUnavailable': ['桌面端暂不可用，请重试或重启应用。', 'Desktop app is unavailable. Try again or restart.'],
     'boot.error.restartRejected': ['重启请求被拒绝，请重试', 'Couldn’t restart. Try again.'],
