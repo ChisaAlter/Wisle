@@ -16,6 +16,7 @@ import {
 } from '../store.js';
 
 import { TargetDestinations, listCloudDestinations } from './TargetDestinations.jsx';
+import { switchFailureText } from '../switch-feedback.js';
 import { targetMenuLayout, targetSubmenuLayout } from '../target-menu-layout.js';
 
 function focusMenuItem(menu, key) {
@@ -370,39 +371,40 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     clearSubmenuTimer();
     const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
     trigger?.focus({ preventScroll: true });
+    store.closeTargetMenu();
     if (destKind === 'primary-cloud' && !signedIn) {
-      store.closeTargetMenu();
       onOpenSettings?.();
       return;
     }
     const sameTarget = destKind === curKind
       && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId)
       && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
-    if (isHero || sameTarget) {
-      store.closeTargetMenu();
-      if (sameTarget) return;
-      if (destKind === 'primary-cloud' && extra.connectionId) {
-        const snap = store.getState();
-        const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
-        if (extra.connectionId !== snap.primaryConnectionId) {
-          await store.authenticate({ action: 'selectAccount', connectionId: extra.connectionId });
-        }
-        if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
-          await store.authenticate({ action: 'selectSpace', connectionId: extra.connectionId, spaceId: extra.spaceId });
-        }
-      }
-      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === 'hero_new' ? null : entityId);
-      return;
-    }
+    if (sameTarget) return;
+    const issueEntityId = entityId || 'hero_new';
     if (destKind === 'primary-cloud' && extra.connectionId) {
       const snap = store.getState();
       const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
       if (extra.connectionId !== snap.primaryConnectionId) {
-        await store.authenticate({ action: 'selectAccount', connectionId: extra.connectionId });
+        const res = await store.authenticate({ action: 'selectAccount', connectionId: extra.connectionId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), undefined, code ? { code } : undefined);
+          return;
+        }
       }
-      if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
-        await store.authenticate({ action: 'selectSpace', connectionId: extra.connectionId, spaceId: extra.spaceId });
+      const latestConn = store.getState().connections.find((c) => c.connectionId === extra.connectionId) ?? conn;
+      if (extra.spaceId && latestConn && latestConn.spaceId !== extra.spaceId) {
+        const res = await store.authenticate({ action: 'selectSpace', connectionId: extra.connectionId, spaceId: extra.spaceId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), undefined, code ? { code } : undefined);
+          return;
+        }
       }
+    }
+    if (isHero) {
+      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === 'hero_new' ? null : entityId);
+      return;
     }
     if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
     void controller.switchEntity({

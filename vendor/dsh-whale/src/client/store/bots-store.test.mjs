@@ -1013,3 +1013,253 @@ test('requestBotTargetSwitch fallback blocks active workers cleanly before start
 
   botsStore.stop();
 });
+
+test('requestBotTargetSwitch direct-bridge fallback obeys strict IPC endpoint schema, rejects cloud-to-cloud, and never sends invalid transferRespond', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const transferStarts = [];
+  const transferResponds = [];
+
+  const cloudTargets = [
+    { kind: 'primary-cloud', connectionId: 'conn-1', targetKey: 'tk-cloud-1', spaceId: 'sp-1', generationId: 3, displayName: 'Wisle 云端', available: true, authenticated: true },
+    { kind: 'other-cloud', connectionId: 'conn-2', targetKey: 'tk-other-2', spaceId: 'sp-2', generationId: 0, displayName: '自建云', available: true, authenticated: true },
+  ];
+
+  const remoteClient1 = {
+    targetKey: 'tk-cloud-1',
+    generationId: 3,
+    targetRef: cloudTargets[0],
+    async botsRpc() {
+      return {
+        ok: true,
+        result: {
+          bots: [{ id: 'bot-local-ok', name: '小鱼', chatSessionId: 'sess-new-1', homeSessionId: 'sess-new-1' }],
+        },
+      };
+    },
+  };
+
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    shell: {
+      cloudV2: {
+        listTargets: async () => cloudTargets,
+        transferStart: async (payload) => {
+          transferStarts.push(payload);
+          return { ok: true, state: 'COMMITTED', opId: 'op-direct-1', newSessionId: 'sess-new-1' };
+        },
+        transferRespond: async (payload) => {
+          transferResponds.push(payload);
+          return { ok: true };
+        },
+      },
+    },
+  };
+
+  const ctx = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    URL,
+    URLSearchParams,
+    AbortController,
+    Response,
+    window: fakeWindow,
+    __DSH_ENV_REGISTRY__: {
+      get: (key) => (key === 'tk-cloud-1' ? remoteClient1 : null),
+      list: () => [remoteClient1],
+    },
+    fetch: async () => new Response(JSON.stringify({ ok: true, result: { bots: [] } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  };
+  ctx.globalThis = ctx;
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    ctx,
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  const registeredSessions = [];
+  botsStore.bindHost({
+    ensureSessionRegistered: (sid, opts) => registeredSessions.push({ sid, opts }),
+  });
+
+  // 1. local -> primary-cloud (generationId: 3)
+  botsStore.applyListPayload({
+    bots: [
+      { id: 'bot-local-ok', name: '小鱼', target: { kind: 'local', connectionId: 'local', targetKey: 'local', generationId: 0 } },
+      { id: 'bot-cloud-src', name: '云鱼', activeHostKind: 'primary-cloud', spaceId: 'sp-1', target: { kind: 'primary-cloud', connectionId: 'conn-1', targetKey: 'tk-cloud-1', spaceId: 'sp-1', generationId: 3 } },
+      { id: 'bot-local-gen0', name: '零代鱼', target: { kind: 'local', connectionId: 'local', targetKey: 'local' } },
+    ],
+  });
+
+  const okRes = await botsStore.requestBotTargetSwitch('bot-local-ok', { kind: 'primary-cloud', spaceId: 'sp-1' });
+  assert.equal(okRes.ok, true);
+  assert.equal(transferStarts.length, 1);
+  const allowedEndpointKeys = new Set(['connectionId', 'generationId', 'spaceId', 'modelSource', 'displayName']);
+  for (const key of Object.keys(transferStarts[0].srcTarget)) {
+    assert.ok(allowedEndpointKeys.has(key), `srcTarget must not contain disallowed key "${key}"`);
+  }
+  for (const key of Object.keys(transferStarts[0].dstTarget)) {
+    assert.ok(allowedEndpointKeys.has(key), `dstTarget must not contain disallowed key "${key}"`);
+  }
+  assert.equal('targetKey' in transferStarts[0].srcTarget, false, 'srcTarget must omit targetKey');
+  assert.equal('targetKey' in transferStarts[0].dstTarget, false, 'dstTarget must omit targetKey');
+  assert.equal('generationId' in transferStarts[0].srcTarget, false, 'srcTarget must omit generationId when 0/unset');
+  assert.equal(transferStarts[0].dstTarget.generationId, 3, 'dstTarget must keep positive generationId');
+  assert.equal(transferResponds.length, 0, 'direct fallback must NEVER send invalid transferRespond({ opId, action: "ui_hydrated" })');
+  assert.equal(registeredSessions.length, 1);
+
+  // 2. local -> other-cloud with generationId: 0 -> must omit generationId: 0
+  await botsStore.requestBotTargetSwitch('bot-local-gen0', { kind: 'other-cloud', connectionId: 'conn-2', spaceId: 'sp-2' });
+  assert.equal(transferStarts.length, 2);
+  assert.equal('generationId' in transferStarts[1].dstTarget, false, 'dstTarget must omit generationId: 0');
+  assert.equal('targetKey' in transferStarts[1].dstTarget, false, 'dstTarget must omit targetKey');
+
+  // 3. cloud -> cloud must be rejected without calling transferStart
+  const c2c = await botsStore.requestBotTargetSwitch('bot-cloud-src', { kind: 'other-cloud', connectionId: 'conn-2', spaceId: 'sp-2' });
+  assert.equal(c2c.ok, false);
+  assert.equal(c2c.state, 'ABORTED');
+  assert.equal(transferStarts.length, 2, 'cloud-to-cloud must be rejected before transferStart');
+
+  botsStore.stop();
+});
+
+test('botsStore preserves lastRemoteSnapshots read-only across full transient disconnects when unregistered and evicts only on explicit logout or target removal', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  let registeredClients = [];
+  let stateListener = null;
+
+  const remoteClient = {
+    targetKey: 'tk-cloud-1',
+    generationId: 1,
+    targetRef: {
+      kind: 'primary-cloud',
+      connectionId: 'conn-1',
+      targetKey: 'tk-cloud-1',
+      displayName: 'Wisle 云端',
+      spaceId: 'sp-1',
+      available: true,
+      authenticated: true,
+    },
+    async botsRpc() {
+      return {
+        ok: true,
+        result: {
+          bots: [{ id: 'bot-cloud-1', name: '云端小鱼', dotState: 'idle', activeHostKind: 'primary-cloud', spaceId: 'sp-1' }],
+        },
+      };
+    },
+    botsEvents() {
+      return { close() {} };
+    },
+  };
+  registeredClients = [remoteClient];
+
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    shell: {
+      cloudV2: {
+        getState: async () => ({
+          stateSeq: 1,
+          signedIn: true,
+          connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', targetKey: 'tk-cloud-1', available: true, authenticated: true, connectionState: 'Connected' }],
+          targets: [{ kind: 'local', targetKey: 'local' }, { kind: 'primary-cloud', connectionId: 'conn-1', targetKey: 'tk-cloud-1', available: true, connectionState: 'Connected' }],
+        }),
+        onStateChanged: (fn) => {
+          stateListener = fn;
+          return () => { stateListener = null; };
+        },
+      },
+    },
+  };
+
+  const ctx = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    URL,
+    URLSearchParams,
+    AbortController,
+    Response,
+    window: fakeWindow,
+    __DSH_ENV_REGISTRY__: {
+      get: (key) => registeredClients.find((c) => c.targetKey === key) ?? null,
+      list: () => [...registeredClients],
+    },
+    fetch: async () => new Response(JSON.stringify({
+      ok: true,
+      result: {
+        bots: [{ id: 'bot-local-1', name: '本机小鱼', dotState: 'idle', activeHostKind: 'local' }],
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  };
+  ctx.globalThis = ctx;
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    ctx,
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  botsStore.start();
+  await botsStore.refresh();
+  assert.equal(botsStore.getState().bots.length, 2);
+
+  // Full transient disconnect: cloud-v2 unregisters the client from __DSH_ENV_REGISTRY__
+  // and pushes Reconnecting/Disconnected snapshot with the saved target still present.
+  registeredClients = [];
+  stateListener?.({
+    stateSeq: 2,
+    signedIn: false,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', targetKey: 'tk-cloud-1', available: false, authenticated: false, connectionState: 'Reconnecting' }],
+    targets: [{ kind: 'local', targetKey: 'local' }, { kind: 'primary-cloud', connectionId: 'conn-1', targetKey: 'tk-cloud-1', available: false, connectionState: 'Reconnecting' }],
+  });
+  await botsStore.refresh();
+
+  let state = botsStore.getState();
+  assert.equal(state.bots.length, 2, 'cached remote bot must stay preserved read-only across full transient disconnect');
+  assert.equal(state.remoteTargetHealth['tk-cloud-1']?.offline, true);
+  const offlineBot = state.bots.find((b) => b.id === 'bot-cloud-1');
+  assert.equal(offlineBot?.disconnected, true);
+  assert.equal(offlineBot?.dotState, 'disconnected');
+
+  // Explicit logout / target removal removes the target from targets & connections -> evicts cached snapshot
+  stateListener?.({
+    stateSeq: 3,
+    trigger: 'auth:logout',
+    signedIn: false,
+    connections: [],
+    targets: [{ kind: 'local', targetKey: 'local' }],
+  });
+  await botsStore.refresh();
+
+  state = botsStore.getState();
+  assert.equal(state.bots.length, 1, 'explicit logout must evict cached remote bots');
+  assert.equal(state.bots[0].id, 'bot-local-1');
+  assert.equal(state.remoteTargetHealth['tk-cloud-1'], undefined);
+
+  botsStore.stop();
+});

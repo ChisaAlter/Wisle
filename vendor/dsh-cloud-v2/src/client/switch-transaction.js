@@ -242,7 +242,7 @@ export function createSwitchTransactionController(store, host = {}) {
       op.ref = host.retainSession(clientSessionKey, { ...prompt, opId });
       const result = await awaitHydrated(op.ref, {
         opId, clientSessionKey, targetKey, targetThroughSeq, model,
-        allowDefaultFallback: !model, timeoutMs: prompt.timeoutMs ?? 20_000,
+        allowDefaultFallback: prompt.allowDefaultFallback === true || !model, timeoutMs: prompt.timeoutMs ?? 20_000,
         resolveTargetCatalog: host.resolveTargetCatalog,
       });
       if (!current()) return;

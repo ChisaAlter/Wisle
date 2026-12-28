@@ -1534,7 +1534,7 @@ test('balance follows the latest billing revision across windows, late reads and
   } finally { store.stop(); }
 });
 
-test('online/focus listeners trigger reconnectAll even when signedOut and wake reconnecting targets', async () => {
+test('online/focus listeners skip reconnectAll for local-only users with 0 saved connections and trigger reconnectAll for saved disconnected connections', async () => {
   const { mod, sandbox } = await loadCloudV2Module();
   const listeners = new Map();
   sandbox.window = {
@@ -1560,9 +1560,24 @@ test('online/focus listeners trigger reconnectAll even when signedOut and wake r
   assert.equal(typeof listeners.get('online'), 'function');
   assert.equal(typeof listeners.get('focus'), 'function');
 
+  // Local-only user with 0 saved connections must NOT spam reconnectAll on online/focus
   await listeners.get('online')();
-  assert.ok(authActions.some((a) => a.action === 'reconnectAll'), 'online event must call reconnectAll even when signed out');
-  assert.ok(wokeCount >= 1, 'online event must wake reconnecting router backoff timers');
+  await listeners.get('focus')();
+  assert.equal(authActions.length, 0, 'local-only user with 0 saved connections must NOT invoke reconnectAll');
+  assert.ok(wokeCount >= 2, 'online/focus events still wake any reconnecting router backoff timers');
+
+  // Once a saved cloud connection exists and is disconnected/reconnecting, online triggers reconnectAll
+  store.applySnapshot({
+    signedIn: false,
+    connections: [
+      { connectionId: 'conn-saved', kind: 'primary-cloud', origin: 'https://wisle.net', authenticated: false, available: false, connectionState: 'Reconnecting' },
+    ],
+    targets: [
+      { targetKey: 'tk-saved', connectionId: 'conn-saved', kind: 'primary-cloud', available: false, connectionState: 'Reconnecting' },
+    ],
+  });
+  await listeners.get('online')();
+  assert.ok(authActions.some((a) => a.action === 'reconnectAll'), 'online event must call reconnectAll when a saved cloud connection is disconnected');
 
   store.stop();
 });
@@ -1651,8 +1666,21 @@ test('switch-feedback and cloud-v2.css cover all commercial error codes, semanti
     'MODEL_CATALOG_NOT_READY',
     'SSRF_PRIVATE_IP_BLOCKED',
     'SSRF_LOOPBACK_BLOCKED',
+    'SSRF_LOOPBACK_ORIGIN_DENIED',
+    'SSRF_REDIRECT_BLOCKED',
+    'SSRF_IMDS_BLOCKED',
+    'SSRF_RESERVED_IP_BLOCKED',
+    'PROXY_CONNECT_FAILED',
+    'OAUTH_REFRESH_REVOKED',
+    'INVALID_GRANT',
+    'UNAUTHORIZED',
+    'FORBIDDEN',
+    'WORKTREE_CLEANUP_PENDING',
+    'WORKTREE_SYMLINK_ESCAPE',
+    'WORKTREE_GIT_DIR_FORBIDDEN',
     'INSECURE_ORIGIN',
     'SPACE_ID_REQUIRED',
+    'SPACE_ACCESS_DENIED',
   ];
   const SENTINEL = '__FALLBACK__';
   for (const code of requiredCodes) {
@@ -1666,4 +1694,287 @@ test('switch-feedback and cloud-v2.css cover all commercial error codes, semanti
   assert.ok(css.includes('rgb(var(--dsh-shadow-rgb'), 'cloud-v2.css must use semantic --dsh-shadow-rgb');
   assert.ok(css.includes('max(4px,'), 'cloud-v2.css must guard inner control radius with max(4px, ...)');
   assert.ok(css.includes('max(8px,'), 'cloud-v2.css must guard row radius with max(8px, ...)');
+});
+
+test('cloud-to-local switch-transaction honors prompt.allowDefaultFallback: true with non-empty cloud-only model', async () => {
+  const { mod } = await loadCloudV2Module();
+  const responds = [];
+  const activated = [];
+  const retired = [];
+  const localTarget = { kind: 'local', connectionId: 'local', targetKey: 'local', displayName: '本机' };
+  const cloudTarget = { kind: 'primary-cloud', connectionId: 'conn-1', spaceId: 'sp-1', targetKey: 'tk-cloud', displayName: 'Wisle 云端' };
+  const bridge = {
+    transferRespond: async (payload) => { responds.push(payload); return { ok: true }; },
+    onStateChanged: () => () => {},
+  };
+
+  const makeHost = () => ({
+    retainSession: (sid, { targetKey }) => ({
+      ready: Promise.resolve({
+        session: {
+          getSnapshot: () => ({
+            openState: 'open',
+            openError: null,
+            modelSelection: { next: { provider: 'wisle-cloud', model: 'deepseek-r1-cloud-only' } },
+          }),
+        },
+        boundTargetKey: targetKey,
+        boundClientSessionKey: sid,
+        appliedSeq: 20,
+      }),
+      release: () => {},
+    }),
+    resolveTargetCatalog: async () => ({
+      status: 'ready',
+      value: {
+        groups: [{ id: 'local-byok', models: [{ id: 'deepseek-chat-local' }] }],
+      },
+      models: [{ id: 'local-byok/deepseek-chat-local' }],
+      defaultModelId: 'local-byok/deepseek-chat-local',
+    }),
+    activateSessionTab: (sid) => activated.push(sid),
+    retireSessionTab: (sid) => retired.push(sid),
+  });
+
+  // 1. cloud-to-local with allowDefaultFallback: true and non-empty cloud-only model resolves cleanly via default fallback
+  const storeOk = mod.createCloudV2Store({ bridge });
+  storeOk.applySnapshot({ connections: [cloudTarget], targets: [localTarget, cloudTarget] });
+  const ctrlOk = mod.createSwitchTransactionController(storeOk, makeHost());
+  await ctrlOk.processTransferRecord({
+    opId: 'op-c2l-fallback',
+    entityId: 'sess-cloud-9',
+    entityKind: 'session',
+    state: 'COMMITTED_PENDING_HYDRATION',
+    sourceSessionId: 'sess-cloud-9',
+    targetClientSessionKey: 'sess-local-9',
+    dstTargetKey: 'local',
+    dstTarget: localTarget,
+    pendingPrompt: {
+      stage: 'ui_hydrated',
+      nonce: 'e'.repeat(32),
+      targetKey: 'local',
+      clientSessionKey: 'sess-local-9',
+      targetThroughSeq: 20,
+      model: { provider: 'wisle-cloud', model: 'deepseek-r1-cloud-only' },
+      allowDefaultFallback: true,
+    },
+  });
+  assert.equal(responds.length, 1);
+  assert.equal(responds[0].hydrated, true, 'cloud-to-local must hydrate cleanly via target default fallback');
+  assert.equal(responds[0].resolvedModelId, 'local-byok/deepseek-chat-local');
+  await ctrlOk.processTransferRecord({
+    opId: 'op-c2l-fallback',
+    entityId: 'sess-cloud-9',
+    entityKind: 'session',
+    state: 'COMPLETED',
+    destinationVerified: true,
+    sourceSessionId: 'sess-cloud-9',
+    targetClientSessionKey: 'sess-local-9',
+    dstTargetKey: 'local',
+    dstTarget: localTarget,
+  });
+  assert.deepEqual(activated, ['sess-local-9']);
+  assert.deepEqual(retired, ['sess-cloud-9']);
+  ctrlOk.dispose();
+
+  // 2. Without allowDefaultFallback: true, non-empty absent model still fails exact-model check
+  responds.length = 0;
+  const storeStrict = mod.createCloudV2Store({ bridge });
+  storeStrict.applySnapshot({ connections: [cloudTarget], targets: [localTarget, cloudTarget] });
+  const ctrlStrict = mod.createSwitchTransactionController(storeStrict, makeHost());
+  await ctrlStrict.processTransferRecord({
+    opId: 'op-l2c-strict',
+    entityId: 'sess-local-10',
+    entityKind: 'session',
+    state: 'AWAITING_HYDRATION_PRE_COMMIT',
+    dstTargetKey: 'local',
+    dstTarget: localTarget,
+    pendingPrompt: {
+      stage: 'ui_hydrated',
+      nonce: 'f'.repeat(32),
+      targetKey: 'local',
+      clientSessionKey: 'sess-local-10',
+      targetThroughSeq: 20,
+      model: { provider: 'wisle-cloud', model: 'deepseek-r1-cloud-only' },
+    },
+  });
+  assert.equal(responds.length, 1);
+  assert.equal(responds[0].hydrated, false, 'without allowDefaultFallback: true, missing model must fail hydration');
+  ctrlStrict.dispose();
+});
+
+test('StatusStrips renders compact auth-expired strip for all OAuth revocation codes without redundant subtitle, and copies diagnostics only on clipboard fulfillment', async () => {
+  for (const reason of ['OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'UNAUTHORIZED', 'FORBIDDEN', 'DEVICE_REVOKED', 'AUTH_EXPIRED']) {
+    const { mod, mini } = await loadCloudV2Module();
+    const store = mod.createCloudV2Store({ bridge: null });
+    const controller = mod.createSwitchTransactionController(store, {});
+    store.applySnapshot({
+      signedIn: false,
+      connections: [
+        { connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', authenticated: false, disabledReason: reason },
+      ],
+      targets: [
+        { targetKey: 'tk-p', connectionId: 'conn-p', kind: 'primary-cloud', authenticated: false, available: false, disabledReason: reason },
+      ],
+    });
+    store.setEntityTarget('sess-1', { targetKey: 'tk-p', connectionId: 'conn-p', kind: 'primary-cloud', displayName: 'Wisle 云端' });
+    const strip = mini.renderTree(
+      mini.React.createElement(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-1' }),
+    );
+    assert.ok(strip, `reason ${reason} must render auth-expired strip`);
+    assert.equal(strip.props['data-dshc-strip'], 'auth-expired');
+    const text = mini.collectText(strip);
+    assert.ok(text.includes('登录已过期'));
+    assert.ok(text.includes('重新登录'));
+    assert.equal(text.includes('重新登录后即可继续使用该云端会话'), false, 'must omit redundant explanatory subtitle');
+    controller.dispose();
+  }
+
+  // Clipboard unavailable -> must NOT show 已复制
+  {
+    const { mod, mini } = await loadCloudV2Module({ navigator: {} });
+    const store = mod.createCloudV2Store({ bridge: null });
+    const controller = mod.createSwitchTransactionController(store, {});
+    store.setIssue('sess-c', '切换失败', null, { code: 'CLOUD_TIMEOUT' });
+    const mounted = mini.mount(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'toggle-diagnostics')[0].props.onClick();
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'copy-diagnostics')[0].props.onClick();
+    await new Promise((r) => setImmediate(r));
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    assert.equal(mini.collectText(mounted.tree).includes('已复制'), false, 'missing clipboard must not claim 已复制');
+    controller.dispose();
+  }
+
+  // Clipboard rejects -> must NOT show 已复制
+  {
+    const { mod, mini } = await loadCloudV2Module({
+      navigator: { clipboard: { writeText: async () => { throw new Error('denied'); } } },
+    });
+    const store = mod.createCloudV2Store({ bridge: null });
+    const controller = mod.createSwitchTransactionController(store, {});
+    store.setIssue('sess-c', '切换失败', null, { code: 'CLOUD_TIMEOUT' });
+    const mounted = mini.mount(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'toggle-diagnostics')[0].props.onClick();
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'copy-diagnostics')[0].props.onClick();
+    await new Promise((r) => setImmediate(r));
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    assert.equal(mini.collectText(mounted.tree).includes('已复制'), false, 'rejected writeText must not claim 已复制');
+    controller.dispose();
+  }
+
+  // Clipboard fulfills -> shows 已复制
+  {
+    let copiedText = '';
+    const { mod, mini } = await loadCloudV2Module({
+      navigator: { clipboard: { writeText: async (txt) => { copiedText = txt; } } },
+    });
+    const store = mod.createCloudV2Store({ bridge: null });
+    const controller = mod.createSwitchTransactionController(store, {});
+    store.setIssue('sess-c', '切换失败', null, { code: 'CLOUD_TIMEOUT' });
+    const mounted = mini.mount(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'toggle-diagnostics')[0].props.onClick();
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'copy-diagnostics')[0].props.onClick();
+    await new Promise((r) => setImmediate(r));
+    mounted.rerender({ store, controller, sessionId: 'sess-c' });
+    assert.ok(copiedText.includes('CLOUD_TIMEOUT'));
+    assert.ok(mini.collectText(mounted.tree).includes('已复制'), 'fulfilled writeText must show 已复制');
+    controller.dispose();
+  }
+});
+
+test('TargetSwitcher closes menu before awaiting selectAccount/selectSpace and aborts with inline issue on failure', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const pendingAuth = Promise.withResolvers();
+  const authCalls = [];
+  const switchCalls = [];
+  const store = mod.createCloudV2Store({
+    bridge: {
+      authAction: (input) => {
+        authCalls.push(input);
+        return pendingAuth.promise;
+      },
+      getState: async () => store.getState(),
+    },
+  });
+  store.applySnapshot({
+    signedIn: true,
+    primaryConnectionId: 'conn-a',
+    connections: [
+      {
+        connectionId: 'conn-a',
+        kind: 'primary-cloud',
+        origin: 'https://wisle.net',
+        spaceId: 'sp-1',
+        displayName: 'Wisle 云端',
+        spaces: [{ id: 'sp-1', name: '个人空间' }, { id: 'sp-2', name: '团队空间' }],
+      },
+    ],
+    targets: [
+      { targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' },
+      { targetKey: 'tk-sp1', kind: 'primary-cloud', connectionId: 'conn-a', spaceId: 'sp-1', displayName: 'Wisle 云端' },
+    ],
+  });
+  const controller = {
+    switchEntity: (req) => { switchCalls.push(req); return Promise.resolve({ ok: true }); },
+  };
+  store.openTargetMenu({
+    triggerId: 'dshc_composer_sess-1',
+    entityId: 'sess-1',
+    entityKind: 'session',
+    mode: 'active',
+    currentTarget: { kind: 'local', connectionId: 'local', targetKey: 'local' },
+    initialSubmenu: 'clouds',
+  });
+  const popTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const teamSpaceBtn = mini.findAll(popTree, (n) => n.props?.['data-dshc-sub-cloud'] === 'conn-a:sp-2')[0];
+  assert.ok(teamSpaceBtn, 'team space destination must render');
+
+  // Click target: menu MUST close synchronously before selectSpace resolves
+  const pickPromise = teamSpaceBtn.props.onClick();
+  assert.equal(store.getState().targetMenuOpen, false, 'menu must close before awaiting selectSpace RPC');
+  assert.equal(authCalls.length, 1);
+  assert.equal(authCalls[0].action, 'selectSpace');
+  assert.equal(authCalls[0].spaceId, 'sp-2');
+
+  // Resolve selectSpace with failure -> must report inline issue and NOT call switchEntity
+  pendingAuth.resolve({ ok: false, code: 'SPACE_ACCESS_DENIED' });
+  await pickPromise;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(switchCalls.length, 0, 'failed selectSpace must NOT proceed into switchEntity');
+  assert.ok(store.getState().issues['sess-1']?.text.includes('空间的成员'));
+});
+
+test('AccountControls external sign-in maps SSRF_LOOPBACK_ORIGIN_DENIED and targets origin input for focus/aria-invalid', async () => {
+  const fields = new Map([
+    ['origin', 'http://127.0.0.1:9999'],
+    ['username', 'alice'],
+    ['password', 'secret'],
+  ]);
+  const { mod, mini } = await loadCloudV2Module({
+    FormData: class {
+      get(k) { return fields.get(k) ?? null; }
+      has() { return false; }
+    },
+  });
+  const store = mod.createCloudV2Store({
+    bridge: { authAction: async () => ({ ok: false, code: 'SSRF_LOOPBACK_ORIGIN_DENIED' }) },
+  });
+  store.applySnapshot({ signedIn: false, connections: [], targets: [] });
+  const mounted = mini.mount(mod.CloudV2SettingsSection, { store });
+  const addBtn = mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'toggle-add-cloud')[0];
+  assert.ok(addBtn, 'toggle-add-cloud trigger must render');
+  addBtn.props.onClick();
+  mounted.rerender({ store });
+  const extForm = mini.findAll(mounted.tree, (n) => n.tag === 'form').at(-1);
+  assert.ok(extForm, 'external sign-in form must render');
+  extForm.props.onSubmit({ preventDefault() {}, currentTarget: {} });
+  await new Promise((r) => setImmediate(r));
+  mounted.rerender({ store });
+  const originInput = mini.findAll(mounted.tree, (n) => n.tag === 'input' && n.props?.name === 'origin')[0];
+  assert.ok(originInput, 'origin input must render');
+  assert.equal(originInput.props['aria-invalid'], true, 'SSRF_LOOPBACK_ORIGIN_DENIED must mark origin field invalid (driving focus to origin)');
+  assert.ok(mini.collectText(mounted.tree).includes('本地回环地址'));
 });

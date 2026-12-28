@@ -3455,6 +3455,15 @@ function switchEndpoint(targets, selector) {
   if (matches.length !== 1 || !matches[0].connectionId || matches[0].available === false || matches[0].authenticated === false) return null;
   return matches[0];
 }
+function toTransferEndpoint(target) {
+  const gen = target.generationId;
+  return {
+    connectionId: target.connectionId,
+    ...typeof gen === "number" && Number.isInteger(gen) && gen > 0 ? { generationId: gen } : {},
+    ...target.spaceId ? { spaceId: target.spaceId } : {},
+    ...target.displayName ? { displayName: target.displayName } : {}
+  };
+}
 function botAutomationState(bot) {
   return {
     ...bot.automationState,
@@ -3565,6 +3574,7 @@ var BotsStore = class {
   staleToastAtByBot = /* @__PURE__ */ new Map();
   offlinePeerMachineIds = /* @__PURE__ */ new Set();
   lastRemoteSnapshots = /* @__PURE__ */ new Map();
+  knownCloudTargets = /* @__PURE__ */ new Map();
   peerBotHydrateGen = 0;
   hydratedPeerBotIds = /* @__PURE__ */ new Set();
   hydratingPeerBotIds = /* @__PURE__ */ new Set();
@@ -3677,6 +3687,57 @@ var BotsStore = class {
         operationId: typeof tr.opId === "string" ? tr.opId : void 0
       };
     }
+    const hasTargetsList = Array.isArray(snapshot.targets);
+    const hasConnectionsList = Array.isArray(snapshot.connections);
+    if (hasTargetsList || hasConnectionsList) {
+      const savedTargetKeys = /* @__PURE__ */ new Set();
+      const savedConnectionIds = /* @__PURE__ */ new Set();
+      const nextKnown = /* @__PURE__ */ new Map();
+      if (hasTargetsList) {
+        for (const item of snapshot.targets) {
+          if (!item || typeof item !== "object" || item.kind === "local") continue;
+          const tk = typeof item.targetKey === "string" && item.targetKey ? item.targetKey : null;
+          if (!tk) continue;
+          savedTargetKeys.add(tk);
+          if (typeof item.connectionId === "string" && item.connectionId) savedConnectionIds.add(item.connectionId);
+          nextKnown.set(tk, {
+            displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : void 0,
+            connectionState: typeof item.connectionState === "string" ? item.connectionState : typeof item.state === "string" ? item.state : null
+          });
+        }
+      }
+      if (hasConnectionsList) {
+        for (const item of snapshot.connections) {
+          if (!item || typeof item !== "object" || item.kind === "local") continue;
+          if (typeof item.connectionId === "string" && item.connectionId) savedConnectionIds.add(item.connectionId);
+          const tk = typeof item.targetKey === "string" && item.targetKey ? item.targetKey : null;
+          if (tk) {
+            savedTargetKeys.add(tk);
+            if (!nextKnown.has(tk)) {
+              nextKnown.set(tk, {
+                displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : void 0,
+                connectionState: typeof item.connectionState === "string" ? item.connectionState : null
+              });
+            }
+          }
+        }
+      }
+      this.knownCloudTargets.clear();
+      for (const [tk, meta] of nextKnown.entries()) this.knownCloudTargets.set(tk, meta);
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        const stillSaved = hasTargetsList ? savedTargetKeys.has(cachedKey) : savedTargetKeys.has(cachedKey) || Boolean(cachedSnap.target?.connectionId && savedConnectionIds.has(cachedSnap.target.connectionId));
+        if (!stillSaved) {
+          this.lastRemoteSnapshots.delete(cachedKey);
+        }
+      }
+    } else if (snapshot.signedIn === false) {
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        if (cachedSnap.hostKind === "primary-cloud" || cachedSnap.target?.kind === "primary-cloud") {
+          this.lastRemoteSnapshots.delete(cachedKey);
+          this.knownCloudTargets.delete(cachedKey);
+        }
+      }
+    }
     const nextDevices = snapshot.signedIn === false ? [] : Array.isArray(snapshot.devices) ? snapshot.devices.filter((d) => Boolean(d && typeof d === "object")).map((d) => ({
       deviceId: typeof d.deviceId === "string" ? d.deviceId : typeof d.id === "string" ? d.id : "",
       machineId: typeof d.machineId === "string" ? d.machineId : null,
@@ -3748,6 +3809,7 @@ var BotsStore = class {
     this.toastTimers.clear();
     this.deletedBotTimestamps.clear();
     this.lastRemoteSnapshots.clear();
+    this.knownCloudTargets.clear();
   }
   applyReconcileSummary(summary) {
     const cleanId = String(summary?.botId || "").trim();
@@ -3869,11 +3931,6 @@ var BotsStore = class {
     try {
       const remoteTargets = registeredBotTargets();
       const activeRemoteKeys = new Set(remoteTargets.map((remote) => remote.targetKey));
-      for (const cachedKey of [...this.lastRemoteSnapshots.keys()]) {
-        if (!activeRemoteKeys.has(cachedKey)) {
-          this.lastRemoteSnapshots.delete(cachedKey);
-        }
-      }
       const localPromise = callBotRpc(RPC_METHODS2.LIST, {}, { hostKind: "local", targetKey: "local" });
       const remotePromises = remoteTargets.map((remote) => callBotRpc(RPC_METHODS2.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId }).then((payload) => ({ remote, payload, error: null })).catch((err) => ({
         remote,
@@ -3932,6 +3989,37 @@ var BotsStore = class {
               }
             });
           }
+        }
+      }
+      for (const [cachedKey, cachedSnap] of this.lastRemoteSnapshots.entries()) {
+        if (activeRemoteKeys.has(cachedKey)) continue;
+        const prevHealth = this.state.remoteTargetHealth[cachedKey];
+        const knownMeta = this.knownCloudTargets.get(cachedKey);
+        nextRemoteHealth[cachedKey] = {
+          targetKey: cachedKey,
+          kind: cachedSnap.hostKind,
+          displayName: knownMeta?.displayName ?? cachedSnap.target?.displayName ?? prevHealth?.displayName ?? cachedKey,
+          spaceId: cachedSnap.spaceId ?? null,
+          offline: true,
+          lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+          error: knownMeta?.connectionState || prevHealth?.error || "Remote target disconnected"
+        };
+        const fallbackBots = cachedSnap.payload.bots ?? [];
+        if (fallbackBots.length > 0) {
+          const offlineBots = fallbackBots.map((bot) => ({
+            ...bot,
+            disconnected: true,
+            dotState: "disconnected"
+          }));
+          snapshots.push({
+            hostKind: cachedSnap.hostKind,
+            spaceId: cachedSnap.spaceId ?? null,
+            target: cachedSnap.target,
+            payload: {
+              ...cachedSnap.payload,
+              bots: offlineBots
+            }
+          });
         }
       }
       const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId }) : localPayload;
@@ -4230,12 +4318,16 @@ var BotsStore = class {
     const srcRef = resolveBotTargetRef(bot);
     const source = switchEndpoint(targets, srcRef);
     const destination = switchEndpoint(targets, dstTarget);
-    const sameEndpoint = Boolean(
-      source && destination && (source.kind === "local" && destination.kind === "local" || (source.targetKey && destination.targetKey ? source.targetKey === destination.targetKey : source.connectionId === destination.connectionId && source.spaceId === destination.spaceId))
-    );
-    if (!source || !destination || sameEndpoint) {
+    if (!source || !destination) {
       this.pushToast({
         message: zh ? "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u8FDE\u63A5\u76EE\u6807\u4E91\u7AEF\u73AF\u5883" : "Connect the destination cloud target in Settings first",
+        tone: "error"
+      });
+      return { ok: false, state: "ABORTED" };
+    }
+    if (source.kind === "local" === (destination.kind === "local")) {
+      this.pushToast({
+        message: zh ? "\u8BF7\u5728\u672C\u673A\u548C\u4E00\u4E2A\u4E91\u7AEF\u73AF\u5883\u4E4B\u95F4\u5207\u6362" : "Switch between this device and a cloud environment.",
         tone: "error"
       });
       return { ok: false, state: "ABORTED" };
@@ -4245,18 +4337,8 @@ var BotsStore = class {
       res = await cloudV2.transferStart({
         entityId: bot.id,
         entityKind: "bot",
-        srcTarget: {
-          connectionId: source.connectionId,
-          ...source.targetKey ? { targetKey: source.targetKey } : {},
-          ...source.spaceId ? { spaceId: source.spaceId } : {},
-          ...source.generationId !== void 0 ? { generationId: source.generationId } : {}
-        },
-        dstTarget: {
-          connectionId: destination.connectionId,
-          ...destination.targetKey ? { targetKey: destination.targetKey } : {},
-          ...destination.spaceId ? { spaceId: destination.spaceId } : {},
-          ...destination.generationId !== void 0 ? { generationId: destination.generationId } : {}
-        },
+        srcTarget: toTransferEndpoint(source),
+        dstTarget: toTransferEndpoint(destination),
         botAutomationState: autoState
       });
     } catch (err) {
@@ -4268,11 +4350,7 @@ var BotsStore = class {
       const opId = typeof res.opId === "string" ? res.opId : void 0;
       const newSessionId = typeof res.newSessionId === "string" ? res.newSessionId : null;
       if (newSessionId) {
-        const hydrated = await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
-        if (hydrated && opId && typeof cloudV2.transferRespond === "function") {
-          await Promise.resolve(cloudV2.transferRespond({ opId, action: "ui_hydrated" })).catch(() => {
-          });
-        }
+        await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
       }
       void this.refresh();
       return { ok: true, state: String(res.state ?? "COMMITTED"), opId };

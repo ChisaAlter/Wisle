@@ -422,10 +422,21 @@ export function createCloudV2Store(options = {}) {
     if (stopped) return;
     router.wakeReconnecting?.();
     router.refreshOffline();
-    const needsReconnect = !state.signedIn || state.connections.some((conn) =>
-      conn.authenticated === false ||
-      conn.available === false ||
-      ['Degraded', 'Reconnecting', 'Disconnected'].includes(conn.connectionState),
+    const hasSavedCloudConnection = state.connections.length > 0
+      || state.targets.some((t) => t && t.kind !== 'local');
+    const hasPrimaryConnection = state.connections.some((c) => c.kind === 'primary-cloud');
+    const needsReconnect = hasSavedCloudConnection && (
+      (!state.signedIn && hasPrimaryConnection) ||
+      state.connections.some((conn) =>
+        conn.authenticated === false ||
+        conn.available === false ||
+        ['Degraded', 'Reconnecting', 'Disconnected'].includes(conn.connectionState) ||
+        (conn.targetKey && ['Degraded', 'Reconnecting', 'Disconnected'].includes(state.targetStates?.[conn.targetKey])),
+      ) ||
+      state.targets.some((t) => t && t.kind !== 'local' && (
+        t.available === false ||
+        ['Degraded', 'Reconnecting', 'Disconnected'].includes(t.connectionState || t.state || state.targetStates?.[t.targetKey])
+      ))
     );
     if (needsReconnect) void reconnectAll();
     if (state.signedIn && !state.creditsLoading) void refreshCredits();

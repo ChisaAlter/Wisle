@@ -6,16 +6,27 @@ function failure(result) {
     case 'INVALID_CREDENTIALS':
     case 'AUTH_REQUIRED':
     case 'UNAUTHORIZED': return '请检查账号和密码后重新登录';
+    case 'OAUTH_REFRESH_REVOKED':
+    case 'INVALID_GRANT': return '登录授权已失效，请重新登录';
+    case 'FORBIDDEN': return '当前账号无权访问此服务，请检查账号权限';
     case 'PRIMARY_ORIGIN_MISMATCH': return '此地址属于 Wisle 云端，请在主账号区域登录';
     case 'SPACE_ACCESS_DENIED': return '请确认你仍是这个空间的成员';
     case 'SPACE_ID_REQUIRED': return '该账号属于多个空间，请先选择默认空间后重试';
     case 'SSRF_PRIVATE_IP_BLOCKED':
     case 'SSRF_PRIVATE_NETWORK': return '这是内网地址，请先确认你信任该服务';
-    case 'SSRF_LOOPBACK_BLOCKED': return '禁止连接未授权的本地回环地址';
+    case 'SSRF_LOOPBACK_BLOCKED':
+    case 'SSRF_LOOPBACK_ORIGIN_DENIED': return '禁止连接未授权的本地回环地址';
+    case 'SSRF_REDIRECT_BLOCKED': return '目标云端发生了未授权跳转，已阻止连接';
+    case 'SSRF_IMDS_BLOCKED': return '禁止连接云元数据服务地址';
+    case 'SSRF_RESERVED_IP_BLOCKED': return '禁止连接保留地址或组播地址';
     case 'SSRF_INSECURE_HTTP_BLOCKED':
     case 'INSECURE_ORIGIN': return '请使用受信任的 HTTPS 地址，或勾选信任内网服务';
+    case 'PROXY_CONNECT_FAILED': return '代理连接失败，请检查代理配置和网络';
     case 'SSRF_TIMEOUT':
     case 'SSRF_DNS_EMPTY': return '无法连接到目标云端地址，请检查网络、DNS 或代理设置';
+    case 'WORKTREE_CLEANUP_PENDING': return '上一次切换的工作树仍在清理中，请稍后重试';
+    case 'WORKTREE_SYMLINK_ESCAPE': return '项目包含指向工作区外的符号链接，已阻止操作';
+    case 'WORKTREE_GIT_DIR_FORBIDDEN': return '禁止修改项目中的 .git 目录';
     case 'CONNECTION_CHANGED': return '连接已变化，请重新选择空间';
     case 'VALIDATION_ERROR': return '请检查网络地址和登录信息';
     default: return '未能连接云端，请检查服务地址、登录信息和网络';
@@ -60,9 +71,18 @@ export function SignIn({ store, external = false, opened, onComplete, onCancel, 
         onComplete?.();
         return;
       }
-      const target = ['INVALID_CREDENTIALS', 'AUTH_REQUIRED', 'UNAUTHORIZED'].includes(result?.code)
+      const target = ['INVALID_CREDENTIALS', 'AUTH_REQUIRED', 'UNAUTHORIZED', 'OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'FORBIDDEN'].includes(result?.code)
         ? 'password' : external && ['SSRF_PRIVATE_IP_BLOCKED', 'SSRF_PRIVATE_NETWORK'].includes(result?.code) ? 'private'
-        : external && ['PRIMARY_ORIGIN_MISMATCH', 'SSRF_LOOPBACK_BLOCKED', 'SSRF_INSECURE_HTTP_BLOCKED', 'INSECURE_ORIGIN'].includes(result?.code) ? 'origin' : null;
+        : external && [
+          'PRIMARY_ORIGIN_MISMATCH',
+          'SSRF_LOOPBACK_BLOCKED',
+          'SSRF_LOOPBACK_ORIGIN_DENIED',
+          'SSRF_REDIRECT_BLOCKED',
+          'SSRF_IMDS_BLOCKED',
+          'SSRF_RESERVED_IP_BLOCKED',
+          'SSRF_INSECURE_HTTP_BLOCKED',
+          'INSECURE_ORIGIN',
+        ].includes(result?.code) ? 'origin' : null;
       report(target, failure(result));
     });
   }

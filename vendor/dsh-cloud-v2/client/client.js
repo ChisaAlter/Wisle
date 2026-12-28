@@ -4701,9 +4701,11 @@ function createCloudV2Store(options = {}) {
     if (stopped) return;
     router.wakeReconnecting?.();
     router.refreshOffline();
-    const needsReconnect = !state.signedIn || state.connections.some(
-      (conn) => conn.authenticated === false || conn.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(conn.connectionState)
-    );
+    const hasSavedCloudConnection = state.connections.length > 0 || state.targets.some((t) => t && t.kind !== "local");
+    const hasPrimaryConnection = state.connections.some((c) => c.kind === "primary-cloud");
+    const needsReconnect = hasSavedCloudConnection && (!state.signedIn && hasPrimaryConnection || state.connections.some(
+      (conn) => conn.authenticated === false || conn.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(conn.connectionState) || conn.targetKey && ["Degraded", "Reconnecting", "Disconnected"].includes(state.targetStates?.[conn.targetKey])
+    ) || state.targets.some((t) => t && t.kind !== "local" && (t.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(t.connectionState || t.state || state.targetStates?.[t.targetKey]))));
     if (needsReconnect) void reconnectAll();
     if (state.signedIn && !state.creditsLoading) void refreshCredits();
   }
@@ -4899,9 +4901,14 @@ var descriptions = {
   AUTH_REQUIRED: "\u8BF7\u91CD\u65B0\u767B\u5F55\u539F\u8D26\u53F7",
   AUTH_EXPIRED: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
   AUTH_REVOKED: "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  OAUTH_REFRESH_REVOKED: "\u767B\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  INVALID_GRANT: "\u767B\u5F55\u6388\u6743\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  UNAUTHORIZED: "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  FORBIDDEN: "\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\u76EE\u6807\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u6743\u9650",
   DEVICE_REVOKED: "\u5F53\u524D\u8BBE\u5907\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
   CONNECTION_CHANGED: "\u8FDE\u63A5\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u5F53\u524D\u4F1A\u8BDD\u91CD\u65B0\u9009\u62E9\u8FD0\u884C\u4F4D\u7F6E",
   SPACE_CHANGED: "\u5F53\u524D\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u5207\u56DE\u539F\u7A7A\u95F4\u518D\u8BD5",
+  SPACE_ACCESS_DENIED: "\u8BF7\u786E\u8BA4\u4F60\u4ECD\u662F\u8FD9\u4E2A\u7A7A\u95F4\u7684\u6210\u5458",
   SPACE_ID_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u8981\u4F7F\u7528\u7684\u4E91\u7AEF\u7A7A\u95F4",
   SWITCH_SCOPE_MISMATCH: "\u8BF7\u5148\u5207\u56DE\u539F\u8D26\u53F7\u548C\u7A7A\u95F4",
   INSUFFICIENT_CREDITS: "\u4E91\u7AEF\u70B9\u6570\u4E0D\u8DB3\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u8865\u5145\u70B9\u6570",
@@ -4919,9 +4926,14 @@ var descriptions = {
   HYDRATION_HISTORY_INCOMPLETE: "\u76EE\u6807\u4F1A\u8BDD\u5386\u53F2\u5C1A\u672A\u540C\u6B65\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
   SSRF_PRIVATE_IP_BLOCKED: "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u786E\u8BA4\u4FE1\u4EFB\u8BE5\u79C1\u6709\u7F51\u7EDC\u670D\u52A1",
   SSRF_LOOPBACK_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
+  SSRF_LOOPBACK_ORIGIN_DENIED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
+  SSRF_REDIRECT_BLOCKED: "\u76EE\u6807\u4E91\u7AEF\u53D1\u751F\u4E86\u672A\u6388\u6743\u8DF3\u8F6C\uFF0C\u5DF2\u963B\u6B62\u8FDE\u63A5",
+  SSRF_IMDS_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4E91\u5143\u6570\u636E\u670D\u52A1\u5730\u5740",
+  SSRF_RESERVED_IP_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4FDD\u7559\u5730\u5740\u6216\u7EC4\u64AD\u5730\u5740",
   SSRF_INSECURE_HTTP_BLOCKED: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
   SSRF_TIMEOUT: "\u8FDE\u63A5\u76EE\u6807\u4E91\u7AEF\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216\u4EE3\u7406\u8BBE\u7F6E",
   SSRF_DNS_EMPTY: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u4E91\u7AEF\u57DF\u540D\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216 DNS \u8BBE\u7F6E",
+  PROXY_CONNECT_FAILED: "\u4EE3\u7406\u8FDE\u63A5\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4EE3\u7406\u914D\u7F6E\u548C\u7F51\u7EDC",
   INSECURE_ORIGIN: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
   CAPABILITY_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u6682\u4E0D\u652F\u6301\u8FD9\u6B21\u5207\u6362\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u7248\u672C",
   SESSION_BUSY: "\u8BF7\u7B49\u5F85\u5F53\u524D\u56DE\u590D\u7ED3\u675F\uFF0C\u6216\u5148\u505C\u6B62\u751F\u6210",
@@ -4939,6 +4951,10 @@ var descriptions = {
   WORKSPACE_ORIGIN_MISMATCH: "\u672C\u673A\u9879\u76EE\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6062\u590D\u539F\u76EE\u5F55\u540E\u91CD\u8BD5",
   WORKSPACE_LOCAL_CHANGES: "\u672C\u673A\u9879\u76EE\u6709\u6539\u52A8\uFF0C\u8BF7\u5148\u5907\u4EFD\u6539\u52A8\u5E76\u6062\u590D\u8FC1\u51FA\u65F6\u7684\u6587\u4EF6\uFF0C\u518D\u91CD\u8BD5",
   WORKSPACE_SESSION_MISSING: "\u9879\u76EE\u8FD8\u672A\u8F7D\u5165\u76EE\u6807\u4F1A\u8BDD\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D",
+  WORKTREE_CLEANUP_PENDING: "\u4E0A\u4E00\u6B21\u5207\u6362\u7684\u5DE5\u4F5C\u6811\u4ECD\u5728\u6E05\u7406\u4E2D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  WORKTREE_SYMLINK_ESCAPE: "\u9879\u76EE\u5305\u542B\u6307\u5411\u5DE5\u4F5C\u533A\u5916\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
+  WORKTREE_GIT_DIR_FORBIDDEN: "\u9879\u76EE\u53D8\u66F4\u5C1D\u8BD5\u4FEE\u6539 .git \u76EE\u5F55\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
+  WORKTREE_SYMLINK_TARGET: "\u9879\u76EE\u5305\u542B\u4E0D\u53EF\u5B89\u5168\u8986\u76D6\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
   SECRET_SCAN_BLOCKED: "\u9879\u76EE\u5305\u542B\u654F\u611F\u4FE1\u606F\uFF0C\u8BF7\u79FB\u9664\u540E\u91CD\u8BD5",
   ACTIVE_AUTOMATION_BLOCKED: "\u8BF7\u5148\u6682\u505C\u961F\u53CB\u7684\u81EA\u52A8\u4EFB\u52A1\u548C\u6D88\u606F\u6E20\u9053",
   BOT_SWITCH_BLOCKED_ACTIVE_GROUP: "\u8BF7\u5148\u7ED3\u675F\u961F\u53CB\u6B63\u5728\u53C2\u4E0E\u7684\u7FA4\u804A",
@@ -5197,7 +5213,7 @@ function createSwitchTransactionController(store, host = {}) {
         targetKey,
         targetThroughSeq,
         model,
-        allowDefaultFallback: !model,
+        allowDefaultFallback: prompt.allowDefaultFallback === true || !model,
         timeoutMs: prompt.timeoutMs ?? 2e4,
         resolveTargetCatalog: host.resolveTargetCatalog
       });
@@ -5981,37 +5997,38 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     clearSubmenuTimer();
     const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
     trigger?.focus({ preventScroll: true });
+    store.closeTargetMenu();
     if (destKind === "primary-cloud" && !signedIn) {
-      store.closeTargetMenu();
       onOpenSettings?.();
       return;
     }
     const sameTarget = destKind === curKind && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId) && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
-    if (isHero || sameTarget) {
-      store.closeTargetMenu();
-      if (sameTarget) return;
-      if (destKind === "primary-cloud" && extra.connectionId) {
-        const snap = store.getState();
-        const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
-        if (extra.connectionId !== snap.primaryConnectionId) {
-          await store.authenticate({ action: "selectAccount", connectionId: extra.connectionId });
-        }
-        if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
-          await store.authenticate({ action: "selectSpace", connectionId: extra.connectionId, spaceId: extra.spaceId });
-        }
-      }
-      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === "hero_new" ? null : entityId);
-      return;
-    }
+    if (sameTarget) return;
+    const issueEntityId = entityId || "hero_new";
     if (destKind === "primary-cloud" && extra.connectionId) {
       const snap = store.getState();
       const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
       if (extra.connectionId !== snap.primaryConnectionId) {
-        await store.authenticate({ action: "selectAccount", connectionId: extra.connectionId });
+        const res = await store.authenticate({ action: "selectAccount", connectionId: extra.connectionId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), void 0, code ? { code } : void 0);
+          return;
+        }
       }
-      if (extra.spaceId && conn && conn.spaceId !== extra.spaceId) {
-        await store.authenticate({ action: "selectSpace", connectionId: extra.connectionId, spaceId: extra.spaceId });
+      const latestConn = store.getState().connections.find((c) => c.connectionId === extra.connectionId) ?? conn;
+      if (extra.spaceId && latestConn && latestConn.spaceId !== extra.spaceId) {
+        const res = await store.authenticate({ action: "selectSpace", connectionId: extra.connectionId, spaceId: extra.spaceId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), void 0, code ? { code } : void 0);
+          return;
+        }
       }
+    }
+    if (isHero) {
+      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === "hero_new" ? null : entityId);
+      return;
     }
     if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
     void controller.switchEntity({
@@ -6242,19 +6259,29 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
 // vendor/dsh-cloud-v2/src/client/components/StatusStrips.jsx
 var import_react6 = __toESM(require("react"), 1);
 var import_jsx_runtime4 = require("react/jsx-runtime");
-var AUTH_EXPIRED_REASONS = /* @__PURE__ */ new Set(["AUTH_REQUIRED", "AUTH_EXPIRED", "AUTH_REVOKED", "DEVICE_REVOKED"]);
+var AUTH_EXPIRED_REASONS = /* @__PURE__ */ new Set([
+  "AUTH_REQUIRED",
+  "AUTH_EXPIRED",
+  "AUTH_REVOKED",
+  "DEVICE_REVOKED",
+  "OAUTH_REFRESH_REVOKED",
+  "INVALID_GRANT",
+  "UNAUTHORIZED",
+  "FORBIDDEN"
+]);
 function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = import_react6.default.useState(false);
   if (!open || !diagnostics) return null;
   const payload = JSON.stringify(diagnostics, null, 2);
   const copy = () => {
     const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
-    void Promise.resolve(clipboard?.writeText?.(payload)).catch(() => {
-    }).finally(() => {
+    if (typeof clipboard?.writeText !== "function") return;
+    void Promise.resolve(clipboard.writeText(payload)).then(() => {
       setCopied(true);
       if (typeof setTimeout === "function") {
         setTimeout(() => setCopied(false), 1400);
       }
+    }).catch(() => {
     });
   };
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-diag-drawer", "data-dshc-diagnostics": "true", children: [
@@ -6393,10 +6420,7 @@ function ComposerStatusStrip({
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "auth-expired", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip danger-muted", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 16 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-text", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u767B\u5F55\u5DF2\u8FC7\u671F" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: "\u91CD\u65B0\u767B\u5F55\u540E\u5373\u53EF\u7EE7\u7EED\u4F7F\u7528\u8BE5\u4E91\u7AEF\u4F1A\u8BDD\u3002" })
-        ] })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u767B\u5F55\u5DF2\u8FC7\u671F" }) })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
@@ -7021,6 +7045,11 @@ function failure(result) {
     case "AUTH_REQUIRED":
     case "UNAUTHORIZED":
       return "\u8BF7\u68C0\u67E5\u8D26\u53F7\u548C\u5BC6\u7801\u540E\u91CD\u65B0\u767B\u5F55";
+    case "OAUTH_REFRESH_REVOKED":
+    case "INVALID_GRANT":
+      return "\u767B\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55";
+    case "FORBIDDEN":
+      return "\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\u6B64\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u6743\u9650";
     case "PRIMARY_ORIGIN_MISMATCH":
       return "\u6B64\u5730\u5740\u5C5E\u4E8E Wisle \u4E91\u7AEF\uFF0C\u8BF7\u5728\u4E3B\u8D26\u53F7\u533A\u57DF\u767B\u5F55";
     case "SPACE_ACCESS_DENIED":
@@ -7031,13 +7060,28 @@ function failure(result) {
     case "SSRF_PRIVATE_NETWORK":
       return "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u786E\u8BA4\u4F60\u4FE1\u4EFB\u8BE5\u670D\u52A1";
     case "SSRF_LOOPBACK_BLOCKED":
+    case "SSRF_LOOPBACK_ORIGIN_DENIED":
       return "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740";
+    case "SSRF_REDIRECT_BLOCKED":
+      return "\u76EE\u6807\u4E91\u7AEF\u53D1\u751F\u4E86\u672A\u6388\u6743\u8DF3\u8F6C\uFF0C\u5DF2\u963B\u6B62\u8FDE\u63A5";
+    case "SSRF_IMDS_BLOCKED":
+      return "\u7981\u6B62\u8FDE\u63A5\u4E91\u5143\u6570\u636E\u670D\u52A1\u5730\u5740";
+    case "SSRF_RESERVED_IP_BLOCKED":
+      return "\u7981\u6B62\u8FDE\u63A5\u4FDD\u7559\u5730\u5740\u6216\u7EC4\u64AD\u5730\u5740";
     case "SSRF_INSECURE_HTTP_BLOCKED":
     case "INSECURE_ORIGIN":
       return "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\uFF0C\u6216\u52FE\u9009\u4FE1\u4EFB\u5185\u7F51\u670D\u52A1";
+    case "PROXY_CONNECT_FAILED":
+      return "\u4EE3\u7406\u8FDE\u63A5\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4EE3\u7406\u914D\u7F6E\u548C\u7F51\u7EDC";
     case "SSRF_TIMEOUT":
     case "SSRF_DNS_EMPTY":
       return "\u65E0\u6CD5\u8FDE\u63A5\u5230\u76EE\u6807\u4E91\u7AEF\u5730\u5740\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u3001DNS \u6216\u4EE3\u7406\u8BBE\u7F6E";
+    case "WORKTREE_CLEANUP_PENDING":
+      return "\u4E0A\u4E00\u6B21\u5207\u6362\u7684\u5DE5\u4F5C\u6811\u4ECD\u5728\u6E05\u7406\u4E2D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5";
+    case "WORKTREE_SYMLINK_ESCAPE":
+      return "\u9879\u76EE\u5305\u542B\u6307\u5411\u5DE5\u4F5C\u533A\u5916\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u64CD\u4F5C";
+    case "WORKTREE_GIT_DIR_FORBIDDEN":
+      return "\u7981\u6B62\u4FEE\u6539\u9879\u76EE\u4E2D\u7684 .git \u76EE\u5F55";
     case "CONNECTION_CHANGED":
       return "\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u7A7A\u95F4";
     case "VALIDATION_ERROR":
@@ -7085,7 +7129,16 @@ function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyC
         onComplete?.();
         return;
       }
-      const target = ["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED"].includes(result?.code) ? "password" : external && ["SSRF_PRIVATE_IP_BLOCKED", "SSRF_PRIVATE_NETWORK"].includes(result?.code) ? "private" : external && ["PRIMARY_ORIGIN_MISMATCH", "SSRF_LOOPBACK_BLOCKED", "SSRF_INSECURE_HTTP_BLOCKED", "INSECURE_ORIGIN"].includes(result?.code) ? "origin" : null;
+      const target = ["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED", "OAUTH_REFRESH_REVOKED", "INVALID_GRANT", "FORBIDDEN"].includes(result?.code) ? "password" : external && ["SSRF_PRIVATE_IP_BLOCKED", "SSRF_PRIVATE_NETWORK"].includes(result?.code) ? "private" : external && [
+        "PRIMARY_ORIGIN_MISMATCH",
+        "SSRF_LOOPBACK_BLOCKED",
+        "SSRF_LOOPBACK_ORIGIN_DENIED",
+        "SSRF_REDIRECT_BLOCKED",
+        "SSRF_IMDS_BLOCKED",
+        "SSRF_RESERVED_IP_BLOCKED",
+        "SSRF_INSECURE_HTTP_BLOCKED",
+        "INSECURE_ORIGIN"
+      ].includes(result?.code) ? "origin" : null;
       report(target, failure(result));
     });
   }

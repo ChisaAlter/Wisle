@@ -5,7 +5,16 @@ import {
   useCloudV2State,
 } from '../store.js';
 
-const AUTH_EXPIRED_REASONS = new Set(['AUTH_REQUIRED', 'AUTH_EXPIRED', 'AUTH_REVOKED', 'DEVICE_REVOKED']);
+const AUTH_EXPIRED_REASONS = new Set([
+  'AUTH_REQUIRED',
+  'AUTH_EXPIRED',
+  'AUTH_REVOKED',
+  'DEVICE_REVOKED',
+  'OAUTH_REFRESH_REVOKED',
+  'INVALID_GRANT',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+]);
 
 function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = React.useState(false);
@@ -13,12 +22,13 @@ function DiagnosticsDrawer({ open, diagnostics }) {
   const payload = JSON.stringify(diagnostics, null, 2);
   const copy = () => {
     const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
-    void Promise.resolve(clipboard?.writeText?.(payload)).catch(() => {}).finally(() => {
+    if (typeof clipboard?.writeText !== 'function') return;
+    void Promise.resolve(clipboard.writeText(payload)).then(() => {
       setCopied(true);
       if (typeof setTimeout === 'function') {
         setTimeout(() => setCopied(false), 1400);
       }
-    });
+    }).catch(() => {});
   };
   return (
     <div className="dshc-diag-drawer" data-dshc-diagnostics="true">
@@ -169,7 +179,6 @@ export function ComposerStatusStrip({
             <span className="dshc-strip-icon dshc-strip-icon--danger"><IconWarn size={16} /></span>
             <div className="dshc-strip-text">
               <div className="dshc-strip-title">登录已过期</div>
-              <div className="dshc-strip-sub">重新登录后即可继续使用该云端会话。</div>
             </div>
           </div>
           <div className="dshc-strip-actions">
