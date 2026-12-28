@@ -4,68 +4,75 @@
 // SHA512 verification and the protected installation commit. This wrapper must
 // never substitute a whole-file transfer when the user selected incremental.
 
+/** @import {DeltaError, DeltaResult, DeltaTarget, PreparedBase, BaseRelease, Updater, UpdaterDeps, RequestExecutor, UpdateRequest, Cache} from './update-updater-types' */
+/** @import {InstallTarget} from './update-types' */
+/** @import {UpdateInfoAndProvider, DownloadUpdateOptions} from 'electron-updater/out/AppUpdater' */
+
 const path = require('path');
 const fs = require('fs');
 const { renameWithRetry, safeRemove } = require('../shared/fs-safe');
 const { EventEmitter } = require('events');
+const { aborted } = require('node:util');
+const { errorCode, errorMessage } = require('./download-error');
 const { app } = require('electron');
 const checksumHelpers = require('./update-checksum');
 
 const requestFailures = new WeakMap();
 const DEFAULT_DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
+/** @typedef {{ path: string, stat: string | null }} CachedFile */
+/** @typedef {{ stat: string | null, result: PreparedBase, sources?: CachedFile[], pendingInfo?: CachedFile }} CheckedBase */
+/** @type {Map<string, CheckedBase>} */
 const checkedBases = new Map();
+/** @type {Map<string, Promise<PreparedBase>>} */
 const preparingBases = new Map();
 
-/** @type {{ cancelledError?: () => Error, readAssetChecksum?: typeof checksumHelpers.readAssetChecksum, sha512HexOfFile?: typeof checksumHelpers.sha512HexOfFile, fullInstallerPath?: typeof checksumHelpers.fullInstallerPath, resolveCurrentRelease?: (route: string, tag: string, options?: { installedVersion?: string, signal?: AbortSignal }) => Promise<any> } | null} */
-let differentialBaseHelpers = null;
+/** @typedef {Pick<typeof checksumHelpers, 'cancelledError' | 'readAssetChecksum' | 'sha512HexOfFile' | 'fullInstallerPath'> & Pick<UpdaterDeps, 'resolveCurrentRelease'>} BaseHelpers */
+/** @type {BaseHelpers} */
+let differentialBaseHelpers = checksumHelpers;
 
-/** @param {any} helpers */
+/** @param {BaseHelpers} helpers */
 function setDifferentialBaseHelpers(helpers) {
-  differentialBaseHelpers = helpers && typeof helpers === 'object' ? helpers : null;
+  differentialBaseHelpers = helpers;
 }
 
-function activeBaseHelpers() {
-  return {
-    cancelledError: differentialBaseHelpers?.cancelledError || checksumHelpers.cancelledError,
-    readAssetChecksum: differentialBaseHelpers?.readAssetChecksum || checksumHelpers.readAssetChecksum,
-    sha512HexOfFile: differentialBaseHelpers?.sha512HexOfFile || checksumHelpers.sha512HexOfFile,
-    fullInstallerPath: differentialBaseHelpers?.fullInstallerPath || checksumHelpers.fullInstallerPath,
-    resolveCurrentRelease: differentialBaseHelpers?.resolveCurrentRelease || null,
-  };
-}
-
+/** @param {string} file */
 async function removeBlockmap(file) {
   try { await fs.promises.unlink(file); } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (errorCode(error) !== 'ENOENT') throw error;
   }
 }
 
-function assertConfirmedTarget(updateInfoAndProvider, expectedCheck) {
-  const info = updateInfoAndProvider?.info;
-  const exactVersion = (value) => String(value || '').trim().replace(/^v/i, '');
-  const expectedVersion = exactVersion(expectedCheck?.tag || expectedCheck?.latest || expectedCheck?.version);
-  if (!expectedVersion || exactVersion(info?.version) !== expectedVersion) {
+/**
+ * @param {UpdateInfoAndProvider | null} source
+ * @param {DeltaTarget | undefined} target
+ */
+function assertConfirmedTarget(source, target) {
+  /** @param {string | undefined} value */
+  const exactVersion = value => value?.trim().replace(/^v/i, '');
+  const version = exactVersion(target?.tag || target?.latest || target?.version);
+  if (!target || !version || exactVersion(source?.info?.version) !== version) {
     throw Object.assign(new Error('更新信息已变化，请重新检查更新。'), { code: 'release-changed' });
   }
   // Use the pinned library's own architecture selection, just like NsisUpdater.
   const { findFile } = require('electron-updater/out/providers/Provider');
-  const provider = updateInfoAndProvider.provider;
-  const fileInfo = provider && findFile(provider.resolveFiles(info), 'exe');
-  const basename = fileInfo && path.posix.basename(decodeURIComponent(fileInfo.url.pathname));
-  const actualUrl = fileInfo && new URL(fileInfo.url);
-  const expectedUrl = expectedCheck?.assetUrl && new URL(expectedCheck.assetUrl);
-  // Query strings can be cache busters or signed URLs. The confirmed asset's
-  // origin and path must still match, including after a cancelled route switch.
-  const sameAsset = actualUrl && expectedUrl && actualUrl.origin === expectedUrl.origin
-    && decodeURIComponent(actualUrl.pathname) === decodeURIComponent(expectedUrl.pathname);
-  if (basename !== expectedCheck.assetName || !sameAsset || fileInfo.packageInfo) {
+  const file = source?.provider && findFile(source.provider.resolveFiles(source.info), 'exe');
+  const expected = new URL(target.assetUrl);
+  // Signed URLs and cache busters may vary, but neither origin nor path may change.
+  const actualPath = file && decodeURIComponent(file.url.pathname);
+  if (!file || file.packageInfo || file.url.origin !== expected.origin
+    || actualPath !== decodeURIComponent(expected.pathname) || path.posix.basename(actualPath) !== target.assetName) {
     throw Object.assign(new Error('安装包与已确认的版本不一致，请重新检查更新。'), { code: 'asset-changed' });
   }
 }
 
-/** electron-updater 6.8.11 returns true when its differential path failed. */
+/**
+ * electron-updater 6.8.11 returns true when its differential path failed.
+ * @param {import('./update-updater-types').PublicConstructor} NsisUpdater
+ */
 function strictNsisUpdaterClass(NsisUpdater) {
-  return class StrictNsisUpdater extends NsisUpdater {
+  const PinnedUpdater = /** @type {import('./update-updater-types').PinnedConstructor} */ (NsisUpdater);
+  return class StrictNsisUpdater extends PinnedUpdater {
+    /** @param {DownloadUpdateOptions} options */
     async doDownloadUpdate(options) {
       // Bind again at the actual library boundary, before a cache or transfer
       // can be selected from its mutable updateInfoAndProvider field.
@@ -80,6 +87,7 @@ function strictNsisUpdaterClass(NsisUpdater) {
       });
     }
 
+    /** @param {Parameters<Updater['differentialDownloadInstaller']>} args */
     async differentialDownloadInstaller(...args) {
       const helper = await this.getOrCreateDownloadHelper();
       // 6.8.11 promotes the new map as soon as download finishes, before NSIS
@@ -91,7 +99,7 @@ function strictNsisUpdaterClass(NsisUpdater) {
         if (needsFullDownload) {
           // 6.8.11 swallows differential errors to select its full-file fallback.
           // Preserve the request's actionable error without enabling fallback.
-          const failure = requestFailures.get(this.httpExecutor);
+          const failure = this.httpExecutor && requestFailures.get(this.httpExecutor);
           if (failure) throw failure;
           throw Object.assign(new Error('增量更新失败，已停止下载。请重新选择完整下载。'), {
             code: 'ERR_UPDATER_DIFFERENTIAL_FAILED',
@@ -105,12 +113,11 @@ function strictNsisUpdaterClass(NsisUpdater) {
   };
 }
 
+/** @param {UpdaterDeps} deps */
 function getStrictUpdater(deps) {
-  if (deps.autoUpdater) return deps.autoUpdater;
   // The library single-flights checks/downloads inside each updater. A stopped
   // operation must not donate a late GitHub result to a new CNB confirmation.
-  const { NsisUpdater } = require('electron-updater');
-  const updater = new (strictNsisUpdaterClass(NsisUpdater))();
+  const updater = deps.autoUpdater ?? new (strictNsisUpdaterClass(require('electron-updater').NsisUpdater))();
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = false;
   updater.disableWebInstaller = true;
@@ -118,26 +125,57 @@ function getStrictUpdater(deps) {
   return updater;
 }
 
-/** Cancel requests and enforce budgets without Electron's absent socket event. */
+/**
+ * @typedef {{ request: UpdateRequest, response?: import('node:http').IncomingMessage, cleanup(): void }} ActiveRequest
+ */
+/**
+ * Verify the requested interval against the server's range and declared
+ * payload length before streaming any bytes to the differential downloader.
+ * @param {RegExpExecArray} range
+ * @param {import('node:http').IncomingMessage} response
+ */
+function expectedRangeBytes(range, response) {
+  const header = response.headers?.['content-range'];
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(Array.isArray(header) ? header[0] : header || '');
+  if (response.statusCode !== 206 || !match) return;
+  const start = Number(range[1]);
+  const end = Number(range[2]);
+  const total = Number(match[3]);
+  if (![start, end, total].every(Number.isSafeInteger) || end < start || end >= total) return;
+  if (Number(match[1]) !== start || Number(match[2]) !== end) return;
+  const length = end - start + 1;
+  const value = response.headers?.['content-length'];
+  const declared = Array.isArray(value) ? value[0] : value;
+  if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) !== length)) return;
+  return length;
+}
+
+/**
+ * Cancel requests and enforce budgets without Electron's absent socket event.
+ * @param {RequestExecutor | undefined} executor
+ * @param {AbortSignal} signal
+ * @param {UpdaterDeps} deps
+ */
 function bindUpdaterRequests(executor, signal, deps = {}) {
   if (!executor?.createRequest) return () => {};
   const createRequest = executor.createRequest;
   const setTimer = deps.requestSetTimeout || setTimeout;
   const clearTimer = deps.requestClearTimeout || clearTimeout;
+  /** @type {Set<ActiveRequest>} */
   const active = new Set();
   requestFailures.delete(executor);
   const cancelledError = () => Object.assign(new Error('下载已取消'), { name: 'AbortError' });
-  const close = ({ request, response }, error) => {
-    response?.destroy?.(error);
+  /** @param {UpdateRequest} request @param {Error} [error] */
+  const stop = (request, error) => {
     if (request.abort) request.abort();
     else request.destroy?.(error);
   };
+  /** @param {ActiveRequest} entry @param {Error} error */
   const fail = (entry, error) => {
-    entry.cleanup();
-    // Single-range requests in 6.8.11 are not directly bound to the token.
-    // Their registered error handler must settle the downloader before cleanup.
+    // The request error listener owns cleanup and preserves the reason for
+    // 6.8.11, which otherwise hides it behind its full-download fallback.
     entry.request.emit('error', error);
-    close(entry, error);
+    stop(entry.request, error);
   };
   const abort = () => {
     for (const entry of [...active]) fail(entry, cancelledError());
@@ -147,66 +185,68 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
       // The pinned downloader may call from its 100-range delay, outside a
       // Promise executor. Return the small request API it uses, then reject
       // asynchronously after addErrorAndTimeoutHandlers has attached listeners.
-      const request = new EventEmitter();
-      request.end = request.abort = () => request;
+      const request = Object.assign(new EventEmitter(), { end() {}, abort() {} });
       queueMicrotask(() => request.emit('error', cancelledError()));
       return request;
     }
-    const entry = {};
+    /** @type {NodeJS.Timeout | undefined} */
     let timer;
+    /** @type {number | undefined} */
     let expectedBytes;
     let receivedBytes = 0;
     const cleanup = () => {
+      if (!active.delete(entry)) return;
       clearTimer(timer);
-      timer = undefined;
       entry.response?.removeListener('data', onData);
-      active.delete(entry);
     };
+    /** @param {number} ms */
     const arm = (ms) => {
       clearTimer(timer);
       timer = setTimer(() => {
         const error = Object.assign(new Error(ms === 20_000 ? '连接超时，请检查网络后重试。' : '下载超时，请检查网络后重试。'), { code: 'ETIMEDOUT' });
-        requestFailures.set(executor, error);
         fail(entry, error);
       }, ms);
     };
+    /** @param {Buffer} chunk */
     const onData = (chunk) => {
       receivedBytes += chunk.length;
       if (expectedBytes !== undefined && receivedBytes > expectedBytes) {
-        entry.response.unpipe?.();
+        entry.response?.unpipe?.();
         const error = Object.assign(new Error('增量下载数据异常，请选择完整下载。'), { code: 'ERR_UPDATER_INVALID_RANGE' });
-        requestFailures.set(executor, error);
         fail(entry, error);
         return;
       }
       if (chunk.length > 0) arm(45_000);
     };
-    entry.cleanup = cleanup;
     const request = createRequest.call(this, options, (response) => {
+      // Electron can deliver a queued response after abort or timeout.
+      // A retired request must never feed bytes into the next attempt.
+      if (!active.has(entry)) {
+        response.destroy?.();
+        return;
+      }
       entry.response = response;
-      response.once('end', cleanup);
+      response.once('end', () => {
+        if (active.has(entry) && expectedBytes !== undefined && receivedBytes !== expectedBytes) {
+          fail(entry, Object.assign(new Error('增量下载数据不完整，请选择完整下载。'), {
+            code: 'ERR_UPDATER_INVALID_RANGE',
+          }));
+          return;
+        }
+        cleanup();
+      });
       response.once('error', cleanup);
       response.once('aborted', cleanup);
-      const range = /^bytes=(\d+)-(\d+)$/.exec(options.headers?.range || '');
-      if (response.statusCode >= 400) {
+      const range = /^bytes=(\d+)-(\d+)$/.exec(String(options.headers?.range ?? ''));
+      if (response.statusCode && response.statusCode >= 400) {
         const { createHttpError } = require('builder-util-runtime');
-        const error = createHttpError(response);
-        requestFailures.set(executor, error);
-        fail(entry, error);
+        fail(entry, createHttpError(response));
         return;
       }
       if (range) {
-        const header = response.headers?.['content-range'];
-        const contentRange = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(Array.isArray(header) ? header[0] : header || '');
-        expectedBytes = Number(range[2]) - Number(range[1]) + 1;
-        const lengthHeader = response.headers?.['content-length'];
-        const declaredLength = Array.isArray(lengthHeader) ? lengthHeader[0] : lengthHeader;
-        if (response.statusCode !== 206 || !contentRange
-          || Number(contentRange[1]) !== Number(range[1]) || Number(contentRange[2]) !== Number(range[2])
-          || Number(contentRange[3]) <= Number(range[2]) || !Number.isSafeInteger(expectedBytes) || expectedBytes <= 0
-          || (declaredLength !== undefined && (!/^\d+$/.test(declaredLength) || Number(declaredLength) !== expectedBytes))) {
+        expectedBytes = expectedRangeBytes(range, response);
+        if (expectedBytes === undefined) {
           const error = Object.assign(new Error('增量下载数据不一致，请选择完整下载。'), { code: 'ERR_UPDATER_INVALID_RANGE' });
-          requestFailures.set(executor, error);
           fail(entry, error);
           return;
         }
@@ -215,11 +255,13 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
       response.on('data', onData);
       callback(response);
     });
-    entry.request = request;
+    /** @type {ActiveRequest} */
+    const entry = { request, cleanup };
     active.add(entry);
     // Electron closes the writable request before the response arrives.
     // Only abort/error or the response's terminal events clear its watchdog.
-    request.once('error', (error) => {
+    request.once('error', (/** @type {Error} */ error) => {
+      if (!active.has(entry)) return;
       requestFailures.set(executor, error);
       cleanup();
       entry.response?.destroy?.(error);
@@ -229,38 +271,27 @@ function bindUpdaterRequests(executor, signal, deps = {}) {
     return request;
   };
   signal.addEventListener('abort', abort, { once: true });
-  return (settled) => {
+  return () => {
     signal.removeEventListener('abort', abort);
     // Error statuses can reject the downloader before their body ends.
     for (const entry of [...active]) {
       entry.cleanup();
-      close(entry);
+      entry.response?.destroy?.();
+      stop(entry.request);
     }
     requestFailures.delete(executor);
-    // A discarded metadata check can wake late; keep its executor closed.
-    if (!signal.aborted || settled) executor.createRequest = createRequest;
+    executor.createRequest = createRequest;
   };
 }
 
-/** Use the confirmed release directory for both mirrors, including renamed repos. */
+/** @param {DeltaTarget} info */
 function feedFor(info) {
-  if (!info?.updaterMetadataUrl) return null;
   // Both providers serve latest.yml and its assets in this exact directory.
   // CNB supports single ranges only; GitHub release assets also use one range.
-  return { provider: 'generic', url: new URL('.', info.updaterMetadataUrl).href, useMultipleRangeRequest: false };
+  return { provider: /** @type {const} */ ('generic'), url: new URL('.', info.updaterMetadataUrl).href, useMultipleRangeRequest: false };
 }
 
-function readPackagedFlag(deps) {
-  if (deps && deps.isPackaged !== undefined) {
-    return deps.isPackaged;
-  }
-  try {
-    return app.isPackaged;
-  } catch {
-    return false;
-  }
-}
-
+/** @param {Updater} autoUpdater */
 async function cachedInstallerPath(autoUpdater) {
   // Let the installed app-update.yml and ElectronAppAdapter select the cache.
   // The product display name does not necessarily equal updaterCacheDirName.
@@ -270,18 +301,24 @@ async function cachedInstallerPath(autoUpdater) {
   return path.join(helper.cacheDir, CURRENT_APP_INSTALLER_FILE_NAME);
 }
 
+/** @param {string} file */
 function installerStat(file) {
   try {
     const stat = fs.statSync(file);
     if (!stat.isFile()) throw new Error('本地安装包缓存无效，请重新检查更新。');
     return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (errorCode(error) === 'ENOENT') return null;
     throw error;
   }
 }
 
-/** @param {any} params */
+/**
+ * @typedef {{installer: string, expected: string, key: string, release: BaseRelease, sizeMatches(file: string): boolean,
+ *   helpers: BaseHelpers, signal?: AbortSignal, checkCancelled(): void }} BaseVerification
+ * @param {BaseVerification & { source: CachedFile }} params
+ * @returns {Promise<PreparedBase | null>}
+ */
 async function stageVerifiedBaseCandidate({ source, installer, expected, key, release, sizeMatches, helpers, signal, checkCancelled }) {
   if (!source.stat || !sizeMatches(source.path)) return null;
   await fs.promises.mkdir(path.dirname(installer), { recursive: true });
@@ -293,7 +330,7 @@ async function stageVerifiedBaseCandidate({ source, installer, expected, key, re
     const before = installerStat(staged);
     if (await helpers.sha512HexOfFile(staged, signal) !== expected) return null;
     checkCancelled();
-    if (before !== installerStat(staged)) throw new Error('本地安装包已变化，请重新检查更新');
+    if (!before || before !== installerStat(staged)) throw new Error('本地安装包已变化，请重新检查更新');
     await renameWithRetry(staged, installer);
     const recovered = installerStat(installer);
     // Rename can update ctime, but must preserve the verified inode/size/mtime.
@@ -301,7 +338,7 @@ async function stageVerifiedBaseCandidate({ source, installer, expected, key, re
       throw new Error('安装包缓存已变化，请重新检查更新');
     }
     await removeBlockmap(path.join(path.dirname(installer), 'current.blockmap'));
-    const result = { ok: true, blockmapUrl: release.blockmapUrl };
+    const result = { ok: /** @type {const} */ (true), blockmapUrl: release.blockmapUrl };
     checkedBases.set(key, { stat: recovered, result });
     return result;
   } finally {
@@ -312,8 +349,8 @@ async function stageVerifiedBaseCandidate({ source, installer, expected, key, re
 }
 
 /**
- * @param {any} helper
- * @param {any} release
+ * @param {Cache} helper
+ * @param {BaseRelease} release
  * @param {() => void} checkCancelled
  */
 async function resolvePendingBaseSource(helper, release, checkCancelled) {
@@ -331,7 +368,10 @@ async function resolvePendingBaseSource(helper, release, checkCancelled) {
   return { pendingInfo, source: { path: file, stat: installerStat(file) } };
 }
 
-/** @param {any} params */
+/**
+ * @param {BaseVerification & {stat: string | null}} params
+ * @returns {Promise<PreparedBase | null>}
+ */
 async function verifyExistingCachedBase({ stat, installer, sizeMatches, helpers, signal, checkCancelled, expected, key, release }) {
   if (!stat || !sizeMatches(installer)) return null;
   const before = installerStat(installer);
@@ -339,12 +379,16 @@ async function verifyExistingCachedBase({ stat, installer, sizeMatches, helpers,
   checkCancelled();
   if (before !== installerStat(installer)) throw new Error('安装包缓存已变化，请重新检查更新');
   if (!matches) return null;
-  const result = { ok: true, blockmapUrl: release.blockmapUrl };
+  const result = { ok: /** @type {const} */ (true), blockmapUrl: release.blockmapUrl };
   checkedBases.set(key, { stat: before, result });
   return result;
 }
 
-/** @param {any} params */
+/**
+ * @param {{autoUpdater: Updater, info: InstallTarget, deps: UpdaterDeps, installer: string, version: string, key: string,
+ *   stat: string | null, helpers: BaseHelpers, signal?: AbortSignal, checkCancelled(): void}} params
+ * @returns {Promise<PreparedBase>}
+ */
 async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled }) {
   const resolveRelease = deps.resolveCurrentRelease || helpers.resolveCurrentRelease;
   if (typeof resolveRelease !== 'function') {
@@ -358,6 +402,7 @@ async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, instal
   }
   const expected = await helpers.readAssetChecksum(release.assetName, release.checksumUrl, { signal });
   checkCancelled();
+  /** @param {string} file */
   const sizeMatches = (file) => !release.assetSize || fs.statSync(file).size === release.assetSize;
   const existingResult = await verifyExistingCachedBase({
     stat, installer, sizeMatches, helpers, signal, checkCancelled, expected, key, release,
@@ -384,6 +429,7 @@ async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, instal
     if (stagedResult) return stagedResult;
   }
   const mismatch = Boolean(stat || sources.some(source => source.stat));
+  /** @type {DeltaError} */
   const failure = {
     ok: false,
     reason: mismatch ? 'base-installer-mismatch' : 'missing-cached-installer',
@@ -394,9 +440,15 @@ async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, instal
   return failure;
 }
 
-/** Recover only a verified installer for the version that is actually running. */
+/**
+ * Recover only a verified installer for the version that is actually running.
+ * @param {Updater} autoUpdater
+ * @param {InstallTarget} info
+ * @param {UpdaterDeps} [deps]
+ * @returns {Promise<PreparedBase>}
+ */
 async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
-  const helpers = activeBaseHelpers();
+  const helpers = differentialBaseHelpers;
   const { signal } = deps;
   const checkCancelled = () => { if (signal?.aborted) throw helpers.cancelledError(); };
   checkCancelled();
@@ -409,7 +461,8 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
   if (checked && checked.stat === stat
     && (!checked.sources || checked.sources.every(source => installerStat(source.path) === source.stat))
     && (!checked.pendingInfo || installerStat(checked.pendingInfo.path) === checked.pendingInfo.stat)) return checked.result;
-  if (preparingBases.has(key)) return preparingBases.get(key);
+  const inFlight = preparingBases.get(key);
+  if (inFlight) return inFlight;
   deps.onBasePreparation?.();
   const pending = prepareDifferentialBaseUncached({
     autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled,
@@ -418,26 +471,38 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
   try { return await pending; } finally { preparingBases.delete(key); }
 }
 
+/**
+ * @param {InstallTarget} info
+ * @returns {info is DeltaTarget}
+ */
+function supportsDelta(info) {
+  return Boolean(info?.assetUrl && /\.exe$/i.test(info.assetName) && info.checksumUrl && info.blockmapUrl && info.updaterMetadataUrl);
+}
+
+/**
+ * @param {InstallTarget} info
+ * @param {UpdaterDeps} [deps]
+ * @returns {Promise<DeltaError | {ok: true, autoUpdater: Updater, target: DeltaTarget, blockmapUrl?: string}>}
+ */
 async function differentialAvailability(info, deps = {}) {
-  if (!readPackagedFlag(deps)) {
+  if (!(deps.isPackaged ?? app?.isPackaged)) {
     return { ok: false, reason: 'not-packaged', message: '当前运行方式不支持增量更新，请选择完整下载。' };
   }
   if ((deps.platform || process.platform) !== 'win32') {
     return { ok: false, reason: 'not-windows', message: '当前平台仅支持完整下载。' };
   }
-  if (!info?.assetUrl || !/\.exe$/i.test(info.assetName || '')
-    || !info.checksumUrl || !info.blockmapUrl || !info.updaterMetadataUrl) {
+  if (!supportsDelta(info)) {
     return { ok: false, reason: 'missing-delta-metadata', message: '此版本未提供增量更新所需文件，请选择完整下载。' };
   }
   try {
     const autoUpdater = getStrictUpdater(deps);
     const prepared = await (deps.prepareDifferentialBase || prepareDifferentialBase)(autoUpdater, info, deps);
     if (!prepared.ok) return prepared;
-    return { ok: true, autoUpdater, blockmapUrl: prepared.blockmapUrl };
+    return { ok: true, autoUpdater, target: info, blockmapUrl: prepared.blockmapUrl };
   } catch (error) {
-    if (deps.signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    return { ok: false, reason: error.code || 'updater-config-unavailable',
-      message: '无法准备增量更新缓存，请选择完整下载。', detail: error.message || String(error) };
+    if (deps.signal?.aborted) return cancelledDownload();
+    return { ok: false, reason: errorCode(error) || 'updater-config-unavailable',
+      message: '无法准备增量更新缓存，请选择完整下载。', detail: errorMessage(error) };
   }
 }
 
@@ -447,195 +512,156 @@ async function differentialAvailability(info, deps = {}) {
  * A pending verified installer can also be reused without any transfer.
  */
 function makeDifferentialTracker() {
-  const tracker = { differential: false, downloadPercent: null };
-  tracker.log = (message) => {
-    const match = /To download:\s*[\d.,]+\s*\w+\s*\((\d+)%\)/.exec(String(message || ''));
-    if (match) {
-      tracker.differential = true;
-      tracker.downloadPercent = Number.parseInt(match[1], 10);
-    }
+  /** @type {number | null} */
+  let downloadPercent = null;
+  return {
+    get differential() { return downloadPercent !== null; },
+    get downloadPercent() { return downloadPercent; },
+    /** @param {unknown} message */
+    log(message) {
+      const match = /To download:\s*[\d.,]+\s*\w+\s*\((\d+)%\)/.exec(String(message));
+      if (match) downloadPercent = Number.parseInt(match[1], 10);
+    },
+    finish() { return { differential: downloadPercent !== null, downloadPercent }; },
   };
-  tracker.finish = () => tracker;
-  return tracker;
 }
 
 /**
  * Logger shim: forwards updater internals to the tracker so the real
  * differential percentage is observable without depending on event shapes.
+ * @param {ReturnType<typeof makeDifferentialTracker>} tracker
+ * @param {UpdaterDeps['logger']} sink
+ * @returns {import('electron-updater/out/types').Logger}
  */
 function makeLogger(tracker, sink) {
   return {
-    info: (m) => { tracker.log(m); if (sink && sink.info) sink.info(m); },
-    warn: (m) => { if (sink && sink.warn) sink.warn(m); },
-    error: (m) => { if (sink && sink.error) sink.error(m); },
+    info: (m) => { tracker.log(m); sink?.info?.(m); },
+    warn: (m) => { sink?.warn?.(m); },
+    error: (m) => { sink?.error?.(m); },
     debug: () => {},
   };
 }
 
+function cancelledDownload() {
+  return { ok: /** @type {const} */ (false), reason: 'cancelled', message: '下载已取消' };
+}
+
+/** @param {import('builder-util-runtime').ProgressInfo} progress */
+function transferProgress(progress) {
+  const percent = Math.max(0, Math.min(99, Math.round(progress.percent) || 0));
+  /** @type {import('./update-download').TransferProgress} */
+  const metrics = { phase: 'download', percent, differential: true };
+  for (const key of /** @type {const} */ (['transferred', 'total', 'bytesPerSecond'])) {
+    const value = progress[key];
+    if (Number.isFinite(value) && value >= 0) metrics[key === 'transferred' ? 'received' : key] = value;
+  }
+  return metrics;
+}
+
 /**
- * Download the confirmed release differentially. Installation belongs
- * to update.js, where child-process spawn can be observed inside a commit.
- *
- * @param {object} args
- * @param {object} args.expectedCheck - main-owned target shown in confirmation.
- * @param {number} args.timeoutMs - wall-clock budget for the whole download.
- * @param {function} [onProgress] - receives `{phase:'download'|'install', percent, differential}`.
- * @param {object} [deps] - test seams: `autoUpdater`, `isPackaged`,
- *   `prepareDifferentialBase`, `CancellationToken`, `logger`, `setTimeout`/`clearTimeout`,
- *   `requestSetTimeout`/`requestClearTimeout` (per-request watchdog clock).
- * @returns {Promise<{ok:true, installer:string, differential:boolean, version:string}|{ok:false, reason:string, message?:string, detail?:string}>}
- *   `ok:false` stops this action; only another explicit full choice may retry.
+ * Only the transfer accepts a token. Keep the binding until the library has
+ * cleaned its pending directory, including after an abort or a range failure.
+ * @param {Updater} updater
+ * @param {DeltaTarget} target
+ * @param {AbortSignal} signal
+ * @param {UpdaterDeps} deps
+ * @param {string} [baseMap]
  */
-async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {}, onProgress, deps = {}) {
-  const CancellationToken = deps.CancellationToken || require('builder-util-runtime').CancellationToken;
-  const tracker = makeDifferentialTracker();
-  let autoUpdater;
-  let releaseRequests;
-  let restoreBlockmapFiles;
-  let pendingPreparation;
-  let pendingCheck;
-  let pendingTransfer;
-
-  const onProgressEvent = (progress) => {
-    if (typeof onProgress !== 'function') {
-      return;
-    }
-    const percent = Math.max(0, Math.min(99, Math.round(Number(progress && progress.percent) || 0)));
-    const metrics = {};
-    for (const [source, target] of [['transferred', 'received'], ['total', 'total'], ['bytesPerSecond', 'bytesPerSecond']]) {
-      const value = progress?.[source];
-      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) metrics[target] = value;
-    }
-    onProgress({ phase: 'download', percent, differential: true, ...metrics });
-  };
-  const onErrorEvent = () => {};
-  const setTimeoutFn = deps.setTimeout || setTimeout;
-  const clearTimeoutFn = deps.clearTimeout || clearTimeout;
-  const timeoutSentinel = Symbol('updater-timeout');
-  let cancelled = false;
-  let timeoutHandle;
+async function transferConfirmedInstaller(updater, target, signal, deps, baseMap) {
+  const { provider } = updater.updateInfoAndProvider;
+  const originalMaps = provider.getBlockMapFiles;
+  const CancellationToken = deps.CancellationToken ?? require('builder-util-runtime').CancellationToken;
   const token = new CancellationToken();
-  const controller = new AbortController();
-  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  const abortSentinel = Symbol('updater-cancelled');
-  let resolveAbort;
-  const abortPromise = new Promise((resolve) => { resolveAbort = resolve; });
-  const onAbort = () => {
-    token.cancel();
-    resolveAbort(abortSentinel);
-  };
-  requestSignal.addEventListener('abort', onAbort, { once: true });
-  const timeoutPromise = new Promise((resolve) => {
-    timeoutHandle = setTimeoutFn(() => {
-      cancelled = true;
-      controller.abort();
-      try {
-        token.cancel();
-      } catch {
-        // a stuck token must not block the timeout result
-      }
-      resolve(timeoutSentinel);
-    }, Math.max(1_000, Number(timeoutMs) || DEFAULT_DOWNLOAD_TIMEOUT_MS));
-  });
-  // Metadata checks have no caller-supplied token. Race cancellation too;
-  // the request binding closes their sockets and prevents late requests.
-  const timed = async (pending) => {
-    const result = await Promise.race([pending, timeoutPromise, abortPromise]);
-    if (result === abortSentinel) throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
-    return result;
-  };
-  const timeoutOutcome = () => ({
-    ok: /** @type {const} */ (false),
-    reason: 'timeout',
-    message: '下载超时，请检查网络后重试。',
-    detail: `${Math.round((Number(timeoutMs) || DEFAULT_DOWNLOAD_TIMEOUT_MS) / 60_000)} min`,
-  });
-
+  const cancel = () => token.cancel();
+  signal.throwIfAborted();
+  signal.addEventListener('abort', cancel, { once: true });
   try {
-    if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    pendingPreparation = differentialAvailability(expectedCheck, { ...deps, signal: requestSignal });
-    const available = await timed(pendingPreparation);
-    if (available === timeoutSentinel || cancelled) return timeoutOutcome();
-    if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    if (!available.ok) return available;
-    autoUpdater = available.autoUpdater;
-    releaseRequests = bindUpdaterRequests(autoUpdater.httpExecutor, requestSignal, deps);
-    const feed = feedFor(expectedCheck);
-    // electron-updater 6.8.11 rebuilds its client from app-update.yml when this is null.
-    if (feed) autoUpdater.setFeedURL(feed); else autoUpdater.clientPromise = null;
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
-    autoUpdater.disableWebInstaller = true;
-    autoUpdater.disableDifferentialDownload = false;
-    autoUpdater.logger = makeLogger(tracker, deps.logger || null);
-    autoUpdater.on('download-progress', onProgressEvent);
-    // Keep EventEmitter errors observed; promise rejections carry the failure.
-    autoUpdater.on('error', onErrorEvent);
-    pendingCheck = autoUpdater.checkForUpdates();
-    const check = await timed(pendingCheck);
-    if (check === timeoutSentinel) {
-      return timeoutOutcome();
+    if (baseMap) {
+      // The verified base can have a different product name or release directory.
+      provider.getBlockMapFiles = () => [new URL(baseMap), new URL(target.blockmapUrl)];
     }
-    const info = check && (check.updateInfo
-      || (check.updateInfoAndProvider && check.updateInfoAndProvider.info)
-      || null);
-    if (!info || !info.version) {
-      return { ok: false, reason: 'no-update-in-manifest' };
-    }
-    const updateInfoAndProvider = autoUpdater.updateInfoAndProvider;
-    assertConfirmedTarget({ ...updateInfoAndProvider, info }, expectedCheck);
-    assertConfirmedTarget(updateInfoAndProvider, expectedCheck);
-    if (available.blockmapUrl) {
-      // The old asset may have a different product name or release directory.
-      // Use the release whose installer bytes were verified during preparation.
-      const provider = updateInfoAndProvider.provider;
-      const getBlockMapFiles = provider.getBlockMapFiles;
-      provider.getBlockMapFiles = () => [new URL(available.blockmapUrl), new URL(expectedCheck.blockmapUrl)];
-      restoreBlockmapFiles = () => { provider.getBlockMapFiles = getBlockMapFiles; };
-    }
-    if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    autoUpdater.confirmedDownloadTarget = expectedCheck;
-    pendingTransfer = autoUpdater.downloadUpdate(token);
-    const downloaded = await timed(pendingTransfer);
-    if (downloaded === timeoutSentinel) {
-      return timeoutOutcome();
-    }
-    const installer = Array.isArray(downloaded) && downloaded.find((file) => typeof file === 'string' && /\.exe$/i.test(file));
-    if (!installer) return { ok: false, reason: 'missing-downloaded-installer' };
-    const result = tracker.finish();
-    return {
-      ok: true,
-      installer,
-      differential: result.differential,
-      downloadPercent: result.downloadPercent,
-      version: String(info.version),
-    };
-  } catch (error) {
-    if (cancelled) {
-      return timeoutOutcome();
-    }
-    if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    return { ok: false, reason: error?.code || 'updater-error', message: '增量下载已停止，请选择完整下载。', detail: error?.message || String(error) };
+    updater.confirmedDownloadTarget = target;
+    return await updater.downloadUpdate(token);
   } finally {
-    // Destroyed Range requests must finish library cleanup before an explicit
-    // retry can reuse its pending directory. Late metadata stays on this
-    // operation's discarded updater instance.
-    if (requestSignal.aborted) {
-      await pendingPreparation?.catch(() => { /* The aborted request owns its error; await preparation cleanup before retry. */ });
-      if (autoUpdater?.httpExecutor?.createRequest) await pendingCheck?.catch(() => { /* The aborted request owns its error; await metadata cleanup before retry. */ });
-      await pendingTransfer?.catch(() => { /* The aborted request owns its error; await transfer cleanup before retry. */ });
+    signal.removeEventListener('abort', cancel);
+    updater.confirmedDownloadTarget = undefined;
+    if (baseMap) provider.getBlockMapFiles = originalMaps;
+  }
+}
+
+/**
+ * @param {Updater} updater
+ * @param {DeltaTarget} target
+ * @param {AbortSignal} signal
+ * @param {UpdaterDeps} deps
+ * @param {import('./update-download').ProgressHandler | undefined} onProgress
+ * @param {string} [baseMap]
+ * @returns {Promise<DeltaResult>}
+ */
+async function downloadConfirmedUpdate(updater, target, signal, deps, onProgress, baseMap) {
+  const tracker = makeDifferentialTracker();
+  const releaseRequests = bindUpdaterRequests(updater.httpExecutor, signal, deps);
+  /** @param {import('builder-util-runtime').ProgressInfo} progress */
+  const progressListener = progress => onProgress?.(transferProgress(progress));
+  // EventEmitter requires an error listener. The rejected promise carries the failure.
+  const errorListener = () => {};
+  try {
+    updater.setFeedURL(feedFor(target));
+    updater.logger = makeLogger(tracker, deps.logger);
+    updater.on('download-progress', progressListener);
+    updater.on('error', errorListener);
+    const checking = updater.checkForUpdates();
+    // Bound requests settle as their sockets close. A detached metadata
+    // check without an executor can be discarded on abort.
+    const check = updater.httpExecutor?.createRequest
+      ? await checking : await Promise.race([checking, aborted(signal, checking)]);
+    signal.throwIfAborted();
+    const info = check?.updateInfo;
+    if (!info?.version) return { ok: false, reason: 'no-update-in-manifest' };
+    // Verify the returned manifest and the mutable source the library will read.
+    const source = updater.updateInfoAndProvider;
+    assertConfirmedTarget({ ...source, info }, target);
+    assertConfirmedTarget(source, target);
+    const downloaded = await transferConfirmedInstaller(updater, target, signal, deps, baseMap);
+    signal.throwIfAborted();
+    const installer = downloaded.find(file => /\.exe$/i.test(file));
+    if (!installer) return { ok: false, reason: 'missing-downloaded-installer' };
+    return { ok: true, installer, ...tracker.finish(), version: info.version };
+  } finally {
+    releaseRequests();
+    updater.removeListener('download-progress', progressListener);
+    updater.removeListener('error', errorListener);
+  }
+}
+
+/**
+ * One deadline covers cache preparation, manifest lookup and transfer.
+ * Installation still belongs to the protected commit in update.js.
+ * @param {{ expectedCheck: InstallTarget, signal?: AbortSignal, timeoutMs?: number }} args
+ * @param {import('./update-download').ProgressHandler} [onProgress]
+ * @param {UpdaterDeps} [deps]
+ * @returns {Promise<DeltaResult>}
+ */
+async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal }, onProgress, deps = {}) {
+  if (signal?.aborted) return cancelledDownload();
+  const budget = Math.max(1_000, timeoutMs || DEFAULT_DOWNLOAD_TIMEOUT_MS);
+  const deadline = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+  const timeout = new Error('下载超时，请检查网络后重试。');
+  const timer = (deps.setTimeout ?? setTimeout)(() => deadline.abort(timeout), budget);
+  try {
+    const available = await differentialAvailability(expectedCheck, { ...deps, signal: requestSignal });
+    requestSignal.throwIfAborted();
+    if (!available.ok) return available;
+    return await downloadConfirmedUpdate(available.autoUpdater, available.target, requestSignal, deps, onProgress, available.blockmapUrl);
+  } catch (error) {
+    if (requestSignal.reason === timeout) {
+      return { ok: false, reason: 'timeout', message: timeout.message, detail: `${Math.round(budget / 60_000)} min` };
     }
-    releaseRequests?.(Boolean(pendingTransfer || autoUpdater?.httpExecutor?.createRequest));
-    restoreBlockmapFiles?.();
-    requestSignal.removeEventListener('abort', onAbort);
-    if (autoUpdater) autoUpdater.confirmedDownloadTarget = undefined;
-    clearTimeoutFn(timeoutHandle);
-    try {
-      autoUpdater?.removeListener('download-progress', onProgressEvent);
-      autoUpdater?.removeListener('error', onErrorEvent);
-    } catch {
-      // listener cleanup must never mask the result
-    }
+    if (requestSignal.aborted) return cancelledDownload();
+    return { ok: false, reason: errorCode(error) || 'updater-error', message: '增量下载已停止，请选择完整下载。', detail: errorMessage(error) };
+  } finally {
+    (deps.clearTimeout ?? clearTimeout)(timer);
   }
 }
 

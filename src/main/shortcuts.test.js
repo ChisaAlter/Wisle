@@ -398,3 +398,164 @@ test('isInputBlocked reflects focused Harness window recording and overlay state
   assert.equal(service.isInputBlocked(), false);
 });
 
+test('destroying a recording view releases the menu and invalidates its command revision', async (t) => {
+  const { service, ipc, contents, view, event } = await createService(t);
+  t.after(() => service.dispose());
+  service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  ipc.handlers.get(CHANNELS.recording)(event, true);
+  assert.equal(service.isInputBlocked(), true);
+  contents.isDestroyed = () => true;
+  contents.emit('destroyed');
+  assert.equal(service.isInputBlocked(), false);
+  assert.equal(service.currentRevision(), undefined);
+  assert.equal(service.acceleratorFor('workspace.add'), undefined);
+});
+
+test('a replacement view exclusively owns input even if the old contents close later', async (t) => {
+  const { service, ipc, contents, view, event, inputEvent, origin } = await createService(t);
+  t.after(() => service.dispose());
+  const release = service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  const next = fakeContents(origin);
+  view.webContents = next;
+  service.attach(view);
+  assert.equal(service.dispatchMenuCommand('workspace.add'), false);
+  const accepted = await ipc.handlers.get(CHANNELS.get)({ sender: next, senderFrame: next.mainFrame }, DEFINITIONS, null);
+  contents.emit('before-input-event', inputEvent(), keydown('KeyO', { control: true }));
+  contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  contents.emit('destroyed');
+  release();
+  assert.equal(service.currentRevision(), accepted.revision);
+  assert.equal(next.sent.some(({ channel }) => channel === CHANNELS.input), false);
+  next.emit('before-input-event', inputEvent(), keydown('KeyO', { control: true }));
+  assert.equal(next.sent.filter(({ channel }) => channel === CHANNELS.input).length, 1);
+});
+
+test('the catalog cannot become active after its view closes during protocol startup', async (t) => {
+  const { service, ipc, contents, view, event } = await createService(t);
+  t.after(() => service.dispose());
+  service.attach(view);
+  const reading = ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  contents.isDestroyed = () => true;
+  contents.emit('destroyed');
+  await assert.rejects(reading, /rejected sender/);
+  assert.equal(service.currentRevision(), undefined);
+});
+
+test('disposing the bridge retires native commands and never unregisters its replacement', async (t) => {
+  const { service, ipc, contents, view, event } = await createService(t);
+  service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  assert.equal(service.dispatchMenuCommand('workspace.add'), true);
+  const sent = contents.sent.length;
+  service.dispose();
+  assert.equal(service.currentRevision(), undefined);
+  assert.equal(service.acceleratorFor('workspace.add'), undefined);
+  assert.equal(service.dispatchMenuCommand('workspace.add'), false);
+  assert.equal(service.sendEditingKey('Z', ['meta', 'shift']), false);
+  assert.equal(contents.sent.length, sent);
+  assert.equal(ipc.handlers.size, 0);
+  const replacement = () => {};
+  ipc.handle(CHANNELS.get, replacement);
+  service.dispose();
+  assert.equal(ipc.handlers.get(CHANNELS.get), replacement);
+});
+
+test('a disposed bridge cannot migrate a catalog queued during startup', async (t) => {
+  const { service, ipc, view, event, userData } = await createService(t);
+  service.attach(view);
+  const raw = JSON.stringify({ schemaVersion: 1, profiles: {} });
+  const pending = ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, raw);
+  service.dispose();
+  await assert.rejects(pending, /rejected sender/);
+  assert.deepEqual(fs.readdirSync(userData), []);
+});
+
+test('reading the same shortcuts twice keeps the menu and accepts the latest revision', async (t) => {
+  const { service, ipc, view, event, menuCalls } = await createService(t);
+  t.after(() => service.dispose());
+  service.attach(view);
+  const read = ipc.handlers.get(CHANNELS.get);
+  const first = await read(event, DEFINITIONS, null);
+  const latest = await read(event, DEFINITIONS, null);
+  assert.notEqual(latest.revision, first.revision);
+  assert.equal(service.currentRevision(), latest.revision);
+  assert.equal(menuCalls.length, 1);
+});
+
+const PAIR = [{ id: 'application.pair', defaults: {
+  'desktop:windows': { code: 'KeyJ', secondCode: 'KeyK', modifiers: ['control'] },
+} }];
+
+test('a two-key chord delivers one command and passes the release of its first key back to the editor', async (t) => {
+  const { service, ipc, contents, view, event, inputEvent } = await createService(t);
+  t.after(() => service.dispose());
+  service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, PAIR, null);
+  function send(code, options) {
+    const evt = inputEvent();
+    contents.emit('before-input-event', evt, keydown(code, { control: true, ...options }));
+    return evt.defaultPrevented;
+  }
+  assert.equal(send('KeyK'), false);
+  assert.equal(send('KeyJ'), true);
+  assert.equal(send('KeyK', { isAutoRepeat: true }), true);
+  assert.equal(send('KeyJ', { isAutoRepeat: true }), true);
+  assert.equal(send('KeyJ', { type: 'keyUp' }), true);
+  assert.equal(send('KeyK', { type: 'keyUp' }), false);
+  const inputs = contents.sent.filter(({ channel }) => channel === CHANNELS.input);
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].payload.code, 'KeyJ');
+  assert.equal(inputs[0].payload.secondCode, 'KeyK');
+});
+
+for (const interruption of ['blur', 'overlay', 'recording', 'composition', 'frame', 'new definitions']) {
+  test(`a held shortcut key cannot survive ${interruption}`, async (t) => {
+    const { service, ipc, contents, view, event, inputEvent, overlay } = await createService(t);
+    t.after(() => service.dispose());
+    service.attach(view);
+    await ipc.handlers.get(CHANNELS.get)(event, PAIR, null);
+    const send = (code, options) => contents.emit('before-input-event', inputEvent(), keydown(code, { control: true, ...options }));
+    send('KeyJ');
+    switch (interruption) {
+      case 'blur': contents.emit('blur'); break;
+      case 'overlay':
+        overlay.blocked = true;
+        send('KeyA');
+        overlay.blocked = false;
+        break;
+      case 'recording':
+        ipc.handlers.get(CHANNELS.recording)(event, true);
+        ipc.handlers.get(CHANNELS.recording)(event, false);
+        break;
+      case 'composition': send('KeyA', { isComposing: true }); break;
+      case 'frame': contents.focusedFrame = { name: 'text', parent: contents.mainFrame }; break;
+      case 'new definitions': await ipc.handlers.get(CHANNELS.get)(event, PAIR, null); break;
+    }
+    send('KeyK');
+    assert.equal(contents.sent.some(({ channel }) => channel === CHANNELS.input), false);
+  });
+}
+
+test('a guest lease delivers only focused input and is released along with its owner', async (t) => {
+  const { service, ipc, contents, view, event, inputEvent } = await createService(t);
+  t.after(() => service.dispose());
+  const release = service.attach(view);
+  const guest = fakeContents('https://preview.example');
+  guest.isFocused = () => false;
+  service.attachGuest(guest, 'preview');
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  const send = () => guest.emit('before-input-event', inputEvent(), keydown('KeyO', { control: true }));
+  send();
+  guest.isFocused = () => true;
+  send();
+  release();
+  service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  send();
+  const inputs = contents.sent.filter(({ channel }) => channel === CHANNELS.input);
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].payload.kind, 'webview');
+  assert.equal(inputs[0].payload.frameName, 'preview');
+});

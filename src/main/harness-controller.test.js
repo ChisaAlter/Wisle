@@ -1340,6 +1340,24 @@ test('disabling auto restart cancels a pending recovery immediately', async () =
   assert.equal(f.clock.timers.size, 0);
 });
 
+test('a boot snapshot drains pending lines, retaining intentional duplicates exactly once', () => {
+  const sends = [];
+  const f = fixture({ sendToBoot: (channel, lines) => sends.push({ channel, lines }) });
+  f.dsh.log('repeated');
+  f.dsh.log('repeated');
+  const view = f.controller.bootSnapshot();
+  const first = ['[app] repeated', '[app] repeated'];
+  assert.deepEqual(view.logs.slice(-2), first);
+  assert.deepEqual(sends, [{ channel: 'shell:log', lines: first }]);
+  f.controller.flushLogBatch();
+  assert.equal(sends.length, 1);
+  f.dsh.log('next');
+  f.controller.sendState();
+  assert.deepEqual(sends[1], { channel: 'shell:log', lines: ['[app] next'] });
+  assert.equal(sends[2].channel, 'shell:state');
+  assert.deepEqual(sends[2].lines.logs.slice(-3), [...first, '[app] next']);
+});
+
 test('dsh log lines are batched into one shell:log send per flush window', async () => {
   const sends = [];
   const flushTimers = new Map();

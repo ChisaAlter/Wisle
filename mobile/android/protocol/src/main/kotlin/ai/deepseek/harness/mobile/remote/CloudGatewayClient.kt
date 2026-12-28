@@ -563,6 +563,8 @@ interface CloudGatewayApi {
 
 class OkHttpCloudGatewayApi(
     private val http: OkHttpClient = OkHttpClient.Builder()
+        // Only the configured server has passed normalizeServerUrl's transport checks.
+        .followRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
@@ -1737,7 +1739,7 @@ open class CloudGatewayClient(
 
     companion object {
         fun defaultHttpClient(): OkHttpClient =
-            OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
+            OkHttpClient.Builder().followRedirects(false).pingInterval(25, TimeUnit.SECONDS).build()
 
         private fun isLocalOrPrivateHost(host: String): Boolean {
             val clean = host.trim().lowercase().removePrefix("[").removeSuffix("]")
