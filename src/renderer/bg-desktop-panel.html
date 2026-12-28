@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
-    <title>后台桌面控制台 - Wisle</title>
+    <title data-i18n="title">后台桌面控制台 - Wisle</title>
     <link rel="stylesheet" href="../shared/dsh-webui-tokens.css" />
     <link rel="stylesheet" href="feedback.css" />
     <link rel="stylesheet" href="bg-desktop-panel.css" />
@@ -22,70 +22,70 @@
       <header class="header">
         <div>
           <div class="title-row">
-            <h1 class="title">Windows 后台桌面</h1>
+            <h1 class="title" data-i18n="heading">Windows 后台桌面</h1>
             <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label="Windows 后台桌面" data-info-tip-text="在后台创建独立的 Windows 桌面供智能体操作鼠标与键盘，不抢占主桌面焦点和输入。&#10;• 需要 Windows 专业版、企业版或教育版（家庭版不支持）。&#10;• 仅隔离界面与焦点，与主桌面共用账号权限和本地文件，并非沙箱。" aria-label="关于「Windows 后台桌面」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
           </div>
         </div>
-        <span class="phase-badge" id="phase-badge" role="status">未就绪</span>
+        <span class="phase-badge" id="phase-badge" role="status" data-i18n="phase.idle">未就绪</span>
       </header>
 
       <section class="banner warn" id="security-banner">
-        <strong>安全边界说明：</strong>非沙箱：仅隔离界面与焦点，与主桌面共用账号权限与文件。锁屏时暂停敏感操作，凭据仅驻留内存。
+        <strong data-i18n="securityTitle">安全边界说明：</strong><span data-i18n="securityBody">非沙箱：仅隔离界面与焦点，与主桌面共用账号权限与文件。锁屏时暂停敏感操作，凭据仅驻留内存。</span>
       </section>
 
       <section class="banner error" id="error-banner" role="alert" hidden></section>
 
       <section class="card">
         <div class="card-head">
-          <h2>系统环境预检</h2>
-          <button class="btn ghost" id="btn-precheck" type="button">重新检测</button>
+          <h2 data-i18n="precheckTitle">系统环境预检</h2>
+          <button class="btn ghost" id="btn-precheck" type="button" data-i18n="precheck">重新检测</button>
         </div>
         <dl class="facts" id="precheck-facts"></dl>
         <ul class="reasons" id="reason-list" hidden></ul>
         <div class="env-options">
-          <label class="checkbox-row" title="最小化窗口时保持后台桌面持续渲染">
+            <label class="checkbox-row" title="最小化窗口时保持后台桌面持续渲染" data-i18n-title="suppressTitle">
             <input type="checkbox" id="chk-suppress-min" checked />
-            <span>最小化时保持运行</span>
+              <span data-i18n="suppressMin">最小化时保持运行</span>
           </label>
-          <label class="checkbox-row" title="仅当本地连接被禁用时勾选">
+            <label class="checkbox-row" title="仅当本地连接被禁用时勾选" data-i18n-title="allowTsTitle">
             <input type="checkbox" id="chk-allow-ts" />
-            <span>允许常规远程桌面</span>
+              <span data-i18n="allowTs">允许常规远程桌面</span>
           </label>
         </div>
         <div class="actions">
-          <button class="btn primary" id="btn-enable" type="button">启用环境（管理员）</button>
-          <button class="btn danger" id="btn-restore" type="button">还原配置（管理员）</button>
+          <button class="btn primary" id="btn-enable" type="button" data-i18n="enable">启用环境（管理员）</button>
+          <button class="btn danger" id="btn-restore" type="button" data-i18n="restore">还原配置（管理员）</button>
         </div>
       </section>
 
       <section class="card">
         <div class="card-head">
-          <h2>后台桌面控制</h2>
-          <span class="meta" id="session-meta" role="status">未连接</span>
+          <h2 data-i18n="controlsTitle">后台桌面控制</h2>
+          <span class="meta" id="session-meta" role="status" data-i18n="disconnected">未连接</span>
         </div>
         <div class="field-row">
-          <label for="auth-select">登录认证方式</label>
+          <label for="auth-select" data-i18n="authLabel">登录认证方式</label>
           <select id="auth-select">
-            <option value="credui">系统凭据窗口（推荐）</option>
-            <option value="sso">免密登录（SSO）</option>
-            <option value="rdp-ui">远程桌面登录窗口</option>
+            <option value="credui" data-i18n="auth.credui">系统凭据窗口（推荐）</option>
+            <option value="sso" data-i18n="auth.sso">免密登录（SSO）</option>
+            <option value="rdp-ui" data-i18n="auth.rdp">远程桌面登录窗口</option>
           </select>
         </div>
         <div class="actions">
-          <button class="btn primary" id="btn-start" type="button">启动后台桌面</button>
-          <button class="btn danger" id="btn-stop" type="button">停止并注销</button>
+          <button class="btn primary" id="btn-start" type="button" data-i18n="start">启动后台桌面</button>
+          <button class="btn danger" id="btn-stop" type="button" data-i18n="stop">停止并注销</button>
         </div>
         <div class="actions">
-          <button class="btn" id="btn-vis-pip" type="button">画中画窗口</button>
-          <button class="btn" id="btn-vis-normal" type="button">普通窗口</button>
-          <button class="btn" id="btn-vis-hidden" type="button">后台隐藏</button>
-          <button class="btn" id="btn-focus" type="button">置顶接管</button>
+          <button class="btn" id="btn-vis-pip" type="button" data-i18n="mode.pip">画中画窗口</button>
+          <button class="btn" id="btn-vis-normal" type="button" data-i18n="mode.normal">普通窗口</button>
+          <button class="btn" id="btn-vis-hidden" type="button" data-i18n="mode.hidden">后台隐藏</button>
+          <button class="btn" id="btn-focus" type="button" data-i18n="focus">置顶接管</button>
         </div>
       </section>
 
       <section class="card log-card">
         <div class="card-head">
-          <h2 id="event-list-heading">运行日志</h2>
+          <h2 id="event-list-heading" data-i18n="log">运行日志</h2>
         </div>
         <ul class="event-list" id="event-list" tabindex="0" aria-labelledby="event-list-heading" role="log" aria-live="polite" aria-relevant="additions"></ul>
       </section>

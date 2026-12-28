@@ -87,6 +87,7 @@ function createBackgroundDesktopManager(deps = {}) {
   const panel = deps.panelImpl || createBgDesktopPanelController({
     getMainWindow: deps.getMainWindow,
     log,
+    getLocale: () => readConfig()?.locale,
   });
 
   let state = createInitialState({

@@ -3110,6 +3110,55 @@ test('Live2D pet Settings action follows locale changes while its panel is open'
   shellI18n.setLocale('zh');
 });
 
+test('Live2D care labels use localized numeric states instead of Chinese snapshot labels', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('en');
+  const pet = loadPet(shellI18n);
+  pet.run(`
+    drawPos = { x: 280, y: 200 };
+    homeRect = { x: 0, y: 0, width: 800, height: 600 };
+    charRect = { x: 0, y: 0, right: 240, bottom: 260 };
+    growth = { points: 100, level: 1, levelName: '幼鲸', nextAt: 500, nextFeed: 10, tokensFed: 0, todayUsed: 0 };
+    stats = { satiety: 90, mood: 90, affectionLevel: 1, hearts: 1,
+      affectionName: '陌生', satietyLabel: '肚肚圆滚滚', moodLabel: '超开心' };
+    openPanel();
+  `);
+  const renderedLabels = () => pet.canvas.ctx.ops
+    .filter((op) => op[0] === 'fillText')
+    .map((op) => String(op[1]));
+
+  for (const [satiety, mood, expected] of [
+    [90, 90, ['Full', 'Very happy']],
+    [60, 60, ['Not hungry', 'In a good mood']],
+    [30, 40, ['A little hungry', 'Feeling low']],
+    [10, 10, ['Very hungry', 'Grumpy']],
+  ]) {
+    pet.canvas.ctx.ops.length = 0;
+    pet.run(`stats = { satiety: ${satiety}, mood: ${mood}, affectionLevel: 1,
+      hearts: 1, affectionName: '陌生', satietyLabel: '来自主进程的中文饱食状态',
+      moodLabel: '来自主进程的中文心情状态' }; drawPanel();`);
+    const text = renderedLabels().join('|');
+    for (const label of expected) assert.ok(text.includes(label), `English panel includes ${label}: ${text}`);
+    assert.doesNotMatch(text, /[\u4e00-\u9fff]/u, 'English panel ignores Chinese snapshot labels');
+  }
+
+  shellI18n.setLocale('zh');
+  for (const [satiety, mood, expected] of [
+    [90, 90, ['肚肚圆滚滚', '超开心']],
+    [60, 60, ['不饿', '心情不错']],
+    [30, 40, ['有点饿', '蔫蔫的']],
+    [10, 10, ['饿扁了', '闹别扭中']],
+  ]) {
+    pet.canvas.ctx.ops.length = 0;
+    pet.run(`stats = { satiety: ${satiety}, mood: ${mood}, affectionLevel: 1,
+      hearts: 1, affectionName: '陌生', satietyLabel: '来自主进程的英文 satiety',
+      moodLabel: '来自主进程的英文 mood' }; drawPanel();`);
+    const text = renderedLabels().join('|');
+    for (const label of expected) assert.ok(text.includes(label), `Chinese panel includes ${label}: ${text}`);
+  }
+  shellI18n.setLocale('zh');
+});
+
 test('WebGPU session caches GPUBindGroup, avoids per-frame pixel readbacks, and skips 2D blur in srFrame', async () => {
   const pet = loadPet();
   pet.run(`

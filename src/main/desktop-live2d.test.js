@@ -15,6 +15,7 @@ const {
   isPetFrameUrl,
   normalizeLive2dPetState,
 } = require('./desktop-live2d');
+const { setActiveDesktopLocale } = require('./desktop-locale-state');
 
 function stubIpcMain() {
   const handlers = new Map();
@@ -442,6 +443,24 @@ test('usage continues while hidden and outbox waits for the renderer to finish l
   callbacks.get('did-finish-load')();
   await tick();
   assert.equal(deps.win.sends.filter(([channel, payload]) => channel === 'shell:live2d-dsh' && payload.kind === 'notify').length, 1);
+});
+
+test('new Live2D renderer receives active English locale after loading even if document defaults to Chinese', (t) => {
+  setActiveDesktopLocale('en', { persist: false });
+  t.after(() => setActiveDesktopLocale('zh', { persist: false }));
+  const deps = live2dDeps();
+  const callbacks = new Map();
+  deps.win.webContents.once = (name, fn) => callbacks.set(name, fn);
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+
+  manager.show();
+  assert.equal(deps.win.sends.some(([channel]) => channel === 'shell:locale'), false,
+    'locale is not sent before the renderer finishes loading');
+  callbacks.get('did-finish-load')();
+
+  assert.deepEqual(deps.win.sends.find(([channel]) => channel === 'shell:locale'),
+    ['shell:locale', 'en'], 'initial locale must override the page’s zh-CN document lang');
 });
 
 test('DSH config write retries after save mutates memory then throws', async (t) => {

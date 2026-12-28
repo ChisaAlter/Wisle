@@ -33,6 +33,7 @@
    *   close: () => void,
    *   onState: (listener: (snapshot: BgDesktopSnapshot) => void) => () => void,
    *   onTheme: (listener: (theme: { scheme?: string }) => void) => () => void,
+   *   onLocale?: (listener: (locale: unknown) => void) => () => void,
    * }} PanelBridge
    */
 
@@ -42,13 +43,84 @@
   if (!bridge) return;
 
   const resilience = /** @type {any} */ (window).dshIpcResilience;
+  const COPY = {
+    zh: {
+      title: '后台桌面控制台 - Wisle', heading: 'Windows 后台桌面',
+      aboutLabel: 'Windows 后台桌面', aboutText: '在后台创建独立的 Windows 桌面供智能体操作鼠标与键盘，不抢占主桌面焦点和输入。\n• 需要 Windows 专业版、企业版或教育版（家庭版不支持）。\n• 仅隔离界面与焦点，与主桌面共用账号权限和本地文件，并非沙箱。',
+      aboutAria: '关于「Windows 后台桌面」的说明', securityTitle: '安全边界说明：',
+      securityBody: '非沙箱：仅隔离界面与焦点，与主桌面共用账号权限与文件。锁屏时暂停敏感操作，凭据仅驻留内存。',
+      precheckTitle: '系统环境预检', precheck: '重新检测', suppressTitle: '最小化窗口时保持后台桌面持续渲染',
+      suppressMin: '最小化时保持运行', allowTsTitle: '仅当本地连接被禁用时勾选', allowTs: '允许常规远程桌面',
+      enable: '启用环境（管理员）', restore: '还原配置（管理员）', controlsTitle: '后台桌面控制',
+      disconnected: '未连接', authLabel: '登录认证方式', 'auth.credui': '系统凭据窗口（推荐）',
+      'auth.sso': '免密登录（SSO）', 'auth.rdp': '远程桌面登录窗口', start: '启动后台桌面',
+      stop: '停止并注销', 'mode.pip': '画中画窗口', 'mode.normal': '普通窗口',
+      'mode.hidden': '后台隐藏', focus: '置顶接管', log: '运行日志',
+      'phase.unsupported': '不可用', 'phase.idle': '待命', 'phase.enabling': '正在启用',
+      'phase.starting': '连接中', 'phase.ready': '运行中', 'phase.stopping': '正在停止', 'phase.error': '异常',
+      'fact.environment': '环境状态', notChecked: '未检测', 'fact.os': '系统版本', unknownVersion: '未知版本',
+      'fact.desktop': '后台桌面环境', enabled: '已启用', disabled: '未启用',
+      'fact.service': '远程桌面服务', unknown: '未知', 'fact.account': '当前登录账号',
+      'fact.password': '密码登录要求', passwordRequired: '需登录密码', passwordless: '支持免密',
+      error: '错误', warning: '警告', emptyEvents: '暂无运行事件。', retrying: '正在重试…', retry: '重试',
+      session: '后台桌面', windowMode: '窗口模式', hostLocked: '本机已锁屏',
+      failed: '操作失败，请重试。', loadFailed: '无法加载后台桌面状态，请重试。',
+      separator: '：',
+    },
+    en: {
+      title: 'Background Desktop Console - Wisle', heading: 'Windows Background Desktop',
+      aboutLabel: 'Windows Background Desktop', aboutText: 'Create a separate Windows desktop in the background for agents to use the mouse and keyboard without taking over the main desktop focus or input.\n• Requires Windows Pro, Enterprise, or Education (Home is not supported).\n• Isolates the UI and focus only. It shares account permissions and local files with the main desktop; it is not a sandbox.',
+      aboutAria: 'About Windows Background Desktop', securityTitle: 'Security boundary:',
+      securityBody: 'Not a sandbox: only the UI and focus are isolated. Account permissions and files are shared with the main desktop. Sensitive operations pause when the host is locked; credentials stay in memory only.',
+      precheckTitle: 'System Precheck', precheck: 'Check again', suppressTitle: 'Keep the background desktop rendering while the window is minimized',
+      suppressMin: 'Keep running when minimized', allowTsTitle: 'Select only when local connections are disabled', allowTs: 'Allow standard Remote Desktop',
+      enable: 'Enable environment (Administrator)', restore: 'Restore configuration (Administrator)', controlsTitle: 'Background Desktop Controls',
+      disconnected: 'Not connected', authLabel: 'Sign-in method', 'auth.credui': 'Windows credentials prompt (Recommended)',
+      'auth.sso': 'Passwordless sign-in (SSO)', 'auth.rdp': 'Remote Desktop sign-in window', start: 'Start background desktop',
+      stop: 'Stop and sign out', 'mode.pip': 'Picture-in-picture window', 'mode.normal': 'Normal window',
+      'mode.hidden': 'Hide in background', focus: 'Bring to front and take control', log: 'Activity log',
+      'phase.unsupported': 'Unavailable', 'phase.idle': 'Idle', 'phase.enabling': 'Enabling',
+      'phase.starting': 'Connecting', 'phase.ready': 'Running', 'phase.stopping': 'Stopping', 'phase.error': 'Error',
+      'fact.environment': 'Environment', notChecked: 'Not checked', 'fact.os': 'Windows version', unknownVersion: 'Unknown version',
+      'fact.desktop': 'Background desktop', enabled: 'Enabled', disabled: 'Disabled',
+      'fact.service': 'Remote Desktop service', unknown: 'Unknown', 'fact.account': 'Signed-in account',
+      'fact.password': 'Password requirement', passwordRequired: 'Password required', passwordless: 'Passwordless supported',
+      error: 'Error', warning: 'Warning', emptyEvents: 'No activity yet.', retrying: 'Retrying…', retry: 'Retry',
+      session: 'Background desktop', windowMode: 'Window mode', hostLocked: 'Host is locked',
+      failed: 'Operation failed. Try again.', loadFailed: 'Could not load background desktop status. Try again.',
+      separator: ':',
+    },
+  };
+  const localeMatch = String(window.location.search || '').match(/[?&]locale=([^&]+)/u);
+  let locale = (localeMatch ? decodeURIComponent(localeMatch[1]) : document.documentElement.lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh';
+  const t = (key) => COPY[locale][key] || COPY.zh[key] || key;
+  function applyLocale(nextLocale) {
+    const next = String(nextLocale || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+    if (next === locale && document.documentElement.lang === next) return;
+    locale = next;
+    document.documentElement.lang = locale;
+    for (const node of document.querySelectorAll?.('[data-i18n]') || []) {
+      node.textContent = t(node.dataset.i18n);
+    }
+    for (const node of document.querySelectorAll?.('[data-i18n-title]') || []) {
+      node.title = t(node.dataset.i18nTitle);
+    }
+    for (const node of document.querySelectorAll?.('[data-info-tip-label]') || []) node.dataset.infoTipLabel = t('aboutLabel');
+    for (const node of document.querySelectorAll?.('[data-info-tip-text]') || []) node.dataset.infoTipText = t('aboutText');
+    for (const node of document.querySelectorAll?.('[aria-label]') || []) {
+      if (node.dataset.i18n === 'aboutAria') node.setAttribute('aria-label', t('aboutAria'));
+    }
+    document.title = t('title');
+    if (typeof latest !== 'undefined' && latest) render(latest);
+    else if (typeof startupError !== 'undefined' && startupError) renderStartupError(startupError);
+  }
 
   /**
    * @param {unknown} error
    * @param {string} [fallback]
    * @returns {string}
    */
-  function normalizeError(error, fallback = '操作失败，请重试。') {
+  function normalizeError(error, fallback = t('failed')) {
     if (resilience && typeof resilience.normalizeIpcError === 'function') {
       return resilience.normalizeIpcError(error, fallback);
     }
@@ -60,20 +132,12 @@
   }
 
   const WINDOW_MODE_LABELS = {
-    pip: '画中画',
-    normal: '普通窗口',
-    minimized: '最小化',
-    hidden: '隐藏',
+    pip: 'mode.pip', normal: 'mode.normal', minimized: 'mode.hidden', hidden: 'mode.hidden',
   };
 
   const PHASE_LABELS = {
-    unsupported: '不可用',
-    idle: '待命',
-    enabling: '正在启用',
-    starting: '连接中',
-    ready: '运行中',
-    stopping: '正在停止',
-    error: '异常',
+    unsupported: 'phase.unsupported', idle: 'phase.idle', enabling: 'phase.enabling',
+    starting: 'phase.starting', ready: 'phase.ready', stopping: 'phase.stopping', error: 'phase.error',
   };
 
   /** @param {string} id @returns {HTMLElement | null} */
@@ -88,6 +152,7 @@
   let transientError = '';
   /** @type {string[]} */
   let renderedEventKeys = [];
+  applyLocale(locale);
 
   /** @param {{ scheme?: string } | null | undefined} theme */
   function applyTheme(theme) {
@@ -118,13 +183,13 @@
       facts.replaceChildren();
       const pre = snap.precheck;
       if (!pre) {
-        appendFact(facts, '环境状态', snap.supported ? '未检测' : snap.unsupportedReason);
+        appendFact(facts, t('fact.environment'), snap.supported ? t('notChecked') : snap.unsupportedReason);
       } else {
-        appendFact(facts, '系统版本', `${pre.osVersion}（${pre.productTypeName || '未知版本'}）`);
-        appendFact(facts, '后台桌面环境', pre.childSessionsEnabled ? '已启用' : '未启用');
-        appendFact(facts, '远程桌面服务', pre.termServiceState || '未知');
-        appendFact(facts, '当前登录账号', `${pre.samName || '-'} / ${pre.authPackage || '-'}`);
-        appendFact(facts, '密码登录要求', pre.passwordLikelyRequired ? '需登录密码' : '支持免密');
+        appendFact(facts, t('fact.os'), `${pre.osVersion} (${pre.productTypeName || t('unknownVersion')})`);
+        appendFact(facts, t('fact.desktop'), pre.childSessionsEnabled ? t('enabled') : t('disabled'));
+        appendFact(facts, t('fact.service'), pre.termServiceState || t('unknown'));
+        appendFact(facts, t('fact.account'), `${pre.samName || '-'} / ${pre.authPackage || '-'}`);
+        appendFact(facts, t('fact.password'), pre.passwordLikelyRequired ? t('passwordRequired') : t('passwordless'));
       }
     }
 
@@ -165,7 +230,7 @@
       if (typeof createGlyph === 'function') {
         badge.append(createGlyph(entry.level, { className: 'event-badge-icon', size: 12 }));
       }
-      badge.append(document.createTextNode(entry.level === 'error' ? '错误' : '警告'));
+      badge.append(document.createTextNode(entry.level === 'error' ? t('error') : t('warning')));
       li.append(badge);
     }
     const timeText = entry.at.length >= 19 ? entry.at.slice(11, 19) : entry.at;
@@ -189,7 +254,7 @@
         const li = document.createElement('li');
         li.className = 'event-item';
         li.dataset.empty = 'true';
-        li.textContent = '暂无运行事件。';
+        li.textContent = t('emptyEvents');
         eventList.replaceChildren(li);
       }
       return;
@@ -265,7 +330,7 @@
       retryBtn.type = 'button';
       retryBtn.className = 'btn ghost';
       retryBtn.id = 'btn-retry-init';
-      retryBtn.textContent = startupLoading ? '正在重试…' : '重试';
+      retryBtn.textContent = startupLoading ? t('retrying') : t('retry');
       retryBtn.disabled = startupLoading;
       retryBtn.addEventListener('click', () => { void initialLoader.retry(); });
       row.append(text, retryBtn);
@@ -287,7 +352,7 @@
     const badge = el('phase-badge');
     if (badge) {
       badge.dataset.phase = 'error';
-      badge.textContent = PHASE_LABELS.error;
+      badge.textContent = t(PHASE_LABELS.error);
     }
     renderErrorBanner(null);
     for (const id of [
@@ -307,7 +372,7 @@
     const badge = el('phase-badge');
     if (badge) {
       badge.dataset.phase = snap.phase;
-      const nextBadgeText = PHASE_LABELS[/** @type {keyof typeof PHASE_LABELS} */ (snap.phase)] || snap.phase;
+      const nextBadgeText = t(PHASE_LABELS[/** @type {keyof typeof PHASE_LABELS} */ (snap.phase)] || snap.phase);
       if (badge.textContent !== nextBadgeText) badge.textContent = nextBadgeText;
     }
 
@@ -316,11 +381,11 @@
     const meta = el('session-meta');
     if (meta) {
       const parts = [];
-      if (snap.childSessionId !== null) parts.push(`后台桌面 ${snap.childSessionId}`);
-      const modeLabel = WINDOW_MODE_LABELS[/** @type {keyof typeof WINDOW_MODE_LABELS} */ (snap.windowMode)] || snap.windowMode;
-      parts.push(`窗口模式：${modeLabel}`);
-      if (snap.hostLocked) parts.push('本机已锁屏');
-      const nextMetaText = parts.join(' · ');
+      if (snap.childSessionId !== null) parts.push(`${t('session')} ${snap.childSessionId}`);
+      const modeLabel = t(WINDOW_MODE_LABELS[/** @type {keyof typeof WINDOW_MODE_LABELS} */ (snap.windowMode)] || snap.windowMode);
+      parts.push(`${t('windowMode')}${t('separator')} ${modeLabel}`);
+      if (snap.hostLocked) parts.push(t('hostLocked'));
+      const nextMetaText = snap.childSessionId === null && !snap.hostLocked ? t('disconnected') : parts.join(' · ');
       if (meta.textContent !== nextMetaText) meta.textContent = nextMetaText;
     }
 
@@ -410,5 +475,6 @@
 
   bridge.onTheme(applyTheme);
   bridge.onState(render);
+  if (typeof bridge.onLocale === 'function') bridge.onLocale((next) => applyLocale(next));
   void initialLoader.load();
 })();

@@ -2,13 +2,21 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const Module = require('node:module');
 
 function loadBgDesktopPanelPreload({
   isMainFrame = true,
   href = 'file:///app/src/renderer/bg-desktop-panel.html',
 } = {}) {
-  const electronPath = require.resolve('electron');
+  const electronPath = '/virtual/electron';
   const preloadPath = require.resolve('./bg-desktop-panel.js');
+  const originalLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron' && parent?.filename === preloadPath) {
+      return require.cache[electronPath]?.exports;
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
   const cachedElectron = require.cache[electronPath];
   const cachedPreload = require.cache[preloadPath];
   const prevMainFrame = Object.getOwnPropertyDescriptor(process, 'isMainFrame');
@@ -62,6 +70,7 @@ function loadBgDesktopPanelPreload({
     else delete require.cache[electronPath];
     if (cachedPreload) require.cache[preloadPath] = cachedPreload;
     else delete require.cache[preloadPath];
+    Module._load = originalLoad;
   }
 }
 
@@ -72,7 +81,7 @@ test('bg-desktop-panel preload exposes expected IPC methods and cleans up listen
   assert.equal(exposed?.name, 'dshBgDesktopPanel');
   assert.deepEqual(
     Object.keys(exposed.api).sort(),
-    ['close', 'getState', 'onState', 'onTheme', 'sendCommand'],
+    ['close', 'getState', 'onLocale', 'onState', 'onTheme', 'sendCommand'],
   );
 
   await exposed.api.getState();
@@ -102,6 +111,15 @@ test('bg-desktop-panel preload exposes expected IPC methods and cleans up listen
   assert.equal(listeners.has('shell:theme'), false);
   ipcRenderer.emit('shell:theme', { scheme: 'dark' });
   assert.deepEqual(themes, [{ scheme: 'light' }]);
+
+  const locales = [];
+  const disposeLocale = exposed.api.onLocale((locale) => locales.push(locale));
+  ipcRenderer.emit('shell:locale', 'en');
+  assert.deepEqual(locales, ['en']);
+  disposeLocale();
+  assert.equal(listeners.has('shell:locale'), false);
+  ipcRenderer.emit('shell:locale', 'zh');
+  assert.deepEqual(locales, ['en']);
 });
 
 test('bg-desktop-panel preload refuses subframes and non-matching URLs', () => {
