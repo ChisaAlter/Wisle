@@ -9,6 +9,7 @@ const test = require('node:test');
 const { computeClientSessionKey } = require('../../../shared/env-contract/target-ref');
 const { createCloudV2Foundation } = require('../index');
 const { STATE_CHANGED_EVENT, registerCloudV2Ipc } = require('./cloud-v2-ipc');
+const { createDataRelay } = require('./data-relay');
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -477,4 +478,81 @@ test('account removal cuts off both activation and a scoped transfer before a la
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(signals.length, 2);
     assert.equal(wake.mock.callCount(), 0);
+  });
+
+  test('reconnectAll IPC action and ensure-ready readiness states propagate connectionState cleanly', async (t) => {
+    const { foundation, handlers, validHarnessEvent } = createHarnessTestEnv(t);
+    const auth = handlers.get('shell:cloud-v2-auth-action');
+    const getState = handlers.get('shell:cloud-v2-get-state');
+    const ensureReady = handlers.get('shell:cloud-v2-ensure-ready');
+
+    const login = await auth(validHarnessEvent, {
+      action: 'login',
+      userId: 'user-alice',
+      spaceId: 'space-prod',
+      accessToken: 'tok-ipc',
+      refreshToken: 'ref-ipc',
+      expiresAtMs: Date.now() + 60_000,
+    });
+    assert.equal(login.ok, true, login.error || login.code);
+    const connectionId = login.connection.connectionId;
+
+    // State includes connectionState on both local and cloud targets
+    const state1 = await getState(validHarnessEvent);
+    assert.ok(Array.isArray(state1.targets));
+    const cloudTarget = state1.targets.find((tgt) => tgt.connectionId === connectionId);
+    assert.equal(cloudTarget.connectionState, 'Connected');
+
+    // ensure-ready returning RUNTIME_NOT_RUNNING reports Sleeping without throwing
+    const { provider } = foundation.accounts.requireSession(connectionId, 'space-prod');
+    t.mock.method(provider, 'probeSpace', async () => ({
+      state: 'waiting', compatible: true, modelCatalogReady: false, reasonCode: 'RUNTIME_NOT_RUNNING',
+    }));
+    const sleeping = await ensureReady(validHarnessEvent, { connectionId, wake: false });
+    assert.equal(sleeping.ok, false);
+    assert.equal(sleeping.code, 'RUNTIME_NOT_RUNNING');
+    const state2 = await getState(validHarnessEvent);
+    const sleepingTarget = state2.targets.find((tgt) => tgt.connectionId === connectionId);
+    assert.equal(sleepingTarget.connectionState, 'Sleeping');
+
+    // reconnectAll IPC succeeds cleanly
+    const rec = await auth(validHarnessEvent, { action: 'reconnectAll' });
+    assert.equal(rec.ok, true);
+    assert.equal(Array.isArray(rec.connections), true);
+  });
+
+  test('data-relay stall watchdog aborts hung upstream stream with UPSTREAM_STREAM_STALLED', async () => {
+    const relay = createDataRelay({ idleTimeoutMs: 5_000, stallTimeoutMs: 30 });
+    const targetKey = 'a'.repeat(64);
+    let aborted = false;
+    const mockClient = {
+      targetKey,
+      generationId: 1,
+      rpc: {
+        open: (_base, _endpoint, _payload, signal) => {
+          signal.addEventListener('abort', () => { aborted = true; });
+          return {
+            [Symbol.asyncIterator]() {
+              return {
+                next: () => new Promise(() => {}),
+                return: async () => ({ done: true, value: undefined }),
+              };
+            },
+          };
+        },
+      },
+    };
+    const mockRegistry = /** @type {any} */ ({ get: (key) => (key === targetKey ? mockClient : null) });
+    await relay.handle(mockRegistry, {
+      action: 'open', targetKey, generationId: 1, requestId: 'req-stall',
+      endpoint: 'api/chat', payload: {}, duplex: false,
+    });
+    await assert.rejects(
+      () => relay.handle(mockRegistry, {
+        action: 'next', targetKey, generationId: 1, requestId: 'req-stall',
+      }),
+      { code: 'UPSTREAM_STREAM_STALLED' },
+    );
+    assert.equal(aborted, true, 'stall watchdog must abort upstream controller');
+    relay.prune();
   });

@@ -1626,3 +1626,247 @@ test('P1-7: worktree-landing blocks symlink-dir overlay escape, cleans wt-* hold
     forkCalls.some((c) => c.method === 'commitPlacement' && c.params.state === 'REMOTE_OWNED' && c.params.ownerNodeId === 'cloud:primaryhash:space-1'),
   );
 });
+
+test('commercial backend: async token refresh, zero-modal model fallback, empty-catalog error, and activation backoff deadline', async () => {
+  // 1. Async resolveCloudAccess refreshes expired token + zero-modal local-to-cloud model fallback remaps cleanly
+  const home = makeTempDir('commercial-l2c-');
+  const wal = createWalJournal({ dshHome: home });
+  const { bridge } = makeMockDaemonBridge({
+    freezeEntity: async (params) => ({
+      ok: true,
+      localGen: 2,
+      snapshot: {
+        session: {
+          sessionId: String(params.entityId),
+          throughSeq: 0,
+          jsonl: JSON.stringify({ seq: 0, time: 100, type: 'model/selection', data: { provider: 'local-ollama', model: 'qwen-local' } }) + '\n',
+        },
+      },
+    }),
+  });
+  let preparedPayload = null;
+  let sealedDigest = '';
+  let accessResolves = 0;
+  let seenToken = null;
+  const scopedCaps = { protocolVersion: 1, executionSwitches: true, stagedRead: true, bots: false };
+  const { provider: baseProvider } = makeMockProvider({
+    probeSpace: async (ctx) => {
+      seenToken = ctx.accessToken;
+      return {
+        state: 'ready',
+        compatible: true,
+        modelCatalogReady: true,
+        capabilities: scopedCaps,
+        defaultModelId: 'wisle-cloud/deepseek-v3',
+        modelIds: ['wisle-cloud/deepseek-v3', 'wisle-cloud/deepseek-r1'],
+      };
+    },
+    prepareSwitch: async (_ctx, payload) => {
+      preparedPayload = payload;
+      return {
+        opId: payload.opId,
+        status: 'PREPARED',
+        rootDigest: payload.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'cloud-native-1' },
+        sourceEpoch: 3,
+        verifiedReceipt: {
+          ok: true,
+          verified: true,
+          operationId: payload.opId,
+          staged: true,
+          rootDigest: payload.rootDigest,
+          rawSessionId: 'cloud-native-1',
+          cwd: '/workspace',
+          targetMode: 'cloud-sandbox',
+          targetInstanceId: 'inst-cloud-1',
+          eventCount: payload.bundle.manifest.eventsDigest.eventCount,
+          attachmentCount: 0,
+        },
+      };
+    },
+    commitSwitch: async (_ctx, opId) => ({
+      opId,
+      status: 'COMMITTED',
+      spaceId: 'space-1',
+      resourceId: 'sess-auto-model',
+      resourceKind: 'session',
+      sourceEpoch: 3,
+      serverEpoch: 4,
+      rootDigest: sealedDigest,
+      verifiedReceipt: { verified: true, rawSessionId: 'cloud-native-1', rootDigest: sealedDigest },
+      activation: { status: 'activated' },
+    }),
+  });
+  const provider = {
+    ...baseProvider,
+    createSwitch: async (_ctx, req) => ({
+      opId: req.operationId,
+      status: 'REQUESTED',
+      spaceId: 'space-1',
+      resourceKind: req.resourceKind,
+      resourceId: req.resourceId,
+      sourceEpoch: 3,
+      preallocatedTargetIds: { rawSessionId: 'cloud-native-1' },
+    }),
+    abortSwitch: async (_ctx, opId) => ({ opId, status: 'ABORTED' }),
+    exportSession: async () => assert.fail('exportSession unused on local-to-cloud'),
+    sealSwitch: async (_ctx, opId, body) => {
+      sealedDigest = body.rootDigest;
+      return {
+        opId,
+        status: 'SEALED',
+        rootDigest: body.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'cloud-native-1' },
+        sourceEpoch: 3,
+      };
+    },
+    getSessionReady: async () => ({
+      ready: true,
+      state: 'ready',
+      rootDigest: sealedDigest,
+      appliedSeq: 1,
+      botStateReady: true,
+      modelSelection: { provider: 'wisle-cloud', model: 'deepseek-v3' },
+    }),
+  };
+
+  const engine = createTransferEngine({
+    wal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => {
+      accessResolves += 1;
+      await new Promise((r) => setTimeout(r, 2));
+      return { provider, reqCtx: { accessToken: `fresh-tok-${accessResolves}`, spaceId: 'space-1' } };
+    },
+    activationRetryDelayMs: 5,
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string, targetKey?: string, clientSessionKey?: string, targetThroughSeq?: number } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        setImmediate(() => engine.respondTransfer({
+          opId: prompt.opId,
+          stage: 'ui_hydrated',
+          nonce: prompt.nonce,
+          hydrated: true,
+          targetKey: prompt.targetKey,
+          clientSessionKey: prompt.clientSessionKey,
+          appliedSeq: prompt.targetThroughSeq,
+          resolvedModelId: 'wisle-cloud/deepseek-v3',
+        }));
+      }
+    },
+  });
+
+  const res = await engine.startTransfer({
+    opId: 'op-auto-model',
+    entityId: 'sess-auto-model',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint({ capabilities: scopedCaps }),
+  });
+  assert.equal(res.ok, true, `${res.code}: ${res.message || res.error || ''}`);
+  assert.match(String(seenToken), /^fresh-tok-\d+$/);
+  assert.ok(accessResolves >= 1);
+  // Source had local-ollama/qwen-local; cloud only had wisle-cloud/deepseek-v3 & r1 -> auto-remapped to default!
+  assert.ok(preparedPayload, 'scoped prepareSwitch must receive the remapped portable bundle');
+  assert.deepEqual(preparedPayload.bundle.manifest.modelContext, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+  assert.equal(preparedPayload.bundle.manifest.eventsDigest.lastSeq, 1, 'synthetic model/selection advances lastSeq from 0 -> 1');
+  assert.equal(
+    preparedPayload.bundle.manifest.eventsDigest.lastSeq,
+    res.entry.targetThroughSeq,
+    'synthetic model/selection must keep eventsDigest.lastSeq and entry.targetThroughSeq aligned',
+  );
+
+  // 2. Destination advertising 0 models fails cleanly with TARGET_MODEL_UNAVAILABLE
+  const emptyWal = createWalJournal({ dshHome: makeTempDir('commercial-empty-models-') });
+  const { provider: emptyBase } = makeMockProvider({
+    probeSpace: async () => ({
+      state: 'ready', compatible: true, modelCatalogReady: true, capabilities: scopedCaps, modelIds: [],
+    }),
+  });
+  const emptyProvider = {
+    ...emptyBase,
+    createSwitch: async () => assert.fail('must fail before createSwitch when destination has 0 models'),
+    sealSwitch: async () => assert.fail('unused'),
+    abortSwitch: async () => ({ status: 'ABORTED' }),
+    getSessionReady: async () => assert.fail('unused'),
+    exportSession: async () => assert.fail('unused'),
+  };
+  const emptyEngine = createTransferEngine({
+    wal: emptyWal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: emptyProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+  });
+  const emptyRes = await emptyEngine.startTransfer({
+    opId: 'op-no-models',
+    entityId: 'sess-no-models',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint({ capabilities: scopedCaps }),
+  });
+  assert.equal(emptyRes.ok, false);
+  assert.equal(emptyRes.code, 'TARGET_MODEL_UNAVAILABLE');
+
+  // 3. Cloud-to-local sets allowDefaultFallback: true on ui_hydrated prompt
+  let sawAllowFallback = false;
+  const c2lWal = createWalJournal({ dshHome: makeTempDir('commercial-c2l-fb-') });
+  const { provider: c2lProvider } = makeMockProvider({
+    commitSwitch: async (_ctx, opId) => ({
+      opId, status: 'COMMITTED', serverEpoch: 4, activation: { status: 'not-required' },
+    }),
+  });
+  const c2lEngine = createTransferEngine({
+    wal: c2lWal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: c2lProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    exportFromCloud: async (entry) => createSessionExport(entry.entityId, entry.srcTarget.spaceId, entry.opId),
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string, allowDefaultFallback?: boolean } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        sawAllowFallback = prompt.allowDefaultFallback === true;
+        setImmediate(() => c2lEngine.respondTransfer({ opId: prompt.opId, stage: 'ui_hydrated', nonce: prompt.nonce, hydrated: true }));
+      }
+    },
+  });
+  const c2lRes = await c2lEngine.startTransfer({
+    opId: 'op-c2l-fb',
+    entityId: 'sess-c2l-fb',
+    entityKind: 'session',
+    srcTarget: makeCloudEndpoint(),
+    dstTarget: makeLocalEndpoint(),
+  });
+  assert.equal(c2lRes.ok, true);
+  assert.equal(sawAllowFallback, true, 'cloud-to-local hydration prompt must allow local default model fallback');
+
+  // 4. Activation backoff respects fast configurable deadlineMs and aborts cleanly on signal
+  let commitAttempts = 0;
+  const deadlineWal = createWalJournal({ dshHome: makeTempDir('commercial-act-deadline-') });
+  const { provider: slowProvider } = makeMockProvider({
+    commitSwitch: async (_ctx, opId) => {
+      commitAttempts += 1;
+      return { opId, status: 'COMMITTED', serverEpoch: 1, activation: { status: 'pending' } };
+    },
+  });
+  const deadlineEngine = createTransferEngine({
+    wal: deadlineWal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: slowProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    activationDeadlineMs: 40,
+    activationRetryDelayMs: 10,
+    activationMaxRetryDelayMs: 20,
+    activationMaxAttempts: 20,
+  });
+  const deadlineRes = await deadlineEngine.startTransfer({
+    opId: 'op-act-deadline',
+    entityId: 'sess-act-deadline',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint(),
+  });
+  assert.equal(deadlineRes.ok, false);
+  assert.equal(deadlineRes.state, WAL_STATES.COMMITTED_UNHEALTHY);
+  assert.ok(commitAttempts >= 2 && commitAttempts <= 10, `expected deadline-bounded retries, got ${commitAttempts}`);
+});

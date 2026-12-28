@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { packSession, unpackSession } = require('./portable-session');
+const { packSession, unpackSession, resolveDestinationModel } = require('./portable-session');
+const { encodeWorkspace } = require('./portable-workspace');
 
 const scope = { spaceId: 'room', sessionId: 'session', scoped: true };
 const options = { spaceId: scope.spaceId, opId: 'switch', nowMs: 1000 };
@@ -36,4 +37,59 @@ test('damaged compaction cannot be sealed or silently turned into an ordinary me
     assert.throws(() => packSession(compactedLog(citations), options));
   }
   assert.throws(() => packSession(compactedLog([1, 2], 2), options), /replacement/);
+});
+
+test('resolveDestinationModel deterministically selects exact, unique suffix, default, or first model', () => {
+  const models = ['openai/gpt-4o', 'deepseek-official/deepseek-chat', 'anthropic/claude-3-7'];
+  assert.deepEqual(
+    resolveDestinationModel({ provider: 'openai', model: 'gpt-4o' }, models, 'deepseek-official/deepseek-chat'),
+    { selection: { provider: 'openai', model: 'gpt-4o' }, remapped: false },
+  );
+  assert.deepEqual(
+    resolveDestinationModel({ provider: 'local-ollama', model: 'deepseek-chat' }, models, 'openai/gpt-4o'),
+    { selection: { provider: 'deepseek-official', model: 'deepseek-chat' }, remapped: true },
+  );
+  assert.deepEqual(
+    resolveDestinationModel({ provider: 'local', model: 'nonexistent' }, models, 'anthropic/claude-3-7'),
+    { selection: { provider: 'anthropic', model: 'claude-3-7' }, remapped: true },
+  );
+  assert.deepEqual(
+    resolveDestinationModel({ provider: 'local', model: 'nonexistent' }, models, null),
+    { selection: { provider: 'openai', model: 'gpt-4o' }, remapped: true },
+  );
+  assert.equal(resolveDestinationModel({ provider: 'local', model: 'x' }, [], null), null);
+});
+
+test('packSession with targetModel appends synthetic model/selection and increments both throughSeq and eventsDigest.lastSeq', () => {
+  const src = compactedLog([1, 3]);
+  const packed = packSession(src, {
+    ...options,
+    targetModel: { provider: 'wisle-cloud', model: 'deepseek-v3' },
+  });
+  assert.equal(packed.throughSeq, 5, 'throughSeq must advance by 1 for appended synthetic model/selection');
+  assert.equal(packed.bundle.manifest.eventsDigest.lastSeq, 5, 'manifest.eventsDigest.lastSeq must match throughSeq');
+  assert.deepEqual(packed.selection, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+  const { snapshot } = unpackSession({ ...scope, ...packed.bundle, tailSeq: 5, rootDigest: packed.rootDigest }, scope);
+  const events = snapshot.session.jsonl.trim().split('\n').map((r) => JSON.parse(r));
+  assert.equal(events.length, 6);
+  assert.equal(events[5].seq, 5);
+  assert.equal(events[5].type, 'model/selection');
+  assert.deepEqual(events[5].data, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+});
+
+test('encodeWorkspace surfaces offending file paths when secret scanning blocks a transfer', () => {
+  const workspace = {
+    entries: [
+      { path: 'src/ok.js', mode: 0o644, contentBase64: Buffer.from('export const x = 1;\n').toString('base64') },
+      { path: 'config/leaked.js', mode: 0o644, contentBase64: Buffer.from('const key = "AKIAIOSFODNN7EXAMPLE";\n').toString('base64') },
+    ],
+  };
+  assert.throws(
+    () => encodeWorkspace(workspace, 'op-secret'),
+    (err) => err
+      && err.code === 'SECRET_SCAN_BLOCKED'
+      && err.message.includes('config/leaked.js')
+      && Array.isArray(err.offendingPaths)
+      && err.offendingPaths.includes('config/leaked.js'),
+  );
 });

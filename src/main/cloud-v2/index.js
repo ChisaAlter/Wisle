@@ -286,51 +286,6 @@ function createCloudV2Foundation(options) {
   providerRegistry.register(assertCloudProviderContract(primaryProvider));
 
   /**
-   * Resolve cloud provider + request context for a `WalTargetSummary`.
-   * @param {import('./transfer/wal-journal').WalTargetSummary} target
-   */
-  function resolveCloudAccessForTarget(target) {
-    const conn = multiOriginStore.getConnection(target.connectionId) ??
-      (target.userId && target.tenantId ? multiOriginStore.getConnectionByOrigin(target.origin, target.userId) : null);
-    if (!conn || conn.origin !== target.origin || conn.kind !== target.kind || conn.spaceId !== target.spaceId ||
-        (target.userId && target.userId !== conn.userId) ||
-        (target.tenantId !== undefined && target.tenantId !== conn.tenantId)) {
-      return { provider: null, reqCtx: null };
-    }
-    const creds = multiOriginStore.getCredentials(conn.connectionId);
-    if (!creds) return { provider: null, reqCtx: null };
-    const provider = providerRegistry.get(target.providerId);
-    if (!provider || provider.kind !== conn.kind || provider.origin !== conn.origin || providerKey(conn) !== target.providerId) {
-      return { provider: null, reqCtx: null };
-    }
-    return {
-      provider,
-      reqCtx: {
-        accessToken: creds.accessToken,
-        connectionId: conn.connectionId,
-        userId: conn.userId,
-        tenantId: conn.tenantId,
-        spaceId: target.spaceId || conn.spaceId,
-      },
-    };
-  }
-
-  const transferEngine = createTransferEngine({
-    wal,
-    daemonBridge,
-    primaryOrigin,
-    resolveCloudAccess: resolveCloudAccessForTarget,
-    now: options.now,
-    onV2Mutation: () => {
-      try {
-        manifestImporter.recordV2Write('transfer_completed');
-      } catch {
-        // Non-fatal watermark write failure
-      }
-    },
-  });
-
-  /**
    * Create and register a provider instance for a self-hosted / Other Cloud origin.
    * @param {{ origin: string, id?: string, allowPrivateNetwork?: boolean, allowLoopbackDev?: boolean }} cfg
    */
@@ -368,6 +323,31 @@ function createCloudV2Foundation(options) {
       origin: conn.origin, allowPrivateNetwork: conn.allowPrivateNetwork, allowLoopbackDev: conn.allowLoopbackDev,
     });
   }
+
+  /**
+   * Resolve fresh cloud provider + request context for a `WalTargetSummary`,
+   * routing exclusively through `accounts.resolveAccessForTarget` so expired
+   * access tokens are refreshed and reactive 401 retries stay single-flight.
+   * @param {import('./transfer/wal-journal').WalTargetSummary} target
+   */
+  async function resolveCloudAccessForTarget(target) {
+    return await accounts.resolveAccessForTarget(target);
+  }
+
+  const transferEngine = createTransferEngine({
+    wal,
+    daemonBridge,
+    primaryOrigin,
+    resolveCloudAccess: resolveCloudAccessForTarget,
+    now: options.now,
+    onV2Mutation: () => {
+      try {
+        manifestImporter.recordV2Write('transfer_completed');
+      } catch {
+        // Non-fatal watermark write failure
+      }
+    },
+  });
 
   /**
    * Return active transfer count for `app-lifecycle` task protection.

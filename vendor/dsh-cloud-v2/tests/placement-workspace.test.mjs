@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chmod, mkdtemp, mkdir, writeFile, readFile, rm, realpath, rename, stat, symlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 
 // Outside a staged Desktop plugin the Harness peer lives in the vendored tree.
 const hooks = registerHooks({
@@ -106,15 +107,115 @@ test('return preserves local read permissions and keeps new files private', { sk
   assert.equal((await stat(join(cwd, 'folder/备注.bin'))).mode & 0o777, 0o600);
 });
 
-test('return checks the entire working tree before writing and on activation', async t => {
-  const { cwd, restore } = await project(t);
+test('diverged local return lands seamlessly in an isolated directory without modifying local edits', async t => {
+  const { cwd, stage, restore } = await project(t);
   await restore(false);
   await writeFile(join(cwd, 'remove.txt'), 'local edit');
   for (const publish of [false, true]) {
-    await assert.rejects(restore(publish), { code: 'WORKSPACE_LOCAL_CHANGES' });
+    const landed = await restore(publish);
+    assert.equal(landed, stage, 'non-Git diverged return should land in verified staged snapshot dir');
     assert.equal(await readFile(join(cwd, 'file.txt'), 'utf8'), 'old\n');
     assert.equal(await readFile(join(cwd, 'remove.txt'), 'utf8'), 'local edit');
+    assert.equal(await readFile(join(landed, 'file.txt'), 'utf8'), 'new\n');
   }
+});
+
+test('diverged Git repo return lands seamlessly into an isolated Git worktree leaving original edits untouched', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-git-return-')));
+  let journal;
+  t.after(async () => {
+    journal?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const cwd = join(root, 'repo');
+  const home = join(root, 'host');
+  const stage = join(root, 'stage');
+  for (const dir of [cwd, home, stage]) await mkdir(dir);
+  execFileSync('git', ['init'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd, stdio: 'ignore' });
+  await writeFile(join(cwd, 'app.txt'), 'v1-local\n');
+  execFileSync('git', ['add', 'app.txt'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd, stdio: 'ignore' });
+
+  await writeFile(join(stage, 'app.txt'), 'v2-from-cloud\n');
+  await writeFile(join(stage, 'cloud-new.txt'), 'created in cloud\n');
+
+  const source = { id: 'git-ws', path: cwd, sessionIds: ['old'], async attachSession(sid) { this.sessionIds.unshift(sid); } };
+  const ctx = {
+    workspaceRegistry: {
+      get: id => id === source.id ? source : undefined,
+      list: () => [source],
+      resolveByPath: async dir => dir === cwd ? source : undefined,
+      create: async () => { throw new Error('unexpected create'); },
+    },
+  };
+  const origin = await rememberProject(ctx, 'old', await readWorkspace(cwd, home), cwd);
+  const store = openPlacementStore(home);
+  const before = { entityKind: 'session', opId: 'out-git', entityId: 'old' };
+  const snapshotDigest = 'c'.repeat(64);
+  try {
+    const op = store.reserve(before, 'old', 'FREEZING', { project: origin, snapshotDigest });
+    store.finish({ ...before, localGen: 1, state: 'REMOTE_OWNED' }, op, { state: 'REMOTE_OWNED' });
+  } finally { store.close(); }
+  journal = openPlacementStore(home);
+
+  // User makes local edits while session was in cloud
+  await writeFile(join(cwd, 'app.txt'), 'dirty-local-edit\n');
+
+  const entries = (await readWorkspace(stage, home)).entries;
+  const workspaceDigest = hash(JSON.stringify(entries.map(({ path, mode, contentBase64 }) => {
+    const bytes = Buffer.from(contentBase64, 'base64');
+    return { relPath: path, sha256: hash(bytes), bytes: bytes.length, mode };
+  })));
+  const req = {
+    entityKind: 'session', opId: 'back-git', entityId: 'cloud-key', rawSessionId: 'returned-git',
+    worktreePath: stage, workspaceDigest, returnFrom: { opId: 'out-git', entityId: 'old', snapshotDigest },
+  };
+  const saved = originalProject(journal, req);
+
+  const landed = await returnProject(ctx, home, req, saved, true);
+  assert.notEqual(landed, cwd);
+  assert.notEqual(landed, stage);
+  assert.ok(landed.includes('cloud-v2-placement'), `expected isolated worktree path, got ${landed}`);
+  assert.equal(await readFile(join(cwd, 'app.txt'), 'utf8'), 'dirty-local-edit\n', 'original local edits must stay untouched');
+  assert.equal(await readFile(join(landed, 'app.txt'), 'utf8'), 'v2-from-cloud\n');
+  assert.equal(await readFile(join(landed, 'cloud-new.txt'), 'utf8'), 'created in cloud\n');
+  // Re-reading the Git worktree (where .git is a file) must skip .git cleanly
+  const wtSnap = await readWorkspace(landed, home);
+  assert.equal(wtSnap.entries.some((e) => e.path === '.git'), false);
+  // Idempotent second call reuses the same isolated worktree cleanly
+  assert.equal(await returnProject(ctx, home, req, saved, true), landed);
+});
+
+test('readWorkspace respects .gitignore, excludes build/secret files, allows .env.example, and skips symlinks safely', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-ignore-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const proj = join(root, 'proj');
+  const home = join(root, 'home');
+  await mkdir(proj);
+  await mkdir(home);
+  await writeFile(join(proj, '.gitignore'), '# comment\n*.log\nignored-dir/\n!keep.log\n');
+  await writeFile(join(proj, 'src.txt'), 'hello\n');
+  await writeFile(join(proj, 'debug.log'), 'noise\n');
+  await writeFile(join(proj, 'keep.log'), 'important\n');
+  await mkdir(join(proj, 'ignored-dir'));
+  await writeFile(join(proj, 'ignored-dir/skip.txt'), 'ignored\n');
+  await writeFile(join(proj, '.env'), 'SECRET=1\n');
+  await writeFile(join(proj, '.env.production'), 'SECRET=2\n');
+  await writeFile(join(proj, '.env.example'), 'SECRET=\n');
+  await writeFile(join(proj, 'server.pem'), 'PRIVATE KEY\n');
+  await writeFile(join(proj, 'tls.key'), 'KEY\n');
+  await mkdir(join(proj, 'dist'));
+  await writeFile(join(proj, 'dist/bundle.js'), 'built\n');
+  await mkdir(join(proj, 'build'));
+  await writeFile(join(proj, 'build/out.js'), 'built\n');
+  await symlink(join(proj, 'src.txt'), join(proj, 'link.txt'));
+
+  const snap = await readWorkspace(proj, home);
+  const paths = snap.entries.map((e) => e.path).sort();
+  assert.deepEqual(paths, ['.env.example', '.gitignore', 'keep.log', 'src.txt']);
+  assert.ok(snap.excludedRules.includes('symlinks:1'), `expected symlink exclusion summary, got ${snap.excludedRules}`);
 });
 
 test('activation checks the staged bytes again before changing the local tree', async t => {

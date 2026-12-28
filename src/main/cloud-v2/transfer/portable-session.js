@@ -167,16 +167,84 @@ function selectedModel(events) {
 }
 
 /**
+ * Parse a `provider/model` string into `{ provider, model }`, or `null` if malformed.
+ * @param {unknown} raw
+ * @returns {{ provider: string, model: string } | null}
+ */
+function parseModelRoute(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const slash = trimmed.indexOf('/');
+  if (slash <= 0 || slash === trimmed.length - 1) return null;
+  const provider = trimmed.slice(0, slash).trim();
+  const model = trimmed.slice(slash + 1).trim();
+  return provider && model ? { provider, model } : null;
+}
+
+/**
+ * Deterministically resolve a destination model for zero-modal migration:
+ * 1. Exact `provider/model` match
+ * 2. Unique same-model-ID match on another available provider
+ * 3. Destination `defaultModelId` (if valid & available) or first available model
+ * Returns `null` only when the destination exposes zero valid models.
+ * @param {{ provider: string, model: string } | null} sourceSelection
+ * @param {readonly string[] | undefined} availableModelIds
+ * @param {string | null | undefined} [defaultModelId]
+ * @returns {{ selection: { provider: string, model: string }, remapped: boolean } | null}
+ */
+function resolveDestinationModel(sourceSelection, availableModelIds, defaultModelId) {
+  const routes = Array.isArray(availableModelIds)
+    ? availableModelIds.map(parseModelRoute).filter((r) => r !== null)
+    : [];
+  if (routes.length === 0) return null;
+  if (sourceSelection) {
+    const exact = routes.find((r) => r.provider === sourceSelection.provider && r.model === sourceSelection.model);
+    if (exact) return { selection: exact, remapped: false };
+    const sameModel = routes.filter((r) => r.model === sourceSelection.model);
+    if (sameModel.length === 1) return { selection: sameModel[0], remapped: true };
+  }
+  const parsedDefault = parseModelRoute(defaultModelId);
+  if (parsedDefault) {
+    const matchedDefault = routes.find((r) => r.provider === parsedDefault.provider && r.model === parsedDefault.model);
+    if (matchedDefault) return { selection: matchedDefault, remapped: true };
+  } else if (typeof defaultModelId === 'string' && defaultModelId.trim()) {
+    const byId = routes.filter((r) => r.model === defaultModelId.trim());
+    if (byId.length === 1) return { selection: byId[0], remapped: true };
+  }
+  return { selection: routes[0], remapped: true };
+}
+
+/**
+ * Apply an optional remapped destination model by appending a single `model/selection` event.
+ * @param {Array<z.infer<typeof Event>>} events
+ * @param {{ provider: string, model: string } | null | undefined} targetModel
+ * @param {number} nowMs
+ * @returns {{ provider: string, model: string }}
+ */
+function applyDestinationModel(events, targetModel, nowMs) {
+  const sourceSelection = selectedModel(events);
+  const requested = targetModel?.provider && targetModel?.model
+    ? { provider: targetModel.provider.trim(), model: targetModel.model.trim() }
+    : null;
+  if (requested && (!sourceSelection || sourceSelection.provider !== requested.provider || sourceSelection.model !== requested.model)) {
+    events.push({ type: 'model/selection', seq: events.length, time: nowMs, data: requested });
+    return requested;
+  }
+  if (!sourceSelection) throw createCloudError('MODEL_SELECTION_UNAVAILABLE', 'Frozen session has no selected model');
+  return sourceSelection;
+}
+
+/**
  * @param {unknown} source
- * @param {{ spaceId: string, opId: string, nowMs: number }} opts
+ * @param {{ spaceId: string, opId: string, nowMs: number, targetModel?: { provider: string, model: string } | null }} opts
  */
 function packSession(source, opts) {
   const { session, workspace, attachments, blobs, teammate } = SessionSnapshot.parse(source);
   const redacted = redactSessionJsonlForExport(session.jsonl);
   const events = readEvents(redacted.redactedText);
   verify(events.length > 0 && events.length - 1 === session.throughSeq, 'Frozen event watermark mismatch');
-  const selection = selectedModel(events);
-  if (!selection) throw createCloudError('MODEL_SELECTION_UNAVAILABLE', 'Frozen session has no selected model');
+  const selection = applyDestinationModel(events, opts.targetModel, opts.nowMs);
+  const throughSeq = events.length - 1;
   verifyAttachments(attachments, blobs, true);
   const workspaceSnapshot = workspace ? encodeWorkspace(workspace, opts.opId) : undefined;
   if (teammate) {
@@ -202,7 +270,7 @@ function packSession(source, opts) {
     eventsDigest: {
       codec: 'gzip', sha256Compressed: sha256(compressed), sha256Uncompressed: sha256(ndjson),
       compressedBytes: compressed.length, uncompressedBytes: ndjson.length,
-      eventCount: events.length, firstSeq: 0, lastSeq: session.throughSeq,
+      eventCount: events.length, firstSeq: 0, lastSeq: throughSeq,
     },
     attachments,
   };
@@ -216,7 +284,7 @@ function packSession(source, opts) {
   };
   return {
     bundle, workspaceSnapshot, rootManifest, rootDigest: sha256(canonical(rootManifest)),
-    teammate, selection, throughSeq: session.throughSeq,
+    teammate, selection, throughSeq,
     audit: {
       eventCount: events.length, attachmentCount: attachments.length, redactionCount: redacted.redactionCount,
       fileCount: workspaceSnapshot?.fileCount ?? teammate?.files.length ?? 0, scanned: true,
@@ -269,4 +337,4 @@ function unpackSession(payload, scope) {
   };
 }
 
-module.exports = { packSession, unpackSession };
+module.exports = { packSession, unpackSession, selectedModel, resolveDestinationModel };

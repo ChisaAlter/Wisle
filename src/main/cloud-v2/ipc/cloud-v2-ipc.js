@@ -94,6 +94,9 @@ const AuthActionSchema = z.discriminatedUnion('action', [
     connectionId: z.string().min(1).max(128),
   }).strict(),
   z.object({
+    action: z.literal('reconnectAll'),
+  }).strict(),
+  z.object({
     action: z.literal('logout'),
     connectionId: z.string().min(1).max(128),
     reason: z.string().min(1).max(128).optional(),
@@ -289,6 +292,8 @@ function buildTargetsList(cloudV2) {
       modelBilling: MODEL_BILLING.BYOK_UNMETERED,
       displayName: '本机',
       available: true,
+      state: 'Connected',
+      connectionState: 'Connected',
       disabledReason: null,
       capabilities: createLocalCapabilities(),
     },
@@ -320,6 +325,10 @@ async function executeAuthAction(cloudV2, input) {
   if (input.action === 'reconnect') {
     const session = await accounts.reconnect(input.connectionId);
     return { ok: true, connection: accounts.view(session.conn) };
+  }
+  if (input.action === 'reconnectAll') {
+    const connections = await accounts.reconnectAll();
+    return { ok: true, connections };
   }
   const session = accounts.requireSession(input.connectionId);
   if (input.action === 'selectAccount') {
@@ -603,17 +612,32 @@ function registerCloudV2Ipc(options) {
         ssrfPolicy: { allowLoopbackDev: conn.allowLoopbackDev, allowPrivateNetwork: conn.allowPrivateNetwork },
       }, reqCtx.signal);
       const probe = parsed.data.wake === false ? await read() : await waitForCloudReadiness({
-        signal: reqCtx.signal, probe: read, wake: () => provider.ensureRuntimeAwake(reqCtx, spaceId),
+        signal: reqCtx.signal,
+        probe: read,
+        wake: () => provider.ensureRuntimeAwake(reqCtx, spaceId),
+        onProgress: ({ reasonCode }) => {
+          const next = reasonCode === 'RUNTIME_NOT_RUNNING' || reasonCode === 'RUNTIME_STOPPED'
+            ? 'Sleeping'
+            : 'Warming';
+          cloudV2.accounts.reportReadinessState?.(conn.connectionId, next, reasonCode || 'readiness_progress');
+        },
       });
       cloudV2.accounts.assertCurrent(session);
       if (probe.capabilities && typeof cloudV2.setConnectionCapabilities === 'function') {
         cloudV2.setConnectionCapabilities(conn.connectionId, probe.capabilities);
       }
       if (probe.state !== 'ready') {
+        const mappedState = probe.reasonCode === 'RUNTIME_NOT_RUNNING' || probe.reasonCode === 'RUNTIME_STOPPED'
+          ? 'Sleeping'
+          : (probe.reasonCode === 'RUNTIME_STARTING' || probe.reasonCode === 'MODEL_CATALOG_NOT_READY'
+            ? 'Warming'
+            : 'Degraded');
+        cloudV2.accounts.reportReadinessState?.(conn.connectionId, mappedState, probe.reasonCode || 'readiness_not_ready');
         const message = probe.reasonCode === 'RUNTIME_NOT_RUNNING' ? '云端已暂停'
           : probe.reasonCode === 'MODEL_CATALOG_NOT_READY' ? '云端模型尚未就绪' : '目标环境尚未就绪';
         return stripSecretFields(ipcFailure(probe.reasonCode || 'RUNTIME_NOT_READY', message, { probe }));
       }
+      cloudV2.accounts.reportReadinessState?.(conn.connectionId, 'Connected', 'readiness_ready');
       return stripSecretFields({ ok: true, probe });
     } catch (err) {
       return toSafeIpcFailure(err, 'ENSURE_READY_FAILED');

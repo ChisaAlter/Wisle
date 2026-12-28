@@ -13,6 +13,8 @@ const { createCloudError } = require('../../crypto-envelope');
  * @type {Readonly<{
  *   IDLE: 'Idle',
  *   PROBING: 'Probing',
+ *   WARMING: 'Warming',
+ *   SLEEPING: 'Sleeping',
  *   CONNECTED: 'Connected',
  *   DEGRADED: 'Degraded',
  *   RECONNECTING: 'Reconnecting',
@@ -22,21 +24,25 @@ const { createCloudError } = require('../../crypto-envelope');
 const CONNECTION_STATES = Object.freeze({
   IDLE: 'Idle',
   PROBING: 'Probing',
+  WARMING: 'Warming',
+  SLEEPING: 'Sleeping',
   CONNECTED: 'Connected',
   DEGRADED: 'Degraded',
   RECONNECTING: 'Reconnecting',
   DISCONNECTED: 'Disconnected',
 });
 
-/** @typedef {'Idle' | 'Probing' | 'Connected' | 'Degraded' | 'Reconnecting' | 'Disconnected'} ConnectionState */
+/** @typedef {'Idle' | 'Probing' | 'Warming' | 'Sleeping' | 'Connected' | 'Degraded' | 'Reconnecting' | 'Disconnected'} ConnectionState */
 
 /** @type {Readonly<Record<ConnectionState, ReadonlySet<ConnectionState>>>} */
 const ALLOWED_TRANSITIONS = Object.freeze({
   Idle: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Disconnected'])),
-  Probing: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Connected', 'Degraded', 'Reconnecting', 'Disconnected'])),
-  Connected: new Set(/** @type {ConnectionState[]} */ (['Degraded', 'Reconnecting', 'Disconnected', 'Probing'])),
-  Degraded: new Set(/** @type {ConnectionState[]} */ (['Connected', 'Probing', 'Reconnecting', 'Disconnected'])),
-  Reconnecting: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Connected', 'Degraded', 'Disconnected'])),
+  Probing: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Warming', 'Sleeping', 'Connected', 'Degraded', 'Reconnecting', 'Disconnected'])),
+  Warming: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Warming', 'Sleeping', 'Connected', 'Degraded', 'Reconnecting', 'Disconnected'])),
+  Sleeping: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Warming', 'Sleeping', 'Connected', 'Degraded', 'Reconnecting', 'Disconnected'])),
+  Connected: new Set(/** @type {ConnectionState[]} */ (['Warming', 'Sleeping', 'Degraded', 'Reconnecting', 'Disconnected', 'Probing'])),
+  Degraded: new Set(/** @type {ConnectionState[]} */ (['Connected', 'Warming', 'Sleeping', 'Probing', 'Reconnecting', 'Disconnected'])),
+  Reconnecting: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Warming', 'Sleeping', 'Connected', 'Degraded', 'Disconnected'])),
   Disconnected: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Idle'])),
 });
 
@@ -238,6 +244,24 @@ function createConnectionFsm(options) {
   }
 
   /**
+   * Mark the specified generation as `Warming`. Stale generations are ignored.
+   * @param {number} genId
+   * @param {string} [reason]
+   */
+  function markWarming(genId, reason = 'runtime_warming') {
+    return transition(CONNECTION_STATES.WARMING, { genId, reason });
+  }
+
+  /**
+   * Mark the specified generation as `Sleeping`. Stale generations are ignored.
+   * @param {number} genId
+   * @param {string} [reason]
+   */
+  function markSleeping(genId, reason = 'runtime_sleeping') {
+    return transition(CONNECTION_STATES.SLEEPING, { genId, reason });
+  }
+
+  /**
    * Mark the specified generation as `Degraded`. Stale generations are ignored.
    * @param {number} genId
    * @param {string} [reason]
@@ -366,6 +390,8 @@ function createConnectionFsm(options) {
     beginSession,
     transition,
     markConnected,
+    markWarming,
+    markSleeping,
     markDegraded,
     scheduleReconnect,
     teardown,

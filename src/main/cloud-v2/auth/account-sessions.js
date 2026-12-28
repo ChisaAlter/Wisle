@@ -5,6 +5,47 @@ const {
   TARGET_KINDS, canonicalizeOrigin, deriveCloudEndpointId, deriveCloudNodeId, computeTargetKey,
 } = require('../../../shared/env-contract/target-ref');
 const { deriveTrustTier, classifyBilling } = require('../security/target-policy');
+const { CONNECTION_STATES, createConnectionFsm } = require('../gateway/connection-fsm');
+
+const AUTH_TERMINAL_CODES = new Set([
+  'AUTH_REQUIRED',
+  'AUTH_EXPIRED',
+  'UNAUTHORIZED',
+  'INVALID_CREDENTIALS',
+  'INVALID_GRANT',
+  'OAUTH_REFRESH_REVOKED',
+  'DEVICE_REVOKED',
+  'ACCOUNT_MISMATCH',
+  'TENANT_MISMATCH',
+  'SPACE_ACCESS_DENIED',
+  'SPACE_ID_REQUIRED',
+  'PRIMARY_ORIGIN_MISMATCH',
+  'FORBIDDEN',
+]);
+
+/** @param {unknown} err */
+function httpStatusOf(err) {
+  if (err && typeof err === 'object' && 'status' in err) {
+    const raw = /** @type {{ status?: unknown }} */ (err).status;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  }
+  return 0;
+}
+
+/** @param {unknown} err */
+function isAuthTerminalError(err) {
+  const code = errorCodeOf(err);
+  if (AUTH_TERMINAL_CODES.has(code)) return true;
+  const status = httpStatusOf(err);
+  return status === 401 || status === 403;
+}
+
+/** @param {unknown} err */
+function isRetryableAuthStatus(err) {
+  const code = errorCodeOf(err);
+  if (code === 'DEVICE_REVOKED' || code === 'OAUTH_REFRESH_REVOKED' || code === 'INVALID_GRANT') return false;
+  return httpStatusOf(err) === 401 || code === 'UNAUTHORIZED' || code === 'AUTH_EXPIRED';
+}
 
 /**
  * @typedef {import('./multi-origin-store').OriginConnectionRecord} Connection
@@ -20,6 +61,7 @@ const { deriveTrustTier, classifyBilling } = require('../security/target-policy'
  * @property {string|null} deviceError
  * @property {ReturnType<typeof describeTarget>} target
  * @property {number} generationId
+ * @property {number} fsmGenId
  * @property {Promise<Credentials>|null} refreshing
  * @property {Map<string, Promise<Awaited<ReturnType<Provider['issueDataPlaneToken']>>>>} grants
  * @property {AbortController} controller
@@ -98,6 +140,8 @@ function createAccountSessions(deps) {
   const active = new Map();
   /** @type {Map<string, string>} */
   const failures = new Map();
+  /** @type {Map<string, ReturnType<typeof createConnectionFsm>>} */
+  const fsms = new Map();
   /** @type {Set<() => void>} */
   const listeners = new Set();
   /** @type {Promise<unknown>|null} */
@@ -106,12 +150,40 @@ function createAccountSessions(deps) {
   let restoring = null;
   let disposed = false;
   /** @type {string|null} */
-  let selectedId = null;
+  let selectedId = typeof store.getSelectedConnectionId === 'function' ? store.getSelectedConnectionId() : null;
   /** @type {Map<string, Promise<void>>} */
   const restoringIds = new Map();
 
   function notify() {
     for (const listener of listeners) listener();
+  }
+
+  /** @param {string} id @param {string} [targetKey] */
+  function ensureFsm(id, targetKey) {
+    let fsm = fsms.get(id);
+    if (!fsm) {
+      fsm = createConnectionFsm({ targetKey: targetKey || id, now });
+      fsm.onTransition((ev) => {
+        const sess = active.get(id);
+        if (sess) {
+          envRegistry.get(sess.target.targetKey)?.setState?.(ev.toState);
+        }
+      });
+      fsms.set(id, fsm);
+    }
+    return fsm;
+  }
+
+  /** @param {string} id @param {import('../gateway/connection-fsm').ConnectionState} nextState @param {string} reason @param {string | null} [errorCode] */
+  function setFsmState(id, nextState, reason, errorCode = null) {
+    const fsm = fsms.get(id);
+    if (!fsm) return;
+    if (fsm.getState() === nextState) return;
+    try {
+      fsm.transition(nextState, { genId: fsm.getGenerationId(), reason, errorCode });
+    } catch {
+      // Ignore disallowed transitions during rapid reconnect/logout races.
+    }
   }
 
   /** @param {Session} session */
@@ -127,6 +199,11 @@ function createAccountSessions(deps) {
     if (reason) failures.set(id, reason);
     else failures.delete(id);
     deps.setCapabilities(id, null);
+    const fsm = fsms.get(id);
+    if (fsm) {
+      if (existing) fsm.teardown(existing.fsmGenId, reason || 'detach', reason || null);
+      else fsm.teardown(fsm.getGenerationId(), reason || 'detach', reason || null);
+    }
     if (!existing) return;
     active.delete(id);
     existing.controller.abort();
@@ -147,26 +224,72 @@ function createAccountSessions(deps) {
     return next;
   }
 
-  /** @param {Session} session */
-  async function requestContext(session) {
+  /** @param {Session} session @param {{ forceRefresh?: boolean }} [opts] */
+  async function requestContext(session, opts = {}) {
     assertCurrent(session);
     const id = session.conn.connectionId;
     let tokens = store.getCredentials(id);
     if (!tokens) throw createCloudError('AUTH_REQUIRED', 'Sign in to this account');
-    if (tokens.expiresAtMs != null && tokens.expiresAtMs <= now() + 20_000) {
+    const needsRefresh = opts.forceRefresh === true || (tokens.expiresAtMs != null && tokens.expiresAtMs <= now() + 20_000);
+    if (needsRefresh) {
       try {
         session.refreshing ??= rotate(session, tokens).finally(() => { session.refreshing = null; });
         tokens = await session.refreshing;
-      } catch (err) {
-        if (active.get(id) === session && ((tokens.expiresAtMs ?? 0) <= now() || errorCodeOf(err) === 'AUTH_REQUIRED')) {
-          detach(id, 'AUTH_REQUIRED');
+        const fsm = fsms.get(id);
+        if (fsm && (fsm.getState() === CONNECTION_STATES.DEGRADED || fsm.getState() === CONNECTION_STATES.RECONNECTING)) {
+          fsm.markConnected(session.fsmGenId, 'token_refreshed');
+          failures.delete(id);
           notify();
+        }
+      } catch (err) {
+        if (active.get(id) === session) {
+          if (isAuthTerminalError(err)) {
+            detach(id, 'AUTH_REQUIRED');
+            notify();
+          } else {
+            const code = errorCodeOf(err) || 'NETWORK_UNAVAILABLE';
+            failures.set(id, code);
+            setFsmState(id, CONNECTION_STATES.DEGRADED, 'refresh_transient_failure', code);
+            notify();
+          }
         }
         throw err;
       }
     }
     assertCurrent(session);
     return context(session.conn, tokens.accessToken, session.controller.signal);
+  }
+
+  /**
+   * Wrap a provider so authenticated calls automatically perform a single-flight
+   * refresh and retry once on reactive HTTP 401/UNAUTHORIZED responses.
+   * @param {Session} session
+   * @returns {Provider}
+   */
+  function createRefreshingProvider(session) {
+    const raw = session.provider;
+    return new Proxy(raw, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value !== 'function' || prop === 'login' || prop === 'refresh' || prop === 'logout') {
+          return value;
+        }
+        return async (/** @type {any[]} */ ...args) => {
+          const first = args[0];
+          const hasCtx = Boolean(first && typeof first === 'object' && 'accessToken' in first);
+          try {
+            return await value.apply(target, args);
+          } catch (err) {
+            if (!hasCtx || !isRetryableAuthStatus(err) || disposed || active.get(session.conn.connectionId) !== session) {
+              throw err;
+            }
+            const refreshedCtx = await requestContext(session, { forceRefresh: true });
+            const nextArgs = [{ ...first, accessToken: refreshedCtx.accessToken }, ...args.slice(1)];
+            return await value.apply(target, nextArgs);
+          }
+        };
+      },
+    });
   }
 
   /** @param {Session} session @param {string} path */
@@ -230,9 +353,11 @@ function createAccountSessions(deps) {
     const id = conn.connectionId;
     detach(id);
     const target = describeTarget(conn, primaryOrigin);
+    const fsm = ensureFsm(id, target.targetKey);
+    const { generationId: fsmGenId } = fsm.beginSession({ reason: 'attach' });
     /** @type {Session} */
     const session = {
-      conn, provider, spaces, target, generationId: 0, refreshing: null,
+      conn, provider, spaces, target, generationId: 0, fsmGenId, refreshing: null,
       devices: [], deviceError: null, grants: new Map(), controller: new AbortController(),
     };
     active.set(id, session);
@@ -251,9 +376,10 @@ function createAccountSessions(deps) {
         getUpstreamAuth: ({ url }) => dataGrant(session, new URL(url).pathname.slice(('/spaces/' + encodeURIComponent(target.spaceId)).length)),
       });
       session.generationId = route.generationId;
+      fsm.markConnected(fsmGenId, 'attached');
       envRegistry.register({
         targetKey: target.targetKey, targetRef: target, capabilities, generationId: route.generationId,
-        gatewayOrigin: String(gateway.getOrigin()), gatewayToken: gateway.getGatewayToken(), state: 'Connected',
+        gatewayOrigin: String(gateway.getOrigin()), gatewayToken: gateway.getGatewayToken(), state: fsm.getState(),
       });
       deps.setCapabilities(id, capabilities);
       try {
@@ -281,26 +407,35 @@ function createAccountSessions(deps) {
     return operation;
   }
 
+  /** @param {Provider} provider @param {Connection} record @param {() => boolean} isCurrent */
+  async function loadRestoredTokens(provider, record, isCurrent) {
+    let tokens = store.getCredentials(record.connectionId);
+    if (!tokens) throw createCloudError('AUTH_REQUIRED', 'Saved account has no credentials');
+    if (tokens.expiresAtMs != null && tokens.expiresAtMs <= now() + 20_000 && tokens.refreshToken) {
+      const next = await provider.refresh(tokens.refreshToken);
+      if (!isCurrent()) return null;
+      if (next.user.id !== record.userId) throw createCloudError('ACCOUNT_MISMATCH', 'Refreshed account mismatch');
+      store.updateTokens(record.connectionId, next);
+      record.updatedAtMs = store.getConnection(record.connectionId)?.updatedAtMs ?? record.updatedAtMs;
+      tokens = next;
+    }
+    return tokens;
+  }
+
   /** @param {Connection} record */
   async function restoreSaved(record) {
     const id = record.connectionId;
+    const target = describeTarget(record, primaryOrigin);
+    const fsm = ensureFsm(id, target.targetKey);
     const current = () => !disposed && !active.has(id) && store.getConnection(id)?.updatedAtMs === record.updatedAtMs;
     try {
+      fsm.beginSession({ reason: 'restore' });
       const provider = deps.providerFor(record);
-      // The primary provider has a stable registry key even when its origin changes.
       if (provider.origin !== record.origin || provider.kind !== record.kind) {
         throw createCloudError('PRIMARY_ORIGIN_MISMATCH', 'Sign in at the current cloud address');
       }
-      let tokens = store.getCredentials(id);
-      if (!tokens) throw createCloudError('AUTH_REQUIRED', 'Saved account has no credentials');
-      if (tokens.expiresAtMs != null && tokens.expiresAtMs <= now() + 20_000 && tokens.refreshToken) {
-        const next = await provider.refresh(tokens.refreshToken);
-        if (!current()) return;
-        if (next.user.id !== record.userId) throw createCloudError('ACCOUNT_MISMATCH', 'Refreshed account mismatch');
-        store.updateTokens(id, next);
-        record.updatedAtMs = store.getConnection(id)?.updatedAtMs ?? record.updatedAtMs;
-        tokens = next;
-      }
+      const tokens = await loadRestoredTokens(provider, record, current);
+      if (!tokens) return;
       const { spaces } = await verifyAccount(provider, tokens, record.userId);
       const space = selectMemberSpace(spaces, record.spaceId);
       if (record.tenantId && record.tenantId !== space.tenantId) {
@@ -310,15 +445,53 @@ function createAccountSessions(deps) {
       const conn = record.spaceId && record.tenantId ? record
         : store.upsertConnection({ ...record, tenantId: space.tenantId, spaceId: space.id });
       await attach(conn, provider, spaces);
+      notify();
     } catch (error) {
-      if (current()) failures.set(id, errorCodeOf(error) || 'AUTH_REQUIRED');
+      if (!current()) return;
+      const terminal = isAuthTerminalError(error);
+      const code = errorCodeOf(error) || (terminal ? 'AUTH_REQUIRED' : 'NETWORK_UNAVAILABLE');
+      failures.set(id, code);
+      setFsmState(id, terminal ? CONNECTION_STATES.DISCONNECTED : CONNECTION_STATES.RECONNECTING,
+        terminal ? 'restore_auth_failed' : 'restore_transient_failed', code);
+      notify();
     }
   }
 
-  /** Start once. Suspended or invalid accounts never block the local daemon. */
-  function restore() {
-    restoring ??= Promise.allSettled(store.listConnections().filter((c) => !active.has(c.connectionId)).map(restoreOne));
-    return restoring;
+  /** Start restoration. Retryable transport failures clear memoization so online/reconnect can recover. */
+  function restore(force = false) {
+    if (restoring) return restoring;
+    const candidates = store.listConnections().filter((c) => {
+      if (active.has(c.connectionId)) return false;
+      const priorFailure = failures.get(c.connectionId);
+      if (!force && priorFailure && AUTH_TERMINAL_CODES.has(priorFailure)) return false;
+      return true;
+    });
+    if (candidates.length === 0) return Promise.resolve([]);
+    const run = Promise.allSettled(candidates.map(restoreOne)).finally(() => {
+      if (restoring === run) restoring = null;
+    });
+    restoring = run;
+    return run;
+  }
+
+  /** Retry all non-active saved connections and re-probe any degraded/reconnecting active routes. */
+  async function reconnectAll() {
+    for (const [id, session] of active.entries()) {
+      const fsm = fsms.get(id);
+      const st = fsm?.getState();
+      if (st === CONNECTION_STATES.DEGRADED || st === CONNECTION_STATES.RECONNECTING || st === CONNECTION_STATES.DISCONNECTED) {
+        try {
+          await requestContext(session);
+          fsm?.markConnected(session.fsmGenId, 'reconnect_all_recovered');
+          failures.delete(id);
+        } catch {
+          // requestContext already recorded degraded/auth state.
+        }
+      }
+    }
+    await restore(true);
+    notify();
+    return store.listConnections().map(view);
   }
 
   /**
@@ -362,7 +535,10 @@ function createAccountSessions(deps) {
       displayName: input.displayName || account.displayName || (primary ? 'Wisle Cloud' : new URL(origin).host),
     });
     const result = await attach(conn, provider, spaces);
-    if (primary) selectedId = conn.connectionId;
+    if (primary) {
+      selectedId = conn.connectionId;
+      store.setSelectedConnectionId?.(selectedId);
+    }
     return result;
   }
 
@@ -383,7 +559,12 @@ function createAccountSessions(deps) {
     const provider = deps.providerFor(conn);
     const tokens = provider.origin === conn.origin && provider.kind === conn.kind ? store.getCredentials(id) : null;
     detach(id);
-    if (selectedId === id) selectedId = null;
+    fsms.get(id)?.dispose();
+    fsms.delete(id);
+    if (selectedId === id) {
+      selectedId = null;
+      store.setSelectedConnectionId?.(null);
+    }
     const revoked = store.revokeConnection(id, { reason });
     if (conn.kind === TARGET_KINDS.OTHER_CLOUD && !store.listConnections().some((rec) => providerKey(rec) === providerKey(conn))) {
       deps.dropProvider(providerKey(conn));
@@ -412,7 +593,57 @@ function createAccountSessions(deps) {
       throw createCloudError('INVALID_ACCOUNT', 'Only verified primary accounts can be selected');
     }
     selectedId = session.conn.connectionId;
+    store.setSelectedConnectionId?.(selectedId);
     return session.conn;
+  }
+
+  /**
+   * Update live readiness state (`Connected` | `Warming` | `Sleeping` | `Degraded`) for an active session.
+   * @param {string} id
+   * @param {import('../gateway/connection-fsm').ConnectionState} nextState
+   * @param {string} [reason]
+   */
+  function reportReadinessState(id, nextState, reason = 'readiness_probe') {
+    const session = active.get(id);
+    if (!session) return;
+    const fsm = fsms.get(id);
+    if (!fsm || fsm.getState() === nextState) return;
+    setFsmState(id, nextState, reason);
+    notify();
+  }
+
+  /**
+   * Resolve a fresh authenticated `{ provider, reqCtx }` for transfer/recovery operations.
+   * Always refreshes expired access tokens via `requestContext()` and wraps `provider`
+   * with single-flight reactive 401 refresh retry.
+   * @param {import('../transfer/wal-journal').WalTargetSummary} target
+   */
+  async function resolveAccessForTarget(target) {
+    const conn = store.getConnection(target.connectionId) ??
+      (target.userId && target.tenantId ? store.getConnectionByOrigin(target.origin, target.userId) : null);
+    if (!conn || conn.origin !== target.origin || conn.kind !== target.kind || conn.spaceId !== target.spaceId ||
+        (target.userId && target.userId !== conn.userId) ||
+        (target.tenantId !== undefined && target.tenantId !== conn.tenantId) ||
+        providerKey(conn) !== target.providerId) {
+      return { provider: null, reqCtx: null };
+    }
+    let session = active.get(conn.connectionId);
+    if (!session?.generationId) {
+      await restoreOne(conn);
+      session = active.get(conn.connectionId);
+    }
+    if (!session?.generationId) {
+      return { provider: null, reqCtx: null };
+    }
+    try {
+      const reqCtx = await requestContext(session);
+      return {
+        provider: createRefreshingProvider(session),
+        reqCtx: { ...reqCtx, spaceId: target.spaceId || conn.spaceId },
+      };
+    } catch {
+      return { provider: null, reqCtx: null };
+    }
   }
 
   /** @param {string} [id] @param {string} [spaceId] @param {number} [generationId] */
@@ -430,17 +661,23 @@ function createAccountSessions(deps) {
   function view(conn) {
     const session = active.get(conn.connectionId);
     const authenticated = Boolean(session?.generationId);
+    const fsmState = fsms.get(conn.connectionId)?.getState();
+    const failCode = failures.get(conn.connectionId) || null;
+    const connectionState = fsmState ?? (authenticated ? CONNECTION_STATES.CONNECTED : (failCode && !AUTH_TERMINAL_CODES.has(failCode) ? CONNECTION_STATES.RECONNECTING : CONNECTION_STATES.DISCONNECTED));
     return {
       ...describeTarget(conn, primaryOrigin), spaceId: conn.spaceId,
       userId: conn.userId, tenantId: conn.tenantId, updatedAtMs: conn.updatedAtMs,
       allowPrivateNetwork: conn.allowPrivateNetwork, spaces: session?.spaces ?? [],
       authenticated, available: authenticated, generationId: session?.generationId ?? 0,
-      disabledReason: authenticated ? null : failures.get(conn.connectionId) || (conn.spaceId ? 'AUTH_REQUIRED' : 'SPACE_NOT_SELECTED'),
+      state: connectionState,
+      connectionState,
+      disabledReason: authenticated ? null : failCode || (conn.spaceId ? 'AUTH_REQUIRED' : 'SPACE_NOT_SELECTED'),
     };
   }
 
   return {
-    login, logout, changeSpace, selectAccount, restore, view, assertCurrent, current, requireSession, requestContext,
+    login, logout, changeSpace, selectAccount, restore, reconnectAll, view, assertCurrent, current,
+    requireSession, requestContext, resolveAccessForTarget, reportReadinessState,
     refreshDevices, revokeDevice, detach,
     /** @param {string} id */
     reconnect: async (id) => {
@@ -456,6 +693,8 @@ function createAccountSessions(deps) {
       disposed = true;
       listeners.clear();
       for (const id of active.keys()) detach(id);
+      for (const fsm of fsms.values()) fsm.dispose();
+      fsms.clear();
       void starting?.then(() => gateway.stop(), () => {});
     },
   };

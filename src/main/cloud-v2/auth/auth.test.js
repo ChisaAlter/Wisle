@@ -327,3 +327,158 @@ describe('auth/oauth-pkce & DPoP', () => {
     }
   });
 });
+
+describe('auth/commercial-resilience', () => {
+  it('persists selectedConnectionId across restarts and clears it when revoked', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-sel-'));
+    const mockStorage = createMockSafeStorage();
+    try {
+      const vault1 = createKeychainVault({ userDataDir: tmpDir, safeStorage: mockStorage, platform: 'darwin' });
+      const store1 = createMultiOriginStore({ userDataDir: tmpDir, vault: vault1 });
+      const c1 = store1.upsertConnection({
+        kind: TARGET_KINDS.PRIMARY_CLOUD, providerId: 'wisle-cloud',
+        origin: 'https://cloud.wisle.net', userId: 'u1', tenantId: 't1', spaceId: 's1', displayName: 'Cloud 1',
+      });
+      const c2 = store1.upsertConnection({
+        kind: TARGET_KINDS.OTHER_CLOUD, providerId: 'other-1',
+        origin: 'https://other.example.com', userId: 'u2', tenantId: 't2', spaceId: 's2', displayName: 'Cloud 2',
+      });
+      store1.setSelectedConnectionId(c2.connectionId);
+      assert.equal(store1.getSelectedConnectionId(), c2.connectionId);
+
+      // Reload from disk -> selectedConnectionId survives!
+      const vault2 = createKeychainVault({ userDataDir: tmpDir, safeStorage: mockStorage, platform: 'darwin' });
+      const store2 = createMultiOriginStore({ userDataDir: tmpDir, vault: vault2 });
+      assert.equal(store2.getSelectedConnectionId(), c2.connectionId);
+
+      // Revoking selected connection clears selectedConnectionId cleanly
+      store2.revokeConnection(c2.connectionId);
+      assert.equal(store2.getSelectedConnectionId(), null);
+      const vault3 = createKeychainVault({ userDataDir: tmpDir, safeStorage: mockStorage, platform: 'darwin' });
+      const store3 = createMultiOriginStore({ userDataDir: tmpDir, vault: vault3 });
+      assert.equal(store3.getSelectedConnectionId(), null);
+      assert.ok(store3.getConnection(c1.connectionId));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps credentials on offline boot restore, recovers via reconnectAll, and distinguishes transient refresh failures from AUTH_REVOKED', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-offline-boot-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    const safeStorage = createMockSafeStorage();
+    const mkFoundation = () => createCloudV2Foundation({
+      userDataDir: tmpDir,
+      dshHome: tmpDir,
+      safeStorage,
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+
+    // 1. Login and persist connection + tokens
+    const f1 = mkFoundation();
+    t.after(() => f1.dispose());
+    const p1 = f1.providerRegistry.get('wisle-cloud');
+    t.mock.method(p1, 'getAuthStatus', async () => ({ userId: 'u-offline' }));
+    t.mock.method(p1, 'listSpaces', async () => ({ spaces: [{ id: 'spc-off', tenantId: 'ten-off' }] }));
+    t.mock.method(p1, 'listDevices', async () => []);
+    t.mock.method(p1, 'negotiateCapabilities', async () => ({ capabilities: { protocolVersion: 1 } }));
+    t.mock.method(p1, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => ({
+      aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+      token: 'dp-tok', expiresAtMs: Date.now() + 60_000,
+    }));
+    const loggedIn = await f1.accounts.login({
+      action: 'login',
+      userId: 'u-offline',
+      spaceId: 'spc-off',
+      accessToken: 'at-1',
+      refreshToken: 'rt-1',
+      expiresAtMs: Date.now() + 60_000,
+    });
+    const connId = loggedIn.connectionId;
+    await f1.dispose();
+
+    // 2. Restart offline -> restore() fails transiently, clears restoring, keeps credentials, marks Reconnecting
+    const f2 = mkFoundation();
+    t.after(() => f2.dispose());
+    const p2 = f2.providerRegistry.get('wisle-cloud');
+    let networkOnline = false;
+    t.mock.method(p2, 'getAuthStatus', async () => {
+      if (!networkOnline) throw Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' });
+      return { userId: 'u-offline' };
+    });
+    t.mock.method(p2, 'listSpaces', async () => ({ spaces: [{ id: 'spc-off', tenantId: 'ten-off' }] }));
+    t.mock.method(p2, 'listDevices', async () => []);
+    t.mock.method(p2, 'negotiateCapabilities', async () => ({ capabilities: { protocolVersion: 1 } }));
+    t.mock.method(p2, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => ({
+      aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+      token: 'dp-tok-2', expiresAtMs: Date.now() + 60_000,
+    }));
+
+    const viewOf = () => f2.accounts.view(/** @type {any} */ (f2.multiOriginStore.getConnection(connId)));
+
+    await f2.accounts.restore();
+    const afterOffline = viewOf();
+    assert.equal(afterOffline.authenticated, false);
+    assert.equal(afterOffline.connectionState, 'Reconnecting');
+
+    // Network comes back -> reconnectAll() restores cleanly without forcing re-login!
+    networkOnline = true;
+    const rec = await f2.accounts.reconnectAll();
+    assert.equal(Array.isArray(rec), true);
+    assert.equal(rec.length, 1);
+    assert.equal(rec[0].authenticated, true);
+    assert.equal(viewOf().authenticated, true);
+    assert.equal(viewOf().connectionState, 'Connected');
+
+    // 3. Reactive single-flight 401 refresh retry via resolveAccessForTarget
+    let refreshCalls = 0;
+    let probeCalls = 0;
+    t.mock.method(p2, 'refresh', async () => {
+      refreshCalls += 1;
+      return {
+        accessToken: 'at-refreshed',
+        refreshToken: 'rt-2',
+        expiresAtMs: Date.now() + 300_000,
+        user: { id: 'u-offline' },
+      };
+    });
+    t.mock.method(p2, 'probeSpace', async (ctx) => {
+      probeCalls += 1;
+      if (probeCalls === 1) throw Object.assign(new Error('Unauthorized'), { status: 401 });
+      return { state: 'ready', tokenSeen: ctx.accessToken };
+    });
+
+    const connMeta = /** @type {any} */ (f2.multiOriginStore.getConnection(connId));
+    const access = await f2.accounts.resolveAccessForTarget({
+      connectionId: connId,
+      origin: connMeta.origin,
+      kind: connMeta.kind,
+      spaceId: 'spc-off',
+      providerId: 'wisle-cloud',
+      userId: 'u-offline',
+      tenantId: 'ten-off',
+    });
+    const probeRes = await access.provider.probeSpace(access.reqCtx, 'spc-off');
+    assert.equal(probeRes.state, 'ready');
+    assert.equal(probeRes.tokenSeen, 'at-refreshed');
+    assert.equal(refreshCalls, 1);
+    assert.equal(probeCalls, 2);
+
+    // 4. Transient refresh failure keeps session attached & transitions to Degraded; terminal AUTH_REVOKED detaches!
+    const session = f2.accounts.requireSession(connId);
+    f2.multiOriginStore.updateTokens(connId, { accessToken: 'at-expired', refreshToken: 'rt-2', expiresAtMs: Date.now() - 1_000 });
+    t.mock.method(p2, 'refresh', async () => {
+      throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' });
+    });
+    await assert.rejects(() => f2.accounts.requestContext(session), { code: 'ECONNRESET' });
+    assert.equal(viewOf().connectionState, 'Degraded');
+    assert.ok(f2.accounts.requireSession(connId), 'transient network failure must NOT detach session');
+
+    t.mock.method(p2, 'refresh', async () => {
+      throw Object.assign(new Error('Revoked'), { code: 'AUTH_REVOKED', status: 401 });
+    });
+    await assert.rejects(() => f2.accounts.requestContext(session), { code: 'AUTH_REVOKED' });
+    assert.throws(() => f2.accounts.requireSession(connId), { code: 'AUTH_REQUIRED' });
+    assert.equal(viewOf().connectionState, 'Disconnected');
+  });
+});

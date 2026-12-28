@@ -56,7 +56,13 @@ function validateRelativeFile(name, paths) {
   verify(!/[:\\\0-\x1f]/.test(name) && !segments.some((s) =>
     !s || s === '.' || s === '..' || /[. ]$/.test(s) || /^\.git$|^\.wisle-/i.test(s)
     || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(s)), 'Unsafe workspace path');
-  verify(!checkSecretFilePath(name).blocked, 'Sensitive workspace file');
+  if (checkSecretFilePath(name).blocked) {
+    throw createCloudError(
+      'SECRET_SCAN_BLOCKED',
+      `Sensitive workspace file blocked: ${name}`,
+      { offendingPaths: [name] },
+    );
+  }
   const normalized = name.normalize('NFC').toLowerCase();
   verify(!paths.has(normalized), 'Ambiguous workspace path');
   paths.add(normalized);
@@ -99,7 +105,17 @@ function encodeWorkspace(raw, operationId) {
   }).sort((a, b) => a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0);
   const audit = scanWorkspaceEntries(entries.map((row) =>
     ({ path: row.relPath, content: Buffer.from(row.contentBase64, 'base64') })));
-  if (audit.blocked) throw createCloudError('SECRET_SCAN_BLOCKED', 'Workspace contains sensitive material');
+  if (audit.blocked) {
+    const offendingPaths = [...new Set(audit.findings.map((f) => f.path).filter(Boolean))];
+    const preview = offendingPaths.slice(0, 5).join(', ');
+    throw createCloudError(
+      'SECRET_SCAN_BLOCKED',
+      preview
+        ? `Workspace contains sensitive material in: ${preview}`
+        : 'Workspace contains sensitive material',
+      { offendingPaths, findingsCount: audit.findings.length },
+    );
+  }
   const archive = gzipSync(JSON.stringify({ entries }), { level: 3 });
   verify(archive.length <= MAX_BYTES, 'Workspace archive too large');
   return WorkspaceSnapshot.parse({

@@ -882,3 +882,96 @@ test('EnvironmentGateway enforces allowedLoopbackOrigins, scrubs spoofed DPoP, p
     await upstream.close();
   }
 });
+
+test('ConnectionFsm supports Warming and Sleeping readiness states and transitions cleanly to Connected', () => {
+  const fsm = createConnectionFsm({ targetKey: 'tgt_warm' });
+  const { generationId } = fsm.beginSession({ reason: 'probe' });
+  assert.equal(fsm.markSleeping(generationId, 'RUNTIME_NOT_RUNNING').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.SLEEPING);
+  assert.equal(fsm.markWarming(generationId, 'RUNTIME_STARTING').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.WARMING);
+  assert.equal(fsm.markConnected(generationId, 'ready').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.CONNECTED);
+  assert.equal(fsm.markSleeping(generationId, 'idle_suspend').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.SLEEPING);
+  fsm.dispose();
+});
+
+test('EnvironmentGateway enforces WS backpressure limit and ping/pong heartbeat watchdog', async () => {
+  // 1. WS backpressure closes client with 1008 WS_BACKPRESSURE_LIMIT when pending queue overflows
+  const upstream = await startMockUpstream();
+  let releaseAuth = () => {};
+  const authGate = new Promise((r) => { releaseAuth = () => r(undefined); });
+  const gateway = createEnvironmentGateway({
+    trustedOrigins: ['http://127.0.0.1:4190'],
+    maxPendingWsMessages: 2,
+    wsHeartbeatIntervalMs: 35,
+    wsHeartbeatTimeoutMs: 25,
+  });
+  const { port, gatewayToken } = await gateway.start();
+
+  try {
+    gateway.registerTarget('tgt_bp', {
+      upstreamOrigin: upstream.origin,
+      spaceId: 'spc_bp',
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      getUpstreamAuth: async () => {
+        await authGate;
+        return { token: 'tok', tokenType: 'Bearer' };
+      },
+    });
+    const bpClosed = await new Promise((resolve) => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${port}/env/tgt_bp/api/remote.mux`,
+        [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
+      );
+      ws.on('open', () => {
+        ws.send('m1');
+        ws.send('m2');
+        ws.send('m3');
+      });
+      ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+      ws.on('error', () => {});
+    });
+    releaseAuth();
+    assert.equal(bpClosed.code, 1008);
+    assert.equal(bpClosed.reason, 'WS_BACKPRESSURE_LIMIT');
+
+    // 2. Heartbeat closes stalled upstream WS when upstream ignores ping frames
+    const silentServer = http.createServer();
+    const silentWss = new WebSocketServer({ noServer: true });
+    silentServer.on('upgrade', (req, socket, head) => {
+      silentWss.handleUpgrade(req, socket, head, (ws) => {
+        // Intercept raw socket so ws never sends automatic pong replies
+        ws._socket.pause();
+      });
+    });
+    await new Promise((r) => silentServer.listen(0, '127.0.0.1', r));
+    const silentPort = /** @type {import('node:net').AddressInfo} */ (silentServer.address()).port;
+    try {
+      gateway.registerTarget('tgt_silent', {
+        upstreamOrigin: `http://127.0.0.1:${silentPort}`,
+        spaceId: 'spc_silent',
+        ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      });
+      const hbClosed = await new Promise((resolve) => {
+        const ws = new WebSocket(
+          `ws://127.0.0.1:${port}/env/tgt_silent/api/remote.mux`,
+          [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
+        );
+        ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+        ws.on('error', () => {});
+      });
+      assert.equal(hbClosed.code, 1011);
+      assert.equal(hbClosed.reason, 'WS_HEARTBEAT_TIMEOUT');
+    } finally {
+      for (const c of silentWss.clients) c.terminate();
+      silentWss.close();
+      silentServer.closeAllConnections?.();
+      await new Promise((r) => silentServer.close(r));
+    }
+  } finally {
+    await gateway.stop();
+    await upstream.close();
+  }
+});
