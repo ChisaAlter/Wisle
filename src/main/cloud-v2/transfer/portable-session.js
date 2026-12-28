@@ -337,4 +337,4 @@ function unpackSession(payload, scope) {
   };
 }
 
-module.exports = { packSession, unpackSession, selectedModel, resolveDestinationModel };
+module.exports = { packSession, unpackSession, resolveDestinationModel };

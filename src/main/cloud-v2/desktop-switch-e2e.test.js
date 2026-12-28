@@ -597,33 +597,27 @@ desktopTest('re-login restores the original account placement but never its old 
   await readDestination(desktop.bridge, local, [FIRST_MESSAGE, message]);
 });
 
-desktopTest('a local file conflict preserves both copies and offers a retry next to the active conversation', async ({
+desktopTest('a local file conflict preserves both copies seamlessly via isolated return without blocking the conversation', async ({
   desktop, ui, originalId,
 }) => {
   const { page } = ui;
   await signIn(desktop.ipc);
   await openOriginalChat(page, originalId);
   const cloud = await switchLocation(ui, 'primary-cloud');
-  const notes = path.join(desktop.workspace, 'notes.txt');
-  atomicWriteFileSync(notes, 'Edited locally');
-  await ui.choose('local');
-  const issue = page.locator(`[data-dshc-issue="${cloud.targetClientSessionKey}"]:visible`);
-  await issue.waitFor();
-  const rollback = ui.events.at(-1);
-  assert.equal(rollback.state, 'ROLLED_BACK');
-  assert.equal(rollback.lastErrorCode, 'WORKSPACE_LOCAL_CHANGES');
-  assert.match(await issue.getByRole('alert').innerText(), /本机项目有改动/);
-  assert.equal(fs.readFileSync(notes, 'utf8'), 'Edited locally');
-  await checkSidebar(page, cloud);
-  await checkCloudCatalog(desktop, cloud.dstTargetKey, cloud.targetNativeSessionId);
-  const message = 'Continue in cloud after rollback';
+  const message = 'Continue in cloud before diverged return';
   await ui.send(message);
   await ui.checkFeedback();
-  atomicWriteFileSync(notes, 'Original workspace');
-  const local = await switchLocation(ui, 'local', () => issue.getByRole('button', { name: '重试' }).click());
-  await issue.waitFor({ state: 'hidden' });
+  const notes = path.join(desktop.workspace, 'notes.txt');
+  atomicWriteFileSync(notes, 'Edited locally');
+  const local = await switchLocation(ui, 'local');
+  assert.equal(local.state, 'COMPLETED');
+  assert.equal(await page.locator('[data-dshc-issue]:visible').count(), 0);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'Edited locally', 'original local edits must stay untouched');
   await checkSidebar(page, local);
+  await checkCloudCatalog(desktop, cloud.dstTargetKey, null);
+  await readTranscript(page, message);
   await readDestination(desktop.bridge, local, [FIRST_MESSAGE, message]);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'Edited locally', 'isolated return must not overwrite diverged local edits');
 });
 
 desktopTest('a fractional balance blocks only the unaffordable reservation and refreshes without a popup', async ({

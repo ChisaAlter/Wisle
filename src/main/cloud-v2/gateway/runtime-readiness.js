@@ -85,8 +85,5 @@ async function waitForCloudReadiness({
 }
 
 module.exports = {
-  DEFAULT_DEADLINE_MS,
-  DEFAULT_INITIAL_DELAY_MS,
-  DEFAULT_MAX_DELAY_MS,
   waitForCloudReadiness,
 };

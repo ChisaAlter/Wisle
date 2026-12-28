@@ -341,7 +341,7 @@ const ORIGIN_ICON_PATHS = {
  * Uses `non-scaling-stroke` for micro (`<= 14px`) badges so strokes stay crisp at 1.5px.
  * @param {'cloud' | 'laptop' | 'peer' | 'globe'} kind
  * @param {number} [size]
- * @returns {SVGElement}
+ * @returns {Element}
  */
 export function originIconNode(kind, size = 14) {
   const pathKey = kind === 'laptop' && size < 14 ? 'smallLaptop' : (kind in ORIGIN_ICON_PATHS ? kind : 'cloud');
