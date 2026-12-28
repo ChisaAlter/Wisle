@@ -25,8 +25,19 @@
   --dsw-mask-blur: blur(2px);
   --dsw-menu-backdrop-filter: blur(40px) saturate(150%);
   /* Radii mirror vendor ui-theme base.css: xs/sm/md/lg/xl/panel/dialog/button. */
+  /* Canonical 4px/8px spatial scale mirroring vendor ui-theme base.css. */
+  --dsw-space-1: 4px;
+  --dsw-space-2: 8px;
+  --dsw-space-3: 12px;
+  --dsw-space-4: 16px;
+  --dsw-space-5: 20px;
+  --dsw-space-6: 24px;
+  --dsw-icon-stroke: 1.5px;
+  --dsw-control-press-opacity: 0.86;
   --dsw-radius-xs: 4px;
+  --dsw-radius-compact: 6px;
   --dsw-radius-sm: 8px;
+  --dsw-radius-inset: 10px;
   --dsw-radius-md: 12px;
   --dsw-radius-lg: 16px;
   --dsw-radius-xl: 20px;

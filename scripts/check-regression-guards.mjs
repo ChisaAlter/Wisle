@@ -55,6 +55,8 @@ const HARNESS_CHROME_INJECT_PATH = 'src/main/harness-chrome-inject.js';
 const MAIN_CHROME_PATH = 'src/main/chrome.js';
 const CONVERSATION_ROOT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css';
 const SIDEBAR_RIGHT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css';
+const ACP_SETTINGS_STYLES_PATH = 'dsh-acp/client-src/styles-settings.js';
+const ACP_RAW_COLOR_RE = /(?:#[0-9a-f]{3,8}\b|\brgba?\s*\()/i;
 const CSS_NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
 const COLOR_OR_BRAND_DECL_RE = /(?:^|;)\s*(?:(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?-color|outline-color|fill|stroke|box-shadow)\s*:|--(?:dsw|dsh)-(?:alias|specific|chrome|sidebar|workspace|panel|composer|brand|theme|surface|gradient|shadow|accent)[\w-]*\s*:|--[\w-]+\s*:[^;]*(?:#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix|linear-gradient|radial-gradient|conic-gradient)\s*\())/i;
 const ASYMMETRIC_PADDING_ALLOWLIST = new Map([
@@ -489,6 +491,27 @@ function checkUiThemeSkinScope(root, violations) {
 }
 
 /**
+ * Static Gate 3 (ACP Settings Token Hygiene): forbid hardcoded hex or rgb()/rgba()
+ * colors in `dsh-acp/client-src/styles-settings.js`; bind all surfaces and status
+ * tones to `--dsw-alias-*` tokens.
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkAcpSettingsTokenHygiene(root, violations) {
+  const abs = join(root, ACP_SETTINGS_STYLES_PATH);
+  if (!existsSync(abs)) return;
+  const source = stripCssComments(stripJsComments(read(abs)));
+  const match = ACP_RAW_COLOR_RE.exec(source);
+  if (match) {
+    fail(
+      violations,
+      ACP_SETTINGS_STYLES_PATH,
+      `forbidden hardcoded color literal "${match[0]}" in ACP settings styles; use --dsw-alias-* tokens`,
+    );
+  }
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  */
@@ -553,6 +576,7 @@ function checkDesignInvariants(root, violations) {
   checkDesktopChromeSymmetry(root, violations);
   checkDesktopShellSsotInvariants(root, violations);
   checkUiThemeSkinScope(root, violations);
+  checkAcpSettingsTokenHygiene(root, violations);
   for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
     const abs = join(root, relPath);
     if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);

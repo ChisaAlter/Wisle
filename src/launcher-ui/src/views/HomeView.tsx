@@ -502,7 +502,7 @@ export function HomeView() {
                 doneLabel={checkDoneLabel}
                 onClick={() => void handleCheckUpdate()}
               >
-                <RotateCw size={14} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+                <RotateCw size={14} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
                 {t('home.checkUpdate')}
               </Button>
             </div>
@@ -516,7 +516,7 @@ export function HomeView() {
               role="status"
               className="selectable m-0 flex items-start gap-2 rounded-[var(--radius-control)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] leading-4 text-[var(--danger-text)] shadow-[inset_0_0_0_1px_var(--danger-border)]"
             >
-              <CircleAlert size={14} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0" aria-hidden="true" />
+              <CircleAlert size={14} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{updateFailure}</span>
             </p>
           </CardContent>
@@ -651,7 +651,7 @@ export function HomeView() {
           className="flex flex-col gap-3 rounded-[var(--radius-surface)] bg-[var(--warning-soft)] p-4 shadow-[inset_0_0_0_1px_var(--warning-border)]"
         >
           <div className="flex items-start gap-3">
-            <ShieldAlert size={18} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <ShieldAlert size={18} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <h3 className="m-0 text-[14px] font-semibold text-[var(--ink-primary)]">{guidance.title}</h3>
               <p className="selectable m-0 text-[13px] leading-5 text-[var(--ink-secondary)]">{guidance.body}</p>
@@ -681,7 +681,7 @@ export function HomeView() {
               className="inline-flex items-center gap-1 rounded-[var(--radius-control)] px-2 py-1 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               {t('home.manageComponents')}
-              <ArrowRight size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+              <ArrowRight size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
             </button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -700,7 +700,7 @@ export function HomeView() {
               <div className="flex min-w-0 items-center gap-2.5">
                 <CircleAlert
                   size={16}
-                  strokeWidth={1.75}
+                  strokeWidth={1.5}
                   trigger="none"
                   className={cn('shrink-0', hasError ? 'text-[var(--danger)]' : 'text-[var(--warning)]')}
                   aria-hidden="true"
@@ -714,7 +714,7 @@ export function HomeView() {
               </div>
               <ChevronDown
                 size={15}
-                strokeWidth={1.75}
+                strokeWidth={1.5}
                 trigger="none"
                 className={cn(
                   'shrink-0 text-[var(--ink-tertiary)] transition-transform duration-[180ms] ease-[var(--ease-spring)]',

@@ -152,7 +152,7 @@ export function ComponentsView() {
             void refreshComponents(true, true);
           }}
         >
-          <RotateCw size={14} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+          <RotateCw size={14} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
           {t('common.refresh')}
         </Button>
       </header>
@@ -350,7 +350,7 @@ export function ComponentsView() {
                                   className="btn-secondary-tactile inline-flex h-7 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium leading-4 disabled:opacity-45"
                                 >
                                   {t('common.manage')}
-                                  <ChevronDown size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+                                  <ChevronDown size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
                                 </MenuTrigger>
                                 <MenuContent align="end">
                                   <MenuLabel className="tabular-nums">
@@ -364,7 +364,7 @@ export function ComponentsView() {
                                   ) : null}
                                   {caps.canUninstall ? (
                                     <MenuItem danger onClick={() => void runAction(row, 'uninstall')}>
-                                      <Trash size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+                                      <Trash size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
                                       {t('comp.action.uninstall')}
                                     </MenuItem>
                                   ) : null}

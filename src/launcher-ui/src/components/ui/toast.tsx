@@ -16,15 +16,15 @@ export interface NoticeItem {
 
 function NoticeIcon({ tone }: { tone: NoticeTone }) {
   if (tone === 'success') {
-    return <CircleCheck size={16} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden="true" />;
+    return <CircleCheck size={16} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden="true" />;
   }
   if (tone === 'error') {
-    return <CircleAlert size={16} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--danger)]" aria-hidden="true" />;
+    return <CircleAlert size={16} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--danger)]" aria-hidden="true" />;
   }
   if (tone === 'warning') {
-    return <CircleAlert size={16} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />;
+    return <CircleAlert size={16} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />;
   }
-  return <Info size={16} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />;
+  return <Info size={16} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />;
 }
 
 function ToastItem({ item, onClose }: { item: NoticeItem; onClose: (id: string) => void }) {
@@ -88,7 +88,7 @@ function ToastItem({ item, onClose }: { item: NoticeItem; onClose: (id: string) 
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 onClick={handleCopy}
               >
-                {copied ? <Check size={12} strokeWidth={2} trigger="none" /> : <Copy size={12} strokeWidth={1.75} trigger="none" />}
+                {copied ? <Check size={12} strokeWidth={2} trigger="none" /> : <Copy size={12} strokeWidth={1.5} trigger="none" />}
                 {copied ? t('common.copied') : t('common.copy')}
               </button>
             </div>
@@ -101,7 +101,7 @@ function ToastItem({ item, onClose }: { item: NoticeItem; onClose: (id: string) 
         onClick={() => onClose(item.id)}
         className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-xs)] text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
-        <X size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+        <X size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
       </button>
     </div>
   );

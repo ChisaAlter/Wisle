@@ -850,3 +850,33 @@ test('CSS theme scope guard blocks bare :not([data-dsh-skin]) color/gradient/bra
   assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body" without \[data-dsh-theme='deepseek'\] scope/);
   assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body\[data-ds-dark-theme\]" without \[data-dsh-theme='deepseek'\] scope/);
 });
+
+test('ACP settings token hygiene guard blocks hardcoded hex and rgb()/rgba() leaks in styles-settings.js', (t) => {
+  const clean = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': [
+      'export const SETTINGS_CSS = `',
+      '.dsh-acp-badge[data-tone="success"] {',
+      '  color: var(--dsw-alias-state-success-primary);',
+      '  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);',
+      '}',
+      '`;',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const brokenHex = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': 'export const SETTINGS_CSS = `.x { color: #ef4444; }`;\n',
+  });
+  assert.match(
+    collect(brokenHex).join('\n'),
+    /dsh-acp\/client-src\/styles-settings\.js: forbidden hardcoded color literal "#ef4444"/,
+  );
+
+  const brokenRgba = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': 'export const SETTINGS_CSS = `.x { background: rgba(24, 24, 27, 0.96); }`;\n',
+  });
+  assert.match(
+    collect(brokenRgba).join('\n'),
+    /dsh-acp\/client-src\/styles-settings\.js: forbidden hardcoded color literal "rgba\("/,
+  );
+});
