@@ -757,6 +757,7 @@ const CLIENT_FILES = [
   'packages/client/ui-workspace/src/client/ShowArchivedListRow.tsx',
   'packages/client/ui-workspace/src/client/WorkspacePicker.tsx',
   'packages/client/ui-workspace/src/client/contract/toast.ts',
+  'packages/client/ui-workspace/src/client/live-peer.ts',
   'packages/client/ui-workspace/src/client/locales.ts',
   'packages/client/ui-workspace/src/client/pin-order.ts',
   'packages/client/ui-workspace/src/client/recent-views.ts',

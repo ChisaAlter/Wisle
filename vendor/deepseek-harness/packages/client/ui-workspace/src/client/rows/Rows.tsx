@@ -718,7 +718,7 @@ export function SearchResultItem({
                 { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconUnarchiveOutlineRegular size={16} /> },
                 ...result.owner === undefined
                   ? [
-                    String(result.id).startsWith('peer:')
+                    result.deleteSourceOnly === true
                       ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
                       : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
                   ] : [],
@@ -1143,7 +1143,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
     { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconArchiveOutlineRegular size={16} /> },
     ...(row.owner === undefined
       ? [
-        String(node.id).startsWith('peer:')
+        node.deleteSourceOnly === true
           ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
           : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
       ]

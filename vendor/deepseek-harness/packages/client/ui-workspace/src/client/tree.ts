@@ -21,6 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { isLivePeerSession } from './live-peer.ts'
 import type { NavigationSessionSummary, NavigationWorkspace } from './navigation-projection.ts'
 
 /** Optional multi-host / cloud federation metadata attached to a WorkspaceView at runtime. */
@@ -331,6 +332,8 @@ export interface SessionNode {
   pinned: boolean
   /** In the registry-global archive set: shown grayed in place and not openable. */
   archived: boolean
+  /** Archived row actions must direct permanent deletion to the source device. */
+  deleteSourceOnly?: boolean
   updatedAt: number
   /** Display label of the owning Workspace; present only on rows of the pinned section. */
   context?: string | undefined
@@ -396,6 +399,8 @@ export interface SearchResultNode {
   failed: boolean
   /** In the registry-global archive set: shown grayed and not openable. */
   archived: boolean
+  /** Archived row actions must direct permanent deletion to the source device. */
+  deleteSourceOnly?: boolean
   snippet?: string
 }
 
@@ -834,7 +839,9 @@ export function deriveArchived(
     const session: SessionSummary = summary ?? {
       id, title: missingTitle, displayTitle: missingTitle, running: false, retainedBy: {}, blank: false, updatedAt: 0,
     }
-    rows.push(sessionNode(session, list, statuses, new Set(), archived))
+    const node = sessionNode(session, list, statuses, new Set(), archived)
+    if (isLivePeerSession(id, summary, workspaces)) node.deleteSourceOnly = true
+    rows.push(node)
   }
   return rows
 }
@@ -1194,6 +1201,7 @@ export function deriveSearchResults(
         completed: status?.completionUnread === true,
         failed: status?.completionFailed === true,
         archived: archived.has(summary.id),
+        ...(archived.has(summary.id) && isLivePeerSession(summary.id, summary, workspaces) ? { deleteSourceOnly: true } : {}),
         ...match === undefined ? {} : { snippet: match.snippet },
       }
     }),
