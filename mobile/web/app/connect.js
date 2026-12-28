@@ -15,8 +15,8 @@ import { classifyScan } from '../pair/scan.js';
 import { composerOffline, operationError, renderConnBanner, setToast, showBanner, showError } from './chrome.js?v=20261117-app-split';
 import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, resetHostView, resetSessionControls, savedComputersEl, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentRow, historyRequest, promoteHeldLive, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
-import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, handleCloudDevicesChanged, loadSessionModels, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentPair, currentRow, historyRequest, promoteHeldLive, reconnectTarget, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
+import { applyHistoryPayload, applyHostCatalog, applyRefreshedCatalog, assertNotLegacyHostRpc, call, handleCloudDevicesChanged, loadSessionModels, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
 import { resetWhaleUiCards } from './whale-ui.js?v=20261117-app-split';
 
 const [renderComposer, renderSlashPop, renderDialog, renderLightbox, renderSessions] = [
@@ -457,22 +457,23 @@ export function clearApproval(requestId) {
 }
 
 export async function runReconnectResync() {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
-  if ((state.transport !== 'chisacode' && state.transport !== 'cloud') || !paired || paired.resyncing) return;
+  const { paired, sessionId, epoch, stillCurrent, sameChat } = reconnectTarget();
+  if (!paired || paired.resyncing) return;
   paired.resyncing = true;
   state.catalogBusy = true;
-  const sessionId = state.sessionId;
-  const serverId = paired.serverId;
-  const stillCurrent = () => (state.transport === 'cloud' ? state.cloud : state.chisacode) === paired && paired.serverId === serverId;
   renderSessions();
   try {
-    const { sessions, workspaces, history } = await resyncAfterReconnect(paired.client, {
+    const { history } = await resyncAfterReconnect(paired.client, {
       sessionId,
       address: subagentHistoryAddress(sessionId),
+      async applyCatalog(catalog) {
+        if (!stillCurrent()) return false;
+        await applyRefreshedCatalog(catalog, epoch);
+        return stillCurrent() && sameChat();
+      },
     });
     if (!stillCurrent()) return;
-    applyHostCatalog({ sessions, workspaces });
-    if (history && state.sessionId === sessionId) {
+    if (history && sameChat()) {
       applyHistoryPayload(history, { merge: true });
       state.timelineError = '';
       state.timelineLoading = false;
@@ -496,7 +497,7 @@ export async function runReconnectResync() {
     operationError(state.sessionsError, runReconnectResync);
   } finally {
     paired.resyncing = false;
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) {
+    if (currentPair() === paired) {
       state.catalogBusy = false;
       renderSessions();
     }
@@ -504,15 +505,15 @@ export async function runReconnectResync() {
 }
 
 export async function resumeRemoteConnection() {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
+  const paired = currentPair();
   if (!paired || !state.connected || connectBusy || paired.checkingForeground || paired.getAuthError?.()) return;
   paired.checkingForeground = true;
   try {
     if (await checkForegroundConnection(paired.client)) {
-      if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) await runReconnectResync();
+      if (currentPair() === paired) await runReconnectResync();
     }
   } catch {
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) renderConnBanner();
+    if (currentPair() === paired) renderConnBanner();
   } finally {
     paired.checkingForeground = false;
   }
@@ -784,9 +785,8 @@ el('paste-enter').addEventListener('click', () => {
 window.addEventListener('online', () => { void resumeRemoteConnection(); });
 window.addEventListener('dshd-resume', () => { void resumeRemoteConnection(); });
 window.addEventListener('dshd-repair', () => {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
-  const authError = paired?.getAuthError?.();
-  if (!paired || !state.connected || connectBusy || !authError) return;
+  const authError = currentPair()?.getAuthError?.();
+  if (!state.connected || connectBusy || !authError) return;
   forceLogout(authError.message || '授权已失效，请重新连接', { forget: true });
 });
 window.addEventListener('pageshow', (event) => {

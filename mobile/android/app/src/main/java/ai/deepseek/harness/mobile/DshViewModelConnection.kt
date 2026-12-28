@@ -718,7 +718,8 @@ internal suspend fun DshViewModel.syncCatalog(connection: MobileSessionTransport
         pendingNotificationSessionId = ""
         pendingNotificationOwner = ""
         val session = targetFromNotification.ifBlank {
-            restoredSession.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
+            val active = returnedSessionIds[restoredSession] ?: restoredSession
+            active.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
         }
         if (session.isBlank()) update { copy(sessionId = "", loading = false) }
         else {

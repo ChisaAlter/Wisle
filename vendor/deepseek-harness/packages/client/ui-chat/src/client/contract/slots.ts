@@ -444,6 +444,8 @@ export interface ChatViewInjected {
   /** Open one HTTP(S) message link at the selected destination, using an external tab if Sidebar Browser is unavailable. */
   openExternalLink: (url: string) => void
   openFile: (path: string, options?: OpenFileOptions) => Promise<void>
+  /** Reconnect a failed Session history stream without submitting any new input. */
+  retryHistory: () => Promise<void>
   /** Prepare one older page without publishing it. */
   loadOlder: () => void
   /** Consume the prepared page synchronously; false when none is ready. */
@@ -509,6 +511,7 @@ export interface ResidentChatSessionBinding {
   readonly openExternalLink: ChatViewInjected['openExternalLink']
   readonly resolveFilePath: ChatViewInjected['resolveFilePath']
   readonly dispatchInteraction: ChatViewInjected['dispatchInteraction']
+  readonly retryHistory: ChatViewInjected['retryHistory']
   readonly loadOlder: ChatViewInjected['loadOlder']
   readonly consumeOlder: ChatViewInjected['consumeOlder']
   readonly loadThrough: ChatViewInjected['loadThrough']

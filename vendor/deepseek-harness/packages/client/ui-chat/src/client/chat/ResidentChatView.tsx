@@ -6,7 +6,7 @@
  * + `inert` + `FreezeScopeBinding`, so warm switches flip attributes with 0 unmounts,
  * 0 mounts, 0 listener churn, and preserved per-session scroll positions.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -74,6 +74,8 @@ function useDynamicProjectionHook(resolveProjection: ResidentChatSessionBinding[
 
 interface ResidentSlotEntry {
   readonly sessionId: SessionId
+  readonly binding: ResidentChatSessionBinding
+  readonly mountedAt: number
   readonly lastUsed: number
 }
 
@@ -86,7 +88,6 @@ interface ResidentPoolState {
 interface DerivedResidentPool {
   readonly nextState: ResidentPoolState
   readonly changed: boolean
-  readonly resolvedById: ReadonlyMap<SessionId, ResidentChatSessionBinding>
 }
 
 interface IdleWindow {
@@ -114,16 +115,16 @@ function deriveResidentPool(
   resolveChatSession: (sessionId: SessionId | undefined) => ResidentChatSessionBinding | undefined,
 ): DerivedResidentPool {
   const liveSlots: ResidentSlotEntry[] = []
-  const resolvedById = new Map<SessionId, ResidentChatSessionBinding>()
+  const liveIds = new Set<SessionId>()
   let slotsChanged = false
 
   for (const entry of state.slots) {
     const binding = entry.sessionId === activeResolved?.sessionId
       ? activeResolved
       : resolveChatSession(entry.sessionId)
-    if (binding !== undefined) {
+    if (binding === entry.binding) {
       liveSlots.push(entry)
-      resolvedById.set(entry.sessionId, binding)
+      liveIds.add(entry.sessionId)
     } else {
       slotsChanged = true
     }
@@ -132,7 +133,7 @@ function deriveResidentPool(
   const nextPendingEvict = new Set<SessionId>()
   let pendingChanged = false
   for (const id of state.pendingEvictIds) {
-    if (resolvedById.has(id)) {
+    if (liveIds.has(id)) {
       nextPendingEvict.add(id)
     } else {
       pendingChanged = true
@@ -148,16 +149,15 @@ function deriveResidentPool(
     const existingIndex = liveSlots.findIndex(entry => entry.sessionId === activeId)
     if (existingIndex === -1) {
       nextTick += 1
-      liveSlots.push({ sessionId: activeId, lastUsed: nextTick })
-      resolvedById.set(activeId, activeResolved)
+      liveSlots.push({ sessionId: activeId, binding: activeResolved, mountedAt: nextTick, lastUsed: nextTick })
       slotsChanged = true
     } else {
       const existing = liveSlots[existingIndex]
       const isAlreadyMostRecent = existing !== undefined
         && liveSlots.every(entry => entry.sessionId === activeId || entry.lastUsed < existing.lastUsed)
-      if (!isAlreadyMostRecent || wasPendingEvict) {
+      if (existing !== undefined && (!isAlreadyMostRecent || wasPendingEvict)) {
         nextTick += 1
-        liveSlots[existingIndex] = { sessionId: activeId, lastUsed: nextTick }
+        liveSlots[existingIndex] = { ...existing, lastUsed: nextTick }
         slotsChanged = true
       }
     }
@@ -190,7 +190,7 @@ function deriveResidentPool(
       pendingEvictIds: pendingChanged ? nextPendingEvict : state.pendingEvictIds,
     }
     : state
-  return { nextState, changed, resolvedById }
+  return { nextState, changed }
 }
 
 interface ResidentChatSlotProps extends Omit<ResidentChatViewSlotProps, 'sessionId' | 'active' | 'resolveChatSession' | 'subscribeChatSessions'> {
@@ -269,11 +269,22 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
     ...slotBaseProps
   } = props
 
-  const activeResolved: ResidentChatSessionBinding | undefined = useSyncExternalStore(
-    subscribeChatSessions,
-    () => resolveChatSession(sessionId),
-    () => resolveChatSession(sessionId),
-  )
+  const [pool, setPool] = useState<ResidentPoolState>(INITIAL_POOL_STATE)
+  // A logout or handoff can release a parked binding without changing the
+  // selected session. The same id may later identify a fresh binding whose
+  // transcript, subscriptions and scroll container must start together.
+  const readBindings = useMemo(() => {
+    let cached: { active: ResidentChatSessionBinding | undefined, allLive: boolean } | undefined
+    return () => {
+      const resolved = resolveChatSession(sessionId)
+      const allLive = pool.slots.every(entry => resolveChatSession(entry.sessionId) === entry.binding)
+      if (cached === undefined || cached.active !== resolved || cached.allLive !== allLive) {
+        cached = { active: resolved, allLive }
+      }
+      return cached
+    }
+  }, [pool.slots, resolveChatSession, sessionId])
+  const { active: activeResolved } = useSyncExternalStore(subscribeChatSessions, readBindings, readBindings)
 
   // Subscribe to the active session's blank flag so blank sessions never allocate
   // or evict LRU slots, yet seamlessly promote to a resident slot once content arrives.
@@ -284,15 +295,13 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
   const readBlank = () => activeSession?.getSnapshot().blank ?? true
   const activeIsBlank = useSyncExternalStore(subscribeBlank, readBlank, readBlank)
 
-  const [pool, setPool] = useState<ResidentPoolState>(INITIAL_POOL_STATE)
-
   // Insert or touch the active non-blank resolved session without reordering existing array items
   // so React never moves resident DOM subtrees during LRU updates. Blank/inactive targets park
   // all existing slots with 0 allocations and 0 evictions.
   const activeId = active && activeResolved !== undefined && !activeIsBlank
     ? activeResolved.sessionId
     : undefined
-  const { nextState, changed, resolvedById } = deriveResidentPool(
+  const { nextState, changed } = deriveResidentPool(
     pool,
     activeId,
     activeResolved,
@@ -339,17 +348,15 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
     <ChatProgressiveMountContext.Provider value={true}>
       <div className={css.residentHost} data-chat-resident-host="">
         {liveSlots.map((entry) => {
-          const binding = resolvedById.get(entry.sessionId)
-          if (binding === undefined) return null
           const slotActive = activeId === entry.sessionId
           return (
             <ResidentChatSlot
               {...slotBaseProps}
               viewRequest={slotActive ? viewRequest : null}
-              key={entry.sessionId}
+              key={entry.mountedAt}
               slotSessionId={entry.sessionId}
               slotActive={slotActive}
-              resolved={binding}
+              resolved={entry.binding}
             />
           )
         })}

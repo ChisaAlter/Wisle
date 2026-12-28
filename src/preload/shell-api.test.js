@@ -1115,80 +1115,6 @@ test('starPrompt API is exposed only on the harness surface and routes to expect
   }
 });
 
-test('window.shell.cloud exposes all frozen cloud API methods only on the harness surface', async () => {
-  const invokes = [];
-  const subscriptions = [];
-  const renderer = {
-    invoke: async (channel, ...args) => {
-      invokes.push([channel, ...args]);
-      return { channel };
-    },
-    send: () => {},
-    on: (channel, listener) => {
-      subscriptions.push([channel, listener]);
-    },
-    removeListener: () => {},
-  };
-
-  const harness = buildShellApi('harness', renderer);
-  assert.equal(typeof harness.cloud, 'object');
-  const expected = [
-    ['getState', 'shell:cloud-get-state', []],
-    ['syncProfile', 'shell:cloud-sync-profile', [{}]],
-    ['reconnect', 'shell:cloud-reconnect', [{}]],
-    ['setServer', 'shell:cloud-set-server', [{ mode: 'official' }]],
-    ['signInOAuth', 'shell:cloud-sign-in-oauth', [{ spaceId: 'sp1' }]],
-    ['signInPassword', 'shell:cloud-sign-in-password', [{ email: 'a@b.c', password: 'pw' }]],
-    ['signOut', 'shell:cloud-sign-out', []],
-    ['confirmForeignDevice', 'shell:cloud-confirm-foreign-device', [{ spaceId: 'sp1', action: 'replace' }]],
-    ['repairDevice', 'shell:cloud-repair-device', [{ spaceId: 'sp1', confirmed: true }]],
-    ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
-    ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
-    ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],
-    ['resetTrust', 'shell:cloud-reset-trust', [{ reason: 'macos-rebrand-key-mismatch' }]],
-    ['grantStanding', 'shell:cloud-grant-standing', [{ scope: 'run', ttlDays: 7 }]],
-    ['revokeStanding', 'shell:cloud-revoke-standing', [{ grantId: 'g1' }]],
-    ['listSyncedCredentials', 'shell:cloud-credential-sync-list', [{ spaceId: 'sp1' }]],
-    ['setCredentialSync', 'shell:cloud-credential-sync-set', [{ provider: 'anthropic', scope: 'personal', enabled: false }]],
-    ['setModelRouting', 'shell:cloud-credential-routing-set', [{ policy: { blockServerFallback: true } }]],
-    ['handoffToLocal', 'shell:cloud-handoff-to-local', [{ spaceId: 's', sessionId: 'c', snapshotId: 'h', targetRepoPath: 'r' }]],
-    ['handoffToCloud', 'shell:cloud-handoff-to-cloud', [{ spaceId: 's', sessionId: 'c', sourceRepoPath: 'r' }]],
-    ['listAuthProviders', 'shell:cloud-auth-providers', [{ serverOrigin: 'https://cloud.example' }]],
-    ['signInExternalOAuth', 'shell:cloud-sign-in-external', [{ provider: 'github', serverOrigin: 'https://cloud.example' }]],
-    ['getBillingSummary', 'shell:cloud-billing-summary', [{ spaceId: 'sp1' }]],
-    ['redeemSubscriptionCode', 'shell:cloud-subscription-redeem', [{ code: 'WISLE-PRO-1234', spaceId: 'sp1' }]],
-    ['setSpaceSandboxConfig', 'shell:cloud-space-sandbox-config', [{ spaceId: 'sp1', machineSize: 'm_2c4g' }]],
-    ['exportSessionToCloud', 'shell:cloud-session-export', [{ sessionId: 'ses1', spaceId: 'sp1' }]],
-    ['importSessionFromCloud', 'shell:cloud-session-import', [{ sessionId: 'ses1', spaceId: 'sp1' }]],
-    ['startCloudSwitch', 'shell:cloud-switch-start', [{ resourceId: 'ses1', target: 'cloud-sandbox' }]],
-    ['getCloudSwitch', 'shell:cloud-switch-get', [{ operationId: 'sw_1' }]],
-    ['listPendingCloudSwitches', 'shell:cloud-switch-list-pending', [{}]],
-    ['listLinkedServers', 'shell:cloud-linked-servers-list', [{}]],
-    ['createLinkedServer', 'shell:cloud-linked-server-create', [{ name: 'Home VPS', serverOrigin: 'https://vps.example' }]],
-    ['updateLinkedServer', 'shell:cloud-linked-server-update', [{ id: 'ls_1', allowAnyWisleUser: true }]],
-    ['rotateLinkedServerSecret', 'shell:cloud-linked-server-rotate-secret', [{ id: 'ls_1' }]],
-    ['deleteLinkedServer', 'shell:cloud-linked-server-delete', [{ id: 'ls_1' }]],
-    ['switchLinkedServer', 'shell:cloud-linked-server-switch', [{ serverOrigin: 'https://vps.example', oidcProviderId: 'wisle' }]],
-  ];
-  for (const [method, channel, args] of expected) {
-    assert.equal(typeof harness.cloud[method], 'function');
-    const res = await harness.cloud[method](...args);
-    assert.deepEqual(res, { channel });
-  }
-  assert.deepEqual(invokes, expected.map(([, channel, args]) => [channel, ...args]));
-
-  const unsub = harness.cloud.onStateChanged(() => {});
-  assert.equal(typeof unsub, 'function');
-  assert.equal(subscriptions.length, 1);
-  assert.equal(subscriptions[0][0], 'shell:cloud-state-changed');
-  unsub();
-
-  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
-    const other = buildShellApi(role, renderer);
-    assert.equal(other.cloud, undefined);
-  }
-});
-
 test('bgDesktop API is exposed only on the harness surface and routes to expected channels', async () => {
   const invokes = [];
   const subscriptions = [];
@@ -1674,4 +1600,38 @@ test('dshDesktop.keyboard.subscribe validates embedded iframe and webview focus 
   unsubscribe();
   emit('shell:shortcuts-input', { kind: 'menu', commandId: 'page.close' });
   assert.equal(received.length, 5);
+});
+
+test('harness preload exposes privilege-split window.shell.cloudV2 without importing zod', async (t) => {
+  const preloadSrc = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
+  assert.doesNotMatch(preloadSrc, /require\(\s*['"]zod['"]\s*\)/, 'sandboxed preload must NEVER require zod');
+
+  withMainFrame(t, true);
+  const calls = [];
+  const renderer = {
+    ...fakeRenderer(),
+    invoke: async (...args) => { calls.push(args); return { ok: true }; },
+  };
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  const cloudV2 = exposures.shell?.cloudV2;
+  assert.ok(cloudV2, 'harness role must expose shell.cloudV2');
+  for (const method of [
+    'getState', 'listTargets', 'getCredits', 'authAction', 'readOffline', 'ensureReady',
+    'transferStart', 'transferCancel', 'transferRespond', 'transferRecover', 'onStateChanged',
+  ]) {
+    assert.equal(typeof cloudV2[method], 'function', `cloudV2.${method} must be a function`);
+  }
+  await cloudV2.getState();
+  await cloudV2.transferRespond({ opId: 'op-1', stage: 'ui_hydrated', nonce: 'a'.repeat(64) });
+  assert.deepEqual(calls, [
+    ['shell:cloud-v2-get-state'],
+    ['shell:cloud-v2-transfer-respond', { opId: 'op-1', stage: 'ui_hydrated', nonce: 'a'.repeat(64) }],
+  ]);
+
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    assert.equal(buildShellApi(role, renderer)?.cloudV2, undefined, `${role} must NOT expose cloudV2`);
+  }
+  withMainFrame(t, false);
+  const subframe = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  assert.equal(subframe.exposures.shell, undefined, 'subframe must NOT expose shell.cloudV2');
 });

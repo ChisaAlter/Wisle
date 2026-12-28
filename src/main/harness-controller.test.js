@@ -313,7 +313,6 @@ const OPTIONAL_BUILTINS = [
   ['ensureDesktopMarket', '插件市场'],
   ['ensureDshWhalePlugin', '鲸鱼娘助理'],
   ['ensureDshRemotePlugin', '远程工作区'],
-  ['ensureDshCloudPlugin', '云端工作台'],
   ['ensureDshPadPlugin', '悬浮面板'],
 ];
 
@@ -759,32 +758,6 @@ test('remote workspace is ensured before disabled bundles and Harness spawn', as
   assert.ok(events.indexOf('remote') < events.indexOf('disabled-bundles'));
   assert.ok(events.indexOf('disabled-bundles') < events.indexOf('start'));
   assert.ok(f.dsh.startOptions[0].patchFiles.includes(remoteOverlay));
-});
-
-test('desktop cloud plugin (dsh-cloud) overlay rides --patch on full and skip starts before disabled bundles', async () => {
-  const events = [];
-  const cloudOverlay = 'C:/profiles/web/desktop-plugins/dsh-cloud/desktop-dsh-cloud.patch.yml';
-  for (const skipUserPlugins of [false, true]) {
-    events.length = 0;
-    const seenOpts = [];
-    const f = fixture({
-      ensureDshCloudPlugin: async (opts) => {
-        events.push('cloud');
-        seenOpts.push(opts);
-        return { ok: true, added: true, overlayFile: cloudOverlay };
-      },
-      applyDisabledBundles: () => {
-        events.push('disabled-bundles');
-        return { ok: true, changed: false };
-      },
-    });
-    if (skipUserPlugins) f.controller.writePluginSkip(new Error('recovery'));
-    await f.controller.start();
-    assert.ok(events.indexOf('cloud') >= 0);
-    assert.ok(events.indexOf('cloud') < events.indexOf('disabled-bundles'));
-    assert.equal(seenOpts[0].skipUserPlugins, skipUserPlugins);
-    assert.ok(f.dsh.startOptions[0].patchFiles.includes(cloudOverlay));
-  }
 });
 
 test('skip start without a desktop-owned overlay passes no patch files', async () => {
@@ -1869,7 +1842,6 @@ test('Phase B runs independent built-ins concurrently while preserving exact pat
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/install.yml' }),
     ensureTaskControlPlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/task.yml' }),
     ensureDshWhalePlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/whale.yml' }),
-    ensureDshCloudPlugin: delayed(25, { ok: false, error: 'cloud-broken' }),
     ensureEngineeringPolicyPlugin: delayed(10, { ok: false, error: 'eng-broken' }),
     ensureDesktopUsagePanel: delayed(5, { ok: true, added: false, overlayFile: 'C:/usage.yml' }),
     ensureDesktopMarket: delayed(5, { ok: true, added: false, overlayFile: 'C:/market.yml' }),
@@ -1889,7 +1861,7 @@ test('Phase B runs independent built-ins concurrently while preserving exact pat
     ]);
     assert.deepEqual(
       f.controller.skippedBuiltins.map((row) => row.label),
-      ['桌面工程规范', '云端工作台'],
+      ['桌面工程规范'],
     );
   } finally {
     await f.controller.shutdown();

@@ -110,6 +110,5 @@ function startGitTunnelServer(options) {
 
 module.exports = {
   MAX_BODY_BYTES,
-  getActiveGitTunnelOrigins,
   startGitTunnelServer,
 };

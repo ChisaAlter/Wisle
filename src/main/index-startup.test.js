@@ -35,6 +35,7 @@ const ENTRY_FILES = [
   'app-harness.js',
   'app-events.js',
   'app-ready.js',
+  'app-ready-services.js',
 ];
 
 function entrySources() {
@@ -258,8 +259,12 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
     'installMediaPermissions(',
     'pruneCrashReports(',
     "on('will-download'",
-    'startDesktopCloudRuntime(state, dsh)',
+    'await startCloudServices(state, dsh, taskProtection, remote)',
     'await runColdStartGate(startupOptions)',
+  ]);
+  assertOrdered('async function startCloudServices(', [
+    'await runPreV2MigrationInventoryIfNeeded(dsh)',
+    'installCloudV2Foundation(state, dsh, taskProtection, remote)',
   ]);
   const appReadySrc = entryFile('async function runAppReady(').source;
   assert.equal(appReadySrc.includes('prepareLauncher('), false, 'ready 阶段禁止无条件预建启动器窗口');
@@ -396,7 +401,7 @@ test('启动容错：whenReady 挂载 catch、pre-UI 异常与未处理拒绝接
   const ready = entryFile('async function runAppReady(');
   const trayAt = ready.source.indexOf('createTray(');
   const readyAfterTray = ready.source.indexOf('state.startupUiReady = true;', trayAt);
-  const gateAt = ready.source.indexOf('startDesktopCloudRuntime(state, dsh)', trayAt);
+  const gateAt = ready.source.indexOf('await startCloudServices(state, dsh, taskProtection, remote)', trayAt);
   assert.ok(trayAt > 0 && readyAfterTray > trayAt && readyAfterTray < gateAt,
     'createTray 成功后应置位 state.startupUiReady');
 });

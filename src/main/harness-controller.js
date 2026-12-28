@@ -3,7 +3,6 @@ const { isPluginTreeFailure } = require('./plugin-tree-failure');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
 const { formatHostFailureMessage, formatHostFailureDetail, formatPluginSkipReason } = require('./desktop-host-process');
 const { capDiagnosticDetail } = require('../shared/error-format');
-const { resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const {
   resolveStartConfigPhase,
   prepareBuiltinOverlaysPhase,
@@ -78,8 +77,8 @@ class HarnessController extends EventEmitter {
     this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
     this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
+    this.ensureDshCloudV2Plugin = ensureFn(options.ensureDshCloudV2Plugin);
     this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
-    this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
     this.ensureDshPadPlugin = ensureFn(options.ensureDshPadPlugin);
     this.ensureDeepSeekToolsPlugin = ensureFn(options.ensureDeepSeekToolsPlugin);
     this.ensureDesktopMarket = options.ensureDesktopMarket

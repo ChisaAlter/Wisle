@@ -320,6 +320,11 @@ export function apply(ctx: Context): void {
           window.open(url, '_blank', 'noopener,noreferrer')
         }
       },
+      retryHistory: async () => {
+        if (ctx.sessions.binding(sessionId) !== binding || session.getSnapshot().openState !== 'error') return
+        // A connected reference reopens only the failed event stream. Never resubmit a prompt.
+        await ctx.sessions.using(sessionId, { source: 'controllerOperation' }, () => {})
+      },
       loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
       consumeOlder: () => session.consumeOlder(),
       loadThrough: (seq: Parameters<ChatViewInjected['loadThrough']>[0]) => session.loadThrough(seq),

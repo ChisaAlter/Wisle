@@ -29,6 +29,8 @@ const DROPPED = [
   'dsh-project',
   // The whale-girl assistant ships first-party from vendor/dsh-whale.
   'dsh-whale',
+  // Wisle Cloud v2 thin UI plugin ships first-party from vendor/dsh-cloud-v2.
+  'dsh-cloud-v2',
   // Remote workspaces (SSH) ship first-party from vendor/dsh-remote.
   // Reject marketplace installs of the same package to avoid a second mount.
   'dsh-remote',
@@ -55,6 +57,7 @@ const DROPPED_BASENAMES = [
   'dshbot',
   'dsh-project',
   'dsh-whale',
+  'dsh-cloud-v2',
   'dsh-remote',
   'dsh-antigravity',
   'dsh-acp-agents',

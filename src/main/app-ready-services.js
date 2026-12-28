@@ -1,11 +1,13 @@
 'use strict';
 
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const { LOCAL_MACHINE } = require('./cloud/space-workers');
+const fs = require('node:fs');
+const { loadVerifiedManifestFailClosed } = require('./cloud-v2/migration/manifest-importer');
+const { SWITCH_STATE_REL, BOTS_DB_REL, LEGACY_STATE_FILES } = require('./cloud-v2/migration/legacy-inventory');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
-const { resolveProjectSourceDir } = require('./desktop-plugin-installer');
-const { app, powerMonitor } = require('electron');
+const { isPreV2MigrationEnabled, runPreV2MigrationPreflight } = require('./cloud-v2/migration');
+const { createCloudV2Foundation } = require('./cloud-v2');
+const { app, safeStorage } = require('electron');
 const {
   getMainWindow,
   getHarnessWebContents,
@@ -15,8 +17,8 @@ const {
   isHarnessLoaded,
   openHarnessSession,
 } = require('./window');
+const { onHarnessViewEvent } = require('./window-registry');
 const { loadConfig, saveConfig } = require('./config');
-const { currentVersion } = require('./update');
 
 /**
  * Lazily create and share a single main-process SQLite `DecisionCoordinator` +
@@ -106,210 +108,6 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
 }
 
 /**
- * Lazily bind desktop `WhaleDomainCodec` (`sealBotDomainState` / `hydrateBotDomainState`)
- * via dynamic ESM import so Bot switches work in both dev and packaged builds and coordinate
- * local `bot_placement_fences` durable freeze with `fencing-guard.js`.
- * @param {import('./dsh').DshManager} [dsh]
- */
-function createDesktopWhaleCodec(dsh) {
-  /** @type {Promise<{ codec: any, fencing: any, dbMod: any, botsStoreMod: any }> | null} */
-  let loaded = null;
-  const loadModules = () => {
-    if (!loaded) {
-      loaded = (async () => {
-        const whaleRoot = resolveProjectSourceDir('vendor', 'dsh-whale')
-          || path.resolve(__dirname, '../../vendor/dsh-whale');
-        const botsDir = path.join(whaleRoot, 'lib', 'bots');
-        const [codec, fencing, dbMod, botsStoreMod] = await Promise.all([
-          import(pathToFileURL(path.join(botsDir, 'whale-domain-codec.js')).href),
-          import(pathToFileURL(path.join(botsDir, 'fencing-guard.js')).href),
-          import(pathToFileURL(path.join(botsDir, 'db.js')).href),
-          import(pathToFileURL(path.join(botsDir, 'db-bots-store.js')).href),
-        ]);
-        return { codec, fencing, dbMod, botsStoreMod };
-      })().catch((err) => {
-        loaded = null;
-        throw err;
-      });
-    }
-    return loaded;
-  };
-  /** @param {Record<string, any> | undefined} ctx */
-  const resolveHome = (ctx) => (typeof ctx?.dshHome === 'string' && ctx.dshHome.trim() ? ctx.dshHome.trim() : tryGetDesktopDshHome());
-  /** @param {any} db @param {any} botsStoreMod @param {string} botId @param {any} fence */
-  const syncBotPlacementRecord = (db, botsStoreMod, botId, fence) => {
-    if (!fence || typeof botsStoreMod?.createBotsStore !== 'function') return;
-    const botsStore = botsStoreMod.createBotsStore(db);
-    const bot = botsStore.getBot(botId);
-    if (!bot) return;
-    const hostState = fence.retired ? 'retired' : (fence.frozenOperationId ? 'frozen' : 'active');
-    botsStore.updateBot(botId, {
-      placement: {
-        ...(bot.placement && typeof bot.placement === 'object' ? bot.placement : {}),
-        activeHostKind: fence.activeHostKind,
-        activeHostId: fence.activeHostId,
-        targetInstanceId: fence.targetInstanceId ?? null,
-        leaseEpoch: fence.leaseEpoch,
-        frozenOperationId: fence.frozenOperationId ?? null,
-        retired: Boolean(fence.retired),
-        hostState,
-        currentRootDigest: fence.currentRootDigest ?? null,
-        snapshotRevision: fence.snapshotRevision,
-      },
-    });
-  };
-  /** @template T @param {Record<string, any>} ctx @param {(mods: any, db: any) => T} fn */
-  const withBotsDb = async (ctx, fn) => {
-    const mods = await loadModules();
-    const dshHome = resolveHome(ctx);
-    if (!dshHome) return null;
-    const opened = mods.dbMod.openBotsDatabase({ dshHome });
-    try {
-      return fn(mods, opened.db);
-    } finally {
-      opened.close();
-    }
-  };
-  return {
-    /** @param {Record<string, any>} ctx */
-    async sealBotDomainState(ctx) {
-      const { codec, fencing, dbMod, botsStoreMod } = await loadModules();
-      const dshHome = resolveHome(ctx);
-      if (dshHome && ctx?.botId && ctx?.operationId && typeof fencing?.freezeBotForSwitch === 'function') {
-        const opened = dbMod.openBotsDatabase({ dshHome });
-        try {
-          const fence = fencing.freezeBotForSwitch(opened.db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
-          syncBotPlacementRecord(opened.db, botsStoreMod, String(ctx.botId), fence);
-        } catch (err) {
-          dsh?.log?.(`bot fencing freeze warning: ${err instanceof Error ? err.message : String(err)}`, 'app');
-          throw err;
-        } finally {
-          opened.close();
-        }
-      }
-      return await codec.sealBotDomainState({ ...ctx, ...(dshHome ? { dshHome } : {}) });
-    },
-    /** @param {Record<string, any>} ctx */
-    async hydrateBotDomainState(ctx) {
-      const { codec } = await loadModules();
-      const dshHome = resolveHome(ctx);
-      return await codec.hydrateBotDomainState({ ...ctx, ...(dshHome ? { dshHome } : {}) });
-    },
-    /** @param {Record<string, any>} ctx */
-    async activateBotPlacement(ctx) {
-      if (!ctx?.botId) return null;
-      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
-        const fence = fencing.activateBotPlacement(db, {
-          botId: String(ctx.botId),
-          activeHostKind: ctx.activeHostKind || 'local',
-          activeHostId: ctx.activeHostId || 'local',
-          targetInstanceId: ctx.targetInstanceId ?? 'local-desktop',
-          leaseEpoch: Number(ctx.leaseEpoch || 1),
-          frozenOperationId: null,
-          retired: false,
-          currentRootDigest: ctx.rootDigest ?? null,
-        });
-        syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), fence);
-        return fence;
-      });
-    },
-    /** @param {Record<string, any>} ctx */
-    async retireBotAfterSwitch(ctx) {
-      if (!ctx?.botId || !ctx?.operationId) return null;
-      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
-        const fence = fencing.retireBotAfterSwitch(db, String(ctx.botId), String(ctx.operationId), Number(ctx.nextEpoch || 1), {
-          activeHostKind: ctx.activeHostKind || 'cloud',
-          activeHostId: ctx.activeHostId || 'cloud',
-          targetInstanceId: ctx.targetInstanceId ?? null,
-        });
-        syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), fence);
-        return fence;
-      });
-    },
-    /** @param {Record<string, any>} ctx */
-    async unfreezeBotIfAborted(ctx) {
-      if (!ctx?.botId || !ctx?.operationId) return null;
-      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
-        const res = fencing.unfreezeBotIfAborted(db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
-        if (res?.unfrozen && res.fence) {
-          syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), res.fence);
-        }
-        return res;
-      });
-    },
-  };
-}
-
-/**
- * Create main-package Wisle Cloud runtime and bind graceful shutdown on quit commit.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- * @param {{ remote?: any, taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any, isLauncherPackage?: () => boolean }} deps
- */
-function installDesktopCloudRuntime(state, dsh, { remote, taskProtection, presentNativeMessageBox, deepLinks, isLauncherPackage }) {
-  const { createCloudRuntime } = require('./cloud/cloud-runtime');
-  const accountRemote = remote?.on && require('./cloud/account-remote').createAccountRemote({
-    remote, getCloud: () => state.cloudRuntime, loadConfig, saveConfig,
-  });
-  state.cloudRuntime = createCloudRuntime({
-    accountRemote,
-    userDataDir: app.getPath('userData'),
-    clientVersion: currentVersion(),
-    presentNativeMessageBox,
-    getAllowedProxyOrigin: () => getHarnessOrigin() || null,
-    getHarnessOrigin: () => getHarnessOrigin() || null,
-    getHarnessCookie: () => dsh.sessionCookie || '',
-    isLauncherPackage,
-    deepLinkCoordinator: deepLinks,
-    whaleCodec: createDesktopWhaleCodec(dsh),
-    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
-  });
-  const stopRemote = accountRemote?.start();
-  const onSystemResume = () => {
-    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
-      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
-    });
-  };
-  const onSystemSuspend = () => {
-    void state.cloudRuntime?.handleSystemSuspend?.().catch((/** @type {any} */ error) => {
-      dsh.log(`云账号休眠下线通知失败：${error?.message || String(error)}`, 'app');
-    });
-  };
-  if (powerMonitor && typeof powerMonitor.on === 'function') {
-    powerMonitor.on('resume', onSystemResume);
-    powerMonitor.on('unlock-screen', onSystemResume);
-    powerMonitor.on('suspend', onSystemSuspend);
-  }
-  const disposeHarnessOriginChange = onHarnessOriginChange((/** @type {string} */ origin) => {
-    void state.cloudRuntime?.handleHarnessOriginChange?.(origin)?.catch((/** @type {any} */ error) => {
-      dsh.log(`云端共享同步 Harness 地址失败：${error?.message || String(error)}`, 'app');
-    });
-  });
-  taskProtection.onCommitCleanup(() => {
-    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
-      powerMonitor.removeListener('resume', onSystemResume);
-      powerMonitor.removeListener('unlock-screen', onSystemResume);
-      powerMonitor.removeListener('suspend', onSystemSuspend);
-    }
-    if (typeof disposeHarnessOriginChange === 'function') disposeHarnessOriginChange();
-    stopRemote?.();
-    return state.cloudRuntime?.stop();
-  });
-}
-
-/**
- * Start Wisle Cloud runtime asynchronously after the startup windows prepare.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- */
-function startDesktopCloudRuntime(state, dsh) {
-  if (!state.cloudRuntime || typeof state.cloudRuntime.start !== 'function') return;
-  void state.cloudRuntime.start().catch((/** @type {any} */ error) => {
-    dsh.log(`云账号运行时启动失败：${error?.message || String(error)}`, 'error');
-  });
-}
-
-/**
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
  * @param {any} taskProtection
@@ -346,80 +144,112 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
 }
 
 /**
- * Lazily forward Mode A host credential resolution to `state.cloudRuntime`.
- * @param {any} state
- * @param {any} payload
- */
-async function resolveDesktopCloudCredentials(state, payload) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.handleDesktopCredentialRequest !== 'function') {
-    return { ok: true, hit: false };
-  }
-  return await runtime.handleDesktopCredentialRequest(payload);
-}
-
-/**
- * Lazily read current Wisle Cloud sign-in/space/device status from `state.cloudRuntime`.
- * @param {any} state
- */
-function readDesktopCloudStatus(state) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.getDesktopCloudStatus !== 'function') {
-    return { ok: true, signedIn: false, serverOrigin: null, activeSpaceId: null, deviceId: null };
-  }
-  return runtime.getDesktopCloudStatus();
-}
-
-/**
  * Build lazy desktop control bridge extensions wired to the live shared
- * `DecisionCoordinator` + `DeliveryLedger` and `cloudRuntime` instances.
+ * `DecisionCoordinator` + `DeliveryLedger` instance.
  * @param {import('./app-shell-state').ShellState} state
  * @param {any} [taskProtection]
  */
 function createDesktopControlExtensions(state, taskProtection) {
   return {
     decisionLedger: (/** @type {any} */ payload) => ensureDecisionLedgerService(state, taskProtection).handleAction(payload),
-    cloudMachines: (/** @type {any} */ payload) =>
-      state.cloudRuntime?.cloudMachines?.(payload) ?? [LOCAL_MACHINE],
-    cloudSpaceSession: (/** @type {any} */ payload) =>
-      state.cloudRuntime?.cloudSpaceSession?.(payload) ?? { ok: false, offline: true, code: 'NOT_SIGNED_IN', error: '云端未连接，请检查网络或重新登录。' },
-    cloudWorkspaceMove: async (/** @type {any} */ payload) => {
-      if (!state.cloudRuntime?.moveWorkspace) {
-        return { ok: false, code: 'CLOUD_WORKSPACE_MOVE_UNAVAILABLE', error: 'cloudRuntime is unavailable' };
-      }
-      return await state.cloudRuntime.moveWorkspace(payload);
-    },
-    cloudBilling: (/** @type {any} */ payload) => {
-      if (!state.cloudRuntime?.handleCloudBilling) {
-        return { ok: false, code: 'CLOUD_BILLING_UNAVAILABLE', error: 'cloudRuntime is unavailable' };
-      }
-      const res = state.cloudRuntime.handleCloudBilling(payload);
-      if (payload?.action === 'reserve' && res?.ok && res?.reservation && state.cloudRuntime.workerMetering?.trackRun) {
-        state.cloudRuntime.workerMetering.trackRun({
-          dispatchId: res.reservation.dispatchId,
-          hardCapUsd: res.reservation.estimatedUsd,
-          reservationId: res.reservation.reservationId,
-        });
-      }
-      return res;
-    },
-    cloudWorkerMetering: async (/** @type {any} */ payload) => {
-      if (!state.cloudRuntime?.workerMetering) {
-        return { ok: false, code: 'CLOUD_METERING_UNAVAILABLE', error: 'cloudRuntime workerMetering is unavailable' };
-      }
-      return await state.cloudRuntime.workerMetering.ingestMeteringEvent(payload);
-    },
   };
 }
 
+/**
+ * Inventory existing cloud installations automatically. On clean installs
+ * the environment flag can request a manifest. Legacy files are read-only.
+ * @param {import('./dsh').DshManager | null | undefined} dsh
+ * @param {import('./cloud-v2/migration').PreV2MigrationOptions & { env?: NodeJS.ProcessEnv }} [options]
+ */
+async function runPreV2MigrationInventoryIfNeeded(dsh, options = {}) {
+  const userDataDir = options.userDataDir !== undefined ? options.userDataDir : app.getPath('userData');
+  const home = options.dshHome || tryGetDesktopDshHome();
+  if (!home) return { skipped: true, reason: 'no_home' };
+  const verified = loadVerifiedManifestFailClosed(home);
+  if (verified && !options.force) return { ok: true, status: 'already_completed' };
+  const files = [SWITCH_STATE_REL, BOTS_DB_REL, ...LEGACY_STATE_FILES.map((f) => f.relPath)];
+  const found = files.some((rel) => fs.existsSync(path.join(home, rel)) ||
+    Boolean(userDataDir && fs.existsSync(path.join(userDataDir, rel))));
+  if (!found && !isPreV2MigrationEnabled(options.env)) return { skipped: true, reason: 'clean_install' };
+  return await runPreV2MigrationPreflight({
+    ...options,
+    userDataDir,
+    log: options.log || ((line, category) => dsh?.log?.(line, category || 'app')),
+  });
+}
+
+/**
+ * Bind the account registry, placement bridge and transfers to the desktop.
+ * Resume pending operations after the local host completes its handshake.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {import('./dsh').DshManager} dsh
+ * @param {any} [taskProtection]
+ * @param {import("./dshd-remote").DshdRemote} [remote]
+ */
+function installCloudV2Foundation(state, dsh, taskProtection, remote) {
+  if (state.cloudV2) return state.cloudV2;
+  const foundation = createCloudV2Foundation({
+    userDataDir: app.getPath('userData'),
+    dshHome: tryGetDesktopDshHome() || undefined,
+    safeStorage,
+    getDaemonBaseUrl: () => dsh.state === 'ready' && !dsh.attached ? dsh.baseUrl : null,
+    getDaemonCookie: () => dsh.sessionCookie || '',
+    getTrustedOrigins: () => {
+      const origin = getHarnessOrigin();
+      return origin ? [origin] : [];
+    },
+    log: (line, category) => dsh.log(line, category || 'app'),
+  });
+  state.cloudV2 = foundation;
+  const stopReturns = remote && require('./dshd-session-returns').connectSessionReturns(foundation, remote);
+  state.desktopResources?.cloudV2Ipc?.bindCloudV2?.(foundation);
+  const existingHarnessWc = getHarnessWebContents(getMainWindow());
+  if (existingHarnessWc) {
+    state.desktopResources?.cloudV2Ipc?.bindHarnessWebContents?.(existingHarnessWc);
+  }
+  onHarnessViewEvent('created', (/** @type {any} */ view) => {
+    if (view?.webContents) {
+      state.desktopResources?.cloudV2Ipc?.bindHarnessWebContents?.(view.webContents);
+    }
+  });
+  dsh.placementHandshake = foundation.daemonBridge.beginHostHandshake;
+  const onReady = () => {
+    if (dsh.state !== 'ready' || dsh.attached) return;
+    void foundation.reconcileOnBoot().catch((error) => {
+      dsh.log('云端交接尚未恢复，请检查本机服务和账号状态。' + (error?.code || ''), 'app');
+    });
+  };
+  dsh.on('state', onReady);
+  onReady();
+  taskProtection?.onCommitCleanup?.(() => {
+    stopReturns?.();
+    dsh.off('state', onReady);
+    dsh.placementHandshake = null;
+    try { foundation.dispose(); } catch { /* already disposed */ }
+    if (state.cloudV2 === foundation) state.cloudV2 = null;
+  });
+  return foundation;
+}
+
+/** @param {import('./app-shell-state').ShellState} state @param {import('./dsh').DshManager} dsh @param {unknown} taskProtection @param {import("./dshd-remote").DshdRemote} [remote] */
+async function startCloudServices(state, dsh, taskProtection, remote) {
+  try {
+    const inventory = await runPreV2MigrationInventoryIfNeeded(dsh);
+    if ('ok' in inventory && !inventory.ok) throw new Error('云端迁移清单校验失败');
+    installCloudV2Foundation(state, dsh, taskProtection, remote);
+  } catch (error) {
+    // Leave the journal and connection table intact. The Host keeps enforcing
+    // its existing placement records independently of desktop cloud startup.
+    dsh.log('云端数据无法读取，已暂停切换并保留原文件。本机仍可使用。' +
+      (error instanceof Error ? error.name : ''), 'error');
+  }
+}
+
 module.exports = {
+  startCloudServices,
   installApprovalMonitor,
   installStarPrompt,
-  installDesktopCloudRuntime,
-  startDesktopCloudRuntime,
   installBackgroundDesktop,
   installPluginQuiesceHandler,
-  resolveDesktopCloudCredentials,
-  readDesktopCloudStatus,
   createDesktopControlExtensions,
 };

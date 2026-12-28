@@ -30,6 +30,7 @@ MIT shell chrome (settings copy, Electron IPC) stays MIT. AGPL covers this tree 
 
 ## Fork deltas (packages/server)
 
+- `session.ts` and `session-handlers/dshd-desktop-rpc-handler.ts` release the session’s desktop event subscription on cleanup. Other connected phones keep their shared stream throughout the reconnect window.
 - `agent/providers/dsh-agent.ts` — `resolveDshVendorDir` passes explicit `stdio: ["ignore","pipe","pipe"]` to `execSync("npm root -g")`. Node only forwards the child's stderr to `process.stderr` when `stdio` is omitted; in the desktop GUI that fd is often a broken pipe and the forwarded write escapes as an uncaught EPIPE (observed crash). `DSH_VENDOR_PACKAGES` is exported so the shell can decide when its bundled harness qualifies as `CHISACODE_DSH_VENDOR_DIR`.
 - `exports.ts` — re-exports `DSH_VENDOR_PACKAGES` for the shell (see `src/main/chisacode-remote.js`).
 - `websocket-server.ts` — `authorizeRelayPairingToken` stores the hello's `relayDeviceAuth.deviceName` as the issued device label (legacy `relay-pair` fallback), so the desktop device list shows a real name per paired device; `broadcast` shares the guarded send helper with `sendToClient` so a send error on one socket does not interrupt other sessions; `attachAuthenticatedSocket` registers a logging `error` listener while awaiting asynchronous password verification and removes it once `attachSocket` binds the session handlers.

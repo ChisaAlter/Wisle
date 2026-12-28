@@ -125,7 +125,7 @@ test('all built-in profile links use the shared preparation', () => {
     assert.match(source, /require\('\.\/desktop-plugin-link'\)/, name);
     assert.doesNotMatch(source, /fs\.symlinkSync\(/, name);
   }
-  for (const name of ['task-control-overlay', 'dsh-whale-desktop', 'dsh-cloud-desktop']) {
+  for (const name of ['task-control-overlay', 'dsh-whale-desktop']) {
     const source = fs.readFileSync(path.join(__dirname, `${name}.js`), 'utf8');
     assert.match(source, /require\('\.\/desktop-plugin-runtime'\)/, name);
     assert.match(source, /\bstageDesktopPluginRuntime\(/, name);

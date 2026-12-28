@@ -1,5 +1,7 @@
 'use strict';
 
+require('../shared/vendor-module-loader').installVendorModuleHooks();
+
 // Slim launcher package entry. This process never loads the harness/vendor
 // runtime: the desktop app is a separately installed product this launcher
 // downloads, installs, updates, starts, and probes. Only the launcher window

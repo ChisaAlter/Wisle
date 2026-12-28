@@ -97,6 +97,24 @@ test('account probe waits for both signed-out actions and ignores another open m
   assert.equal(result.contact, true);
 });
 
+test('Models account actions must belong to the visible account card in the active section', async () => {
+  const nav = { 'aria-current': 'true' };
+  const signIn = pageNode({}, '登录');
+  const contact = pageNode({}, '联系我们');
+  const card = pageNode({}, '', { controls: [signIn, contact] });
+  const dialog = pageNode({ 'aria-label': '设置' }, '', {
+    '[data-dsh-settings-section="models"]': [pageNode(nav)],
+    'section[aria-label="DeepSeek 账号"], section[aria-label="DeepSeek account"]': [card],
+  });
+  const { wc } = pageWorld({ '[role="dialog"]': [dialog] });
+  assert.equal((await probeSignedOutAccountMenu(wc, 100, 'models'))?.ok, true);
+  nav['aria-current'] = 'false';
+  assert.equal(await probeSignedOutAccountMenu(wc, 10, 'models'), null);
+  nav['aria-current'] = 'true';
+  signIn.disabled = true;
+  assert.equal(await probeSignedOutAccountMenu(wc, 10, 'models'), null);
+});
+
 test('account probe reports failure when the missing signed-out action never mounts', async () => {
   const account = pageNode({}, '', { controls: [pageNode({}, 'Sign in')] });
   const world = pageWorld({ '[role="menu"]': [account] });
@@ -563,6 +581,8 @@ test('release walk helpers stay injectable into the harness page', () => {
   assert.ok(QA_REQUIRED_STEPS.includes('files.tabCloseRight'));
   assert.ok(QA_REQUIRED_STEPS.includes('account.launcher'));
   assert.ok(QA_REQUIRED_STEPS.includes('account.signedOutMenu'));
+  assert.ok(QA_REQUIRED_STEPS.includes('cloud.signIn'));
+  assert.ok(QA_REQUIRED_STEPS.includes('cloud.external'));
   assert.ok(QA_REQUIRED_STEPS.includes('git.commit'));
   assert.ok(QA_REQUIRED_STEPS.includes('models.heading'));
   assert.ok(QA_REQUIRED_STEPS.includes('models.customAdd'));

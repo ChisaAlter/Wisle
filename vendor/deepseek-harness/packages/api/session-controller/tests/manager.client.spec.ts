@@ -21,7 +21,7 @@ import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
 import type {
   SessionEnsureBlankValue, SessionProjectionHints, SessionReadFrame, SessionReadOpenRequest,
 } from '../src/types.ts'
-import { entries, plainTurn } from './event-script.client.ts'
+import { entries, ev, plainTurn } from './event-script.client.ts'
 import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
 
 const S1 = 'fk-m1' as SessionId
@@ -112,6 +112,7 @@ describe('SessionManager instances', () => {
 
   it('lazily attaches readOpen when external activity or control advances past a baseline-hydrated cursor', async () => {
     const S3 = 'fk-m3' as SessionId
+    const seed = entries([ev.commandRunWithoutInput(SessionSeq(0), 'init', 'init')])
     const makeReceipt = (sessionId: SessionId): SessionEnsureBlankValue => ({
       sessionId,
       reused: true,
@@ -124,7 +125,7 @@ describe('SessionManager instances', () => {
         durableCursor: 0,
         essential: { running: false, blank: true, hasPendingInteraction: false, composerPolicy: 'editable' },
         projections: { asOfSeq: 0, values: {} },
-        page: { blocks: [], records: [], hasMore: false, totalBytes: 0, truncated: false },
+        page: { blocks: [], records: seed, hasMore: false, totalBytes: 0, truncated: false },
         assistantStream: { revision: 0 },
         readModelSource: 'live',
       },
@@ -144,7 +145,11 @@ describe('SessionManager instances', () => {
       const receipt = makeReceipt(sessionId)
       return {
         async *[Symbol.asyncIterator]() {
-          yield {
+          if (sessionId === S3) {
+            // When the cursor is unchanged readOpen omits records that ensureBlank already delivered.
+            yield { ...receipt.baseline, page: { ...receipt.baseline.page, records: [], totalBytes: 0 } }
+            yield* turnEntries
+          } else yield {
             ...receipt.baseline,
             cursor: 6,
             durableCursor: 6,
@@ -213,6 +218,11 @@ describe('SessionManager instances', () => {
     manager.get(S3).handleBlank(false)
     expect(readOpenSpy).toHaveBeenCalledTimes(3)
     expect(readOpenCalls[2]?.fromCursor).toBe(0)
+    await vi.waitFor(() => {
+      const session = manager.get(S3)
+      expect(session.getSnapshot().openState).toBe('open')
+      expect(session.eventSource.getSnapshot().entries.map(entry => entry.event.seq)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    })
     expect(followSpy).not.toHaveBeenCalled()
 
     await manager.dispose()

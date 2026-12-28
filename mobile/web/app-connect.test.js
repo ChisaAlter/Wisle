@@ -957,3 +957,47 @@ test('attachChisaCodeSubscriptions updates status/transport, stops mux offline, 
   assert.equal(transportDisposed, 1);
   assert.equal(muxDisposed, muxBeforeDispose + 1);
 });
+
+test('reconnect keeps a draft, then opens the returned chat even if the old history is unavailable', async (t) => {
+  const { handle, AppCommands } = await import('./app/events.js?v=20261117-app-split');
+  handle(AppCommands.SESSION_OPEN, connectMod.openSession);
+  const { draft } = contextMod;
+  t.after(() => { draft.value = ''; });
+  const histories = [];
+  const project = { workspaceId: 'original', path: '/repo/sample', sessionIds: ['before', 'back'] };
+  const items = [
+    { sessionId: 'before', cwd: project.path, returnedSessionId: 'back' },
+    { sessionId: 'back', cwd: project.path },
+  ];
+  state.connected = true;
+  state.transport = 'chisacode';
+  state.sessionId = 'before';
+  state.chisacode = {
+    serverId: 'desktop',
+    client: {
+      async hostRpc(method, payload) {
+        if (method === 'session.list') return { ok: true, value: { items } };
+        if (method === 'workspace.list') return { ok: true, value: { items: [project] } };
+        if (method !== 'session.history') return { ok: true, value: {} };
+        histories.push(payload.sessionId);
+        if (payload.sessionId === 'before' && histories.length > 1) return { ok: false, error: 'session moved' };
+        const content = payload.sessionId === 'back' ? 'from the cloud' : 'old history';
+        return { ok: true, value: { events: [{ seq: 1, type: 'assistant/message', content }] } };
+      },
+    },
+  };
+  draft.value = 'unsent';
+  await runReconnectResync();
+  assert.equal(state.sessionId, 'before');
+  assert.equal(draft.value, 'unsent');
+  assert.deepEqual(histories, ['before']);
+
+  draft.value = '';
+  await runReconnectResync();
+  assert.equal(state.sessionsError, '');
+  assert.equal(state.sessionId, 'back');
+  assert.equal(state.cwd, project.path);
+  assert.deepEqual(histories, ['before', 'back']);
+  assert.deepEqual(state.sessions.map((s) => [s.workspaceId, s.sessionId]), [['original', 'back']]);
+  assert.deepEqual(state.events.map((event) => event.content), ['from the cloud']);
+});

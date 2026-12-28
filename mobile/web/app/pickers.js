@@ -427,8 +427,7 @@ function renderGitMenu() {
     hint: '未提交更改 · 工作区文件',
     onClick: () => {
       closeGitLayer();
-      openSettings('工作区');
-      refreshGit();
+      emit(AppEvents.WORKSPACE_OPEN, 'changes');
     },
   }));
   sheetRoot.append(layer);

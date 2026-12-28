@@ -68,7 +68,10 @@ import { PushTokenStore } from "./push/token-store.js";
 import { WorkspaceReconciliationService } from "./workspace-reconciliation-service.js";
 import type { ScriptRouteStore } from "./script-proxy.js";
 import { CheckoutDiffManager } from "./checkout-diff-manager.js";
-import { dispatchDshdDesktopRpc } from "./session-handlers/dshd-desktop-rpc-handler.js";
+import {
+  dispatchDshdDesktopRpc,
+  unsubscribeDesktopMux,
+} from "./session-handlers/dshd-desktop-rpc-handler.js";
 
 import { type Resolvable } from "./speech/provider-resolver.js";
 import type pino from "pino";
@@ -2172,6 +2175,7 @@ export class Session {
     this.disposed = true;
     this.sessionLogger.trace({}, "agent.session.lifecycle.cleanup");
 
+    unsubscribeDesktopMux(this);
     this.agentEventForwarder.dispose();
 
     // Abort any ongoing operations

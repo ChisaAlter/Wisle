@@ -32,8 +32,8 @@ const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
-const { registerCloudIpc } = require('./cloud/cloud-ipc');
 const { registerWorkspaceBundleIpc } = require('./workspace-bundle-ipc');
+const { registerCloudV2Ipc } = require('./cloud-v2/ipc/cloud-v2-ipc');
 const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
@@ -116,9 +116,9 @@ function registerIpc({
   getLive2dPet,
   getBgDesktop = /** @type {(() => any) | any} */ (() => null),
   getStarPrompt = /** @type {(() => any) | any} */ (() => null),
+  getCloudV2 = /** @type {(() => any) | any} */ (() => null),
   updateCenter = null, openUpdateCenter = () => {},
   onConfigChanged = /** @type {((next: Record<string, any>, patch?: Record<string, any>) => void) | undefined} */ (undefined),
-  cloudRuntime = /** @type {ReturnType<typeof import('./cloud/cloud-runtime').createCloudRuntime> | null} */ (null),
   presentNativeMessageBox = /** @type {((options: Record<string, any>) => Promise<{ response?: number }>) | undefined} */ (undefined),
 }) {
   // Every channel mounts through the shared wrapper: the IPC contract
@@ -644,11 +644,12 @@ function registerIpc({
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
-
-  handle('shell:account-remote', async (/** @type {unknown} */ _event, /** @type {Record<string, unknown>} */ input) => {
-    if (!REMOTE_FEATURE_ENABLED || !cloudRuntime?.controlAccountRemote) return null;
-    return cloudRuntime.controlAccountRemote(input);
+  const cloudV2Ipc = registerCloudV2Ipc({
+    getCloudV2: typeof getCloudV2 === 'function' ? getCloudV2 : () => getCloudV2,
+    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
+
+  handle('shell:account-remote', async () => null);
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
       const parked = remote && typeof remote.snapshot === 'function'
@@ -776,13 +777,7 @@ function registerIpc({
     onQuitCommit: (fn) => getTaskProtection().onCommitCleanup(fn),
   });
 
-  registerCloudIpc({
-    cloudRuntime,
-    registerChannel,
-    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
-  });
-
-  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, cloudV2Ipc, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };

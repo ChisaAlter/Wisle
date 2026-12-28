@@ -253,10 +253,10 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
       ),
     },
     {
-      key: 'cloud',
+      key: 'cloudV2',
       run: () => runOptionalStep(
-        '云端工作台',
-        () => controller.ensureDshCloudPlugin({ skipUserPlugins, disabledPlugins: startConfig.disabledPlugins }),
+        '云端协同',
+        () => controller.ensureDshCloudV2Plugin({ enabled: true }),
         checkCurrent,
       ),
     },
@@ -423,9 +423,6 @@ function commitServiceBuiltins(controller, patchFiles, out, skipUserPlugins, imR
   if (imRecoverySkip) controller.skipBuiltin('消息渠道', '此组件导致上次启动失败');
   else if (im?.ok && im.disabled) controller.dsh.log('桌面内置 dsh-im 已按设置关闭', 'app');
   else if (im?.ok) controller.dsh.log(im.added ? '已接入桌面内置 dsh-im（消息渠道）' : '桌面内置 dsh-im 已就绪', 'app');
-
-  const cloud = commitOptional(controller, out.cloud);
-  if (cloud?.overlayFile) patchFiles.push(cloud.overlayFile);
 }
 
 /** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out */
@@ -434,6 +431,15 @@ function commitRemoteBuiltin(controller, patchFiles, out) {
   if (remotePlugin?.overlayFile) patchFiles.push(remotePlugin.overlayFile);
   if (remotePlugin?.ok && remotePlugin.disabled) controller.dsh.log('桌面内置 dsh-remote 已按设置关闭', 'app');
   else if (remotePlugin?.ok) controller.dsh.log(remotePlugin.added ? '已接入桌面内置 dsh-remote（远程工作区）' : '桌面内置 dsh-remote 已就绪', 'app');
+}
+
+/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out */
+function commitCloudV2Builtin(controller, patchFiles, out) {
+  const cloudV2 = commitOptional(controller, out.cloudV2);
+  if (cloudV2?.overlayFile) patchFiles.push(cloudV2.overlayFile);
+  if (cloudV2?.ok && !cloudV2.disabled) {
+    controller.dsh.log(cloudV2.added ? '已接入桌面内置 dsh-cloud-v2（云端协同）' : '桌面内置 dsh-cloud-v2 已就绪', 'app');
+  }
 }
 
 /** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out */
@@ -446,6 +452,8 @@ function commitFeatureBuiltins(controller, patchFiles, out) {
   if (whale?.overlayFile) patchFiles.push(whale.overlayFile);
   if (whale?.ok && whale.disabled) controller.dsh.log('桌面内置 dsh-whale 已按设置关闭', 'app');
   else if (whale?.ok) controller.dsh.log(whale.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
+
+  commitCloudV2Builtin(controller, patchFiles, out);
 
   const deepseekTools = out.deepseekTools;
   if (deepseekTools?.__fatalError) throw deepseekTools.__fatalError;

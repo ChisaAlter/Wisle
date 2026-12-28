@@ -2,6 +2,8 @@
 // This check runs before dependencies are installed in CI.
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
@@ -714,6 +716,19 @@ function checkNoLeakedSecretsOrUserPaths(root, violations) {
 
 /**
  * @param {string} root
+ * @param {string[]} violations
+ */
+function checkVendorModuleImports(root, violations) {
+  const loaderPath = fileURLToPath(new URL('../src/shared/vendor-module-loader.js', import.meta.url));
+  if (!existsSync(loaderPath)) return;
+  const { auditMainVendorImports } = createRequire(import.meta.url)(loaderPath);
+  for (const msg of auditMainVendorImports(root)) {
+    violations.push(msg);
+  }
+}
+
+/**
+ * @param {string} root
  * @returns {{ violations: string[], forkStats: ForkVerificationStats | null }}
  */
 export function collectWithSummary(root) {
@@ -729,6 +744,7 @@ export function collectWithSummary(root) {
   checkNoLeakedSecretsOrUserPaths(root, violations);
   checkCrossLayerCyclesAndRatchet(root, violations);
   checkBundledPluginTestsMapped(root, violations);
+  checkVendorModuleImports(root, violations);
   return { violations, forkStats };
 }
 

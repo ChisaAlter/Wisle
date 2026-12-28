@@ -2111,6 +2111,35 @@
 }
 
 /* ---- Toasts (DSHD dark pill, auto-fade, no close button, zero layout shift) ---- */
+.dsh-bots-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 12px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.dsh-bots-feedback[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-bots-feedback-action {
+  min-height: 28px;
+  min-width: 28px;
+  border: 0;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
 .dsh-bots-toasts {
   position: fixed;
   right: 20px;
