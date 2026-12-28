@@ -65,20 +65,19 @@ button, input, textarea { letter-spacing: 0; }
    comfortable phone target without stretching the layout. */
 .phone :is(.icon-btn, .surface-control, .send, .chip, .git-pill, .ws-chip, .composer-round,
   .avatar, .new-session, .recent, .drawer-nav-row, .saved-open, .saved-forget,
-  .link-row, .drill, .session-more, .attach-remove, .conn-retry, .crumb) {
+  .link-row, .drill, .session-more, .conn-retry, .crumb) {
   position: relative;
 }
 .phone :is(.icon-btn, .surface-control, .send, .chip, .composer-round,
   .avatar, .new-session, .recent, .drawer-nav-row, .saved-open, .saved-forget,
-  .link-row, .drill, .session-more, .attach-remove, .conn-retry, .crumb)::before {
+  .link-row, .drill, .session-more, .conn-retry, .crumb)::before {
   content: ""; position: absolute; inset: -6px; border-radius: 12px;
 }
 /* 24px reconnect pill (22px padding-box inside 1px border) expands vertically to 44px touch height without distorting the banner. */
 .phone .conn-retry::before { inset: -11px -6px; border-radius: 999px; }
-/* 28px icons need 8px on each side; composer controls keep their 32px frame. */
+/* 28px icons outside the composer need 8px on each side. */
 .phone .icon-btn::before { inset: -8px; }
-.phone .icon-btn.composer-round::before { inset: -6px; }
-.phone .composer-row .chip::before { inset: -6px 0; }
+.phone .composer-row > button::before { content: none; }
 .phone .icon-btn.topbar-btn::before { inset: 0; }
 /* The 28px git pill / 28px workspace chip need 8px vertical inset to reach 44px. */
 .phone .git-pill::before {
@@ -91,7 +90,6 @@ button, input, textarea { letter-spacing: 0; }
   .phone .composer-root { padding: 0 8px 8px; }
   .phone .composer { padding: 4px 8px 8px; }
   .phone .meta { flex-wrap: nowrap; }
-  .phone .composer-row { gap: 12px; }
   .phone .chip-shrink { max-width: 46%; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -921,13 +919,21 @@ button { cursor: pointer; }
 .composer textarea::placeholder { color: var(--dsw-alias-label-caption); }
 .composer-row {
   display: flex; justify-content: flex-start; align-items: center;
-  min-width: 0; min-height: 32px; gap: 8px;
+  min-width: 0; min-height: var(--mobile-touch-min); gap: 3px;
   /* One tool row, always: chips never wrap onto a second line on a narrow phone. */
   flex-wrap: nowrap;
 }
-.phone .composer-row { gap: 12px; }
+/* Each control owns a complete, non-overlapping hit area around its 32px face. */
+.composer-row > button {
+  height: var(--mobile-touch-min);
+  min-width: var(--mobile-touch-min);
+  border: 6px solid transparent;
+  background-clip: padding-box;
+}
+.phone .composer-row > :is(.chip, .composer-round, .send) { background-clip: padding-box; }
+.composer-row > .chip { border-inline-width: 3px; }
 .composer-side { display: flex; align-items: center; gap: 8px; }
-.composer-spacer { flex: 1 1 8px; min-width: 0; }
+.composer-row .access-chip { margin-inline-end: auto; min-width: var(--mobile-touch-min); max-width: 96px; }
 .composer-round {
   display: grid; place-items: center; flex: none;
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px;
@@ -985,14 +991,21 @@ button { cursor: pointer; }
    ellipsis on its label span instead of wrapping (full text stays in title).
    The floor keeps a readable stub. */
 .chip-shrink { flex: 0 1 auto; min-width: 68px; max-width: min(52%, 320px); padding-inline: 8px; }
-.chip-shrink .chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-row .chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Keep the send and stop targets separate even with all six controls present. */
+@media (max-width: 410px) {
+  .composer-row .access-chip { max-width: 86px; padding-inline: 4px; justify-content: center; }
+  .composer.is-running:has(.plan-chip:not(.hidden)) .access-chip { padding-inline: 0; }
+  .composer.is-running:has(.plan-chip:not(.hidden)) .access-label { display: none; }
+}
 @media (max-width: 349px) {
   .access-label { display: none; }
-  .access-chip { padding: 0 6px; }
-  .phone .composer-row { gap: 6px; }
+  .composer-row .plan-chip { padding-inline: 0; gap: 3px; width: var(--mobile-touch-min); justify-content: center; }
+  .model-chip { min-width: 44px; padding-inline: 4px; }
+  .model-chip .chip-chevron { display: none; }
 }
 .attach-rail {
-  display: flex; gap: 10px; overflow-x: auto; padding: 6px 12px 0;
+  display: flex; gap: 12px; overflow-x: auto; padding: 8px 12px;
 }
 .attach-thumb { position: relative; flex: none; width: 64px; height: 64px; }
 .attach-preview {
@@ -1006,12 +1019,11 @@ button { cursor: pointer; }
 .attach-remove {
   position: absolute; top: -6px; right: -6px;
   display: grid; place-items: center;
-  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill);
+  width: var(--mobile-touch-min); height: var(--mobile-touch-min); padding: 0; border: 9px solid transparent; border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill) padding-box;
   color: var(--dsw-alias-label-primary-foreground);
   font-size: 12px; line-height: 1;
 }
-.attach-remove::after { content: ''; position: absolute; inset: -6px; }
 .approval { overflow: hidden; }
 .strip {
   display: flex; align-items: center; gap: 8px; padding: 8px 16px;
@@ -1305,7 +1317,7 @@ button { cursor: pointer; }
 }
 .icon-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .icon-btn.composer-round {
-  width: 32px; height: 32px; border-radius: 999px;
+  width: var(--mobile-touch-min); height: var(--mobile-touch-min); border-radius: 999px;
   background: transparent;
 }
 .icon-btn.composer-round:hover { background: var(--dsw-alias-interactive-bg-hover); }

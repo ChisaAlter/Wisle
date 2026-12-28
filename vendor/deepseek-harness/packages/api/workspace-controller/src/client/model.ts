@@ -84,8 +84,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private archiveRequestSeq = 0
   /** Latest pin-set request; a later request or a pushed set supersedes it. */
   private pinRequestSeq = 0
-  /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
-  private readonly removedIds = new Set<WorkspaceId>()
+  /** Only the recorded target can restore a disconnected row. A null marker is permanent. */
+  private readonly removedIds = new Map<WorkspaceId, string | null>()
   private readonly listeners = new Set<() => void>()
   private snapshotCache: WorkspaceSnapshot
   private snapshotDirty = false
@@ -139,7 +139,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
     const result = await this.remote.delete({ workspaceId })
-    if (result.ok) this.remove(workspaceId, true)
+    if (result.ok) this.remove(workspaceId, 'delete')
     return result
   }
 
@@ -310,14 +310,14 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.invalidate()
   }
 
-  /** Merge one decoded Workspace upsert from the current follow generation. */
+  /** A current stream can restore its own disconnected Workspace. Unary echoes cannot. */
   upsertView(workspace: WorkspaceView): void {
-    this.upsert(workspace)
+    if (this.acceptStreamView(workspace)) this.upsert(workspace)
   }
 
   /** Apply one decoded Workspace removal from the current follow generation. */
   removeView(workspaceId: WorkspaceId): void {
-    this.remove(workspaceId)
+    this.remove(workspaceId, 'follow')
   }
 
   /** Replace Host-confirmed order from the current follow generation. */
@@ -435,9 +435,13 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.invalidate()
   }
 
-  private remove(workspaceId: WorkspaceId, immediate = false): void {
-    if (!isTransientPeerWorkspaceId(workspaceId)) {
-      this.removedIds.add(workspaceId)
+  private remove(workspaceId: WorkspaceId, source: 'follow' | 'delete'): void {
+    const immediate = source === 'delete'
+    const existing = this.items.find(item => item.workspaceId === workspaceId)
+    if (!isTransientPeerWorkspace(workspaceId, existing) && (immediate || !this.removedIds.has(workspaceId))) {
+      const disconnected = source === 'follow' && existing?.backend === 'cloud'
+      const targetKey = disconnected ? existing.target?.targetKey : undefined
+      this.removedIds.set(workspaceId, targetKey || null)
     }
     this.committedOrder = this.committedOrder.filter(id => id !== workspaceId)
     const items = this.items.filter(item => item.workspaceId !== workspaceId)
@@ -451,13 +455,21 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.invalidate(immediate)
   }
 
+  private acceptStreamView(view: WorkspaceView): boolean {
+    const target = this.removedIds.get(view.workspaceId)
+    if (target === undefined) return true
+    if (target === null || view.backend !== 'cloud' || view.target?.targetKey !== target) return false
+    this.removedIds.delete(view.workspaceId)
+    return true
+  }
+
   private installViews(views: readonly WorkspaceView[]): void {
     const installed = new Map<WorkspaceId, WorkspaceView>()
     for (const view of views) {
-      if (!this.removedIds.has(view.workspaceId)) installed.set(view.workspaceId, view)
+      if (this.acceptStreamView(view)) installed.set(view.workspaceId, view)
     }
     this.items = [...installed.values()]
-    this.committedOrder = views.map(view => view.workspaceId)
+    this.committedOrder = [...installed.keys()]
   }
 
   private invalidate(immediate = false): void {
@@ -493,9 +505,10 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 }
 
-function isTransientPeerWorkspaceId(id: WorkspaceId): boolean {
+function isTransientPeerWorkspace(id: WorkspaceId, view?: WorkspaceView): boolean {
+  if (view?.target?.kind === 'peer-device' || view?.shareSource === 'live-peer') return true
   const str = String(id)
-  return str.startsWith('cloud:') && str.includes(':peer~')
+  return str.startsWith('peer:')
 }
 
 function insertIdBefore(

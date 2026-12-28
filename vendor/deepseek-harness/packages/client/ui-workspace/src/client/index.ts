@@ -403,9 +403,13 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
   const sessionDeleteRequest = createSnapshotStore<SessionDeleteRequest | null>(null)
   const directoryActionFailure = createSnapshotStore<string | null>(null)
-  const isLivePeerEntity = (id: string | undefined, meta?: { readonly shareSource?: string }): boolean => (
-    meta?.shareSource === 'live-peer'
-    || (typeof id === 'string' && id.startsWith('cloud:') && id.includes(':peer~'))
+  const isLivePeerEntity = (
+    id: string | undefined,
+    meta?: { readonly shareSource?: string; readonly target?: { readonly kind?: string } },
+  ): boolean => (
+    meta?.target?.kind === 'peer-device'
+    || meta?.shareSource === 'live-peer'
+    || (typeof id === 'string' && id.startsWith('peer:'))
   )
   const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete'): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)

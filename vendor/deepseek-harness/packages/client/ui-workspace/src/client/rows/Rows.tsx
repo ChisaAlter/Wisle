@@ -376,7 +376,7 @@ function ProjectRow({
         ...(row.mergedWorkspaceIds !== undefined ? { mergedWorkspaceIds: row.mergedWorkspaceIds } : {}),
         ...(row.mergedWorkspaces !== undefined ? { mergedWorkspaces: row.mergedWorkspaces } : {}),
         isMergedMultiHost: row.isMergedMultiHost === true,
-        isRemoteOnly: row.isRemoteOnly ?? (row.isRemote === true || String(row.workspaceId).startsWith('cloud:')),
+        isRemoteOnly: row.isRemoteOnly ?? (row.isRemote === true),
       })}
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
@@ -405,7 +405,7 @@ function ProjectRow({
   )
   // The ungrouped bucket has no backing Workspace: no card to show.
   if (row.createdAt === undefined) return ownRow
-  const isRemoteWorkspace = row.isRemote === true || (row.workspaceId !== undefined && String(row.workspaceId).startsWith('cloud:'))
+  const isRemoteWorkspace = row.isRemote === true
   const hoverCwd = displayHoverPath(row.cwd, home, isRemoteWorkspace, row.hostPathHint)
   return (
     <HoverCard
@@ -718,7 +718,7 @@ export function SearchResultItem({
                 { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconUnarchiveOutlineRegular size={16} /> },
                 ...result.owner === undefined
                   ? [
-                    String(result.id).startsWith('cloud:') && String(result.id).includes(':peer~')
+                    String(result.id).startsWith('peer:')
                       ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
                       : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
                   ] : [],
@@ -1046,7 +1046,7 @@ const SessionRow = memo(function SessionRow({
       anchor={ownRow}
       content={<SessionHoverContent
         node={node}
-        cwd={displayHoverPath(row.cwd, home, row.isRemote === true || String(node.id).startsWith('cloud:'))}
+        cwd={displayHoverPath(row.cwd, home, row.isRemote === true)}
         now={now}
         renderSlot={renderSlot}
         t={t}
@@ -1143,7 +1143,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
     { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconArchiveOutlineRegular size={16} /> },
     ...(row.owner === undefined
       ? [
-        String(node.id).startsWith('cloud:') && String(node.id).includes(':peer~')
+        String(node.id).startsWith('peer:')
           ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
           : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
       ]
@@ -1236,7 +1236,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
       anchor={ownRow}
       content={<SessionHoverContent
         node={node}
-        cwd={displayHoverPath(row.cwd, home, row.isRemote === true || String(node.id).startsWith('cloud:'))}
+        cwd={displayHoverPath(row.cwd, home, row.isRemote === true)}
         now={now}
         renderSlot={renderSlot}
         t={t}

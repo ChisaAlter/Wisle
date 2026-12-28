@@ -287,6 +287,7 @@ class DshViewModel(
     internal var workspaces by mutableStateOf(emptyList<NativeWorkspace>())
         internal set
     internal var allSessions by mutableStateOf(emptyList<NativeSession>())
+    internal var returnedSessionIds: Map<String, String> = emptyMap()
         internal set
     internal var catalogBlankSessions = emptyList<NativeSession>()
     internal var mentionFiles by mutableStateOf(emptyList<String>())

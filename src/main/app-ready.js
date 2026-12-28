@@ -40,13 +40,10 @@ const { isLauncherPackage } = require('../launcher/product');
 const {
   installApprovalMonitor,
   installStarPrompt,
-  installDesktopCloudRuntime,
-  startDesktopCloudRuntime,
   installBackgroundDesktop,
   installPluginQuiesceHandler,
-  resolveDesktopCloudCredentials,
-  readDesktopCloudStatus,
   createDesktopControlExtensions,
+  startCloudServices,
 } = require('./app-ready-services');
 
 const YIELD_BUDGET_MS = 8;
@@ -124,22 +121,6 @@ function runStartupKeychainMigration(dsh) {
     dsh.log(`[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`, 'app');
   }
   return result;
-}
-
-/**
- * When `device-trust.json.seal` cannot be migrated on macOS, offer the native
- * resetAfterTamper confirmation so the user can exit `lockedToEnforce`.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- * @param {{ trustSealMigrationFailed?: boolean }} migration
- */
-function offerTrustSealRecovery(state, dsh, migration) {
-  if (!migration.trustSealMigrationFailed || !state.cloudRuntime?.deviceTrust?.load().lockedToEnforce) return;
-  void state.cloudRuntime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }).catch((/** @type {any} */ error) => {
-    if (error?.code !== 'NATIVE_CONFIRMATION_REQUIRED') {
-      dsh.log(`重置设备信任密封失败：${error?.message || String(error)}`, 'error');
-    }
-  });
 }
 
 /**
@@ -423,8 +404,6 @@ async function runAppReady({
       },
       disablePlugins: (/** @type {any} */ names) => disablePlugins(names, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
       enablePlugin: (/** @type {any} */ name) => enablePlugin(name, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
-      cloudCredentials: (/** @type {any} */ payload) => resolveDesktopCloudCredentials(state, payload),
-      cloudStatus: () => readDesktopCloudStatus(state),
       terminalList: () => state.desktopResources?.pty?.listSessions?.() ?? [],
       terminalRead: (/** @type {any} */ payload) => (
         state.desktopResources?.pty?.readSession?.(payload?.id, payload)
@@ -473,21 +452,12 @@ async function runAppReady({
       beforeInstall: () => commandManager.idle(),
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
-    installDesktopCloudRuntime(state, dsh, {
-      remote,
-      taskProtection,
-      presentNativeMessageBox,
-      deepLinks,
-      isLauncherPackage,
-    });
-    offerTrustSealRecovery(state, dsh, keychainMigration);
   }
   await yieldTurn();
   const openBgDesktopPanel = installBackgroundDesktop(state, dsh, taskProtection);
   const { registerIpc } = require('./ipc');
   state.desktopResources = registerIpc(/** @type {any} */ ({
     updateCenter: state.updateCenter,
-    cloudRuntime: state.cloudRuntime,
     presentNativeMessageBox,
     openUpdateCenter,
     dsh,
@@ -500,6 +470,7 @@ async function runAppReady({
     getLive2dPet,
     getBgDesktop: () => state.bgDesktop,
     getStarPrompt: () => state.starPrompt,
+    getCloudV2: () => state.cloudV2,
     onConfigChanged: (/** @type {Record<string, any>} */ updated) => {
       state.approvalMonitor?.syncConfig(updated);
       state.starPrompt?.syncConfig(updated);
@@ -692,7 +663,7 @@ async function runAppReady({
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
   await yieldTurn();
-  startDesktopCloudRuntime(state, dsh);
+  await startCloudServices(state, dsh, taskProtection, remote);
   clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
   let shouldActivate = false;

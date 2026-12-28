@@ -151,5 +151,4 @@ function createDecisionLedgerService(options = {}) {
 
 module.exports = {
   createDecisionLedgerService,
-  executeDecisionLedgerAction,
 };

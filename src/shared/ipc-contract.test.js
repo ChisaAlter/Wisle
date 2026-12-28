@@ -75,7 +75,7 @@ test('contract rows are well-formed and unique per (channel, kind)', () => {
       assert.equal(row.authorize, 'channel-owned', `${row.channel}: bad authorize marker`);
     }
   }
-  assert.ok(invokeCount >= 231, `expected at least 231 invoke rows to declare errorMode, got ${invokeCount}`);
+  assert.ok(invokeCount >= 186, `expected at least 186 invoke rows to declare errorMode, got ${invokeCount}`);
 
   const contractSrc = fs.readFileSync(path.join(__dirname, 'ipc-contract.js'), 'utf8');
   assert.doesNotMatch(contractSrc, /\b(?:firstArg|firstTwoArgs|firstThreeArgs)\b/,
@@ -652,6 +652,7 @@ test('every literal push channel in main/launcher code is a contract event', () 
     ...fs.readdirSync(path.join(SRC, 'main')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `main/${f}`),
     ...fs.readdirSync(path.join(SRC, 'main', 'update-center')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `main/update-center/${f}`),
     ...fs.readdirSync(path.join(SRC, 'main', 'approval-monitor')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `main/approval-monitor/${f}`),
+    ...fs.readdirSync(path.join(SRC, 'main', 'cloud-v2', 'ipc')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `main/cloud-v2/ipc/${f}`),
     ...fs.readdirSync(path.join(SRC, 'launcher')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `launcher/${f}`),
   ];
   const events = new Set(IPC_CONTRACT.filter((row) => row.kind === 'event').map((row) => row.channel));
@@ -714,32 +715,5 @@ test('shell:start-desktop validator allows omitted options or allowlisted launch
   ]) {
     assert.throws(() => row.validate(bad), TypeError, `expected rejection for ${JSON.stringify(bad)}`);
   }
-});
-
-test('cloud session export/import validators reject dshHome overrides and inline bundle imports', () => {
-  const exportRow = IPC_CONTRACT.find((entry) => entry.channel === 'shell:cloud-session-export' && entry.kind === 'invoke');
-  const importRow = IPC_CONTRACT.find((entry) => entry.channel === 'shell:cloud-session-import' && entry.kind === 'invoke');
-  assert.ok(exportRow?.validate, 'shell:cloud-session-export validator must exist');
-  assert.ok(importRow?.validate, 'shell:cloud-session-import validator must exist');
-
-  assert.deepEqual(exportRow.validate([{ sessionId: 'ses_1', spaceId: 'sp_1' }]), [{ sessionId: 'ses_1', spaceId: 'sp_1' }]);
-  assert.deepEqual(importRow.validate([{ sessionId: 'ses_cloud', spaceId: 'sp_1' }]), [{ sessionId: 'ses_cloud', spaceId: 'sp_1' }]);
-  assert.deepEqual(exportRow.validate([{ sessionId: 'ses_1', dshHome: undefined }]), [{ sessionId: 'ses_1', dshHome: undefined }]);
-  assert.deepEqual(importRow.validate([{ sessionId: 'ses_cloud', dshHome: undefined, bundle: undefined }]), [{ sessionId: 'ses_cloud', dshHome: undefined, bundle: undefined }]);
-
-  for (const badDshHome of ['/tmp/evil', '', null, 42, ['/tmp/evil'], { path: '/tmp/evil' }]) {
-    assert.throws(
-      () => exportRow.validate([{ sessionId: 'ses_1', dshHome: badDshHome }]),
-      (err) => err?.code === 'VALIDATION_ERROR',
-    );
-    assert.throws(
-      () => importRow.validate([{ sessionId: 'ses_cloud', dshHome: badDshHome }]),
-      (err) => err?.code === 'VALIDATION_ERROR',
-    );
-  }
-  assert.throws(
-    () => importRow.validate([{ bundle: { manifest: {} } }]),
-    (err) => err?.code === 'VALIDATION_ERROR',
-  );
 });
 

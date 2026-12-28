@@ -10,6 +10,9 @@
  * QA tool only — never packaged (lives outside electron-builder `files`).
  */
 
+import { gitFixture, handleGitRpc } from './fake-git.mjs';
+import { workspaceClients } from './fake-workspace.mjs';
+
 const EPOCH = 'qa-epoch-1';
 const TOTAL_AGENTS = 130;
 const TIMELINE_SEQ_MAX = 262;
@@ -436,22 +439,7 @@ function buildWorld() {
       '/repo/mobile': { path: '/repo/mobile', home: '/repo', crumbs: [{ name: 'repo', path: '/repo' }, { name: 'mobile', path: '/repo/mobile' }], entries: [], truncated: false },
       '/repo/new-app': { path: '/repo/new-app', home: '/repo', crumbs: [{ name: 'repo', path: '/repo' }, { name: 'new-app', path: '/repo/new-app' }], entries: [], truncated: false },
     },
-    gitListing: { entries: [] },
-    git: {
-      isRepo: true,
-      refName: 'main',
-      hasWorkingTreeChanges: true,
-      hasUpstream: true,
-      aheadCount: 1,
-      behindCount: 0,
-      isDefaultRef: true,
-      hasPrimaryRemote: true,
-      pr: null,
-      branches: [
-        { name: 'main', isCurrent: true, isRemote: false },
-        { name: 'feat', isCurrent: false, isRemote: false },
-      ],
-    },
+    ...gitFixture(),
     appended: {},
     inbox: {},
     projections: {},
@@ -627,8 +615,18 @@ function findAgent() {
   return null;
 }
 
-function ok(value) {
-  return { ok: true, value };
+const ok = (value) => ({ ok: true, value });
+
+function executeCommand({ agentId, line, submittedAttachments }) {
+  const [commandId] = line.split(' ');
+  if (!Array.isArray(submittedAttachments)) throw new Error('Missing submittedAttachments');
+  if (submittedAttachments.length) {
+    if (line === '/plan off') return ok({ commandId, result: { kind: 'error', text: '附件不能随 /plan off 一起提供。' } });
+    if (commandId === '/permission') return ok({ commandId, result: { kind: 'error', text: '/permission 不支持附件，请移除附件后重试。' } });
+  }
+  const session = findSession(agentId);
+  if (session && line.startsWith('/permission ')) session.projections.values.permissionPreset = line.slice('/permission '.length).trim();
+  return ok({ commandId, result: { kind: 'success', text: '' } });
 }
 
 function handleHostRpc(method, payload = {}) {
@@ -637,17 +635,10 @@ function handleHostRpc(method, payload = {}) {
   if (method === 'commands/list') {
     return ok([
       { name: 'permission', description: '切换权限', input: { hint: '<id>' } },
-      { name: 'plan', description: '计划模式', input: { hint: 'off' } },
+      { name: 'plan', description: '计划模式', input: { hint: '[off|message]', attachments: true } },
     ]);
   }
-  if (method === 'commands/execute') {
-    const { agentId, line } = payload.args || {};
-    const session = findSession(agentId);
-    if (line?.startsWith('/permission ') && session) {
-      session.projections.values.permissionPreset = line.slice('/permission '.length).trim();
-    }
-    return ok({ commandId: String(line || '').split(' ')[0], result: { kind: 'text', text: '' } });
-  }
+  if (method === 'commands/execute') return executeCommand(payload.args);
   if (method === 'host.describe') {
     return ok({ home: '/repo', scratchCwd: '/tmp' });
   }
@@ -862,64 +853,6 @@ function handleHostRpc(method, payload = {}) {
   throw new Error(`unsupported host method ${method}`);
 }
 
-function handleGitRpc(action, cwd, payload = {}) {
-  const git = qa.world.git;
-  if (action === 'git-status' || action === 'git-fetch-status') return ok({ ...git, cwd });
-  if (action === 'git-branch-list') return ok({ ok: true, branches: git.branches });
-  if (action === 'git-init') {
-    git.isRepo = true;
-    git.refName = 'main';
-    return ok({ ok: true });
-  }
-  if (action === 'git-create-branch') {
-    for (const branch of git.branches) branch.isCurrent = false;
-    git.branches.push({ name: payload.name, isCurrent: true, isRemote: false });
-    git.refName = payload.name;
-    return ok({ ok: true });
-  }
-  if (action === 'git-switch-branch') {
-    git.refName = payload.ref;
-    return ok({ ok: true });
-  }
-  if (action === 'git-commit') {
-    git.hasWorkingTreeChanges = false;
-    git.aheadCount += 1;
-    return ok({ ok: true });
-  }
-  if (action === 'git-push') return ok({ ok: true });
-  if (action === 'git-pull') {
-    git.behindCount = 0;
-    return ok({ ok: true });
-  }
-  if (action === 'git-create-change-request') return ok({ ok: true, url: 'https://example.com/pr/1' });
-  if (action === 'git-publish') {
-    git.hasPrimaryRemote = true;
-    git.hasUpstream = true;
-    return ok({ ok: true });
-  }
-  if (action === 'git-pull-request') return ok(git.pr);
-  if (action === 'git-status-entries') return ok(qa.world.gitListing);
-  if (action === 'git-diff') {
-    if (payload.options?.baseRef === 'missing') return ok(null);
-    return ok({
-      files: [
-        {
-          path: 'mobile/web/app.js', status: 'modified',
-          hunks: [{ header: '@@ -10,3 +10,4 @@', lines: [
-            { kind: 'context', text: 'const before = 1;' },
-            { kind: 'del', text: 'legacyCall();' },
-            { kind: 'add', text: 'phase2Call();' },
-            { kind: 'add', text: 'phase2Extra();' },
-          ] }],
-        },
-        { path: 'assets/logo.png', status: 'added', hunks: [] },
-      ],
-      ...(payload.options?.baseRef ? { baseRef: payload.options.baseRef } : {}),
-    });
-  }
-  throw new Error(`unsupported git action ${action}`);
-}
-
 function pagedAgents(list, page) {
   const limit = Number.isInteger(page?.limit) ? page.limit : 100;
   const start = page?.cursor ? Number(String(page.cursor).replace('cur-', '')) : 0;
@@ -943,6 +876,7 @@ class DaemonClient {
     this.options = options || {};
     this.handlers = new Map();
     this.statusListeners = new Set();
+    Object.assign(this, workspaceClients(record));
     qa.clients.push(this);
   }
 
@@ -998,7 +932,7 @@ class DaemonClient {
     if (failed) return failed;
     const named = record(action, [cwd, payload]);
     if (named) return named;
-    return handleGitRpc(action, cwd, payload || {});
+    return handleGitRpc(qa.world, action, cwd, payload || {});
   }
 
   subscribeHostMux(onFrame) {

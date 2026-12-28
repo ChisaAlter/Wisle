@@ -32,8 +32,7 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     presentationOf(sessionId)?.owner === 'project'
   const isLivePeerSession = (sessionId: ContextMenuTargetMap['session']['sessionId']): boolean => {
     const meta = sessions.list.getSnapshot().byId[sessionId]
-    return meta?.shareSource === 'live-peer'
-      || (String(sessionId).startsWith('cloud:') && String(sessionId).includes(':peer~'))
+    return meta?.target?.kind === 'peer-device' || meta?.shareSource === 'live-peer'
   }
   const isNavigationOwned = (sessionId: ContextMenuTargetMap['session']['sessionId']): boolean =>
     uiWorkspace?.sessionNavigation.getSnapshot().some(entry => entry.sessionId === sessionId) === true

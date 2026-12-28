@@ -48,7 +48,8 @@ type WorkspaceWithMeta = WorkspaceView & WorkspaceRemoteMetadata
  * @param workspace - Workspace view or minimal identity slice.
  * @returns true when backed by `cloud` or prefixed with `cloud:`.
  */
-export function isRemoteWorkspace(workspace: Pick<WorkspaceView, 'workspaceId' | 'backend'>): boolean {
+export function isRemoteWorkspace(workspace: Pick<WorkspaceView, 'workspaceId' | 'backend' | 'target'>): boolean {
+  if (workspace.target?.kind !== undefined) return workspace.target.kind !== 'local'
   return workspace.backend === 'cloud' || String(workspace.workspaceId).startsWith('cloud:')
 }
 
@@ -200,24 +201,13 @@ export const PINNED_SECTION_KEY = '::pinned'
  * @returns scope key string.
  */
 export function workspaceScopeKey(workspace: WorkspaceView): string {
-  const id = String(workspace.workspaceId)
-  const isCloud = workspace.backend === 'cloud' || id.startsWith('cloud:')
-  if (!isCloud) return 'local::'
-  let spaceId = workspace.spaceId ?? ''
-  let originMachineId = workspace.originMachineId ?? ''
-  if (id.startsWith('cloud:')) {
-    const rest = id.slice('cloud:'.length)
-    const sep = rest.indexOf(':')
-    if (sep > 0) {
-      if (spaceId === '') spaceId = rest.slice(0, sep)
-      const rawId = rest.slice(sep + 1)
-      if (originMachineId === '' && rawId.startsWith('peer~')) {
-        const afterPrefix = rawId.slice('peer~'.length)
-        const secondTilde = afterPrefix.indexOf('~')
-        if (secondTilde > 0) originMachineId = afterPrefix.slice(0, secondTilde)
-      }
-    }
+  if (workspace.target?.targetKey) {
+    return `target:${workspace.target.targetKey}`
   }
+  const isRemote = isRemoteWorkspace(workspace)
+  if (!isRemote) return 'local::'
+  const spaceId = workspace.target?.spaceId ?? workspace.spaceId ?? ''
+  const originMachineId = workspace.target?.nodeId ?? workspace.originMachineId ?? ''
   return `cloud:${spaceId}:${originMachineId}`
 }
 
@@ -819,7 +809,7 @@ function sessionNode(
     archived: archived.has(s.id),
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
-    ...(s.backend === 'cloud' || String(s.id).startsWith('cloud:') ? { isRemote: true } : {}),
+    ...((s.target?.kind !== undefined && s.target.kind !== 'local') || s.backend === 'cloud' ? { isRemote: true } : {}),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
   }
 }

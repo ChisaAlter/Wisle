@@ -783,11 +783,11 @@ export class SessionManager {
     const session = this.sessions.get(summary.sessionId)
     if (session !== undefined) {
       const snap = session.getSnapshot()
-      const recoverAlreadyPresentPeerOffline = !snap.removed
+      const recoverAlreadyPresentTargetOffline = !snap.removed
         && snap.openState === 'error'
-        && snap.openError?.code === 'peer/offline'
+        && (snap.openError?.code === 'target/offline' || snap.openError?.code === 'peer/offline')
       session.handleRemoved(false)
-      if (recoverAlreadyPresentPeerOffline) void session.resync()
+      if (recoverAlreadyPresentTargetOffline) void session.resync()
     }
     session?.handleBlank(this.effectiveBlank(summary))
     if (summary.projections !== undefined) this.applyListBlock(summary.sessionId, summary.projections)
@@ -937,6 +937,8 @@ export class SessionManager {
         && prev.targetMode === entry.targetMode
         && prev.targetDeviceId === entry.targetDeviceId
         && prev.executionTarget === entry.executionTarget
+        && prev.clientSessionKey === entry.clientSessionKey
+        && prev.target === entry.target
         && prev.backend === entry.backend
         && prev.spaceId === entry.spaceId
         && prev.cloudState === entry.cloudState
@@ -1001,6 +1003,8 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
         ...(mutation.summary.targetMode !== undefined ? { targetMode: mutation.summary.targetMode } : {}),
         ...(mutation.summary.targetDeviceId !== undefined ? { targetDeviceId: mutation.summary.targetDeviceId } : {}),
         ...(mutation.summary.executionTarget !== undefined ? { executionTarget: mutation.summary.executionTarget } : {}),
+        ...(mutation.summary.clientSessionKey !== undefined ? { clientSessionKey: mutation.summary.clientSessionKey } : {}),
+        ...(mutation.summary.target !== undefined ? { target: mutation.summary.target } : {}),
         ...(mutation.summary.backend !== undefined ? { backend: mutation.summary.backend } : {}),
         ...(mutation.summary.spaceId !== undefined ? { spaceId: mutation.summary.spaceId } : {}),
         ...(mutation.summary.cloudState !== undefined ? { cloudState: mutation.summary.cloudState } : {}),
@@ -1025,6 +1029,8 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
         && filled.targetMode === existing.targetMode
         && filled.targetDeviceId === existing.targetDeviceId
         && filled.executionTarget === existing.executionTarget
+        && filled.clientSessionKey === existing.clientSessionKey
+        && filled.target === existing.target
         && filled.backend === existing.backend
         && filled.spaceId === existing.spaceId
         && filled.cloudState === existing.cloudState

@@ -343,6 +343,67 @@ class CloudLiveFederationParityTest {
     }
 
     @Test
+    fun migratedSandboxSessionStaysVisibleAlongsideSharedWorkspaces() = withMainDispatcher {
+        val vm = mixedSandboxAndPeerCatalog(peerOffline = false)
+        waitUntil { vm.route == Route.Chat && !vm.chat.loading }
+        assertEquals(setOf("ses_migrated", "peer~$mchAlpha~ses_shared"), vm.chat.sessions.map { it.id }.toSet())
+        vm.openSession("ses_migrated")
+        waitUntil { vm.chat.sessionId == "ses_migrated" && !vm.chat.loading }
+        assertEquals("/workspace/repo", vm.currentSession()?.cwd)
+        vm.leaveComputer()
+    }
+
+    @Test
+    fun offlinePeerDuringInitialHistoryLoadDoesNotDisconnectCloudSpace() = withMainDispatcher {
+        val vm = mixedSandboxAndPeerCatalog(peerOffline = true)
+        waitUntil { vm.route == Route.Chat || vm.error.isNotBlank() }
+        assertEquals(Route.Chat, vm.route)
+        assertEquals(mchAlpha, vm.chat.offlinePeerBanner?.machineId)
+        assertFalse(vm.chat.loading)
+        assertFalse(vm.chat.offline)
+        assertEquals(listOf("ses_migrated"), vm.chat.sessions.map { it.id })
+        vm.openSession("ses_migrated")
+        waitUntil { vm.chat.sessionId == "ses_migrated" && !vm.chat.loading }
+        assertNull(vm.chat.offlinePeerBanner)
+        vm.leaveComputer()
+    }
+
+    private fun mixedSandboxAndPeerCatalog(peerOffline: Boolean): DshViewModel {
+        val peerId = "peer~$mchAlpha~ses_shared"
+        val vm = DshViewModel(MemoryStore())
+        vm.cloudApi = FakeFederationCloudApi()
+        vm.createCloudClient = { session, mux, ack ->
+            FakeFederationCloudClient(session, mux, ack) { method, payload ->
+                when (method) {
+                    "session.list" -> obj(
+                        "items" to listOf(
+                            obj("sessionId" to "ses_migrated", "cwd" to "/workspace/repo", "blank" to false),
+                            obj("sessionId" to peerId, "shareSource" to "live-peer", "originMachineId" to mchAlpha),
+                            obj("sessionId" to "other_space", "spaceId" to "spc_team"),
+                            obj("sessionId" to "empty", "blank" to true),
+                        ),
+                    )
+                    "workspace.list" -> obj(
+                        "items" to listOf(obj("workspaceId" to "peer~$mchAlpha~ws", "sessionIds" to listOf(peerId))),
+                        "pinnedSessionIds" to listOf(peerId),
+                        "scratchCwd" to "/workspace/scratch",
+                    )
+                    "session.history" -> {
+                        if (peerOffline && payload.string("sessionId") == peerId) {
+                            throw MobileRpcException("peer/offline", "Target shared device is offline")
+                        }
+                        obj("events" to emptyList<JsonObject>())
+                    }
+                    "commands/list" -> JsonArray(emptyList())
+                    else -> obj()
+                }
+            }
+        }
+        vm.signInCloudToken(OFFICIAL_WISLE_CLOUD_URL, "tok_alice", spaceId = "spc_hub")
+        return vm
+    }
+
+    @Test
     fun offlinePeerRemovesDrawerEntriesKeepsOpenChatBannerDisablesSendAndAutoRecoversOnReconnect() = withMainDispatcher {
         val peerSessionId = "peer~$mchAlpha~ses~work~1"
         val peerWsId = "peer~$mchAlpha~ws_1"

@@ -13,7 +13,10 @@ const copyGitError = (/** @type {any} */ text = undefined) => emit(AppEvents.DIA
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
-const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+function renderGitControls() {
+  if (state.workspaceOpen) emit(AppEvents.RENDER_WORKSPACE);
+  else if (state.settingsOpen) emit(AppEvents.RENDER_SETTINGS);
+}
 
 // —— Git / 工作区（M5）—— //
 
@@ -58,6 +61,15 @@ async function refreshPullRequest(client, cwd, current) {
   }
 }
 
+function refreshAfterGitChange() {
+  // Retain the chosen base and expanded paths. Replacing the pane also makes
+  // any diff request started before the mutation stale.
+  if (state.diffPane) {
+    state.diffPane = { ...state.diffPane, loaded: false, loading: false, view: null, error: '' };
+  }
+  return refreshGit();
+}
+
 export async function refreshGit() {
   const { client, owns } = sessionOwner(state);
   const cwd = state.cwd;
@@ -78,7 +90,7 @@ export async function refreshGit() {
   }
   if (!current()) return;
   renderHeader();
-  if (state.settingsOpen) renderSettings();
+  renderGitControls();
 }
 
 /** @param {string} name @param {Record<string, any>} [extra] */
@@ -97,7 +109,7 @@ export async function gitAction(name, extra = {}) {
   clearTimeout(toastTimer);
   state.gitError = '';
   renderToast();
-  renderSettings();
+  renderGitControls();
   renderSheet();
   renderDialog();
   let stacked = '';
@@ -144,15 +156,17 @@ export async function gitAction(name, extra = {}) {
     state.gitBusy = false;
     setToast('已完成', { tone: 'success' });
     succeeded = true;
-    await refreshGit();
+    await refreshAfterGitChange();
   } catch (error) {
     if (!current()) return;
-    reportGitFailure(error, name, extra, { action: stacked, payload, cwd, client: owner.client });
+    const partial = reportGitFailure(error, name, extra, { action: stacked, payload, cwd, client: owner.client });
+    // A successful commit still changes the tree if a later push fails.
+    if (partial) await refreshAfterGitChange();
   }
   if (!current()) return;
   renderSheet(); renderDialog();
   renderToast();
-  renderSettings();
+  if (!succeeded) renderGitControls();
   return succeeded;
 }
 
@@ -183,7 +197,8 @@ function reportGitFailure(error, name, extra, resume) {
   state.gitProgress = '';
   state.gitError = error instanceof Error ? error.message : 'Git 操作失败，请重试';
   const done = error && typeof error === 'object' && 'completedSteps' in error ? error.completedSteps : null;
-  if (Array.isArray(done) && done.length) {
+  const partial = Array.isArray(done) && done.length > 0;
+  if (partial) {
     state.gitRetry = { ...resume, completed: done };
     console.warn('[mobile/web/app/git.js] git operation failed after partial completion', done.map((step) => GIT_STEP_LABELS[step] || step.replace('git-', '')).join('、'), state.gitError);
     state.gitError = '已完成部分 Git 步骤，后续操作失败，请重试。';
@@ -194,6 +209,7 @@ function reportGitFailure(error, name, extra, resume) {
   } else {
     operationError(errorText, () => gitAction(name, state.gitRetry ? { retry: true } : extra), [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
   }
+  return partial;
 }
 
 /** @param {string} name @param {object} [extra] */

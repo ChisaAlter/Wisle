@@ -1,7 +1,7 @@
 /** Test-owned workspaces face: the renderer standard-kit observable plus recorded actions. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  IWorkspaces, WorkspaceFollowProjection, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -34,6 +34,13 @@ export class TestWorkspaces implements IWorkspaces {
 
   /** Calls observed on the action face, newest last. */
   readonly calls: { method: string; args: unknown[] }[] = []
+
+  addFollowProjection(project: WorkspaceFollowProjection): () => void {
+    this.calls.push({ method: 'addFollowProjection', args: [project] })
+    const stub = this.stubs.get('addFollowProjection')
+    if (stub !== undefined) return stub(project) as () => void
+    return () => {}
+  }
 
   applyArchivedEcho(sessionIds: readonly SessionId[]): void {
     this.calls.push({ method: 'applyArchivedEcho', args: [sessionIds] })

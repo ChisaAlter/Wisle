@@ -318,6 +318,7 @@ const CLIENT_FILES = [
   'packages/client/ui-message-feedback/src/client/surface.ts',
   'packages/client/ui-model-selection/src/client/ModelSelect.module.css',
   'packages/client/ui-model-selection/src/client/ModelSelect.tsx',
+  'packages/client/ui-model-selection/src/client/catalog.ts',
   'packages/client/ui-model-selection/src/client/directory.ts',
   'packages/client/ui-model-selection/src/client/index.ts',
   'packages/client/ui-model-selection/src/client/locales.ts',

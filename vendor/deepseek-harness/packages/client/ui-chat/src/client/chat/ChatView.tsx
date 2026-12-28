@@ -168,7 +168,8 @@ export function ChatView({
   const loadingOlder = useSession(s => s.loadingOlder)
   const [historyError, setHistoryError] = useState<{ readonly text: string; readonly detail: string } | null>(null)
   useEffect(() => {
-    setHistoryError(openState === 'error' && openError !== null && openError.code !== 'peer/offline'
+    const isOffline = openError?.code === 'target/offline' || openError?.code === 'peer/offline'
+    setHistoryError(openState === 'error' && openError !== null && !isOffline
       ? { text: t('chat.loadError'), detail: `${openError.message} (${openError.code})` } : null)
   }, [openState, openError, sessionId, t])
   const historyLoadStatus = useSession(s => s.historyLoadStatus)

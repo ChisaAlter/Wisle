@@ -26,8 +26,8 @@
  * @property {(() => void)|undefined} onLocaleChanged — live native shell locale refresh hook
  * @property {any} approvalMonitor — minimized approval popup & app badge coordinator
  * @property {any} decisionLedger — shared DecisionCoordinator + DeliveryLedger service
+ * @property {any} cloudV2 — Stage 1 Cloud v2 security/auth/provider foundation
  * @property {any} starPrompt — idle GitHub star prompt coordinator
- * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
  * @property {(() => Promise<void>)|undefined} disposeFileDrag — file-drag temp-file cleanup
  * @property {any} commandManager — CLI command manager (macOS/Windows)
@@ -66,8 +66,8 @@ function createShellState() {
     onLocaleChanged: undefined,
     approvalMonitor: null,
     decisionLedger: null,
+    cloudV2: null,
     starPrompt: null,
-    cloudRuntime: null,
     bgDesktop: null,
     disposeFileDrag: undefined,
     commandManager: null,

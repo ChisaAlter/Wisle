@@ -267,6 +267,7 @@ export const state = {
   draftExpanded: false,
   sessionEpoch: 0,
   sendBusy: false,
+  historyRetry: /** @type {{ owns: () => boolean; retry: () => Promise<void> } | null} */ (null),
   sendFailure: /** @type {{ text: string; images: any[]; message: string } | null} */ (null),
   modelQuery: '',
   pickerError: '',
@@ -390,6 +391,7 @@ export function resetSessionControls() {
   state.sessionEpoch++;
   state.offlinePeerBanner = null;
   state.sendBusy = false;
+  state.historyRetry = null;
   state.sendFailure = null;
   state.modelBusy = false;
   state.gitBusy = false;

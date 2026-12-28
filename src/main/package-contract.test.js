@@ -105,7 +105,7 @@ test('manifest keeps the packaging contract after-pack depends on', () => {
     'src/main/pet-growth.js',
     'src/main/pet-growth-scan-worker.js',
     'src/main/marketplace-registry-io.js',
-    'src/main/cloud/portable-bundle-worker.js',
+    'src/shared/vendor-module-loader.js',
     'src/renderer/whale-ui/host.cjs',
     'src/renderer/whale-ui/host-validator.cjs',
   ]) {
@@ -243,6 +243,7 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
   assert.equal(Array.isArray(launcherVendor?.filter), true, 'launcher extraResources missing vendor/dsh-shared entry');
   assert.equal(launcherVendor.filter.includes('dsh-shared/**'), true, 'launcher vendor filter lost dsh-shared/**');
   assert.equal(launcherVendor.filter.includes('!dsh-shared/**/*.test.*'), true, 'launcher vendor filter lost !dsh-shared/**/*.test.*');
+  assert.equal(launcherConfig?.asarUnpack?.includes('src/shared/vendor-module-loader.js'), true, 'launcher config missing src/shared/vendor-module-loader.js in asarUnpack');
   for (const retired of [
     'src/main/welcome-window.js',
     'src/preload/welcome.js',

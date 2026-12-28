@@ -6,6 +6,7 @@ import ai.deepseek.harness.mobile.store.DeviceStore
 import ai.deepseek.harness.mobile.ui.*
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.encodeToString
@@ -51,6 +52,84 @@ class Wave2TunnelAndUiStateTest {
         }
         models += vm
         return vm to clients
+    }
+
+    @Test fun slashCommandSubmitsReadyFilesAndImagesAndPreservesLaterEdits() = wave2Test {
+        val reply = CompletableDeferred<JsonObject>()
+        val (vm, clients) = model {
+            it.sessions = mutableListOf(sessionRow("s1"))
+            it.commandReply = { reply.await() }
+        }
+        vm.start()
+        runCurrent()
+        val relay = clients.single()
+        val image = NativeImage("image/png", "YWJj")
+        val file = NativeFileAttachment("receipt-1", "notes.md")
+        vm.update { copy(draft = "/inspect", attachments = listOf(image), fileAttachments = listOf(file)) }
+        vm.onChatAction(NativeChatAction("send", "s1", text = vm.chat.draft))
+        runCurrent()
+        val args = relay.hostCalls.single { it.first == "commands/execute" }.second["args"].objectValue()
+        assertEquals(obj("agentId" to "s1", "line" to "/inspect", "submittedAttachments" to listOf(
+            obj("type" to "image", "mediaType" to "image/png", "data" to "YWJj"),
+            obj("type" to "file", "receiptId" to "receipt-1"),
+        )), args)
+        assertFalse(relay.hostCalls.any { it.first == "session.prompt" })
+
+        val nextImage = image.copy()
+        val nextFile = NativeFileAttachment("receipt-2", "next.md")
+        vm.addImage("computer", "s1", nextImage)
+        vm.onChatAction(NativeChatAction("draft", "s1", text = "next"))
+        vm.update { copy(fileAttachments = fileAttachments + nextFile) }
+        reply.complete(obj("commandId" to "cmd-1", "result" to obj("kind" to "success")))
+        runCurrent()
+        assertEquals("next", vm.chat.draft)
+        assertSame(nextImage, vm.chat.attachments.single())
+        assertEquals(listOf(nextFile), vm.chat.fileAttachments)
+        assertSame(nextImage, vm.imageDrafts[vm.draftKey("s1")]?.single())
+        assertEquals(listOf(nextFile), vm.fileDrafts[vm.draftKey("s1")])
+        assertFalse(vm.chat.busy)
+    }
+
+    @Test fun rejectedSlashCommandKeepsTheFileAndDraftUntilAccepted() = wave2Test {
+        val line = "/permission read-only"
+        val error = "/permission 不支持附件，请移除附件后重试。"
+        val (vm, clients) = model {
+            it.sessions = mutableListOf(sessionRow("s1"))
+            it.commandReply = { obj("commandId" to "cmd-1", "result" to obj("kind" to "error", "text" to error)) }
+        }
+        vm.start()
+        runCurrent()
+        val relay = clients.single()
+        vm.uploadFileAttachment("computer", "s1", "notes.md", "# Notes".toByteArray())
+        relay.uploads.receive()
+        runCurrent()
+        val file = vm.chat.fileAttachments.single()
+        assertEquals("receipt-wave2-1", file.receiptId)
+        vm.onChatAction(NativeChatAction("draft", "s1", text = line))
+        vm.onChatAction(NativeChatAction("send", "s1", text = line))
+        runCurrent()
+        val args = relay.hostCalls.single { it.first == "commands/execute" }.second["args"].objectValue()
+        assertEquals(listOf(obj("type" to "file", "receiptId" to file.receiptId)), args.objects("submittedAttachments"))
+        assertEquals(error, vm.chat.banner)
+        assertEquals(line, vm.chat.draft)
+        assertEquals(listOf(file), vm.chat.fileAttachments)
+        assertFalse(vm.chat.busy)
+
+        relay.commandReply = { obj("commandId" to "cmd-2") }
+        vm.onChatAction(NativeChatAction("draft", "s1", text = "/inspect"))
+        vm.onChatAction(NativeChatAction("send", "s1", text = vm.chat.draft))
+        runCurrent()
+        assertTrue(vm.chat.banner.contains("未能确认命令执行结果"))
+        assertEquals("/inspect", vm.chat.draft)
+        assertEquals(listOf(file), vm.chat.fileAttachments)
+
+        relay.commandReply = { obj("commandId" to "cmd-3", "result" to obj("kind" to "success")) }
+        vm.onChatAction(NativeChatAction("send", "s1", text = vm.chat.draft))
+        runCurrent()
+        val retry = relay.hostCalls.last { it.first == "commands/execute" }.second["args"].objectValue()
+        assertEquals(args["submittedAttachments"], retry["submittedAttachments"])
+        assertEquals("", vm.chat.draft)
+        assertTrue(vm.chat.fileAttachments.isEmpty())
     }
 
     @Test fun parseUserQuestionItemsHandlesApprovalPlanReviewAndMultiSelect() {
@@ -301,24 +380,14 @@ class Wave2TunnelAndUiStateTest {
         assertEquals(1, uqCall["answer"].objectValue().objects("answers").size)
 
         // Upload non-image file + remove + send with ready file + editMessageSeq
-        suspend fun awaitUploads() {
-            var waited = 0
-            while (vm.chat.fileAttachments.any { it.uploading } && waited < 2_000) {
-                runCurrent()
-                if (vm.chat.fileAttachments.any { it.uploading }) {
-                    @Suppress("BlockingMethodInNonBlockingContext")
-                    Thread.sleep(10)
-                    waited += 10
-                }
-            }
-            runCurrent()
-        }
         vm.uploadFileAttachment("computer", "s1", "notes.md", "# Notes".toByteArray())
-        awaitUploads()
+        relay.uploads.receive()
+        runCurrent()
         assertEquals(1, vm.chat.fileAttachments.size)
         assertEquals("receipt-wave2-1", vm.chat.fileAttachments[0].receiptId)
         vm.uploadFileAttachment("computer", "s1", "temp.txt", "temp".toByteArray())
-        awaitUploads()
+        relay.uploads.receive()
+        runCurrent()
         assertEquals(2, vm.chat.fileAttachments.size)
         vm.removeFileAttachment(1)
         assertEquals(1, vm.chat.fileAttachments.size)
@@ -565,6 +634,10 @@ class Wave2TunnelAndUiStateTest {
         val histories = mutableMapOf<String, List<JsonObject>>()
         val projections = mutableMapOf<String, JsonObject>()
         val hostFailures = mutableMapOf<String, Throwable>()
+        val uploads = Channel<Unit>(Channel.UNLIMITED)
+        var commandReply: suspend () -> JsonObject = {
+            obj("commandId" to "permission", "result" to obj("kind" to "success", "text" to "updated"))
+        }
         var blankReusable = true
         var nextPromptReply: JsonObject = obj()
         private val ended = CompletableDeferred<Throwable>()
@@ -616,7 +689,7 @@ class Wave2TunnelAndUiStateTest {
                     ),
                 )
                 "permissionPresets.set" -> obj()
-                "commands/execute" -> obj("commandId" to "permission", "result" to obj("kind" to "ok", "text" to "updated"))
+                "commands/execute" -> commandReply()
                 "session.blankReuse" -> obj("reusable" to blankReusable)
                 "session.create" -> {
                     sessions.add(sessionRow("created-new"))
@@ -627,7 +700,7 @@ class Wave2TunnelAndUiStateTest {
                 "session.models" -> obj("groups" to emptyList<JsonObject>())
                 "commands/list" -> JsonArray(emptyList())
                 "userQuestions.answer" -> obj("accepted" to true)
-                "fileUploads.upload" -> obj("receiptId" to "receipt-wave2-1")
+                "fileUploads.upload" -> obj("receiptId" to "receipt-wave2-1").also { uploads.send(Unit) }
                 "fileReferences.list" -> obj(
                     "items" to listOf(
                         obj("path" to "docs/guide.md", "kind" to "file"),

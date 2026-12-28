@@ -1,108 +1,208 @@
-/** One Host-generation model catalog shared by every Session selector. */
+/** Per-targetKey model catalogs isolated across Local, Primary Cloud, Peer, and Other Cloud. */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelCatalog, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 
-/** Observable lifecycle of the shared model catalog. */
+export const LOCAL_TARGET_KEY = 'local'
+
+/** Observable lifecycle of one target-scoped model catalog. */
 export interface ModelCatalogState {
   value: ModelCatalog | null
   status: 'idle' | 'loading' | 'ready' | 'error'
   error: string | null
 }
 
-/** Loads at most one model catalog for the current Host generation. */
+interface TargetCatalogBucket {
+  readonly store: SnapshotStore<ModelCatalogState>
+  readonly reasoning: Map<string, ModelProviderGroup['models'][number]['reasoning']>
+  generation: number
+  inflight: Promise<ModelCatalog> | undefined
+}
+
+export function normalizeTargetKey(targetKey?: string): string {
+  return typeof targetKey === 'string' && targetKey.trim().length > 0
+    ? targetKey.trim()
+    : LOCAL_TARGET_KEY
+}
+
+function isModelCatalogShape(value: unknown): value is ModelCatalog {
+  return typeof value === 'object' && value !== null && Array.isArray((value as ModelCatalog).groups)
+}
+
+/** Loads and caches isolated model catalogs per execution `targetKey`. */
 export class ModelCatalogDirectory {
-  /** Current shared catalog value and load lifecycle. */
-  readonly store: SnapshotStore<ModelCatalogState> = createSnapshotStore({
-    value: null,
-    status: 'idle',
-    error: null,
-  })
+  private readonly buckets = new Map<string, TargetCatalogBucket>()
 
-  private readonly reasoning = new Map<string, ModelProviderGroup['models'][number]['reasoning']>()
-
-  /**
-   * Read the last advertised reasoning metadata, including unavailable models.
-   * @param selection - provider and model whose effort is displayed.
-   * @returns reasoning metadata observed during this Host generation.
-   */
-  reasoningFor(selection: ModelSelection): ModelProviderGroup['models'][number]['reasoning'] {
-    return this.reasoning.get(JSON.stringify([selection.provider, selection.model]))
-  }
-
-  private generation = 0
-  private inflight: Promise<ModelCatalog> | undefined
+  /** Local Host catalog store (preserved for single-target callers). */
+  readonly store: SnapshotStore<ModelCatalogState>
 
   /**
    * @param ctx - the providing plugin's context, whose `remote.models`
-   * namespace carries the Host-generation catalog.
+   * namespace carries target-routed catalog requests.
    */
-  constructor(private readonly ctx: ClientContext) {}
+  constructor(private readonly ctx: ClientContext) {
+    this.store = this.bucketFor(LOCAL_TARGET_KEY).store
+  }
+
+  private bucketFor(targetKey?: string): TargetCatalogBucket {
+    const key = normalizeTargetKey(targetKey)
+    const existing = this.buckets.get(key)
+    if (existing !== undefined) return existing
+    const created: TargetCatalogBucket = {
+      store: createSnapshotStore<ModelCatalogState>({
+        value: null,
+        status: 'idle',
+        error: null,
+      }),
+      reasoning: new Map(),
+      generation: 0,
+      inflight: undefined,
+    }
+    this.buckets.set(key, created)
+    return created
+  }
+
+  /** Return the reactive catalog store strictly scoped to `targetKey`. */
+  getStore(targetKey?: string): SnapshotStore<ModelCatalogState> {
+    return this.bucketFor(targetKey).store
+  }
+
+  /** Read the current catalog snapshot for `targetKey` (plus `hasModel`/`defaultModelId` helpers for hydration barriers). */
+  getSnapshot(targetKey?: string): ModelCatalogState & {
+    readonly defaultModelId: string | null
+    readonly hasModel: (modelId: string) => boolean
+  } {
+    const state = this.bucketFor(targetKey).store.getSnapshot()
+    const defaultModelId = state.value?.default?.model ?? null
+    return {
+      ...state,
+      defaultModelId,
+      hasModel: (modelId: string) => this.hasModel(modelId, targetKey),
+    }
+  }
+
+  /** Whether `modelId` (or `provider/model`) exists in the loaded catalog for `targetKey`. */
+  hasModel(modelId: string, targetKey?: string): boolean {
+    if (!modelId) return false
+    const value = this.bucketFor(targetKey).store.getSnapshot().value
+    if (value === null) return false
+    return value.groups.some(group => group.models.some(
+      model => model.id === modelId || `${group.id}/${model.id}` === modelId,
+    ))
+  }
 
   /**
-   * Return the current generation's catalog, sharing its one in-flight load.
-   * @returns the loaded global catalog.
+   * Read the last advertised reasoning metadata for `targetKey`, including unavailable models.
+   * @param selection - provider and model whose effort is displayed.
+   * @param targetKey - owning execution target key (defaults to `'local'`).
+   * @returns reasoning metadata observed for this target during the current generation.
    */
-  load(): Promise<ModelCatalog> {
-    const state = this.store.getSnapshot()
+  reasoningFor(selection: ModelSelection, targetKey?: string): ModelProviderGroup['models'][number]['reasoning'] {
+    return this.bucketFor(targetKey).reasoning.get(JSON.stringify([selection.provider, selection.model]))
+  }
+
+  private async fetchCatalogForTarget(key: string): Promise<ModelCatalog> {
+    if (key !== LOCAL_TARGET_KEY) {
+      const registry = (globalThis as {
+        readonly __DSH_ENV_REGISTRY__?: {
+          readonly get?: (targetKey: string) => { readonly fetchModelCatalog?: () => Promise<unknown> } | null
+        }
+      }).__DSH_ENV_REGISTRY__
+      const envClient = registry?.get?.(key)
+      if (envClient !== null && envClient !== undefined && typeof envClient.fetchModelCatalog === 'function') {
+        const raw = await envClient.fetchModelCatalog()
+        if (isModelCatalogShape(raw)) return raw
+        if (typeof raw === 'object' && raw !== null && 'ok' in raw) {
+          const res = raw as { ok: boolean; value?: ModelCatalog; error?: { code?: string; message?: string } }
+          if (res.ok && res.value !== undefined) return res.value
+          throw new Error(`${res.error?.code ?? 'CATALOG_ERROR'}: ${res.error?.message ?? 'failed to load target model catalog'}`)
+        }
+      }
+    }
+    const callCatalog = this.ctx.remote.models.catalog as (
+      request?: { readonly targetKey?: string },
+    ) => ReturnType<ClientContext['remote']['models']['catalog']>
+    const response = key === LOCAL_TARGET_KEY
+      ? await callCatalog()
+      : await callCatalog({ targetKey: key })
+    if (!response.ok) {
+      throw new Error(`${response.error.code}: ${response.error.message}`)
+    }
+    return response.value
+  }
+
+  /**
+   * Return the current generation's catalog for `targetKey`, sharing its one in-flight load.
+   * @param targetKey - owning execution target key (defaults to `'local'`).
+   * @returns the loaded target-scoped catalog.
+   */
+  load(targetKey?: string): Promise<ModelCatalog> {
+    const key = normalizeTargetKey(targetKey)
+    const bucket = this.bucketFor(key)
+    const state = bucket.store.getSnapshot()
     if (state.status === 'ready' && state.value !== null) return Promise.resolve(state.value)
-    if (this.inflight !== undefined) return this.inflight
-    const generation = this.generation
-    this.store.update((draft) => {
+    if (bucket.inflight !== undefined) return bucket.inflight
+    const generation = bucket.generation
+    bucket.store.update((draft) => {
       draft.status = 'loading'
       draft.error = null
     })
-    const operation = this.ctx.remote.models.catalog().then((response) => {
-      if (!response.ok) {
-        throw new Error(`${response.error.code}: ${response.error.message}`)
-      }
-      if (generation === this.generation) {
-        for (const group of response.value.groups) {
+    const operation = this.fetchCatalogForTarget(key).then((catalogValue) => {
+      if (generation === bucket.generation) {
+        for (const group of catalogValue.groups) {
           for (const model of group.models) {
-            this.reasoning.set(JSON.stringify([group.id, model.id]), model.reasoning)
+            bucket.reasoning.set(JSON.stringify([group.id, model.id]), model.reasoning)
           }
         }
-        this.store.set({ value: response.value, status: 'ready', error: null })
+        bucket.store.set({ value: catalogValue, status: 'ready', error: null })
       }
-      return response.value
+      return catalogValue
     }).catch((error: unknown) => {
-      if (generation === this.generation) {
-        this.store.update((draft) => {
+      if (generation === bucket.generation) {
+        bucket.store.update((draft) => {
           draft.status = 'error'
           draft.error = error instanceof Error ? error.message : String(error)
         })
       }
       throw error
     }).finally(() => {
-      if (generation === this.generation && this.inflight === operation) this.inflight = undefined
+      if (generation === bucket.generation && bucket.inflight === operation) bucket.inflight = undefined
     })
-    this.inflight = operation
+    bucket.inflight = operation
     return operation
   }
 
   /**
-   * Invalidate the loaded catalog; the next explicit menu read reloads it.
-   * @param clear - whether values from the previous Host generation must be hidden.
+   * Invalidate the loaded catalog for `targetKey`; the next read reloads it.
+   * @param clear - whether values from the previous generation must be hidden.
+   * @param targetKey - target to invalidate (defaults to `'local'`).
    */
-  private invalidate(clear = false): void {
-    this.generation += 1
-    this.inflight = undefined
-    const value = clear ? null : this.store.getSnapshot().value
-    this.store.set({ value, status: 'idle', error: null })
+  private invalidateBucket(key: string, clear = false): void {
+    const bucket = this.bucketFor(key)
+    bucket.generation += 1
+    bucket.inflight = undefined
+    const value = clear ? null : bucket.store.getSnapshot().value
+    bucket.store.set({ value, status: 'idle', error: null })
   }
 
-  /** Invalidate and reload the catalog after a Host-side model input changes. */
-  refresh(): void {
-    this.invalidate()
-    void this.load().catch(() => { /* the selector exposes the shared error */ })
+  /** Invalidate and reload one target's catalog (or all tracked targets when omitted). */
+  refresh(targetKey?: string): void {
+    const keys = targetKey !== undefined ? [normalizeTargetKey(targetKey)] : [...this.buckets.keys()]
+    for (const key of keys) {
+      this.invalidateBucket(key, false)
+      void this.load(key).catch(() => { /* the selector exposes the shared error */ })
+    }
   }
 
-  /** Clear Host-specific values and load the replacement Host generation. */
-  resetGeneration(): void {
-    this.reasoning.clear()
-    this.invalidate(true)
-    void this.load().catch(() => { /* the selector exposes the shared error */ })
+  /** Clear target-specific values and reload the replacement generation (scoped or all targets). */
+  resetGeneration(targetKey?: string): void {
+    const keys = targetKey !== undefined ? [normalizeTargetKey(targetKey)] : [...this.buckets.keys()]
+    for (const key of keys) {
+      this.bucketFor(key).reasoning.clear()
+      this.invalidateBucket(key, true)
+      void this.load(key).catch(() => { /* the selector exposes the shared error */ })
+    }
   }
 }

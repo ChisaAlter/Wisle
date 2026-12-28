@@ -326,6 +326,40 @@ describe('Versioned Read Model vs Full Observation 0-Diff Equivalence & Trace', 
     await host.ctx.fiber.dispose()
   })
 
+  it('omits a hydrated page only for its exact cursor and keeps the next event in both cases', async () => {
+    const root = await makeTempRoot()
+    const id = brandString<SessionId>('equiv-attach')
+    const host = await mountHost(root)
+    const ac = new AbortController()
+    const attach = (fromCursor: number) => host.webController.readOpen({
+      address: { kind: 'session', sessionId: id }, fromCursor,
+    }, ac.signal)[Symbol.asyncIterator]()
+    const same = attach(0)
+    const ahead = attach(2)
+    try {
+      const live = await createLiveSession(host.ctx, {
+        id,
+        meta: { cwd: root, isSeeded: false, delegationDepth: 0 },
+      })
+      live.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      expect((await same.next()).value).toMatchObject({ type: 'baseline', cursor: 0, page: { records: [] } })
+      expect((await ahead.next()).value).toMatchObject({
+        type: 'baseline', cursor: 0, page: { records: [{ type: 'event', event: { seq: 0 } }] },
+      })
+      live.append('turn/start', { turn: 1 })
+      for (const stream of [same, ahead]) {
+        expect((await stream.next()).value).toMatchObject({ type: 'event', event: { seq: 1 } })
+      }
+    } finally {
+      ac.abort()
+      await same.return?.()
+      await ahead.return?.()
+      await host.ctx.fiber.dispose()
+    }
+  })
+
   it('emits full navigationId Trace stages on legacy follow and delivers gap-free increments on readOpen', async () => {
     const root = await makeTempRoot()
     const id = brandString<SessionId>('equiv-live-stream')
@@ -486,16 +520,14 @@ describe('Versioned Read Model vs Full Observation 0-Diff Equivalence & Trace', 
       + (t.hostPageBuildMs ?? 0)
     expect(t.hostTotalMs - stageSum).toBeLessThan(15)
 
-    // Allow deferred setImmediate write to flush
-    await new Promise(resolve => setImmediate(resolve))
-    await new Promise(resolve => setTimeout(resolve, 30))
-    expect(updateSpy).toHaveBeenCalledTimes(1)
-
     ac.abort()
     await iter.return?.()
 
-    // Next cold open in a brand-new Host reuses the deferred deterministic checkpoint (<15ms)
+    // Host teardown waits for the checkpoint even when the subscriber leaves immediately.
     await host.ctx.fiber.dispose()
+    expect(updateSpy).toHaveBeenCalledTimes(1)
+
+    // A new Host reuses the deferred deterministic checkpoint.
     const coldHost2 = await mountHost(root)
     await coldHost2.persistence.list()
     const ac2 = new AbortController()
