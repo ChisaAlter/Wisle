@@ -11,6 +11,7 @@ import {
   runSwitchLinkedNode,
   runToggleLinkedServerPolicy,
 } from './cloud-linked-servers.js';
+import { OFFICIAL_CLOUD_URL, loadCloudSessionForOrigin } from './cloud-store.js';
 import { openSafeExternalBrowserUrl } from './cloud-panels.js';
 import { infoTipNode } from '../ui/info-tip.js';
 
@@ -91,6 +92,7 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
  * @param {CloudLinkedServer} server
  * @param {{
  *   isCurrent: boolean,
+ *   hasSavedSession?: boolean,
  *   canManage: boolean,
  *   busy: boolean,
  *   onConnect: (srv: CloudLinkedServer) => void,
@@ -101,15 +103,16 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
  * }} handlers
  * @returns {HTMLElement}
  */
-function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete, onConfirm }) {
+function renderLinkedServerItem(ui, server, { isCurrent, hasSavedSession = false, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete, onConfirm }) {
   const row = document.createElement('div');
   row.className = 'cloud-linked-item';
   row.setAttribute('data-linked-item', server.id);
 
   const policy = server.allowAnyWisleUser ? '允许所有 Wisle 用户' : '仅本人账号';
+  const sessionTag = isCurrent ? '当前' : (hasSavedSession ? '已登录' : '');
   const title = document.createElement('div');
   title.className = 'cloud-head-title';
-  title.textContent = isCurrent ? `${server.name}（当前）` : server.name;
+  title.textContent = sessionTag ? `${server.name}（${sessionTag}）` : server.name;
 
   const meta = document.createElement('div');
   meta.className = 'cloud-meta';
@@ -172,9 +175,10 @@ function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConn
 
   const actions = document.createElement('div');
   actions.className = 'cloud-actions';
+  const switchLabel = hasSavedSession ? '直接切换' : '连接并切换';
   const switchBtn = isCurrent
     ? ui.ghostButton('当前已连接', () => {})
-    : ui.primaryButton('连接并切换', () => onConnect(server));
+    : ui.primaryButton(switchLabel, () => onConnect(server));
   switchBtn.disabled = busy || isCurrent;
   switchBtn.setAttribute('data-linked-action', 'connect');
   actions.append(switchBtn);
@@ -318,7 +322,8 @@ export function renderLinkedServersSection({
     refreshBtn.disabled = state.loading || state.busy;
     topActions.append(refreshBtn);
   } else {
-    const officialBtn = ui.primaryButton('切回官方云', () => onSwitchNode({ mode: 'official' }));
+    const hasOfficialSaved = Boolean(loadCloudSessionForOrigin(OFFICIAL_CLOUD_URL, globalThis.localStorage));
+    const officialBtn = ui.primaryButton(hasOfficialSaved ? '切回官方云（已登录）' : '切回官方云', () => onSwitchNode({ mode: 'official' }));
     officialBtn.disabled = state.busy;
     officialBtn.setAttribute('data-linked-action', 'switch-official');
     topActions.append(officialBtn);
@@ -347,6 +352,7 @@ export function renderLinkedServersSection({
     for (const srv of state.servers) {
       listWrap.append(renderLinkedServerItem(ui, srv, {
         isCurrent: session.serverOrigin === srv.serverOrigin,
+        hasSavedSession: Boolean(loadCloudSessionForOrigin(srv.serverOrigin, globalThis.localStorage)),
         canManage: state.enabled,
         busy: state.busy,
         onConnect: (target) => onSwitchNode({
@@ -385,6 +391,7 @@ export function renderLinkedServersSection({
  *   state: LinkedServersUiState,
  *   getLiveState: () => { session: CloudSessionState | null },
  *   onRefresh?: () => void,
+ *   onDirectSwitch?: (session: CloudSessionState) => void | Promise<void>,
  *   onPrepareSwitch?: (prep: { mode: 'official' | 'self-hosted', serverOrigin: string, authorizeUrl: string }) => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
  *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
@@ -397,6 +404,7 @@ export function mountLinkedServersSection({
   state,
   getLiveState,
   onRefresh,
+  onDirectSwitch,
   onPrepareSwitch,
   onToast,
   onConfirm,
@@ -419,6 +427,7 @@ export function mountLinkedServersSection({
       session,
       getLiveState,
       onOpenExternal: openSafeExternalBrowserUrl,
+      onDirectSwitch,
       onPrepareSwitch,
       onRefresh: notifyRefresh,
       onToast,

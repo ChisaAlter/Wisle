@@ -128,10 +128,24 @@ function pendingLabel(sessionId) {
   return state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === sessionId) ? '等待回答' : '';
 }
 
-/** @param {any} entity @param {string} [fallbackId] */
-function createSourceBadge(entity, fallbackId = '') {
+/** @param {any} entity @param {string} [fallbackId] @param {any} [parentWorkspace] */
+function createSourceBadge(entity, fallbackId = '', parentWorkspace = null) {
   if (state.transport !== 'cloud') return null;
-  return sourceBadgeNode(resolveCloudSourceBadge(entity, { isCloud: true, devices: state.cloud?.devices, fallbackId }));
+  const externalCloud = state.cloud?.serverMode === 'self-hosted';
+  const merged = parentWorkspace && entity && !entity.shareSource && !entity.originMachineId
+    ? {
+      ...entity,
+      shareSource: parentWorkspace.shareSource || '',
+      originMachineId: parentWorkspace.originMachineId || '',
+      originDeviceId: parentWorkspace.originDeviceId || '',
+      originHostName: parentWorkspace.originHostName || '',
+      originPlatform: parentWorkspace.originPlatform || '',
+    }
+    : entity;
+  return sourceBadgeNode(
+    resolveCloudSourceBadge(merged, { isCloud: true, devices: state.cloud?.devices, fallbackId }),
+    { externalCloud },
+  );
 }
 
 /** @param {any} row */
@@ -163,7 +177,7 @@ function sessionMetaText(row, pending, unread, subagentCount) {
   ].filter(Boolean).join(' · ');
 }
 
-function sessionRowNode(row, { subagentCount = 0 } = {}) {
+function sessionRowNode(row, { subagentCount = 0, parentWorkspace = null } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'session-row';
   if (row.sessionId) wrap.dataset.sessionId = row.sessionId;
@@ -173,7 +187,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   if (row.sessionId) button.dataset.focusKey = `session:open:${row.sessionId}`;
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
-  const sourceBadge = createSourceBadge(row, row.sessionId);
+  const sourceBadge = createSourceBadge(row, row.sessionId, parentWorkspace);
   const pending = pendingLabel(row.sessionId);
   const unread = state.resultFeed.unread.has(row.sessionId);
   const status = pending ? 'wait' : row.running ? 'run' : unread ? 'unread' : '';
@@ -213,7 +227,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
 
 function chevronIcon() {
   return h('svg', { width: '12', height: '12', viewBox: '0 0 12 12', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M4.5 2.5 8 6l-3.5 3.5', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    h('path', { d: 'M4.5 2.5 8 6l-3.5 3.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
 
 function workspaceHeadNode(workspace, { count = 0 } = {}) {
@@ -303,9 +317,9 @@ function drawerFootButton(label, { disabled = false, onClick, focusKey = '' }) {
   return button;
 }
 
-function appendGroupedRows(nodes, rows, { inWorkspace = false } = {}) {
+function appendGroupedRows(nodes, rows, { inWorkspace = false, parentWorkspace = null } = {}) {
   for (const group of groupSessionRows(rows)) {
-    const rowNode = sessionRowNode(group.row, { subagentCount: group.subagentCount });
+    const rowNode = sessionRowNode(group.row, { subagentCount: group.subagentCount, parentWorkspace });
     if (inWorkspace) rowNode.classList.add('in-workspace');
     nodes.push(rowNode);
   }
@@ -361,7 +375,7 @@ export function renderSessions() {
       group.className = 'ws-group';
       group.append(workspaceHeadNode(section.workspace, { count: visibleSessionRows(section.rows).length }));
       if (state.expandedWorkspaces[section.workspace.workspaceId] !== false) {
-        group.append(cardOfRows(collectRows(section.rows, { inWorkspace: true })));
+        group.append(cardOfRows(collectRows(section.rows, { inWorkspace: true, parentWorkspace: section.workspace })));
       }
       nodes.push(group);
     }
@@ -521,7 +535,7 @@ export function renderDrawer(visibleRows) {
     group.append(workspaceHeadNode(section.workspace, { count: visibleSessionRows(section.rows).length }));
     if (state.expandedWorkspaces[section.workspace.workspaceId] !== false) {
       const children = [];
-      appendGroupedRows(children, section.rows, { inWorkspace: true });
+      appendGroupedRows(children, section.rows, { inWorkspace: true, parentWorkspace: section.workspace });
       if (children.length) group.append(...children);
       else group.append(descNode('暂无会话', 'row-desc drawer-empty'));
     }

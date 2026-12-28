@@ -1,7 +1,39 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { check, hash, readRegularFile, readVerifiedWorkspace, readWorkspace } from './placement-files.js';
+import { promisify } from 'node:util';
+import { check, hash, readRawWorkspace, readRegularFile, readVerifiedWorkspace, readWorkspace } from './placement-files.js';
+
+const execFileAsync = promisify(execFile);
+const GIT_SAFE_ARGS = [
+  '-c', 'core.hooksPath=/dev/null',
+  '-c', 'core.fsmonitor=false',
+  '-c', 'core.symlinks=false',
+  '-c', 'protocol.file.allow=never',
+];
+const SENSITIVE_ENV_PATTERNS = [
+  /^WISLE_.*(?:TOKEN|SECRET|KEY|AUTH|COOKIE)/i,
+  /^DSH_.*(?:TOKEN|SECRET|KEY|AUTH|COOKIE)/i,
+  /^(?:OPENAI|ANTHROPIC|DEEPSEEK|AWS_SECRET|AWS_SESSION|GITHUB|STRIPE|SLACK)_/i,
+  /(?:_API_KEY|_SECRET_KEY|_ACCESS_TOKEN|_REFRESH_TOKEN|_PRIVATE_KEY)$/i,
+];
+
+/**
+ * Strip sensitive credentials/tokens before spawning external git subprocesses.
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} env
+ * @returns {Record<string, string>}
+ */
+export function sanitizeSubprocessEnv(env) {
+  /** @type {Record<string, string>} */
+  const clean = {};
+  for (const [k, v] of Object.entries(env || {})) {
+    if (typeof v !== 'string') continue;
+    if (SENSITIVE_ENV_PATTERNS.some((re) => re.test(k))) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
 
 /** @typedef {import('./placement-types.js').Workspace} Workspace */
 /** @typedef {import('./placement-types.js').Host} Host */
@@ -130,8 +162,176 @@ async function applyChange(root, relative, old, next) {
 }
 
 /**
- * Preflight runs without writing anything. On activation, a retry may see a
- * mix of original and already published files. Reject any third version.
+ * Check whether any directory prefix or target file along `relative` inside `root`
+ * is a symlink (protecting in-place writes from symlink traversal into external dirs).
+ * @param {string} root
+ * @param {string} relative
+ */
+async function assertNoSymlinkOnPath(root, relative) {
+  const parts = relative.split('/');
+  let cursor = root;
+  for (const part of parts) {
+    cursor = join(cursor, part);
+    try {
+      const info = await lstat(cursor);
+      check(!info.isSymbolicLink(), 'WORKSPACE_UNSAFE_PATH');
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+      throw error;
+    }
+  }
+}
+
+/**
+ * Return the HEAD commit SHA when `repoDir` is a valid Git repository with at least
+ * one commit; otherwise return `null` (non-Git or empty/stub `.git`).
+ * @param {string} repoDir
+ * @returns {Promise<string | null>}
+ */
+async function resolveGitHeadCommit(repoDir) {
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_SAFE_ARGS, '-C', repoDir, 'rev-parse', '--verify', 'HEAD'], {
+      timeout: 5000,
+      env: sanitizeSubprocessEnv(process.env),
+    });
+    const sha = stdout.trim();
+    return /^[0-9a-f]{40,64}$/i.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Check whether `refs/heads/<branchName>` already exists in `repoDir`.
+ * @param {string} repoDir
+ * @param {string} branchName
+ * @param {Record<string, string>} env
+ * @returns {Promise<boolean>}
+ */
+async function gitBranchExists(repoDir, branchName, env) {
+  try {
+    await execFileAsync('git', [
+      ...GIT_SAFE_ARGS, '-C', repoDir, 'show-ref', '--verify', '--quiet', `refs/heads/${branchName}`,
+    ], { timeout: 5000, env });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sync the verified cloud snapshot entries into an isolated Git worktree directory
+ * while keeping its `.git` file intact.
+ * @param {string} worktreeDir
+ * @param {Map<string, File>} remote
+ */
+async function syncEntriesToWorktree(worktreeDir, remote) {
+  const existing = await readRawWorkspace(worktreeDir, dirname(worktreeDir));
+  const existingPaths = new Set((existing?.entries ?? []).map((e) => e.path));
+  for (const relPath of existingPaths) {
+    if (!remote.has(relPath)) {
+      await unlink(join(worktreeDir, ...relPath.split('/'))).catch((err) => {
+        if (err?.code !== 'ENOENT') throw err;
+      });
+    }
+  }
+  for (const [relPath, file] of remote.entries()) {
+    const targetPath = await localPath(worktreeDir, relPath);
+    const temp = join(dirname(targetPath), '.wisle-' + randomUUID() + '.tmp');
+    const mode = file.mode & 0o111 ? 0o755 : 0o644;
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+      try {
+        await handle.writeFile(Buffer.from(file.contentBase64, 'base64'));
+        await handle.chmod(mode);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, targetPath);
+    } finally {
+      await unlink(temp).catch((err) => {
+        if (err?.code !== 'ENOENT') throw err;
+      });
+    }
+  }
+  // Prune empty non-.git directories left behind by deleted files.
+  /** @param {string} dir */
+  async function pruneEmpty(dir) {
+    const items = await readdir(dir, { withFileTypes: true });
+    for (const item of items) {
+      if (item.name === '.git' || !item.isDirectory() || item.isSymbolicLink()) continue;
+      const child = join(dir, item.name);
+      await pruneEmpty(child);
+      const remaining = await readdir(child);
+      if (remaining.length === 0) await rm(child, { recursive: true, force: true });
+    }
+  }
+  await pruneEmpty(worktreeDir);
+}
+
+/**
+ * Materialize (idempotently) an isolated landing directory when the original local
+ * project has diverged while the session ran in the cloud.
+ * - For real Git repos: creates an isolated Git worktree branch under `home/cloud-v2-placement/returns/<slug>`.
+ * - For non-Git folders: lands directly at the verified staged snapshot directory (`request.worktreePath`).
+ * Original local files in `projectPath` are NEVER modified.
+ * @param {string} projectPath
+ * @param {string} home
+ * @param {Shadow} request
+ * @param {Map<string, File>} remote
+ * @param {boolean} publish
+ * @returns {Promise<string>}
+ */
+async function landDivergedReturn(projectPath, home, request, remote, publish) {
+  const headCommit = await resolveGitHeadCommit(projectPath);
+  if (!headCommit) {
+    check(request.worktreePath, 'WORKSPACE_SNAPSHOT_MISSING');
+    return await realpath(request.worktreePath);
+  }
+  const slug = hash(request.opId).slice(0, 16);
+  const returnsRoot = join(home, 'cloud-v2-placement', 'returns');
+  await mkdir(returnsRoot, { recursive: true, mode: 0o700 });
+  const realReturnsRoot = await realpath(returnsRoot);
+  const worktreeDir = join(realReturnsRoot, `return-${slug}`);
+  const branchName = `wisle/return-${slug}`;
+  if (publish) {
+    let exists = false;
+    try {
+      const info = await lstat(worktreeDir);
+      exists = info.isDirectory() && !info.isSymbolicLink();
+    } catch {
+      exists = false;
+    }
+    if (!exists) {
+      const env = sanitizeSubprocessEnv(process.env);
+      try {
+        await execFileAsync('git', [
+          ...GIT_SAFE_ARGS, '-C', projectPath, 'worktree', 'add', '-b', branchName, worktreeDir, headCommit,
+        ], { timeout: 15_000, env });
+      } catch (err) {
+        const stderr = String(/** @type {{ stderr?: unknown }} */ (err)?.stderr ?? '');
+        const isBranchCollision = /already exists/i.test(stderr)
+          || await gitBranchExists(projectPath, branchName, env);
+        if (!isBranchCollision) throw err;
+        // Branch already exists (e.g. idempotent retry); attach detached at HEAD.
+        await execFileAsync('git', [
+          ...GIT_SAFE_ARGS, '-C', projectPath, 'worktree', 'add', '--detach', worktreeDir, headCommit,
+        ], { timeout: 15_000, env });
+      }
+    }
+    await syncEntriesToWorktree(worktreeDir, remote);
+  }
+  return worktreeDir;
+}
+
+/**
+ * Preflight runs without writing anything.
+ * - Clean local working tree: applies cloud changes in-place and returns `project.path`.
+ * - Diverged local working tree (local edits made while session ran in cloud): NEVER aborts
+ *   or interrupts the user — seamlessly lands into an isolated Git worktree or verified
+ *   snapshot directory, leaving original local edits 100% untouched.
+ * - Local symlink collision on an incoming write path: fails closed (`WORKSPACE_UNSAFE_PATH`).
  * @param {Host} ctx @param {string} home @param {Shadow} request
  * @param {ProjectOrigin} origin @param {boolean} publish
  */
@@ -149,14 +349,24 @@ export async function returnProject(ctx, home, request, origin, publish) {
   const local = new Map(current.entries.map(f => [f.path, fingerprint(f)]));
   const remote = new Map(staged.entries.map(f => [f.path, f]));
   const changes = [];
-  for (const path of new Set([...before.keys(), ...local.keys(), ...remote.keys()])) {
-    const target = remote.get(path);
-    if (local.get(path) === (target && fingerprint(target))) continue;
-    check(local.get(path) === before.get(path), 'WORKSPACE_LOCAL_CHANGES');
-    changes.push({ path, target });
+  let diverged = false;
+  for (const relPath of new Set([...before.keys(), ...local.keys(), ...remote.keys()])) {
+    const target = remote.get(relPath);
+    if (local.get(relPath) === (target && fingerprint(target))) continue;
+    if (local.get(relPath) !== before.get(relPath)) {
+      diverged = true;
+      continue;
+    }
+    changes.push({ path: relPath, target });
+  }
+  if (diverged) {
+    return await landDivergedReturn(project.path, home, request, remote, publish);
+  }
+  for (const { path: relPath } of changes) {
+    await assertNoSymlinkOnPath(project.path, relPath);
   }
   if (publish) {
-    for (const { path, target } of changes) await applyChange(project.path, path, before.get(path), target);
+    for (const { path: relPath, target } of changes) await applyChange(project.path, relPath, before.get(relPath), target);
   }
   return project.path;
 }

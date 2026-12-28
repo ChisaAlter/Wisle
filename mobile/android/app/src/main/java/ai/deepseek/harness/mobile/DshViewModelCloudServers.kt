@@ -330,6 +330,10 @@ internal fun DshViewModel.switchToCloudLinkedServerImpl(serverOrigin: String, oi
             cloudLinkedServersError = failure.message ?: "服务器地址格式无效，请检查后重试。"
             return
         }
+    if (switchSavedCloudOrigin(cleanOrigin, autoConnect = true)) {
+        cloudLinkedServerMessage = "已切换到 $cleanOrigin"
+        return
+    }
     val cleanProvider = oidcProviderId.trim().ifBlank { "wisle" }
     cloudPendingSwitchOrigin = cleanOrigin
     startExternalCloudAuth(cleanOrigin, cleanProvider)
@@ -338,6 +342,16 @@ internal fun DshViewModel.prepareSwitchToOfficialCloudImpl() {
     cloudLinkedServerSecret = null
     cloudLinkedServersError = ""
     cloudPendingSwitchOrigin = OFFICIAL_WISLE_CLOUD_URL
+}
+internal fun DshViewModel.switchToOfficialCloudImpl(): Boolean {
+    cloudLinkedServerSecret = null
+    cloudLinkedServersError = ""
+    if (switchSavedCloudOrigin(OFFICIAL_WISLE_CLOUD_URL, autoConnect = true)) {
+        cloudLinkedServerMessage = "已切回官方云"
+        return true
+    }
+    prepareSwitchToOfficialCloudImpl()
+    return false
 }
 internal fun DshViewModel.switchCloudSpaceImpl(spaceId: String) {
     val target = spaceId.trim()
@@ -412,7 +426,7 @@ internal fun DshViewModel.switchCloudSpaceImpl(spaceId: String) {
                     if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                     if (epoch == generation && client === active) {
                         if (selectedServer != prevKey) update { copy(loading = false) }
-                        report(formatRpcError(failure, if (selectedServer == prevKey) "切换云端空间失败，请重试。" else "无法读取新空间会话，请刷新后重试。"))
+                        report(formatRpcError(failure, if (selectedServer == prevKey) "切换云端空间失败，请重试。" else "无法读取新空间会话，请刷新后重试。"), FeedbackTone.Error)
                     }
                 } finally {
                     selectingCloudSpace = false

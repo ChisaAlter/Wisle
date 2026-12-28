@@ -441,6 +441,7 @@ internal data class NativeChatState(
     val planOn: Boolean = false,
     val offline: Boolean = false,
     val banner: String = "",
+    val bannerTone: FeedbackTone = FeedbackTone.Info,
     val draft: String = "",
     val attachments: List<NativeImage> = emptyList(),
     val busy: Boolean = false,

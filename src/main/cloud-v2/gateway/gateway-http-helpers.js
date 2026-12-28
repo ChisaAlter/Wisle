@@ -10,10 +10,17 @@ const { URL } = require('node:url');
 const { constantTimeEqual } = require('../../../shared/secret');
 const { createCloudError } = require('../../crypto-envelope');
 const {
+  classifyIpAddress,
+  assertAllowedIp,
+  isLoopbackHostname,
+  assertLoopbackOriginAllowed,
   parseAndValidateTargetUrl,
   resolvePinnedAddress,
+  resolveProxyUrl,
   createPinnedAgent,
+  createProxiedAgent,
 } = require('../security/ssrf-guard');
+const { assertProxyTargetAllowed } = require('../security/proxy-agent');
 
 const WS_PROTOCOL_V2 = 'wisle.v2';
 const WS_AUTH_PREFIX = 'wisle-auth.';
@@ -321,39 +328,81 @@ async function buildUpstreamHeaders(entry, baseHeaders, upstreamUrl, method = 'G
 }
 
 /**
- * Create a pinned upstream HTTP/HTTPS connector using Stage 1 `ssrf-guard`.
+ * Attach ping/pong heartbeat watchdog to an open upstream WebSocket.
+ * @param {import('ws').WebSocket} ws
+ * @param {{ intervalMs: number, timeoutMs: number, onTimeout: () => void }} opts
+ * @returns {() => void}
+ */
+function attachWsHeartbeat(ws, { intervalMs, timeoutMs, onTimeout }) {
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let interval = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timeout = null;
+
+  const clear = () => {
+    if (interval !== null) { clearInterval(interval); interval = null; }
+    if (timeout !== null) { clearTimeout(timeout); timeout = null; }
+  };
+
+  ws.on('pong', () => {
+    if (timeout !== null) { clearTimeout(timeout); timeout = null; }
+  });
+
+  if (intervalMs > 0) {
+    interval = setInterval(() => {
+      if (ws.readyState !== 1) return;
+      try { ws.ping(); } catch { return; }
+      if (timeout === null && timeoutMs > 0) {
+        timeout = setTimeout(() => {
+          timeout = null;
+          onTimeout();
+        }, timeoutMs);
+        timeout.unref?.();
+      }
+    }, intervalMs);
+    interval.unref?.();
+  }
+  return clear;
+}
+
+/**
+ * Create (or reuse from `entry.agentPool`) a pinned/proxied upstream HTTP/HTTPS connector.
  * Enforces `ssrfPolicy.allowedLoopbackOrigins` identically to `pinnedFetch`.
  * @param {string} rawUrl
  * @param {import('./environment-gateway').InternalRouteEntry} entry
- * @returns {Promise<{ parsedUrl: URL, isHttps: boolean, port: number, pinnedIp: string, agent: import('node:http').Agent | import('node:https').Agent }>}
+ * @param {{ pooled?: boolean }} [opts]
+ * @returns {Promise<{ parsedUrl: URL, isHttps: boolean, port: number, pinnedIp: string, agent: import('node:http').Agent | import('node:https').Agent, pooled: boolean }>}
  */
-async function resolvePinnedUpstream(rawUrl, entry) {
+async function resolvePinnedUpstream(rawUrl, entry, opts = {}) {
   const policy = entry.ssrfPolicy || {};
   const parsedUrl = parseAndValidateTargetUrl(rawUrl, policy);
   const isHttps = parsedUrl.protocol === 'https:';
   const port = parsedUrl.port ? Number.parseInt(parsedUrl.port, 10) : (isHttps ? 443 : 80);
   const originalHostname = parsedUrl.hostname.replace(/^\[/, '').replace(/\]$/, '');
-  const dnsLookup = entry.dnsLookup || ((host, opts) => dns.promises.lookup(host, opts));
-  const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
-  if (pinned.category === 'loopback' && Array.isArray(policy.allowedLoopbackOrigins)) {
-    const normOrigin = parsedUrl.origin.toLowerCase();
-    const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
-    if (!allowedSet.has(normOrigin)) {
-      throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
+  const proxyUrl = resolveProxyUrl(parsedUrl, policy);
+  const usePool = opts.pooled === true && Boolean(entry.agentPool);
+
+  if (proxyUrl) {
+    assertProxyTargetAllowed(originalHostname, isHttps, policy, { classifyIpAddress, assertAllowedIp });
+    if (isLoopbackHostname(originalHostname)) {
+      assertLoopbackOriginAllowed(parsedUrl, policy);
     }
+    const factory = () => createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy, keepAlive: usePool });
+    const agent = usePool ? entry.agentPool.getOrCreate(`${parsedUrl.origin}|proxy:${proxyUrl.host}`, factory) : factory();
+    return { parsedUrl, isHttps, port, pinnedIp: originalHostname, agent, pooled: usePool };
+  }
+
+  const dnsLookup = entry.dnsLookup || ((host, dnsOpts) => dns.promises.lookup(host, dnsOpts));
+  const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
+  if (pinned.category === 'loopback') {
+    assertLoopbackOriginAllowed(parsedUrl, policy);
   }
   if (!isHttps && policy.allowHttp !== true && pinned.category === 'public') {
     throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');
   }
-  const agent = createPinnedAgent({
-    isHttps,
-    pinnedIp: pinned.address,
-    family: pinned.family,
-    originalHostname,
-    port,
-    policy,
-  });
-  return { parsedUrl, isHttps, port, pinnedIp: pinned.address, agent };
+  const factory = () => createPinnedAgent({ isHttps, pinnedIp: pinned.address, family: pinned.family, originalHostname, port, policy, keepAlive: usePool });
+  const agent = usePool ? entry.agentPool.getOrCreate(`${parsedUrl.origin}|${pinned.address}`, factory) : factory();
+  return { parsedUrl, isHttps, port, pinnedIp: pinned.address, agent, pooled: usePool };
 }
 
 module.exports = {
@@ -369,5 +418,6 @@ module.exports = {
   sendJsonError,
   rejectUpgradeSocket,
   buildUpstreamHeaders,
+  attachWsHeartbeat,
   resolvePinnedUpstream,
 };

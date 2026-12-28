@@ -186,12 +186,17 @@ class HarnessController extends EventEmitter {
     };
   }
 
-  sendState(dshSnapshot) {
-    // Deliver pending log lines before the state push: the snapshot below
-    // already contains them, so an unflushed batch would re-send the same
-    // tail lines after the replay and duplicate them in the boot drawer.
+  // Initial reads, restart replies and state pushes all include the complete
+  // log buffer. A queued batch must precede it or the drawer sees those lines twice.
+  /** @param {ReturnType<import('./dsh.js').DshManager['snapshot']>} [dshSnapshot] */
+  bootSnapshot(dshSnapshot) {
     this.flushLogBatch();
-    const snapshot = this.snapshot(dshSnapshot);
+    return this.snapshot(dshSnapshot);
+  }
+
+  /** @param {ReturnType<import('./dsh.js').DshManager['snapshot']>} [dshSnapshot] */
+  sendState(dshSnapshot) {
+    const snapshot = this.bootSnapshot(dshSnapshot);
     this.sendToBoot('shell:state', snapshot);
     this.emit('state', snapshot);
     return snapshot;

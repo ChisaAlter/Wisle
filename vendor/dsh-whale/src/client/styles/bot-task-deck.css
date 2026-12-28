@@ -194,7 +194,7 @@
   max-width: calc(100% - 16px);
   max-height: max(220px, calc(100% - var(--dsh-composer-height, 152px) - 24px));
   border: 0;
-  border-radius: var(--dsw-radius-lg, 12px);
+  border-radius: var(--dsw-radius-lg, 16px);
   background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1)));
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   color: var(--dsw-alias-label-primary);
@@ -479,7 +479,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   max-height: 156px;
   padding: 10px 12px 11px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
@@ -607,7 +607,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   padding: 0 4px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
@@ -655,7 +655,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   padding: 0 8px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   font-family: inherit;
   font-size: 11px;
   line-height: 16px;
@@ -827,7 +827,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -857,7 +857,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -883,7 +883,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -1197,7 +1197,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1248,7 +1248,7 @@ html[data-dsh-minimal] .dsh-td-deck {
 
 .dsh-td-prompt-box {
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   font-size: 13px;
@@ -1333,7 +1333,7 @@ html[data-dsh-minimal] .dsh-td-deck {
 }
 
 .dsh-td-subagent-row {
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   padding: 8px 10px;
@@ -1405,7 +1405,7 @@ html[data-dsh-minimal] .dsh-td-deck {
 .dsh-td-subagent-log {
   margin-top: 2px;
   padding: 8px 10px;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-alias-bg-base);
   border: 1px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2));
   display: flex;
@@ -1462,7 +1462,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2));
   font-size: 12px;
@@ -1489,7 +1489,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
@@ -1521,7 +1521,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -1590,7 +1590,7 @@ html[data-dsh-minimal] .dsh-td-deck {
 
 .dsh-td-skeleton-card {
   height: 76px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   background: var(--dsw-alias-interactive-bg-hover);
   animation: dsh-td-shimmer calc(var(--ds-transition-duration-slow) * 5) var(--ds-ease-in-out) infinite;
 }
@@ -1610,7 +1610,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   align-items: flex-start;
   gap: 10px;
   padding: 14px;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
   color: var(--dsw-alias-state-error-primary);
@@ -1626,7 +1626,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 34%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
   color: var(--dsw-alias-state-error-primary);
@@ -1658,7 +1658,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   height: 32px;
   padding: 0 10px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
@@ -1674,7 +1674,7 @@ html[data-dsh-minimal] .dsh-td-deck {
 .dsh-td-textarea {
   padding: 8px 10px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
@@ -1706,7 +1706,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   min-width: 24px;
   padding: 0 10px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
@@ -1766,7 +1766,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   padding: 0 8px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
@@ -1819,7 +1819,7 @@ html[data-dsh-minimal] .dsh-td-deck {
   padding: 6px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--dsw-radius-lg, 12px);
+  border-radius: var(--dsw-radius-lg, 16px);
   background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1)));
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   color: var(--dsw-alias-label-primary);
@@ -1850,7 +1850,7 @@ html[data-dsh-minimal] .dsh-td-ws-dropdown {
   padding: 4px 8px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
@@ -1970,7 +1970,7 @@ html[data-dsh-minimal] .dsh-td-jump-pill {
   gap: 10px;
   padding: 9px 12px 10px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
@@ -2115,7 +2115,7 @@ html[data-dsh-minimal] .dsh-td-jump-pill {
   gap: 10px;
   padding: 10px 12px 11px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
@@ -2180,7 +2180,7 @@ html[data-dsh-minimal] .dsh-td-jump-pill {
 .dsh-td-diff-pre {
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2));
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
@@ -2234,7 +2234,7 @@ html[data-dsh-minimal] .dsh-td-jump-pill {
   flex-direction: column;
   gap: 6px;
   padding: 9px 10px;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
 }

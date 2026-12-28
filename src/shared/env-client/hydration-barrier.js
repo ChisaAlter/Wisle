@@ -184,7 +184,7 @@ function modelIdentity(selection) {
 }
 
 /**
- * True when `modelId` is present in `catalog`.
+ * True when `modelId` is present in `catalog` (supporting `hasModel`, flat `models`, and grouped `value.groups`).
  * @param {TargetModelCatalogSnapshot} catalog
  * @param {string | undefined} modelId
  * @returns {boolean}
@@ -193,6 +193,17 @@ function catalogContainsModel(catalog, modelId) {
   if (!modelId) return false;
   if (typeof catalog.hasModel === 'function') {
     return catalog.hasModel(modelId) === true;
+  }
+  const groups = catalog.value?.groups;
+  if (Array.isArray(groups)) {
+    const slash = modelId.indexOf('/');
+    if (slash > 0 && slash < modelId.length - 1) {
+      const provider = modelId.slice(0, slash);
+      const model = modelId.slice(slash + 1);
+      if (groups.some((g) => g.id === provider && g.models.some((m) => m.id === model))) return true;
+    } else if (groups.some((g) => g.models.some((m) => m.id === modelId))) {
+      return true;
+    }
   }
   if (!Array.isArray(catalog.models)) return false;
   for (const item of catalog.models) {
@@ -231,24 +242,53 @@ async function resolveReadyTargetCatalog(binding, expect) {
 }
 
 /**
+ * Check whether `{ provider, model }` exists in `catalog` (supporting grouped and flat shapes).
+ * @param {TargetModelCatalogSnapshot} catalog
+ * @param {{ provider: string | null, model: string } | null} identity
+ * @param {string | null | undefined} fallbackId
+ * @returns {boolean}
+ */
+function hasCatalogEntry(catalog, identity, fallbackId) {
+  const groups = catalog.value?.groups;
+  if (identity?.provider && groups) {
+    return groups.some((group) => group.id === identity.provider && group.models.some((m) => m.id === identity.model));
+  }
+  return catalogContainsModel(catalog, fallbackId ?? undefined);
+}
+
+/**
+ * @param {{ provider: string | null, model: string } | null} projected
+ * @param {TargetModelCatalogSnapshot} catalog
+ * @param {{ provider: string, model: string } | null} expModel
+ * @returns {string | null}
+ */
+function formatModelCandidate(projected, catalog, expModel) {
+  if (!projected) return null;
+  if (projected.provider && (catalog.value?.groups || expModel)) {
+    return `${projected.provider}/${projected.model}`;
+  }
+  return projected.model;
+}
+
+/**
  * @param {SessionBindingLike} binding @param {SessionSnapshotLike} snap
  * @param {HydrationExpectation} expect @param {TargetModelCatalogSnapshot} catalog
  */
 function resolveSelection(binding, snap, expect, catalog) {
   const picker = binding.modelDirectory?.getResolvedModelId?.(expect.targetKey)?.trim();
   const projected = modelIdentity(snap.modelSelection);
-  const groups = catalog.value?.groups;
-  const scoped = projected?.provider && (groups || expect.model);
-  const candidate = scoped ? projected.provider + '/' + projected.model : projected?.model ?? null;
-  const expected = expect.model ? expect.model.provider + '/' + expect.model.model : null;
+  const expModel = expect.model ?? null;
+  const candidate = formatModelCandidate(projected, catalog, expModel);
+  const expected = expModel ? `${expModel.provider}/${expModel.model}` : null;
   const selected = candidate ?? picker;
-  if (expected && (selected !== expected || (binding.modelDirectory && picker !== expected))) {
+  const expectedInCatalog = expModel ? hasCatalogEntry(catalog, expModel, expected) : false;
+  const enforceExact = Boolean(expected && (!expect.allowDefaultFallback || expectedInCatalog));
+  const pickerMismatch = Boolean(binding.modelDirectory && picker !== expected);
+  if (enforceExact && (selected !== expected || pickerMismatch)) {
     throw new HydrationError('HYDRATION_MODEL_MISMATCH', 'The active model differs from the transferred model');
   }
-  const available = projected?.provider && groups
-    ? groups.some((group) => group.id === projected.provider && group.models.some((m) => m.id === projected.model))
-    : catalogContainsModel(catalog, selected);
-  return { expected, selected, candidate, available };
+  const available = hasCatalogEntry(catalog, projected, selected);
+  return { expected, expectedInCatalog, selected, picker, candidate, available };
 }
 
 /**
@@ -260,9 +300,13 @@ function resolveSelection(binding, snap, expect, catalog) {
  */
 async function verifyTargetModelSelection(binding, snap, expect) {
   const catalog = await resolveReadyTargetCatalog(binding, expect);
-  const { expected, selected, candidate, available } = resolveSelection(binding, snap, expect, catalog);
-  if (selected && available) return { resolvedModelId: selected, usedDefaultFallback: false };
-  const allowFallback = !expected && expect.allowDefaultFallback !== false;
+  const { expected, expectedInCatalog, selected, picker, candidate, available } = resolveSelection(binding, snap, expect, catalog);
+  if (selected && available) return { resolvedModelId: selected, usedDefaultFallback: Boolean(expected && selected !== expected) };
+  const allowFallback = (!expected && expect.allowDefaultFallback !== false)
+    || (expect.allowDefaultFallback === true && !expectedInCatalog);
+  if (allowFallback && picker && catalogContainsModel(catalog, picker)) {
+    return { resolvedModelId: picker, usedDefaultFallback: true };
+  }
   const defaultId = typeof catalog.defaultModelId === 'string' ? catalog.defaultModelId.trim() || null : null;
   if (allowFallback && defaultId && catalogContainsModel(catalog, defaultId)) {
     return { resolvedModelId: defaultId, usedDefaultFallback: true };

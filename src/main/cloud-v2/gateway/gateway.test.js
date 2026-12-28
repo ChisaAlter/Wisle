@@ -651,6 +651,11 @@ test('ConnectionState 6-state FSM enforces monotonic generationId, stale teardow
     (err) => err && typeof err === 'object' && /** @type {{ code?: string }} */ (err).code === 'FSM_INVALID_TRANSITION',
   );
 
+  // P1 #2: Disconnected -> Reconnecting is allowed (e.g. transient restore retry after detach)
+  assert.equal(fsm.transition(CONNECTION_STATES.RECONNECTING, { genId: 4, reason: 'retry_after_disconnect' }).applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.RECONNECTING);
+  assert.equal(fsm.teardown(4, 'cleanup_back_to_disconnected').applied, true);
+
   assert.equal(fsm.resetToIdle('cleanup').applied, true);
   assert.equal(fsm.getState(), CONNECTION_STATES.IDLE);
 
@@ -796,6 +801,29 @@ test('EnvironmentGateway enforces allowedLoopbackOrigins, scrubs spoofed DPoP, p
     assert.equal(deniedRes.status, 403);
     assert.equal(JSON.parse(deniedRes.body).error.code, 'SSRF_LOOPBACK_ORIGIN_DENIED');
 
+    // 1b. P1 #1: allowedLoopbackOrigins enforced even when explicit policy.proxyUrl is configured
+    gateway.registerTarget('tgt_loopback_proxy_denied', {
+      upstreamOrigin: upstream.origin,
+      spaceId: 'spc_lb_proxy',
+      ssrfPolicy: {
+        allowLoopbackDev: true,
+        allowHttp: true,
+        allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+        proxyUrl: 'http://127.0.0.1:7890',
+      },
+    });
+    const proxyDeniedRes = await rawHttpRequest({
+      port,
+      method: 'GET',
+      path: '/env/tgt_loopback_proxy_denied/api/ping',
+      headers: {
+        Host: `127.0.0.1:${port}`,
+        'X-Wisle-Gateway-Token': gatewayToken,
+      },
+    });
+    assert.equal(proxyDeniedRes.status, 403);
+    assert.equal(JSON.parse(proxyDeniedRes.body).error.code, 'SSRF_LOOPBACK_ORIGIN_DENIED');
+
     // 2. Spoofed client DPoP header is scrubbed and getUpstreamAuth receives per-request context
     /** @type {Array<{ method: string, url: string, targetKey: string }>} */
     const authContexts = [];
@@ -877,6 +905,99 @@ test('EnvironmentGateway enforces allowedLoopbackOrigins, scrubs spoofed DPoP, p
     await new Promise((r) => setTimeout(r, 40));
     const slowTracker = upstream.activeSseClients[upstream.activeSseClients.length - 1];
     assert.equal(slowTracker.aborted, true, 'aborting POST client must abort upstream request');
+  } finally {
+    await gateway.stop();
+    await upstream.close();
+  }
+});
+
+test('ConnectionFsm supports Warming and Sleeping readiness states and transitions cleanly to Connected', () => {
+  const fsm = createConnectionFsm({ targetKey: 'tgt_warm' });
+  const { generationId } = fsm.beginSession({ reason: 'probe' });
+  assert.equal(fsm.markSleeping(generationId, 'RUNTIME_NOT_RUNNING').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.SLEEPING);
+  assert.equal(fsm.markWarming(generationId, 'RUNTIME_STARTING').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.WARMING);
+  assert.equal(fsm.markConnected(generationId, 'ready').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.CONNECTED);
+  assert.equal(fsm.markSleeping(generationId, 'idle_suspend').applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.SLEEPING);
+  fsm.dispose();
+});
+
+test('EnvironmentGateway enforces WS backpressure limit and ping/pong heartbeat watchdog', async () => {
+  // 1. WS backpressure closes client with 1008 WS_BACKPRESSURE_LIMIT when pending queue overflows
+  const upstream = await startMockUpstream();
+  let releaseAuth = () => {};
+  const authGate = new Promise((r) => { releaseAuth = () => r(undefined); });
+  const gateway = createEnvironmentGateway({
+    trustedOrigins: ['http://127.0.0.1:4190'],
+    maxPendingWsMessages: 2,
+    wsHeartbeatIntervalMs: 35,
+    wsHeartbeatTimeoutMs: 25,
+  });
+  const { port, gatewayToken } = await gateway.start();
+
+  try {
+    gateway.registerTarget('tgt_bp', {
+      upstreamOrigin: upstream.origin,
+      spaceId: 'spc_bp',
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      getUpstreamAuth: async () => {
+        await authGate;
+        return { token: 'tok', tokenType: 'Bearer' };
+      },
+    });
+    const bpClosed = await new Promise((resolve) => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${port}/env/tgt_bp/api/remote.mux`,
+        [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
+      );
+      ws.on('open', () => {
+        ws.send('m1');
+        ws.send('m2');
+        ws.send('m3');
+      });
+      ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+      ws.on('error', () => {});
+    });
+    releaseAuth();
+    assert.equal(bpClosed.code, 1008);
+    assert.equal(bpClosed.reason, 'WS_BACKPRESSURE_LIMIT');
+
+    // 2. Heartbeat closes stalled upstream WS when upstream ignores ping frames
+    const silentServer = http.createServer();
+    const silentWss = new WebSocketServer({ noServer: true });
+    silentServer.on('upgrade', (req, socket, head) => {
+      silentWss.handleUpgrade(req, socket, head, (ws) => {
+        // Intercept raw socket so ws never sends automatic pong replies
+        ws._socket.pause();
+      });
+    });
+    await new Promise((r) => silentServer.listen(0, '127.0.0.1', r));
+    const silentPort = /** @type {import('node:net').AddressInfo} */ (silentServer.address()).port;
+    try {
+      gateway.registerTarget('tgt_silent', {
+        upstreamOrigin: `http://127.0.0.1:${silentPort}`,
+        spaceId: 'spc_silent',
+        ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      });
+      const hbClosed = await new Promise((resolve) => {
+        const ws = new WebSocket(
+          `ws://127.0.0.1:${port}/env/tgt_silent/api/remote.mux`,
+          [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
+        );
+        ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+        ws.on('error', () => {});
+      });
+      assert.equal(hbClosed.code, 1011);
+      assert.equal(hbClosed.reason, 'WS_HEARTBEAT_TIMEOUT');
+    } finally {
+      for (const c of silentWss.clients) c.terminate();
+      silentWss.close();
+      silentServer.closeAllConnections?.();
+      await new Promise((r) => silentServer.close(r));
+    }
   } finally {
     await gateway.stop();
     await upstream.close();

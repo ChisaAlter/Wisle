@@ -109,7 +109,7 @@ async function replay(ctx, entry) {
  */
 async function reconcileAmbiguousV1Entry(ctx, entry, triggerReason = 'VERIFY_COMMIT') {
   try {
-    const { provider, reqCtx } = ctx.resolveCloudAccess(entry);
+    const { provider, reqCtx } = await ctx.resolveCloudAccess(entry);
     if (!provider || !reqCtx) throw createCloudError('AUTH_REQUIRED', 'Original connection unavailable');
     let result = await provider.getSwitchStatus(reqCtx, entry.opId);
     if (result.opId !== entry.opId || result.ok === false) throw createCloudError('SWITCH_SCOPE_MISMATCH', 'Invalid status');
@@ -203,7 +203,7 @@ async function planReturnToLocal(ctx, entry) {
   if (entry.direction !== 'local-to-cloud' || !isCommittedWalState(entry.state) || !entry.v1Receipt) {
     throw createCloudError('RECOVERY_INVALID_STATE', 'A verified cloud commit is required');
   }
-  const { provider, reqCtx } = ctx.resolveCloudAccess(entry);
+  const { provider, reqCtx } = await ctx.resolveCloudAccess(entry);
   if (!provider || !reqCtx) throw createCloudError('AUTH_REQUIRED', 'Original account required');
   const status = await provider.getSwitchStatus(reqCtx, entry.opId).catch(() => {
     throw createCloudError('CLOUD_UNREACHABLE_FAIL_CLOSED', 'Cannot confirm the active cloud copy');

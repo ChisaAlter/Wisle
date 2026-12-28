@@ -106,7 +106,7 @@ async function verifyActivation(ctx, entry) {
         throw createCloudError('LOCAL_ACTIVATION_UNVERIFIED', 'Missing local activation');
       }
     } else {
-      const { provider, reqCtx } = requireCloud(ctx, entry);
+      const { provider, reqCtx } = await requireCloud(ctx, entry);
       const result = await ctx.waitV1Activation(entry, provider, reqCtx, activation);
       if (!result.ready) throw createCloudError('V1_ACTIVATION_TIMEOUT', 'Cloud activation is pending');
     }

@@ -40,12 +40,12 @@
   --ds-motion-distance-popover: 4px;
   --ds-motion-scale-overlay: 0.96;
 
-  --dsw-space-1: 3px;
-  --dsw-space-2: 6px;
-  --dsw-space-3: 9px;
-  --dsw-space-4: 12px;
-  --dsw-space-5: 15px;
-  --dsw-space-6: 18px;
+  --dsw-space-1: 4px;
+  --dsw-space-2: 8px;
+  --dsw-space-3: 12px;
+  --dsw-space-4: 16px;
+  --dsw-space-5: 20px;
+  --dsw-space-6: 24px;
 
   --dsw-gap-icon: var(--dsw-space-2);
   --dsw-gap-row: var(--dsw-space-3);

@@ -184,6 +184,16 @@ export function buildBotSessionIndex(
   return index;
 }
 
+export interface RemoteTargetHealth {
+  targetKey: string;
+  kind: BotHostKind;
+  displayName: string;
+  spaceId: string | null;
+  offline: boolean;
+  lastSyncedAt: number | null;
+  error: string | null;
+}
+
 export interface BotsState extends BotGlobalSettings {
   loaded: boolean;
   loading: boolean;
@@ -216,6 +226,7 @@ export interface BotsState extends BotGlobalSettings {
   cloudShareEnabled: boolean;
   cloudShareExcludedBotIds: string[];
   cloudDevices: CloudDeviceSummary[];
+  remoteTargetHealth: Record<string, RemoteTargetHealth>;
   offlineActiveBotBanner: OfflineActiveBotBanner | null;
   voiceState: PetVoiceState | null;
   changeSeq: number;
@@ -749,6 +760,16 @@ function switchEndpoint(targets: ExecutionTargetRef[], selector: Partial<Executi
   return matches[0];
 }
 
+function toTransferEndpoint(target: ExecutionTargetRef): Record<string, unknown> {
+  const gen = target.generationId;
+  return {
+    connectionId: target.connectionId,
+    ...(typeof gen === 'number' && Number.isInteger(gen) && gen > 0 ? { generationId: gen } : {}),
+    ...(target.spaceId ? { spaceId: target.spaceId } : {}),
+    ...(target.displayName ? { displayName: target.displayName } : {}),
+  };
+}
+
 export function botAutomationState(bot: BotRecord) {
   return {
     ...bot.automationState,
@@ -783,6 +804,7 @@ interface CloudV2BridgeLike {
   getState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
   listTargets?: () => Promise<ExecutionTargetRef[]> | ExecutionTargetRef[];
   transferStart?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  transferRespond?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onStateChanged?: (listener: (next: Record<string, unknown>) => void) => (() => void) | void;
 }
 
@@ -840,6 +862,7 @@ function buildInitialState(): BotsState {
     cloudShareEnabled: false,
     cloudShareExcludedBotIds: [],
     cloudDevices: [],
+    remoteTargetHealth: {},
     offlineActiveBotBanner: null,
     voiceState: null, changeSeq: 0, lastChangeScope: null,
   };
@@ -873,6 +896,8 @@ class BotsStore {
   private readonly deletedBotTimestamps = new Map<string, number>();
   private readonly staleToastAtByBot = new Map<string, number>();
   private readonly offlinePeerMachineIds = new Set<string>();
+  private readonly lastRemoteSnapshots = new Map<string, HostBotSnapshot>();
+  private readonly knownCloudTargets = new Map<string, { displayName?: string; connectionState?: string | null }>();
   private peerBotHydrateGen = 0;
   private readonly hydratedPeerBotIds = new Set<string>();
   private readonly hydratingPeerBotIds = new Set<string>();
@@ -990,6 +1015,62 @@ class BotsStore {
         operationId: typeof tr.opId === 'string' ? tr.opId : undefined,
       };
     }
+    const hasTargetsList = Array.isArray(snapshot.targets);
+    const hasConnectionsList = Array.isArray(snapshot.connections);
+    if (hasTargetsList || hasConnectionsList) {
+      const savedTargetKeys = new Set<string>();
+      const savedConnectionIds = new Set<string>();
+      const nextKnown = new Map<string, { displayName?: string; connectionState?: string | null }>();
+      if (hasTargetsList) {
+        for (const item of snapshot.targets as Array<Record<string, unknown>>) {
+          if (!item || typeof item !== 'object' || item.kind === 'local') continue;
+          const tk = typeof item.targetKey === 'string' && item.targetKey ? item.targetKey : null;
+          if (!tk) continue;
+          savedTargetKeys.add(tk);
+          if (typeof item.connectionId === 'string' && item.connectionId) savedConnectionIds.add(item.connectionId);
+          nextKnown.set(tk, {
+            displayName: typeof item.displayName === 'string' && item.displayName ? item.displayName : undefined,
+            connectionState: typeof item.connectionState === 'string'
+              ? item.connectionState
+              : (typeof item.state === 'string' ? item.state : null),
+          });
+        }
+      }
+      if (hasConnectionsList) {
+        for (const item of snapshot.connections as Array<Record<string, unknown>>) {
+          if (!item || typeof item !== 'object' || item.kind === 'local') continue;
+          if (typeof item.connectionId === 'string' && item.connectionId) savedConnectionIds.add(item.connectionId);
+          const tk = typeof item.targetKey === 'string' && item.targetKey ? item.targetKey : null;
+          if (tk) {
+            savedTargetKeys.add(tk);
+            if (!nextKnown.has(tk)) {
+              nextKnown.set(tk, {
+                displayName: typeof item.displayName === 'string' && item.displayName ? item.displayName : undefined,
+                connectionState: typeof item.connectionState === 'string' ? item.connectionState : null,
+              });
+            }
+          }
+        }
+      }
+      this.knownCloudTargets.clear();
+      for (const [tk, meta] of nextKnown.entries()) this.knownCloudTargets.set(tk, meta);
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        const stillSaved = hasTargetsList
+          ? savedTargetKeys.has(cachedKey)
+          : (savedTargetKeys.has(cachedKey)
+            || Boolean(cachedSnap.target?.connectionId && savedConnectionIds.has(cachedSnap.target.connectionId)));
+        if (!stillSaved) {
+          this.lastRemoteSnapshots.delete(cachedKey);
+        }
+      }
+    } else if (snapshot.signedIn === false) {
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        if (cachedSnap.hostKind === 'primary-cloud' || cachedSnap.target?.kind === 'primary-cloud') {
+          this.lastRemoteSnapshots.delete(cachedKey);
+          this.knownCloudTargets.delete(cachedKey);
+        }
+      }
+    }
     const nextDevices: CloudDeviceSummary[] | undefined = snapshot.signedIn === false
       ? []
       : Array.isArray(snapshot.devices)
@@ -1073,6 +1154,8 @@ class BotsStore {
     }
     this.toastTimers.clear();
     this.deletedBotTimestamps.clear();
+    this.lastRemoteSnapshots.clear();
+    this.knownCloudTargets.clear();
   }
 
   applyReconcileSummary(summary: BotReconcileSummary): BotRecord | null {
@@ -1200,24 +1283,107 @@ class BotsStore {
     this.setState({ loading: true, error: null });
     try {
       const remoteTargets = registeredBotTargets();
+      const activeRemoteKeys = new Set(remoteTargets.map((remote) => remote.targetKey));
       const localPromise = callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'local', targetKey: 'local' });
       const remotePromises = remoteTargets.map((remote) => (
         callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId })
-          .then((payload) => ({ remote, payload }))
-          .catch(() => ({ remote, payload: null as BotListPayload | null }))
+          .then((payload) => ({ remote, payload, error: null as string | null }))
+          .catch((err) => ({
+            remote,
+            payload: null as BotListPayload | null,
+            error: err instanceof Error ? err.message : String(err ?? 'Remote sync failed'),
+          }))
       ));
       const [localPayload, ...remoteResults] = await Promise.all([localPromise, ...remotePromises]);
       if (gen !== this.refreshGen) return;
       if (startVersion !== this.editVersion) { this.scheduleRefresh(); return; }
       const snapshots: HostBotSnapshot[] = [{ hostKind: 'local', spaceId: null, payload: localPayload }];
-      for (const { remote, payload } of remoteResults) {
+      const nextRemoteHealth: Record<string, RemoteTargetHealth> = {};
+      const now = Date.now();
+      for (const { remote, payload, error } of remoteResults) {
+        const prevHealth = this.state.remoteTargetHealth[remote.targetKey];
         if (payload) {
-          snapshots.push({ hostKind: remote.kind, spaceId: remote.spaceId, target: remote, payload });
+          const snap: HostBotSnapshot = { hostKind: remote.kind, spaceId: remote.spaceId, target: remote, payload };
+          this.lastRemoteSnapshots.set(remote.targetKey, snap);
+          snapshots.push(snap);
+          nextRemoteHealth[remote.targetKey] = {
+            targetKey: remote.targetKey,
+            kind: remote.kind,
+            displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+            spaceId: remote.spaceId ?? null,
+            offline: false,
+            lastSyncedAt: now,
+            error: null,
+          };
+        } else {
+          nextRemoteHealth[remote.targetKey] = {
+            targetKey: remote.targetKey,
+            kind: remote.kind,
+            displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+            spaceId: remote.spaceId ?? null,
+            offline: true,
+            lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+            error: error ?? 'Remote target unavailable',
+          };
+          const cached = this.lastRemoteSnapshots.get(remote.targetKey);
+          const fallbackBots = cached?.payload.bots
+            ?? this.state.bots.filter((bot) => (bot.target?.targetKey ?? getBotTargetKey(bot.id)) === remote.targetKey);
+          if (fallbackBots.length > 0) {
+            const offlineBots: BotRecord[] = fallbackBots.map((bot) => ({
+              ...bot,
+              disconnected: true,
+              dotState: 'disconnected',
+            }));
+            snapshots.push({
+              hostKind: remote.kind,
+              spaceId: remote.spaceId,
+              target: remote,
+              payload: {
+                ...(cached?.payload ?? {}),
+                bots: offlineBots,
+              },
+            });
+          }
+        }
+      }
+      // Preserve cached remote snapshots read-only across full transient disconnects
+      // (when a saved target is Reconnecting/Degraded/Disconnected or temporarily unregistered);
+      // snapshots are evicted only on explicit logout or target removal in applyCloudV2State().
+      for (const [cachedKey, cachedSnap] of this.lastRemoteSnapshots.entries()) {
+        if (activeRemoteKeys.has(cachedKey)) continue;
+        const prevHealth = this.state.remoteTargetHealth[cachedKey];
+        const knownMeta = this.knownCloudTargets.get(cachedKey);
+        nextRemoteHealth[cachedKey] = {
+          targetKey: cachedKey,
+          kind: cachedSnap.hostKind,
+          displayName: knownMeta?.displayName ?? cachedSnap.target?.displayName ?? prevHealth?.displayName ?? cachedKey,
+          spaceId: cachedSnap.spaceId ?? null,
+          offline: true,
+          lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+          error: knownMeta?.connectionState || prevHealth?.error || 'Remote target disconnected',
+        };
+        const fallbackBots = cachedSnap.payload.bots ?? [];
+        if (fallbackBots.length > 0) {
+          const offlineBots: BotRecord[] = fallbackBots.map((bot) => ({
+            ...bot,
+            disconnected: true,
+            dotState: 'disconnected',
+          }));
+          snapshots.push({
+            hostKind: cachedSnap.hostKind,
+            spaceId: cachedSnap.spaceId ?? null,
+            target: cachedSnap.target,
+            payload: {
+              ...cachedSnap.payload,
+              bots: offlineBots,
+            },
+          });
         }
       }
       const merged = snapshots.length > 1
         ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId })
         : localPayload;
+      this.setState({ remoteTargetHealth: nextRemoteHealth });
       this.applyListPayload(merged);
     } catch (err) {
       if (gen !== this.refreshGen) return;
@@ -1526,34 +1692,64 @@ class BotsStore {
       return { ok: false, state: 'ABORTED' };
     }
 
+    const autoState = botAutomationState(bot);
+    if ((autoState.runningWorkers ?? 0) > 0) {
+      this.pushToast({
+        message: this.formatSwitchErrorMessage('BOT_SWITCH_BLOCKED_ACTIVE_WORKER', ''),
+        tone: 'error',
+      }, 6000);
+      return { ok: false, state: 'ABORTED' };
+    }
+
     const targets = typeof cloudV2.listTargets === 'function'
       ? await Promise.resolve(cloudV2.listTargets()).catch(() => [] as ExecutionTargetRef[])
       : [];
     const srcRef = resolveBotTargetRef(bot);
     const source = switchEndpoint(targets, srcRef);
     const destination = switchEndpoint(targets, dstTarget);
-    if (!source || !destination || (source.kind === 'local') === (destination.kind === 'local')) {
+    if (!source || !destination) {
       this.pushToast({
         message: zh ? '请先在账号设置中连接目标云端环境' : 'Connect the destination cloud target in Settings first',
         tone: 'error',
       });
       return { ok: false, state: 'ABORTED' };
     }
-
-    const res = await cloudV2.transferStart({
-      entityId: bot.id,
-      entityKind: 'bot',
-      srcTarget: { connectionId: source.connectionId, ...(source.spaceId ? { spaceId: source.spaceId } : {}) },
-      dstTarget: { connectionId: destination.connectionId, ...(destination.spaceId ? { spaceId: destination.spaceId } : {}) },
-      botAutomationState: botAutomationState(bot),
-    });
-    if (res && res.ok === true) {
-      void this.refresh();
-      return { ok: true, state: String(res.state ?? 'COMMITTED'), opId: typeof res.opId === 'string' ? res.opId : undefined };
+    if ((source.kind === 'local') === (destination.kind === 'local')) {
+      this.pushToast({
+        message: zh ? '请在本机和一个云端环境之间切换' : 'Switch between this device and a cloud environment.',
+        tone: 'error',
+      });
+      return { ok: false, state: 'ABORTED' };
     }
-    const errMsg = typeof res?.error === 'string'
+
+    let res: Record<string, unknown> | null = null;
+    try {
+      res = await cloudV2.transferStart({
+        entityId: bot.id,
+        entityKind: 'bot',
+        srcTarget: toTransferEndpoint(source),
+        dstTarget: toTransferEndpoint(destination),
+        botAutomationState: autoState,
+      });
+    } catch (err) {
+      const errMsg = this.formatSwitchErrorMessage('', err instanceof Error ? err.message : String(err ?? ''));
+      this.pushToast({ message: errMsg, tone: 'error' }, 6000);
+      return { ok: false, state: 'ABORTED' };
+    }
+    if (res && res.ok === true) {
+      const opId = typeof res.opId === 'string' ? res.opId : undefined;
+      const newSessionId = typeof res.newSessionId === 'string' ? res.newSessionId : null;
+      if (newSessionId) {
+        await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
+      }
+      void this.refresh();
+      return { ok: true, state: String(res.state ?? 'COMMITTED'), opId };
+    }
+    const rawCode = typeof res?.code === 'string' ? res.code : '';
+    const rawFallback = typeof res?.error === 'string'
       ? res.error
-      : (typeof res?.message === 'string' ? res.message : this.formatSwitchErrorMessage(String(res?.code ?? ''), ''));
+      : (typeof res?.message === 'string' ? res.message : '');
+    const errMsg = this.formatSwitchErrorMessage(rawCode, rawFallback);
     this.pushToast({ message: errMsg, tone: 'error' }, 6000);
     return { ok: false, state: String(res?.state ?? 'ABORTED'), opId: typeof res?.opId === 'string' ? res.opId : undefined };
   }

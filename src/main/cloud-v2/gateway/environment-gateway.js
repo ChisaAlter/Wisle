@@ -26,7 +26,8 @@ const { URL } = require('node:url');
 const { WebSocket, WebSocketServer } = require('ws');
 const { canonicalizeOrigin } = require('../../../shared/env-contract/target-ref');
 const { constantTimeEqual, readBodyLimited } = require('../../../shared/secret');
-const { createCloudError } = require('../../crypto-envelope');
+const { createCloudError, errorCodeOf } = require('../../crypto-envelope');
+const { createScopedAgentPool } = require('../security/ssrf-guard');
 const {
   WS_PROTOCOL_V2,
   WS_AUTH_PREFIX,
@@ -40,12 +41,15 @@ const {
   sendJsonError,
   rejectUpgradeSocket,
   buildUpstreamHeaders,
+  attachWsHeartbeat,
   resolvePinnedUpstream,
 } = require('./gateway-http-helpers');
 
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
 const MAX_PENDING_WS_MESSAGES = 64;
+const DEFAULT_WS_HEARTBEAT_INTERVAL_MS = 25_000;
+const DEFAULT_WS_HEARTBEAT_TIMEOUT_MS = 10_000;
 
 /** Process-wide registry of running gateway origins for `guest-network-policy.js`. */
 /** @type {Set<string>} */
@@ -101,12 +105,16 @@ function getActiveLoopbackOrigins() {
  * @property {((subPath: string, search: string, route: InternalRouteEntry) => string) | undefined} mapUpstreamPath
  * @property {Set<WebSocket>} activeSockets
  * @property {Set<AbortController>} activeAbortControllers
+ * @property {ReturnType<typeof createScopedAgentPool>} agentPool
  *
  * @typedef {object} EnvironmentGatewayOptions
  * @property {string[]} [trustedOrigins]
  * @property {() => string[]} [getTrustedOrigins]
  * @property {number} [maxBodyBytes]
  * @property {number} [upstreamTimeoutMs]
+ * @property {number} [wsHeartbeatIntervalMs]
+ * @property {number} [wsHeartbeatTimeoutMs]
+ * @property {number} [maxPendingWsMessages]
  * @property {(line: string, category?: string) => void} [log]
  */
 
@@ -118,6 +126,9 @@ function getActiveLoopbackOrigins() {
 function createEnvironmentGateway(options = {}) {
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const upstreamTimeoutMs = options.upstreamTimeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const wsHeartbeatIntervalMs = options.wsHeartbeatIntervalMs ?? DEFAULT_WS_HEARTBEAT_INTERVAL_MS;
+  const wsHeartbeatTimeoutMs = options.wsHeartbeatTimeoutMs ?? DEFAULT_WS_HEARTBEAT_TIMEOUT_MS;
+  const maxPendingWsMessages = options.maxPendingWsMessages ?? MAX_PENDING_WS_MESSAGES;
 
   /** @type {Set<string>} */
   const staticTrustedOrigins = new Set();
@@ -207,6 +218,7 @@ function createEnvironmentGateway(options = {}) {
       try { sock.terminate(); } catch { /* already terminated */ }
     }
     entry.activeSockets.clear();
+    entry.agentPool?.destroyAll();
   }
 
   /**
@@ -338,19 +350,21 @@ function createEnvironmentGateway(options = {}) {
 
     /** @type {http.Agent | https.Agent | null} */
     let agent = null;
+    let agentPooled = false;
     const cleanupSetup = () => {
       res.off('close', onClientClose);
       entry.activeAbortControllers.delete(ac);
-      if (agent) {
+      if (agent && !agentPooled) {
         agent.destroy();
-        agent = null;
       }
+      agent = null;
     };
     const isCancelled = () => ac.signal.aborted || !isRouteEntryLive(entry) || res.writableEnded;
 
     try {
-      const pinned = await resolvePinnedUpstream(buildUpstreamUrl(entry, subPath, search), entry);
+      const pinned = await resolvePinnedUpstream(buildUpstreamUrl(entry, subPath, search), entry, { pooled: !isSse });
       agent = pinned.agent;
+      agentPooled = pinned.pooled;
       if (isCancelled()) {
         cleanupSetup();
         sendJsonError(res, 503, 'GATEWAY_ROUTE_CLOSED', 'Route closed before upstream connect', allowedOrigin);
@@ -478,8 +492,12 @@ function createEnvironmentGateway(options = {}) {
     let upstreamWs = null;
     /** @type {http.Agent | https.Agent | null} */
     let agent = null;
+    /** @type {(() => void) | null} */
+    let stopHeartbeat = null;
 
     const cleanup = () => {
+      stopHeartbeat?.();
+      stopHeartbeat = null;
       entry.activeSockets.delete(clientWs);
       if (upstreamWs) {
         entry.activeSockets.delete(upstreamWs);
@@ -496,16 +514,19 @@ function createEnvironmentGateway(options = {}) {
     clientWs.on('message', (data, isBinary) => {
       if (upstreamWs && upstreamWs.readyState === WebSocket.OPEN) {
         upstreamWs.send(data, { binary: isBinary });
-      } else if (pending.length < MAX_PENDING_WS_MESSAGES) {
+      } else if (pending.length < maxPendingWsMessages) {
         pending.push({ data, isBinary });
+      } else {
+        options.log?.(`cloud-v2 WS backpressure limit (${maxPendingWsMessages}) exceeded for ${entry.targetKey}`, 'app');
+        if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1008, 'WS_BACKPRESSURE_LIMIT');
+        cleanup();
       }
     });
     clientWs.on('close', cleanup);
     clientWs.on('error', cleanup);
 
     try {
-      const httpUrlStr = buildUpstreamUrl(entry, subPath, search);
-      const pinned = await resolvePinnedUpstream(httpUrlStr, entry);
+      const pinned = await resolvePinnedUpstream(buildUpstreamUrl(entry, subPath, search), entry, { pooled: false });
       agent = pinned.agent;
       if (!isRouteEntryLive(entry) || clientWs.readyState !== WebSocket.OPEN) {
         if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1001, 'GATEWAY_ROUTE_CLOSED');
@@ -513,47 +534,48 @@ function createEnvironmentGateway(options = {}) {
         return;
       }
       const scrubbed = scrubIncomingHeaders(req.headers);
-      delete scrubbed['sec-websocket-key'];
-      delete scrubbed['sec-websocket-version'];
-      delete scrubbed['sec-websocket-extensions'];
-      delete scrubbed['sec-websocket-protocol'];
+      for (const h of ['sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'sec-websocket-protocol']) delete scrubbed[h];
       const upstreamHeaders = await buildUpstreamHeaders(entry, scrubbed, pinned.parsedUrl, 'GET');
       if (!isRouteEntryLive(entry) || clientWs.readyState !== WebSocket.OPEN) {
         if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1001, 'GATEWAY_ROUTE_CLOSED');
         cleanup();
         return;
       }
-      const wsProtocol = pinned.isHttps ? 'wss:' : 'ws:';
-      const upstreamWsUrl = `${wsProtocol}//${pinned.parsedUrl.host}${pinned.parsedUrl.pathname}${pinned.parsedUrl.search}`;
-
-      const ws = new WebSocket(upstreamWsUrl, {
-        agent: pinned.agent,
-        headers: upstreamHeaders,
-        followRedirects: false,
-      });
+      const upstreamWsUrl = `${pinned.isHttps ? 'wss:' : 'ws:'}//${pinned.parsedUrl.host}${pinned.parsedUrl.pathname}${pinned.parsedUrl.search}`;
+      const ws = new WebSocket(upstreamWsUrl, { agent: pinned.agent, headers: upstreamHeaders, followRedirects: false });
       upstreamWs = ws;
       entry.activeSockets.add(ws);
 
       ws.on('open', () => {
-        for (const frame of pending) {
-          if (ws.readyState === WebSocket.OPEN) ws.send(frame.data, { binary: frame.isBinary });
-        }
+        for (const frame of pending) if (ws.readyState === WebSocket.OPEN) ws.send(frame.data, { binary: frame.isBinary });
         pending.length = 0;
+        stopHeartbeat = attachWsHeartbeat(ws, {
+          intervalMs: wsHeartbeatIntervalMs,
+          timeoutMs: wsHeartbeatTimeoutMs,
+          onTimeout: () => {
+            options.log?.(`cloud-v2 WS heartbeat timeout for ${entry.targetKey}`, 'app');
+            if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, 'WS_HEARTBEAT_TIMEOUT');
+            try { ws.terminate(); } catch { /* already terminated */ }
+            cleanup();
+          },
+        });
       });
-      ws.on('message', (data, isBinary) => {
-        if (clientWs.readyState === WebSocket.OPEN) clientWs.send(data, { binary: isBinary });
-      });
+      ws.on('message', (data, isBinary) => { if (clientWs.readyState === WebSocket.OPEN) clientWs.send(data, { binary: isBinary }); });
       ws.on('close', (code, reason) => {
         const safeCode = code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 ? code : 1000;
         if (clientWs.readyState === WebSocket.OPEN) clientWs.close(safeCode, reason.toString('utf8').slice(0, 120));
         cleanup();
       });
-      ws.on('error', () => {
-        if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, 'UPSTREAM_WS_ERROR');
+      ws.on('error', (err) => {
+        const code = errorCodeOf(err) || 'UPSTREAM_WS_ERROR';
+        options.log?.(`cloud-v2 upstream WS error (${code}) for ${entry.targetKey}: ${err instanceof Error ? err.message : String(err)}`, 'app');
+        if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, code.slice(0, 120));
         cleanup();
       });
-    } catch {
-      if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, 'UPSTREAM_CONNECT_FAILED');
+    } catch (err) {
+      const code = errorCodeOf(err) || 'UPSTREAM_CONNECT_FAILED';
+      options.log?.(`cloud-v2 WS bridge connect failed (${code}) for ${entry.targetKey}: ${err instanceof Error ? err.message : String(err)}`, 'app');
+      if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, code.slice(0, 120));
       cleanup();
     }
   }
@@ -702,6 +724,7 @@ function createEnvironmentGateway(options = {}) {
       mapUpstreamPath: cfg.mapUpstreamPath,
       activeSockets: new Set(),
       activeAbortControllers: new Set(),
+      agentPool: createScopedAgentPool(),
     };
     routes.set(targetKey, entry);
     if (previous) teardownEntryResources(previous);

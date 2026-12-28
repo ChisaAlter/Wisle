@@ -139,6 +139,8 @@ class DshViewModel(
     internal val computerSerializer = ListSerializer(SavedComputer.serializer())
     var cloudSession by mutableStateOf(if (deferInitialStoreLoad) null else readCloudSession())
         internal set
+    var savedCloudSessions by mutableStateOf(if (deferInitialStoreLoad) emptyList() else readSavedCloudSessions())
+        internal set
     var cloudAuthBusy by mutableStateOf(false)
         internal set
     var cloudAuthError by mutableStateOf("")
@@ -150,6 +152,10 @@ class DshViewModel(
     internal var providerJob: Job? = null
     var cloudPendingAuthUrl by mutableStateOf("")
         internal set
+    internal val pendingExternalOAuthByState = linkedMapOf<String, PendingExternalOAuthState>()
+    internal val pendingExternalOAuth: PendingExternalOAuthState?
+        get() = pendingExternalOAuthByState.values.lastOrNull()
+    internal var nowMsProvider: () -> Long = { System.currentTimeMillis() }
     var cloudBillingSummary by mutableStateOf<CloudBillingSummary?>(null)
         internal set
     var cloudBillingBusy by mutableStateOf(false)
@@ -227,9 +233,11 @@ class DshViewModel(
         apiProvider = { cloudApi },
         readSession = { cloudSession ?: readCloudSession() },
         readEpoch = { cloudAccountEpoch },
-        commitSession = { updated -> persistCloudSession(updated) },
-        onAuthInvalid = { expectedEpoch, err ->
-            handleCloudRefreshAuthInvalid(expectedEpoch, err)
+        commitSession = { updated -> persistCloudSession(updated, activate = true) },
+        readSessionForOrigin = { origin -> savedCloudSessionForOriginImpl(origin) },
+        commitSessionForOrigin = { updated, activate -> persistCloudSession(updated, activate = activate) },
+        onOriginAuthInvalid = { origin, revokedRefreshToken, expectedEpoch, err ->
+            handleCloudRefreshAuthInvalid(origin, revokedRefreshToken, expectedEpoch, err)
         },
     )
     internal var createCloudClient: (CloudSessionRecord, (JsonObject) -> Unit, (CloudHelloAck) -> Unit) -> MobileSessionTransport = { session, mux, ack ->
@@ -495,6 +503,7 @@ class DshViewModel(
             store.clearLegacyHttpCredentials()
             store.recoveryNotice.takeIf { it.isNotBlank() }?.let { error = it }
             hydrateCachedLinkedServers(cloudSession, readCachedLinkedServers())
+            pendingExternalOAuthByState.putAll(readPersistedPendingExternalOAuth())
         }
         if (pendingRestoredRoute == Route.Chat.name && pendingRestoredPanel.isNotBlank()) {
             panelValue = pendingRestoredPanel
@@ -506,7 +515,9 @@ class DshViewModel(
             chat = chat.transform().copy(seq = chat.seq + 1)
         }
     }
-    internal fun report(message: String) { update { copy(banner = message) } }
+    internal fun report(message: String, tone: FeedbackTone = FeedbackTone.Info) {
+        update { copy(banner = message, bannerTone = tone) }
+    }
     internal fun action(work: suspend (MobileSessionTransport, Long) -> Unit) {
         val connection = client ?: return
         val epoch = generation
@@ -514,7 +525,7 @@ class DshViewModel(
             try { work(connection, epoch) } catch (failure: Throwable) {
                 if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation) {
                     if (!handlePossiblePeerOfflineError(failure)) {
-                        report(formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。"))
+                        report(formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。"), FeedbackTone.Error)
                     }
                 }
             }
@@ -523,6 +534,13 @@ class DshViewModel(
 
     // ---- Cloud account, auth, billing, redeem, sandbox config ----
     internal fun isOwnedCloudSpace(session: CloudSessionRecord?, spaceId: String = session?.activeSpaceId.orEmpty()): Boolean = isOwnedCloudSpaceImpl(session, spaceId)
+    fun savedCloudSessionForOrigin(origin: String): CloudSessionRecord? = savedCloudSessionForOriginImpl(origin)
+    fun switchSavedCloudOrigin(origin: String, autoConnect: Boolean = true): Boolean = switchSavedCloudOriginImpl(origin, autoConnect)
+    fun handleOAuthCallbackUri(uriString: String?): Boolean = handleOAuthCallbackUriImpl(uriString)
+    fun handleDeepLink(action: String?, dataString: String?) {
+        if (action == PairingIntent.ACTION_VIEW && handleOAuthCallbackUri(dataString)) return
+        openPairingLink(action, dataString)
+    }
     fun refreshCloudAuthProviders(serverUrl: String, editing: Boolean = false) = refreshCloudAuthProvidersImpl(serverUrl, editing)
     fun startExternalCloudAuth(serverUrl: String, providerId: String) = startExternalCloudAuthImpl(serverUrl, providerId)
     fun refreshCloudBilling(spaceId: String = cloudSession?.activeSpaceId.orEmpty()) = refreshCloudBillingImpl(spaceId)
@@ -545,6 +563,7 @@ class DshViewModel(
     fun dismissCloudLinkedServerSecret() = dismissCloudLinkedServerSecretImpl()
     fun switchToCloudLinkedServer(serverOrigin: String, oidcProviderId: String = "wisle") = switchToCloudLinkedServerImpl(serverOrigin, oidcProviderId)
     fun prepareSwitchToOfficialCloud() = prepareSwitchToOfficialCloudImpl()
+    fun switchToOfficialCloud(): Boolean = switchToOfficialCloudImpl()
     fun switchCloudSpace(spaceId: String) = switchCloudSpaceImpl(spaceId)
     fun refreshCloudDevices() = refreshCloudDevicesImpl()
     internal fun resolveAccountHubSpaceId(session: CloudSessionRecord? = cloudSession): String = resolveAccountHubSpaceIdImpl(session)

@@ -476,6 +476,7 @@ const selectSidebarBotsState = (s: BotsState) => ({
   sidebarBotsHeight: s.sidebarBotsHeight,
   sidebarProjectsFirst: s.sidebarProjectsFirst,
   chatsByBot: s.chatsByBot,
+  remoteTargetHealth: s.remoteTargetHealth,
   modal: s.modal,
 });
 
@@ -496,6 +497,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     sidebarBotsHeight: storedHeight,
     sidebarProjectsFirst: projectsFirst,
     chatsByBot,
+    remoteTargetHealth,
     modal,
   } = useBotsState(selectSidebarBotsState, shallowEqual);
 
@@ -552,6 +554,10 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = useMemo(() => dedupedBots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [dedupedBots, needsYou]);
+  const hasOfflineRemoteTargets = useMemo(
+    () => Object.values(remoteTargetHealth).some((entry) => entry.offline),
+    [remoteTargetHealth],
+  );
 
   const allEntries = useMemo<SidebarEntry[]>(() => [
     ...groups.map((group): SidebarEntry => ({ kind: 'group', id: group.id, group })),
@@ -784,6 +790,14 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
         className="dsh-bots-section-disclosure"
         onPresenceChange={setSectionBodyPresent}
       >
+        {hasOfflineRemoteTargets && (
+          <div className="dsh-bots-search-banner" data-dsh-bots-remote-offline="true" role="status">
+            <span>{zh ? '云端队友离线 · 已保留只读' : 'Cloud teammates offline · Read-only'}</span>
+            <button type="button" className="dsh-bots-link-btn" onClick={() => void botsStore.refresh()}>
+              {zh ? '重试' : 'Retry'}
+            </button>
+          </div>
+        )}
 
         {bots.length === 0 && groups.length === 0 ? (
           <EmptyBotsCard />

@@ -10,9 +10,14 @@ const { WAL_STATES } = require('./wal-journal');
  * @typedef {import('./transfer-paths').TransferPathContext} Context
  */
 
-/** @param {Context} ctx @param {WalEntry} entry */
-function requireCloud(ctx, entry) {
-  const { provider, reqCtx } = ctx.resolveCloudForEntry(entry);
+/**
+ * Validate resolved cloud access; preserves synchronous execution when
+ * `resolveCloudForEntry` is synchronous and awaits cleanly when async.
+ * @param {{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolved
+ * @param {WalEntry} entry
+ */
+function checkResolvedCloud(resolved, entry) {
+  const { provider, reqCtx } = resolved || {};
   if (!provider || !reqCtx) {
     throw createCloudError('AUTH_REQUIRED', 'Sign in to the original connection to continue the transfer');
   }
@@ -22,6 +27,19 @@ function requireCloud(ctx, entry) {
     throw createCloudError('SWITCH_SCOPE_MISMATCH', 'The original cloud connection has changed');
   }
   return { provider, reqCtx: { ...reqCtx, spaceId: target.spaceId } };
+}
+
+/** @param {Context} ctx @param {WalEntry} entry */
+function requireCloud(ctx, entry) {
+  const raw = ctx.resolveCloudForEntry(entry);
+  if (raw && typeof (/** @type {{ then?: unknown }} */ (raw)).then === 'function') {
+    return /** @type {Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }>} */ (raw)
+      .then((resolved) => checkResolvedCloud(resolved, entry));
+  }
+  return checkResolvedCloud(
+    /** @type {{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} */ (raw),
+    entry,
+  );
 }
 
 /** @param {Record<string, unknown>} reply @param {string} operation */
@@ -34,7 +52,7 @@ function assertAccepted(reply, operation) {
 
 /** @param {Context} ctx @param {WalEntry} entry @param {number} amount */
 async function reserveCredits(ctx, entry, amount) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   ctx.wal.transition(entry.opId, { creditState: 'requesting', creditAmount: amount });
   let hold;
   try {
@@ -57,7 +75,7 @@ async function finalizeHold(ctx, current, id, refund) {
   const opId = current.opId;
   const retry = current.creditState === 'refunding' || current.creditState === 'settling';
   ctx.wal.transition(opId, { creditState: refund ? 'refunding' : 'settling' });
-  const { provider, reqCtx } = requireCloud(ctx, current);
+  const { provider, reqCtx } = await requireCloud(ctx, current);
   const lookup = () => provider.getCreditHold?.(reqCtx, id);
   let result = retry ? await lookup() : null;
   if (!result || result.status === 'HELD') {
@@ -129,7 +147,7 @@ function confirmedAbort(entry, result) {
 async function discardRemote(ctx, entry) {
   if (entry.shadowAborted) return;
   if (entry.cloudRequested) {
-    const { provider, reqCtx } = requireCloud(ctx, entry);
+    const { provider, reqCtx } = await requireCloud(ctx, entry);
     if (!provider.abortSwitch) throw createCloudError('ABORT_UNAVAILABLE', 'Missing authoritative abort');
     try {
       const result = await provider.abortSwitch(reqCtx, entry.opId, {

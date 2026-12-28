@@ -12,6 +12,7 @@ import process from 'node:process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fsSafe from '../src/shared/fs-safe.js';
+import processTree from '../src/shared/process-tree.js';
 
 const { withOwnedTempDir } = fsSafe;
 const require = createRequire(import.meta.url);
@@ -218,12 +219,19 @@ export async function runSuite(globs, { nodeArgs = [], testFlags = [], env: extr
   let interrupted = null;
   /** @type {import('node:child_process').ChildProcess | null} */
   let running = null;
+  // node --test can exit before its workers. Own the process group and
+  // finish cancellation before reclaiming a directory its workers can use.
+  /** @type {Promise<boolean> | undefined} */
+  let stopping;
   const forward = (/** @type {NodeJS.Signals} */ signal) => {
     interrupted ??= signal;
-    if (running) {
-      try {
-        running.kill(forwardedChildSignal(signal));
-      } catch { /* 子进程已退出时 kill 抛错属正常竞态。 */ }
+    if (running?.pid && !stopping) {
+      stopping = processTree.killProcessTree(running.pid, {
+        signal: forwardedChildSignal(interrupted),
+      }).catch((error) => {
+        console.error(error);
+        return false;
+      });
     }
   };
   for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
@@ -242,22 +250,20 @@ export async function runSuite(globs, { nodeArgs = [], testFlags = [], env: extr
       const owned = fs.realpathSync.native(dir);
       const child = spawn(process.execPath, [...effectiveNodeArgs, '--test', ...testFlags, ...globs], {
         env: childTempEnv(owned, extraEnv),
-        stdio: 'inherit',
+        stdio: ['ignore', 'inherit', 'inherit'],
         shell: false,
+        ...processTree.spawnTreeOptions(),
       });
       running = child;
       // 信号若落在注册处理器与 spawn 完成之间，子进程也要立刻收到。
-      if (interrupted) {
-        try {
-          child.kill(forwardedChildSignal(interrupted));
-        } catch { /* 竞态可忽略，exit/error 事件会结束等待。 */ }
-      }
+      if (interrupted) forward(interrupted);
       /** @type {{code: number | null, signal: NodeJS.Signals | null}} */
       const outcome = await new Promise((resolve, reject) => {
         child.once('error', reject);
         child.once('exit', (code, signal) => resolve({ code, signal }));
       });
       running = null;
+      await stopping;
       // 套件刚退出时孙进程（Electron/守护子进程）可能还在做收尾删除，
       // 短暂轮询收敛后再判定残留。
       let residue = await listResidue(owned);
