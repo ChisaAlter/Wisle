@@ -87,6 +87,7 @@ data class CloudServerCapabilities(
     val paidBilling: Boolean = true,
     val handoff: Boolean = true,
     val bundleSync: Boolean = true,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
@@ -146,6 +147,8 @@ data class CloudExternalAuthStart(
     val nonce: String = "",
     val callbackUrl: String = "",
     val expiresAtMs: Long? = null,
+    val issuer: String = "",
+    val requireIssuer: Boolean = false,
 )
 
 @Serializable
@@ -308,9 +311,10 @@ fun isUnauthorizedCloudApiError(error: Throwable): Boolean =
 
 /**
  * Mutex-guarded single-flight token refresher for REST 401 `AUTH_TOKEN_EXPIRED`
- * auto-renewal and WebSocket auth recovery. Sends a stable `Idempotency-Key` per
- * refresh token rotation, prevents concurrent rotation storms, guards against
- * stale account/logout epochs, and preserves the latest backend `user` profile.
+ * auto-renewal and WebSocket auth recovery. Sends a stable per-origin `Idempotency-Key`
+ * per refresh token rotation, prevents concurrent rotation storms, commits rotated tokens
+ * to the origin-keyed session map guarded by `(origin, accountId, previousRefreshToken)`
+ * even if the user switched active origin mid-refresh, and preserves the latest backend `user` profile.
  */
 class CloudAuthRefreshCoordinator(
     private val apiProvider: () -> CloudGatewayApi,
@@ -320,18 +324,41 @@ class CloudAuthRefreshCoordinator(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val proactiveRefreshWindowMs: Long = 60_000L,
     private val onAuthInvalid: suspend (Long, Throwable) -> Unit = { _, _ -> },
+    private val readSessionForOrigin: (String) -> CloudSessionRecord? = { origin ->
+        readSession()?.takeIf { it.serverOrigin == origin }
+    },
+    private val commitSessionForOrigin: (CloudSessionRecord, Boolean) -> Unit = { updated, activate ->
+        if (activate) commitSession(updated)
+    },
+    private val onOriginAuthInvalid: suspend (String, String, Long, Throwable) -> Unit = { _, _, expectedEpoch, err ->
+        onAuthInvalid(expectedEpoch, err)
+    },
 ) {
-    private val mutex = Mutex()
-    private val idempotencyKeysByRefreshToken = ConcurrentHashMap<String, String>()
+    private val mutexByOrigin = ConcurrentHashMap<String, Mutex>()
+    private val idempotencyKeysByOrigin = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
 
-    fun clear() {
-        idempotencyKeysByRefreshToken.clear()
+    fun clear(origin: String? = null) {
+        val cleanOrigin = origin?.trim().orEmpty()
+        if (cleanOrigin.isEmpty()) {
+            idempotencyKeysByOrigin.clear()
+        } else {
+            idempotencyKeysByOrigin.remove(cleanOrigin)
+        }
     }
 
-    private fun idempotencyKeyFor(refreshToken: String): String =
-        idempotencyKeysByRefreshToken.computeIfAbsent(refreshToken) {
+    private fun mutexFor(origin: String): Mutex =
+        mutexByOrigin.computeIfAbsent(origin) { Mutex() }
+
+    private fun idempotencyKeyFor(origin: String, refreshToken: String): String {
+        val perOrigin = idempotencyKeysByOrigin.computeIfAbsent(origin) { ConcurrentHashMap() }
+        return perOrigin.computeIfAbsent(refreshToken) {
             "rot_${UUID.randomUUID().toString().replace("-", "")}"
         }
+    }
+
+    private fun clearIdempotencyKey(origin: String, refreshToken: String) {
+        idempotencyKeysByOrigin[origin]?.remove(refreshToken)
+    }
 
     private fun isTerminalRefreshError(err: Throwable): Boolean =
         err is CloudApiException && (err.status == 400 || err.status == 401)
@@ -341,40 +368,47 @@ class CloudAuthRefreshCoordinator(
         expectedEpoch: Long = readEpoch(),
         failedAccessToken: String? = null,
     ): CloudSessionRecord? {
-        var terminalEpochError: Throwable? = null
+        val originKey = expectedSession.serverOrigin
+        var terminalOriginError: Throwable? = null
+        var terminalRefreshToken = ""
         return try {
-            mutex.withLock {
-                if (readEpoch() != expectedEpoch) return@withLock null
-                val live = readSession() ?: return@withLock null
+            mutexFor(originKey).withLock {
+                val live = readSessionForOrigin(originKey) ?: return@withLock null
                 if (!isSameCloudAccountSession(live, expectedSession)) return@withLock null
                 if (!failedAccessToken.isNullOrBlank() && live.accessToken != failedAccessToken) {
                     return@withLock live
                 }
+                val expectedRefresh = expectedSession.refreshToken.trim()
                 val refreshToken = live.refreshToken.trim()
                 if (refreshToken.isEmpty()) return@withLock null
-                val key = idempotencyKeyFor(refreshToken)
+                if (expectedRefresh.isNotEmpty() && refreshToken != expectedRefresh) {
+                    return@withLock null
+                }
+                val key = idempotencyKeyFor(originKey, refreshToken)
                 val refreshed = try {
                     apiProvider().refreshTokensWithMetadata(live.serverOrigin, refreshToken, key)
                 } catch (err: Throwable) {
                     if (isTerminalRefreshError(err)) {
-                        idempotencyKeysByRefreshToken.remove(refreshToken)
-                        val post = readSession()
+                        clearIdempotencyKey(originKey, refreshToken)
+                        val post = readSessionForOrigin(originKey)
                         if (
-                            readEpoch() == expectedEpoch &&
                             post != null &&
                             isSameCloudAccountSession(post, expectedSession) &&
                             post.refreshToken.trim() == refreshToken
                         ) {
-                            terminalEpochError = err
+                            terminalOriginError = err
+                            terminalRefreshToken = refreshToken
                         }
                     }
                     throw err
                 }
-                if (readEpoch() != expectedEpoch) return@withLock null
-                val post = readSession() ?: return@withLock null
+                // Do NOT discard a successful single-use token rotation simply because the
+                // active origin epoch changed mid-refresh. Guard strictly by
+                // (origin, accountId, previousRefreshToken) against the origin-keyed session map.
+                val post = readSessionForOrigin(originKey) ?: return@withLock null
                 if (!isSameCloudAccountSession(post, expectedSession)) return@withLock null
-                if (post.refreshToken.trim() != refreshToken && post.accessToken != failedAccessToken) {
-                    return@withLock post
+                if (post.refreshToken.trim() != refreshToken) {
+                    return@withLock if (post.accessToken != failedAccessToken) post else null
                 }
                 val nextRefresh = refreshed.refreshToken.ifBlank { refreshToken }
                 val updated = post.copy(
@@ -385,14 +419,18 @@ class CloudAuthRefreshCoordinator(
                     savedAt = nowMs(),
                 )
                 if (nextRefresh != refreshToken) {
-                    idempotencyKeysByRefreshToken.remove(refreshToken)
+                    clearIdempotencyKey(originKey, refreshToken)
                 }
-                commitSession(updated)
+                val activeNow = readSession()
+                val isStillActiveOrigin = readEpoch() == expectedEpoch &&
+                    activeNow != null &&
+                    isSameCloudAccountSession(activeNow, updated)
+                commitSessionForOrigin(updated, isStillActiveOrigin)
                 updated
             }
         } catch (err: Throwable) {
-            if (terminalEpochError === err) {
-                runCatching { onAuthInvalid(expectedEpoch, err) }
+            if (terminalOriginError === err) {
+                runCatching { onOriginAuthInvalid(originKey, terminalRefreshToken, expectedEpoch, err) }
             }
             throw err
         }
@@ -403,8 +441,8 @@ class CloudAuthRefreshCoordinator(
         expectedEpoch: Long = readEpoch(),
         block: suspend (CloudSessionRecord) -> T,
     ): T {
-        var active = readSession()?.takeIf {
-            readEpoch() == expectedEpoch && isSameCloudAccountSession(it, session)
+        var active = readSessionForOrigin(session.serverOrigin)?.takeIf {
+            isSameCloudAccountSession(it, session)
         } ?: session
 
         val expiresAt = active.expiresAtMs
@@ -430,8 +468,8 @@ class CloudAuthRefreshCoordinator(
             block(active)
         } catch (err: Throwable) {
             if (!isUnauthorizedCloudApiError(err)) throw err
-            val latest = readSession()?.takeIf {
-                readEpoch() == expectedEpoch && isSameCloudAccountSession(it, active)
+            val latest = readSessionForOrigin(active.serverOrigin)?.takeIf {
+                isSameCloudAccountSession(it, active)
             }
             val canRefresh = active.refreshToken.isNotBlank() ||
                 (latest != null && (latest.refreshToken.isNotBlank() || latest.accessToken != active.accessToken))
@@ -729,6 +767,8 @@ class OkHttpCloudGatewayApi(
             nonce = data.string("nonce"),
             callbackUrl = data.string("callbackUrl"),
             expiresAtMs = data["expiresAtMs"].number(),
+            issuer = data.string("issuer").ifBlank { data.string("iss") }.trim(),
+            requireIssuer = data["requireIssuer"].flag() || data["authorizationResponseIssParameterSupported"].flag(),
         )
     }
 

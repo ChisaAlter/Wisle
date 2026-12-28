@@ -24,6 +24,9 @@ interface DeviceStore {
     var cloudLinkedServersJson: String
         get() = ""
         set(_) {}
+    var pendingOAuthJson: String
+        get() = ""
+        set(_) {}
     fun warmUp() {}
     fun flushDraftsSync(json: String) {
         draftsJson = json

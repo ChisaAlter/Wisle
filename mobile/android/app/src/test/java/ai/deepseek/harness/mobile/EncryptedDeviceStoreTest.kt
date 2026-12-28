@@ -115,4 +115,22 @@ class EncryptedDeviceStoreTest {
         assertEquals(beforeCommits + 2, prefs.commitCount)
         assertEquals("", store.cloudSessionsJson)
     }
+
+    @Test
+    fun pendingOAuthJsonCommitsSynchronouslyAndRemovesKeyOnClear() {
+        val prefs = InMemorySharedPreferences()
+        val store = EncryptedDeviceStore(prefsProvider = { prefs })
+        val payload = """{"version":1,"byState":{"st_1":{"serverOrigin":"https://tokyo.example.com","providerId":"wisle","codeVerifier":"ver_1","expectedState":"st_1","createdAtMs":1000}}}"""
+
+        val beforeCommits = prefs.commitCount
+        store.pendingOAuthJson = payload
+        assertEquals(beforeCommits + 1, prefs.commitCount)
+        assertEquals(payload, store.pendingOAuthJson)
+        assertTrue(prefs.contains("wislePendingOAuth"))
+
+        store.pendingOAuthJson = ""
+        assertEquals(beforeCommits + 2, prefs.commitCount)
+        assertEquals("", store.pendingOAuthJson)
+        assertFalse(prefs.contains("wislePendingOAuth"))
+    }
 }

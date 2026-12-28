@@ -336,7 +336,7 @@ export function appendSavedOriginsSwitcher({
   if (allSaved.length <= 1) return;
   const heading = document.createElement('div');
   heading.className = 'cloud-meta';
-  heading.textContent = '已登录的服务器（不覆盖凭据）';
+  heading.textContent = '已登录的服务器';
   const items = buildUnifiedTargetItems({
     storage,
     activeTransport: 'cloud',

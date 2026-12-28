@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CLOUD_LINKED_SERVERS_KEY,
   CLOUD_SESSION_KEY,
   CLOUD_SESSIONS_MAP_KEY,
   OFFICIAL_CLOUD_URL,
@@ -11,11 +12,14 @@ import {
   saveCloudSession,
   switchActiveCloudOrigin,
 } from './cloud-store.js';
+import { fetchWithCloudAuth } from './cloud-token-refresh.js';
+import { CloudGatewayError } from './cloud-api.js';
 import {
   runSwitchLinkedNode,
 } from './cloud-linked-servers.js';
 import { createLinkedServersUiState } from './cloud-session-ops.js';
 import {
+  appendSavedOriginsSwitcher,
   buildUnifiedTargetItems,
   renderUnifiedTargetSwitcher,
 } from './cloud-target-switcher.js';
@@ -254,7 +258,172 @@ test('buildUnifiedTargetItems and renderUnifiedTargetSwitcher unify computers, o
     assert.equal(rowButtons.length, 4);
     rowButtons[3].click();
     assert.deepEqual(selectedIds, ['ext:https://vps.example.com']);
+
+    const dockCard = globalThis.document.createElement('div');
+    appendSavedOriginsSwitcher({
+      card: dockCard,
+      activeOrigin: OFFICIAL_CLOUD_URL,
+      activeSpaceId: 'sp_personal',
+      storage,
+      onActivateOrigin: () => {},
+    });
+    const heading = findNodes(dockCard, (n) => n.className === 'cloud-meta')[0];
+    assert.equal(heading?.textContent, '已登录的服务器');
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('loadCloudSessionForOrigin is strictly read-only and never mutates storage or activates epoch-0 entries', () => {
+  const map = new Map();
+  let writeCount = 0;
+  const storage = {
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { writeCount += 1; map.set(k, String(v)); },
+    removeItem(k) { writeCount += 1; map.delete(k); },
+  };
+  map.set(CLOUD_SESSION_KEY, JSON.stringify({
+    serverOrigin: OFFICIAL_CLOUD_URL,
+    serverMode: 'official',
+    accessToken: 'jwt_official_active',
+    sessionEpoch: 5,
+  }));
+  map.set(CLOUD_SESSIONS_MAP_KEY, JSON.stringify({
+    version: 1,
+    activeOrigin: OFFICIAL_CLOUD_URL,
+    sessions: {
+      [OFFICIAL_CLOUD_URL]: {
+        serverOrigin: OFFICIAL_CLOUD_URL,
+        serverMode: 'official',
+        accessToken: 'jwt_official_active',
+        sessionEpoch: 5,
+      },
+      'https://epoch-zero.example.com': {
+        serverOrigin: 'https://epoch-zero.example.com',
+        serverMode: 'self-hosted',
+        accessToken: 'jwt_zero_inactive',
+        sessionEpoch: 0,
+      },
+    },
+  }));
+
+  const lookedUp = loadCloudSessionForOrigin('https://epoch-zero.example.com', storage);
+  assert.equal(lookedUp?.accessToken, 'jwt_zero_inactive');
+  assert.equal(lookedUp?.sessionEpoch, 0);
+  assert.equal(writeCount, 0, 'loadCloudSessionForOrigin must perform zero storage writes');
+  assert.equal(JSON.parse(map.get(CLOUD_SESSION_KEY)).serverOrigin, OFFICIAL_CLOUD_URL);
+  assert.equal(JSON.parse(map.get(CLOUD_SESSIONS_MAP_KEY)).activeOrigin, OFFICIAL_CLOUD_URL);
+});
+
+test('clearCloudSession for a non-active linked origin never wipes official CLOUD_LINKED_SERVERS_KEY', () => {
+  const storage = createMemoryStorage();
+  saveCloudSession({
+    serverOrigin: OFFICIAL_CLOUD_URL,
+    serverMode: 'official',
+    accessToken: 'jwt_official',
+    user: { id: 'u_off', username: 'alice' },
+  }, storage, { syncWebSession: false });
+  saveCloudSession({
+    serverOrigin: 'https://tokyo.example.com',
+    serverMode: 'self-hosted',
+    accessToken: 'jwt_tokyo',
+    user: { id: 'u_tokyo', username: 'alice' },
+  }, storage, { syncWebSession: false });
+  switchActiveCloudOrigin(OFFICIAL_CLOUD_URL, storage, { syncWebSession: false });
+  storage.setItem(CLOUD_LINKED_SERVERS_KEY, JSON.stringify({
+    officialOrigin: OFFICIAL_CLOUD_URL,
+    servers: [{ id: 'ls_1', name: 'Tokyo', serverOrigin: 'https://tokyo.example.com' }],
+  }));
+
+  clearCloudSession(storage, { origin: 'https://tokyo.example.com', syncWebSession: false });
+  assert.equal(loadCloudSessionForOrigin('https://tokyo.example.com', storage), null);
+  assert.ok(storage.getItem(CLOUD_LINKED_SERVERS_KEY), 'official linked servers cache must stay intact');
+  assert.equal(loadCloudSession(storage, { bootstrapWebSession: false })?.serverOrigin, OFFICIAL_CLOUD_URL);
+});
+
+test('fetchWithCloudAuth commits rotated tokens to inactive origin map entry when active origin switches mid-refresh', async () => {
+  const storage = createMemoryStorage();
+  const originA = 'https://origin-a.example.com';
+  const originB = 'https://origin-b.example.com';
+  const sessionA = saveCloudSession({
+    serverOrigin: originA,
+    serverMode: 'self-hosted',
+    serverDisplayName: 'Origin A',
+    accessToken: 'at_a_expired',
+    refreshToken: 'rt_a_1',
+    user: { id: 'u_a', username: 'alice' },
+  }, storage, { syncWebSession: false });
+  saveCloudSession({
+    serverOrigin: originB,
+    serverMode: 'self-hosted',
+    serverDisplayName: 'Origin B',
+    accessToken: 'at_b_1',
+    refreshToken: 'rt_b_1',
+    user: { id: 'u_b', username: 'alice' },
+  }, storage, { syncWebSession: false });
+  switchActiveCloudOrigin(originA, storage, { syncWebSession: false });
+
+  /** @type {() => void} */
+  let releaseRefresh = () => {};
+  /** @type {() => void} */
+  let markRefreshStarted = () => {};
+  const refreshStarted = new Promise((resolve) => { markRefreshStarted = resolve; });
+
+  const fakeFetch = async (url) => {
+    assert.ok(String(url).startsWith(`${originA}/api/v1/auth/oauth/token`));
+    markRefreshStarted();
+    await new Promise((resolve) => { releaseRefresh = resolve; });
+    return /** @type {any} */ ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          ok: true,
+          data: {
+            accessToken: 'at_a_rotated',
+            refreshToken: 'rt_a_2',
+            expiresInSec: 900,
+            user: { id: 'u_a', username: 'alice', displayName: 'Alice Rotated' },
+          },
+        };
+      },
+    });
+  };
+
+  let runAttempts = 0;
+  const inflight = fetchWithCloudAuth({
+    session: sessionA,
+    storage,
+    fetchImpl: fakeFetch,
+    run: async (token) => {
+      runAttempts += 1;
+      if (token === 'at_a_expired') {
+        throw new CloudGatewayError('expired', { code: 'AUTH_TOKEN_EXPIRED', status: 401 });
+      }
+      return token;
+    },
+  });
+
+  await refreshStarted;
+  // User switches active origin to Origin B while Origin A's refresh-token rotation is in flight
+  switchActiveCloudOrigin(originB, storage, { syncWebSession: false });
+  assert.equal(loadCloudSession(storage, { bootstrapWebSession: false })?.serverOrigin, originB);
+
+  releaseRefresh();
+  const retriedToken = await inflight;
+  assert.equal(retriedToken, 'at_a_rotated');
+  assert.equal(runAttempts, 2);
+
+  // Active origin MUST remain Origin B while Origin A's rotated tokens are preserved in the map!
+  assert.equal(loadCloudSession(storage, { bootstrapWebSession: false })?.serverOrigin, originB);
+  assert.equal(loadCloudSession(storage, { bootstrapWebSession: false })?.accessToken, 'at_b_1');
+  const updatedA = loadCloudSessionForOrigin(originA, storage);
+  assert.equal(updatedA?.accessToken, 'at_a_rotated');
+  assert.equal(updatedA?.refreshToken, 'rt_a_2');
+  assert.equal(updatedA?.user?.displayName, 'Alice Rotated');
+
+  // Switching back to Origin A activates the rotated tokens cleanly
+  const backToA = switchActiveCloudOrigin(originA, storage, { syncWebSession: false });
+  assert.equal(backToA?.accessToken, 'at_a_rotated');
+  assert.equal(backToA?.refreshToken, 'rt_a_2');
 });

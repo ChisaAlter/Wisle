@@ -37,7 +37,7 @@ import kotlin.math.abs
 
 internal data class WhaleUiHostBinding(
     val scopeKey: String = "",
-    val onNotify: (String) -> Unit = {},
+    val onNotify: (String, FeedbackTone) -> Unit = { _, _ -> },
     val sendCardPrompt: (suspend (String, String) -> Unit)? = null,
 )
 
@@ -50,7 +50,7 @@ internal class WhaleUiBridgeCallbacks(
     val onState: (JsonObject?) -> Unit = {},
     val onAssistantAction: (suspend (String) -> Unit)? = null,
     val onClipboardAction: (String) -> Unit = {},
-    val onNotify: (String) -> Unit = {},
+    val onNotify: (String, FeedbackTone) -> Unit = { _, _ -> },
     val onMissingAssets: (String) -> Unit = {},
 )
 

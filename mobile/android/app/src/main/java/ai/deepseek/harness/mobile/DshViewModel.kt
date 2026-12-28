@@ -152,15 +152,10 @@ class DshViewModel(
     internal var providerJob: Job? = null
     var cloudPendingAuthUrl by mutableStateOf("")
         internal set
-    internal data class PendingExternalOAuthState(
-        val serverOrigin: String,
-        val providerId: String,
-        val codeVerifier: String,
-        val expectedState: String,
-        val redirectUri: String,
-        val createdAtMs: Long,
-    )
-    internal var pendingExternalOAuth: PendingExternalOAuthState? = null
+    internal val pendingExternalOAuthByState = linkedMapOf<String, PendingExternalOAuthState>()
+    internal val pendingExternalOAuth: PendingExternalOAuthState?
+        get() = pendingExternalOAuthByState.values.lastOrNull()
+    internal var nowMsProvider: () -> Long = { System.currentTimeMillis() }
     var cloudBillingSummary by mutableStateOf<CloudBillingSummary?>(null)
         internal set
     var cloudBillingBusy by mutableStateOf(false)
@@ -238,9 +233,11 @@ class DshViewModel(
         apiProvider = { cloudApi },
         readSession = { cloudSession ?: readCloudSession() },
         readEpoch = { cloudAccountEpoch },
-        commitSession = { updated -> persistCloudSession(updated) },
-        onAuthInvalid = { expectedEpoch, err ->
-            handleCloudRefreshAuthInvalid(expectedEpoch, err)
+        commitSession = { updated -> persistCloudSession(updated, activate = true) },
+        readSessionForOrigin = { origin -> savedCloudSessionForOriginImpl(origin) },
+        commitSessionForOrigin = { updated, activate -> persistCloudSession(updated, activate = activate) },
+        onOriginAuthInvalid = { origin, revokedRefreshToken, expectedEpoch, err ->
+            handleCloudRefreshAuthInvalid(origin, revokedRefreshToken, expectedEpoch, err)
         },
     )
     internal var createCloudClient: (CloudSessionRecord, (JsonObject) -> Unit, (CloudHelloAck) -> Unit) -> MobileSessionTransport = { session, mux, ack ->
@@ -506,6 +503,7 @@ class DshViewModel(
             store.clearLegacyHttpCredentials()
             store.recoveryNotice.takeIf { it.isNotBlank() }?.let { error = it }
             hydrateCachedLinkedServers(cloudSession, readCachedLinkedServers())
+            pendingExternalOAuthByState.putAll(readPersistedPendingExternalOAuth())
         }
         if (pendingRestoredRoute == Route.Chat.name && pendingRestoredPanel.isNotBlank()) {
             panelValue = pendingRestoredPanel

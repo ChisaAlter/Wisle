@@ -159,7 +159,7 @@ private val DarkConnectionPalette = DshConnectionPalette(
 )
 
 object DshTokens {
-    /** Scheme A (Warm Paper Editorial) light palette — sourced from DshGeneratedTokens. */
+    /** Canonical Wisle DSH Light default palette — sourced directly from DshGeneratedTokens.Light. */
     val Light = DshPalette(
         bgBase = DshGeneratedTokens.Light.bgBase,
         bgLayer1 = DshGeneratedTokens.Light.bgLayer1,
@@ -225,7 +225,7 @@ object DshTokens {
         topRim = DshGeneratedTokens.Light.topRim,
     )
 
-    /** Scheme A (Warm Charcoal Editorial) dark palette — sourced from DshGeneratedTokens. */
+    /** Canonical Wisle DSH Dark default palette — sourced directly from DshGeneratedTokens.Dark. */
     val Dark = DshPalette(
         bgBase = DshGeneratedTokens.Dark.bgBase,
         bgLayer1 = DshGeneratedTokens.Dark.bgLayer1,
@@ -377,105 +377,11 @@ object DshTokens {
         switchThumbUnchecked = Color(0xFFACA89F),
     )
 
-    /** Canonical DSH Light default palette (#ffffff / #f9fafb / #4176e6). */
-    val WisleLight = Light.copy(
-        bgBase = Color(0xFFFFFFFF),
-        bgLayer1 = Color(0xFFF9FAFB),
-        bgLayer2 = Color(0xFFFFFFFF),
-        bgLayer3 = Color(0xFFFFFFFF),
-        bgModule = Color(0xFFF5F6F7),
-        borderL1 = Color(0, 0, 0, 0x0A),
-        borderL2 = Color(0, 0, 0, 0x1A),
-        borderL3 = Color(0, 0, 0, 0x1F),
-        borderHair = Color(0, 0, 0, 0x10),
-        buttonPrimaryFill = Color(15, 17, 21),
-        buttonPrimaryHover = Color(67, 69, 74),
-        buttonInfoFill = Color(65, 118, 230),
-        buttonInfoHover = Color(53, 103, 212),
-        buttonElevated = Color(0xFFFFFFFF),
-        buttonFloating = Color(0xFFFFFFFF),
-        interactiveHover = Color(38, 49, 72, 0x0F),
-        interactiveActive = Color(38, 49, 72, 0x1A),
-        labelPrimary = Color(15, 17, 21),
-        labelPrimaryForeground = Color(255, 255, 255),
-        labelSecondary = Color(97, 102, 107),
-        labelTertiary = Color(129, 133, 140),
-        labelCaption = Color(157, 162, 169),
-        error = Color(220, 18, 18),
-        success = Color(21, 128, 61),
-        warn = Color(180, 100, 0),
-        warnSecondary = Color(158, 86, 0),
-        warnTertiary = Color(254, 245, 231),
-        bubble = Color(237, 243, 254),
-        sidebarFill = Color(0xFFF9FAFB),
-        navActive = Color(0xFFEBEEF2),
-        navActiveAccent = Color(0xFFEDF3FE),
-        navHover = Color(0xFFF1F3F5),
-        inputMajor = Color(255, 255, 255, 0xE6),
-        composerSurface = Color(0xFFFFFFFF),
-        newSessionFill = Color(0xFFFFFFFF),
-        selectorFill = Color(0xFFEBEEF2),
-        cardFill = Color(0xFFFFFFFF),
-        specificMenu = Color(0xFFFFFFFF),
-        toastBg = Color(255, 255, 255, 0xF5),
-        toastLabel = Color(15, 17, 21),
-        accent = Color(65, 118, 230),
-        accentSoft = Color(65, 118, 230, 0x1A),
-        switchTrackChecked = Color(15, 17, 21),
-        switchTrackUnchecked = Color(214, 218, 224),
-        switchThumbChecked = Color(255, 255, 255),
-        switchThumbUnchecked = Color(255, 255, 255),
-    )
+    /** Canonical DSH Light default palette — built directly from DshGeneratedTokens.Light. */
+    val WisleLight = Light
 
-    /** Canonical DSH Dark default palette (#151517 / #1b1b1c / #7aaaff). */
-    val WisleDark = Dark.copy(
-        bgBase = Color(0xFF151517),
-        bgLayer1 = Color(0xFF1B1B1C),
-        bgLayer2 = Color(0xFF2C2C2E),
-        bgLayer3 = Color(0xFF353638),
-        bgModule = Color(0xFF232325),
-        borderL1 = Color(255, 255, 255, 0x0F),
-        borderL2 = Color(255, 255, 255, 0x1F),
-        borderL3 = Color(255, 255, 255, 0x29),
-        borderHair = Color(255, 255, 255, 0x14),
-        buttonPrimaryFill = Color(249, 250, 251),
-        buttonPrimaryHover = Color(235, 238, 242),
-        buttonInfoFill = Color(122, 170, 255),
-        buttonInfoHover = Color(144, 184, 255),
-        buttonElevated = Color(0xFF2C2C2E),
-        buttonFloating = Color(0xFF2C2C2E),
-        interactiveHover = Color(255, 255, 255, 0x14),
-        interactiveActive = Color(255, 255, 255, 0x24),
-        labelPrimary = Color(249, 250, 251),
-        labelPrimaryForeground = Color(15, 17, 21),
-        labelSecondary = Color(207, 211, 214),
-        labelTertiary = Color(173, 178, 184),
-        labelCaption = Color(129, 133, 140),
-        error = Color(242, 90, 90),
-        success = Color(74, 222, 128),
-        warn = Color(245, 166, 66),
-        warnSecondary = Color(245, 186, 98),
-        warnTertiary = Color(39, 36, 31),
-        bubble = Color(0xFF2C2C2E),
-        sidebarFill = Color(0xFF1B1B1C),
-        navActive = Color(0xFF353638),
-        navActiveAccent = Color(0xFF28334A),
-        navHover = Color(0xFF2C2C2E),
-        inputMajor = Color(44, 44, 46, 0xE6),
-        composerSurface = Color(0xFF2C2C2E),
-        newSessionFill = Color(0xFF232325),
-        selectorFill = Color(0xFF353638),
-        cardFill = Color(0xFF232325),
-        specificMenu = Color(0xFF26272B),
-        toastBg = Color(38, 39, 43, 0xF5),
-        toastLabel = Color(249, 250, 251),
-        accent = Color(122, 170, 255),
-        accentSoft = Color(122, 170, 255, 0x26),
-        switchTrackChecked = Color(249, 250, 251),
-        switchTrackUnchecked = Color(62, 64, 70),
-        switchThumbChecked = Color(15, 17, 21),
-        switchThumbUnchecked = Color(173, 178, 184),
-    )
+    /** Canonical DSH Dark default palette — built directly from DshGeneratedTokens.Dark. */
+    val WisleDark = Dark
 
     val SlateLight = ClaudeLight.copy(
         bgBase = Color(0xFFF7F6F3),

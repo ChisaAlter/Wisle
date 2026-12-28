@@ -108,7 +108,7 @@ internal fun WisleLinkedServersCard(
             val hasOfficialSaved = vm.savedCloudSessionForOrigin(OFFICIAL_WISLE_CLOUD_URL) != null
             NativeChoiceRow(
                 label = if (hasOfficialSaved) "切回官方云（已保存登录）" else "切回官方云",
-                detail = if (hasOfficialSaved) "不覆盖当前自建服务器凭据" else "管理自建服务器",
+                detail = if (hasOfficialSaved) "" else "管理自建服务器",
                 glyph = NativeGlyph.Cloud,
                 iconTint = colors.buttonInfoFill,
                 enabled = !vm.cloudLinkedServersBusy && !vm.cloudAuthBusy,
@@ -205,7 +205,6 @@ internal fun WisleLinkedServersCard(
         if (vm.cloudPendingAuthUrl.isNotBlank() && vm.cloudPendingSwitchOrigin.isNotBlank()) {
             NativeChoiceRow(
                 label = "打开登录窗口（${vm.cloudPendingSwitchOrigin}）",
-                detail = "授权后自动回跳，也可手动粘贴凭据",
                 onClick = onOpenLogin,
             )
             NativeChoiceRow(
@@ -422,7 +421,6 @@ private fun LinkedServerItemBlock(
         if (!isCurrent) {
             NativeChoiceRow(
                 label = if (hasSavedSession) "直接切换到此服务器" else "授权并连接此服务器",
-                detail = if (hasSavedSession) "保留其他服务器登录态" else "",
                 enabled = !busy,
                 onClick = onConnect,
             )

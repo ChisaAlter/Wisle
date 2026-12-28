@@ -23,6 +23,7 @@ private data class InitialStoreSnapshot(
     val cloudSession: CloudSessionRecord?,
     val savedCloudSessions: List<CloudSessionRecord>,
     val cachedLinkedServers: CloudLinkedServersCachePayload?,
+    val pendingExternalOAuth: Map<String, PendingExternalOAuthState>,
     val drafts: JsonObject,
     val needsLegacyMigration: Boolean,
     val recoveryNotice: String,
@@ -65,6 +66,7 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
             cloudSession = readCloudSession(),
             savedCloudSessions = readSavedCloudSessions(),
             cachedLinkedServers = readCachedLinkedServers(),
+            pendingExternalOAuth = readPersistedPendingExternalOAuth(),
             drafts = readDraftData(),
             needsLegacyMigration = !store.nativeMigrationDone && store.webAppUrl.isNotEmpty(),
             recoveryNotice = store.recoveryNotice,
@@ -77,6 +79,9 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
     if (cloudSession == null) cloudSession = snapshot.cloudSession
     if (savedCloudSessions.isEmpty()) savedCloudSessions = snapshot.savedCloudSessions
     if (cloudLinkedServers.isEmpty()) hydrateCachedLinkedServers(cloudSession, snapshot.cachedLinkedServers)
+    if (pendingExternalOAuthByState.isEmpty() && snapshot.pendingExternalOAuth.isNotEmpty()) {
+        pendingExternalOAuthByState.putAll(snapshot.pendingExternalOAuth)
+    }
     draftData = JsonObject(snapshot.drafts + draftData)
     legacyMigrationRequired = snapshot.needsLegacyMigration
     if (error.isEmpty() && snapshot.recoveryNotice.isNotBlank()) error = snapshot.recoveryNotice

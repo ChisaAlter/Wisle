@@ -492,7 +492,6 @@ internal fun WisleCloudLoginDialog(
         if (vm.cloudPendingAuthUrl.isNotBlank()) {
             NativeChoiceRow(
                 label = "重新打开授权页面",
-                detail = "授权完成后将自动返回应用，也可切换访问令牌手动粘贴。",
                 onClick = {
                     authTab = "token"
                     vm.openExternal(vm.cloudPendingAuthUrl)
@@ -1522,7 +1521,7 @@ internal fun WisleUnifiedTargetSwitcherCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "切换运行环境（保留各服务器登录态）",
+            text = "切换运行环境",
             color = colors.labelSecondary,
             fontSize = 12.5.sp,
             lineHeight = 18.sp,

@@ -47,6 +47,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import ai.deepseek.harness.mobile.wisleLogW
 
+internal fun shouldHandleLaunchDeepLink(savedInstanceState: Bundle?, intentFlags: Int): Boolean =
+    savedInstanceState == null && (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+
 class MainActivity : ComponentActivity() {
     private val store by lazy { EncryptedDeviceStore(applicationContext) }
     private val webRtcFactory by lazy { AndroidWebRtcPeerFactory(applicationContext) }
@@ -77,10 +80,11 @@ class MainActivity : ComponentActivity() {
         images = NativeImagePicker(this, vm::attachmentOwner, vm::addImage, { vm.report(it, FeedbackTone.Error) }, vm::uploadFileAttachment)
         images.restoreState(savedInstanceState)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback)
-        val initialAction = if (savedInstanceState == null) intent?.action else null
-        val initialData = if (savedInstanceState == null) intent?.dataString else null
-        val initialNotificationSessionId = intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
-        val initialNotificationOwner = intent?.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty()
+        val allowLaunchIntent = shouldHandleLaunchDeepLink(savedInstanceState, intent?.flags ?: 0)
+        val initialAction = if (allowLaunchIntent) intent?.action else null
+        val initialData = if (allowLaunchIntent) intent?.dataString else null
+        val initialNotificationSessionId = if (allowLaunchIntent) intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty() else ""
+        val initialNotificationOwner = if (allowLaunchIntent) intent?.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty() else ""
         if (initialNotificationSessionId.isNotBlank()) {
             intent?.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
         }

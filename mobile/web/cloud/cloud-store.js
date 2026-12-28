@@ -62,34 +62,19 @@ const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set([
 
 let monotonicSessionEpochSeed = 0;
 
-/**
- * Parse a non-negative integer login epoch (`0` when absent).
- * @param {unknown} raw
- * @returns {number}
- */
+/** @param {unknown} raw @returns {number} */
 function parseEpochValue(raw) {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
 }
 
-/**
- * Allocate a strictly increasing login epoch so same-account re-logins
- * (including passwordless Wisle Token logins without a refresh token)
- * invalidate any earlier in-flight refresh rejection.
- * @param {unknown} currentEpoch
- * @returns {number}
- */
+/** @param {unknown} currentEpoch @returns {number} */
 function allocateNextSessionEpoch(currentEpoch) {
   const next = Math.max(parseEpochValue(currentEpoch) + 1, monotonicSessionEpochSeed + 1);
   monotonicSessionEpochSeed = next;
   return next;
 }
 
-/**
- * Normalize an origin key for the multi-origin session map.
- * Legacy official placeholder domains fold into `OFFICIAL_CLOUD_URL`.
- * @param {unknown} rawOrigin
- * @returns {string}
- */
+/** @param {unknown} rawOrigin @returns {string} */
 function normalizeOriginMapKey(rawOrigin) {
   const candidate = pickTrimmed(rawOrigin);
   if (!candidate) return '';
@@ -148,50 +133,48 @@ function writeMultiOriginStore(storage, mapStore) {
   } catch { /* ignore storage quota/write errors */ }
 }
 
-/**
- * Parse the persisted multi-origin sessions map, automatically migrating from the
- * legacy single `CLOUD_SESSION_KEY` record when the map has not yet been created.
- * @param {Storage | null | undefined} storage
- * @returns {{ store: MultiOriginCloudStore, migrated: boolean }}
- */
-function readMultiOriginStore(storage) {
+/** @param {string} rawMap @returns {MultiOriginCloudStore | null} */
+function parseStoredSessionsMap(rawMap) {
+  const parsed = JSON.parse(rawMap);
+  if (!parsed || typeof parsed !== 'object' || !parsed.sessions || typeof parsed.sessions !== 'object') return null;
+  /** @type {Record<string, CloudSessionState>} */
+  const sessions = {};
+  for (const [rawKey, rawVal] of Object.entries(parsed.sessions)) {
+    const entry = parseCloudSessionObject(rawVal);
+    const key = normalizeOriginMapKey(entry?.serverOrigin || rawKey);
+    if (entry && key) sessions[key] = { ...entry, serverOrigin: key };
+  }
+  return { version: 1, activeOrigin: normalizeOriginMapKey(parsed.activeOrigin), sessions };
+}
+
+/** @param {Storage} storage @param {boolean} migrate @returns {{ store: MultiOriginCloudStore, migrated: boolean }} */
+function readLegacySingleSessionStore(storage, migrate) {
+  /** @type {MultiOriginCloudStore} */
+  const empty = { version: 1, activeOrigin: '', sessions: {} };
+  const legacyRaw = storage.getItem(CLOUD_SESSION_KEY);
+  if (!legacyRaw) return { store: empty, migrated: false };
+  const legacy = parseCloudSessionJson(legacyRaw);
+  const key = normalizeOriginMapKey(legacy.serverOrigin);
+  if (!key) return { store: empty, migrated: false };
+  const hasToken = Boolean(legacy.accessToken);
+  /** @type {MultiOriginCloudStore} */
+  const migratedStore = { version: 1, activeOrigin: hasToken ? key : '', sessions: hasToken ? { [key]: legacy } : {} };
+  if (migrate && hasToken) writeMultiOriginStore(storage, migratedStore);
+  return { store: migratedStore, migrated: Boolean(migrate && hasToken) };
+}
+
+/** @param {Storage | null | undefined} storage @param {{ migrate?: boolean }} [opts] @returns {{ store: MultiOriginCloudStore, migrated: boolean }} */
+function readMultiOriginStore(storage, { migrate = true } = {}) {
   /** @type {MultiOriginCloudStore} */
   const empty = { version: 1, activeOrigin: '', sessions: {} };
   if (!storage || typeof storage.getItem !== 'function') return { store: empty, migrated: false };
   try {
     const rawMap = storage.getItem(CLOUD_SESSIONS_MAP_KEY);
-    if (rawMap) {
-      const parsed = JSON.parse(rawMap);
-      if (parsed && typeof parsed === 'object' && parsed.sessions && typeof parsed.sessions === 'object') {
-        /** @type {Record<string, CloudSessionState>} */
-        const sessions = {};
-        for (const [rawKey, rawVal] of Object.entries(parsed.sessions)) {
-          const entry = parseCloudSessionObject(rawVal);
-          const key = normalizeOriginMapKey(entry?.serverOrigin || rawKey);
-          if (!entry || !key) continue;
-          sessions[key] = { ...entry, serverOrigin: key };
-        }
-        const activeOrigin = normalizeOriginMapKey(parsed.activeOrigin);
-        return { store: { version: 1, activeOrigin, sessions }, migrated: false };
-      }
-    }
+    const mapStore = rawMap ? parseStoredSessionsMap(rawMap) : null;
+    if (mapStore) return { store: mapStore, migrated: false };
   } catch { /* fall back to legacy migration */ }
-
-  // Migrate legacy single CLOUD_SESSION_KEY into the multi-origin map seamlessly.
   try {
-    const legacyRaw = storage.getItem(CLOUD_SESSION_KEY);
-    if (!legacyRaw) return { store: empty, migrated: false };
-    const legacy = parseCloudSessionJson(legacyRaw);
-    const key = normalizeOriginMapKey(legacy.serverOrigin);
-    if (!key) return { store: empty, migrated: false };
-    /** @type {MultiOriginCloudStore} */
-    const migratedStore = {
-      version: 1,
-      activeOrigin: legacy.accessToken ? key : '',
-      sessions: legacy.accessToken ? { [key]: legacy } : {},
-    };
-    if (legacy.accessToken) writeMultiOriginStore(storage, migratedStore);
-    return { store: migratedStore, migrated: Boolean(legacy.accessToken) };
+    return readLegacySingleSessionStore(storage, migrate);
   } catch {
     return { store: empty, migrated: false };
   }
@@ -506,7 +489,8 @@ export function loadAllCloudSessions(storage = globalThis.localStorage, options 
 }
 
 /**
- * Look up a saved authenticated session by normalized origin without altering the active origin.
+ * Pure read-only lookup of a saved authenticated session by normalized origin.
+ * Never mutates storage or activates epoch-0 entries.
  * @param {string} origin
  * @param {Storage | null | undefined} [storage]
  * @returns {CloudSessionState | null}
@@ -514,10 +498,10 @@ export function loadAllCloudSessions(storage = globalThis.localStorage, options 
 export function loadCloudSessionForOrigin(origin, storage = globalThis.localStorage) {
   const key = normalizeOriginMapKey(origin);
   if (!key || !storage || typeof storage.getItem !== 'function') return null;
-  const { store } = readMultiOriginStore(storage);
+  const { store } = readMultiOriginStore(storage, { migrate: false });
   const found = store.sessions[key];
   if (!found || !found.accessToken) return null;
-  return ensurePositiveSessionEpoch(storage, found);
+  return found;
 }
 
 /**
@@ -661,22 +645,29 @@ function mirrorSavedWebSession(storage, activeCurrent, next, sameServer, isNewAu
 /**
  * Persist/merge Wisle-Cloud session fields into the multi-origin map (keyed by
  * normalized `serverOrigin`) without overwriting sessions belonging to other origins.
+ * Pass `{ setActive: false }` to update an inactive origin's map entry in place
+ * without changing `activeOrigin` or overwriting `CLOUD_SESSION_KEY`.
  * @param {Record<string, unknown>} patch
  * @param {Storage | null | undefined} [storage]
- * @param {{ syncWebSession?: boolean, newSession?: boolean, location?: { origin?: string } | null }} [options]
+ * @param {{ syncWebSession?: boolean, newSession?: boolean, setActive?: boolean, location?: { origin?: string } | null }} [options]
  * @returns {CloudSessionState}
  */
 export function saveCloudSession(patch, storage = globalThis.localStorage, options = {}) {
-  const { syncWebSession = true, location: locationLike = globalThis.location } = options;
+  const { syncWebSession = true, setActive = true, location: locationLike = globalThis.location } = options;
   const safePatch = patch && typeof patch === 'object' ? patch : {};
   const activeCurrent = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
   const targetOriginKey = typeof safePatch.serverOrigin === 'string' ? normalizeOriginMapKey(safePatch.serverOrigin) : '';
   const current = (targetOriginKey && loadCloudSessionForOrigin(targetOriginKey, storage)) || activeCurrent;
   const { next, sameServer, isNewAuthSession } = buildNextCloudSession(safePatch, current, options);
   if (storage && typeof storage.setItem === 'function') {
-    upsertMultiOriginSession(storage, next, { setActive: true });
-    storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(next));
-    if (syncWebSession) mirrorSavedWebSession(storage, activeCurrent, next, sameServer, isNewAuthSession, locationLike);
+    const activeKey = normalizeOriginMapKey(activeCurrent.serverOrigin);
+    const nextKey = normalizeOriginMapKey(next.serverOrigin);
+    const touchesActive = Boolean(setActive || (activeCurrent.accessToken && activeKey && activeKey === nextKey));
+    upsertMultiOriginSession(storage, next, { setActive: Boolean(setActive) });
+    if (touchesActive) {
+      storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(next));
+      if (syncWebSession) mirrorSavedWebSession(storage, activeCurrent, next, sameServer, isNewAuthSession, locationLike);
+    }
   }
   return next;
 }
@@ -761,10 +752,16 @@ function removeOriginFromMap(storage, targetKey) {
   writeMultiOriginStore(storage, store);
 }
 
+/** @param {Storage} storage @param {string} targetKey @param {string} origin @param {CloudSessionState} current */
+function shouldClearLinkedServersCache(storage, targetKey, origin, current) {
+  if (targetKey === OFFICIAL_CLOUD_URL) return true;
+  const targetSession = targetKey ? loadCloudSessionForOrigin(targetKey, storage) : null;
+  if (targetSession?.serverMode === 'official') return true;
+  return !origin && current.serverMode === 'official';
+}
+
 /**
  * Clear stored Wisle-Cloud JWT and user credentials on logout.
- * By default clears only the targeted/active origin while preserving sessions saved
- * for other origins in the multi-origin map (pass `{ all: true }` to wipe every origin).
  * @param {Storage | null | undefined} [storage]
  * @param {{ keepServer?: boolean, syncWebSession?: boolean, origin?: string, all?: boolean, location?: { origin?: string } | null }} [options]
  * @returns {CloudSessionState | null}
@@ -779,8 +776,9 @@ export function clearCloudSession(storage = globalThis.localStorage, options = {
   }
   const activeKey = normalizeOriginMapKey(current.serverOrigin);
   const targetKey = normalizeOriginMapKey(origin) || activeKey;
+  const clearLinkedCache = shouldClearLinkedServersCache(storage, targetKey, origin, current);
   removeOriginFromMap(storage, targetKey);
-  if (targetKey === OFFICIAL_CLOUD_URL || current.serverMode === 'official') storage.removeItem?.(CLOUD_LINKED_SERVERS_KEY);
+  if (clearLinkedCache) storage.removeItem?.(CLOUD_LINKED_SERVERS_KEY);
   if (syncWebSession && targetKey && isSameOriginCloudServer(targetKey, locationLike)) clearWebSessionRecord(storage);
   if (origin && targetKey !== activeKey) return current;
   return finalizeClearedActiveSession(storage, current, keepServer);
