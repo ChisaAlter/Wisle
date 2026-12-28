@@ -394,7 +394,7 @@ function createUpdateCenter(deps) {
 
   async function check({ manual = false, replace = false, allowDuringSwitch = false } = {}) {
     if (!allowDuringSwitch && channelSwitchCount > 0) return snapshot();
-    // A proxy change may supersede a latest-version check, but not an explicit install.
+    // A network preference change may supersede a latest-version check, but not an explicit install.
     if (BUSY.has(model.phase) && !(replace && latestCheck && model.phase === 'checking')) return snapshot();
     const owner = Symbol('latest update check');
     latestCheck = owner;
@@ -713,12 +713,13 @@ function createUpdateCenter(deps) {
     cleanup();
   }
 
+  // Persist before pausing so a rejected save leaves the active transfer untouched.
   async function applyNetworkChange(/** @type {() => Promise<unknown> | unknown} */ save) {
     await save();
-    const wasDownloading = Boolean(controller);
-    if (wasDownloading) await stopActive('pause');
-    if (wasDownloading && saved.job?.userPaused) { saved.job.userPaused = false; persist(); }
-    if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
+    if (controller) {
+      await stopActive('pause');
+      if (saved.job?.userPaused) { saved.job.userPaused = false; persist(); }
+    }
     return check({ manual: true, replace: true });
   }
 

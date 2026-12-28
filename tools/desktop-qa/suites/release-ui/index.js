@@ -40,6 +40,7 @@ const {
   walkGalleryAndFrost,
 } = require('./appearance-gallery');
 const {
+  walkCloudAccount,
   walkModelsSection,
   walkMcpAndSkills,
   walkPluginsAndMarket,
@@ -92,6 +93,8 @@ const QA_REQUIRED_STEPS = [
   'terminal.surface',
   'account.launcher',
   'account.signedOutMenu',
+  'cloud.signIn',
+  'cloud.external',
   'settings.trigger',
   'models.heading',
   'models.customAdd',
@@ -179,6 +182,7 @@ async function runReleaseUiWalk(wc, helpers) {
     const { appearance, frostAfterLocal } = await walkAccountAndAppearance(wc, openSettings, dismiss, rec);
     await walkGalleryAndFrost(wc, openSettings, dismiss, appearance, frostAfterLocal, rec);
     await walkModelsSection(wc, helpers, openSettings, dismiss, rec);
+    await walkCloudAccount(wc, openSettings, rec);
     await walkMcpAndSkills(wc, openSettings, rec);
     await walkPluginsAndMarket(wc, dismiss, rec);
     await walkUsageFeaturesInterface(wc, openSettings, dismiss, rec);

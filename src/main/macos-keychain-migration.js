@@ -37,7 +37,7 @@ const {
   isPlainObject,
   readFileNoFollowSync,
   sha256Base64Url,
-} = require('./cloud/crypto-envelope');
+} = require('./crypto-envelope');
 
 const MIGRATION_MARKER_FILENAME = 'macos-keychain-migration.json';
 const MIGRATION_MARKER_VERSION = 1;
@@ -59,7 +59,7 @@ const OSCRYPT_IV = Buffer.alloc(16, 0x20);
 const KEYCHAIN_TIMEOUT_MS = 60_000;
 
 /**
- * @typedef {import('./cloud/crypto-envelope').SafeStorageLike} SafeStorageLike
+ * @typedef {import('./crypto-envelope').SafeStorageLike} SafeStorageLike
  */
 
 /**

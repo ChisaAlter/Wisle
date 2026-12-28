@@ -37,7 +37,10 @@ import {
 } from './delete-cleanup.js';
 import {
   MEMORY_MIGRATION_REL_PATH,
+  NOTES_SOFT_LIMIT_CHARS,
+  extractByteLockedSections,
   parseMemoryLine,
+  readForgottenEntries,
   readMemoryMigrationReceipt,
   readNotesRaw,
 } from './memory-service.js';
@@ -570,6 +573,8 @@ export function createBotsService(deps) {
       ? fs.readdirSync(journalDir).filter((n) => n.endsWith('.md')).sort()
       : [];
     const migration = readMemoryMigrationReceipt(path.join(homeDir, MEMORY_MIGRATION_REL_PATH));
+    const forgotten = readForgottenEntries(homeDir).entries;
+    const lockedSections = extractByteLockedSections(raw).lockedBlocks.map((b) => b.heading);
     return {
       botId: bot.id,
       content: raw,
@@ -578,14 +583,38 @@ export function createBotsService(deps) {
       topicFiles,
       journalFiles,
       migration,
+      forgotten,
+      notesChars: raw.length,
+      notesSoftLimit: NOTES_SOFT_LIMIT_CHARS,
+      lockedSections,
     };
   }
 
-  function memoryAdd(botId, { text, date = null, sourceLabel = null }) {
+  function memoryAdd(botId, { text, date = null, sourceLabel = null, allowForgotten = false }) {
     const bot = requireBot(botId);
-    const res = memoryService.addFact({ botId: bot.id, homeDir: homeDirFor(bot), text, date, sourceLabel });
+    const res = memoryService.addFact({ botId: bot.id, homeDir: homeDirFor(bot), text, date, sourceLabel, allowForgotten });
     eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
     return res;
+  }
+
+  /** @param {string} botId @param {{ softLimitChars?: number }} [opts] */
+  function memorySlim(botId, opts = {}) {
+    const bot = requireBot(botId);
+    const res = memoryService.slimNotes({
+      botId: bot.id,
+      homeDir: homeDirFor(bot),
+      softLimitChars: opts?.softLimitChars,
+    });
+    if (res?.slimmed) eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
+    return { botId: bot.id, ...res };
+  }
+
+  /** @param {string} botId @param {string} match */
+  function memoryUnforget(botId, match) {
+    const bot = requireBot(botId);
+    const res = memoryService.unforgetFact({ homeDir: homeDirFor(bot), match });
+    if (res?.removedCount > 0) eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
+    return { botId: bot.id, ...res };
   }
 
   function memoryEdit(botId, { match, nextText, date = null }) {
@@ -692,7 +721,7 @@ export function createBotsService(deps) {
   return {
     getGlobalSettings, updateGlobalSettings, listBotsView, createBot, updateBot, deleteBot,
     deleteChat, stopWork, roster, listProjects, avatarRead, avatarUpload, soulRead, soulWrite,
-    filesList, filesRead, filesWrite, memoryList, memoryAdd, memoryEdit,
+    filesList, filesRead, filesWrite, memoryList, memoryAdd, memoryEdit, memorySlim, memoryUnforget,
     toolsList, toolsAdd, toolsUpdate, toolsRemove, toolsDetails, scanSkillProjects,
     ...crew, decisionsRead, decisionsAppend,
   };

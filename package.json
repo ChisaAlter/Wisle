@@ -10,8 +10,11 @@
   "scripts": {
     "generate:tokens": "node scripts/generate-token-mirrors.mjs",
     "prepare:whale-ui": "node scripts/prepare-whale-ui.mjs",
+    "prepare:launcher-ui": "node scripts/prepare-launcher-ui.mjs",
     "test:whale-ui": "node scripts/prepare-whale-ui.mjs && node --test src/whale-ui/tests/*.mjs",
+    "test:launcher-ui": "node scripts/prepare-launcher-ui.mjs && node src/launcher-ui/node_modules/vitest/vitest.mjs run --root src/launcher-ui",
     "typecheck:whale-ui": "node src/whale-ui/node_modules/typescript/bin/tsc --project src/whale-ui/tsconfig.json --noEmit",
+    "typecheck:launcher-ui": "node src/launcher-ui/node_modules/typescript/bin/tsc --project src/launcher-ui/tsconfig.json --noEmit",
     "qa:whale-contrast": "node scripts/prepare-whale-ui.mjs && node scripts/audit-whale-ui-contrast.mjs --strict",
     "start": "node scripts/prestart-ensure.mjs && node scripts/run-electron.js",
     "icon": "node scripts/run-render-icon.js",
@@ -19,7 +22,7 @@
     "lint": "eslint .",
     "typecheck": "node scripts/typecheck.mjs",
     "health": "node scripts/health.mjs",
-    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"tools/desktop-qa/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-continuous-mode/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
+    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"tools/desktop-qa/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-continuous-mode/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-cloud-v2/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
     "test:plugins": "node scripts/run-plugin-tests.mjs",
     "test:remote:ci": "node scripts/test-remote-ci.mjs",
     "test:deepseek-tools": "node --test vendor/dsh-deepseek-tools/tests/*.test.mjs",
@@ -31,8 +34,9 @@
     "prepare:office-runtime": "node scripts/prepare-office-runtime.mjs",
     "prepare:dsh-remote-client": "node scripts/prepare-dsh-remote-client.mjs",
     "prepare:dsh-whale-client": "node scripts/build-dsh-whale-client.mjs",
+    "prepare:dsh-cloud-v2-client": "node scripts/build-dsh-cloud-v2-client.mjs",
     "prepare:dsh-feedback-clients": "node scripts/prepare-dsh-feedback-clients.mjs",
-    "pack": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/prepare-office-runtime.mjs && node scripts/run-electron-builder.cjs --dir --publish never",
+    "pack": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/build-dsh-cloud-v2-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/prepare-office-runtime.mjs && node scripts/run-electron-builder.cjs --dir --publish never",
     "pack:launcher": "node scripts/run-electron-builder.cjs --dir --publish never -c electron-builder.launcher.yml",
     "installer:assets": "node scripts/run-render-installer-assets.js",
     "smoke:source": "node scripts/run-source-smoke.mjs",
@@ -56,8 +60,8 @@
     "test:release": "node --test scripts/check-release-assets.test.mjs scripts/check-release-version.test.mjs scripts/publish-release.test.mjs scripts/ci-scope.test.mjs",
     "qa:remote:v2": "node tools/remote-web-qa/full-web-v2/run.mjs",
     "refresh:marketplace-snapshot": "node scripts/refresh-marketplace-snapshot.mjs",
-    "dist": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/prepare-office-runtime.mjs && node scripts/run-electron-builder.cjs --win --publish never",
-    "dist:mac": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/run-electron-builder.cjs --mac --publish never",
+    "dist": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/build-dsh-cloud-v2-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/prepare-office-runtime.mjs && node scripts/run-electron-builder.cjs --win --publish never",
+    "dist:mac": "node scripts/prepare-dsh-feedback-clients.mjs --force && node scripts/prepare-dsh-remote-client.mjs --force && node scripts/build-dsh-whale-client.mjs --force && node scripts/build-dsh-cloud-v2-client.mjs --force && node scripts/prepare-dshd-remote.mjs --force --runtime && node scripts/run-electron-builder.cjs --mac --publish never",
     "dist:launcher": "node scripts/run-electron-builder.cjs --win --publish never -c electron-builder.launcher.yml",
     "test:tools": "node --test \"scripts/**/*.test.mjs\"",
     "sandbox:revoke": "node scripts/windows-sandbox-revoke.mjs",
@@ -79,6 +83,7 @@
     "node-pty": "1.2.0-beta.18"
   },
   "devDependencies": {
+    "@noble/hashes": "1.8.0",
     "@types/ws": "^8.18.2",
     "dsh-shared": "file:vendor/dsh-shared",
     "electron": "44.11.5",
@@ -90,13 +95,20 @@
     "knip": "6.45.1",
     "pnpm": "12.21.0",
     "typescript": "6.0.3",
-    "undici-types": "8.12.4",
-    "zod": "4.6.6"
+    "undici-types": "8.12.4"
   },
   "overrides": {
     "app-builder-lib": {
-      "@electron/get": "5.1.0"
-    }
+      "@electron/get": "5.1.0",
+      "@electron/rebuild": {
+        "node-gyp": "^13.2.0"
+      }
+    },
+    "minimatch@9": "11.0.13",
+    "minimatch@10": "11.0.13",
+    "minimatch@11": "11.0.13",
+    "semver@7": "7.8.6",
+    "tar": "8.1.9"
   },
   "build": {
     "appId": "ai.deepseek.harness.gui",
@@ -118,6 +130,7 @@
       "src/**/*",
       "!src/native/**",
       "!src/whale-ui/**",
+      "!src/launcher-ui/**",
       "!**/*.test.js",
       "!src/main/test-fixtures/**",
       "!src/renderer/**/*.child.cjs",
@@ -166,16 +179,10 @@
       "src/main/pet-dsh-watch-worker.js",
       "src/main/pet-dsh-watch.js",
       "src/main/pet-settings.js",
-      "src/main/cloud/portable-bundle-worker.js",
-      "src/main/cloud/portable-bundle-worker-client.js",
-      "src/main/cloud/portable-bundle.js",
-      "src/main/cloud/portable-bundle-jsonl.js",
-      "src/main/cloud/portable-bundle-lineage.js",
-      "src/main/cloud/crypto-envelope.js",
-      "src/shared/cloud-validation.mjs",
       "src/shared/dsh-home.js",
       "src/shared/fs-safe.js",
       "src/shared/secret-redactor.js",
+      "src/shared/vendor-module-loader.js",
       "node_modules/koffi/**/*",
       "node_modules/@koromix/koffi-*/**/*",
       "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
@@ -209,6 +216,10 @@
           "!dsh-whale/src/client/**",
           "!dsh-whale/**/*.test.*",
           "!dsh-whale/tests/**",
+          "dsh-cloud-v2/**",
+          "!dsh-cloud-v2/src/client/**",
+          "!dsh-cloud-v2/**/*.test.*",
+          "!dsh-cloud-v2/tests/**",
           "dsh-remote/**",
           "!dsh-remote/plugin-src/**",
           "!dsh-remote/**/*.test.*",
@@ -216,10 +227,7 @@
           "!dsh-shared/**/*.test.*",
           "dsh-pad/**",
           "dsh-deepseek-tools/**",
-          "!dsh-deepseek-tools/tests/**",
-          "dsh-cloud/**",
-          "!dsh-cloud/client-src/**",
-          "!dsh-cloud/**/*.test.*"
+          "!dsh-deepseek-tools/tests/**"
         ]
       },
       {
@@ -337,6 +345,7 @@
     "koffi": "3.3.8",
     "semver": "7.8.6",
     "ws": "8.23.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "4.6.6"
   }
 }

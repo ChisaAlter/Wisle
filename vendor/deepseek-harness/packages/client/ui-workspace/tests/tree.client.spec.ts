@@ -10,7 +10,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionProjectionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   type ArchivedFilter, type WorkspaceRemoteMetadata,
-  currentGroupKey, currentRowSessionId, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, isNoDirectorySession,
+  currentGroupKey, currentRowSessionId, deriveArchived, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, isNoDirectorySession,
   isRemoteWorkspace, normalizeGitRemoteKey, orderByRecency, owningGroupKey, owningParentFolder, partitionRemoteEmptyGroups,
   sameWorkspaceBackendScope, sessionSearchIndex, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds,
   workspaceLabel, workspaceScopeKey, UNGROUPED_KEY,
@@ -860,6 +860,19 @@ describe('deriveFlat', () => {
 })
 
 describe('deriveSearchResults archive filtering', () => {
+  it('keeps source-device guidance in search and archived rows, even with a missing summary', () => {
+    const peer = summary('peer-member', 2)
+    peer.title = peer.displayTitle = 'Needle'
+    const local = summary('local', 1)
+    const items = [{ ...workspace('device', ['peer-member', 'missing']), shareSource: 'live-peer' as const }, workspace('ordinary', ['local'])]
+    const ids = archived('peer-member', 'missing', 'local')
+    const sessions = list(peer, local)
+    const rows = deriveArchived(sessions, items, ids, SCRATCH)
+    expect(rows.map(row => row.deleteSourceOnly)).toEqual([true, true, undefined])
+    expect(searchResults(sessions, items, 'needle', ids, 'only', noAttention, { items: [], hasMore: false }, 10, SCRATCH)
+      .items[0]?.deleteSourceOnly).toBe(true)
+  })
+
   it('archived sessions never match — not by title and not via a backend content hit', () => {
     const hit = summary('hit', 2)
     hit.title = hit.displayTitle = 'Needle row'

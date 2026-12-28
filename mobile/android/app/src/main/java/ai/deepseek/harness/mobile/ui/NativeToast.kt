@@ -36,13 +36,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-internal enum class NativeToastTone { Info, Success, Error }
+enum class FeedbackTone { Info, Success, Warn, Error }
+
+internal typealias NativeToastTone = FeedbackTone
 
 @Composable
 internal fun NativeToastHost(
     message: String,
     modifier: Modifier = Modifier,
-    tone: NativeToastTone = NativeToastTone.Info,
+    tone: FeedbackTone = FeedbackTone.Info,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: () -> Unit = {},
@@ -59,19 +61,20 @@ internal fun NativeToastHost(
     val visible = message.isNotBlank()
     LaunchedEffect(message, tone, actionLabel) {
         if (message.isNotBlank()) {
-            delay(if (tone == NativeToastTone.Error || actionLabel != null) 5_500L else 2_800L)
+            delay(if (tone == FeedbackTone.Error || tone == FeedbackTone.Warn || actionLabel != null) 5_500L else 2_800L)
             onDismiss()
         }
     }
     val badgeTint = when (lastTone) {
-        NativeToastTone.Error -> colors.error
-        NativeToastTone.Success -> colors.success
-        NativeToastTone.Info -> colors.accent
+        FeedbackTone.Error -> colors.error
+        FeedbackTone.Warn -> colors.warn
+        FeedbackTone.Success -> colors.success
+        FeedbackTone.Info -> colors.accent
     }
     val badgeGlyph = when (lastTone) {
-        NativeToastTone.Error -> NativeGlyph.Close
-        NativeToastTone.Success -> NativeGlyph.Check
-        NativeToastTone.Info -> NativeGlyph.Info
+        FeedbackTone.Error -> NativeGlyph.Close
+        FeedbackTone.Success -> NativeGlyph.Check
+        FeedbackTone.Warn, FeedbackTone.Info -> NativeGlyph.Info
     }
     Box(
         modifier = modifier

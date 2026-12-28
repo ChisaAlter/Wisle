@@ -234,6 +234,47 @@ test('switching the route re-checks on the new route and keeps downloaded bytes'
   assert.equal(f.calls.download.at(-1).offset, 500);
 });
 
+test('a route change supersedes a pending check and ignores the old release when it arrives', async (t) => {
+  const old = Promise.withResolvers();
+  const routes = [];
+  const f = fixture(t, {
+    resolveRelease: async route => {
+      routes.push(route);
+      return route === 'cnb' ? old.promise : release('0.3.14');
+    },
+  });
+  f.config.autoDownload = false;
+  const center = f.make();
+  center.start();
+  const pending = center.command('check');
+  assert.equal(center.snapshot().phase, 'checking');
+  const switched = await center.command('setRoute', 'github');
+  old.resolve(release('0.3.13'));
+  await pending;
+  assert.deepEqual(routes, ['cnb', 'github']);
+  assert.equal(switched.phase, 'available');
+  assert.equal(switched.target.route, 'github');
+  assert.equal(center.snapshot().target.version, '0.3.14');
+  assert.equal(center.snapshot().target.route, 'github');
+});
+
+test('a rejected route preference keeps the ongoing transfer on the saved route', async (t) => {
+  const f = fixture(t, { saveRoute() { throw new Error('settings are read-only'); } });
+  f.control.plan = { ok: false };
+  f.control.stallAt = 500;
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  for (let i = 0; i < 200 && (center.snapshot().progress?.received || 0) < 500; i++) await tick();
+  assert.equal(center.snapshot().progress.received, 500);
+  await assert.rejects(center.command('setRoute', 'github'), /read-only/);
+  const current = center.snapshot();
+  await center.command('cancel');
+  assert.equal(current.phase, 'downloading');
+  assert.equal(current.route, 'cnb');
+  assert.equal(current.progress.received, 500);
+});
+
 test('changing the update proxy re-checks and resumes from the downloaded bytes, an invalid one changes nothing', async (t) => {
   const f = fixture(t);
   f.control.plan = { ok: false };

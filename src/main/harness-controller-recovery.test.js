@@ -233,7 +233,7 @@ const recoverySteps = [
   'resolveLaunchTarget', 'ensureTaskControlPlugin', 'ensureEngineeringPolicyPlugin', 'ensureDesktopPlatformSession',
   'ensureDesktopOfficeRuntime', 'removeDshMarketPreset', 'ensureDesktopUsagePanel',
   'ensureDesktopDshIm', 'ensureDesktopMarket', 'removeLegacyDshbotPreset', 'removeLegacyDshProjectPreset',
-  'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin', 'ensureDshCloudPlugin',
+  'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin',
   'ensureWorkspace', 'showHarness',
 ];
 for (const step of recoverySteps) {

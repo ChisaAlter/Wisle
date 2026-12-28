@@ -17,7 +17,7 @@ import { selectJobs, verifyResults } from './gate-verifier.mjs'
 /** @typedef {import('./gate-verifier.mjs').JobPlan} JobPlan */
 /** @typedef {import('./gate-verifier.mjs').TargetPlatform} TargetPlatform */
 
-const PLAN_VERSION = 2
+const PLAN_VERSION = 3
 const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
 /**
@@ -92,7 +92,8 @@ function buildLinuxJobPlans(impact, { linuxSourceShards, linuxBuiltShards, assem
   const runHarnessBuilt = linuxBuiltShards.length > 0
   const runAssembly = impact.assemblyContracts.length > 0 || assemblyTests.length > 0 || impact.domains.harness
   const runWeb = impact.domains.whaleWeb
-  const runBuildHarness = runHarnessBuilt || runAssembly || runWeb
+  const runLinuxUnit = impact.domains.product || impact.domains.vendorPlugins || impact.domains.remote
+  const runBuildHarness = runHarnessBuilt || runAssembly || runWeb || runLinuxUnit
   const runAndroid = impact.domains.android
 
   return [
@@ -104,6 +105,7 @@ function buildLinuxJobPlans(impact, { linuxSourceShards, linuxBuiltShards, assem
     { id: 'harness-built', platform: 'linux', required: runHarnessBuilt, skipAllowed: !runHarnessBuilt, reason: runHarnessBuilt ? `${linuxBuiltShards.length} built shard(s)` : 'no linux-built tests affected', needs: ['plan', 'build-harness'], shardIds: linuxBuiltShards.map((s) => s.id) },
     { id: 'harness-assembly', platform: 'linux', required: runAssembly, skipAllowed: !runAssembly, reason: runAssembly ? `assembly contracts: ${impact.assemblyContracts.join(', ') || 'harness'}` : 'no assembly contracts affected', needs: ['plan', 'build-harness'] },
     { id: 'web', platform: 'linux', required: runWeb, skipAllowed: !runWeb, reason: runWeb ? 'web/theme/layout/desktop-chrome affected' : 'no web surfaces affected', needs: ['plan', 'build-harness'] },
+    { id: 'linux-unit', platform: 'linux', required: runLinuxUnit, skipAllowed: !runLinuxUnit, reason: runLinuxUnit ? 'product/plugins/remote unit tests affected' : 'no product/plugin/remote paths affected', needs: ['plan', 'build-harness'] },
     { id: 'android', platform: 'linux', required: runAndroid, skipAllowed: !runAndroid, reason: runAndroid ? 'android or whale-ui/token-mirrors affected' : 'no android paths affected', needs: ['plan'] },
   ]
 }
@@ -117,16 +119,19 @@ function buildLinuxJobPlans(impact, { linuxSourceShards, linuxBuiltShards, assem
 function buildWindowsJobPlans(impact, windowsHarnessShards) {
   const runWindowsTools = impact.domains.windowsTools || impact.domains.tools
   const runWindowsDesktop = impact.domains.product || impact.domains.vendorPlugins || impact.domains.remote || impact.domains.motion || impact.domains.packaging
+  const runWindowsPackaging = impact.domains.packaging
   const runWindowsHarness = windowsHarnessShards.length > 0
   const windowsHarnessNeedsBuild = windowsHarnessShards.some((s) => s.requiresBuild)
-  const runWindowsBuild = runWindowsDesktop || windowsHarnessNeedsBuild || impact.domains.packaging
+  const runWindowsBuild = runWindowsDesktop || windowsHarnessNeedsBuild || runWindowsPackaging
 
   return [
     { id: 'plan', platform: 'windows', required: true, skipAllowed: false, reason: 'always required', needs: [] },
     { id: 'windows-tools-contracts', platform: 'windows', required: runWindowsTools, skipAllowed: !runWindowsTools, reason: runWindowsTools ? 'Windows script contracts affected' : 'no Windows tool scripts affected', needs: ['plan'] },
     { id: 'windows-build', platform: 'windows', required: runWindowsBuild, skipAllowed: !runWindowsBuild, reason: runWindowsBuild ? 'Windows harness/whale-ui build required' : 'no Windows build consumers', needs: ['plan'] },
     { id: 'windows-harness', platform: 'windows', required: runWindowsHarness, skipAllowed: !runWindowsHarness, reason: runWindowsHarness ? `${impact.windowsHarnessTier}: ${windowsHarnessShards.length} shard(s)` : 'no Windows harness tests affected', needs: runWindowsBuild ? ['plan', 'windows-build'] : ['plan'], shardIds: windowsHarnessShards.map((s) => s.id) },
-    { id: 'windows-desktop', platform: 'windows', required: runWindowsDesktop, skipAllowed: !runWindowsDesktop, reason: runWindowsDesktop ? 'desktop/product/plugins/remote/motion/packaging affected' : 'no desktop product paths affected', needs: ['plan', 'windows-build'] },
+    { id: 'windows-unit', platform: 'windows', required: runWindowsDesktop, skipAllowed: !runWindowsDesktop, reason: runWindowsDesktop ? 'desktop/product/plugins/remote/motion/packaging unit tests affected' : 'no desktop product paths affected', needs: ['plan', 'windows-build'] },
+    { id: 'windows-electron-qa', platform: 'windows', required: runWindowsDesktop, skipAllowed: !runWindowsDesktop, reason: runWindowsDesktop ? 'desktop/product/plugins/remote/motion/packaging Electron QA affected' : 'no desktop product paths affected', needs: ['plan', 'windows-build'] },
+    { id: 'windows-packaging', platform: 'windows', required: runWindowsPackaging, skipAllowed: !runWindowsPackaging, reason: runWindowsPackaging ? 'packaging/installer/launcher smoke affected' : 'no packaging paths affected', needs: ['plan', 'windows-build'] },
   ]
 }
 
@@ -280,6 +285,7 @@ export function createPlan(event = {}, snapshot = {}) {
     paths: changeSet.paths,
     deletedPaths: changeSet.deletedPaths,
     renamedPaths: changeSet.renamedPaths,
+    includePackaging: Boolean(changeSet.includePackaging),
     fallbackFull: impact.fallbackFull,
     fallbackReasons: impact.fallbackReasons,
     releaseAuthorized: impact.releaseAuthorized,
@@ -326,6 +332,9 @@ export function formatGithubOutputs(plan, platform = 'all') {
   /** @param {JobPlan[]} list @param {string} id */
   const jobRequired = (list, id) => list.some((j) => j.id === id && j.required)
   const windowsHarnessNeedsBuild = windowsHarnessShards.some((s) => s.requiresBuild)
+  const runWindowsUnit = jobRequired(windowsJobs, 'windows-unit')
+  const runWindowsElectronQa = jobRequired(windowsJobs, 'windows-electron-qa')
+  const runWindowsPackaging = jobRequired(windowsJobs, 'windows-packaging')
 
   return {
     plan_version: String(plan.planVersion),
@@ -343,17 +352,21 @@ export function formatGithubOutputs(plan, platform = 'all') {
     run_harness_built: String(linuxBuiltShards.length > 0),
     run_assembly_verify: String(jobRequired(linuxJobs, 'harness-assembly')),
     run_web: String(jobRequired(linuxJobs, 'web')),
+    run_linux_unit: String(jobRequired(linuxJobs, 'linux-unit')),
     run_android: String(jobRequired(linuxJobs, 'android')),
     run_windows_tools: String(jobRequired(windowsJobs, 'windows-tools-contracts')),
     run_windows_build: String(jobRequired(windowsJobs, 'windows-build')),
     run_windows_harness: String(windowsHarnessShards.length > 0),
     windows_harness_needs_build: String(windowsHarnessNeedsBuild),
     windows_harness_tier: plan.windowsHarnessTier,
-    run_windows_desktop: String(jobRequired(windowsJobs, 'windows-desktop')),
+    run_windows_unit: String(runWindowsUnit),
+    run_windows_electron_qa: String(runWindowsElectronQa),
+    run_windows_packaging: String(runWindowsPackaging),
+    // Compatibility alias kept equal to run_windows_unit for legacy workflow consumers.
+    run_windows_desktop: String(runWindowsUnit),
     run_windows_plugins: String(plan.domains.vendorPlugins || plan.releaseAuthorized),
     run_windows_remote: String(plan.domains.remote),
     run_windows_motion: String(plan.domains.motion),
-    run_windows_packaging: String(plan.domains.packaging),
     run_nightly_full: String(plan.eventIntent === 'nightly'),
     linux_source_shards: JSON.stringify(toMatrixEntries(linuxSourceShards)),
     linux_built_shards: JSON.stringify(toMatrixEntries(linuxBuiltShards)),

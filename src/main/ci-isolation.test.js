@@ -111,18 +111,13 @@ test('electron-builder app-builder-lib resolves @electron/get with ElectronDownl
   );
 });
 
-test('pnpm workspace pins app-builder-lib away from @electron/get 3.0.0', () => {
-  const yaml = fs.readFileSync(path.join(ROOT, 'pnpm-workspace.yaml'), 'utf8');
-  assert.match(yaml, /allowBuilds:/);
-  assert.match(yaml, /\bnode-pty:/);
-  assert.match(yaml, /app-builder-lib>@electron\/get:\s*5\.1\.0/);
-  const lock = fs.readFileSync(path.join(ROOT, 'pnpm-lock.yaml'), 'utf8');
-  assert.match(
-    lock,
-    /app-builder-lib@26\.18\.0[\s\S]*?'@electron\/get': 5\.1\.0/,
-  );
-  assert.doesNotMatch(
-    lock,
-    /app-builder-lib@26\.18\.0\(dmg-builder@26\.18\.0\)[\s\S]*?'@electron\/get': 3\.0\.0/,
-  );
+test('npm lockfile pins app-builder-lib away from @electron/get 3.0.0', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages?.['node_modules/@electron/get']?.version, '5.1.0');
+});
+
+test('root dependency installation stays npm-only', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'package-lock.json')), true);
+  assert.equal(fs.existsSync(path.join(ROOT, 'pnpm-lock.yaml')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'pnpm-workspace.yaml')), false);
 });

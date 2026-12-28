@@ -124,7 +124,7 @@ export class DirectoryNode {
     } catch (error) {
       if (!this.signal.aborted) {
         const code = errorCodeOf(error)
-        if (code === 'peer/offline') {
+        if (code === 'target/offline' || code === 'peer/offline') {
           this.failed(this.path, error)
           return
         }
@@ -145,7 +145,8 @@ export class DirectoryNode {
         try {
           level = await this.load(this.path, this.signal)
         } catch (error) {
-          if (!this.signal.aborted && errorCodeOf(error) === 'peer/offline') {
+          const code = errorCodeOf(error)
+          if (!this.signal.aborted && (code === 'target/offline' || code === 'peer/offline')) {
             this.failed(this.path, error)
             return
           }

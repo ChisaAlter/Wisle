@@ -1,6 +1,17 @@
 'use strict';
 
 /** @param {unknown} error */
+function errorCode(error) {
+  return error && typeof error === 'object' && 'code' in error && error.code != null && error.code !== ''
+    ? String(error.code) : '';
+}
+
+/** @param {unknown} error */
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** @param {unknown} error */
 function normalizeDownloadError(error) {
   if (!(error instanceof Error)) return error;
   const message = error.message;
@@ -26,9 +37,8 @@ function normalizeDownloadError(error) {
   }
   if (!next) return error;
   error.message = next.message;
-  if (next.detail !== undefined) /** @type {any} */ (error).detail = next.detail;
+  if (next.detail !== undefined) Object.assign(error, { detail: next.detail });
   return error;
 }
 
-
-module.exports = { normalizeDownloadError };
+module.exports = { errorCode, errorMessage, normalizeDownloadError };

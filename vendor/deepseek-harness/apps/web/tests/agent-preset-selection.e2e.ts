@@ -774,7 +774,7 @@ it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without
     await mkdir(switchedWorkspace, { recursive: true })
     await page.getByRole('button', { name: 'Choose workspace', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Add workspace…', exact: true }).click()
-    const workspaceDialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+    const workspaceDialog = page.getByRole('dialog', { name: 'Select workspace folder' })
     await workspaceDialog.getByRole('button', { name: 'Edit path' }).click()
     const workspacePath = workspaceDialog.getByRole('textbox', { name: 'Edit path' })
     await workspacePath.fill(switchedWorkspace)

@@ -18,7 +18,7 @@ import {
   useBotsState,
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
-import { botHostScopeOf } from '../store/peer-routing';
+import { botHostScopeOf } from './bot-host-display';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, SplitRow } from './Primitives';

@@ -338,7 +338,6 @@ test('all --dsw-* tokens referenced by renderer, client package, and plugin styl
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-usage-panel', 'src'), (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx') || rel.endsWith('.css')),
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-im', 'plugin-src', 'client'), (rel) => rel.endsWith('.js') || rel.endsWith('.css')),
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-remote', 'plugin-src', 'client'), (rel) => rel.endsWith('.js') || rel.endsWith('.jsx') || rel.endsWith('.css')),
-    ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-cloud', 'client-src'), (rel) => rel.endsWith('.js') || rel.endsWith('.css')),
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-whale', 'src', 'client'), (rel) => rel.endsWith('.css')),
     ...collectFilesRecursive(path.join(ROOT, 'dsh-acp', 'client-src'), (rel) => rel.endsWith('.js') || rel.endsWith('.css')),
   ];
@@ -358,7 +357,7 @@ test('all --dsw-* tokens referenced by renderer, client package, and plugin styl
 
 test('all canonical switch stylesheets keep monochrome checked tracks (no blue regression)', () => {
   const switchFiles = [
-    'src/renderer/launcher.css',
+    'src/launcher-ui/src/styles/tokens.css',
     'src/renderer/update-center.css',
     'src/renderer/bg-desktop-panel.css',
     'vendor/deepseek-harness/packages/client/ui-primitives/src/client/Switch.module.css',
@@ -384,24 +383,6 @@ test('AgentPresetLabel stays transparent static chrome without a pill fill', () 
   );
   assert.match(css, /background:\s*transparent\s*;/);
   assert.doesNotMatch(css, /--dsw-alias-interactive-bg-hover/);
-});
-
-test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar local pills', () => {
-  const src = fs.readFileSync(
-    path.join(ROOT, 'vendor/dsh-cloud/client-src/hybrid-session-controller.js'),
-    'utf8',
-  );
-  const badgeStart = src.indexOf('function resolveSessionBadgeKind');
-  assert.ok(badgeStart >= 0, 'resolveSessionBadgeKind present');
-  const badgeEnd = src.indexOf('export function createSessionRowBadge', badgeStart);
-  assert.ok(badgeEnd > badgeStart, 'createSessionRowBadge present');
-  const badgeSlice = src.slice(badgeStart, badgeEnd);
-  assert.doesNotMatch(badgeSlice, /return\s+['"]local['"]/);
-  assert.match(badgeSlice, /if\s*\(!decoded\)\s*return\s+null/);
-  const handoffStart = src.indexOf('export function createSessionHandoffActions');
-  assert.ok(handoffStart >= 0, 'createSessionHandoffActions present');
-  const handoffSlice = src.slice(handoffStart);
-  assert.match(handoffSlice, /if\s*\(!decoded\)\s*return\s+null/);
 });
 
 test('shared --dsw-target-size-* tokens are defined across token sheets and applied to compact surfaces', () => {
@@ -463,7 +444,13 @@ test('every desktop renderer HTML shell has a non-empty <title> and key shells e
   }
   assert.deepEqual(missingTitles, [], `renderer HTML files missing non-empty <title>: ${missingTitles.join(', ')}`);
 
-  for (const name of ['launcher.html', 'boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
+  const launcherHtml = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'launcher.html'), 'utf8');
+  assert.match(launcherHtml, /<div\s+id=["']launcher-root["']\s*>/i, 'launcher.html must expose #launcher-root mount');
+  const launcherAppShell = fs.readFileSync(path.join(ROOT, 'src', 'launcher-ui', 'src', 'components', 'AppShell.tsx'), 'utf8');
+  assert.match(launcherAppShell, /<main\b/i, 'AppShell.tsx must expose a <main> landmark');
+  assert.match(launcherAppShell, /<h1\b/i, 'AppShell.tsx must expose an <h1> heading');
+
+  for (const name of ['boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
     const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
     assert.match(html, /<main\b/i, `${name} must expose a <main> landmark`);
     assert.match(html, /<h1\b/i, `${name} must expose an <h1> heading`);

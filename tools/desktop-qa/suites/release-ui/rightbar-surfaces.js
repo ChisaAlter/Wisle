@@ -43,7 +43,7 @@ async function walkFilesMention(wc, filesSnap, rec) {
   const mention = filesSnap
     ? await waitUntil(() => pageEvalHelpers(wc, ({ dshFind }) => {
       const panel = document.querySelector('[data-files-panel]');
-      return Boolean(panel && dshFind('mention in composer|引用到输入框|add reference|引用到对话', panel));
+      return Boolean(panel && dshFind('mention in composer|引用到输入框|add reference|引用到对话|引用到会话', panel));
     }), 10_000)
     : null;
   rec('files.mentionVisible', Boolean(mention), mention ? 'visible' : 'mention control missing');
@@ -57,7 +57,7 @@ async function walkFilesMention(wc, filesSnap, rec) {
     if (!panel) return false;
     const row = Array.from(panel.querySelectorAll('li')).find((el) =>
       dshShown(el) && /note\.md/i.test(el.querySelector('span')?.textContent || dshLabel(el)));
-    const btn = row && dshFind('mention in composer|引用到输入框|add reference|引用到对话', row);
+    const btn = row && dshFind('mention in composer|引用到输入框|add reference|引用到对话|引用到会话', row);
     if (!btn || btn.disabled) return false;
     btn.click();
     return true;

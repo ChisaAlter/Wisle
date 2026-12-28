@@ -10,6 +10,25 @@ import { buildSessionEvents } from './measure-desktop-session-switch.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JSONL_DIR = path.join(ROOT, 'vendor', 'deepseek-harness', 'packages', 'session', 'session-persistence-jsonl');
+const JSONL_LIB = path.join(JSONL_DIR, 'lib', 'index.js');
+const { requirePrerequisite } = createRequire(import.meta.url)('./lib/test-prerequisites.cjs');
+
+function hasHarnessModules() {
+  if (!fs.existsSync(JSONL_LIB)) return false;
+  try {
+    const requireFromJsonl = createRequire(path.join(JSONL_DIR, 'package.json'));
+    const dshSessionPath = requireFromJsonl.resolve('@deepseek-ai/dsh-session');
+    const requireFromSession = createRequire(dshSessionPath);
+    requireFromSession.resolve('@deepseek-ai/dsh-llm');
+    requireFromJsonl.resolve('@deepseek-ai/cordis');
+    return true;
+  } catch (error) {
+    if (error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_MODULE_NOT_FOUND')) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 async function loadHarnessModules() {
   const requireFromJsonl = createRequire(path.join(JSONL_DIR, 'package.json'));
@@ -22,7 +41,8 @@ async function loadHarnessModules() {
   return { dshSession, dshLlm, CordisContext, JsonlSessionPersistence };
 }
 
-test('buildSessionEvents builds contiguous events with original turns, text, title, and tool calls', async () => {
+test('buildSessionEvents builds contiguous events with original turns, text, title, and tool calls', async (t) => {
+  if (!requirePrerequisite(t, hasHarnessModules(), 'Harness dependencies not installed')) return;
   const { dshLlm } = await loadHarnessModules();
   const { baseTime, events } = buildSessionEvents('perf-test-4', '测试对话 4轮', 4, 2, 60_000, dshLlm);
 
@@ -51,6 +71,7 @@ test('buildSessionEvents builds contiguous events with original turns, text, tit
 });
 
 test('seeded session events persist through JsonlSessionPersistence and read back intact', async (t) => {
+  if (!requirePrerequisite(t, hasHarnessModules(), 'Harness dependencies not installed')) return;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-session-switch-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const { dshSession, dshLlm, CordisContext, JsonlSessionPersistence } = await loadHarnessModules();

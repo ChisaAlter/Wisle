@@ -9,9 +9,33 @@ const {
   chromeSandboxUsable,
   shouldDisableElectronSandbox,
   electronTestEnv,
+  runElectronFixture,
 } = require('./electron-sandbox.cjs');
 
 const binary = path.join(path.dirname(fileURLToPath(import.meta.url)), 'electron');
+
+const runChild = (script, timeoutMs) => runElectronFixture(process.execPath, ['-e', script], 'RESULT:', timeoutMs);
+
+test('fixture reads the complete Unicode record across multiple stdout chunks', async () => {
+  const value = await runChild(`
+    const data = Buffer.from('RESULT:' + JSON.stringify('界'.repeat(100000)));
+    console.log('unrelated log');
+    process.stdout.write(data.subarray(0, 9));
+    process.stdout.write(data.subarray(9));
+  `);
+  assert.equal(value, '界'.repeat(100000));
+});
+
+test('fixture requires both a successful exit and a result, retaining child diagnostics', async () => {
+  await assert.rejects(runChild("console.log('RESULT:[]'); console.error('failed'); process.exitCode = 1"),
+    /exited with 1[\s\S]*failed/);
+  await assert.rejects(runChild("console.log('no result')"), /exited with 0[\s\S]*no result/);
+  await assert.rejects(runChild("console.log('RESULT:{')"), SyntaxError);
+});
+
+test('fixture stops a stalled child before reporting a timeout', async () => {
+  await assert.rejects(runChild('setInterval(() => {}, 1000)', 100), /timed out after 100ms/);
+});
 
 const statOf = (uid, mode) => ({ uid, mode });
 const enoent = () => { const error = new Error('missing'); error.code = 'ENOENT'; throw error; };

@@ -1,6 +1,6 @@
 import { callUnary } from '../host/rpc.js';
 import { hostCall } from '../host/backend.js';
-import { heldSessionRow, archivedSessionRows, withHeldLiveRow, liveSessionRows } from '../host/catalog.js';
+import { heldSessionRow, archivedSessionRows, canResumeReturnedSession, normalizeCatalogWorkspaces, returnedLocalSessions, withHeldLiveRow, liveSessionRows } from '../host/catalog.js';
 import { isPeerOfflineError } from '../host/peer-provenance.js';
 import { applyOfflinePeersToState, extractPeerOfflineMachineId, mergeCloudLiveRows, rowPeerMachineId } from '../host/offline-peer.js';
 import { hostHistoryPage, mergeLatestHistory, runningFromHistoryEvents, mergeApprovalPending, pendingFromHistoryEvents, POLL_PAGE_MESSAGES } from '../host/history.js?v=20261028-mobile';
@@ -29,7 +29,7 @@ import { titleFromProjection } from '../conversation/live.js';
 import { blankGreeting } from '../ui/greeting.js';
 import { flattenModels } from '../host/models.js';
 import { composerOffline, renderConnBanner, setToast, showBanner } from './chrome.js?v=20261117-app-split';
-import { HISTORY_POLL_MS, blankEl, blankGreetingEl, blankWorkspaceChip, blankWorkspaceChipLabel, composer, logEl, origin, sendBtn, sheetRoot, state, stopBtn } from './context.js?v=20261117-app-split';
+import { HISTORY_POLL_MS, blankEl, blankGreetingEl, blankWorkspaceChip, blankWorkspaceChipLabel, composer, draft, logEl, origin, sendBtn, sheetRoot, state, stopBtn } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentReadOnlyReason, currentRow, historyRequest, promoteHeldLive } from './selectors.js?v=20261117-app-split';
 
@@ -180,15 +180,13 @@ export function stopMux({ keepResults = false } = {}) {
   pendingMarks.clear();
 }
 
+/**
+ * @typedef {{ sessions: Parameters<typeof returnedLocalSessions>[0],
+ *   workspaces: Parameters<typeof normalizeCatalogWorkspaces>[0] }} HostCatalog
+ * @param {HostCatalog} catalog
+ */
 export function applyHostCatalog({ sessions, workspaces }) {
-  const normalizedWs = workspaces && typeof workspaces === 'object'
-    ? {
-      items: Array.isArray(workspaces.items) ? workspaces.items : [],
-      archivedSessionIds: Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [],
-      ...(typeof workspaces.scratchCwd === 'string' ? { scratchCwd: workspaces.scratchCwd } : {}),
-      ...(Array.isArray(workspaces.remoteScratchCwds) ? { remoteScratchCwds: workspaces.remoteScratchCwds } : {}),
-    }
-    : { items: [], archivedSessionIds: [] };
+  const normalizedWs = normalizeCatalogWorkspaces(workspaces);
   const isCloud = state.transport === 'cloud';
   const prevHeld = state.heldSession;
   state.catalogSessions = sessions;
@@ -204,10 +202,14 @@ export function applyHostCatalog({ sessions, workspaces }) {
   state.heldSession = nextHeld || (offlineMid && activeMid === offlineMid ? prevHeld : null);
   state.archivedRows = archivedSessionRows({ sessions, workspaces: state.workspaces, allowCloudUngrouped: isCloud });
   const liveRows = liveSessionRows({ sessions, workspaces: state.workspaces, allowCloudUngrouped: isCloud });
-  const rows = isCloud ? mergeCloudLiveRows(liveRows, sessions, normalizedWs.archivedSessionIds) : liveRows;
+  const returned = state.transport === 'chisacode' ? returnedLocalSessions(sessions, liveRows) : new Map();
+  const rows = isCloud ? mergeCloudLiveRows(liveRows, sessions, normalizedWs.archivedSessionIds)
+    : liveRows.filter((/** @type {{sessionId: string}} */ row) => !returned.has(row.sessionId));
   const keepHeldInDrawer = !(state.offlinePeerBanner?.machineId && activeMid === state.offlinePeerBanner.machineId);
   state.sessions = keepHeldInDrawer ? withHeldLiveRow(rows, state.heldSession) : rows;
   state.sessionsError = '';
+  const next = returned.get(state.sessionId);
+  return next && canResumeReturnedSession(state, draft.value) ? next : '';
 }
 
 /** @param {string[]} machineIds */
@@ -256,17 +258,24 @@ export function markActivePeerOfflineFromError(error) {
   return true;
 }
 
+/** @param {HostCatalog} catalog @param {number} epoch */
+export async function applyRefreshedCatalog(catalog, epoch) {
+  const next = applyHostCatalog(catalog);
+  if (next && state.sessionEpoch === epoch) await openSession(next);
+}
+
 export async function refreshHostCatalog() {
   const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
   const client = paired?.client;
   const space = paired?.spaceId;
+  const epoch = state.sessionEpoch;
   if (!client) throw new Error('请先启动桌面端');
   const [sessions, workspaces] = await Promise.all([
     hostCall(client, 'session.list', {}),
     hostCall(client, 'workspace.list', {}),
   ]);
   if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired && paired.spaceId === space) {
-    applyHostCatalog({ sessions, workspaces });
+    await applyRefreshedCatalog({ sessions, workspaces }, epoch);
   }
 }
 

@@ -1,6 +1,9 @@
 package ai.deepseek.harness.mobile
 
+import ai.deepseek.harness.mobile.ui.FeedbackTone
 import ai.deepseek.harness.mobile.ui.PooledWhaleUiView
+import ai.deepseek.harness.mobile.ui.WhaleUiBridgeCallbacks
+import ai.deepseek.harness.mobile.ui.WhaleUiHostBinding
 import ai.deepseek.harness.mobile.ui.WhaleUiIdlePool
 import ai.deepseek.harness.mobile.ui.isWhaleUiOrigin
 import ai.deepseek.harness.mobile.ui.isWhaleUiViewerSupported
@@ -136,5 +139,30 @@ class NativeWhaleUiBridgeTest {
 
         assertEquals(0, destroyedView.detachCount)
         assertNull(pool.acquire("scope-a", "card-1"))
+    }
+
+    @Test
+    fun whaleUiNotifyPropagatesExplicitFeedbackToneIncludingErrors() {
+        val captured = mutableListOf<Pair<String, FeedbackTone>>()
+        val binding = WhaleUiHostBinding(
+            scopeKey = "s1",
+            onNotify = { msg, tone -> captured += msg to tone },
+        )
+        val callbacks = WhaleUiBridgeCallbacks(
+            onNotify = { msg, tone -> binding.onNotify(msg, tone) },
+        )
+
+        callbacks.onNotify("导出文件失败，请重试。", FeedbackTone.Error)
+        callbacks.onNotify("已复制到剪贴板", FeedbackTone.Success)
+        callbacks.onNotify("请先更新系统 WebView", FeedbackTone.Warn)
+
+        assertEquals(
+            listOf(
+                "导出文件失败，请重试。" to FeedbackTone.Error,
+                "已复制到剪贴板" to FeedbackTone.Success,
+                "请先更新系统 WebView" to FeedbackTone.Warn,
+            ),
+            captured,
+        )
     }
 }

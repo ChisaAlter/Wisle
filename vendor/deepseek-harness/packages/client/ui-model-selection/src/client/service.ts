@@ -18,7 +18,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
-import { ModelCatalogDirectory } from './catalog.ts'
+import { LOCAL_TARGET_KEY, ModelCatalogDirectory, normalizeTargetKey } from './catalog.ts'
 import { ModelDirectory } from './directory.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -64,18 +64,71 @@ export class ModelDirectoryResolver extends Service {
   private readonly catalog: ModelCatalogDirectory
 
   /**
-   * Fiber-level union of every advertised (provider, model id) pair the
-   * resolver has seen — seeded from the host-scoped `llm.models` catalog on
-   * boot and on every topology/settings invalidation, and grown by the
-   * session-directory publishes; never shrinks, so the root-scope price
-   * settings row can list a provider the user just added even before any
-   * session directory publishes it. The union is what makes custom/proxy
-   * provider models reliably available to the global panel. Keyed per
-   * (provider, id) so a custom provider serving the same model id as the
-   * official route is not collapsed into whichever provider advertised it
-   * first.
+   * Per-`targetKey` union of advertised `(provider, model id)` pairs (Invariant I3).
+   * Remote targets never bleed into `'local'` and vice versa.
    */
-  private readonly catalogUnion = new Map<string, { provider: string; id: string }>()
+  private readonly catalogUnionByTarget = new Map<string, Map<string, { provider: string; id: string }>>()
+
+  private unionFor(targetKey: string): Map<string, { provider: string; id: string }> {
+    const key = targetKey.trim() || LOCAL_TARGET_KEY
+    let map = this.catalogUnionByTarget.get(key)
+    if (map === undefined) {
+      map = new Map()
+      this.catalogUnionByTarget.set(key, map)
+    }
+    return map
+  }
+
+  /** Resolve the owning execution `targetKey` for a session (defaults to `'local'`). */
+  resolveTargetKeyForSession(sessionId: SessionId): string {
+    const summary = this.ctx.sessions.list.getSnapshot().byId[sessionId]
+    if (typeof summary?.target?.targetKey === 'string' && summary.target.targetKey.trim().length > 0) {
+      return summary.target.targetKey.trim()
+    }
+    const registry = (globalThis as {
+      readonly __DSH_ENV_REGISTRY__?: {
+        readonly resolveSessionTarget?: (id: string) => string | null
+      }
+    }).__DSH_ENV_REGISTRY__
+    const bound = registry?.resolveSessionTarget?.(String(sessionId))
+    if (typeof bound === 'string' && bound.trim().length > 0) return bound.trim()
+    return LOCAL_TARGET_KEY
+  }
+
+  /**
+   * Drop a disconnected target's model ids and prevent a late response from publishing them.
+   * @param targetKey - Remote target that was replaced or removed.
+   */
+  disconnectTarget(targetKey: string): void {
+    const key = normalizeTargetKey(targetKey)
+    if (key === LOCAL_TARGET_KEY) return
+    this.catalogUnionByTarget.delete(key)
+    this.catalog.disconnect(key)
+  }
+
+  /** Expose the target-scoped catalog snapshot for `awaitHydrated` barriers. */
+  getCatalogSnapshot(targetKey: string = LOCAL_TARGET_KEY) {
+    return this.catalog.getSnapshot(targetKey)
+  }
+
+  /** Ensure one target's model catalog is loaded (`status === 'ready'`) and return its snapshot. */
+  async loadTargetCatalog(targetKey: string = LOCAL_TARGET_KEY) {
+    const key = normalizeTargetKey(targetKey)
+    if (this.catalog.getSnapshot(key).status !== 'ready') {
+      await this.catalog.load(key)
+    }
+    await this.rememberHostCatalog(key)
+    return this.catalog.getSnapshot(key)
+  }
+
+  /** Invalidate and await reloading one target's model catalog explicitly (e.g. after switching targets). */
+  async refreshTargetCatalog(targetKey: string) {
+    const key = normalizeTargetKey(targetKey)
+    this.catalog.refresh(key)
+    await this.catalog.load(key)
+    await this.rememberHostCatalog(key)
+    return this.catalog.getSnapshot(key)
+  }
 
   /**
    * @param ctx - owning root context (the service registers itself as `models`).
@@ -112,14 +165,16 @@ export class ModelDirectoryResolver extends Service {
    * session-directory publishes as the fallback, and the next invalidation
    * retries.
    */
-  private async rememberHostCatalog(): Promise<void> {
+  private async rememberHostCatalog(targetKey: string = LOCAL_TARGET_KEY): Promise<void> {
     try {
-      const catalog = await this.catalog.load()
+      const catalog = await this.catalog.load(targetKey)
+      if (this.catalog.getSnapshot(targetKey).value !== catalog) return
+      const union = this.unionFor(targetKey)
       for (const group of catalog.groups) {
         for (const model of group.models) {
           const key = catalogKey(group.id, model.id)
-          if (!this.catalogUnion.has(key)) {
-            this.catalogUnion.set(key, { provider: group.id, id: model.id })
+          if (!union.has(key)) {
+            union.set(key, { provider: group.id, id: model.id })
           }
         }
       }
@@ -130,46 +185,56 @@ export class ModelDirectoryResolver extends Service {
   }
 
   /**
-   * Models every advertised (provider, id) pair the resolver has seen (fiber
-   * union in first-seen order), then the resident session directories' current
-   * groups. The root-scope price settings row aggregates over the union because
-   * it has no session scope of its own, keeping a custom provider's same-id
-   * model alongside the official route.
+   * Models every advertised (provider, id) pair for `targetKey` (or union across
+   * all tracked targets when omitted, for the root-scope price settings row).
+   * @param targetKey - optional target scope to isolate results.
    * @returns the union of advertised models; empty when nothing has loaded yet.
    */
-  catalogModelIds(): readonly { provider: string; id: string }[] {
-    const models: { provider: string; id: string }[] = [...this.catalogUnion.values()]
+  catalogModelIds(targetKey?: string): readonly { provider: string; id: string }[] {
+    const models: { provider: string; id: string }[] = []
+    const pushUnique = (entry: { provider: string; id: string }): void => {
+      if (!models.some(model => model.provider === entry.provider && model.id === entry.id)) {
+        models.push(entry)
+      }
+    }
+    if (targetKey !== undefined) {
+      for (const entry of this.unionFor(targetKey).values()) pushUnique(entry)
+    } else {
+      for (const union of this.catalogUnionByTarget.values()) {
+        for (const entry of union.values()) pushUnique(entry)
+      }
+    }
     for (const directory of this.live.directories.values) {
+      if (targetKey !== undefined && directory.targetKey !== targetKey) continue
       for (const group of directory.store.getSnapshot().groups) {
         for (const entry of group.models) {
-          const duplicate = models.some(model => model.provider === group.id && model.id === entry.id)
-          if (!duplicate) {
-            models.push({ provider: group.id, id: entry.id })
-          }
+          pushUnique({ provider: group.id, id: entry.id })
         }
       }
     }
     return models
   }
 
-  /** Fold one directory's groups plus its current selection into the fiber-level union. */
+  /** Fold one directory's groups plus its current selection into its target-scoped union. */
   private rememberCatalog(
+    targetKey: string,
     groups: readonly {
       id: string
       models: readonly { id: string }[]
     }[],
     current: { provider: string; model: string } | null,
   ): void {
+    const union = this.unionFor(targetKey)
     for (const group of groups) {
       for (const entry of group.models) {
         const key = catalogKey(group.id, entry.id)
-        if (!this.catalogUnion.has(key)) {
-          this.catalogUnion.set(key, { provider: group.id, id: entry.id })
+        if (!union.has(key)) {
+          union.set(key, { provider: group.id, id: entry.id })
         }
       }
     }
-    if (current !== null && !this.catalogUnion.has(catalogKey(current.provider, current.model))) {
-      this.catalogUnion.set(catalogKey(current.provider, current.model), { provider: current.provider, id: current.model })
+    if (current !== null && !union.has(catalogKey(current.provider, current.model))) {
+      union.set(catalogKey(current.provider, current.model), { provider: current.provider, id: current.model })
     }
   }
 
@@ -188,6 +253,7 @@ export class ModelDirectoryResolver extends Service {
     if (binding === undefined) throw new Error(`ui-model-selection: session "${String(sessionId)}" resolved no binding`)
     const existing = live.directories.get(binding)
     if (existing !== undefined) return existing
+    const targetKey = this.resolveTargetKeyForSession(sessionId)
     const directory = new ModelDirectory(
       (selection, options) => {
         const address = sessions.subagentAddress(sessionId)
@@ -203,23 +269,17 @@ export class ModelDirectoryResolver extends Service {
       binding.session.projections.faceOf('modelSelection'),
       () => binding.session.getSnapshot().blank,
       (name, attributes) => this.ctx.get('productAnalytics')?.track(name, attributes),
+      targetKey,
     )
     live.directories.set(binding, directory)
     const conversation = this.ctx.get('conversation')
     if (conversation !== undefined) {
-      // One subscription publishes two faces: the model fact (the current
-      // provider route for the composer-dock status row) and the model
-      // catalog (the advertised ids for the price panel's dropdown). Every
-      // directory change — load, select, adapters-updated, settings refresh,
-      // connection reset — republishes, so consumers never hold a stale route
-      // or a stale model list: additions and removals in the directory flow
-      // through.
       const publish = (): void => {
         if (sessions.binding(sessionId) !== binding) return
         const snapshot = directory.store.getSnapshot()
         conversation.modelFacts.set(sessionId, { provider: snapshot.current?.provider ?? null })
         conversation.modelCatalog?.set(sessionId, catalogOf(snapshot))
-        this.rememberCatalog(snapshot.groups, snapshot.current)
+        this.rememberCatalog(targetKey, snapshot.groups, snapshot.current)
       }
       publish()
       actx.effect(() => {

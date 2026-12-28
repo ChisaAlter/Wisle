@@ -247,10 +247,15 @@ class ClientRemoteService extends Service implements ClientRemote {
   ): AsyncIterable<unknown> {
     const connection = this.ownerCtx.get('connection') as ConnectionHandle | undefined
     if (connection === undefined) throw new Error(noConnection)
-    const local = connection.rpc.open?.('/api', endpoint, payload, signal, uplink)
-    return local === undefined
-      ? this.streams.open(endpoint, payload, signal, uplink)
-      : normalizeConnectionStream(local)
+    const next = (method: string, body: unknown, lifetime: AbortSignal, items?: AsyncIterable<unknown>): AsyncIterable<unknown> => {
+      const local = connection.rpc.open?.('/api', method, body, lifetime, items)
+      return local === undefined
+        ? this.streams.open(method, body, lifetime, items)
+        : normalizeConnectionStream(local)
+    }
+    const routes = connection.routes
+    if (routes === undefined) return next(endpoint, payload, signal, uplink)
+    return normalizeConnectionStream(routes.open(next, endpoint, payload, signal, uplink))
   }
 
   private enqueue<T>(operation: () => T | Promise<T>): Promise<T> {

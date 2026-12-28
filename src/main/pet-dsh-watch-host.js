@@ -41,6 +41,7 @@ function createDshWatchWorker(options) {
   /** @param {any} w @param {number} id */
   const isCurrentPoll = (w, id) => !closed && worker === w && active?.id === id;
 
+  /** @param {Array<{ kind: string, value?: any }> | undefined} effects @param {boolean} [allowOutbox] */
   function applyEffects(effects, allowOutbox = true) {
     let outboxDeferred = false;
     for (const effect of effects || []) {
@@ -88,7 +89,7 @@ function createDshWatchWorker(options) {
       }
     } catch (cause) {
       if (runtime === next) runtime = previousRuntime;
-      error = String(cause?.message || cause);
+      error = String(cause instanceof Error && cause.message ? cause.message : cause);
     }
     if (isCurrentPoll(w, msg.id)) {
       w.postMessage({ type: 'checkpoint-result', id: msg.id, ok: !error, error, persisted: read(), outboxDeferred });
@@ -137,11 +138,17 @@ function createDshWatchWorker(options) {
   function poll() {
     if (closed) return Promise.reject(new Error('pet watcher closed'));
     if (active) return active.promise;
-    const pending = { id: ++nextId };
-    pending.promise = new Promise((resolve, reject) => {
-      pending.resolve = resolve;
-      pending.reject = reject;
+    // The executor runs synchronously, so the placeholders are always
+    // overwritten before the pending record below can be observed.
+    /** @type {(value?: any) => void} */
+    let resolvePoll = () => {};
+    /** @type {(error?: any) => void} */
+    let rejectPoll = () => {};
+    const promise = new Promise((resolve, reject) => {
+      resolvePoll = resolve;
+      rejectPoll = reject;
     });
+    const pending = { id: ++nextId, promise, resolve: resolvePoll, reject: rejectPoll };
     active = pending;
     try {
       ensure().postMessage({ type: 'poll', id: pending.id, dsh: read(),

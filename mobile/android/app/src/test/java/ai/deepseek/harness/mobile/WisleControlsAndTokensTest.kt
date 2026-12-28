@@ -6,6 +6,7 @@ import ai.deepseek.harness.mobile.ui.buildUnifiedHunkPatch
 import ai.deepseek.harness.mobile.ui.foldNativeHistory
 import ai.deepseek.harness.mobile.ui.localizeTimelineError
 import ai.deepseek.harness.mobile.ui.nearestProseScaleIndex
+import ai.deepseek.harness.mobile.ui.theme.DshGeneratedTokens
 import ai.deepseek.harness.mobile.ui.theme.DshTokens
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
@@ -14,6 +15,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WisleControlsAndTokensTest {
+    @Test fun defaultPaletteMatchesCanonicalDshLightAndDarkWhileKeepingClaudeOptIn() {
+        val defaultLight = DshTokens.palette(dark = false)
+        val defaultDark = DshTokens.palette(dark = true)
+        assertEquals(Color(0xFFFFFFFF), defaultLight.bgBase)
+        assertEquals(Color(0xFFF9FAFB), defaultLight.sidebarFill)
+        assertEquals(Color(0xFF4176E6), defaultLight.accent)
+        assertEquals(Color(0xFF151517), defaultDark.bgBase)
+        assertEquals(Color(0xFF1B1B1C), defaultDark.sidebarFill)
+        assertEquals(Color(0xFF7AAAFF), defaultDark.accent)
+        assertEquals(defaultLight, DshTokens.palette(dark = false, family = "wisle"))
+        assertEquals(defaultDark, DshTokens.palette(dark = true, family = "wisle"))
+    }
+
+    @Test fun wisleLightAndDarkMatchCanonicalDshGeneratedTokensExactly() {
+        assertEquals(DshTokens.Light, DshTokens.WisleLight)
+        assertEquals(DshTokens.Dark, DshTokens.WisleDark)
+
+        // Key contrast & surface parity assertions against generated DSH canonical tokens
+        assertEquals(DshGeneratedTokens.Light.bgBase, DshTokens.WisleLight.bgBase)
+        assertEquals(Color(0xFFF5F6F7), DshTokens.WisleLight.bgLayer1)
+        assertEquals(DshGeneratedTokens.Light.bgLayer1, DshTokens.WisleLight.bgLayer1)
+        assertEquals(DshGeneratedTokens.Light.bgModule, DshTokens.WisleLight.bgModule)
+        assertEquals(Color(0xFF646D7E), DshTokens.WisleLight.labelTertiary)
+        assertEquals(DshGeneratedTokens.Light.labelTertiary, DshTokens.WisleLight.labelTertiary)
+        assertEquals(DshGeneratedTokens.Light.labelCaption, DshTokens.WisleLight.labelCaption)
+        assertEquals(DshGeneratedTokens.Light.navActiveAccent, DshTokens.WisleLight.navActiveAccent)
+        assertEquals(DshGeneratedTokens.Light.selectorFill, DshTokens.WisleLight.selectorFill)
+
+        assertEquals(DshGeneratedTokens.Dark.bgBase, DshTokens.WisleDark.bgBase)
+        assertEquals(DshGeneratedTokens.Dark.bgLayer1, DshTokens.WisleDark.bgLayer1)
+        assertEquals(DshGeneratedTokens.Dark.bgModule, DshTokens.WisleDark.bgModule)
+        assertEquals(DshGeneratedTokens.Dark.labelTertiary, DshTokens.WisleDark.labelTertiary)
+        assertEquals(DshGeneratedTokens.Dark.labelCaption, DshTokens.WisleDark.labelCaption)
+        assertEquals(DshGeneratedTokens.Dark.buttonElevated, DshTokens.WisleDark.buttonElevated)
+    }
+
     @Test fun warmPaperEditorialPalettesAvoidPureBlackAndKeepMonochromeSwitches() {
         val light = DshTokens.palette(dark = false, family = "claude")
         val dark = DshTokens.palette(dark = true, family = "claude")
