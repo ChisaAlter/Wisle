@@ -270,6 +270,7 @@ test('pet-live2d preload omits unimplemented live2d-respond and live2d-alert bin
   const api = buildShellApi('pet-live2d', fakeRenderer());
   assert.equal(api.respondApproval, undefined);
   assert.equal(api.onAlert, undefined);
+  assert.equal(typeof api.onLocale, 'function');
 });
 
 test('harness preload keeps work loops and remote controls', () => {

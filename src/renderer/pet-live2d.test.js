@@ -3034,6 +3034,40 @@ test('pet chat model picker toggles on trigger, closes on card non-menu clicks a
   assert.equal(pet.doc.listenerCount(), 0, 'dispose releases document listeners');
 });
 
+test('Live2D quick-chat UI localizes static and generated copy while retaining Chinese', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  for (const locale of ['zh', 'en']) {
+    const pet = loadPetWithChatDom();
+    const activeLocale = shellI18n;
+    pet.context.window.shellI18n = activeLocale;
+    activeLocale.setLocale(locale);
+    pet.run(`
+      chatGroups = [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'DeepSeek Chat', efforts: [{ id: 'medium', name: 'Medium' }], defaultEffort: 'medium' }] }];
+      chatRenderModels({ provider: 'deepseek', model: 'chat', reasoningEffort: 'medium' });
+      chatShowPicker('root');
+    `);
+    assert.equal(pet.run("petChatT('modelLabel')"), locale === 'en' ? 'Model' : '模型');
+    assert.equal(pet.run("petChatSessionT('connectionFailed')"), locale === 'en'
+      ? 'Could not connect to the service. Try again later.' : '无法连接到服务，请稍后重试。');
+    assert.equal(pet.run("petChatSessionT('openMainDetails', { status: petChatSessionT('timeout') })"), locale === 'en'
+      ? 'Timed out waiting for a reply. Click ↗ to view details in the main chat.'
+      : '等待回复超时，请点击 ↗ 在主会话查看详情');
+    assert.equal(pet.run("petChatSessionT('tooLong')"), locale === 'en'
+      ? 'Messages can be up to 2,000 characters. Shorten it and try again.' : '最多发送 2000 字，请缩短后再发送');
+    assert.equal(pet.run("chatEffortName({ id: 'medium' })"), locale === 'en' ? 'Medium' : '中');
+    const localizedStrings = [
+      pet.run("petChatT('openMain')"), pet.run("petChatT('close')"),
+      pet.run("petChatT('composerPlaceholder')"), pet.run("petChatT('composerLabel')"),
+      pet.run("petChatT('send')"), pet.run("petChatT('pickerLabel')"),
+      pet.run("petChatT('modelLabel')"), pet.run("petChatT('thinkingLabel')"),
+    ];
+    for (const text of localizedStrings) {
+      assert.equal(/[\u4e00-\u9fff]/u.test(text), locale !== 'en', `${locale} copy: ${text}`);
+    }
+  }
+  shellI18n.setLocale('zh');
+});
+
 test('WebGPU session caches GPUBindGroup, avoids per-frame pixel readbacks, and skips 2D blur in srFrame', async () => {
   const pet = loadPet();
   pet.run(`
