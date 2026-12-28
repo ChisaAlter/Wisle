@@ -113,9 +113,21 @@ let closeVisible = false;
 function fmtTokens(n) {
   const v = Number(n || 0);
   const short = (x, unit) => `${(x).toFixed(1).replace(/\.0$/, '')}${unit}`;
-  if (v >= 1e8) { return short(v / 1e8, '亿'); }
-  if (v >= 1e4) { return short(v / 1e4, '万'); }
+  if (panelLocale() === 'en') {
+    if (v >= 1e9) { return short(v / 1e9, 'B'); }
+    if (v >= 1e6) { return short(v / 1e6, 'M'); }
+    if (v >= 1e4) { return short(v / 1e3, 'K'); }
+  } else {
+    if (v >= 1e8) { return short(v / 1e8, '亿'); }
+    if (v >= 1e4) { return short(v / 1e4, '万'); }
+  }
   return v.toLocaleString('en-US');
+}
+
+function localizedPanelName(key, fallback) {
+  if (panelLocale() !== 'en') { return fallback; }
+  const value = panelT(key);
+  return value === key || value === `pet.panel.${key}` ? fallback : value;
 }
 
 // Rebuild the chips from the latest growth snapshot (feedable count).
@@ -378,8 +390,7 @@ function drawPanel() {
   // Level badge — filled pill in the tier color, not a flat outline.
   if (g) {
     ctx2d.font = `600 10px ${font}`;
-    const levelName = panelLocale() === 'en'
-      ? panelT(`levelName${g.level}`) : g.levelName;
+    const levelName = localizedPanelName(`levelName${g.level}`, g.levelName);
     const pill = `Lv.${g.level} ${levelName}`;
     const pw = ctx2d.measureText(pill).width + 14;
     // The header's right edge belongs to the ✕, so the badge ends before it
@@ -405,8 +416,7 @@ function drawPanel() {
   const hearts = st ? '♥'.repeat(st.hearts) + '♡'.repeat(5 - st.hearts) : '♡♡♡♡♡';
   ctx2d.fillStyle = css('--dsw-alias-state-error-primary');
   mid(hearts, nameX, p.y + PANEL_PAD + 27);
-  dim(` ${st ? (panelLocale() === 'en'
-    ? panelT(`affectionName${st.affectionLevel}`) : st.affectionName) : ''}`,
+  dim(` ${st ? localizedPanelName(`affectionName${st.affectionLevel}`, st.affectionName) : ''}`,
     nameX + ctx2d.measureText(hearts).width + 4, p.y + PANEL_PAD + 27);
 
   // ── divider: header → growth ──
@@ -479,8 +489,8 @@ function drawPanel() {
   }
   const growthLine = g
     ? (g.nextAt
-      ? panelT('growthNext', { amount: fmtTokens(g.nextAt - g.points), name: panelLocale() === 'en' ? panelT(`levelName${g.level + 1}`) : g.nextName })
-      : panelT('maxLevel', { name: panelLocale() === 'en' ? panelT(`levelName${g.level}`) : g.levelName }))
+      ? panelT('growthNext', { amount: fmtTokens(g.nextAt - g.points), name: localizedPanelName(`levelName${g.level + 1}`, g.nextName) })
+      : panelT('maxLevel', { name: localizedPanelName(`levelName${g.level}`, g.levelName) }))
     : panelT('growthLoading');
   dim(growthLine, padL, gy + 34);
   // Token accounting: today's burn + cumulative fed, side by side.

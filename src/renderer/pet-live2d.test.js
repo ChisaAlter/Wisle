@@ -1358,7 +1358,9 @@ test('sweeping the status card does not wake her or read as a head pat', () => {
 });
 
 test('status card raster is rebuilt only when its content changes', () => {
-  const pet = loadPet();
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('zh');
+  const pet = loadPet(shellI18n);
   pet.run(`drawPos = { x: 280, y: 200 };
     homeRect = { x: 0, y: 0, width: 800, height: 600 };
     charRect = { x: 0, y: 0, right: 240, bottom: 260 };
@@ -1376,10 +1378,21 @@ test('status card raster is rebuilt only when its content changes', () => {
   pet.run('blitPanel(); blitPanel()');
   assert.equal(pet.run('panelCache.key'), key, 'unchanged content reuses the raster');
   assert.equal(pet.run('__paints'), paints, 'no repaint for unchanged content');
+  pet.context.window.shellI18n.setLocale('en');
+  pet.flushFrames();
+  const englishKey = pet.run('panelCache.key');
+  assert.notEqual(englishKey, key, 'locale change invalidates the raster');
+  assert.equal(pet.run('__paints'), paints + 1, 'locale change repaints exactly once');
+  pet.run('blitPanel()');
+  assert.equal(pet.run('__paints'), paints + 1, 'English raster is reused after repaint');
+  pet.context.window.shellI18n.setLocale('zh');
+  pet.flushFrames();
+  assert.equal(pet.run('__paints'), paints + 2, 'switching back restores Chinese raster');
+  const paintsAfterLocale = pet.run('__paints');
   pet.run('panel.hover = 1');
   pet.run('blitPanel()');
   assert.notEqual(pet.run('panelCache.key'), key, 'hover change invalidates the raster');
-  assert.equal(pet.run('__paints'), paints + 1, 'exactly one rebuild for the hover edge');
+  assert.equal(pet.run('__paints'), paintsAfterLocale + 1, 'exactly one rebuild for the hover edge');
 });
 
 test('chat card anchors above her head and flips below at the top edge', () => {
