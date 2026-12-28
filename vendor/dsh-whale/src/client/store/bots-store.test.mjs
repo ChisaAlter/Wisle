@@ -728,6 +728,26 @@ test('rpc.ts delegates remote bot RPC and SSE cleanly through unified Environmen
   unsub();
   assert.equal(sseCalls.at(-1).closed, true);
 
+  sseCalls[0].opts.onEvent({ event: 'bots:changed', data: JSON.stringify({ botIds: ['stale'] }) });
+  assert.deepEqual([...received.botIds], ['bot-cloud-1'], 'closed events cannot mutate the new host');
+
+  const localOverride = await callBotRpc('bots.get', { botId: 'bot-cloud-1' }, { targetKey: 'local' });
+  assert.deepEqual(localOverride, { local: true });
+  assert.equal(rpcCalls.length, 1);
+  bindBotTargetKey('offline', 'missing');
+  await assert.rejects(callBotRpc('bots.get', { botId: 'offline' }), { code: 'TARGET_UNAVAILABLE' });
+  await assert.rejects(callBotRpc('bots.items.add', { ownerBotId: 'offline' }), { code: 'TARGET_UNAVAILABLE' });
+  await assert.rejects(callBotRpc('bots.list', {}, { hostKind: 'other-cloud' }), { code: 'TARGET_UNAVAILABLE' });
+  await assert.rejects(callBotRpc('bots.list', {}, { targetKey: 'primary-cloud:sp_team', spaceId: 'elsewhere' }),
+    { code: 'TARGET_MISMATCH' });
+  const other = { ...registryTargets.get('primary-cloud:sp_team'), targetKey: 'another-account' };
+  registryTargets.set(other.targetKey, other);
+  await assert.rejects(callBotRpc('bots.list', {}, { hostKind: 'primary-cloud', spaceId: 'sp_team' }),
+    { code: 'TARGET_AMBIGUOUS' });
+  const pending = callBotRpc('bots.list', {}, { targetKey: other.targetKey });
+  registryTargets.set(other.targetKey, { ...other, generationId: 2 });
+  await assert.rejects(pending, { code: 'TARGET_CHANGED' });
+  assert.equal(rpcCalls.length, 2);
   clearBotTargetKeys();
 });
 
@@ -809,7 +829,7 @@ test('botsStore delegates target switches to Cloud v2 switch controller and cons
 
   // Seed a bot and request target switch -> delegated to __DSH_CLOUD_V2_SWITCH__
   botsStore.applyListPayload({
-    bots: [{ id: 'bot-fish', name: '剁椒鱼头', target: { kind: 'local', targetKey: 'local', displayName: '本机' } }],
+    bots: [{ id: 'bot-fish', name: '剁椒鱼头', workers: { working: 2 }, automationState: { activeImRoutes: 1 }, target: { kind: 'local', targetKey: 'local', displayName: '本机' } }],
   });
   const result = await botsStore.requestBotTargetSwitch('bot-fish', { kind: 'primary-cloud', spaceId: 'sp_1' });
   assert.equal(result.ok, true);
@@ -817,6 +837,8 @@ test('botsStore delegates target switches to Cloud v2 switch controller and cons
   assert.equal(switchRequests[0].entityKind, 'bot');
   assert.equal(switchRequests[0].entityId, 'bot-fish');
   assert.equal(switchRequests[0].dstTarget.kind, 'primary-cloud');
+  assert.equal(switchRequests[0].botAutomationState.runningWorkers, 2);
+  assert.equal(switchRequests[0].botAutomationState.activeImRoutes, 1);
 
   // Sign-out via cloudV2 state listener clears cloudDevices
   stateListener?.({ signedIn: false, devices: [] });

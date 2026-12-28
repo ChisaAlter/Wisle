@@ -10,7 +10,7 @@ import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
-  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot, Toast,
+  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownPreviewImage } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -75,12 +75,12 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot, actions,
   sessionId, active = true, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, useStore,
+  retryHistory, loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, useStore,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: Pick<ChatViewSlotProps,
   | 'useSession' | 'useChat' | 'useConversation' | 'useSessions' | 'renderSlot' | 'actions'
   | 'sessionId' | 'openFile' | 'openExternalLink' | 'resolveFilePath' | 'useContextMenu'
-  | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt' | 'useStore'
+  | 'retryHistory' | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt' | 'useStore'
   | 'usePresentation' | 'useProjection' | 'useInteractionIds' | 'dispatchInteraction' | 't' | 'fileDrag'
 > & { readonly active?: boolean }) {
   const frameRef = useRef<HTMLDivElement>(null)
@@ -166,12 +166,8 @@ export function ChatView({
   const openState = useSession(s => s.openState)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
-  const [historyError, setHistoryError] = useState<{ readonly text: string; readonly detail: string } | null>(null)
-  useEffect(() => {
-    const isOffline = openError?.code === 'target/offline' || openError?.code === 'peer/offline'
-    setHistoryError(openState === 'error' && openError !== null && !isOffline
-      ? { text: t('chat.loadError'), detail: `${openError.message} (${openError.code})` } : null)
-  }, [openState, openError, sessionId, t])
+  const historyFailure = openState === 'error' && openError !== null
+    && openError.code !== 'target/offline' && openError.code !== 'peer/offline' ? openError : null
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
   const [fileOpenError, setFileOpenError] = useState<{ path: string; message: string } | null>(null)
@@ -376,8 +372,20 @@ export function ChatView({
 
   return (
     <div ref={frameRef} className={css.frame}>
-      {active && openState === 'loading' && <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}><StateDot state="ongoing" size={28} /></div>}
-      {active && historyError !== null && <Toast key={`${historyError.text}:${historyError.detail}`} tone="error" text={historyError.text} detail={historyError.detail} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
+      {active && openState === 'loading' && entries.length === 0 && (
+        <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}>
+          <StateDot state="ongoing" size={28} />
+        </div>
+      )}
+      {active && historyFailure !== null && (
+        <HistoryFailure
+          key={`${sessionId}:${historyFailure.code}:${historyFailure.message}`}
+          detail={`${historyFailure.message} (${historyFailure.code})`}
+          dismissible={entries.length !== 0}
+          retryHistory={retryHistory}
+          t={t}
+        />
+      )}
       {active && (commands.findOpen || commands.selectAllOpen) && (
         <div className={overlayCss.overlayAnchor}>
           <TranscriptFindBar
@@ -501,6 +509,43 @@ export function ChatView({
           t={t}
         />
       )}
+    </div>
+  )
+}
+
+// A failed read must remain actionable even when the transcript consists only of a pending input.
+function HistoryFailure({ detail, dismissible, retryHistory, t }: Pick<ChatViewSlotProps, 'retryHistory' | 't'> & {
+  detail: string
+  dismissible: boolean
+}) {
+  const pending = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const [reason, setReason] = useState(detail)
+  const [expanded, setExpanded] = useState(false)
+  if (dismissed && dismissible) return null
+  const retry = async (): Promise<void> => {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    try {
+      await retryHistory()
+    } catch (error) {
+      setReason(openFailureMessage(error, detail))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={css.openError} role="alert" data-dsh-feedback="error">
+      <span>{t('chat.loadError')}</span>
+      <Button variant="outline" disabled={busy} onClick={() => { void retry() }}>{t('retry')}</Button>
+      <Button variant="outline" aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
+        {t('message.retry.inspect')}
+      </Button>
+      {dismissible && <Button variant="outline" onClick={() => { setDismissed(true) }}>{t('close')}</Button>}
+      {expanded && <div className={css.historyDetail}>{reason}</div>}
     </div>
   )
 }

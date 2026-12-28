@@ -95,6 +95,17 @@ export class ModelDirectoryResolver extends Service {
     return LOCAL_TARGET_KEY
   }
 
+  /**
+   * Drop a disconnected target's model ids and prevent a late response from publishing them.
+   * @param targetKey - Remote target that was replaced or removed.
+   */
+  disconnectTarget(targetKey: string): void {
+    const key = normalizeTargetKey(targetKey)
+    if (key === LOCAL_TARGET_KEY) return
+    this.catalogUnionByTarget.delete(key)
+    this.catalog.disconnect(key)
+  }
+
   /** Expose the target-scoped catalog snapshot for `awaitHydrated` barriers. */
   getCatalogSnapshot(targetKey: string = LOCAL_TARGET_KEY) {
     return this.catalog.getSnapshot(targetKey)
@@ -157,6 +168,7 @@ export class ModelDirectoryResolver extends Service {
   private async rememberHostCatalog(targetKey: string = LOCAL_TARGET_KEY): Promise<void> {
     try {
       const catalog = await this.catalog.load(targetKey)
+      if (this.catalog.getSnapshot(targetKey).value !== catalog) return
       const union = this.unionFor(targetKey)
       for (const group of catalog.groups) {
         for (const model of group.models) {

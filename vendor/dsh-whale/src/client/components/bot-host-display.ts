@@ -61,6 +61,12 @@ export function normalizeTargetKind(bot: BotHostLike | null | undefined): Execut
 
 export function resolveBotTargetRef(bot: BotHostLike | null | undefined): ExecutionTargetRef {
   const kind = normalizeTargetKind(bot);
+  if (kind === 'local') {
+    // The local transport and model directory use their well-known alias.
+    // Main-process placement keys are for receipts and validation only.
+    return { ...bot?.target, kind, targetKey: 'local', connectionId: 'local', spaceId: null,
+      displayName: firstNonEmpty(bot?.target?.displayName, bot?.hostName, bot?.originHostName) || null };
+  }
   if (bot?.target) {
     return {
       ...bot.target,
@@ -69,8 +75,8 @@ export function resolveBotTargetRef(bot: BotHostLike | null | undefined): Execut
   }
   return {
     kind,
-    targetKey: kind === 'local' ? 'local' : (bot?.spaceId ? `${kind}:${bot.spaceId}` : kind),
-    connectionId: kind === 'local' ? 'local' : null,
+    targetKey: bot?.spaceId ? `${kind}:${bot.spaceId}` : kind,
+    connectionId: null,
     spaceId: bot?.spaceId ?? null,
     displayName: firstNonEmpty(bot?.hostName, bot?.originHostName) || null,
   };

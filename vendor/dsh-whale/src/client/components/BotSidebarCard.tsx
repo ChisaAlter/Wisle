@@ -26,6 +26,9 @@ import {
   BOT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
   botsStore,
+  botAutomationState,
+  getSharedCloudV2SwitchController,
+  useBotSwitchIssue,
   isBotHostSwitchAvailable,
   resolveBotAvatarDotState,
   useBotsLocale,
@@ -38,6 +41,7 @@ import {
   isCloudSandboxOrTargetBot,
   isDeviceSharedBot,
   normalizeTargetKind,
+  resolveBotTargetRef,
   resolvePeerDeviceDisplayName,
 } from './bot-host-display';
 import { BotAvatar } from './BotAvatar';
@@ -261,27 +265,14 @@ export function BotContextMenu({
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             onClose();
-            const v2Bridge = (globalThis as {
-              __DSH_CLOUD_V2_SWITCH__?: {
-                openTargetMenu?: (req: {
-                  entityKind: 'bot';
-                  entityId: string;
-                  displayName: string;
-                  currentTarget?: { kind: string; spaceId?: string | null; displayName?: string | null };
-                  anchorRect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
-                }) => boolean;
-              };
-            }).__DSH_CLOUD_V2_SWITCH__;
+            const v2Bridge = getSharedCloudV2SwitchController();
             if (v2Bridge?.openTargetMenu) {
               const opened = v2Bridge.openTargetMenu({
                 entityKind: 'bot',
                 entityId: bot.id,
                 displayName: bot.name,
-                currentTarget: {
-                  kind: targetKind,
-                  spaceId: bot.spaceId ?? null,
-                  displayName: bot.target?.displayName ?? bot.originHostName ?? null,
-                },
+                currentTarget: resolveBotTargetRef(bot),
+                botAutomationState: botAutomationState(bot),
                 anchorRect: {
                   left: rect.left,
                   top: rect.top,
@@ -419,6 +410,7 @@ export function BotSidebarCard({
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
+  const switchIssue = useBotSwitchIssue(bot.id);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const hostScope = useMemo(() => botHostScopeOf(bot), [bot]);
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
@@ -946,6 +938,20 @@ export function BotSidebarCard({
           </div>
         </div>
       </SplitRow>
+
+      {switchIssue && activeSessionId !== homeSessionId && (
+        <div className="dsh-bots-feedback" data-bot-switch-issue={bot.id} data-tone="error">
+          <span role="alert">{switchIssue.text}</span>
+          {switchIssue.retry && (
+            <button className="dsh-bots-feedback-action" type="button" onClick={() => void switchIssue.retry?.()}>
+              {zh ? '重试' : 'Retry'}
+            </button>
+          )}
+          <button className="dsh-bots-feedback-action" type="button" onClick={switchIssue.dismiss}>
+            {zh ? '关闭' : 'Dismiss'}
+          </button>
+        </div>
+      )}
 
       <BotDisclosure open={showExpandedTree} className="dsh-bots-sublist-disclosure">
         <BotSubChatList

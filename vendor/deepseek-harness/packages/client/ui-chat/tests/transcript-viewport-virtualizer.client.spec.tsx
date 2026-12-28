@@ -451,6 +451,7 @@ describe('Virtualized TranscriptViewport: Ctrl+F across unmounted blocks, and Ct
         openExternalLink: () => {},
         resolveFilePath: p => p,
         dispatchInteraction: () => null,
+        retryHistory: async () => {},
         loadOlder: () => {},
         consumeOlder: () => false,
         loadThrough: async () => {},

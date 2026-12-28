@@ -180,6 +180,8 @@ export interface BotChatTree {
 export type ExecutionTargetKind = 'local' | 'primary-cloud' | 'peer-device' | 'other-cloud';
 
 export interface ExecutionTargetRef {
+  generationId?: number;
+  authenticated?: boolean;
   targetKey?: string | null;
   connectionId?: string | null;
   kind: ExecutionTargetKind;
@@ -285,6 +287,7 @@ export interface BotRecord {
   kickoff?: BotKickoffState | null;
   waits?: BotWaitEntry[];
   workers?: { permission?: number; working?: number; failed?: number };
+  automationState?: { runningWorkers?: number; enabledWebhooks?: number; activeImRoutes?: number };
   links?: Array<{ paneKey: string; sessionId?: string; source: string; place?: string; title?: string; lastTurn?: string }>;
   rows?: Array<Record<string, unknown>>;
 }
@@ -616,19 +619,22 @@ interface RpcEnvelope<T> {
 
 interface SharedEnvClientLike {
   targetKey: string;
-  targetRef?: { kind?: ExecutionTargetKind; spaceId?: string | null };
+  targetRef?: ExecutionTargetRef;
+  generationId?: number;
   botsRpc: (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
   botsEvents: (options?: {
     signal?: AbortSignal;
+    lastEventId?: string | null;
     onEvent?: (ev: { event?: string; data: string }) => void;
     onOpen?: () => void;
     onError?: (err: Error) => void;
-  }) => { close: () => void };
+  }) => { close: () => void; done?: Promise<void>; getLastEventId?: () => string | null };
 }
 
 interface SharedEnvRegistryLike {
   get: (targetKey: string) => SharedEnvClientLike | null;
   list?: () => SharedEnvClientLike[];
+  resolveSessionTarget?: (sessionId: string) => string | null;
 }
 
 function getSharedEnvRegistry(): SharedEnvRegistryLike | null {
@@ -666,36 +672,71 @@ export function getBotsApiBase(): string {
   return typeof custom === 'string' ? custom.replace(/\/+$/, '') : '';
 }
 
-function resolveRemoteEnvClient(options: BotRpcOptions, params: Record<string, unknown>): SharedEnvClientLike | null {
+function executionKind(kind: BotHostKind | undefined): ExecutionTargetKind | undefined {
+  if (kind === 'cloud-sandbox') return 'primary-cloud';
+  if (kind === 'device-shared' || kind === 'cloud-local-target') return 'peer-device';
+  return kind;
+}
+
+export function registeredBotTargets(): Array<ExecutionTargetRef & { targetKey: string; spaceId: string | null }> {
+  return (getSharedEnvRegistry()?.list?.() ?? []).flatMap(client => {
+    const target = client.targetRef;
+    if (!target || !client.targetKey || target.kind === 'local' || target.available === false || target.authenticated === false) return [];
+    return [{
+      ...target, targetKey: client.targetKey, generationId: client.generationId ?? target.generationId,
+      spaceId: target.spaceId ?? null,
+    }];
+  });
+}
+
+// An absent binding means a local bot. A missing client for an existing
+// binding is a disconnected remote, which must never reach local fetch.
+function resolveRemoteEnvClient(method: string, options: BotRpcOptions, params: Record<string, unknown>): SharedEnvClientLike | null {
+  const kind = executionKind(options.hostKind);
+  const explicit = options.targetKey?.trim();
+  const spaceId = options.spaceId?.trim();
+  const reject = (code: string): never => {
+    throw new BotRpcError(code, '无法确认队友所在的环境，请重新连接后重试', method);
+  };
   const registry = getSharedEnvRegistry();
-  if (!registry) return null;
-  const explicitKey = typeof options.targetKey === 'string' && options.targetKey.trim()
-    ? options.targetKey.trim()
-    : null;
-  if (explicitKey && explicitKey !== 'local') {
-    return registry.get(explicitKey);
+  const sessions = [params.sessionId, params.chatId, params.homeSessionId, params.toChatId];
+  const sessionKeys = new Set<string>();
+  for (const session of sessions) {
+    if (typeof session !== 'string' || !session) continue;
+    const owner = registry?.resolveSessionTarget?.(session);
+    if (owner) sessionKeys.add(owner);
+    else if (/^[0-9a-f]{64}$/.test(session)) return reject('TARGET_UNAVAILABLE');
   }
-  const botId = typeof options.botId === 'string' && options.botId.trim()
-    ? options.botId.trim()
-    : (typeof params?.botId === 'string' && params.botId.trim() ? params.botId.trim() : '');
-  if (botId) {
-    const boundKey = botTargetKeys.get(botId);
-    if (boundKey && boundKey !== 'local') {
-      return registry.get(boundKey);
-    }
+  if (explicit === 'local' || kind === 'local') {
+    if (sessionKeys.size) return reject('TARGET_MISMATCH');
+    if ((explicit && explicit !== 'local') || (kind && kind !== 'local') || spaceId) return reject('TARGET_MISMATCH');
+    return null;
   }
-  if (options.hostKind && options.hostKind !== 'local' && typeof registry.list === 'function') {
-    const matched = registry.list().find((client) => {
-      const kind = client.targetRef?.kind;
-      if (!kind || kind === 'local') return false;
-      if (options.spaceId && client.targetRef?.spaceId && client.targetRef.spaceId !== options.spaceId) {
-        return false;
-      }
-      return true;
-    });
-    if (matched) return matched;
+  const botIds = [options.botId, params.botId, params.ownerBotId, ...(Array.isArray(params.botIds) ? params.botIds : [])];
+  const bindings = new Set(botIds.flatMap(id => {
+    const key = typeof id === 'string' && getBotTargetKey(id);
+    return key ? [key] : [];
+  }));
+  for (const key of sessionKeys) bindings.add(key);
+  if (bindings.size > 1 || (explicit && bindings.size && !bindings.has(explicit))) return reject('TARGET_MISMATCH');
+  const key = explicit || [...bindings][0];
+  if (!key && !kind && !spaceId) return null;
+  if (!registry) return reject('TARGET_UNAVAILABLE');
+  const matches = (client: SharedEnvClientLike): boolean => {
+    const target = client.targetRef;
+    return client.targetKey !== 'local' && target?.kind !== 'local'
+      && target?.available !== false && target?.authenticated !== false
+      && (!kind || target?.kind === kind) && (!spaceId || target?.spaceId === spaceId);
+  };
+  if (key) {
+    const client = registry.get(key);
+    if (!client) return reject('TARGET_UNAVAILABLE');
+    if (client.targetKey !== key || !matches(client)) return reject('TARGET_MISMATCH');
+    return client;
   }
-  return null;
+  const candidates = (registry.list?.() ?? []).filter(matches);
+  if (candidates.length !== 1) return reject(candidates.length ? 'TARGET_AMBIGUOUS' : 'TARGET_UNAVAILABLE');
+  return candidates[0];
 }
 
 export async function callBotRpc<T = unknown>(
@@ -703,10 +744,13 @@ export async function callBotRpc<T = unknown>(
   params: Record<string, unknown> = {},
   options: BotRpcOptions = {},
 ): Promise<T> {
-  const remoteClient = resolveRemoteEnvClient(options, params);
+  const remoteClient = resolveRemoteEnvClient(method, options, params);
   if (remoteClient) {
     try {
       const raw = await remoteClient.botsRpc(method, params, options.signal);
+      if (getSharedEnvRegistry()?.get(remoteClient.targetKey) !== remoteClient) {
+        throw new BotRpcError('TARGET_CHANGED', '队友连接已更换，请刷新后重试', method);
+      }
       if (raw && typeof raw === 'object' && 'ok' in (raw as Record<string, unknown>)) {
         const envelope = raw as RpcEnvelope<T>;
         if (envelope.ok !== true) {
@@ -797,31 +841,53 @@ function subscribeRemoteTargetBotEvents(
   const spaceId = target.spaceId ?? client.targetRef?.spaceId ?? null;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   let hasOpened = false;
-  const sub = client.botsEvents({
-    signal: controller?.signal,
-    onOpen: () => {
-      const reconnected = hasOpened;
-      hasOpened = true;
-      handlers.onReady?.({ hostKind: target.hostKind, spaceId, targetKey: client.targetKey });
-      if (reconnected) {
-        handlers.onReconnect?.({ hostKind: target.hostKind, spaceId, targetKey: client.targetKey });
-      }
-    },
-    onEvent: (ev) => {
-      const scope = parseEventData(ev.data, target.hostKind, spaceId);
-      if (ev.event === 'ready') {
-        handlers.onReady?.({ hostKind: target.hostKind, spaceId, targetKey: client.targetKey });
-        return;
-      }
-      handlers.onChanged(scope);
-    },
-    onError: (err) => {
-      handlers.onError?.(err);
-    },
-  });
+  let closed = false;
+  const current = () => !closed && getSharedEnvRegistry()?.get(client.targetKey) === client;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let sub: ReturnType<SharedEnvClientLike['botsEvents']> | undefined;
+  let backoff = 500;
+  const schedule = () => {
+    if (!current()) return;
+    timer = setTimeout(connect, backoff);
+    backoff = Math.min(30_000, backoff * 2);
+  };
+  const connect = () => {
+    if (!current()) return;
+    const lastEventId = sub?.getLastEventId?.();
+    try {
+      sub = client.botsEvents({
+        signal: controller?.signal,
+        lastEventId,
+        onOpen: () => {
+          if (!current()) return;
+          const reconnected = hasOpened;
+          hasOpened = true;
+          backoff = 500;
+          const meta = { hostKind: target.hostKind, spaceId, targetKey: client.targetKey };
+          handlers.onReady?.(meta);
+          if (reconnected) handlers.onReconnect?.(meta);
+        },
+        onEvent: ev => {
+          if (!current()) return;
+          if (ev.event === 'ready') return;
+          handlers.onChanged(parseEventData(ev.data, target.hostKind, spaceId));
+        },
+        onError: error => { if (current()) handlers.onError?.(error); },
+      });
+      // Both authenticated transports report errors to onError and reject
+      // done. Observe both graceful EOF and failure without leaking rejections.
+      void sub.done?.then(schedule, schedule);
+    } catch (error) {
+      handlers.onError?.(error);
+      schedule();
+    }
+  };
+  connect();
   return () => {
+    closed = true;
+    if (timer !== undefined) clearTimeout(timer);
     controller?.abort();
-    sub.close();
+    sub?.close();
   };
 }
 
@@ -931,20 +997,19 @@ export function subscribeBotEvents(
   const hostList = options?.hosts && options.hosts.length > 0
     ? options.hosts
     : [{ hostKind: 'local' as BotHostKind, targetKey: 'local', spaceId: null }];
-  const registry = getSharedEnvRegistry();
   const seen = new Set<string>();
   const disposers: Array<() => void> = [];
   for (const host of hostList) {
-    const key = host.targetKey || (host.hostKind === 'local' ? 'local' : `${host.hostKind}:${host.spaceId ?? ''}`);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (host.hostKind === 'local' || key === 'local') {
-      disposers.push(subscribeLocalHostBotEvents(handlers));
-    } else if (registry) {
-      const client = registry.get(key);
-      if (client) {
-        disposers.push(subscribeRemoteTargetBotEvents(host, handlers, client));
-      }
+    try {
+      const client = resolveRemoteEnvClient('bots.events', host, {});
+      const key = client?.targetKey ?? 'local';
+      if (seen.has(key)) continue;
+      seen.add(key);
+      disposers.push(client
+        ? subscribeRemoteTargetBotEvents(host, handlers, client)
+        : subscribeLocalHostBotEvents(handlers));
+    } catch (error) {
+      handlers.onError?.(error);
     }
   }
   return () => {

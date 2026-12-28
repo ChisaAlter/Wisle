@@ -35,7 +35,7 @@ import {
   type FocusSessionSummary,
   type FocusWorkspaceView,
 } from './store/bot-fork-focus';
-import { BOT_DRAG_TYPE, SESSION_DRAG_TYPE, botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
+import { BOT_DRAG_TYPE, SESSION_DRAG_TYPE, botAutomationState, botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
 import { readOptionalService, watchOptionalServices } from './store/ctx-service';
 import { resolveBotTargetRef } from './components/bot-host-display';
 import type { BotRecord } from './store/rpc';
@@ -200,6 +200,7 @@ interface LocaleServiceLike {
 }
 
 interface HarnessClientContext {
+  provide?: (name: string, service: unknown) => void;
   slots: SlotsServiceLike;
   locale?: LocaleServiceLike;
   sessions?: SessionsServiceLike;
@@ -381,6 +382,7 @@ function buildManagedBotSessionSummary(
   options?: BotSessionOpenOptions,
 ): Record<string, unknown> {
   const target = resolveBotTargetRef({
+    target: options?.target,
     activeHostKind: options?.hostKind,
     spaceId: options?.spaceId ?? null,
     shareSource: options?.shareSource ?? null,
@@ -890,6 +892,15 @@ export function apply(ctx: HarnessClientContext): void {
     return null;
   };
 
+  ctx.provide?.('whalePlacementUi', {
+    publishDestination: botsStore.publishDestination.bind(botsStore),
+    homeForSession(sessionId: string) {
+      const bot = botsStore.getState().bots.find(row => (row.chatSessionId ?? row.homeSessionId) === sessionId);
+      return bot && {
+        id: bot.id, name: bot.name, target: resolveBotTargetRef(bot), automation: botAutomationState(bot),
+      };
+    },
+  });
   botsStore.bindHost({
     openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
     ensureSessionRegistered: (sessionId, options) => ensureSessionRegisteredViaHost(ctx, sessions, sessionId, options),

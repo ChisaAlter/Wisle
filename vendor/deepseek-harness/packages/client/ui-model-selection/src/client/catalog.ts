@@ -116,10 +116,12 @@ export class ModelCatalogDirectory {
         if (isModelCatalogShape(raw)) return raw
         if (typeof raw === 'object' && raw !== null && 'ok' in raw) {
           const res = raw as { ok: boolean; value?: ModelCatalog; error?: { code?: string; message?: string } }
-          if (res.ok && res.value !== undefined) return res.value
+          if (res.ok && isModelCatalogShape(res.value)) return res.value
           throw new Error(`${res.error?.code ?? 'CATALOG_ERROR'}: ${res.error?.message ?? 'failed to load target model catalog'}`)
         }
+        throw new Error('Invalid target catalog')
       }
+      if (registry !== undefined) throw new Error('The target catalog is unavailable')
     }
     const callCatalog = this.ctx.remote.models.catalog as (
       request?: { readonly targetKey?: string },
@@ -194,6 +196,17 @@ export class ModelCatalogDirectory {
       this.invalidateBucket(key, false)
       void this.load(key).catch(() => { /* the selector exposes the shared error */ })
     }
+  }
+
+  /**
+   * Forget a disconnected target without waking its replacement runtime.
+   * @param targetKey - Target whose connection ended.
+   */
+  disconnect(targetKey: string): void {
+    const key = normalizeTargetKey(targetKey)
+    if (!this.buckets.has(key)) return
+    this.bucketFor(key).reasoning.clear()
+    this.invalidateBucket(key, true)
   }
 
   /** Clear target-specific values and reload the replacement generation (scoped or all targets). */
