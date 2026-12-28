@@ -5,17 +5,22 @@ import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.store.DeviceStore
 import ai.deepseek.harness.mobile.ui.FeedbackTone
 import android.content.Intent
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
@@ -231,20 +236,36 @@ class CloudMultiOriginAndOAuthTest {
         }
     }
 
-    private fun withMainDispatcher(block: suspend () -> Unit) {
+    private fun withMainDispatcher(block: suspend (track: (DshViewModel) -> DshViewModel) -> Unit) {
         val executor = Executors.newSingleThreadExecutor()
         val dispatcher = executor.asCoroutineDispatcher()
         Dispatchers.setMain(dispatcher)
+        val tracked = mutableListOf<DshViewModel>()
         try {
-            runBlocking(dispatcher) { block() }
+            runBlocking(dispatcher) {
+                try {
+                    block { vm -> vm.also { tracked += it } }
+                } finally {
+                    tracked.forEach { vm ->
+                        runCatching { vm.leaveComputer() }
+                        vm.viewModelScope.cancel()
+                    }
+                    tracked.forEach { vm ->
+                        withTimeoutOrNull(2_000L) {
+                            vm.viewModelScope.coroutineContext[Job]?.join()
+                        }
+                        assertFalse("DshViewModel viewModelScope must be cancelled before test exits", vm.viewModelScope.isActive)
+                    }
+                }
+            }
         } finally {
             Dispatchers.resetMain()
-            executor.shutdownNow()
+            dispatcher.close()
         }
     }
 
     @Test
-    fun legacyCloudSessionMigratesIntoMultiOriginMapAndPreservesBothOriginsOnSwitch() = withMainDispatcher {
+    fun legacyCloudSessionMigratesIntoMultiOriginMapAndPreservesBothOriginsOnSwitch() = withMainDispatcher { track ->
         val legacyOfficial = CloudSessionRecord(
             serverOrigin = "https://cloud.wisle.ai",
             serverMode = "official",
@@ -260,7 +281,7 @@ class CloudMultiOriginAndOAuthTest {
             cloudSessionJson = Json.encodeToString(CloudSessionRecord.serializer(), legacyOfficial),
         )
         val api = PkceFakeCloudApi()
-        val vm = DshViewModel(store)
+        val vm = track(DshViewModel(store))
         vm.cloudApi = api
 
         // Migrated from legacy cloudSessionJson into cloudSessionsJson under normalized OFFICIAL_WISLE_CLOUD_URL
@@ -287,7 +308,7 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun oauthDeepLinkPkceCallbackCompletesSignInAndRejectsMismatchedState() = withMainDispatcher {
+    fun oauthDeepLinkPkceCallbackCompletesSignInAndRejectsMismatchedState() = withMainDispatcher { track ->
         val official = CloudSessionRecord(
             serverOrigin = OFFICIAL_WISLE_CLOUD_URL,
             serverMode = "official",
@@ -301,7 +322,7 @@ class CloudMultiOriginAndOAuthTest {
             cloudSessionJson = Json.encodeToString(CloudSessionRecord.serializer(), official),
         )
         val api = PkceFakeCloudApi()
-        val vm = DshViewModel(store)
+        val vm = track(DshViewModel(store))
         vm.cloudApi = api
         vm.createCloudClient = { _, _, _ ->
             object : MobileSessionTransport {
@@ -350,8 +371,8 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun typedFeedbackTonePropagatesWithoutSubstringHeuristics() = withMainDispatcher {
-        val vm = DshViewModel(MultiOriginTestStore())
+    fun typedFeedbackTonePropagatesWithoutSubstringHeuristics() = withMainDispatcher { track ->
+        val vm = track(DshViewModel(MultiOriginTestStore()))
         vm.report("Custom message without Chinese keywords", FeedbackTone.Error)
         assertEquals(FeedbackTone.Error, vm.chat.bannerTone)
         vm.report("Saved cleanly", FeedbackTone.Success)
@@ -361,10 +382,10 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun oauthMixUpEnforcesClientStateRejectsOfficialRedirectAndValidatesIss() = withMainDispatcher {
+    fun oauthMixUpEnforcesClientStateRejectsOfficialRedirectAndValidatesIss() = withMainDispatcher { track ->
         val store = MultiOriginTestStore()
         val api = PkceFakeCloudApi()
-        val vm = DshViewModel(store)
+        val vm = track(DshViewModel(store))
         vm.cloudApi = api
         vm.createCloudClient = { _, _, _ -> noopCloudTransport() }
 
@@ -432,10 +453,10 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun forgedErrorCallbackPreservesPendingAuthHidesAttackerDescriptionAndBusyCheckPreservesState() = withMainDispatcher {
+    fun forgedErrorCallbackPreservesPendingAuthHidesAttackerDescriptionAndBusyCheckPreservesState() = withMainDispatcher { track ->
         val store = MultiOriginTestStore()
         val api = PkceFakeCloudApi()
-        val vm = DshViewModel(store)
+        val vm = track(DshViewModel(store))
         vm.cloudApi = api
         vm.createCloudClient = { _, _, _ -> noopCloudTransport() }
 
@@ -491,11 +512,11 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun oauthPkcePersistsAcrossProcessDeathAndExpiresOnTtl() = withMainDispatcher {
+    fun oauthPkcePersistsAcrossProcessDeathAndExpiresOnTtl() = withMainDispatcher { track ->
         var fakeNowMs = 1_000_000L
         val store = MultiOriginTestStore()
         val api = PkceFakeCloudApi()
-        val vmBeforeDeath = DshViewModel(store).apply {
+        val vmBeforeDeath = track(DshViewModel(store)).apply {
             cloudApi = api
             nowMsProvider = { fakeNowMs }
         }
@@ -508,7 +529,7 @@ class CloudMultiOriginAndOAuthTest {
         assertTrue(store.pendingOAuthJson.contains(expectedVerifier))
 
         // Simulate Android process death: brand-new ViewModel with deferInitialStoreLoad = true
-        val vmAfterColdStart = DshViewModel(store, deferInitialStoreLoad = true).apply {
+        val vmAfterColdStart = track(DshViewModel(store, deferInitialStoreLoad = true)).apply {
             cloudApi = api
             nowMsProvider = { fakeNowMs + 5_000L }
             createCloudClient = { _, _, _ -> noopCloudTransport() }
@@ -540,7 +561,7 @@ class CloudMultiOriginAndOAuthTest {
         awaitUntil { vmAfterColdStart.pendingExternalOAuth != null && api.lastStartState != expectedState && !vmAfterColdStart.cloudAuthBusy }
         val expiringState = api.lastStartState
         assertTrue(store.pendingOAuthJson.contains(expiringState))
-        val vmAfterTtl = DshViewModel(store, deferInitialStoreLoad = true).apply {
+        val vmAfterTtl = track(DshViewModel(store, deferInitialStoreLoad = true)).apply {
             cloudApi = api
             nowMsProvider = { fakeNowMs + OAUTH_PKCE_STATE_TTL_MS + 60_000L }
         }
@@ -550,7 +571,7 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun concurrentOriginSwitchDuringOAuthExchangePersistsWithoutClobberingNewActiveOrigin() = withMainDispatcher {
+    fun concurrentOriginSwitchDuringOAuthExchangePersistsWithoutClobberingNewActiveOrigin() = withMainDispatcher { track ->
         val official = CloudSessionRecord(
             serverOrigin = OFFICIAL_WISLE_CLOUD_URL,
             serverMode = "official",
@@ -590,7 +611,7 @@ class CloudMultiOriginAndOAuthTest {
             onExchangeStarted = { exchangeStarted.complete(Unit) }
             this.exchangeGate = exchangeGate
         }
-        val vm = DshViewModel(store).apply {
+        val vm = track(DshViewModel(store)).apply {
             cloudApi = api
             createCloudClient = { _, _, _ -> noopCloudTransport() }
         }
@@ -615,7 +636,7 @@ class CloudMultiOriginAndOAuthTest {
     }
 
     @Test
-    fun multiOriginRefreshRotationCommitsToInactiveOriginMapEntryWhenActiveOriginSwitchesMidFlight() = withMainDispatcher {
+    fun multiOriginRefreshRotationCommitsToInactiveOriginMapEntryWhenActiveOriginSwitchesMidFlight() = withMainDispatcher { track ->
         val originA = OFFICIAL_WISLE_CLOUD_URL
         val originB = "https://tokyo.example.com"
         val sessionA = CloudSessionRecord(
@@ -667,7 +688,7 @@ class CloudMultiOriginAndOAuthTest {
                 }
             }
         }
-        val vm = DshViewModel(store).apply { cloudApi = api }
+        val vm = track(DshViewModel(store)).apply { cloudApi = api }
 
         // Trigger 401 refresh on Origin A
         vm.refreshCloudBilling("sp-a")
