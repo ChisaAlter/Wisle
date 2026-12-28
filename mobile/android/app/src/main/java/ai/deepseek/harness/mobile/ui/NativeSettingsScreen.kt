@@ -3,6 +3,7 @@ package ai.deepseek.harness.mobile.ui
 import ai.deepseek.harness.mobile.ActiveTargetKind
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.Route
+import ai.deepseek.harness.mobile.R
 import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.activity.compose.BackHandler
@@ -49,8 +50,6 @@ internal data class SettingsSection(
     val groupTitle: String = "",
 )
 
-private val SETTINGS_GROUP_ORDER = listOf(R.string.settings_group_connection, R.string.settings_group_preferences, R.string.settings_group_models, R.string.settings_group_data, R.string.settings_group_about)
-
 @Composable
 internal fun localizedSettingsSections(): List<SettingsSection> = listOf(
     SettingsSection("devices", stringResource(R.string.settings_devices), stringResource(R.string.settings_devices_detail), NativeGlyph.Monitor, stringResource(R.string.settings_group_connection)),
@@ -69,6 +68,26 @@ internal fun localizedSettingsSections(): List<SettingsSection> = listOf(
     SettingsSection("archived", stringResource(R.string.settings_archived), "", NativeGlyph.Archive, stringResource(R.string.settings_group_data)),
     SettingsSection("usage", stringResource(R.string.settings_usage), stringResource(R.string.settings_usage_detail), NativeGlyph.Chart, stringResource(R.string.settings_group_data)),
     SettingsSection("about", stringResource(R.string.settings_about), "", NativeGlyph.Info, stringResource(R.string.settings_group_about)),
+)
+
+/** Stable Chinese section labels retained for language-independent navigation tests. */
+internal val settingsSections = listOf(
+    SettingsSection("devices", "电脑与连接", "配对 · 切换 · 重连 · 移除设备", NativeGlyph.Monitor, "连接与账号"),
+    SettingsSection("wisle-account", "Wisle 账号与云空间", "空间 · 共享设备 · 账单 · 算力", NativeGlyph.Cloud, "连接与账号"),
+    SettingsSection("account", "DeepSeek 账号", "模型 · 余额 · 搜索 · 充值", NativeGlyph.Spark, "连接与账号"),
+    SettingsSection("appearance", "外观与排版", "主题 · 字号 · 动效 · 紧凑排版", NativeGlyph.Palette, "偏好与交互"),
+    SettingsSection("conversation", "会话与输入", "思考过程 · 回车发送 · 默认权限", NativeGlyph.Chat, "偏好与交互"),
+    SettingsSection("models", "会话模型与权限", "模型 · 推理等级 · 权限 · 计划", NativeGlyph.Cpu, "偏好与交互"),
+    SettingsSection("presets", "智能体预设", "", NativeGlyph.Spark, "偏好与交互"),
+    SettingsSection("providers", "模型与提供商", "接口 · 模型列表 · API 密钥", NativeGlyph.Settings, "模型与扩展"),
+    SettingsSection("mcp", "MCP 服务器", "状态 · 授权 · 工具 · 测试", NativeGlyph.Plug, "模型与扩展"),
+    SettingsSection("skills", "技能", "本地技能 · 在线技能库", NativeGlyph.Spark, "模型与扩展"),
+    SettingsSection("plugins", "插件", "插件包 · 启停 · 运行状态", NativeGlyph.Puzzle, "模型与扩展"),
+    SettingsSection("automation", "自动化", "定时任务 · 自主循环 · 日志", NativeGlyph.Spark, "模型与扩展"),
+    SettingsSection("settings", "电脑全部设置", "桌面端高级配置 · 凭据", NativeGlyph.Settings, "模型与扩展"),
+    SettingsSection("archived", "归档会话", "", NativeGlyph.Archive, "数据与用量"),
+    SettingsSection("usage", "当前会话用量", "输入 · 输出 · 缓存 · Token", NativeGlyph.Chart, "数据与用量"),
+    SettingsSection("about", "关于", "", NativeGlyph.Info, "关于"),
 )
 private const val INFO_AUTOMATION = "管理电脑端的定时任务与自主循环，并查看运行日志。\n• 本地定时任务与自主循环需先配对直连电脑才能使用\n• 同账号下云端共享的会话、文件夹与大肥鱼无需扫码即可直接使用"
 private const val INFO_DEVICES = "配对、切换、重连或移除你的电脑，用于使用直连终端和本地自动化（定时任务与自主循环）。同账号下的云端共享会话、文件夹与大肥鱼无需扫码即可使用。"
@@ -170,8 +189,8 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                     if (matches.isEmpty()) {
                         SettingsNote(stringResource(R.string.settings_no_match))
                     } else {
-                        val grouped = SETTINGS_GROUP_ORDER.mapNotNull { titleId ->
-                            val title = stringResource(titleId)
+                        val groupOrder = settingsSections.map { it.groupTitle }.distinct()
+                        val grouped = groupOrder.mapNotNull { title ->
                             val items = matches.filter { it.groupTitle == title }
                             if (items.isEmpty()) null else title to items
                         }
