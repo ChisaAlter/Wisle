@@ -59,6 +59,8 @@ internal fun NativeQuestionCard(
 ) {
     val question = state.question ?: return
     val colors = dsh()
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     val rpcReady = question.continued || question.rpcId.isNotBlank()
     val enabled = !state.offline && !state.loading && !state.busy && state.readOnly.isBlank() && rpcReady
     val singleQuestion = question.questions.singleOrNull()
@@ -101,7 +103,7 @@ internal fun NativeQuestionCard(
             ) {
                 if (approvalCard != null) {
                     val (first, singleIntent) = approvalCard
-                    val title = singleIntent.displayQuestion.ifBlank { first.question.ifBlank { "需要权限审批" } }
+                    val title = singleIntent.displayQuestion.ifBlank { first.question.ifBlank { copy("需要权限审批", "Permission approval required") } }
                     val detail = singleIntent.displayDetail.ifBlank { first.detail }
                     Text(
                         title,
@@ -131,7 +133,7 @@ internal fun NativeQuestionCard(
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         ) {
                             Text(
-                                "执行计划待审阅",
+                                copy("执行计划待审阅", "Plan ready for review"),
                                 color = colors.accent,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp,
@@ -186,7 +188,7 @@ internal fun NativeQuestionCard(
                             }
                         }
                         Text(
-                            item.question.ifBlank { "请选择回答" },
+                            item.question.ifBlank { copy("请选择回答", "Choose an answer") },
                             fontWeight = FontWeight.SemiBold,
                             color = colors.labelPrimary,
                             fontSize = 14.5.sp,
@@ -277,9 +279,9 @@ internal fun NativeQuestionCard(
                                 if (!item.multiSelect && it.isNotBlank()) selectedMap.remove(item.id)
                             },
                             label = when {
-                                item.options.isEmpty() -> "输入回答"
-                                item.multiSelect -> "其他补充说明（可选）"
-                                else -> "其他回答"
+                                item.options.isEmpty() -> copy("输入回答", "Enter an answer")
+                                item.multiSelect -> copy("其他补充说明（可选）", "Additional details (optional)")
+                                else -> copy("其他回答", "Other answer")
                             },
                             enabled = enabled,
                         )
@@ -291,7 +293,7 @@ internal fun NativeQuestionCard(
                 }
                 if (!rpcReady) {
                     Text(
-                        "正在同步桌面端的交互请求；如果持续未就绪，请刷新会话。",
+                        copy("正在同步桌面端的交互请求；如果持续未就绪，请刷新会话。", "Syncing the interactive request from desktop; refresh the session if it stays unavailable."),
                         color = colors.labelSecondary,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -306,16 +308,16 @@ internal fun NativeQuestionCard(
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.borderL2),
                         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                    ) { Text("刷新会话", fontSize = 14.sp, color = colors.labelPrimary) }
+                    ) { Text(copy("刷新会话", "Refresh session"), fontSize = 14.sp, color = colors.labelPrimary) }
                 }
             } else if (approvalCard != null) {
                 val (first, singleIntent) = approvalCard
                 val actions = buildList {
-                    add(Triple(singleIntent.displayApprove.ifBlank { singleIntent.approve }.ifBlank { "允许一次" }, singleIntent.approve, true))
+                    add(Triple(singleIntent.displayApprove.ifBlank { singleIntent.approve }.ifBlank { copy("允许一次", "Allow once") }, singleIntent.approve, true))
                     if (singleIntent.always.isNotBlank()) {
-                        add(Triple("始终允许", singleIntent.always, false))
+                        add(Triple(copy("始终允许", "Always allow"), singleIntent.always, false))
                     }
-                    add(Triple("拒绝", singleIntent.reject, false))
+                    add(Triple(copy("拒绝", "Deny"), singleIntent.reject, false))
                 }
                 val renderAction: @Composable (Triple<String, String, Boolean>) -> Unit = { (label, value, primary) ->
                     val onClick = {
@@ -365,7 +367,7 @@ internal fun NativeQuestionCard(
                             contentColor = colors.labelPrimaryForeground,
                         ),
                         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                    ) { Text("批准执行计划", fontSize = 14.sp, lineHeight = 20.sp) }
+                    ) { Text(copy("批准执行计划", "Approve plan"), fontSize = 14.sp, lineHeight = 20.sp) }
                     if (!question.continued) {
                         OutlinedButton(
                             onClick = { onAnswerQuestion(emptyList(), true) },
@@ -373,7 +375,7 @@ internal fun NativeQuestionCard(
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(1.dp, colors.borderL2),
                             modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                        ) { Text("要求修改", fontSize = 14.sp, lineHeight = 20.sp, color = colors.labelPrimary) }
+                        ) { Text(copy("要求修改", "Request changes"), fontSize = 14.sp, lineHeight = 20.sp, color = colors.labelPrimary) }
                     }
                 }
             } else {
@@ -401,7 +403,7 @@ internal fun NativeQuestionCard(
                             contentColor = colors.labelPrimaryForeground,
                         ),
                         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                    ) { Text("提交回答", fontSize = 14.sp, lineHeight = 20.sp) }
+                    ) { Text(copy("提交回答", "Submit answer"), fontSize = 14.sp, lineHeight = 20.sp) }
                     OutlinedButton(
                         onClick = {
                             if (question.continued) {
@@ -419,7 +421,7 @@ internal fun NativeQuestionCard(
                         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
                     ) {
                         Text(
-                            if (question.continued) "跳过" else "取消",
+                            if (question.continued) copy("跳过", "Skip") else copy("取消", "Cancel"),
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
                             color = colors.labelPrimary,

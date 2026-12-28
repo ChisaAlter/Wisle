@@ -65,4 +65,11 @@
     <string name="settings_group_models">模型与扩展</string>
     <string name="settings_group_data">数据与用量</string>
     <string name="settings_group_about">关于</string>
+    <string name="connect_connect">连接</string>
+    <string name="connect_in_progress">连接中…</string>
+    <string name="connect_cancel_short">取消</string>
+    <string name="connect_remove">移除</string>
+    <string name="connect_my_computer">我的电脑</string>
+    <string name="connect_connecting_cloud">正在连接云端…</string>
+    <string name="connect_connecting_computer">正在连接电脑…</string>
 </resources>

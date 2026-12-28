@@ -288,7 +288,7 @@ private fun ConnectScreen(
     val pinnedConnect: (@Composable () -> Unit)? = if (pasteExpanded && !isBlockingConnect) {
         {
             ConnectionButton(
-                "连接",
+                stringResource(R.string.connect_connect),
                 primary = true,
                 enabled = vm.paste.isNotBlank(),
                 onClick = { keyboard?.hide(); vm.connectFromPaste() },
@@ -322,7 +322,9 @@ private fun ConnectScreen(
     ) {
         when {
             isBlockingConnect -> {
-                val fallbackLabel = if (vm.activeTargetKind == ActiveTargetKind.CLOUD) "正在连接云端…" else "正在连接电脑…"
+                val fallbackLabel = stringResource(
+                    if (vm.activeTargetKind == ActiveTargetKind.CLOUD) R.string.connect_connecting_cloud else R.string.connect_connecting_computer,
+                )
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.Center,
@@ -340,7 +342,7 @@ private fun ConnectScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ConnectionButton("取消连接", primary = false, onClick = vm::cancelConnecting)
+                ConnectionButton(stringResource(R.string.connect_cancel), primary = false, onClick = vm::cancelConnecting)
             }
             pasteExpanded -> {
                 Row(
@@ -611,7 +613,7 @@ internal fun ConnectionTargetTitleRow(
                 strokeWidth = 1.5.dp,
             )
             Text(
-                "连接中…",
+                stringResource(R.string.connect_in_progress),
                 color = connection.muted,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
@@ -650,6 +652,7 @@ private fun SavedComputerRow(
     onForget: () -> Unit,
 ) {
     val palette = dsh()
+    val context = LocalContext.current
     val connection = palette.connection
     var confirmForget by remember(name, endpoint, connecting) { mutableStateOf(false) }
     val cleanHost = remember(endpoint) {
@@ -682,7 +685,7 @@ private fun SavedComputerRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 ConnectionTargetTitleRow(
-                    title = name.ifBlank { "我的电脑" },
+                    title = name.ifBlank { context.getString(R.string.connect_my_computer) },
                     connecting = connecting,
                     statusHint = statusHint,
                 )
@@ -709,7 +712,7 @@ private fun SavedComputerRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "取消",
+                    stringResource(R.string.connect_cancel_short),
                     color = connection.muted,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -730,7 +733,7 @@ private fun SavedComputerRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "移除",
+                        stringResource(R.string.connect_remove),
                         color = palette.error,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -747,7 +750,7 @@ private fun SavedComputerRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "取消",
+                        stringResource(R.string.connect_cancel_short),
                         color = connection.muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -765,7 +768,7 @@ private fun SavedComputerRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "移除",
+                    stringResource(R.string.connect_remove),
                     color = connection.muted,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

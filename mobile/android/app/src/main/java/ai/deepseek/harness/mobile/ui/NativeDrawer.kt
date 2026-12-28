@@ -58,8 +58,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val INFO_SHOW_ARCHIVED = "开启后，在左侧栏会话列表底部折叠显示已归档的会话，可随时展开查看或点按「恢复」取消归档。关闭后仅隐藏入口，不会删除已归档会话。"
-
 private const val COLLAPSED_GROUP_SESSION_LIMIT = 5
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -87,6 +85,8 @@ internal fun NativeDrawer(
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
+    val drawerLanguage = preferences?.language
+    fun copy(chinese: String, english: String) = drawerText(chinese, english, drawerLanguage)
     var statusFilter by rememberSaveable { mutableStateOf("all") }
     val viewMode = if (statusFilter == "all") preferences?.drawerViewMode ?: "grouped" else "flat"
     val sortBy = preferences?.drawerSortBy ?: "manual"
@@ -187,7 +187,7 @@ internal fun NativeDrawer(
             WhaleWordmark(Modifier.weight(1f), compact = true)
             NativeIconButton(
                 glyph = NativeGlyph.Panel,
-                description = "收起侧栏",
+                description = copy("收起侧栏", "Collapse sidebar"),
                 onClick = onClose,
                 tint = colors.labelSecondary,
             )
@@ -217,7 +217,7 @@ internal fun NativeDrawer(
             ) {
                 NativeIcon(NativeGlyph.NewChat, tint = colors.labelPrimary, size = 15.dp)
                 Text(
-                    "新建会话",
+                    copy("新建会话", "New chat"),
                     color = colors.labelPrimary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -254,7 +254,7 @@ internal fun NativeDrawer(
                     ) {
                         NativeIcon(NativeGlyph.Spark, tint = colors.labelSecondary, size = 14.dp)
                         Text(
-                            "大肥鱼",
+                            copy("大肥鱼", "Whale Bots"),
                             Modifier.weight(1f),
                             color = colors.labelPrimary,
                             fontSize = 13.5.sp,
@@ -294,7 +294,7 @@ internal fun NativeDrawer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "工作区 · ${filteredGroups.size}",
+                copy("工作区 · ${filteredGroups.size}", "Workspaces · ${filteredGroups.size}"),
                 Modifier.weight(1f),
                 color = colors.labelTertiary,
                 fontSize = 11.5.sp,
@@ -305,7 +305,7 @@ internal fun NativeDrawer(
             )
             NativeIconButton(
                 glyph = NativeGlyph.Search,
-                description = "筛选或搜索会话",
+                description = copy("筛选或搜索会话", "Filter or search chats"),
                 onClick = {
                     inlineSearchOpen = !inlineSearchOpen
                     if (!inlineSearchOpen) inlineQuery = ""
@@ -319,7 +319,7 @@ internal fun NativeDrawer(
             )
             NativeIconButton(
                 glyph = NativeGlyph.Sliders,
-                description = "工作区视图与排序",
+                description = copy("工作区视图与排序", "Workspace view and sort"),
                 onClick = { sortSheetOpen = true },
                 hitWidth = 34.dp,
                 hitHeight = 40.dp,
@@ -329,7 +329,7 @@ internal fun NativeDrawer(
             )
             if (!state.cloudViewer) NativeIconButton(
                 glyph = NativeGlyph.CheckSquare,
-                description = "多选整理会话",
+                description = copy("多选整理会话", "Select chats for bulk actions"),
                 onClick = {
                     multiSelect = !multiSelect
                     selectedIds = emptyList()
@@ -343,7 +343,7 @@ internal fun NativeDrawer(
             )
             if (!state.cloudViewer) NativeIconButton(
                 glyph = NativeGlyph.FolderPlus,
-                description = "添加工作区与管理",
+                description = copy("添加工作区与管理", "Add or manage workspaces"),
                 onClick = onWork,
                 hitWidth = 34.dp,
                 hitHeight = 40.dp,
@@ -354,7 +354,7 @@ internal fun NativeDrawer(
         }
 
         WisleSegmentedControl(
-            options = listOf("all" to "全部", "running" to "运行中", "waiting" to "待处理", "unread" to "未读"),
+            options = listOf("all" to copy("全部", "All"), "running" to copy("运行中", "Running"), "waiting" to copy("待处理", "Needs attention"), "unread" to copy("未读", "Unread")),
             selectedKey = statusFilter,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             onSelect = {
@@ -372,7 +372,7 @@ internal fun NativeDrawer(
                 NativeField(
                     value = inlineQuery,
                     onValueChange = { inlineQuery = it },
-                    label = "按标题或工作区名筛选…",
+                    label = copy("按标题或工作区名筛选…", "Filter by chat or workspace…"),
                     leadingGlyph = NativeGlyph.Search,
                 )
                 if (trimmedQuery.isNotBlank()) {
@@ -387,7 +387,7 @@ internal fun NativeDrawer(
                     ) {
                         NativeIcon(NativeGlyph.Search, tint = colors.accent, size = 13.dp)
                         Text(
-                            if (isCloud) "在云端全文搜索「$trimmedQuery」" else "在桌面端全文搜索「$trimmedQuery」",
+                            if (isCloud) copy("在云端全文搜索「$trimmedQuery」", "Search all chats in cloud for ‘$trimmedQuery’") else copy("在桌面端全文搜索「$trimmedQuery」", "Search all desktop chats for ‘$trimmedQuery’"),
                             color = colors.accent,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -453,7 +453,7 @@ internal fun NativeDrawer(
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "已置顶",
+                                copy("已置顶", "Pinned"),
                                 Modifier.weight(1f, fill = false),
                                 color = colors.labelPrimary,
                                 fontSize = 13.sp,
@@ -589,7 +589,7 @@ internal fun NativeDrawer(
                                 val ws = group.workspace
                                 NativeIconButton(
                                     glyph = NativeGlyph.Plus,
-                                    description = "在${group.title}新建会话",
+                                    description = copy("在${group.title}新建会话", "New chat in ${group.title}"),
                                     onClick = { onNewInWorkspace(ws.id) },
                                     enabled = newEnabled,
                                     hitWidth = 30.dp,
@@ -600,7 +600,7 @@ internal fun NativeDrawer(
                                 )
                                 NativeIconButton(
                                     glyph = NativeGlyph.More,
-                                    description = "管理${group.title}",
+                                    description = copy("管理${group.title}", "Manage ${group.title}"),
                                     onClick = { onWorkspaceMenu(ws) },
                                     hitWidth = 30.dp,
                                     hitHeight = 36.dp,
@@ -659,7 +659,7 @@ internal fun NativeDrawer(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        if (showAll) "收起部分会话" else "展开其余 $hiddenCount 条会话",
+                                        if (showAll) copy("收起部分会话", "Show fewer chats") else copy("展开其余 $hiddenCount 条会话", "Show $hiddenCount more chats"),
                                         color = colors.labelTertiary,
                                         fontSize = 11.5.sp,
                                         lineHeight = 16.sp,
@@ -691,7 +691,7 @@ internal fun NativeDrawer(
                             size = 13.dp,
                         )
                         Text(
-                            "已归档会话（${archivedRows.size}）",
+                            copy("已归档会话（${archivedRows.size}）", "Archived chats (${archivedRows.size})"),
                             Modifier.weight(1f),
                             color = colors.labelTertiary,
                             fontSize = 12.sp,
@@ -723,7 +723,7 @@ internal fun NativeDrawer(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                row.title.ifBlank { "未命名会话" },
+                                row.title.ifBlank { copy("未命名会话", "Untitled chat") },
                                 Modifier.weight(1f),
                                 color = colors.labelSecondary,
                                 fontSize = 12.5.sp,
@@ -742,7 +742,7 @@ internal fun NativeDrawer(
                                     },
                             ) {
                                 Text(
-                                    "恢复",
+                                    copy("恢复", "Restore"),
                                     Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     color = colors.labelPrimary,
                                     fontSize = 11.5.sp,
@@ -758,11 +758,11 @@ internal fun NativeDrawer(
                 item(key = "empty_all", contentType = "drawer_empty") {
                     Text(
                         when {
-                            trimmedQuery.isNotBlank() -> "当前列表中没有匹配「$trimmedQuery」的会话"
-                            statusFilter != "all" -> "当前没有符合条件的会话"
-                            state.connected -> "还没有会话，开始新会话"
-                            isCloud -> "正在同步云端空间上的会话…"
-                            else -> "正在同步电脑上的会话…"
+                            trimmedQuery.isNotBlank() -> copy("当前列表中没有匹配「$trimmedQuery」的会话", "No chats matching ‘$trimmedQuery’ in this list")
+                            statusFilter != "all" -> copy("当前没有符合条件的会话", "No chats match this filter")
+                            state.connected -> copy("还没有会话，开始新会话", "No chats yet. Start a new chat")
+                            isCloud -> copy("正在同步云端空间上的会话…", "Syncing chats from cloud…")
+                            else -> copy("正在同步电脑上的会话…", "Syncing chats from computer…")
                         },
                         Modifier.padding(14.dp),
                         color = colors.labelSecondary,
@@ -795,7 +795,7 @@ internal fun NativeDrawer(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        "已选 ${selectedIds.size} 条",
+                        copy("已选 ${selectedIds.size} 条", "${selectedIds.size} selected"),
                         Modifier.weight(1f),
                         color = colors.labelSecondary,
                         fontSize = 12.sp,
@@ -813,7 +813,7 @@ internal fun NativeDrawer(
                             },
                     ) {
                         Box(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text(if (allSelected) "清空" else "全选", color = colors.labelPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(if (allSelected) copy("清空", "Clear") else copy("全选", "Select all"), color = colors.labelPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     Surface(
@@ -831,7 +831,7 @@ internal fun NativeDrawer(
                     ) {
                         Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                "批量归档",
+                                copy("批量归档", "Archive selected"),
                                 color = if (selectedIds.isNotEmpty()) colors.labelPrimaryForeground else colors.labelCaption,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -841,9 +841,9 @@ internal fun NativeDrawer(
                 }
             }
         } else {
-            val hostTitle = state.hostName.ifBlank { if (isCloud) "云端空间" else "我的电脑" }
+            val hostTitle = state.hostName.ifBlank { if (isCloud) copy("云端空间", "Cloud") else copy("我的电脑", "My computer") }
             val badgeChar = remember(hostTitle, isCloud) {
-                if (isCloud && state.hostName.isBlank()) "云"
+                if (isCloud && state.hostName.isBlank()) copy("云", "C")
                 else hostTitle.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "W"
             }
             val statusColor = when {
@@ -852,10 +852,10 @@ internal fun NativeDrawer(
                 else -> colors.success
             }
             val statusText = when {
-                state.offline -> "连接已断开"
-                state.loading -> "正在同步"
-                state.transportLabel.isNotBlank() -> "已连接 · ${state.transportLabel}"
-                else -> "已连接"
+                state.offline -> copy("连接已断开", "Disconnected")
+                state.loading -> copy("正在同步", "Syncing")
+                state.transportLabel.isNotBlank() -> copy("已连接 · ${state.transportLabel}", "Connected · ${state.transportLabel}")
+                else -> copy("已连接", "Connected")
             }
             Row(
                 Modifier
@@ -930,19 +930,19 @@ internal fun NativeDrawer(
 
     if (sortSheetOpen) {
         WisleBottomSheet(
-            title = "列表显示与排序",
-            subtitle = "仅作用于此设备",
+            title = copy("列表显示与排序", "List view and sorting"),
+            subtitle = copy("仅作用于此设备", "Applies only on this device"),
             onDismiss = { sortSheetOpen = false },
         ) {
-            Text("列表视图", color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(copy("列表视图", "List view"), color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             WisleSegmentedControl(
-                options = listOf("grouped" to "按工作区树", "flat" to "平铺时间流"),
+                options = listOf("grouped" to copy("按工作区树", "Grouped by workspace"), "flat" to copy("平铺时间流", "Flat timeline")),
                 selectedKey = viewMode,
                 onSelect = { preferences?.updateDrawerViewMode(it) },
             )
-            Text("组内排序", color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(copy("组内排序", "Sort within groups"), color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             WisleSegmentedControl(
-                options = listOf("manual" to "手动排序", "recent" to "最近活跃"),
+                options = listOf("manual" to copy("手动排序", "Manual order"), "recent" to copy("最近活跃", "Recently active")),
                 selectedKey = sortBy,
                 onSelect = { preferences?.updateDrawerSortBy(it) },
             )
@@ -963,8 +963,14 @@ internal fun NativeDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("显示已归档会话", Modifier.weight(1f), color = colors.labelPrimary, fontSize = 14.sp)
-                        WisleInfoTip("显示已归档会话", INFO_SHOW_ARCHIVED)
+                        Text(copy("显示已归档会话", "Show archived chats"), Modifier.weight(1f), color = colors.labelPrimary, fontSize = 14.sp)
+                        WisleInfoTip(
+                            copy("显示已归档会话", "Show archived chats"),
+                            copy(
+                                "开启后，在左侧栏会话列表底部折叠显示已归档的会话，可随时展开查看或点按「恢复」取消归档。关闭后仅隐藏入口，不会删除已归档会话。",
+                                "When enabled, archived chats appear collapsed at the bottom of the sidebar. Expand them and tap Restore to unarchive. Turning this off only hides the section; it does not delete archived chats.",
+                            ),
+                        )
                     }
                     WisleSwitch(checked = showArchived, onCheckedChange = { preferences?.updateDrawerShowArchived(it) })
                 }
@@ -994,12 +1000,14 @@ private fun DrawerSessionRow(
     onOpenSubagents: () -> Unit,
 ) {
     val colors = dsh()
+    val drawerLanguage = LocalMobilePreferences.current?.language
+    fun copy(chinese: String, english: String) = drawerText(chinese, english, drawerLanguage)
     val guideColor = colors.borderL2
     val rowStatus = when {
-        awaitingApproval -> "待处理"
-        isRunning -> "正在进行"
-        row.unread -> "有新回复"
-        else -> "空闲"
+        awaitingApproval -> copy("待处理", "Needs attention")
+        isRunning -> copy("正在进行", "Running")
+        row.unread -> copy("有新回复", "New reply")
+        else -> copy("空闲", "Idle")
     }
     // Strict tree geometry: 24dp outer rail + 18dp inner pad = 42dp capsule left (>= 40dp dir title start)
     val outerModifier = if (drawTreeGuide) {
@@ -1102,7 +1110,7 @@ private fun DrawerSessionRow(
                 if (!multiSelect && active && onSessionMenu != null) {
                     NativeIconButton(
                         glyph = NativeGlyph.More,
-                        description = "管理会话${row.title}",
+                        description = copy("管理会话${row.title}", "Manage chat ${row.title}"),
                         onClick = onSessionMenu,
                         hitWidth = 30.dp,
                         hitHeight = 36.dp,
@@ -1119,7 +1127,7 @@ private fun DrawerSessionRow(
                     .fillMaxWidth()
                     .heightIn(min = 32.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .semantics { contentDescription = "查看${row.title}的 $subagentCount 个子智能体" }
+                    .semantics { contentDescription = copy("查看${row.title}的 $subagentCount 个子智能体", "View $subagentCount subagents for ${row.title}") }
                     .clickable(role = Role.Button, onClick = onOpenSubagents)
                     .padding(start = 32.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1135,7 +1143,7 @@ private fun DrawerSessionRow(
                     ) {
                         NativeIcon(NativeGlyph.Subagent, tint = colors.labelSecondary, size = 12.dp)
                         Text(
-                            "$subagentCount 个子智能体",
+                            copy("$subagentCount 个子智能体", "$subagentCount subagents"),
                             color = colors.labelSecondary,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,

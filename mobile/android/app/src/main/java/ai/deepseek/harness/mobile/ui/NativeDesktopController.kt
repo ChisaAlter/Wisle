@@ -84,7 +84,7 @@ internal class NativeDesktopController(
         git(method, payload).also { check(identity == null || identity == owner()) { "电脑或会话已切换，请重新打开" } }
     }
     fun setAppVersion(version: String) { appVersion = version }
-    private fun clientMetadata() = obj("version" to appVersion, "locale" to "zh", "timezoneOffsetSeconds" to TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000)
+    private fun clientMetadata() = obj("version" to appVersion, "locale" to (if (settingsUseEnglishFromSystem()) "en" else "zh"), "timezoneOffsetSeconds" to TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000)
     private fun skillScope() = obj("cwd" to cwd()).let { if (sessionId().isBlank()) it else JsonObject(it + ("sessionId" to JsonPrimitive(sessionId()))) }
     private fun args(vararg values: Pair<String, Any?>) = obj("args" to obj(*values))
     private fun fileArgs(path: String, vararg values: Pair<String, Any?>) = args("workspaceFileScopeId" to sessionId(), "path" to path.ifBlank { "." }, *values)
@@ -178,9 +178,9 @@ internal class NativeDesktopController(
         val value = host(method, payload)
         val notice = when {
             method.startsWith("pluginManager.") -> nativePluginResult(value.objectValue())
-            method == "mcpServers.authorize" -> "已在桌面端打开授权页面，请完成授权。"
+            method == "mcpServers.authorize" -> settingsText("已在桌面端打开授权页面，请完成授权。", "Authorization opened on desktop. Complete the sign-in there.")
             method == "mcpServers.test" -> value.toString()
-            else -> "修改已保存"
+            else -> settingsText("修改已保存", "Changes saved")
         }
         state.copy(data = readSection(), detail = if (keepDetail) state.detail else obj(), notice = notice)
     }
@@ -237,7 +237,7 @@ internal class NativeDesktopController(
             }
         }
         skillHubResults = updatedResults
-        val msg = if (installed.string("status") == "already-installed") "该技能已安装" else "已安装技能 ${entry.string("skillName")}"
+        val msg = if (installed.string("status") == "already-installed") settingsText("该技能已安装", "Skill is already installed") else settingsText("已安装技能 ${entry.string("skillName")}", "Installed skill ${entry.string("skillName")}")
         state.copy(data = readSection(), notice = msg)
     }
     fun pluginEnabled(id: String, enabled: Boolean) = mutate("pluginManager.setPluginEnabled", args("id" to id, "enabled" to enabled))
@@ -270,10 +270,10 @@ internal class NativeDesktopController(
         scope.launch(NativeDesktopOwner(identity)) {
             try {
                 val result = host("pluginManager.cancelInstall", args("requestId" to id)).objectValue()
-                if (owner() == identity) state = state.copy(notice = when (result.string("status")) { "cancelled" -> "已取消安装，配置已恢复"; "too-late" -> "正在安装，请稍候。"; else -> "电脑上没有对应的进行中安装，请刷新核对" })
+                if (owner() == identity) state = state.copy(notice = when (result.string("status")) { "cancelled" -> settingsText("已取消安装，配置已恢复", "Installation cancelled; configuration restored"); "too-late" -> settingsText("正在安装，请稍候。", "Installation is in progress. Please wait."); else -> settingsText("电脑上没有对应的进行中安装，请刷新核对", "No matching installation is in progress on the computer. Refresh to check.") })
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (owner() == identity) state = state.copy(error = failure.message ?: "取消安装失败，请重试。")
+                if (owner() == identity) state = state.copy(error = failure.message ?: settingsText("取消安装失败，请重试。", "Could not cancel installation. Try again."))
             }
         }
     }
@@ -286,7 +286,7 @@ internal class NativeDesktopController(
                 state.copy(data = readSection(), detail = obj("installation" to result), notice = nativePluginResult(result))
             } else {
                 installUncertain = false; uncertainInstallRequestId = ""
-                state.copy(data = readSection(), notice = "无法确认安装是否成功，请先核对已安装插件再决定是否重装。")
+                state.copy(data = readSection(), notice = settingsText("无法确认安装是否成功，请先核对已安装插件再决定是否重装。", "Could not confirm whether installation succeeded. Check installed plugins before deciding whether to retry."))
             }
         }
     }
@@ -297,14 +297,14 @@ internal class NativeDesktopController(
         val data = state.data
         val namespaces = data.objects("namespaces").map { if (it.string("ns") == result.string("ns")) result else it }
         onConfigChanged()
-        state.copy(data = JsonObject(data + ("namespaces" to JsonArray(namespaces))), detail = result, notice = "修改已保存")
+        state.copy(data = JsonObject(data + ("namespaces" to JsonArray(namespaces))), detail = result, notice = settingsText("修改已保存", "Changes saved"))
     }
     fun credential(ref: String, value: String?, remove: Boolean = false) = run {
         require(Regex("^[A-Za-z_][A-Za-z0-9_]*$").matches(ref)) { "凭据名称只能包含字母、数字和下划线，且不能以数字开头" }
         host(if (remove) "credentials.unset" else "credentials.set", if (remove) args("ref" to ref) else args("ref" to ref, "value" to value.orEmpty()))
         val info = host("credentials.describe", args("refs" to listOf(ref))).objectValue()
         onConfigChanged()
-        state.copy(detail = JsonObject(state.detail + ("credential" to info)), notice = if (remove) "凭据已移除" else "凭据已保存")
+        state.copy(detail = JsonObject(state.detail + ("credential" to info)), notice = if (remove) settingsText("凭据已移除", "Credential removed") else settingsText("凭据已保存", "Credential saved"))
     }
     fun describeCredential(ref: String) = run {
         val info = host("credentials.describe", args("refs" to listOf(ref))).objectValue()
@@ -347,7 +347,7 @@ internal class NativeDesktopController(
     fun signOut() = run {
         val value = host("account.signOut", args("client" to clientMetadata()))
         onConfigChanged()
-        val notice = if (value is JsonObject) "已退出 DeepSeek 账号" else "修改已保存"
+        val notice = if (value is JsonObject) settingsText("已退出 DeepSeek 账号", "Signed out of DeepSeek") else settingsText("修改已保存", "Changes saved")
         state.copy(data = readSection(), detail = obj(), notice = notice)
     }
     fun cancelSignIn(attemptId: String) {

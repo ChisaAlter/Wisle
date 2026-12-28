@@ -148,9 +148,10 @@ internal fun NativeComposer(
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, preferences?.language) }
     val draft = state.draft
     val sendMode = if (state.running && preferences?.runningSendMode == "steer") "steer" else "queue"
-    val sendLabel = if (!state.running) "发送消息" else if (sendMode == "steer") "发送到当前回复" else "排队发送消息"
+    val sendLabel = if (!state.running) copy("发送消息", "Send message") else if (sendMode == "steer") copy("发送到当前回复", "Send in current response") else copy("排队发送消息", "Queue message")
     val sessionId = state.sessionId
 
     // Guard IME composition so async host/draft updates do not reset Pinyin/Wubi composing spans.
@@ -199,7 +200,7 @@ internal fun NativeComposer(
     val modelLabel = remember(state.modelOptions, state.modelCurrentProvider, state.modelCurrentId, state.model, state.modelCatalogLoading, state.loading, state.offline) {
         state.modelOptions.find { it.provider == state.modelCurrentProvider && it.id == state.modelCurrentId }?.label
             ?: state.modelCurrentId.ifBlank { state.model }
-                .ifBlank { if (!state.offline && (state.loading || state.modelCatalogLoading)) "正在同步模型…" else "选择模型" }
+                .ifBlank { if (!state.offline && (state.loading || state.modelCatalogLoading)) copy("正在同步模型…", "Syncing models…") else copy("选择模型", "Choose model") }
     }
     val effortLabel = remember(state.modelOptions, state.modelCurrentProvider, state.modelCurrentId, state.modelCurrentEffort) {
         state.modelOptions.find { it.provider == state.modelCurrentProvider && it.id == state.modelCurrentId }
@@ -264,7 +265,7 @@ internal fun NativeComposer(
     val sendReady = available && state.question == null && !hasUploadingFiles &&
         (draft.isNotBlank() || state.attachments.isNotEmpty() || readyFiles.isNotEmpty())
     val hasMessages = state.rows.isNotEmpty()
-    val permLabel = state.permission.ifBlank { "默认" }
+    val permLabel = state.permission.ifBlank { copy("默认", "Default") }
 
     Column(Modifier.fillMaxWidth()) {
         if (state.queue.isNotEmpty() && !tightHeight) {
@@ -290,7 +291,7 @@ internal fun NativeComposer(
                         Row(
                             Modifier
                                 .weight(1f, fill = false)
-                                .semantics { contentDescription = "建议追问：${state.nextPromptSuggestion}" }
+                                .semantics { contentDescription = copy("建议追问：${state.nextPromptSuggestion}", "Suggested follow-up: ${state.nextPromptSuggestion}") }
                                 .clickable(enabled = editable, role = Role.Button) {
                                     val next = state.nextPromptSuggestion
                                     lastLocalText = next
@@ -316,7 +317,7 @@ internal fun NativeComposer(
                                 .padding(end = 4.dp)
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .semantics { contentDescription = "忽略建议追问" }
+                                .semantics { contentDescription = copy("忽略建议追问", "Dismiss suggested follow-up") }
                                 .clickable(enabled = editable, role = Role.Button) {
                                     onAction(NativeChatAction("dismissNextPrompt", sessionId))
                                 },
@@ -419,7 +420,7 @@ internal fun NativeComposer(
                         ) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 WisleSegmentedControl(
-                                    options = listOf("files" to "文件与文件夹", "sessions" to "关联会话"),
+                                    options = listOf("files" to copy("文件与文件夹", "Files and folders"), "sessions" to copy("关联会话", "Linked sessions")),
                                     selectedKey = mentionTab,
                                     onSelect = { mentionTab = it },
                                 )
@@ -428,7 +429,7 @@ internal fun NativeComposer(
                                         if (filteredFiles.isEmpty()) {
                                             item {
                                                 Text(
-                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "此文件夹没有匹配「$activeQuery」的项",
+                                                    if (activeQuery.isBlank()) copy("当前工作区暂无可引用文件", "No mentionable files in this workspace") else copy("此文件夹没有匹配「$activeQuery」的项", "No matches for ‘$activeQuery’ in this folder"),
                                                     Modifier.padding(10.dp),
                                                     color = colors.labelTertiary,
                                                     fontSize = 12.5.sp,
@@ -456,7 +457,7 @@ internal fun NativeComposer(
                                         if (filteredSessions.isEmpty()) {
                                             item {
                                                 Text(
-                                                    "没有匹配的可关联会话",
+                                                    copy("没有匹配的可关联会话", "No matching sessions to link"),
                                                     Modifier.padding(10.dp),
                                                     color = colors.labelTertiary,
                                                     fontSize = 12.5.sp,
@@ -537,7 +538,7 @@ internal fun NativeComposer(
                                 ) {
                                     Box(Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
                                     Text(
-                                        "正在编辑上一条消息，发送将替换原轮次内容",
+                                         copy("正在编辑上一条消息，发送将替换原轮次内容", "Editing a previous message; sending will replace that turn"),
                                         Modifier.weight(1f),
                                         color = colors.accent,
                                         fontSize = 11.5.sp,
@@ -557,7 +558,7 @@ internal fun NativeComposer(
                                     .clickable(role = Role.Button, onClick = onCancelEditMessage),
                             ) {
                                 Box(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                                    Text("取消编辑", color = colors.labelSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
+                                     Text(copy("取消编辑", "Cancel edit"), color = colors.labelSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
                                 }
                             }
                         }
@@ -578,7 +579,7 @@ internal fun NativeComposer(
                                         onAction(NativeChatAction("planOff", sessionId))
                                     }
                                     .semantics(mergeDescendants = true) {
-                                        contentDescription = "计划模式已开启，点按退出"
+                                        contentDescription = copy("计划模式已开启，点按退出", "Plan mode is on; tap to exit")
                                     },
                             ) {
                                 Row(
@@ -587,7 +588,7 @@ internal fun NativeComposer(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     NativeIcon(NativeGlyph.Spark, tint = colors.accent, size = 12.dp)
-                                    Text("计划", color = colors.accent, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(copy("计划", "Plan"), color = colors.accent, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
                                     NativeIcon(NativeGlyph.Close, tint = colors.accent, size = 10.dp)
                                 }
                             }
@@ -607,7 +608,7 @@ internal fun NativeComposer(
                                             .matchParentSize()
                                             .clip(RoundedCornerShape(12.dp))
                                             .border(0.5.dp, colors.borderL1, RoundedCornerShape(12.dp))
-                                            .clickable(role = Role.Button, onClickLabel = "预览附件图片") {
+                                            .clickable(role = Role.Button, onClickLabel = copy("预览附件图片", "Preview attached image")) {
                                                 lightboxIndex = index
                                             },
                                     )
@@ -619,7 +620,7 @@ internal fun NativeComposer(
                                             .padding(2.dp)
                                             .size(18.dp)
                                             .clip(CircleShape)
-                                            .clickable(enabled = editable && !state.busy, role = Role.Button, onClickLabel = "移除图片附件") {
+                                            .clickable(enabled = editable && !state.busy, role = Role.Button, onClickLabel = copy("移除图片附件", "Remove image attachment")) {
                                                 onRemoveAttachment(index)
                                             },
                                     ) {
@@ -670,7 +671,7 @@ internal fun NativeComposer(
                                             Modifier
                                                 .size(24.dp)
                                                 .clip(CircleShape)
-                                                .clickable(enabled = editable && !state.busy, role = Role.Button, onClickLabel = "移除文件附件") {
+                                                .clickable(enabled = editable && !state.busy, role = Role.Button, onClickLabel = copy("移除文件附件", "Remove file attachment")) {
                                                     onRemoveFileAttachment(idx)
                                                 },
                                             contentAlignment = Alignment.Center,
@@ -725,11 +726,11 @@ internal fun NativeComposer(
                                     if (draft.isEmpty()) {
                                         Text(
                                             when {
-                                                sessionId.isBlank() -> "新建会话后开始对话…"
-                                                peerOffline -> "源设备已离线，上线后可继续发送…"
-                                                state.planOn -> "计划模式 · 描述需要规划的任务…"
-                                                isCloud -> "给云端空间发送消息…"
-                                                else -> "发消息，/ 调用指令或 @ 引用…"
+                                                sessionId.isBlank() -> copy("新建会话后开始对话…", "Start a conversation after creating a session…")
+                                                peerOffline -> copy("源设备已离线，上线后可继续发送…", "Source device is offline; you can send when it reconnects…")
+                                                state.planOn -> copy("计划模式 · 描述需要规划的任务…", "Plan mode · Describe the task to plan…")
+                                                isCloud -> copy("给云端空间发送消息…", "Send a message to the cloud space…")
+                                                else -> copy("发消息，/ 调用指令或 @ 引用…", "Message, / for commands, or @ to mention…")
                                             },
                                             fontSize = 15.sp,
                                             lineHeight = 22.sp,
@@ -764,7 +765,7 @@ internal fun NativeComposer(
                                         false
                                     }
                                 }
-                                .semantics { contentDescription = "消息" },
+                                .semantics { contentDescription = copy("消息", "Message") },
                         )
                         if (showExpandToggle) {
                             Box(
@@ -777,7 +778,7 @@ internal fun NativeComposer(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    if (expandedDraft) "收起" else "展开",
+                                    if (expandedDraft) copy("收起", "Collapse") else copy("展开", "Expand"),
                                     color = colors.labelTertiary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
@@ -789,7 +790,7 @@ internal fun NativeComposer(
                     @Composable
                     fun modelControl(modifier: Modifier) {
                         val displayModel = modelLabel + if (effortLabel.isBlank()) "" else " · $effortLabel"
-                        val modelDesc = "选择模型：$displayModel"
+                        val modelDesc = copy("选择模型：$displayModel", "Choose model: $displayModel")
                         Row(
                             modifier
                                 .nativeMenuAnchor(modelAnchor)
@@ -824,13 +825,13 @@ internal fun NativeComposer(
                     }
 
                     val permShortLabel = when (state.permissionCurrent) {
-                        "read-only" -> "仅可查看"
-                        "workspace-write" -> "工作区内"
-                        "auto" -> "自动审查"
-                        "danger-full-access" -> "完全权限"
+                        "read-only" -> copy("仅可查看", "Read only")
+                        "workspace-write" -> copy("工作区内", "Workspace")
+                        "auto" -> copy("自动审查", "Auto review")
+                        "danger-full-access" -> copy("完全权限", "Full access")
                         else -> permLabel
                     }
-                    val permissionDesc = "切换权限：$permLabel"
+                    val permissionDesc = copy("切换权限：$permLabel", "Change permission: $permLabel")
                     val permDotColor = permissionSemanticColor(state.permissionCurrent, colors)
                     val attachModifier = Modifier.nativeMenuAnchor(attachmentAnchor)
                     val hasPendingInput = draft.isNotBlank() || state.attachments.isNotEmpty() || state.fileAttachments.isNotEmpty()
@@ -839,7 +840,7 @@ internal fun NativeComposer(
                     fun plusButton() {
                         NativeIconButton(
                             glyph = NativeGlyph.Plus,
-                            description = "添加文件或调用指令",
+                            description = copy("添加文件或调用指令", "Add attachment or command"),
                             onClick = ::handleAttachClick,
                             enabled = available,
                             modifier = attachModifier,
@@ -904,7 +905,7 @@ internal fun NativeComposer(
                         if (state.running) {
                             NativeIconButton(
                                 glyph = NativeGlyph.Stop,
-                                description = "停止生成",
+                                description = copy("停止生成", "Stop generation"),
                                 onClick = { onAction(NativeChatAction("cancel", sessionId)) },
                                 enabled = available,
                                 primary = true,
@@ -961,25 +962,25 @@ internal fun NativeComposer(
 
     if (attachMenuOpen) {
         WisleBottomSheet(
-            title = "添加附件与指令",
+            title = copy("添加附件与指令", "Attachments and commands"),
             onDismiss = { attachMenuOpen = false },
         ) {
             NativeGroupCard {
                 if (onTakePhoto != null && onSelectGallery != null) {
-                    NativeChoiceRow("拍照并附带发送", glyph = NativeGlyph.Camera, iconBadge = true, onClick = { attachMenuOpen = false; onTakePhoto() })
+                    NativeChoiceRow(copy("拍照并附带发送", "Take a photo"), glyph = NativeGlyph.Camera, iconBadge = true, onClick = { attachMenuOpen = false; onTakePhoto() })
                     NativeGroupDivider(startIndent = 52.dp)
-                    NativeChoiceRow("从相册选择图片", glyph = NativeGlyph.Image, iconBadge = true, onClick = { attachMenuOpen = false; onSelectGallery() })
+                    NativeChoiceRow(copy("从相册选择图片", "Choose image from gallery"), glyph = NativeGlyph.Image, iconBadge = true, onClick = { attachMenuOpen = false; onSelectGallery() })
                 } else {
-                    NativeChoiceRow("添加图片附件", glyph = NativeGlyph.Image, iconBadge = true, onClick = { attachMenuOpen = false; onAttachment() })
+                    NativeChoiceRow(copy("添加图片附件", "Add image attachment"), glyph = NativeGlyph.Image, iconBadge = true, onClick = { attachMenuOpen = false; onAttachment() })
                 }
                 if (onSelectFile != null) {
                     NativeGroupDivider(startIndent = 52.dp)
-                    NativeChoiceRow("选择文件（文档 / 代码 / PDF）", glyph = NativeGlyph.File, iconBadge = true, onClick = { attachMenuOpen = false; onSelectFile() })
+                    NativeChoiceRow(copy("选择文件（文档 / 代码 / PDF）", "Choose file (document / code / PDF)"), glyph = NativeGlyph.File, iconBadge = true, onClick = { attachMenuOpen = false; onSelectFile() })
                 }
                 NativeGroupDivider(startIndent = 52.dp)
                 NativeChoiceRow(
-                    label = if (state.planOn) "退出计划模式" else "进入计划模式",
-                    detail = "先梳理方案与步骤，确认后再修改",
+                    label = if (state.planOn) copy("退出计划模式", "Exit plan mode") else copy("进入计划模式", "Enter plan mode"),
+                    detail = copy("先梳理方案与步骤，确认后再修改", "Outline the approach and steps before making changes"),
                     selected = state.planOn,
                     glyph = NativeGlyph.Spark,
                     iconBadge = true,
@@ -992,7 +993,7 @@ internal fun NativeComposer(
             }
             val visibleCommands = state.slashCommands.filterNot { it.name == "plan" }
             if (visibleCommands.isNotEmpty()) {
-                NativeSectionHeader("常用指令")
+                NativeSectionHeader(copy("常用指令", "Common commands"))
                 NativeGroupCard {
                     visibleCommands.forEachIndexed { idx, command ->
                         if (idx > 0) NativeGroupDivider(startIndent = 52.dp)
@@ -1047,6 +1048,8 @@ internal fun NativeApprovalCard(
     maxHeight: Dp,
 ) {
     val approval = state.approval ?: return
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     val colors = dsh()
     val rpcReady = approval.rpcId.isNotBlank()
     val enabled = !state.busy && !state.offline && !state.loading && state.readOnly.isBlank() && rpcReady
@@ -1072,7 +1075,7 @@ internal fun NativeApprovalCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    approval.title.ifBlank { "需要审批" },
+                    approval.title.ifBlank { copy("需要审批", "Approval required") },
                     fontWeight = FontWeight.SemiBold,
                     color = colors.labelPrimary,
                     fontSize = 14.5.sp,
@@ -1100,7 +1103,7 @@ internal fun NativeApprovalCard(
                 }
                 if (!rpcReady) {
                     Text(
-                        "正在等待桌面端同步审批状态；如果持续未就绪，请刷新会话。",
+                        copy("正在等待桌面端同步审批状态；如果持续未就绪，请刷新会话。", "Waiting for approval status from the desktop; refresh the session if it stays unavailable."),
                         color = colors.labelSecondary,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -1140,7 +1143,7 @@ internal fun NativeApprovalCard(
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.borderL2),
                         modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                    ) { Text("刷新会话", fontSize = 14.sp, color = colors.labelPrimary) }
+                    ) { Text(copy("刷新会话", "Refresh session"), fontSize = 14.sp, color = colors.labelPrimary) }
                 }
             } else if (compactHeight) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

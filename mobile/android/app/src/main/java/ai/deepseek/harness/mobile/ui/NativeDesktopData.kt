@@ -275,13 +275,13 @@ internal fun nativePluginResult(result: JsonObject): String {
     val failure = result["error"].objectValue()
     val diagnostic = failure.string("diagnostic").ifBlank { failure.string("code") }
     return when (result.string("application")) {
-        "applied" -> "修改已应用"
+        "applied" -> settingsText("修改已应用", "Changes applied")
         "restart-required" -> {
             wisleLogW("WisleDesktopSettings", "修改已保存，电脑端重启后生效：${result.string("restartReason")}")
-            "已保存，桌面端重启后生效。"
+            settingsText("已保存，桌面端重启后生效。", "Saved. Restart the desktop app for this change to take effect.")
         }
-        "overridden" -> "修改已保存，但被更高优先级配置覆盖"
-        "cancelled" -> "已取消，配置已恢复"
-        else -> diagnostic.ifBlank { result["packageResult"].objectValue().string("output").ifBlank { "未能确认插件操作结果，请刷新核对。" } }
+        "overridden" -> settingsText("修改已保存，但被更高优先级配置覆盖", "Saved, but overridden by a higher-priority setting")
+        "cancelled" -> settingsText("已取消，配置已恢复", "Cancelled; configuration restored")
+        else -> diagnostic.ifBlank { result["packageResult"].objectValue().string("output").ifBlank { settingsText("未能确认插件操作结果，请刷新核对。", "Could not confirm the plugin operation. Refresh to check.") } }
     }
 }

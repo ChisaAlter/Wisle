@@ -64,6 +64,7 @@ internal fun NativeBotsScreen(
     onBack: () -> Unit,
 ) {
     val colors = dsh()
+    val copy = CloudScreenText.current()
     val state = vm.botsState
     val isCloud = vm.activeTargetKind == ActiveTargetKind.CLOUD
     val devices = vm.accountDevices
@@ -95,7 +96,7 @@ internal fun NativeBotsScreen(
     val headerTitle = when {
         activeItem != null -> activeItem.title
         activeGroup != null -> activeGroup.name
-        else -> "大肥鱼"
+        else -> copy.text("大肥鱼", "Bots")
     }
 
     Surface(Modifier.fillMaxSize(), color = colors.bgBase) {
@@ -114,7 +115,7 @@ internal fun NativeBotsScreen(
             ) {
                 NativeIconButton(
                     glyph = NativeGlyph.Back,
-                    description = if (inSubView) "返回上一级" else "返回聊天",
+                    description = if (inSubView) copy.text("返回上一级", "Back") else copy.text("返回聊天", "Back to chat"),
                     onClick = ::goBack,
                     tint = colors.labelSecondary,
                 )
@@ -136,7 +137,7 @@ internal fun NativeBotsScreen(
                         ) {
                             if (badge.isNotBlank()) CloudSourceBadge(text = badge, maxWidth = 136.dp)
                             Text(
-                                text = "${activeGroup.memberCount} 位成员",
+                                text = copy.text("${activeGroup.memberCount} 位成员", "${activeGroup.memberCount} members"),
                                 color = colors.labelTertiary,
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
@@ -156,7 +157,7 @@ internal fun NativeBotsScreen(
                 } else {
                     NativeIconButton(
                         glyph = NativeGlyph.Refresh,
-                        description = "刷新大肥鱼",
+                        description = copy.text("刷新大肥鱼", "Refresh bots"),
                         onClick = { vm.refreshBotsOverview() },
                         enabled = !vm.chat.offline,
                         tint = colors.labelSecondary,
@@ -167,15 +168,15 @@ internal fun NativeBotsScreen(
 
             // 4-tab bar when at top level
             if (!inSubView) {
-                val needsLabel = if (state.needsYouItems.isNotEmpty()) "待处理（${state.needsYouItems.size}）" else "待处理"
-                val accessLabel = if (state.pendingAccess.isNotEmpty()) "审批（${state.pendingAccess.size}）" else "审批"
+                val needsLabel = if (state.needsYouItems.isNotEmpty()) copy.text("待处理（${state.needsYouItems.size}）", "Needs you (${state.needsYouItems.size})") else copy.text("待处理", "Needs you")
+                val accessLabel = if (state.pendingAccess.isNotEmpty()) copy.text("审批（${state.pendingAccess.size}）", "Access (${state.pendingAccess.size})") else copy.text("审批", "Access")
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     WisleSegmentedControl(
                         options = listOf(
-                            "overview" to "概览",
+                            "overview" to copy.text("概览", "Overview"),
                             "needs_you" to needsLabel,
                             "access" to accessLabel,
-                            "groups" to "群聊",
+                            "groups" to copy.text("群聊", "Groups"),
                         ),
                         selectedKey = state.tab,
                         onSelect = vm::selectBotTab,
@@ -220,7 +221,7 @@ internal fun NativeBotsScreen(
                         modifier = Modifier.heightIn(min = 36.dp),
                         onClick = vm::clearBotsFeedback,
                     ) {
-                        Text("收起", fontSize = 12.sp)
+                        Text(copy.text("收起", "Dismiss"), fontSize = 12.sp)
                     }
                 }
             }
@@ -296,7 +297,7 @@ internal fun NativeBotsScreen(
 
 @Composable
 private fun BotsLoadingState() {
-    val colors = dsh()
+        val colors = dsh()
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -308,7 +309,7 @@ private fun BotsLoadingState() {
             strokeWidth = 2.dp,
         )
         Spacer(Modifier.height(10.dp))
-        Text("正在读取队友和事项…", color = colors.labelSecondary, fontSize = 13.sp)
+        Text(CloudScreenText.current().text("正在读取队友和事项…", "Loading bots and items…"), color = colors.labelSecondary, fontSize = 13.sp)
     }
 }
 
@@ -326,7 +327,7 @@ private fun BotsUnavailableState(
         NativeIcon(NativeGlyph.Spark, tint = colors.labelTertiary, size = 24.dp)
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "当前暂未启用大肥鱼服务",
+            text = CloudScreenText.current().text("当前暂未启用大肥鱼服务", "Bots are not enabled"),
             color = colors.labelPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
@@ -334,9 +335,9 @@ private fun BotsUnavailableState(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (isCloud) {
-                "请确认云端空间或共享电脑已启用大肥鱼后刷新。"
+                CloudScreenText.current().text("请确认云端空间或共享电脑已启用大肥鱼后刷新。", "Enable bots in the cloud space or shared computer, then refresh.")
             } else {
-                "请在桌面端启用大肥鱼后刷新重试。"
+                CloudScreenText.current().text("请在桌面端启用大肥鱼后刷新重试。", "Enable bots on the desktop app, then refresh.")
             },
             color = colors.labelSecondary,
             fontSize = 13.sp,
@@ -349,7 +350,7 @@ private fun BotsUnavailableState(
             border = BorderStroke(0.75.dp, colors.borderL2),
             modifier = Modifier.heightIn(min = 44.dp),
         ) {
-            Text("重新加载", color = colors.labelPrimary, fontSize = 13.sp)
+            Text(CloudScreenText.current().text("重新加载", "Reload"), color = colors.labelPrimary, fontSize = 13.sp)
         }
     }
 }
@@ -370,29 +371,30 @@ private fun BotsOverviewTab(
     ) {
         item(key = "digest") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                NativeSectionHeader("今日概览")
+                NativeSectionHeader(CloudScreenText.current().text("今日概览", "Today"))
                 NativeGroupCard {
-                    val accessSummary = if (state.accessUnavailable) "审批读取失败，请刷新。" else "${state.pendingAccess.size} 条审批"
+                    val t = CloudScreenText.current()
+                    val accessSummary = if (state.accessUnavailable) t.text("审批读取失败，请刷新。", "Could not load access requests. Refresh.") else t.text("${state.pendingAccess.size} 条审批", "${state.pendingAccess.size} requests")
                     NativeChoiceRow(
-                        label = "待你处理",
-                        detail = "${state.pendingQuestionsCount} 条待确认 · ${state.pendingReviewsCount} 条待验收 · $accessSummary",
+                        label = t.text("待你处理", "Needs you"),
+                        detail = t.text("${state.pendingQuestionsCount} 条待确认 · ${state.pendingReviewsCount} 条待验收 · $accessSummary", "${state.pendingQuestionsCount} to answer · ${state.pendingReviewsCount} to review · $accessSummary"),
                         showChevron = true,
                         onClick = { onSelectTab(if (state.needsYouItems.isNotEmpty()) "needs_you" else "access") },
                     )
                     NativeGroupDivider()
                     NativeChoiceRow(
-                        label = "工作进展",
-                        detail = "${state.activeItemCount} 进行中 · ${state.waitingItemCount} 等待中 · ${state.doneItemCount} 已完成",
+                        label = t.text("工作进展", "Work progress"),
+                        detail = t.text("${state.activeItemCount} 进行中 · ${state.waitingItemCount} 等待中 · ${state.doneItemCount} 已完成", "${state.activeItemCount} active · ${state.waitingItemCount} waiting · ${state.doneItemCount} done"),
                         onClick = { onSelectTab("needs_you") },
                     )
                     NativeGroupDivider()
                     val groupSummary = if (state.groupsUnavailable) {
-                        "群聊读取失败，请刷新。"
+                        t.text("群聊读取失败，请刷新。", "Could not load groups. Refresh.")
                     } else {
-                        "${state.groups.size} 个群聊 · ${state.pendingPlanCount} 个计划待批"
+                        t.text("${state.groups.size} 个群聊 · ${state.pendingPlanCount} 个计划待批", "${state.groups.size} groups · ${state.pendingPlanCount} plans to approve")
                     }
                     NativeChoiceRow(
-                        label = "群聊",
+                        label = t.text("群聊", "Groups"),
                         detail = groupSummary,
                         showChevron = true,
                         onClick = { onSelectTab("groups") },
@@ -401,7 +403,7 @@ private fun BotsOverviewTab(
             }
         }
         item(key = "bots_header") {
-            NativeSectionHeader("大肥鱼队友（${state.bots.size}）")
+            NativeSectionHeader(CloudScreenText.current().text("大肥鱼队友（${state.bots.size}）", "Bots (${state.bots.size})"))
         }
         if (state.bots.isEmpty()) {
             item(key = "bots_empty") {
@@ -412,7 +414,7 @@ private fun BotsOverviewTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "暂无大肥鱼队友，可在桌面端或云端空间创建。",
+                        text = CloudScreenText.current().text("暂无大肥鱼队友，可在桌面端或云端空间创建。", "No bots yet. Create one on desktop or in a cloud space."),
                         color = colors.labelSecondary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -430,7 +432,7 @@ private fun BotsOverviewTab(
                 }
                 val subtitle = buildList {
                     if (bot.role.isNotBlank()) add(bot.role)
-                    if (bot.needsYouCount > 0) add("${bot.needsYouCount} 待处理")
+                    if (bot.needsYouCount > 0) add(CloudScreenText.current().text("${bot.needsYouCount} 待处理", "${bot.needsYouCount} pending"))
                 }.joinToString(" · ")
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -497,7 +499,7 @@ private fun BotsOverviewTab(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "对话",
+                                    text = CloudScreenText.current().text("对话", "Chat"),
                                     color = colors.labelPrimary,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -530,7 +532,7 @@ private fun BotsNeedsYouTab(
     val needs = state.needsYouItems
     if (needs.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("当前没有待确认事项。", color = colors.labelSecondary, fontSize = 14.sp)
+            Text(CloudScreenText.current().text("当前没有待确认事项。", "Nothing needs your attention."), color = colors.labelSecondary, fontSize = 14.sp)
         }
         return
     }
@@ -541,8 +543,9 @@ private fun BotsNeedsYouTab(
     ) {
         items(needs, key = { "item:${it.uid}" }) { item ->
             val badge = item.cloudSourceBadge(isCloud, devices)
-            val ownerLabel = if (item.assigneeKind == "owner") "负责：我"
-            else botNames[item.botId]?.let { "负责：$it" }.orEmpty()
+            val copy = CloudScreenText.current()
+            val ownerLabel = if (item.assigneeKind == "owner") copy.text("负责：我", "Assigned: me")
+            else botNames[item.botId]?.let { copy.text("负责：$it", "Assigned: $it") }.orEmpty()
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = colors.bgLayer2,
@@ -572,7 +575,7 @@ private fun BotsNeedsYouTab(
                     }
                     val meta = listOf(
                         ownerLabel,
-                        if (item.status == "review") "待验收" else item.summary.ifBlank { "等待你确认" },
+                        if (item.status == "review") copy.text("待验收", "Needs review") else item.summary.ifBlank { copy.text("等待你确认", "Waiting for your confirmation") },
                     ).filter { it.isNotBlank() }.joinToString(" · ")
                     if (meta.isNotBlank()) {
                         Text(meta, color = colors.labelSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
@@ -581,7 +584,7 @@ private fun BotsNeedsYouTab(
                     if (item.status == "review") {
                         val review = item.activeReview
                         if (review == null) {
-                            Text("暂未收到交付内容，请刷新或在桌面端查看。", color = colors.labelTertiary, fontSize = 12.sp)
+                            Text(copy.text("暂未收到交付内容，请刷新或在桌面端查看。", "No delivery received yet. Refresh or check on desktop."), color = colors.labelTertiary, fontSize = 12.sp)
                         } else {
                             val isReport = review.kind == "report"
                             val publishing = review.phase == "publishing"
@@ -593,13 +596,13 @@ private fun BotsNeedsYouTab(
                             ) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = if (isReport) "交付报告" else "代码改动",
+                                        text = if (isReport) copy.text("交付报告", "Delivery report") else copy.text("代码改动", "Code changes"),
                                         color = colors.labelPrimary,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
                                     )
                                     Text(
-                                        text = review.summary.ifBlank { "未附交付说明" },
+                                        text = review.summary.ifBlank { copy.text("未附交付说明", "No delivery notes attached") },
                                         color = colors.labelSecondary,
                                         fontSize = 12.sp,
                                         lineHeight = 17.sp,
@@ -607,7 +610,7 @@ private fun BotsNeedsYouTab(
                                     if (!isReport) {
                                         val oidHint = review.candidateOid.take(8)
                                         Text(
-                                            text = if (publishing) "正在合入" else "需在桌面端批准合并" + if (oidHint.isNotBlank()) " · $oidHint" else "",
+                                            text = if (publishing) copy.text("正在合入", "Merging…") else copy.text("需在桌面端批准合并", "Approve merge on desktop") + if (oidHint.isNotBlank()) " · $oidHint" else "",
                                             color = colors.labelTertiary,
                                             fontSize = 11.5.sp,
                                         )
@@ -619,7 +622,7 @@ private fun BotsNeedsYouTab(
                                 NativeField(
                                     value = reason,
                                     onValueChange = { reviewDrafts[review.reviewUid] = it },
-                                    label = "退回时请填写需要补充的内容",
+                                    label = copy.text("退回时请填写需要补充的内容", "When returning, describe what needs to be added"),
                                     enabled = !state.busy,
                                 )
                                 FlowRow(
@@ -627,14 +630,14 @@ private fun BotsNeedsYouTab(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     if (isReport) {
-                                        BotPrimaryChipButton("接受报告", enabled = !state.busy) {
+                                        BotPrimaryChipButton(copy.text("接受报告", "Accept report"), enabled = !state.busy) {
                                             onReview(item, "accept", "")
                                         }
                                     }
-                                    BotSecondaryChipButton("退回补充", enabled = !state.busy) {
+                                    BotSecondaryChipButton(copy.text("退回补充", "Request changes"), enabled = !state.busy) {
                                         onReview(item, "return", reason)
                                     }
-                                    BotSecondaryChipButton("决策记录", enabled = !state.busy) {
+                                    BotSecondaryChipButton(copy.text("决策记录", "Decision history"), enabled = !state.busy) {
                                         onOpenDetail(item.uid)
                                     }
                                 }
@@ -656,7 +659,7 @@ private fun BotsNeedsYouTab(
                                     ) {
                                         q.options.forEach { opt ->
                                             val label = listOf(
-                                                if (opt.recommended) "推荐：${opt.label}" else opt.label,
+                                                if (opt.recommended) copy.text("推荐：${opt.label}", "Recommended: ${opt.label}") else opt.label,
                                                 opt.detail,
                                             ).filter { it.isNotBlank() }.joinToString(" · ")
                                             BotSecondaryChipButton(label, enabled = !state.busy) {
@@ -672,20 +675,20 @@ private fun BotsNeedsYouTab(
                         NativeField(
                             value = draft,
                             onValueChange = { replyDrafts[item.uid] = it },
-                            label = "输入处理意见并回复…",
+                            label = copy.text("输入处理意见并回复…", "Enter your response…"),
                             enabled = !state.busy,
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            BotPrimaryChipButton("回复", enabled = !state.busy && draft.isNotBlank()) {
+                            BotPrimaryChipButton(copy.text("回复", "Reply"), enabled = !state.busy && draft.isNotBlank()) {
                                 onReply(item, draft)
                             }
-                            BotSecondaryChipButton("延后 1 小时", enabled = !state.busy) {
+                            BotSecondaryChipButton(copy.text("延后 1 小时", "Snooze 1 hour"), enabled = !state.busy) {
                                 onSnooze(item.uid)
                             }
-                            BotSecondaryChipButton("决策记录", enabled = !state.busy) {
+                            BotSecondaryChipButton(copy.text("决策记录", "Decision history"), enabled = !state.busy) {
                                 onOpenDetail(item.uid)
                             }
                         }
@@ -703,6 +706,7 @@ private fun BotsItemDetailView(
     bots: List<NativeBotSummary>,
 ) {
     val colors = dsh()
+    val copy = CloudScreenText.current()
     val botNames = remember(bots) { bots.associate { it.id to it.name } }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -727,17 +731,17 @@ private fun BotsItemDetailView(
                 }
             }
         }
-        item(key = "trail_header") { NativeSectionHeader("决策记录") }
+        item(key = "trail_header") { NativeSectionHeader(copy.text("决策记录", "Decision history")) }
         if (decisions.isEmpty()) {
             item(key = "trail_empty") {
-                Text("暂无决策记录。", color = colors.labelTertiary, fontSize = 13.sp)
+                Text(copy.text("暂无决策记录。", "No decisions recorded."), color = colors.labelTertiary, fontSize = 13.sp)
             }
         } else {
             items(decisions.size, key = { idx -> "dec:$idx" }) { idx ->
                 val row = decisions[idx]
                 val actorName = botNames[row.actor.removePrefix("bot:")]
-                    ?: if (row.actor == "owner") "我" else row.actor
-                val title = listOf(row.phase, row.decision).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "决策" }
+                    ?: if (row.actor == "owner") copy.text("我", "Me") else row.actor
+                val title = listOf(row.phase, row.decision).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { copy.text("决策", "Decision") }
                 val detail = listOf(
                     listOf(actorName, row.notes).filter { it.isNotBlank() }.joinToString(" · "),
                     row.evidence,
@@ -768,16 +772,17 @@ private fun BotsAccessTab(
     onDecide: (String, String) -> Unit,
 ) {
     val colors = dsh()
+    val copy = CloudScreenText.current()
     if (state.accessUnavailable) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("访问审批读取失败，请刷新。", color = colors.error, fontSize = 13.5.sp)
+            Text(copy.text("访问审批读取失败，请刷新。", "Could not load access requests. Refresh."), color = colors.error, fontSize = 13.5.sp)
         }
         return
     }
     val pending = state.pendingAccess
     if (pending.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("暂无待处理审批。", color = colors.labelSecondary, fontSize = 14.sp)
+            Text(copy.text("暂无待处理审批。", "No pending access requests."), color = colors.labelSecondary, fontSize = 14.sp)
         }
         return
     }
@@ -812,16 +817,16 @@ private fun BotsAccessTab(
                         if (badge.isNotBlank()) CloudSourceBadge(text = badge, maxWidth = 128.dp)
                     }
                     Text(
-                        text = req.note.ifBlank { "请求加入大肥鱼会话" },
+                        text = req.note.ifBlank { copy.text("请求加入大肥鱼会话", "Requested to join a bot conversation") },
                         color = colors.labelSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BotPrimaryChipButton("批准", enabled = !state.busy) {
+                        BotPrimaryChipButton(copy.text("批准", "Approve"), enabled = !state.busy) {
                             onDecide(req.id, "granted")
                         }
-                        BotSecondaryChipButton("拒绝", danger = true, enabled = !state.busy) {
+                        BotSecondaryChipButton(copy.text("拒绝", "Decline"), danger = true, enabled = !state.busy) {
                             onDecide(req.id, "declined")
                         }
                     }
@@ -839,15 +844,16 @@ private fun BotsGroupsTab(
     onOpenGroup: (String, String) -> Unit,
 ) {
     val colors = dsh()
+    val copy = CloudScreenText.current()
     if (state.groupsUnavailable) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("群聊读取失败，请刷新。", color = colors.error, fontSize = 13.5.sp)
+            Text(copy.text("群聊读取失败，请刷新。", "Could not load groups. Refresh."), color = colors.error, fontSize = 13.5.sp)
         }
         return
     }
     if (state.groups.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("还没有大肥鱼群聊。", color = colors.labelSecondary, fontSize = 14.sp)
+            Text(copy.text("还没有大肥鱼群聊。", "No bot groups yet."), color = colors.labelSecondary, fontSize = 14.sp)
         }
         return
     }
@@ -888,14 +894,15 @@ private fun BotsGroupsTab(
                         NativeIcon(NativeGlyph.ChevronRight, tint = colors.labelCaption, size = 14.dp)
                     }
                     val meta = buildList {
-                        add("${group.memberCount} 位成员")
-                        if (group.pendingPlans.isNotEmpty()) add("${group.pendingPlans.size} 个计划待批")
-                        else if (group.awaitingApproval) add("计划待批")
+                        val copy = CloudScreenText.current()
+                        add(copy.text("${group.memberCount} 位成员", "${group.memberCount} members"))
+                        if (group.pendingPlans.isNotEmpty()) add(copy.text("${group.pendingPlans.size} 个计划待批", "${group.pendingPlans.size} plans to approve"))
+                        else if (group.awaitingApproval) add(copy.text("计划待批", "Plan to approve"))
                     }.joinToString(" · ")
                     Text(meta, color = colors.labelSecondary, fontSize = 12.sp)
                     group.pendingPlans.forEach { plan ->
                         val thread = group.threads.find { it.id == plan.threadId }
-                        val threadLabel = thread?.displayTitle() ?: "群话题"
+                        val threadLabel = thread?.displayTitle() ?: CloudScreenText.current().text("群话题", "Group topic")
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = colors.bgLayer1,
@@ -914,14 +921,14 @@ private fun BotsGroupsTab(
                             ) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(colors.warn))
                                 Text(
-                                    text = "$threadLabel · 第 ${plan.planRevision} 版计划待批",
+                                    text = CloudScreenText.current().text("$threadLabel · 第 ${plan.planRevision} 版计划待批", "$threadLabel · Plan revision ${plan.planRevision} to approve"),
                                     color = colors.labelPrimary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Text("查看", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(CloudScreenText.current().text("查看", "View"), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -942,6 +949,7 @@ private fun BotsGroupRoomView(
     onApprovePlan: (NativeBotGroupMessage) -> Unit,
 ) {
     val colors = dsh()
+    val copy = CloudScreenText.current()
     val threads = group.threads.ifEmpty { listOf(NativeBotGroupThread(id = "", title = "")) }
     val activeThreadId = state.selectedThreadId
     val pendingPlanMessages = remember(state.groupMessages, activeThreadId) {
@@ -1002,7 +1010,7 @@ private fun BotsGroupRoomView(
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "协调计划 · 待批准",
+                            text = copy.text("协调计划 · 待批准", "Coordination plan · Pending approval"),
                             color = colors.labelPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1026,7 +1034,7 @@ private fun BotsGroupRoomView(
                         }
                         if (msg.id.isNotBlank() && gate.planRevision > 0) {
                             BotPrimaryChipButton(
-                                label = "批准计划 · 第 ${gate.planRevision} 版",
+                                label = copy.text("批准计划 · 第 ${gate.planRevision} 版", "Approve plan · Revision ${gate.planRevision}"),
                                 enabled = !state.busy && !state.groupMessagesLoading,
                             ) {
                                 onApprovePlan(msg)
@@ -1038,7 +1046,7 @@ private fun BotsGroupRoomView(
 
             if (state.groupMessages.isEmpty() && !state.groupMessagesLoading) {
                 item(key = "empty_msgs") {
-                    Text("暂无群聊消息。", color = colors.labelTertiary, fontSize = 13.sp)
+                    Text(copy.text("暂无群聊消息。", "No group messages."), color = colors.labelTertiary, fontSize = 13.sp)
                 }
             } else {
                 items(state.groupMessages, key = { "gmsg:${it.id}:${it.sequence}" }) { msg ->
@@ -1097,7 +1105,7 @@ private fun BotsGroupRoomView(
                 NativeField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    label = "发消息到群聊…",
+                    label = copy.text("发消息到群聊…", "Message the group…"),
                     enabled = !state.busy,
                 )
             }
@@ -1114,7 +1122,7 @@ private fun BotsGroupRoomView(
             ) {
                 Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "发送",
+                        text = copy.text("发送", "Send"),
                         color = if (!state.busy && draft.isNotBlank()) colors.labelPrimaryForeground else colors.labelCaption,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
