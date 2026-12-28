@@ -22,7 +22,12 @@ hooks.deregister();
 
 async function project(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-return-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  let journal;
+  t.after(async () => {
+    // Windows keeps leases.sqlite locked until its database is closed.
+    journal?.close();
+    await rm(root, { recursive: true, force: true });
+  });
   const cwd = join(root, 'original');
   const home = join(root, 'host');
   const stage = join(root, 'stage');
@@ -50,11 +55,11 @@ async function project(t) {
   const before = { entityKind: 'session', opId: 'out', entityId: 'old' };
   const snapshotDigest = 'a'.repeat(64);
   const store = openPlacementStore(home);
-  const op = store.reserve(before, 'old', 'FREEZING', { project: origin, snapshotDigest });
-  store.finish({ ...before, localGen: 1, state: 'REMOTE_OWNED' }, op, { state: 'REMOTE_OWNED' });
-  store.close();
-  const journal = openPlacementStore(home);
-  t.after(() => journal.close());
+  try {
+    const op = store.reserve(before, 'old', 'FREEZING', { project: origin, snapshotDigest });
+    store.finish({ ...before, localGen: 1, state: 'REMOTE_OWNED' }, op, { state: 'REMOTE_OWNED' });
+  } finally { store.close(); }
+  journal = openPlacementStore(home);
   const entries = (await readWorkspace(stage, home)).entries;
   const workspaceDigest = hash(JSON.stringify(entries.map(({ path, mode, contentBase64 }) => {
     const bytes = Buffer.from(contentBase64, 'base64');

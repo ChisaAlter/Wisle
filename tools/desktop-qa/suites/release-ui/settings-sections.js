@@ -136,6 +136,41 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
   }
 }
 
+/**
+ * Check both cloud login forms without entering credentials or contacting a provider.
+ * @param {Electron.WebContents} wc
+ * @param {(section: string) => Promise<unknown>} openSettings
+ * @param {QaRecorder} rec
+ */
+async function walkCloudAccount(wc, openSettings, rec) {
+  const opened = await openSettings('cloud-v2-account');
+  const probe = (/** @type {boolean} */ external) => pageEvalHelpers(wc, ({ dshShown }, adding) => {
+    const panel = document.querySelector('[data-dshc-settings="account-cloud-devices"]');
+    if (!dshShown(panel?.querySelector('h2'))) return false;
+    const action = adding ? 'confirm-add-cloud' : 'login';
+    const submit = panel?.querySelector(`button[data-dshc-action="${action}"]:enabled`);
+    const form = submit?.closest('form');
+    const toggle = panel?.querySelector('[data-dshc-action="toggle-add-cloud"]:enabled');
+    if (!form || !dshShown(submit) || !(toggle instanceof HTMLButtonElement) || !dshShown(toggle)) return false;
+    const user = form.querySelector('input[name="username"][autocomplete="username"]:required:enabled');
+    const password = form.querySelector('input[type="password"][autocomplete="current-password"]:required:enabled');
+    if (!dshShown(user) || !dshShown(password)) return false;
+    if (adding && (!dshShown(form.querySelector('input[type="url"][name="origin"]:required:enabled'))
+      || !dshShown(form.querySelector('input[type="checkbox"][name="private"]:not(:checked):enabled')))) return false;
+    const { rowGap, columnGap } = getComputedStyle(form);
+    if (!(parseFloat(rowGap) >= 3 && parseFloat(columnGap) >= 3) || form.scrollWidth > form.clientWidth + 1) return false;
+    toggle.click();
+    return true;
+  }, external);
+  const primary = opened && await waitUntil(() => probe(false), 5_000);
+  rec('cloud.signIn', Boolean(primary), primary ? '' : 'cloud sign-in controls missing or clipped');
+  const external = primary && await waitUntil(() => probe(true), 3_000);
+  const closed = external && await waitUntil(() => pageEval(wc, () =>
+    Boolean(document.querySelector('[data-dshc-action="login"]'))
+      && !document.querySelector('[data-dshc-action="confirm-add-cloud"]')), 3_000);
+  rec('cloud.external', Boolean(closed), closed ? '' : 'external form, private network default or cancel failed');
+}
+
 /** @param {Electron.WebContents} wc @param {(section: string) => Promise<unknown>} openSettings @param {QaRecorder} rec */
 async function walkMcpAndSkills(wc, openSettings, rec) {
   const mcpOpened = await openSettings('mcp');
@@ -257,6 +292,7 @@ async function walkUsageFeaturesInterface(wc, openSettings, dismiss, rec) {
 }
 
 module.exports = {
+  walkCloudAccount,
   walkModelsSection,
   walkMcpAndSkills,
   walkPluginsAndMarket,

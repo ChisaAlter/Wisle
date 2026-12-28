@@ -5,22 +5,29 @@ const { clickNamed } = require('./workspace');
 /** @import { QaWebContents, QaRecorder } from '../../core/page-globals' */
 
 // Snapshot presence alone does not mean the controls have finished mounting.
-/** @param {QaWebContents} wc @param {number} [timeoutMs] */
-function probeSignedOutAccountMenu(wc, timeoutMs = 5_000) {
-  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
-    const menu = Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
-      dshShown(el) && (dshFind('^account settings$|^账号设置$', el) || dshFind('^sign in$|^登录$|^contact us$|^联系我们$', el)));
-    if (!menu) return null;
+/** @param {QaWebContents} wc @param {number} [timeoutMs] @param {'menu' | 'models'} [entry] */
+function probeSignedOutAccountMenu(wc, timeoutMs = 5_000, entry = 'menu') {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind, dshDialogNamed }, source) => {
+    const dialog = dshDialogNamed('^设置$|^settings$');
+    const models = dialog?.querySelector('[data-dsh-settings-section="models"]');
+    const menu = source === 'models'
+      ? models?.getAttribute('aria-current') === 'true' && dialog?.querySelector('section[aria-label="DeepSeek 账号"], section[aria-label="DeepSeek account"]')
+      : Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
+        dshShown(el) && (dshFind('^account settings$|^账号设置$', el) || dshFind('^sign in$|^登录$|^contact us$|^联系我们$', el)));
+    if (!menu || !dshShown(menu)) return null;
     const [accountManage, signIn, contact] = [
       '^account settings$|^账号设置$',
       '^sign in$|^登录$',
       '^contact us$|^联系我们$',
-    ].map((re) => Boolean(dshFind(re, menu)));
+    ].map((re) => {
+      const control = dshFind(re, menu);
+      return Boolean(control && !control.disabled);
+    });
     const settings = Boolean(dshFind('^settings|^设置', menu));
-    const ok = (settings && accountManage) || (signIn && contact);
+    const ok = (source === 'menu' && settings && accountManage) || (signIn && contact);
     const detail = accountManage ? `settings=${settings} accountManage=${accountManage}` : `signIn=${signIn} contact=${contact}`;
     return { ok, settings, accountManage, signIn, contact, detail };
-  }), timeoutMs, 200, (state) => Boolean(state?.ok));
+  }, entry), timeoutMs, 200, (state) => Boolean(state?.ok));
 }
 
 /** @param {QaWebContents} wc @param {number} [timeoutMs] */
@@ -100,11 +107,20 @@ async function walkAppearanceThemeAndLocalCrop(wc, rec) {
 /** @param {Electron.WebContents} wc @param {(section: string) => Promise<unknown>} openSettings @param {() => Promise<void>} dismiss @param {QaRecorder} rec */
 async function walkAccountAndAppearance(wc, openSettings, dismiss, rec) {
   await dismiss();
-  const accountLauncher = await pageEvalHelpers(wc, ({ dshFind }) =>
-    Boolean(dshFind('^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单')));
-  rec('account.launcher', accountLauncher, accountLauncher ? '' : 'desktop account launcher missing');
-  if (accountLauncher) await clickNamed(wc, '^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单');
-  const accountMenu = accountLauncher ? await probeSignedOutAccountMenu(wc) : null;
+  // The official desktop profile presents its account card in Models. A
+  // profile with a dedicated launcher must still provide the complete menu.
+  const entry = await pageEvalHelpers(wc, ({ dshFind, dshShown }) => {
+    const menu = dshFind('^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单');
+    if (menu) {
+      menu.click();
+      return 'menu';
+    }
+    const settings = document.querySelector('[data-dsh-settings-trigger]');
+    return settings && dshShown(settings) ? 'models' : null;
+  });
+  const accountLauncher = entry === 'menu' || (entry === 'models' && Boolean(await openSettings('models')));
+  rec('account.launcher', accountLauncher, accountLauncher ? entry : 'desktop account launcher missing');
+  const accountMenu = accountLauncher && entry ? await probeSignedOutAccountMenu(wc, 8_000, entry) : null;
   rec('account.signedOutMenu', Boolean(accountMenu?.ok), accountMenu?.detail || 'account menu missing');
   await dismiss();
   const settingsTrigger = await pageEval(wc, () =>
