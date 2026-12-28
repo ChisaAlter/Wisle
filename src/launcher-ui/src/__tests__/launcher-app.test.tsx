@@ -288,20 +288,21 @@ describe('Wisle Launcher UI', () => {
       // Home: guidance & verdict rendered in English with zero CJK
       expect(await screen.findByText(/Settings → Maintenance & Plugin Diagnostics/)).toBeInTheDocument();
       expect(screen.getByText(/Disable & Start Wisle/)).toBeInTheDocument();
-      expect(container.textContent).not.toMatch(cjk);
+      expect((container.textContent || '').replace('简体中文', '')).not.toMatch(cjk);
+      expect(document.documentElement.lang).toBe('en');
 
       // Components: unique #tab-components on nav tab, #panel-components on tabpanel
       await user.click(screen.getByRole('tab', { name: 'Components' }));
       expect(document.querySelectorAll('#tab-components')).toHaveLength(1);
       expect(document.getElementById('panel-components')).toHaveAttribute('role', 'tabpanel');
       expect(screen.getByRole('tab', { name: 'Components' })).toHaveAttribute('aria-controls', 'panel-components');
-      expect(container.textContent).not.toMatch(cjk);
+      expect((container.textContent || '').replace('简体中文', '')).not.toMatch(cjk);
 
       // Versions: bilingual release notes pick English section
       await user.click(screen.getByRole('tab', { name: 'Versions' }));
       await user.click(await screen.findByText('v0.3.20'));
       expect(await screen.findByText('Fixed several startup issues.')).toBeInTheDocument();
-      expect(container.textContent).not.toMatch(cjk);
+      expect((container.textContent || '').replace('简体中文', '')).not.toMatch(cjk);
 
       // Import: localized session/skill/plugin metadata, zero raw keys, zero CJK
       await user.click(screen.getByRole('tab', { name: 'Import' }));
@@ -313,13 +314,22 @@ describe('Wisle Launcher UI', () => {
       await user.click(screen.getByRole('tab', { name: /Plugins/ }));
       expect(await screen.findByText('Local spec')).toBeInTheDocument();
       expect(screen.getByText(/Desktop: npm:existing@1.0.0/)).toBeInTheDocument();
-      expect(container.textContent).not.toMatch(cjk);
+      expect((container.textContent || '').replace('简体中文', '')).not.toMatch(cjk);
 
-      // Settings: desktopRuntimeDamage verdict in English, zero CJK outside literal '简体中文' button
+      // Remote host pairing approvals use the same English locale contract.
+      // The launcher test does not mount this client-owned panel, so assert the
+      // catalog entries directly and keep the live integration coverage there.
+      const { en: pairingEn, zh: pairingZh } = await import(
+        '../../../vendor/deepseek-harness/packages/client/remote-connection/src/client/pairing-locales'
+      );
+      expect(pairingEn['pairing.title']).toBe('Pairing requests');
+      expect(Object.values(pairingEn).join(' ')).not.toMatch(cjk);
+      expect(Object.values(pairingZh).join(' ')).toMatch(cjk);
+
+      // Settings copy remains English; the native language name is intentionally Chinese.
       await user.click(screen.getByRole('tab', { name: 'Settings' }));
       expect(await screen.findByText(/Built-in desktop components are damaged/)).toBeInTheDocument();
-      const textWithoutLocaleOption = (container.textContent || '').replace('简体中文', '');
-      expect(textWithoutLocaleOption).not.toMatch(cjk);
+      expect((container.textContent || '').replace('简体中文', '')).not.toMatch(cjk);
     } finally {
       delete win.launcherRecovery;
       delete win.releaseNotes;

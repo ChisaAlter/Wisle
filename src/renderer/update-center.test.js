@@ -729,32 +729,49 @@ test('update-center reveals error state on startup IPC rejection, supports guard
   };
   const win = {
     whaleUpdateCenter: api,
+    shellI18n: (() => {
+      const shellI18n = require('../shared/shell-i18n');
+      return {
+        t: (key, vars, locale) => shellI18n.t(key, vars, locale || 'en'),
+        getLocale: () => 'en',
+        setLocale: () => 'en',
+        hydrate: () => {},
+        subscribe: () => () => {},
+      };
+    })(),
     close: () => { windowClosed += 1; },
   };
   const sandbox = {
     document: doc,
     window: win,
-    location: { search: '' },
+    location: { search: '?locale=en' },
     URLSearchParams,
     console,
     Date,
     Error,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ipc-resilience.js'), 'utf8'), sandbox);
+  sandbox.window.dshIpcResilience = sandbox.dshIpcResilience;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'update-center-model.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'update-center.js'), 'utf8'), sandbox);
   await new Promise((r) => setImmediate(r));
 
   assert.equal(doc.body.classList.contains('visible'), true, 'reveals overlay on startup rejection');
   assert.equal(byId.get('problem').hidden, false);
-  assert.equal(byId.get('problem-text').textContent, '无法连接到更新服务');
+  assert.equal(byId.get('headline').textContent, 'Couldn’t load update status');
+  assert.equal(byId.get('subline').textContent, 'Couldn’t start the update service. Try again.');
+  assert.equal(byId.get('problem-text').textContent, 'Unknown cause. Try again.');
   assert.equal(byId.get('preferences').getAttribute('data-startup-error'), 'true');
   assert.equal(byId.get('proxy').disabled, true);
   assert.equal(byId.get('auto-download').disabled, true);
   assert.equal(doc.activeElement, center, 'moves focus into #center on startup failure');
 
   const actionButtons = byId.get('actions').children;
-  assert.deepEqual(actionButtons.map((b) => b.textContent), ['重试', '关闭']);
+  assert.deepEqual(actionButtons.map((b) => b.textContent), ['Retry', 'Close']);
+  const cjk = /[\u3400-\u9fff]/u;
+  for (const id of ['headline', 'subline', 'problem-text', 'problem-actions', 'actions']) {
+    assert.doesNotMatch(byId.get(id).textContent, cjk, `English startup UI #${id}`);
+  }
 
   // Escape dismisses safely and falls back to window.close() when api.close() rejects.
   for (const fn of docListeners.get('keydown') || []) {
@@ -778,7 +795,7 @@ test('update-center reveals error state on startup IPC rejection, supports guard
   assert.equal(byId.get('problem').hidden, true);
   assert.equal(byId.get('preferences').getAttribute('data-startup-error'), null);
   assert.equal(byId.get('proxy').disabled, false);
-  assert.equal(byId.get('headline').textContent, '已是最新版本 v0.3.12');
+  assert.equal(byId.get('headline').textContent, 'Up to date v0.3.12');
 });
 
 test('describe() and formatEta() render English copy with zero Chinese characters when locale is en', () => {

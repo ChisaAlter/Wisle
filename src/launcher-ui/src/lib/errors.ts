@@ -189,6 +189,11 @@ export function formatError(input: unknown, locale: Locale, fallback?: string): 
     if (pattern.test(text)) return label;
   }
   const concise = compactLine(text, 200);
+  // Backend and platform errors may contain untranslated Chinese prose. Never
+  // leak that raw copy into the English launcher; use the localized fallback.
+  if (locale === 'en' && /[\u3400-\u9fff]/u.test(concise)) {
+    return labels[code] ?? defaultFallback;
+  }
   if (concise && !/^[A-Za-z][\w./:-]*$/.test(concise)) {
     return concise;
   }
@@ -231,6 +236,7 @@ export function importFailureLabel(error: string, locale: Locale): string {
   if (/^ENOSPC\b/.test(error)) {
     return locale === 'en' ? 'Insufficient disk space.' : '目标磁盘空间不足，请清理后重试。';
   }
+  if (locale === 'en' && /[\u3400-\u9fff]/u.test(error)) return 'Import failed. Try again.';
   return error || (locale === 'en' ? 'Failed' : '失败');
 }
 
@@ -254,5 +260,6 @@ export function importRefusalLabel(error: string, locale: Locale): string {
     'import-in-progress': 'Another import is already running. Try again later.',
   };
   const map = locale === 'en' ? enMap : zhMap;
+  if (locale === 'en' && /[\u3400-\u9fff]/u.test(error)) return 'Import did not finish. Try again.';
   return map[error] || (locale === 'en' ? 'Import did not finish. Try again.' : '导入未完成，请重试。');
 }
