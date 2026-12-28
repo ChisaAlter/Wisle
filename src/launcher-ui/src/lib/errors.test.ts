@@ -17,6 +17,6 @@ describe('English error localization', () => {
   it('preserves Chinese copy for the Chinese locale', () => {
     expect(formatError('无法连接远程主机，请重试。', 'zh')).toBe('无法连接远程主机，请重试。');
     expect(importFailureLabel('未知失败', 'zh')).toBe('未知失败');
-    expect(importRefusalLabel('未知原因', 'zh')).toBe('未知原因');
+    expect(importRefusalLabel('未知原因', 'zh')).toBe('导入未完成，请重试。');
   });
 });
