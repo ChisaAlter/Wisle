@@ -120,6 +120,10 @@ class EncryptedDeviceStore private constructor(
         get() = prefs.getString("wisleCloudSession", "").orEmpty()
         set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 账号凭据，请重试。" } }
 
+    override var cloudSessionsJson: String
+        get() = prefs.getString("wisleCloudSessions", "").orEmpty()
+        set(value) { check(prefs.edit().putString("wisleCloudSessions", value).commit()) { "无法保存 Wisle 多服务器凭据，请重试。" } }
+
     override var cloudLinkedServersJson: String
         get() = prefs.getString("wisleCloudLinkedServers", "").orEmpty()
         set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).apply() }

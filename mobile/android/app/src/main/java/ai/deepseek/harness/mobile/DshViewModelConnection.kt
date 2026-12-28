@@ -21,6 +21,7 @@ private data class InitialStoreSnapshot(
     val selectedComputer: String,
     val computers: List<SavedComputer>,
     val cloudSession: CloudSessionRecord?,
+    val savedCloudSessions: List<CloudSessionRecord>,
     val cachedLinkedServers: CloudLinkedServersCachePayload?,
     val drafts: JsonObject,
     val needsLegacyMigration: Boolean,
@@ -31,7 +32,7 @@ internal fun DshViewModel.openExternalImpl(url: String) {
     try {
         externalUrl = CloudGatewayClient.validateSafeExternalHttpUrl(url)
     } catch (_: Exception) {
-        report("链接不是可打开的网页")
+        report("链接不是可打开的网页", FeedbackTone.Error)
     }
 }
 
@@ -62,6 +63,7 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
             selectedComputer = store.selectedComputer,
             computers = readComputers(),
             cloudSession = readCloudSession(),
+            savedCloudSessions = readSavedCloudSessions(),
             cachedLinkedServers = readCachedLinkedServers(),
             drafts = readDraftData(),
             needsLegacyMigration = !store.nativeMigrationDone && store.webAppUrl.isNotEmpty(),
@@ -73,6 +75,7 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
     if (_selectedServer.isEmpty()) updateSelectedServer(snapshot.selectedComputer)
     if (computers.isEmpty()) computers = snapshot.computers
     if (cloudSession == null) cloudSession = snapshot.cloudSession
+    if (savedCloudSessions.isEmpty()) savedCloudSessions = snapshot.savedCloudSessions
     if (cloudLinkedServers.isEmpty()) hydrateCachedLinkedServers(cloudSession, snapshot.cachedLinkedServers)
     draftData = JsonObject(snapshot.drafts + draftData)
     legacyMigrationRequired = snapshot.needsLegacyMigration

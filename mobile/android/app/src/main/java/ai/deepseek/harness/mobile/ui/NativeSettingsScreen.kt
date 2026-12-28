@@ -326,7 +326,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                 if (preferences != null) {
                                     Text("质感色盘", color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                     WisleSegmentedControl(
-                                        options = listOf("claude" to "暖纸", "wisle" to "丝缎", "slate" to "石墨"),
+                                        options = listOf("wisle" to "默认", "claude" to "暖纸", "slate" to "石墨"),
                                         selectedKey = preferences.paletteFamily,
                                         onSelect = preferences::updatePaletteFamily,
                                     )

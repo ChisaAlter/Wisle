@@ -495,6 +495,7 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
     spaceName: resolvedName,
     computerName: resolvedName,
     serverOrigin: latest.serverOrigin,
+    serverMode: latest.serverMode,
     serverDisplayName: latest.serverDisplayName || latest.serverOrigin,
     user: latest.user,
     spaces: latest.spaces,

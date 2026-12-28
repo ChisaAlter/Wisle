@@ -147,8 +147,8 @@ export function openFilesPane() {
 
 function fileIcon() {
   return h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M4 1.75h5.2L13 5.55v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'M9 1.75V5.5h4', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }));
+    h('path', { d: 'M4 1.75h5.2L13 5.55v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M9 1.75V5.5h4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }));
 }
 
 export function mentionButton(path) {

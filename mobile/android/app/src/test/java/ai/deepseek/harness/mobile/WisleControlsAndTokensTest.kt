@@ -14,6 +14,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WisleControlsAndTokensTest {
+    @Test fun defaultPaletteMatchesCanonicalDshLightAndDarkWhileKeepingClaudeOptIn() {
+        val defaultLight = DshTokens.palette(dark = false)
+        val defaultDark = DshTokens.palette(dark = true)
+        assertEquals(Color(0xFFFFFFFF), defaultLight.bgBase)
+        assertEquals(Color(0xFFF9FAFB), defaultLight.sidebarFill)
+        assertEquals(Color(0xFF4176E6), defaultLight.accent)
+        assertEquals(Color(0xFF151517), defaultDark.bgBase)
+        assertEquals(Color(0xFF1B1B1C), defaultDark.sidebarFill)
+        assertEquals(Color(0xFF7AAAFF), defaultDark.accent)
+        assertEquals(defaultLight, DshTokens.palette(dark = false, family = "wisle"))
+        assertEquals(defaultDark, DshTokens.palette(dark = true, family = "wisle"))
+    }
+
     @Test fun warmPaperEditorialPalettesAvoidPureBlackAndKeepMonochromeSwitches() {
         val light = DshTokens.palette(dark = false, family = "claude")
         val dark = DshTokens.palette(dark = true, family = "claude")

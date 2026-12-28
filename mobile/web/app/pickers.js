@@ -95,10 +95,10 @@ function renderModePickerSheet() {
 
 const DRILL_ICONS = {
   effort: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('circle', { cx: '10', cy: '10', r: '7', stroke: 'currentColor', 'stroke-width': '1.4' }),
-    h('path', { d: 'M10 6v4l2.5 2', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' })),
+    h('circle', { cx: '10', cy: '10', r: '7', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'M10 6v4l2.5 2', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })),
   mode: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linejoin': 'round' })),
+    h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' })),
   more: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': 'true' },
     h('circle', { cx: '4.5', cy: '10', r: '1.5' }),
     h('circle', { cx: '10', cy: '10', r: '1.5' }),
@@ -382,7 +382,7 @@ function renderGitMenu() {
     const ref = document.createElement('span');
     ref.className = 'git-sheet-ref';
     ref.append(h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-      h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' })));
+      h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })));
     const refName = document.createElement('b');
     refName.textContent = status.refName ?? '—';
     ref.append(refName);

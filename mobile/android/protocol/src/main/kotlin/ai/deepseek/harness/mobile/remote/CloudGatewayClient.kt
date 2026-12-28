@@ -470,6 +470,18 @@ interface CloudGatewayApi {
         scope: String = "",
     ): CloudExternalAuthStart
 
+    suspend fun exchangeExternalAuthCode(
+        serverUrl: String,
+        code: String,
+        codeVerifier: String,
+        redirectUri: String = WISLE_ANDROID_OAUTH_REDIRECT_URI,
+        clientId: String = WISLE_ANDROID_OAUTH_CLIENT_ID,
+        state: String = "",
+        serverInfo: CloudServerInfo? = null,
+    ): CloudSessionRecord {
+        throw CloudApiException("当前服务器不支持深链授权码兑换，请使用访问令牌登录。", "UNSUPPORTED_OAUTH_EXCHANGE", 501, false)
+    }
+
     suspend fun fetchBillingSummary(
         serverUrl: String,
         accessToken: String,
@@ -717,6 +729,48 @@ class OkHttpCloudGatewayApi(
             nonce = data.string("nonce"),
             callbackUrl = data.string("callbackUrl"),
             expiresAtMs = data["expiresAtMs"].number(),
+        )
+    }
+
+    override suspend fun exchangeExternalAuthCode(
+        serverUrl: String,
+        code: String,
+        codeVerifier: String,
+        redirectUri: String,
+        clientId: String,
+        state: String,
+        serverInfo: CloudServerInfo?,
+    ): CloudSessionRecord {
+        val cleanCode = code.trim()
+        val cleanVerifier = codeVerifier.trim()
+        require(cleanCode.isNotEmpty() && cleanVerifier.isNotEmpty()) { "授权回调缺少必要参数，请重新发起登录。" }
+        val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
+        val info = serverInfo ?: runCatching { fetchServerInfo(origin) }.getOrNull()
+        val payload = linkedMapOf<String, JsonElement>(
+            "grantType" to jsonValue("authorization_code"),
+            "code" to jsonValue(cleanCode),
+            "codeVerifier" to jsonValue(cleanVerifier),
+            "redirectUri" to jsonValue(redirectUri.trim().ifBlank { WISLE_ANDROID_OAUTH_REDIRECT_URI }),
+            "clientId" to jsonValue(clientId.trim().ifBlank { WISLE_ANDROID_OAUTH_CLIENT_ID }),
+        )
+        if (state.isNotBlank()) payload["state"] = jsonValue(state.trim())
+        val data = executeJson(
+            serverUrl = origin,
+            path = "/api/v1/auth/oauth/token",
+            method = "POST",
+            body = JsonObject(payload),
+        )
+        val accessToken = data.string("accessToken").ifBlank { data.string("access_token") }
+        if (accessToken.isBlank()) {
+            throw CloudApiException("授权兑换未返回有效访问令牌，请重试。", "INVALID_RESPONSE", 500, false)
+        }
+        val refreshToken = data.string("refreshToken").ifBlank { data.string("refresh_token") }
+        val expiresAtMs = data["expiresAtMs"].number()
+            ?: (data["expiresInSec"].number() ?: data["expires_in"].number())?.let { System.currentTimeMillis() + it * 1000L }
+        val baseRecord = loginWithToken(origin, accessToken, "", info)
+        return baseRecord.copy(
+            refreshToken = refreshToken.ifBlank { baseRecord.refreshToken },
+            expiresAtMs = expiresAtMs ?: baseRecord.expiresAtMs,
         )
     }
 
