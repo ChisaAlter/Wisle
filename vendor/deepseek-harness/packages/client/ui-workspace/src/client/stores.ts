@@ -112,9 +112,9 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       setGroupExpanded: (d, key: string, expanded: boolean) => { d.groupExpansion[key] = expanded },
       retainAccountKeys: (d, workspaceKeys: readonly string[]) => {
         const retained = new Set(workspaceKeys)
-        // Preserve persisted cloud/live-peer workspace expansion and order keys across
+        // Preserve persisted remote target expansion and order keys across
         // startup and reconnect windows before remote catalogs settle.
-        const keep = (key: string): boolean => retained.has(key) || key.startsWith('cloud:')
+        const keep = (key: string): boolean => retained.has(key) || key.startsWith('target:') || key.startsWith('cloud:')
         d.groupExpansion = Object.fromEntries(
           Object.entries(d.groupExpansion).filter(([key]) => keep(key)),
         )

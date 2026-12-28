@@ -26,6 +26,9 @@ import { EXT_PANES, extToggle, loadExtensions, renderExtensionsPane } from './wo
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const forceLogout = (/** @type {any} */ msg = undefined, /** @type {any} */ opts = undefined) => emit(AppEvents.CONNECT_FORCE_LOGOUT, { msg, opts });
+const connectCloud = (/** @type {any} */ spaceId = undefined) => invoke(AppCommands.CONNECT_CLOUD, spaceId);
+const connectSaved = (/** @type {any} */ serverId = undefined) => invoke(AppCommands.CONNECT_SAVED, serverId);
+const resumeConnection = () => invoke(AppCommands.CONNECT_RESUME);
 const logoutCloudAccount = (/** @type {any} */ opts = undefined) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
 const onCloudBundleImported = (/** @type {any} */ res = undefined) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
 const shell = (/** @type {any} */ name = undefined, /** @type {any} */ payload = undefined) => invoke(AppCommands.CONNECT_SHELL, name, payload);
@@ -246,7 +249,7 @@ function renderSettingsHub() {
   dangerRow.className = 'link-row danger';
   dangerRow.dataset.focusKey = 'settings:hub:logout';
   dangerRow.append(h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M8 3.5H4.5v13H8M12 6.5 15.5 10 12 13.5M15.5 10H7.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+    h('path', { d: 'M8 3.5H4.5v13H8M12 6.5 15.5 10 12 13.5M15.5 10H7.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
   const dangerMain = document.createElement('span');
   dangerMain.className = 'link-main';
   const dangerTitle = document.createElement('span');
@@ -681,6 +684,16 @@ const PANE_RENDERERS = {
     onRefresh: renderSettings,
     onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
     onLogoutCloudAccount: logoutCloudAccount,
+    onConnectCloud: (/** @type {string | undefined} */ spaceId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectCloud(spaceId || '');
+    },
+    onConnectSaved: (/** @type {string} */ serverId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectSaved(serverId);
+    },
+    onSwitchCloudSpace: switchCloudSpace,
+    onReconnect: () => resumeConnection(),
   }),
   '云端空间': () => renderCloudSpacesPane({
     options,
@@ -695,6 +708,10 @@ const PANE_RENDERERS = {
   }),
   '高级网络与迁移': () => renderAdvancedNetworkPane({
     onDisconnect: logoutDevice,
+    onConnectOrigin: (/** @type {string | undefined} */ spaceId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectCloud(spaceId || '');
+    },
     onRefresh: renderSettings,
     onSessionImported: onCloudBundleImported,
     onConfirm: (/** @type {any} */ opts) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts),

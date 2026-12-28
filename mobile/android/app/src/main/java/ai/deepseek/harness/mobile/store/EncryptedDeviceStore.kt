@@ -120,9 +120,22 @@ class EncryptedDeviceStore private constructor(
         get() = prefs.getString("wisleCloudSession", "").orEmpty()
         set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 账号凭据，请重试。" } }
 
+    override var cloudSessionsJson: String
+        get() = prefs.getString("wisleCloudSessions", "").orEmpty()
+        set(value) { check(prefs.edit().putString("wisleCloudSessions", value).commit()) { "无法保存 Wisle 多服务器凭据，请重试。" } }
+
     override var cloudLinkedServersJson: String
         get() = prefs.getString("wisleCloudLinkedServers", "").orEmpty()
         set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).apply() }
+
+    override var pendingOAuthJson: String
+        get() = prefs.getString("wislePendingOAuth", "").orEmpty()
+        @SuppressLint("ApplySharedPref")
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isBlank()) editor.remove("wislePendingOAuth") else editor.putString("wislePendingOAuth", value)
+            check(editor.commit()) { "无法保存授权状态，请重试。" }
+        }
 
     override fun clearLegacyHttpCredentials() {
         if (prefs.getBoolean("httpV1CredentialsCleared", false)) return

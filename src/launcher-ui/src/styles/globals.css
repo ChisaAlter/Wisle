@@ -47,18 +47,6 @@
   }
 }
 
-/* Continuous corners (Squircle) with graceful fallback */
-@supports (corner-shape: superellipse(1.25)) {
-  .squircle,
-  [data-slot] {
-    corner-shape: var(--launcher-corner-shape);
-  }
-
-  [data-shape="round"] {
-    corner-shape: round;
-  }
-}
-
 /* Shell window frame */
 .launcher-shell {
   position: relative;
@@ -194,7 +182,7 @@ html[data-window-maximized] .launcher-shell::after {
   opacity: 0;
 }
 
-/* Tactile button variants (Vibe Design Tips pressed key feel) */
+/* Tactile button variants (face-only press opacity aligned with desktop base.css) */
 .btn-primary-tactile {
   background: var(--btn-primary-bg);
   color: var(--ink-on-primary-btn);
@@ -202,7 +190,7 @@ html[data-window-maximized] .launcher-shell::after {
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-spring),
-    transform var(--duration-fast) var(--ease-spring);
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
 .btn-primary-tactile:hover:not(:disabled) {
@@ -213,7 +201,7 @@ html[data-window-maximized] .launcher-shell::after {
 .btn-primary-tactile:active:not(:disabled) {
   background: var(--btn-primary-active);
   box-shadow: var(--primary-shadow-active);
-  transform: scale(0.98);
+  opacity: var(--press-opacity);
 }
 
 .btn-secondary-tactile {
@@ -223,7 +211,7 @@ html[data-window-maximized] .launcher-shell::after {
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-spring),
-    transform var(--duration-fast) var(--ease-spring);
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
 .btn-secondary-tactile:hover:not(:disabled) {
@@ -234,7 +222,7 @@ html[data-window-maximized] .launcher-shell::after {
 .btn-secondary-tactile:active:not(:disabled) {
   background: var(--key-bg-active);
   box-shadow: var(--key-shadow-active);
-  transform: scale(0.98);
+  opacity: var(--press-opacity);
 }
 
 .btn-ghost-tactile {
@@ -243,7 +231,7 @@ html[data-window-maximized] .launcher-shell::after {
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-spring);
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
 .btn-ghost-tactile:hover:not(:disabled) {
@@ -253,7 +241,7 @@ html[data-window-maximized] .launcher-shell::after {
 
 .btn-ghost-tactile:active:not(:disabled) {
   background: var(--bg-active);
-  transform: scale(0.98);
+  opacity: var(--press-opacity);
 }
 
 .btn-danger-tactile {
@@ -263,7 +251,7 @@ html[data-window-maximized] .launcher-shell::after {
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-spring),
-    transform var(--duration-fast) var(--ease-spring);
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
 .btn-danger-tactile:hover:not(:disabled) {
@@ -272,7 +260,7 @@ html[data-window-maximized] .launcher-shell::after {
 }
 
 .btn-danger-tactile:active:not(:disabled) {
-  transform: scale(0.98);
+  opacity: var(--press-opacity);
 }
 
 /* View entrance transition */

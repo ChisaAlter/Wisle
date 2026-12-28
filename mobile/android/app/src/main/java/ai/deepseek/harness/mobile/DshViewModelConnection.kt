@@ -21,7 +21,9 @@ private data class InitialStoreSnapshot(
     val selectedComputer: String,
     val computers: List<SavedComputer>,
     val cloudSession: CloudSessionRecord?,
+    val savedCloudSessions: List<CloudSessionRecord>,
     val cachedLinkedServers: CloudLinkedServersCachePayload?,
+    val pendingExternalOAuth: Map<String, PendingExternalOAuthState>,
     val drafts: JsonObject,
     val needsLegacyMigration: Boolean,
     val recoveryNotice: String,
@@ -31,7 +33,7 @@ internal fun DshViewModel.openExternalImpl(url: String) {
     try {
         externalUrl = CloudGatewayClient.validateSafeExternalHttpUrl(url)
     } catch (_: Exception) {
-        report("链接不是可打开的网页")
+        report("链接不是可打开的网页", FeedbackTone.Error)
     }
 }
 
@@ -62,7 +64,9 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
             selectedComputer = store.selectedComputer,
             computers = readComputers(),
             cloudSession = readCloudSession(),
+            savedCloudSessions = readSavedCloudSessions(),
             cachedLinkedServers = readCachedLinkedServers(),
+            pendingExternalOAuth = readPersistedPendingExternalOAuth(),
             drafts = readDraftData(),
             needsLegacyMigration = !store.nativeMigrationDone && store.webAppUrl.isNotEmpty(),
             recoveryNotice = store.recoveryNotice,
@@ -73,7 +77,11 @@ internal suspend fun DshViewModel.loadDeferredInitImpl(ioDispatcher: CoroutineDi
     if (_selectedServer.isEmpty()) updateSelectedServer(snapshot.selectedComputer)
     if (computers.isEmpty()) computers = snapshot.computers
     if (cloudSession == null) cloudSession = snapshot.cloudSession
+    if (savedCloudSessions.isEmpty()) savedCloudSessions = snapshot.savedCloudSessions
     if (cloudLinkedServers.isEmpty()) hydrateCachedLinkedServers(cloudSession, snapshot.cachedLinkedServers)
+    if (pendingExternalOAuthByState.isEmpty() && snapshot.pendingExternalOAuth.isNotEmpty()) {
+        pendingExternalOAuthByState.putAll(snapshot.pendingExternalOAuth)
+    }
     draftData = JsonObject(snapshot.drafts + draftData)
     legacyMigrationRequired = snapshot.needsLegacyMigration
     if (error.isEmpty() && snapshot.recoveryNotice.isNotBlank()) error = snapshot.recoveryNotice
@@ -718,7 +726,8 @@ internal suspend fun DshViewModel.syncCatalog(connection: MobileSessionTransport
         pendingNotificationSessionId = ""
         pendingNotificationOwner = ""
         val session = targetFromNotification.ifBlank {
-            restoredSession.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
+            val active = returnedSessionIds[restoredSession] ?: restoredSession
+            active.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
         }
         if (session.isBlank()) update { copy(sessionId = "", loading = false) }
         else {

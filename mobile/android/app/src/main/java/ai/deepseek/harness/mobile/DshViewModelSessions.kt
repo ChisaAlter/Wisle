@@ -52,6 +52,43 @@ internal fun DshViewModel.isAllowedCloudSpaceId(
     return false
 }
 
+/** The paired Desktop supplies a verified replacement. Never match by title, path or recency. */
+internal fun returnedLocalSessions(
+    kind: ActiveTargetKind,
+    visible: List<NativeSession>,
+    rows: Map<String, JsonObject>,
+): Map<String, String> {
+    if (kind != ActiveTargetKind.COMPUTER) return emptyMap()
+    val local = visible.filter { it.workspaceId.isNotBlank() && !it.archived && !it.readOnly &&
+        it.originMachineId.isBlank() && it.shareSource.isBlank() }.associateBy { it.id }
+    return buildMap {
+        for ((id, session) in local) {
+            val next = rows[id]?.string("returnedSessionId").orEmpty()
+            val target = local[next] ?: continue
+            if (next != id && session.workspaceId == target.workspaceId &&
+                rows[next]?.string("returnedSessionId").isNullOrBlank()) put(id, next)
+        }
+    }
+}
+
+/** A return changes the local session id, never the computer owning its drafts. */
+internal fun moveReturnedDrafts(
+    drafts: JsonObject,
+    links: Map<String, String>,
+    draftKey: (String) -> String,
+): JsonObject {
+    val candidates = links.keys.filter { drafts.string(draftKey(it)).isNotEmpty() }
+    if (candidates.isEmpty()) return drafts
+    val updated = drafts.toMutableMap()
+    for ((target, sources) in candidates.groupBy { links.getValue(it) }) {
+        val source = sources.singleOrNull() ?: continue
+        val key = draftKey(target)
+        if (key in drafts) continue
+        updated[key] = updated.remove(draftKey(source)) ?: continue
+    }
+    return JsonObject(updated)
+}
+
 internal suspend fun DshViewModel.refreshCatalog(connection: MobileSessionTransport, epoch: Long, keepSessionId: String = "") {
     val owner = uiOwnerEpoch
     val refreshStartSeq = peerPresenceSeq
@@ -149,7 +186,7 @@ internal suspend fun DshViewModel.refreshCatalog(connection: MobileSessionTransp
     }
     val reusableBlanks = mutableListOf<NativeSession>()
     val rejectedSessionIds = mutableSetOf<String>()
-    allSessions = sessions.mapNotNull { row ->
+    val catalog = sessions.mapNotNull { row ->
         val origin = row.string("origin")
         if (origin == "dshbot" || hasPluginPresentation(row)) return@mapNotNull null
         val projectionValues = row["projections"].objectValue()["values"].objectValue()
@@ -213,12 +250,9 @@ internal suspend fun DshViewModel.refreshCatalog(connection: MobileSessionTransp
             (scratchCwd.isNotBlank() && rowCwd == scratchCwd) ||
             (rowCwd.isNotBlank() && rowCwd in remoteScratchCwds)
         val inScratch = isScratchFlag
-        val allowCloudUngrouped = activeTargetKind == ActiveTargetKind.CLOUD && (
-            rowSpaceId.isNotBlank() ||
-                isScratchFlag ||
-                parsedPeer != null ||
-                (items.isEmpty() && scratchCwd.isBlank())
-            )
+        // A migrated sandbox session can have only a cwd, even when the same
+        // space lists shared workspaces. Its space and peer were checked above.
+        val allowCloudUngrouped = activeTargetKind == ActiveTargetKind.CLOUD
         if (sessionId != preservedId && !allowCloudUngrouped && ws == null && origin != "subagent" && !inScratch && sessionId !in archived) return@mapNotNull null
         val effectiveBlank = isEffectiveBlankSession(row)
         val title = projectionValues.string("title")
@@ -263,7 +297,22 @@ internal suspend fun DshViewModel.refreshCatalog(connection: MobileSessionTransp
             parsePeerRawId(id)?.machineId?.let { it in blockedOfflinePeers } != true &&
             sessions.none { it.string("sessionId") == id }
     }.map { NativeSession(it, "缺失会话", "", false, true, archived = true) }
-    catalogBlankSessions = reusableBlanks.sortedByDescending { it.updatedAtMs }
+    val links = returnedLocalSessions(activeTargetKind, catalog, rawSessionsById)
+    val resumable = links.filterKeys { id ->
+        imageDrafts[draftKey(id)].isNullOrEmpty() && fileDrafts[draftKey(id)].isNullOrEmpty() &&
+            (id != chat.sessionId || (!chat.busy && chat.attachments.isEmpty() && chat.fileAttachments.isEmpty() &&
+                chat.editingMessageSeq == null && chat.approval == null && chat.question == null))
+    }
+    val migrated = moveReturnedDrafts(draftData, resumable, ::draftKey)
+    if (migrated != draftData) {
+        draftData = migrated
+        flushDrafts()
+    }
+    // Keep both chats accessible if they have different drafts. Never replace
+    // text already composed on the destination or move a pending file upload.
+    returnedSessionIds = resumable.filterKeys { draftData.string(draftKey(it)).isEmpty() }
+    allSessions = catalog.filterNot { it.id in returnedSessionIds }
+    catalogBlankSessions = reusableBlanks.filterNot { it.id in returnedSessionIds }.sortedByDescending { it.updatedAtMs }
     val current = currentSession()
     val offlineBannerMid = chat.offlinePeerBanner?.machineId.orEmpty()
     val currentPeerMid = current?.resolvedOriginMachineId().orEmpty()
@@ -281,6 +330,10 @@ internal suspend fun DshViewModel.refreshCatalog(connection: MobileSessionTransp
         running = current?.running ?: running, readOnly = readOnlyReason(current),
         cloudViewer = isViewer, error = if (catalogReady) "" else error,
         offlinePeerBanner = if (recoveredActiveFromCatalog) null else offlinePeerBanner) }
+    val resumed = returnedSessionIds[chat.sessionId]
+    if (resumed != null && catalogReady && !connecting && !chat.offline) {
+        openSession(resumed)
+    }
 }
 internal fun DshViewModel.currentSessionImpl() = allSessions.find { it.id == chat.sessionId }
 internal fun DshViewModel.draftKey(sessionId: String) = "$selectedServer/$sessionId"
@@ -358,7 +411,8 @@ internal fun DshViewModel.catalogStartSession(): String {
     val visible = chat.sessions
     if (visible.isEmpty()) return ""
     val recent = readCatalogCache()[selectedServer].objectValue().string("recentSessionId")
-    return visible.firstOrNull { it.id == recent && it.origin != "subagent" }?.id ?: visible.first().id
+    val active = returnedSessionIds[recent] ?: recent
+    return visible.firstOrNull { it.id == active && it.origin != "subagent" }?.id ?: visible.first().id
 }
 internal fun DshViewModel.cachedModels(serverId: String = selectedServer): List<NativeModelOption> {
     if (serverId.isBlank()) return emptyList()
@@ -487,7 +541,16 @@ internal fun DshViewModel.prepareSession(id: String, preservePanel: Boolean, fro
     return session to revision
 }
 internal suspend fun DshViewModel.loadSession(connection: MobileSessionTransport, epoch: Long, id: String, session: NativeSession?, revision: Long) {
-    loadHistory(connection, epoch, id)
+    try {
+        loadHistory(connection, epoch, id)
+    } catch (failure: MobileRpcException) {
+        if (epoch != generation || chat.sessionId != id || sessionRevision != revision) return
+        // A peer can go offline between listing and opening the first session.
+        // Keep the cloud catalog usable, just as for a manual session switch.
+        if (activeTargetKind != ActiveTargetKind.CLOUD || !handlePossiblePeerOfflineError(failure, id)) throw failure
+        update { copy(loading = false, modelCatalogLoading = false) }
+        return
+    }
     if (epoch != generation || chat.sessionId != id || sessionRevision != revision) return
     if (session?.origin == "subagent") {
         update { copy(loading = false, modelCatalogLoading = false, modelCatalogLoaded = true) }
@@ -756,7 +819,7 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
             update { copy(rows = nativeHistoryRows()) }
             if (image.error.isNotEmpty()) {
                 wisleLogW("WisleImages", "历史图片读取失败：${image.error}")
-                report("部分历史图片无法加载，请重新打开会话后重试。")
+                report("部分历史图片无法加载，请重新打开会话后重试。", FeedbackTone.Error)
             }
         }) { image ->
             if (!ownsImages()) throw CancellationException("会话已切换")
@@ -1041,7 +1104,7 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
     if (request.type == "refresh") { modelCatalogDirty = true; onForeground(); return }
     if (request.type == "refreshModels") { refreshModelCatalogAsync(request.sessionId.ifBlank { chat.sessionId }); return }
     if (cloudViewer && request.type !in setOf("open", "older")) {
-        report("你在这个空间只有查看权限。")
+        report("你在这个空间只有查看权限。", FeedbackTone.Warn)
         return
     }
     if (request.type == "new") { panel = "new"; return }
@@ -1064,25 +1127,26 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
                     val readyFiles = chat.fileAttachments.filter { !it.uploading && it.error.isBlank() && it.receiptId.isNotBlank() }
                     require(chat.fileAttachments.none { it.uploading }) { "文件仍在上传中，请稍候发送" }
                     if (chat.approval != null || chat.question != null || (submitted.isBlank() && chat.attachments.isEmpty() && readyFiles.isEmpty())) return@action
-                    val attachments = chat.attachments
-                    require(attachments.isEmpty() || chat.modelOptions.find { it.provider == chat.modelCurrentProvider && it.id == chat.modelCurrentId }?.supportsImages != false) {
+                    val images = chat.attachments
+                    require(images.isEmpty() || chat.modelOptions.find { it.provider == chat.modelCurrentProvider && it.id == chat.modelCurrentId }?.supportsImages != false) {
                         "当前模型不支持图片，请切换模型或移除图片后发送"
                     }
                     require(request.mode in setOf("queue", "steer")) { "未知发送方式" }
+                    val submittedAttachments = images.map { obj("type" to "image", "mediaType" to it.mediaType, "data" to it.data) } +
+                        readyFiles.map { obj("type" to "file", "receiptId" to it.receiptId) }
                     var dispatched = false
-                    if (submitted.trim().startsWith('/')) command(connection, id, submitted.trim(), attachments)
-                    else {
+                    if (submitted.trim().startsWith('/')) {
+                        command(connection, id, submitted.trim(), submittedAttachments)
+                    } else {
                         val owner = draftKey(id)
                         val editSeq = chat.editingMessageSeq?.takeIf { !chat.running }
                         val mode = if (chat.running) request.mode else "queue"
                         val pending = unconfirmedPrompts[owner]?.takeIf {
-                            it.text == submitted && it.images == attachments && it.files == readyFiles && it.mode == mode && it.editMessageSeq == editSeq
-                        } ?: PendingPrompt(UUID.randomUUID().toString(), submitted, attachments.toList(), readyFiles.toList(), mode, editSeq).also {
+                            it.text == submitted && it.images == images && it.files == readyFiles && it.mode == mode && it.editMessageSeq == editSeq
+                        } ?: PendingPrompt(UUID.randomUUID().toString(), submitted, images.toList(), readyFiles.toList(), mode, editSeq).also {
                             putBounded(unconfirmedPrompts, owner, it, MAX_UNCONFIRMED_PROMPTS)
                         }
-                        val parts = listOfNotNull(submitted.takeIf { it.isNotBlank() }?.let { obj("type" to "text", "text" to it) }) +
-                            attachments.map { obj("type" to "image", "mediaType" to it.mediaType, "data" to it.data) } +
-                            readyFiles.map { obj("type" to "file", "receiptId" to it.receiptId) }
+                        val parts = listOfNotNull(submitted.takeIf { it.isNotBlank() }?.let { obj("type" to "text", "text" to it) }) + submittedAttachments
                         val promptArgs = obj("sessionId" to id, "requestId" to pending.requestId, "mode" to pending.mode, "content" to parts).toMutableMap()
                         if (pending.editMessageSeq != null) promptArgs["editMessageSeq"] = JsonPrimitive(pending.editMessageSeq)
                         val receipt = connection.host("session.prompt", JsonObject(promptArgs)).objectValue()
@@ -1091,12 +1155,11 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
                     }
                     if (epoch == generation && chat.sessionId == id) {
                         if (chat.draft == submitted) saveDraft(id, "", immediate = true)
-                        imageDrafts.remove(draftKey(id))
-                        fileDrafts.remove(draftKey(id))
                         update {
+                            // A picker may have added another copy of the same image while the request was in flight.
                             copy(
-                                attachments = emptyList(),
-                                fileAttachments = emptyList(),
+                                attachments = attachments.filterNot { item -> images.any { it === item } },
+                                fileAttachments = fileAttachments.filterNot { item -> readyFiles.any { it === item } },
                                 editingMessageSeq = null,
                                 editingOriginalText = "",
                                 nextPromptSuggestion = "",
@@ -1104,6 +1167,7 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
                                 running = dispatched || running,
                             )
                         }
+                        saveImageDraft()
                         loadHistory(connection, epoch, id)
                     }
                 }
@@ -1172,11 +1236,21 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
         } finally { if (epoch == generation) update { copy(busy = false, olderLoading = false) } }
     }
 }
-private suspend fun DshViewModel.command(connection: MobileSessionTransport, id: String, line: String, images: List<NativeImage> = emptyList()) {
+private suspend fun DshViewModel.command(
+    connection: MobileSessionTransport,
+    id: String,
+    line: String,
+    submittedAttachments: List<JsonObject> = emptyList(),
+) {
     val result = connection.host("commands/execute", obj("args" to obj("agentId" to id, "line" to line,
-        "submittedAttachments" to images.map { obj("type" to "image", "mediaType" to it.mediaType, "data" to it.data) }))).objectValue()
+        "submittedAttachments" to submittedAttachments))).objectValue()
     require(result.string("commandId").isNotBlank()) { "未知命令：$line" }
-    val value = result["result"].objectValue(); require(value.string("kind") != "error") { value.string("text") }
+    val value = result["result"].objectValue()
+    when (value.string("kind")) {
+        "success" -> return
+        "error" -> error(value.string("text").ifBlank { "命令执行失败，请重试。" })
+        else -> error("未能确认命令执行结果，请刷新会话后查看。")
+    }
 }
 internal fun DshViewModel.addImageImpl(server: String, session: String, image: NativeImage) {
     if (selectedServer == server && session == chat.sessionId && chat.readOnly.isBlank()) update { copy(attachments = attachments + image) }
@@ -1212,13 +1286,13 @@ internal fun DshViewModel.uploadFileAttachmentImpl(server: String, session: Stri
                         },
                     )
                 }
-                report("已添加文件 $cleanName")
+                report("已添加文件 $cleanName", FeedbackTone.Success)
             }
         } catch (failure: Throwable) {
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             if (epoch == generation && selectedServer == server && chat.sessionId == session) {
                 update { copy(fileAttachments = fileAttachments.filterNot { it.receiptId == localKey }) }
-                report(formatRpcError(failure, "无法上传文件 $cleanName，请重试。"))
+                report(formatRpcError(failure, "无法上传文件 $cleanName，请重试。"), FeedbackTone.Error)
             }
         }
     }
@@ -1312,7 +1386,7 @@ internal fun DshViewModel.pinSessionImpl(row: NativeSession, pin: Boolean) = pan
     )
     if (epoch == generation) {
         refreshCatalog(connection, epoch)
-        report(if (pin) "已置顶会话" else "已取消置顶")
+        report(if (pin) "已置顶会话" else "已取消置顶", FeedbackTone.Success)
     }
 }
 internal fun DshViewModel.openSubagentsPanelImpl(parentId: String = chat.sessionId) {
@@ -1386,7 +1460,7 @@ private fun DshViewModel.blockLivePeerSourceOnlyDelete(entityLabel: String) {
     wisleLogW("WisleSession", "LIVE_PEER_DELETE_SOURCE_ONLY: shared${entityLabel} from another online device")
     val message = "来自其他在线设备的共享$entityLabel，请前往来源设备删除。"
     panelError = message
-    report(message)
+    report(message, FeedbackTone.Error)
 }
 internal fun DshViewModel.sessionActionImpl(method: String, row: NativeSession, title: String = "") {
     if (method == "workspace.archiveSession") {
@@ -1446,7 +1520,7 @@ internal fun DshViewModel.moveWorkspaceImpl(workspace: NativeWorkspace, directio
     connection.host("workspace.insertBefore", payload)
     if (epoch == generation) {
         refreshCatalog(connection, epoch)
-        report("已更新工作区顺序")
+        report("已更新工作区顺序", FeedbackTone.Success)
     }
 }
 private fun DshViewModel.archiveSessionTitle(sessionId: String): String =
@@ -1464,7 +1538,7 @@ private suspend fun DshViewModel.finishArchiveBatch(
         val next = allSessions.firstOrNull { !it.archived && it.origin != "subagent" && it.id !in archivedIds }
         if (next != null) openSession(next.id)
     }
-    report(if (totalArchived == 1) "已归档" else "已归档 $totalArchived 条会话")
+    report(if (totalArchived == 1) "已归档" else "已归档 $totalArchived 条会话", FeedbackTone.Success)
 }
 
 internal fun DshViewModel.dismissPendingArchiveImpl() {
@@ -1491,7 +1565,7 @@ internal fun DshViewModel.confirmPendingArchiveImpl() = panelAction { connection
                         LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
                     }
                     panelError = message
-                    report(message)
+                    report(message, FeedbackTone.Error)
                 } else {
                     pendingArchiveConfirm = pending.copy(
                         activity = refusal.activity,
@@ -1539,7 +1613,7 @@ private suspend fun DshViewModel.archiveSessionsRemaining(
                             LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
                         }
                         panelError = message
-                        report(message)
+                        report(message, FeedbackTone.Error)
                     } else {
                         pendingArchiveConfirm = PendingArchiveConfirmation(
                             sessionId = id,
@@ -1653,7 +1727,7 @@ internal fun DshViewModel.panelAction(work: suspend (MobileSessionTransport, Lon
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             if (epoch == generation && chat.sessionId == originSession && panel == originPanel && panelRevision == originPanelRevision) {
                 val message = formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。")
-                if (originPanel in setOf("new", "work", "git")) panelError = message else report(message)
+                if (originPanel in setOf("new", "work", "git")) panelError = message else report(message, FeedbackTone.Error)
             }
         } finally { if (epoch == generation) panelBusy = false }
     }

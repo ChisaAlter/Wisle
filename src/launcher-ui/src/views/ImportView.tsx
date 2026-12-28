@@ -435,7 +435,7 @@ export function ImportView() {
         </div>
         <Popover>
           <PopoverTrigger className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]">
-            <Info size={14} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+            <Info size={14} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
             {t('import.scopeButton')}
           </PopoverTrigger>
           <PopoverContent align="end" className="whitespace-pre-line">
@@ -447,7 +447,7 @@ export function ImportView() {
       {isRuntimeMissing ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-surface)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] shadow-[inset_0_0_0_1px_var(--warning-border)]">
           <div className="flex items-center gap-2">
-            <CircleAlert size={16} strokeWidth={1.75} trigger="none" className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <CircleAlert size={16} strokeWidth={1.5} trigger="none" className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
             <span className="font-medium text-[var(--ink-primary)]">{t('versions.needInstallTitle')}</span>
             <span className="text-[12px] text-[var(--ink-secondary)]">{t('import.needInstallDesc')}</span>
           </div>
@@ -460,7 +460,7 @@ export function ImportView() {
       {isSlimPackage && !isRuntimeMissing ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-surface)] bg-[var(--warning-soft)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--warning-border)]">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <CircleAlert size={16} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <CircleAlert size={16} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
             <div className="flex flex-col gap-0.5">
               <strong className="text-[13px] font-semibold text-[var(--ink-primary)]">{t('import.slimBannerTitle')}</strong>
               <span className="text-[12px] text-[var(--ink-secondary)]">{t('import.slimBannerDesc')}</span>
@@ -496,7 +496,7 @@ export function ImportView() {
                 }
               }}
             >
-              <FolderOpen size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+              <FolderOpen size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
               {t('import.pickSource')}
             </Button>
           ) : null}
@@ -513,7 +513,7 @@ export function ImportView() {
               }
             }}
           >
-            <FolderPlus size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+            <FolderPlus size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
             {t('import.pickSkill')}
           </Button>
           <Button
@@ -525,7 +525,7 @@ export function ImportView() {
             disabled={importing}
             onClick={() => void runScan()}
           >
-            <RotateCw size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+            <RotateCw size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
             {t('import.rescan')}
           </Button>
         </div>

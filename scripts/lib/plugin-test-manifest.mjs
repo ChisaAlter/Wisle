@@ -19,15 +19,15 @@ export const PURE_NODE_PLUGIN_SUITES = [
     globs: ['vendor/dsh-remote/lib/*.test.js'],
   },
   {
-    dir: 'vendor/dsh-cloud',
-    globs: ['vendor/dsh-cloud/tests/*.test.mjs'],
-  },
-  {
     dir: 'vendor/dsh-whale',
     globs: [
       'vendor/dsh-whale/tests/*.test.mjs',
       'vendor/dsh-whale/src/client/**/*.test.mjs',
     ],
+  },
+  {
+    dir: 'vendor/dsh-cloud-v2',
+    globs: ['vendor/dsh-cloud-v2/tests/*.test.mjs'],
   },
   {
     dir: 'vendor/dsh-im',

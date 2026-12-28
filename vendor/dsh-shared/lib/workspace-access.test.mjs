@@ -402,13 +402,16 @@ test('openAuthorizedPathHandle blocks pre-fold attacks, 8.3 aliases, junctions, 
   const toctouHandle = openAuthorizedPathHandle(root, 'NOTES.md', { mode: 'write', isManagedRelPath: isManaged, dshHome });
   assert.equal(toctouHandle.ok, true);
   toctouHandle.close();
-  // Swap NOTES.md with a brand-new file (different inode) before commit
-  fs.unlinkSync(notesMd);
-  fs.writeFileSync(notesMd, 'swapped\n', 'utf8');
+  // Create the replacement while the original still owns its inode. An unlink
+  // followed by creation can immediately reuse that inode on Linux.
+  const replacement = path.join(root, 'replacement.md');
+  fs.writeFileSync(replacement, 'swapped\n', 'utf8');
+  fs.renameSync(replacement, notesMd);
   assert.throws(
     () => toctouHandle.writeAtomicSync('race\n'),
     (err) => err?.code === 'toctou_identity_mismatch',
   );
+  assert.equal(fs.readFileSync(notesMd, 'utf8'), 'swapped\n');
 });
 
 test('assertNoGitAncestor detects .git dirs, worktree .git files, and bare repos up to volume root', (t) => {

@@ -159,7 +159,7 @@ private val DarkConnectionPalette = DshConnectionPalette(
 )
 
 object DshTokens {
-    /** Scheme A (Warm Paper Editorial) light palette — sourced from DshGeneratedTokens. */
+    /** Canonical Wisle DSH Light default palette — sourced directly from DshGeneratedTokens.Light. */
     val Light = DshPalette(
         bgBase = DshGeneratedTokens.Light.bgBase,
         bgLayer1 = DshGeneratedTokens.Light.bgLayer1,
@@ -225,7 +225,7 @@ object DshTokens {
         topRim = DshGeneratedTokens.Light.topRim,
     )
 
-    /** Scheme A (Warm Charcoal Editorial) dark palette — sourced from DshGeneratedTokens. */
+    /** Canonical Wisle DSH Dark default palette — sourced directly from DshGeneratedTokens.Dark. */
     val Dark = DshPalette(
         bgBase = DshGeneratedTokens.Dark.bgBase,
         bgLayer1 = DshGeneratedTokens.Dark.bgLayer1,
@@ -291,79 +291,99 @@ object DshTokens {
         topRim = DshGeneratedTokens.Dark.topRim,
     )
 
-    val WisleLight = Light.copy(
-        bgBase = Color(0xFFF6F7F9),
-        bgLayer1 = Color(0xFFEFF1F4),
-        bgLayer2 = Color(0xFFFFFFFF),
+    /** Explicit Warm Paper Editorial (Claude opt-in) light palette — stays Warm Paper even when DshGeneratedTokens defaults to DSH. */
+    val ClaudeLight = Light.copy(
+        bgBase = Color(0xFFFAF9F5),
+        bgLayer1 = Color(0xFFF4F2EC),
+        bgLayer2 = Color(0xFFFFFDF8),
         bgLayer3 = Color(0xFFFFFFFF),
-        bgModule = Color(0xFFECEDF0),
-        borderL1 = Color(0, 0, 0, 0x0B),
-        borderL2 = Color(0, 0, 0, 0x1A),
-        borderL3 = Color(0, 0, 0, 0x24),
-        borderHair = Color(0, 0, 0, 0x10),
-        buttonPrimaryFill = Color(15, 17, 21),
-        buttonPrimaryHover = Color(67, 69, 74),
-        labelPrimary = Color(15, 17, 21),
-        labelPrimaryForeground = Color(255, 255, 255),
-        labelSecondary = Color(97, 102, 107),
-        labelTertiary = Color(122, 127, 134),
-        labelCaption = Color(157, 162, 169),
-        bubble = Color(237, 243, 254),
-        sidebarFill = Color(242, 244, 247),
-        navActive = Color(231, 235, 240),
-        navHover = Color(238, 240, 243),
-        composerSurface = Color(0xFFFFFFFF),
-        newSessionFill = Color(0xFFFFFFFF),
-        selectorFill = Color(237, 239, 242),
-        cardFill = Color(0xFFFFFFFF),
-        specificMenu = Color(0xFFFFFFFF),
-        toastBg = Color(255, 255, 255, 0xEB),
-        toastLabel = Color(15, 17, 21),
-        accent = Color(65, 118, 230),
-        accentSoft = Color(65, 118, 230, 0x1F),
-        switchTrackChecked = Color(15, 17, 21),
-        switchTrackUnchecked = Color(214, 218, 224),
-        switchThumbChecked = Color(255, 255, 255),
-        switchThumbUnchecked = Color(255, 255, 255),
+        bgModule = Color(0xFFEFECE4),
+        borderL1 = Color(26, 25, 23, 0x14),
+        borderL2 = Color(26, 25, 23, 0x22),
+        borderL3 = Color(26, 25, 23, 0x2E),
+        borderHair = Color(26, 25, 23, 0x18),
+        buttonPrimaryFill = Color(0xFF1A1917),
+        buttonPrimaryHover = Color(0xFF34322E),
+        buttonElevated = Color(0xFFFFFDF8),
+        buttonFloating = Color(0xFFFFFDF8),
+        interactiveHover = Color(26, 25, 23, 0x0D),
+        interactiveActive = Color(26, 25, 23, 0x1A),
+        labelPrimary = Color(0xFF1A1917),
+        labelPrimaryForeground = Color(0xFFFAF9F5),
+        labelSecondary = Color(0xFF6B6860),
+        labelTertiary = Color(0xFF88847B),
+        labelCaption = Color(0xFF9B978E),
+        bubble = Color(0xFFEFECE4),
+        sidebarFill = Color(0xFFF4F2EC),
+        navActive = Color(0xFFE7E3D8),
+        navActiveAccent = Color(0xFFF6E7E1),
+        navHover = Color(0xFFEAE6DC),
+        inputMajor = Color(255, 253, 248, 0xE6),
+        composerSurface = Color(0xFFFFFDF8),
+        newSessionFill = Color(0xFFFFFDF8),
+        selectorFill = Color(0xFFEAE6DC),
+        cardFill = Color(0xFFFFFDF8),
+        specificMenu = Color(0xFFFFFDF8),
+        toastBg = Color(255, 253, 248, 0xEB),
+        toastLabel = Color(0xFF1A1917),
+        accent = Color(0xFFC96442),
+        accentSoft = Color(0xFFC96442).copy(alpha = 0.13f),
+        switchTrackChecked = Color(0xFF1A1917),
+        switchTrackUnchecked = Color(0xFFDAD5CA),
+        switchThumbChecked = Color(0xFFFFFFFF),
+        switchThumbUnchecked = Color(0xFFFFFFFF),
     )
 
-    val WisleDark = Dark.copy(
-        bgBase = Color(21, 21, 23),
-        bgLayer1 = Color(35, 35, 36),
-        bgLayer2 = Color(40, 41, 45),
-        bgLayer3 = Color(53, 54, 56),
-        bgModule = Color(35, 35, 36),
-        borderL1 = Color(255, 255, 255, 0x0F),
-        borderL2 = Color(255, 255, 255, 0x1F),
-        borderL3 = Color(255, 255, 255, 0x29),
-        borderHair = Color(255, 255, 255, 0x14),
-        buttonPrimaryFill = Color(249, 250, 251),
-        buttonPrimaryHover = Color(235, 238, 242),
-        labelPrimary = Color(249, 250, 251),
-        labelPrimaryForeground = Color(15, 17, 21),
-        labelSecondary = Color(207, 211, 214),
-        labelTertiary = Color(165, 170, 176),
-        labelCaption = Color(129, 133, 140),
-        bubble = Color(44, 46, 52),
-        sidebarFill = Color(27, 27, 28),
-        navActive = Color(50, 52, 56),
-        navHover = Color(44, 44, 46),
-        composerSurface = Color(40, 41, 45),
-        newSessionFill = Color(40, 41, 45),
-        selectorFill = Color(53, 54, 58),
-        cardFill = Color(40, 41, 45),
-        specificMenu = Color(44, 44, 48),
-        toastBg = Color(48, 50, 56, 0xEB),
-        toastLabel = Color(249, 250, 251),
-        accent = Color(122, 170, 255),
-        accentSoft = Color(122, 170, 255, 0x26),
-        switchTrackChecked = Color(245, 245, 245),
-        switchTrackUnchecked = Color(62, 64, 70),
-        switchThumbChecked = Color(15, 17, 21),
-        switchThumbUnchecked = Color(173, 178, 184),
+    /** Explicit Warm Charcoal Editorial (Claude opt-in) dark palette — stays Warm Charcoal even when DshGeneratedTokens defaults to DSH. */
+    val ClaudeDark = Dark.copy(
+        bgBase = Color(0xFF1E1D1B),
+        bgLayer1 = Color(0xFF242320),
+        bgLayer2 = Color(0xFF282724),
+        bgLayer3 = Color(0xFF302F2B),
+        bgModule = Color(0xFF242320),
+        borderL1 = Color(255, 255, 255, 0x17),
+        borderL2 = Color(255, 255, 255, 0x24),
+        borderL3 = Color(255, 255, 255, 0x33),
+        borderHair = Color(255, 255, 255, 0x15),
+        buttonPrimaryFill = Color(0xFFF2EFE9),
+        buttonPrimaryHover = Color(0xFFDCD8CF),
+        buttonElevated = Color(0xFF33312D),
+        buttonFloating = Color(0xFF282724),
+        interactiveHover = Color(255, 255, 255, 0x14),
+        interactiveActive = Color(255, 255, 255, 0x22),
+        labelPrimary = Color(0xFFF2EFE9),
+        labelPrimaryForeground = Color(0xFF1E1D1B),
+        labelSecondary = Color(0xFFACA89F),
+        labelTertiary = Color(0xFF8B877E),
+        labelCaption = Color(0xFF7B7770),
+        bubble = Color(0xFF302F2B),
+        sidebarFill = Color(0xFF191816),
+        navActive = Color(0xFF34322E),
+        navActiveAccent = Color(0xFF3B2D28),
+        navHover = Color(0xFF2A2926),
+        inputMajor = Color(40, 39, 36, 0xE6),
+        composerSurface = Color(0xFF282724),
+        newSessionFill = Color(0xFF282724),
+        selectorFill = Color(0xFF32302C),
+        cardFill = Color(0xFF282724),
+        specificMenu = Color(0xFF2C2B27),
+        toastBg = Color(48, 47, 43, 0xEB),
+        toastLabel = Color(0xFFF2EFE9),
+        accent = Color(0xFFDA7756),
+        accentSoft = Color(0xFFDA7756).copy(alpha = 0.16f),
+        switchTrackChecked = Color(0xFFF2EFE9),
+        switchTrackUnchecked = Color(0xFF3D3B37),
+        switchThumbChecked = Color(0xFF1E1D1B),
+        switchThumbUnchecked = Color(0xFFACA89F),
     )
 
-    val SlateLight = Light.copy(
+    /** Canonical DSH Light default palette — built directly from DshGeneratedTokens.Light. */
+    val WisleLight = Light
+
+    /** Canonical DSH Dark default palette — built directly from DshGeneratedTokens.Dark. */
+    val WisleDark = Dark
+
+    val SlateLight = ClaudeLight.copy(
         bgBase = Color(0xFFF7F6F3),
         bgLayer1 = Color(0xFFEFECE6),
         bgLayer2 = Color(0xFFFFFFFF),
@@ -384,7 +404,7 @@ object DshTokens {
         switchTrackChecked = Color(0xFF18191C),
     )
 
-    val SlateDark = Dark.copy(
+    val SlateDark = ClaudeDark.copy(
         bgBase = Color(0xFF18191C),
         bgLayer1 = Color(0xFF1F2024),
         bgLayer2 = Color(0xFF23252A),
@@ -407,9 +427,9 @@ object DshTokens {
         switchThumbChecked = Color(0xFF18191C),
     )
 
-    fun palette(dark: Boolean, family: String = "claude"): DshPalette = when (family) {
-        "wisle" -> if (dark) WisleDark else WisleLight
+    fun palette(dark: Boolean, family: String = "wisle"): DshPalette = when (family) {
+        "claude" -> if (dark) ClaudeDark else ClaudeLight
         "slate" -> if (dark) SlateDark else SlateLight
-        else -> if (dark) Dark else Light
+        else -> if (dark) WisleDark else WisleLight
     }
 }

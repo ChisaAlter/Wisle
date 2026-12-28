@@ -87,7 +87,7 @@ open class RelayClient(
     private val persist: (SavedComputer) -> Unit,
     private val onMux: (JsonObject) -> Unit,
     private val onComputerName: (String) -> Unit,
-    private val http: OkHttpClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build(),
+    private val http: OkHttpClient = OkHttpClient.Builder().followRedirects(false).pingInterval(20, TimeUnit.SECONDS).build(),
     private val ownsHttpClient: Boolean = true,
     private val webRtcPeerFactory: WebRtcPeerFactory? = null,
     private val extraIceServers: List<IceServerConfig> = emptyList(),

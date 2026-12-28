@@ -97,9 +97,17 @@ export function hasOwnRemoteMethod<T extends object, K extends keyof T>(
     && typeof target[name] === 'function'
 }
 
-/** Cloud virtual ids continue to route via `session/follow` until cloud-multiplexer rewrites `readOpen`. */
-function isCloudVirtualAddress(address: SessionAddress): boolean {
-  return addressSessionId(address).startsWith('cloud:')
+/**
+ * Resolve negotiated session read mode for an addressed session via the active
+ * transport capability hook (`readOpen` when supported, `legacyFollow` for v1 fallbacks).
+ */
+function resolveSessionReadMode(address: SessionAddress): 'readOpen' | 'legacyFollow' | undefined {
+  const transport = (globalThis as {
+    readonly __DSH_TRANSPORT__?: {
+      readonly getSessionReadMode?: (sessionId: string) => 'readOpen' | 'legacyFollow' | undefined
+    }
+  }).__DSH_TRANSPORT__
+  return transport?.getSessionReadMode?.(addressSessionId(address))
 }
 
 /** Opening metadata carried only by a follow snapshot, never by loadOlder pages. */
@@ -168,6 +176,8 @@ export interface SessionEventStreamOptions {
   readonly failed: (error: unknown) => void
   /** Optional already-applied cursor (e.g. hydrated from `ensureBlank`) for zero-snapshot attachment. */
   readonly initialCursor?: number
+  /** Records for that cursor, used only if the first readOpen frame confirms the exact window. */
+  readonly initialRecords?: readonly SessionHistoryRecord[]
 }
 
 /**
@@ -226,6 +236,7 @@ export class SessionEventStream extends RemoteJournalStream<
     private readonly address: SessionAddress,
     options: SessionEventStreamOptions,
   ) {
+    const { publish } = options
     const buffered: BufferedRecords = { records: [], hostHasMore: false }
     super(remote, {
       name: 'session event stream',
@@ -238,7 +249,7 @@ export class SessionEventStream extends RemoteJournalStream<
       follows: (left, right) => right === left + 1,
       publish: (change) => {
         if (change.type === 'replace') buffered.records = []
-        options.publish(toSessionJournalChange(change))
+        publish(toSessionJournalChange(change))
       },
       ...(options.carrierFailed === undefined
         ? {}
@@ -247,10 +258,12 @@ export class SessionEventStream extends RemoteJournalStream<
     })
     this.buffered = buffered
     this.initialCursor = options.initialCursor
+    this.initialRecords = options.initialRecords
   }
 
   private readonly buffered: BufferedRecords
   private initialCursor: number | undefined
+  private initialRecords: readonly SessionHistoryRecord[] | undefined
 
   /**
    * Release the start of the published window into memory; later pages before the window return it without a
@@ -277,7 +290,7 @@ export class SessionEventStream extends RemoteJournalStream<
     const clientRequestSentAt = traceEnabled ? Date.now() : 0
     const clientPerfStartMs = traceEnabled ? performance.now() : 0
     const useBoundedRead = hasOwnRemoteMethod(this.remote.session, 'readOpen')
-      && !isCloudVirtualAddress(this.address)
+      && resolveSessionReadMode(this.address) !== 'legacyFollow'
 
     if (useBoundedRead) {
       let assistantRevision: number | undefined
@@ -293,7 +306,12 @@ export class SessionEventStream extends RemoteJournalStream<
         ...(navigationId === undefined ? {} : { navigationId, trace: true }),
       }, signal)) {
         if (frame.type === 'baseline') {
-          for (const record of frame.page.records) assertSessionWireEvent(record.event)
+          // An unchanged readOpen acknowledges the existing page without repeating its records.
+          // Reconstruct the window before the journal checks continuity and the requested end cursor.
+          const records = fromCursor === frame.cursor && frame.page.records.length === 0
+            ? this.initialRecords ?? frame.page.records : frame.page.records
+          this.initialRecords = undefined
+          for (const record of records) assertSessionWireEvent(record.event)
           if (frame.assistantStream === undefined) {
             throw new RemoteError(
               'gateway/internal',
@@ -316,7 +334,7 @@ export class SessionEventStream extends RemoteJournalStream<
             type: 'opened',
             cursor: frame.cursor,
             page: {
-              records: frame.page.records,
+              records,
               hasMore: frame.page.hasMore,
               projections: frame.projections,
               assistantStream: frame.assistantStream,
@@ -411,7 +429,7 @@ export class SessionEventStream extends RemoteJournalStream<
       return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore }
     }
     const useBoundedPage = hasOwnRemoteMethod(this.remote.session, 'readPage')
-      && !isCloudVirtualAddress(this.address)
+      && resolveSessionReadMode(this.address) !== 'legacyFollow'
     if (useBoundedPage) {
       const traceEnabled = isClientNavTraceEnabled()
       const navigationId = traceEnabled ? mintNavigationId('page') : undefined

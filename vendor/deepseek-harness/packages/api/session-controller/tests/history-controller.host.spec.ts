@@ -31,6 +31,23 @@ async function fixture() {
 }
 
 describe('HistoryController passive reads', () => {
+  it('delivers before checkpointing and drains deferred writes before the Host is released', async () => {
+    const { ctx, history } = await fixture()
+    const calls: string[] = []
+    const write = async (): Promise<void> => {
+      calls.push('started')
+      await new Promise<void>(resolve => setImmediate(resolve))
+      calls.push('written')
+    }
+    history.scheduleAfterDeliver(write)
+    expect(calls).toEqual([])
+    await ctx.fiber.dispose()
+    expect(calls).toEqual(['started', 'written'])
+    history.scheduleAfterDeliver(write)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(calls).toEqual(['started', 'written'])
+  })
+
   it('subscribes without reading an Observation and emits later durable events', async () => {
     const f = await fixture()
     const observe = vi.spyOn(f.ctx.sessionQuery, 'observeSession')

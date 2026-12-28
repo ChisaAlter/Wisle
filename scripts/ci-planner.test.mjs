@@ -1214,7 +1214,6 @@ test('P0/P1 audit: path blind spots, planVersion 3 job split, workflow self-veri
   for (const lockPath of [
     'src/launcher-ui/pnpm-lock.yaml',
     'src/whale-ui/pnpm-lock.yaml',
-    'vendor/dsh-cloud/package-lock.json',
     'vendor/dsh-whale/pnpm-lock.yaml',
   ]) {
     const p = planFor([lockPath])
@@ -1275,7 +1274,7 @@ test('P0/P1 audit: path blind spots, planVersion 3 job split, workflow self-veri
     'src/main/local-url.js',
     'src/main/guest-network-policy.js',
     'src/main/qa-gate.js',
-    'src/main/cloud/cloud-share-bridge.js',
+    'src/main/cloud-v2/migration/index.js',
     'src/shared/secret.js',
     'src/shared/fs-safe.js',
     'src/shared/env-path.js',

@@ -16,6 +16,8 @@
       // 构建产物，保证本地已构建与 CI 未构建环境下 npm run typecheck 输出一致。
       // 未列出的宿主注入包（dsh-agent-team、dsh-client-* 等）保持未解析，进基线。
       "@deepseek-ai/cordis": ["./types/deepseek-harness/cordis/index.d.ts"],
+      "@deepseek-ai/dsh-error": ["./types/deepseek-harness/dsh-error/index.d.ts"],
+      "@deepseek-ai/dsh-session-persistence": ["./types/deepseek-harness/dsh-session-persistence/index.d.ts"],
       "@deepseek-ai/dsh-tools": ["./types/deepseek-harness/dsh-tools/index.d.ts"],
       "@deepseek-ai/dsh-llm": ["./types/deepseek-harness/dsh-llm/index.d.ts"],
       "@deepseek-ai/dsh-scope": ["./types/deepseek-harness/dsh-scope/index.d.ts"],
@@ -39,13 +41,13 @@
     "src/launcher/**/*",
     "scripts/**/*",
     "tools/desktop-qa/**/*",
-    "vendor/dsh-cloud/**/*",
     "vendor/dsh-deepseek-tools/**/*",
     "vendor/dsh-engineering-policy/**/*",
     "vendor/dsh-platform-session/**/*",
     "vendor/dsh-shared/**/*",
     "vendor/dsh-task-control/**/*",
-    "vendor/dsh-whale/**/*"
+    "vendor/dsh-whale/**/*",
+    "vendor/dsh-cloud-v2/**/*"
   ],
   "exclude": [
     "**/*.test.*",
@@ -54,7 +56,7 @@
     "src/main/test-fixtures/**",
     "src/renderer/**",
     "vendor/*/client/**",
-    "vendor/dsh-cloud/client-src/**",
-    "vendor/dsh-whale/src/client/**"
+    "vendor/dsh-whale/src/client/**",
+    "vendor/dsh-cloud-v2/src/client/**"
   ]
 }

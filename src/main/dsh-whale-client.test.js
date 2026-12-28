@@ -535,13 +535,14 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   const rpcCalls = [];
   const FakeEventSource = createFakeEventSourceClass(eventSources);
   const fixtures = defaultBotFixtures();
-  // A single host can report a cloud bot with an unprefixed session ID.
+  // Cloud v2 uses structured target refs without legacy `cloud:<spaceId>:` session prefixes.
   fixtures.bots.push({
     id: 'bot-cloud',
     name: '小樱',
-    activeHostKind: 'cloud-sandbox',
+    activeHostKind: 'primary-cloud',
     spaceId: 'space-1',
-    chatSessionId: 'ordinary-session-1',
+    target: { kind: 'primary-cloud', targetKey: 'primary-cloud:space-1', spaceId: 'space-1', displayName: 'Wisle 云端' },
+    chatSessionId: 'sess-cloud-bot-1',
   });
   const fetchImpl = makeRpcFetch((method, params) => {
     if (method === 'bots.list') return fixtures;
@@ -676,7 +677,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
         h(TabLeadingComp, { sessionId: 'sess-whale-side' }),
       ),
       h('section', { id: 'bot-tab-cloud-leading' },
-        h(TabLeadingComp, { sessionId: 'cloud:space-1:ordinary-session-1' }),
+        h(TabLeadingComp, { sessionId: 'sess-cloud-bot-1' }),
       ),
       h('section', { id: 'normal-tab-leading' },
         h(TabLeadingComp, { sessionId: 'ordinary-session-1' }),
@@ -717,7 +718,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.ok(botTabSideWrap, 'bot side chat session must render BotAvatar in shell.titlebar.tabs.leading');
   assert.equal(botTabSideWrap.style.width, '18px');
   assert.ok(botTabSideWrap.querySelector('[data-host-badge="local"]'));
-  assert.ok(dom.window.document.querySelector('#bot-tab-cloud-leading [data-host-badge="cloud"]'));
+  assert.ok(dom.window.document.querySelector('#bot-tab-cloud-leading [data-host-badge="primary-cloud"]'));
   assert.equal(normalTabSection?.children.length, 0, 'ordinary session must render null in shell.titlebar.tabs.leading');
 
   // Sidebar renders bots: multi-chat bot expands tree without parent-child double highlight;
@@ -4990,40 +4991,21 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   const switchCalls = [];
   const FakeEventSource = createFakeEventSourceClass(eventSources);
 
-  const cloudStateListeners = new Set();
-  const cloudState = {
-    signedIn: true,
-    serverOrigin: 'https://cloud.wisle.dev',
-    user: { id: 'usr_1' },
-    activeSpaceId: 'spc_cloud_1',
-    proxyBaseUrl: 'http://127.0.0.1:41888/cloud-proxy/tok',
-    deviceState: { state: 'active', canConnect: true },
-  };
-  let nextSwitchResponse = {
-    ok: true,
-    operationId: 'sw_bot_1',
-    spaceId: 'spc_cloud_1',
-    state: 'COMMITTED',
-    placement: {
-      activeHostKind: 'cloud-sandbox',
-      spaceId: 'spc_cloud_1',
-      leaseEpoch: 2,
-      activeRawSessionId: 'ses_cloud_localbot',
-    },
-  };
-
   dom.window.shell = {
-    cloud: {
-      getState: async () => ({ ...cloudState }),
-      onStateChanged: (fn) => {
-        cloudStateListeners.add(fn);
-        return () => cloudStateListeners.delete(fn);
-      },
-      startCloudSwitch: async (payload) => {
+    cloudV2: {
+      getState: async () => ({
+        signedIn: true,
+        connections: [{ connectionId: 'conn_primary', kind: 'primary-cloud', spaceId: 'spc_cloud_1' }],
+        devices: [],
+      }),
+      onStateChanged: () => () => {},
+      listTargets: async () => ([
+        { targetKey: 'primary-cloud:spc_cloud_1', connectionId: 'conn_primary', kind: 'primary-cloud', spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
+      ]),
+      transferStart: async (payload) => {
         switchCalls.push(payload);
-        return nextSwitchResponse;
+        return { ok: true, opId: 'op_bot_1', state: 'SWITCHING' };
       },
-      getCloudSwitch: async () => nextSwitchResponse,
     },
   };
 
@@ -5031,35 +5013,6 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
     const rawUrl = String(url);
     const body = init.body ? JSON.parse(String(init.body)) : {};
     rpcCalls.push({ url: rawUrl, body });
-    if (rawUrl.includes('/spaces/spc_cloud_1/dsh-bots/rpc')) {
-      return {
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        headers: new Headers({ 'x-wisle-placement-epoch': '4' }),
-        json: async () => ({
-          ok: true,
-          result: {
-            botsEnabled: true,
-            bots: [
-              {
-                id: 'bot-duojiao',
-                name: '剁椒',
-                purpose: '云端常驻',
-                activeHostKind: 'cloud-sandbox',
-                spaceId: 'spc_cloud_1',
-                placementEpoch: 4,
-                chatSessionId: 'ses_cld_duojiao',
-                homeSessionId: 'ses_cld_duojiao',
-              },
-            ],
-            chatsByBot: {},
-            groups: [],
-            needsYou: {},
-          },
-        }),
-      };
-    }
     return {
       ok: true,
       status: 200,
@@ -5073,17 +5026,19 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
             {
               id: 'bot-duojiao',
               name: '剁椒',
-              purpose: '旧本地副本',
-              activeHostKind: 'local',
-              placementEpoch: 2,
-              chatSessionId: 'ses_loc_duojiao_old',
+              purpose: '云端常驻',
+              activeHostKind: 'primary-cloud',
+              spaceId: 'spc_cloud_1',
+              target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_cloud_1', spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
+              chatSessionId: 'ses_cld_duojiao',
+              homeSessionId: 'ses_cld_duojiao',
             },
             {
               id: 'bot-local',
               name: '本机鱼',
               purpose: '本地运行',
               activeHostKind: 'local',
-              placementEpoch: 1,
+              target: { kind: 'local', targetKey: 'local', displayName: '本机' },
               chatSessionId: 'ses_loc_only',
             },
           ],
@@ -5165,47 +5120,46 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   await act(async () => {
     root.render(h('div', null,
       h(Sidebar, { wide: true }),
-      h('section', { id: 'cloud-tab' }, h(TabLeading, { sessionId: 'cloud:spc_cloud_1:ses_cld_duojiao' })),
-      h('section', { id: 'unrelated-local-tab' }, h(TabLeading, { sessionId: 'ses_cld_duojiao' })),
+      h('section', { id: 'cloud-tab' }, h(TabLeading, { sessionId: 'ses_cld_duojiao' })),
+      h('section', { id: 'unrelated-local-tab' }, h(TabLeading, { sessionId: 'ses_unrelated' })),
     ));
   });
   await flush(120);
-  assert.equal(doc.querySelector('#cloud-tab [data-host-badge="cloud"] svg')?.getAttribute('width'), '10');
+  assert.equal(doc.querySelector('#cloud-tab [data-host-badge="primary-cloud"] svg')?.getAttribute('width'), '10');
   assert.equal(doc.querySelector('#unrelated-local-tab')?.children.length, 0);
 
-  // 1. Same botId across local (epoch 2) and cloud (epoch 4) renders ONLY ONE card, with cloud micro-badge.
+  // 1. Renders exactly 2 cards with structured target badges (primary-cloud + local).
   const cards = [...doc.querySelectorAll('.dsh-bots-card')];
-  assert.equal(cards.length, 2, 'must render exactly 2 deduplicated cards (剁椒 + 本机鱼)');
+  assert.equal(cards.length, 2, 'must render exactly 2 cards (剁椒 + 本机鱼)');
 
   const duojiaoCard = cards.find((c) => c.textContent.includes('剁椒'));
   const localCard = cards.find((c) => c.textContent.includes('本机鱼'));
   assert.ok(duojiaoCard, 'cloud bot card must exist');
   assert.ok(localCard, 'local bot card must exist');
 
-  const cloudBadge = duojiaoCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="cloud"]');
-  assert.ok(cloudBadge, 'cloud bot must show restrained cloud micro-badge');
+  const cloudBadge = duojiaoCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="primary-cloud"]');
+  assert.ok(cloudBadge, 'cloud bot must show restrained primary-cloud micro-badge');
   assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '13');
   assert.equal(duojiaoCard.querySelectorAll('[data-host-badge]').length, 1);
-  assert.equal(localCard.querySelector('[data-host-badge="cloud"]'), null);
+  assert.equal(localCard.querySelector('[data-host-badge="primary-cloud"]'), null);
   assert.ok(localCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="local"]'));
 
-  // 2. Right-clicking local bot exposes "切换到云端沙箱" which invokes window.shell.cloud.startCloudSwitch({ resourceKind: 'bot', ... })
+  // 2. Right-clicking local bot exposes "移至云端" which delegates to Cloud v2 transferStart
   await act(async () => {
     localCard.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
   });
   await flush(30);
   const switchMenuItem = doc.querySelector('[data-bot-action="switch-host"]');
   assert.ok(switchMenuItem, 'context menu must expose unified host switch item');
-  assert.equal(switchMenuItem.getAttribute('data-target-host'), 'cloud-sandbox');
-  assert.match(switchMenuItem.textContent, /切换到云端/);
+  assert.equal(switchMenuItem.getAttribute('data-target-kind'), 'primary-cloud');
+  assert.match(switchMenuItem.textContent, /移至云端/);
 
   await act(async () => { switchMenuItem.click(); });
   await flush(60);
   assert.equal(switchCalls.length, 1);
-  assert.equal(switchCalls[0].resourceKind, 'bot');
-  assert.equal(switchCalls[0].resourceId, 'bot-local');
-  assert.equal(switchCalls[0].target, 'cloud-sandbox');
-  assert.equal(switchCalls[0].direction, 'local-to-cloud');
+  assert.equal(switchCalls[0].entityKind, 'bot');
+  assert.equal(switchCalls[0].entityId, 'bot-local');
+  assert.equal(switchCalls[0].dstTarget.connectionId, 'conn_primary');
 });
 
 domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status indicators without cluttering clean local cards', async (t) => {
@@ -5223,73 +5177,60 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   }
 
   dom.window.shell = {
-    cloud: {
-      getState: async () => ({
-        signedIn: true,
-        serverOrigin: 'https://cloud.example',
-        user: { id: 'u1' },
-        activeSpaceId: 'spc_p3',
-        proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
-        deviceState: { canConnect: true },
-      }),
+    cloudV2: {
+      getState: async () => ({ signedIn: true, connections: [], devices: [] }),
       onStateChanged: () => () => {},
-      startCloudSwitch: async () => ({ ok: true, state: 'COMMITTED' }),
+      transferStart: async () => ({ ok: true, state: 'SWITCHING' }),
     },
   };
 
-  const fetchImpl = async (url) => {
-    const isCloud = String(url).includes('/spaces/spc_p3/');
-    return {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: new Headers(),
+    json: async () => ({
       ok: true,
-      status: 200,
-      statusText: 'OK',
-      headers: new Headers(),
-      json: async () => ({
-        ok: true,
-        result: {
-          botsEnabled: true,
-          bots: isCloud
-            ? [
-              {
-                id: 'bot-taken-over',
-                name: '接管云鱼',
-                activeHostKind: 'cloud-sandbox',
-                spaceId: 'spc_p3',
-                placementEpoch: 5,
-                hostState: 'taken_over',
-                chatSessionId: 'ses_cld_to',
-              },
-              {
-                id: 'bot-reconcile',
-                name: '对账云鱼',
-                activeHostKind: 'cloud-sandbox',
-                spaceId: 'spc_p3',
-                placementEpoch: 6,
-                hostState: 'reconcile_pending',
-                pendingDraftCount: 2,
-                pendingConflictCount: 1,
-                pendingReconcileOutboundCount: 1,
-                chatSessionId: 'ses_cld_rec',
-              },
-            ]
-            : [
-              {
-                id: 'bot-clean-local',
-                name: '纯净本机鱼',
-                purpose: '日常本机助手',
-                activeHostKind: 'local',
-                placementEpoch: 1,
-                hostState: 'active',
-                chatSessionId: 'ses_loc_clean',
-              },
-            ],
-          chatsByBot: {},
-          groups: [],
-          needsYou: {},
-        },
-      }),
-    };
-  };
+      result: {
+        botsEnabled: true,
+        bots: [
+          {
+            id: 'bot-taken-over',
+            name: '接管云鱼',
+            activeHostKind: 'primary-cloud',
+            spaceId: 'spc_p3',
+            target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_p3', spaceId: 'spc_p3', displayName: 'Wisle 云端' },
+            hostState: 'taken_over',
+            chatSessionId: 'ses_cld_to',
+          },
+          {
+            id: 'bot-reconcile',
+            name: '对账云鱼',
+            activeHostKind: 'primary-cloud',
+            spaceId: 'spc_p3',
+            target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_p3', spaceId: 'spc_p3', displayName: 'Wisle 云端' },
+            hostState: 'reconcile_pending',
+            pendingDraftCount: 2,
+            pendingConflictCount: 1,
+            pendingReconcileOutboundCount: 1,
+            chatSessionId: 'ses_cld_rec',
+          },
+          {
+            id: 'bot-clean-local',
+            name: '纯净本机鱼',
+            purpose: '日常本机助手',
+            activeHostKind: 'local',
+            target: { kind: 'local', targetKey: 'local', displayName: '本机' },
+            hostState: 'active',
+            chatSessionId: 'ses_loc_clean',
+          },
+        ],
+        chatsByBot: {},
+        groups: [],
+        needsYou: {},
+      },
+    }),
+  });
 
   const spec = { current: null };
   const prevWin = global.window;
@@ -5362,14 +5303,14 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   const cleanLocalCard = cards.find((c) => c.textContent.includes('纯净本机鱼'));
   assert.ok(takenOverCard && reconcileCard && cleanLocalCard);
 
-  assert.equal(takenOverCard.querySelector('[data-host-badge="cloud"]')?.getAttribute('data-host-state'), 'taken_over');
+  assert.equal(takenOverCard.querySelector('[data-host-badge="primary-cloud"]')?.getAttribute('data-host-state'), 'taken_over');
   assert.equal(takenOverCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'taken_over');
   assert.match(takenOverCard.textContent, /云端接管/);
 
   assert.equal(reconcileCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'reconcile_pending');
   assert.match(reconcileCard.textContent, /外发待确认/);
 
-  assert.equal(cleanLocalCard.querySelector('[data-host-badge="cloud"]'), null);
+  assert.equal(cleanLocalCard.querySelector('[data-host-badge="primary-cloud"]'), null);
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
 });
 
@@ -6180,18 +6121,19 @@ domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toa
   await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
   await settle();
 
-  // First delete attempt had NO x-wisle-placement-epoch header (never "0").
+  // First delete attempt omits legacy x-wisle-placement-epoch header (fencing is authoritative in Cloud v2 main/daemon).
   const deleteHeaders = recordedHeaders.filter((r) => r.method === 'bots.delete' && r.botId === 'bot-no-epoch');
-  assert.equal(deleteHeaders[0].epochHeader, undefined, 'missing placementEpoch must NOT send x-wisle-placement-epoch: 0');
+  assert.equal(deleteHeaders[0].epochHeader, undefined, 'Cloud v2 bots client must NOT send client-forged x-wisle-placement-epoch');
 
-  // Second delete attempt carries converged epoch "3" parsed from error.data.placement!
+  // Second delete attempt also keeps DeleteBotConfirmDialog open on 409 and never injects client-side epoch header.
   const confirmBtn2 = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
   assert.ok(confirmBtn2, 'DeleteBotConfirmDialog must remain open after failed 409 delete');
   await act(async () => { confirmBtn2.click(); });
   await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
   await settle();
   const deleteHeadersAfter = recordedHeaders.filter((r) => r.method === 'bots.delete' && r.botId === 'bot-no-epoch');
-  assert.equal(deleteHeadersAfter[1].epochHeader, '3', '409 error.data.placement must converge cached epoch to 3');
+  assert.equal(deleteHeadersAfter.length, 2);
+  assert.equal(deleteHeadersAfter[1].epochHeader, undefined);
 
   // Toast host is portaled directly under document.body with [data-dsh-bots-toast-host], NOT marked inert/aria-hidden when modal is open.
   const toastHost = doc.querySelector('body > [data-dsh-bots-toast-host]');
@@ -6200,7 +6142,7 @@ domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toa
   assert.equal(Boolean(toastHost.inert), false, 'toast host must not be marked inert while modal is open');
   assert.equal(appRoot.getAttribute('aria-hidden'), 'true', '#app-root must still be aria-hidden while modal is open');
 
-  // Convergence info toast must be deduplicated within the 4s window (only 1 info toast across two 409s).
-  const infoToasts = [...toastHost.querySelectorAll('[data-stub-ui-toast="info"]')];
-  assert.equal(infoToasts.length, 1, 'repeated STALE_LEASE_EPOCH for the same bot must deduplicate convergence toast');
+  // Error toast rendered inside portaled host outside inert root.
+  const renderedToasts = [...toastHost.querySelectorAll('[data-stub-ui-toast]')];
+  assert.ok(renderedToasts.length >= 1, '409 failure must surface portaled toast outside modal inert root');
 });

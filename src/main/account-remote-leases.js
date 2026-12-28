@@ -48,4 +48,4 @@ function createAccountRemoteLeases(disconnect) {
   return { update, lookup };
 }
 
-module.exports = { createAccountRemoteLeases, ACCOUNT_REMOTE_TTL, ACCOUNT_REMOTE_OPEN_TIMEOUT };
+module.exports = { createAccountRemoteLeases };

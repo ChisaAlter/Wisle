@@ -1,6 +1,7 @@
 /** Independent Session snapshots and passive event subscriptions. */
 
 import { performance } from 'node:perf_hooks'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionLogOffset, SessionSeq, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -30,13 +31,28 @@ const roundMs = (value: number): number => Number(value.toFixed(2))
 
 /** Session snapshots do not share lifetime with passive subscriptions. */
 export class HistoryController {
+  private readonly checkpointWrites = new Set<Promise<void>>()
+  private closing = false
 
   /** Reconnect state for this controller's assistant subscriptions. */
   readonly streamsListener: SessionAssistantStreamsListener
 
   /** @param ctx - Host context carrying Session reads and projections. */
   constructor(private readonly ctx: Context) {
+    ctx.effect(() => async () => {
+      this.closing = true
+      await Promise.allSettled([...this.checkpointWrites])
+    }, 'session-controller.history-checkpoints')
     this.streamsListener = new SessionAssistantStreamsListener(this.ctx)
+  }
+
+  /** Deliver the first page before starting optional cache writes. Drain admitted work on Host shutdown. */
+  scheduleAfterDeliver(task: () => Promise<void>): void {
+    if (this.closing) return
+    const write = nextTurn().then(task)
+    this.checkpointWrites.add(write)
+    const done = (): void => { this.checkpointWrites.delete(write) }
+    void write.then(done, done)
   }
 
   /**
@@ -239,7 +255,7 @@ export class HistoryController {
       if (captureAfterDeliver !== undefined) {
         captureAfterDeliver(deferred)
       } else {
-        setImmediate(() => { void deferred() })
+        this.scheduleAfterDeliver(deferred)
       }
     }
 
@@ -334,7 +350,7 @@ export class HistoryController {
 
     if (result.afterDeliver !== undefined) {
       const deferred = result.afterDeliver
-      setImmediate(() => { void deferred() })
+      this.scheduleAfterDeliver(deferred)
     }
 
     return {

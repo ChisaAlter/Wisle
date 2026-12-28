@@ -3,6 +3,7 @@
 const { OFFICIAL_TEMPLATE_BUNDLES } = require('./plugins');
 const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
 const { DSH_WHALE_ALIASES } = require('./dsh-whale-desktop');
+const { DSH_CLOUD_V2_ALIASES } = require('./dsh-cloud-v2-desktop');
 const { DSH_REMOTE_ALIASES } = require('./dsh-remote-desktop');
 const { DSH_ACP_AGENTS_ALIASES } = require('./dsh-acp-agents-desktop');
 const { USAGE_PANEL_ALIASES } = require('./usage-panel-preset');
@@ -31,7 +32,7 @@ const WEB_BOOT_AUDIT_ENTRY = /^\s*(?:\[(?:app|error|dsh)\]\s*)?(@?[\w.-]+(?:\/[\
 // desktop built-in modules, but the `preset` marker
 // only gates removal; disable is blocked separately via IPC and config
 // alias-stripping.
-const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_WHALE_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools', 'dsh-continuous-mode']);
+const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_WHALE_ALIASES, ...DSH_CLOUD_V2_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools', 'dsh-continuous-mode']);
 const EVIDENCE_LINE_MAX = 240;
 
 // In-box names cover the harness fork packages plus the desktop built-in

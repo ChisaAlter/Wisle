@@ -415,7 +415,7 @@ export function syncBotsDrawerEntry(/** @type {{ drawer: HTMLElement | null, sta
   if (!btn) {
     btn = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'drawer-bots-card', dataset: { navBots: 'true' } },
       h('svg', { class: 'drawer-bots-icon', width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: 'M8 1.5 9.6 6.1 14.2 7.7 9.6 9.3 8 13.9 6.4 9.3 1.8 7.7 6.4 6.1 8 1.5Z', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linejoin': 'round' })),
+        h('path', { d: 'M8 1.5 9.6 6.1 14.2 7.7 9.6 9.3 8 13.9 6.4 9.3 1.8 7.7 6.4 6.1 8 1.5Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' })),
       h('span', { class: 'drawer-bots-label' }, '大肥鱼'),
       h('span', { class: 'drawer-bots-badge hidden', dataset: { navBotsCount: 'true' } }, ''),
       h('svg', { class: 'drawer-bots-chev', width: '12', height: '12', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },

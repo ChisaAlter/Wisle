@@ -26,20 +26,25 @@ import {
   BOT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
   botsStore,
+  botAutomationState,
+  getSharedCloudV2SwitchController,
+  useBotSwitchIssue,
   isBotHostSwitchAvailable,
   resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
 import type { BotChatRow, BotRecord } from '../store/rpc';
-import { botHostScopeOf } from '../store/peer-routing';
-import { BotAvatar } from './BotAvatar';
 import {
+  botHostScopeOf,
   formatPlatformLabel,
   isCloudSandboxOrTargetBot,
   isDeviceSharedBot,
+  normalizeTargetKind,
+  resolveBotTargetRef,
   resolvePeerDeviceDisplayName,
 } from './bot-host-display';
+import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotHoverCard } from './BotHoverCard';
 import { BotSubChatList } from './BotSubChatList';
@@ -141,17 +146,14 @@ export function BotContextMenu({
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
-  const cloudShareEnabled = useBotsState((state) => state.cloudShareEnabled);
-  const cloudShareExcludedBotIds = useBotsState((state) => state.cloudShareExcludedBotIds);
   const allBots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const targetKind = normalizeTargetKind(bot);
   const isDeviceShared = isDeviceSharedBot(bot);
   const isCloudBot = isCloudSandboxOrTargetBot(bot);
-  const isLocalBot = !isDeviceShared && !isCloudBot;
   const canSwitchHost = !isDeviceShared && isBotHostSwitchAvailable();
-  const isExcludedLocalOnly = isLocalBot && cloudShareExcludedBotIds.includes(bot.id);
   const peerDeviceName = isDeviceShared
-    ? resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '云端设备' : 'Cloud device')
+    ? resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '其他设备' : 'Peer device')
     : '';
   const peerPlatform = isDeviceShared ? formatPlatformLabel(bot.originPlatform) : '';
 
@@ -162,14 +164,14 @@ export function BotContextMenu({
   const left = Math.max(8, Math.min(position.x, window.innerWidth - 210));
   const top = Math.max(8, Math.min(position.y, window.innerHeight - (manualSort ? 376 : 316)));
   const hasUnreadSignal = Boolean(bot.unread) || bot.dotState === 'failed' || (bot.upNextCount ?? 0) > 0;
-  const switchTarget: 'local' | 'cloud-sandbox' = isCloudBot ? 'local' : 'cloud-sandbox';
+  const switchTargetKind: 'local' | 'primary-cloud' = isCloudBot ? 'local' : 'primary-cloud';
   const switchLabel = switchProgress?.state === 'confirming'
     ? (zh ? '正在确认切换结果…' : 'Confirming switch…')
     : switchProgress?.state === 'switching'
       ? (zh ? '正在切换运行环境…' : 'Switching host…')
-      : isCloudBot
-        ? (zh ? '切换回本机' : 'Switch back to local')
-        : (zh ? '切换到云端' : 'Switch to cloud');
+      : targetKind !== 'local'
+        ? (zh ? '移至本机' : 'Move to local')
+        : (zh ? '移至云端' : 'Move to cloud');
 
   return (
     <AccessibleMenu
@@ -257,40 +259,36 @@ export function BotContextMenu({
           role="menuitem"
           className="dsh-bots-menu-item"
           data-bot-action="switch-host"
-          data-target-host={switchTarget}
+          data-target-kind={switchTargetKind}
           disabled={Boolean(switchProgress)}
           aria-busy={Boolean(switchProgress) || undefined}
-          onClick={() => {
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
             onClose();
-            if (switchProgress?.state === 'confirming') {
-              void botsStore.reconcileBotSwitch(bot.id);
-              return;
+            const v2Bridge = getSharedCloudV2SwitchController();
+            if (v2Bridge?.openTargetMenu) {
+              const opened = v2Bridge.openTargetMenu({
+                entityKind: 'bot',
+                entityId: bot.id,
+                displayName: bot.name,
+                currentTarget: resolveBotTargetRef(bot),
+                botAutomationState: botAutomationState(bot),
+                anchorRect: {
+                  left: rect.left,
+                  top: rect.top,
+                  right: rect.right,
+                  bottom: rect.bottom,
+                  width: rect.width,
+                  height: rect.height,
+                },
+              });
+              if (opened) return;
             }
-            void botsStore.triggerBotHostSwitch(bot.id, switchTarget);
+            void botsStore.requestBotTargetSwitch(bot.id, { kind: switchTargetKind });
           }}
         >
           {isCloudBot ? <IconLaptop size={14} /> : <IconCloud size={14} />}
           <span>{switchLabel}</span>
-        </button>
-      )}
-      {isLocalBot && cloudShareEnabled && (
-        <button
-          type="button"
-          role="menuitem"
-          className="dsh-bots-menu-item"
-          data-bot-action="cloud-share-exclusion"
-          data-excluded={isExcludedLocalOnly ? 'true' : 'false'}
-          onClick={() => {
-            onClose();
-            void botsStore.setBotCloudShareExclusion(bot.id, !isExcludedLocalOnly);
-          }}
-        >
-          {isExcludedLocalOnly ? <IconCloud size={14} /> : <IconShield size={14} />}
-          <span>
-            {isExcludedLocalOnly
-              ? tr('bots.row.restoreCloudShare', zh ? '恢复云端共享' : 'Restore cloud sharing')
-              : tr('bots.row.setLocalOnly', zh ? '设为仅本地' : 'Keep local only')}
-          </span>
         </button>
       )}
       {manualSort && (
@@ -412,6 +410,7 @@ export function BotSidebarCard({
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
+  const switchIssue = useBotSwitchIssue(bot.id);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const hostScope = useMemo(() => botHostScopeOf(bot), [bot]);
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
@@ -543,6 +542,10 @@ export function BotSidebarCard({
   const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
 
   const { lineText, lineTone } = useMemo(() => {
+    if (bot.disconnected && normalizeTargetKind(bot) !== 'local') {
+      // Bot avatar already carries the bottom-right cloud/origin badge; keep line 2 concise.
+      return { lineText: zh ? '离线' : 'Offline', lineTone: 'default' as const };
+    }
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
       return { lineText: kickoffFailedTitle, lineTone: 'error' as const };
     }
@@ -939,6 +942,20 @@ export function BotSidebarCard({
           </div>
         </div>
       </SplitRow>
+
+      {switchIssue && activeSessionId !== homeSessionId && (
+        <div className="dsh-bots-feedback" data-bot-switch-issue={bot.id} data-tone="error">
+          <span role="alert">{switchIssue.text}</span>
+          {switchIssue.retry && (
+            <button className="dsh-bots-feedback-action" type="button" onClick={() => void switchIssue.retry?.()}>
+              {zh ? '重试' : 'Retry'}
+            </button>
+          )}
+          <button className="dsh-bots-feedback-action" type="button" onClick={switchIssue.dismiss}>
+            {zh ? '关闭' : 'Dismiss'}
+          </button>
+        </div>
+      )}
 
       <BotDisclosure open={showExpandedTree} className="dsh-bots-sublist-disclosure">
         <BotSubChatList

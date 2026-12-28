@@ -1,17 +1,11 @@
 /* Wisle Launcher Design Token System — Single Source of Truth (SSOT)
  *
  * 1. Spatial scale: strictly 4px multiples (--space-1..8).
- * 2. Concentric nested radii: R_inner = max(4px, R_outer - padding).
- *    Window(20) -> Surface(16) -> Inset/Nav/Popover(12) -> Control(8) -> Badge(6) -> XS(4).
- * 3. Continuous corners: superellipse(1.25) with graceful round fallback.
+ * 2. Concentric nested radii aligned with desktop shell geometry:
+ *    Window(20) -> Surface(14) -> Inset/Nav/Popover(12) -> Control(8) -> Badge(6) -> XS(4).
+ * 3. Standard round corners matching desktop shell and controls.
  * 4. Light & Dark palettes aligned with the shared DSH palette.
  */
-
-@property --launcher-corner-shape {
-  syntax: "*";
-  inherits: false;
-  initial-value: superellipse(1.25);
-}
 
 :root {
   color-scheme: light;
@@ -32,19 +26,22 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* --- Shell Geometry --- */
-  --caption-h: 36px;
+  /* --- Shell Geometry (aligned with Desktop 40px topbar & 14px workspace radius) --- */
+  --caption-h: 40px;
   --rail-width: 204px;
   --dsh-window-hairline: 1px;
 
   /* --- Concentric Nested Radii --- */
   --radius-window: 20px;
-  --radius-surface: 16px;
+  --radius-surface: 14px;
   --radius-inset: 12px;
   --radius-control: 8px;
   --radius-badge: 6px;
   --radius-xs: 4px;
   --radius-full: 9999px;
+
+  /* --- Press Feedback (aligned with desktop base.css) --- */
+  --press-opacity: var(--dsw-control-press-opacity, 0.86);
 
   /* --- Motion (Vibe Design Tips spring curve) --- */
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -65,7 +62,7 @@
   --bg-hover: var(--dsw-alias-interactive-bg-hover);
   --bg-active: var(--dsw-alias-interactive-bg-active);
   --bg-nav-active: var(--dsw-specific-sidebar-nav-item-active);
-  --bg-hover-danger: rgba(220, 38, 38, 0.08);
+  --bg-hover-danger: var(--dsw-alias-interactive-bg-hover-danger);
 
   /* --- Borders --- */
   --border-subtle: var(--dsw-alias-border-l1);
@@ -80,30 +77,30 @@
   --ink-on-accent: var(--dsw-alias-label-primary-foreground);
   --ink-on-primary-btn: var(--dsw-alias-label-primary-foreground);
 
-  /* --- Brand & Status Colors (Restrained Accent) --- */
+  /* --- Brand & Status Colors (Restrained Accent, bound to DSH SSOT) --- */
   --accent: var(--dsw-alias-state-business-primary);
-  --accent-hover: #1d4ed8;
+  --accent-hover: var(--dsw-alias-button-info-fill);
   --accent-soft: var(--dsh-accent-soft);
   --accent-ring: var(--dsh-accent-ring);
 
   --btn-primary-bg: var(--dsw-alias-button-primary-fill);
   --btn-primary-hover: var(--dsw-alias-button-primary-hover);
-  --btn-primary-active: #0f1115;
+  --btn-primary-active: var(--dsw-alias-button-primary-fill);
 
-  --success: #15803d;
-  --success-text: #166534;
-  --success-soft: rgba(22, 163, 74, 0.11);
-  --success-border: rgba(22, 163, 74, 0.24);
+  --success: var(--dsw-alias-state-success-primary);
+  --success-text: var(--dsw-alias-state-success-text);
+  --success-soft: color-mix(in srgb, var(--dsw-alias-state-success-primary) 11%, transparent);
+  --success-border: color-mix(in srgb, var(--dsw-alias-state-success-primary) 24%, transparent);
 
-  --warning: #b45309;
-  --warning-text: #92400e;
-  --warning-soft: rgba(245, 158, 11, 0.13);
-  --warning-border: rgba(217, 119, 6, 0.28);
+  --warning: var(--dsw-alias-state-warn-primary);
+  --warning-text: var(--dsw-alias-state-warn-label);
+  --warning-soft: var(--dsw-alias-state-warn-tertiary);
+  --warning-border: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, transparent);
 
-  --danger: #dc2626;
-  --danger-text: #b91c1c;
-  --danger-soft: rgba(220, 38, 38, 0.09);
-  --danger-border: rgba(220, 38, 38, 0.24);
+  --danger: var(--dsw-alias-state-error-primary);
+  --danger-text: var(--dsw-alias-state-error-primary);
+  --danger-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+  --danger-border: color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, transparent);
 
   /* --- Switch --- */
   --switch-track: rgba(17, 24, 39, 0.18);
@@ -176,10 +173,6 @@
   --backdrop-mask: blur(4px);
 }
 
-html[data-platform="win32"] {
-  --caption-h: 40px;
-}
-
 html[data-ds-dark-theme],
 body[data-ds-dark-theme] {
   color-scheme: dark;
@@ -188,29 +181,23 @@ body[data-ds-dark-theme] {
   --bg-popover: rgba(48, 49, 54, 0.94);
   --bg-mask: rgba(0, 0, 0, 0.56);
 
-  --bg-hover-danger: rgba(248, 113, 113, 0.14);
+  --bg-hover-danger: var(--dsw-alias-interactive-bg-hover-danger);
 
   --border-window: rgba(255, 255, 255, 0.12);
 
-  /* --- Brand & Status Colors (Dark Tuned) --- */
-  --accent-hover: #b7c8fe;
+  /* --- Brand & Status Colors (Dark Tuned, bound to DSH SSOT) --- */
+  --accent-hover: var(--dsw-static-deepseek-400);
 
-  --btn-primary-active: #cfd3d6;
+  --btn-primary-active: var(--dsw-alias-button-primary-hover);
 
-  --success: #4ade80;
-  --success-text: #86efac;
-  --success-soft: rgba(74, 222, 128, 0.14);
-  --success-border: rgba(74, 222, 128, 0.28);
+  --success-soft: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
+  --success-border: color-mix(in srgb, var(--dsw-alias-state-success-primary) 28%, transparent);
 
-  --warning: #fbbf24;
-  --warning-text: #fcd34d;
-  --warning-soft: rgba(251, 191, 36, 0.14);
-  --warning-border: rgba(251, 191, 36, 0.28);
+  --warning-soft: var(--dsw-alias-state-warn-tertiary);
+  --warning-border: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, transparent);
 
-  --danger: #f87171;
-  --danger-text: #fca5a5;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --danger-border: rgba(248, 113, 113, 0.30);
+  --danger-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
+  --danger-border: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
 
   /* --- Switch --- */
   --switch-track: rgba(255, 255, 255, 0.18);

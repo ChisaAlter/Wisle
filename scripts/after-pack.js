@@ -28,6 +28,7 @@ const {
   harnessHasGhosttyAssets,
   missingGhosttyAssetPaths,
 } = require('../src/shared/ghostty-assets');
+const { assertPackagedVendorModulesLoad } = require('../src/shared/vendor-module-loader');
 
 const SKIP_DIRS = new Set([
   '.git',
@@ -1754,7 +1755,7 @@ module.exports = async function afterPack(context) {
   restoreVendoredPluginNodeModules(projectDir, resources, 'dsh-remote');
   installPluginRuntimeDeps(path.join(resources, 'vendor', 'dsh-remote'), { skipIfComplete: true });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-remote');
-  // dsh-task-control is dependency-free (node:* + relative imports only);
+  // dsh-task-control imports dsh-shared/* via stageDesktopPluginRuntime;
   // the closure assert still proves the packaged copy ships its lib/.
   assertVendoredPluginRuntimeDeps(resources, 'dsh-task-control');
   assertVendoredPluginRuntimeDeps(resources, 'dsh-engineering-policy');
@@ -1807,8 +1808,11 @@ module.exports = async function afterPack(context) {
   assertHarnessRuntime(harnessDest, pin, target.platform, target.arch);
   assertPackagedDesktopHost(harnessDest, pin, resolvePackageFrom);
   assertDesktopHostElectronLoad(harnessDest, productExe, target);
+  assertPackagedVendorModulesLoad(resources, productExe, target);
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
   require('../src/main/dsh-whale-desktop').assertPackagedDshWhale({ resources, projectDir, harnessDest });
+  assertVendoredPluginRuntimeDeps(resources, 'dsh-cloud-v2');
+  require('../src/main/dsh-cloud-v2-desktop').assertPackagedDshCloudV2({ resources, harnessDest });
   require('../src/main/dsh-continuous-mode-desktop').assertPackagedContinuousMode({ resources, harnessDest });
   // Office payload, Windows native CUA helpers, and the acrylic bridge are Windows deliverables.
   if (context.electronPlatformName === 'win32') {
@@ -1901,4 +1905,5 @@ module.exports.copyNodeBinScripts = copyNodeBinScripts;
 module.exports.resolvePackagedElectronExe = resolvePackagedElectronExe;
 module.exports.assertPackagedDesktopHost = assertPackagedDesktopHost;
 module.exports.assertDesktopHostElectronLoad = assertDesktopHostElectronLoad;
+module.exports.assertPackagedVendorModulesLoad = assertPackagedVendorModulesLoad;
 module.exports.assertPackagedWindowsBinaries = assertPackagedWindowsBinaries;

@@ -33,6 +33,7 @@ const {
   managedShellStopContext, windowsProcessImageName, windowsProcessStartTime, isSafeWindowsShell,
 } = require('./dsh-win-process');
 
+const { setTimeout: sleep } = require('node:timers/promises');
 const PORT_SCAN_RANGE = 50;
 const LOG_LIMIT = 400;
 const YIELD_BUDGET_MS = 8;
@@ -41,7 +42,7 @@ const CAPTAIN_HOST_CALLER_ID = 'dsh-whale-host';
 /** @param {number} since */
 function yieldIfSlow(since) {
   return Date.now() - since >= YIELD_BUDGET_MS
-    ? new Promise((resolve) => setTimeout(resolve, 0))
+    ? sleep(0)
     : Promise.resolve();
 }
 
@@ -370,10 +371,6 @@ function spawnHarness(command, args, options) {
   return child;
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function isPortInUse(host, port) {
   return new Promise((resolve) => {
     const socket = net.connect({ host, port });
@@ -640,6 +637,7 @@ class DshManager extends EventEmitter {
     this.webReady = false; this.attached = false; this.host = '127.0.0.1'; this.port = 3080;
     this.generation = 0; this.inFlight = null; this._stopPromise = null; this._shellPids = new Map();
     this._compileCachePruned = false; this._pendingCompileCache = null;
+    /** @type {null | (() => string)} */ this.placementHandshake = null;
     this._ensureMagpieRuntime = options.ensureMagpieRuntime;
     this._defaultBuildLaunch = (/** @type {any} */ config) => this.buildLaunch(config);
     this._deps = resolveDshDeps(this, options);
@@ -982,6 +980,8 @@ class DshManager extends EventEmitter {
           DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(),
           DSHD_PLATFORM_TOKEN: this._deps.platformToken(),
           DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: this._rotateCaptainControlToken(),
+          ...(launch.mode === 'desktop-host' && this.placementHandshake
+            ? { DSH_CLOUD_PLACEMENT_HANDSHAKE: this.placementHandshake() } : {}),
         },
         createDesktopHostProcess: this._deps.createDesktopHostProcess,
         isCurrent,

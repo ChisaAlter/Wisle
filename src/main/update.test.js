@@ -252,6 +252,69 @@ test('checkUpdate passes an abort signal and degrades to status error on timeout
   }
 });
 
+test('a declined installation gate leaves the indicator either available or failed, never installing', async t => {
+  const { launchPreparedInstaller } = require('./update');
+  const events = [];
+  setUpdateStateSink(state => events.push(state));
+  t.after(() => setUpdateStateSink(null));
+  const info = { latest: '99.0.1', assetName: 'Setup.exe', assetUrl: 'https://example.invalid/Setup.exe' };
+  for (const code of ['cancelled', 'busy', 'install-gated']) {
+    const result = await launchPreparedInstaller(info, 'unused.exe', undefined, {
+      platform: 'win32',
+      beforeInstall: async () => ({ ok: false, cancelled: code === 'cancelled', code }),
+      spawn() { assert.fail('A denied install must not spawn a child'); },
+    });
+    assert.equal(result.launched, false);
+    assert.equal(result.code, code);
+  }
+  assert.deepEqual(events.map(event => event.phase), ['available', 'error', 'error']);
+  assert.equal(events.at(-1).failedOperation, 'install');
+});
+
+test('a missing delta checksum stops before any network request or full-download confirmation', async t => {
+  t.mock.method(global, 'fetch', () => assert.fail('a missing verification URL must not be fetched'));
+  await assert.rejects(installFromAsset({
+    assetName: 'Setup.exe', assetUrl: 'https://example.invalid/Setup.exe',
+  }, undefined, {
+    downloadMode: 'delta',
+    confirmUnverified: () => assert.fail('incremental updates require verification'),
+  }), { code: 'ERR_UPDATER_CHECKSUM_ENTRY_MISSING' });
+});
+
+test('concurrent checks share only the same route and channel and late results cannot rewind the indicator', async t => {
+  const { setUpdateChannelProvider, setUpdateRouteProvider } = require('./update');
+  let channel = 'stable';
+  const events = [];
+  const calls = [];
+  const stable = Promise.withResolvers();
+  setUpdateChannelProvider(() => channel);
+  setUpdateRouteProvider({
+    getRoute: () => 'cnb',
+    releaseRaw: (route, tag, options) => {
+      calls.push([route, options.channel]);
+      return options.channel === 'stable' ? stable.promise : { tag_name: 'v99.0.2', assets: [] };
+    },
+  });
+  setUpdateStateSink(state => events.push(state));
+  t.after(() => {
+    setUpdateStateSink(null);
+    setUpdateChannelProvider(null);
+    setUpdateRouteProvider(null);
+  });
+  const initial = checkUpdate();
+  const duplicate = checkUpdate();
+  channel = 'nightly';
+  const fresh = checkUpdate();
+  assert.deepEqual(calls, [['cnb', 'stable'], ['cnb', 'nightly']]);
+  assert.equal((await fresh).latest, '99.0.2');
+  stable.resolve({ tag_name: 'v99.0.1', assets: [] });
+  assert.equal((await initial).latest, '99.0.1');
+  assert.deepEqual(await duplicate, await initial);
+  assert.deepEqual(events.filter(state => state.phase === 'available').map(state => state.version), ['99.0.2']);
+  await checkUpdate();
+  assert.equal(calls.length, 3, 'settled requests must not cache an explicit refresh');
+});
+
 test('checkUpdate and listReleases send Authorization only when a githubToken is configured, and never log it', async () => {
   const { setGithubTokenProvider } = require('./update');
   const previousFetch = global.fetch;
@@ -1025,24 +1088,38 @@ test('M-3: 两条安装通道都接 confirmUnverified，确认框默认与 Esc �
   assert.match(fn[0], /response\s*===\s*0/, '只有明确点「仍要安装」才返回 true');
 });
 
-test('M-3: index.js 冷启动闸门的 installUpdate 同样接确认，且对话框 fail-safe', () => {
-  // Post-#439 the cold-start gate lives in app-updates.js.
-  const source = fs.readFileSync(path.join(__dirname, 'app-updates.js'), 'utf8');
-  // gateInstallUpdate wraps update.installUpdate (full package) and
-  // runtime-install (slim package); the confirmed snapshot binding lives there.
-  const gate = source.match(/function gateInstallUpdate[\s\S]*?\n {2}\}/);
-  assert.ok(gate, 'app-updates.js 必须保留 gateInstallUpdate 包装函数');
-  assert.match(
-    gate[0],
-    /installUpdate\(onProgress,\s*\{\s*\n?\s*confirmUnverified:\s*confirmUnverifiedColdStart,\s*expectedCheck:\s*check/,
-    '冷启动闸门必须把 confirmUnverifiedColdStart 传给 installUpdate',
-  );
-  const fn = source.match(/async function confirmUnverifiedColdStart[\s\S]*?\n {2}\}/);
-  assert.ok(fn, 'app-updates.js 必须保留 confirmUnverifiedColdStart 确认函数');
-  assert.match(fn[0], /type:\s*'warning'/);
-  assert.match(fn[0], /defaultId:\s*1/, '回车默认必须是「取消」（fail-safe）');
-  assert.match(fn[0], /cancelId:\s*1/, 'Esc/关闭必须等同「取消」');
-  assert.match(fn[0], /response\s*===\s*0/);
+test('M-3: 冷启动闸门绑定已确认版本，未验证安装仅在明确确认后继续', async () => {
+  const { createTestUpdateFlow } = require('./test-fixtures/app-updates');
+  const check = { latest: '0.4.0', downloadMode: 'full' };
+  const launcher = {};
+  const main = {};
+  const progress = () => {};
+  const parents = [];
+  let response;
+  const installUpdate = async (onProgress, options) => {
+    assert.equal(onProgress, progress);
+    assert.equal(options.expectedCheck, check);
+    assert.equal(options.downloadMode, check.downloadMode);
+    return options.confirmUnverified(check);
+  };
+  const flow = createTestUpdateFlow({
+    state: { desktopResources: { launcher: { installUpdate } } },
+    confirmDialog: async (parent, options) => {
+      parents.push(parent);
+      assert.equal(options.type, 'warning');
+      assert.equal(options.defaultId, 1, '回车默认必须是取消');
+      assert.equal(options.cancelId, 1, '关闭必须等同取消');
+      assert.match(options.message, /0\.4\.0/);
+      return { response };
+    },
+  }, { './window': { getLauncherWindow: () => launcher } });
+  for (response of [undefined, -1, 1, 0]) {
+    assert.equal(await flow.gateInstallUpdate(progress, check), response === 0);
+    assert.equal(parents.pop(), launcher);
+  }
+  assert.equal(await flow.gateInstallUpdate(progress, check, { parent: main }), true);
+  assert.equal(parents.pop(), main);
+  assert.equal(parents.length, 0);
 });
 
 test('M-3: 非 Windows 下 discoverWindowsInstall 不查注册表、分支正确', () => {

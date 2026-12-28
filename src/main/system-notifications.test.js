@@ -48,8 +48,10 @@ function notificationFixture(environment) {
   return { Notification, counts, notifications, policy: policyModule.exports };
 }
 
-for (const argument of ['check', 'pending']) {
-  test(`${argument === 'check' ? 'cold-start' : 'parked'} update notification reports availability and returns to the waiting confirmation without authorizing install`, async () => {
+const { createTestUpdateFlow } = require('./test-fixtures/app-updates');
+
+for (const mode of ['cold-start', 'parked']) {
+  test(`${mode} update notification reports availability and returns to the waiting confirmation without authorizing install`, async () => {
     const environment = { platform: 'win32', defaultApp: false };
     const fixture = notificationFixture(environment);
     const updateModule = { exports: {} };
@@ -57,15 +59,6 @@ for (const argument of ['check', 'pending']) {
       module: updateModule, process: environment, console,
       require: name => name === 'electron' ? { app: {}, Notification: fixture.Notification } : fixture.policy,
     });
-    // Post-#439 the update flow lives in app-updates.js; strip inline @type
-    // casts so source markers keep matching the annotated arrow params.
-    const source = fs.readFileSync(path.join(__dirname, 'app-updates.js'), 'utf8')
-      .replace(/\r\n/g, '\n').replace(/\/\*\*\s*@type\s*\{[^}]*\}\s*\*\/\s*/g, '');
-    const setup = source.slice(source.indexOf('const updateAttention ='), source.indexOf('const updateReadyAttention'));
-    const askOptions = source.slice(source.indexOf('async function updateAskOptions('), source.indexOf('// Slim-package cold start'));
-    const start = source.indexOf(`confirmUpdate: async (${argument})`);
-    const end = source.indexOf('\n      },', start) + '\n      },'.length;
-    const confirmation = source.slice(start, end);
     const ui = [];
     const parent = new EventEmitter();
     parent.isFocused = () => false;
@@ -75,33 +68,51 @@ for (const argument of ['check', 'pending']) {
     parent.show = () => ui.push('show');
     parent.focus = () => ui.push('focus');
     parent.flashFrame = () => {};
-    const modal = { focus: () => ui.push('confirmation-focus') };
+    const modal = { focus: () => ui.push('confirmation-focus'), window: null };
     let respond;
     let markDialogOpened;
     const dialogOpened = new Promise(resolve => { markDialogOpened = resolve; });
-    const confirm = vm.runInNewContext(`${setup}\n${askOptions}\n({ ${confirmation} }).confirmUpdate`, {
-      UpdateAttention: updateModule.exports.UpdateAttention,
+    let capturedConfirm;
+    let capturedPresent;
+    const flow = createTestUpdateFlow({
       shellConfirm: () => modal,
-      getLauncherWindow: () => parent,
-      updateAskDetail: () => 'release notes',
-      releaseNotesTabs: require('../shared/release-notes').releaseNotesTabs,
-      updateDownloadMethods: async () => [],
-      isLauncherPackage: () => false,
-      currentVersion: () => '0.3.9',
       confirmDialog: (win, options) => {
         assert.equal(win, parent);
         assert.equal(options.message, '更新到 v0.4.0');
         markDialogOpened();
         return new Promise(resolve => { respond = resolve; });
       },
+    }, {
+      './update-attention': { UpdateAttention: updateModule.exports.UpdateAttention },
+      './window': {
+        getMainWindow: () => null,
+        getLauncherWindow: () => parent,
+        sendToLauncher: () => {},
+      },
+      './update': {
+        checkUpdate: async () => ({ status: 'available', latest: '0.4.0', notes: '' }),
+        updateDownloadMethods: async () => [],
+        currentVersion: () => '0.3.9',
+      },
+      './launcher-gate': {
+        runColdStartGate: (opts) => { capturedConfirm = opts.confirmUpdate; },
+        createParkedUpdateDrainer: (opts) => { capturedPresent = opts.present; return { drain: () => {} }; },
+        presentUpdateAsk: (opts) => { capturedConfirm = opts.confirmUpdate; },
+      },
     });
+    if (mode === 'cold-start') {
+      flow.runColdStartGate();
+    } else {
+      capturedPresent({ latest: '0.4.0' }, { generation: parent });
+    }
+    assert.equal(typeof capturedConfirm, 'function');
     let settled = false;
-    const result = confirm({ latest: '0.4.0' }).then(value => { settled = true; return value; });
+    const result = capturedConfirm({ latest: '0.4.0' }).then(value => { settled = true; return value; });
     assert.equal(fixture.notifications.length, 1);
     await dialogOpened;
     const notification = fixture.notifications[0];
     assert.equal(notification.options.title, '发现新版本');
-    assert.equal(notification.options.body, '回到窗口查看新版本更新说明。');
+    assert.equal(notification.options.body, '新版本可用，回到窗口查看更新说明。');
     notification.emit('click');
     assert.deepEqual(ui, ['restore', 'show', 'focus', 'confirmation-focus']);
     assert.equal(fixture.counts.close, 1);

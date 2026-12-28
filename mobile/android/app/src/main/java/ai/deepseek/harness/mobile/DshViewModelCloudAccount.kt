@@ -15,7 +15,6 @@ internal fun DshViewModel.invalidateCloudOperations(accountChanged: Boolean = fa
     if (accountChanged) {
         resetCloudDiscovery(null)
         cloudAccountEpoch++
-        cloudAuthRefreshCoordinator.clear()
         cloudAccountRefreshSeq++
         cloudSpacePatchSeq.clear()
         cloudSpacePatchedFields.clear()
@@ -90,26 +89,179 @@ private fun DshViewModel.resolveOwnedRedeemSpaceId(session: CloudSessionRecord, 
     val cleanSpace = spaceId.trim().ifBlank { session.activeSpaceId.trim() }
     return if (isOwnedCloudSpace(session, cleanSpace)) cleanSpace else ""
 }
-internal fun DshViewModel.readCloudSession(): CloudSessionRecord? =
+private fun normalizeCloudOriginKey(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val normalized = runCatching { CloudGatewayClient.normalizeServerUrl(trimmed) }.getOrDefault(trimmed)
+    return if (CloudGatewayClient.isLegacyOfficialServerUrl(normalized)) OFFICIAL_WISLE_CLOUD_URL else normalized
+}
+
+private fun normalizeStoredRecord(record: CloudSessionRecord): CloudSessionRecord? {
+    if (record.serverOrigin.isBlank() || record.accessToken.isBlank()) return null
+    val normOrigin = normalizeCloudOriginKey(record.serverOrigin)
+    if (normOrigin.isBlank()) return null
+    val isMigratedOfficial = CloudGatewayClient.isLegacyOfficialServerUrl(record.serverOrigin)
+    return if (isMigratedOfficial) {
+        record.copy(serverOrigin = OFFICIAL_WISLE_CLOUD_URL, serverMode = "official")
+    } else if (normOrigin != record.serverOrigin) {
+        record.copy(serverOrigin = normOrigin)
+    } else {
+        record
+    }
+}
+
+internal fun DshViewModel.readCloudSessionsPayload(): CloudSessionsStorePayload =
     synchronized(store) {
-        val loaded = store.cloudSessionJson.takeIf { it.isNotBlank() }?.let { raw ->
+        val rawMap = store.cloudSessionsJson.trim()
+        if (rawMap.isNotEmpty()) {
+            val decoded = runCatching {
+                storageJson.decodeFromString(CloudSessionsStorePayload.serializer(), rawMap)
+            }.getOrNull()
+            if (decoded != null) {
+                var changed = false
+                val cleaned = linkedMapOf<String, CloudSessionRecord>()
+                for ((rawKey, entry) in decoded.sessions) {
+                    val normEntry = normalizeStoredRecord(entry)
+                    if (normEntry == null) {
+                        changed = true
+                        continue
+                    }
+                    if (normEntry != entry || rawKey != normEntry.serverOrigin) changed = true
+                    cleaned[normEntry.serverOrigin] = normEntry
+                }
+                val normActive = normalizeCloudOriginKey(decoded.activeOrigin).takeIf { it in cleaned }.orEmpty()
+                if (normActive != decoded.activeOrigin) changed = true
+                val normalized = CloudSessionsStorePayload(version = 1, activeOrigin = normActive, sessions = cleaned)
+                if (changed) {
+                    store.cloudSessionsJson = storageJson.encodeToString(CloudSessionsStorePayload.serializer(), normalized)
+                    val active = normalized.sessions[normActive]
+                    store.cloudSessionJson = active?.let { storageJson.encodeToString(CloudSessionRecord.serializer(), it) }.orEmpty()
+                }
+                return@synchronized normalized
+            }
+        }
+        // Backward-compatible automatic migration from legacy single cloudSessionJson.
+        val legacyRaw = store.cloudSessionJson.trim()
+        val legacy = legacyRaw.takeIf { it.isNotEmpty() }?.let { raw ->
             runCatching { storageJson.decodeFromString(CloudSessionRecord.serializer(), raw) }
                 .getOrNull()
-                ?.takeIf { it.serverOrigin.isNotBlank() && it.accessToken.isNotBlank() }
-        } ?: return@synchronized null
-        if (CloudGatewayClient.isLegacyOfficialServerUrl(loaded.serverOrigin)) {
-            val migrated = loaded.copy(serverOrigin = OFFICIAL_WISLE_CLOUD_URL, serverMode = "official")
-            store.cloudSessionJson = storageJson.encodeToString(CloudSessionRecord.serializer(), migrated)
-            migrated
+                ?.let(::normalizeStoredRecord)
+        }
+        if (legacy != null) {
+            val migrated = CloudSessionsStorePayload(
+                version = 1,
+                activeOrigin = legacy.serverOrigin,
+                sessions = mapOf(legacy.serverOrigin to legacy),
+            )
+            store.cloudSessionsJson = storageJson.encodeToString(CloudSessionsStorePayload.serializer(), migrated)
+            store.cloudSessionJson = storageJson.encodeToString(CloudSessionRecord.serializer(), legacy)
+            return@synchronized migrated
+        }
+        CloudSessionsStorePayload()
+    }
+
+internal fun DshViewModel.readSavedCloudSessions(): List<CloudSessionRecord> {
+    val payload = readCloudSessionsPayload()
+    return payload.sessions.values.sortedWith(
+        compareBy<CloudSessionRecord>({ it.serverOrigin != payload.activeOrigin }, { -it.savedAt }),
+    )
+}
+
+internal fun DshViewModel.readCloudSession(): CloudSessionRecord? {
+    val payload = readCloudSessionsPayload()
+    return payload.sessions[payload.activeOrigin]
+}
+
+internal fun DshViewModel.savedCloudSessionForOriginImpl(origin: String): CloudSessionRecord? {
+    val key = normalizeCloudOriginKey(origin)
+    if (key.isEmpty()) return null
+    return readCloudSessionsPayload().sessions[key]
+}
+
+internal fun DshViewModel.persistCloudSession(
+    record: CloudSessionRecord?,
+    removeOrigin: String? = null,
+    activate: Boolean = true,
+) {
+    var removedKey = ""
+    var shouldUpdateActiveState = false
+    val updatedPayload = synchronized(store) {
+        val current = readCloudSessionsPayload()
+        val nextMap = current.sessions.toMutableMap()
+        if (record != null) {
+            val normalized = normalizeStoredRecord(record) ?: record
+            nextMap[normalized.serverOrigin] = normalized
+            val nextActive = if (activate) normalized.serverOrigin else current.activeOrigin
+            val touchesActive = activate || current.activeOrigin == normalized.serverOrigin
+            shouldUpdateActiveState = touchesActive
+            val nextPayload = CloudSessionsStorePayload(
+                version = 1,
+                activeOrigin = nextActive,
+                sessions = nextMap,
+            )
+            store.cloudSessionsJson = storageJson.encodeToString(CloudSessionsStorePayload.serializer(), nextPayload)
+            if (touchesActive) {
+                store.cloudSessionJson = storageJson.encodeToString(CloudSessionRecord.serializer(), normalized)
+            }
+            nextPayload
         } else {
-            loaded
+            val targetKey = normalizeCloudOriginKey(removeOrigin.orEmpty())
+                .ifBlank { normalizeCloudOriginKey(cloudSession?.serverOrigin.orEmpty()) }
+                .ifBlank { current.activeOrigin }
+            removedKey = targetKey
+            if (targetKey.isNotEmpty()) nextMap.remove(targetKey)
+            val removedActive = current.activeOrigin == targetKey
+            shouldUpdateActiveState = removedActive
+            val nextActive = if (removedActive) "" else current.activeOrigin
+            val nextPayload = CloudSessionsStorePayload(
+                version = 1,
+                activeOrigin = nextActive,
+                sessions = nextMap,
+            )
+            store.cloudSessionsJson = storageJson.encodeToString(CloudSessionsStorePayload.serializer(), nextPayload)
+            if (removedActive) {
+                store.cloudSessionJson = ""
+            }
+            nextPayload
         }
     }
-internal fun DshViewModel.persistCloudSession(record: CloudSessionRecord?) {
-    cloudSession = record
-    synchronized(store) {
-        store.cloudSessionJson = record?.let { storageJson.encodeToString(CloudSessionRecord.serializer(), it) }.orEmpty()
+    if (removedKey.isNotEmpty()) {
+        cloudAuthRefreshCoordinator.clear(removedKey)
     }
+    if (shouldUpdateActiveState) {
+        cloudSession = if (updatedPayload.activeOrigin.isNotBlank()) {
+            updatedPayload.sessions[updatedPayload.activeOrigin]
+        } else {
+            null
+        }
+    }
+    savedCloudSessions = updatedPayload.sessions.values.sortedWith(
+        compareBy<CloudSessionRecord>({ it.serverOrigin != updatedPayload.activeOrigin }, { -it.savedAt }),
+    )
+}
+
+internal fun DshViewModel.switchSavedCloudOriginImpl(origin: String, autoConnect: Boolean = true): Boolean {
+    val target = savedCloudSessionForOriginImpl(origin) ?: return false
+    val prev = cloudSession
+    val refreshedTarget = target.copy(savedAt = System.currentTimeMillis())
+    teardownPriorCloudBindingBeforeSignIn(prev, refreshedTarget)
+    persistCloudSession(refreshedTarget)
+    invalidateCloudOperations(accountChanged = true)
+    cloudBillingSummary = null
+    cloudBillingError = ""
+    cloudRedeemError = ""
+    cloudRedeemMessage = ""
+    cloudSandboxConfigError = ""
+    cloudSandboxConfigMessage = ""
+    cloudAuthError = ""
+    cloudPendingSwitchOrigin = ""
+    refreshCloudBilling(refreshedTarget.activeSpaceId)
+    refreshCloudLinkedServers()
+    refreshCloudDevices()
+    if (autoConnect) {
+        connectCloudSpace(refreshedTarget.resolvePreferredCloudSpaceId())
+    }
+    return true
 }
 internal fun DshViewModel.resetCloudDiscovery(origin: String?) {
     providerJob?.cancel()
@@ -135,6 +287,96 @@ internal fun DshViewModel.refreshCloudAuthProvidersImpl(serverUrl: String, editi
         if (isActive) cloudProviders = result
     }
 }
+internal fun DshViewModel.readPersistedPendingExternalOAuth(
+    nowMs: Long = nowMsProvider(),
+): Map<String, PendingExternalOAuthState> = synchronized(store) {
+    val raw = store.pendingOAuthJson.trim()
+    if (raw.isEmpty()) return@synchronized emptyMap()
+    val decoded = runCatching {
+        storageJson.decodeFromString(PendingExternalOAuthStorePayload.serializer(), raw)
+    }.getOrNull()
+    if (decoded == null) {
+        store.pendingOAuthJson = ""
+        return@synchronized emptyMap()
+    }
+    var changed = false
+    val valid = linkedMapOf<String, PendingExternalOAuthState>()
+    for ((rawKey, entry) in decoded.byState) {
+        val expired = (nowMs - entry.createdAtMs) > OAUTH_PKCE_STATE_TTL_MS ||
+            entry.createdAtMs > nowMs + 60_000L
+        val invalid = entry.expectedState.isBlank() ||
+            entry.codeVerifier.isBlank() ||
+            entry.serverOrigin.isBlank() ||
+            rawKey != entry.expectedState
+        if (expired || invalid) {
+            changed = true
+            continue
+        }
+        valid[entry.expectedState] = entry
+    }
+    if (changed) {
+        store.pendingOAuthJson = if (valid.isEmpty()) {
+            ""
+        } else {
+            storageJson.encodeToString(
+                PendingExternalOAuthStorePayload.serializer(),
+                PendingExternalOAuthStorePayload(version = 1, byState = valid),
+            )
+        }
+    }
+    valid
+}
+
+private fun DshViewModel.persistPendingExternalOAuthMap(entries: Map<String, PendingExternalOAuthState>) {
+    synchronized(store) {
+        store.pendingOAuthJson = if (entries.isEmpty()) {
+            ""
+        } else {
+            storageJson.encodeToString(
+                PendingExternalOAuthStorePayload.serializer(),
+                PendingExternalOAuthStorePayload(version = 1, byState = entries),
+            )
+        }
+    }
+}
+
+private fun DshViewModel.savePendingExternalOAuth(pending: PendingExternalOAuthState) {
+    pendingExternalOAuthByState.clear()
+    pendingExternalOAuthByState[pending.expectedState] = pending
+    persistPendingExternalOAuthMap(pendingExternalOAuthByState)
+}
+
+private fun DshViewModel.loadActivePendingExternalOAuth(nowMs: Long = nowMsProvider()): Map<String, PendingExternalOAuthState> {
+    val persisted = readPersistedPendingExternalOAuth(nowMs)
+    if (pendingExternalOAuthByState.isEmpty() && persisted.isNotEmpty()) {
+        pendingExternalOAuthByState.putAll(persisted)
+    }
+    var mutated = false
+    val iterator = pendingExternalOAuthByState.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next().value
+        if ((nowMs - entry.createdAtMs) > OAUTH_PKCE_STATE_TTL_MS || entry.createdAtMs > nowMs + 60_000L) {
+            iterator.remove()
+            mutated = true
+        }
+    }
+    if (mutated) {
+        persistPendingExternalOAuthMap(pendingExternalOAuthByState)
+    }
+    return pendingExternalOAuthByState.toMap()
+}
+
+private fun DshViewModel.consumePendingExternalOAuth(expectedState: String) {
+    pendingExternalOAuthByState.remove(expectedState)
+    persistPendingExternalOAuthMap(pendingExternalOAuthByState)
+}
+
+private fun localizedOAuthCallbackErrorMessage(errorCode: String): String = when (errorCode.trim().lowercase()) {
+    "access_denied" -> "已取消第三方授权登录。"
+    "temporarily_unavailable" -> "授权服务暂时不可用，请稍后重试。"
+    else -> "第三方授权失败，请重试。"
+}
+
 internal fun DshViewModel.startExternalCloudAuthImpl(serverUrl: String, providerId: String) {
     if (cloudAuthBusy) return
     cloudAuthBusy = true
@@ -142,15 +384,44 @@ internal fun DshViewModel.startExternalCloudAuthImpl(serverUrl: String, provider
     cloudPendingAuthUrl = ""
     viewModelScope.launch {
         try {
-            val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
+            val origin = CloudOAuthPkce.normalizeOriginKey(serverUrl)
             if (origin != providerOrigin) resetCloudDiscovery(origin)
+            val pkce = CloudOAuthPkce.createChallenge()
             val started = cloudApi.startExternalAuth(
                 serverUrl = origin,
                 provider = providerId,
-                clientId = "wisle-mobile-android",
+                clientId = WISLE_ANDROID_OAUTH_CLIENT_ID,
+                redirectUri = WISLE_ANDROID_OAUTH_REDIRECT_URI,
+                codeChallenge = pkce.codeChallenge,
+                codeChallengeMethod = pkce.codeChallengeMethod,
+                state = pkce.state,
             )
-            val safeUrl = CloudGatewayClient.validateSafeExternalHttpUrl(started.authorizeUrl)
+            val forbiddenOtherOrigins = (
+                savedCloudSessions.map { it.serverOrigin } +
+                    cloudLinkedServers.map { it.serverOrigin }
+                ).toSet()
+            val safeUrl = CloudOAuthPkce.validateAuthorizeUrlForOrigin(
+                authorizeUrl = started.authorizeUrl,
+                pendingServerOrigin = origin,
+                forbiddenOtherOrigins = forbiddenOtherOrigins,
+            )
+            if (started.issuer.isNotBlank() && !CloudOAuthPkce.verifyIssuerMatches(origin, started.issuer, requireIssuer = true)) {
+                throw CloudApiException("授权服务器签发者不匹配，已拦截登录。", "OAUTH_MIXUP_REJECTED", 400, false)
+            }
             if (providerOrigin != origin) return@launch
+            val requireIssuer = started.requireIssuer ||
+                (cloudProbeInfo?.capabilities?.authorizationResponseIssParameterSupported == true && providerOrigin == origin)
+            // ALWAYS bind to the client-generated pkce.state; NEVER accept a server-chosen override.
+            val pending = PendingExternalOAuthState(
+                serverOrigin = origin,
+                providerId = providerId.trim(),
+                codeVerifier = pkce.codeVerifier,
+                expectedState = pkce.state,
+                redirectUri = WISLE_ANDROID_OAUTH_REDIRECT_URI,
+                createdAtMs = nowMsProvider(),
+                requireIssuer = requireIssuer,
+            )
+            savePendingExternalOAuth(pending)
             cloudPendingAuthUrl = safeUrl
             openExternal(safeUrl)
         } catch (failure: Throwable) {
@@ -160,6 +431,104 @@ internal fun DshViewModel.startExternalCloudAuthImpl(serverUrl: String, provider
             cloudAuthBusy = false
         }
     }
+}
+
+internal fun DshViewModel.handleOAuthCallbackUriImpl(uriString: String?): Boolean {
+    val payload = CloudOAuthPkce.parseOAuthCallbackUri(uriString) ?: return false
+    val nowMs = nowMsProvider()
+    val activePending = loadActivePendingExternalOAuth(nowMs)
+    val matched = activePending.values.firstOrNull { candidate ->
+        CloudOAuthPkce.verifyStateEqual(candidate.expectedState, payload.state)
+    }
+    if (matched == null) {
+        // Forged or mismatched callback: NEVER clear valid in-flight pending state and
+        // NEVER display attacker-controlled error_description verbatim.
+        if (payload.error.isNotBlank()) return true
+        val errMsg = "授权回调状态无效或已过期，请重新发起登录。"
+        cloudAuthError = errMsg
+        error = errMsg
+        report(errMsg, FeedbackTone.Error)
+        return true
+    }
+    if (payload.error.isNotBlank()) {
+        consumePendingExternalOAuth(matched.expectedState)
+        val errMsg = localizedOAuthCallbackErrorMessage(payload.error)
+        cloudAuthError = errMsg
+        error = errMsg
+        report(errMsg, FeedbackTone.Error)
+        return true
+    }
+    if (!CloudOAuthPkce.verifyIssuerMatches(matched.serverOrigin, payload.issuer, requireIssuer = matched.requireIssuer)) {
+        consumePendingExternalOAuth(matched.expectedState)
+        val errMsg = "授权来源校验失败，请重新发起登录。"
+        cloudAuthError = errMsg
+        error = errMsg
+        report(errMsg, FeedbackTone.Error)
+        return true
+    }
+    if (payload.code.isBlank()) {
+        val errMsg = "授权回调缺少授权码，请重新发起登录。"
+        cloudAuthError = errMsg
+        error = errMsg
+        report(errMsg, FeedbackTone.Error)
+        return true
+    }
+    // Check busy BEFORE consuming pending state so callbacks arriving during probe/refresh aren't lost.
+    if (cloudAuthBusy) return true
+    consumePendingExternalOAuth(matched.expectedState)
+    val exchangeStartEpoch = cloudAccountEpoch
+    cloudAuthBusy = true
+    cloudAuthError = ""
+    viewModelScope.launch {
+        try {
+            val info = runCatching { cloudApi.fetchServerInfo(matched.serverOrigin) }.getOrNull()
+            val record = cloudApi.exchangeExternalAuthCode(
+                serverUrl = matched.serverOrigin,
+                code = payload.code,
+                codeVerifier = matched.codeVerifier,
+                redirectUri = matched.redirectUri,
+                clientId = WISLE_ANDROID_OAUTH_CLIENT_ID,
+                state = matched.expectedState,
+                serverInfo = info,
+            )
+            if (cloudAccountEpoch != exchangeStartEpoch) {
+                // Active origin changed while exchange was in flight: persist to its own
+                // origin map entry without clobbering the newly active origin.
+                persistCloudSession(record, activate = false)
+                cloudPendingAuthUrl = ""
+                cloudAuthBusy = false
+                report("已保存 ${record.serverDisplayName.ifBlank { record.serverOrigin }} 登录凭据", FeedbackTone.Success)
+                return@launch
+            }
+            cloudProbeInfo = info
+            teardownPriorCloudBindingBeforeSignIn(cloudSession, record)
+            persistCloudSession(record, activate = true)
+            invalidateCloudOperations(accountChanged = true)
+            cloudBillingSummary = null
+            cloudRedeemError = ""
+            cloudRedeemMessage = ""
+            cloudSandboxConfigError = ""
+            cloudSandboxConfigMessage = ""
+            cloudPendingSwitchOrigin = ""
+            cloudPendingAuthUrl = ""
+            cloudAuthBusy = false
+            refreshCloudBilling(record.activeSpaceId)
+            refreshCloudLinkedServers()
+            refreshCloudDevices()
+            connectCloudSpace(record.resolvePreferredCloudSpaceId())
+            report("已完成云端授权登录", FeedbackTone.Success)
+        } catch (failure: Throwable) {
+            if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            cloudAuthBusy = false
+            if (cloudAccountEpoch == exchangeStartEpoch) {
+                val msg = formatRpcError(failure, "无法完成第三方授权登录，可改用访问令牌登录。")
+                cloudAuthError = msg
+                error = msg
+                report(msg, FeedbackTone.Error)
+            }
+        }
+    }
+    return true
 }
 internal fun DshViewModel.refreshCloudBillingImpl(spaceId: String = cloudSession?.activeSpaceId.orEmpty()) {
     val current = cloudSession ?: return
@@ -424,11 +793,23 @@ internal fun DshViewModel.clearLocalCloudState(authError: String = "") {
     }
     purgeCloudPersistedState(wipeDrafts = true, wipeCatalogCache = true)
 }
-internal suspend fun DshViewModel.handleCloudRefreshAuthInvalid(expectedEpoch: Long, err: Throwable) {
+internal suspend fun DshViewModel.handleCloudRefreshAuthInvalid(
+    origin: String,
+    revokedRefreshToken: String,
+    expectedEpoch: Long,
+    err: Throwable,
+) {
     withContext(NonCancellable + viewModelScope.coroutineContext.minusKey(Job)) {
-        if (expectedEpoch != cloudAccountEpoch) return@withContext
-        val msg = formatRpcError(err, "云端登录状态已失效，请重新登录")
-        clearLocalCloudState(authError = msg)
+        val activeOrigin = cloudSession?.serverOrigin.orEmpty()
+        if (expectedEpoch == cloudAccountEpoch && activeOrigin == origin) {
+            val msg = formatRpcError(err, "云端登录状态已失效，请重新登录")
+            clearLocalCloudState(authError = msg)
+            return@withContext
+        }
+        val inactive = savedCloudSessionForOriginImpl(origin) ?: return@withContext
+        if (revokedRefreshToken.isBlank() || inactive.refreshToken.trim() == revokedRefreshToken.trim()) {
+            persistCloudSession(null, removeOrigin = origin)
+        }
     }
 }
 internal fun DshViewModel.signOutCloudImpl() {

@@ -102,7 +102,8 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
-   * Create or idempotently resolve one Workspace over an existing directory.
+   * Register a directory or refresh its existing Workspace. Reopening keeps
+   * its identity and title and adopts unassigned Sessions at that directory.
    * @param request - directory path to register.
    * @returns the Workspace and whether this call created it.
    */

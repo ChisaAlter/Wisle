@@ -452,12 +452,14 @@ function matchesDraft(sent) {
 
 function renderComposerNotice() {
   if (state.sendFailure && !matchesDraft(state.sendFailure)) state.sendFailure = null;
-  const problem = state.sendFailure?.message || state.modelPane?.error || '';
+  if (state.historyRetry && !state.historyRetry.owns()) state.historyRetry = null;
+  const historyIssue = state.historyRetry ? '命令已执行，未能刷新会话。' : '';
+  const problem = state.sendFailure?.message || historyIssue || state.modelPane?.error || '';
   const message = !composerOffline() && !state.offlinePeerBanner && !state.sendBusy ? problem : '';
   if (composerNote.textContent !== message) composerNote.textContent = message;
   composerNotice.classList.toggle('hidden', !message);
   composerNotice.toggleAttribute('data-failed', Boolean(state.sendFailure));
-  composerRetry.textContent = state.sendFailure ? '重试' : '刷新模型';
+  composerRetry.textContent = state.sendFailure || historyIssue ? '重试' : '刷新模型';
 }
 
 composerRetry.addEventListener('click', () => {
@@ -465,6 +467,8 @@ composerRetry.addEventListener('click', () => {
   if (state.sendFailure) {
     renderComposerNotice();
     if (state.sendFailure && !sendBtn.disabled) composer.requestSubmit();
+  } else if (state.historyRetry) {
+    void state.historyRetry.retry();
   } else {
     void invoke(AppCommands.SETTINGS_LOAD_MODEL_PANE);
     renderComposerNotice();
@@ -476,6 +480,7 @@ async function submitDraft() {
   const text = draft.value;
   const images = state.attachments.slice();
   state.sendFailure = null;
+  state.historyRetry = null;
   try {
     await sendPrompt();
   } catch (error) {

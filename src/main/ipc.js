@@ -32,8 +32,8 @@ const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
-const { registerCloudIpc } = require('./cloud/cloud-ipc');
 const { registerWorkspaceBundleIpc } = require('./workspace-bundle-ipc');
+const { registerCloudV2Ipc } = require('./cloud-v2/ipc/cloud-v2-ipc');
 const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
@@ -116,9 +116,9 @@ function registerIpc({
   getLive2dPet,
   getBgDesktop = /** @type {(() => any) | any} */ (() => null),
   getStarPrompt = /** @type {(() => any) | any} */ (() => null),
+  getCloudV2 = /** @type {(() => any) | any} */ (() => null),
   updateCenter = null, openUpdateCenter = () => {},
   onConfigChanged = /** @type {((next: Record<string, any>, patch?: Record<string, any>) => void) | undefined} */ (undefined),
-  cloudRuntime = /** @type {ReturnType<typeof import('./cloud/cloud-runtime').createCloudRuntime> | null} */ (null),
   presentNativeMessageBox = /** @type {((options: Record<string, any>) => Promise<{ response?: number }>) | undefined} */ (undefined),
 }) {
   // Every channel mounts through the shared wrapper: the IPC contract
@@ -160,7 +160,8 @@ function registerIpc({
     ? withUpdateCenter(launcherService, updateCenter, () => openUpdateCenter(getLauncherWindow()))
     : launcherService;
 
-  handle('shell:get-state', () => (harness ? harness.snapshot() : dsh.snapshot()));
+  const bootSnapshot = () => (harness ? harness.bootSnapshot() : dsh.snapshot());
+  handle('shell:get-state', bootSnapshot);
 
   handle('shell:save-config', async (_event, patch) => {
     // The desktop-control channel (dsh-whale tools) mutates config through
@@ -289,7 +290,7 @@ function registerIpc({
     if (outcome && outcome.ok === false) {
       return outcome;
     }
-    return harness ? harness.snapshot() : dsh.snapshot();
+    return bootSnapshot();
   });
 
   handle('shell:cancel-restart', () => (
@@ -549,7 +550,7 @@ function registerIpc({
   });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
-  // which would strand the titlebar progress toast in the loading state.
+  // which would strand the Git progress indicator in the loading state.
   // The webContents id owns the refresh read context: the three sibling reads
   // of one titlebar refresh share it, and no other window can pick it up.
   const git = () => require('./git');
@@ -644,11 +645,12 @@ function registerIpc({
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
-
-  handle('shell:account-remote', async (/** @type {unknown} */ _event, /** @type {Record<string, unknown>} */ input) => {
-    if (!REMOTE_FEATURE_ENABLED || !cloudRuntime?.controlAccountRemote) return null;
-    return cloudRuntime.controlAccountRemote(input);
+  const cloudV2Ipc = registerCloudV2Ipc({
+    getCloudV2: typeof getCloudV2 === 'function' ? getCloudV2 : () => getCloudV2,
+    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
+
+  handle('shell:account-remote', async () => null);
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
       const parked = remote && typeof remote.snapshot === 'function'
@@ -776,13 +778,7 @@ function registerIpc({
     onQuitCommit: (fn) => getTaskProtection().onCommitCleanup(fn),
   });
 
-  registerCloudIpc({
-    cloudRuntime,
-    registerChannel,
-    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
-  });
-
-  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, cloudV2Ipc, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };
