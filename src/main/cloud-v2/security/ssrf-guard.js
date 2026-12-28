@@ -26,6 +26,12 @@ const https = require('node:https');
 const net = require('node:net');
 const tls = require('node:tls');
 const { createCloudError } = require('../../crypto-envelope');
+const {
+  resolveProxyUrl: resolveProxyUrlImpl,
+  assertProxyTargetAllowed,
+  createProxiedAgent: createProxiedAgentImpl,
+  createScopedAgentPool,
+} = require('./proxy-agent');
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -45,6 +51,8 @@ const SENSITIVE_ENV_PATTERNS = Object.freeze([
  * @property {boolean} [allowHttp]
  * @property {boolean} [allowTunFakeIp]
  * @property {string[]} [allowedLoopbackOrigins]
+ * @property {string | null} [proxyUrl]
+ * @property {boolean} [bypassEnvProxy]
  *
  * @typedef {object} IpValidationContext
  * @property {boolean} [dnsResolved]
@@ -57,6 +65,7 @@ const SENSITIVE_ENV_PATTERNS = Object.freeze([
  * @property {DnsLookupFn} [dnsLookup]
  * @property {number} [timeoutMs]
  * @property {number} [maxResponseBytes]
+ * @property {NodeJS.ProcessEnv | Record<string, string | undefined>} [env]
  *
  * @typedef {object} PinnedResponse
  * @property {number} status
@@ -428,14 +437,38 @@ async function resolvePinnedAddress(hostname, policy, dnsLookup, context = {}) {
 }
 
 /**
- * Create a single-use IP-pinned HTTP or HTTPS Agent that connects directly to `pinnedIp`,
- * preserves TLS SNI (`servername = originalHostname`), and re-verifies `socket.remoteAddress`.
- * @param {{ isHttps: boolean, pinnedIp: string, family: 4 | 6, originalHostname: string, port: number, policy: SsrfPolicy }} params
+ * Resolve an HTTP(S) proxy URL from explicit `policy.proxyUrl` or standard environment variables.
+ * @param {URL} parsedUrl
+ * @param {SsrfPolicy} [policy]
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [env]
+ * @returns {URL | null}
+ */
+function resolveProxyUrl(parsedUrl, policy = {}, env = process.env) {
+  return resolveProxyUrlImpl(parsedUrl, policy, env, classifyIpAddress);
+}
+
+/**
+ * Create an HTTP/HTTPS Agent that tunnels through an HTTP(S) proxy via `CONNECT`.
+ * @param {{ isHttps: boolean, proxyUrl: URL, originalHostname: string, port: number, policy: SsrfPolicy, keepAlive?: boolean, maxSockets?: number }} params
  * @returns {http.Agent | https.Agent}
  */
-function createPinnedAgent({ isHttps, pinnedIp, family, originalHostname, port, policy }) {
+function createProxiedAgent(params) {
+  return createProxiedAgentImpl({ ...params, guard: { classifyIpAddress, assertAllowedIp } });
+}
+
+/**
+ * Create an IP-pinned HTTP or HTTPS Agent that connects directly to `pinnedIp`,
+ * preserves TLS SNI (`servername = originalHostname`), and re-verifies `socket.remoteAddress`.
+ * @param {{ isHttps: boolean, pinnedIp: string, family: 4 | 6, originalHostname: string, port: number, policy: SsrfPolicy, keepAlive?: boolean, maxSockets?: number }} params
+ * @returns {http.Agent | https.Agent}
+ */
+function createPinnedAgent({ isHttps, pinnedIp, family, originalHostname, port, policy, keepAlive = false, maxSockets }) {
   const AgentCtor = isHttps ? https.Agent : http.Agent;
-  const agent = new AgentCtor({ keepAlive: false, maxSockets: 1 });
+  const agent = new AgentCtor({
+    keepAlive,
+    keepAliveMsecs: 15_000,
+    maxSockets: maxSockets ?? (keepAlive ? 6 : 1),
+  });
 
   /** @type {http.Agent['createConnection']} */
   agent.createConnection = (_opts, cb) => {
@@ -551,8 +584,71 @@ function buildPinnedRequestHeaders(parsedUrl, initHeaders, bodyBuf) {
 }
 
 /**
- * Execute an SSRF-hardened, IP-pinned HTTP/HTTPS request.
- * - Eliminates DNS-rebinding TOCTOU by pinning the resolved IP in the socket connector.
+ * Check whether `hostname` is a loopback literal IP or `localhost` / `*.localhost`.
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+function isLoopbackHostname(hostname) {
+  const bare = hostname.replace(/^\[/, '').replace(/\]$/, '');
+  const literal = classifyIpAddress(bare);
+  if (literal) return literal.category === 'loopback';
+  const bareNoDot = bare.replace(/\.+$/, '').toLowerCase();
+  return bareNoDot === 'localhost' || bareNoDot.endsWith('.localhost');
+}
+
+/**
+ * Enforce `policy.allowedLoopbackOrigins` when targeting a loopback host/IP.
+ * @param {URL} parsedUrl
+ * @param {SsrfPolicy} policy
+ */
+function assertLoopbackOriginAllowed(parsedUrl, policy) {
+  if (!Array.isArray(policy.allowedLoopbackOrigins)) return;
+  const normOrigin = parsedUrl.origin.toLowerCase();
+  const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
+  if (!allowedSet.has(normOrigin)) {
+    throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
+  }
+}
+
+/**
+ * Resolve either a proxied or direct IP-pinned connector for `pinnedFetch`.
+ * @param {URL} parsedUrl
+ * @param {SsrfPolicy} policy
+ * @param {DnsLookupFn} dnsLookup
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined> | undefined} env
+ */
+async function resolveFetchConnector(parsedUrl, policy, dnsLookup, env) {
+  const isHttps = parsedUrl.protocol === 'https:';
+  const port = parsedUrl.port ? Number.parseInt(parsedUrl.port, 10) : (isHttps ? 443 : 80);
+  const originalHostname = parsedUrl.hostname.replace(/^\[/, '').replace(/\]$/, '');
+  const proxyUrl = resolveProxyUrl(parsedUrl, policy, env);
+  if (proxyUrl) {
+    assertProxyTargetAllowed(originalHostname, isHttps, policy, { classifyIpAddress, assertAllowedIp });
+    if (isLoopbackHostname(originalHostname)) {
+      assertLoopbackOriginAllowed(parsedUrl, policy);
+    }
+    return {
+      isHttps, port, connectHost: originalHostname, pinnedIp: `proxy:${proxyUrl.host}`,
+      agent: createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy }),
+    };
+  }
+  const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
+  if (pinned.category === 'loopback') {
+    assertLoopbackOriginAllowed(parsedUrl, policy);
+  }
+  if (!isHttps && policy.allowHttp !== true && pinned.category === 'public') {
+    throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');
+  }
+  return {
+    isHttps, port, connectHost: pinned.address, pinnedIp: pinned.address,
+    agent: createPinnedAgent({ isHttps, pinnedIp: pinned.address, family: pinned.family, originalHostname, port, policy }),
+  };
+}
+
+/**
+ * Execute an SSRF-hardened HTTP/HTTPS request (direct IP-pinned or HTTP(S) CONNECT proxy).
+ * - Eliminates DNS-rebinding TOCTOU on direct connections by pinning the resolved IP.
+ * - Supports HTTP(S) CONNECT proxy tunneling while preserving SSRF checks & TLS SNI.
  * - Rejects all `3xx` redirects (`SSRF_REDIRECT_BLOCKED`).
  * @param {string | URL} rawUrl
  * @param {{ method?: string, headers?: Record<string, string>, body?: string | Buffer | null, signal?: AbortSignal }} [init]
@@ -568,29 +664,7 @@ async function pinnedFetch(rawUrl, init = {}, options = {}) {
   const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
 
   const parsedUrl = parseAndValidateTargetUrl(rawUrl, policy);
-  const isHttps = parsedUrl.protocol === 'https:';
-  const port = parsedUrl.port ? Number.parseInt(parsedUrl.port, 10) : (isHttps ? 443 : 80);
-  const originalHostname = parsedUrl.hostname.replace(/^\[/, '').replace(/\]$/, '');
-
-  const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
-  if (pinned.category === 'loopback' && Array.isArray(policy.allowedLoopbackOrigins)) {
-    const normOrigin = parsedUrl.origin.toLowerCase();
-    const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
-    if (!allowedSet.has(normOrigin)) {
-      throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
-    }
-  }
-  if (!isHttps && policy.allowHttp !== true && pinned.category === 'public') {
-    throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');
-  }
-  const agent = createPinnedAgent({
-    isHttps,
-    pinnedIp: pinned.address,
-    family: pinned.family,
-    originalHostname,
-    port,
-    policy,
-  });
+  const { isHttps, port, connectHost, pinnedIp, agent } = await resolveFetchConnector(parsedUrl, policy, dnsLookup, options.env);
 
   const method = (init.method || 'GET').toUpperCase();
   const bodyBuf = init.body === undefined || init.body === null
@@ -599,7 +673,7 @@ async function pinnedFetch(rawUrl, init = {}, options = {}) {
   const headers = buildPinnedRequestHeaders(parsedUrl, init.headers, bodyBuf);
 
   const requestOptions = {
-    host: pinned.address,
+    host: connectHost,
     port,
     method,
     path: `${parsedUrl.pathname}${parsedUrl.search}`,
@@ -635,7 +709,7 @@ async function pinnedFetch(rawUrl, init = {}, options = {}) {
             statusText: res.statusMessage || '',
             ok: status >= 200 && status < 300,
             url: parsedUrl.toString(),
-            pinnedIp: pinned.address,
+            pinnedIp,
             headers: normalizeResponseHeaders(res.headers),
             bodyBuffer,
             text: () => bodyBuffer.toString('utf8'),
@@ -678,9 +752,14 @@ function sanitizeSubprocessEnv(env) {
 module.exports = {
   classifyIpAddress,
   assertAllowedIp,
+  isLoopbackHostname,
+  assertLoopbackOriginAllowed,
   parseAndValidateTargetUrl,
   resolvePinnedAddress,
+  resolveProxyUrl,
   createPinnedAgent,
+  createProxiedAgent,
+  createScopedAgentPool,
   pinnedFetch,
   sanitizeSubprocessEnv,
 };

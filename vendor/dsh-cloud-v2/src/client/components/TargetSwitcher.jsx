@@ -5,7 +5,6 @@ import {
   IconChevronUp,
   IconCloud,
   IconLocal,
-  IconOtherCloud,
   IconPeer,
   TargetKindIcon,
 } from '../icons.jsx';
@@ -16,7 +15,8 @@ import {
   useCloudV2State,
 } from '../store.js';
 
-import { TargetDestinations } from './TargetDestinations.jsx';
+import { TargetDestinations, listCloudDestinations } from './TargetDestinations.jsx';
+import { switchFailureText } from '../switch-feedback.js';
 import { targetMenuLayout, targetSubmenuLayout } from '../target-menu-layout.js';
 
 function focusMenuItem(menu, key) {
@@ -69,12 +69,21 @@ export function ComposerTargetTrigger({
   const entityTarget = useCloudV2State(store, (s) => (sessionId ? s.entityTargets[sessionId] ?? null : null));
   const lifecycleInfo = useCloudV2State(store, (s) => (sessionId ? s.entityLifecycles[entityId] ?? null : null));
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
 
   const currentTarget = !sessionId
     ? heroTarget
     : (entityTarget || sessionTarget || { kind: 'local', connectionId: 'local', displayName: '本机' });
 
   const kind = currentTarget?.kind || 'local';
+  const targetConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
+  const isTargetPaused = Boolean(
+    currentTarget?.targetKey &&
+    (targetConnState === 'Sleeping' || (currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)),
+  );
+  const isTargetDegraded = ['Reconnecting', 'Degraded', 'Warming'].includes(targetConnState);
+  const isTargetDisconnected = targetConnState === 'Disconnected' || currentTarget?.available === false;
   const lifecycle = lifecycleInfo?.lifecycle || 'ACTIVE';
   const isBusy = lifecycle === 'SWITCHING';
   const isConfirming = lifecycle === 'CONFIRMING';
@@ -83,19 +92,21 @@ export function ComposerTargetTrigger({
   const isOffline = kind === 'peer-device' && currentTarget?.online === false;
   const disabled = creatingBlank || isBusy || isConfirming || isUnhealthy || isRemoteOwned || isOffline;
 
+  const targetDisplayName = getTargetDisplayName(currentTarget, otherClouds);
+  const dstDisplayName = lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds);
   const label = creatingBlank ? '正在创建会话…' : isBusy
-    ? `正在切换到${lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds)}…`
+    ? (lifecycleInfo?.dstKind === 'local' ? '正在移回本机…' : `正在移到 ${dstDisplayName}…`)
     : isConfirming
       ? '正在确认切换结果…'
       : isUnhealthy
-        ? 'Wisle 云端 · 暂未就绪'
-        : getTargetDisplayName(currentTarget, otherClouds);
+        ? `${targetDisplayName} · 暂未就绪`
+        : targetDisplayName;
 
   const dotClass = isBusy
     ? null
-    : isConfirming || isUnhealthy
+    : isConfirming || isUnhealthy || isTargetDegraded || isTargetPaused
       ? 'dshc-machineDot warn'
-      : isOffline
+      : isOffline || isTargetDisconnected
         ? 'dshc-machineDot'
         : kind === 'primary-cloud'
           ? 'dshc-machineDot cloud'
@@ -146,7 +157,7 @@ export function ComposerTargetTrigger({
         {isBusy ? (
           <span className="dshc-spinner dshc-spinner--sm" />
         ) : (
-          <TargetKindIcon kind={isUnhealthy ? 'primary-cloud' : kind} size={14} />
+          <TargetKindIcon kind={kind} size={14} />
         )}
       </span>
       <span className="dshc-machineName">{label}</span>
@@ -192,9 +203,13 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const anchorRect = useCloudV2State(store, (s) => s.targetMenuAnchorRect);
   const currentTarget = useCloudV2State(store, (s) => s.targetMenuCurrentTarget);
   const activeSubmenu = useCloudV2State(store, (s) => s.activeSubmenu);
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
   const credits = useCloudV2State(store, (s) => s.credits);
   const signedIn = useCloudV2State(store, (s) => s.signedIn);
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const reservation = useCloudV2State(store, s => s.targets.find(t =>
     t.connectionId === s.primaryConnectionId && t.kind === 'primary-cloud')?.transferHoldMilliCredits);
 
@@ -333,29 +348,62 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     reservationShortfall ? `需预留 ${reservation / 1000} 点` : null;
   const headName = getTargetDisplayName(currentTarget, otherClouds);
   const headSub = getTargetSubtitle(curKind);
-  const dotCls = curKind === 'peer-device'
-    ? 'dshc-machineDot'
-    : curKind === 'primary-cloud'
-      ? 'dshc-machineDot cloud'
-      : curKind === 'other-cloud'
-        ? 'dshc-machineDot external'
-        : 'dshc-machineDot online';
+  const curConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
+  const curPaused = Boolean(
+    currentTarget?.targetKey &&
+    (curConnState === 'Sleeping' || (currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)),
+  );
+  const curDegraded = ['Reconnecting', 'Degraded', 'Warming'].includes(curConnState);
+  const dotCls = curDegraded || curPaused
+    ? 'dshc-machineDot warn'
+    : curKind === 'peer-device' || curConnState === 'Disconnected'
+      ? 'dshc-machineDot'
+      : curKind === 'primary-cloud'
+        ? 'dshc-machineDot cloud'
+        : curKind === 'other-cloud'
+          ? 'dshc-machineDot external'
+          : 'dshc-machineDot online';
 
-  const handlePickTarget = (destKind, extra = {}) => {
+  const { hasMultipleClouds } = listCloudDestinations({ connections, otherClouds, signedIn });
+  const peerDevices = devices.filter((device) => !device.current);
+
+  const handlePickTarget = async (destKind, extra = {}) => {
     clearSubmenuTimer();
     const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
     trigger?.focus({ preventScroll: true });
+    store.closeTargetMenu();
     if (destKind === 'primary-cloud' && !signedIn) {
-      store.closeTargetMenu();
       onOpenSettings?.();
       return;
     }
-    const sameTarget = destKind === curKind && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId);
-    if (isHero || sameTarget) {
-      store.closeTargetMenu();
-      if (!sameTarget) {
-        void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === 'hero_new' ? null : entityId);
+    const sameTarget = destKind === curKind
+      && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId)
+      && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
+    if (sameTarget) return;
+    const issueEntityId = entityId || 'hero_new';
+    if (destKind === 'primary-cloud' && extra.connectionId) {
+      const snap = store.getState();
+      const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
+      if (extra.connectionId !== snap.primaryConnectionId) {
+        const res = await store.authenticate({ action: 'selectAccount', connectionId: extra.connectionId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), undefined, code ? { code } : undefined);
+          return;
+        }
       }
+      const latestConn = store.getState().connections.find((c) => c.connectionId === extra.connectionId) ?? conn;
+      if (extra.spaceId && latestConn && latestConn.spaceId !== extra.spaceId) {
+        const res = await store.authenticate({ action: 'selectSpace', connectionId: extra.connectionId, spaceId: extra.spaceId });
+        if (res?.ok !== true) {
+          const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+          store.setIssue(issueEntityId, switchFailureText(res), undefined, code ? { code } : undefined);
+          return;
+        }
+      }
+    }
+    if (isHero) {
+      void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === 'hero_new' ? null : entityId);
       return;
     }
     if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
@@ -368,6 +416,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       dstTarget: {
         kind: destKind,
         ...(extra.connectionId ? { connectionId: extra.connectionId } : {}),
+        ...(extra.spaceId ? { spaceId: extra.spaceId } : {}),
         ...(extra.otherCloudId ? { otherCloudId: extra.otherCloudId } : {}),
         ...(extra.displayName ? { displayName: extra.displayName } : {}),
       },
@@ -438,7 +487,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
               aria-checked={curKind === 'local'}
               data-dshc-pick="local"
               onPointerMove={(event) => openSubmenu(event, null)}
-              onClick={() => handlePickTarget('local')}
+              onClick={() => void handlePickTarget('local')}
             >
               <span className="dshc-menu-icon"><IconLocal size={16} /></span>
               <span className="dshc-menu-label">本机</span>
@@ -446,24 +495,38 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 <span className="dshc-menu-trailing dshc-menu-trailing--accent"><IconCheck size={14} /></span>
               ) : null}
             </button>
-            <button
-              type="button"
-              className="dshc-menu-row"
-              role="menuitemradio"
-              aria-checked={curKind === 'primary-cloud'}
-              data-dshc-pick="primary-cloud"
-              disabled={isExhausted}
-              onPointerMove={(event) => openSubmenu(event, null)}
-              onClick={() => handlePickTarget('primary-cloud')}
-            >
-              <span className="dshc-menu-icon"><IconCloud size={16} /></span>
-              <span className="dshc-menu-label">{signedIn ? '云端' : '登录 Wisle 云端'}</span>
-              {isExhausted ? (
-                <span className="dshc-menu-trailing">点数不足</span>
-              ) : curKind === 'primary-cloud' ? (
-                <span className="dshc-menu-trailing dshc-menu-trailing--accent"><IconCheck size={14} /></span>
-              ) : null}
-            </button>
+            {hasMultipleClouds ? (
+              <button
+                type="button"
+                className={`dshc-menu-row${activeSubmenu === 'clouds' ? ' submenu-active' : ''}`}
+                role="menuitem"
+                data-dshc-pick="primary-cloud"
+                {...submenuProps('clouds')}
+              >
+                <span className="dshc-menu-icon"><IconCloud size={16} /></span>
+                <span className="dshc-menu-label">云端</span>
+                <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dshc-menu-row"
+                role="menuitemradio"
+                aria-checked={curKind === 'primary-cloud'}
+                data-dshc-pick="primary-cloud"
+                disabled={isExhausted}
+                onPointerMove={(event) => openSubmenu(event, null)}
+                onClick={() => void handlePickTarget('primary-cloud')}
+              >
+                <span className="dshc-menu-icon"><IconCloud size={16} /></span>
+                <span className="dshc-menu-label">{signedIn ? '云端' : '登录 Wisle 云端'}</span>
+                {isExhausted ? (
+                  <span className="dshc-menu-trailing">点数不足</span>
+                ) : curKind === 'primary-cloud' ? (
+                  <span className="dshc-menu-trailing dshc-menu-trailing--accent"><IconCheck size={14} /></span>
+                ) : null}
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -474,51 +537,67 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 role="menuitem"
                 data-dshc-pick="local"
                 onPointerMove={(event) => openSubmenu(event, null)}
-                onClick={() => handlePickTarget('local')}
+                onClick={() => void handlePickTarget('local')}
               >
                 <span className="dshc-menu-icon"><IconLocal size={16} /></span>
-                <span className="dshc-menu-label">移至本机</span>
+                <span className="dshc-menu-label">移回本机</span>
               </button>
             ) : null}
             {curKind === 'local' ? (
+              hasMultipleClouds ? (
+                <button
+                  type="button"
+                  className={`dshc-menu-row${activeSubmenu === 'clouds' ? ' submenu-active' : ''}`}
+                  role="menuitem"
+                  data-dshc-pick="primary-cloud"
+                  {...submenuProps('clouds')}
+                >
+                  <span className="dshc-menu-icon"><IconCloud size={16} /></span>
+                  <span className="dshc-menu-label">移到云端</span>
+                  <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="dshc-menu-row"
+                  role="menuitem"
+                  data-dshc-pick="primary-cloud"
+                  disabled={Boolean(transferBlock)}
+                  onPointerMove={(event) => openSubmenu(event, null)}
+                  onClick={() => void handlePickTarget('primary-cloud')}
+                >
+                  <span className="dshc-menu-icon"><IconCloud size={16} /></span>
+                  <span className="dshc-menu-label">{signedIn ? '移到云端' : '登录 Wisle 云端'}</span>
+                  {transferBlock && <span className="dshc-menu-trailing">{transferBlock}</span>}
+                </button>
+              )
+            ) : hasMultipleClouds ? (
               <button
                 type="button"
-                className="dshc-menu-row"
+                className={`dshc-menu-row${activeSubmenu === 'clouds' ? ' submenu-active' : ''}`}
                 role="menuitem"
-                data-dshc-pick="primary-cloud"
-                disabled={Boolean(transferBlock)}
-                onPointerMove={(event) => openSubmenu(event, null)}
-                onClick={() => handlePickTarget('primary-cloud')}
+                {...submenuProps('clouds')}
               >
                 <span className="dshc-menu-icon"><IconCloud size={16} /></span>
-                <span className="dshc-menu-label">{signedIn ? '移至云端' : '登录 Wisle 云端'}</span>
-                {transferBlock && <span className="dshc-menu-trailing">{transferBlock}</span>}
+                <span className="dshc-menu-label">移到云端</span>
+                <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
               </button>
             ) : null}
           </>
         )}
 
-        <button
-          type="button"
-          className={`dshc-menu-row${activeSubmenu === 'devices' ? ' submenu-active' : ''}`}
-          role="menuitem"
-          {...submenuProps('devices')}
-        >
-          <span className="dshc-menu-icon"><IconPeer size={16} /></span>
-          <span className="dshc-menu-label">{isHero ? '其他设备' : '移至其他设备'}</span>
-          <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
-        </button>
-
-        <button
-          type="button"
-          className={`dshc-menu-row${activeSubmenu === 'clouds' ? ' submenu-active' : ''}`}
-          role="menuitem"
-          {...submenuProps('clouds')}
-        >
-          <span className="dshc-menu-icon"><IconOtherCloud size={16} /></span>
-          <span className="dshc-menu-label">{isHero ? '其他云端' : '移至其他云端'}</span>
-          <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
-        </button>
+        {peerDevices.length > 0 ? (
+          <button
+            type="button"
+            className={`dshc-menu-row${activeSubmenu === 'devices' ? ' submenu-active' : ''}`}
+            role="menuitem"
+            {...submenuProps('devices')}
+          >
+            <span className="dshc-menu-icon"><IconPeer size={16} /></span>
+            <span className="dshc-menu-label">{isHero ? '其他设备' : '移到其他设备'}</span>
+            <span className="dshc-menu-trailing"><IconChevronRight size={12} /></span>
+          </button>
+        ) : null}
       </div>
 
       {activeSubmenu ? (
@@ -526,7 +605,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
           ref={subRef}
           className="dshc-popover dshc-popover--submenu"
           role="menu"
-          aria-label="选择目标设备或外部云端"
+          aria-label="选择目标设备或云端"
           data-dshc-popover="submenu"
           tabIndex={-1}
           style={layout.secondary}
@@ -546,7 +625,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
               返回运行环境
             </button>
           )}
-          <TargetDestinations store={store} isHero={isHero} onPick={handlePickTarget} />
+          <TargetDestinations store={store} isHero={isHero} transferBlock={transferBlock} onPick={(...args) => void handlePickTarget(...args)} />
         </div>
       ) : null}
     </>

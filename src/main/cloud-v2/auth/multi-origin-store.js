@@ -45,6 +45,7 @@ const ConnectionRecordSchema = z.object({
 const RegistryFileSchema = z.object({
   version: z.literal(REGISTRY_VERSION),
   namespace: z.string().uuid().optional(),
+  selectedConnectionId: z.string().min(1).nullable().optional(),
   connections: z.array(ConnectionRecordSchema),
 });
 
@@ -105,6 +106,8 @@ function createMultiOriginStore(options) {
 
   /** @type {Map<string, OriginConnectionRecord>} */
   const connections = new Map();
+  /** @type {string | null} */
+  let selectedConnectionId = null;
 
   function loadRegistryFromDisk() {
     /** @type {import('node:fs').Stats | null} */
@@ -128,6 +131,8 @@ function createMultiOriginStore(options) {
     for (const rec of parsed.data.connections) {
       connections.set(rec.connectionId, rec);
     }
+    const savedSelected = parsed.data.selectedConnectionId ?? null;
+    selectedConnectionId = savedSelected && connections.has(savedSelected) ? savedSelected : null;
   }
 
   function persistRegistry() {
@@ -135,6 +140,7 @@ function createMultiOriginStore(options) {
     const payload = {
       version: REGISTRY_VERSION,
       namespace,
+      selectedConnectionId,
       connections: [...connections.values()],
     };
     atomicWriteFileSync(registryPath, JSON.stringify(payload, null, 2), { mode: 0o600, fsync: true });
@@ -329,8 +335,25 @@ function createMultiOriginStore(options) {
     }
     vault.wipePartition(partitionOf(rec), { reason });
     connections.delete(connectionId);
+    if (selectedConnectionId === connectionId) selectedConnectionId = null;
     persistRegistry();
     return { revoked: true, connectionId, reason };
+  }
+
+  /** @returns {string | null} */
+  function getSelectedConnectionId() {
+    return selectedConnectionId && connections.has(selectedConnectionId) ? selectedConnectionId : null;
+  }
+
+  /** @param {string | null} connectionId */
+  function setSelectedConnectionId(connectionId) {
+    const next = typeof connectionId === 'string' && connectionId && connections.has(connectionId)
+      ? connectionId
+      : null;
+    if (next === selectedConnectionId) return selectedConnectionId;
+    selectedConnectionId = next;
+    persistRegistry();
+    return selectedConnectionId;
   }
 
   loadRegistryFromDisk();
@@ -344,6 +367,8 @@ function createMultiOriginStore(options) {
     updateTokens,
     upgradeTenantId,
     revokeConnection,
+    getSelectedConnectionId,
+    setSelectedConnectionId,
   };
 }
 

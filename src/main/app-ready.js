@@ -27,7 +27,7 @@ const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./d
 const { LIVE2D_PET_FEATURE, configureLive2dPet, getLive2dPet } = require('./desktop-live2d');
 const { watchSystemTheme, currentTheme, applyAppTheme, applyAppLocale } = require('./chrome');
 const {
-  applyRendererConfigPatch, disablePlugins, dshKernelState, enablePlugin, pluginRemoveGuardError, configureProfileOps,
+  applyRendererConfigPatch, disablePlugins, dshKernelState, enablePlugin, pluginRemoveGuardError, configureProfileOps, syncLoginItem,
 } = require('./profile-ops');
 const { readImportJournal, journalIsBlocked } = require('./data-import');
 const {
@@ -295,7 +295,7 @@ async function runAppReady({
   await yieldTurn();
   fs.mkdirSync(config.workspace, { recursive: true });
   persistInitialWorkspace(config.workspace);
-  app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
+  syncLoginItem(app, config.openAtLogin);
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
   setUpdateChannelProvider(() => loadConfig().updateChannel);
@@ -487,19 +487,19 @@ async function runAppReady({
   }));
   await yieldTurn();
   const { installShortcutService, getShortcutService } = require('./shortcuts');
-  installShortcutService({
+  const shortcuts = installShortcutService({
     ipcMain,
     userData: app.getPath('userData'),
     platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
-    getView: () => getHarnessView() ?? undefined,
-    getWindow: () => getMainWindow(),
-    getOrigin: () => getHarnessOrigin(),
-    overlayInput: (/** @type {any} */ win) => ({ revision: 0, blocked: Boolean(win) && state.closingOverlayActive }),
+    getView: getHarnessView,
+    getWindow: getMainWindow,
+    getOrigin: getHarnessOrigin,
+    overlayInput: () => ({ revision: 0, blocked: state.closingOverlayActive }),
     onMenuChanged: () => rebuildMenu(),
   });
   const existingView = getHarnessView();
-  if (existingView) getShortcutService().attach(existingView);
-  onHarnessViewEvent('created', (/** @type {any} */ view) => getShortcutService()?.attach(view));
+  if (existingView) shortcuts.attach(existingView);
+  onHarnessViewEvent('created', (view) => shortcuts.attach(view));
   const { buildMenu } = require('./menu');
   const rebuildMenu = () => buildMenu({
     onOpenWorkspace: () => ignoreFailure(pickWorkspace()),
@@ -508,7 +508,7 @@ async function runAppReady({
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
     ...menuCommandProps(),
-    shortcuts: getShortcutService(),
+    shortcuts,
   });
   rebuildMenu();
   await yieldTurn();
@@ -588,7 +588,7 @@ async function runAppReady({
     });
     state.updateCenter.start();
   } else {
-    setUpdateStateSink((/** @type {any} */ updateState) => {
+    setUpdateStateSink((updateState) => {
       updatesState.publish(updateState);
       const wc = getHarnessWebContents(getMainWindow());
       if (wc) updatesState.broadcast([wc]);

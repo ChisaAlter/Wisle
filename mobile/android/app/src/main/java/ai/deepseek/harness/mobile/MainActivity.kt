@@ -5,9 +5,9 @@ import ai.deepseek.harness.mobile.remote.WebRtcPeerFactory
 import ai.deepseek.harness.mobile.store.EncryptedDeviceStore
 import ai.deepseek.harness.mobile.webrtc.AndroidWebRtcPeerFactory
 import ai.deepseek.harness.mobile.ui.DshRoot
+import ai.deepseek.harness.mobile.ui.FeedbackTone
 import ai.deepseek.harness.mobile.ui.NativeRemoteScreen
 import ai.deepseek.harness.mobile.ui.NativeToastHost
-import ai.deepseek.harness.mobile.ui.NativeToastTone
 import ai.deepseek.harness.mobile.ui.LocalMobilePreferences
 import ai.deepseek.harness.mobile.ui.MobilePreferences
 import ai.deepseek.harness.mobile.ui.normalizeMobileLanguage
@@ -50,6 +50,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import ai.deepseek.harness.mobile.wisleLogW
 
+internal fun shouldHandleLaunchDeepLink(savedInstanceState: Bundle?, intentFlags: Int): Boolean =
+    savedInstanceState == null && (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val language = normalizeMobileLanguage(
@@ -91,13 +94,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val initialScheme = bootPrefs.getString("scheme", "").orEmpty()
-        images = NativeImagePicker(this, vm::attachmentOwner, vm::addImage, vm::report, vm::uploadFileAttachment)
+        images = NativeImagePicker(this, vm::attachmentOwner, vm::addImage, { vm.report(it, FeedbackTone.Error) }, vm::uploadFileAttachment)
         images.restoreState(savedInstanceState)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback)
-        val initialAction = if (savedInstanceState == null) intent?.action else null
-        val initialData = if (savedInstanceState == null) intent?.dataString else null
-        val initialNotificationSessionId = intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
-        val initialNotificationOwner = intent?.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty()
+        val allowLaunchIntent = shouldHandleLaunchDeepLink(savedInstanceState, intent?.flags ?: 0)
+        val initialAction = if (allowLaunchIntent) intent?.action else null
+        val initialData = if (allowLaunchIntent) intent?.dataString else null
+        val initialNotificationSessionId = if (allowLaunchIntent) intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty() else ""
+        val initialNotificationOwner = if (allowLaunchIntent) intent?.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty() else ""
         if (initialNotificationSessionId.isNotBlank()) {
             intent?.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
         }
@@ -113,7 +117,7 @@ class MainActivity : ComponentActivity() {
                 vm.openSessionFromNotification(initialNotificationSessionId, initialNotificationOwner)
             }
             if (initialAction != null || initialData != null) {
-                vm.openPairingLink(initialAction, initialData)
+                vm.handleDeepLink(initialAction, initialData)
             }
             if (vm.needsLegacyMigration) {
                 try { vm.importLegacy(withTimeout(10_000) { readLegacyStorage(this@MainActivity) }) }
@@ -165,9 +169,9 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(Intent.ACTION_VIEW, targetUri))
                         }
                     } catch (_: android.content.ActivityNotFoundException) {
-                        vm.report("未找到可打开网页的浏览器应用，请安装浏览器后重试。")
+                        vm.report("未找到可打开网页的浏览器应用，请安装浏览器后重试。", FeedbackTone.Error)
                     } catch (err: Exception) {
-                        vm.report(err.message ?: "链接不是可打开的网页")
+                        vm.report(err.message ?: "链接不是可打开的网页", FeedbackTone.Error)
                     } finally {
                         vm.externalUrl = ""
                     }
@@ -176,9 +180,13 @@ class MainActivity : ComponentActivity() {
             DshTheme(dark, interfacePreferences.paletteFamily) {
                 CompositionLocalProvider(LocalMobilePreferences provides interfacePreferences) {
                     val desktopActive = vm.route == Route.Chat && vm.panel == "desktop"
-                    val desktopBanner = if (desktopActive && !vm.desktop.state.inlineFeedback) {
-                        vm.desktop.state.error.ifBlank { vm.desktop.state.notice }
-                    } else ""
+                    val desktopHasError = desktopActive && !vm.desktop.state.inlineFeedback && vm.desktop.state.error.isNotBlank()
+                    val desktopHasNotice = desktopActive && !vm.desktop.state.inlineFeedback && !desktopHasError && vm.desktop.state.notice.isNotBlank()
+                    val desktopBanner = when {
+                        desktopHasError -> vm.desktop.state.error
+                        desktopHasNotice -> vm.desktop.state.notice
+                        else -> ""
+                    }
                     val rawToast = when {
                         desktopActive -> desktopBanner
                         vm.route == Route.Chat -> vm.chat.banner
@@ -187,9 +195,10 @@ class MainActivity : ComponentActivity() {
                     var dismissed by remember(rawToast) { mutableStateOf(false) }
                     val toastMessage = if (dismissed) "" else rawToast
                     val toastTone = when {
-                        toastMessage.contains("失败") || toastMessage.contains("无效") || toastMessage.contains("错误") -> NativeToastTone.Error
-                        toastMessage.contains("完成") || toastMessage.contains("已") -> NativeToastTone.Success
-                        else -> NativeToastTone.Info
+                        desktopHasError -> FeedbackTone.Error
+                        desktopHasNotice -> FeedbackTone.Success
+                        vm.route == Route.Chat -> vm.chat.bannerTone
+                        else -> FeedbackTone.Info
                     }
                     val toastActionLabel = when {
                         vm.route == Route.Chat && vm.panel != "desktop" && vm.chat.offline -> "重试"
@@ -255,7 +264,7 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
             vm.openSessionFromNotification(notificationSessionId, intent.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty())
         }
-        vm.openPairingLink(intent.action, intent.dataString)
+        vm.handleDeepLink(intent.action, intent.dataString)
         if (intent.action == Intent.ACTION_VIEW) intent.data = null
     }
     private fun requestNotificationPermissionIfNeeded() {

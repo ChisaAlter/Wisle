@@ -567,3 +567,56 @@ test('two cloud accounts may reuse a native bot session without sharing ownershi
   assert.throws(() => registry.bindSession('a-shared', 'a', 'wrong-id'), { code: 'SESSION_TARGET_CONFLICT' });
   assert.equal(registry.nativeSessionId('a-shared'), 'shared');
 });
+
+test('awaitHydrated allows default fallback on cloud-to-local return when cloud model is absent from local catalog', async () => {
+  const mkBinding = (catalog) => ({
+    ready: Promise.resolve({
+      targetKey: 'local',
+      clientSessionKey: 'csk-return',
+      appliedSeq: 4,
+      session: {
+        getSnapshot: () => ({
+          openState: 'open',
+          modelSelection: { provider: 'wisle-cloud', model: 'cloud-only-model' },
+        }),
+      },
+      modelCatalogDirectory: {
+        getSnapshot: () => catalog,
+      },
+      modelDirectory: {
+        getResolvedModelId: () => 'local-provider/local-default',
+      },
+    }),
+  });
+
+  const localCatalog = {
+    status: 'ready',
+    defaultModelId: 'local-provider/local-default',
+    value: {
+      groups: [{ id: 'local-provider', models: [{ id: 'local-default' }] }],
+    },
+  };
+
+  // With allowDefaultFallback: true, absent cloud model silently resolves to local default/picker
+  const ok = await awaitHydrated(mkBinding(localCatalog), {
+    targetKey: 'local',
+    clientSessionKey: 'csk-return',
+    targetThroughSeq: 4,
+    model: { provider: 'wisle-cloud', model: 'cloud-only-model' },
+    allowDefaultFallback: true,
+  });
+  assert.equal(ok.resolvedModelId, 'local-provider/local-default');
+  assert.equal(ok.usedDefaultFallback, true);
+
+  // With allowDefaultFallback: false (strict), absent cloud model still fails closed
+  await assert.rejects(
+    () => awaitHydrated(mkBinding(localCatalog), {
+      targetKey: 'local',
+      clientSessionKey: 'csk-return',
+      targetThroughSeq: 4,
+      model: { provider: 'wisle-cloud', model: 'cloud-only-model' },
+      allowDefaultFallback: false,
+    }),
+    (err) => err instanceof HydrationError && err.code === 'HYDRATION_MODEL_MISMATCH',
+  );
+});

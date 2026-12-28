@@ -9,6 +9,7 @@ export const OFFICIAL_CLOUD_URL = globalThis.location?.origin === 'https://whale
   ? 'https://whaleisle.net'
   : 'https://wisle.net';
 export const CLOUD_SESSION_KEY = 'dsh-wisle-cloud-session';
+export const CLOUD_SESSIONS_MAP_KEY = 'dsh-wisle-cloud-sessions';
 export const CLOUD_LINKED_SERVERS_KEY = 'dsh-wisle-linked-servers';
 
 export const WEB_SESSION_RECORD_KEY = 'wisle_web_session_record';

@@ -161,7 +161,7 @@ export function SettingsView() {
                   value: 'system',
                   label: (
                     <>
-                      <Monitor size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+                      <Monitor size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
                       {t('settings.theme.system')}
                     </>
                   ),
@@ -170,7 +170,7 @@ export function SettingsView() {
                   value: 'light',
                   label: (
                     <>
-                      <Sun size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+                      <Sun size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
                       {t('settings.theme.light')}
                     </>
                   ),
@@ -179,7 +179,7 @@ export function SettingsView() {
                   value: 'dark',
                   label: (
                     <>
-                      <Moon size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+                      <Moon size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
                       {t('settings.theme.dark')}
                     </>
                   ),
@@ -312,7 +312,7 @@ export function SettingsView() {
                 busyLabel={t('common.refreshing')}
                 onClick={() => void refreshPlugins()}
               >
-                <RotateCw size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+                <RotateCw size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
                 {t('common.refresh')}
               </Button>
             ) : null}

@@ -29,6 +29,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  *   packageName?: string,
  *   objectName?: string,
  *   palette?: string,
+ *   optInPalettes?: Record<string, string>,
+ *   optInThemes?: Array<{
+ *     id: string,
+ *     palette: string,
+ *     lightSelector: string,
+ *     darkSelector: string,
+ *     overrides?: { light?: Record<string, string>, dark?: Record<string, string> },
+ *   }>,
  *   lightSelector?: string,
  *   darkSelector?: string,
  *   lightPreamble?: string[],
@@ -434,6 +442,18 @@ function renderKotlinTarget(target, config) {
     `Source: scripts/token-mirrors.config.json (palettes.${target.palette}).`,
     `Regenerate with: ${config.rebuildCommand}`,
   ].map((line) => `// ${line}`);
+  const blocks = [
+    renderScope('Light', palette.light),
+    '',
+    renderScope('Dark', palette.dark),
+  ];
+  for (const [prefix, optInPaletteName] of Object.entries(target.optInPalettes ?? {})) {
+    const optInPalette = config.palettes?.[optInPaletteName];
+    if (!optInPalette) {
+      throw new Error(`Kotlin target "${target.output}" references unknown opt-in palette "${optInPaletteName}"`);
+    }
+    blocks.push('', renderScope(`${prefix}Light`, optInPalette.light), '', renderScope(`${prefix}Dark`, optInPalette.dark));
+  }
   return [
     ...headerLines,
     `package ${pkg}`,
@@ -441,12 +461,38 @@ function renderKotlinTarget(target, config) {
     `import androidx.compose.ui.graphics.Color`,
     ``,
     `object ${objName} {`,
-    renderScope('Light', palette.light),
-    ``,
-    renderScope('Dark', palette.dark),
+    ...blocks,
     `}`,
     ``,
   ].join('\n');
+}
+
+/**
+ * Render an opt-in scoped CSS theme block (strictly `[data-dsh-theme='<id>']`).
+ * @param {NonNullable<TargetConfig['optInThemes']>[number]} theme
+ * @param {MirrorConfig} config
+ * @returns {string[]}
+ */
+function renderOptInCssTheme(theme, config) {
+  const palette = config.palettes?.[theme.palette];
+  if (!palette) {
+    throw new Error(`Opt-in theme "${theme.id}" references unknown palette "${theme.palette}"`);
+  }
+  /** @param {'light' | 'dark'} scopeName */
+  const collectThemeLines = (scopeName) => {
+    /** @type {string[]} */
+    const lines = [];
+    for (const [token, rawVal] of Object.entries(theme.overrides?.[scopeName] ?? {})) {
+      lines.push(formatDeclaration(token, resolvePaletteRef(rawVal, scopeName, config)));
+    }
+    return lines;
+  };
+  const blocks = [];
+  const lightLines = collectThemeLines('light');
+  if (lightLines.length) blocks.push(renderRuleBlock(theme.lightSelector, lightLines));
+  const darkLines = collectThemeLines('dark');
+  if (darkLines.length) blocks.push(renderRuleBlock(theme.darkSelector, darkLines));
+  return blocks;
 }
 
 /**
@@ -467,6 +513,9 @@ function renderTarget(target, parsed, config) {
     sections.push(target.betweenBlocksCss.join('\n'));
   }
   sections.push(darkBlock);
+  for (const theme of target.optInThemes ?? []) {
+    sections.push(...renderOptInCssTheme(theme, config));
+  }
   if (target.afterBlocksCss?.length) {
     sections.push(target.afterBlocksCss.join('\n'));
   }
@@ -551,6 +600,7 @@ function parseMirrorScopes(cssText) {
   const dark = new Map();
   for (const block of parseTopLevelBlocks(cssText)) {
     const sel = block.selector.replace(/\s+/g, ' ');
+    if (sel.includes('data-dsh-theme')) continue;
     if (sel === ':root') {
       for (const [k, v] of parseCustomProperties(block.body)) light.set(k, v);
     } else if (sel.includes('data-ds-dark-theme')) {

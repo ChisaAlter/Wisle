@@ -411,3 +411,32 @@ html[data-dsh-minimal] .shell-feedback-task-summary {
   outline: 1px solid var(--dsw-alias-border-l3);
   outline-offset: -1px;
 }
+
+/* Tier-1 inline owner-surface strip (errors, warnings, recovery in owning view). */
+.shell-feedback-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dsw-space-2, 8px);
+  padding: var(--dsw-space-2, 8px) var(--dsw-space-3, 12px);
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.shell-feedback-inline[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 38%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, var(--dsw-alias-bg-layer-2));
+}
+
+.shell-feedback-inline[data-tone='warning'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 38%, var(--dsw-alias-border-l2));
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.shell-feedback-inline[data-tone='success'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 34%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--dsw-alias-bg-layer-2));
+}

@@ -116,7 +116,7 @@ internal fun DshViewModel.gitActionImpl(steps: List<String>, payload: JsonObject
     panel = "git"
     val resultPanel = panelRevision
     try {
-        if (fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, resultPanel)) report(nativeGitText("Git 操作完成", "Git operation completed."))
+        if (fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, resultPanel)) report("Git 操作完成", FeedbackTone.Success)
     } catch (failure: Throwable) {
         if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
         if (epoch == generation && sessionRevision == opened && panelRevision == resultPanel && currentSession()?.cwd == cwd) {
@@ -150,7 +150,7 @@ internal fun DshViewModel.generateGitDraftImpl() = panelAction { connection, epo
         }
         if (epoch == generation && ownsGitReview() && revision == gitReviewRevision) {
             panelError = msg
-            report(msg)
+            report(msg, FeedbackTone.Error)
         }
     }
 }
@@ -163,14 +163,14 @@ internal fun DshViewModel.applyGitDraftImpl() {
 }
 internal fun DshViewModel.confirmGitReviewImpl() {
     if (panelBusy || chat.offline) return
-    if (!ownsGitReview()) { cancelGitReview(); report(nativeGitText("电脑或会话已切换，请重新打开 Git", "The computer or session changed. Reopen Git.")); return }
+    if (!ownsGitReview()) { cancelGitReview(); report("电脑或会话已切换，请重新打开 Git", FeedbackTone.Warn); return }
     if (gitDraftTitle.isBlank()) return
     val reviewed = obj("title" to gitDraftTitle.trim(), "body" to gitDraftBody, "preserveProvided" to true)
     cancelGitReview()
     gitAction(gitRemaining, gitPayload, gitCompleted, reviewed)
 }
 internal fun DshViewModel.retryGitImpl() {
-    if (gitRunEpoch != generation || chat.sessionId != gitSession || currentSession()?.cwd != gitRoot) { report(nativeGitText("电脑或工作区已切换，请重新打开 Git", "The computer or workspace changed. Reopen Git.")); return }
+    if (gitRunEpoch != generation || chat.sessionId != gitSession || currentSession()?.cwd != gitRoot) { report("电脑或工作区已切换，请重新打开 Git", FeedbackTone.Warn); return }
     val completed = gitCompleted
     val remaining = gitRemaining
     gitAction(remaining, gitPayload, completed)

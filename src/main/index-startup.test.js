@@ -239,7 +239,7 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
     'configureProfileOps({',
     'configureLive2dPet({',
     'fs.mkdirSync(config.workspace',
-    'app.setLoginItemSettings(',
+    'syncLoginItem(app, config.openAtLogin)',
     'setGithubTokenProvider(',
     'setUpdateRouteProvider(',
     'startDesktopInstallControl({',
@@ -248,7 +248,7 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
     'createDesktopUpdateCenter(',
     'desktopResources = registerIpc(',
     'installShortcutService({',
-    'getShortcutService().attach(existingView)',
+    'shortcuts.attach(existingView)',
     'rebuildMenu()',
     'createTray(',
     'watchSystemTheme()',
@@ -645,11 +645,14 @@ test('窗口关闭：启动器 show 时排空暂存的更新检查，无主窗�
 // 更新流程入口
 
 test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', () => {
-  const gate = sliceEntry('function gateInstallUpdate(', 'function runColdStartGate(');
+  const confirm = sliceEntry('async function confirmLauncherUpdate(', 'async function gateInstallUpdate(');
+  assert.ok(confirm.includes('check.downloadMode = result.downloadMode'), '确认更新回调必须写回 downloadMode');
+
+  const gate = sliceEntry('async function gateInstallUpdate(', 'function runColdStartGate(');
   assert.match(gate, /(?:state\.)?desktopResources\.launcher\.installUpdate\(onProgress,\s*\{/);
-  assert.match(gate, /confirmUnverified:\s*confirmUnverifiedColdStart/);
+  assert.match(gate, /confirmUnverified:[\s\S]*confirmUnverifiedColdStart\(/);
   assert.match(gate, /expectedCheck:\s*check/);
-  assert.match(gate, /downloadMode:\s*check\?\.downloadMode/);
+  assert.match(gate, /downloadMode,/);
 
   const coldGate = sliceEntry('function runColdStartGate(', 'const drainParkedUpdateCheck =');
   for (const marker of [
@@ -657,7 +660,7 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
     'checkDesktopUpdate()',
     "async () => ({ status: 'none' })",
     'installUpdate: gateInstallUpdate',
-    'check.downloadMode = result.downloadMode',
+    'confirmUpdate: confirmLauncherUpdate',
     'startExternalDesktop()',
     'startDesktopFromLauncher(options)',
     'recoverInterruptedImport',
@@ -667,8 +670,6 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
   ]) {
     assert.ok(coldGate.includes(marker), `冷启动闸门缺少接线 ${marker}`);
   }
-  assert.match(coldGate, /confirmUpdate:\s*async\s*\((?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?check\)/,
-    '冷启动闸门缺少 confirmUpdate 接线');
 
   const drainer = `${sliceEntryAny('createParkedUpdateDrainer({', ['\n});', '\n  });'])}\n});`;
   for (const marker of [
@@ -676,7 +677,7 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
     'isQuitting:',
     'isCurrentGeneration:',
     'presentUpdateAsk({',
-    'pending.downloadMode = result.downloadMode',
+    'confirmUpdate: confirmLauncherUpdate',
     'installUpdate: gateInstallUpdate',
     'openLauncher,',
     'sendToLauncher,',
@@ -684,12 +685,11 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
   ]) {
     assert.ok(drainer.includes(marker), `暂存更新检查排空缺少接线 ${marker}`);
   }
-  assert.match(drainer, /confirmUpdate:\s*async\s*\((?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?pending\)/,
-    '暂存更新检查排空缺少 confirmUpdate 接线');
 });
 
 test('更新：openDesktopUpdate 走 检查→确认→安装，updateCenter 存在时改走更新中心', async () => {
-  const fn = `${sliceEntryAny('async function openDesktopUpdate(', [
+  const gateFn = sliceEntry('async function gateInstallUpdate(', 'async function confirmUnverifiedColdStart(');
+  const fn = `${gateFn}\n${sliceEntryAny('async function openDesktopUpdate(', [
     '\n\n// Anchor for productized confirmations',
     '\n\n  return {',
   ])}\n; openDesktopUpdate`;
@@ -718,6 +718,7 @@ test('更新：openDesktopUpdate 走 检查→确认→安装，updateCenter 存
       checkUpdate: async () => ({ status: 'none' }),
       confirmDialog: async (_win, options) => { dialogs.push(options.message); return { response: 0 }; },
       currentVersion: () => '1.0.0',
+      currentLocale: () => 'zh-CN',
     };
     installStateAliases(context, state);
     await vm.runInNewContext(fn, context)();
@@ -740,6 +741,7 @@ test('更新：openDesktopUpdate 走 检查→确认→安装，updateCenter 存
       updateAskOptions: async (info) => { assert.equal(info, check); return { buttons: [] }; },
       confirmDialog: async () => ({ response: 0, downloadMode: 'delta' }),
       confirmUnverifiedColdStart: async () => true,
+      currentLocale: () => 'zh-CN',
     };
     installStateAliases(context, state);
     await vm.runInNewContext(fn, context)();

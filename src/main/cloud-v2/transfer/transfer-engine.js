@@ -41,8 +41,11 @@ const {
 
 const DEFAULT_CONSENT_TIMEOUT_MS = 120000;
 const DEFAULT_HYDRATION_TIMEOUT_MS = 30000;
-const DEFAULT_ACTIVATION_MAX_ATTEMPTS = 6;
-const DEFAULT_ACTIVATION_RETRY_DELAY_MS = 50;
+const DEFAULT_ACTIVATION_DEADLINE_MS = 20_000;
+const DEFAULT_ACTIVATION_INITIAL_DELAY_MS = 500;
+const DEFAULT_ACTIVATION_MAX_DELAY_MS = 2_000;
+const DEFAULT_ACTIVATION_BACKOFF_FACTOR = 1.5;
+const DEFAULT_ACTIVATION_MAX_ATTEMPTS = 24;
 
 /**
  * @typedef {import('./wal-journal').WalEntry} WalEntry
@@ -99,7 +102,7 @@ const DEFAULT_ACTIVATION_RETRY_DELAY_MS = 50;
  * @property {ReturnType<import('./wal-journal').createWalJournal>} wal
  * @property {ReturnType<import('../daemon-placement-bridge').createDaemonPlacementBridge>} daemonBridge
  * @property {string} primaryOrigin
- * @property {(target: WalTargetSummary) => { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudAccess
+ * @property {(target: WalTargetSummary) => Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }> | { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudAccess
  * @property {{ privateKey: crypto.KeyObject, publicKey: crypto.KeyObject, keyId: string }} [signingKeyPair]
  * @property {(entry: WalEntry, bundle: Awaited<ReturnType<import('./bundle-stream').packBundleV2>>) => Promise<Record<string, unknown>>} [uploadBundle]
  * @property {(entry: WalEntry, bundle: Awaited<ReturnType<import('./bundle-stream').packBundleV2>>) => Promise<{ targetThroughSeq?: number, targetClientSessionKey?: string }>} [stageV2Shadow]
@@ -113,12 +116,25 @@ const DEFAULT_ACTIVATION_RETRY_DELAY_MS = 50;
  * @property {number} [hydrationTimeoutMs]
  * @property {number} [activationMaxAttempts]
  * @property {number} [activationRetryDelayMs]
+ * @property {number} [activationDeadlineMs]
+ * @property {number} [activationMaxDelayMs]
  * @property {() => void} [onV2Mutation]
  */
 
-/** @param {number} ms */
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** @param {number} ms @param {AbortSignal} [signal] */
+function sleep(ms, signal) {
+  if (signal?.aborted) return Promise.reject(signal.reason || createCloudError('TRANSFER_CANCELLED', 'Transfer cancelled'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason || createCloudError('TRANSFER_CANCELLED', 'Transfer cancelled'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(undefined);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -219,7 +235,9 @@ function createTransferEngine(options) {
   const consentTimeoutMs = options.consentTimeoutMs ?? DEFAULT_CONSENT_TIMEOUT_MS;
   const hydrationTimeoutMs = options.hydrationTimeoutMs ?? DEFAULT_HYDRATION_TIMEOUT_MS;
   const activationMaxAttempts = options.activationMaxAttempts ?? DEFAULT_ACTIVATION_MAX_ATTEMPTS;
-  const activationRetryDelayMs = options.activationRetryDelayMs ?? DEFAULT_ACTIVATION_RETRY_DELAY_MS;
+  const activationInitialDelayMs = options.activationRetryDelayMs ?? DEFAULT_ACTIVATION_INITIAL_DELAY_MS;
+  const activationMaxDelayMs = options.activationMaxDelayMs ?? (options.activationRetryDelayMs != null ? Math.max(options.activationRetryDelayMs, 0) : DEFAULT_ACTIVATION_MAX_DELAY_MS);
+  const activationDeadlineMs = options.activationDeadlineMs ?? DEFAULT_ACTIVATION_DEADLINE_MS;
 
   const signingKeys = options.signingKeyPair || (() => {
     const pair = crypto.generateKeyPairSync('ed25519');
@@ -261,6 +279,7 @@ function createTransferEngine(options) {
         dstTrustTier: entry.dstTarget.trustTier, targetKey: entry.dstTarget.targetKey,
         clientSessionKey: entry.targetClientSessionKey, nativeSessionId: entry.targetNativeSessionId,
         targetThroughSeq: entry.targetThroughSeq ?? 0, model: entry.targetModel,
+        ...(entry.direction === 'cloud-to-local' ? { allowDefaultFallback: true } : {}),
         ...(waiter.stage === 'ui_hydrated' && entry.verifiedCloudCwdKey ? { verifiedCloudCwdKey: entry.verifiedCloudCwdKey } : {}),
         audit: entry.audit,
       } } : {}),
@@ -325,6 +344,20 @@ function createTransferEngine(options) {
     });
   }
 
+  /** @param {WalEntry} entry @param {TransferRespondInput} input */
+  function isHydrationReplyValid(entry, input) {
+    if (input.stage !== 'ui_hydrated' || input.hydrated !== true || !entry.cloudRequested) return true;
+    const expectedModel = entry.targetModel ? entry.targetModel.provider + '/' + entry.targetModel.model : null;
+    const modelOk = !expectedModel
+      || input.resolvedModelId === expectedModel
+      || (entry.direction === 'cloud-to-local' && typeof input.resolvedModelId === 'string' && input.resolvedModelId.trim().length > 0);
+    return input.targetKey === entry.dstTarget.targetKey
+      && input.clientSessionKey === entry.targetClientSessionKey
+      && Number.isSafeInteger(input.appliedSeq)
+      && (input.appliedSeq ?? -1) >= (entry.targetThroughSeq ?? 0)
+      && modelOk;
+  }
+
   /** @param {TransferRespondInput} input */
   function respondTransfer(input) {
     const entry = wal.getEntry(input.opId);
@@ -338,10 +371,7 @@ function createTransferEngine(options) {
     if (!entry.activeNonce || !constantTimeEqual(input.nonce, entry.activeNonce) || !constantTimeEqual(input.nonce, waiter.nonce)) {
       throw createCloudError('INVALID_TRANSFER_NONCE', 'Transfer response nonce is invalid or stale');
     }
-    if (input.stage === 'ui_hydrated' && input.hydrated === true && entry.cloudRequested &&
-        (input.targetKey !== entry.dstTarget.targetKey || input.clientSessionKey !== entry.targetClientSessionKey ||
-         !Number.isSafeInteger(input.appliedSeq) || (input.appliedSeq ?? -1) < (entry.targetThroughSeq ?? 0) ||
-         (entry.targetModel && input.resolvedModelId !== entry.targetModel.provider + '/' + entry.targetModel.model))) {
+    if (!isHydrationReplyValid(entry, input)) {
       throw createCloudError('HYDRATION_MISMATCH', 'Renderer did not verify the requested destination');
     }
     wal.transition(input.opId, { activeNonce: null, activeNonceStage: null });
@@ -408,7 +438,10 @@ function createTransferEngine(options) {
       false,
     );
     if (isReady()) return { ready: true, activation };
+    const startMs = nowFn();
+    let virtualElapsedMs = 0;
     for (let attempt = 0; attempt < activationMaxAttempts; attempt += 1) {
+      reqCtx.signal?.throwIfAborted();
       await provider.ensureRuntimeAwake(reqCtx, entry.dstTarget.spaceId);
       const replayed = await provider.commitSwitch(reqCtx, entry.opId, {
         spaceId: entry.dstTarget.spaceId,
@@ -419,8 +452,14 @@ function createTransferEngine(options) {
       if (isReady()) {
         return { ready: true, activation, serverEpoch: typeof replayed.serverEpoch === 'number' ? replayed.serverEpoch : undefined };
       }
-      if (attempt + 1 < activationMaxAttempts && activationRetryDelayMs > 0) {
-        await sleep(activationRetryDelayMs);
+      const elapsedMs = Math.max(nowFn() - startMs, virtualElapsedMs);
+      const remainingMs = activationDeadlineMs - elapsedMs;
+      if (attempt + 1 >= activationMaxAttempts || remainingMs <= 0) break;
+      if (activationInitialDelayMs > 0) {
+        const rawDelay = Math.round(activationInitialDelayMs * (DEFAULT_ACTIVATION_BACKOFF_FACTOR ** attempt));
+        const delayMs = Math.max(1, Math.min(activationMaxDelayMs, rawDelay, remainingMs));
+        await sleep(delayMs, reqCtx.signal);
+        virtualElapsedMs += delayMs;
       }
     }
     return { ready: false, activation };
@@ -437,7 +476,7 @@ function createTransferEngine(options) {
         info.targetThroughSeq === entry.targetThroughSeq, reasonCode: 'DAEMON_SESSION_NOT_READY' };
     }
     if (entry.cloudRequested) return verifyRemoteSession(buildPathContext(), entry, false);
-    const { provider, reqCtx } = resolveCloudForEntry(entry);
+    const { provider, reqCtx } = await resolveCloudForEntry(entry);
     const check = reqCtx && await provider?.probeSpace?.(reqCtx, entry.dstTarget.spaceId);
     return { ok: check?.state === 'ready' && check.compatible === true, reasonCode: 'DATA_PLANE_PROBE_MISSING' };
   }

@@ -48,7 +48,7 @@ const { returningWorkspace } = require('./return-workspace');
  * @property {() => number} nowFn
  * @property {number} consentTimeoutMs
  * @property {number} hydrationTimeoutMs
- * @property {(entry: WalEntry) => { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudForEntry
+ * @property {(entry: WalEntry) => Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }> | { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudForEntry
  * @property {(entry: WalEntry, extra?: Record<string, unknown>) => void} emitUpdate
  * @property {(entry: WalEntry, stage: 'trust_consent' | 'ui_hydrated', cfg: { postCommit: boolean, timeoutMs: number }) => Promise<import('./transfer-engine').TransferRespondInput>} awaitRendererResponse
  * @property {(entry: WalEntry, provider: import('../provider/cloud-provider').CloudProvider, reqCtx: import('../provider/cloud-provider').CloudRequestContext, initialActivation?: Record<string, unknown>) => Promise<{ ready: boolean, activation: Record<string, unknown> | undefined, serverEpoch?: number }>} waitV1Activation
@@ -296,7 +296,7 @@ async function executeV2Transfer(ctx, entry, req) {
 /** @param {TransferPathContext} ctx @param {WalEntry} entry */
 async function commitSwitch(ctx, entry) {
   ctx.signal?.throwIfAborted();
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   const committing = ctx.wal.transition(entry.opId, { state: WAL_STATES.COMMITTING });
   ctx.emitUpdate(committing);
   const result = await provider.commitSwitch(reqCtx, entry.opId, {
@@ -311,7 +311,8 @@ async function commitSwitch(ctx, entry) {
 
 /** @param {TransferPathContext} ctx @param {WalEntry} entry @param {StartTransferRequest} req */
 async function executeV1LocalToCloud(ctx, entry, req) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const cloudOrPromise = requireCloud(ctx, entry);
+  const { provider, reqCtx } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
   if (!provider.createSwitch) {
     // Original single-call providers receive the complete signed payload at prepare.
     const packed = await freezeAndPackLocalSource(ctx, await runPreflightGates(ctx, entry, req));
@@ -329,12 +330,21 @@ async function executeV1LocalToCloud(ctx, entry, req) {
     return commitSwitch(ctx, staged);
   }
   const probe = await ensureDestination(ctx, entry);
-  const { snapshot } = await freezeLocal(ctx, entry);
-  const packed = packSession(snapshot, { spaceId: reqCtx.spaceId, opId: entry.opId, nowMs: ctx.nowFn() });
-  const route = packed.selection.provider + '/' + packed.selection.model;
-  if (!Array.isArray(probe.modelIds) || !probe.modelIds.includes(route)) {
-    throw createCloudError('TARGET_MODEL_UNAVAILABLE', 'Selected provider and model are unavailable at destination');
+  const probeModelIds = Array.isArray(probe.modelIds)
+    ? /** @type {readonly string[]} */ (probe.modelIds)
+    : undefined;
+  if (probeModelIds && probeModelIds.length === 0) {
+    throw createCloudError('TARGET_MODEL_UNAVAILABLE', 'Destination exposes no available models');
   }
+  const { snapshot } = await freezeLocal(ctx, entry);
+  const defaultModelId = typeof probe.defaultModelId === 'string' ? probe.defaultModelId : null;
+  const packed = packSession(snapshot, {
+    spaceId: reqCtx.spaceId,
+    opId: entry.opId,
+    nowMs: ctx.nowFn(),
+    availableModelIds: probeModelIds ?? [],
+    defaultModelId,
+  });
   if (entry.entityKind === 'bot') verify(packed.teammate?.botId === entry.entityId, 'Missing teammate state');
   else verify(packed.bundle.manifest.sessionId === (entry.sourceNativeSessionId ?? entry.entityId), 'Unexpected frozen session');
   const audited = ctx.wal.transition(entry.opId, { audit: packed.audit });
@@ -410,7 +420,7 @@ async function landWorkspace(ctx, entry, req, source) {
 
 /** @param {TransferPathContext} ctx @param {WalEntry} entry @param {StartTransferRequest} req */
 async function executeV1CloudToLocal(ctx, entry, req) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   if (!ctx.daemonBridge.importShadowSnapshot || (provider.createSwitch &&
       (!provider.sealSwitch || !provider.abortSwitch || !(req.coldExport ? provider.requestColdExport : provider.exportSession)))) {
     throw createCloudError('CAPABILITY_UNAVAILABLE', 'Missing import or export transport');

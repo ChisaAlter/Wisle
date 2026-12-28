@@ -819,7 +819,7 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
             update { copy(rows = nativeHistoryRows()) }
             if (image.error.isNotEmpty()) {
                 wisleLogW("WisleImages", "历史图片读取失败：${image.error}")
-                report("部分历史图片无法加载，请重新打开会话后重试。")
+                report("部分历史图片无法加载，请重新打开会话后重试。", FeedbackTone.Error)
             }
         }) { image ->
             if (!ownsImages()) throw CancellationException("会话已切换")
@@ -1104,7 +1104,7 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
     if (request.type == "refresh") { modelCatalogDirty = true; onForeground(); return }
     if (request.type == "refreshModels") { refreshModelCatalogAsync(request.sessionId.ifBlank { chat.sessionId }); return }
     if (cloudViewer && request.type !in setOf("open", "older")) {
-        report("你在这个空间只有查看权限。")
+        report("你在这个空间只有查看权限。", FeedbackTone.Warn)
         return
     }
     if (request.type == "new") { panel = "new"; return }
@@ -1286,13 +1286,13 @@ internal fun DshViewModel.uploadFileAttachmentImpl(server: String, session: Stri
                         },
                     )
                 }
-                report("已添加文件 $cleanName")
+                report("已添加文件 $cleanName", FeedbackTone.Success)
             }
         } catch (failure: Throwable) {
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             if (epoch == generation && selectedServer == server && chat.sessionId == session) {
                 update { copy(fileAttachments = fileAttachments.filterNot { it.receiptId == localKey }) }
-                report(formatRpcError(failure, "无法上传文件 $cleanName，请重试。"))
+                report(formatRpcError(failure, "无法上传文件 $cleanName，请重试。"), FeedbackTone.Error)
             }
         }
     }
@@ -1386,7 +1386,7 @@ internal fun DshViewModel.pinSessionImpl(row: NativeSession, pin: Boolean) = pan
     )
     if (epoch == generation) {
         refreshCatalog(connection, epoch)
-        report(if (pin) "已置顶会话" else "已取消置顶")
+        report(if (pin) "已置顶会话" else "已取消置顶", FeedbackTone.Success)
     }
 }
 internal fun DshViewModel.openSubagentsPanelImpl(parentId: String = chat.sessionId) {
@@ -1460,7 +1460,7 @@ private fun DshViewModel.blockLivePeerSourceOnlyDelete(entityLabel: String) {
     wisleLogW("WisleSession", "LIVE_PEER_DELETE_SOURCE_ONLY: shared${entityLabel} from another online device")
     val message = "来自其他在线设备的共享$entityLabel，请前往来源设备删除。"
     panelError = message
-    report(message)
+    report(message, FeedbackTone.Error)
 }
 internal fun DshViewModel.sessionActionImpl(method: String, row: NativeSession, title: String = "") {
     if (method == "workspace.archiveSession") {
@@ -1520,7 +1520,7 @@ internal fun DshViewModel.moveWorkspaceImpl(workspace: NativeWorkspace, directio
     connection.host("workspace.insertBefore", payload)
     if (epoch == generation) {
         refreshCatalog(connection, epoch)
-        report("已更新工作区顺序")
+        report("已更新工作区顺序", FeedbackTone.Success)
     }
 }
 private fun DshViewModel.archiveSessionTitle(sessionId: String): String =
@@ -1538,7 +1538,7 @@ private suspend fun DshViewModel.finishArchiveBatch(
         val next = allSessions.firstOrNull { !it.archived && it.origin != "subagent" && it.id !in archivedIds }
         if (next != null) openSession(next.id)
     }
-    report(if (totalArchived == 1) "已归档" else "已归档 $totalArchived 条会话")
+    report(if (totalArchived == 1) "已归档" else "已归档 $totalArchived 条会话", FeedbackTone.Success)
 }
 
 internal fun DshViewModel.dismissPendingArchiveImpl() {
@@ -1565,7 +1565,7 @@ internal fun DshViewModel.confirmPendingArchiveImpl() = panelAction { connection
                         LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
                     }
                     panelError = message
-                    report(message)
+                    report(message, FeedbackTone.Error)
                 } else {
                     pendingArchiveConfirm = pending.copy(
                         activity = refusal.activity,
@@ -1613,7 +1613,7 @@ private suspend fun DshViewModel.archiveSessionsRemaining(
                             LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR
                         }
                         panelError = message
-                        report(message)
+                        report(message, FeedbackTone.Error)
                     } else {
                         pendingArchiveConfirm = PendingArchiveConfirmation(
                             sessionId = id,
@@ -1727,7 +1727,7 @@ internal fun DshViewModel.panelAction(work: suspend (MobileSessionTransport, Lon
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             if (epoch == generation && chat.sessionId == originSession && panel == originPanel && panelRevision == originPanelRevision) {
                 val message = formatRpcError(failure, "电脑没有响应，请确认桌面端在线后重试。")
-                if (originPanel in setOf("new", "work", "git")) panelError = message else report(message)
+                if (originPanel in setOf("new", "work", "git")) panelError = message else report(message, FeedbackTone.Error)
             }
         } finally { if (epoch == generation) panelBusy = false }
     }

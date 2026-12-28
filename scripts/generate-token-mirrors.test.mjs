@@ -54,7 +54,7 @@ test('palette color formatters emit lossless Kotlin Color literals and CSS value
   assert.equal(formatPaletteColorKotlin('rgb(65, 118, 230)'), 'Color(65, 118, 230)');
 });
 
-test('generated mirrors resolve known non-optical drift and preserve Scheme A mobile/Android contracts', () => {
+test('generated mirrors resolve known non-optical drift and default mobile/Android to canonical DSH with opt-in Scheme A', () => {
   const desktop = fs.readFileSync(path.join(repoRoot, 'src/shared/dsh-webui-tokens.css'), 'utf8');
   const mobile = fs.readFileSync(path.join(repoRoot, 'mobile/web/tokens.css'), 'utf8');
   const android = fs.readFileSync(
@@ -69,29 +69,36 @@ test('generated mirrors resolve known non-optical drift and preserve Scheme A mo
     'utf8',
   );
 
-  // Desktop dark toast label fixed
+  // Desktop 4px/8px space scale + dark toast label fixed
+  assert.match(desktop, /:root\s*\{[\s\S]*--dsw-space-1:\s*4px;/);
+  assert.match(desktop, /:root\s*\{[\s\S]*--dsw-space-2:\s*8px;/);
   assert.match(desktop, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-toast-label:\s*rgb\(255, 255, 255\);/);
-  // Mobile Scheme A Warm Paper Editorial light & Warm Charcoal Editorial dark + @supports preserved
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-bg-base:\s*rgb\(250, 249, 245\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent:\s*rgb\(201, 100, 66\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent-soft:\s*rgba\(201, 100, 66, 0\.13\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-sidebar-fill:\s*rgb\(244, 242, 236\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-composer-surface:\s*rgb\(255, 253, 248\);/);
+  // Mobile Web defaults to canonical DSH Light & Dark + @supports preserved
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsw-alias-bg-base:\s*rgb\(255, 255, 255\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent:\s*rgb\(65, 118, 230\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-accent-soft:\s*rgba\(65, 118, 230, 0\.1\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-sidebar-fill:\s*rgb\(249, 250, 251\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-composer-surface:\s*rgb\(255, 255, 255\);/);
   assert.match(mobile, /:root\s*\{[\s\S]*--dsh-top-rim:\s*rgba\(255, 255, 255, 0\.902\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-new-session-fill:\s*rgb\(255, 253, 248\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-selector-fill:\s*rgb\(234, 230, 220\);/);
-  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-card-fill:\s*rgb\(255, 253, 248\);/);
-  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-bg-base:\s*rgb\(30, 29, 27\);/);
-  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-accent:\s*rgb\(218, 119, 86\);/);
-  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-card-fill:\s*rgb\(40, 39, 36\);/);
-  assert.match(mobile, /--dsw-specific-input-major:\s*rgba\(255, 253, 248, 0\.902\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-new-session-fill:\s*rgb\(255, 255, 255\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-selector-fill:\s*rgb\(245, 246, 247\);/);
+  assert.match(mobile, /:root\s*\{[\s\S]*--dsh-card-fill:\s*rgb\(255, 255, 255\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsw-alias-bg-base:\s*rgb\(21, 21, 23\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-sidebar-fill:\s*rgb\(27, 27, 28\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-accent:\s*rgb\(122, 170, 255\);/);
+  assert.match(mobile, /html\[data-ds-dark-theme\][\s\S]*--dsh-card-fill:\s*rgb\(44, 44, 46\);/);
+  assert.match(mobile, /--dsw-specific-input-major:\s*rgba\(255, 255, 255, 0\.902\);/);
   assert.match(mobile, /@supports \(color: color-mix\(in srgb, currentColor, transparent\)\)/);
-  // Android generated Kotlin object preserves exact Scheme A colors
+  // Opt-in Scheme A Warm Paper / Warm Charcoal strictly scoped to [data-dsh-theme='claude']
+  assert.match(mobile, /html\[data-dsh-theme='claude'\]\s*\{[\s\S]*--dsw-alias-bg-base:\s*rgb\(250, 249, 245\);/);
+  assert.match(mobile, /html\[data-dsh-theme='claude'\]\s*\{[\s\S]*--dsh-accent:\s*rgb\(201, 100, 66\);/);
+  assert.match(mobile, /html\[data-dsh-theme='claude'\]\[data-ds-dark-theme\][\s\S]*--dsw-alias-bg-base:\s*rgb\(30, 29, 27\);/);
+  // Android generated Kotlin object defaults to DSH Light/Dark and preserves opt-in SchemeALight/SchemeADark
   assert.match(android, /object DshGeneratedTokens \{/);
-  assert.match(android, /val bgBase: Color = Color\(0xFFFAF9F5\)/);
-  assert.match(android, /val accent: Color = Color\(0xFFC96442\)/);
-  assert.match(android, /val bgBase: Color = Color\(0xFF1E1D1B\)/);
-  assert.match(android, /val accent: Color = Color\(0xFFDA7756\)/);
+  assert.match(android, /object Light \{[\s\S]*val bgBase: Color = Color\(0xFFFFFFFF\)[\s\S]*val accent: Color = Color\(0xFF4176E6\)/);
+  assert.match(android, /object Dark \{[\s\S]*val bgBase: Color = Color\(0xFF151517\)[\s\S]*val accent: Color = Color\(0xFF7AAAFF\)/);
+  assert.match(android, /object SchemeALight \{[\s\S]*val bgBase: Color = Color\(0xFFFAF9F5\)[\s\S]*val accent: Color = Color\(0xFFC96442\)/);
+  assert.match(android, /object SchemeADark \{[\s\S]*val bgBase: Color = Color\(0xFF1E1D1B\)[\s\S]*val accent: Color = Color\(0xFFDA7756\)/);
   // GenUI light caption & dark switch-thumb fixed + STANDALONE_THEME_CSS & #genui-root preserved
   assert.match(genui, /export const STANDALONE_THEME_CSS = `/);
   assert.match(genui, /:root\s*\{[\s\S]*--dsw-alias-label-caption:\s*rgb\(173, 178, 184\);/);
@@ -139,7 +146,7 @@ test('auditSemanticParity reports zero unallowlisted mismatches and rejects plan
     const origAndroid = fs.readFileSync(androidPath, 'utf8');
     fs.writeFileSync(
       androidPath,
-      origAndroid.replace('Color(0xFFFAF9F5)', 'Color(0xFF000000)'),
+      origAndroid.replace('Color(0xFFFFFFFF)', 'Color(0xFF000000)'),
       'utf8',
     );
 

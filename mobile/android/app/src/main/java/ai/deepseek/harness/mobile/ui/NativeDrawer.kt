@@ -510,7 +510,7 @@ internal fun NativeDrawer(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 38.dp)
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .combinedClickable(
                                     role = Role.Button,
@@ -616,6 +616,14 @@ internal fun NativeDrawer(
                         val visibleRows = if (showAll) topLevel else topLevel.take(COLLAPSED_GROUP_SESSION_LIMIT)
                         val hiddenCount = (topLevel.size - visibleRows.size).coerceAtLeast(0)
                         items(visibleRows, key = { "session:${it.id}" }, contentType = { "session_row" }) { row ->
+                            val inheritedBadge = row.cloudSourceBadge(isCloud, accountDevices).let { raw ->
+                                val ws = group.workspace
+                                if (isCloud && ws != null && ws.isLivePeer() && !row.isLivePeer()) {
+                                    ws.cloudSourceBadge(isCloud = true, devices = accountDevices).ifBlank { raw }
+                                } else {
+                                    raw
+                                }
+                            }
                             DrawerSessionRow(
                                 row = row,
                                 active = row.id == state.sessionId && !multiSelect,
@@ -628,7 +636,7 @@ internal fun NativeDrawer(
                                 enabled = !state.offline && !state.loading,
                                 drawTreeGuide = true,
                                 subtitle = "",
-                                sourceBadge = row.cloudSourceBadge(isCloud, accountDevices),
+                                sourceBadge = inheritedBadge,
                                 onOpen = { onOpen(row) },
                                 onToggleSelect = { toggleSelection(row.id) },
                                 onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
@@ -1038,7 +1046,7 @@ private fun DrawerSessionRow(
                 Row(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 44.dp)
                         .semantics(mergeDescendants = true) { stateDescription = rowStatus }
                         .combinedClickable(
                             enabled = enabled,

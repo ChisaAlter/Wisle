@@ -389,7 +389,7 @@ function createUpdateCenter(deps) {
 
   async function check({ manual = false, replace = false, allowDuringSwitch = false } = {}) {
     if (!allowDuringSwitch && channelSwitchCount > 0) return snapshot();
-    // A proxy change may supersede a latest-version check, but not an explicit install.
+    // A network preference change may supersede a latest-version check, but not an explicit install.
     if (BUSY.has(model.phase) && !(replace && latestCheck && model.phase === 'checking')) return snapshot();
     const owner = Symbol('latest update check');
     latestCheck = owner;
@@ -699,6 +699,19 @@ function createUpdateCenter(deps) {
     cleanup();
   }
 
+  // Persist the preference before interrupting a transfer. A rejected save
+  // leaves the existing network path and its download untouched.
+  async function recheckNetworkPath() {
+    if (controller) {
+      await stopActive('pause');
+      if (saved.job?.userPaused) {
+        saved.job.userPaused = false;
+        persist();
+      }
+    }
+    return check({ manual: true, replace: true });
+  }
+
   const commands = {
     check: () => check({ manual: true }),
     download: () => startDownload({ explicit: true }),
@@ -727,28 +740,12 @@ function createUpdateCenter(deps) {
     installVersion: (tag) => installVersion(tag),
     setRoute: async (route) => {
       if (!routes.some((row) => row.id === route)) throw new Error(`unknown route ${route}`);
-      const wasDownloading = Boolean(controller);
-      if (wasDownloading) await stopActive('pause');
       await saveRoute(route);
-      if (wasDownloading && saved.job?.userPaused) {
-        saved.job.userPaused = false;
-        persist();
-      }
-      if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
-      return check({ manual: true });
+      return recheckNetworkPath();
     },
-    // Same shape as setRoute: the transfer is interrupted, the new network path is saved, then re-checked.
-    // saveProxy validates first, so an invalid address changes nothing.
     setProxy: async (/** @type {string} */ value) => {
       await saveProxy(value);
-      const wasDownloading = Boolean(controller);
-      if (wasDownloading) await stopActive('pause');
-      if (wasDownloading && saved.job?.userPaused) {
-        saved.job.userPaused = false;
-        persist();
-      }
-      if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
-      return check({ manual: true, replace: true });
+      return recheckNetworkPath();
     },
     setAutoDownload: async (enabled) => {
       await saveAutoDownload(enabled === true);

@@ -61,7 +61,7 @@ export function InfoTip({
           className,
         )}
       >
-        <Info size={14} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+        <Info size={14} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner side="top" sideOffset={8} className="z-50">
