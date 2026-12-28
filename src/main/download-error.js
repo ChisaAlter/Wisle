@@ -2,7 +2,8 @@
 
 /** @param {unknown} error */
 function errorCode(error) {
-  return error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+  return error && typeof error === 'object' && 'code' in error && error.code != null && error.code !== ''
+    ? String(error.code) : '';
 }
 
 /** @param {unknown} error */

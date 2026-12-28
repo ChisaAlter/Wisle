@@ -34,6 +34,7 @@ const dataMessage = z.discriminatedUnion('action', [
  * @property {AsyncIterator<unknown>} [iterator]
  * @property {ReturnType<typeof createInbox>} [uplink]
  * @property {boolean} [reading]
+ * @property {boolean} [openEnded]
  * @property {NodeJS.Timeout} [timer]
  * @property {NodeJS.Timeout} [stallTimer]
  */
@@ -72,7 +73,7 @@ function createDataRelay(options = {}) {
     req.reading = true;
     /** @type {Promise<never> | null} */
     let stallReject = null;
-    if (stallTimeoutMs > 0) {
+    if (stallTimeoutMs > 0 && !req.openEnded) {
       stallReject = new Promise((_, reject) => {
         req.stallTimer = setTimeout(() => {
           const err = createCloudError('UPSTREAM_STREAM_STALLED', `Upstream stream stalled for ${stallTimeoutMs}ms`);
@@ -110,6 +111,7 @@ function createDataRelay(options = {}) {
       const stream = message.action === 'open'
         ? client.rpc.open('/api', message.endpoint, message.payload, signal, req.uplink)
         : client.streamBotsEvents({ signal, lastEventId: message.lastEventId });
+      req.openEnded = true;
       req.iterator = stream[Symbol.asyncIterator]();
       expireIdle(key, req);
       return null;

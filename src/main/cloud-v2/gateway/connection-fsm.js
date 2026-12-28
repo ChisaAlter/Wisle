@@ -43,7 +43,7 @@ const ALLOWED_TRANSITIONS = Object.freeze({
   Connected: new Set(/** @type {ConnectionState[]} */ (['Warming', 'Sleeping', 'Degraded', 'Reconnecting', 'Disconnected', 'Probing'])),
   Degraded: new Set(/** @type {ConnectionState[]} */ (['Connected', 'Warming', 'Sleeping', 'Probing', 'Reconnecting', 'Disconnected'])),
   Reconnecting: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Warming', 'Sleeping', 'Connected', 'Degraded', 'Disconnected'])),
-  Disconnected: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Idle'])),
+  Disconnected: new Set(/** @type {ConnectionState[]} */ (['Probing', 'Reconnecting', 'Idle'])),
 });
 
 const DEFAULT_BASE_BACKOFF_MS = 500;

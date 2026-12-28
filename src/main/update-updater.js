@@ -572,7 +572,13 @@ async function transferConfirmedInstaller(updater, target, signal, deps, baseMap
   const originalMaps = provider.getBlockMapFiles;
   const CancellationToken = deps.CancellationToken ?? require('builder-util-runtime').CancellationToken;
   const token = new CancellationToken();
-  const cancel = () => token.cancel();
+  const cancel = () => {
+    try {
+      token.cancel();
+    } catch {
+      // Ignore errors from an already-settled cancellation token.
+    }
+  };
   signal.throwIfAborted();
   signal.addEventListener('abort', cancel, { once: true });
   try {

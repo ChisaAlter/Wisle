@@ -12,6 +12,8 @@ const { createCloudError } = require('../../crypto-envelope');
 const {
   classifyIpAddress,
   assertAllowedIp,
+  isLoopbackHostname,
+  assertLoopbackOriginAllowed,
   parseAndValidateTargetUrl,
   resolvePinnedAddress,
   resolveProxyUrl,
@@ -382,6 +384,9 @@ async function resolvePinnedUpstream(rawUrl, entry, opts = {}) {
 
   if (proxyUrl) {
     assertProxyTargetAllowed(originalHostname, isHttps, policy, { classifyIpAddress, assertAllowedIp });
+    if (isLoopbackHostname(originalHostname)) {
+      assertLoopbackOriginAllowed(parsedUrl, policy);
+    }
     const factory = () => createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy, keepAlive: usePool });
     const agent = usePool ? entry.agentPool.getOrCreate(`${parsedUrl.origin}|proxy:${proxyUrl.host}`, factory) : factory();
     return { parsedUrl, isHttps, port, pinnedIp: originalHostname, agent, pooled: usePool };
@@ -389,12 +394,8 @@ async function resolvePinnedUpstream(rawUrl, entry, opts = {}) {
 
   const dnsLookup = entry.dnsLookup || ((host, dnsOpts) => dns.promises.lookup(host, dnsOpts));
   const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
-  if (pinned.category === 'loopback' && Array.isArray(policy.allowedLoopbackOrigins)) {
-    const normOrigin = parsedUrl.origin.toLowerCase();
-    const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
-    if (!allowedSet.has(normOrigin)) {
-      throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
-    }
+  if (pinned.category === 'loopback') {
+    assertLoopbackOriginAllowed(parsedUrl, policy);
   }
   if (!isHttps && policy.allowHttp !== true && pinned.category === 'public') {
     throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');

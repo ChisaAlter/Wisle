@@ -11,11 +11,12 @@ export const MICRO_BADGE_MAX_PX = 14;
 
 /**
  * Canonical SVG attributes for Wisle-owned execution/status icons.
- * Uses 24x24 viewBox, round caps/joins, 1.5px stroke, and non-scaling-stroke
- * on micro badges (<= 14px) so badge outlines stay crisp across DPRs.
- * @param {{ size?: number, strokeWidth?: number, micro?: boolean }} [options]
+ * Uses 24x24 viewBox, round caps/joins, and 1.5px stroke.
+ * Apply `executionIconPathProps` on child `<path>` elements for micro badges
+ * (`vectorEffect: 'non-scaling-stroke'` does not inherit from `<svg>`).
+ * @param {{ size?: number, strokeWidth?: number }} [options]
  */
-export function executionIconSvgProps({ size = 16, strokeWidth = ICON_STROKE_WIDTH, micro = size <= MICRO_BADGE_MAX_PX } = {}) {
+export function executionIconSvgProps({ size = 16, strokeWidth = ICON_STROKE_WIDTH } = {}) {
   return {
     width: size,
     height: size,
@@ -25,6 +26,17 @@ export function executionIconSvgProps({ size = 16, strokeWidth = ICON_STROKE_WID
     strokeWidth,
     strokeLinecap: ICON_STROKE_LINECAP,
     strokeLinejoin: ICON_STROKE_LINEJOIN,
+  };
+}
+
+/**
+ * Canonical `<path>` attributes for Wisle-owned execution/status icons.
+ * Applies `non-scaling-stroke` on micro badges (<= 14px) so stroke outlines
+ * remain crisp across DPRs without relying on non-inheriting `<svg>` attributes.
+ * @param {{ size?: number, micro?: boolean }} [options]
+ */
+export function executionIconPathProps({ size = 16, micro = size <= MICRO_BADGE_MAX_PX } = {}) {
+  return {
     vectorEffect: micro ? 'non-scaling-stroke' : undefined,
   };
 }

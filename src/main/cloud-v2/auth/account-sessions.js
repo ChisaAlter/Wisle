@@ -1,6 +1,7 @@
 'use strict';
 
 const { createCloudError, errorCodeOf } = require('../../crypto-envelope');
+const { constantTimeEqual } = require('../../../shared/secret');
 const {
   TARGET_KINDS, canonicalizeOrigin, deriveCloudEndpointId, deriveCloudNodeId, computeTargetKey,
 } = require('../../../shared/env-contract/target-ref');
@@ -10,6 +11,7 @@ const { CONNECTION_STATES, createConnectionFsm } = require('../gateway/connectio
 const AUTH_TERMINAL_CODES = new Set([
   'AUTH_REQUIRED',
   'AUTH_EXPIRED',
+  'AUTH_REVOKED',
   'UNAUTHORIZED',
   'INVALID_CREDENTIALS',
   'INVALID_GRANT',
@@ -35,6 +37,7 @@ function httpStatusOf(err) {
 /** @param {unknown} err */
 function isAuthTerminalError(err) {
   const code = errorCodeOf(err);
+  if (code.startsWith('PROXY_') || code.startsWith('SSRF_')) return false;
   if (AUTH_TERMINAL_CODES.has(code)) return true;
   const status = httpStatusOf(err);
   return status === 401 || status === 403;
@@ -43,6 +46,7 @@ function isAuthTerminalError(err) {
 /** @param {unknown} err */
 function isRetryableAuthStatus(err) {
   const code = errorCodeOf(err);
+  if (code.startsWith('PROXY_') || code.startsWith('SSRF_')) return false;
   if (code === 'DEVICE_REVOKED' || code === 'OAUTH_REFRESH_REVOKED' || code === 'INVALID_GRANT') return false;
   return httpStatusOf(err) === 401 || code === 'UNAUTHORIZED' || code === 'AUTH_EXPIRED';
 }
@@ -148,6 +152,7 @@ function createAccountSessions(deps) {
   let starting = null;
   /** @type {Promise<unknown>|null} */
   let restoring = null;
+  let restoringForce = false;
   let disposed = false;
   /** @type {string|null} */
   let selectedId = typeof store.getSelectedConnectionId === 'function' ? store.getSelectedConnectionId() : null;
@@ -193,16 +198,18 @@ function createAccountSessions(deps) {
     }
   }
 
-  /** @param {string} id @param {string} [reason] */
-  function detach(id, reason) {
+  /** @param {string} id @param {string} [reason] @param {{ preserveFsm?: boolean }} [opts] */
+  function detach(id, reason, opts = {}) {
     const existing = active.get(id);
     if (reason) failures.set(id, reason);
     else failures.delete(id);
     deps.setCapabilities(id, null);
-    const fsm = fsms.get(id);
-    if (fsm) {
-      if (existing) fsm.teardown(existing.fsmGenId, reason || 'detach', reason || null);
-      else fsm.teardown(fsm.getGenerationId(), reason || 'detach', reason || null);
+    if (!opts.preserveFsm) {
+      const fsm = fsms.get(id);
+      if (fsm) {
+        if (existing) fsm.teardown(existing.fsmGenId, reason || 'detach', reason || null);
+        else fsm.teardown(fsm.getGenerationId(), reason || 'detach', reason || null);
+      }
     }
     if (!existing) return;
     active.delete(id);
@@ -244,7 +251,8 @@ function createAccountSessions(deps) {
       } catch (err) {
         if (active.get(id) === session) {
           if (isAuthTerminalError(err)) {
-            detach(id, 'AUTH_REQUIRED');
+            const code = errorCodeOf(err) || 'AUTH_REQUIRED';
+            detach(id, code);
             notify();
           } else {
             const code = errorCodeOf(err) || 'NETWORK_UNAVAILABLE';
@@ -283,7 +291,13 @@ function createAccountSessions(deps) {
             if (!hasCtx || !isRetryableAuthStatus(err) || disposed || active.get(session.conn.connectionId) !== session) {
               throw err;
             }
-            const refreshedCtx = await requestContext(session, { forceRefresh: true });
+            const currentTokens = store.getCredentials(session.conn.connectionId);
+            const alreadyRotated = Boolean(
+              currentTokens?.accessToken
+              && !constantTimeEqual(currentTokens.accessToken, String(first.accessToken || ''))
+              && (currentTokens.expiresAtMs == null || currentTokens.expiresAtMs > now() + 20_000),
+            );
+            const refreshedCtx = await requestContext(session, { forceRefresh: !alreadyRotated });
             const nextArgs = [{ ...first, accessToken: refreshedCtx.accessToken }, ...args.slice(1)];
             return await value.apply(target, nextArgs);
           }
@@ -307,7 +321,7 @@ function createAccountSessions(deps) {
     }
     let pending = session.grants.get(audience);
     if (!pending) {
-      pending = session.provider.issueDataPlaneToken(ctx, spaceId, { audience, endpoint });
+      pending = createRefreshingProvider(session).issueDataPlaneToken(ctx, spaceId, { audience, endpoint });
       session.grants.set(audience, pending);
     }
     try {
@@ -316,6 +330,9 @@ function createAccountSessions(deps) {
       if (result.aud !== audience || result.scope !== endpoint || result.spaceId !== spaceId ||
           result.tenantId !== ctx.tenantId || result.expiresAtMs <= now()) {
         throw createCloudError('TOKEN_SCOPE_MISMATCH', 'Data token does not match this route');
+      }
+      if (!session.grants.has(audience)) {
+        session.grants.set(audience, Promise.resolve(result));
       }
       return result;
     } catch (err) {
@@ -392,7 +409,14 @@ function createAccountSessions(deps) {
       failures.delete(id);
       return conn;
     } catch (err) {
-      if (active.get(id) === session) detach(id, errorCodeOf(err) || 'CONNECTION_UNAVAILABLE');
+      if (active.get(id) === session) {
+        const terminal = isAuthTerminalError(err);
+        const code = errorCodeOf(err) || (terminal ? 'AUTH_REQUIRED' : 'CONNECTION_UNAVAILABLE');
+        detach(id, code, { preserveFsm: !terminal });
+        if (!terminal) {
+          setFsmState(id, CONNECTION_STATES.RECONNECTING, 'attach_transient_failed', code);
+        }
+      }
       throw err;
     }
   }
@@ -459,18 +483,24 @@ function createAccountSessions(deps) {
 
   /** Start restoration. Retryable transport failures clear memoization so online/reconnect can recover. */
   function restore(force = false) {
-    if (restoring) return restoring;
+    if (restoring && (!force || restoringForce)) return restoring;
+    const priorRun = restoring;
     const candidates = store.listConnections().filter((c) => {
       if (active.has(c.connectionId)) return false;
       const priorFailure = failures.get(c.connectionId);
       if (!force && priorFailure && AUTH_TERMINAL_CODES.has(priorFailure)) return false;
       return true;
     });
-    if (candidates.length === 0) return Promise.resolve([]);
-    const run = Promise.allSettled(candidates.map(restoreOne)).finally(() => {
-      if (restoring === run) restoring = null;
+    if (candidates.length === 0) return priorRun ?? Promise.resolve([]);
+    const ops = candidates.map(restoreOne);
+    const run = (priorRun ? Promise.allSettled([priorRun, ...ops]) : Promise.allSettled(ops)).finally(() => {
+      if (restoring === run) {
+        restoring = null;
+        restoringForce = false;
+      }
     });
     restoring = run;
+    restoringForce = Boolean(force || restoringForce);
     return run;
   }
 

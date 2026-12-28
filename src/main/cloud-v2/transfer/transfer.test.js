@@ -1869,4 +1869,138 @@ test('commercial backend: async token refresh, zero-modal model fallback, empty-
   assert.equal(deadlineRes.ok, false);
   assert.equal(deadlineRes.state, WAL_STATES.COMMITTED_UNHEALTHY);
   assert.ok(commitAttempts >= 2 && commitAttempts <= 10, `expected deadline-bounded retries, got ${commitAttempts}`);
+
+  // 5. P2: Blank local session (no model/selection event) assigns destination default model cleanly in one pack pass
+  const blankWal = createWalJournal({ dshHome: makeTempDir('commercial-blank-model-') });
+  const blankBridge = createDaemonPlacementBridge({
+    rpcTransport: async (method, params) => {
+      if (method === 'freezeEntity') {
+        const blankEvent = { seq: 0, time: 100, type: 'user/message', surfaceOp: 'append', data: { text: 'blank session' } };
+        return {
+          ok: true,
+          localGen: 0,
+          snapshot: {
+            session: {
+              sessionId: params.entityId,
+              throughSeq: 0,
+              jsonl: JSON.stringify(blankEvent) + '\n',
+            },
+          },
+        };
+      }
+      if (method === 'commitPlacement') return { ok: true, localGen: 1, state: 'REMOTE_OWNED' };
+      return { ok: true };
+    },
+  });
+  let blankPrepared = null;
+  let blankSealedDigest = null;
+  const { provider: blankBase } = makeMockProvider({
+    probeSpace: async () => ({
+      state: 'ready',
+      compatible: true,
+      modelCatalogReady: true,
+      capabilities: scopedCaps,
+      modelIds: ['wisle-cloud/deepseek-r1', 'wisle-cloud/deepseek-v3'],
+      defaultModelId: 'wisle-cloud/deepseek-v3',
+    }),
+    prepareSwitch: async (_ctx, payload) => {
+      blankPrepared = payload;
+      return {
+        opId: payload.opId,
+        status: 'PREPARED',
+        rootDigest: payload.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'cloud-blank-1' },
+        sourceEpoch: 3,
+        verifiedReceipt: {
+          ok: true,
+          verified: true,
+          operationId: payload.opId,
+          staged: true,
+          rootDigest: payload.rootDigest,
+          rawSessionId: 'cloud-blank-1',
+          cwd: '/workspace',
+          targetMode: 'cloud-sandbox',
+          targetInstanceId: 'inst-cloud-1',
+          eventCount: payload.bundle.manifest.eventsDigest.eventCount,
+          attachmentCount: 0,
+        },
+      };
+    },
+    commitSwitch: async (_ctx, opId) => ({
+      opId,
+      status: 'COMMITTED',
+      spaceId: 'space-1',
+      resourceId: 'sess-blank-model',
+      resourceKind: 'session',
+      sourceEpoch: 3,
+      serverEpoch: 4,
+      rootDigest: blankSealedDigest,
+      verifiedReceipt: { verified: true, rawSessionId: 'cloud-blank-1', rootDigest: blankSealedDigest },
+      activation: { status: 'activated' },
+    }),
+  });
+  const blankProvider = {
+    ...blankBase,
+    createSwitch: async (_ctx, req) => ({
+      opId: req.operationId,
+      status: 'REQUESTED',
+      spaceId: 'space-1',
+      resourceKind: req.resourceKind,
+      resourceId: req.resourceId,
+      sourceEpoch: 3,
+      preallocatedTargetIds: { rawSessionId: 'cloud-blank-1' },
+    }),
+    sealSwitch: async (_ctx, opId, body) => {
+      blankSealedDigest = body.rootDigest;
+      return {
+        opId,
+        status: 'SEALED',
+        rootDigest: body.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'cloud-blank-1' },
+        sourceEpoch: 3,
+      };
+    },
+    abortSwitch: async (_ctx, opId) => ({ opId, status: 'ABORTED' }),
+    getSessionReady: async () => ({
+      ready: true,
+      state: 'ready',
+      rootDigest: blankSealedDigest,
+      appliedSeq: 1,
+      botStateReady: true,
+      modelSelection: { provider: 'wisle-cloud', model: 'deepseek-v3' },
+    }),
+    exportSession: async () => assert.fail('unused'),
+  };
+  const blankEngine = createTransferEngine({
+    wal: blankWal,
+    daemonBridge: blankBridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: blankProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string, targetKey?: string, clientSessionKey?: string, targetThroughSeq?: number } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        setImmediate(() => blankEngine.respondTransfer({
+          opId: prompt.opId,
+          stage: 'ui_hydrated',
+          nonce: prompt.nonce,
+          hydrated: true,
+          targetKey: prompt.targetKey,
+          clientSessionKey: prompt.clientSessionKey,
+          appliedSeq: prompt.targetThroughSeq,
+          resolvedModelId: 'wisle-cloud/deepseek-v3',
+        }));
+      }
+    },
+  });
+  const blankRes = await blankEngine.startTransfer({
+    opId: 'op-blank-session',
+    entityId: 'sess-blank-model',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint({ capabilities: scopedCaps }),
+  });
+  assert.equal(blankRes.ok, true, `${blankRes.code}: ${blankRes.message || blankRes.error || ''}`);
+  assert.ok(blankPrepared);
+  assert.deepEqual(blankPrepared.bundle.manifest.modelContext, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+  assert.equal(blankPrepared.bundle.manifest.eventsDigest.lastSeq, 1);
 });

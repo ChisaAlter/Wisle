@@ -116,8 +116,11 @@ function assertProxyTargetAllowed(originalHostname, isHttps, policy, guard) {
     return;
   }
   const bareNoDot = bareTarget.replace(/\.+$/, '').toLowerCase();
-  if ((bareNoDot === 'localhost' || bareNoDot.endsWith('.localhost')) && policy.allowLoopbackDev !== true) {
-    throw createCloudError('SSRF_LOOPBACK_BLOCKED', `Loopback hostname is blocked: ${bareTarget}`);
+  if (bareNoDot === 'localhost' || bareNoDot.endsWith('.localhost')) {
+    if (policy.allowLoopbackDev !== true) {
+      throw createCloudError('SSRF_LOOPBACK_BLOCKED', `Loopback hostname is blocked: ${bareTarget}`);
+    }
+    return;
   }
   if (!isHttps && policy.allowHttp !== true) {
     throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');
@@ -163,11 +166,26 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
     const chunks = [];
     let headerBytes = 0;
 
+    const cleanupHandshake = () => {
+      proxySocket.off('data', onData);
+      proxySocket.off('error', fail);
+      proxySocket.off('end', onPrematureClose);
+      proxySocket.off('close', onPrematureClose);
+    };
+
     const fail = (/** @type {Error} */ err) => {
       if (settled) return;
       settled = true;
+      cleanupHandshake();
+      // Keep a no-op error listener across destroy so post-failure socket errors
+      // never crash the main process with an unhandled 'error' event.
+      proxySocket.on('error', () => {});
       proxySocket.destroy();
       if (typeof cb === 'function') cb(err, /** @type {any} */ (undefined));
+    };
+
+    const onPrematureClose = () => {
+      fail(createCloudError('PROXY_CONNECT_FAILED', 'Proxy closed connection before CONNECT response completed'));
     };
 
     const onData = (/** @type {Buffer} */ chunk) => {
@@ -180,8 +198,6 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
       const combined = Buffer.concat(chunks, headerBytes);
       const sep = combined.indexOf('\r\n\r\n');
       if (sep < 0) return;
-      proxySocket.off('data', onData);
-      proxySocket.off('error', fail);
       const head = combined.subarray(0, sep).toString('latin1');
       const remainder = combined.subarray(sep + 4);
       const statusMatch = /^HTTP\/1\.[01]\s+(\d{3})\b/i.exec(head);
@@ -190,19 +206,30 @@ function createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy,
         fail(createCloudError('PROXY_CONNECT_FAILED', `Proxy rejected CONNECT tunnel (${statusCode || 'invalid'})`, { status: statusCode }));
         return;
       }
+      proxySocket.off('data', onData);
       if (remainder.length > 0) proxySocket.unshift(remainder);
+      /** @type {net.Socket | tls.TLSSocket} */
+      let finalSocket;
+      try {
+        finalSocket = isHttps
+          ? tls.connect({
+            socket: proxySocket,
+            servername: net.isIP(originalHostname) ? undefined : originalHostname,
+            rejectUnauthorized: true,
+          })
+          : proxySocket;
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       settled = true;
-      const finalSocket = isHttps
-        ? tls.connect({
-          socket: proxySocket,
-          servername: net.isIP(originalHostname) ? undefined : originalHostname,
-          rejectUnauthorized: true,
-        })
-        : proxySocket;
+      cleanupHandshake();
       if (typeof cb === 'function') cb(null, finalSocket);
     };
 
     proxySocket.on('error', fail);
+    proxySocket.on('end', onPrematureClose);
+    proxySocket.on('close', onPrematureClose);
     proxySocket.on('data', onData);
     proxySocket.once(proxyIsHttps ? 'secureConnect' : 'connect', () => {
       const lines = [

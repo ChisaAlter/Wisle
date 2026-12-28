@@ -93,3 +93,33 @@ test('encodeWorkspace surfaces offending file paths when secret scanning blocks 
       && err.offendingPaths.includes('config/leaked.js'),
   );
 });
+
+test('P2: packSession assigns destination default model to a blank session in a single pass without throwing MODEL_SELECTION_UNAVAILABLE', () => {
+  const blankEvents = [
+    { seq: 0, time: 10, type: 'user/message', surfaceOp: 'append', data: { text: 'Hello blank session' } },
+  ];
+  const blankSnapshot = {
+    session: {
+      sessionId: scope.sessionId,
+      throughSeq: 0,
+      jsonl: blankEvents.map((e) => JSON.stringify(e)).join('\n') + '\n',
+    },
+  };
+  // Direct packSession without catalog still rejects blank session
+  assert.throws(() => packSession(blankSnapshot, options), { code: 'MODEL_SELECTION_UNAVAILABLE' });
+
+  // Single-pass packSession with availableModelIds assigns defaultModelId cleanly
+  const packed = packSession(blankSnapshot, {
+    ...options,
+    availableModelIds: ['wisle-cloud/deepseek-r1', 'wisle-cloud/deepseek-v3'],
+    defaultModelId: 'wisle-cloud/deepseek-v3',
+  });
+  assert.deepEqual(packed.selection, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+  assert.equal(packed.throughSeq, 1);
+  assert.equal(packed.bundle.manifest.eventsDigest.lastSeq, 1);
+  const { snapshot } = unpackSession({ ...scope, ...packed.bundle, tailSeq: 1, rootDigest: packed.rootDigest }, scope);
+  const events = snapshot.session.jsonl.trim().split('\n').map((r) => JSON.parse(r));
+  assert.equal(events.length, 2);
+  assert.equal(events[1].type, 'model/selection');
+  assert.deepEqual(events[1].data, { provider: 'wisle-cloud', model: 'deepseek-v3' });
+});

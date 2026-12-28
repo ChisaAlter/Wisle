@@ -3,7 +3,7 @@ import { prefixDigest, readLog } from './placement-receipt.js';
 import { mkdir, realpath } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence';
-import { check, hash, readVerifiedWorkspace } from './placement-files.js';
+import { check, hash, readVerifiedWorkspace, verifyReturnedWorkspace } from './placement-files.js';
 import { registerSession, rememberProject, returnProject, scratchDirectory, sessionWorkspace } from './placement-workspace.js';
 
 /** @typedef {import("./placement-types.js").Attachment} Attachment */
@@ -204,7 +204,8 @@ export async function publishShadow(ctx, home, request, receipt, project) {
   const service = ctx.sessionPersistence;
   if (project) {
     check(await returnProject(ctx, home, request, project, true) === cwd, 'WORKSPACE_ORIGIN_MISMATCH');
-    await readVerifiedWorkspace({ ...request, worktreePath: cwd }, home);
+    const originPath = ctx.workspaceRegistry.get(project.workspaceId)?.path;
+    await verifyReturnedWorkspace(request, home, cwd, { inPlace: Boolean(originPath && cwd === originPath) });
   } else {
     await readVerifiedWorkspace(request, home);
   }

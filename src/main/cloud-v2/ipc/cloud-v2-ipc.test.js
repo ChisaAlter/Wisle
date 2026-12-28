@@ -521,38 +521,86 @@ test('account removal cuts off both activation and a scoped transfer before a la
     assert.equal(Array.isArray(rec.connections), true);
   });
 
-  test('data-relay stall watchdog aborts hung upstream stream with UPSTREAM_STREAM_STALLED', async () => {
-    const relay = createDataRelay({ idleTimeoutMs: 5_000, stallTimeoutMs: 30 });
+  test('P0 #3: data-relay keeps open-ended open/events streams alive across quiet periods while idleTimeoutMs still reaps dead consumers', async () => {
+    const relay = createDataRelay({ idleTimeoutMs: 40, stallTimeoutMs: 15 });
     const targetKey = 'a'.repeat(64);
-    let aborted = false;
+    let openAborted = false;
+    let eventsAborted = false;
+    let deadConsumerAborted = false;
     const mockClient = {
       targetKey,
       generationId: 1,
       rpc: {
-        open: (_base, _endpoint, _payload, signal) => {
-          signal.addEventListener('abort', () => { aborted = true; });
+        open: (_base, endpoint, _payload, signal) => {
+          signal.addEventListener('abort', () => {
+            if (endpoint === 'api/dead') deadConsumerAborted = true;
+            else openAborted = true;
+          });
+          let count = 0;
           return {
             [Symbol.asyncIterator]() {
               return {
-                next: () => new Promise(() => {}),
+                next: () => new Promise((resolve) => {
+                  setTimeout(() => {
+                    count += 1;
+                    resolve(count === 1 ? { done: false, value: { ok: endpoint } } : { done: true, value: undefined });
+                  }, 30);
+                }),
                 return: async () => ({ done: true, value: undefined }),
               };
             },
           };
         },
       },
+      streamBotsEvents: ({ signal }) => {
+        signal.addEventListener('abort', () => { eventsAborted = true; });
+        let count = 0;
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              next: () => new Promise((resolve) => {
+                setTimeout(() => {
+                  count += 1;
+                  resolve(count === 1 ? { done: false, value: { type: 'bot/ping' } } : { done: true, value: undefined });
+                }, 30);
+              }),
+              return: async () => ({ done: true, value: undefined }),
+            };
+          },
+        };
+      },
     };
     const mockRegistry = /** @type {any} */ ({ get: (key) => (key === targetKey ? mockClient : null) });
+
+    // 1. Open-ended `action: 'open'` stream survives quiet period (> stallTimeoutMs=15ms)
     await relay.handle(mockRegistry, {
-      action: 'open', targetKey, generationId: 1, requestId: 'req-stall',
-      endpoint: 'api/chat', payload: {}, duplex: false,
+      action: 'open', targetKey, generationId: 1, requestId: 'req-open-quiet',
+      endpoint: 'api/watch', payload: {}, duplex: false,
     });
-    await assert.rejects(
-      () => relay.handle(mockRegistry, {
-        action: 'next', targetKey, generationId: 1, requestId: 'req-stall',
-      }),
-      { code: 'UPSTREAM_STREAM_STALLED' },
-    );
-    assert.equal(aborted, true, 'stall watchdog must abort upstream controller');
+    const openItem = await relay.handle(mockRegistry, {
+      action: 'next', targetKey, generationId: 1, requestId: 'req-open-quiet',
+    });
+    assert.deepEqual(openItem, { done: false, value: { ok: 'api/watch' } });
+    assert.equal(openAborted, false);
+    await relay.handle(mockRegistry, { action: 'cancel', targetKey, generationId: 1, requestId: 'req-open-quiet' });
+
+    // 2. Open-ended `action: 'events'` SSE stream survives quiet period (> stallTimeoutMs=15ms)
+    await relay.handle(mockRegistry, {
+      action: 'events', targetKey, generationId: 1, requestId: 'req-events-quiet', lastEventId: null,
+    });
+    const evItem = await relay.handle(mockRegistry, {
+      action: 'next', targetKey, generationId: 1, requestId: 'req-events-quiet',
+    });
+    assert.deepEqual(evItem, { done: false, value: { type: 'bot/ping' } });
+    assert.equal(eventsAborted, false);
+    await relay.handle(mockRegistry, { action: 'cancel', targetKey, generationId: 1, requestId: 'req-events-quiet' });
+
+    // 3. Dead renderer consumer (never calls `next`) is still reaped by idleTimeoutMs
+    await relay.handle(mockRegistry, {
+      action: 'open', targetKey, generationId: 1, requestId: 'req-dead-consumer',
+      endpoint: 'api/dead', payload: {}, duplex: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 65));
+    assert.equal(deadConsumerAborted, true, 'idleTimeoutMs must still reap abandoned renderer streams');
     relay.prune();
   });

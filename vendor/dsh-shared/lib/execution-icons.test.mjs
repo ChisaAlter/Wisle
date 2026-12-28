@@ -7,6 +7,7 @@ import {
   ICON_VIEWBOX,
   MICRO_BADGE_MAX_PX,
   cloudPath,
+  executionIconPathProps,
   executionIconSvgProps,
   laptopPath,
   smallLaptopPath,
@@ -23,7 +24,7 @@ test('execution-icons exposes canonical 24x24 paths and 1.5px stroke geometry', 
   assert.ok(smallLaptopPath.startsWith('M'));
 });
 
-test('executionIconSvgProps applies non-scaling-stroke for micro badges (<=14px) and standard 1.5px stroke otherwise', () => {
+test('executionIconSvgProps omits non-inheriting vectorEffect and executionIconPathProps applies non-scaling-stroke for micro badges (<=14px)', () => {
   const standard = executionIconSvgProps({ size: 16 });
   assert.equal(standard.width, 16);
   assert.equal(standard.height, 16);
@@ -31,11 +32,12 @@ test('executionIconSvgProps applies non-scaling-stroke for micro badges (<=14px)
   assert.equal(standard.strokeWidth, 1.5);
   assert.equal(standard.strokeLinecap, 'round');
   assert.equal(standard.strokeLinejoin, 'round');
-  assert.equal(standard.vectorEffect, undefined);
+  assert.equal('vectorEffect' in standard, false);
 
-  const micro = executionIconSvgProps({ size: 14 });
-  assert.equal(micro.vectorEffect, 'non-scaling-stroke');
+  const microSvg = executionIconSvgProps({ size: 14 });
+  assert.equal('vectorEffect' in microSvg, false);
 
-  const forcedMicro = executionIconSvgProps({ size: 18, micro: true });
-  assert.equal(forcedMicro.vectorEffect, 'non-scaling-stroke');
+  assert.equal(executionIconPathProps({ size: 16 }).vectorEffect, undefined);
+  assert.equal(executionIconPathProps({ size: 14 }).vectorEffect, 'non-scaling-stroke');
+  assert.equal(executionIconPathProps({ size: 18, micro: true }).vectorEffect, 'non-scaling-stroke');
 });

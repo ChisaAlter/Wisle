@@ -31,7 +31,7 @@ const { materializeWorktree, materializeNonGitSnapshot } = require('./worktree-l
 const { issueHandoffCert } = require('./handoff-cert');
 const { verify } = require('./portable-workspace');
 const { ensureDestination, requestSwitch, stageRemote, loadRemote, prepareReturn } = require('./scoped-switch');
-const { packSession, resolveDestinationModel } = require('./portable-session');
+const { packSession } = require('./portable-session');
 const { requireCloud, reserveCredits, assertAccepted, confirmedAbort } = require('./transfer-effects');
 const { finishCommit, recordCommit } = require('./transfer-commit');
 const { returningWorkspace } = require('./return-workspace');
@@ -337,15 +337,14 @@ async function executeV1LocalToCloud(ctx, entry, req) {
     throw createCloudError('TARGET_MODEL_UNAVAILABLE', 'Destination exposes no available models');
   }
   const { snapshot } = await freezeLocal(ctx, entry);
-  const initial = packSession(snapshot, { spaceId: reqCtx.spaceId, opId: entry.opId, nowMs: ctx.nowFn() });
   const defaultModelId = typeof probe.defaultModelId === 'string' ? probe.defaultModelId : null;
-  const resolved = resolveDestinationModel(initial.selection, probeModelIds, defaultModelId);
-  if (!resolved) {
-    throw createCloudError('TARGET_MODEL_UNAVAILABLE', 'Selected provider and model are unavailable at destination');
-  }
-  const packed = resolved.remapped
-    ? packSession(snapshot, { spaceId: reqCtx.spaceId, opId: entry.opId, nowMs: ctx.nowFn(), targetModel: resolved.selection })
-    : initial;
+  const packed = packSession(snapshot, {
+    spaceId: reqCtx.spaceId,
+    opId: entry.opId,
+    nowMs: ctx.nowFn(),
+    availableModelIds: probeModelIds ?? [],
+    defaultModelId,
+  });
   if (entry.entityKind === 'bot') verify(packed.teammate?.botId === entry.entityId, 'Missing teammate state');
   else verify(packed.bundle.manifest.sessionId === (entry.sourceNativeSessionId ?? entry.entityId), 'Unexpected frozen session');
   const audited = ctx.wal.transition(entry.opId, { audit: packed.audit });

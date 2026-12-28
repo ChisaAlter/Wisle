@@ -559,3 +559,34 @@ test('a guest lease delivers only focused input and is released along with its o
   assert.equal(inputs[0].payload.kind, 'webview');
   assert.equal(inputs[0].payload.frameName, 'preview');
 });
+
+test('P2: frame or revision change clears held chord state while preserving consumed keyUp/repeat suppression', async (t) => {
+  const { service, ipc, contents, view, event, inputEvent } = await createService(t);
+  t.after(() => service.dispose());
+  service.attach(view);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+
+  // Trigger a bound shortcut (Ctrl+O) on mainFrame; keyDown is consumed
+  const downEvt = inputEvent();
+  contents.emit('before-input-event', downEvt, keydown('KeyO', { control: true }));
+  assert.equal(downEvt.defaultPrevented, true);
+
+  // Shortcut opens/focuses a different frame before keyUp arrives
+  contents.focusedFrame = { url: 'http://127.0.0.1:4180/frame', parent: contents.mainFrame, name: 'panel' };
+  const repeatEvt = inputEvent();
+  contents.emit('before-input-event', repeatEvt, keydown('KeyO', { isAutoRepeat: true }));
+  assert.equal(repeatEvt.defaultPrevented, true, 'auto-repeat of consumed key must remain suppressed across frame change');
+
+  const upEvt = inputEvent();
+  contents.emit('before-input-event', upEvt, keydown('KeyO', { type: 'keyUp' }));
+  assert.equal(upEvt.defaultPrevented, true, 'keyUp of consumed key must remain suppressed across frame change');
+
+  // Same for catalog revision bump after keyDown
+  const downEvt2 = inputEvent();
+  contents.emit('before-input-event', downEvt2, keydown('KeyO', { control: true }));
+  assert.equal(downEvt2.defaultPrevented, true);
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  const upEvt2 = inputEvent();
+  contents.emit('before-input-event', upEvt2, keydown('KeyO', { type: 'keyUp' }));
+  assert.equal(upEvt2.defaultPrevented, true, 'keyUp of consumed key must remain suppressed across catalog revision bump');
+});

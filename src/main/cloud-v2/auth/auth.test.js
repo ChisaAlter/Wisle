@@ -481,4 +481,175 @@ describe('auth/commercial-resilience', () => {
     assert.throws(() => f2.accounts.requireSession(connId), { code: 'AUTH_REQUIRED' });
     assert.equal(viewOf().connectionState, 'Disconnected');
   });
+
+  it('P1 #2 & P2: keeps Reconnecting on transient attach failure, excludes PROXY_*/SSRF_* 403 from auth-terminal, preserves DEVICE_REVOKED, handles concurrent restore(true), deduplicates refresh, and retries dataGrant 401', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-p1p2-auth-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    const safeStorage = createMockSafeStorage();
+    const f = createCloudV2Foundation({
+      userDataDir: tmpDir,
+      dshHome: tmpDir,
+      safeStorage,
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    t.after(() => f.dispose());
+
+    /** @type {Map<string, any>} */
+    const registeredRoutes = new Map();
+    const origRegisterTarget = f.gateway.registerTarget.bind(f.gateway);
+    t.mock.method(f.gateway, 'registerTarget', (key, cfg) => {
+      registeredRoutes.set(key, cfg);
+      return origRegisterTarget(key, cfg);
+    });
+
+    const pPrimary = f.providerRegistry.get('wisle-cloud');
+    const c1 = f.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD,
+      origin: f.primaryOrigin,
+      userId: 'u-main',
+      tenantId: 'ten-1',
+      spaceId: 'spc-1',
+      displayName: 'Primary',
+      tokens: { accessToken: 'at-1', refreshToken: 'rt-1', expiresAtMs: Date.now() + 120_000 },
+    });
+    const otherOrigin = 'https://other.example.com';
+    const pOther = f.registerOtherCloudProvider({ origin: otherOrigin });
+    const c2 = f.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.OTHER_CLOUD,
+      origin: otherOrigin,
+      userId: 'u-other',
+      tenantId: 'ten-2',
+      spaceId: 'spc-2',
+      displayName: 'Other',
+      tokens: { accessToken: 'at-other', refreshToken: 'rt-other', expiresAtMs: Date.now() + 120_000 },
+    });
+
+    // 1. Transient failure inside attach() (negotiateCapabilities ETIMEDOUT) leaves FSM in Reconnecting, NOT Disconnected
+    let c1Online = false;
+    let c1Gate = null;
+    t.mock.method(pPrimary, 'getAuthStatus', async () => {
+      if (c1Gate) await c1Gate;
+      return { userId: 'u-main' };
+    });
+    t.mock.method(pPrimary, 'listSpaces', async () => ({ spaces: [{ id: 'spc-1', tenantId: 'ten-1' }] }));
+    t.mock.method(pPrimary, 'listDevices', async () => []);
+    t.mock.method(pPrimary, 'negotiateCapabilities', async () => {
+      if (!c1Online) throw Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' });
+      return { capabilities: { protocolVersion: 1 } };
+    });
+    let failNextGrant401 = false;
+    t.mock.method(pPrimary, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => {
+      if (failNextGrant401 && ctx.accessToken === 'at-1') {
+        failNextGrant401 = false;
+        throw Object.assign(new Error('Token expired'), { status: 401, code: 'UNAUTHORIZED' });
+      }
+      return {
+        aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+        token: `dp-${ctx.accessToken}`, expiresAtMs: Date.now() + 60_000,
+      };
+    });
+
+    // c2 initially fails with AUTH_REQUIRED
+    let c2Allow = false;
+    let c2Attempts = 0;
+    t.mock.method(pOther, 'getAuthStatus', async () => {
+      c2Attempts += 1;
+      if (!c2Allow) throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'AUTH_REQUIRED' });
+      return { userId: 'u-other' };
+    });
+    t.mock.method(pOther, 'listSpaces', async () => ({ spaces: [{ id: 'spc-2', tenantId: 'ten-2' }] }));
+    t.mock.method(pOther, 'listDevices', async () => []);
+    t.mock.method(pOther, 'negotiateCapabilities', async () => ({ capabilities: { protocolVersion: 1 } }));
+    t.mock.method(pOther, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => ({
+      aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+      token: 'dp-other', expiresAtMs: Date.now() + 60_000,
+    }));
+
+    await f.accounts.restore(false);
+    assert.equal(f.accounts.view(c1).connectionState, 'Reconnecting', 'transient attach failure must stay Reconnecting');
+    assert.equal(f.accounts.view(c2).connectionState, 'Disconnected', 'auth failure must be Disconnected');
+    assert.equal(c2Attempts, 1);
+
+    // 2. Concurrent restore(true) while restore(false) is running MUST NOT skip previously auth-failed c2!
+    let releaseC1;
+    c1Gate = new Promise((r) => { releaseC1 = r; });
+    c1Online = true;
+    c2Allow = true;
+    const nonForced = f.accounts.restore(false);
+    await new Promise((r) => setImmediate(r));
+    const forced = f.accounts.restore(true);
+    releaseC1();
+    c1Gate = null;
+    await Promise.all([nonForced, forced]);
+    assert.equal(f.accounts.view(c1).authenticated, true);
+    assert.equal(f.accounts.view(c2).authenticated, true, 'concurrent restore(true) must restore previously auth-failed connection');
+    assert.equal(c2Attempts, 2);
+
+    // 3. PROXY_CONNECT_FAILED with status 403 must NOT detach session as AUTH_REQUIRED
+    const sess1 = f.accounts.requireSession(c1.connectionId);
+    f.multiOriginStore.updateTokens(c1.connectionId, { accessToken: 'at-1', refreshToken: 'rt-1', expiresAtMs: Date.now() - 1000 });
+    t.mock.method(pPrimary, 'refresh', async () => {
+      throw Object.assign(new Error('Proxy 403'), { code: 'PROXY_CONNECT_FAILED', status: 403 });
+    });
+    await assert.rejects(() => f.accounts.requestContext(sess1), { code: 'PROXY_CONNECT_FAILED' });
+    assert.equal(f.accounts.view(c1).connectionState, 'Degraded', 'proxy 403 must degrade, not disconnect');
+    assert.ok(f.accounts.requireSession(c1.connectionId), 'proxy 403 must not detach session');
+
+    // 4. Reactive 401 retry in dataGrant AND zero redundant refresh in createRefreshingProvider when already rotated
+    let refreshCount = 0;
+    t.mock.method(pPrimary, 'refresh', async () => {
+      refreshCount += 1;
+      return {
+        accessToken: `at-rot-${refreshCount}`,
+        refreshToken: `rt-rot-${refreshCount}`,
+        expiresAtMs: Date.now() + 300_000,
+        user: { id: 'u-main' },
+      };
+    });
+    // Reset token to 'at-1' unexpired so dataGrant hits reactive 401 on '/dsh-bots/events'
+    f.multiOriginStore.updateTokens(c1.connectionId, { accessToken: 'at-1', refreshToken: 'rt-1', expiresAtMs: Date.now() + 300_000 });
+    failNextGrant401 = true;
+    // Trigger gateway route's getUpstreamAuth (which calls dataGrant)
+    const routeTarget = registeredRoutes.get(sess1.target.targetKey);
+    assert.ok(routeTarget);
+    const grant = await routeTarget.getUpstreamAuth({
+      method: 'GET',
+      url: `${f.primaryOrigin}/spaces/spc-1/dsh-bots/events`,
+      targetKey: sess1.target.targetKey,
+      spaceId: 'spc-1',
+      tenantId: 'ten-1',
+    });
+    assert.equal(grant.token, 'dp-at-rot-1', 'dataGrant must retry once on reactive 401');
+    assert.equal(refreshCount, 1);
+
+    // Now test createRefreshingProvider deduplication when caller holds stale 'at-1' after token already rotated to 'at-rot-1'
+    let probeCalls = 0;
+    t.mock.method(pPrimary, 'probeSpace', async (ctx) => {
+      probeCalls += 1;
+      if (ctx.accessToken === 'at-1') throw Object.assign(new Error('Stale token'), { status: 401 });
+      return { ok: true, token: ctx.accessToken };
+    });
+    const access = await f.accounts.resolveAccessForTarget({
+      connectionId: c1.connectionId,
+      origin: c1.origin,
+      kind: c1.kind,
+      spaceId: c1.spaceId,
+      providerId: 'wisle-cloud',
+      userId: c1.userId,
+      tenantId: c1.tenantId,
+    });
+    const probeOut = await access.provider.probeSpace({ ...access.reqCtx, accessToken: 'at-1' }, 'spc-1');
+    assert.equal(probeOut.token, 'at-rot-1');
+    assert.equal(probeCalls, 2);
+    assert.equal(refreshCount, 1, 'must reuse already-rotated token without forcing a second refresh');
+
+    // 5. DEVICE_REVOKED / OAUTH_REFRESH_REVOKED preserves exact error code in disabledReason
+    f.multiOriginStore.updateTokens(c1.connectionId, { accessToken: 'at-rot-1', refreshToken: 'rt-rot-1', expiresAtMs: Date.now() - 1000 });
+    t.mock.method(pPrimary, 'refresh', async () => {
+      throw Object.assign(new Error('Device revoked'), { code: 'DEVICE_REVOKED', status: 401 });
+    });
+    await assert.rejects(() => f.accounts.requestContext(sess1), { code: 'DEVICE_REVOKED' });
+    assert.equal(f.accounts.view(c1).disabledReason, 'DEVICE_REVOKED', 'must preserve DEVICE_REVOKED instead of generic AUTH_REQUIRED');
+    assert.equal(f.accounts.view(c1).connectionState, 'Disconnected');
+  });
 });

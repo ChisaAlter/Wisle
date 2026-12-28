@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { check, hash, readRegularFile, readVerifiedWorkspace, readWorkspace } from './placement-files.js';
+import { check, hash, readRawWorkspace, readRegularFile, readVerifiedWorkspace, readWorkspace } from './placement-files.js';
 
 const execFileAsync = promisify(execFile);
 const GIT_SAFE_ARGS = [
@@ -12,6 +12,28 @@ const GIT_SAFE_ARGS = [
   '-c', 'core.symlinks=false',
   '-c', 'protocol.file.allow=never',
 ];
+const SENSITIVE_ENV_PATTERNS = [
+  /^WISLE_.*(?:TOKEN|SECRET|KEY|AUTH|COOKIE)/i,
+  /^DSH_.*(?:TOKEN|SECRET|KEY|AUTH|COOKIE)/i,
+  /^(?:OPENAI|ANTHROPIC|DEEPSEEK|AWS_SECRET|AWS_SESSION|GITHUB|STRIPE|SLACK)_/i,
+  /(?:_API_KEY|_SECRET_KEY|_ACCESS_TOKEN|_REFRESH_TOKEN|_PRIVATE_KEY)$/i,
+];
+
+/**
+ * Strip sensitive credentials/tokens before spawning external git subprocesses.
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} env
+ * @returns {Record<string, string>}
+ */
+export function sanitizeSubprocessEnv(env) {
+  /** @type {Record<string, string>} */
+  const clean = {};
+  for (const [k, v] of Object.entries(env || {})) {
+    if (typeof v !== 'string') continue;
+    if (SENSITIVE_ENV_PATTERNS.some((re) => re.test(k))) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
 
 /** @typedef {import('./placement-types.js').Workspace} Workspace */
 /** @typedef {import('./placement-types.js').Host} Host */
@@ -170,11 +192,30 @@ async function resolveGitHeadCommit(repoDir) {
   try {
     const { stdout } = await execFileAsync('git', [...GIT_SAFE_ARGS, '-C', repoDir, 'rev-parse', '--verify', 'HEAD'], {
       timeout: 5000,
+      env: sanitizeSubprocessEnv(process.env),
     });
     const sha = stdout.trim();
     return /^[0-9a-f]{40,64}$/i.test(sha) ? sha : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Check whether `refs/heads/<branchName>` already exists in `repoDir`.
+ * @param {string} repoDir
+ * @param {string} branchName
+ * @param {Record<string, string>} env
+ * @returns {Promise<boolean>}
+ */
+async function gitBranchExists(repoDir, branchName, env) {
+  try {
+    await execFileAsync('git', [
+      ...GIT_SAFE_ARGS, '-C', repoDir, 'show-ref', '--verify', '--quiet', `refs/heads/${branchName}`,
+    ], { timeout: 5000, env });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -185,7 +226,7 @@ async function resolveGitHeadCommit(repoDir) {
  * @param {Map<string, File>} remote
  */
 async function syncEntriesToWorktree(worktreeDir, remote) {
-  const existing = await readWorkspace(worktreeDir, dirname(worktreeDir), { respectGitignore: false });
+  const existing = await readRawWorkspace(worktreeDir, dirname(worktreeDir));
   const existingPaths = new Set((existing?.entries ?? []).map((e) => e.path));
   for (const relPath of existingPaths) {
     if (!remote.has(relPath)) {
@@ -263,15 +304,20 @@ async function landDivergedReturn(projectPath, home, request, remote, publish) {
       exists = false;
     }
     if (!exists) {
+      const env = sanitizeSubprocessEnv(process.env);
       try {
         await execFileAsync('git', [
           ...GIT_SAFE_ARGS, '-C', projectPath, 'worktree', 'add', '-b', branchName, worktreeDir, headCommit,
-        ], { timeout: 15_000 });
-      } catch {
-        // Branch may already exist on idempotent retry; attach detached at HEAD.
+        ], { timeout: 15_000, env });
+      } catch (err) {
+        const stderr = String(/** @type {{ stderr?: unknown }} */ (err)?.stderr ?? '');
+        const isBranchCollision = /already exists/i.test(stderr)
+          || await gitBranchExists(projectPath, branchName, env);
+        if (!isBranchCollision) throw err;
+        // Branch already exists (e.g. idempotent retry); attach detached at HEAD.
         await execFileAsync('git', [
           ...GIT_SAFE_ARGS, '-C', projectPath, 'worktree', 'add', '--detach', worktreeDir, headCommit,
-        ], { timeout: 15_000 });
+        ], { timeout: 15_000, env });
       }
     }
     await syncEntriesToWorktree(worktreeDir, remote);

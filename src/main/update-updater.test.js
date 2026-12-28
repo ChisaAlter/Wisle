@@ -1020,3 +1020,35 @@ test('prepareDifferentialBase resolves a CNB prerelease base tag through real fe
     blockmapUrl: `https://cnb.cool/example/${assetName}.blockmap`,
   });
 });
+
+test('P2: download-error.errorCode ignores undefined/null/empty code and update-updater catches throwing token.cancel on abort', async (t) => {
+  const { errorCode } = require('./download-error');
+  assert.equal(errorCode(null), '');
+  assert.equal(errorCode(undefined), '');
+  assert.equal(errorCode({}), '');
+  assert.equal(errorCode({ code: undefined }), '');
+  assert.equal(errorCode({ code: null }), '');
+  assert.equal(errorCode({ code: '' }), '');
+  assert.equal(errorCode({ code: 'ENOENT' }), 'ENOENT');
+  assert.equal(errorCode({ code: 404 }), '404');
+
+  const f = await realUpdaterFixture(t, { stallRange: true });
+  const BaseToken = require('builder-util-runtime').CancellationToken;
+  class ThrowingCancelToken extends BaseToken {
+    cancel() {
+      super.cancel();
+      throw new Error('already cancelled');
+    }
+  }
+  const controller = new AbortController();
+  const pending = installLatestViaUpdater(
+    { expectedCheck: f.target, signal: controller.signal },
+    null,
+    { ...f.deps, CancellationToken: ThrowingCancelToken },
+  );
+  await f.rangeStarted;
+  assert.doesNotThrow(() => controller.abort());
+  const cancelled = await pending;
+  assert.equal(cancelled.reason, 'cancelled');
+  await f.closedRange;
+});

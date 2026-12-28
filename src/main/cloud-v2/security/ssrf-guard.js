@@ -584,6 +584,33 @@ function buildPinnedRequestHeaders(parsedUrl, initHeaders, bodyBuf) {
 }
 
 /**
+ * Check whether `hostname` is a loopback literal IP or `localhost` / `*.localhost`.
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+function isLoopbackHostname(hostname) {
+  const bare = hostname.replace(/^\[/, '').replace(/\]$/, '');
+  const literal = classifyIpAddress(bare);
+  if (literal) return literal.category === 'loopback';
+  const bareNoDot = bare.replace(/\.+$/, '').toLowerCase();
+  return bareNoDot === 'localhost' || bareNoDot.endsWith('.localhost');
+}
+
+/**
+ * Enforce `policy.allowedLoopbackOrigins` when targeting a loopback host/IP.
+ * @param {URL} parsedUrl
+ * @param {SsrfPolicy} policy
+ */
+function assertLoopbackOriginAllowed(parsedUrl, policy) {
+  if (!Array.isArray(policy.allowedLoopbackOrigins)) return;
+  const normOrigin = parsedUrl.origin.toLowerCase();
+  const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
+  if (!allowedSet.has(normOrigin)) {
+    throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
+  }
+}
+
+/**
  * Resolve either a proxied or direct IP-pinned connector for `pinnedFetch`.
  * @param {URL} parsedUrl
  * @param {SsrfPolicy} policy
@@ -597,18 +624,17 @@ async function resolveFetchConnector(parsedUrl, policy, dnsLookup, env) {
   const proxyUrl = resolveProxyUrl(parsedUrl, policy, env);
   if (proxyUrl) {
     assertProxyTargetAllowed(originalHostname, isHttps, policy, { classifyIpAddress, assertAllowedIp });
+    if (isLoopbackHostname(originalHostname)) {
+      assertLoopbackOriginAllowed(parsedUrl, policy);
+    }
     return {
       isHttps, port, connectHost: originalHostname, pinnedIp: `proxy:${proxyUrl.host}`,
       agent: createProxiedAgent({ isHttps, proxyUrl, originalHostname, port, policy }),
     };
   }
   const pinned = await resolvePinnedAddress(originalHostname, policy, dnsLookup, { isHttps });
-  if (pinned.category === 'loopback' && Array.isArray(policy.allowedLoopbackOrigins)) {
-    const normOrigin = parsedUrl.origin.toLowerCase();
-    const allowedSet = new Set(policy.allowedLoopbackOrigins.map((o) => String(o).toLowerCase()));
-    if (!allowedSet.has(normOrigin)) {
-      throw createCloudError('SSRF_LOOPBACK_ORIGIN_DENIED', `Loopback origin not allowlisted: ${normOrigin}`);
-    }
+  if (pinned.category === 'loopback') {
+    assertLoopbackOriginAllowed(parsedUrl, policy);
   }
   if (!isHttps && policy.allowHttp !== true && pinned.category === 'public') {
     throw createCloudError('SSRF_INSECURE_HTTP_BLOCKED', 'Cleartext http: is forbidden for public IP targets');
@@ -726,6 +752,8 @@ function sanitizeSubprocessEnv(env) {
 module.exports = {
   classifyIpAddress,
   assertAllowedIp,
+  isLoopbackHostname,
+  assertLoopbackOriginAllowed,
   parseAndValidateTargetUrl,
   resolvePinnedAddress,
   resolveProxyUrl,

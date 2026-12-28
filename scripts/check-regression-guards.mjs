@@ -56,7 +56,7 @@ const MAIN_CHROME_PATH = 'src/main/chrome.js';
 const CONVERSATION_ROOT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css';
 const SIDEBAR_RIGHT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css';
 const ACP_SETTINGS_STYLES_PATH = 'dsh-acp/client-src/styles-settings.js';
-const ACP_RAW_COLOR_RE = /(?:#[0-9a-f]{3,8}\b|\brgba?\s*\()/i;
+const ACP_RAW_COLOR_RE = /(?:#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\s*\(|\bcolor-mix\s*\((?!\s*in\s+[\w-]+(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?\s*,\s*(?:\d+(?:\.\d+)?%\s+)?(?:var\(--[\w-]+\)|transparent|currentcolor)(?:\s+\d+(?:\.\d+)?%)?\s*,\s*(?:\d+(?:\.\d+)?%\s+)?(?:var\(--[\w-]+\)|transparent|currentcolor)(?:\s+\d+(?:\.\d+)?%)?\s*\)))/i;
 const CSS_NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
 const COLOR_OR_BRAND_DECL_RE = /(?:^|;)\s*(?:(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?-color|outline-color|fill|stroke|box-shadow)\s*:|--(?:dsw|dsh)-(?:alias|specific|chrome|sidebar|workspace|panel|composer|brand|theme|surface|gradient|shadow|accent)[\w-]*\s*:|--[\w-]+\s*:[^;]*(?:#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix|linear-gradient|radial-gradient|conic-gradient)\s*\())/i;
 const ASYMMETRIC_PADDING_ALLOWLIST = new Map([
@@ -490,24 +490,23 @@ function checkUiThemeSkinScope(root, violations) {
   }
 }
 
-/**
- * Static Gate 3 (ACP Settings Token Hygiene): forbid hardcoded hex or rgb()/rgba()
- * colors in `dsh-acp/client-src/styles-settings.js`; bind all surfaces and status
- * tones to `--dsw-alias-*` tokens.
- * @param {string} root
- * @param {string[]} violations
- */
+/** @param {string} root @param {string[]} violations */
 function checkAcpSettingsTokenHygiene(root, violations) {
   const abs = join(root, ACP_SETTINGS_STYLES_PATH);
-  if (!existsSync(abs)) return;
-  const source = stripCssComments(stripJsComments(read(abs)));
-  const match = ACP_RAW_COLOR_RE.exec(source);
+  if (!existsSync(abs)) {
+    const pkgPath = join(root, 'package.json');
+    let isOfficial = false;
+    if (existsSync(pkgPath)) {
+      try { isOfficial = JSON.parse(read(pkgPath))?.name === 'deepseek-harness-desktop'; } catch { /* ignore */ }
+    }
+    if (existsSync(join(root, 'dsh-acp')) || isOfficial) {
+      fail(violations, ACP_SETTINGS_STYLES_PATH, 'missing ACP settings styles file; cannot skip token hygiene check');
+    }
+    return;
+  }
+  const match = ACP_RAW_COLOR_RE.exec(stripCssComments(stripJsComments(read(abs))));
   if (match) {
-    fail(
-      violations,
-      ACP_SETTINGS_STYLES_PATH,
-      `forbidden hardcoded color literal "${match[0]}" in ACP settings styles; use --dsw-alias-* tokens`,
-    );
+    fail(violations, ACP_SETTINGS_STYLES_PATH, `forbidden hardcoded color literal "${match[0]}" in ACP settings styles; use --dsw-alias-* tokens`);
   }
 }
 

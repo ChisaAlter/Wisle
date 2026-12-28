@@ -250,7 +250,7 @@ export async function runSuite(globs, { nodeArgs = [], testFlags = [], env: extr
       const owned = fs.realpathSync.native(dir);
       const child = spawn(process.execPath, [...effectiveNodeArgs, '--test', ...testFlags, ...globs], {
         env: childTempEnv(owned, extraEnv),
-        stdio: 'inherit',
+        stdio: ['ignore', 'inherit', 'inherit'],
         shell: false,
         ...processTree.spawnTreeOptions(),
       });

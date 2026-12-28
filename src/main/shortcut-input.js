@@ -55,7 +55,7 @@ function createChordTracker() {
    */
   function handle(event, input, frame, currentRevision, single, matches, accepts) {
     if (frame !== owner || currentRevision !== revision) {
-      reset();
+      held.clear();
       owner = frame;
       revision = currentRevision;
     }

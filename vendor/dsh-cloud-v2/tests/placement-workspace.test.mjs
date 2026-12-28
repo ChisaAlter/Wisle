@@ -15,8 +15,8 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { readWorkspace, hash } = await import('../lib/placement-files.js');
-const { originalProject, registerSession, rememberProject, returnProject, scratchDirectory, sessionWorkspace } = await import('../lib/placement-workspace.js');
+const { readRawWorkspace, readVerifiedWorkspace, readWorkspace, verifyReturnedWorkspace, hash } = await import('../lib/placement-files.js');
+const { originalProject, registerSession, rememberProject, returnProject, sanitizeSubprocessEnv, scratchDirectory, sessionWorkspace } = await import('../lib/placement-workspace.js');
 const { openPlacementStore } = await import('../lib/placement-store.js');
 const { confirmActiveSession, prefixDigest } = await import('../lib/placement-receipt.js');
 hooks.deregister();
@@ -362,4 +362,208 @@ test('activation can append events but cannot replace the imported history or ch
   await assert.rejects(verify(), { code: 'SESSION_NOT_READY' });
   controller.resolveAgent = async () => ({ error: 'not ready' });
   await assert.rejects(verify(), { code: 'SESSION_NOT_READY' });
+});
+
+test('P0 #1: clean cloud-to-local return succeeds with local .gitignore-ignored files and cloud-exported OMIT_DIRS/sensitive files', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-p0-return-')));
+  let journal;
+  t.after(async () => {
+    journal?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const cwd = join(root, 'proj');
+  const home = join(root, 'host');
+  const stage = join(root, 'stage');
+  for (const dir of [cwd, home, stage]) await mkdir(dir);
+
+  // Local project with .gitignore + untouched ignored files + tracked files
+  await writeFile(join(cwd, '.gitignore'), '*.log\ncoverage/\n*.py[cod]\n');
+  await writeFile(join(cwd, 'app.txt'), 'local-v1\n');
+  await writeFile(join(cwd, 'remove.txt'), 'delete-me\n');
+  await writeFile(join(cwd, 'debug.log'), 'local ignored noise\n');
+  await mkdir(join(cwd, 'coverage'));
+  await writeFile(join(cwd, 'coverage/lcov.info'), 'ignored coverage\n');
+  await writeFile(join(cwd, 'mod.pyc'), 'compiled bytecode\n');
+
+  const source = {
+    id: 'ws-p0', path: cwd, sessionIds: ['old'],
+    async attachSession(sid) { this.sessionIds.unshift(sid); },
+  };
+  const ctx = {
+    workspaceRegistry: {
+      get: (id) => (id === source.id ? source : undefined),
+      list: () => [source],
+      resolveByPath: async (dir) => (dir === cwd ? source : undefined),
+      create: async () => { throw new Error('must not recreate'); },
+    },
+  };
+  const origin = await rememberProject(ctx, 'old', await readWorkspace(cwd, home), cwd);
+  const store = openPlacementStore(home);
+  const before = { entityKind: 'session', opId: 'out-p0', entityId: 'old' };
+  const snapshotDigest = 'd'.repeat(64);
+  try {
+    const op = store.reserve(before, 'old', 'FREEZING', { project: origin, snapshotDigest });
+    store.finish({ ...before, localGen: 1, state: 'REMOTE_OWNED' }, op, { state: 'REMOTE_OWNED' });
+  } finally { store.close(); }
+  journal = openPlacementStore(home);
+
+  // Staged cloud return edits app.txt, removes remove.txt, AND exports files under dist/ and .env.custom
+  await writeFile(join(stage, '.gitignore'), '*.log\ncoverage/\n*.py[cod]\n');
+  await writeFile(join(stage, 'app.txt'), 'cloud-v2\n');
+  await mkdir(join(stage, 'dist'));
+  await writeFile(join(stage, 'dist/output.js'), 'export const built = 1;\n');
+  await writeFile(join(stage, '.env.custom'), 'PUBLIC_FLAG=1\n');
+
+  const rawEntries = (await readRawWorkspace(stage, home)).entries;
+  assert.ok(rawEntries.some((e) => e.path === 'dist/output.js'), 'raw walk must include OMIT_DIRS files');
+  assert.ok(rawEntries.some((e) => e.path === '.env.custom'), 'raw walk must include SENSITIVE_FILE_RE files');
+  const workspaceDigest = hash(JSON.stringify(rawEntries.map(({ path, mode, contentBase64 }) => {
+    const bytes = Buffer.from(contentBase64, 'base64');
+    return { relPath: path, sha256: hash(bytes), bytes: bytes.length, mode };
+  })));
+  const req = {
+    entityKind: 'session', opId: 'back-p0', entityId: 'cloud-key', rawSessionId: 'returned-p0',
+    worktreePath: stage, workspaceDigest, returnFrom: { opId: 'out-p0', entityId: 'old', snapshotDigest },
+  };
+  const saved = originalProject(journal, req);
+
+  // Staged verification succeeds with OMIT_DIRS and SENSITIVE_FILE_RE files present
+  const verifiedStage = await readVerifiedWorkspace(req, home);
+  assert.equal(verifiedStage.entries.length, 4);
+
+  // Clean in-place return succeeds AND post-commit verifyReturnedWorkspace passes despite local .gitignore-ignored files
+  assert.equal(await returnProject(ctx, home, req, saved, true), cwd);
+  await verifyReturnedWorkspace(req, home, cwd, { inPlace: true });
+  assert.equal(await readFile(join(cwd, 'app.txt'), 'utf8'), 'cloud-v2\n');
+  assert.equal(await readFile(join(cwd, 'dist/output.js'), 'utf8'), 'export const built = 1;\n');
+  assert.equal(await readFile(join(cwd, '.env.custom'), 'utf8'), 'PUBLIC_FLAG=1\n');
+  assert.equal(await readFile(join(cwd, 'debug.log'), 'utf8'), 'local ignored noise\n');
+  assert.equal(await readFile(join(cwd, 'coverage/lcov.info'), 'utf8'), 'ignored coverage\n');
+  assert.equal(await readFile(join(cwd, 'mod.pyc'), 'utf8'), 'compiled bytecode\n');
+  await assert.rejects(readFile(join(cwd, 'remove.txt')), { code: 'ENOENT' });
+
+  // Post-return tampering or leftover tracked file fails verifyReturnedWorkspace with WORKSPACE_DIGEST_MISMATCH
+  await writeFile(join(cwd, 'stale-extra.txt'), 'unexpected\n');
+  await assert.rejects(verifyReturnedWorkspace(req, home, cwd, { inPlace: true }), { code: 'WORKSPACE_DIGEST_MISMATCH' });
+  await rm(join(cwd, 'stale-extra.txt'));
+  await writeFile(join(cwd, 'app.txt'), 'tampered\n');
+  await assert.rejects(verifyReturnedWorkspace(req, home, cwd, { inPlace: true }), { code: 'WORKSPACE_DIGEST_MISMATCH' });
+
+  // Staged snapshot with symlink fails closed with WORKSPACE_UNSAFE_PATH
+  await symlink(join(stage, 'app.txt'), join(stage, 'evil-link.txt'));
+  await assert.rejects(readVerifiedWorkspace(req, home), { code: 'WORKSPACE_UNSAFE_PATH' });
+});
+
+test('P2: .gitignore preserves character classes and build OMIT_DIRS are scoped to root while node_modules stays omitted at any depth', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-p2-glob-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const proj = join(root, 'proj');
+  const home = join(root, 'home');
+  await mkdir(proj);
+  await mkdir(home);
+  await writeFile(join(proj, '.gitignore'), '*.py[cod]\n[!a].tmp\n');
+  await writeFile(join(proj, 'mod.py'), 'ok\n');
+  await writeFile(join(proj, 'mod.pyc'), 'ignored\n');
+  await writeFile(join(proj, 'mod.pyo'), 'ignored\n');
+  await writeFile(join(proj, 'mod.pyd'), 'ignored\n');
+  await writeFile(join(proj, 'a.tmp'), 'kept\n');
+  await writeFile(join(proj, 'b.tmp'), 'ignored\n');
+  await mkdir(join(proj, 'dist'));
+  await writeFile(join(proj, 'dist/root-built.js'), 'omit at root\n');
+  await mkdir(join(proj, 'src/build'), { recursive: true });
+  await writeFile(join(proj, 'src/build/helper.js'), 'nested source dir MUST NOT be dropped\n');
+  await mkdir(join(proj, 'packages/app/dist'), { recursive: true });
+  await writeFile(join(proj, 'packages/app/dist/util.js'), 'nested dist kept unless gitignored\n');
+  await mkdir(join(proj, 'src/node_modules/pkg'), { recursive: true });
+  await writeFile(join(proj, 'src/node_modules/pkg/index.js'), 'always omit node_modules\n');
+
+  const snap = await readWorkspace(proj, home);
+  const paths = snap.entries.map((e) => e.path).sort();
+  assert.deepEqual(paths, [
+    '.gitignore',
+    'a.tmp',
+    'mod.py',
+    'packages/app/dist/util.js',
+    'src/build/helper.js',
+  ]);
+});
+
+test('P2: placement-workspace sanitizes git subprocess env and only falls back to --detach on existing branch collision', async (t) => {
+  const clean = sanitizeSubprocessEnv({
+    PATH: '/usr/bin',
+    HOME: '/tmp/home',
+    WISLE_ACCESS_TOKEN: 'secret-tok',
+    DSH_AUTH_SECRET: 'secret-auth',
+    OPENAI_API_KEY: 'sk-123',
+    AWS_SECRET_ACCESS_KEY: 'aws-sec',
+    CUSTOM_PRIVATE_KEY: 'pem',
+  });
+  assert.equal(clean.PATH, '/usr/bin');
+  assert.equal(clean.HOME, '/tmp/home');
+  assert.equal(clean.WISLE_ACCESS_TOKEN, undefined);
+  assert.equal(clean.DSH_AUTH_SECRET, undefined);
+  assert.equal(clean.OPENAI_API_KEY, undefined);
+  assert.equal(clean.AWS_SECRET_ACCESS_KEY, undefined);
+  assert.equal(clean.CUSTOM_PRIVATE_KEY, undefined);
+
+  // Existing branch collision falls back cleanly to --detach
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'wisle-p2-wt-')));
+  let journal;
+  t.after(async () => {
+    journal?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const cwd = join(root, 'repo');
+  const home = join(root, 'host');
+  const stage = join(root, 'stage');
+  for (const dir of [cwd, home, stage]) await mkdir(dir);
+  execFileSync('git', ['init'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd, stdio: 'ignore' });
+  await writeFile(join(cwd, 'a.txt'), 'v1\n');
+  execFileSync('git', ['add', 'a.txt'], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd, stdio: 'ignore' });
+  // Pre-create the colliding branch name for opId 'op-branch-collide'
+  const opId = 'op-branch-collide';
+  const branchName = `wisle/return-${hash(opId).slice(0, 16)}`;
+  execFileSync('git', ['branch', branchName], { cwd, stdio: 'ignore' });
+
+  await writeFile(join(stage, 'a.txt'), 'cloud\n');
+  const source = { id: 'git-ws2', path: cwd, sessionIds: ['old'], async attachSession(sid) { this.sessionIds.unshift(sid); } };
+  const ctx = {
+    workspaceRegistry: {
+      get: (id) => (id === source.id ? source : undefined),
+      list: () => [source],
+      resolveByPath: async (dir) => (dir === cwd ? source : undefined),
+      create: async () => { throw new Error('unexpected'); },
+    },
+  };
+  const origin = await rememberProject(ctx, 'old', await readWorkspace(cwd, home), cwd);
+  const store = openPlacementStore(home);
+  const before = { entityKind: 'session', opId: 'out-col', entityId: 'old' };
+  const snapshotDigest = 'e'.repeat(64);
+  try {
+    const op = store.reserve(before, 'old', 'FREEZING', { project: origin, snapshotDigest });
+    store.finish({ ...before, localGen: 1, state: 'REMOTE_OWNED' }, op, { state: 'REMOTE_OWNED' });
+  } finally { store.close(); }
+  journal = openPlacementStore(home);
+  await writeFile(join(cwd, 'a.txt'), 'diverged-local\n');
+  const rawEntries = (await readRawWorkspace(stage, home)).entries;
+  const workspaceDigest = hash(JSON.stringify(rawEntries.map(({ path, mode, contentBase64 }) => {
+    const bytes = Buffer.from(contentBase64, 'base64');
+    return { relPath: path, sha256: hash(bytes), bytes: bytes.length, mode };
+  })));
+  const req = {
+    entityKind: 'session', opId, entityId: 'cloud-key', rawSessionId: 'returned-col',
+    worktreePath: stage, workspaceDigest, returnFrom: { opId: 'out-col', entityId: 'old', snapshotDigest },
+  };
+  const saved = originalProject(journal, req);
+  const landed = await returnProject(ctx, home, req, saved, true);
+  assert.equal(await readFile(join(landed, 'a.txt'), 'utf8'), 'cloud\n');
+  // Non-collision error (destination path occupied by a regular file) must NOT silently succeed
+  const opIdFail = 'op-non-collision';
+  const failDir = join(home, 'cloud-v2-placement', 'returns', `return-${hash(opIdFail).slice(0, 16)}`);
+  await writeFile(failDir, 'blocking-file');
+  const reqFail = { ...req, opId: opIdFail };
+  await assert.rejects(() => returnProject(ctx, home, reqFail, saved, true));
 });

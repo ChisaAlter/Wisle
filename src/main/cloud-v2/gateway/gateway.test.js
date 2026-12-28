@@ -651,6 +651,11 @@ test('ConnectionState 6-state FSM enforces monotonic generationId, stale teardow
     (err) => err && typeof err === 'object' && /** @type {{ code?: string }} */ (err).code === 'FSM_INVALID_TRANSITION',
   );
 
+  // P1 #2: Disconnected -> Reconnecting is allowed (e.g. transient restore retry after detach)
+  assert.equal(fsm.transition(CONNECTION_STATES.RECONNECTING, { genId: 4, reason: 'retry_after_disconnect' }).applied, true);
+  assert.equal(fsm.getState(), CONNECTION_STATES.RECONNECTING);
+  assert.equal(fsm.teardown(4, 'cleanup_back_to_disconnected').applied, true);
+
   assert.equal(fsm.resetToIdle('cleanup').applied, true);
   assert.equal(fsm.getState(), CONNECTION_STATES.IDLE);
 
@@ -795,6 +800,29 @@ test('EnvironmentGateway enforces allowedLoopbackOrigins, scrubs spoofed DPoP, p
     });
     assert.equal(deniedRes.status, 403);
     assert.equal(JSON.parse(deniedRes.body).error.code, 'SSRF_LOOPBACK_ORIGIN_DENIED');
+
+    // 1b. P1 #1: allowedLoopbackOrigins enforced even when explicit policy.proxyUrl is configured
+    gateway.registerTarget('tgt_loopback_proxy_denied', {
+      upstreamOrigin: upstream.origin,
+      spaceId: 'spc_lb_proxy',
+      ssrfPolicy: {
+        allowLoopbackDev: true,
+        allowHttp: true,
+        allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+        proxyUrl: 'http://127.0.0.1:7890',
+      },
+    });
+    const proxyDeniedRes = await rawHttpRequest({
+      port,
+      method: 'GET',
+      path: '/env/tgt_loopback_proxy_denied/api/ping',
+      headers: {
+        Host: `127.0.0.1:${port}`,
+        'X-Wisle-Gateway-Token': gatewayToken,
+      },
+    });
+    assert.equal(proxyDeniedRes.status, 403);
+    assert.equal(JSON.parse(proxyDeniedRes.body).error.code, 'SSRF_LOOPBACK_ORIGIN_DENIED');
 
     // 2. Spoofed client DPoP header is scrubbed and getUpstreamAuth receives per-request context
     /** @type {Array<{ method: string, url: string, targetKey: string }>} */

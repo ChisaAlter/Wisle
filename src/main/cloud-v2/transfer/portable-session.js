@@ -235,15 +235,38 @@ function applyDestinationModel(events, targetModel, nowMs) {
 }
 
 /**
+ * Resolve the target model override for `packSession` from explicit `targetModel`
+ * or destination `availableModelIds`/`defaultModelId` in a single pass.
+ * @param {Array<z.infer<typeof Event>>} events
+ * @param {{ targetModel?: { provider: string, model: string } | null, availableModelIds?: readonly string[], defaultModelId?: string | null }} opts
+ * @returns {{ provider: string, model: string } | null | undefined}
+ */
+function resolvePackTargetModel(events, opts) {
+  if (opts.targetModel || opts.availableModelIds === undefined) return opts.targetModel;
+  const resolved = resolveDestinationModel(selectedModel(events), opts.availableModelIds, opts.defaultModelId);
+  if (!resolved) {
+    throw createCloudError('TARGET_MODEL_UNAVAILABLE', 'Selected provider and model are unavailable at destination');
+  }
+  return resolved.remapped ? resolved.selection : null;
+}
+
+/**
  * @param {unknown} source
- * @param {{ spaceId: string, opId: string, nowMs: number, targetModel?: { provider: string, model: string } | null }} opts
+ * @param {{
+ *   spaceId: string,
+ *   opId: string,
+ *   nowMs: number,
+ *   targetModel?: { provider: string, model: string } | null,
+ *   availableModelIds?: readonly string[],
+ *   defaultModelId?: string | null,
+ * }} opts
  */
 function packSession(source, opts) {
   const { session, workspace, attachments, blobs, teammate } = SessionSnapshot.parse(source);
   const redacted = redactSessionJsonlForExport(session.jsonl);
   const events = readEvents(redacted.redactedText);
   verify(events.length > 0 && events.length - 1 === session.throughSeq, 'Frozen event watermark mismatch');
-  const selection = applyDestinationModel(events, opts.targetModel, opts.nowMs);
+  const selection = applyDestinationModel(events, resolvePackTargetModel(events, opts), opts.nowMs);
   const throughSeq = events.length - 1;
   verifyAttachments(attachments, blobs, true);
   const workspaceSnapshot = workspace ? encodeWorkspace(workspace, opts.opId) : undefined;

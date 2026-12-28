@@ -967,9 +967,82 @@ describe('security/proxy-agent', () => {
       assert.equal(pool.size(), 1);
       pool.destroyAll();
       assert.equal(pool.size(), 0);
+
+      // P1 #1: allowedLoopbackOrigins MUST be enforced even when explicit policy.proxyUrl is configured
+      const beforeConnects = connectRequests.length;
+      await assert.rejects(
+        () => pinnedFetch(
+          `http://127.0.0.1:${targetPort}/secret`,
+          { method: 'GET' },
+          {
+            policy: {
+              allowLoopbackDev: true,
+              allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+              proxyUrl: `http://127.0.0.1:${proxyPort}`,
+            },
+          },
+        ),
+        { code: 'SSRF_LOOPBACK_ORIGIN_DENIED' },
+      );
+      await assert.rejects(
+        () => pinnedFetch(
+          `http://localhost:${targetPort}/secret`,
+          { method: 'GET' },
+          {
+            policy: {
+              allowLoopbackDev: true,
+              allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+              proxyUrl: `http://127.0.0.1:${proxyPort}`,
+            },
+          },
+        ),
+        { code: 'SSRF_LOOPBACK_ORIGIN_DENIED' },
+      );
+      assert.equal(connectRequests.length, beforeConnects, 'denied loopback origin must fail before dialing proxy');
     } finally {
       await new Promise((r) => proxy.close(r));
       await new Promise((r) => target.close(r));
+    }
+  });
+
+  it('P1 #1: handles proxy 403 CONNECT rejection and premature TCP EOF without hanging or crashing', async () => {
+    let mode = 'reject403';
+    const rawProxy = net.createServer((socket) => {
+      socket.once('data', () => {
+        if (mode === 'reject403') {
+          socket.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n', () => {
+            socket.resetAndDestroy?.() ?? socket.destroy();
+          });
+        } else {
+          // Close cleanly before sending \r\n\r\n
+          socket.write('HTTP/1.1 200 Connection');
+          socket.end();
+        }
+      });
+    });
+    await new Promise((r) => rawProxy.listen(0, '127.0.0.1', r));
+    const rawPort = /** @type {import('node:net').AddressInfo} */ (rawProxy.address()).port;
+    try {
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        (err) => err && err.code === 'PROXY_CONNECT_FAILED' && err.status === 403,
+      );
+
+      mode = 'eof';
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        { code: 'PROXY_CONNECT_FAILED' },
+      );
+    } finally {
+      await new Promise((r) => rawProxy.close(r));
     }
   });
 });
