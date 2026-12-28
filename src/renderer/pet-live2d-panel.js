@@ -32,17 +32,20 @@ const PANEL_ACTIONS = [
   { id: 'settings', icon: '⚙', label: '设置' },
   { id: 'hide', icon: '🌙', label: '隐藏' },
 ];
-const panelT = (key) => window.shellI18n?.getLocale
-  ? window.shellI18n.t(`pet.panel.${key}`)
+const panelT = (key, values) => window.shellI18n?.getLocale
+  ? window.shellI18n.t(`pet.panel.${key}`, values)
   : PANEL_ACTIONS.find((action) => action.id === key)?.label || key;
+const panelLocale = () => window.shellI18n?.getLocale?.() || 'zh';
+const panelName = (key, fallback) => (panelLocale() === 'en'
+  ? panelT(key) : fallback);
 // Grid rows follow the action list — 6 cells = 3 rows.
 const PANEL_ROWS = Math.ceil(PANEL_ACTIONS.length / 2);
 const PANEL_H = PANEL_GRID_TOP + PANEL_CHIP_H * PANEL_ROWS
   + PANEL_CHIP_GAP * (PANEL_ROWS - 1) + PANEL_PAD;
 const PANEL_STATS = [
-  { id: 'satiety', icon: '🍚', label: '饱食' },
-  { id: 'mood', icon: '😊', label: '心情' },
-  { id: 'affection', icon: '💙', label: '亲密' },
+  { id: 'satiety', icon: '🍚' },
+  { id: 'mood', icon: '😊' },
+  { id: 'affection', icon: '💙' },
 ];
 let panel = null; // { x, y, w, h, cells, hover }
 
@@ -125,7 +128,8 @@ function panelCells() {
     .filter((a) => a.id !== 'look' || settings.lookAvailable === true)
     .map((a) => ({
       ...a,
-      label: a.id === 'settings' ? panelT('settings')
+      label: window.shellI18n?.getLocale
+        ? panelT(a.id === 'nap' && sleeping ? 'wake' : a.id)
         : a.id === 'nap' && sleeping ? panelT('wake') : a.label,
       enabled: true,
     }));
@@ -351,10 +355,11 @@ function drawPanel() {
   const nameX = padL + 44;
   ctx2d.font = `600 13px ${font}`;
   ctx2d.fillStyle = label;
-  mid('鲸鱼娘', nameX, p.y + PANEL_PAD + 9);
+  const petName = panelName('name', '鲸鱼娘');
+  mid(petName, nameX, p.y + PANEL_PAD + 9);
   // DSH link state dot: while the watcher sees an open turn or fresh log
   // traffic, a soft teal 「陪伴中」rides next to her name.
-  const nameW = ctx2d.measureText('鲸鱼娘').width;
+  const nameW = ctx2d.measureText(petName).width;
   const dotX = nameX + nameW + 8;
   const dotOn = dshState === 'working';
   ctx2d.beginPath();
@@ -367,13 +372,15 @@ function drawPanel() {
   ctx2d.globalAlpha = 1;
   if (dotOn) {
     ctx2d.font = `9px ${font}`;
-    dim('工作中', dotX + 6, p.y + PANEL_PAD + 9);
+    dim(panelT('working'), dotX + 6, p.y + PANEL_PAD + 9);
     ctx2d.font = `600 13px ${font}`;
   }
   // Level badge — filled pill in the tier color, not a flat outline.
   if (g) {
     ctx2d.font = `600 10px ${font}`;
-    const pill = `Lv.${g.level} ${g.levelName}`;
+    const levelName = panelLocale() === 'en'
+      ? panelT(`levelName${g.level}`) : g.levelName;
+    const pill = `Lv.${g.level} ${levelName}`;
     const pw = ctx2d.measureText(pill).width + 14;
     // The header's right edge belongs to the ✕, so the badge ends before it
     // instead of underneath. The ✕ is hidden until hover, but the badge must
@@ -398,7 +405,8 @@ function drawPanel() {
   const hearts = st ? '♥'.repeat(st.hearts) + '♡'.repeat(5 - st.hearts) : '♡♡♡♡♡';
   ctx2d.fillStyle = css('--dsw-alias-state-error-primary');
   mid(hearts, nameX, p.y + PANEL_PAD + 27);
-  dim(` ${st ? st.affectionName : ''}`,
+  dim(` ${st ? (panelLocale() === 'en'
+    ? panelT(`affectionName${st.affectionLevel}`) : st.affectionName) : ''}`,
     nameX + ctx2d.measureText(hearts).width + 4, p.y + PANEL_PAD + 27);
 
   // ── divider: header → growth ──
@@ -415,7 +423,7 @@ function drawPanel() {
   // ── growth block: label / bar with tier dots / next-level / token stats / feed CTA ──
   const gy = div1Y + 6;
   ctx2d.font = `10px ${font}`;
-  dim('成长值', padL, gy + 6);
+  dim(panelT('growth'), padL, gy + 6);
   const gNum = g ? `${fmtTokens(g.points)}${g.nextAt ? ` / ${fmtTokens(g.nextAt)}` : ''}` : '';
   ctx2d.globalAlpha = 0.55;
   ctx2d.fillStyle = label;
@@ -469,11 +477,12 @@ function drawPanel() {
       }
     }
   }
-  dim(g
+  const growthLine = g
     ? (g.nextAt
-      ? `→ 再长 ${fmtTokens(g.nextAt - g.points)} 点升「${g.nextName}」`
-      : `${g.levelName} · 已满级`)
-    : '成长值读取中…', padL, gy + 34);
+      ? panelT('growthNext', { amount: fmtTokens(g.nextAt - g.points), name: panelLocale() === 'en' ? panelT(`levelName${g.level + 1}`) : g.nextName })
+      : panelT('maxLevel', { name: panelLocale() === 'en' ? panelT(`levelName${g.level}`) : g.levelName }))
+    : panelT('growthLoading');
+  dim(growthLine, padL, gy + 34);
   // Token accounting: today's burn + cumulative fed, side by side.
   const todayUsed = g && Number.isFinite(g.todayUsed) ? fmtTokens(g.todayUsed) : '0';
   const fed = g ? fmtTokens(g.tokensFed) : '0';
@@ -481,14 +490,15 @@ function drawPanel() {
   const halfW = (p.w - PANEL_PAD * 2) / 2;
   ctx2d.fillStyle = css('--dsw-alias-state-business-primary');
   mid('⚡', padL, gy + 52);
-  dim(`今日消耗 ${todayUsed}`, padL + 13, gy + 52);
+  dim(panelT('todayUsed', { amount: todayUsed }), padL + 13, gy + 52);
   ctx2d.fillStyle = lvlColor;
   mid('🍚', padL + halfW, gy + 52);
-  dim(`已投喂 ${fed}`, padL + halfW + 13, gy + 52);
+  dim(panelT('fed', { amount: fed }), padL + halfW + 13, gy + 52);
   // Feed CTA — game-style button: tier-colored gradient fill + border +
   // hover brighten. Disabled state greys out.
   const feedable = Boolean(g && g.nextFeed > 0);
-  const feedLabel = feedable ? `投喂 +${fmtTokens(g.nextFeed)}` : '暂无可投喂算力';
+  const feedLabel = feedable
+    ? panelT('feed', { amount: fmtTokens(g.nextFeed) }) : panelT('feedUnavailable');
   const btnY = gy + PANEL_FEED_TOP;
   const btnH = PANEL_FEED_H;
   const btnX = padL;
@@ -551,7 +561,7 @@ function drawPanel() {
     ctx2d.font = `11px ${font}`;
     mid(row.icon, padL, ry);
     ctx2d.fillStyle = label;
-    mid(row.label, STAT_LABEL_X, ry);
+    mid(panelT(row.id), STAT_LABEL_X, ry);
     // Deep slot
     ctx2d.fillStyle = css('--dsw-alias-border-l2');
     ctx2d.globalAlpha = 0.4;
@@ -563,10 +573,14 @@ function drawPanel() {
     let txt = '—';
     let fill = css('--dsw-alias-state-business-primary');
     if (row.id === 'satiety' && st) {
-      frac2 = st.satiety / 100; txt = st.satietyLabel;
+      frac2 = st.satiety / 100;
+      txt = st.satiety >= 75 ? panelT('satietyFull') : st.satiety >= 45 ? panelT('satietyOk')
+        : st.satiety >= 20 ? panelT('satietyHungry') : panelT('satietyEmpty');
       fill = statFill(st.satiety, 20, 75, css);
     } else if (row.id === 'mood' && st) {
-      frac2 = st.mood / 100; txt = st.moodLabel;
+      frac2 = st.mood / 100;
+      txt = st.mood >= 80 ? panelT('moodJoyful') : st.mood >= 55 ? panelT('moodGood')
+        : st.mood >= 30 ? panelT('moodLow') : panelT('moodGrumpy');
       fill = statFill(st.mood, 30, 80, css);
     } else if (row.id === 'affection' && st) {
       frac2 = st.affectionNext

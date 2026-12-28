@@ -1558,10 +1558,13 @@ test('panel action icon and label ink are independently centered', () => {
 
 test('看看 shows a loading bubble at once, blocks re-entry, then lands the reply', async () => {
   const pet = loadPet();
+  pet.context.window.shellI18n = require('../shared/shell-i18n');
+  pet.context.window.shellI18n.setLocale('en');
   pet.run(`drawPos = { x: 280, y: 200 };
     homeRect = { x: 0, y: 0, width: 800, height: 600 };
     charRect = { x: 0, y: 0, right: 240, bottom: 260 };
     bubble = null;
+    LINES.looking = [];
     globalThis.__calls = 0;
     globalThis.__resolveLook = null;
     petShell.lookScreen = () => { __calls += 1; return new Promise((r) => { __resolveLook = r; }); };`);
@@ -1570,7 +1573,8 @@ test('看看 shows a loading bubble at once, blocks re-entry, then lands the rep
   const first = pet.run('submitLook()');
   assert.equal(pet.run('__calls'), 1);
   const loading = pet.run('bubble && bubble.text');
-  assert.ok(loading && pet.run('LINES.looking').some((l) => loading.startsWith(l)),
+  assert.equal(loading, 'Looking at the screen');
+  assert.ok(loading && pet.run('LINES.looking').some((l) => loading.startsWith(l)) === false,
     'loading line is up before the model answers');
   // Re-click while in-flight: re-says the loading line, no second request.
   await pet.run('submitLook()');
@@ -1807,6 +1811,18 @@ test('panel runs are optically centered on real ink boxes; chip icon+label group
     }
   };
   assertChips(); // covers 聊聊 (2 chars) + 摸摸头 (3 chars), look cell missing
+  pet.context.window.shellI18n = require('../shared/shell-i18n');
+  pet.context.window.shellI18n.setLocale('en');
+  texts.length = 0;
+  pet.run('sleeping = false; panel.cells = panelCells(); drawPanel()');
+  assert.equal(pet.run('panel.cells.map((c) => c.label).join(\",\")'), 'Chat,Pet,Sleep,Settings,Hide');
+  for (const forbidden of ['工作中', '成长值', '今日消耗', '已投喂', '暂无可投喂算力', '饱食', '心情', '亲密', '小鲸']) {
+    assert.equal(texts.some((op) => op.t.includes(forbidden)), false, `English panel omits ${forbidden}`);
+  }
+  assert.ok(texts.some((op) => op.t.includes('Growth')));
+  assert.ok(texts.some((op) => op.t.includes('Satiety')));
+  assert.ok(texts.some((op) => op.t.includes('Little Whale')));
+  pet.context.window.shellI18n.setLocale('zh');
   // Every text run the panel paints goes through the measured path.
   for (const op of texts) {
     assert.equal(op.baseline, 'alphabetic', `no raw fillText for ${op.t}`);
@@ -1814,7 +1830,7 @@ test('panel runs are optically centered on real ink boxes; chip icon+label group
   }
   // Waking label + hovered cell re-draw stays centered.
   texts.length = 0;
-  pet.context.window.shellI18n = require('../shared/shell-i18n');
+  pet.context.window.shellI18n.setLocale('zh');
   pet.run('sleeping = true; panel.cells = panelCells(); panel.hover = 2; drawPanel()');
   assert.equal(pet.run(`panel.cells.some((c) => c.label === '叫醒')`), true, 'waking label');
   assertChips();
