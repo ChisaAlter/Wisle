@@ -335,6 +335,9 @@ function makeHarnessCtx(disposers, options = {}) {
         if (prop === 'effect') {
           return baseCtx.effect;
         }
+        if (prop === 'provide') {
+          return activateService;
+        }
         if (prop === 'inject') {
           return (deps, cb) => {
             const depList = Array.isArray(deps) ? deps : Object.keys(deps ?? {});
@@ -1854,6 +1857,10 @@ domTest('strict throwing Cordis Context & sub-service Proxy: BotTaskDeckToggle, 
   });
 
   // Verify the strict Proxy genuinely enforces Cordis inject semantics before testing UI slots.
+  const placement = host.ctx.get('whalePlacementUi');
+  assert.equal(typeof placement.publishDestination, 'function');
+  assert.equal(typeof placement.homeForSession, 'function');
+  assert.throws(() => host.ctx.whalePlacementUi, /cannot get property "whalePlacementUi" without inject/);
   assert.throws(() => host.ctx.uiSession, /cannot get property "uiSession" without inject/);
   assert.throws(() => host.ctx.workspaces, /cannot get property "workspaces" without inject/);
   assert.throws(() => host.ctx.remote.subagents, /cannot get property "remote\.subagents" without inject/);
