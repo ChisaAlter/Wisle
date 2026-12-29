@@ -46,14 +46,14 @@ function defaultControlOrigins() {
     // Install control module unavailable in isolated tests.
   }
   try {
-    const { getActiveCloudProxyOrigins } = require('./cloud/cloud-proxy');
-    if (typeof getActiveCloudProxyOrigins === 'function') {
-      for (const proxyOrigin of getActiveCloudProxyOrigins()) {
-        if (proxyOrigin) urls.push(proxyOrigin);
+    const { getActiveLoopbackOrigins } = require('./cloud-v2/gateway/environment-gateway');
+    if (typeof getActiveLoopbackOrigins === 'function') {
+      for (const gwOrigin of getActiveLoopbackOrigins()) {
+        if (gwOrigin) urls.push(gwOrigin);
       }
     }
   } catch {
-    // Cloud proxy module unavailable in isolated tests.
+    // Cloud v2 gateway module unavailable in isolated tests.
   }
   return urls;
 }

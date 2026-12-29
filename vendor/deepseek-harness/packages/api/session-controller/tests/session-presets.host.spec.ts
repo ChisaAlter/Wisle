@@ -18,7 +18,7 @@ import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSessionTestRemote, mountTestPersistence, storeSession } from './test-remote.ts'
+import { createSessionTestController, createSessionTestRemote, mountTestPersistence, storeSession } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Booted contexts and their temp roots, torn down after each test. */
@@ -188,10 +188,9 @@ async function harness(options: HarnessOptions = {}) {
     createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   }
   ctx.agents.setFactory(factory)
-  const remote = await createSessionTestRemote(ctx, {
-    defaultModelSelection: () => ({ provider: 'test', model: 'test-model' }),
-    cwd,
-  })
+  const defaults = { defaultModelSelection: () => ({ provider: 'test', model: 'test-model' }), cwd }
+  const remote = await createSessionTestRemote(ctx, defaults)
+  const controller = await createSessionTestController(ctx, defaults)
   const presetOf = (id: SessionId): string | null | undefined => {
     const session = ctx.sessions.get(id)
     return session === undefined ? undefined : preset.stateOf(session)
@@ -202,7 +201,7 @@ async function harness(options: HarnessOptions = {}) {
       .filter(event => event.type === 'agent-preset/selected')
       .map(event => event.data)
   }
-  return { ctx, remote, cwd, selections, resumed, presetOf, selectedEvents }
+  return { ctx, remote, controller, cwd, selections, resumed, presetOf, selectedEvents }
 }
 
 function storedHeader(id: SessionId, cwd: string, extra: Partial<SessionHeader> = {}): SessionHeader {
@@ -704,6 +703,42 @@ describe('session.create reuse of a stored blank Session', () => {
 
     expect(response).toMatchObject({ ok: false, error: { code: 'session/agent-busy' } })
     expect(resumed).toEqual([])
+  })
+})
+
+describe('session.ensureBlank draft ownership', () => {
+  const first = brandString<SessionId>('plugin-draft')
+  const second = brandString<SessionId>('regular-draft')
+  const workspace = { members: [first, second], archived: [] }
+  const presets = ['standard', 'creator']
+
+  it('prefers an existing draft in the Host default preset regardless of Workspace order', async () => {
+    const { controller, remote, selections, presetOf } = await harness({ presets, workspace })
+    await remote.create({ sessionId: second })
+    await remote.create({ sessionId: first, agentPreset: 'creator' })
+
+    const receipt = await controller.ensureBlank({ workspaceId: WORKSPACE }, new AbortController().signal)
+
+    expect(receipt).toMatchObject({ reused: true, sessionId: second, agentPreset: 'standard', baseline: { header: { id: second } } })
+    expect(selections).toEqual([])
+    expect(presetOf(first)).toBe('creator')
+  })
+
+  it('does not reuse a frozen draft or let a named create change its preset', async () => {
+    const { ctx, controller, remote, selections, presetOf } = await harness({ presets, workspace })
+    await remote.create({ sessionId: first, agentPreset: 'creator' })
+    ctx.provide('entityPlacement' as never, {
+      isWritable: ({ entityId }: { entityId: string }) => entityId !== first,
+    } as never)
+    const receipt = await controller.ensureBlank(
+      { workspaceId: WORKSPACE, preferredSessionId: first }, new AbortController().signal,
+    )
+
+    expect(receipt.sessionId).not.toBe(first)
+    expect(receipt.reused).toBe(false)
+    await expect(controller.create({ sessionId: first, agentPreset: 'standard' })).rejects.toMatchObject({ code: 'session/writer-held' })
+    expect(selections).toEqual([])
+    expect(presetOf(first)).toBe('creator')
   })
 })
 

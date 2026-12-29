@@ -118,6 +118,7 @@ export function makeSession(id: string, initial: readonly ChatConversationViewNo
       openExternalLink: () => {},
       resolveFilePath: path => path,
       dispatchInteraction: () => null,
+      retryHistory: async () => {},
       loadOlder: () => {},
       consumeOlder: () => false,
       loadThrough: async () => {},

@@ -40,6 +40,20 @@
   --ds-motion-distance-popover: 4px;
   --ds-motion-scale-overlay: 0.96;
 
+  --dsw-space-1: 4px;
+  --dsw-space-2: 8px;
+  --dsw-space-3: 12px;
+  --dsw-space-4: 16px;
+  --dsw-space-5: 20px;
+  --dsw-space-6: 24px;
+
+  --dsw-gap-icon: var(--dsw-space-2);
+  --dsw-gap-row: var(--dsw-space-3);
+  --dsw-gap-section: var(--dsw-space-6);
+  --dsw-inset-menu: var(--dsw-space-1);
+  --dsw-inset-control: var(--dsw-space-2);
+  --dsw-inset-card: var(--dsw-space-4);
+
   /* Shared radius scale referenced by component stylesheets. */
   --dsw-radius-xs: 4px;
   --dsw-radius-compact: 6px;
@@ -60,6 +74,10 @@
   /* Shared interactive target-size tokens (WCAG 2.2 SC 2.5.8 minimum / SC 2.5.5 touch). */
   --dsw-target-size-min: 24px;
   --dsw-target-size-touch: 44px;
+  --dsw-control-target: var(--dsw-target-size-min);
+  /* A press changes the face only. Keep the hit rectangle and popup anchor fixed. */
+  --dsw-control-press-opacity: 0.86;
+  --dsw-input-font-size: 14px;
 
   /* Concentric desktop shell geometry (unified across Windows, macOS, and Linux):
    * 20px window frame - 6px shell inset = 14px workspace card radius;
@@ -84,6 +102,13 @@
   --dsh-ctrl-radius: 8px;
   --dsh-icon-tile-radius: 10px;
   --dsh-badge-radius: 4px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --dsw-control-target: var(--dsw-target-size-touch);
+    --dsw-input-font-size: 16px;
+  }
 }
 
 /* Maximized / fullscreen windows drop outer corners to 0px; tighten workspace card corners. */

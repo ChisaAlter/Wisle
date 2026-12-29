@@ -32,8 +32,8 @@ function family(
 export const DEEPSEEK_FAMILY: ThemeFamily = family(
   DEFAULT_FAMILY_ID,
   'DeepSeek',
-  seeds('#2f6bff', '#ffffff', '#14161a', 46),
-  seeds('#5e9bff', '#181a1f', '#f4f6fa', 41),
+  seeds('#4176e6', '#ffffff', '#0f1115', 46),
+  seeds('#7aaaff', '#151517', '#f9fafb', 41),
 )
 
 /**

@@ -395,7 +395,7 @@ test('injected opaqueBg resolves color-mix() and dark theme fallback instead of 
   darkContext.document.documentElement.setAttribute('data-theme', 'dark');
   vm.runInContext(domSource, darkContext);
   vm.runInContext(injectSource, darkContext);
-  assert.ok(darkFallbackReported.some((sample) => sample.bg === '#181a1f'));
+  assert.ok(darkFallbackReported.some((sample) => sample.bg === '#151517'));
   const styleNode = darkContext.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(styleNode?.textContent.includes('html[data-dsh-backdrop="crystal"] #dshd-shell-controls button'));
 });

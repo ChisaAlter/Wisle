@@ -24,6 +24,7 @@ import {
   useBotsState,
 } from '../store/bots-store';
 import type { BotGroupRecord, BotRecord } from '../store/rpc';
+import { normalizeTargetKind } from './bot-host-display';
 import { BotAvatar, BotGroupAvatar } from './BotAvatar';
 import { GroupContextMenu } from './BotGroupSidebarCard';
 import { BotHoverCard } from './BotHoverCard';
@@ -125,6 +126,9 @@ export function BotSidebarIconTile({
   };
 
   const lineText = useMemo(() => {
+    if (bot.disconnected && normalizeTargetKind(bot) !== 'local') {
+      return zh ? '离线' : 'Offline';
+    }
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
       return bot.activityLine;
     }

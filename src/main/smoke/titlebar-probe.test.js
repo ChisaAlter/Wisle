@@ -405,3 +405,39 @@ test('ensureTitlebarReadyForSmokeProbe opens persisted session in Scheme 2A afte
   assert.equal(classicHero.switchedToClassic, false);
   assert.equal(phase, 'active');
 });
+
+test('SMOKE_SURFACES and isSurfaces matcher recognize renamed right sidebar toggle labels', async () => {
+  const surfacesRe = new RegExp(SMOKE_SURFACES, 'i');
+  assert.equal(surfacesRe.test('Toggle right sidebar'), true);
+  assert.equal(surfacesRe.test('切换右侧边栏'), true);
+  assert.equal(surfacesRe.test('Something unrelated'), false);
+
+  const fieldsEn = buildSmokeTitlebarFields({
+    hasTitlebar: true,
+    titlebarMode: 'classic',
+    titlebarButtons: ['Toggle terminal drawer', 'Toggle right sidebar'],
+  });
+  assert.equal(fieldsEn.hasTerminalToggle, true);
+  assert.equal(fieldsEn.hasSurfacesToggle, true);
+
+  const fieldsZh = buildSmokeTitlebarFields({
+    hasTitlebar: true,
+    titlebarMode: 'classic',
+    titlebarButtons: ['切换终端抽屉', '切换右侧边栏'],
+  });
+  assert.equal(fieldsZh.hasTerminalToggle, true);
+  assert.equal(fieldsZh.hasSurfacesToggle, true);
+
+  const rightbarBtn = new MockEl({
+    attrs: { 'data-desktop-header-rightbar-btn': 'true', 'aria-label': 'Unlabeled button' },
+    rect: { x: 1000, y: 40, width: 28, height: 28 },
+  });
+  const wc = makeWebContents({
+    query(selector) {
+      if (selector === '[data-desktop-header-rightbar-btn="true"]') return rightbarBtn;
+      return null;
+    },
+  });
+  const point = await titlebarButtonRect(wc, 'right sidebar');
+  assert.deepEqual({ x: point?.x, y: point?.y }, { x: 1014, y: 54 });
+});

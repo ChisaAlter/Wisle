@@ -34,7 +34,7 @@ export const modules = [
       { id: 'target-containment', before: 'if (!containedIn(base, nodeReal)) return null;', after: '' },
       { id: 'target-git-metadata', before: 'if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;', after: '' },
       { id: 'dangling-link', before: 'if (!isAbsentNode(node)) return null;', after: '' },
-      { id: 'registered-risky-root', before: 'return !isFilesystemRoot(real) && !isHighRiskWorkspaceRoot(real, anchors);', after: 'return !isFilesystemRoot(real);' },
+      { id: 'registered-risky-root', before: 'return !isFilesystemRoot(real) && !isHighRiskWorkspaceRoot(real, anchors) ? [raw] : [];', after: 'return !isFilesystemRoot(real) ? [raw] : [];' },
     ],
   },
   {

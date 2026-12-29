@@ -54,6 +54,23 @@ function readOption(argv, flagName, envName) {
 }
 
 /**
+ * Read a boolean CLI flag (`--flag`, `--flag=true`, `--flag=false`) with env fallback.
+ * @param {string[]} argv
+ * @param {string} flagName
+ * @param {string} [envName]
+ * @returns {boolean}
+ */
+function readBooleanOption(argv, flagName, envName) {
+  for (const arg of argv) {
+    if (arg === flagName) return true
+    if (arg.startsWith(`${flagName}=`)) {
+      return arg.slice(flagName.length + 1).trim().toLowerCase() === 'true'
+    }
+  }
+  return envName ? String(process.env[envName] || '').trim().toLowerCase() === 'true' : false
+}
+
+/**
  * Run `--plan` CLI command and emit `$GITHUB_OUTPUT` + optional `--plan-out` JSON file.
  * @param {string[]} argv
  */
@@ -65,6 +82,7 @@ function runPlanCli(argv) {
   const planOut = readOption(argv, '--plan-out', 'CI_PLAN_OUT')
   const maxShardsRaw = readOption(argv, '--max-shards', 'CI_MAX_SHARDS')
   const maxShards = maxShardsRaw ? Number.parseInt(maxShardsRaw, 10) : undefined
+  const includePackaging = readBooleanOption(argv, '--include-packaging', 'CI_INCLUDE_PACKAGING')
 
   const plan = createPlan({
     intent,
@@ -74,6 +92,7 @@ function runPlanCli(argv) {
     baseSha,
     headSha,
     manual: process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' && !intent,
+    includePackaging,
   }, {
     rootDir: DEFAULT_ROOT_DIR,
     maxShards: Number.isFinite(maxShards) ? maxShards : undefined,

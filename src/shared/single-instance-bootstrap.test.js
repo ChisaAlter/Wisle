@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const path = require('node:path');
 
 const { bootstrapSingleInstance } = require('./single-instance-bootstrap');
-const { createDeepLinkCoordinator } = require('../main/cloud/deep-link');
+const { createDeepLinkCoordinator } = require('../main/deep-link');
 
 function createMockApp({ gotLock = true, initiallyReady = false } = {}) {
   const app = new EventEmitter();

@@ -112,12 +112,12 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
     const nav = document.querySelector('[data-dsh-settings-section="models"]');
     if (!dialog || nav?.getAttribute('aria-current') !== 'true') return null;
     const text = dialog.innerText || '';
-    const customAdd = Boolean(dshFind('add model provider|添加模型提供商', dialog));
+    const customAdd = Boolean(dshFind('add provider|添加提供商', dialog));
     if (!customAdd) return null;
     return {
       heading: Boolean(dshHeading('^models$|^模型$', dialog) || /模型|models/i.test(text)),
       customAdd,
-      thinking: /supported thinking intensity|思考强度/i.test(text),
+      thinking: /supported reasoning levels|支持的推理等级/i.test(text),
     };
   }), 10_000, 200, (state) => state?.heading && state?.customAdd);
   const vision = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialog, dshFind }) => {
@@ -125,7 +125,7 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
     return Boolean(dialog && dshFind('vision model|识图模型', dialog));
   }), 10_000);
   rec('models.heading', Boolean(modelsOpened && models?.heading), modelsOpened ? '' : 'models section missing');
-  rec('models.customAdd', Boolean(models?.customAdd), models?.customAdd ? '' : 'add model provider control missing');
+  rec('models.customAdd', Boolean(models?.customAdd), models?.customAdd ? '' : 'add provider control missing');
   rec('models.visionPicker', Boolean(vision), vision ? '' : 'vision fallback picker missing');
   rec('models.thinking', Boolean(models?.thinking), models?.thinking ? '' : 'thinking intensity editor not shown', true);
 
@@ -134,6 +134,41 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
   } else {
     rec('models.customForm', false, 'custom add missing');
   }
+}
+
+/**
+ * Check both cloud login forms without entering credentials or contacting a provider.
+ * @param {Electron.WebContents} wc
+ * @param {(section: string) => Promise<unknown>} openSettings
+ * @param {QaRecorder} rec
+ */
+async function walkCloudAccount(wc, openSettings, rec) {
+  const opened = await openSettings('cloud-v2-account');
+  const probe = (/** @type {boolean} */ external) => pageEvalHelpers(wc, ({ dshShown }, adding) => {
+    const panel = document.querySelector('[data-dshc-settings="account-cloud-devices"]');
+    if (!dshShown(panel?.querySelector('h2'))) return false;
+    const action = adding ? 'confirm-add-cloud' : 'login';
+    const submit = panel?.querySelector(`button[data-dshc-action="${action}"]:enabled`);
+    const form = submit?.closest('form');
+    const toggle = panel?.querySelector('[data-dshc-action="toggle-add-cloud"]:enabled');
+    if (!form || !dshShown(submit) || !(toggle instanceof HTMLButtonElement) || !dshShown(toggle)) return false;
+    const user = form.querySelector('input[name="username"][autocomplete="username"]:required:enabled');
+    const password = form.querySelector('input[type="password"][autocomplete="current-password"]:required:enabled');
+    if (!dshShown(user) || !dshShown(password)) return false;
+    if (adding && (!dshShown(form.querySelector('input[type="url"][name="origin"]:required:enabled'))
+      || !dshShown(form.querySelector('input[type="checkbox"][name="private"]:not(:checked):enabled')))) return false;
+    const { rowGap, columnGap } = getComputedStyle(form);
+    if (!(parseFloat(rowGap) >= 3 && parseFloat(columnGap) >= 3) || form.scrollWidth > form.clientWidth + 1) return false;
+    toggle.click();
+    return true;
+  }, external);
+  const primary = opened && await waitUntil(() => probe(false), 5_000);
+  rec('cloud.signIn', Boolean(primary), primary ? '' : 'cloud sign-in controls missing or clipped');
+  const external = primary && await waitUntil(() => probe(true), 3_000);
+  const closed = external && await waitUntil(() => pageEval(wc, () =>
+    Boolean(document.querySelector('[data-dshc-action="login"]'))
+      && !document.querySelector('[data-dshc-action="confirm-add-cloud"]')), 3_000);
+  rec('cloud.external', Boolean(closed), closed ? '' : 'external form, private network default or cancel failed');
 }
 
 /** @param {Electron.WebContents} wc @param {(section: string) => Promise<unknown>} openSettings @param {QaRecorder} rec */
@@ -257,6 +292,7 @@ async function walkUsageFeaturesInterface(wc, openSettings, dismiss, rec) {
 }
 
 module.exports = {
+  walkCloudAccount,
   walkModelsSection,
   walkMcpAndSkills,
   walkPluginsAndMarket,

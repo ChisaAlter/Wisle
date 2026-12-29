@@ -41,8 +41,8 @@ test('README navigation and picture sources use the same link checks as Markdown
 
 test('the vendor index owns its local module links', (t) => {
   const root = makeFixture(t, {
-    'vendor/README.md': '[Module](dsh-cloud/README.md#usage) [Removed](../docs/history/old.md)',
-    'vendor/dsh-cloud/README.md': '# Cloud\n\n## Usage\n',
+    'vendor/README.md': '[Module](dsh-pad/README.md#usage) [Removed](../docs/history/old.md)',
+    'vendor/dsh-pad/README.md': '# Pad\n\n## Usage\n',
   })
   assert.deepEqual(collect(root), ['vendor/README.md: dead link ../docs/history/old.md'])
 })

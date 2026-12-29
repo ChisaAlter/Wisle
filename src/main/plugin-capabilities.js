@@ -19,13 +19,6 @@ const {
 } = require('../shared/model-tool-effects');
 const { webProfileDir, listInstalledPlugins } = require('./plugins');
 
-const {
-  CAPTAIN_CLOUD_CONTROL_SCOPE,
-  isCaptainCloudControlRoute,
-  isInternalControlScope,
-  listRegisteredInternalScopes,
-} = require('./cloud/control-origin-guard');
-
 const STORE_FILENAME = 'plugin-capabilities.json';
 
 /** @type {string} */
@@ -451,10 +444,6 @@ function registerPluginCapabilityIpc({
 }
 
 module.exports = {
-  CAPTAIN_CLOUD_CONTROL_SCOPE,
-  isCaptainCloudControlRoute,
-  isInternalControlScope,
-  listRegisteredInternalScopes,
   setCapabilitiesStorePath,
   isCapabilityGranted,
   setPluginCapability,

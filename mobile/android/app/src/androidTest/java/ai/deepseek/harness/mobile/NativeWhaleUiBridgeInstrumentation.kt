@@ -107,7 +107,7 @@ class NativeWhaleUiBridgeInstrumentation : Instrumentation() {
                 val callbacks = WhaleUiBridgeCallbacks(
                     onAssistantAction = { prompts.add(it) },
                     onClipboardAction = { clipboards.add(it) },
-                    onNotify = { notices.add(it) },
+                    onNotify = { msg, _ -> notices.add(msg) },
                 )
                 val ctrl = WhaleUiWebViewPool.acquireOrCreate(
                     context = recordingContext,
@@ -315,7 +315,7 @@ class NativeWhaleUiBridgeInstrumentation : Instrumentation() {
                     context = recordingContext,
                     scopeKey = "bridge-subframe-nav",
                     instanceId = "nav-card",
-                    callbacks = WhaleUiBridgeCallbacks(onNotify = { notices.add(it) }),
+                    callbacks = WhaleUiBridgeCallbacks(onNotify = { msg, _ -> notices.add(msg) }),
                 )
                 controllerRef.set(ctrl)
                 activity.setContentView(ctrl.webView)
@@ -348,7 +348,7 @@ class NativeWhaleUiBridgeInstrumentation : Instrumentation() {
         val sourceProgram = """root = Col([Text("fallback-source-probe")])"""
         val card = NativeWhaleUiPayload("unsupported-card", program = sourceProgram)
         val notices = LinkedBlockingQueue<String>()
-        val binding = WhaleUiHostBinding(scopeKey = "unsupported-test", onNotify = { notices.add(it) })
+        val binding = WhaleUiHostBinding(scopeKey = "unsupported-test", onNotify = { msg, _ -> notices.add(msg) })
         try {
             runOnMainSync {
                 activity.setContent {

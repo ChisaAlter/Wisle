@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 
 const require = nodeModule.createRequire(import.meta.url);
+require('../shared/vendor-module-loader.js').installVendorModuleHooks();
 const {
   INTERNAL_SECRET_KEYS,
   constantTimeEqual,

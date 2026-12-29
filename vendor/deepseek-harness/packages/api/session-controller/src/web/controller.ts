@@ -163,11 +163,11 @@ export class WebController {
       if (deferredAfterDeliver === undefined) return
       const task = deferredAfterDeliver
       deferredAfterDeliver = undefined
-      setImmediate(() => { void task().catch(() => {}) })
+      this.historyController.scheduleAfterDeliver(task)
     }
     // When caller already holds an exact baseline cursor (e.g. from ensureBlank) and
-    // no newer events landed beyond fromCursor, attach incrementally without re-sending old records.
-    if (request.fromCursor !== undefined && baseline.cursor <= request.fromCursor) {
+    // the current cursor is identical, attach without re-sending old records.
+    if (request.fromCursor !== undefined && baseline.cursor === request.fromCursor) {
       listener.setCursor(request.fromCursor)
       if (assistantListener !== undefined) {
         const { baseline: assistantStream, ordinal } = assistantListener.snapshot()

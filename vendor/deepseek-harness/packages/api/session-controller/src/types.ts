@@ -112,9 +112,15 @@ export type QueueAction =
     readonly toIndex: number
   }
 
-/** Execution target metadata attached by cloud multiplexers / remote hosts. */
+/** Structured execution target metadata attached by remote runtimes / cloud v2. */
 export interface SessionExecutionTarget {
-  readonly kind?: string
+  readonly targetKey?: string
+  readonly kind?: 'local' | 'primary-cloud' | 'peer-device' | 'other-cloud' | string
+  readonly endpointId?: string
+  readonly spaceId?: string
+  readonly nodeId?: string
+  readonly displayName?: string
+  readonly trustTier?: string
   readonly deviceId?: string
 }
 
@@ -125,6 +131,8 @@ export interface SessionSummary {
   /** Current for attached Sessions; otherwise the persistence format status when reported. */
   readonly formatStatus?: 'current' | 'migration-required'
   readonly sessionId: SessionId
+  readonly clientSessionKey?: string
+  readonly target?: SessionExecutionTarget
   readonly updatedAt: number
   readonly running: boolean
   readonly blank: boolean
@@ -205,6 +213,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     }
     'session/migration-required': { readonly sessionId: SessionId }
     'peer/offline': {
+      readonly originMachineId?: string
+      readonly originDeviceId?: string
+      readonly originHostName?: string
+    }
+    'target/offline': {
+      readonly targetKey?: string
+      readonly kind?: string
+      readonly displayName?: string
       readonly originMachineId?: string
       readonly originDeviceId?: string
       readonly originHostName?: string

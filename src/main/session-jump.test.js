@@ -23,6 +23,45 @@ test('createListenerSet fans out to multiple subscribers and unsubscribes cleanl
   unsubB();
 });
 
+test('createListenerSet returns an idempotent disposer that leaves sibling listeners intact', () => {
+  const set = createListenerSet();
+  const seenA = [];
+  const seenB = [];
+  const disposeA = set.add((value) => seenA.push(value));
+  const disposeB = set.add((value) => seenB.push(value));
+
+  set.emit('first');
+  assert.deepEqual(seenA, ['first']);
+  assert.deepEqual(seenB, ['first']);
+
+  disposeA();
+  disposeA();
+  set.emit('second');
+  assert.deepEqual(seenA, ['first']);
+  assert.deepEqual(seenB, ['first', 'second']);
+
+  disposeB();
+  disposeB();
+  set.emit('third');
+  assert.deepEqual(seenB, ['first', 'second']);
+});
+
+test('createListenerSet returns a safe no-op disposer for non-function listeners', () => {
+  const set = createListenerSet();
+  const seen = [];
+  set.add((value) => seen.push(value));
+
+  for (const invalid of [null, undefined, 42, 'fn', {}, []]) {
+    const dispose = set.add(/** @type {any} */ (invalid));
+    assert.equal(typeof dispose, 'function');
+    assert.doesNotThrow(() => dispose());
+    assert.doesNotThrow(() => dispose());
+  }
+
+  assert.doesNotThrow(() => set.emit('ok'));
+  assert.deepEqual(seen, ['ok']);
+});
+
 test('createSessionJumpQueue dispatches immediately when loaded or queues until reveal', () => {
   const queue = createSessionJumpQueue();
   const sent = [];

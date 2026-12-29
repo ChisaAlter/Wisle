@@ -30,7 +30,9 @@ import {
   canReuseBlankInspection,
   inspectAttachedSession,
   orderBlankCandidates,
+  recordedBlankPreset,
 } from './blank-reuse.ts'
+import { assertSessionWritable, canReuseSession } from './placement.ts'
 import { SessionCommandController, hasPromptContent } from './commands.ts'
 import { resolveSessionResource } from './session-resource.ts'
 import { SessionControlController } from './control.ts'
@@ -388,7 +390,7 @@ export class SessionController extends TypertRemoteService {
       const attached = this.ctx.sessions.get(request.sessionId)
       if (attached !== undefined) inspection = inspectAttachedSession(attached)
       signal.throwIfAborted()
-      return { reusable: canReuseBlankInspection(inspection) }
+      return { reusable: canReuseSession(this.ctx, request.sessionId) && canReuseBlankInspection(inspection) }
     } catch (error: unknown) {
       if (signal.aborted) {
         throw new RemoteError('gateway/cancelled', 'session blank reuse was aborted', {}, { cause: error })
@@ -591,7 +593,9 @@ export class SessionController extends TypertRemoteService {
         candidateIds = orderBlankCandidates(request.preferredSessionId, matchingIds)
       }
 
+      const targetPreset = request.agentPreset ?? this.ctx.get('agentPresets')?.defaultId
       let chosenCandidate: SessionId | undefined
+      let fallback: SessionId | undefined
       for (const id of candidateIds) {
         signal.throwIfAborted()
         if (archived.has(id)) continue
@@ -616,24 +620,25 @@ export class SessionController extends TypertRemoteService {
           if (error instanceof ApiSessionNotFound) continue
           continue
         }
-        if (inspection.meta.cwd !== targetCwd) continue
+        // A cold lookup may have raced a newly attached Session or a lease handoff.
+        const live = this.ctx.sessions.get(id)
+        if (live !== undefined) inspection = inspectAttachedSession(live)
+        if (inspection.meta.cwd !== targetCwd || !canReuseSession(this.ctx, id)) continue
         if (!canReuseBlankInspection(inspection)) continue
-        // When a specific preset was requested, skip candidates explicitly pinned to a different preset
-        // unless this was the caller's explicit preferredSessionId (which commands.create handles).
-        const existingPreset = this.ctx.sessions.get(id) !== undefined
-          ? this.agents.presetForSession(this.ctx.sessions.get(id)!)
-          : inspection.meta.agentPreset
-        if (request.agentPreset !== undefined
-          && id !== request.preferredSessionId
-          && existingPreset !== undefined
-          && existingPreset !== request.agentPreset) {
-          continue
+        const existingPreset = recordedBlankPreset(inspection)
+        // A draft belongs to its Session identity. Prefer the matching preset
+        // even if an unrelated draft was touched more recently.
+        if (id === request.preferredSessionId || existingPreset === targetPreset) {
+          chosenCandidate = id
+          break
         }
-        chosenCandidate = id
-        break
+        // The default may have changed since a sole draft was created.
+        // An explicit preset must never adopt another preset's draft.
+        if (request.agentPreset === undefined || existingPreset === undefined) fallback ??= id
       }
 
       signal.throwIfAborted()
+      chosenCandidate ??= fallback
       const created = await this.commands.create({
         ...(workspace !== undefined ? { workspaceId: workspace.id } : { cwd: targetCwd }),
         ...(chosenCandidate === undefined ? {} : { sessionId: chosenCandidate }),
@@ -678,6 +683,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('setPresentation')
   setPresentation(request: SessionPresentationRequest): Promise<SessionPresentationValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'setPresentation')
     return this.commands.setPresentation(request)
   }
 
@@ -688,6 +694,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('selectModel')
   selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'selectModel')
     return this.commands.selectModel(request)
   }
 
@@ -698,6 +705,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('rename')
   rename(request: SessionRenameRequest): Promise<SessionRenameValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'rename')
     return this.commands.rename(request)
   }
 
@@ -710,6 +718,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('fork')
   fork(request: SessionForkRequest): Promise<SessionForkValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'fork')
     return this.commands.fork(request)
   }
 
@@ -720,6 +729,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('delete')
   delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'delete')
     return this.archivedDelete.delete(request)
   }
 
@@ -732,6 +742,7 @@ export class SessionController extends TypertRemoteService {
   @Remote('prompt')
   async prompt(request: SessionPromptRequest, signal: AbortSignal): Promise<SessionPromptValue> {
     signal.throwIfAborted()
+    assertSessionWritable(this.ctx, request.sessionId, 'prompt')
     if (request.content.length > 0 && !hasPromptContent(request.content)) {
       throw new RemoteError('gateway/bad-request', 'prompt content must include non-whitespace text or an attachment', {})
     }
@@ -780,6 +791,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('updateQueue')
   updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
+    assertSessionWritable(this.ctx, request.sessionId, 'updateQueue')
     return this.commands.updateQueue(request)
   }
 

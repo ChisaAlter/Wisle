@@ -56,12 +56,14 @@ import {
   type WorkspaceChoice,
 } from './BotTaskDeckCards';
 import { BotTaskDetailModal } from './BotTaskDetailModal';
+import { BotTaskDeckDeliverables } from './BotTaskDeckDeliverables';
 import {
   IconAlertTriangle,
   IconBrain,
   IconChevronDown,
   IconChevronRight,
   IconClock,
+  IconFileText,
   IconFolder,
   IconGauge,
   IconPause,
@@ -557,7 +559,7 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
   );
 
   const asideRef = useRef<HTMLElement | null>(null);
-  const [view, setView] = useState<'tasks' | 'overview'>('tasks');
+  const [view, setView] = useState<'tasks' | 'deliverables' | 'overview'>('tasks');
   const [recentCollapsed, setRecentCollapsed] = useState(false);
   const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [busyStandingIds, setBusyStandingIds] = useState<Record<string, 'toggle' | 'run' | null>>({});
@@ -958,7 +960,9 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
               <span className="dsh-td-deck-title">
                 {view === 'overview'
                   ? (zh ? '队友概览' : 'Teammate overview')
-                  : (zh ? '任务面板' : 'Task deck')}
+                  : view === 'deliverables'
+                    ? (zh ? '交付产物' : 'Deliverables')
+                    : (zh ? '任务面板' : 'Task deck')}
               </span>
               {view === 'tasks' && (snapshot.runningCount > 0 || snapshot.attentionCount > 0) && (
                 <span className="dsh-td-deck-subtitle">
@@ -970,6 +974,17 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
             </div>
 
             <div className="dsh-td-deck-header-actions">
+              <button
+                type="button"
+                className="dsh-td-icon-btn"
+                aria-pressed={view === 'deliverables'}
+                aria-label={view === 'deliverables' ? (zh ? '返回任务列表' : 'Back to tasks') : (zh ? '交付产物' : 'Deliverables')}
+                title={view === 'deliverables' ? (zh ? '返回任务列表' : 'Back to tasks') : (zh ? '查看最终交付与过程证据' : 'View deliverables and evidence')}
+                data-task-deck-action="deliverables"
+                onClick={() => setView((prev) => (prev === 'deliverables' ? 'tasks' : 'deliverables'))}
+              >
+                <IconFileText size={15} />
+              </button>
               <button
                 type="button"
                 className="dsh-td-icon-btn"
@@ -1010,6 +1025,13 @@ export function BotTaskDeckPopover({ sessionId, botId, ctx }: BotTaskDeckPopover
                 bot={bot}
                 projects={projects}
                 onOpenSettingsPage={handleOpenSettingsPage}
+              />
+            ) : view === 'deliverables' ? (
+              <BotTaskDeckDeliverables
+                botId={effectiveBotId}
+                running={snapshot.running}
+                recent={snapshot.recent}
+                onOpenTaskDetail={handleOpenRunningDetail}
               />
             ) : (
               <div className="dsh-td-deck-sections">

@@ -9,6 +9,35 @@ function store(initial) {
   return { io: { load: () => config, save: patch => { config = { ...config, ...patch }; return config; } }, read: () => config };
 }
 
+test('only a change to openAtLogin updates the system login item', async () => {
+  const config = store({ openAtLogin: true });
+  const calls = [];
+  const app = { isPackaged: false, setLoginItemSettings: options => calls.push(options) };
+  const options = { app, configIO: config.io };
+  await applyRendererConfigPatch({ closeToTray: false }, options);
+  await applyRendererConfigPatch({ openAtLogin: true }, options);
+  assert.deepEqual(calls, []);
+  await applyRendererConfigPatch({ openAtLogin: false }, options);
+  await applyRendererConfigPatch({ openAtLogin: true }, options);
+  assert.deepEqual(calls, [{ openAtLogin: false }, { openAtLogin: true }]);
+});
+
+test('QA config writes stay in the temporary profile without changing system login items', async (t) => {
+  const config = store({ openAtLogin: false });
+  const calls = [];
+  const app = { isPackaged: false, setLoginItemSettings: options => calls.push(options) };
+  const options = { app, configIO: config.io };
+  const old = process.env.DSH_SMOKE;
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_SMOKE;
+    else process.env.DSH_SMOKE = old;
+  });
+  process.env.DSH_SMOKE = '1';
+  await applyRendererConfigPatch({ openAtLogin: true }, options);
+  assert.equal(config.read().openAtLogin, true);
+  assert.deepEqual(calls, []);
+});
+
 test('a cancelled toggle restart writes the toggle back and reports it to the Settings window', async () => {
   const config = store({ remoteWorkspaceEnabled: true, whaleAssistantEnabled: false }), logs = [];
   const saved = await applyRendererConfigPatch({ remoteWorkspaceEnabled: false }, {
@@ -20,6 +49,19 @@ test('a cancelled toggle restart writes the toggle back and reports it to the Se
   assert.equal(config.read().remoteWorkspaceEnabled, true, 'The config keeps matching the running Harness');
   assert.match(logs[0], /cancelled/);
   assert.equal(importGuard.isMaintenanceHeld(), false);
+});
+
+test('cancelling a plugin restart reverts only the plugin in a mixed settings change', async () => {
+  const config = store({ remoteWorkspaceEnabled: true, openAtLogin: false });
+  const calls = [];
+  const saved = await applyRendererConfigPatch({ remoteWorkspaceEnabled: false, openAtLogin: true }, {
+    app: { isPackaged: false, setLoginItemSettings: options => calls.push(options) },
+    harness: {}, configIO: config.io, waitForRestart: true,
+    startHarness: async () => ({ proceeded: false, code: 'cancelled' }),
+  });
+  assert.equal(saved.restartCancelled, true);
+  assert.deepEqual(config.read(), { remoteWorkspaceEnabled: true, openAtLogin: true });
+  assert.deepEqual(calls, [{ openAtLogin: true }]);
 });
 
 test('a completed toggle restart keeps the new value without asking again', async () => {
@@ -146,4 +188,31 @@ test('applyRendererConfigPatch prompts for confirmation on CREDENTIALS_DECRYPT_M
   assert.equal(saved.githubToken, 'ghp_new');
   assert.equal(config.githubToken, 'ghp_new');
   assert.equal(importGuard.isMaintenanceHeld(), false);
+});
+
+test('saving the existing built-in toggle does not restart a healthy service', async () => {
+  const config = store({ whaleAssistantEnabled: true });
+  let restarts = 0;
+  const saved = await applyRendererConfigPatch({ whaleAssistantEnabled: true }, {
+    configIO: config.io, harness: {}, waitForRestart: true,
+    startHarness: async () => { restarts += 1; },
+  });
+  assert.equal(saved.whaleAssistantEnabled, true);
+  assert.equal(restarts, 0);
+  assert.equal(importGuard.isMaintenanceHeld(), false);
+});
+
+test('a failed overwrite prompt releases maintenance before the next config edit', async () => {
+  for (const prompt of [
+    () => { throw new Error('prompt failed'); },
+    async () => { throw new Error('prompt failed'); },
+  ]) {
+    const mismatch = Object.assign(new Error('mismatch'), { code: 'CREDENTIALS_DECRYPT_MISMATCH' });
+    const configIO = { load: () => ({}), save: () => { throw mismatch; } };
+    await assert.rejects(async () => applyRendererConfigPatch({ closeToTray: true }, {
+      configIO, confirmOverwriteUnreadableCredentials: prompt,
+    }), /prompt failed/);
+    assert.equal(importGuard.isMaintenanceHeld(), false);
+    assert.equal(applyRendererConfigPatch({ closeToTray: true }, { configIO: store({}).io }).closeToTray, true);
+  }
 });

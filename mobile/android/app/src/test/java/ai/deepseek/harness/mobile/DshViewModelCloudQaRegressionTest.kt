@@ -524,9 +524,13 @@ class DshViewModelCloudQaRegressionTest {
 
             // Cloud-sandbox items can still be deleted normally
             vm.sessionAction("session.delete", sbxRow)
-            waitUntil { "ses_sbx_1" in deletedSessions }
+            // The fake records the request before the ViewModel finishes refreshing
+            // the catalog. Wait for the workspace action to be enabled again.
+            waitUntil { "ses_sbx_1" in deletedSessions && !vm.panelBusy }
             vm.workspaceAction("workspace.delete", sbxWs)
-            waitUntil { "ws_sbx_1" in deletedWorkspaces }
+            waitUntil { "ws_sbx_1" in deletedWorkspaces && !vm.panelBusy }
+            assertEquals(listOf("ses_sbx_1"), deletedSessions.toList())
+            assertEquals(listOf("ws_sbx_1"), deletedWorkspaces.toList())
         } finally {
             vm.leaveComputer()
         }
