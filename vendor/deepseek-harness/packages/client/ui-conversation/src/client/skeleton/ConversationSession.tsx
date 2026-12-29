@@ -365,7 +365,7 @@ function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDe
  * @returns The classic caption and views, or a single tabbed workspace header.
  */
 export function ConversationSessionHeader({
-  sessionId, useSession, useSessions, useWorkspaces, useConversation, useConversationViews, useViewTabs,
+  sessionId, hideChrome: blankChrome, useSessions, useWorkspaces, useConversationViews, useViewTabs,
   useStore, renderSlot, renderFactorySlot, open, useContextMenu, selectView, setPinned, t,
   useEntryPins, useEntryActions, useShellMode, useLayoutChrome, renderDesktopTrailing,
 }: ConversationSessionHeaderProps) {
@@ -380,11 +380,7 @@ export function ConversationSessionHeader({
   const hasWorkingDir = cwd !== undefined && cwd !== scratch
   const managed = ancestry.at(-1)?.managed === true
   const presentationOwned = useSessions(s => s.byId[sessionId]?.presentation !== undefined)
-
-  // Primitive slices only: prevents streaming content deltas from re-rendering the header.
-  const blankSession = useSession(s => s.blank && !s.running && !s.promptAttempted)
-  const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
-  const hideChrome = !presentationOwned && blankSession && !hasActiveTargets
+  const hideChrome = !presentationOwned && blankChrome
 
   const showTabStrip = !managed && showTabs && tabs.length > 1
   const unpinned = useEntryPins(ids => ids)

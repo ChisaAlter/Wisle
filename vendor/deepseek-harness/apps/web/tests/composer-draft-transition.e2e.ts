@@ -14,6 +14,7 @@ const MODE = webSnapshotMode()
 const EXPECTED = fileURLToPath(new URL('./expected/composer-draft-transition/geometry.expected.md', import.meta.url))
 const CASES = [
   { name: 'desktop-click', width: 1680, height: 1000, reduced: false, enter: false, lines: 1 },
+  { name: 'desktop-immediate', width: 1680, height: 1000, reduced: false, enter: true, lines: 5 },
   { name: 'desktop-narrow', width: 960, height: 640, reduced: false, enter: true, lines: 1 },
   { name: 'desktop-reduced', width: 1680, height: 1000, reduced: true, enter: true, lines: 1 },
   { name: 'mobile-enter', width: 390, height: 844, reduced: false, enter: true, lines: 1 },
@@ -41,12 +42,16 @@ describe('web e2e: draft composer transition', () => {
     const page = await newEnglishPage(browser)
     let failed = false
     try {
+      // Reserve both replay responses for the submitted messages.
+      await scaffold.ctx.settings.update('ui-conversation', { nextPrompt: false })
       await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
-      const prompt = scaffold.ctx.sessionController.prompt.bind(scaffold.ctx.sessionController)
-      vi.spyOn(scaffold.ctx.sessionController, 'prompt').mockImplementation(async (...args) => {
-        await new Promise(resolve => setTimeout(resolve, 200))
-        return prompt(...args)
-      })
+      if (scenario.name !== 'desktop-immediate') {
+        const prompt = scaffold.ctx.sessionController.prompt.bind(scaffold.ctx.sessionController)
+        vi.spyOn(scaffold.ctx.sessionController, 'prompt').mockImplementation(async (...args) => {
+          await new Promise(resolve => setTimeout(resolve, 200))
+          return prompt(...args)
+        })
+      }
       const tripwire = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await page.locator('[data-phase="hero"] [data-composer-input][contenteditable="true"]')
@@ -75,10 +80,9 @@ describe('web e2e: draft composer transition', () => {
         const card = document.querySelector<HTMLElement>('[data-composer-card]')!
         const input = document.querySelector<HTMLElement>('[data-composer-input]')!
         const host = document.querySelector<HTMLElement>('[data-conversation-scroll]')!
-        // The entering marker outlives the load-throttled rAF cadence here; a
-        // mutation observer catches it even when no mid-glide frame is sampled.
         let sawEntering = false
         let sawCompositedMotion = false
+        let startOffset: number | undefined
         const marker = new MutationObserver(() => {
           if (card.closest('[data-composer-entering]') !== null) sawEntering = true
         })
@@ -91,6 +95,8 @@ describe('web e2e: draft composer transition', () => {
           const effect = entering?.getAnimations()[0]?.effect
           if (effect instanceof KeyframeEffect) {
             const keyframes = effect.getKeyframes()
+            const start = keyframes[0]?.transform
+            if (typeof start === 'string') startOffset ??= new DOMMatrixReadOnly(start).m42
             sawCompositedMotion ||= keyframes.some(frame => typeof frame.transform === 'string')
               && keyframes.every(frame => !Object.hasOwn(frame, 'top'))
           }
@@ -110,11 +116,11 @@ describe('web e2e: draft composer transition', () => {
           samples.push(measure())
         }
         marker.disconnect()
-        return { samples, sawEntering, sawCompositedMotion }
+        return { samples, sawEntering, sawCompositedMotion, startOffset }
       })
       if (scenario.enter) await composer.press('Enter')
       else await page.getByRole('button', { name: 'Send message', exact: true }).click()
-      const { samples: frames, sawEntering, sawCompositedMotion } = await capture
+      const { samples: frames, sawEntering, sawCompositedMotion, startOffset } = await capture
       await writeFile(join(dir, 'frames.json'), JSON.stringify(frames, null, 2))
       await page.screenshot({ path: join(dir, 'settled.png') })
       console.log('Composer transition evidence:', JSON.stringify({ scenario: scenario.name, directory: dir }))
@@ -130,8 +136,12 @@ describe('web e2e: draft composer transition', () => {
         frames[index]!.top - frame.top))).toBeLessThanOrEqual(8)
       const intermediate = frames.some(frame => frame.phase === 'active'
         && frame.top > frames[0]!.top + 1 && frame.top < last.top - 8)
-      expect(scenario.reduced ? !intermediate : sawEntering).toBe(true)
-      if (!scenario.reduced) expect(sawCompositedMotion).toBe(true)
+      if (!scenario.reduced) {
+        expect(sawEntering).toBe(true)
+        expect(sawCompositedMotion).toBe(true)
+        expect(startOffset).toBeCloseTo(frames[0]!.top - last.top, 0)
+      }
+      expect(intermediate).toBe(!scenario.reduced)
       expect(last.bottom).toBeLessThanOrEqual(scenario.height)
       expect(last.entering).toBe(false)
       expect(await page.locator('[data-composer-card]').evaluate(card =>
@@ -139,18 +149,26 @@ describe('web e2e: draft composer transition', () => {
       const footerGeometry = () => page.evaluate(() => {
         const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')!
         const seat = document.querySelector<HTMLElement>('[data-composer-seat]')!
+        const list = scroll.querySelector<HTMLElement>('[data-chat-resident-active] [data-chat-flow]')!.parentElement!
         const scrollBox = scroll.getBoundingClientRect()
         const seatBox = seat.getBoundingClientRect()
         return { scrollBottom: scrollBox.bottom, scrollHeight: scrollBox.height,
+          reserve: Number.parseFloat(getComputedStyle(scroll).getPropertyValue('--dsh-composer-reserve')),
+          padding: Number.parseFloat(getComputedStyle(list).paddingBottom),
           seatTop: seatBox.top, seatHeight: seatBox.height, seatBottom: seatBox.bottom }
       })
       const assertFooterBoundary = async () => {
+        // The dock overlays the scrollport. Its reserved space ends at the top of the dock.
         await expect.poll(async () => {
           const geometry = await footerGeometry()
-          return Math.abs(geometry.scrollBottom - geometry.seatTop)
+          return Math.max(
+            Math.abs(geometry.scrollBottom - geometry.seatBottom),
+            Math.abs(geometry.scrollBottom - geometry.reserve - geometry.seatTop),
+          )
         }).toBeLessThanOrEqual(2)
         const geometry = await footerGeometry()
-        expect(geometry.scrollHeight).toBeGreaterThan(0)
+        expect(geometry.scrollHeight).toBeGreaterThan(geometry.seatHeight)
+        expect(geometry.padding).toBeGreaterThanOrEqual(geometry.seatHeight)
         expect(geometry.seatHeight).toBeGreaterThan(0)
         expect(geometry.seatBottom).toBeLessThanOrEqual(scenario.height)
       }

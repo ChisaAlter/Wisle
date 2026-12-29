@@ -7,7 +7,7 @@ import {
   assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-focus', import.meta.url))
 const EXPECTED = join(SNAPSHOT_DIR, 'focus.expected.md')
@@ -146,7 +146,11 @@ async function exerciseComposer(page: Page): Promise<string[]> {
   await input.evaluate((el) => { delete el.dataset.selectionReady })
   const top = points[0]!
   const cardBox = await page.locator('[data-composer-card]').boundingBox()
-  await page.mouse.click(cardBox!.x - 12, top.y)
+  // The width handle beside the dock intentionally preserves editor focus.
+  const outside = { x: cardBox!.x - 40, y: top.y }
+  expect(await page.evaluate(({ x, y }) =>
+    document.elementFromPoint(x, y)?.closest('[data-width-handle], [data-composer-card]'), outside)).toBeNull()
+  await page.mouse.click(outside.x, outside.y)
   await expect.poll(async () => (await selectionState(page)).focused).toBe(false)
   await page.mouse.click(top.x, top.y)
   await expect.poll(() => selectionState(page)).toEqual(selected)
@@ -183,16 +187,18 @@ it('restores the previous caret or selection in fresh and existing sessions', as
   })
   const browser = await browserPromise
   const fixture = await createChatScrollFixture({ markerPrefix: 'COMPOSER_FOCUS', title: 'Composer focus', turns: 1 })
-  await seedSession(scaffold, fixture.log, 'composer-focus-web-e2e')
+  const seed = await seedSession(scaffold, fixture.log, 'composer-focus-web-e2e')
+  const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+  await workspace.attachSession(seed)
   const page = await newEnglishPage(browser)
   onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-focus'))
   const tripwire = watchConsole(page)
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-  await connectFreshWorkspace(page, scaffold.workspaceCwd, 'composer-focus')
+  await page.locator('[data-phase="hero"] [data-composer-input][contenteditable="true"]').waitFor()
   const hero = await exerciseComposer(page)
 
-  await page.getByRole('button', { name: 'Search sessions' }).click()
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(fixture.markers.user(1))
+  await page.getByRole('button', { name: 'Search teammates and sessions', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Search teammates and sessions', exact: true }).fill(fixture.markers.user(1))
   const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
   await result.click()
@@ -239,8 +245,9 @@ it('keeps mobile submission keyboard navigation in the composer while retaining 
           if (event.type === 'turn/end') finished = true
         })
         try {
+          await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd, `submission-${platform}`)
           await page.goto(scaffold.authenticatedUrl)
-          await connectFreshWorkspace(page, scaffold.workspaceCwd, `submission-${platform}`)
+          await page.locator('[data-phase="hero"] [data-composer-input][contenteditable="true"]').waitFor()
           const input = page.locator('[data-composer-input][contenteditable="true"]')
           await input.fill('Reply with a one-sentence description of event sourcing, then stop.')
           expect(await input.evaluate(element => document.activeElement === element)).toBe(true)
