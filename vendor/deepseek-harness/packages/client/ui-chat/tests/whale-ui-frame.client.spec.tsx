@@ -13,6 +13,7 @@ import {
   formatActiveWhaleUiState,
   readWhaleUiState,
   saveWhaleUiState,
+  type WhaleActionResult,
   whaleUiSurfaceRegistry,
 } from '../src/client/chat/whale-ui.ts'
 import { en } from '../src/client/locale.ts'
@@ -1054,7 +1055,7 @@ describe('Whale UI performance optimization guards', () => {
 
   it('advertises open-file only when openWhaleUiFile is provided, updates via context, and validates/dispatches open-file actions', async () => {
     const h = harness()
-    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number): Promise<{ ok: true } | { ok: false; error?: string }> => ({ ok: true }))
+    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number): Promise<WhaleActionResult> => ({ ok: true }))
     const view = render(
       <WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, openWhaleUiFile }} />,
     )
