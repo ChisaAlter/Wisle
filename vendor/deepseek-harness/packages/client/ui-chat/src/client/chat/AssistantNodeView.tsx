@@ -23,7 +23,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   node, groupPart, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
   usePresentation, renderSlot, t, sessionId, useSessions, useContextMenu, resolveFilePath,
   useWhaleUiTheme, useWhaleUiLocale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState,
-  pinWhaleUiToPanel, actions,
+  pinWhaleUiToPanel, openWhaleUiFile, actions,
 }: AssistantNodeViewProps) {
   const { getTriggerProps } = useContextMenu()
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
@@ -52,9 +52,10 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     saveState: saveWhaleUiState,
     publishPanel: actions.publish,
     pinToPanel: effectivePinToPanel,
+    openWhaleUiFile,
   }), [
     sessionId, node.id, theme, locale, seq, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState,
-    actions.publish, effectivePinToPanel,
+    actions.publish, effectivePinToPanel, openWhaleUiFile,
   ])
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn

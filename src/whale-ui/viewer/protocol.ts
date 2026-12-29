@@ -5,7 +5,7 @@ export type SourceLanguage = 'whale-ui';
 export type InteractionState = Record<string, unknown>;
 export type WhaleTheme = { appearance: 'light' | 'dark'; variables: Record<string, string> };
 export type ResourcePath = '/api/wiki' | '/api/image-search' | '/api/street-route';
-export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download';
+export type WhaleActionName = 'assistant' | 'open-url' | 'clipboard' | 'download' | 'open-file';
 export type WhaleCapabilities = {
   actions?: WhaleActionName[];
   resources?: ResourcePath[];
@@ -23,7 +23,7 @@ export const DEFAULT_WHALE_CAPABILITIES: Required<WhaleCapabilities> = {
   offline: false,
 };
 
-const VALID_ACTIONS = new Set<string>(DEFAULT_WHALE_CAPABILITIES.actions);
+const VALID_ACTIONS = new Set<string>([...DEFAULT_WHALE_CAPABILITIES.actions, 'open-file']);
 const VALID_RESOURCES = new Set<string>(DEFAULT_WHALE_CAPABILITIES.resources);
 
 export function resolveWhaleCapabilities(capabilities?: WhaleCapabilities): Required<WhaleCapabilities> {
@@ -53,6 +53,7 @@ export type ViewerMessage = Envelope & (
   | { type: 'action'; requestId: string; action: 'open-url'; url: string }
   | { type: 'action'; requestId: string; action: 'clipboard'; text: string }
   | { type: 'action'; requestId: string; action: 'download'; filename: string; mime: string; content: string }
+  | { type: 'action'; requestId: string; action: 'open-file'; path: string; line?: number }
   | { type: 'diagnostics'; program: string; complete: boolean; diagnostics: Diagnostic[] }
   | { type: 'panel'; operation: PanelOperation }
   | { type: 'resource'; requestId: string; path: ResourcePath; query: Record<string, string> }

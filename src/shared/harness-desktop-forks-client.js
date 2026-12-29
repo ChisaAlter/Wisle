@@ -130,6 +130,7 @@ const CLIENT_FILES = [
   'packages/client/ui-chat/src/client/chat/use-disclosure.ts',
   'packages/client/ui-chat/src/client/chat/use-transcript-commands.ts',
   'packages/client/ui-chat/src/client/chat/use-transcript-virtualizer.ts',
+  'packages/client/ui-chat/src/client/chat/whale-ui-file-path.ts',
   'packages/client/ui-chat/src/client/chat/whale-ui.ts',
   'packages/client/ui-chat/src/client/contract/chat-nodes.ts',
   'packages/client/ui-chat/src/client/contract/slots.ts',

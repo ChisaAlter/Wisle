@@ -2,6 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import type { IWorkspaces } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { IConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -28,6 +30,7 @@ import {
   type WhaleUiInjected,
   type WhaleActionResult,
 } from './whale-ui.ts'
+import { resolveWhaleUiFilePath } from './whale-ui-file-path.ts'
 import { createWhaleUiStore } from './whale-ui-store.ts'
 import { WhaleUiPanel } from './WhaleUiPanel.tsx'
 import { WhaleUiToolView } from './WhaleUiPanelToolView.tsx'
@@ -94,9 +97,53 @@ export function registerChatNodeRenderers(
       whaleUiPromptDisposers.clear()
     }, 'ui-chat: whale-ui prompt context registry')
   })
+  const hasDesktopListDir = (): boolean =>
+    typeof window !== 'undefined'
+    && typeof (window as Window & { shell?: { listDir?: unknown } }).shell?.listDir === 'function'
   const injectWhaleUi = (sessionId: SessionId | undefined): WhaleUiInjected => {
     const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
     if (binding !== undefined) trackWhaleUiPromptSession(binding)
+
+    const workspaces = ctx.get('workspaces') as (IWorkspaces & {
+      openPath?: (path: string, options?: {
+        line?: number
+        sessionId?: string
+        workingDirectory?: string
+        surfaceOnly?: boolean
+      }) => Promise<void>
+    }) | undefined
+    const initialDirectory = sessionId === undefined ? undefined : sessionDirectory(ctx.sessions, sessionId)
+    const canOpenFile = hasDesktopListDir()
+      && typeof workspaces?.openPath === 'function'
+      && sessionId !== undefined
+      && binding !== undefined
+      && typeof initialDirectory === 'string'
+      && initialDirectory.trim() !== ''
+    const openWhaleUiFile = canOpenFile
+      ? async (path: string, line?: number): Promise<WhaleActionResult> => {
+        if (ctx.sessions.binding(sessionId) !== binding) {
+          return { ok: false, error: 'The Whale UI conversation is no longer available.' }
+        }
+        const directory = sessionDirectory(ctx.sessions, sessionId)
+        const checked = resolveWhaleUiFilePath(directory, path)
+        if (!checked.ok) return checked
+        const openPath = workspaces.openPath
+        if (typeof openPath !== 'function') {
+          return { ok: false, error: 'Workspace file opening is unavailable.' }
+        }
+        try {
+          await openPath.call(workspaces, checked.path, {
+            sessionId,
+            ...(line === undefined ? {} : { line }),
+            workingDirectory: checked.workingDirectory,
+            surfaceOnly: true,
+          })
+          return { ok: true }
+        } catch (cause: unknown) {
+          return { ok: false, error: cause instanceof Error ? cause.message : String(cause) }
+        }
+      }
+      : undefined
 
     return {
       hooks: { whaleUiTheme, whaleUiLocale },
@@ -120,6 +167,7 @@ export function registerChatNodeRenderers(
           },
         }))
       },
+      ...(openWhaleUiFile === undefined ? {} : { openWhaleUiFile }),
     }
   }
   ctx.inject(['sidebarRightTabs'], (scope) => {

@@ -42,6 +42,7 @@ export function WhaleUiSurfaceView({
   readWhaleUiState,
   saveWhaleUiState,
   pinWhaleUiToPanel,
+  openWhaleUiFile,
   t,
 }: Props) {
   const theme = useWhaleUiTheme(value => value)
@@ -55,8 +56,10 @@ export function WhaleUiSurfaceView({
     readState: readWhaleUiState,
     saveState: saveWhaleUiState,
     pinToPanel: pinWhaleUiToPanel,
+    openWhaleUiFile,
   }), [
     instanceId, theme, locale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel,
+    openWhaleUiFile,
   ])
 
   return (

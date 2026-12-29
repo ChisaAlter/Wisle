@@ -8,6 +8,8 @@ export interface OpenPathOptions {
   sessionId?: string
   /** Explicit root for an authorized Project deliverable outside the session cwd. */
   workingDirectory?: string
+  /** Reject instead of falling back to the OS opener when surfaces cannot accept the file. */
+  surfaceOnly?: boolean
 }
 
 /** Minimal workspaces face the interceptor replaces. */
@@ -69,9 +71,16 @@ export function wrapOpenPath(workspaces: Partial<OpenPathService>, deps: OpenPat
     path: string,
     options?: OpenPathOptions,
   ): Promise<void> {
-    if (!deps.takeoverEnabled()) return previous.call(workspaces, path)
+    const surfaceOnly = options?.surfaceOnly === true
+    if (!deps.takeoverEnabled()) {
+      if (surfaceOnly) throw new Error('Workspace sidebar is unavailable to open this file.')
+      return previous.call(workspaces, path)
+    }
     const sessionId = options?.sessionId ?? deps.currentSessionId()
-    if (sessionId === undefined) return previous.call(workspaces, path)
+    if (sessionId === undefined) {
+      if (surfaceOnly) throw new Error('No active session is available to open this file.')
+      return previous.call(workspaces, path)
+    }
     const takeoverOptions = options?.line === undefined && options?.presentation === undefined && options?.workingDirectory === undefined
       ? undefined
       : { ...(options?.line === undefined ? {} : { line: options.line }),
@@ -80,7 +89,10 @@ export function wrapOpenPath(workspaces: Partial<OpenPathService>, deps: OpenPat
     const accepted = takeoverOptions === undefined
       ? await deps.openInSurfaces(path, sessionId)
       : await deps.openInSurfaces(path, sessionId, takeoverOptions)
-    if (!accepted) return previous.call(workspaces, path)
+    if (!accepted) {
+      if (surfaceOnly) throw new Error('Unable to open this file in the workspace sidebar.')
+      return previous.call(workspaces, path)
+    }
   }
   workspaces.openPath = wrapped
   return () => {

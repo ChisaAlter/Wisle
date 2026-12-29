@@ -129,9 +129,10 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-surfaces/src/client/apply.ts', includes: ['surfaces.whale-ui', 'openResourceIn', 'openTabIn', 'subscribeOpenWorkbenchFile'] },
   { file: 'packages/client/ui-surfaces/src/client/index.ts', includes: ['WhaleUiOwnerProps'] },
   { file: 'packages/client/ui-surfaces/src/client/SurfacesRoot.tsx', includes: ['surfaces.whale-ui', 'openOfficeDocument'] },
+  { file: 'packages/client/ui-surfaces/src/client/openpath-intercept.ts', includes: ['surfaceOnly'] },
   { file: 'packages/client/ui-chat/src/client/chat/register-node-renderers.ts', includes: ['surfaces.whale-ui'] },
   { file: 'packages/client/ui-chat/src/index.ts', includes: ['DSHD_WHALE_UI_ENABLED', 'whale-ui'] },
-  { file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', includes: ['state-patch', 'whaleUiViewer'] },
+  { file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', includes: ['state-patch', 'whaleUiViewer', 'open-file'] },
   {
     file: 'packages/client/ui-primitives/src/client/index.ts',
     exports: [

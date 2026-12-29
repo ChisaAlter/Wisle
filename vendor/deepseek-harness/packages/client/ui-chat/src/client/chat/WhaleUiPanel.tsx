@@ -11,7 +11,7 @@ type Props = PropsRuntime<'conversation.input.dock'> & PropsLocale<'chat'>
 
 /** One Session's folded panel, rendered by the same Whale UI frame as Markdown fences. */
 export function WhaleUiPanel({ sessionId, useSessions, useStore, actions, useWhaleUiTheme, useWhaleUiLocale,
-  sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel, t }: Props) {
+  sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel, openWhaleUiFile, t }: Props) {
   const rightbarDisabled = useSessions(
     state => (state.byId[sessionId]?.presentation as { readonly rightbar?: string } | undefined)?.rightbar === 'none',
   )
@@ -25,9 +25,10 @@ export function WhaleUiPanel({ sessionId, useSessions, useStore, actions, useWha
   const whaleUi = useMemo<AssistantWhaleUi>(() => ({
     identity: `${encodeURIComponent(sessionId)}:panel`, theme, locale,
     send: sendWhaleUiAction, readState: readWhaleUiState, saveState: saveWhaleUiState,
-    pinToPanel: effectivePinToPanel,
+    pinToPanel: effectivePinToPanel, openWhaleUiFile,
   }), [
     sessionId, theme, locale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, effectivePinToPanel,
+    openWhaleUiFile,
   ])
   const program = useMemo(() => snapshot === null ? '' : JSON.stringify(snapshot), [snapshot])
   const panelTitle = typeof snapshot?.title === 'string' && snapshot.title.trim().length > 0
