@@ -540,14 +540,20 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         ...inst,
         actions: wrappedActions,
       }
-      live.add(wrappedInst)
+      // This handle outlives individual conversation scopes. Only an open PTY
+      // needs to receive events while its drawer or surface is unmounted.
+      inst.subscribe(() => {
+        if (inst.getSnapshot().sessions.length > 0) live.add(wrappedInst)
+        else live.delete(wrappedInst)
+      })
       instanceByActions.set(wrappedActions, wrappedInst)
       channelsByActions.set(wrappedActions, channels)
       return wrappedInst
     },
     dispatchData(id: string, data: string, seq: number) {
       let consumed = 0
-      for (const inst of live) {
+      // An output subscriber can close and reopen its last terminal during delivery.
+      for (const inst of [...live]) {
         if (!hasSession(inst.getSnapshot(), id)) continue
         const channels = channelsByActions.get(inst.actions)
         /* v8 ignore next -- create() always registers channelsByActions for every live instance. */
@@ -560,13 +566,13 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
       return consumed
     },
     dispatchCommand(event: PtyCommandEvent) {
-      for (const inst of live) inst.actions.recordCommand(event)
+      for (const inst of [...live]) inst.actions.recordCommand(event)
     },
     dispatchExit(id: string) {
-      for (const inst of live) inst.actions.close(id)
+      for (const inst of [...live]) inst.actions.close(id)
     },
     clearOutput(id: string) {
-      for (const inst of live) {
+      for (const inst of [...live]) {
         if (!hasSession(inst.getSnapshot(), id)) continue
         channelsByActions.get(inst.actions)?.get(id)?.clear()
       }

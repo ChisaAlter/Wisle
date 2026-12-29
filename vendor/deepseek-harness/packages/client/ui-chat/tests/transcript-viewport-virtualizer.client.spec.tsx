@@ -574,6 +574,133 @@ describe('Virtualized TranscriptViewport: Ctrl+F across unmounted blocks, and Ct
       vi.unstubAllGlobals()
     }
   })
+
+  it('preserves the first idle eviction deadline across rapid switches and escalates on backlog', () => {
+    const idleCallbacks = new Map<number, () => void>()
+    const cancelledIdle: number[] = []
+    let nextIdleId = 1
+    vi.useFakeTimers()
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => {
+      const id = nextIdleId++
+      idleCallbacks.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelIdleCallback', (id: number) => {
+      cancelledIdle.push(id)
+      idleCallbacks.delete(id)
+    })
+
+    const ids = ['s1', 's2', 's3', 's4', 's5', 's6'] as const
+    const makeBinding = (id: string): ResidentChatSessionBinding => {
+      const sessionId = SessionId(id)
+      const sessionStore = createSnapshotStore<SessionSnapshot>({
+        sessionId,
+        removed: false,
+        subagent: null,
+        promptError: null,
+        lastAgentError: null,
+        promptAttempted: true,
+        awaitingFirstTurn: false,
+        openState: 'open',
+        openError: null,
+        hasMore: false,
+        loadingOlder: false,
+        historyLoadStatus: 'idle',
+        historyWasPartial: false,
+        running: false,
+        blank: false,
+        pendingSubmissions: [],
+      })
+      const chatStore = createSnapshotStore<ChatSnapshot>({
+        ...EMPTY_CHAT_SNAPSHOT,
+        order: [],
+        nodes: makeFakeNodeStore([]),
+        navigation: { items: () => [] },
+      })
+      const convStore = createSnapshotStore({
+        views: { get: () => undefined, grouped: () => undefined },
+        activeTargets: new Set(['chat']),
+      })
+      const localStore = createChatStore().create(id)
+      return {
+        sessionId,
+        session: sessionStore,
+        chat: chatStore,
+        conversation: convStore,
+        projection: () => undefined,
+        store: localStore.store,
+        actions: localStore.actions,
+        openFile: async () => {},
+        openExternalLink: () => {},
+        resolveFilePath: p => p,
+        dispatchInteraction: () => null,
+        retryHistory: async () => {},
+        loadOlder: () => {},
+        consumeOlder: () => false,
+        loadThrough: async () => {},
+        loadImage: Object.assign(async () => '', { peek: () => undefined }),
+        chatScroll: { save: () => {}, read: () => null },
+        forkAt: () => {},
+      }
+    }
+    const bindings = new Map<string, ResidentChatSessionBinding>(ids.map(id => [id, makeBinding(id)]))
+    const policy = presentationPolicyFor('standard', 'completion', 'all')
+    const baseProps: ResidentChatViewSlotProps = {
+      sessionId: SessionId('s1'),
+      active: true,
+      inspectCall: undefined,
+      inspectRequest: undefined,
+      viewRequest: null,
+      openView: () => {},
+      completeViewRequest: () => {},
+      resolveChatSession: id => (id === undefined ? undefined : bindings.get(id)),
+      subscribeChatSessions: () => () => {},
+      usePresentation: ((sel: (p: typeof policy) => unknown) => sel(policy)) as never,
+      useInteractionIds: ((sel: (ids: readonly string[]) => unknown) => sel([])) as never,
+      useSessions: ((sel: (s: { byId: Record<string, undefined>; projectionsBySession: Record<string, undefined> }) => unknown) => sel({ byId: {}, projectionsBySession: {} })) as never,
+      useContextMenu: (() => ({ getTriggerProps: () => ({}) })) as never,
+      fileDrag: {} as never,
+      t: ((key: string) => key) as never,
+      SessionProvider: (({ children }: { children?: React.ReactNode }) => <>{children}</>) as never,
+      useFactorySlot: (() => () => null) as never,
+      renderFactorySlot: (() => null) as never,
+      renderSlot: (() => null) as never,
+    } as ResidentChatViewSlotProps
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    try {
+      const view = render(<ResidentChatView {...baseProps} />, { container: host })
+      for (const id of ['s2', 's3', 's4']) {
+        view.rerender(<ResidentChatView {...baseProps} sessionId={SessionId(id)} active />)
+      }
+      expect(idleCallbacks.size).toBe(0)
+
+      // 5th distinct session queues 1 pending eviction via requestIdleCallback.
+      view.rerender(<ResidentChatView {...baseProps} sessionId={SessionId('s5')} active />)
+      expect(idleCallbacks.size).toBe(1)
+      const firstId = [...idleCallbacks.keys()][0]!
+
+      // Reactivating a live slot (s4) keeps the first idle deadline intact.
+      view.rerender(<ResidentChatView {...baseProps} sessionId={SessionId('s4')} active />)
+      expect(cancelledIdle).toEqual([])
+      expect([...idleCallbacks.keys()]).toEqual([firstId])
+
+      // 6th distinct session creates backlog (2 pending) -> cancels idle & schedules setTimeout(..., 0).
+      view.rerender(<ResidentChatView {...baseProps} sessionId={SessionId('s6')} active />)
+      expect(cancelledIdle).toEqual([firstId])
+      expect(idleCallbacks.size).toBe(0)
+      act(() => { vi.runAllTimers() })
+
+      const remaining = [...host.querySelectorAll('[data-chat-resident-slot]')].map(el => el.getAttribute('data-chat-resident-slot'))
+      expect(remaining).toEqual(['s3', 's4', 's5', 's6'])
+    } finally {
+      cleanup()
+      host.remove()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 /** Row layout behind the viewport the virtualizer reads: mounted rows have boxes, unmounted ones only spacers. */

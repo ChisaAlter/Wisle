@@ -270,6 +270,8 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
   } = props
 
   const [pool, setPool] = useState<ResidentPoolState>(INITIAL_POOL_STATE)
+  const [evictVersion, setEvictVersion] = useState(0)
+  const activeIdRef = useRef<SessionId | undefined>(undefined)
   // A logout or handoff can release a parked binding without changing the
   // selected session. The same id may later identify a fresh binding whose
   // transcript, subscriptions and scroll container must start together.
@@ -309,6 +311,7 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
   )
 
   useLayoutEffect(() => {
+    activeIdRef.current = activeId
     if (!changed) return
     setPool((current) => {
       if (current === pool) return nextState
@@ -317,29 +320,38 @@ export function ResidentChatView(props: ResidentChatViewSlotProps) {
     })
   }, [changed, pool, nextState, activeId, activeResolved, resolveChatSession])
 
+  // Keep the first idle deadline across rapid switches; flush reads the latest
+  // activeIdRef and pendingEvictIds, avoiding starvation on repeated navigation.
   const hasPendingEviction = pool.pendingEvictIds.size > 0
+  const hasBacklog = pool.pendingEvictIds.size > 1
   useEffect(() => {
     if (!hasPendingEviction) return
     const flushEviction = (): void => {
       setPool((current) => {
         if (current.pendingEvictIds.size === 0) return current
+        const keepActiveId = activeIdRef.current
         return {
           slots: current.slots.filter(
-            entry => entry.sessionId === activeId || !current.pendingEvictIds.has(entry.sessionId),
+            entry => entry.sessionId === keepActiveId || !current.pendingEvictIds.has(entry.sessionId),
           ),
           tick: current.tick,
           pendingEvictIds: EMPTY_EVICT_IDS,
         }
       })
+      // A switch batched with this flush can leave pendingEvictIds non-empty;
+      // advance the version so that batch schedules a fresh callback.
+      setEvictVersion(v => v + 1)
     }
     const win: IdleWindow | undefined = typeof window !== 'undefined' ? window : undefined
-    if (typeof win?.requestIdleCallback === 'function') {
+    // A second pending view means navigation is outpacing idle delivery.
+    // Queue cleanup outside the click handler before more views accumulate.
+    if (!hasBacklog && typeof win?.requestIdleCallback === 'function') {
       const handle = win.requestIdleCallback(flushEviction, { timeout: 200 })
       return () => { win.cancelIdleCallback?.(handle) }
     }
     const timer = setTimeout(flushEviction, 0)
     return () => { clearTimeout(timer) }
-  }, [hasPendingEviction, activeId])
+  }, [hasPendingEviction, hasBacklog, evictVersion])
 
   const liveSlots = nextState.slots
   if (liveSlots.length === 0) return null

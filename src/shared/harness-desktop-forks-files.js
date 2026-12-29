@@ -363,6 +363,7 @@ const FORK_FILES = [
   'packages/client/ui-trajectory/tests/views.client.spec.tsx',
   'packages/client/ui-user-terminal/tests/links.client.spec.ts',
   'packages/client/ui-user-terminal/tests/terminal-drawer.client.spec.tsx',
+  'packages/client/ui-user-terminal/tests/terminal-session-store.client.spec.ts',
   'packages/client/ui-workspace/tests/browser-styles.client.spec.ts',
   'packages/client/ui-workspace/tests/recent-views.client.spec.ts',
   'packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx',

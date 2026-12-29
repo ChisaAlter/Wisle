@@ -748,6 +748,7 @@ const CLIENT_FILES = [
   'packages/client/ui-user-terminal/src/client/TerminalWorkspace.tsx',
   'packages/client/ui-user-terminal/src/client/ghostty/surface.ts',
   'packages/client/ui-user-terminal/src/client/links.ts',
+  'packages/client/ui-user-terminal/src/client/stores.ts',
   'packages/client/ui-visual-replies/src/client/VisualReply.module.css',
   'packages/client/ui-visual-replies/src/tools.ts',
   'packages/client/ui-workflow-run/src/client/locales.ts',
