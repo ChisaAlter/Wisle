@@ -160,7 +160,8 @@ function registerIpc({
     ? withUpdateCenter(launcherService, updateCenter, () => openUpdateCenter(getLauncherWindow()))
     : launcherService;
 
-  handle('shell:get-state', () => (harness ? harness.snapshot() : dsh.snapshot()));
+  const bootSnapshot = () => (harness ? harness.bootSnapshot() : dsh.snapshot());
+  handle('shell:get-state', bootSnapshot);
 
   handle('shell:save-config', async (_event, patch) => {
     // The desktop-control channel (dsh-whale tools) mutates config through
@@ -289,7 +290,7 @@ function registerIpc({
     if (outcome && outcome.ok === false) {
       return outcome;
     }
-    return harness ? harness.snapshot() : dsh.snapshot();
+    return bootSnapshot();
   });
 
   handle('shell:cancel-restart', () => (
@@ -549,7 +550,7 @@ function registerIpc({
   });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
-  // which would strand the titlebar progress toast in the loading state.
+  // which would strand the Git progress indicator in the loading state.
   // The webContents id owns the refresh read context: the three sibling reads
   // of one titlebar refresh share it, and no other window can pick it up.
   const git = () => require('./git');

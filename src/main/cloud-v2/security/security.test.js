@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -32,7 +33,15 @@ const {
 } = require('../../../shared/env-contract/target-ref');
 const { deriveTrustTier, classifyBilling, evaluateRpcPolicy, transferHoldMilliCredits } = require('./target-policy');
 const { createKeychainVault, deriveDeviceIdFromPublicKey, zeroizeBuffer } = require('./keychain-vault');
-const { classifyIpAddress, assertAllowedIp, pinnedFetch, sanitizeSubprocessEnv } = require('./ssrf-guard');
+const {
+  classifyIpAddress,
+  assertAllowedIp,
+  pinnedFetch,
+  sanitizeSubprocessEnv,
+  resolveProxyUrl,
+  createScopedAgentPool,
+} = require('./ssrf-guard');
+const { isBypassedByNoProxy } = require('./proxy-agent');
 const {
   shannonEntropy,
   checkSecretFilePath,
@@ -871,6 +880,179 @@ describe('security/transfer-crypto', () => {
       assert.equal(fs.readFileSync(path.join(okExtract.extractedDir, 'src/hello.txt'), 'utf8'), 'safe-content');
     } finally {
       fs.rmSync(tmpParent, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('security/proxy-agent', () => {
+  it('resolves env/policy proxies, honors NO_PROXY and loopback bypass, tunnels via HTTP CONNECT, and pools keep-alive agents', async () => {
+    assert.equal(isBypassedByNoProxy('api.internal.corp', '.internal.corp,localhost'), true);
+    assert.equal(isBypassedByNoProxy('cloud.wisle.ai', '.internal.corp,localhost'), false);
+    assert.equal(
+      resolveProxyUrl(new URL('https://cloud.wisle.ai/api'), {}, { HTTPS_PROXY: 'http://127.0.0.1:7890' })?.href,
+      'http://127.0.0.1:7890/',
+    );
+    assert.equal(
+      resolveProxyUrl(new URL('http://127.0.0.1:4000/api'), {}, { HTTP_PROXY: 'http://127.0.0.1:7890' }),
+      null,
+      'env proxy must not hijack loopback requests',
+    );
+    assert.equal(
+      resolveProxyUrl(new URL('https://cloud.wisle.ai/api'), {}, { HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: 'wisle.ai' }),
+      null,
+    );
+
+    // Local HTTP target + mock CONNECT proxy server
+    const target = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ proxied: true, host: req.headers.host, url: req.url }));
+    });
+    /** @type {Array<{ target: string, proxyAuth: string | undefined }>} */
+    const connectRequests = [];
+    const proxy = http.createServer();
+    proxy.on('connect', (req, clientSocket, head) => {
+      connectRequests.push({ target: String(req.url), proxyAuth: /** @type {string | undefined} */ (req.headers['proxy-authorization']) });
+      const [host, portStr] = String(req.url).split(':');
+      const upstream = net.connect(Number(portStr), host === 'proxied.example.test' ? '127.0.0.1' : host, () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length > 0) upstream.write(head);
+        upstream.pipe(clientSocket);
+        clientSocket.pipe(upstream);
+      });
+      upstream.on('error', () => clientSocket.destroy());
+    });
+    await new Promise((r) => target.listen(0, '127.0.0.1', r));
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const targetPort = /** @type {import('node:net').AddressInfo} */ (target.address()).port;
+    const proxyPort = /** @type {import('node:net').AddressInfo} */ (proxy.address()).port;
+
+    try {
+      const res = await pinnedFetch(
+        `http://proxied.example.test:${targetPort}/hello`,
+        { method: 'GET' },
+        {
+          policy: {
+            allowHttp: true,
+            proxyUrl: `http://user:pass@127.0.0.1:${proxyPort}`,
+          },
+        },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(/** @type {any} */ (res.json()).proxied, true);
+      assert.equal(connectRequests.length, 1);
+      assert.equal(connectRequests[0].target, `proxied.example.test:${targetPort}`);
+      assert.equal(connectRequests[0].proxyAuth, `Basic ${Buffer.from('user:pass').toString('base64')}`);
+
+      // SSRF guard still blocks IMDS/loopback targets even when a proxy is configured!
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://169.254.169.254/latest/meta-data/',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${proxyPort}` } },
+        ),
+        { code: 'SSRF_IMDS_BLOCKED' },
+      );
+
+      // Scoped keep-alive pool reuses identical (origin, pinnedIp) agent and destroys cleanly
+      const pool = createScopedAgentPool();
+      let created = 0;
+      const factory = () => {
+        created += 1;
+        return new http.Agent({ keepAlive: true });
+      };
+      const a1 = pool.getOrCreate('http://example.test:80|93.184.216.34', factory);
+      const a2 = pool.getOrCreate('http://example.test:80|93.184.216.34', factory);
+      assert.equal(a1, a2);
+      assert.equal(created, 1);
+      assert.equal(pool.size(), 1);
+      pool.destroyAll();
+      assert.equal(pool.size(), 0);
+
+      // P1 #1: allowedLoopbackOrigins MUST be enforced even when explicit policy.proxyUrl is configured
+      const beforeConnects = connectRequests.length;
+      await assert.rejects(
+        () => pinnedFetch(
+          `http://127.0.0.1:${targetPort}/secret`,
+          { method: 'GET' },
+          {
+            policy: {
+              allowLoopbackDev: true,
+              allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+              proxyUrl: `http://127.0.0.1:${proxyPort}`,
+            },
+          },
+        ),
+        { code: 'SSRF_LOOPBACK_ORIGIN_DENIED' },
+      );
+      await assert.rejects(
+        () => pinnedFetch(
+          `http://localhost:${targetPort}/secret`,
+          { method: 'GET' },
+          {
+            policy: {
+              allowLoopbackDev: true,
+              allowedLoopbackOrigins: ['http://127.0.0.1:65500'],
+              proxyUrl: `http://127.0.0.1:${proxyPort}`,
+            },
+          },
+        ),
+        { code: 'SSRF_LOOPBACK_ORIGIN_DENIED' },
+      );
+      assert.equal(connectRequests.length, beforeConnects, 'denied loopback origin must fail before dialing proxy');
+    } finally {
+      await new Promise((r) => proxy.close(r));
+      await new Promise((r) => target.close(r));
+    }
+  });
+
+  it('P1 #1: handles proxy 403 CONNECT rejection and premature TCP EOF without hanging or crashing', async () => {
+    let mode = 'reject403';
+    const rawProxy = net.createServer((socket) => {
+      socket.once('data', () => {
+        if (mode === 'reject403') {
+          socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+        } else if (mode === 'rst') {
+          socket.resetAndDestroy?.() ?? socket.destroy();
+        } else {
+          // Close cleanly before sending \r\n\r\n
+          socket.write('HTTP/1.1 200 Connection');
+          socket.end();
+        }
+      });
+    });
+    await new Promise((r) => rawProxy.listen(0, '127.0.0.1', r));
+    const rawPort = /** @type {import('node:net').AddressInfo} */ (rawProxy.address()).port;
+    try {
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        (err) => err && err.code === 'PROXY_CONNECT_FAILED' && err.status === 403,
+      );
+
+      mode = 'rst';
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        { code: 'PROXY_CONNECT_FAILED' },
+      );
+
+      mode = 'eof';
+      await assert.rejects(
+        () => pinnedFetch(
+          'https://example.test:443/api',
+          { method: 'GET' },
+          { policy: { proxyUrl: `http://127.0.0.1:${rawPort}` }, timeoutMs: 2_000 },
+        ),
+        { code: 'PROXY_CONNECT_FAILED' },
+      );
+    } finally {
+      await new Promise((r) => rawProxy.close(r));
     }
   });
 });

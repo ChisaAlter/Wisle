@@ -503,6 +503,17 @@ test('isolation.js blocks .agent-worktrees symlink/junction traversal, sensitive
     const leftover = path.join(worktreesPath, 'leftover');
     fs.mkdirSync(leftover);
     fs.symlinkSync(precious, path.join(leftover, 'linked-skill'), linkType);
+    const alias = path.join(root, 'alias');
+    fs.symlinkSync(repo, alias, linkType);
+    const task = path.join(alias, '.agent-worktrees', 'alias-task');
+    fs.mkdirSync(path.join(task, 'nested'), { recursive: true });
+    assert.equal(await removeTaskCheckout(alias, path.join(task, 'nested')), false);
+    assert.equal(fs.existsSync(path.join(task, 'nested')), true);
+    const linked = path.join(alias, '.agent-worktrees', 'linked');
+    fs.symlinkSync(precious, linked, linkType);
+    assert.equal(await removeTaskCheckout(alias, linked), false);
+    assert.equal(await removeTaskCheckout(alias, task), true);
+    assert.equal(fs.existsSync(task), false);
     assert.equal(await removeTaskCheckout(repo, leftover), true);
     assert.equal(fs.readFileSync(path.join(precious, 'keep.txt'), 'utf8'), 'do not delete');
 

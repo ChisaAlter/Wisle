@@ -492,7 +492,6 @@ internal fun WisleCloudLoginDialog(
         if (vm.cloudPendingAuthUrl.isNotBlank()) {
             NativeChoiceRow(
                 label = "重新打开授权页面",
-                detail = "授权完成后请切回访问令牌登录并粘贴令牌。",
                 onClick = {
                     authTab = "token"
                     vm.openExternal(vm.cloudPendingAuthUrl)
@@ -543,6 +542,11 @@ internal fun WisleCloudManageDialog(
         )
         CloudBillingInlineSummary(vm = vm, spaceId = session.activeSpaceId)
         CloudSubscriptionActionsBlock(vm = vm, session = session)
+        WisleUnifiedTargetSwitcherCard(
+            vm = vm,
+            onOpenLogin = onOpenLogin,
+            onSwitched = onDismiss,
+        )
         WisleOnlineSharedDevicesCard(
             vm = vm,
             onEnterHub = {
@@ -782,6 +786,15 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
             onEnterHub = {
                 vm.connectCloudAccountHub()
             },
+        )
+
+        WisleUnifiedTargetSwitcherCard(
+            vm = vm,
+            onOpenLogin = {
+                vm.cloudAuthError = ""
+                showLoginDialog = true
+            },
+            onSwitched = { vm.panel = "" },
         )
 
         Column(
@@ -1477,6 +1490,182 @@ internal fun WisleOnlineSharedDevicesConnectBlock(
                 CloudSourceBadge(
                     text = "云端",
                     maxWidth = 56.dp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Unified multi-origin Target & Server switcher (Paired Computers + Official Cloud Spaces + Linked Servers)
+ * with live status indicators, inline reconnect, and >= 44dp touch targets.
+ */
+@Composable
+internal fun WisleUnifiedTargetSwitcherCard(
+    vm: DshViewModel,
+    onOpenLogin: () -> Unit,
+    onSwitched: () -> Unit = {},
+) {
+    val colors = dsh()
+    val savedSessions = vm.savedCloudSessions
+    val computers = vm.computers.sortedByDescending { it.savedAt }
+    if (savedSessions.size <= 1 && computers.isEmpty()) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.bgLayer2)
+            .border(1.dp, colors.borderL2, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "切换运行环境",
+            color = colors.labelSecondary,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        for (computer in computers) {
+            val isCurrent = vm.isCurrentComputer(computer.serverId) && vm.route == Route.Chat
+            val needsReconnect = isCurrent && vm.chat.offline
+            val dotColor = when {
+                needsReconnect -> colors.error
+                isCurrent && vm.chat.loading -> colors.warn
+                else -> colors.success
+            }
+            UnifiedTargetSwitcherRow(
+                glyph = NativeGlyph.Monitor,
+                glyphTint = colors.labelSecondary,
+                title = computer.computerName.ifBlank { "已配对电脑" },
+                subtitle = if (needsReconnect) "已配对电脑 · 已断开" else "已配对电脑",
+                dotColor = dotColor,
+                active = isCurrent,
+                reconnectLabel = if (needsReconnect) "重连" else null,
+                onClick = {
+                    if (isCurrent) {
+                        if (needsReconnect) vm.onForeground()
+                    } else {
+                        onSwitched()
+                        vm.reopenComputer(computer.serverId)
+                    }
+                },
+                onReconnect = { vm.onForeground() },
+            )
+        }
+        for (saved in savedSessions) {
+            val isOfficial = saved.serverMode == "official"
+            val isCurrentOrigin = vm.cloudSession?.serverOrigin == saved.serverOrigin
+            val isActiveCloud = isCurrentOrigin && vm.activeTargetKind == ActiveTargetKind.CLOUD && vm.route == Route.Chat
+            val needsReconnect = isActiveCloud && vm.chat.offline
+            val dotColor = when {
+                needsReconnect -> colors.error
+                isActiveCloud && (vm.connecting || vm.chat.loading) -> colors.warn
+                isOfficial -> colors.buttonInfoFill
+                else -> colors.success
+            }
+            val activeSpaceName = saved.spaces.find { it.id == saved.activeSpaceId }?.name?.ifBlank { saved.activeSpaceId }.orEmpty()
+            val title = if (isOfficial) {
+                activeSpaceName.ifBlank { saved.serverDisplayName.ifBlank { "Wisle 云端" } }
+            } else {
+                saved.serverDisplayName.ifBlank {
+                    saved.serverOrigin.removePrefix("https://").removePrefix("http://").substringBefore('/')
+                }
+            }
+            val groupLabel = if (isOfficial) "Wisle 云端" else "关联自建服务器"
+            val subtitle = if (needsReconnect) "$groupLabel · 已断开" else "$groupLabel · 已登录"
+            UnifiedTargetSwitcherRow(
+                glyph = if (isOfficial) NativeGlyph.Cloud else NativeGlyph.Globe,
+                glyphTint = if (isOfficial) colors.buttonInfoFill else colors.labelSecondary,
+                title = title,
+                subtitle = subtitle,
+                dotColor = dotColor,
+                active = isCurrentOrigin,
+                reconnectLabel = if (needsReconnect) "重连" else null,
+                onClick = {
+                    if (isCurrentOrigin) {
+                        if (needsReconnect) vm.onForeground()
+                        else if (!isActiveCloud) {
+                            onSwitched()
+                            vm.connectCloudSpace(saved.resolvePreferredCloudSpaceId())
+                        }
+                    } else {
+                        onSwitched()
+                        if (!vm.switchSavedCloudOrigin(saved.serverOrigin, autoConnect = true)) {
+                            onOpenLogin()
+                        }
+                    }
+                },
+                onReconnect = { vm.onForeground() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnifiedTargetSwitcherRow(
+    glyph: NativeGlyph,
+    glyphTint: Color,
+    title: String,
+    subtitle: String,
+    dotColor: Color,
+    active: Boolean,
+    reconnectLabel: String? = null,
+    onClick: () -> Unit,
+    onReconnect: (() -> Unit)? = null,
+) {
+    val colors = dsh()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) colors.accentSoft else colors.bgBase)
+            .border(1.dp, if (active) colors.buttonInfoFill else colors.borderL2, RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NativeIcon(glyph, tint = glyphTint, size = 16.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                color = colors.labelPrimary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = colors.labelTertiary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        if (!reconnectLabel.isNullOrBlank() && onReconnect != null) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 44.dp)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.bgLayer2)
+                    .border(1.dp, colors.borderL2, RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onReconnect)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = reconnectLabel,
+                    color = colors.labelPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }

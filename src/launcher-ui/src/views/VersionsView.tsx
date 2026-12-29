@@ -149,7 +149,7 @@ export function VersionsView() {
       {isRuntimeMissing ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-surface)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] shadow-[inset_0_0_0_1px_var(--warning-border)]">
           <div className="flex items-center gap-2">
-            <CircleAlert size={16} strokeWidth={1.75} trigger="none" className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <CircleAlert size={16} strokeWidth={1.5} trigger="none" className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
             <span className="font-medium text-[var(--ink-primary)]">{t('versions.needInstallTitle')}</span>
             <span className="text-[12px] text-[var(--ink-secondary)]">{t('versions.needInstallDesc')}</span>
           </div>
@@ -220,7 +220,7 @@ export function VersionsView() {
           role="status"
           className="selectable m-0 flex items-start gap-2 rounded-[var(--radius-control)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] leading-4 text-[var(--danger-text)] shadow-[inset_0_0_0_1px_var(--danger-border)]"
         >
-          <CircleAlert size={14} strokeWidth={1.75} trigger="none" className="mt-0.5 shrink-0" aria-hidden="true" />
+          <CircleAlert size={14} strokeWidth={1.5} trigger="none" className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{updateFailure}</span>
         </p>
       ) : null}
@@ -270,7 +270,7 @@ export function VersionsView() {
             busyLabel={t('common.refreshing')}
             onClick={() => void refreshReleases()}
           >
-            <RotateCw size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+            <RotateCw size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
             {t('versions.refreshList')}
           </Button>
         </div>
@@ -328,7 +328,7 @@ export function VersionsView() {
                         ) : null}
                         <ChevronDown
                           size={14}
-                          strokeWidth={1.75}
+                          strokeWidth={1.5}
                           trigger="none"
                           className={cn(
                             'shrink-0 text-[var(--ink-tertiary)] transition-transform duration-[180ms] ease-[var(--ease-spring)]',
@@ -405,7 +405,7 @@ export function VersionsView() {
               busyLabel={installed?.uninstallUsesSettings ? t('versions.openingSettings') : t('versions.startingUninstall')}
               onClick={() => void handleUninstall()}
             >
-              <Trash size={13} strokeWidth={1.75} trigger="auto" aria-hidden="true" />
+              <Trash size={13} strokeWidth={1.5} trigger="auto" aria-hidden="true" />
               {installed?.uninstallUsesSettings ? t('versions.openAppSettings') : t('versions.uninstallApp')}
             </Button>
           ) : null}

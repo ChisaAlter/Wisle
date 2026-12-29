@@ -258,8 +258,8 @@ export function renderSavedComputers() {
     tile.className = 'saved-tile';
     tile.setAttribute('aria-hidden', 'true');
     tile.append(h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none' },
-      h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.4' }),
-      h('path', { d: 'M7 16.5h6M10 13.5v3', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' })));
+      h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.5' }),
+      h('path', { d: 'M7 16.5h6M10 13.5v3', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })));
     const main = document.createElement('span');
     main.className = 'saved-main';
     const name = document.createElement('b');
@@ -275,7 +275,7 @@ export function renderSavedComputers() {
     open.setAttribute('aria-label', `${entry.computerName} · ${desc.textContent}`);
     main.append(name, desc);
     open.append(tile, main, h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', class: 'chev' },
-      h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+      h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
     buttonBusy(open, connectBusy && connectingServerId === entry.serverId, { label: '连接中…' });
     open.addEventListener('click', () => { void connectSaved(entry.serverId); });
     const forget = document.createElement('button');

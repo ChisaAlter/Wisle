@@ -72,7 +72,7 @@ function WindowControls() {
         onClick={() => void shell?.windowAction?.('minimize')}
         className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
-        <Minus size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+        <Minus size={14} strokeWidth={1.5} trigger="none" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -82,9 +82,9 @@ function WindowControls() {
         className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         {maximized ? (
-          <Minimize size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+          <Minimize size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
         ) : (
-          <Maximize size={13} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+          <Maximize size={13} strokeWidth={1.5} trigger="none" aria-hidden="true" />
         )}
       </button>
       <button
@@ -94,7 +94,7 @@ function WindowControls() {
         onClick={() => void shell?.windowAction?.('close')}
         className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover-danger)] hover:text-[var(--danger)]"
       >
-        <X size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+        <X size={14} strokeWidth={1.5} trigger="none" aria-hidden="true" />
       </button>
     </div>
   );
@@ -204,7 +204,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon
                   size={16}
-                  strokeWidth={active ? 2 : 1.75}
+                  strokeWidth={active ? 1.75 : 1.5}
                   trigger="auto"
                   className={cn('shrink-0', active ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-tertiary)] group-hover:text-[var(--ink-primary)]')}
                   aria-hidden="true"
@@ -239,12 +239,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 'data-[popup-open]:bg-[var(--bg-active)] data-[popup-open]:text-[var(--ink-primary)]',
               )}
             >
-              <Globe size={14} strokeWidth={1.75} trigger="auto" className="shrink-0 text-[var(--ink-tertiary)]" aria-hidden="true" />
+              <Globe size={14} strokeWidth={1.5} trigger="auto" className="shrink-0 text-[var(--ink-tertiary)]" aria-hidden="true" />
               <span className="shrink-0 whitespace-nowrap">{t('route.shortLabel')}</span>
               <span id="rail-route" className="min-w-0 truncate font-medium text-[var(--ink-primary)]">
                 {currentRouteLabel}
               </span>
-              <ChevronDown size={13} strokeWidth={1.75} trigger="none" className="ml-auto shrink-0 text-[var(--ink-tertiary)]" aria-hidden="true" />
+              <ChevronDown size={13} strokeWidth={1.5} trigger="none" className="ml-auto shrink-0 text-[var(--ink-tertiary)]" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent side="top" align="start" sideOffset={8} className="w-[236px]">
               {routes.map((route) => {

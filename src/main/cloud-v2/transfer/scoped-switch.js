@@ -35,7 +35,8 @@ function checkStep(entry, result, state) {
 
 /** @param {Context} ctx @param {WalEntry} entry */
 async function ensureDestination(ctx, entry) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const cloudOrPromise = requireCloud(ctx, entry);
+  const { provider, reqCtx } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
   if (!provider.sealSwitch || !provider.abortSwitch || !provider.getSessionReady || !provider.exportSession) {
     throw createCloudError('CAPABILITY_UNAVAILABLE', 'Incomplete scoped switch transport');
   }
@@ -63,7 +64,7 @@ async function ensureDestination(ctx, entry) {
  * @param {Context} ctx @param {WalEntry} entry @param {Package} [packed]
  */
 async function requestSwitch(ctx, entry, packed) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   ctx.signal?.throwIfAborted();
   if (!provider.createSwitch) return entry;
   const returning = entry.direction === 'cloud-to-local';
@@ -90,7 +91,7 @@ async function requestSwitch(ctx, entry, packed) {
 
 /** @param {Context} ctx @param {WalEntry} entry @param {Package} packed */
 async function stageRemote(ctx, entry, packed) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   const { opId } = entry;
   const { bundle, throughSeq, rootDigest, rootManifest, workspaceSnapshot, teammate, selection } = packed;
   const current = ctx.wal.transition(opId, {
@@ -132,7 +133,7 @@ async function stageRemote(ctx, entry, packed) {
 
 /** @param {Context} ctx @param {WalEntry} entry @param {boolean} stagedRead */
 async function verifyRemoteSession(ctx, entry, stagedRead) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   const id = entry.targetNativeSessionId;
   if (!id || !provider.getSessionReady) throw createCloudError('SESSION_NOT_READY', 'Missing target session');
   const result = await provider.getSessionReady(reqCtx, id, { stagedRead, operationId: entry.opId });
@@ -153,7 +154,7 @@ function activeBotSession(bot) {
 }
 
 /**
- * @param {ReturnType<typeof requireCloud>} connection
+ * @param {Awaited<ReturnType<typeof requireCloud>>} connection
  * @param {WalEntry} entry
  * @param {string} sessionId
  */
@@ -173,7 +174,7 @@ async function exportFrozenSession({ provider, reqCtx }, entry, sessionId) {
 
 /** @param {Context} ctx @param {WalEntry} entry */
 async function loadRemote(ctx, entry) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   const { spaceId } = entry.srcTarget;
   const sessionId = entry.entityKind === 'bot'
     ? activeBotSession(await provider.getBotPlacement?.(reqCtx, entry.entityId))
@@ -215,7 +216,7 @@ async function loadRemote(ctx, entry) {
 
 /** @param {Context} ctx @param {WalEntry} entry @param {Record<string,unknown>} shadow */
 async function prepareReturn(ctx, entry, shadow) {
-  const { provider, reqCtx } = requireCloud(ctx, entry);
+  const { provider, reqCtx } = await requireCloud(ctx, entry);
   const receipt = Receipt.parse(shadow);
   verify(receipt.operationId === entry.opId && receipt.rootDigest === entry.rootDigest &&
     receipt.rawSessionId === entry.targetNativeSessionId && receipt.targetMode === 'local' &&

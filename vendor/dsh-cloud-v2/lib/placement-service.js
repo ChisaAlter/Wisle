@@ -83,11 +83,13 @@ export function createPlacementService(ctx, home, store) {
     }
     const verified = await verifyShadow(ctx, home, req);
     const project = originalProject(store, req);
-    if (project) verified.cwd = await returnProject(ctx, home, req, project, false);
+    const landedPath = project ? await returnProject(ctx, home, req, project, false) : null;
+    if (landedPath) verified.cwd = landedPath;
     const previous = store.owner(req.entityKind, req.entityId);
+    const inPlaceResume = Boolean(project && landedPath && landedPath === ctx.workspaceRegistry.get(project.workspaceId)?.path);
     const receipt = {
       ...verified, nextLocalGen: (previous?.generation ?? 0) + 1,
-      ...(project ? { resumesLocalSessionId: req.returnFrom?.entityId } : {}),
+      ...(inPlaceResume ? { resumesLocalSessionId: req.returnFrom?.entityId } : {}),
     };
     store.reserve(req, req.rawSessionId, 'SHADOW', { receipt, shadowIdentity: identity }, req);
     return receipt;

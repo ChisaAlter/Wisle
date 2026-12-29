@@ -10,12 +10,14 @@
  * launch paths never go through this helper.
  */
 
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 /**
  * @param {string} electronBinary - absolute path of the Electron executable
- * @param {(file: string) => fs.Stats} [statSync] - injected for tests
+ * @param {object} [deps]
+ * @param {(file: string) => Pick<fs.Stats, 'uid' | 'mode'>} [deps.statSync] - injected for tests
  * @returns {boolean} true when the SUID helper can actually sandbox Chromium
  */
 function chromeSandboxUsable(electronBinary, { statSync = fs.statSync } = {}) {
@@ -24,7 +26,7 @@ function chromeSandboxUsable(electronBinary, { statSync = fs.statSync } = {}) {
   try {
     stat = statSync(helper);
   } catch (error) {
-    if (error && error.code === 'ENOENT') return false;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
     throw error;
   }
   // Root-owned plus setuid plus rwxr-xr-x, the mode Chromium checks for.
@@ -36,12 +38,12 @@ function chromeSandboxUsable(electronBinary, { statSync = fs.statSync } = {}) {
  * @param {object} [deps] - injected for tests
  * @param {string} [deps.platform]
  * @param {() => number} [deps.getuid]
- * @param {(file: string) => fs.Stats} [deps.statSync]
+ * @param {(file: string) => Pick<fs.Stats, 'uid' | 'mode'>} [deps.statSync]
  * @returns {boolean} true when the test child must run with the sandbox off
  */
 function shouldDisableElectronSandbox(electronBinary, {
   platform = process.platform,
-  getuid = typeof process.getuid === 'function' ? () => process.getuid() : undefined,
+  getuid = process.getuid,
   statSync = fs.statSync,
 } = {}) {
   if (platform !== 'linux') return false;
@@ -53,7 +55,7 @@ function shouldDisableElectronSandbox(electronBinary, {
 /**
  * @param {string} electronBinary - absolute path of the Electron executable
  * @param {NodeJS.ProcessEnv} [baseEnv] - caller env, not mutated
- * @param {object} [deps] - forwarded to shouldDisableElectronSandbox
+ * @param {Parameters<typeof shouldDisableElectronSandbox>[1]} [deps]
  * @returns {NodeJS.ProcessEnv} env with ELECTRON_DISABLE_SANDBOX when needed
  */
 function electronTestEnv(electronBinary, baseEnv = process.env, deps) {
@@ -94,7 +96,46 @@ function terminateChild(child, waitMs = 10_000, killWaitMs = 5_000) {
   });
 }
 
+/**
+ * Run a renderer fixture in its own Electron process and read its tagged JSON
+ * line. Wait for stdio to close before parsing: exit alone can lose the final
+ * chunk. On timeout, release the profile before the test removes its directory.
+ * @param {string} electron
+ * @param {string[]} args
+ * @param {string} marker
+ * @param {number} [timeoutMs]
+ * @returns {Promise<unknown>}
+ */
+async function runElectronFixture(electron, args, marker, timeoutMs = 30_000) {
+  const child = spawn(electron, args, {
+    env: electronTestEnv(electron, { ...process.env, ELECTRON_RUN_AS_NODE: undefined }),
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const code = await new Promise((resolve, reject) => {
+    let timedOut = false;
+    const timer = setTimeout(async () => {
+      timedOut = true;
+      await terminateChild(child);
+      reject(new Error(`${marker} fixture timed out after ${timeoutMs}ms\n${stderr}\n${stdout}`));
+    }, timeoutMs);
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('close', status => {
+      clearTimeout(timer);
+      if (!timedOut) resolve(status);
+    });
+  });
+  const record = stdout.split(/\r?\n/).find(line => line.startsWith(marker));
+  if (code !== 0 || !record) throw new Error(`${marker} fixture exited with ${code}\n${stderr}\n${stdout}`);
+  return JSON.parse(record.slice(marker.length));
+}
+
 module.exports = {
+  runElectronFixture,
   chromeSandboxUsable,
   shouldDisableElectronSandbox,
   electronTestEnv,

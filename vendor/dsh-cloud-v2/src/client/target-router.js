@@ -28,7 +28,7 @@ async function workspaceSnapshot(client, signal) {
 
 // Each remote has its own subscribed catalog. Merging the already observed
 // rows never waits for an offline Host during local startup or navigation.
-export function createTargetRouter({ registry, bridge, getState, host = {}, onOffline = () => {}, onCatalog = () => {} }) {
+export function createTargetRouter({ registry, bridge, getState, host = {}, onOffline = () => {}, onCatalog = () => {}, onTargetStateChange = () => {} }) {
   const ids = createTargetAddresses(registry, getState);
   const watches = new Map();
   const offline = offlineSessions({ bridge, ids, changed: onOffline });
@@ -279,6 +279,8 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     } else if (watch.observation) return;
     if (!host.sessions || !bridge?.ensureReady) return;
     clearTimeout(watch.timer);
+    watch.timer = null;
+    onTargetStateChange(watch.client, null);
     const attempt = new AbortController();
     const signal = AbortSignal.any([attempt.signal, controller.signal]);
     const observation = { attempt, signal, live: false };
@@ -299,11 +301,16 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
         offline.ready(watch, result.probe?.capabilities || {});
       }
       observation.live = true;
+      onTargetStateChange(client, 'Connected');
       await Promise.all([refreshTarget(client), ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
     } catch {
       if (signal.aborted) return;
       client.setState('Reconnecting');
-      watch.timer = setTimeout(() => void observe(watch), Math.min(30000, 1000 * 2 ** watch.retries++));
+      onTargetStateChange(client, 'Reconnecting');
+      watch.timer = setTimeout(() => {
+        watch.timer = null;
+        void observe(watch);
+      }, Math.min(30000, 1000 * 2 ** watch.retries++));
     } finally {
       attempt.abort();
       if (watch.observation === observation) {
@@ -331,6 +338,8 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     watch.controller.abort();
     offline.disconnect(watch);
     clearTimeout(watch.timer);
+    watch.timer = null;
+    onTargetStateChange(watch.client, null);
     if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id));
     for (const id of watch.sessions.keys()) host.sessions?.handleSessionRemoved?.(id);
     for (const id of watch.workspaces.keys()) workspaceSink?.removeView?.(id);
@@ -632,6 +641,15 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
   return {
     refreshOffline() {
       for (const watch of watches.values()) if (watch.offline) void observe(watch);
+    },
+    wakeReconnecting() {
+      for (const watch of watches.values()) {
+        if (!watch.timer) continue;
+        clearTimeout(watch.timer);
+        watch.timer = null;
+        watch.retries = 0;
+        void observe(watch);
+      }
     },
     install, uninstall, attach, detach, call, open, selectUpload, reconcileRetired,
     proof, prepareDestination, ensure, refreshTarget, createBlank, awaitingSession,

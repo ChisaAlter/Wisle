@@ -26,7 +26,7 @@ test('launcher.html mounts the React + Base UI + Kubai Icons bundle under strict
   assert.doesNotMatch(html, /boot-tokens\.css/);
 });
 
-test('launcher-ui uses design tokens with dark mode support and continuous squircle corners', () => {
+test('launcher-ui uses design tokens with dark mode support and standard round corners', () => {
   const launcherTokensCss = fs.readFileSync(path.join(uiDir, 'styles/tokens.css'), 'utf8');
   const globalsCss = fs.readFileSync(path.join(uiDir, 'styles/globals.css'), 'utf8');
 
@@ -35,12 +35,12 @@ test('launcher-ui uses design tokens with dark mode support and continuous squir
   assert.match(launcherTokensCss, /--space-3:\s*12px/);
   assert.match(launcherTokensCss, /--space-4:\s*16px/);
   assert.match(launcherTokensCss, /--radius-window:\s*20px/);
-  assert.match(launcherTokensCss, /--radius-surface:\s*16px/);
+  assert.match(launcherTokensCss, /--radius-surface:\s*14px/);
   assert.match(launcherTokensCss, /--radius-inset:\s*12px/);
   assert.match(launcherTokensCss, /--radius-control:\s*8px/);
   assert.match(launcherTokensCss, /html\[data-ds-dark-theme\]/);
-  assert.match(globalsCss, /corner-shape:\s*var\(--launcher-corner-shape\)/);
-  assert.match(launcherTokensCss, /superellipse\(1\.25\)/);
+  assert.match(globalsCss, /corner-shape:\s*round/);
+  assert.doesNotMatch(launcherTokensCss, /superellipse\(/);
 });
 
 function parseCssBlockVars(source, selectorPattern) {

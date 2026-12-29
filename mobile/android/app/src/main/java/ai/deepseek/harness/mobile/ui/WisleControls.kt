@@ -649,27 +649,44 @@ internal fun CloudSourceBadge(
     text: String,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 148.dp,
+    glyph: NativeGlyph? = null,
+    externalCloud: Boolean = false,
 ) {
     val clean = text.trim()
     if (clean.isEmpty()) return
     val colors = dsh()
+    val resolvedGlyph = glyph ?: when {
+        clean.contains("·") -> NativeGlyph.Peer
+        externalCloud -> NativeGlyph.Globe
+        else -> NativeGlyph.Cloud
+    }
+    val iconTint = when (resolvedGlyph) {
+        NativeGlyph.Cloud -> colors.buttonInfoFill
+        else -> colors.labelSecondary
+    }
     Surface(
         modifier = modifier.widthIn(max = maxWidth),
         shape = RoundedCornerShape(4.dp),
         color = colors.bgModule,
         border = BorderStroke(0.5.dp, colors.borderL2),
     ) {
-        Text(
-            text = clean,
-            color = colors.labelSecondary,
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.padding(start = 5.dp, end = 5.dp, top = 1.dp, bottom = 2.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            NativeIcon(resolvedGlyph, tint = iconTint, size = 10.dp)
+            Text(
+                text = clean,
+                color = colors.labelSecondary,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

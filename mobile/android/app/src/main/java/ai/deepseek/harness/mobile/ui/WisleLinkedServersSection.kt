@@ -3,11 +3,13 @@ package ai.deepseek.harness.mobile.ui
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.remote.CloudSessionRecord
 import ai.deepseek.harness.mobile.remote.CloudLinkedServer
+import ai.deepseek.harness.mobile.remote.OFFICIAL_WISLE_CLOUD_URL
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -103,13 +105,17 @@ internal fun WisleLinkedServersCard(
         }
 
         if (isSelfHosted) {
+            val hasOfficialSaved = vm.savedCloudSessionForOrigin(OFFICIAL_WISLE_CLOUD_URL) != null
             NativeChoiceRow(
-                label = "切回官方云",
-                detail = "管理自建服务器",
+                label = if (hasOfficialSaved) "切回官方云（已保存登录）" else "切回官方云",
+                detail = if (hasOfficialSaved) "" else "管理自建服务器",
+                glyph = NativeGlyph.Cloud,
+                iconTint = colors.buttonInfoFill,
                 enabled = !vm.cloudLinkedServersBusy && !vm.cloudAuthBusy,
                 onClick = {
-                    vm.prepareSwitchToOfficialCloud()
-                    onOpenLogin()
+                    if (!vm.switchToOfficialCloud()) {
+                        onOpenLogin()
+                    }
                 },
             )
             if (vm.cloudLinkedServersCached) {
@@ -199,7 +205,6 @@ internal fun WisleLinkedServersCard(
         if (vm.cloudPendingAuthUrl.isNotBlank() && vm.cloudPendingSwitchOrigin.isNotBlank()) {
             NativeChoiceRow(
                 label = "打开登录窗口（${vm.cloudPendingSwitchOrigin}）",
-                detail = "授权完成后粘贴凭据",
                 onClick = onOpenLogin,
             )
             NativeChoiceRow(
@@ -217,9 +222,11 @@ internal fun WisleLinkedServersCard(
             )
         } else {
             for (srv in vm.cloudLinkedServers) {
+                val hasSaved = vm.savedCloudSessionForOrigin(srv.serverOrigin) != null
                 LinkedServerItemBlock(
                     server = srv,
                     isCurrent = session.serverOrigin == srv.serverOrigin,
+                    hasSavedSession = hasSaved,
                     canManage = !isSelfHosted && vm.cloudLinkedServersEnabled,
                     busy = vm.cloudLinkedServersBusy || vm.cloudAuthBusy,
                     onConnect = { vm.switchToCloudLinkedServer(srv.serverOrigin, srv.oidcProviderId) },
@@ -359,6 +366,7 @@ private fun LinkedServerConfirmDialog(
 private fun LinkedServerItemBlock(
     server: CloudLinkedServer,
     isCurrent: Boolean,
+    hasSavedSession: Boolean,
     canManage: Boolean,
     busy: Boolean,
     onConnect: () -> Unit,
@@ -367,6 +375,11 @@ private fun LinkedServerItemBlock(
     onDelete: () -> Unit,
 ) {
     val colors = dsh()
+    val dotColor = when {
+        isCurrent -> colors.buttonInfoFill
+        hasSavedSession -> colors.success
+        else -> colors.labelTertiary
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -376,14 +389,27 @@ private fun LinkedServerItemBlock(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = if (isCurrent) "${server.name}（当前连接）" else server.name,
-            color = colors.labelPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NativeIcon(NativeGlyph.Globe, tint = colors.labelSecondary, size = 14.dp)
+            Text(
+                text = when {
+                    isCurrent -> "${server.name}（当前连接）"
+                    hasSavedSession -> "${server.name}（已登录）"
+                    else -> server.name
+                },
+                modifier = Modifier.weight(1f),
+                color = colors.labelPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        }
         Text(
             text = "${server.serverOrigin} · ${if (server.allowAnyWisleUser) "允许所有 Wisle 用户" else "仅本人账号"}",
             color = colors.labelSecondary,
@@ -394,7 +420,7 @@ private fun LinkedServerItemBlock(
         )
         if (!isCurrent) {
             NativeChoiceRow(
-                label = "直连此服务器",
+                label = if (hasSavedSession) "直接切换到此服务器" else "授权并连接此服务器",
                 enabled = !busy,
                 onClick = onConnect,
             )
@@ -420,7 +446,7 @@ private fun CompactActionChip(
     val colors = dsh()
     Box(
         modifier = modifier
-            .heightIn(min = 38.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, if (danger) colors.error.copy(alpha = 0.45f) else colors.borderL2, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

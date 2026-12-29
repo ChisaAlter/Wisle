@@ -461,6 +461,7 @@ test('file preview polling fallback recovers updates when native fs.watch is sil
 test('file preview open-in-workbench IPC delegates the sender window path', async () => {
   const ipcMain = fakeIpcMain();
   const windows = [];
+  let connected = true;
   const openedInWorkbench = [];
   const controller = createFilePreviewWindowController({
     ipcMain,
@@ -471,8 +472,9 @@ test('file preview open-in-workbench IPC delegates the sender window path', asyn
     },
     readFile: async () => ({ ok: true, text: 'hello' }),
     onOpenInWorkbench(target) {
+      if (!connected) return false;
       openedInWorkbench.push(target);
-      return { ok: true };
+      return true;
     },
     createWindow() {
       const win = fakeWindow();
@@ -493,6 +495,11 @@ test('file preview open-in-workbench IPC delegates the sender window path', asyn
   const result = await handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(openedInWorkbench, [{ cwd: '/repo', relativePath: 'src/app.ts' }]);
+  connected = false;
+  const failed = await handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+  assert.equal(failed.ok, false);
+  assert.match(failed.message, /Main window is unavailable/);
+  assert.equal(openedInWorkbench.length, 1);
   await controller.close();
 });
 

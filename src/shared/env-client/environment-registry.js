@@ -28,7 +28,7 @@ const { EnvClientError, buildRpcSubPath, requestAddress, toWsOrigin, resolveScop
 const WS_PROTOCOL_V2 = 'wisle.v2';
 const WS_AUTH_PREFIX = 'wisle-auth.';
 /**
- * @typedef {'Idle' | 'Probing' | 'Connected' | 'Degraded' | 'Reconnecting' | 'Disconnected'} ClientConnectionState
+ * @typedef {'Idle' | 'Probing' | 'Warming' | 'Sleeping' | 'Connected' | 'Degraded' | 'Reconnecting' | 'Disconnected'} ClientConnectionState
  *
  * @typedef {object} TargetCapabilitiesLike
  * @property {number} protocolVersion
