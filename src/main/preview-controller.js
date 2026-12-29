@@ -437,7 +437,7 @@ function createPreviewController(options = {}) {
 
     setColorScheme(id, scheme) {
       if (scheme !== 'light' && scheme !== 'dark' && scheme !== 'system') {
-        return Promise.resolve({ ok: false, message: 'invalid color scheme' });
+        return Promise.resolve({ ok: false, message: 'Couldn’t set the color scheme. Try again.' });
       }
       return runWithLiveSession(id, { throwOnMissing: true }, async (session) => {
         session.colorScheme = scheme;
@@ -477,15 +477,15 @@ function createPreviewController(options = {}) {
         const contents = session.view.webContents;
         try {
           if (typeof contents.capturePage !== 'function') {
-            return { ok: false, message: 'capturePage is unavailable' };
+            return { ok: false, message: 'Couldn’t capture the page. Try again later.' };
           }
           const image = await Promise.resolve(contents.capturePage());
           const png = image && typeof image.toPNG === 'function' ? image.toPNG() : null;
-          if (!png) return { ok: false, message: 'screenshot capture failed' };
+          if (!png) return { ok: false, message: 'Couldn’t capture the screenshot. Try again.' };
           const bytes = toBuffer(png);
-          if (bytes.length === 0) return { ok: false, message: 'screenshot capture returned an empty image' };
+          if (bytes.length === 0) return { ok: false, message: 'The screenshot is empty. Try again.' };
           const userData = resolveUserDataPath();
-          if (!userData) return { ok: false, message: 'userData path is unavailable' };
+          if (!userData) return { ok: false, message: 'User data folder is unavailable. Restart the app and try again.' };
           const rawUrl = typeof contents.getURL === 'function' ? contents.getURL() : session.url;
           const slug = artifactSiteSlug(typeof rawUrl === 'string' ? rawUrl : '');
           const fileId = `browser-screenshot-${slug}-${Date.now().toString(36)}`;
@@ -713,7 +713,7 @@ function createPreviewController(options = {}) {
 
     async saveRecording(id, payload = {}) {
       const userData = resolveUserDataPath();
-      if (!userData) return { ok: false, message: 'userData path is unavailable' };
+      if (!userData) return { ok: false, message: 'User data folder is unavailable. Restart the app and try again.' };
       const mimeType = typeof payload.mimeType === 'string' && payload.mimeType.length > 0
         ? payload.mimeType
         : 'video/webm';
@@ -724,7 +724,7 @@ function createPreviewController(options = {}) {
       try {
         const bytes = toBuffer(payload.data);
         if (bytes.length > MAX_RECORDING_BYTES) {
-          return { ok: false, message: 'recording exceeds the 512 MiB limit' };
+          return { ok: false, message: 'Recording exceeds the 512 MiB limit. Record a shorter clip.' };
         }
         await fs.mkdir(directory, { recursive: true });
         await atomicWriteFile(artifactPath, bytes);
@@ -744,7 +744,7 @@ function createPreviewController(options = {}) {
     async revealArtifact(artifactPath) {
       const resolved = resolvePreviewArtifactPath(resolveUserDataPath(), artifactPath);
       if (!resolved) {
-        return { ok: false, message: 'artifact path is not a preview recording' };
+        return { ok: false, message: 'This file isn’t a preview recording.' };
       }
       try {
         const reveal = showItemInFolder ?? ((next) => require('electron').shell.showItemInFolder(next));
@@ -758,14 +758,14 @@ function createPreviewController(options = {}) {
     async copyArtifactToClipboard(artifactPath) {
       const resolved = resolvePreviewArtifactPath(resolveUserDataPath(), artifactPath);
       if (!resolved) {
-        return { ok: false, message: 'artifact path is not a preview recording' };
+        return { ok: false, message: 'This file isn’t a preview recording.' };
       }
       try {
         const imageApi = nativeImage ?? require('electron').nativeImage;
         const clip = clipboard ?? require('electron').clipboard;
         const image = imageApi.createFromPath(resolved);
         if (!image || (typeof image.isEmpty === 'function' && image.isEmpty())) {
-          return { ok: false, message: 'empty image' };
+          return { ok: false, message: 'The image is empty and can’t be copied. Capture it again.' };
         }
         clip.writeImage(image);
         return { ok: true };

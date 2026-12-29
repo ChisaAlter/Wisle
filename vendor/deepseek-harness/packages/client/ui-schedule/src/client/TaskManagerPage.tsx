@@ -94,7 +94,13 @@ function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect
           <span className={css.rowTitle}>{taskName(record)}</span>
           <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
             {record.status !== 'active'
-              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
+              && (
+                <span className={css.metadata}>
+                  {record.status === 'paused' && record.pausedByArchive === true
+                    ? t('status.pausedByArchive')
+                    : t(`status.${record.status}`)}
+                </span>
+              )}
             <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
             {record.status === 'active' && <span className={css.metadata}>
               {t('list.nextPrefix')}<time dateTime={nextRunAt}>

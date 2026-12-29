@@ -66,7 +66,7 @@ export function formatSessionMarkdown(events: readonly SessionEvent[], sourcePat
   const title = events.findLast(event => event.type === 'session/title')?.data.title
   const sections = [`# ${normalizedTitle(title)}`]
   if (sourcePath !== undefined && sourcePath !== '') {
-    sections.push(`Session file:
+    sections.push(`会话文件：
 
 ${fenced(sourcePath, 'text', false)}`)
   }

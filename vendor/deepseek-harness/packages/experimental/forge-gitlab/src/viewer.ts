@@ -252,7 +252,7 @@ export async function readViewerName(api: GitLabApi, host: string, signal: Abort
   return 'code' in user ? user : user.username
 }
 
-const UNSEARCHABLE: ForgeFailure = { code: 'not-found', message: 'the project path cannot be searched' }
+const UNSEARCHABLE: ForgeFailure = { code: 'not-found', message: '无法搜索项目路径' }
 
 /**
  * The `projectPath` argument of a list read.
@@ -279,13 +279,13 @@ function projectPathOf(repository: ForgeViewerQuery['repository']): string | nul
  */
 async function readAsUser<User>(
   api: GitLabApi, host: string, query: string, variables: Readonly<Record<string, unknown>>,
-  schema: z.ZodType<{ readonly currentUser: User | null }>, subject: string, signal: AbortSignal,
+  schema: z.ZodType<{ readonly currentUser: User | null }>, _subject: string, signal: AbortSignal,
 ): Promise<User | ForgeFailure> {
   const read = await api.graphql(host, query, variables, signal)
   if (!read.ok) return read.failure
   const parsed = schema.safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: `unexpected GitLab response to the ${subject}` }
-  return parsed.data.currentUser ?? { code: 'unauthenticated', message: `GitLab named no signed-in user on ${host}` }
+  if (!parsed.success) return { code: 'unavailable', message: `GitLab 返回了无法识别的内容，请稍后重试。` }
+  return parsed.data.currentUser ?? { code: 'unauthenticated', message: `未检测到 ${host} 的 GitLab 登录账号，请先登录。` }
 }
 
 /**

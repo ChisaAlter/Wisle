@@ -511,20 +511,26 @@ class DshViewModelCloudQaRegressionTest {
             vm.sessionAction("session.delete", peerRow)
             delay(50)
             assertTrue("Live-peer session.delete must NOT be sent over wire", deletedSessions.isEmpty())
-            assertTrue(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertFalse(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertTrue(vm.panelError.contains("请前往来源设备删除"))
             assertTrue(vm.chat.banner.contains("请前往来源设备删除"))
 
             vm.workspaceAction("workspace.delete", peerWs)
             delay(50)
             assertTrue("Live-peer workspace.delete must NOT be sent over wire", deletedWorkspaces.isEmpty())
-            assertTrue(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertFalse(vm.panelError.contains("LIVE_PEER_DELETE_SOURCE_ONLY"))
+            assertTrue(vm.panelError.contains("请前往来源设备删除"))
             assertTrue(vm.chat.banner.contains("请前往来源设备删除"))
 
             // Cloud-sandbox items can still be deleted normally
             vm.sessionAction("session.delete", sbxRow)
-            waitUntil { "ses_sbx_1" in deletedSessions }
+            // The fake records the request before the ViewModel finishes refreshing
+            // the catalog. Wait for the workspace action to be enabled again.
+            waitUntil { "ses_sbx_1" in deletedSessions && !vm.panelBusy }
             vm.workspaceAction("workspace.delete", sbxWs)
-            waitUntil { "ws_sbx_1" in deletedWorkspaces }
+            waitUntil { "ws_sbx_1" in deletedWorkspaces && !vm.panelBusy }
+            assertEquals(listOf("ses_sbx_1"), deletedSessions.toList())
+            assertEquals(listOf("ws_sbx_1"), deletedWorkspaces.toList())
         } finally {
             vm.leaveComputer()
         }

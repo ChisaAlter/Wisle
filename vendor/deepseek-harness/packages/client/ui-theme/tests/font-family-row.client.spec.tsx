@@ -82,6 +82,7 @@ describe('normalizeFontFamily', () => {
 describe('FontFamilyRow', () => {
   it('shows the role copy and the persisted list, with a default placeholder', () => {
     const { field } = mount('code', '"Iosevka"')
+    fireEvent.click(screen.getByRole('button', { name: 'About Code font' }))
     expect(screen.getByText('Used for code')).toBeDefined()
     expect(field.value).toBe('"Iosevka"')
     expect(field.placeholder).toBe('Default')

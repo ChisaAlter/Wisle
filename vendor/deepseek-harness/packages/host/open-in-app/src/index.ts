@@ -173,7 +173,7 @@ export function apply(ctx: Context, config: Config): void {
     path: OPEN_IN_APP_APPS_PATH,
     handler: async (req, res, peer) => {
       if (peer?.principal.kind !== 'owner') {
-        sendJson(res, 403, { code: 'forbidden', message: 'owner access required' })
+        sendJson(res, 403, { code: 'forbidden', message: '需要所有者访问权限' })
         return
       }
       if (req.method !== 'GET') {
@@ -190,7 +190,7 @@ export function apply(ctx: Context, config: Config): void {
     path: OPEN_IN_APP_ICON_PREFIX_PATH,
     handler: async (req, res, peer) => {
       if (peer?.principal.kind !== 'owner') {
-        sendJson(res, 403, { code: 'forbidden', message: 'owner access required' })
+        sendJson(res, 403, { code: 'forbidden', message: '需要所有者访问权限' })
         return
       }
       if (req.method !== 'GET') {
@@ -200,7 +200,7 @@ export function apply(ctx: Context, config: Config): void {
       // Node always sets url on server requests; String keeps that fact local.
       const pathname = new URL(String(req.url), 'http://localhost').pathname
       const id = pathname.slice(OPEN_IN_APP_ICON_PREFIX_PATH.length).replace(/^\//, '')
-      const noIcon = (): void => { sendJson(res, 404, { code: 'not-found', message: `no icon for ${id}` }) }
+      const noIcon = (): void => { sendJson(res, 404, { code: 'not-found', message: `找不到 ${id} 的图标` }) }
       const app = OPEN_IN_APP_CATALOG.find(entry => entry.id === id)
       if (app === undefined) {
         noIcon()
@@ -229,7 +229,7 @@ export function apply(ctx: Context, config: Config): void {
     path: OPEN_IN_APP_OPEN_PATH,
     handler: async (req, res, peer) => {
       if (peer?.principal.kind !== 'owner') {
-        sendJson(res, 403, { code: 'forbidden', message: 'owner access required' })
+        sendJson(res, 403, { code: 'forbidden', message: '需要所有者访问权限' })
         return
       }
       if (req.method !== 'POST') {
@@ -240,7 +240,7 @@ export function apply(ctx: Context, config: Config): void {
       // String(undefined) is 'undefined', which never matches.
       const essence = String(req.headers['content-type']).split(';', 1)[0]?.trim().toLowerCase()
       if (essence !== 'application/json') {
-        sendJson(res, 415, { code: 'unsupported-media-type', message: 'content-type must be application/json' })
+        sendJson(res, 415, { code: 'unsupported-media-type', message: 'Content-Type 必须为 application/json' })
         return
       }
       let text: string | null
@@ -248,26 +248,26 @@ export function apply(ctx: Context, config: Config): void {
         text = await readBoundedBody(req)
       } catch {
         // Swallows connection errors mid-body: there is nothing left to answer precisely.
-        sendJson(res, 400, { code: 'bad-request', message: 'request body unreadable' })
+        sendJson(res, 400, { code: 'bad-request', message: '请求体无法解析' })
         return
       }
       if (text === null) {
-        sendJson(res, 413, { code: 'payload-too-large', message: 'request body is too large' })
+        sendJson(res, 413, { code: 'payload-too-large', message: '请求体过大' })
         return
       }
       const parsed = parseOpenBody(text)
       if (parsed === null) {
-        sendJson(res, 400, { code: 'bad-request', message: 'request body must be JSON with string "app" and "path"' })
+        sendJson(res, 400, { code: 'bad-request', message: '请求体必须是包含字符串 app 和 path 的 JSON' })
         return
       }
       const app = OPEN_IN_APP_CATALOG.find(entry => entry.id === parsed.app)
       const resolved = app === undefined ? undefined : (await availability()).get(app.id)
       if (app === undefined || resolved === undefined) {
-        sendJson(res, 400, { code: 'bad-request', message: `unknown or unavailable app: ${parsed.app}` })
+        sendJson(res, 400, { code: 'bad-request', message: `未知或不可用的应用：${parsed.app}` })
         return
       }
       if (parsed.path === '' || !isAbsolute(parsed.path)) {
-        sendJson(res, 400, { code: 'bad-request', message: 'path must be an absolute directory path' })
+        sendJson(res, 400, { code: 'bad-request', message: 'path 必须是绝对目录路径' })
         return
       }
       let directory: boolean
@@ -278,7 +278,7 @@ export function apply(ctx: Context, config: Config): void {
         directory = false
       }
       if (!directory) {
-        sendJson(res, 404, { code: 'not-found', message: `directory does not exist: ${parsed.path}` })
+        sendJson(res, 404, { code: 'not-found', message: `目录不存在：${parsed.path}` })
         return
       }
       let outcome = await launchResolved(resolved, parsed.path, config.launchWatchMs, catalogInternals())
@@ -293,7 +293,7 @@ export function apply(ctx: Context, config: Config): void {
       if (outcome === 'launched') {
         sendJson(res, 200, { ok: true })
       } else {
-        sendJson(res, 502, { code: 'launch-failed', message: `failed to launch ${app.id}` })
+        sendJson(res, 502, { code: 'launch-failed', message: `启动 ${app.id} 失败` })
       }
     },
   }), `open-in-app: POST ${OPEN_IN_APP_OPEN_PATH}`)

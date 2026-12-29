@@ -138,7 +138,7 @@ internal fun NativeGitScreen(
         item(key = "branch_summary") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (!repo) "当前目录还没有 Git 仓库" else "当前分支：${status.string("refName").ifBlank { "未检出分支" }}",
+                    if (!repo) "此文件夹还没有 Git 仓库" else "当前分支：${status.string("refName").ifBlank { "未处于任何分支" }}",
                     Modifier.weight(1f),
                     color = colors.labelPrimary,
                     fontSize = 15.sp,
@@ -372,7 +372,7 @@ internal fun NativeGitScreen(
                     GitActionButton("推送", available) { execute(listOf("git-push")) }
                     GitActionButton("推送并创建 PR", available) { execute(listOf("git-push", "git-create-change-request")) }
                     if (diverged) {
-                        Text("分支已分叉，请在电脑端合并或变基后同步。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                        Text("分支已分叉，请在桌面端合并或变基后同步。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
                     }
                     GitActionButton("拉取", available && !diverged) { vm.gitAction(listOf("git-pull")) }
                     GitActionButton("查看 PR", available) { vm.viewPullRequest() }
@@ -393,7 +393,7 @@ internal fun NativeGitScreen(
         var requestedDraft by remember(vm.gitReview) { mutableStateOf(false) }
         var baselineBanner by remember(vm.gitReview) { mutableStateOf(vm.chat.banner) }
         val reviewError = when {
-            vm.chat.offline -> vm.chat.error.ifBlank { vm.chat.connLabel }.ifBlank { "连接已断开，请恢复后操作" }
+            vm.chat.offline -> vm.chat.error.ifBlank { vm.chat.connLabel }.ifBlank { "连接已断开，请重新连接后操作" }
             vm.panelError.isNotBlank() -> vm.panelError
             requestedDraft && !vm.panelBusy && vm.chat.banner != baselineBanner -> vm.chat.banner
             else -> ""
@@ -402,7 +402,7 @@ internal fun NativeGitScreen(
             "确认 PR / MR",
             onDismiss = vm::cancelGitReview,
             feedback = reviewError,
-            feedbackHint = "确认后才创建请求；已完成的 Commit 与 Push 不会重复。",
+            feedbackHint = "确认后才会创建请求；已完成的提交和推送不会重复。",
             actions = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = vm::cancelGitReview) { Text("保留草稿") }
@@ -424,7 +424,7 @@ internal fun NativeGitScreen(
             })
             vm.gitDraftCandidate?.let { candidate ->
                 SelectionContainer { Text(candidate.string("title") + "\n\n" + candidate.string("body"), color = colors.labelPrimary, fontSize = 14.sp, lineHeight = 22.sp) }
-                NativeChoiceRow("应用生成草稿", enabled = available, onClick = vm::applyGitDraft)
+                NativeChoiceRow("应用生成的草稿", enabled = available, onClick = vm::applyGitDraft)
             }
         }
     }
@@ -440,7 +440,7 @@ internal fun NativeGitScreen(
             else -> "继续"
         }
         val enabled = if (commit) canCommit else available
-        val offlineError = if (vm.chat.offline) vm.chat.error.ifBlank { "连接已断开，请恢复后操作" } else ""
+        val offlineError = if (vm.chat.offline) vm.chat.error.ifBlank { "连接已断开，请重新连接后操作" } else ""
         NativeDialog(
             if (commit) "确认提交 ${selectedFiles.size} 个文件" else "在默认分支继续？",
             onDismiss = { confirmation = null },

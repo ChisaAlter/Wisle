@@ -4,6 +4,7 @@ import {
   Input,
   Switch,
   SettingsSelect,
+  InfoTip,
   IconCheckOutlineRegular,
   IconPlusOutline16,
   IconRefreshOutline16,
@@ -31,12 +32,15 @@ function renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, 
     h(
       'div',
       { className: 'dsh-acp-subagent-copy' },
-      h('span', { className: 'dsh-acp-subagent-label' }, t('subagent.label')),
       h(
         'span',
-        { className: 'dsh-acp-subagent-desc' },
-        subagentEnabled ? t('subagent.desc') : t('subagent.descDisabled'),
+        { className: 'dsh-acp-subagent-label', style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+        h('span', null, t('subagent.label')),
+        h(InfoTip, { subject: t('subagent.label'), content: t('subagent.descInfo') }),
       ),
+      subagentEnabled
+        ? null
+        : h('span', { className: 'dsh-acp-subagent-desc' }, t('subagent.descDisabled')),
     ),
     h(Switch, {
       'aria-label': t('subagent.label'),
@@ -217,9 +221,9 @@ export function renderModelsManagerCard({
           'div',
           { className: 'dsh-acp-card-title-row' },
           h('h4', { className: 'dsh-acp-card-title' }, t('section.models')),
+          h(InfoTip, { subject: t('section.models'), content: t('section.modelsDescInfo') }),
           h('span', { className: 'dsh-acp-badge' }, t('models.count', { enabled: String(enabledCount), total: String(allModels.length) })),
         ),
-        h('p', { className: 'dsh-acp-card-desc' }, t('section.modelsDesc')),
       ),
       h(
         'div',
@@ -315,7 +319,12 @@ function renderEnvRowsEditor({ runtimeDraft, setRuntimeDraft, t }) {
     h(
       'div',
       { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-      h('span', { className: 'dsh-acp-field-label' }, t('section.env')),
+      h(
+        'span',
+        { className: 'dsh-acp-field-label', style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+        h('span', null, t('section.env')),
+        h(InfoTip, { subject: t('section.env'), content: t('section.envDescInfo') }),
+      ),
       h(
         Button,
         {
@@ -327,7 +336,6 @@ function renderEnvRowsEditor({ runtimeDraft, setRuntimeDraft, t }) {
         t('env.addRow'),
       ),
     ),
-    h('p', { className: 'dsh-acp-meta-line' }, t('section.envDesc')),
     runtimeDraft.envRows.length === 0
       ? h('div', { className: 'dsh-acp-meta-line' }, t('env.empty'))
       : h(
@@ -398,7 +406,6 @@ export function renderRuntimeEnvCard({
         'div',
         { className: 'dsh-acp-card-header-copy' },
         h('h4', { className: 'dsh-acp-card-title' }, t('section.runtime')),
-        h('p', { className: 'dsh-acp-card-desc' }, t('section.runtimeDesc')),
       ),
     ),
     h(

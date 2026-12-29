@@ -154,7 +154,7 @@ describe('forgePanel change request reviews', () => {
     await expect(read(pullUrl(9))).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
     await expect(read(pullUrl(8))).rejects.toMatchObject({ code: 'forgePanel/review-failed', message: 'The change request status has not been read yet' })
     await expect(read(pullUrl(7)))
-      .rejects.toMatchObject({ code: 'forgePanel/review-unsupported', message: 'This provider does not support review reads' })
+      .rejects.toMatchObject({ code: 'forgePanel/review-unsupported', message: '此提供商不支持审查读取' })
     const codes = ['too-large', 'not-found', 'unauthenticated', 'unavailable'] as const
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'unavailable', message: 'down' }))
     Object.assign(panel.provider, { readReview })
@@ -218,7 +218,7 @@ describe('forgePanel change request reviews', () => {
     const line = { path: 'src/a.ts', side: 'R' as const, startLine: 2, endLine: 3, body: 'Check' }
 
     await expect(write(pullUrl(7), { kind: 'resolve', headSha: HEAD, thread, resolved: false }))
-      .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
+      .resolves.toEqual({ ok: false, code: 'unsupported', message: '此提供商不支持审查写入' })
     await expect(write(pullUrl(9), { kind: 'resolve', headSha: HEAD, thread, resolved: false })).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
     await expect(write(pullUrl(7), { kind: 'resolve', headSha: 'main', thread, resolved: false })).rejects.toThrow('Invalid review commit')
     const invalid: ForgeReviewWrite[] = [

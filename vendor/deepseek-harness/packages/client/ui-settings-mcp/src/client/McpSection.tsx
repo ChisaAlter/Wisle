@@ -25,6 +25,7 @@ import {
   SettingsPageHeader,
   SettingsSelect,
   SettingsTextarea,
+  InfoTip,
   StateDot,
   Switch,
   Tag,
@@ -365,7 +366,7 @@ export function McpSection(props: McpSectionProps) {
           holdMs={9000} onDone={() => { setNoticeDismissed(true) }} />}
         <SettingsPageHeader
           title={t('title')}
-          description={t('intro')}
+          info={t('intro')}
           actions={(
             <>
               <Button
@@ -491,7 +492,6 @@ export function McpSection(props: McpSectionProps) {
             {composition.length > 0 ? (
               <SettingsGroup
                 title={<h3 id="mcp-composition" className={styles.groupHeading}>{t('compositionSection')}</h3>}
-                description={t('compositionNote')}
               >
                 <ul className={styles.rows}>
                   {composition.map(entry => (
@@ -958,28 +958,28 @@ function EditorModal({ open, draft, creating, t, onClose, onSave }: {
           <>
             <fieldset className={styles.group}>
               <legend>{t('generalGroup')}</legend>
-              <Field label={t('id')} hint={t('idHint')} error={errors.id} id={`${fieldId}-id`}>
+              <Field label={t('id')} info={t('idHint')} error={errors.id} id={`${fieldId}-id`}>
                 <Input
                   variant="form"
                   id={`${fieldId}-id`}
                   value={form.id}
                   disabled={!creating || pending}
                   aria-invalid={errors.id !== undefined}
-                  aria-describedby={describedBy('id', t('idHint'))}
+                  aria-describedby={describedBy('id')}
                   onChange={(event) => {
                     const id = event.currentTarget.value
                     updateIdentity({ id, serverName: form.serverName === form.id ? id : form.serverName })
                   }}
                 />
               </Field>
-              <Field label={t('serverName')} hint={t('serverNameHint')} error={errors.serverName} id={`${fieldId}-serverName`}>
+              <Field label={t('serverName')} info={t('serverNameHint')} error={errors.serverName} id={`${fieldId}-serverName`}>
                 <Input
                   variant="form"
                   id={`${fieldId}-serverName`}
                   value={form.serverName}
                   disabled={pending}
                   aria-invalid={errors.serverName !== undefined}
-                  aria-describedby={describedBy('serverName', t('serverNameHint'))}
+                  aria-describedby={describedBy('serverName')}
                   onChange={(event) => { updateIdentity({ serverName: event.currentTarget.value }) }}
                 />
               </Field>
@@ -1001,7 +1001,7 @@ function EditorModal({ open, draft, creating, t, onClose, onSave }: {
                   }}
                 />
               </label>
-              <Field label={t('timeout')} hint={t('timeoutHint')} error={errors.timeout} id={`${fieldId}-timeout`}>
+              <Field label={t('timeout')} info={t('timeoutHint')} error={errors.timeout} id={`${fieldId}-timeout`}>
                 <Input
                   variant="form"
                   id={`${fieldId}-timeout`}
@@ -1009,7 +1009,7 @@ function EditorModal({ open, draft, creating, t, onClose, onSave }: {
                   value={form.timeout}
                   disabled={pending}
                   aria-invalid={errors.timeout !== undefined}
-                  aria-describedby={describedBy('timeout', t('timeoutHint'))}
+                  aria-describedby={describedBy('timeout')}
                   onChange={(event) => {
                     const value = event.currentTarget.value
                     setForm(current => ({ ...current, timeout: value }))
@@ -1141,9 +1141,10 @@ function EditorModal({ open, draft, creating, t, onClose, onSave }: {
   )
 }
 
-function Field({ label, hint, error, id, children }: {
+function Field({ label, hint, info, error, id, children }: {
   label: string
   hint?: string
+  info?: string
   error?: string | undefined
   id: string
   children: ComponentProps<typeof Tooltip>['children']
@@ -1152,7 +1153,10 @@ function Field({ label, hint, error, id, children }: {
   const name = id.slice(baseId.length + 1)
   return (
     <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>{label}</label>
+      <span className={styles.labelRow}>
+        <label className={styles.label} htmlFor={id}>{label}</label>
+        {info === undefined ? null : <InfoTip subject={label} content={info} />}
+      </span>
       <Tooltip label={error ?? ''} disabled={error === undefined} portal side="bottom">{children}</Tooltip>
       {error === undefined ? null : <span className={styles.visuallyHidden} id={`${baseId}-${name}-error`}>{error}</span>}
       {hint === undefined ? null : <p className={styles.hint} id={`${baseId}-${name}-hint`}>{hint}</p>}

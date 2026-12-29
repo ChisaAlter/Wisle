@@ -32,7 +32,7 @@ function checkInstallSpace(directory, bytes, { statfs = fs.statfsSync, reserve =
   const required = Math.ceil(bytes + reserve);
   if (!Number.isFinite(available) || available < 0) return { checked: false };
   if (available < required) {
-    throw Object.assign(new Error(`磁盘空间不足：${directory} 所在磁盘可用 ${formatBytes(available)}，本步骤预计需要 ${formatBytes(required)}（含预留空间）。请释放该磁盘空间后重试。`), { code: 'ENOSPC' });
+    throw Object.assign(new Error(`磁盘空间不足：${directory} 可用 ${formatBytes(available)}，需 ${formatBytes(required)}。请清理空间后重试。`), { code: 'ENOSPC' });
   }
   return { checked: true, available, required };
 }

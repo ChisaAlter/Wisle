@@ -76,10 +76,10 @@ function helpText() {
     t('/reasoning [序号、等级ID或 --default]  查看或切换当前推理等级'),
     t('/model [序号或完整模型ID] [推理等级ID]  查看或切换当前会话模型'),
     t('示例：先发 /models，再发 /model 2 [推理等级ID]'),
-    t('/presetlist  按序号列出可用 Agent Preset'),
-    t('/preset [序号或完整ID]  查看或设置当前机器人 Agent Preset'),
+    t('/presetlist  按序号列出可用智能体预设'),
+    t('/preset [序号或完整ID]  查看或设置当前机器人智能体预设'),
     t('纯数字 ID：/preset id:<ID>'),
-    t('/preset --default  跟随 Host 默认'),
+    t('/preset --default  跟随默认'),
     t('/stop  停止当前任务'),
     t('/steer 补充指令  纠偏当前任务'),
     t('/batch  开始批量输入（仅私聊，最多 10 条文字）'),
@@ -315,9 +315,9 @@ function artifactFailureText(fileName, error) {
     case 'artifact-delivery-uncertain':
       return t('结果文件「{name}」的发送结果未能确认，请先检查聊天内是否已收到，不要立即重试。', { name });
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但企业微信智能机器人缺少素材上传或文件消息能力，请检查机器人权限。', { name });
+      return t('「{name}」未发送：企业微信机器人缺少文件发送权限，请检查权限配置。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过当前企业微信机器人可发送的文件大小，未发送。', { name });
+      return t('「{name}」超过企业微信机器人发送大小上限，未发送。请在桌面端查看或缩小文件。', { name });
     case 'artifact-empty':
       return t('结果文件「{name}」为空，企业微信不允许发送空文件。', { name });
     case 'artifact-changed':
@@ -327,7 +327,7 @@ function artifactFailureText(fileName, error) {
     case 'artifact-rate-limited':
       return t('结果文件「{name}」暂时被企业微信限流，未能发送，请稍后重试。', { name });
     case 'artifact-provider-rejected':
-      return t('结果文件「{name}」已生成，但企业微信拒绝了该文件或文件消息。', { name });
+      return t('「{name}」被企业微信拒收，请检查文件后重发或稍后重试。', { name });
     default:
       return t('结果文件「{name}」已生成，但暂时未能通过企业微信发送，请稍后重试。', { name });
   }
@@ -1180,7 +1180,7 @@ export class WecomHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('企业微信交互问题发送失败。');
+        this.#status.lastError = t('企业微信问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-im:wecom] failed to retry an interaction question');
         pending.interaction.reconnect?.();
         return;
@@ -1211,7 +1211,7 @@ export class WecomHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = t('企业微信交互问题发送失败。');
+        this.#status.lastError = t('企业微信问题发送失败，请在桌面端回答。');
         this.#logger.error?.('[dsh-im:wecom] failed to send the next interaction question');
         pending.interaction.reconnect?.();
       }
@@ -1243,7 +1243,7 @@ export class WecomHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = t('回答提交失败。');
+      this.#status.lastError = t('回答提交失败，请重试。');
       this.#logger.error?.('[dsh-im:wecom] failed to answer a Harness interaction');
       await this.#sendImmediate(frame, chatId, t('回答提交失败，请重新发送当前问题的答案。'))
         .catch(() => undefined);
@@ -1290,7 +1290,7 @@ export class WecomHarnessBridge {
       });
       await this.#sendActive(
         chatId,
-        t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'),
+        t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'),
       ).catch(() => undefined);
       return;
     }

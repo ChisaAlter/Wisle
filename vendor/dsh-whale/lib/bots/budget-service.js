@@ -241,13 +241,13 @@ function createBudgetExceededItem(itemsStore, botsStore, botId, summary, at) {
     description: `${bot?.name || botId} ${periodLabel}用量已达到预算上限（${limitDesc}）。`,
     status: 'needs_you',
     ask: {
-      context: `该队友已触发${scopeLabel}预算保护并暂停新回合（${limitDesc}）。`,
+      context: `该队友已超出${scopeLabel}预算上限，新的轮次已暂停（${limitDesc}）。`,
       questions: [{
         prompt: '请选择处理方式：',
         options: [
-          { label: '提高今日预算上限并继续' },
-          { label: '保持暂停直到明日重置' },
-          { label: '仅在谷段继续运行后台任务' },
+          { label: '提高预算上限并继续' },
+          { label: '保持暂停直到预算重置' },
+          { label: '仅在低峰时段继续运行后台任务' },
         ],
         recommended: 1,
         multi: false,
@@ -354,11 +354,14 @@ export function createBudgetService(deps) {
   function checkExecutionAllowed(botId, options = {}) {
     const id = String(botId);
     const at = options.at ?? nowFn();
-    const isBackground = options.isBackground === true;
+    // Only explicitly-marked foreground user actions (`isBackground: false`) bypass
+    // pause-on-exceed/off-peak gates; background jobs and legacy callers omitting the
+    // flag stay governed by the budget circuit breaker.
+    const isBackground = options.isBackground !== false;
     const createNeedsYou = options.createNeedsYouOnExceed !== false;
     const summary = getBudgetSummary(id, { at });
 
-    if (summary.exceeded && summary.budget.pauseOnExceed) {
+    if (isBackground && summary.exceeded && summary.budget.pauseOnExceed) {
       let needsYouItem = null;
       if (typeof onBudgetExceeded === 'function') {
         needsYouItem = onBudgetExceeded({ botId: id, summary, at }) ?? null;

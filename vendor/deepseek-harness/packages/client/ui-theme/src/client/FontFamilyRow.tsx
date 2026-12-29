@@ -7,7 +7,7 @@
  */
 import { useCallback, type FocusEvent, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
-import { Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { normalizeFontFamily, type FontRole } from '../theme-settings.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -36,6 +36,9 @@ export type FontFamilyRowComponentProps =
 export function FontFamilyRow({ t, role, setFontFamily, useStore }: FontFamilyRowComponentProps) {
   const value = useStore(s => s.fontFamilies[role])
   const title = t(`fontFamily.${role}.title`)
+  const description = role === 'text'
+    ? t('fontFamily.text.description')
+    : role === 'code' ? t('fontFamily.code.description') : undefined
   const commit = useCallback((input: HTMLInputElement): void => {
     input.value = normalizeFontFamily(input.value)
     setFontFamily(input.value)
@@ -49,8 +52,7 @@ export function FontFamilyRow({ t, role, setFontFamily, useStore }: FontFamilyRo
   return (
     <div className={clsx(rowCss.row, rowCss.stacked)}>
       <div className={rowCss.rowText}>
-        <div className={rowCss.title}>{title}</div>
-        <div className={rowCss.desc}>{t(`fontFamily.${role}.description`)}</div>
+        <div className={rowCss.title}>{title}{description === undefined ? null : <InfoTip subject={title} content={description} />}</div>
       </div>
       <Input
         key={value}

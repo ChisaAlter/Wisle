@@ -549,3 +549,52 @@ describe('disposal', () => {
     expect(seams.disposedWatchers()).toBe(1)
   })
 })
+
+describe('desktopTabs strip sub-controls tracking', () => {
+  it('pulses when tabs are added, removed, or scrolled inside a fixed-width [data-desktop-tabs-strip]', async () => {
+    document.documentElement.dataset.platform = 'win32'
+    const seams = harness()
+    const stop = installWindowDragRecall({
+      document, scheduleFrame: seams.scheduleFrame, watchBox: seams.watchBox,
+    })
+
+    const stripOuter = document.createElement('div')
+    stripOuter.setAttribute('data-desktop-tabs-strip', '')
+    stripOuter.setAttribute('data-window-drag-controls', '')
+    place(stripOuter, [260, 0, 800, 40])
+
+    const tablist = document.createElement('div')
+    tablist.setAttribute('role', 'tablist')
+    const tab1 = document.createElement('div')
+    tab1.setAttribute('role', 'tab')
+    place(tab1, [266, 5, 196, 30])
+    tablist.append(tab1)
+    stripOuter.append(tablist)
+    document.body.append(stripOuter)
+    settle(seams)
+    expect(marked()).toBe(false)
+
+    // Adding a tab inside the fixed-width strip triggers a recall pulse.
+    const tab2 = document.createElement('div')
+    tab2.setAttribute('role', 'tab')
+    place(tab2, [466, 5, 196, 30])
+    tablist.append(tab2)
+    await flushMutations()
+    seams.runFrames()
+    expect(marked()).toBe(true)
+    settle(seams)
+    expect(marked()).toBe(false)
+
+    // Horizontal scrolling of the tablist also re-arms and pulses when tab rects shift.
+    tablist.scrollLeft = 100
+    place(tab1, [166, 5, 196, 30])
+    place(tab2, [366, 5, 196, 30])
+    tablist.dispatchEvent(new Event('scroll'))
+    seams.runFrames()
+    expect(marked()).toBe(true)
+    settle(seams)
+    expect(marked()).toBe(false)
+
+    stop()
+  })
+})

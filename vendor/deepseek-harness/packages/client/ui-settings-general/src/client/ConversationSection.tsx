@@ -19,7 +19,7 @@ export function ConversationSection({ renderSlot, t }: ConversationSectionCompon
   const translate = t ?? ((key: SettingsKey) => en[key])
   return (
     <SettingsPage className={css.page}>
-      <SettingsPageHeader title={translate('conversation.nav')} description={translate('conversation.intro')} />
+      <SettingsPageHeader title={translate('conversation.nav')} />
       <div className={css.card}>
         {renderSlot('settings.conversation.item', {})}
       </div>

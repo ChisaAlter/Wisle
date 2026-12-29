@@ -103,7 +103,7 @@ describe('GitLab snapshots', () => {
   })
 
   it('refuses a merge request without a diff', () => {
-    expect(snapshotOf(parts(mergeRequestNode({ diffRefs: null })))).toEqual({ code: 'unavailable', message: 'merge request 6 has no diff yet' })
+    expect(snapshotOf(parts(mergeRequestNode({ diffRefs: null })))).toEqual({ code: 'unavailable', message: '合并请求 6 尚无差异' })
   })
 
   it.each([

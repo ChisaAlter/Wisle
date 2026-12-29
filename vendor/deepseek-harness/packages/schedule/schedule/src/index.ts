@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SourceError } from './source-error.ts'
+import { suspensionPredicate, type SuspensionPredicate } from './archive-suspension.ts'
 import { rethrowAfterCleanup } from './cleanup-failure.ts'
 import type { AutomationCandidate } from './source-types.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -171,7 +172,7 @@ function throwRemoteScheduleInput(error: unknown): never {
   throw error
 }
 
-/** Active tasks that deliver to one existing Session. */
+/** Stored-active tasks that deliver to one existing Session, whether or not its archiving suspends them. */
 function activeSessionTasks(domain: Domain<typeof scheduleDomain>, sessionId: SessionId): ScheduleTask[] {
   return [...domain.table('tasks').entries()]
     .map(([, task]) => task)
@@ -382,29 +383,32 @@ export class ScheduleService extends TypertRemoteService {
       // The composite effect owns resource teardown; this effect only joins initialization.
       return () => undefined
     })
-    // Host tasks outlive their Session's Agent, so archive admission reads the
-    // stored rows rather than a live runtime: an idle Session that an active task
-    // still targets refuses the archive, and an archiving stop deletes those
-    // rows instead of letting them deliver into a closed Session.
+    // Host tasks outlive their Session's Agent, so archive admission reads the stored rows rather than a live
+    // runtime. The archive set itself suspends the Session's tasks; no row is written when a Session is archived.
     ctx.effect(() => {
-      const activity = ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
-        const active = activeSessionTasks(await this.getDomain(), sessionId)
-        const rest = await next()
-        if (active.length === 0) return rest
-        const own: SessionActivity = {
-          kind: 'schedule',
-          items: active.map(task => ({ id: task.record.id, label: task.record.title })),
-        }
-        return [own, ...rest]
-      })
-      const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
-        await this.stopSessionTasks(sessionId)
-      })
-      return () => {
-        stop()
-        activity()
-      }
-    }, 'schedule.archiveAdmission()')
+      const listeners = [
+        ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+          const suspended = suspensionPredicate(ctx)
+          const active = activeSessionTasks(await this.getDomain(), sessionId).filter(task => !suspended(task))
+          const rest = await next()
+          if (active.length === 0) return rest
+          const own: SessionActivity = {
+            kind: 'schedule',
+            items: active.map(task => ({ id: task.record.id, label: task.record.title })),
+          }
+          return [own, ...rest]
+        }),
+        ctx.on('workspace/session-archived', ({ sessionId }) => this.announceSuspension(sessionId)),
+        ctx.on('workspace/session-unarchiving', ({ sessionId }) => this.prepareResumption(sessionId)),
+        ctx.on('workspace/session-unarchived', ({ sessionId }) => this.announceSuspension(sessionId)),
+      ]
+      return () => { for (const off of listeners) off() }
+    }, 'schedule.archiveSuspension()')
+    // A registry that arrives after this service brings the archive set that decides which tasks are suspended.
+    ctx.inject(['workspaceRegistry'], () => {
+      this.emitChanged()
+      this.runtime?.requestDrive()
+    })
   }
 
   async [Service.init](): Promise<void> {
@@ -582,9 +586,7 @@ export class ScheduleService extends TypertRemoteService {
   @Remote('run')
   async run(request: ScheduleRunRequest, signal?: AbortSignal): Promise<ScheduleRunResult> {
     await this.getDomain()
-    /* v8 ignore next -- initialization installs the runtime before the domain becomes readable. */
-    if (this.runtime === undefined) throw new Error('Schedule runtime is unavailable')
-    const result = await this.runtime.runNow(request.id, signal)
+    const result = await this.requireRuntime().runNow(request.id, signal)
     if (result === undefined) return { id: request.id, code: 'schedule_not_found' }
     return result.admitted ? this.entry(result.task) : { id: request.id, code: 'schedule_execution_pending' }
   }
@@ -611,7 +613,7 @@ export class ScheduleService extends TypertRemoteService {
       const ended = [...tasks.entries()]
         .filter(([, task]) => task.status === 'ended')
         .map(([id]) => id)
-      return { deleted: await this.removeRows(ended, 'schedule ended-task removal failed', false) }
+      return { deleted: await this.removeRows(ended, 'schedule ended-task removal failed') }
     })
   }
 
@@ -671,7 +673,12 @@ export class ScheduleService extends TypertRemoteService {
         await this.validateTarget(effectiveTarget, signal)
         signal?.throwIfAborted()
       }
-      const task = revisedTask(current, request.patch, target, actorSessionId, Date.now())
+      const now = Date.now()
+      // Moving a suspended task to another Session resumes it there, so what it missed is passed over first.
+      const base = target !== undefined && suspensionPredicate(this.ctx)(current)
+        ? this.requireRuntime().passMissed(current, now)
+        : current
+      const task = revisedTask(base, request.patch, target, actorSessionId, now)
       await tasks.put(request.id, task)
       this.emitChanged()
       this.runtime?.requestDrive()
@@ -698,6 +705,12 @@ export class ScheduleService extends TypertRemoteService {
       const members = error instanceof AggregateError ? ` [${error.errors.map(String).join('; ')}]` : ''
       this.ctx.logger.warn(`schedule: schedule/changed listener failed: ${String(error)}${members}`)
     }
+  }
+
+  private requireRuntime(): ScheduleRuntime {
+    /* v8 ignore next -- initialization installs the runtime before the domain becomes readable. */
+    if (this.runtime === undefined) throw new Error('Schedule runtime is unavailable')
+    return this.runtime
   }
 
   private async getDomain(): Promise<Domain<typeof scheduleDomain>> {
@@ -772,16 +785,18 @@ export class ScheduleService extends TypertRemoteService {
 
   /** Every stored task as a catalog entry, in {@link compareEntries} order. */
   private async entries(): Promise<ScheduleCatalogEntry[]> {
-    return [...(await this.getDomain()).table('tasks').entries()].map(([, task]) => this.entry(task)).sort(compareEntries)
+    const tasks = (await this.getDomain()).table('tasks')
+    const suspended = suspensionPredicate(this.ctx)
+    return [...tasks.entries()].map(([, task]) => this.entry(task, suspended)).sort(compareEntries)
   }
 
-  private entry(task: ScheduleTask): ScheduleCatalogEntry {
+  private entry(task: ScheduleTask, suspended: SuspensionPredicate = suspensionPredicate(this.ctx)): ScheduleCatalogEntry {
     const floorEnd = this.runtime?.deliveryFloorEnd(task)
     return {
       ...task.record,
       target: task.target,
       involvedSessionIds: [...task.involvedSessionIds],
-      status: task.status,
+      ...(suspended(task) ? { status: 'paused' as const, pausedByArchive: true as const } : { status: task.status }),
       ...(task.createdAt === undefined ? {} : { createdAt: task.createdAt }),
       ...(task.updatedAt === undefined ? {} : { updatedAt: task.updatedAt }),
       ...(this.runtime?.isExecutionActive(task.record.id) === true ? { executionActive: true as const } : {}),
@@ -833,24 +848,70 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
-   * Remove every active task that delivers to one Session, inside the queue the tools
-   * use.
+   * Publish that archiving or unarchiving one Session suspended or resumed its tasks, and recompute the timer.
    *
-   * Enumerating and deleting in one queue slot is what makes an archive stop
-   * ordered behind a create whose write is still in flight: a stop that read the
-   * table outside the queue could miss a row the create was about to commit and
-   * leave an armed reminder behind. Re-entering the public `edit()` from here
-   * would deadlock on this queue, so the rows are removed directly.
-   * @param sessionId - Session whose active Host tasks must stop.
+   * The archive set is already durable, so this writes nothing. The announcement takes a queue slot because a create
+   * for that Session can still be in flight; the registry does not wait for it, and a failure leaves the tasks as the
+   * archive set states them.
+   * @param sessionId - Session that entered or left the archive set.
    */
-  private async stopSessionTasks(sessionId: SessionId): Promise<void> {
-    await this.serialize(async () => {
-      const domain = await this.getDomain()
-      const active = activeSessionTasks(domain, sessionId)
-      if (active.length === 0) return
-      await this.removeRows(active.map(task => task.record.id), 'schedule stop failed', true)
-      for (const task of active) this.queueNotification(task, sessionId, 'deleted')
+  private announceSuspension(sessionId: SessionId): void {
+    this.serialize(async () => {
+      const affected = activeSessionTasks(await this.getDomain(), sessionId)
+      if (affected.length === 0) return
+      this.emitChanged()
+      this.runtime?.requestDrive()
+      for (const task of affected) this.queueNotification(task, sessionId, 'updated')
+    }).catch((error: unknown) => {
+      this.ctx.logger.warn(`schedule: announcing the tasks of Session "${sessionId}" failed: ${String(error)}`)
     })
+  }
+
+  /**
+   * Prepare one Session's suspended tasks to run again before the Session leaves the archive set.
+   *
+   * Occurrences that came due during the suspension are passed over here, while the tasks still cannot deliver: a
+   * recurring task moves to its next occurrence and a one-time task whose time has passed becomes `ended`. A rejection
+   * keeps the Session archived and the tasks suspended, and repeating the call changes nothing that already moved.
+   * When the Session itself no longer exists, as after a permanent delete, its suspended tasks have nowhere to deliver
+   * and are removed.
+   * @param sessionId - Archived Session about to become available.
+   */
+  private async prepareResumption(sessionId: SessionId): Promise<void> {
+    await this.serialize(async () => {
+      const tasks = (await this.getDomain()).table('tasks')
+      const suspended = suspensionPredicate(this.ctx)
+      const resuming = activeSessionTasks(await this.getDomain(), sessionId).filter(suspended)
+      if (resuming.length === 0) return
+      if (await this.sessionGone(sessionId)) {
+        await this.removeRows(resuming.map(task => task.record.id), 'schedule removal for a deleted Session failed')
+        for (const task of resuming) this.queueNotification(task, sessionId, 'deleted')
+        return
+      }
+      const now = Date.now()
+      let moved = false
+      try {
+        for (const task of resuming) {
+          const next = this.requireRuntime().passMissed(task, now)
+          if (next === task) continue
+          await tasks.put(task.record.id, scheduleTaskSchema.parse(next))
+          moved = true
+        }
+      } finally {
+        if (moved) this.emitChanged()
+      }
+    })
+  }
+
+  /** Whether a Session is neither live nor stored; an unreadable store does not establish that it is gone. */
+  private async sessionGone(sessionId: SessionId): Promise<boolean> {
+    if (this.ctx.sessions.get(sessionId) !== undefined) return false
+    try {
+      return await this.ctx.sessionPersistence.stat(sessionId) === undefined
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: could not inspect Session "${sessionId}"; its tasks are kept: ${String(error)}`)
+      return false
+    }
   }
 
   /**
@@ -863,10 +924,9 @@ export class ScheduleService extends TypertRemoteService {
    * carries no Error is wrapped with the operation label.
    * @param ids - rows to remove.
    * @param label - failure message prefix naming the operation that owned them.
-   * @param rearm - whether the rows were armed, so the pending timer must be recomputed.
    * @returns the number of rows this call removed.
    */
-  private async removeRows(ids: readonly ScheduleRecord['id'][], label: string, rearm: boolean): Promise<number> {
+  private async removeRows(ids: readonly ScheduleRecord['id'][], label: string): Promise<number> {
     if (ids.length === 0) return 0
     let removed: number
     try {
@@ -880,7 +940,6 @@ export class ScheduleService extends TypertRemoteService {
     }
     // Rows enumerated in this slot are present, so a non-empty batch always removed rows.
     this.emitChanged()
-    if (rearm) this.runtime?.requestDrive()
     return removed
   }
 

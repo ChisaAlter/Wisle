@@ -33,7 +33,7 @@ describe("OpenCodeAgentSession slash command timeout handling", () => {
 
     await expect(session.listCommands?.()).resolves.toEqual(
       expect.arrayContaining([
-        { name: "compact", description: "Compact the current session", argumentHint: "" },
+        { name: "compact", description: "压缩当前会话", argumentHint: "" },
       ]),
     );
     await expect(session.listCommands?.()).resolves.not.toEqual(

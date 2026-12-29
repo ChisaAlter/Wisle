@@ -47,6 +47,7 @@ export function useRowDragPreview(className: string, inheritedProperties?: reado
         )) control.tabIndex = -1
         copy.style.color = style.color
         copy.style.paddingInlineStart = style.paddingInlineStart
+        copy.style.contentVisibility = 'visible'
         const image = row.ownerDocument.createElement('div')
         image.className = clsx(css.preview, className)
         image.inert = true

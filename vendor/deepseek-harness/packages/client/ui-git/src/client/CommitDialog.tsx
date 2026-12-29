@@ -80,7 +80,6 @@ export function CommitDialog({
       onClose={onClose}
       title={t('commit.title')}
       closeLabel={t('commit.cancel')}
-      description={t('commit.description')}
       className={css.dialog}
       footer={(
         <>

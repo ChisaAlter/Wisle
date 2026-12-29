@@ -92,7 +92,7 @@ it('uploads within the limit, refreshes the Session list, and withdraws both con
   expect(await run(b.ctx)).toEqual({ ok: true, result: RESULT })
   expect(uploadArchive).toHaveBeenCalledWith(expect.any(File), W1, expect.any(Function), expect.any(AbortSignal))
   expect(b.refresh).toHaveBeenCalledOnce()
-  expect(b.ctx.locale.bind('deepseekChatImport')('settings.title')).toBe('Import DeepSeek chats')
+  expect(b.ctx.locale.bind('deepseekChatImport')('settings.title')).toBe('Import DeepSeek sessions')
   await dispose()
   expect(b.ctx.slots.entries('settings.general.group.data.item')).toEqual([])
   expect(b.unmount).toHaveBeenCalledOnce()

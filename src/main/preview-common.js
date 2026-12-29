@@ -307,7 +307,7 @@ function guardView(/** @type {any} */ view, /** @type {{ blockedOrigins?: string
 
 
   function unknownPreviewId() {
-    return { ok: false, message: 'unknown preview id' };
+    return { ok: false, message: 'Invalid preview request.' };
   }
 
   function failClosed(error) {

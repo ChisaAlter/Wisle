@@ -38,7 +38,7 @@ describe('forgePanel.hostReadiness', () => {
     const { ctx } = await opened()
 
     await expect(ctx.forgePanel.hostReadiness('absent', 'absent.test', signal)).resolves.toEqual({
-      state: 'unavailable', message: 'forge: no provider is registered for "absent"', signIn: null,
+      state: 'unavailable', message: 'forge: 未启用 absent 集成，请在插件设置中开启。', signIn: null,
     })
   })
 

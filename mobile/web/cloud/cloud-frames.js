@@ -92,7 +92,7 @@ export function dispatchSpaceSelect(ws, pending, timeout, target) {
   if (pending.size) throw new CloudGatewayError('正在切换云端空间', { code: 'SPACE_SELECT_BUSY' });
   const requestId = createCloudId('spc');
   return dispatchTrackedFrame(
-    ws, pending, requestId, timeout, '切换云端空间超时', 'SPACE_SELECT_TIMEOUT',
+    ws, pending, requestId, timeout, '切换云端空间超时，请重试。', 'SPACE_SELECT_TIMEOUT',
     { type: 'mobile.space.select', requestId, spaceId: target }, { spaceId: target },
   );
 }
@@ -170,7 +170,7 @@ export function resolveGatewayRpcResponse(pendingSpaceSelects, pendingRequests, 
       pendingSelect.resolve(payload.value ?? fallbackAck);
     } else {
       pendingSelect.reject(new CloudGatewayError(
-        String(payload?.error || '切换云端空间失败'),
+        String(payload?.error || '切换云端空间失败，请重试。'),
         { code: 'SPACE_SELECT_FAILED' },
       ));
     }
@@ -392,7 +392,7 @@ export function dispatchGatewayRpc({
     pendingRequests,
     resolvedId,
     effectiveTimeout,
-    isGit ? '云端 Git 请求超时' : '云端请求超时',
+    isGit ? '云端 Git 请求超时，请稍后重试。' : '云端请求超时，请稍后重试。',
     isGit ? 'GIT_TIMEOUT' : 'RPC_TIMEOUT',
     frame,
   );

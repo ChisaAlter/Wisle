@@ -28,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import ai.deepseek.harness.mobile.wisleLogW
 
 /**
  * Tracks in-flight suspendable peer operations and serializes native WebRTC operations
@@ -43,13 +44,13 @@ internal class SerializedPeerLifecycle(
     fun <T> newPending(): CompletableDeferred<T> {
         val deferred = CompletableDeferred<T>()
         if (closed.get()) {
-            deferred.cancel(CancellationException("PeerConnection 已关闭"))
+            deferred.cancel(CancellationException("连接已关闭"))
             return deferred
         }
         pendingOps.add(deferred)
         deferred.invokeOnCompletion { pendingOps.remove(deferred) }
         if (closed.get()) {
-            deferred.cancel(CancellationException("PeerConnection 已关闭"))
+            deferred.cancel(CancellationException("连接已关闭"))
         }
         return deferred
     }
@@ -79,16 +80,16 @@ internal class SerializedPeerLifecycle(
     }
 
     fun <T> submitSyncOrThrow(block: () -> T): T {
-        check(!closed.get()) { "PeerConnection 已关闭" }
+        check(!closed.get()) { "连接已关闭" }
         return executor.submit(Callable {
-            check(!closed.get()) { "PeerConnection 已关闭" }
+            check(!closed.get()) { "连接已关闭" }
             block()
         }).get()
     }
 
     fun close(disposeAction: () -> Unit) {
         if (!closed.compareAndSet(false, true)) return
-        val error = CancellationException("PeerConnection 已关闭")
+        val error = CancellationException("连接已关闭")
         pendingOps.forEach { it.cancel(error) }
         pendingOps.clear()
         runCatching {
@@ -215,7 +216,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
         val pc = try {
             lifecycle.submitSyncOrThrow {
                 factory.createPeerConnection(rtcConfig, pcObserver)
-                    ?: error("无法创建 Android WebRTC PeerConnection")
+                    ?: error("无法创建连接，请重试")
             }
         } catch (error: Throwable) {
             executor.shutdownNow()
@@ -238,7 +239,10 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                     this.ordered = ordered
                 }
                 val nativeChannel = pc.createDataChannel(label, init)
-                    ?: error("无法创建 WebRTC DataChannel: $label")
+                if (nativeChannel == null) {
+                    wisleLogW("WisleWebRtc", "无法创建 WebRTC DataChannel: label=$label")
+                    error("无法建立连接，请重试。")
+                }
                 AndroidWebRtcDataChannel(label, nativeChannel, lifecycle, executor).also {
                     channels.add(it)
                 }
@@ -253,7 +257,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                     object : SdpObserver {
                         override fun onCreateSuccess(sdp: SessionDescription?) {
                             if (sdp == null) {
-                                result.completeExceptionally(IllegalStateException("createOffer 返回空 SDP"))
+                                result.completeExceptionally(IllegalStateException("无法建立连接，请重试"))
                             } else {
                                 result.complete(
                                     SessionDescriptionData(
@@ -265,7 +269,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                         }
 
                         override fun onCreateFailure(error: String?) {
-                            result.completeExceptionally(IllegalStateException(error ?: "createOffer 失败"))
+                            result.completeExceptionally(IllegalStateException(error ?: "无法建立连接，请重试"))
                         }
 
                         override fun onSetSuccess() {}
@@ -275,7 +279,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                 )
             }
             if (!submitted) {
-                result.cancel(CancellationException("PeerConnection 已关闭"))
+                result.cancel(CancellationException("连接已关闭"))
             }
             return result.await()
         }
@@ -292,7 +296,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                         }
 
                         override fun onSetFailure(error: String?) {
-                            result.completeExceptionally(IllegalStateException(error ?: "setLocalDescription 失败"))
+                            result.completeExceptionally(IllegalStateException(error ?: "无法建立连接，请重试"))
                         }
 
                         override fun onCreateSuccess(p0: SessionDescription?) {}
@@ -302,7 +306,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                 )
             }
             if (!submitted) {
-                result.cancel(CancellationException("PeerConnection 已关闭"))
+                result.cancel(CancellationException("连接已关闭"))
             }
             result.await()
         }
@@ -319,7 +323,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                         }
 
                         override fun onSetFailure(error: String?) {
-                            result.completeExceptionally(IllegalStateException(error ?: "setRemoteDescription 失败"))
+                            result.completeExceptionally(IllegalStateException(error ?: "无法建立连接，请重试"))
                         }
 
                         override fun onCreateSuccess(p0: SessionDescription?) {}
@@ -329,7 +333,7 @@ class AndroidWebRtcPeerFactory(context: Context) : WebRtcPeerFactory {
                 )
             }
             if (!submitted) {
-                result.cancel(CancellationException("PeerConnection 已关闭"))
+                result.cancel(CancellationException("连接已关闭"))
             }
             result.await()
         }

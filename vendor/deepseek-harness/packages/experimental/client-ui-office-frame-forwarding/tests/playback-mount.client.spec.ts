@@ -44,7 +44,7 @@ test('playing forwards pause and navigation, and a failed fullscreen entry start
   vi.spyOn(Element.prototype, 'requestFullscreen').mockRejectedValueOnce(new Error('fullscreen refused'))
   await refused.play()
   expect(refused.remote.presentation).not.toHaveBeenCalled()
-  expect(screen.getByRole('alert').textContent).toContain('fullscreen refused')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
 })
 
 test('stopping before the first slideshow viewport exits fullscreen without advancing the frame clock', async () => {

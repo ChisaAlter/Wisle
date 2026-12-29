@@ -92,34 +92,17 @@ describe('ui-git apply', () => {
     const injected = (b.slots.entries('shell.titlebar.trailing')[0]?.inject as unknown as () => GitActionsInjected)()
     await expect(injected.gitStatus('/tmp')).resolves.toBeNull()
     await expect(injected.gitFetchForStatus('/tmp')).resolves.toBeNull()
-    await expect(injected.gitReadPullRequest('/tmp')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.', pr: null,
-    })
-    await expect(injected.gitInit('/tmp')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
-    await expect(injected.gitCommit('/tmp', 'msg')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
+    const unavailable = { ok: false, message: 'Git status is unavailable. Open in the desktop app.' }
+    await expect(injected.gitReadPullRequest('/tmp')).resolves.toEqual({ ...unavailable, pr: null })
+    await expect(injected.gitInit('/tmp')).resolves.toEqual(unavailable)
+    await expect(injected.gitCommit('/tmp', 'msg')).resolves.toEqual(unavailable)
     expect('gitChangedFiles' in injected).toBe(false)
-    await expect(injected.gitPush('/tmp')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
-    await expect(injected.gitPull('/tmp')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
-    await expect(injected.gitCreateChangeRequest('/tmp', { title: 't', body: '' })).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
-    await expect(injected.gitBranchList('/tmp')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.', branches: [],
-    })
-    await expect(injected.gitSwitchBranch('/tmp', 'main')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
-    await expect(injected.gitCreateBranch('/tmp', 'feature/x')).resolves.toEqual({
-      ok: false, message: 'Git status is unavailable.',
-    })
+    await expect(injected.gitPush('/tmp')).resolves.toEqual(unavailable)
+    await expect(injected.gitPull('/tmp')).resolves.toEqual(unavailable)
+    await expect(injected.gitCreateChangeRequest('/tmp', { title: 't', body: '' })).resolves.toEqual(unavailable)
+    await expect(injected.gitBranchList('/tmp')).resolves.toEqual({ ...unavailable, branches: [] })
+    await expect(injected.gitSwitchBranch('/tmp', 'main')).resolves.toEqual(unavailable)
+    await expect(injected.gitCreateBranch('/tmp', 'feature/x')).resolves.toEqual(unavailable)
     await expect(injected.openExternal('https://example.com')).resolves.toBe(false)
     expect(typeof injected.onGitProgress(() => {})).toBe('function')
     injected.onGitProgress(() => {})()

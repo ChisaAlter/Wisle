@@ -24,76 +24,51 @@ const { DSH_ACP_AGENTS_ALIASES } = require('./dsh-acp-agents-desktop');
 const { USAGE_PANEL_ALIASES } = require('./usage-panel-preset');
 const { isPresetPlugin } = require('./plugin-forensics');
 const importGuard = require('./import-guard');
+const { qaFlag } = require('./qa-gate');
 
 /**
- * Every profile/config mutation that writes the destination trees shares the
- * one maintenance slot with import/start/install. When another operation
- * holds it (an import mid-copy, a runtime install, a start), refuse rather
- * than race a write through a half-replaced directory. The caller surfaces
- * `maintenance-in-progress` as a normal operation error.
+ * @typedef {NonNullable<ReturnType<typeof importGuard.acquireMaintenance>>} MaintenanceToken
+ * @typedef {{ state?: string, snapshot?: () => { state?: string } }} Kernel
+ * @typedef {{ proceeded?: boolean, ok?: boolean, error?: string, code?: string }} RestartOutcome
+ * @typedef {(ownerToken: MaintenanceToken, options: {preConfirmed: true}) => Promise<RestartOutcome | void>} RestartHarness
+ * @typedef {{ load: () => { disabledPlugins?: string[] }, save: (patch: { disabledPlugins: string[] }) => unknown }} PluginConfig
+ * @typedef {{ dsh?: Kernel, startHarness?: RestartHarness, configIO?: PluginConfig, startWhenIdle?: boolean }} PluginOptions
  */
 
-/**
- * Persistent recovery admission: a blocked import journal must refuse the
- * write BEFORE any configuration is mutated — rejecting a later restart
- * after the config already landed is not equivalent to refusing the
- * mutation. The desktop (which owns the userData path) injects the probe via
- * {@link configureProfileOps}; without a probe this check is inert.
- */
-let journalBlockedProbe = null;
+/** @type {(() => boolean) | undefined} */
+let journalBlockedProbe;
 
+/** @param {{ journalBlocked?: () => boolean }} [options] */
 function configureProfileOps({ journalBlocked } = {}) {
-  if (typeof journalBlocked === 'function') {
-    journalBlockedProbe = journalBlocked;
-  }
-}
-
-/** Reason the last {@link acquireMaintenance} returned null. */
-let lastAcquireRefusal = null;
-
-/** 'import-recovery-blocked' | 'maintenance-in-progress' | null */
-function acquireRefusalReason() {
-  return lastAcquireRefusal;
+  journalBlockedProbe = journalBlocked;
 }
 
 /**
- * Acquire the maintenance slot for a profile mutation, returning the owner
- * token (or null when held). The caller releases via `release(token)` on the
- * synchronous path, or hands the token to `holdThrough` so ownership survives
- * until the deferred align work settles.
+ * Check recovery before any profile write. Return the refusal with this
+ * attempt so callers never depend on a shared last-error slot.
+ * @param {string} kind
  */
 function acquireMaintenance(kind) {
-  lastAcquireRefusal = null;
-  if (journalBlockedProbe && journalBlockedProbe()) {
-    // Unknown or blocked recovery state fails closed: refuse the mutation
-    // BEFORE it is written — rejecting a later restart after config already
-    // landed is not equivalent to refusing the mutation. Surfaced as a
-    // null-token refusal; `acquireRefusalReason()` distinguishes it from
-    // ordinary slot occupancy for the caller's error payload.
-    lastAcquireRefusal = 'import-recovery-blocked';
-    return null;
-  }
-  const token = importGuard.acquireMaintenance(kind, { surface: 'profile-ops' });
-  if (!token) lastAcquireRefusal = 'maintenance-in-progress';
-  return token;
-}
-function releaseMaintenance(token) {
-  importGuard.releaseMaintenance(token);
-}
-/** Release `token` once `promise` settles; returns the same promise. */
-function holdThrough(token, promise) {
-  return Promise.resolve(promise).finally(() => releaseMaintenance(token));
+  const blocked = journalBlockedProbe?.();
+  const token = blocked ? null : importGuard.acquireMaintenance(kind, { surface: 'profile-ops' });
+  return token ?? {
+    ok: false,
+    error: blocked ? 'import-recovery-blocked' : 'maintenance-in-progress',
+    owner: importGuard.maintenanceOwner()?.kind,
+  };
 }
 
-const HARNESS_DOWN_AFTER_DISABLE = '插件禁用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
-const HARNESS_DOWN_AFTER_ENABLE = '插件启用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
+const HARNESS_DOWN_AFTER_DISABLE = '插件禁用设置已保存，但服务未能自动重启。请手动重启 Wisle 使其生效。';
+const HARNESS_DOWN_AFTER_ENABLE = '插件启用设置已保存，但服务未能自动重启。请手动重启 Wisle 使其生效。';
 
+/** @param {unknown} names */
 function uniqueNames(names) {
   return [...new Set((Array.isArray(names) ? names : [])
     .map((name) => String(name || '').trim())
     .filter(Boolean))];
 }
 
+/** @param {string} name */
 function pluginDisableGuardError(name) {
   if (OFFICIAL_TEMPLATE_BUNDLES.has(name)) {
     return 'official-template';
@@ -109,7 +84,7 @@ function pluginDisableGuardError(name) {
   return null;
 }
 
-/** Removal guards mirror the launcher's remove-plugin channel. */
+/** @param {string} name */
 function pluginRemoveGuardError(name) {
   if (isPresetPlugin(name) || OFFICIAL_TEMPLATE_BUNDLES.has(name)) {
     return 'preset';
@@ -117,33 +92,32 @@ function pluginRemoveGuardError(name) {
   return null;
 }
 
+/** @param {Kernel | undefined} dsh */
 function dshKernelState(dsh) {
-  if (!dsh) {
-    return '';
-  }
-  if (typeof dsh.state === 'string' && dsh.state) {
-    return dsh.state;
-  }
-  if (typeof dsh.snapshot === 'function') {
-    return dsh.snapshot().state || '';
-  }
-  return '';
+  return dsh?.state || dsh?.snapshot?.().state || '';
 }
 
+/** @param {Kernel | undefined} dsh */
 function kernelNeedsAlign(dsh) {
   const state = dshKernelState(dsh);
   return state === 'ready' || state === 'starting' || state === 'error';
 }
 
+/** @param {Kernel | undefined} dsh */
 function kernelIsRunning(dsh) {
   const state = dshKernelState(dsh);
   return state !== 'idle' && state !== '';
 }
 
+/** @type {Promise<unknown>} */
 let profileAlignChain = Promise.resolve();
 
+/**
+ * @template T
+ * @param {() => Promise<T>} work
+ */
 function enqueueProfileAlign(work) {
-  const run = profileAlignChain.then(work, work);
+  const run = profileAlignChain.then(work);
   profileAlignChain = run.catch(() => { /* The original alignment is returned; a failed operation must not poison the serial queue. */ });
   return run;
 }
@@ -153,7 +127,10 @@ function enqueueProfileAlign(work) {
  * token this operation acquired — it is forwarded to the restart boundary so
  * the nested restart is recognized as THIS operation delegating to itself
  * (owner-aware delegation), not refused as a foreign caller. A resolved
- * refusal ({proceeded:false}) is reported truthfully, not read as success.
+ * refusal ({proceeded:false}) keeps the running profile intact.
+ * @param {RestartHarness | undefined} startHarness
+ * @param {string} downError
+ * @param {MaintenanceToken} ownerToken
  */
 async function alignHarnessAfterProfileChange(startHarness, downError, ownerToken) {
   if (typeof startHarness !== 'function') {
@@ -178,100 +155,57 @@ async function alignHarnessAfterProfileChange(startHarness, downError, ownerToke
 }
 
 /**
- * Disable user plugins: union into disabledPlugins, rewrite the profile
- * bundle list, then realign Harness when a kernel is live or a start is
- * explicitly requested. Mirrors the
- * launcher's shell:disable-plugins / shell:disable-plugin handlers.
+ * Update the exclusion list, keeping ownership across a live restart.
+ * @param {readonly string[]} names
+ * @param {PluginOptions} [options]
  */
 async function disablePlugins(names, { dsh, startHarness, configIO, startWhenIdle = false } = {}) {
   const token = acquireMaintenance('plugin-disable');
-  if (!token) {
-    return { ok: false, error: acquireRefusalReason() || 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
-  }
-  // Exception-safe ownership: any synchronous throw between acquisition and
-  // the deferred-align handoff must release the slot, or a config/bundle
-  // failure would leave the global owner held until the process restarts.
-  // `transferred` flips once ownership moves into the align promise so the
-  // catch does not release a token the align legitimately still holds.
-  let transferred = false;
+  if ('error' in token) return token;
   try {
-  const list = uniqueNames(names);
-  if (!list.length) {
-    releaseMaintenance(token);
-    return { ok: false, error: 'missing-names' };
-  }
-  for (const raw of list) {
-    const guardError = pluginDisableGuardError(raw);
-    if (guardError) {
-      releaseMaintenance(token);
-      return { ok: false, error: guardError, name: raw };
+    const list = uniqueNames(names);
+    if (!list.length) return { ok: false, error: 'missing-names' };
+    for (const name of list) {
+      const error = pluginDisableGuardError(name);
+      if (error) return { ok: false, error, name };
     }
-  }
-  // configIO lets the slim launcher retarget disabledPlugins at the managed
-  // runtime's config.json — the desktop is the process that honors the list.
-  const io = configIO || { load: loadConfig, save: saveConfig };
-  const config = io.load();
-  const disabled = [...new Set([...(config.disabledPlugins || []), ...list])];
-  applyDisabledBundles(disabled);
-  io.save({ disabledPlugins: disabled });
-  if (!startWhenIdle && !kernelNeedsAlign(dsh)) {
-    releaseMaintenance(token);
-    return { ok: true, harnessRestarted: false };
-  }
-  // The deferred align restart is part of this mutation — ownership must
-  // outlive the synchronous return and release only once it settles.
-  transferred = true;
-  return holdThrough(token, enqueueProfileAlign(async () => {
-    const align = await alignHarnessAfterProfileChange(startHarness, HARNESS_DOWN_AFTER_DISABLE, token);
+    // The slim launcher supplies the managed runtime's config.
+    /** @type {PluginConfig} */
+    const io = configIO ?? { load: loadConfig, save: saveConfig };
+    const disabled = [...new Set([...(io.load().disabledPlugins ?? []), ...list])];
+    applyDisabledBundles(disabled);
+    io.save({ disabledPlugins: disabled });
+    if (!startWhenIdle && !kernelNeedsAlign(dsh)) return { ok: true, harnessRestarted: false };
+    const align = await enqueueProfileAlign(() => alignHarnessAfterProfileChange(startHarness, HARNESS_DOWN_AFTER_DISABLE, token));
     return { ok: true, ...align };
-  }));
-  } catch (error) {
-    if (!transferred) {
-      releaseMaintenance(token);
-    }
-    throw error;
+  } finally {
+    importGuard.releaseMaintenance(token);
   }
 }
 
 /**
- * Re-enable one plugin: put its bundle back first, and only update
- * disabledPlugins + profile bundle exclusions after enabling succeeds.
+ * Restore the bundle before removing it from the disabled list.
+ * @param {string} name
+ * @param {PluginOptions} [options]
  */
 async function enablePlugin(name, { dsh, startHarness, configIO } = {}) {
   const token = acquireMaintenance('plugin-enable');
-  if (!token) {
-    return { ok: false, error: acquireRefusalReason() || 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
-  }
-  let transferred = false;
+  if ('error' in token) return token;
   try {
-  const raw = String(name || '').trim();
-  if (!raw) {
-    releaseMaintenance(token);
-    return { ok: false, error: 'missing-name' };
-  }
-  const io = configIO || { load: loadConfig, save: saveConfig };
-  const enabled = setBundleEnabled(raw, true);
-  if (enabled.ok === false) {
-    releaseMaintenance(token);
-    return { ...enabled, ok: false, harnessRestarted: false };
-  }
-  const disabled = (io.load().disabledPlugins || []).filter((item) => item !== raw);
-  applyDisabledBundles(disabled);
-  io.save({ disabledPlugins: disabled });
-  if (!kernelNeedsAlign(dsh)) {
-    releaseMaintenance(token);
-    return { ...enabled, ok: true, harnessRestarted: false };
-  }
-  transferred = true;
-  return holdThrough(token, enqueueProfileAlign(async () => {
-    const align = await alignHarnessAfterProfileChange(startHarness, HARNESS_DOWN_AFTER_ENABLE, token);
-    return { ...enabled, ok: true, ...align };
-  }));
-  } catch (error) {
-    if (!transferred) {
-      releaseMaintenance(token);
-    }
-    throw error;
+    const raw = String(name || '').trim();
+    if (!raw) return { ok: false, error: 'missing-name' };
+    /** @type {PluginConfig} */
+    const io = configIO ?? { load: loadConfig, save: saveConfig };
+    const enabled = setBundleEnabled(raw, true);
+    if (enabled.ok === false) return { ...enabled, harnessRestarted: false };
+    const disabled = (io.load().disabledPlugins ?? []).filter(item => item !== raw);
+    applyDisabledBundles(disabled);
+    io.save({ disabledPlugins: disabled });
+    if (!kernelNeedsAlign(dsh)) return { ...enabled, harnessRestarted: false };
+    const align = await enqueueProfileAlign(() => alignHarnessAfterProfileChange(startHarness, HARNESS_DOWN_AFTER_ENABLE, token));
+    return { ...enabled, ...align };
+  } finally {
+    importGuard.releaseMaintenance(token);
   }
 }
 
@@ -292,13 +226,24 @@ function notifyLiveConfigChanged(onConfigChanged, next, safePatch) {
 }
 
 /**
+ * Smoke profiles have a temporary userData directory, but login items are system-wide.
+ * @param {Pick<import('electron').App, 'isPackaged' | 'setLoginItemSettings'> | undefined} app
+ * @param {unknown} openAtLogin
+ */
+function syncLoginItem(app, openAtLogin) {
+  if (!app || qaFlag('DSH_SMOKE', { isPackaged: app.isPackaged })) return;
+  app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) });
+}
+
+/**
  * @param {Record<string, any>} safePatch
+ * @param {Record<string, any>} previous
  * @param {Record<string, any>} next
  * @param {{ app?: any, applyAppTheme?: () => unknown, applyAppLocale?: (locale?: unknown) => unknown }} hooks
  */
-function applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale }) {
-  if (app && typeof app.setLoginItemSettings === 'function') {
-    app.setLoginItemSettings({ openAtLogin: Boolean(next.openAtLogin) });
+function applyConfigUiSideEffects(safePatch, previous, next, { app, applyAppTheme, applyAppLocale }) {
+  if (Object.hasOwn(safePatch, 'openAtLogin') && previous.openAtLogin !== next.openAtLogin) {
+    syncLoginItem(app, next.openAtLogin);
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'theme') && typeof applyAppTheme === 'function') {
     applyAppTheme();
@@ -350,11 +295,9 @@ function applyRendererConfigPatch(
   // Acquire the slot for the synchronous write; when the patch also triggers
   // a deferred align restart, hold ownership until that work settles.
   const token = acquireMaintenance('config-patch');
-  if (!token) {
-    const reason = acquireRefusalReason() || 'maintenance-in-progress';
-    throw Object.assign(new Error(reason), { code: reason, owner: importGuard.maintenanceOwner()?.kind });
+  if ('error' in token) {
+    throw Object.assign(new Error(token.error), { code: token.error, owner: token.owner });
   }
-  let transferred = false;
   /**
    * Apply post-save side effects and release (or transfer) the maintenance token.
    * @param {Record<string, any>} next
@@ -364,7 +307,7 @@ function applyRendererConfigPatch(
    * @param {{ load: () => Record<string, any>, save: (next: Record<string, any>, options?: Record<string, any>) => Record<string, any> }} io
    */
   const finishSave = (next, safePatch, toggles, previous, io) => {
-    applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale });
+    applyConfigUiSideEffects(safePatch, previous, next, { app, applyAppTheme, applyAppLocale });
     notifyLiveConfigChanged(onConfigChanged, next, safePatch);
     if (harness && [
       'harnessAutoRestart',
@@ -373,22 +316,24 @@ function applyRendererConfigPatch(
     ].some((key) => Object.prototype.hasOwnProperty.call(safePatch, key))) {
       harness.refreshPolicy();
     }
-    if (harness && typeof startHarness === 'function' && toggles.length) {
+    const changed = toggles.filter(key => previous[key] !== next[key]);
+    if (harness && typeof startHarness === 'function' && changed.length) {
       // Built-in feature toggles change
       // which overlays the next start composes, so Harness restarts. The revert
       // stays inside the maintenance slot the write acquired.
-      const restart = () => holdThrough(token, enqueueProfileAlign(async () => {
+      const restart = () => enqueueProfileAlign(async () => {
         const result = await alignHarnessAfterProfileChange(startHarness, 'built-in plugin toggle restart failed', token);
-        if (result.refused) return { ...result, config: io.save(previous) };
+        if (result.refused) {
+          const revert = Object.fromEntries(changed.map(key => [key, previous[key]]));
+          return { ...result, config: io.save(revert) };
+        }
         return result;
-      })).then((result) => {
+      }).finally(() => importGuard.releaseMaintenance(token)).then((result) => {
         if (result.harnessRestarted !== true && typeof log === 'function') {
           log(`切换内置插件后重启 Harness 失败：${result.error || 'unknown'}`);
         }
-        return result.config ? { ...result.config, restartCancelled: true } : next;
+        return 'config' in result ? { ...result.config, restartCancelled: true } : next;
       });
-      // Ownership transfers to the align; do not release it here.
-      transferred = true;
       // The Settings window waits, keeping its switch busy through a
       // confirmation. Other callers (the desktop-control channel, whose own
       // request is in flight) get the saved config first and restart off-thread.
@@ -396,16 +341,15 @@ function applyRendererConfigPatch(
       setImmediate(() => { void restart().catch((error) => { if (typeof log === 'function') log(`切换内置插件后重启失败；请从启动器重试启动：${error instanceof Error ? error.message : String(error)}`); }); });
       return next;
     }
-    releaseMaintenance(token);
+    importGuard.releaseMaintenance(token);
     return next;
   };
 
   try {
-    const io = configIO || { load: loadConfig, save: saveConfig };
+    const io = configIO ?? { load: loadConfig, save: saveConfig };
     const safePatch = normalizeRendererConfigPatch(patch || {});
     const toggles = BUILT_IN_PLUGIN_TOGGLES.filter((key) => Object.prototype.hasOwnProperty.call(safePatch, key));
-    const before = toggles.length ? io.load() : {};
-    const previous = Object.fromEntries(toggles.map((key) => [key, before[key]]));
+    const previous = toggles.length || Object.hasOwn(safePatch, 'openAtLogin') ? io.load() : {};
     /** @type {Record<string, any>} */
     let next;
     try {
@@ -415,31 +359,23 @@ function applyRendererConfigPatch(
         /** @type {any} */ (saveError)?.code === 'CREDENTIALS_DECRYPT_MISMATCH'
         && typeof confirmOverwriteUnreadableCredentials === 'function'
       ) {
-        transferred = true;
-        return Promise.resolve(confirmOverwriteUnreadableCredentials()).then((approved) => {
-          if (approved !== true) {
-            releaseMaintenance(token);
-            throw saveError;
-          }
+        const retry = async () => {
           try {
+            if (await confirmOverwriteUnreadableCredentials() !== true) throw saveError;
             const saved = io.save(safePatch, { overwriteUnreadableCredentials: true });
             return finishSave(saved, safePatch, toggles, previous, io);
-          } catch (retryError) {
-            releaseMaintenance(token);
-            throw retryError;
+          } catch (error) {
+            importGuard.releaseMaintenance(token);
+            throw error;
           }
-        }, (confirmError) => {
-          releaseMaintenance(token);
-          throw confirmError;
-        });
+        };
+        return retry();
       }
       throw saveError;
     }
     return finishSave(next, safePatch, toggles, previous, io);
   } catch (error) {
-    if (!transferred) {
-      releaseMaintenance(token);
-    }
+    importGuard.releaseMaintenance(token);
     throw error;
   }
 }
@@ -458,4 +394,5 @@ module.exports = {
   enablePlugin,
   applyRendererConfigPatch,
   configureProfileOps,
+  syncLoginItem,
 };

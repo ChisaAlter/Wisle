@@ -226,7 +226,7 @@ export function WorkspacePickFlow({
   // only final once the baseline lands — until then the menu stays up with its
   // loading status instead of jumping into a flow the arriving list would have
   // made unnecessary; the add-only surface lists nothing and never waits.
-  // With "No workspace folder" also offered there are two choices, so the
+  // With "General" also offered there are two choices, so the
   // menu stays a menu.
   const listSettled = addOnly || workspaceSnapshot.phase === 'ready'
   const addIsTheOnlyEntry = !pinAdd && listSettled && addEntries.length === 1 && noDirectoryEntry === undefined

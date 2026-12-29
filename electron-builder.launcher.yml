@@ -5,6 +5,7 @@ npmRebuild: false
 asarUnpack:
   - src/main/marketplace-registry-io.js
   - src/shared/fs-safe.js
+  - src/shared/vendor-module-loader.js
   - node_modules/koffi/**/*
   - node_modules/@koromix/koffi-*/**/*
 
@@ -16,6 +17,7 @@ files:
   - '!**/*.test.js'
   - '!src/native/**'
   - '!src/whale-ui/**'
+  - '!src/launcher-ui/**'
   - '!src/renderer/whale-ui/**'
   - '!src/renderer/pet-live2d/**'
   - '!src/renderer/pet/**'

@@ -110,7 +110,7 @@ test('classic-script browser runtime resolves ?locale=en synchronously, hydrates
   assert.equal(win.shellI18n.getLocale(), 'en');
   assert.equal(docEl.lang, 'en');
   assert.equal(doc.title, 'Updates');
-  assert.equal(headingEl.textContent, 'Software Updates');
+  assert.equal(headingEl.textContent, 'Software updates');
   assert.equal(closeEl.getAttribute('aria-label'), 'Close');
 
   let pushLocale = null;

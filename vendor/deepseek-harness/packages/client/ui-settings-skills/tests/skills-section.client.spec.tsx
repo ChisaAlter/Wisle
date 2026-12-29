@@ -1010,8 +1010,8 @@ describe('SkillsSection', () => {
     await renderCatalog({ remove })
 
     openDelete()
-    expect(screen.getByText(/entire skill directory/)).toBeTruthy()
-    expect(screen.getByText(/every accompanying file/)).toBeTruthy()
+    expect(screen.getByText(/entire skill folder/)).toBeTruthy()
+    expect(screen.getByText(/all accompanying files/)).toBeTruthy()
     const dialog = screen.getByRole('dialog')
     const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: en.deleteConfirm })
     fireEvent.click(confirm)

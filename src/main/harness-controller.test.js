@@ -234,8 +234,8 @@ test('missing selected optional provider uses visible recovery and resumes after
   await f.controller.start();
   assert.equal(f.dsh.startCalls, 1);
   assert.equal(f.dsh.startOptions[0].skipUserPlugins, true);
-  assert.match(f.controller.snapshot().pluginRecovery.reason, /已保留所选 Codex\/Claude 插件配置/);
-  assert.match(f.controller.snapshot().pluginRecovery.reason, /dsh plugin --profile web add @deepseek-ai\/dsh-subagent-claude-code/);
+  assert.match(f.controller.snapshot().pluginRecovery.reason, /所选 Codex\/Claude 插件尚未安装/);
+  assert.ok(f.dsh.logs.some((line) => line.includes('dsh plugin --profile web add @deepseek-ai/dsh-subagent-claude-code')));
   installed = true;
   await f.controller.retryFullPlugins();
   assert.equal(f.dsh.startOptions.at(-1).skipUserPlugins, false);
@@ -307,14 +307,13 @@ test('normal and recovery starts detach retired Bots without mounting it', async
 });
 
 const OPTIONAL_BUILTINS = [
-  ['ensureDesktopOfficeRuntime', 'Office 运行时'],
+  ['ensureDesktopOfficeRuntime', 'Office 组件'],
   ['ensureDesktopUsagePanel', '用量统计'],
-  ['ensureDesktopDshIm', '消息渠道（dsh-im）'],
+  ['ensureDesktopDshIm', '消息渠道'],
   ['ensureDesktopMarket', '插件市场'],
-  ['ensureDshWhalePlugin', '鲸鱼娘助理（dsh-whale）'],
-  ['ensureDshRemotePlugin', '远程工作区（dsh-remote）'],
-  ['ensureDshCloudPlugin', '云端工作台（dsh-cloud）'],
-  ['ensureDshPadPlugin', '悬浮面板（dsh-pad）'],
+  ['ensureDshWhalePlugin', '鲸鱼娘助理'],
+  ['ensureDshRemotePlugin', '远程工作区'],
+  ['ensureDshPadPlugin', '悬浮面板'],
 ];
 
 test('a broken optional built-in is skipped and listed; Harness still starts on full and skip starts', async () => {
@@ -357,7 +356,11 @@ test('each start reports only the built-ins it skipped itself', async () => {
 test('broken task protection still fails the start before spawning Harness', async () => {
   for (const failure of [{ ok: false, error: 'guard-missing' }, new Error('guard-missing')]) {
     const f = fixture({ ensureTaskControlPlugin: async () => { if (failure instanceof Error) throw failure; return failure; } });
-    await assert.rejects(f.controller.start(), /桌面内置任务保护失败：guard-missing/);
+    await assert.rejects(f.controller.start(), (error) => {
+      assert.match(error.message, /内置任务保护初始化失败/);
+      assert.match(error.detail || '', /guard-missing/);
+      return true;
+    });
     assert.equal(f.dsh.startCalls, 0);
     assert.deepEqual(f.controller.skippedBuiltins, []);
   }
@@ -654,7 +657,7 @@ test('a skip-user-plugins start drops dsh-im when the failure evidence names it'
   assert.deepEqual(args, { enabled: false });
   assert.ok(!f.dsh.startOptions[0].patchFiles.includes(imOverlay));
   assert.deepEqual(f.controller.skippedBuiltins, [
-    { label: '消息渠道（dsh-im）', error: '启动失败证据指向 dsh-im' },
+    { label: '消息渠道', error: '此组件导致上次启动失败' },
   ]);
 });
 
@@ -755,32 +758,6 @@ test('remote workspace is ensured before disabled bundles and Harness spawn', as
   assert.ok(events.indexOf('remote') < events.indexOf('disabled-bundles'));
   assert.ok(events.indexOf('disabled-bundles') < events.indexOf('start'));
   assert.ok(f.dsh.startOptions[0].patchFiles.includes(remoteOverlay));
-});
-
-test('desktop cloud plugin (dsh-cloud) overlay rides --patch on full and skip starts before disabled bundles', async () => {
-  const events = [];
-  const cloudOverlay = 'C:/profiles/web/desktop-plugins/dsh-cloud/desktop-dsh-cloud.patch.yml';
-  for (const skipUserPlugins of [false, true]) {
-    events.length = 0;
-    const seenOpts = [];
-    const f = fixture({
-      ensureDshCloudPlugin: async (opts) => {
-        events.push('cloud');
-        seenOpts.push(opts);
-        return { ok: true, added: true, overlayFile: cloudOverlay };
-      },
-      applyDisabledBundles: () => {
-        events.push('disabled-bundles');
-        return { ok: true, changed: false };
-      },
-    });
-    if (skipUserPlugins) f.controller.writePluginSkip(new Error('recovery'));
-    await f.controller.start();
-    assert.ok(events.indexOf('cloud') >= 0);
-    assert.ok(events.indexOf('cloud') < events.indexOf('disabled-bundles'));
-    assert.equal(seenOpts[0].skipUserPlugins, skipUserPlugins);
-    assert.ok(f.dsh.startOptions[0].patchFiles.includes(cloudOverlay));
-  }
 });
 
 test('skip start without a desktop-owned overlay passes no patch files', async () => {
@@ -1363,6 +1340,24 @@ test('disabling auto restart cancels a pending recovery immediately', async () =
   assert.equal(f.clock.timers.size, 0);
 });
 
+test('a boot snapshot drains pending lines, retaining intentional duplicates exactly once', () => {
+  const sends = [];
+  const f = fixture({ sendToBoot: (channel, lines) => sends.push({ channel, lines }) });
+  f.dsh.log('repeated');
+  f.dsh.log('repeated');
+  const view = f.controller.bootSnapshot();
+  const first = ['[app] repeated', '[app] repeated'];
+  assert.deepEqual(view.logs.slice(-2), first);
+  assert.deepEqual(sends, [{ channel: 'shell:log', lines: first }]);
+  f.controller.flushLogBatch();
+  assert.equal(sends.length, 1);
+  f.dsh.log('next');
+  f.controller.sendState();
+  assert.deepEqual(sends[1], { channel: 'shell:log', lines: ['[app] next'] });
+  assert.equal(sends[2].channel, 'shell:state');
+  assert.deepEqual(sends[2].lines.logs.slice(-3), [...first, '[app] next']);
+});
+
 test('dsh log lines are batched into one shell:log send per flush window', async () => {
   const sends = [];
   const flushTimers = new Map();
@@ -1498,7 +1493,7 @@ test('an IM loader failure automatically recovers without its overlay and restor
   assert.ok(f.dsh.startOptions[0].patchFiles.includes(overlayFile));
   assert.ok(!f.dsh.startOptions[1].patchFiles.includes(overlayFile));
   assert.equal(f.dsh.startOptions[1].skipUserPlugins, true);
-  assert.equal(f.controller.skippedBuiltins[0].label, '消息渠道（dsh-im）');
+  assert.equal(f.controller.skippedBuiltins[0].label, '消息渠道');
   await f.controller.retryFullPlugins();
   assert.deepEqual(calls, [true, false, true]);
   assert.ok(f.dsh.startOptions[2].patchFiles.includes(overlayFile));
@@ -1832,7 +1827,7 @@ test('P1-6: ensureEngineeringPolicyPlugin failure degrades into skippedBuiltins 
     await f.controller.start();
     assert.equal(f.dsh.state, 'ready');
     const skipped = f.controller.snapshot().skippedBuiltins;
-    assert.ok(skipped.some((row) => row.label.includes('dsh-engineering-policy') && row.error.includes('missing-source:package.json')));
+    assert.ok(skipped.some((row) => row.label === '桌面工程规范' && row.error.includes('missing-source:package.json')));
   } finally {
     await f.controller.shutdown();
   }
@@ -1865,7 +1860,6 @@ test('Phase B runs independent built-ins concurrently while preserving exact pat
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/install.yml' }),
     ensureTaskControlPlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/task.yml' }),
     ensureDshWhalePlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/whale.yml' }),
-    ensureDshCloudPlugin: delayed(25, { ok: false, error: 'cloud-broken' }),
     ensureEngineeringPolicyPlugin: delayed(10, { ok: false, error: 'eng-broken' }),
     ensureDesktopUsagePanel: delayed(5, { ok: true, added: false, overlayFile: 'C:/usage.yml' }),
     ensureDesktopMarket: delayed(5, { ok: true, added: false, overlayFile: 'C:/market.yml' }),
@@ -1885,7 +1879,7 @@ test('Phase B runs independent built-ins concurrently while preserving exact pat
     ]);
     assert.deepEqual(
       f.controller.skippedBuiltins.map((row) => row.label),
-      ['桌面工程规范（dsh-engineering-policy）', '云端工作台（dsh-cloud）'],
+      ['桌面工程规范'],
     );
   } finally {
     await f.controller.shutdown();

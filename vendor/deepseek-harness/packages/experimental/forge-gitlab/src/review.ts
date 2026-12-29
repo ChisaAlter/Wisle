@@ -223,7 +223,7 @@ export async function readReviewThreads(
   api: GitLabApi, ref: ChangeRequestRef, headSha: string, limits: ReviewLimits, filePatch: VersionFilePatch, signal: AbortSignal,
 ): Promise<ForgeReviewData | ForgeFailure> {
   const host = ref.repository.host
-  const unexpected: ForgeFailure = { code: 'unavailable', message: 'unexpected GitLab response to the discussion read' }
+  const unexpected: ForgeFailure = { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const [rights, read, listedDrafts, approvals] = await Promise.all([
     readRights(api, ref, limits, signal),
     readDiscussions(api, ref, limits, signal),
@@ -234,7 +234,7 @@ export async function readReviewThreads(
   if ('code' in read) return read
   if (!listedDrafts.ok) return listedDrafts.failure
   const parsedDrafts = z.array(draftSchema).safeParse(listedDrafts.body)
-  if (!parsedDrafts.success) return { code: 'unavailable', message: 'unexpected GitLab response to the draft note read' }
+  if (!parsedDrafts.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const drafts = parsedDrafts.data
   if ('code' in rights) return rights
   const { discussions, truncated } = read
@@ -245,7 +245,7 @@ export async function readReviewThreads(
   if (!listed.success) return unexpected
   const newest = listed.data[0]?.head_commit_sha
   if (newest?.toLowerCase() !== headSha.toLowerCase()) {
-    return { code: 'stale', message: `the merge request head moved from ${headSha} to ${newest ?? 'no diff version'}` }
+    return { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }
   }
   const { viewer } = rights
   // GitLab drops the files of a merged merge request's earlier versions, which it then reports `without_files`.
@@ -330,10 +330,10 @@ async function readDiscussions(
     const read = await api.rest(ref.repository.host, `${mergeRequestPath(ref)}/discussions?per_page=${PAGE}&page=${page}`, signal)
     if (!read.ok) return read.failure
     const parsed = z.array(discussionSchema).safeParse(read.body)
-    if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the discussion read' }
+    if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
     bytes += Buffer.byteLength(JSON.stringify(read.body))
     if (bytes > limits.maxOutputBytes) {
-      if (page === 1) return { code: 'too-large', message: `the discussions of merge request ${ref.number} exceed maxOutputBytes` }
+      if (page === 1) return { code: 'too-large', message: `合并请求 ${ref.number} 的讨论内容超出显示上限，请在 GitLab 查看。` }
       return { discussions, truncated: true }
     }
     discussions.push(...parsed.data.filter(isThread))
@@ -351,7 +351,7 @@ async function readDiscussions(
 async function readRights(
   api: GitLabApi, ref: ChangeRequestRef, limits: ReviewLimits, signal: AbortSignal,
 ): Promise<Rights | ForgeFailure> {
-  const unexpected: ForgeFailure = { code: 'unavailable', message: 'unexpected GitLab response to the permission read' }
+  const unexpected: ForgeFailure = { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const resolve = new Set<string>()
   const admin = new Set<string>()
   let rights: Pick<Rights, 'viewer' | 'reviewer' | 'comment'> | undefined

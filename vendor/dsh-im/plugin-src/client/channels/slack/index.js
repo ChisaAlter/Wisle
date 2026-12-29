@@ -28,7 +28,7 @@ export function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
       window.setTimeout(() => setCopied(false), 2_000);
     } catch (cause) {
       setCopied(false);
-      setCopyError(cause?.message ?? '无法写入剪贴板');
+      setCopyError(cause?.message ?? '复制失败，请手动复制。');
     } finally {
       setCopying(false);
     }
@@ -46,11 +46,11 @@ export function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
     className: 'ddt-card dim-surfaceCard dim-credentialPanel dsl-setup',
     'aria-labelledby': headingId,
   },
-  h('h3', { id: headingId, className: 'dim-credentialTitle' }, '接入 Slack 机器人'),
+  h('h3', { id: headingId, className: 'dim-credentialTitle' }, '连接 Slack 机器人'),
   h('div', { className: 'dsl-guide' },
     h('div', { className: 'dsl-guideCopy' },
       h('strong', null, '先用 Manifest 创建并配置 Slack App'),
-      h('p', null, '复制配置后，在 Slack 选择 From a manifest；创建完成后生成 connections:write App Token，并将应用安装到工作区。')),
+      h('p', null, '复制配置并在 Slack 选 From a manifest 创建应用，再生成 connections:write App Token 并安装到工作区。')),
     h('div', { className: 'dsl-guideActions' },
       h(ActionButton, {
         type: 'button',
@@ -129,17 +129,17 @@ const channel = createTokenChannelSettings({
   installStyles: installSlackStyles,
   pageClass: 'dsl-page',
   avatarClass: 'dsl-avatar',
-  connectionLabel: 'Socket Mode 长连接',
-  emptyTitle: '接入 Slack 机器人',
-  emptyDescription: '通过 App Manifest 创建应用，填写 Bot Token 与 App Token 接入。',
+  connectionLabel: 'Slack 连接',
+  emptyTitle: '连接 Slack 机器人',
+  emptyDescription: '用 App Manifest 创建应用，填入 Bot Token 和 App Token 连接。',
   platformLabel: 'Slack 工作区',
   CredentialPanel: SlackCredentialPanel,
   credentialPayload: ({ botToken, appToken }) => ({ botToken, appToken }),
-  credentialAriaLabel: '使用 Manifest 和双 Token 接入 Slack 机器人',
-  credentialOpenLabel: '接入机器人',
-  credentialCloseLabel: '收起接入',
+  credentialAriaLabel: '使用 Manifest 和双 Token 连接 Slack 机器人',
+  credentialOpenLabel: '连接机器人',
+  credentialCloseLabel: '收起设置',
   credentialNoun: 'Bot Token 与 App Token',
-  emptyActionLabel: '开始接入',
+  emptyActionLabel: '开始连接',
 });
 
 export const SlackSettingsTab = channel.SettingsTab;

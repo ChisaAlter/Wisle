@@ -121,7 +121,7 @@ export async function listCodexCustomPrompts(): Promise<AgentSlashCommand[]> {
         const parsed = parseCodexFrontMatter(content);
         return {
           name: "prompts:" + name,
-          description: parsed.frontMatter["description"] ?? "Custom prompt",
+          description: parsed.frontMatter["description"] ?? "自定义提示",
           argumentHint:
             parsed.frontMatter["argument-hint"] ?? parsed.frontMatter["argument_hint"] ?? "",
         };

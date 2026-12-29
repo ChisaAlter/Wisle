@@ -19,6 +19,7 @@ import {
   IconX,
 } from './Icons';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
+import { humanizeBotErrorMessage } from './bot-ui-helpers';
 
 export interface WorkItemReviewSummary {
   reviewUid?: string;
@@ -74,13 +75,25 @@ export interface BotParkedBadgeProps {
 function formatParkedReasonLabel(reason: string, zh: boolean): string {
   const clean = reason.trim();
   if (clean === 'node_offline') {
-    return zh ? '目标节点已离线' : 'Target node is offline';
+    return zh ? '目标设备已离线' : 'Target device is offline';
   }
   if (clean === 'node_offline_during_verify') {
-    return zh ? '验证期间目标节点已离线' : 'Target node went offline during verification';
+    return zh ? '验证期间目标设备已离线' : 'Target device went offline during verification';
   }
   if (clean === 'park_deadline_exceeded') {
-    return zh ? '等待节点重连已超时' : 'Reconnection wait timed out';
+    return zh ? '等待设备重连已超时' : 'Reconnection wait timed out';
+  }
+  if (clean === 'runner_paused') {
+    return zh ? '远端执行已暂停' : 'Remote execution is paused';
+  }
+  if (clean === 'resume_failed') {
+    return zh ? '远端任务恢复失败，请重试' : 'Failed to resume remote task';
+  }
+  if (clean === 'worker_disconnected') {
+    return zh ? '执行连接已断开，等待重连' : 'Worker disconnected; waiting to reconnect';
+  }
+  if (clean === 'workspace_required') {
+    return zh ? '尚未绑定有效本地工作区' : 'No valid local workspace bound';
   }
   return clean;
 }
@@ -95,7 +108,7 @@ export function BotParkedBadge({ reason, deadline, showReason = true }: BotParke
     : '';
   const tooltip = [
     friendly ? tr('bots.work.parkedReason', `Reason: ${friendly}`, { reason: friendly }) : '',
-    deadlineText ? (zh ? `超时截止：${deadlineText}` : `Deadline: ${deadlineText}`) : '',
+    deadlineText ? (zh ? `截止时间：${deadlineText}` : `Deadline: ${deadlineText}`) : '',
   ].filter(Boolean).join(' · ');
 
   return (
@@ -105,7 +118,7 @@ export function BotParkedBadge({ reason, deadline, showReason = true }: BotParke
         data-dsh-bots-parked-badge=""
         title={tooltip || undefined}
       >
-        {tr('bots.work.parkedBadge', zh ? '[已挂起]' : '[Paused]')}
+        {tr('bots.work.parkedBadge', zh ? '[已暂停]' : '[Paused]')}
       </span>
       {showReason && friendly && (
         <span
@@ -207,7 +220,7 @@ function OrphanReviewFallback({
   return (
     <div className="dsh-bots-pcard" role="status" data-dsh-bots-review-orphan={item.uid}>
       <div className="dsh-bots-muted">
-        {zh ? '没有可验收的交付，可以直接结单或取消此项。' : 'No active submission. You can mark this item done or cancel it.'}
+        {zh ? '没有可验收的交付，可以直接完成或取消此项。' : 'Nothing to review. You can mark this item done or cancel it.'}
       </div>
       <div className="dsh-bots-work-review-actions">
         <button
@@ -286,9 +299,9 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
   const ready = Boolean(review.targetKey && review.candidateOid);
 
   function fail(err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    const mismatch = /review_changed|review_candidate_mismatch|oid_drift|changed|drift/i.test(message);
-    setError(mismatch && zh ? '交付或目标分支已变化，请重新查看改动或退回补充。' : message);
+    const raw = err instanceof Error ? err.message : String(err);
+    const mismatch = /review_changed|review_candidate_mismatch|oid_drift|changed|drift/i.test(raw);
+    setError(humanizeBotErrorMessage(err, zh));
     if (mismatch) {
       setStale(true);
       setDiffResult(null);
@@ -329,7 +342,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
           botId, uid: item.uid, reviewUid: review.reviewUid, action, reason: reason.trim() || undefined,
         });
         if (response?.review?.reviewUid !== review.reviewUid || response?.review?.phase !== (action === 'return' ? 'rejected' : 'settled')) {
-          throw new Error(zh ? '未收到此提交的验收回执。' : 'Missing review receipt for this submission.');
+          throw new Error(zh ? '未收到该提交的验收结果，请重试。' : 'No review result received for this submission. Try again.');
         }
       }
       const messages = zh
@@ -362,7 +375,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
         <Verification review={review} zh={zh} />
       </>}
       {changed && <div role="alert">{diffResult?.targetChanged
-        ? (zh ? '目标分支已经变化，请退回并按新基线提交。' : 'Target changed. Resubmit against the new base.')
+        ? (zh ? '目标分支已变化，请退回并基于最新分支重新提交。' : 'The target branch changed. Return it and resubmit against the latest branch.')
         : (zh ? '工作目录已有新改动，下面仍是原提交。请退回重新提交。' : 'Checkout changed. This is the original submission. Request an update.')}</div>}
       <div className="dsh-bots-work-review-actions">
         {isCode && ready && <>
@@ -382,7 +395,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
           disabled={pending || stale || diffResult?.checkoutChanged} onClick={() => setConfirmDiscardOpen(true)}><IconTrash size={12} />{zh ? '放弃改动' : 'Discard changes'}</button>}
       </div>
       {returning && <form className="dsh-bots-review-return" onSubmit={e => { e.preventDefault(); if (reason.trim()) void decide('return'); }}>
-        <textarea aria-label={zh ? '补充要求' : 'Revision requested'} placeholder={zh ? '还需要补充什么？' : 'What should be revised?'}
+        <textarea aria-label={zh ? '补充要求' : 'Revision feedback'} placeholder={zh ? '还需要补充什么？' : 'What should be revised?'}
           value={reason} rows={2} maxLength={8000} onChange={e => setReason(e.target.value)} />
         <button type="submit" className="dsh-bots-pbtn dsh-bots-pbtn-xs" disabled={pending || !reason.trim()}>{zh ? '确认退回' : 'Send back'}</button>
       </form>}
@@ -391,6 +404,21 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
         <div className="dsh-bots-writable-dir-err" role="alert" data-dsh-bots-review-error="">
           <IconAlertTriangle size={12} style={{ marginTop: 2 }} />
           <span>{error}</span>
+          {stale && (
+            <button
+              type="button"
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+              data-dsh-bots-review-refresh=""
+              onClick={() => {
+                setStale(false);
+                setError(null);
+                onMutated?.();
+                void botsStore.refresh();
+              }}
+            >
+              {zh ? '刷新状态' : 'Refresh'}
+            </button>
+          )}
         </div>
       )}
 
@@ -454,8 +482,8 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
         busy={busy === 'discard'}
         title={zh ? '放弃此次代码改动？' : 'Discard these code changes?'}
         description={zh
-          ? '将销毁该后台工作树中的全部代码变更且无法撤销。如需继续迭代请先「退回补充」。'
-          : 'This permanently discards all code changes in the isolated worktree and cannot be undone.'}
+          ? '将永久删除该隔离分支的全部改动，无法恢复；如需继续修改请点「退回补充」。'
+          : 'Permanently deletes all changes in this isolated branch and cannot be undone. Use Request revision to keep iterating.'}
         confirmLabel={zh ? '放弃改动' : 'Discard changes'}
         onCancel={() => {
           if (busy !== 'discard') setConfirmDiscardOpen(false);

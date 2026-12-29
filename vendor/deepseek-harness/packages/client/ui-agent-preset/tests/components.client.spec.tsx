@@ -344,15 +344,15 @@ describe('a refused switch', () => {
       // the only place the cause appears — the chip has already reverted and
       // the settings row shows the preset as fine.
       const banner = screen.getByRole('alert')
-      expect(banner.textContent).toContain(reason)
       expect(banner.textContent).toContain(en.presetCordisName)
+      expect(banner.textContent).toContain('Choose another mode.')
       expect(screen.queryByRole('button')).toBeNull()
 
       act(() => { vi.advanceTimersByTime(7000) })
       act(() => { actions.store.set({ ...actions.store.getSnapshot(), error: { ...refusal } }) })
       await act(async () => {})
       act(() => { vi.advanceTimersByTime(2001) })
-      expect(screen.getByRole('alert').textContent).toContain(reason)
+      expect(screen.getByRole('alert').textContent).toContain('Choose another mode.')
 
       // Transient by design: it holds long enough to read a cause that names
       // packages, then leaves rather than sitting over the screen.

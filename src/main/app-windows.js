@@ -43,8 +43,8 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
             ? 'Click the menu bar icon to reopen the window, or quit from its menu. Change close behavior in Settings → General → When closing window.'
             : 'Click the system tray icon to reopen the window, or quit from its menu. Change close behavior in Settings → General → When closing window.')
           : (isMac
-            ? '点击菜单栏图标可重新打开窗口，菜单栏菜单可完全退出。关闭行为见「设置 → 通用 → 关闭窗口时」。'
-            : '点击托盘图标可重新打开窗口，托盘菜单可完全退出。关闭行为见「设置 → 通用 → 关闭窗口时」。'),
+            ? '点菜单栏图标重开或退出；修改见「设置 → 通用 → 关闭窗口时」。'
+            : '点托盘图标重开或退出；修改见「设置 → 通用 → 关闭窗口时」。'),
       }).show();
     },
   });

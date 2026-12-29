@@ -63,10 +63,11 @@ test('canonical graph preserves shared and isolated transitive state through tar
   assert.equal(fs.readFileSync(path.join(dest, RUNTIME_LINKS), 'utf8').includes(root), false);
   removeRuntimeLinks(dest);
   const archive = path.join(root, 'runtime.tar');
-  execFileSync('tar', ['-cf', archive, '-C', dest, '.']);
+  const archiveDir = path.dirname(archive);
+  execFileSync('tar', ['-cf', path.basename(archive), '-C', path.relative(archiveDir, dest), '.'], { cwd: archiveDir });
   const relocated = path.join(root, 'relocated');
   fs.mkdirSync(relocated);
-  execFileSync('tar', ['-xf', archive, '-C', relocated]);
+  execFileSync('tar', ['-xf', path.basename(archive), '-C', path.relative(archiveDir, relocated)], { cwd: archiveDir });
   assert.ok(materializeRuntimeLinks(relocated) > 0);
   materializeRuntimeLinks(relocated);
   verify(relocated);

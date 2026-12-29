@@ -2,8 +2,8 @@ import { gitPillLabel as gitPillText } from '../git/quick.js';
 import { isSubagentRow, directSubagentRows } from '../chisacode/directory.js?v=20261115-subagents';
 import { sessionTitle } from '../conversation/title.js';
 import { resolveCloudSourceBadge } from '../host/peer-provenance.js';
-import { updateDocumentTitle } from './chrome.js?v=20261117-app-split';
-import { approvalInboxBtn, approvalInboxCount, blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn } from './context.js?v=20261117-app-split';
+import { approvalInboxBtn, approvalInboxCount, blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn, subagentsCount, topbarGitSep, topbarSourceBadge, topbarStatusDot } from './context.js?v=20261117-app-split';
+import { composerOffline, updateDocumentTitle } from './chrome.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
@@ -43,26 +43,80 @@ function headerHostInfo(row) {
   return { label, title: label };
 }
 
+function syncTopbarStatusDot() {
+  if (!topbarStatusDot) return;
+  if (composerOffline() || !state.connected || state.connPhase === 'offline') {
+    topbarStatusDot.dataset.status = 'offline';
+  } else if (state.offlinePeerBanner || state.timelineLoading || state.running || state.connPhase === 'reconnecting') {
+    topbarStatusDot.dataset.status = 'loading';
+  } else {
+    topbarStatusDot.dataset.status = 'online';
+  }
+}
+
+/** @param {any} row */
+function syncTopbarSourceBadge(row) {
+  let badgeLabel = '';
+  if (state.transport === 'cloud' && (row || state.sessionId)) {
+    const badge = resolveCloudSourceBadge(row, { isCloud: true, devices: state.cloud?.devices, fallbackId: state.sessionId });
+    badgeLabel = badge?.label || '';
+    if (topbarSourceBadge) {
+      topbarSourceBadge.textContent = badgeLabel;
+      topbarSourceBadge.title = badge?.tooltip || badgeLabel;
+      topbarSourceBadge.classList.toggle('hidden', !badgeLabel);
+    }
+  } else if (topbarSourceBadge) {
+    topbarSourceBadge.textContent = '';
+    topbarSourceBadge.classList.add('hidden');
+  }
+  return badgeLabel;
+}
+
+/** @param {any} status */
+function formatGitMeta(status) {
+  if (status.refName == null) return '';
+  const summary = [];
+  if (status.hasWorkingTreeChanges) summary.push('•');
+  if (status.aheadCount > 0) summary.push(`↑${status.aheadCount}`);
+  if (status.behindCount > 0) summary.push(`↓${status.behindCount}`);
+  return summary.join(' ');
+}
+
+function syncTopbarGitSummary() {
+  const showGit = Boolean(state.cwd) && !state.gitAuthError && store.gitTitle &&
+    (state.gitStatus.refName != null || (!isCloudViewer() && state.gitStatus.isRepo === false));
+  const gitBranchText = showGit ? gitPillText(state.gitStatus, state.gitAuthError) : '';
+  const gitMetaText = showGit ? formatGitMeta(state.gitStatus) : '';
+  topbarGitSep?.classList.toggle('hidden', !gitBranchText);
+  gitPillLabel?.classList.toggle('hidden', !gitBranchText);
+  gitPillCount?.classList.toggle('hidden', !gitMetaText);
+  if (gitPillLabel) gitPillLabel.textContent = gitBranchText;
+  if (gitPillCount) gitPillCount.textContent = gitMetaText;
+  return { gitBranchText, gitMetaText };
+}
+
 export function renderHeader() {
   const row = currentRow();
   updateDocumentTitle();
-  chatTitle.textContent = row ? sessionTitle(row) : (state.cloud?.spaceName || '新会话');
+  const titleText = row ? sessionTitle(row) : (state.cloud?.spaceName || '新会话');
+  chatTitle.textContent = titleText;
+  chatTitle.classList.remove('hidden');
+
   const hostInfo = headerHostInfo(row);
   hostLine.textContent = hostInfo.label;
   hostLine.title = hostInfo.title;
   phone.dataset.sessionId = row?.sessionId || '';
   document.getElementById('session-details')?.classList.toggle('hidden', !state.sessionId);
-  const showPill = Boolean(state.cwd) && !state.gitAuthError && store.gitTitle &&
-    (state.gitStatus.refName != null || (!isCloudViewer() && state.gitStatus.isRepo === false));
-  gitPill.classList.toggle('hidden', !showPill);
-  if (!showPill && state.gitDialog === 'menu') { state.gitDialog = ''; renderSheet(); }
-  // The center slot is either the Git pill or the session title, never both.
-  chatTitle.classList.toggle('hidden', showPill);
-  if (showPill) {
-    const hasRef = state.gitStatus.refName != null;
-    gitPillLabel.textContent = gitPillText(state.gitStatus, state.gitAuthError);
-    gitPillCount.textContent = hasRef && state.gitStatus.aheadCount > 0 ? `↑${state.gitStatus.aheadCount}` : '';
+
+  syncTopbarStatusDot();
+  const badgeLabel = syncTopbarSourceBadge(row);
+  const { gitBranchText, gitMetaText } = syncTopbarGitSummary();
+
+  if (gitPill) {
+    const parts = [titleText, badgeLabel || hostInfo.label, gitBranchText, gitMetaText].filter(Boolean);
+    gitPill.setAttribute('aria-label', `${parts.join(' · ')}，打开工作区与 Git`);
   }
+
   syncSubagentButton(row);
   syncApprovalInboxButton();
   syncRunning();
@@ -87,11 +141,17 @@ export function syncApprovalInboxButton() {
 export function syncSubagentButton(row = currentRow()) {
   if (!subagentsBtn) return;
   const catalog = state.subagentCatalog?.sessionId === state.sessionId ? state.subagentCatalog : null;
+  const liveCount = state.sessionId ? directSubagentRows(state.sessions, state.sessionId).length : 0;
+  const catalogCount = catalog?.entries.length ?? 0;
+  const totalCount = Math.max(liveCount, catalogCount);
   const visible = Boolean(row && state.sessionId)
-    && (isSubagentRow(row)
-      || directSubagentRows(state.sessions, state.sessionId).length > 0
-      || (catalog?.entries.length ?? 0) > 0);
+    && (isSubagentRow(row) || totalCount > 0);
   subagentsBtn.classList.toggle('hidden', !visible);
+  if (subagentsCount) {
+    subagentsCount.textContent = String(totalCount);
+    subagentsCount.classList.toggle('hidden', totalCount <= 0);
+  }
+  subagentsBtn.setAttribute('aria-label', totalCount > 0 ? `子智能体（${totalCount} 个）` : '子智能体');
   if (!visible && state.subagentSheet && catalog?.loading !== true) {
     state.subagentSheet = false;
     renderSheet();

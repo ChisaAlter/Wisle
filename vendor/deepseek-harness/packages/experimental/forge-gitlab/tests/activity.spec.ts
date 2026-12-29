@@ -153,19 +153,19 @@ describe('GitLab activity reads', () => {
 
   it.each([
     ['a missing merge request', json({ data: { project: { id: PROJECT, mergeRequest: null } } }), json([]),
-      { code: 'not-found', message: 'merge request 3 was not found' }],
+      { code: 'not-found', message: '未找到合并请求 3' }],
     ['a missing project', json({ data: { project: null } }), output('', 1, 'glab: 404 Project Not Found (HTTP 404)'),
-      { code: 'not-found', message: 'merge request 3 was not found' }],
+      { code: 'not-found', message: '未找到合并请求 3' }],
     ['an unexpected answer', json({ data: { project: { id: PROJECT, mergeRequest: { notes: 1 } } } }), json([]),
-      { code: 'unavailable', message: 'unexpected GitLab response to the activity read' }],
+      { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     ['a note without a time', notesAnswer([note({ createdAt: 'yesterday' })]), json([]),
-      { code: 'unavailable', message: 'unexpected GitLab response to the activity read' }],
+      { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     ['a refused note read', output('', 1, 'glab: 502 Bad Gateway (HTTP 502)'), json([]),
       { code: 'unavailable', message: '502 Bad Gateway (HTTP 502)' }],
     ['a refused state change read', notesAnswer([note()]), output('', 1, 'glab: 500 Internal Server Error (HTTP 500)'),
       { code: 'unavailable', message: '500 Internal Server Error (HTTP 500)' }],
     ['an unexpected state change answer', notesAnswer([note()]), json([{ state: 'closed' }]),
-      { code: 'unavailable', message: 'unexpected GitLab response to the state change read' }],
+      { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
   ])('reports %s', async (_label, notes, states, failure) => {
     await expect(readActivity(gitlab(notes, states).subject, merge(3), signal)).resolves.toEqual(failure)
   })

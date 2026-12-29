@@ -89,13 +89,13 @@ const candidatesSchema = z.object({
 export async function requestGitHubReviews(
   read: GraphqlReader, write: GraphqlWriter, ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (request.reviewers.length === 0) return { code: 'failed', message: 'No reviewer was named' }
+  if (request.reviewers.length === 0) return { code: 'failed', message: '请至少指定一位审查人。' }
   const logins = (kind: string): string[] => request.reviewers.filter(reviewer => reviewer.kind === kind).map(reviewer => reviewer.login)
   const users = logins('user')
   const teams: (readonly [string, string])[] = []
   for (const login of logins('team')) {
     const team = teamOf(login)
-    if (team === undefined) return { code: 'failed', message: `Team ${JSON.stringify(login)} is not named organization/slug` }
+    if (team === undefined) return { code: 'failed', message: `团队名 ${JSON.stringify(login)} 格式无效，请使用「组织/团队标识」格式。` }
     teams.push(team)
   }
   const bots = logins('bot').map(login => login.endsWith('[bot]') ? login : `${login}[bot]`)
@@ -134,18 +134,18 @@ async function reviewerIds(
     ...teams.flatMap(([organization, slug], index) => ['-f', `o${index}=${organization}`, '-f', `t${index}=${slug}`])], signal)
   if (!body.ok) return { code: body.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: body.failure.message }
   const parsed = z.object({ data: z.record(z.string(), z.unknown()) }).safeParse(body.body)
-  if (!parsed.success) return { code: 'failed', message: 'unexpected GitHub response to the reviewer lookup' }
+  if (!parsed.success) return { code: 'failed', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const { data } = parsed.data
   const userIds: string[] = []
   for (const [index, login] of users.entries()) {
     const user = idNode.safeParse(data[`u${index}`])
-    if (!user.success) return { code: 'failed', message: `GitHub has no user ${login}` }
+    if (!user.success) return { code: 'failed', message: `GitHub 中未找到用户 ${login}，请检查用户名。` }
     userIds.push(user.data.id)
   }
   const teamIds: string[] = []
   for (const [index, [organization, slug]] of teams.entries()) {
     const team = z.object({ team: idNode }).safeParse(data[`t${index}`])
-    if (!team.success) return { code: 'failed', message: `GitHub shows the signed-in user no team ${organization}/${slug}` }
+    if (!team.success) return { code: 'failed', message: `当前账号无法访问团队 ${organization}/${slug}，请检查权限或团队名。` }
     teamIds.push(team.data.team.id)
   }
   return { users: userIds, teams: teamIds }
@@ -230,9 +230,9 @@ export async function gitHubReviewerCandidates(
   ], signal)
   if (!body.ok) return body.failure
   const parsed = candidatesSchema.safeParse(body.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the reviewer listing' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const repository = parsed.data.data.repository
-  if (repository === null) return { code: 'not-found', message: `repository ${owner}/${name} is not visible` }
+  if (repository === null) return { code: 'not-found', message: `无法访问仓库 ${owner}/${name}，请检查仓库名称或权限。` }
   const author = repository.pullRequest?.author?.login.toLowerCase()
   const listed = new Map<string, ForgeReviewerCandidate>()
   const add = (entry: z.infer<typeof account>, suggested: boolean): void => {

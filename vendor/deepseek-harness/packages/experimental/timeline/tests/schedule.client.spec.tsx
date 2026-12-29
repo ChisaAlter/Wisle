@@ -11,6 +11,7 @@ import { reportSchema } from '../src/records.ts'
 import type { IntervalReport, TimelineView } from '../src/records.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
+  InfoTip: ({ subject }: { subject?: string }) => <button type="button" aria-label={subject === undefined ? 'About' : `About ${subject}`} />,
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
   IconChevronLeftOutlineRegular: () => <span />,
   IconChevronRightOutlineRegular: () => <span />,

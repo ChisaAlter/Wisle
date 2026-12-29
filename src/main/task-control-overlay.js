@@ -30,7 +30,7 @@ const taskControlInstaller = createOverlayInstaller({
     profileDir,
     manifest,
     entries: TASK_CONTROL_ENTRIES,
-    label: 'Task Control',
+    label: 'Task control',
     linkPeers: false,
   }),
   stageRuntimeAsync: ({ sourceDir, profileDir, manifest }) => stageDesktopPluginRuntimeAsync({
@@ -39,7 +39,7 @@ const taskControlInstaller = createOverlayInstaller({
     profileDir,
     manifest,
     entries: TASK_CONTROL_ENTRIES,
-    label: 'Task Control',
+    label: 'Task control',
     linkPeers: false,
   }),
   renderOverlay: () => [

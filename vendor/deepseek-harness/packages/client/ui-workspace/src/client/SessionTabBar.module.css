@@ -2,11 +2,29 @@
   position: relative;
   display: flex;
   align-items: center;
+  flex: 1 1 0;
+  width: 100%;
   height: 100%;
   min-width: 0;
   max-width: 100%;
   border-radius: var(--dsw-radius-inset);
-  transition: background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth), box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.bar[data-session-drag-active='true'] {
+  -webkit-app-region: no-drag;
+}
+
+.bar::after {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  border-radius: var(--dsh-tab-radius, var(--dsw-radius-compact));
+  corner-shape: round;
+  pointer-events: none;
+  opacity: 0;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 11%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  transition: opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .strip {
@@ -21,6 +39,11 @@
   scrollbar-width: none;
   padding: 0 6px;
   margin-inline: -4px;
+}
+
+.stripEmpty .strip {
+  padding: 0;
+  margin-inline: 0;
 }
 
 .stripDragging .tab {
@@ -39,9 +62,8 @@
   margin-left: 4px;
 }
 
-.stripDragOver {
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 11%, transparent);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+.stripDragOver::after {
+  opacity: 1;
 }
 
 .strip::-webkit-scrollbar {
@@ -436,6 +458,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bar,
+  .bar::after,
   .strip,
   .tab,
   .tab::before,

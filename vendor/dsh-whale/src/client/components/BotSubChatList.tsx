@@ -12,12 +12,13 @@ import {
   orderBotChats,
 } from '../../shared/bot-sidebar-logic.js';
 import {
+  SESSION_DRAG_TYPE,
   botsStore,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
-import { botHostScopeOf } from '../store/peer-routing';
+import { botHostScopeOf } from './bot-host-display';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, SplitRow } from './Primitives';
@@ -141,6 +142,7 @@ function ChatLiveBadge({ live }: { live?: BotChatRow['live'] }) {
 }
 
 function BotChatWorkerRows({
+  bot,
   botId,
   keyPrefix,
   running: rawRunning,
@@ -156,6 +158,7 @@ function BotChatWorkerRows({
   onToggleWorkerMenu,
   onOpenWorkerContextMenu,
 }: {
+  bot: BotRecord;
   botId: string;
   keyPrefix: string;
   running: SidebarWorkerRow[];
@@ -251,6 +254,14 @@ function BotChatWorkerRows({
             data-active={isRowActive ? 'true' : 'false'}
             data-active-worker={active ? 'true' : 'false'}
             data-menu-open={menuOpen ? 'true' : 'false'}
+            draggable={hasSession}
+            onDragStart={worker.sessionId ? (e) => {
+              e.stopPropagation();
+              const dragSessionId = botsStore.prepareSessionDrag(bot, worker.sessionId, 'dsh-bots:worker', label);
+              if (!dragSessionId || !e.dataTransfer) return;
+              e.dataTransfer.effectAllowed = 'copy';
+              e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+            } : undefined}
             primaryDisabled={!hasSession}
             primaryAriaCurrent={isRowActive ? 'page' : undefined}
             primaryTitle={worker.statusText || worker.taskId || label}
@@ -431,7 +442,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
       });
       setPendingDelete(null);
       botsStore.pushToast({
-        message: zh ? '已删除该对话' : 'Chat deleted',
+        message: zh ? '已删除该会话' : 'Session deleted',
         tone: 'info',
       });
       void botsStore.refreshBotChatTree(bot.id);
@@ -515,6 +526,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
     <div className="dsh-bots-sublist" data-paused={bot.paused ? 'true' : 'false'}>
       {hasVisibleHomeWorkers && (
         <BotChatWorkerRows
+          bot={bot}
           botId={bot.id}
           keyPrefix={`home:${bot.id}`}
           running={homeRunning}
@@ -572,6 +584,14 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
               data-active={isActive ? 'true' : 'false'}
               data-unread={chat.unread ? 'true' : 'false'}
               data-menu-open={menuOpen ? 'true' : 'false'}
+              draggable={Boolean(chat.sessionId)}
+              onDragStart={chat.sessionId ? (e) => {
+                e.stopPropagation();
+                const dragSessionId = botsStore.prepareSessionDrag(bot, chat.sessionId, 'dsh-bots:chat', label);
+                if (!dragSessionId || !e.dataTransfer) return;
+                e.dataTransfer.effectAllowed = 'copy';
+                e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+              } : undefined}
               title={label}
               primaryTitle={label}
               primaryAriaCurrent={isActive ? 'page' : undefined}
@@ -603,7 +623,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                     <button
                       type="button"
                       className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
-                      aria-label={zh ? '更多对话操作' : 'Chat actions'}
+                      aria-label={zh ? '更多会话操作' : 'Session actions'}
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                       onClick={(e) => {
@@ -642,6 +662,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
             </SplitRow>
             <BotDisclosure open={hasWorkers && !folded} className="dsh-bots-workers-disclosure">
               <BotChatWorkerRows
+                bot={bot}
                 botId={bot.id}
                 keyPrefix={chatKey}
                 running={(chat.running ?? []) as SidebarWorkerRow[]}
@@ -674,7 +695,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         <AccessibleMenu
           open
           onClose={() => setMenuState(null)}
-          ariaLabel={menuState.kind === 'chat' ? (zh ? '对话操作菜单' : 'Chat actions') : (zh ? '子智能体操作菜单' : 'Worker actions')}
+          ariaLabel={menuState.kind === 'chat' ? (zh ? '会话操作菜单' : 'Session actions') : (zh ? '子智能体操作菜单' : 'Worker actions')}
           triggerEl={menuState.triggerEl}
           contextTriggerEl={menuState.contextTriggerEl}
           className="dsh-bots-chat-row-menu"
@@ -694,7 +715,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                 }}
               >
                 <IconExternalLink size={13} />
-                <span>{zh ? '打开对话' : 'Open chat'}</span>
+                <span>{zh ? '打开会话' : 'Open session'}</span>
               </button>
               {menuState.chat.workState === 'running' && (menuState.chat.workId || menuState.chat.dispatchId) && (
                 <button
@@ -731,12 +752,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                     sessionId: target.key,
                     lockKey: target.key,
                     chatId: target.chat.chatId,
-                    title: target.chat.title || (zh ? '支线对话' : 'Side chat'),
+                    title: target.chat.title || (zh ? '支线会话' : 'Side session'),
                   });
                 }}
               >
                 <IconTrash size={13} />
-                <span>{zh ? '删除对话' : 'Delete chat'}</span>
+                <span>{zh ? '删除会话' : 'Delete session'}</span>
               </button>
             </>
           ) : (
@@ -754,7 +775,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                   }}
                 >
                   <IconExternalLink size={13} />
-                  <span>{zh ? '打开对话' : 'Open chat'}</span>
+                  <span>{zh ? '打开会话' : 'Open session'}</span>
                 </button>
               )}
               {menuState.canStop && (
@@ -787,12 +808,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                       setPendingDelete({
                         sessionId: target.worker.sessionId!,
                         lockKey: target.key,
-                        title: target.label || (zh ? '后台任务对话' : 'Worker chat'),
+                        title: target.label || (zh ? '后台任务会话' : 'Worker session'),
                       });
                     }}
                   >
                     <IconTrash size={13} />
-                    <span>{zh ? '删除对话' : 'Delete chat'}</span>
+                    <span>{zh ? '删除会话' : 'Delete session'}</span>
                   </button>
                 </>
               )}
@@ -805,12 +826,12 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         danger
         busy={Boolean(pendingDelete && deletingChatId === pendingDelete.lockKey)}
         title={pendingDelete
-          ? (zh ? `删除对话「${pendingDelete.title}」？` : `Delete chat "${pendingDelete.title}"?`)
+          ? (zh ? `删除会话「${pendingDelete.title}」？` : `Delete session "${pendingDelete.title}"?`)
           : ''}
         description={zh
-          ? '删除后将移除该支线对话记录且无法恢复，不会影响队友主对话与长期记忆。'
-          : 'This removes the chat history and cannot be undone. Home chat and bot memory are unaffected.'}
-        confirmLabel={zh ? '删除对话' : 'Delete chat'}
+          ? '将永久删除该会话记录，无法恢复；不影响队友主会话和长期记忆。'
+          : 'Permanently deletes this session history and cannot be undone. The teammate’s main session and memory stay intact.'}
+        confirmLabel={zh ? '删除会话' : 'Delete session'}
         onCancel={() => {
           if (!deletingChatId) {
             setPendingDelete(null);

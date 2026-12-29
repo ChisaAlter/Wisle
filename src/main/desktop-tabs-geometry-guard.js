@@ -297,20 +297,24 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
         }
       }
     };
-    const checkControlOcclusion = (/** @type {Element} */ ctrl, /** @type {Element} */ captionBand) => {
+    const checkControlOcclusion = (
+      /** @type {Element} */ ctrl,
+      /** @type {Element | null} */ captionBand,
+      /** @type {string} */ modeLabel = 'classic',
+    ) => {
       const ctrlStyle = /** @type {any} */ (getComputedStyle(ctrl));
       const appRegion = String(ctrlStyle?.webkitAppRegion || ctrlStyle?.appRegion || '').trim().toLowerCase();
       if (appRegion === 'drag') {
-        issues.push('classic interactive control must not inherit app-region: drag');
+        issues.push(`${modeLabel} interactive control must not inherit app-region: drag`);
       }
-      if (typeof document.elementFromPoint !== 'function') return;
+      if (!captionBand || typeof document.elementFromPoint !== 'function') return;
       const r = ctrl.getBoundingClientRect();
       if (!hasRealRect(r) || !Number.isFinite(r.left) || !Number.isFinite(r.right) || r.width <= 0) return;
       const cx = (r.left + r.right) / 2;
       const cy = (r.top + r.bottom) / 2;
       const hit = document.elementFromPoint(cx, cy);
       if (hit === captionBand || (hit && typeof captionBand.contains === 'function' && captionBand.contains(hit))) {
-        issues.push(`classic caption drag band occludes interactive control at (${cx.toFixed(0)}, ${cy.toFixed(0)})`);
+        issues.push(`${modeLabel} caption drag band occludes interactive control at (${cx.toFixed(0)}, ${cy.toFixed(0)})`);
       }
     };
     const checkClassicDragBandOcclusion = (
@@ -369,11 +373,28 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
         issues.push('missing sidebar dock shell mode switch');
       }
       checkSurface();
+      const sessionTabsEl = document.querySelector('[data-dsh-session-tabs]');
+      if (!sessionTabsEl || !shown(sessionTabsEl)) {
+        issues.push('missing visible session tab bar ([data-dsh-session-tabs])');
+      } else {
+        const tabsRect = sessionTabsEl.getBoundingClientRect();
+        if (tabsRect && Number.isFinite(tabsRect.width) && tabsRect.width < 80) {
+          issues.push(`session tab bar collapsed to width ${tabsRect.width.toFixed(1)}px < 80px`);
+        }
+      }
       const tabs = Array.from(document.querySelectorAll('[data-dsh-session-tab]'));
       if (tabs.length === 1 && !tabs[0].querySelector('[data-dsh-session-tab-close]')) {
         issues.push('single tab missing close button');
       }
       checkTabVerticalSymmetry(tabs);
+      const captionBand = document.querySelector('[data-dshd-caption="band"]');
+      const interactiveTopControls = [
+        ...tabs.filter((el) => shown(el)),
+        ...Array.from(document.querySelectorAll('[data-dsh-session-tab-new]')).filter((el) => shown(el)),
+      ];
+      for (const ctrl of interactiveTopControls) {
+        checkControlOcclusion(ctrl, captionBand, 'desktopTabs');
+      }
     };
     const checkSingleHeaderVerticalSymmetry = (/** @type {Element} */ outerHeader, /** @type {DOMRect} */ headerRect) => {
       if (!hasRealRect(headerRect)) return;

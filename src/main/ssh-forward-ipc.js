@@ -128,7 +128,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
         : null;
       const result = await activeBridge.openEphemeralForward(binding, { url: rawUrl, sessionId });
       if (!result || !result.ok) {
-        return result || { ok: false, forwarded: false, message: 'Failed to open SSH port forward.' };
+        return result || { ok: false, forwarded: false, message: 'Couldn’t open the SSH port forward. Check your connection and try again.' };
       }
       if (typeof sender.isDestroyed === 'function' && sender.isDestroyed()) {
         if (!result.reused && result.id) {
@@ -152,7 +152,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
       }
       const owner = owners.get(id);
       if (owner && owner !== sender) {
-        return { ok: false, message: 'Unauthorized forward id.' };
+        return { ok: false, message: 'Invalid port forward request.' };
       }
       untrackForward(id);
       const stopped = Boolean(resolveBridge().stopEphemeralForward(id));

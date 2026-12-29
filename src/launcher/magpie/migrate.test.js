@@ -354,7 +354,7 @@ test('an interrupted deferred merge recovers its snapshot before merging again',
     assert.deepEqual(readProviders(), merged);
     assert.deepEqual(readMigrationState(wbRoot), journal);
     const otherConfigDir = path.join(sandbox, 'other-magpie');
-    await assert.rejects(migrateWhaleBridgeToMagpie({ ...options, targetConfigDir: otherConfigDir }), /配置目录已变更/);
+    await assert.rejects(migrateWhaleBridgeToMagpie({ ...options, targetConfigDir: otherConfigDir }), /配置文件夹已变更/);
     assert.equal(fs.existsSync(otherConfigDir), false);
     assert.deepEqual(readProviders(), merged);
     fs.writeFileSync(dshPatch, '# Updated independently\n[]\n');

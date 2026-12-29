@@ -105,7 +105,7 @@ describe('@deepseek-ai/dsh-command-goal registration', () => {
     expect(test.ctx.commands.list(test.agent)).toContainEqual({
       definitionId: '@deepseek-ai/dsh-command-goal',
       name: 'goal',
-      description: 'Set or view the goal for a long-running task',
+      description: '设置或查看长任务的目标',
       input: { hint: '[<objective>|clear|edit <objective>|pause|resume]', attachments: true },
     })
     expect(test.ctx.commands.find(test.agent, 'goal')).toBeDefined()
@@ -120,7 +120,7 @@ describe('/goal human command', () => {
     const test = await harness()
     await expect(run(test)).resolves.toEqual({
       kind: 'success',
-      text: 'No goal is currently set.\nUsage: /goal [<objective>|clear|edit <objective>|pause|resume]',
+      text: '当前未设置目标。\nUsage: /goal [<objective>|clear|edit <objective>|pause|resume]',
     })
     expect(domainEvents(test.session)).toEqual([])
   })
@@ -139,7 +139,7 @@ describe('/goal human command', () => {
     const count = domainEvents(test.session).length
     await expect(run(test, ' replacement')).resolves.toEqual({
       kind: 'error',
-      text: 'A goal is already active. Use /goal edit <objective> to change it or /goal clear before replacing it.',
+      text: '目标已处于active。请使用 /goal edit <objective> 更改，或先用 /goal clear 清除后再替换。',
     })
     expect(domainEvents(test.session)).toHaveLength(count)
   })
@@ -154,10 +154,10 @@ describe('/goal human command', () => {
     const empty = await harness()
     const invalidEdit = await run(empty, ' edit')
     expect(invalidEdit.kind).toBe('error')
-    expect(invalidEdit.text).toContain('requires a replacement objective')
+    expect(invalidEdit.text).toContain('编辑目标需要提供新的目标说明。')
     const missingEdit = await run(empty, ' edit replacement')
     expect(missingEdit.kind).toBe('error')
-    expect(missingEdit.text).toContain('/goal edit requires one')
+    expect(missingEdit.text).toContain('/goal edit 需要先设置目标')
 
     const test = await harness()
     await run(test, ' first')
@@ -180,11 +180,11 @@ describe('/goal human command', () => {
     const test = await harness()
     const missingPause = await run(test, ' pause')
     expect(missingPause.kind).toBe('error')
-    expect(missingPause.text).toContain('/goal pause requires one')
+    expect(missingPause.text).toContain('/goal pause 需要先设置目标')
     const missingResume = await run(test, ' resume')
     expect(missingResume.kind).toBe('error')
-    expect(missingResume.text).toContain('/goal resume requires one')
-    await expect(run(test, ' clear')).resolves.toEqual({ kind: 'success', text: 'No goal to clear.' })
+    expect(missingResume.text).toContain('/goal resume 需要先设置目标')
+    await expect(run(test, ' clear')).resolves.toEqual({ kind: 'success', text: '没有可清除的目标。' })
   })
 
   it('pauses, resumes, clears, and converts expected domain rejections to command errors', async () => {
@@ -193,7 +193,7 @@ describe('/goal human command', () => {
     const redundantResume = await run(test, ' RESUME')
     expect(redundantResume).toEqual({
       kind: 'error',
-      text: 'The goal command is not valid for the current state. Run /goal to view available commands.',
+      text: '当前状态下该目标命令无效。运行 /goal 查看可用命令。',
     })
     const paused = await run(test, ' PAUSE')
     expect(paused.kind).toBe('success')
@@ -203,7 +203,7 @@ describe('/goal human command', () => {
     expect(resumed.kind).toBe('success')
     expect(resumed.text).toContain('Goal resumed')
     expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
-    await expect(run(test, ' clear')).resolves.toEqual({ kind: 'success', text: 'Goal cleared.' })
+    await expect(run(test, ' clear')).resolves.toEqual({ kind: 'success', text: '目标已清除。' })
     expect(test.ctx.goals.get(test.agent)).toBeUndefined()
   })
 
@@ -312,7 +312,7 @@ describe('/goal attachments', () => {
     }
     expect(message.source).toEqual({ kind: 'user' })
     expect(message.content.map(block => block.type)).toEqual(['image', 'file', 'text'])
-    expect(message.content.at(-1)).toEqual({ type: 'text', text: 'Reference attachments for the goal objective.' })
+    expect(message.content.at(-1)).toEqual({ type: 'text', text: '目标说明的参考附件。' })
     expect((message.content[0] as { attachment: { name: string } }).attachment.name).toBe('ref.png')
     expect((message.content[1] as { attachment: { name: string } }).attachment.name).toBe('notes.txt')
   })
@@ -338,7 +338,7 @@ describe('/goal attachments', () => {
       const result = await runWithAttachments(test, suffix, false)
       expect(result).toEqual({
         kind: 'error',
-        text: 'Attachments only accompany a goal objective: /goal <objective> or /goal edit <objective>.',
+        text: '附件只能随目标说明提供：/goal <objective> 或 /goal edit <objective>。',
       })
     }
     expect(followup).not.toHaveBeenCalled()

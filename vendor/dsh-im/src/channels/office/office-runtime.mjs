@@ -10,12 +10,12 @@ const RETRY_DELAYS = Object.freeze([1_000, 3_000, 10_000, 30_000]);
 function safeConnectionError(error) {
   const code = typeof error?.code === 'string' ? error.code : 'office-connection-failed';
   const messages = {
-    'invalid-device-token': t('AI Office 拒绝了 Device Token。'),
+    'invalid-device-token': t('AI Office 拒绝了设备令牌，请检查或重新配置。'),
     'office-hook-unavailable': t(OFFICE_HOOK_NOT_FOUND),
-    'office-protocol-mismatch': t('AI Office Connector 协议版本不兼容。'),
-    'office-transport-failed': t('本机暂时无法访问 AI Office。'),
+    'office-protocol-mismatch': t('AI Office Connector 版本不兼容，请更新后重试。'),
+    'office-transport-failed': t('本机暂时无法访问 AI Office，请检查网络后重试。'),
   };
-  return { code, message: messages[code] ?? t('AI Office 连接已中断。') };
+  return { code, message: messages[code] ?? t('AI Office 连接已中断，请检查网络或重新连接。') };
 }
 
 export class OfficeRuntime {

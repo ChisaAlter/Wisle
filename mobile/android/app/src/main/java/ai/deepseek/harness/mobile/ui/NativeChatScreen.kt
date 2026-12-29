@@ -538,7 +538,7 @@ internal fun NativeChatScreen(
                     ) {
                         NativeIcon(NativeGlyph.Back, tint = colors.accent)
                         Text(
-                            "返回父会话",
+                            "返回上级会话",
                             color = colors.accent,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
@@ -665,7 +665,7 @@ internal fun NativeChatScreen(
         val targetModel = drillModel
         WisleBottomSheet(
             title = if (targetModel != null) targetModel.label else "选择模型",
-            subtitle = if (targetModel != null) (targetModel.providerLabel.ifBlank { targetModel.provider }) else "点选支持思考强度的模型可调节推理档位",
+            subtitle = if (targetModel != null) (targetModel.providerLabel.ifBlank { targetModel.provider }) else "点选支持推理等级的模型可调节推理档位",
             onDismiss = ::closePicker,
             onBack = if (targetModel != null) { { drillModel = null } } else null,
         ) {
@@ -719,8 +719,7 @@ internal fun NativeChatScreen(
     } else if (picker == "permission") {
         val menuInteractive = !state.busy && !state.offline
         WisleBottomSheet(
-            title = "执行权限与审批边界",
-            subtitle = "设置当前会话的文件写入与命令执行边界",
+            title = "执行权限与审批范围",
             onDismiss = ::closePicker,
         ) {
             NativePermissionPickerContent(
@@ -761,7 +760,7 @@ internal fun NativeChatScreen(
                         },
                     ) {
                         Text(
-                            "确认启用",
+                            "启用",
                             color = if (riskAck) colors.error else colors.labelCaption,
                             fontWeight = FontWeight.SemiBold,
                         )

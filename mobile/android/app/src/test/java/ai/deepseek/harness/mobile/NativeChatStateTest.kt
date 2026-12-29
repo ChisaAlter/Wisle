@@ -6,6 +6,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeChatStateTest {
+    @Test fun returnedDraftFollowsItsComputerOnceWithoutOverwritingAnotherDraft() {
+        val draft = obj("desktop/old" to "草稿", "other/old" to "keep")
+        val links = mapOf("old" to "current", "previous" to "current")
+        fun move(source: kotlinx.serialization.json.JsonObject) = moveReturnedDrafts(source, links) { "desktop/$it" }
+        val result = move(draft)
+        assertEquals(obj("desktop/current" to "草稿", "other/old" to "keep"), result)
+        assertEquals(result, move(result))
+        for (id in listOf("current", "previous")) {
+            val conflict = obj("desktop/old" to "草稿", "desktop/$id" to "other text")
+            assertEquals(conflict, move(conflict))
+        }
+    }
+
+    @Test fun onlyFollowConfirmedSessionReturnsWithinOneVisiblePairedProject() {
+        val source = NativeSession("first", "Chat", "Demo", false, false, workspaceId = "project")
+        val target = source.copy(id = "returned")
+        val rows = mapOf("first" to obj("returnedSessionId" to "returned"))
+        fun replacements(vararg sessions: NativeSession) =
+            returnedLocalSessions(ActiveTargetKind.COMPUTER, sessions.toList(), rows)
+        assertEquals(mapOf("first" to "returned"), replacements(source, target))
+        assertTrue(replacements(source).isEmpty())
+        assertTrue(replacements(source, target.copy(workspaceId = "other")).isEmpty())
+        assertTrue(replacements(source, target.copy(archived = true)).isEmpty())
+        assertTrue(replacements(source, target.copy(readOnly = true)).isEmpty())
+        assertTrue(replacements(source, target.copy(originMachineId = "another")).isEmpty())
+        assertTrue(returnedLocalSessions(ActiveTargetKind.CLOUD, listOf(source, target), rows).isEmpty())
+        assertTrue(returnedLocalSessions(ActiveTargetKind.COMPUTER, listOf(source, target), emptyMap()).isEmpty())
+    }
+
     @Test fun sidebarGroupsPreserveWorkspaceOrderFilterHiddenGroupsKeepEmptyVisibleWorkspacesAndPinCurrentBlank() {
         val workspaces = listOf(
             NativeWorkspace("w2", "Second", "C:/two"),
@@ -26,7 +55,7 @@ class NativeChatStateTest {
             NativeSession("archived", "Archived", "", false, true, workspaceId = "w1", archived = true),
         )
         val groups = nativeSessionGroups(workspaces, sessions, currentSessionId = "blank-cur")
-        assertEquals(listOf("Second", "first", "Empty", "directory", "无工作目录"), groups.map { it.title })
+        assertEquals(listOf("Second", "first", "Empty", "directory", "通用对话"), groups.map { it.title })
         assertEquals(
             listOf("s2", "blank-cur", "s1-pin", "s1", "sub-1", "loose", "scratch"),
             groups.flatMap { it.sessions }.map { it.id },
@@ -247,12 +276,12 @@ class NativeChatStateTest {
         val groups = nativeSessionGroups(
             emptyList(),
             listOf(
-                NativeSession("scratch-1", "Svg", "无工作目录", false, false, cwd = "C:\\dsh-home\\no-workspace"),
-                NativeSession("scratch-2", "Candy", "无工作目录", false, false, cwd = "C:\\dsh-home\\no-workspace"),
+                NativeSession("scratch-1", "Svg", "通用对话", false, false, cwd = "C:\\dsh-home\\no-workspace"),
+                NativeSession("scratch-2", "Candy", "通用对话", false, false, cwd = "C:\\dsh-home\\no-workspace"),
             ),
         )
         assertEquals(1, groups.size)
-        assertEquals("无工作目录", groups.single().title)
+        assertEquals("通用对话", groups.single().title)
         assertEquals(listOf("scratch-1", "scratch-2"), groups.single().sessions.map { it.id })
     }
 
@@ -283,7 +312,7 @@ class NativeChatStateTest {
                 """llm-pi-ai: provider "magpie" resolves no models; the installed catalog does not describe this route, so its models must be listed in configuration""",
             ).contains("添加模型列表"),
         )
-        assertTrue(localizeModelProviderError("Missing API key for provider").contains("API Key"))
+        assertTrue(localizeModelProviderError("Missing API key for provider").contains("API 密钥"))
         assertTrue(localizeModelProviderError("HTTP 401 Unauthorized").contains("无效或未授权"))
         assertTrue(localizeModelProviderError("Request timed out after 30s").contains("超时"))
         assertEquals("custom gateway fault", localizeModelProviderError("custom gateway fault"))

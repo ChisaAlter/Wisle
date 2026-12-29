@@ -205,16 +205,6 @@ const TOOLS = Object.freeze({
     },
   },
 
-  // ---------- dsh-cloud ----------
-  wisle_local_devices: { level: 'read', confirm: false, reason: '只读查询当前 Wisle 空间在线的本机已配对设备列表。' },
-  wisle_local_exec: { level: 'code', confirm: 'endpoint', reason: '通过 Wisle Cloud 设备隧道在已授权本机设备执行命令与构建；由云端控制面 RPC 与设备信任机制授权审批。' },
-  wisle_handoff_capture: { level: 'local', confirm: false, reason: '从工作区采集 Git 增量快照用于云端与本机 Handoff 移交。' },
-  wisle_handoff_restore: { level: 'local', confirm: false, reason: '将云端 Handoff Git 快照还原至隔离工作树。' },
-  wisle_handoff_release: { level: 'local', confirm: false, reason: '清理本机或云端临时 Handoff 状态与孤立工作树。' },
-  wisle_dev_loop_start: { level: 'code', confirm: 'endpoint', reason: '通过 Wisle Cloud 设备隧道在已授权本机设备启动持续增量同步构建与端口转发回路；由云端控制面 RPC 授权。' },
-  wisle_dev_loop_status: { level: 'read', confirm: false, reason: '只读查询本机开发回路运行状态、构建日志与转发端口。' },
-  wisle_dev_loop_stop: { level: 'local', confirm: false, reason: '停止当前云端关联的本机持续开发回路。' },
-
   // ---------- dsh-remote ----------
   rw_info: { level: 'read', confirm: false, reason: '只读查询远端 SSH 工作区连接状态与主机信息。' },
   rw_connect: { level: 'harness-governed', confirm: false, reason: '连接用户配置的远端 SSH 主机，受 TOFU 主机指纹与 Harness 工具审批治理。' },
@@ -302,8 +292,7 @@ const ENDPOINTS = Object.freeze({
   'GET /desktop/pet-settings': { level: 'read', confirm: false, reason: '读桌宠设置。' },
   'POST /desktop/pet-settings': { level: 'local', confirm: false, reason: '写桌宠外观/行为白名单字段。' },
   'POST /desktop/html-preview': { level: 'local', confirm: false, reason: '本地渲染 HTML 预览截图。' },
-  'POST /desktop/cloud-credentials': { level: 'read', confirm: false, reason: '模式 A 宿主按需向主进程解析云端同步凭据引用与短期访问令牌（严禁返回刷新令牌）。' },
-  'POST /desktop/cloud-status': { level: 'read', confirm: false, reason: '查询桌面端 Wisle Cloud 当前登录状态、空间与设备标识。' },
+  'POST /desktop/decision-ledger': { level: 'local', confirm: false, reason: '桌面审批决策协调与投递账本内部端点。' },
   'GET /desktop/terminal/list': { level: 'read', confirm: false, reason: '只读列出已授权工作区内活跃集成终端会话的元数据（不含原始句柄，已脱敏）。' },
   'POST /desktop/terminal/read': { level: 'read', confirm: false, reason: '只读读取已授权工作区内单个活跃集成终端的最近命令块与脱敏输出尾部。' },
 });

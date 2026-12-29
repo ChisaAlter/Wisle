@@ -3,20 +3,19 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
+const {
+  importVendorModule,
+  importVendorModuleFromDir,
+  resolveVendorDir,
+} = require('../shared/vendor-module-loader');
 
 const BINARY_PREFIX_BYTES = 8192;
 const DEFAULT_GIT_TIMEOUT_MS = 60_000;
 const DEFAULT_GIT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 function defaultDshRemoteDir() {
-  try {
-    const { projectRoot } = require('./paths');
-    return path.join(projectRoot(), 'vendor', 'dsh-remote');
-  } catch {
-    return path.join(__dirname, '..', '..', 'vendor', 'dsh-remote');
-  }
+  return resolveVendorDir('dsh-remote');
 }
 
 function defaultRemoteWorkspacesRoot() {
@@ -79,22 +78,25 @@ function buildRemoteGitCommand(remoteCwd, args) {
 /** @type {Promise<Record<string, any>> | null} */
 let cachedModsPromise = null;
 async function loadDshRemoteModules(dshRemoteDir = defaultDshRemoteDir()) {
-  if (dshRemoteDir === defaultDshRemoteDir() && cachedModsPromise) {
+  const isDefault = dshRemoteDir === defaultDshRemoteDir();
+  if (isDefault && cachedModsPromise) {
     return cachedModsPromise;
   }
   const load = async () => {
-    const lib = (/** @type {string} */ file) => pathToFileURL(path.join(dshRemoteDir, 'lib', file)).href;
+    const loadLib = (/** @type {string} */ file) => (isDefault
+      ? importVendorModule('dsh-remote', ['lib', file])
+      : importVendorModuleFromDir(dshRemoteDir, ['lib', file]));
     const [binding, pool, forwards, registry, credential, paths] = await Promise.all([
-      import(lib('binding.js')),
-      import(lib('pool.js')),
-      import(lib('forwards.js')),
-      import(lib('registry.js')),
-      import(lib('credential.js')),
-      import(lib('paths.js')),
+      loadLib('binding.js'),
+      loadLib('pool.js'),
+      loadLib('forwards.js'),
+      loadLib('registry.js'),
+      loadLib('credential.js'),
+      loadLib('paths.js'),
     ]);
     return { binding, pool, forwards, registry, credential, paths };
   };
-  if (dshRemoteDir === defaultDshRemoteDir()) {
+  if (isDefault) {
     cachedModsPromise = load().catch((err) => {
       cachedModsPromise = null;
       throw err;
@@ -497,7 +499,7 @@ function createSshBridge(deps = {}) {
   async function openEphemeralForward(binding, { url, sessionId = null }) {
     const target = parseLoopbackForwardTarget(url);
     if (!target) {
-      return { ok: false, forwarded: false, message: 'URL is not a loopback HTTP(S) address.' };
+      return { ok: false, forwarded: false, message: 'Only local HTTP(S) URLs are supported.' };
     }
     const { forwards, machine } = await getMachineEntry(binding.machine);
     const m = await mods();
@@ -508,7 +510,7 @@ function createSshBridge(deps = {}) {
       sessionId,
     });
     if (!res || !res.ok) {
-      return { ok: false, forwarded: false, message: (res && res.error) || 'Failed to open SSH port forward.' };
+      return { ok: false, forwarded: false, message: (res && res.error) || 'Couldn’t open the SSH port forward. Check your connection and try again.' };
     }
     const localUrl = rewriteForwardedUrl(target.parsed, res.listenPort);
     forwardOwners.set(res.id, { forwards, key, host: machine.host, username: machine.username });

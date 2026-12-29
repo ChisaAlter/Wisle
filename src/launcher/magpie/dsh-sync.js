@@ -282,7 +282,7 @@ async function ensureMagpieCredentialRef(dshHome) {
     const { text: base, migrated } = ensureVersionedCredentialsLayout(raw);
     const doc = parseYamlStrict(base, '.credentials.yaml', { redact: true });
     if (!isMap(doc.contents)) {
-      throw new Error('.credentials.yaml 顶层必须是 YAML 映射');
+      throw new Error('凭据文件格式无效，请修复或重新登录 Magpie。');
     }
     /** @type {any} */
     let refsNode = doc.contents.get('refs', true);
@@ -395,12 +395,12 @@ async function fetchGatewayModels(addr, fetchJson, fetchImpl, apiKey = 'magpie')
     const doFetch = fetchImpl || fetch;
     const response = await doFetch(`http://${safeAddr}/v1/models`, { headers, signal: AbortSignal.timeout(4000) });
     if (!response.ok) {
-      throw new Error(`Magpie /v1/models 返回 HTTP ${response.status}`);
+      throw new Error('无法获取 Magpie 模型列表，请稍后重试。');
     }
     data = await response.json();
   }
   if (!data || !Array.isArray(data.data)) {
-    throw new Error('Magpie /v1/models 返回格式无效');
+    throw new Error('Magpie 返回数据异常，请重试或重新安装。');
   }
   return data.data;
 }
@@ -421,7 +421,7 @@ function upsertMagpieChannelsAst(raw, channels) {
     doc.contents = doc.createNode([]);
   }
   if (!isSeq(doc.contents)) {
-    throw new Error('cordis.patch.yml 顶层必须是 YAML 序列');
+    throw new Error('配置文件格式无效，请检查配置或重新安装 Wisle。');
   }
   doc.contents.flow = false;
 

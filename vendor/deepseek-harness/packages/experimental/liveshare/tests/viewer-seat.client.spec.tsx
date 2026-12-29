@@ -190,7 +190,7 @@ describe('viewer seat switch', () => {
         kind="permission"
         value="Writable"
         title="The session permission this share carries"
-        note="Viewers cannot change this themselves"
+        note="Viewers can’t change"
         readOnly={false}
         select={select}
       />,

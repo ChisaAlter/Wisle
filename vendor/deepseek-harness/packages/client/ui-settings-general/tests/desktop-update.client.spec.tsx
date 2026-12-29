@@ -166,7 +166,7 @@ it.each(['checking', 'verifying', 'installing'] as const)('shows the phase and c
 
 it.each([
   ['checking', '正在检查更新…'],
-  ['verifying', '正在校验更新文件…'],
+  ['verifying', '正在验证更新文件…'],
   ['installing', '正在准备重启…'],
 ] as const)('retains the state label when %s has no version', async (phase, label) => {
   const f = fixture()
@@ -189,8 +189,8 @@ it('localizes fullscreen timeout guidance and preserves the retry action', async
     }
     expect(copy).toMatchInlineSnapshot(`
       [
-        "无法退出全屏，请退出全屏后重试更新",
-        "Could not exit fullscreen. Exit fullscreen, then retry the update.",
+        "无法退出全屏，请退出全屏后重试更新。",
+        "Couldn’t exit fullscreen. Exit fullscreen, then try the update again.",
       ]
     `)
     fireEvent.click(screen.getByRole('button'))

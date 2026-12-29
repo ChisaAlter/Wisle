@@ -842,7 +842,7 @@ describe('toStreamChunks', () => {
     const chunks = await collect(toStreamChunks(feed({ type: 'error', reason: 'aborted', error })))
     expect(chunks.at(-1)).toEqual({
       type: 'finish',
-      reason: { kind: 'aborted', failure: { message: 'pi-ai stream aborted', code: 'ABORTED' } },
+      reason: { kind: 'aborted', failure: { message: '模型响应已停止。', code: 'ABORTED' } },
     })
   })
 
@@ -868,13 +868,13 @@ describe('mapStopReason / mapUsage', () => {
     ['toolUse', { kind: 'tool-calls' }],
     ['pending', {
       kind: 'error',
-      failure: { message: 'pi-ai stream for model "deepseek-v4-flash" ended pending', code: 'PI_AI_ERROR' },
+      failure: { message: '模型「deepseek-v4-flash」响应异常中断，请重试。', code: 'PI_AI_ERROR' },
     }],
     ['deferred', {
       kind: 'error',
-      failure: { message: 'pi-ai deferred response for model "deepseek-v4-flash" is not supported', code: 'PI_AI_ERROR' },
+      failure: { message: '模型「deepseek-v4-flash」不支持延迟响应，请更换模型或配置。', code: 'PI_AI_ERROR' },
     }],
-    ['aborted', { kind: 'aborted', failure: { message: 'pi-ai stream aborted', code: 'ABORTED' } }],
+    ['aborted', { kind: 'aborted', failure: { message: '模型响应已停止。', code: 'ABORTED' } }],
   ] as const)('maps %s', (stopReason, expected) => {
     expect(mapStopReason(assistant({ stopReason, content: [{ type: 'text', text: 'ok' }] }))).toEqual(expected)
   })
@@ -883,7 +883,7 @@ describe('mapStopReason / mapUsage', () => {
     expect(mapStopReason(assistant({ stopReason: 'stop' }))).toEqual({
       kind: 'error',
       failure: {
-        message: 'model "deepseek-v4-flash" returned a completed response with no content',
+        message: '模型「deepseek-v4-flash」返回空回复，请重试。',
         code: EMPTY_RESPONSE_CODE,
       },
     })
@@ -1077,7 +1077,7 @@ describe('mapStopReason / mapUsage', () => {
       expect(mapStopReason(silent, 100, { status: 200, headers: { 'request-id': 'req_ok' } })).toEqual({
         kind: 'error',
         failure: {
-          message: 'pi-ai detected context overflow for model "deepseek-v4-flash"',
+          message: '模型「deepseek-v4-flash」超出上下文长度上限，请压缩会话或新建会话。',
           code: CONTEXT_WINDOW_EXCEEDED_CODE,
         },
       })
@@ -1163,7 +1163,7 @@ describe('mapStopReason / mapUsage', () => {
     expect(mapStopReason(silent, 100)).toEqual({
       kind: 'error',
       failure: {
-        message: 'pi-ai detected context overflow for model "deepseek-v4-flash"',
+        message: '模型「deepseek-v4-flash」超出上下文长度上限，请压缩会话或新建会话。',
         code: CONTEXT_WINDOW_EXCEEDED_CODE,
       },
     })

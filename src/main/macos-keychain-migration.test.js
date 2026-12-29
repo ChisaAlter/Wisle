@@ -11,10 +11,12 @@ const {
   decryptLegacyMacosV10,
   migrateMacosKeychainSecrets,
 } = require('./macos-keychain-migration');
-const { createCloudSessionStore } = require('./cloud/session-store');
-const { createCloudDeviceStore } = require('./cloud/device-store');
-const { createDeviceTrustManager } = require('./cloud/device-trust');
-const { DEFAULT_ENVELOPE_SCHEME, sha256Base64Url } = require('./cloud/crypto-envelope');
+const {
+  DEFAULT_ENVELOPE_SCHEME,
+  encryptPayload,
+  decryptEnvelope,
+  sha256Base64Url,
+} = require('./crypto-envelope');
 
 const V10_PREFIX = Buffer.from('v10', 'utf8');
 const OSCRYPT_SALT = Buffer.from('saltysalt', 'utf8');
@@ -49,6 +51,14 @@ function makeV10SafeStorage(password, opts = {}) {
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-macos-keychain-mig-'));
+}
+
+/** @param {string} dir @param {any} storage */
+function writeLegacyTrustPair(dir, storage) {
+  const trustBody = `${JSON.stringify({ version: 1, mode: 'enforce', standingGrants: [] }, null, 2)}\n`;
+  fs.writeFileSync(path.join(dir, 'device-trust.json'), trustBody, 'utf8');
+  const seal = encryptPayload(storage, { version: 1, mode: 'enforce', digest: sha256Base64Url(trustBody) }, DEFAULT_ENVELOPE_SCHEME);
+  fs.writeFileSync(path.join(dir, 'device-trust.json.seal'), `${JSON.stringify(seal, null, 2)}\n`, 'utf8');
 }
 
 test('decryptLegacyMacosV10 round-trips Chromium v10 payloads and rejects wrong passwords', () => {
@@ -96,48 +106,47 @@ test('migrates all 4 legacy stores from Deepseek-Harness-Desktop to Wisle Safe S
           apiKey: 'sk-legacy-api-key',
           githubToken: 'ghp-legacy-token',
           baseUrl: 'https://api.deepseek.com',
-          remoteToken: '',
-          remoteRelayToken: '',
-          remoteDevices: [],
         })).toString('base64'),
       }, null, 2),
       'utf8',
     );
 
     // 2. Seed cloud-session.json encrypted under legacy key
-    const legacySessionStore = createCloudSessionStore({ userDataDir: dir, safeStorage: legacyStorage });
-    legacySessionStore.save({
-      serverOrigin: 'https://cloud.wisle.test',
-      serverId: 'srv_1',
-      serverMode: 'official',
-      userId: 'usr_1',
-      email: 'alice@example.com',
-      accessToken: 'tok_access_legacy',
-      refreshToken: 'tok_refresh_legacy',
-    });
+    fs.writeFileSync(
+      path.join(dir, 'cloud-session.json'),
+      JSON.stringify(encryptPayload(legacyStorage, {
+        serverOrigin: 'https://cloud.wisle.test',
+        userId: 'usr_1',
+        accessToken: 'tok_access_legacy',
+        refreshToken: 'tok_refresh_legacy',
+      }, DEFAULT_ENVELOPE_SCHEME), null, 2),
+      'utf8',
+    );
 
     // 3. Seed cloud-devices.json encrypted under legacy key
-    const legacyDeviceStore = createCloudDeviceStore({ userDataDir: dir, safeStorage: legacyStorage });
-    legacyDeviceStore.savePairing({
-      serverOrigin: 'https://cloud.wisle.test',
-      spaceId: 'sp_1',
-      userId: 'usr_1',
-      serverId: 'srv_1',
-      deviceId: 'dev_legacy_1',
-      deviceSecret: 'devsec_legacy_secret_value',
-    });
+    fs.writeFileSync(
+      path.join(dir, 'cloud-devices.json'),
+      JSON.stringify({
+        version: 1,
+        slots: {
+          'https://cloud.wisle.test::sp_1': {
+            deviceId: 'dev_legacy_1',
+            ciphertext: encryptPayload(legacyStorage, {
+              deviceId: 'dev_legacy_1',
+              deviceSecret: 'devsec_legacy_secret_value',
+            }, DEFAULT_ENVELOPE_SCHEME),
+          },
+        },
+      }, null, 2),
+      'utf8',
+    );
 
     // 4. Seed device-trust.json + device-trust.json.seal encrypted under legacy key
-    const legacyTrust = createDeviceTrustManager({
-      userDataDir: dir,
-      safeStorage: legacyStorage,
-      confirmNative: async () => true,
-    });
-    legacyTrust.ensureInitialized();
+    writeLegacyTrustPair(dir, legacyStorage);
 
-    // Verify all 4 fail under currentStorage before migration
-    assert.equal(createCloudSessionStore({ userDataDir: dir, safeStorage: currentStorage }).load().status, 'decrypt-failed');
-    assert.equal(createDeviceTrustManager({ userDataDir: dir, safeStorage: currentStorage }).load().lockedToEnforce, true);
+    // Verify envelopes fail under currentStorage before migration
+    assert.equal(decryptEnvelope(currentStorage, JSON.parse(fs.readFileSync(path.join(dir, 'cloud-session.json'), 'utf8'))).ok, false);
+    assert.equal(decryptEnvelope(currentStorage, JSON.parse(fs.readFileSync(path.join(dir, 'device-trust.json.seal'), 'utf8'))).ok, false);
 
     /** @type {Array<{ service: string, account: string }>} */
     const lookedUp = [];
@@ -162,7 +171,6 @@ test('migrates all 4 legacy stores from Deepseek-Harness-Desktop to Wisle Safe S
     assert.deepEqual(result.failedFiles, []);
     assert.equal(result.credentialsMigrationFailed, false);
     assert.equal(result.trustSealMigrationFailed, false);
-    // Each legacy service was queried at most once (password cached in memory for all 4 stores).
     assert.equal(lookedUp.filter((x) => x.service === 'Deepseek-Harness-Desktop Safe Storage').length, 1);
 
     // Zero plaintext secrets on disk anywhere in userDataDir
@@ -179,25 +187,19 @@ test('migrates all 4 legacy stores from Deepseek-Harness-Desktop to Wisle Safe S
     const credEnvelope = JSON.parse(fs.readFileSync(path.join(dir, 'credentials.json'), 'utf8'));
     const decryptedCreds = JSON.parse(currentStorage.decryptString(Buffer.from(credEnvelope.payload, 'base64')));
     assert.equal(decryptedCreds.apiKey, 'sk-legacy-api-key');
-    assert.equal(decryptedCreds.githubToken, 'ghp-legacy-token');
 
-    const sessionRes = createCloudSessionStore({ userDataDir: dir, safeStorage: currentStorage }).load();
-    assert.equal(sessionRes.status, 'ok');
-    assert.equal(sessionRes.session?.accessToken, 'tok_access_legacy');
+    const sessionDec = decryptEnvelope(currentStorage, JSON.parse(fs.readFileSync(path.join(dir, 'cloud-session.json'), 'utf8')));
+    assert.equal(sessionDec.ok, true);
+    assert.equal(/** @type {any} */ (sessionDec.data).accessToken, 'tok_access_legacy');
 
-    const deviceState = createCloudDeviceStore({ userDataDir: dir, safeStorage: currentStorage }).getDeviceState({
-      serverOrigin: 'https://cloud.wisle.test',
-      spaceId: 'sp_1',
-      currentUserId: 'usr_1',
-      clientVersion: '0.3.17',
-    });
-    assert.equal(deviceState.state, 'active');
-    assert.equal(deviceState.deviceSecret, 'devsec_legacy_secret_value');
+    const devicesDoc = JSON.parse(fs.readFileSync(path.join(dir, 'cloud-devices.json'), 'utf8'));
+    const deviceDec = decryptEnvelope(currentStorage, devicesDoc.slots['https://cloud.wisle.test::sp_1'].ciphertext);
+    assert.equal(deviceDec.ok, true);
+    assert.equal(/** @type {any} */ (deviceDec.data).deviceSecret, 'devsec_legacy_secret_value');
 
-    const trustState = createDeviceTrustManager({ userDataDir: dir, safeStorage: currentStorage }).load();
-    assert.equal(trustState.sealIntact, true);
-    assert.equal(trustState.lockedToEnforce, false);
-    assert.equal(trustState.mode, 'enforce');
+    const trustDec = decryptEnvelope(currentStorage, JSON.parse(fs.readFileSync(path.join(dir, 'device-trust.json.seal'), 'utf8')));
+    assert.equal(trustDec.ok, true);
+    assert.equal(/** @type {any} */ (trustDec.data).digest, sha256Base64Url(fs.readFileSync(path.join(dir, 'device-trust.json'), 'utf8')));
 
     // Marker exists and subsequent launch skips legacy Keychain completely
     assert.equal(fs.existsSync(path.join(dir, MIGRATION_MARKER_FILENAME)), true);
@@ -260,12 +262,7 @@ test('handles denied Keychain prompt cleanly without modifying files or writing 
     }, null, 2);
     fs.writeFileSync(credPath, originalCredBytes, 'utf8');
 
-    const legacyTrust = createDeviceTrustManager({
-      userDataDir: dir,
-      safeStorage: legacyStorage,
-      confirmNative: async () => true,
-    });
-    legacyTrust.ensureInitialized();
+    writeLegacyTrustPair(dir, legacyStorage);
     const originalSealBytes = fs.readFileSync(path.join(dir, 'device-trust.json.seal'), 'utf8');
 
     const result = migrateMacosKeychainSecrets({
@@ -300,24 +297,13 @@ test('refuses to re-seal a tampered device-trust.json whose digest does not matc
     const legacyStorage = makeV10SafeStorage(legacyPassword);
     const currentStorage = makeV10SafeStorage('wisle-current-password');
 
-    const legacyTrust = createDeviceTrustManager({
-      userDataDir: dir,
-      safeStorage: legacyStorage,
-      confirmNative: async () => true,
-    });
-    legacyTrust.ensureInitialized();
+    writeLegacyTrustPair(dir, legacyStorage);
 
     // Tamper with device-trust.json after sealing
     const trustPath = path.join(dir, 'device-trust.json');
     const tampered = JSON.parse(fs.readFileSync(trustPath, 'utf8'));
     tampered.mode = 'off';
     fs.writeFileSync(trustPath, `${JSON.stringify(tampered, null, 2)}\n`, 'utf8');
-
-    // Also verify digest really differs
-    const sealEnvelope = JSON.parse(fs.readFileSync(path.join(dir, 'device-trust.json.seal'), 'utf8'));
-    assert.equal(sealEnvelope.scheme, DEFAULT_ENVELOPE_SCHEME);
-    const decryptedSeal = JSON.parse(legacyStorage.decryptString(Buffer.from(sealEnvelope.payload, 'base64')));
-    assert.notEqual(decryptedSeal.digest, sha256Base64Url(fs.readFileSync(trustPath, 'utf8')));
 
     const result = migrateMacosKeychainSecrets({
       userDataDir: dir,
@@ -333,10 +319,9 @@ test('refuses to re-seal a tampered device-trust.json whose digest does not matc
     assert.equal(result.status, 'failed');
     assert.equal(result.trustSealMigrationFailed, true);
     assert.equal(fs.existsSync(path.join(dir, MIGRATION_MARKER_FILENAME)), false);
-    // Trust manager must still fail closed!
-    const loaded = createDeviceTrustManager({ userDataDir: dir, safeStorage: currentStorage }).load();
-    assert.equal(loaded.lockedToEnforce, true);
-    assert.equal(loaded.tamperDetected, true);
+    // Seal must remain un-migrated under currentStorage (fail closed)
+    const sealDec = decryptEnvelope(currentStorage, JSON.parse(fs.readFileSync(path.join(dir, 'device-trust.json.seal'), 'utf8')));
+    assert.equal(sealDec.ok, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

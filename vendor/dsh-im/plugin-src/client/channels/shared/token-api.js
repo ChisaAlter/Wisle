@@ -36,10 +36,10 @@ export function createTokenChannelApi(channel, connectionSummary, {
 } = {}) {
   const unwrapRpcResult = (result) => {
     if (!isRecord(result) || typeof result.ok !== 'boolean') {
-      throw new Error(`${channel} 服务返回了无法识别的响应`);
+      throw new Error(`${channel} 服务返回异常响应，请稍后重试。`);
     }
     if (!result.ok) {
-      const error = new Error(text(result.error?.message, `${channel} 操作失败`));
+      const error = new Error(text(result.error?.message, `${channel} 操作失败，请重试。`));
       error.code = text(result.error?.code, `${channel.toUpperCase()}_RPC_ERROR`, 80);
       throw error;
     }
@@ -65,14 +65,14 @@ export function createTokenChannelApi(channel, connectionSummary, {
       health: {
         summary: text(
           value.health?.summary,
-          connected ? `${channel}${connectionSummary}运行正常` : `${channel}连接尚未就绪`,
+          connected ? `${channel}连接运行正常` : `${channel}尚未连接`,
         ),
         lastCheckedAt: timestamp(value.health?.lastCheckedAt),
       },
       lastMessageError: normalizeLastMessageError(value.lastMessageError),
       error: isRecord(value.error) ? {
         code: text(value.error.code, `${channel.toUpperCase()}_ACCOUNT_ERROR`, 80),
-        message: text(value.error.message, `${channel}连接尚未就绪`),
+        message: text(value.error.message, `${channel}尚未连接`),
       } : null,
       ...(isRecord(extension) ? extension : {}),
     };
@@ -81,7 +81,7 @@ export function createTokenChannelApi(channel, connectionSummary, {
   const normalizeSnapshot = (value) => {
     const source = isRecord(value?.snapshot) ? value.snapshot : value;
     if (!isRecord(source) || !Array.isArray(source.bots)) {
-      throw new Error(`${channel} 服务没有返回有效的机器人列表`);
+      throw new Error('无法获取机器人列表，请稍后重试。');
     }
     const bots = source.bots.map(normalizeBot).filter(Boolean);
     return {

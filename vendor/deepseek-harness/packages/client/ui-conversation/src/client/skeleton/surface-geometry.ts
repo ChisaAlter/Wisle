@@ -132,7 +132,6 @@ export class SurfaceGeometryController {
   private seatEl: HTMLDivElement | null = null
   private stackEl: HTMLDivElement | null = null
   private observer: ResizeObserver | null = null
-  private reserveFrame = 0
   private activeFlips: Animation[] = []
   private prevBorderWidth: number | undefined
   private prevEndInset = 0
@@ -177,13 +176,6 @@ export class SurfaceGeometryController {
     if (this.presentationMode === mode) return
     const prevMode = this.presentationMode
     this.presentationMode = mode
-    if (mode !== 'active' && prevMode === 'active') {
-      // Leaving active mode: do not let hero overwrite dockedReservedBottom.
-      if (this.reserveFrame !== 0) {
-        cancelAnimationFrame(this.reserveFrame)
-        this.reserveFrame = 0
-      }
-    }
     if (mode === 'active' && prevMode !== 'active' && this.scrollerEl !== null) {
       if (this.dockedReservedBottom > 0) {
         setPixels(this.scrollerEl, '--dsh-composer-reserve', this.dockedReservedBottom)
@@ -288,17 +280,13 @@ export class SurfaceGeometryController {
     return () => { this.resizeListeners.delete(listener) }
   }
 
-  /** Dispose observers, animations, and pending frames on surface unmount. */
+  /** Dispose observers and animations on surface unmount. */
   dispose(): void {
     this.observer?.disconnect()
     this.observer = null
     this.collapseObserver?.disconnect()
     this.collapseObserver = null
     this.cancelFlips()
-    if (this.reserveFrame !== 0) {
-      cancelAnimationFrame(this.reserveFrame)
-      this.reserveFrame = 0
-    }
     if (this.scrollerEl !== null) {
       this.scrollerEl.style.removeProperty('--dsh-composer-live-height')
       this.scrollerEl.style.removeProperty('--dsh-composer-height')
@@ -380,14 +368,9 @@ export class SurfaceGeometryController {
         if (this.presentationMode === 'active' && (!this.collapsed || this.dockedReservedBottom === 0)) {
           this.dockedReservedBottom = height
           nextReservedBottom = height
-          if (this.reserveFrame === 0) {
-            this.reserveFrame = requestAnimationFrame(() => {
-              this.reserveFrame = 0
-              if (this.scrollerEl !== null && this.dockedReservedBottom > 0) {
-                setPixels(this.scrollerEl, '--dsh-composer-reserve', this.dockedReservedBottom)
-              }
-            })
-          }
+          // In this delivery, before paint: a frame with the seat's new height over the old reserve has a
+          // different scroll range, and the browser clamps a transcript resting near its floor.
+          setPixels(scroller, '--dsh-composer-reserve', height)
         }
       }
     }

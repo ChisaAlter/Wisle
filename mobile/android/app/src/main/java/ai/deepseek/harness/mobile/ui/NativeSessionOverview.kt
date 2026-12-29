@@ -72,7 +72,7 @@ internal suspend fun readHistoricalTurn(
         val page = fetch(before)
         val entries = page.objects("events")
         val first = entries.firstNotNullOfOrNull(::historySeq)
-        check(first != null && (before == null || first < before)) { "该轮记录暂时无法读取" }
+        check(first != null && (before == null || first < before)) { "该轮记录暂时无法读取，请稍后重试。" }
         val end = before
         pages += entries.filter { entry ->
             val seq = historySeq(entry) ?: return@filter false

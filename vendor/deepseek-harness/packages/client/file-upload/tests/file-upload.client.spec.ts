@@ -56,7 +56,7 @@ describe('file upload worker body', () => {
       { kind: 'progress', loaded: 2, total: 4 },
       { kind: 'progress', loaded: 3 },
       { kind: 'complete', status: 201, body: '{"ok":true}' },
-      { kind: 'error', message: 'background upload transport failed' },
+      { kind: 'error', message: 'Upload failed. Check your network and try again.' },
     ])
   })
 
@@ -127,7 +127,7 @@ describe('file upload worker body', () => {
     }
     fileUploadWorker(scope, () => { throw new Error('unused') })
     scope.onmessage?.({ data: { url: '/upload', body: 'bad', headers: {} } } as never)
-    expect(posted).toEqual([{ kind: 'error', message: 'background upload worker received an invalid body' }])
+    expect(posted).toEqual([{ kind: 'error', message: 'Upload failed. Choose the file again.' }])
 
     const badChunk = new ReadableStream({ start(controller) { controller.enqueue('bad'); controller.close() } })
     fileUploadWorker(

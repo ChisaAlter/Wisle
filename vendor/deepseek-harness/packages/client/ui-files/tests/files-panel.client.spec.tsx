@@ -2642,18 +2642,18 @@ describe('FilePreview', () => {
       />,
     )
     const editor = await screen.findByLabelText('src/a.ts') as HTMLTextAreaElement
-    expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Add to session" })).toBeNull()
     editor.focus()
     editor.setSelectionRange(0, 8)
     fireEvent.select(editor)
-    expect(screen.getByRole('button', { name: 'Add to chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: "Add to session" })).toBeTruthy()
     editor.setSelectionRange(0, 0)
     fireEvent.select(editor)
-    expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Add to session" })).toBeNull()
     editor.setSelectionRange(0, 8)
     fireEvent.select(editor)
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Add to chat' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }))
+    fireEvent.mouseDown(screen.getByRole('button', { name: "Add to session" }))
+    fireEvent.click(screen.getByRole('button', { name: "Add to session" }))
     expect(appendComposerText).toHaveBeenCalledTimes(1)
     const payload = appendComposerText.mock.calls[0]?.[1] as string
     expect(appendComposerText.mock.calls[0]?.[0]).toBe(SID)
@@ -2662,7 +2662,7 @@ describe('FilePreview', () => {
     expect(payload).toContain('```text')
     expect(payload).toContain('one\ntwo')
     fireEvent.pointerDown(document.body)
-    expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Add to session" })).toBeNull()
   })
 })
 

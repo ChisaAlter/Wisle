@@ -35,9 +35,9 @@ function decodeLive(file, bytes) {
   try {
     raw = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw new Error('插件目录响应无效');
+    throw new Error('插件目录数据无效，请稍后重试');
   }
-  if (!isValidRegistry(raw)) throw new Error('插件目录为空或格式不匹配');
+  if (!isValidRegistry(raw)) throw new Error('插件目录为空或格式无效，请稍后重试。');
   const plugins = raw.plugins.filter(row => row?.owner && row?.name).map(({
     owner, name, url, npm, install, description, stars, category, added, screenshots, deprecated, replacement,
   }) => ({ owner, name, url, npm, install, description, stars, category, added, screenshots, deprecated, replacement }));
@@ -47,7 +47,7 @@ function decodeLive(file, bytes) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     atomicWriteFileSync(file, JSON.stringify({ version: CACHE_VERSION, fetchedAt, registry }), { encoding: 'utf8' });
   } catch {
-    return { registry, fetchedAt, warning: '目录已更新，但未能写入本地缓存。' };
+    return { registry, fetchedAt, warning: '插件目录已更新，但未能保存到本地。' };
   }
   return { registry, fetchedAt };
 }
@@ -87,7 +87,7 @@ function loadCatalog(file, bytes) {
     });
     worker.once('error', reject);
     worker.once('exit', code => {
-      if (code !== 0 || (bytes && !result)) reject(new Error('未能读取完整插件目录'));
+      if (code !== 0 || (bytes && !result)) reject(new Error('未能读取完整的插件目录，请稍后重试'));
       else resolve(result);
     });
   });

@@ -8,8 +8,8 @@ Wisle 桌面端与内置前端界面的统一视觉与交互规范。所有表�
 
 Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作台气质：界面退后一步，让对话内容、代码与任务成为视觉主角。
 
-- **Light 浅色基调**：洁净瓷白 / 矿物工作室灰白画布（Default `#ffffff` / `#f0f2f5`，Solid "Mineral Atelier" `#f1f4f9` + `#ffffff` 内容层），以克制的冷灰细描边与柔和层次阴影区分前景与背景，仅在关键主操作与品牌锚点使用钴蓝（`#2f6bff` / `#2563eb`）。
-- **Dark 深色基调**：中性石墨 / 深靛石板（Default `#181a1f` / `#111215`，Solid "Obsidian Studio" `#121722` / `#0a0d14`），通过低饱和明度阶梯、柔和暗影与 `inset 0 1px 0` 顶部微光斜边（bevel）呈现材质深度，而不是高对比度霓虹描边。
+- **Light 浅色基调**沿用 DSH 官方白色画布（`#ffffff`）、浅灰侧栏与顶栏（`#f9fafb`）、正文（`#0f1115`）和品牌蓝（`#4176e6`）。
+- **Dark 深色基调**沿用 DSH 官方中性深灰画布（`#151517`）、侧栏与顶栏（`#1b1b1c`）、正文（`#f9fafb`）和品牌蓝（`#7aaaff`）。输入框与用户消息使用 `#2c2c2e`。
 - **Material & Motion 材质与动效**：支持 Solid（无特效高清晰）、Acrylic / Crystal（原生毛玻璃）与 Minimal（极简无阴影降级）；动效遵循统一物理缓动曲线（`--ds-ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1)`，`--ds-duration-panel: 220ms`），并完全响应 `prefers-reduced-motion: reduce`。
 
 ---
@@ -39,6 +39,10 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 - **跨模式顶栏/侧栏 SSOT**：Tabs 与 Classic 模式共享单一几何与画布事实源（`--dsh-desktop-topbar-height: 40px`、`--dsh-sidebar-top-control-size: 28px`、`--dsh-sidebar-top-control-gap: 6px`、Electron 主进程顶栏 40 / 按钮 28 / macOS 红绿灯 `y=13`），严禁按布局模式分叉高度、坐标或侧栏底色。
 - **主题专属 CSS 严格限定家族作用域**：主题专属颜色/渐变/品牌 token 规则禁止使用裸 `:not([data-dsh-skin])`，必须显式限定 `html[data-dsh-theme='<familyId>']`（如 DeepSeek 块须限定 `[data-dsh-theme='deepseek']`），防止级联污染派生配色主题。
 - **禁止修改审计算法掩盖视觉异常**：不得通过放宽阈值、跳过 Classic 分支或改写几何/表面审计算法来掩盖真实视觉/布局缺陷，所有异常必须根因修复。
+- **侧栏商业化文案、信息架构与来源标记一致性**：
+  - 严禁把内部工程分桶策略直接做成侧栏生造分区暴露给用户（如按 0 会话拆分出的 `Remote folders (n)` / `远程目录 (n)`）；纯远程空目录不占用主侧栏分组，仅通过新建/工作区选择器访问。
+  - 严禁使用否定式或工程实现术语命名常规用户功能区（如 `No workspace folder` / `无工作目录`），未关联目录的对话全端统一命名为 `通用对话` / `General`。
+  - 远端/云端来源标记在目录行与下属会话行保持一致，禁止目录显示云端图标而其下属远端会话隐藏云端图标。
 
 ---
 
@@ -54,7 +58,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 2. **Slot 2 — Tight Contact Shadow（紧贴接触影）**：小 Y 偏移 + 负扩散（spread），稳固表面边缘与画布的贴合锚点。
 3. **Slot 3 — Mid Key Shadow（中层主投影）**：适度向下偏移与扩散，明确传达抬升高度。
 4. **Slot 4 — Wide Diffused Ambient Shadow（宽柔环境悬浮影）**：静息态为 `0` 透明度占位，在 hover 与 focus 时柔和展开，营造轻盈「浮起」的立体感。
-5. **Slot 5（仅 Dark / Glass 模式）— Top Bevel Highlight（顶部微光斜边）**：`inset 0 1px 0 <soft-highlight>`，让深色或毛玻璃表面在抬升时自然捕捉环境顶光，清晰区分层级而不依赖亮色外框。
+5. **Inner Light（内光，独立变量 `--dsh-composer-*-inner-light`）— Top Bevel Highlight（顶部微光斜边，仅 Dark / Glass 模式）**：`inset 0 1px 0 <soft-highlight>`，让深色或毛玻璃表面在抬升时自然捕捉环境顶光，清晰区分层级而不依赖亮色外框。
 
 ### 3.2 过渡与无障碍约束
 
@@ -76,24 +80,24 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
   0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.15)),
   0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.045),
   0 3px 12px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
-  0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0),
-  inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
+  0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
+--dsh-composer-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
 
 /* Hover */
 --dsh-composer-hover-shadow:
   0 0 0 1px rgba(17, 20, 26, 0.19),
   0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.055),
   0 7px 18px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
-  0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045),
-  inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
+  0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045);
+--dsh-composer-hover-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
 
 /* Focus (floating elevation) */
 --dsh-composer-focus-shadow:
   0 0 0 1px rgba(17, 20, 26, 0.22),
   0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.065),
   0 11px 26px -6px rgb(var(--dsh-shadow-rgb) / 0.095),
-  0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085),
-  inset 0 0 12px 1px rgba(255, 255, 255, 0.40);
+  0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085);
+--dsh-composer-focus-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.40);
 ```
 
 #### Base Dark
@@ -106,7 +110,8 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
   0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
   0 1px 3px -1px rgb(0 0 0 / 0.24),
   0 4px 18px -2px rgb(0 0 0 / 0.32),
-  0 12px 30px -12px rgb(0 0 0 / 0),
+  0 12px 30px -12px rgb(0 0 0 / 0);
+--dsh-composer-inner-light:
   inset 0 1px 0 var(--dsh-frame-ring-highlight),
   inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
 
@@ -115,7 +120,8 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
   0 0 0 0.5px var(--dsw-alias-border-l3),
   0 3px 7px -2px rgb(0 0 0 / 0.30),
   0 10px 24px -6px rgb(0 0 0 / 0.42),
-  0 16px 38px -14px rgb(0 0 0 / 0.22),
+  0 16px 38px -14px rgb(0 0 0 / 0.22);
+--dsh-composer-hover-inner-light:
   inset 0 1px 0 rgba(255, 255, 255, 0.09),
   inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
 
@@ -124,16 +130,19 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
   0 0 0 1px var(--dsw-alias-border-l3),
   0 4px 10px -2px rgb(0 0 0 / 0.34),
   0 14px 32px -8px rgb(0 0 0 / 0.50),
-  0 22px 48px -14px rgb(0 0 0 / 0.40),
+  0 22px 48px -14px rgb(0 0 0 / 0.40);
+--dsh-composer-focus-inner-light:
   inset 0 1px 0 rgba(255, 255, 255, 0.13),
   inset 0 0 12px 1px rgba(255, 255, 255, 0.30);
 ```
 
 #### 其他主题族与消费端约定
 
-- **Solid Light / Dark（Mineral Atelier / Obsidian Studio）**（[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)）、**Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 在槽位 5 保留 `inset 0 1px 0` 顶部高光）。
+- **Solid Light / Dark（DSH 默认配色）**（[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)）、**Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 的内光保留 `inset 0 1px 0` 顶部高光）。
 - **主输入框消费端**（[InputBar.module.css](vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css)）：`.card:not(.cardWorkspaceTrigger):focus-within` 将 `--dsh-composer-shadow` 与 `--dsh-composer-hover-shadow` 映射至 `var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))`。
 - **大肥鱼群聊输入框**（[bots-panels.css](vendor/dsh-whale/src/client/styles/bots-panels.css)）：`.dsh-bots-group-composer` 直接复用 `--dsh-composer-hover-shadow` 与 `--dsh-composer-focus-shadow`。
+- **描边由模糊层自己画**：表面把 `backdrop-filter` 放在 `::before` 上时，描边与投影也写在同一个 `::before` 上；留在宿主上会被模糊层盖掉圆弧处的抗锯齿像素，弧线比直边细。因此 `--dsh-composer-*-shadow` 只含描边与外投影（画在模糊层上），`inset` 内光放在 `--dsh-composer-*-inner-light`（画在模糊层下）。宿主必须裁剪内容（`overflow: hidden / auto`）时画不出外描边，才保留在宿主上。
+- **1x 屏的 1px 描边**：`--dsh-composer-rim-feather`（[gradient-shadow-text.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/gradient-shadow-text.css)）在外侧补半像素同色淡边，让圆弧连续；高分屏不启用。
 - **极简无阴影降级**（[minimal.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/minimal.css)）：`[data-composer-card]:focus-within` 从 `1px` 中性边框平滑过渡到 `1.5px` 中性 `--dsh-composer-border-hover`（回退 `--dsw-alias-border-l4`），不画蓝色粗框。
 
 ### 3.4 阴影几何与单描边卫生（Shadow Geometry & Single-Stroke Hygiene）

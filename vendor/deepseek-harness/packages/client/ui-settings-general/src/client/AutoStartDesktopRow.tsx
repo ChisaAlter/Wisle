@@ -53,7 +53,6 @@ export function AutoStartDesktopRow({ t }: AutoStartDesktopRowProps) {
     <div className={css.row} title={error || undefined}>
       <div className={css.rowText}>
         <div className={css.title}>{t('autoStartDesktop.title')}</div>
-        <div className={css.desc}>{t('autoStartDesktop.description')}</div>
       </div>
       <SettingsSelect
         align="end"

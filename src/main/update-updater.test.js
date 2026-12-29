@@ -29,9 +29,11 @@ function packagedDeps(fake, extra = {}) {
 class FakeCancellationToken {
   constructor() {
     this.cancelled = false;
+    this.cancelCount = 0;
     this._waiters = [];
   }
   cancel() {
+    this.cancelCount++;
     this.cancelled = true;
     const waiters = this._waiters.splice(0);
     for (const reject of waiters) {
@@ -102,7 +104,7 @@ test('updater path refuses non-packaged runs before touching autoUpdater', async
   const result = await installLatestViaUpdater({}, null, { isPackaged: false, autoUpdater: fake });
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'not-packaged');
-  assert.match(result.message, /源码/);
+  assert.match(result.message, /当前运行方式不支持增量更新/);
   assert.equal(fake.calls.checkForUpdates, 0);
 });
 
@@ -221,8 +223,8 @@ test('updater path propagates download failures and stops the incremental action
   const result = await installLatestViaUpdater({ expectedCheck }, null, packagedDeps(fake));
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'updater-error');
-  assert.match(result.message, /download failed/);
-  assert.match(result.message, /下载已停止/);
+  assert.match(result.message, /增量下载已停止，请选择完整下载/);
+  assert.match(result.detail || '', /download failed/);
   assert.equal(fake.calls.quitAndInstall.length, 0, 'no install after a failed download');
   assert.equal(fake.listenerCount('download-progress'), 0);
 });
@@ -233,6 +235,38 @@ test('updater path check failure is updater-error and never reaches download', a
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'updater-error');
   assert.equal(fake.calls.downloadUpdate, 0);
+});
+
+test('a pre-cancelled download allocates no token, deadline or updater state', async () => {
+  const fake = fakeAutoUpdater();
+  const allocated = [];
+  const result = await installLatestViaUpdater({ signal: AbortSignal.abort(), expectedCheck }, null, packagedDeps(fake, {
+    CancellationToken: class { constructor() { allocated.push('token'); } },
+    setTimeout() { allocated.push('deadline'); },
+    prepareDifferentialBase() { allocated.push('prepare'); },
+  }));
+  assert.equal(result.reason, 'cancelled');
+  assert.deepEqual(allocated, []);
+  assert.equal(fake.calls.checkForUpdates, 0);
+});
+
+test('cancellation wins when the manifest or transfer finishes in the same turn', async () => {
+  for (const step of ['checkForUpdates', 'downloadUpdate']) {
+    const controller = new AbortController();
+    const fake = fakeAutoUpdater();
+    const action = fake[step];
+    fake[step] = (...args) => {
+      const pending = action(...args);
+      controller.abort();
+      return pending;
+    };
+    const result = await installLatestViaUpdater({ expectedCheck, signal: controller.signal }, null, packagedDeps(fake));
+    assert.equal(result.reason, 'cancelled', step);
+    assert.equal(fake.calls.downloadUpdate, Number(step === 'downloadUpdate'));
+    assert.equal(fake.confirmedDownloadTarget, undefined);
+    assert.equal(fake.listenerCount('download-progress'), 0);
+    assert.equal(fake.listenerCount('error'), 0);
+  }
 });
 
 test('updater path enforces the wall-clock timeout via cancellation token', async () => {
@@ -251,6 +285,7 @@ test('updater path enforces the wall-clock timeout via cancellation token', asyn
   assert.equal(result.reason, 'timeout');
   assert.match(result.message, /下载超时/);
   assert.equal(fake.calls.token.cancelled, true, 'timeout must cancel the download token');
+  assert.equal(fake.calls.token.cancelCount, 1, 'the token broadcasts cancellation to all listeners');
   assert.equal(fake.calls.downloadCancelled, true, 'the explicit download token must stop the pending download');
   assert.equal(fake.listenerCount('download-progress'), 0);
   assert.equal(fake.listenerCount('error'), 0);
@@ -327,6 +362,13 @@ test('Electron-shaped requests enforce header and resettable body-idle budgets w
     assert.equal(request.aborted, true);
     if (response) assert.equal(response.destroyed, true);
     assert.equal(clock.pending.size, 0);
+    if (!bodyStarted) {
+      const late = new PassThrough();
+      late.statusCode = 200;
+      respond(late);
+      assert.equal(late.destroyed, true, 'a queued response after timeout must not reach the downloader');
+      assert.equal(clock.pending.size, 0, 'a stale response cannot rearm the watchdog');
+    }
   }
 });
 
@@ -386,7 +428,11 @@ test('differential tracker only trusts the downloader report line', () => {
   tracker.log('Full: 636.65 MB, To download: 44.59 MB (7%)');
   assert.equal(tracker.differential, true);
   assert.equal(tracker.downloadPercent, 7);
-  assert.equal(tracker.finish().differential, true);
+  const first = tracker.finish();
+  assert.deepEqual(first, { differential: true, downloadPercent: 7 });
+  tracker.log('Full: 100 MB, To download: 0 MB (0%)');
+  assert.deepEqual(tracker.finish(), { differential: true, downloadPercent: 0 });
+  assert.equal(first.downloadPercent, 7);
 });
 
 test('cache eligibility uses the updater helper directory and never a guessed product name', async () => {
@@ -396,7 +442,8 @@ test('cache eligibility uses the updater helper directory and never a guessed pr
   fake.getOrCreateDownloadHelper = async () => { throw new Error('bad configuration'); };
   const result = await differentialAvailability(expectedCheck, packagedDeps(fake, { prepareDifferentialBase }));
   assert.equal(result.reason, 'updater-config-unavailable');
-  assert.match(result.message, /bad configuration/);
+  assert.match(result.message, /无法准备增量更新缓存/);
+  assert.match(result.detail || '', /bad configuration/);
 });
 
 async function baseFixture(t, { cached = 'wrong private build', source = 'official installed version' } = {}) {
@@ -487,7 +534,8 @@ test('an unverified full installer never overwrites the base and filesystem fail
   fake.getOrCreateDownloadHelper = async () => { throw Object.assign(new Error('cache access denied'), { code: 'EACCES' }); };
   const denied = await differentialAvailability(expectedCheck, packagedDeps(fake, { prepareDifferentialBase }));
   assert.equal(denied.reason, 'EACCES');
-  assert.match(denied.message, /cache access denied/);
+  assert.match(denied.message, /无法准备增量更新缓存/);
+  assert.match(denied.detail || '', /cache access denied/);
 });
 
 test('base preparation uses the existing checking indicator once and memoized choices do not flicker', async (t) => {
@@ -584,7 +632,7 @@ test('manifest target changes stop before any installer download, including prer
 });
 
 async function realUpdaterFixture(t, { incompatibleBlockmap = false, stallRange = false, rangeStatus = 206,
-  wrongContentRange = false, wrongContentLength = false, oversizedRange = false,
+  wrongContentRange = false, wrongContentLength = false, oversizedRange = false, shortRange = false,
   oldAssetName = 'Wisle-Setup-1.0.0.exe', fragmentedRanges = false } = {}) {
   const { NsisUpdater } = require('electron-updater');
   assert.equal(require('electron-updater/package.json').version, '6.8.11', 'protected seam is tested against the pinned library');
@@ -625,7 +673,10 @@ async function realUpdaterFixture(t, { incompatibleBlockmap = false, stallRange 
       const end = Number(range[2]);
       res.writeHead(rangeStatus, { 'content-range': `bytes ${wrongContentRange ? start + 1 : start}-${end}/${newBytes.length}`,
         'content-type': 'application/octet-stream', ...(wrongContentLength ? { 'content-length': end - start + 2 } : {}) });
-      if (oversizedRange) {
+      if (shortRange) {
+        req.once('close', rangeClosed);
+        res.end(newBytes.subarray(start, end));
+      } else if (oversizedRange) {
         req.once('close', rangeClosed);
         res.end(Buffer.concat([newBytes.subarray(start, end + 1), Buffer.from('extra')]));
       } else if (stallRange) {
@@ -714,8 +765,8 @@ test('pinned NSIS updater uses the verified old release blockmap across installe
   assert.equal(f.fullDownloads(), 0);
 });
 
-test('pinned NSIS updater rejects ignored and mismatched ranges before piping a body', async (t) => {
-  for (const options of [{ rangeStatus: 200 }, { wrongContentRange: true }, { wrongContentLength: true }, { oversizedRange: true }]) {
+test('pinned NSIS updater rejects ignored, mismatched and incomplete ranges without a full fallback', async (t) => {
+  for (const options of [{ rangeStatus: 200 }, { wrongContentRange: true }, { wrongContentLength: true }, { oversizedRange: true }, { shortRange: true }]) {
     const f = await realUpdaterFixture(t, { ...options, stallRange: true });
     const result = await installLatestViaUpdater({ expectedCheck: f.target }, null, f.deps);
     assert.equal(result.reason, 'ERR_UPDATER_INVALID_RANGE');
@@ -776,7 +827,7 @@ test('pinned NSIS updater rejects its internal whole-download fallback on incomp
     fixture.deps);
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'ERR_UPDATER_DIFFERENTIAL_FAILED');
-  assert.match(result.message, /增量更新失败/);
+  assert.match(result.message, /增量下载已停止，请选择完整下载/);
   assert.equal(fixture.fullDownloads(), 0);
   assert.equal(fixture.requests.some((entry) => entry.pathname.endsWith('.exe')), false,
     'a failed differential plan cannot start a full installer request');
@@ -968,4 +1019,36 @@ test('prepareDifferentialBase resolves a CNB prerelease base tag through real fe
     ok: true,
     blockmapUrl: `https://cnb.cool/example/${assetName}.blockmap`,
   });
+});
+
+test('P2: download-error.errorCode ignores undefined/null/empty code and update-updater catches throwing token.cancel on abort', async (t) => {
+  const { errorCode } = require('./download-error');
+  assert.equal(errorCode(null), '');
+  assert.equal(errorCode(undefined), '');
+  assert.equal(errorCode({}), '');
+  assert.equal(errorCode({ code: undefined }), '');
+  assert.equal(errorCode({ code: null }), '');
+  assert.equal(errorCode({ code: '' }), '');
+  assert.equal(errorCode({ code: 'ENOENT' }), 'ENOENT');
+  assert.equal(errorCode({ code: 404 }), '404');
+
+  const f = await realUpdaterFixture(t, { stallRange: true });
+  const BaseToken = require('builder-util-runtime').CancellationToken;
+  class ThrowingCancelToken extends BaseToken {
+    cancel() {
+      super.cancel();
+      throw new Error('already cancelled');
+    }
+  }
+  const controller = new AbortController();
+  const pending = installLatestViaUpdater(
+    { expectedCheck: f.target, signal: controller.signal },
+    null,
+    { ...f.deps, CancellationToken: ThrowingCancelToken },
+  );
+  await f.rangeStarted;
+  assert.doesNotThrow(() => controller.abort());
+  const cancelled = await pending;
+  assert.equal(cancelled.reason, 'cancelled');
+  await f.closedRange;
 });

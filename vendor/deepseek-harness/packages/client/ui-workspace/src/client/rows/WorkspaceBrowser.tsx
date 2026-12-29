@@ -39,7 +39,7 @@ import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
   currentGroupKey, currentRowSessionId, deriveArchived, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, orderByRecency, owningGroupKey,
-  owningParentFolder, pinCurrentBlank, PINNED_SECTION_KEY, reconcileManualOrder, sameWorkspaceBackendScope, sessionMemberIds, sessionSearchIndex, UNGROUPED_KEY,
+  owningParentFolder, partitionRemoteEmptyGroups, pinCurrentBlank, PINNED_SECTION_KEY, reconcileManualOrder, sameWorkspaceBackendScope, sessionMemberIds, sessionSearchIndex, UNGROUPED_KEY,
   workspaceScopeKey,
 } from '../tree.ts'
 import {
@@ -155,10 +155,14 @@ function useNativeDragAcceptance(active: boolean): void {
   useEffect(() => {
     if (!active) return
     const acceptDrag = (event: DragEvent): void => {
+      if (event.defaultPrevented) return
       event.preventDefault()
       if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move'
     }
-    const acceptDrop = (event: DragEvent): void => { event.preventDefault() }
+    const acceptDrop = (event: DragEvent): void => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+    }
     document.addEventListener('dragover', acceptDrag)
     document.addEventListener('drop', acceptDrop)
     return () => {
@@ -449,6 +453,7 @@ type SessionTreeProps = Pick<
   | 'sidebar.session.row.trailing'
   | 'sidebar.session.row.leading'
   | 'sidebar.session.row.badge'
+  | 'sidebar.workspace.row.badge'
   | 'sidebar.session.row.hover'
 > & {
   selection?: SessionRowSelection | undefined
@@ -485,6 +490,8 @@ type SessionTreeProps = Pick<
   groupExpansion: Readonly<Record<string, boolean>>
   /** Persist one Workspace group's expansion. */
   setGroupExpanded: (key: string, expanded: boolean) => void
+  /** Optional saved browser-local manual orders used when reconciling merged multi-host groups. */
+  mergedManualOrders?: Readonly<Record<string, readonly string[]>> | undefined
   /** Apply a drag to one shared order. */
   setSessionOrder: (accountKey: string, order: readonly string[]) => void
   /** Registry-global pin and archive sets plus the selected main-list filter. */
@@ -561,7 +568,7 @@ function SessionTree({
   onSessionRenameRequest, onSessionDeleteRequest,
   renderSlot, renderFactorySlot, selection, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded,
+  nestWorkspaces, groupExpansion, setGroupExpanded, mergedManualOrders,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
@@ -638,8 +645,17 @@ function SessionTree({
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
-    }, scratchCwd, { hoistPinned: true, remoteScratchCwds, selection: { blank: currentBlank, group: currentGroup } }),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, scratchCwd, remoteScratchCwds, currentBlank, currentGroup],
+    }, scratchCwd, {
+      hoistPinned: true,
+      remoteScratchCwds,
+      selection: { blank: currentBlank, group: currentGroup },
+      mergedManualOrders,
+    }),
+    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, scratchCwd, remoteScratchCwds, currentBlank, currentGroup, mergedManualOrders],
+  )
+  const { activeGroups } = useMemo(
+    () => partitionRemoteEmptyGroups(groups),
+    [groups],
   )
   // Pinned Sessions lead the whole sidebar, whatever Workspace owns them or whether its group is folded.
   const ungroupedLabel = t('group.ungrouped')
@@ -691,7 +707,9 @@ function SessionTree({
     if (over.id === activeDrag.sessionId) return
     const accountSessionIds = activeDrag.accountKey === UNGROUPED_KEY
       ? ungroupedSessionIds
-      : workspaces.find(workspace => workspace.workspaceId === activeDrag.accountKey)?.sessionIds
+      : group.isMergedMultiHost && group.mergedWorkspaces !== undefined
+        ? Array.from(new Set(group.mergedWorkspaces.flatMap(ws => ws.sessionIds)))
+        : workspaces.find(workspace => workspace.workspaceId === activeDrag.accountKey)?.sessionIds
     if (accountSessionIds === undefined) return
     const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows
     const nextOrder = sessionDragOrder(accountSessionIds, renderedSessions, activeDrag, over)
@@ -725,9 +743,9 @@ function SessionTree({
     })
   }
   const childrenByParent = useMemo(() => {
-    const rendered = new Set(groups.map(group => group.key))
+    const rendered = new Set(activeGroups.map(group => group.key))
     const children = new Map<string | undefined, GroupNode[]>()
-    for (const group of groups) {
+    for (const group of activeGroups) {
       // The archived-only view drops empty groups, so an ancestor may be
       // absent; nest under the nearest rendered one.
       let parent = parents.get(group.key)
@@ -737,13 +755,13 @@ function SessionTree({
       else siblings.push(group)
     }
     return children
-  }, [groups, parents])
+  }, [activeGroups, parents])
   const rootGroups = childrenByParent.get(undefined) ?? []
   const workspaceDropAtListStart = rootGroups[0]?.workspaceId !== undefined
     && workspaceDrag?.over?.id === rootGroups[0].workspaceId
     && workspaceDrag.over.half === 'before'
 
-  const rowKeys: string[] = groups.length === 0 && archivedNodes.length === 0 ? ['empty'] : []
+  const rowKeys: string[] = activeGroups.length === 0 && archivedNodes.length === 0 ? ['empty'] : []
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.navigationOnly ? undefined : group.workspaceId
     const children = childrenByParent.get(group.key) ?? []
@@ -902,6 +920,8 @@ function SessionTree({
               onDelete={onSessionDeleteRequest}
               selection={selection}
               renderSlot={renderSlot}
+              isMergedMultiHost={group.isMergedMultiHost}
+              isRemoteOnly={group.isRemoteOnly}
               home={home}
               t={t}
             />
@@ -920,12 +940,19 @@ function SessionTree({
               useContextMenuOpener={useContextMenuOpener}
               onReveal={node.id === revealSessionId && group.key === revealGroup ? revealSession : undefined}
               drag={dragProps}
+              isMergedMultiHost={group.isMergedMultiHost}
+              isRemoteOnly={group.isRemoteOnly}
               home={home}
               useSessionAccess={useSessionAccess}
               t={t}
             />
           )
         })}
+        {group.workspaceId !== undefined && sessions.length === 0 && childRows.length === 0 && overflowCount === 0 && (
+          <div className={css.workspaceEmpty} data-workspace-empty={group.key}>
+            {t('empty.workspaceSessions')}
+          </div>
+        )}
         {overflowCount > 0 && (
           <button
             type="button"
@@ -974,7 +1001,7 @@ function SessionTree({
         ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
         resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
       >
-        {groups.length === 0 && archivedNodes.length === 0 && (
+        {activeGroups.length === 0 && archivedNodes.length === 0 && (
           <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
         )}
         {pinnedNodes.length > 0 && (
@@ -2106,6 +2133,7 @@ export function WorkspaceBrowser({
                 onSessionUnarchive={onSessionUnarchive}
                 groupExpansion={groupExpansion}
                 setGroupExpanded={actions.setGroupExpanded}
+                mergedManualOrders={orderBy === 'manual' ? sessionOrderByAccount : undefined}
                 setSessionOrder={saveSessionOrder}
                 rowState={rowState}
                 onLeaveArchivedOnly={leaveArchivedOnly}

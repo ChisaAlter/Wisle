@@ -675,7 +675,7 @@ describe('WorkspaceBrowser', () => {
       useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
     }, { keepDefaultGroupBy: true })
     expect(b.store.getSnapshot().groupBy).toBe('flat')
-    expect(screen.getByText('对话')).toBeTruthy()
+    expect(screen.getByText("会话")).toBeTruthy()
     expect(screen.getByRole('button', { name: '新建会话' })).toBeTruthy()
     expect(screen.getByText('alpha-s')).toBeTruthy()
     expect(screen.getByText('beta-s')).toBeTruthy()
@@ -686,8 +686,8 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByText('分组方式')).toBeTruthy() // the menu heading label
     expect(screen.getAllByRole('separator')).toHaveLength(2)
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      '按工作区', '按工作区树', '单列表', '手动排序', '最近更新',
-      '隐藏已归档', '全部对话', '仅已归档',
+      '按工作区', '按工作区树', "单个列表", '手动排序', '最近更新',
+      '隐藏已归档', "全部会话", '仅已归档',
     ])
     expect(screen.getByRole('menuitem', { name: '按工作区' }).querySelector('svg')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '手动排序' }).querySelector('svg')).toBeTruthy()
@@ -701,9 +701,9 @@ describe('WorkspaceBrowser', () => {
     // Back to flat grouping through the same menu.
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
     expect(screen.getByRole('menuitem', { name: '手动排序' }).hasAttribute('disabled')).toBe(false)
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     expect(b.store.getSnapshot().groupBy).toBe('flat')
-    expect(screen.getByText('对话')).toBeTruthy()
+    expect(screen.getByText("会话")).toBeTruthy()
 
     // Escape closes the menu without picking.
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
@@ -744,7 +744,7 @@ describe('WorkspaceBrowser', () => {
     }
     expect(screen.getByText('active')).toBeTruthy()
     expect(screen.queryByText('stored')).toBeNull()
-    choose('全部对话')
+    choose("全部会话")
     expect(b.store.getSnapshot().archivedFilter).toBe('show')
     expect(screen.getByText('active')).toBeTruthy()
     expect(screen.getAllByText('stored')).toHaveLength(1)
@@ -846,7 +846,7 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('Child')).toBeNull()
     fireEvent.click(screen.getByText('Projects'))
     expect(within(parentSection()).getByText('Child')).toBeTruthy()
-    choose('单列表')
+    choose("单个列表")
     expect(screen.queryByText('Projects')).toBeNull()
     expect(screen.getByText('child-session')).toBeTruthy()
   })
@@ -862,7 +862,7 @@ describe('WorkspaceBrowser', () => {
       useWorkspaces: hook(workspaces),
     })
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     expect(b.store.getSnapshot().sessionOrderByAccount[FLAT_SESSION_ORDER_KEY]).toBeUndefined()
 
     const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
@@ -1369,7 +1369,7 @@ describe('WorkspaceBrowser', () => {
     rerender(b, { useWorkspaces: hook(workspaceState([workspace('alpha', ['kept-s', 'gone-s'])], [sid('gone-s')])) })
     expect(screen.queryByText('gone-s')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     expect(screen.getByText('kept-s')).toBeTruthy()
     expect(screen.queryByText('gone-s')).toBeNull()
   })
@@ -1522,9 +1522,9 @@ describe('WorkspaceBrowser', () => {
     })
     // The task's group is UNGROUPED_KEY: expanded by the effect.
     expect(screen.getByText('loose')).toBeTruthy()
-    expect(screen.getByText('无工作目录')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '工作区“无工作目录”的操作' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '在“无工作目录”中新建会话' }))
+    expect(screen.getByText('通用对话')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '工作区“通用对话”的操作' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '在“通用对话”中新建会话' }))
     expect(connectNoDirectory).toHaveBeenCalledTimes(1)
     expect(startSession).not.toHaveBeenCalled()
   })
@@ -1708,7 +1708,7 @@ describe('WorkspaceBrowser', () => {
       expect(screen.getByText('无匹配会话')).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: '清除搜索' }))
       expect(input.value).toBe('')
-      expect(screen.getByRole('tree', { name: '对话' })).toBeTruthy()
+      expect(screen.getByRole('tree', { name: "会话" })).toBeTruthy()
       // Clicking the field row focuses the input (wide mode).
       fireEvent.click(input.parentElement as HTMLElement)
       expect(document.activeElement).toBe(input)
@@ -1782,7 +1782,7 @@ describe('WorkspaceBrowser', () => {
       expect(open).toHaveBeenCalledWith(sid('body-hit'))
       expect(input.value).toBe('')
       expect(screen.queryByRole('tree', { name: '搜索结果' })).toBeNull()
-      expect(screen.getByRole('tree', { name: '对话' })).toBeTruthy()
+      expect(screen.getByRole('tree', { name: "会话" })).toBeTruthy()
       expect(b.store.getSnapshot().groupExpansion).toEqual({ root: true, research: true })
       const targetRow = screen.getByText('Research notes').closest('[role="treeitem"]')
       expect(targetRow).toBeTruthy()
@@ -1945,7 +1945,7 @@ describe('WorkspaceBrowser', () => {
       open,
     })
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     const input = screen.getByPlaceholderText<HTMLInputElement>('搜索会话名称')
     fireEvent.change(input, { target: { value: 'needle' } })
     fireEvent.click(screen.getByRole('treeitem'))
@@ -2385,6 +2385,39 @@ describe('WorkspaceBrowser', () => {
     expect(insertWorkspaceBefore).toHaveBeenCalledWith(wid('tail'), wid('beta'))
   })
 
+  it('respects external defaultPrevented dragover and drop targets without overwriting dropEffect to move', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('one', 2), summary('two', 1)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two'])])),
+    })
+    fireEvent.click(screen.getByText('alpha'))
+    const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
+    const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
+    two.getBoundingClientRect = () => ({
+      top: 200, bottom: 234, left: 0, right: 200, width: 200, height: 34, x: 0, y: 200, toJSON: () => ({}),
+    })
+    const startTransfer = dragData()
+    fireEvent.dragStart(one, { dataTransfer: startTransfer })
+    // Simulate hovering bottom half of another row on the way out, then entering an external drop zone that claims 'copy'.
+    fireDrag(two, 'dragOver', 230)
+
+    const externalTarget = document.createElement('div')
+    document.body.append(externalTarget)
+    const externalTransfer = { dropEffect: 'none' }
+    externalTarget.addEventListener('dragover', (event) => {
+      event.preventDefault()
+      externalTransfer.dropEffect = 'copy'
+    })
+    const overEvent = createEvent.dragOver(externalTarget)
+    Object.defineProperty(overEvent, 'dataTransfer', { value: externalTransfer })
+    fireEvent(externalTarget, overEvent)
+    expect(externalTransfer.dropEffect).toBe('copy')
+
+    dragEnd(one, 'copy')
+    expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toBeUndefined()
+    externalTarget.remove()
+  })
+
   it('persists a grouped drag locally and skips no-op drops', () => {
     const sessions = sessionState([summary('one', 3), summary('two', 2), summary('three', 1)])
     const b = mount({
@@ -2511,7 +2544,7 @@ describe('WorkspaceBrowser', () => {
       useWorkspaces: hook(workspaceState([], [], [sid('one'), sid('two')])),
     })
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     expect(b.store.getSnapshot().sessionOrderByAccount[FLAT_SESSION_ORDER_KEY]).toBeUndefined()
     const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
     const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
@@ -2542,7 +2575,7 @@ describe('WorkspaceBrowser', () => {
       useSessions: hook(sessions),
       useWorkspaces: hook(workspaceState([])),
     })
-    fireEvent.click(screen.getByText('无工作目录'))
+    fireEvent.click(screen.getByText('通用对话'))
 
     const dragAfter = (sourceTitle: string, targetTitle: string): void => {
       const source = screen.getByText(sourceTitle).closest('[role="treeitem"]') as HTMLElement
@@ -2672,7 +2705,7 @@ describe('WorkspaceBrowser', () => {
     expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toBeUndefined()
 
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "单个列表" }))
     const flatOne = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
     const flatTwo = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
     flatTwo.getBoundingClientRect = rect
@@ -2725,7 +2758,7 @@ describe('WorkspaceBrowser', () => {
     // A duplicate is surfaced without moving the input or its confirm action.
     fireEvent.change(input, { target: { value: ' Beta ' } })
     const conflict = await screen.findByRole('alert')
-    expect(conflict.textContent).toBe('已存在名为“Beta”的工作区。')
+    expect(conflict.textContent).toBe('已存在名为“Beta”的工作区，请换个名称。')
     expect(screen.getByRole('dialog').contains(conflict)).toBe(false)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(true)
     expect(input.value).toBe(' Beta ')
@@ -2767,7 +2800,7 @@ describe('WorkspaceBrowser', () => {
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '重命名' })
     fireEvent.change(input, { target: { value: 'Beta' } })
     expect(confirm.disabled).toBe(true)
-    expect((await screen.findByRole('alert')).textContent).toBe('已存在名为“Beta”的工作区。')
+    expect((await screen.findByRole('alert')).textContent).toBe('已存在名为“Beta”的工作区，请换个名称。')
     fireEvent.change(input, { target: { value: 'Virtual' } })
     expect(confirm.disabled).toBe(false)
     expect(screen.queryByRole('alert')).toBeNull()
@@ -2823,33 +2856,33 @@ describe('WorkspaceBrowser', () => {
       deleteWorkspace,
     })
     browser.openDialog(wid('alpha'), 'Alpha', 'delete')
-    const dialog = screen.getByRole('dialog', { name: '删除工作区' })
-    expect(dialog.textContent).toContain('将把“Alpha”从工作区列表中移除')
-    expect(dialog.textContent).toContain('文件夹与会话记录会保留')
-    expect(dialog.textContent).toContain('其会话将不再显示；重新添加该工作目录后会话会回来')
+    const dialog = screen.getByRole('dialog', { name: "移除工作区" })
+    expect(dialog.textContent).toContain('将从列表移除“Alpha”')
+    expect(dialog.textContent).toContain('本地文件夹和会话记录会保留')
+    expect(dialog.textContent).toContain('重新添加该文件夹即可恢复显示')
 
-    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除工作区' })
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: "移除工作区" })
     fireEvent.click(confirm)
     fireEvent.click(confirm)
     expect(deleteWorkspace).toHaveBeenCalledOnce()
     expect(deleteWorkspace).toHaveBeenCalledWith(wid('alpha'))
     expect(confirm.disabled).toBe(true)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '取消' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: '删除工作区' })).toBe(confirm)
+    expect(screen.getByRole('button', { name: "移除工作区" })).toBe(confirm)
     expect(confirm.getAttribute('aria-busy')).toBe('true')
     expect(confirm.querySelector('[data-state="ongoing"]')).not.toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.queryByText('正在删除工作区…')).toBeNull()
+    expect(screen.queryByText("正在移除工作区…")).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(screen.getByRole('dialog', { name: '删除工作区' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: "移除工作区" })).toBeTruthy()
     await act(async () => { resolveDelete() })
     // RPC success alone does not close: the component waits until its
     // useWorkspaces projection has committed the removal, preventing a stale
     // Workspace frame from leaking into the next gesture.
-    expect(screen.getByRole('dialog', { name: '删除工作区' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: "移除工作区" })).toBeTruthy()
     rerender(browser, { useWorkspaces: hook(workspaceState([])) })
-    expect(screen.queryByRole('dialog', { name: '删除工作区' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "移除工作区" })).toBeNull()
   })
 
   it('keeps the delete dialog open on failure and allows retry or cancellation', async () => {
@@ -2861,17 +2894,17 @@ describe('WorkspaceBrowser', () => {
       deleteWorkspace,
     })
     browser.openDialog(wid('alpha'), 'Alpha', 'delete')
-    fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: "移除工作区" }))
     const notice = await screen.findByRole('alert')
     expect(notice.textContent).toBe('storage unavailable')
-    const dialog = screen.getByRole('dialog', { name: '删除工作区' })
+    const dialog = screen.getByRole('dialog', { name: "移除工作区" })
     expect(dialog.contains(notice)).toBe(false)
-    expect(screen.getByRole('dialog', { name: '删除工作区' })).toBe(dialog)
+    expect(screen.getByRole('dialog', { name: "移除工作区" })).toBe(dialog)
     expect(deleteWorkspace).toHaveBeenCalledOnce()
-    fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: "移除工作区" }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('denied') })
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.queryByRole('dialog', { name: '删除工作区' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "移除工作区" })).toBeNull()
   })
 
   it('Cancel, Escape, and Close dismiss deletion without calling the action', () => {
@@ -2890,7 +2923,7 @@ describe('WorkspaceBrowser', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(deleteWorkspace).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog', { name: '删除工作区' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "移除工作区" })).toBeNull()
   })
 
   it('search hides drag affordances (rows are not draggable during search)', () => {
@@ -2958,12 +2991,12 @@ describe('WorkspaceBrowser batch selection', () => {
     fireEvent.click(screen.getByRole('button', { name: '归档' }))
     const archive = screen.getByRole('dialog', { name: '归档 2 个会话？' })
     expect(within(archive).getByRole('list', { name: '已选会话' }).textContent).toBe('firstsecond')
-    expect(archive.textContent).toContain('停止其中正在进行的回合、子智能体、后台任务和定时任务')
+    expect(archive.textContent).toContain('进行中的工作会停止，定时任务会暂停。取消归档后，定时任务会恢复，其他工作不会自动继续。')
     fireEvent.click(within(archive).getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     const deletion = screen.getByRole('dialog', { name: '永久删除 2 个会话？' })
     expect(deletion.textContent).toContain('无法恢复')
-    expect(deletion.textContent).toContain('运行中的回合须先停止；无法删除的会话会保留，并在结果中列出原因。')
+    expect(deletion.textContent).toContain('运行中的会话须先停止')
     fireEvent.click(within(deletion).getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByText('已选 2 项')).toBeTruthy()
@@ -3058,8 +3091,8 @@ describe('WorkspaceBrowser batch selection', () => {
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '永久删除' })) })
     expect(deleteSessionForBatch.mock.calls).toEqual([[sid('success')], [sid('active')], [sid('storage')]])
     const result = screen.getByRole('alert')
-    expect(result.textContent).toContain('已删除 1 个会话；2 个会话未完成')
-    expect(result.textContent).toContain('Running original: 会话仍有正在进行或计划中的工作，未完成此次操作。')
+    expect(result.textContent).toContain('已删除 1 个会话；2 个会话操作未完成')
+    expect(result.textContent).toContain('Running original: 会话仍有运行中或定时任务，请先停止后再操作。')
     expect(result.textContent).toContain('Storage original: disk quota exhausted')
     expect(result.textContent).not.toContain('wire refusal')
     expect(screen.getByLabelText('会话批量操作').contains(result)).toBe(false)
@@ -3088,7 +3121,7 @@ describe('WorkspaceBrowser batch selection', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select session “Active conversation”' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' })) })
-    expect(screen.getByRole('alert').textContent).toContain('Active conversation: This session still has running or scheduled work. The operation was not completed.')
+    expect(screen.getByRole('alert').textContent).toContain('Active conversation: This session still has running or scheduled work. Stop it and try again.')
     expect(screen.getByText('1 selected')).toBeTruthy()
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select session “Active conversation”' }).checked).toBe(true)
     expect(b.props.deleteSessionForBatch).toHaveBeenCalledWith(sid('active'))
@@ -3123,7 +3156,7 @@ describe('WorkspaceBrowser batch selection', () => {
     expect(archived.checked).toBe(false)
     fireEvent.click(archived)
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '全部对话' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: "全部会话" }))
     expect(screen.getByText('已选 0 项')).toBeTruthy()
     expect(b.props.archiveSessionForBatch).not.toHaveBeenCalled()
     expect(b.props.deleteSessionForBatch).not.toHaveBeenCalled()
@@ -3483,7 +3516,131 @@ it('BUG-D3: WorkspaceDialogs localizes LIVE_PEER_DELETE_SOURCE_ONLY instead of d
     useWorkspaceActionRequest: bindSnapshotSelector(actionStore),
     deleteWorkspace,
   })
-  fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
-  expect(await screen.findByText('共享设备的对话或目录仅可在源设备删除。')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: "移除工作区" }))
+  expect(await screen.findByText("其他设备共享的会话或文件夹仅可在源设备删除。")).toBeTruthy()
   expect(screen.queryByText(/LIVE_PEER_DELETE_SOURCE_ONLY/)).toBeNull()
+})
+
+it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge slot props, hides 0-session remote folders, and shows empty-state line', () => {
+  const localWisle = { ...workspace('ws-local', ['s-local'], 'Wisle'), gitRemoteKey: 'github.com/org/wisle' } as WorkspaceView
+  const peerWisle = {
+    ...workspace('cloud:sp1:peer~mch_mac~ws-mac', ['cloud:sp1:peer~mch_mac~s-mac'], 'Wisle'),
+    backend: 'cloud' as const, spaceId: 'sp1', originMachineId: 'mch_mac', shareSource: 'live-peer', gitRemoteKey: 'git@github.com:org/wisle.git',
+  } as WorkspaceView
+  const remoteEmpty = {
+    ...workspace('cloud:sp1:peer~mch_mac~ws-empty', [], 'F-NONGIT'),
+    backend: 'cloud' as const, spaceId: 'sp1', originMachineId: 'mch_mac', shareSource: 'live-peer',
+  } as WorkspaceView
+  const remoteActive = {
+    ...workspace('cloud:sp1:ws-cloud-only', ['cloud:sp1:s-cloud'], 'CloudOnly'),
+    backend: 'cloud' as const, spaceId: 'sp1', shareSource: 'cloud-sandbox',
+  } as WorkspaceView
+  const localEmpty = workspace('ws-local-empty', [], 'EmptyLocal')
+
+  const wsBadgeCalls: Array<Record<string, unknown>> = []
+  const sessionBadgeCalls: Array<Record<string, unknown>> = []
+  const renderSlot: WorkspaceBrowserProps['renderSlot'] = (name: string, owner: object) => {
+    if (name === 'sidebar.workspace.row.badge') {
+      wsBadgeCalls.push({ ...(owner as Record<string, unknown>) })
+      return <span data-ws-badge={(owner as { workspaceId: string }).workspaceId} />
+    }
+    if (name === 'sidebar.session.row.badge') {
+      sessionBadgeCalls.push({ ...(owner as Record<string, unknown>) })
+      return <span data-session-badge={(owner as { sessionId: string }).sessionId} />
+    }
+    return renderDirectoryFlowOnly(name as never, owner as never)
+  }
+
+  const startSession = vi.fn()
+  // Persist a cloud expansion key before mounting with local-only baseline first (BUG-06).
+  const initialStore = createWorkspaceViewStore().create()
+  initialStore.actions.setGroupBy('workspace')
+  initialStore.actions.setGroupExpanded('cloud:sp1:ws-cloud-only', true)
+  initialStore.actions.setGroupExpanded('ws-local', true)
+
+  const b = mount({
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty])),
+    useSessions: hook(sessionState([summary('s-local', 100)])),
+    renderSlot,
+    startSession,
+  })
+  // Cloud expansion key must survive local-only startup retainAccountKeys!
+  expect(b.store.getSnapshot().groupExpansion['cloud:sp1:ws-cloud-only']).toBe(true)
+
+  // Now cloud/peer workspaces arrive.
+  wsBadgeCalls.length = 0
+  sessionBadgeCalls.length = 0
+  rerender(b, {
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, remoteEmpty])),
+    useSessions: hook(sessionState([
+      summary('s-local', 100),
+      summary('cloud:sp1:peer~mch_mac~s-mac', 200, { backend: 'cloud' }),
+      summary('cloud:sp1:s-cloud', 150, { backend: 'cloud' }),
+    ])),
+  })
+
+  // Merged repo renders as ONE Wisle folder row with both local and peer sessions.
+  expect(screen.getAllByText('Wisle')).toHaveLength(1)
+  expect(screen.getByText('cloud:sp1:peer~mch_mac~s-mac')).toBeTruthy()
+  expect(screen.getByText('s-local')).toBeTruthy()
+  // Clicking + on merged group targets primary (local) workspace.
+  fireEvent.click(screen.getByRole('button', { name: '在“Wisle”中新建会话' }))
+  expect(startSession).toHaveBeenCalledWith(wid('ws-local'))
+
+  // CloudOnly kept its persisted expanded state from before cloud arrived (BUG-06).
+  expect(screen.getByText('cloud:sp1:s-cloud')).toBeTruthy()
+
+  // Verify exact badge slot props passed to dsh-cloud.
+  expect(wsBadgeCalls).toContainEqual(expect.objectContaining({
+    workspaceId: wid('ws-local'),
+    isMergedMultiHost: true,
+    isRemoteOnly: false,
+    mergedWorkspaceIds: [wid('ws-local'), wid('cloud:sp1:peer~mch_mac~ws-mac')],
+  }))
+  expect(wsBadgeCalls).toContainEqual(expect.objectContaining({
+    workspaceId: wid('cloud:sp1:ws-cloud-only'),
+    isMergedMultiHost: false,
+    isRemoteOnly: true,
+  }))
+  expect(sessionBadgeCalls).toContainEqual({
+    sessionId: sid('cloud:sp1:peer~mch_mac~s-mac'),
+    cardLayout: false,
+    isMergedMultiHost: true,
+    isRemoteOnly: false,
+  })
+  expect(sessionBadgeCalls).toContainEqual({
+    sessionId: sid('cloud:sp1:s-cloud'),
+    cardLayout: false,
+    isMergedMultiHost: false,
+    isRemoteOnly: true,
+  })
+
+  // 0-session remote folder F-NONGIT is hidden from the sidebar (no Remote folders section),
+  // while still selectable in the workspace picker for creating new sessions.
+  expect(screen.queryByText('F-NONGIT')).toBeNull()
+  expect(screen.queryByText(/远程目录/)).toBeNull()
+  expect(screen.queryByText(/Remote folders/i)).toBeNull()
+  expect(document.querySelector('[data-row-key="remote-folders-section"]')).toBeNull()
+
+  // BUG-17: Expanding a 0-session local workspace displays the restrained empty-state line.
+  fireEvent.click(screen.getByText('EmptyLocal').closest('[role="treeitem"]') as HTMLElement)
+  expect(screen.getAllByText("暂无会话").length).toBeGreaterThanOrEqual(1)
+
+  // As soon as F-NONGIT gains a session, it appears automatically in the main list.
+  const promotedRemote = {
+    ...remoteEmpty,
+    sessionIds: [sid('cloud:sp1:peer~mch_mac~s-new')],
+  }
+  rerender(b, {
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, promotedRemote])),
+    useSessions: hook(sessionState([
+      summary('s-local', 100),
+      summary('cloud:sp1:peer~mch_mac~s-mac', 200, { backend: 'cloud' }),
+      summary('cloud:sp1:s-cloud', 150, { backend: 'cloud' }),
+      summary('cloud:sp1:peer~mch_mac~s-new', 300, { backend: 'cloud' }),
+    ])),
+  })
+  expect(screen.queryByText(/远程目录/)).toBeNull()
+  expect(document.querySelector('[data-row-key="remote-folders-section"]')).toBeNull()
+  expect(screen.getByText('F-NONGIT')).toBeTruthy()
 })

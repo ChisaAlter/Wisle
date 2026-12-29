@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { ContinuousModeService, inject } from '../index.js';
+import { auditObjectiveFor, reviewOutcomeNotice } from '../lib/policies.js';
+import { isHumanMessageEvent, reviewUserMessage } from '../lib/verdict.js';
 
 const flush = async (service) => {
   await service.ready;
@@ -580,6 +582,13 @@ test('PASS closes only after a fresh, evidence-driven reviewer with sandboxed ex
   assert.equal(stopped.reasoningBoosted, false);
   assert.equal(stopped.lastStop.reason, 'verified-pass');
   assert.match(noticeText(h.delivered[0]), /独立复核.*通过/);
+  const deliveredMessage = h.delivered[0].message;
+  assert.equal(deliveredMessage.source.kind, 'plugin');
+  assert.equal(deliveredMessage.source.plugin, 'dsh-continuous-mode');
+  assert.equal(deliveredMessage.source.form, 'notice');
+  assert.equal(deliveredMessage.source.summary, '独立复核已通过');
+  assert.equal(isHumanMessageEvent({ type: 'user/message', data: { message: deliveredMessage } }), false);
+  assert.doesNotMatch(noticeText(h.delivered[0]), /这不是新的任务|请现在直接向用户提交|不要把“已经存在实现或测试通过”/);
 });
 
 test('desktopTaskAdmission lock prevents launching a new blind review during quit/maintenance', async (t) => {
@@ -639,11 +648,29 @@ test('REVISE passes optional ideas to the rework agent without turning them into
     else rec.verdict(PASS);
   });
   await h.goals.complete(h.agent);
-  await waitFor(() => h.reviewers.length === 1 && h.goals.get(h.agent).objective.startsWith('复核整改：'), { label: 'rework with ideas created' });
+  await waitFor(() => {
+    const current = h.service.records.get('s1');
+    return h.reviewers.length === 1
+      && current?.goalId === 'goal-2'
+      && current.reworkDraft === undefined
+      && current.stage === undefined
+      && h.goals.get(h.agent)?.activation === 'armed';
+  }, { label: 'rework with ideas created' });
   const objective = h.goals.get(h.agent).objective;
-  assert.match(objective, /补齐取消路径测试/);
-  assert.match(objective, /可选改进与创新建议/);
-  assert.match(objective, /不是本次未通过的必需缺陷/);
+  assert.equal(objective, '交付一个经过验证的项目');
+  assert.doesNotMatch(objective, /复核整改：|【独立复核未通过，整改要求】|不要把“已经存在实现或测试通过”/);
+  const rec = h.service.records.get('s1');
+  assert.match(rec.reworkGuidance, /补齐取消路径测试/);
+  const policy = h.promptSections[0].text({ agent: h.agent });
+  assert.match(policy, /补齐取消路径测试/);
+  assert.match(policy, /复核结论：缺一个边界测试/);
+  assert.match(policy, /可选改进与创新建议/);
+  assert.match(policy, /不是本次未通过的必需缺陷/);
+  assert.match(policy, /统一按钮文案/);
+  assert.match(policy, /语音切换/);
+  await flush(h.service);
+  const saved = JSON.parse(await readFile(join(h.stateDir, 'state.json'), 'utf8'));
+  assert.match(saved.sessions.s1.reworkGuidance, /补齐取消路径测试/);
   assert.equal(h.delivered.length, 0);
   await h.goals.complete(h.agent);
   await waitFor(async () => !(await h.service.status('s1')).enabled && h.reviewers.length === 2 && h.delivered.length === 1, { label: 'fresh reviewer closes after rework' });
@@ -714,9 +741,19 @@ test('REVISE creates a separate rework goal with findings; only a subsequent fre
     else rec.verdict(PASS);
   });
   await h.goals.complete(h.agent);
-  await waitFor(async () => h.reviewers.length === 1 && h.goals.get(h.agent).objective.includes('复核整改'), { label: 'rework goal created' });
+  await waitFor(async () => {
+    const current = h.service.records.get('s1');
+    return h.reviewers.length === 1
+      && current?.goalId === 'goal-2'
+      && current.reworkDraft === undefined
+      && current.stage === undefined
+      && h.goals.get(h.agent)?.activation === 'armed';
+  }, { label: 'rework goal created' });
   assert.equal((await h.service.status('s1')).enabled, true);
   assert.equal(h.goals.get(h.agent).phase, 'active');
+  assert.equal(h.goals.get(h.agent).objective, '交付一个经过验证的项目');
+  assert.doesNotMatch(h.goals.get(h.agent).objective, /复核整改|【独立复核未通过，整改要求】/);
+  assert.match(h.promptSections[0].text({ agent: h.agent }), /补充失败路径回归测试/);
   await h.goals.complete(h.agent);
   await waitFor(async () => !(await h.service.status('s1')).enabled && h.reviewers.length === 2 && h.delivered.length === 1, { label: 'fresh reviewer verifies rework' });
   assert.equal((await h.service.status('s1')).lastStop.reason, 'verified-pass');
@@ -769,10 +806,16 @@ test('user feedback during review keeps reviewDirty, turning PASS into a rework 
   const rec = { phase: 'audit', reviewMode: true, goalId: goal.id, startedAt: Date.now(), iteration: 0, roundsBanked: 0, reviewDirty: true };
   h.service.records.set('s1', rec);
   h.service.launchBlindReview(agent, rec, goal);
-  await waitFor(() => h.reviewers.length === 1 && h.goals.get(agent).phase === 'active' && h.goals.get(agent).objective.includes('用户在独立复核进行期间'), { label: 'dirty PASS triggers rework' });
+  await waitFor(() => (
+    h.reviewers.length === 1
+    && h.goals.get(agent).phase === 'active'
+    && h.goals.get(agent).objective === '初始目标'
+    && h.service.records.get('s1')?.reworkGuidance?.includes('用户在独立复核进行期间')
+  ), { label: 'dirty PASS triggers rework guidance' });
   assert.equal((await h.service.status('s1')).enabled, true);
   assert.equal(rec.iteration, 1);
   assert.equal(h.reviewers[0].disposed, true);
+  assert.match(h.promptSections[0].text({ agent }), /用户在独立复核进行期间/);
 });
 
 test('repeated rework goal creation failures back off and terminate', async (t) => {
@@ -865,6 +908,10 @@ test('blocked independent review and exhausted rework budget deliver final notic
   await h1.goals.complete(h1.agent);
   await waitFor(async () => h1.delivered.length === 1 && (await h1.service.status('s1')).lastStop?.reason === 'review-blocked', { label: 'blocked report delivered' });
   assert.match(noticeText(h1.delivered[0]), /缺少私有证书/);
+  assert.equal(h1.delivered[0].message.source.kind, 'plugin');
+  assert.equal(h1.delivered[0].message.source.plugin, 'dsh-continuous-mode');
+  assert.equal(h1.delivered[0].message.source.form, 'notice');
+  assert.equal(h1.delivered[0].message.source.summary, '独立复核发现阻塞');
   assert.equal((await h1.service.status('s1')).enabled, false);
 
   const revise = {
@@ -875,9 +922,153 @@ test('blocked independent review and exhausted rework budget deliver final notic
   };
   const h2 = await enabledWithGoal(t, (rec) => rec.verdict(revise), { maxIterations: 1 });
   await h2.goals.complete(h2.agent);
-  await waitFor(() => h2.reviewers.length === 1 && h2.goals.get(h2.agent)?.objective?.startsWith('复核整改：'), { label: 'first revision starts rework' });
+  await waitFor(() => {
+    const current = h2.service.records.get('s1');
+    return h2.reviewers.length === 1
+      && current?.goalId === 'goal-2'
+      && current.reworkDraft === undefined
+      && current.stage === undefined;
+  }, { label: 'first revision starts rework' });
+  assert.equal(h2.goals.get(h2.agent).objective, '交付一个经过验证的项目');
   await h2.goals.complete(h2.agent);
   await waitFor(async () => h2.delivered.length === 1 && (await h2.service.status('s1')).lastStop?.reason === 'iteration-budget', { label: 'budget-stop report delivered' });
   assert.match(noticeText(h2.delivered[0]), /整改上限/);
+  assert.equal(h2.delivered[0].message.source.kind, 'plugin');
+  assert.equal(h2.delivered[0].message.source.plugin, 'dsh-continuous-mode');
+  assert.equal(h2.delivered[0].message.source.form, 'notice');
+  assert.equal(h2.delivered[0].message.source.summary, '持续模式已停止');
   assert.equal((await h2.service.status('s1')).enabled, false);
+});
+
+
+test('review notices are plugin notices with concise summaries and no internal prompt wording', () => {
+  const passed = reviewOutcomeNotice({
+    outcome: 'pass',
+    summary: '交付物已通过独立复核。',
+    issues: [],
+    evidence: ['检查了工作区与测试结果。'],
+    improvements: [],
+    innovations: [],
+  }, 'verified-pass');
+  assert.equal(passed.summary, '独立复核已通过');
+  assert.match(passed.text, /交付物已通过独立复核/);
+  assert.doesNotMatch(passed.text, /这不是新的任务|请现在直接向用户提交|不要把“已经存在实现或测试通过”/);
+
+  const blocked = reviewOutcomeNotice({
+    outcome: 'blocked',
+    summary: '缺少私有证书。',
+    issues: [],
+    evidence: [],
+    improvements: [],
+    innovations: [],
+  }, 'review-blocked');
+  assert.equal(blocked.summary, '独立复核发现阻塞');
+  assert.match(blocked.text, /缺少私有证书/);
+
+  const stopped = reviewOutcomeNotice({
+    outcome: 'revise',
+    summary: '仍有未完成项。',
+    issues: ['补齐边界测试'],
+    evidence: ['检查了测试清单。'],
+    improvements: [],
+    innovations: [],
+  }, 'iteration-budget', '已达到 1 次整改上限');
+  assert.equal(stopped.summary, '持续模式已停止');
+  assert.match(stopped.text, /整改上限/);
+  assert.match(stopped.text, /补齐边界测试/);
+
+  for (const notice of [passed, blocked, stopped]) {
+    const message = reviewUserMessage(notice.text, { summary: notice.summary });
+    assert.equal(message.source.kind, 'plugin');
+    assert.equal(message.source.plugin, 'dsh-continuous-mode');
+    assert.equal(message.source.form, 'notice');
+    assert.equal(message.source.summary, notice.summary);
+    assert.notEqual(message.source.kind, 'user');
+    assert.equal(isHumanMessageEvent({ type: 'user/message', data: { message } }), false);
+  }
+});
+
+test('rework guidance stays internal, survives persistence, and clears when the rework goal enters a fresh review', async (t) => {
+  let heldReviewer;
+  const h = await enabledWithGoal(t, (rec, index) => {
+    if (index === 0) {
+      rec.verdict({ verdict: 'revise', summary: '缺少取消路径测试', issues: ['补齐取消路径回归测试'], evidence: ['检查了当前测试'] });
+    } else {
+      heldReviewer = rec;
+    }
+  });
+  const originalObjective = h.goals.get(h.agent).objective;
+  await h.goals.complete(h.agent);
+  await waitFor(() => {
+    const current = h.service.records.get('s1');
+    return h.reviewers.length === 1
+      && current?.goalId === 'goal-2'
+      && current.reworkDraft === undefined
+      && current.stage === undefined
+      && h.goals.get(h.agent)?.activation === 'armed';
+  }, { label: 'clean rework goal created' });
+  assert.equal(h.goals.get(h.agent).objective, originalObjective);
+  assert.doesNotMatch(h.goals.get(h.agent).objective, /复核整改：|【独立复核未通过，整改要求】|不要把“已经存在实现或测试通过”/);
+  const rec = h.service.records.get('s1');
+  assert.match(rec.reworkGuidance, /补齐取消路径回归测试/);
+  assert.match(h.promptSections[0].text({ agent: h.agent }), /补齐取消路径回归测试/);
+  await flush(h.service);
+  const saved = JSON.parse(await readFile(join(h.stateDir, 'state.json'), 'utf8'));
+  assert.match(saved.sessions.s1.reworkGuidance, /补齐取消路径回归测试/);
+
+  await h.goals.complete(h.agent);
+  await waitFor(() => h.reviewers.length === 2 && heldReviewer !== undefined && h.service.records.get('s1')?.reviewing === true, { label: 'fresh review after rework' });
+  const activeRec = h.service.records.get('s1');
+  assert.equal(activeRec.reworkGuidance, undefined);
+  assert.equal(h.goals.get(h.agent).objective, originalObjective);
+  const gatePolicy = h.promptSections[0].text({ agent: h.agent });
+  assert.doesNotMatch(gatePolicy, /补齐取消路径回归测试/);
+  assert.match(gatePolicy, /independent verification in progress/i);
+  heldReviewer.verdict(PASS);
+  await waitFor(async () => !(await h.service.status('s1')).enabled && h.delivered.length === 1, { label: 'review closes after rework' });
+  assert.equal(h.service.records.has('s1'), false);
+  assert.equal(h.delivered[0].message.source.kind, 'plugin');
+});
+
+test('legacy audit objectives stay clean and delegate instructions to the audit policy', () => {
+  assert.equal(auditObjectiveFor('独立复查与打磨：交付一个项目'), '交付一个项目');
+  assert.equal(auditObjectiveFor('复核整改：交付一个项目\n\n【独立复核未通过，整改要求】\n- 细节'), '交付一个项目');
+  assert.equal(auditObjectiveFor('交付一个项目'), '交付一个项目');
+});
+
+
+test('persisted rework guidance is restored into the policy prompt and cleared when stopped', async (t) => {
+  const h = makeHarness();
+  attachReviewFactory(h);
+  const stateDir = await mkdtemp(join(tmpdir(), 'dsh-cm-guidance-'));
+  await writeFile(join(stateDir, 'state.json'), JSON.stringify({
+    version: 1,
+    sessions: {
+      s1: {
+        goalId: 'goal-1',
+        phase: 'work',
+        reviewMode: true,
+        iteration: 1,
+        startedAt: Date.now(),
+        reworkGuidance: '## 独立复核整改要求（本轮内部指导）\n\n- 恢复后的整改要求',
+      },
+    },
+  }));
+  const agent = h.addAgent('s1');
+  await h.goals.create(agent, { objective: '干净的用户目标', maxGoalRounds: 10 });
+  const service = new ContinuousModeService(h.ctx, { stateDir, autoEnable: false, reviewRetryDelayMs: 1 });
+  service.start();
+  t.after(async () => {
+    service.dispose();
+    await flush(service).catch(() => { /* cleanup drain */ });
+    await rm(stateDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+  await service.ready;
+  await flush(service);
+  const rec = service.records.get('s1');
+  assert.match(rec.reworkGuidance, /恢复后的整改要求/);
+  assert.match(h.promptSections[0].text({ agent }), /恢复后的整改要求/);
+  assert.equal(h.goals.get(agent).objective, '干净的用户目标');
+  service.stopRecord(agent, 's1', 'test-stop');
+  assert.equal(rec.reworkGuidance, undefined);
 });

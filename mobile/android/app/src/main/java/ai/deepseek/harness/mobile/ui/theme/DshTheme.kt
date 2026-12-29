@@ -13,7 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val LocalDshPalette = staticCompositionLocalOf { DshTokens.Light }
+val LocalDshPalette = staticCompositionLocalOf { DshTokens.WisleLight }
 
 val DshTypography = Typography(
     headlineSmall = TextStyle(
@@ -60,7 +60,7 @@ val DshTypography = Typography(
 )
 
 @Composable
-fun DshTheme(dark: Boolean, paletteFamily: String = "claude", content: @Composable () -> Unit) {
+fun DshTheme(dark: Boolean, paletteFamily: String = "wisle", content: @Composable () -> Unit) {
     val palette = DshTokens.palette(dark, paletteFamily)
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = palette.buttonPrimaryFill,

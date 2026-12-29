@@ -85,7 +85,7 @@ test('catalog slimming never strips the open session model, permission or plan d
 });
 
 test('assertLoopbackHarnessOrigin rejects empty, non-http, and non-loopback origins', () => {
-  assert.throws(() => assertLoopbackHarnessOrigin(''), /桌面端未启动/);
+  assert.throws(() => assertLoopbackHarnessOrigin(''), /请先启动桌面端/);
   assert.throws(() => assertLoopbackHarnessOrigin('https://127.0.0.1:3080'), /loopback/);
   assert.throws(() => assertLoopbackHarnessOrigin('http://example.com:3080'), /loopback/);
   assert.throws(() => assertLoopbackHarnessOrigin('http://192.168.1.2:3080'), /loopback/);
@@ -163,7 +163,8 @@ test('hostRpcPayload wraps a bare object as Typert args', () => {
   assert.equal(prompt.args.request.sessionId, 's1');
   assert.equal(prompt.args.request.mode, 'queue');
   assert.match(prompt.args.request.requestId, /^[0-9a-f-]{36}$/);
-  assert.deepEqual(hostRpcPayload('commands/execute', { args: { line: '/plan off' } }), { args: { line: '/plan off' } });
+  const command = { args: { agentId: 's1', line: '/plan off', submittedAttachments: [] } };
+  assert.deepEqual(hostRpcPayload('commands/execute', command), command);
   assert.deepEqual(hostRpcPayload('host.listDirectory', {}), { args: {} });
   assert.deepEqual(hostRpcPayload('host.listDirectory', { path: 'C:/Ai' }), { args: { path: 'C:/Ai' } });
   assert.deepEqual(hostRpcPayload('host.createDirectory', { path: 'C:/Ai', name: 'tmp' }), { args: { path: 'C:/Ai', name: 'tmp' } });
@@ -377,12 +378,16 @@ test('forwardHostRpc does not invent an empty directory listing when picker 404s
 });
 
 test('forwardHostRpc posts Typert commands/execute under /api/commands/execute', async () => {
+  const submittedAttachments = [
+    { type: 'image', mediaType: 'image/png', data: 'YWJj' },
+    { type: 'file', receiptId: 'receipt-1' },
+  ];
   /** @type {Request | null} */
   let seen = null;
   const result = await forwardHostRpc({
     origin: 'http://127.0.0.1:3080',
     method: 'commands/execute',
-    payload: { args: { agentId: 's1', line: '/permission read-only', images: [] } },
+    payload: { args: { agentId: 's1', line: '/inspect', submittedAttachments } },
     fetchImpl: async (url, init) => {
       seen = new Request(url, init);
       return new Response(JSON.stringify({
@@ -398,8 +403,7 @@ test('forwardHostRpc posts Typert commands/execute under /api/commands/execute',
   assert.equal(new URL(seen.url).pathname, '/api/commands/execute');
   const commandBody = JSON.parse(await seen.clone().text());
   assert.equal(commandBody.method, 'commands/execute');
-  assert.equal(commandBody.payload.args.line, '/permission read-only');
-  assert.deepEqual(commandBody.payload.args.images, []);
+  assert.deepEqual(commandBody.payload.args, { agentId: 's1', line: '/inspect', submittedAttachments });
 });
 
 test('forwardHostRpc fails visibly when harness origin is empty', async () => {
@@ -853,14 +857,14 @@ test('fileUploads.upload preserves sanitizeUploadFileName semantics for double d
       agentId: 'sess-1',
       data: validB64,
       name: badName,
-    }), /路径分隔符或超过 255 字符/);
+    }), /路径分隔符或超过 255 个字符/);
   }
   for (const ctrlName of ['bad\x07name.txt', 'bad\x7fname.txt', 'line1\nline2.txt']) {
     assert.throws(() => hostRpcPayload('fileUploads.upload', {
       agentId: 'sess-1',
       data: validB64,
       name: ctrlName,
-    }), /非法控制字符/);
+    }), /非法字符/);
   }
   assert.throws(() => hostRpcPayload('fileUploads.upload', {
     agentId: 'sess-1',

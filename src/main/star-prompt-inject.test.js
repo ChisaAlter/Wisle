@@ -522,7 +522,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   assert.ok(card);
   assert.equal(card.getAttribute('role'), 'region');
   assert.equal(card.getAttribute('aria-modal'), null);
-  assert.ok(card.textContent.includes('给 Wisle 点颗 Star'));
+  assert.ok(card.textContent.includes('在 GitHub 为 Wisle 点 Star'));
   assert.ok(card.textContent.includes('你的支持会帮助更多开发者发现这个项目。'));
   const avatar = card.querySelector('.dshd-sp-avatar');
   assert.ok(avatar);
@@ -531,7 +531,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   assert.ok(card.textContent.includes('不再提醒'));
 
   let primary = card.querySelector('.dshd-sp-primary');
-  assert.equal(primary.textContent, '一键点 Star');
+  assert.equal(primary.textContent, '在 GitHub 点 Star');
   primary.click();
   await env.flushMicrotasks();
   assert.deepEqual(env.actionCalls.at(-1), { type: 'star' });
@@ -539,7 +539,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   // Secondary actions & close (snooze + dismiss-forever)
   const ghosts = card.querySelectorAll('.dshd-sp-ghost');
   assert.equal(ghosts.length, 2);
-  assert.equal(ghosts[0].textContent, '稍后再说');
+  assert.equal(ghosts[0].textContent, '稍后');
   assert.equal(ghosts[1].textContent, '不再提醒');
   ghosts[0].click();
   await env.flushMicrotasks();
@@ -558,7 +558,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   // Starring state disables primary, renders spinner, and suppresses duplicate click
   env.pushView({ visible: true, phase: 'starring', mode: 'direct', locale: 'zh', errorCode: '' });
   primary = card.querySelector('.dshd-sp-primary');
-  assert.equal(primary.textContent, '点亮中…');
+  assert.equal(primary.textContent, '正在点 Star…');
   assert.equal(primary.hasAttribute('disabled'), true);
   assert.equal(primary.getAttribute('aria-busy'), 'true');
   assert.ok(primary.querySelector('.dshd-sp-spinner'));
@@ -571,7 +571,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
 
   // Error states switch primary to browser fallback
   env.pushView({ visible: true, phase: 'error', mode: 'direct', locale: 'zh', errorCode: 'auth-failed' });
-  assert.equal(card.querySelector('.dshd-sp-error').textContent, '授权不足，请前往 GitHub 页面点 Star');
+  assert.equal(card.querySelector('.dshd-sp-error').textContent, '授权不足，请去 GitHub 点 Star。');
   primary = card.querySelector('.dshd-sp-primary');
   assert.equal(primary.textContent, '前往 GitHub 点 Star');
   primary.click();
@@ -598,11 +598,11 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
 
   // Success removes all action buttons
   env.pushView({ visible: true, phase: 'success', mode: 'direct', locale: 'zh', errorCode: '' });
-  assert.ok(card.textContent.includes('感谢支持，已点亮 Star！'));
+  assert.ok(card.textContent.includes('已为 Wisle 点 Star，感谢支持。'));
   assert.equal(card.querySelectorAll('button').length, 0);
 
   env.pushView({ visible: true, phase: 'success', mode: 'direct', locale: 'en', errorCode: '' });
-  assert.ok(card.textContent.includes('Thank you for starring!'));
+  assert.ok(card.textContent.includes('Thanks for starring Wisle.'));
   assert.equal(card.querySelectorAll('button').length, 0);
 });
 

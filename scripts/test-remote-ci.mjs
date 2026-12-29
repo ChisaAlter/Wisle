@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Targeted offline Vitest gate for vendored `vendor/chisacode-remote/`.
- * Runs the 10 core WebRTC/E2EE/relay suites plus the 7 DESKTOP-FORK.md delta
+ * Runs the 12 core WebRTC/E2EE/relay suites plus the 7 DESKTOP-FORK.md delta
  * suites with `--maxWorkers 2` (and `fileParallelism: false` from
  * `packages/server/vitest.config.ts`) to avoid port collisions on Windows CI.
  */
@@ -24,6 +24,7 @@ export const REMOTE_CI_SUITES = [
       'src/server/webrtc-upgrade.integration.test.ts',
       'src/server/webrtc-host.test.ts',
       'src/server/relay-transport.test.ts',
+      'src/server/lan-e2ee-transport.test.ts',
       'src/server/websocket-server.relay-reconnect.test.ts',
       'src/server/config-relay.test.ts',
       'src/server/pairing-offer.test.ts',
@@ -44,6 +45,7 @@ export const REMOTE_CI_SUITES = [
   {
     pkg: 'packages/relay',
     files: [
+      'src/encrypted-channel.test.ts',
       'src/encrypted-channel-webrtc.test.ts',
     ],
   },

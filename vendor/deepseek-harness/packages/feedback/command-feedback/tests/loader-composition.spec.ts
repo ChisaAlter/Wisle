@@ -104,12 +104,12 @@ describe('/feedback real Loader composition through cordis.yml', () => {
     const userId = getOrCreateAnonymousUserId({ env: { DSH_HOME: root } })
     expect(accepted?.result).toEqual({
       kind: 'success',
-      text: `Feedback recorded for session feedback-loader-agent\nAnonymous user: ${userId}.`,
+      text: `已记录会话 feedback-loader-agent 的反馈\n匿名用户：${userId}。`,
     })
     const rejected = await context.commands.execute(owner, '/feedback', [], signal)
     expect(rejected?.result).toEqual({
       kind: 'error',
-      text: 'Feedback text is required. Usage: /feedback <text>',
+      text: '需要填写反馈内容。Usage: /feedback <text>',
     })
 
     // The domain event owns the payload; generic command bookkeeping omits it.

@@ -101,9 +101,9 @@ describe('GitLab review writes', () => {
 
   it('refuses a moved head and ids it never issued without writing', async () => {
     await expect(write({ kind: 'resolve', thread: DISCUSSION, resolved: true }, {}, sha('9'))).resolves.toEqual({
-      result: { ok: false, code: 'stale', message: `the merge request head moved from ${sha('9')} to ${HEAD}` }, sent: [],
+      result: { ok: false, code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }, sent: [],
     })
-    const unknown = { ok: false, code: 'failed', message: 'merge request 6 has no discussion or note with that id' }
+    const unknown = { ok: false, code: 'failed', message: '合并请求 6 中没有该 ID 的讨论或评论' }
     for (const body of [
       { kind: 'reply', thread: 'draft-4' as ForgeThreadId, body: 'x', pending: false },
       { kind: 'resolve', thread: '../x' as ForgeThreadId, resolved: true },
@@ -117,10 +117,10 @@ describe('GitLab review writes', () => {
   })
 
   it('refuses a comment on lines the newest version does not change', async () => {
-    const result = { ok: false, code: 'failed', message: 'merge request 6 does not change lines 2-2 of src/b.ts on that side' }
+    const result = { ok: false, code: 'failed', message: '合并请求 6 未改动 src/b.ts 该侧的 2-2 行' }
     await expect(write({ kind: 'add-pending', comment: { ...comment, path: 'src/b.ts' } })).resolves.toEqual({ result, sent: [] })
     await expect(write({ kind: 'add-pending', comment }, { 'GET /versions?per_page=1': json([{ ...version, id: 4 }]) })).resolves.toEqual({
-      result: { ok: false, code: 'failed', message: 'GitLab did not list the changed files of the merge request' }, sent: [],
+      result: { ok: false, code: 'failed', message: 'GitLab 未返回该合并请求的变更文件列表，请稍后重试。' }, sent: [],
     })
   })
 
@@ -159,18 +159,18 @@ describe('GitLab review writes', () => {
     await expect(write({ kind: 'submit-pending', review: REVIEW, event: 'approve', body: '' }, { ...pending, 'GET /approvals': refused(500, 'down') }))
       .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'down (HTTP 500)' }, sent: [] })
     await expect(write({ kind: 'submit-pending', review: REVIEW, event: 'approve', body: '' }, { ...pending, 'GET /approvals': json({}) }))
-      .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'unexpected GitLab response to the approval read' }, sent: [] })
+      .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }, sent: [] })
   })
 
   it('refuses to submit or discard a pending review the user no longer has', async () => {
-    const gone = { ok: false, code: 'failed', message: 'the pending review draft-notes is no longer the signed-in user\'s pending review' }
+    const gone = { ok: false, code: 'failed', message: '待提交审查 draft-notes 已失效或不再属于当前账号，请刷新后重试。' }
     await expect(write({ kind: 'submit-pending', review: REVIEW, event: 'comment', body: '' })).resolves.toEqual({ result: gone, sent: [] })
     await expect(write({ kind: 'discard-pending', review: 'other' as ForgeReviewId }, { 'GET /draft_notes': json([{ id: 7 }]) }))
-      .resolves.toEqual({ result: { ...gone, message: 'the pending review other is no longer the signed-in user\'s pending review' }, sent: [] })
+      .resolves.toEqual({ result: { ...gone, message: '待提交审查 other 已失效或不再属于当前账号，请刷新后重试。' }, sent: [] })
     await expect(write({ kind: 'discard-pending', review: REVIEW }, { 'GET /draft_notes': refused(500, 'down') }))
       .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'down (HTTP 500)' }, sent: [] })
     await expect(write({ kind: 'discard-pending', review: REVIEW }, { 'GET /draft_notes': json({ drafts: [] }) }))
-      .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'unexpected GitLab response to the draft note read' }, sent: [] })
+      .resolves.toEqual({ result: { ok: false, code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }, sent: [] })
   })
 
   it('discards the pending review one draft at a time and reports how far it got', async () => {
@@ -179,7 +179,7 @@ describe('GitLab review writes', () => {
       result: { ok: true }, sent: [['DELETE', '/draft_notes/7'], ['DELETE', '/draft_notes/8']],
     })
     await expect(write({ kind: 'discard-pending', review: REVIEW }, { ...drafts, 'DELETE /draft_notes/8': refused(404) })).resolves.toMatchObject({
-      result: { ok: false, code: 'failed', message: 'GitLab deleted 1 of 2 pending comments: no (HTTP 404)' },
+      result: { ok: false, code: 'failed', message: '仅删除了 2 条待提交评论中的 1 条，请检查后重试。' },
     })
     await expect(write({ kind: 'discard-pending', review: REVIEW }, { ...drafts, 'DELETE /draft_notes/7': output('', 1, 'glab: reset') })).resolves.toMatchObject({
       result: { ok: false, code: 'unknown', message: 'reset' }, sent: [['DELETE', '/draft_notes/7']],
@@ -239,7 +239,7 @@ describe('GitLab review submissions', () => {
     })
     next = 70
     const odd = await submit({ kind: 'review', headSha: HEAD, event: 'comment', body: '', comments: two }, { ...base, 'POST /draft_notes': () => json({}) })
-    expect(odd.result).toEqual({ ok: false, code: 'unknown', message: 'unexpected GitLab response to a draft note' })
+    expect(odd.result).toEqual({ ok: false, code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' })
     next = 70
     const stale = await submit({ kind: 'review', headSha: HEAD, event: 'approve', body: '', comments: two }, { ...base, 'POST /approve': refused(409, 'SHA does not match') })
     expect(stale.result).toMatchObject({ ok: false, code: 'stale' })
@@ -262,7 +262,7 @@ describe('GitLab review submissions', () => {
     const answers = (after: GlabOutput) => ({
       'POST /draft_notes': () => json({ id: next++ }), 'GET /draft_notes': listed([], after), 'POST /draft_notes/bulk_publish': refused(422, 'Note is too long'),
     })
-    const message = 'Note is too long (HTTP 422); GitLab may have published the comments of this review, so check the merge request before you submit again'
+    const message = '提交出错，评论可能已发布，请检查合并请求后再提交。'
     for (const after of [json([]), json([{ id: 71 }]), refused(500, 'down')]) {
       next = 70
       await expect(submit({ kind: 'review', headSha: HEAD, event: 'comment', body: 'x'.repeat(8), comments: two }, answers(after))).resolves.toEqual({
@@ -281,23 +281,23 @@ describe('GitLab review submissions', () => {
     })
     expect(result.result).toEqual({
       ok: false, code: 'unknown',
-      message: 'SHA does not match (HTTP 409); 1 pending comment of yours may remain on merge request 6, so check its pending comments before you submit again',
+      message: '提交未完成，1 条待提交评论可能仍留在合并请求 6，请检查后再提交。',
     })
     next = 70
     const both = await submit({ kind: 'review', headSha: HEAD, event: 'approve', body: '', comments: two }, {
       'POST /draft_notes': () => json({ id: next++ }), 'POST /approve': refused(409, 'SHA does not match'),
       'DELETE /draft_notes/70': refused(500, 'down'), 'DELETE /draft_notes/71': output('', 1, 'glab: timeout'),
     })
-    expect(both.result.ok ? '' : both.result.message).toContain('2 pending comments of yours may remain')
+    expect(both.result.ok ? '' : both.result.message).toContain('提交未完成，2 条待提交评论可能仍留在合并请求 6，请检查后再提交。')
     expect(both.result).toMatchObject({ code: 'unknown' })
   })
 
   it('refuses a review while the user has drafts, an empty comment review, and a comment it cannot place', async () => {
     await expect(submit({ kind: 'review', headSha: HEAD, event: 'comment', body: 'x', comments: [] }, { 'GET /draft_notes': json([{ id: 7 }]) })).resolves.toEqual({
-      result: { ok: false, code: 'failed', message: 'GitLab holds pending comments of yours on this merge request; submit or discard them first' }, sent: [],
+      result: { ok: false, code: 'failed', message: 'GitLab 在此合并请求上仍有你的待提交评论；请先提交或丢弃' }, sent: [],
     })
     await expect(submit({ kind: 'review', headSha: HEAD, event: 'comment', body: ' ', comments: [] })).resolves.toEqual({
-      result: { ok: false, code: 'failed', message: 'A review without a decision needs a comment or a summary' }, sent: [],
+      result: { ok: false, code: 'failed', message: '未选择审查结论时，请至少填写一条评论或总结。' }, sent: [],
     })
     await expect(submit({ kind: 'review', headSha: HEAD, event: 'comment', body: '', comments: [comment, { ...comment, path: 'x' }] }))
       .resolves.toMatchObject({ result: { ok: false, code: 'failed' }, sent: [] })

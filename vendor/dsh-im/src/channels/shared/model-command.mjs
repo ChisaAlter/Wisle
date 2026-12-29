@@ -225,7 +225,7 @@ function effectiveReasoningEffort(current, model) {
 }
 
 function reasoningEffortText(model, effortId) {
-  if (effortId === undefined) return t('Default（由模型或 Provider 决定）');
+  if (effortId === undefined) return t('默认（由模型或提供商决定）');
   const effort = reasoningEffortById(model, effortId);
   if (!effort) return safeDisplayText(effortId);
   const name = safeDisplayText(effort.name);
@@ -266,7 +266,7 @@ function invalidReasoningNumberMessage(requested) {
 
 function unsupportedReasoningMessage(selection, requested, model) {
   const lines = [
-    t('模型不支持推理等级：{effort}', { effort: safeDisplayText(requested) }),
+    t('模型不支持推理等级：{effort}。请发送 /reasoninglist 查看可用项。', { effort: safeDisplayText(requested) }),
     '',
     safeDisplayText(selectionText(selection)),
   ];
@@ -285,7 +285,7 @@ function formatCatalog(catalog) {
     : null;
   const lines = [t('可用模型：')];
   let index = 0;
-  if (catalog.groups.length === 0) lines.push('', t('当前没有可用模型。'));
+  if (catalog.groups.length === 0) lines.push('', t('当前没有可用模型，请先在 Wisle 桌面端配置模型。'));
   for (const group of catalog.groups) {
     lines.push('', safeDisplayText(group.name) || safeDisplayText(group.id));
     for (const model of group.models) {
@@ -295,7 +295,7 @@ function formatCatalog(catalog) {
     }
   }
   if (catalog.failures.length > 0) {
-    lines.push('', t('以下模型提供方暂时不可用：'));
+    lines.push('', t('以下模型提供商暂时不可用：'));
     for (const failure of catalog.failures) {
       lines.push(`- ${safeDisplayText(failure.name) || safeDisplayText(failure.id)}`);
     }
@@ -397,9 +397,9 @@ function modelErrorMessage(error, action) {
   }
   if (code === 'model-unavailable') {
     if (action === 'reasoning-select') {
-      return t('无法切换推理等级。当前模型或推理等级不可用。');
+      return t('无法切换推理等级，请用 /reasoninglist 查看可用项。');
     }
-    return t('无法切换到该模型。模型当前不可用，或不支持当前会话中的图片。');
+    return t('无法切换该模型（暂不可用或不支持当前会话图片），请用 /models 重选。');
   }
   if (code === WORKSPACE_SESSION_STALE || code === 'workspace-bot-not-found') {
     return t('工作区或机器人状态已发生变化，请重试。');
@@ -699,7 +699,7 @@ export async function runModelCommand(text, harness, state, key, options = {}) {
       if (!selection) {
         if (numberRequest) return commandResult(invalidModelNumberMessage(requested));
         return commandResult([
-          t('没有找到模型：{model}', { model: safeDisplayText(requested) }),
+          t('没有找到模型：{model}。请发送 /models 查看可用模型。', { model: safeDisplayText(requested) }),
           '',
           t('请发送 /models 查看可用模型。'),
         ].join('\n'));

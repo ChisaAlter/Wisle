@@ -1,4 +1,11 @@
 import { sessionTitle } from '../conversation/title.js';
+import {
+  LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR,
+  LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR,
+  archiveSessionPayload,
+  hasScheduleActivity,
+  parseArchiveActiveRefusal,
+} from '../host/archive-activity.js';
 import { hostCall } from '../host/backend.js';
 import { insertSessionMove } from '../host/catalog.js';
 import { isLivePeerDeleteSourceOnlyError } from '../host/peer-provenance.js';
@@ -18,10 +25,7 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, isCloudViewer, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, assertNotLegacyHostRpc, call, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
 
-const draftStore = {
-  save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
-  saveAttachments: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
-};
+const currentDraftStore = () => invoke(AppCommands.CONNECT_DRAFT_STORE);
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
 const clearApproval = (/** @type {any} */ id = undefined) => emit(AppEvents.CONNECT_CLEAR_APPROVAL, id);
@@ -79,7 +83,7 @@ export async function submitSessionRename() {
   } catch (error) {
     if (state.sessionRename !== rename) return;
     rename.busy = false;
-    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
     operationError(rename.error, () => {
       state.sessionRename = rename;
       renderDialog();
@@ -101,7 +105,8 @@ export async function forkSession(row) {
     renderSessions();
     if (created.sessionId) await openSession(created.sessionId);
   } catch (error) {
-    showBanner(`创建分支会话失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] fork session failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('无法创建分支会话，请重试。');
   }
 }
 
@@ -116,7 +121,8 @@ export async function moveSession(row, direction) {
     await refreshHostCatalog();
     renderSessions();
   } catch (error) {
-    showBanner(`排序失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] reorder session failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('排序失败，请刷新后重试。');
   }
 }
 
@@ -132,7 +138,8 @@ async function regenerateSessionTitle(row) {
     requirePromptReceipt(value);
     setToast('已请求重新生成标题', { tone: 'info' });
   } catch (error) {
-    showBanner(`重新生成标题失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/session-actions.js] regenerate title failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('无法重新生成标题，请稍后重试。');
   }
 }
 
@@ -146,9 +153,37 @@ export function startSessionConfirm(kind, row) {
     title: sessionTitle(row),
     busy: false,
     error: '',
+    acknowledgedActivity: null,
+    permanentError: false,
   };
   renderSheet();
   renderDialog();
+}
+
+/**
+ * @param {any} confirm
+ * @param {unknown} error
+ */
+function handleArchiveActiveRefusal(confirm, error) {
+  if (confirm.kind !== 'archive') return false;
+  const refusal = parseArchiveActiveRefusal(error);
+  if (!refusal) return false;
+  if (!refusal.pausesSchedules) {
+    confirm.permanentError = true;
+    confirm.acknowledgedActivity = null;
+    confirm.error = hasScheduleActivity(refusal.activity)
+      ? LEGACY_DESKTOP_SCHEDULE_ARCHIVE_ERROR
+      : LEGACY_DESKTOP_ACTIVE_ARCHIVE_ERROR;
+    operationError(confirm.error);
+    renderDialog();
+    return true;
+  }
+  const hadAcknowledged = Array.isArray(confirm.acknowledgedActivity) && confirm.acknowledgedActivity.length > 0;
+  confirm.acknowledgedActivity = refusal.activity;
+  confirm.permanentError = false;
+  confirm.error = hadAcknowledged ? '会话新增了进行中的工作或定时任务，请重新确认。' : '';
+  renderDialog();
+  return true;
 }
 
 export async function runSessionConfirm() {
@@ -160,7 +195,11 @@ export async function runSessionConfirm() {
   renderDialog();
   try {
     if (confirm.kind === 'archive') {
-      await hostCall(paired.client, 'workspace.archiveSession', { sessionId: confirm.sessionId });
+      await hostCall(
+        paired.client,
+        'workspace.archiveSession',
+        archiveSessionPayload(confirm.sessionId, confirm.acknowledgedActivity),
+      );
     } else if (confirm.kind === 'delete') {
       await hostCall(paired.client, 'session.delete', { sessionId: confirm.sessionId });
     } else if (confirm.kind === 'workspace-delete') {
@@ -176,13 +215,14 @@ export async function runSessionConfirm() {
   } catch (error) {
     if (state.sessionConfirm !== confirm) return;
     confirm.busy = false;
+    if (handleArchiveActiveRefusal(confirm, error)) return;
     const sourceOnly = isLivePeerDeleteSourceOnlyError(error);
     confirm.permanentError = sourceOnly;
     confirm.error = sourceOnly
       ? (confirm.kind === 'workspace-delete'
-        ? '共享工作区仅允许在来源设备本地移除，请前往来源设备删除。'
-        : '共享会话仅允许在来源设备本地删除，请前往来源设备删除。')
-      : (error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'));
+        ? '共享工作区仅支持在来源设备移除。'
+        : '共享会话仅支持在来源设备删除。')
+      : (error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
     if (sourceOnly) {
       operationError(confirm.error);
     } else {
@@ -232,7 +272,8 @@ export async function unarchiveFromHistory(row) {
   } catch (error) {
     if (state.history !== view) return;
     view.busyId = '';
-    view.error = `取消归档失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/session-actions.js] unarchive failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    view.error = '取消归档失败，请重试。';
     operationError(view.error, () => {
       state.history = view;
       renderSheet();
@@ -258,7 +299,10 @@ export async function createSession() {
   await openSession(sessionId);
 }
 
-export async function runHostCommand(line, images = []) {
+/** @typedef {import('../host/commands.js').SubmittedImage} SubmittedImage */
+
+/** @param {string} line @param {readonly SubmittedImage[]} [images] @param {() => void} [onAccepted] */
+export async function runHostCommand(line, images = [], onAccepted) {
   const owner = sessionOwner(state);
   const value = await hostCall(
     owner.client,
@@ -266,14 +310,33 @@ export async function runHostCommand(line, images = []) {
     commandExecutePayload(owner.sessionId, line, images),
   );
   admitCommandResult(value, line);
+  // Acknowledgement owns the submitted draft. History may arrive after a session switch.
+  onAccepted?.();
   if (!owner.owns()) return;
-  const history = await hostCall(owner.client, 'session.history', historyRequest(owner.sessionId));
+  await refreshCommandHistory(owner);
   if (!owner.owns()) return;
-  applyHistoryPayload(history, { merge: true });
-  renderLog();
-  renderComposer();
-  renderSettings();
   void refreshProjections();
+}
+
+/** @param {ReturnType<typeof sessionOwner>} owner */
+async function refreshCommandHistory(owner) {
+  if (!owner.owns()) return;
+  state.historyRetry = null;
+  renderComposer();
+  try {
+    const history = await hostCall(owner.client, 'session.history', historyRequest(owner.sessionId));
+    if (!owner.owns()) return;
+    applyHistoryPayload(history, { merge: true });
+    renderLog();
+    renderComposer();
+    renderSettings();
+  } catch (error) {
+    // The command already succeeded. Retrying the submission could repeat its effects.
+    if (!owner.owns()) return;
+    console.warn('[mobile/web/app/session-actions.js] command history refresh failed', error);
+    state.historyRetry = { owns: owner.owns, retry: () => refreshCommandHistory(owner) };
+    renderComposer();
+  }
 }
 
 /** @typedef {{sessionId: string, epoch: number, text: string}} CardPrompt */
@@ -282,7 +345,7 @@ export async function runHostCommand(line, images = []) {
 function promptBlocker(card) {
   if (state.sendBusy) return { ok: false, error: '正在发送另一条消息' };
   if (card && (card.sessionId !== state.sessionId || card.epoch !== state.sessionEpoch)) {
-    return { ok: false, error: '卡片所属的会话已切换' };
+    return { ok: false, error: '会话已切换，请重新打开卡片。' };
   }
   if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) {
     return { ok: false, error: '请先处理当前会话的审批' };
@@ -301,7 +364,7 @@ function promptBlocker(card) {
   }
   if (composerOffline()) {
     if (!card) showBanner('连接已断开，消息未发送；草稿已保留，恢复连接后再发');
-    return { ok: false, error: '连接已断开，消息未发送' };
+    return { ok: false, error: '连接已断开，消息未发送，请重连后再试。' };
   }
   return null;
 }
@@ -318,11 +381,11 @@ export async function sendPrompt(card) {
   const images = card ? [] : state.attachments.slice();
   if (!state.sessionId || (!text && !images.length)) return { ok: false, error: '没有可发送的消息' };
   if (!card && isSlashSubmitLine(text)) {
+    const drafts = currentDraftStore();
     state.sendBusy = true;
     renderComposer();
     try {
-      await runHostCommand(text, images);
-      if (owner.owns()) finishSubmittedDraft(submittedText, images);
+      await runHostCommand(text, images, () => finishSubmittedDraft(submittedText, images, owner.sessionId, drafts));
     } finally {
       if (owner.owns()) { state.sendBusy = false; renderComposer(); }
     }
@@ -409,15 +472,22 @@ function refreshAfterPrompt(dispatched) {
 function requirePromptReceipt(value) {
   const stored = value?.type === 'user/message' && typeof value.id === 'string' && value.id.trim() !== '';
   if (value?.accepted === false || !(value?.accepted === true || stored)) {
-    throw new Error('未能确认消息发送，请同步后重试');
+    throw new Error('未能确认消息是否已发送，请刷新会话后重试。');
   }
 }
 
-function finishSubmittedDraft(submittedText, images) {
-  if (draft.value === submittedText) draft.value = '';
-  state.attachments = state.attachments.filter((image) => !images.includes(image));
-  draftStore?.save(state.sessionId, draft.value);
-  draftStore?.saveAttachments(state.sessionId, state.attachments);
+function finishSubmittedDraft(submittedText, images, sessionId = state.sessionId, drafts = currentDraftStore()) {
+  const visible = sessionId === state.sessionId && drafts === currentDraftStore();
+  if (!visible && !drafts) return;
+  const text = visible ? draft.value : drafts.load(sessionId);
+  const attachments = visible ? state.attachments : drafts.loadAttachments(sessionId);
+  const remainingText = text === submittedText ? '' : text;
+  const remainingImages = attachments.filter((/** @type {SubmittedImage} */ image) => !images.includes(image));
+  if (text !== remainingText) drafts?.save(sessionId, remainingText);
+  if (attachments.length !== remainingImages.length) drafts?.saveAttachments(sessionId, remainingImages);
+  if (!visible) return;
+  if (draft.value !== remainingText) draft.value = remainingText;
+  state.attachments = remainingImages;
   renderComposer(); renderSlashPop(); renderHeader();
 }
 
@@ -429,7 +499,7 @@ export async function cancelRun() {
   try {
     await call('session.cancel', { sessionId: state.sessionId });
   } catch (error) {
-    showBanner(error.message || '无法停止');
+    showBanner(error.message || '无法停止当前任务，请重试。');
   } finally {
     stopBtn.disabled = false;
     buttonBusy(stopBtn, false);
@@ -497,7 +567,7 @@ export async function respondToPendingApproval(pending, response) {
     clearApproval(address || pending.approvalId || pending.requestId);
   } catch (error) {
     if (current()) {
-      pending.error = error?.message || '未能确认审批结果';
+      pending.error = error?.message || '未能确认审批结果，请刷新后重试。';
       operationError(pending.error, () => respondToPendingApproval(pending, response));
     }
   } finally {
@@ -532,7 +602,7 @@ export async function answerLegacyApproval(outcome, expected = state.pendingAppr
     if (owner.owns()) state.pendingApprovals = state.pendingApprovals.filter((item) => item !== pending);
   } catch (error) {
     if (owner.owns()) {
-      pending.error = error?.message || '审批未能送达电脑';
+      pending.error = error?.message || '审批未能送达电脑，请稍后重试。';
       operationError(pending.error, () => answerLegacyApproval(outcome, pending));
     }
   } finally {

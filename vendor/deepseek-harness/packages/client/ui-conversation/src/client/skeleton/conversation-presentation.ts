@@ -104,7 +104,12 @@ export function deriveConversationPresentation(
   }
 }
 
-/** Resolve whether a SessionSummary belongs to a cloud backend without inspecting ID prefixes. */
-export function isCloudSessionSummary(summary: Pick<SessionSummary, 'backend'> | undefined): boolean {
-  return summary?.backend === 'cloud'
+/** Resolve whether a SessionSummary belongs to a remote/cloud execution target without inspecting ID prefixes. */
+export function isCloudSessionSummary(
+  summary: Pick<SessionSummary, 'backend' | 'target'> | undefined,
+): boolean {
+  if (summary === undefined) return false
+  const kind = summary.target?.kind
+  if (kind !== undefined) return kind !== 'local'
+  return summary.backend === 'cloud'
 }

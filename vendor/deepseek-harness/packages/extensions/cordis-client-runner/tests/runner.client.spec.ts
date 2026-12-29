@@ -278,7 +278,7 @@ describe('failure stages', () => {
     await expect(bench.runner.load(half())).resolves.toEqual({
       ok: false,
       cause: 'module-import',
-      message: 'module import failed (see the browser console)',
+      message: 'Plugin failed to load. Try again or check the logs.',
     })
     vi.restoreAllMocks()
     expect(bench.removed).toEqual(['entry-1'])

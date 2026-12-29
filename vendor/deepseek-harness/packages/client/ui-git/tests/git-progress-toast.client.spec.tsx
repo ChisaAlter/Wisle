@@ -74,7 +74,7 @@ describe('GitProgressToast', () => {
       <GitProgressToast
         state={{
           tone: 'error',
-          title: 'Action failed',
+          title: "Git action failed",
           description: 'lefthook failed',
           details: 'lefthook failed\noxfmt --check',
           startedAt: null,
@@ -101,7 +101,7 @@ describe('GitProgressToast', () => {
       <GitProgressToast
         state={{
           tone: 'error',
-          title: 'Action failed',
+          title: "Git action failed",
           description: 'error: failed to push some refs',
           details: 'error: failed to push some refs',
           startedAt: null,

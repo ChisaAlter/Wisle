@@ -28,6 +28,15 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** Leads this module's messages; a failure quoted inside another message drops it. */
 const MESSAGE_PREFIX = 'client-modules: '
 
@@ -379,17 +388,17 @@ export class ClientModuleSystem implements ClientModuleLoader {
         return 'transport-failed'
       }
       if (this.factories.has(id)) return 'registered'
-      failures.push(`${url}: loaded without registering "${id}" via __ModuleLoader__.load`)
+      failures.push(isZhCopy() ? `客户端模块 ${url} 未正确注册（${id}）` : `Client module ${url} did not register ${id}`)
       return 'not-registered'
     }
     let outcome: Awaited<ReturnType<typeof attempt>> = 'transport-failed'
     if (this.failedBundleUrls.has(preferred)) {
-      failures.push(`${preferred}: skipped after an earlier failure of this bundle`)
+      failures.push(isZhCopy() ? `${preferred}：此前加载失败，已跳过` : `${preferred}: skipped after an earlier load failure`)
     } else if (fallback !== undefined && this.executedBundleUrls.has(preferred)) {
       // The batch already ran (an earlier importer was a row it did register)
       // and this row is still missing: a replay would stop at the first
       // duplicate registration.
-      failures.push(`${preferred}: already executed without registering "${id}"`)
+      failures.push(isZhCopy() ? `${preferred}：已执行但未注册「${id}」` : `${preferred}: already ran without registering "${id}"`)
       outcome = 'not-registered'
       this.failedBundleUrls.add(preferred)
     } else {

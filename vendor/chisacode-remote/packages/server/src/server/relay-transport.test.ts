@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type pino from "pino";
-import { generateKeyPair, generateRelayAuthKeyPair } from "@chisacode/relay/e2ee";
+import {
+  exportPublicKey,
+  generateKeyPair,
+  generateRelayAuthKeyPair,
+} from "@chisacode/relay/e2ee";
 import {
   attachEncryptedSocket,
   getRelayEncryptedPayloadBytes,
   RELAY_DATA_MAX_PAYLOAD_BYTES,
   startRelayTransport,
+  type RelaySocketLike,
 } from "./relay-transport";
 import { isWebSocketPayloadWithinLimit, WEBSOCKET_MAX_PAYLOAD_BYTES } from "./websocket-limits.js";
 
@@ -115,6 +120,15 @@ class FakeRelayWebSocket {
 
   pong() {
     this.emit("pong");
+  }
+
+  fail(err: Error) {
+    this.emit("error", err);
+  }
+
+  dropFromPeer(code = 1006, reason = "") {
+    this.readyState = FakeRelayWebSocket.CLOSED;
+    this.emit("close", code, reason);
   }
 
   private off(event: string, listener: (...args: unknown[]) => void) {
@@ -595,5 +609,406 @@ describe("relay-transport control lifecycle", () => {
     ]);
     expect(socket.readyState).toBe(FakeRelayWebSocket.CLOSED);
     expect(hasLogMessage(logger, "warn", "relay_e2ee_handshake_failed")).toBe(true);
+  });
+
+  test("closes socket with 1011 without throwing when underlying error occurs after handshake before attachSocket", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+    const attachSocket = vi.fn(async () => {});
+
+    const pending = attachEncryptedSocket(
+      socket,
+      daemonKeyPair,
+      logger as unknown as pino.Logger,
+      attachSocket,
+      {
+        transport: "relay",
+        externalSessionKey: "session:err-gap",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      { enableWebRtcUpgrade: false },
+    );
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(clientKeyPair.publicKey),
+      }),
+    );
+    expect(() => socket.fail(new Error("transport failure"))).not.toThrow();
+
+    await pending;
+
+    expect(attachSocket).not.toHaveBeenCalled();
+    expect(socket.closeCalls).toEqual([{ code: 1011, reason: "E2EE transport error" }]);
+    expect(socket.readyState).toBe(FakeRelayWebSocket.CLOSED);
+  });
+
+  test("skips attachSocket and WebRTC setup when socket closes after handshake before attach", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+    const attachSocket = vi.fn(async () => {});
+    const detectHostCandidates = vi.fn(async () => ({ hostIps: [], ipv6HostIps: [] }));
+
+    const pending = attachEncryptedSocket(
+      socket,
+      daemonKeyPair,
+      logger as unknown as pino.Logger,
+      attachSocket,
+      {
+        transport: "relay",
+        externalSessionKey: "session:close-gap",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      {
+        enableWebRtcUpgrade: true,
+        detectHostCandidates,
+      },
+    );
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(clientKeyPair.publicKey),
+      }),
+    );
+    socket.dropFromPeer(1006, "peer gone");
+
+    await pending;
+
+    expect(attachSocket).not.toHaveBeenCalled();
+    expect(detectHostCandidates).not.toHaveBeenCalled();
+    expect(socket.readyState).toBe(FakeRelayWebSocket.CLOSED);
+  });
+
+  test("closes once and skips attachSocket when undecryptable data arrives before attach", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+    const attachSocket = vi.fn(async () => {});
+
+    const pending = attachEncryptedSocket(
+      socket,
+      daemonKeyPair,
+      logger as unknown as pino.Logger,
+      attachSocket,
+      {
+        transport: "relay",
+        externalSessionKey: "session:bad-frame-gap",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      { enableWebRtcUpgrade: false },
+    );
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(clientKeyPair.publicKey),
+      }),
+    );
+    socket.message(JSON.stringify({ type: "unexpected_plaintext" }));
+
+    await pending;
+
+    expect(attachSocket).not.toHaveBeenCalled();
+    expect(socket.closeCalls).toHaveLength(1);
+    expect(socket.closeCalls[0]?.code).toBe(1011);
+  });
+
+  test("does not replay pending messages when socket closes while attachSocket is in progress", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+
+    const receivedMessages: unknown[] = [];
+    const closeEvents: Array<[unknown, unknown]> = [];
+    let attachStartedResolve: (() => void) | null = null;
+    const attachStarted = new Promise<void>((resolve) => {
+      attachStartedResolve = resolve;
+    });
+    let releaseAttach: (() => void) | null = null;
+
+    const pending = attachEncryptedSocket(
+      socket,
+      daemonKeyPair,
+      logger as unknown as pino.Logger,
+      async (encryptedWs: RelaySocketLike) => {
+        encryptedWs.on("message", (msg) => receivedMessages.push(msg));
+        encryptedWs.on("close", (code, reason) => closeEvents.push([code, reason]));
+        attachStartedResolve?.();
+        await new Promise<void>((resolve) => {
+          releaseAttach = resolve;
+        });
+      },
+      {
+        transport: "relay",
+        externalSessionKey: "session:close-during-attach",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      { enableWebRtcUpgrade: true },
+    );
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(clientKeyPair.publicKey),
+      }),
+    );
+    await attachStarted;
+
+    // Enqueue a valid encrypted frame while attachSocket is still awaiting
+    const { deriveSharedKey, encryptToBytes } = await import("@chisacode/relay/e2ee");
+    const sharedKey = deriveSharedKey(clientKeyPair.secretKey, daemonKeyPair.publicKey);
+    const salt = new Uint8Array(16).fill(7);
+    const encrypted = encryptToBytes(sharedKey, JSON.stringify({ type: "queued" }), 0n, salt);
+    socket.message(Buffer.from(encrypted).toString("base64"));
+    await Promise.resolve();
+
+    socket.dropFromPeer(1001, "closed during attach");
+    releaseAttach?.();
+
+    await pending;
+
+    expect(receivedMessages).toEqual([]);
+    expect(closeEvents).toHaveLength(1);
+    expect(closeEvents[0]?.[0]).toBe(1001);
+  });
+
+  test("does not produce an unhandled rejection when sending on an encrypted socket after close", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+
+    let capturedSocket: RelaySocketLike | null = null;
+    const unhandled: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandledRejection);
+
+    try {
+      const pending = attachEncryptedSocket(
+        socket,
+        daemonKeyPair,
+        logger as unknown as pino.Logger,
+        async (encryptedWs) => {
+          capturedSocket = encryptedWs;
+        },
+        {
+          transport: "relay",
+          externalSessionKey: "session:send-after-close",
+          requireDeviceAuth: true,
+          serverId: "srv_test",
+        },
+        { enableWebRtcUpgrade: false },
+      );
+
+      socket.message(
+        JSON.stringify({
+          type: "e2ee_hello",
+          key: exportPublicKey(clientKeyPair.publicKey),
+        }),
+      );
+      await pending;
+
+      expect(capturedSocket).not.toBeNull();
+      socket.dropFromPeer(1000, "closed");
+      capturedSocket!.send(JSON.stringify({ type: "ping" }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandledRejection);
+    }
+  });
+
+  test("notifies upper layer once with 1008 when a different client key sends hello after attach", async () => {
+    const logger = createMockLogger();
+    const daemonKeyPair = generateKeyPair();
+    const clientKeyPair = generateKeyPair();
+    const otherKeyPair = generateKeyPair();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+
+    const closeEvents: Array<[unknown, unknown]> = [];
+    const pending = attachEncryptedSocket(
+      socket,
+      daemonKeyPair,
+      logger as unknown as pino.Logger,
+      async (encryptedWs) => {
+        encryptedWs.on("close", (code, reason) => closeEvents.push([code, reason]));
+      },
+      {
+        transport: "relay",
+        externalSessionKey: "session:rehello-mismatch",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      { enableWebRtcUpgrade: true },
+    );
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(clientKeyPair.publicKey),
+      }),
+    );
+    await pending;
+
+    socket.message(
+      JSON.stringify({
+        type: "e2ee_hello",
+        key: exportPublicKey(otherKeyPair.publicKey),
+      }),
+    );
+    await Promise.resolve();
+
+    expect(socket.closeCalls).toEqual([{ code: 1008, reason: "E2EE re-handshake key mismatch" }]);
+    expect(closeEvents).toEqual([[1008, "E2EE re-handshake key mismatch"]]);
+  });
+
+  test("closes stale OPEN data sockets absent from a complete sync and frees slot after close", () => {
+    const logger = createMockLogger();
+    const controller = startRelayTransport({
+      logger: logger as unknown as pino.Logger,
+      attachSocket: async () => {},
+      relayEndpoint: "relay.chisacode.sh:443",
+      relayUseTls: true,
+      serverId: "srv_test",
+      createWebSocket: relay.createWebSocket,
+    });
+    controllers.push(controller);
+
+    const control = relay.sockets[0];
+    control.open();
+    control.message(JSON.stringify({ type: "sync", connectionIds: ["stale_client", "active_client"] }));
+
+    const staleSocket = relay.sockets[1];
+    const activeSocket = relay.sockets[2];
+    staleSocket.deferClose = true;
+    staleSocket.open();
+    activeSocket.open();
+
+    control.message(JSON.stringify({ type: "sync", connectionIds: ["active_client"] }));
+
+    expect(staleSocket.closeCalls).toEqual([{ code: 1001, reason: "Client disconnected" }]);
+    expect(staleSocket.readyState).toBe(FakeRelayWebSocket.CLOSING);
+    expect(activeSocket.closeCalls).toEqual([]);
+
+    // Slot remains occupied until close acknowledgement
+    control.message(JSON.stringify({ type: "connected", connectionId: "stale_client" }));
+    expect(relay.sockets).toHaveLength(3);
+
+    staleSocket.acknowledgeClose();
+    control.message(JSON.stringify({ type: "connected", connectionId: "stale_client" }));
+    expect(relay.sockets).toHaveLength(4);
+  });
+
+  test("does not close CONNECTING data sockets absent from a complete sync", () => {
+    const logger = createMockLogger();
+    const controller = startRelayTransport({
+      logger: logger as unknown as pino.Logger,
+      attachSocket: async () => {},
+      relayEndpoint: "relay.chisacode.sh:443",
+      relayUseTls: true,
+      serverId: "srv_test",
+      createWebSocket: relay.createWebSocket,
+    });
+    controllers.push(controller);
+
+    const control = relay.sockets[0];
+    control.open();
+    control.message(JSON.stringify({ type: "connected", connectionId: "connecting_client" }));
+
+    const connectingSocket = relay.sockets[1];
+    expect(connectingSocket.readyState).toBe(FakeRelayWebSocket.CONNECTING);
+
+    control.message(JSON.stringify({ type: "sync", connectionIds: [] }));
+
+    expect(connectingSocket.closeCalls).toEqual([]);
+    expect(connectingSocket.readyState).toBe(FakeRelayWebSocket.CONNECTING);
+  });
+
+  test("does not close existing OPEN data sockets when sync list is truncated by cap or inspection limit", () => {
+    const logger = createMockLogger();
+    const controller = startRelayTransport({
+      logger: logger as unknown as pino.Logger,
+      attachSocket: async () => {},
+      relayEndpoint: "relay.chisacode.sh:443",
+      relayUseTls: true,
+      serverId: "srv_test",
+      createWebSocket: relay.createWebSocket,
+    });
+    controllers.push(controller);
+
+    const control = relay.sockets[0];
+    control.open();
+    control.message(JSON.stringify({ type: "connected", connectionId: "existing_open" }));
+    const existingSocket = relay.sockets[1];
+    existingSocket.open();
+
+    // More than 256 valid IDs (truncated at cap)
+    const overCapIds = Array.from({ length: 257 }, (_, i) => `client_${i}`);
+    control.message(JSON.stringify({ type: "sync", connectionIds: overCapIds }));
+    expect(existingSocket.closeCalls).toEqual([]);
+
+    // More than 512 raw items (truncated at inspection limit)
+    const overInspectIds = Array.from({ length: 513 }, () => "other_client");
+    control.message(JSON.stringify({ type: "sync", connectionIds: overInspectIds }));
+    expect(existingSocket.closeCalls).toEqual([]);
+  });
+
+  test("logs and closes data socket when non-E2EE attachSocket throws or rejects", async () => {
+    const logger = createMockLogger();
+    let callCount = 0;
+    const controller = startRelayTransport({
+      logger: logger as unknown as pino.Logger,
+      attachSocket: () => {
+        callCount += 1;
+        if (callCount === 1) {
+          throw new Error("sync attach failure");
+        }
+        return Promise.reject(new Error("async attach failure"));
+      },
+      relayEndpoint: "relay.chisacode.sh:443",
+      relayUseTls: true,
+      serverId: "srv_test",
+      createWebSocket: relay.createWebSocket,
+    });
+    controllers.push(controller);
+
+    const control = relay.sockets[0];
+    control.open();
+    control.message(JSON.stringify({ type: "connected", connectionId: "sync_fail" }));
+    control.message(JSON.stringify({ type: "connected", connectionId: "async_fail" }));
+
+    const syncFailSocket = relay.sockets[1];
+    const asyncFailSocket = relay.sockets[2];
+    expect(() => syncFailSocket.open()).not.toThrow();
+    asyncFailSocket.open();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(syncFailSocket.closeCalls).toEqual([{ code: 1011, reason: "Socket attach failed" }]);
+    expect(asyncFailSocket.closeCalls).toEqual([{ code: 1011, reason: "Socket attach failed" }]);
+    expect(
+      logger.messages.filter((entry) => entry.args.includes("relay_data_attach_failed")),
+    ).toHaveLength(2);
   });
 });

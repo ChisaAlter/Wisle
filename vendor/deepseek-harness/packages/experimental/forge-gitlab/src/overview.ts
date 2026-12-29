@@ -87,7 +87,7 @@ export async function rerunGitLabChecks(
   const snapshot = await read()
   if ('code' in snapshot) return { code: snapshot.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: snapshot.message }
   if (snapshot.headSha.toLowerCase() !== request.headSha.toLowerCase()) {
-    return { code: 'stale', message: `the merge request head moved from ${request.headSha} to ${snapshot.headSha}` }
+    return { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }
   }
   const failed = new Set<string>()
   const running = new Set<string>()
@@ -99,8 +99,8 @@ export async function rerunGitLabChecks(
   }
   const pipelines = [...failed].filter(pipeline => !running.has(pipeline))
   if (pipelines.length === 0) {
-    return { code: 'failed', message: failed.size === 0 ? 'No failed GitLab job of the head pipeline can be retried'
-      : 'The head pipeline still runs jobs; retry its failed jobs once they finish' }
+    return { code: 'failed', message: failed.size === 0 ? '没有可重试的失败 GitLab 作业。'
+      : '头部流水线仍在运行作业；等结束后再重试失败作业' }
   }
   const project = encodeURIComponent(checkedProject(ref))
   for (const pipeline of pipelines) {
@@ -112,7 +112,7 @@ export async function rerunGitLabChecks(
 
 /**
  * Request reviews, adding to GitLab's reviewers. Accounts that are not reviewers yet are added by username; a reviewer
- * named again is asked for another review. GitLab has no team reviewers, and a merge request that takes one reviewer,
+ * named again is asked for another review. GitLab 不支持团队审查人, and a merge request that takes one reviewer,
  * as on GitLab's free tier, refuses a second before anything is sent.
  * @param api - GitLab reads and writes.
  * @param ref - merge request, with a project path already checked for inlining.
@@ -124,14 +124,14 @@ export async function rerunGitLabChecks(
 export async function requestGitLabReviews(
   api: GitLabApi, ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (request.reviewers.length === 0) return { code: 'failed', message: 'No reviewer was named' }
-  if (request.reviewers.some(reviewer => reviewer.kind === 'team')) return { code: 'failed', message: 'GitLab has no team reviewers' }
+  if (request.reviewers.length === 0) return { code: 'failed', message: '请至少指定一位审查人。' }
+  if (request.reviewers.some(reviewer => reviewer.kind === 'team')) return { code: 'failed', message: 'GitLab 不支持团队审查人' }
   const host = ref.repository.host
   const variables = { path: checkedProject(ref), iid: String(ref.number) }
   const read = await api.graphql(host, REVIEWERS_QUERY, variables, signal)
   if (!read.ok) return { code: read.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: read.failure.message }
   const merge = reviewersSchema.safeParse(read.body).data?.project?.mergeRequest
-  if (merge == null) return { code: 'failed', message: 'unexpected GitLab response to the reviewer read' }
+  if (merge == null) return { code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const current = new Map(merge.reviewers.nodes.map(reviewer => [reviewer.username.toLowerCase(), reviewer.id]))
   const again = [...new Set(request.reviewers.flatMap(reviewer => current.get(reviewer.login.toLowerCase()) ?? []))]
   const added: string[] = []
@@ -140,7 +140,7 @@ export async function requestGitLabReviews(
     if (!current.has(key) && !added.some(entry => entry.toLowerCase() === key)) added.push(login)
   }
   if (!merge.allowsMultipleReviewers && current.size + added.length > 1) {
-    return { code: 'failed', message: 'This GitLab merge request takes one reviewer; change its reviewer on GitLab' }
+    return { code: 'failed', message: '此 GitLab 合并请求仅支持一名审查人；请在 GitLab 上更改审查人' }
   }
   if (added.length > 0) {
     const set = await api.mutate(host, SET_REVIEWERS_MUTATION, { ...variables, usernames: added }, 'mergeRequestSetReviewers', signal)
@@ -170,8 +170,8 @@ export async function gitLabReviewerCandidates(
   const read = await api.graphql(host, CANDIDATES_QUERY, variables, signal)
   if (!read.ok) return read.failure
   const project = candidatesSchema.safeParse(read.body).data?.project
-  if (project === undefined) return { code: 'unavailable', message: 'unexpected GitLab response to the reviewer listing' }
-  if (project === null) return { code: 'not-found', message: `project ${checkedProject(ref)} is not visible` }
+  if (project === undefined) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
+  if (project === null) return { code: 'not-found', message: `无法访问项目 ${checkedProject(ref)}，请检查项目路径或权限。` }
   const author = project.mergeRequest?.author?.username.toLowerCase()
   return (project.autocompleteUsers ?? []).filter(user => user.username.toLowerCase() !== author).slice(0, CANDIDATES).map(user => ({
     login: user.username, name: user.name, suggested: false,
@@ -192,16 +192,16 @@ export async function gitLabReviewerCandidates(
 export async function updateGitLabBranch(
   api: GitLabApi, ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (request.method !== 'rebase') return { code: 'failed', message: 'GitLab updates a merge request branch only by rebasing it' }
+  if (request.method !== 'rebase') return { code: 'failed', message: 'GitLab 仅通过变基更新合并请求分支' }
   const host = ref.repository.host
   const read = await api.rest(host, `${mergeRequestPath(ref)}?include_rebase_in_progress=true`, signal)
   if (!read.ok) return { code: read.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: read.failure.message }
   const merge = z.object({ sha: z.string(), rebase_in_progress: z.boolean().optional() }).safeParse(read.body)
-  if (!merge.success) return { code: 'failed', message: 'unexpected GitLab response to the merge request read' }
+  if (!merge.success) return { code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   if (merge.data.sha.toLowerCase() !== request.headSha.toLowerCase()) {
-    return { code: 'stale', message: `the merge request head moved from ${request.headSha} to ${merge.data.sha}` }
+    return { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }
   }
-  if (merge.data.rebase_in_progress === true) return { code: 'failed', message: 'GitLab is already rebasing the merge request' }
+  if (merge.data.rebase_in_progress === true) return { code: 'failed', message: 'GitLab 已在变基该合并请求' }
   const rebased = await api.write(host, ['-X', 'PUT', `${mergeRequestPath(ref)}/rebase`], signal)
   return rebased.ok ? undefined : rebased.failure
 }

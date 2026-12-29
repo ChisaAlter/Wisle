@@ -6,6 +6,7 @@ import {
   IconRightUpOutline16,
   IconSearchOutline16,
   IconWarningOutline16,
+  InfoTip,
   Input,
   Pill,
   Modal,
@@ -692,7 +693,7 @@ export function MarketSection({
     <SettingsPage className={css.page}>
       <SettingsPageHeader
         title={t('heading')}
-        description={t('intro')}
+        info={t('introInfo')}
         actions={(
           <div className={css.headerActions}>
             {scanIdeImport ? (
@@ -1071,8 +1072,7 @@ export function MarketSection({
                 {setDeveloperMode ? (
                   <div className={css.devModeBar}>
                     <div className={css.devModeCopy}>
-                      <span className={css.devModeTitle}>{t('developerMode')}</span>
-                      <span className={css.devModeDesc}>{t('developerModeDesc')}</span>
+                      <span className={css.devModeTitle}>{t('developerMode')}<InfoTip subject={t('developerMode')} content={t('developerModeDescInfo')} /></span>
                     </div>
                     <div className={css.devModeControls}>
                       {developerMode && pickLocalPluginDir && sideloadLocalPlugin ? (

@@ -37,19 +37,19 @@ const {
   DSH_WHALE_END,
 } = require('../src/main/dsh-whale-desktop');
 const {
+  ensureDesktopDshCloudV2,
+  DSH_CLOUD_V2_PACKAGE,
+  DSH_CLOUD_V2_INSERT_ID,
+  DSH_CLOUD_V2_BEGIN,
+  DSH_CLOUD_V2_END,
+} = require('../src/main/dsh-cloud-v2-desktop');
+const {
   ensureDesktopDshRemote,
   DSH_REMOTE_PACKAGE,
   DSH_REMOTE_INSERT_ID,
   DSH_REMOTE_BEGIN,
   DSH_REMOTE_END,
 } = require('../src/main/dsh-remote-desktop');
-const {
-  ensureDesktopDshCloud,
-  DSH_CLOUD_PACKAGE,
-  DSH_CLOUD_INSERT_ID,
-  DSH_CLOUD_BEGIN,
-  DSH_CLOUD_END,
-} = require('../src/main/dsh-cloud-desktop');
 const { ensureDesktopDshPad } = require('../src/main/dsh-pad-desktop');
 const {
   ensureSessionSearchOverlay,
@@ -103,8 +103,8 @@ const IM_ID = DSH_IM_INSERT_ID;
 const USAGE_ID = 'usage-stats';
 const MARKET_ID = DSH_MARKET_INSERT_ID;
 const WHALE_ID = DSH_WHALE_INSERT_ID;
+const CLOUD_V2_ID = DSH_CLOUD_V2_INSERT_ID;
 const REMOTE_ID = DSH_REMOTE_INSERT_ID;
-const CLOUD_ID = DSH_CLOUD_INSERT_ID;
 const PAD_ID = 'dsh-pad';
 const WORKSPACE_DEPS_ID = 'workspace-dependencies';
 const SKILL_OFFICE_ID = 'skill-office';
@@ -158,6 +158,15 @@ const LEGACY_DSH_WHALE_BLOCK = [
   '',
 ].join('\n');
 
+const LEGACY_DSH_CLOUD_V2_BLOCK = [
+  DSH_CLOUD_V2_BEGIN,
+  '- insert:',
+  `    - id: ${CLOUD_V2_ID}`,
+  `      name: ${JSON.stringify(DSH_CLOUD_V2_PACKAGE)}`,
+  DSH_CLOUD_V2_END,
+  '',
+].join('\n');
+
 // No desktop version ever upserted a dsh-remote managed block; the fixture
 // still seeds one so the contract proves the strip keeps working if such a
 // row ever lands in the user-owned patch file.
@@ -167,15 +176,6 @@ const LEGACY_DSH_REMOTE_BLOCK = [
   `    - id: ${REMOTE_ID}`,
   `      name: ${JSON.stringify(DSH_REMOTE_PACKAGE)}`,
   DSH_REMOTE_END,
-  '',
-].join('\n');
-
-const LEGACY_DSH_CLOUD_BLOCK = [
-  DSH_CLOUD_BEGIN,
-  '- insert:',
-  `    - id: ${CLOUD_ID}`,
-  `      name: ${JSON.stringify(DSH_CLOUD_PACKAGE)}`,
-  DSH_CLOUD_END,
   '',
 ].join('\n');
 
@@ -244,6 +244,33 @@ function writeDshWhaleFixture(home) {
 }
 
 /**
+ * Minimal first-party dsh-cloud-v2 fixture for compose-contract checks.
+ * @param {string} home
+ * @returns {string}
+ */
+function writeDshCloudV2Fixture(home) {
+  const dir = path.join(home, 'fixtures', 'dsh-cloud-v2');
+  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'client'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    name: DSH_CLOUD_V2_PACKAGE,
+    version: '0.0.0-contract',
+    type: 'module',
+    main: './lib/index.js',
+    exports: {
+      '.': './lib/index.js',
+      './client': './client/client.js',
+      './cordis.patch.yml': './cordis.patch.yml',
+    },
+    dependencies: {},
+  }, null, 2), 'utf8');
+  fs.writeFileSync(path.join(dir, 'lib', 'index.js'), 'export function apply() {}\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'client', 'client.js'), 'export function apply() {}\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${CLOUD_V2_ID}\n      name: ${JSON.stringify(DSH_CLOUD_V2_PACKAGE)}\n`, 'utf8');
+  return dir;
+}
+
+/**
  * Minimal first-party dsh-remote fixture: the REAL ensureDesktopDshRemote
  * junctions it and emits the overlay. The remote row is asserted exactly-once
  * when its overlay rides
@@ -271,41 +298,6 @@ function writeDshRemoteFixture(home) {
 }
 
 /**
- * Minimal first-party dsh-cloud fixture staged via real ensureDesktopDshCloud.
- * @param {string} home
- * @returns {string}
- */
-function writeDshCloudFixture(home) {
-  const dir = path.join(home, 'fixtures', 'dsh-cloud');
-  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'client'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
-    name: DSH_CLOUD_PACKAGE,
-    version: '0.1.0',
-    type: 'module',
-    main: 'lib/index.js',
-    exports: { '.': './lib/index.js', './client': './client/client.js' },
-  }, null, 2), 'utf8');
-  fs.writeFileSync(path.join(dir, 'lib', 'index.js'), 'export const name = "dsh-cloud"; export function apply() {}\n', 'utf8');
-  fs.writeFileSync(path.join(dir, 'client', 'client.js'), 'window.__ModuleLoader__.load({ id: "dsh-cloud", factory: () => ({}) });\n', 'utf8');
-  fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${CLOUD_ID}\n      name: ${JSON.stringify(DSH_CLOUD_PACKAGE)}\n`, 'utf8');
-  return dir;
-}
-
-/**
- * Stage dsh-cloud fixture and fail closed if overlay creation fails.
- * @param {string} home
- * @param {string} profileDir
- */
-function ensureCloudForContract(home, profileDir) {
-  const cloudEnsure = ensureDesktopDshCloud({ sourceDir: writeDshCloudFixture(home), profileDir, enabled: true });
-  if (!cloudEnsure || cloudEnsure.ok !== true) {
-    throw new Error(`skip compose 契约门禁：ensureDesktopDshCloud 失败（${(cloudEnsure && cloudEnsure.error) || 'unknown'}）`);
-  }
-  return cloudEnsure;
-}
-
-/**
  * Verify all desktop legacy managed blocks were migrated out of user cordis.patch.yml.
  * @param {string} migrated
  */
@@ -315,8 +307,8 @@ function assertNoLegacyManagedBlocks(migrated) {
     DSH_IM_BEGIN,
     DSHBOT_BEGIN,
     DSH_WHALE_BEGIN,
+    DSH_CLOUD_V2_BEGIN,
     DSH_REMOTE_BEGIN,
-    DSH_CLOUD_BEGIN,
   ];
   if (legacyMarkers.some((marker) => migrated.includes(marker))) {
     throw new Error('skip compose 契约门禁：受管块迁移失败——cordis.patch.yml 仍含桌面受管块');
@@ -453,8 +445,8 @@ function composeContractProblems(round, stdout) {
     [IM_ID, '桌面内置 dsh-im'],
     [MARKET_ID, '桌面内置市场'],
     [WHALE_ID, '桌面内置 dsh-whale'],
+    [CLOUD_V2_ID, '桌面内置 dsh-cloud-v2'],
     [REMOTE_ID, '桌面内置 dsh-remote'],
-    [CLOUD_ID, '桌面内置 dsh-cloud'],
     [WORKSPACE_DEPS_ID, '桌面内置 Office 工作区依赖'],
     [SKILL_OFFICE_ID, '桌面内置 Office 技能'],
     [PAD_ID, '桌面内置 dsh-pad'],
@@ -585,7 +577,7 @@ async function stageContractProfile(home, harnessRoot) {
   const stalePlaceholderHref = 'file:///stale/desktop-plugins/install-dsh-plugin/install-dsh-plugin.mjs';
   fs.writeFileSync(
     path.join(profileDir, 'cordis.patch.yml'),
-    `${CANARY_PATCH}\n${LEGACY_MANAGED_BLOCK(stalePlaceholderHref)}\n${LEGACY_DSH_IM_BLOCK}\n${LEGACY_DSHBOT_BLOCK}\n${LEGACY_DSH_WHALE_BLOCK}\n${LEGACY_DSH_REMOTE_BLOCK}\n${LEGACY_DSH_CLOUD_BLOCK}`,
+    `${CANARY_PATCH}\n${LEGACY_MANAGED_BLOCK(stalePlaceholderHref)}\n${LEGACY_DSH_IM_BLOCK}\n${LEGACY_DSHBOT_BLOCK}\n${LEGACY_DSH_WHALE_BLOCK}\n${LEGACY_DSH_CLOUD_V2_BLOCK}\n${LEGACY_DSH_REMOTE_BLOCK}`,
     'utf8',
   );
   const taskControlEnsure = ensureDesktopTaskControl({ sourceDir: writeTaskControlFixture(home), profileDir });
@@ -613,9 +605,10 @@ async function stageContractProfile(home, harnessRoot) {
   assertEnsureOk('清理旧 bots 受管块', removeLegacyDshbotPreset({ profileDir }));
   const whaleEnsure = ensureDesktopDshWhale({ sourceDir: writeDshWhaleFixture(home), profileDir, enabled: true });
   assertEnsureOk('ensureDesktopDshWhale', whaleEnsure);
+  const cloudV2Ensure = ensureDesktopDshCloudV2({ sourceDir: writeDshCloudV2Fixture(home), profileDir, enabled: true });
+  assertEnsureOk('ensureDesktopDshCloudV2', cloudV2Ensure);
   const remoteEnsure = ensureDesktopDshRemote({ sourceDir: writeDshRemoteFixture(home), profileDir, enabled: true });
   assertEnsureOk('ensureDesktopDshRemote', remoteEnsure);
-  const cloudEnsure = ensureCloudForContract(home, profileDir);
   const padEnsure = ensureDesktopDshPad({ sourceDir: writePadFixture(home), profileDir });
   assertEnsureOk('dsh-pad', padEnsure);
   fs.appendFileSync(path.join(profileDir, 'cordis.patch.yml'), '\n- id: dsh-pad\n  disabled: true\n  config:\n    dataFile: profile-panels.json\n    agentRefresh: false\n    updateCheck: false\n');
@@ -637,9 +630,9 @@ async function stageContractProfile(home, harnessRoot) {
   ];
   const tailOverlays = [
     imEnsure.overlayFile,
-    cloudEnsure.overlayFile,
     marketEnsure.overlayFile,
     whaleEnsure.overlayFile,
+    cloudV2Ensure.overlayFile,
     remoteEnsure.overlayFile,
   ];
   return {
@@ -731,8 +724,8 @@ module.exports = {
   USAGE_ID,
   MARKET_ID,
   WHALE_ID,
+  CLOUD_V2_ID,
   REMOTE_ID,
-  CLOUD_ID,
   PAD_ID,
   WORKSPACE_DEPS_ID,
   SKILL_OFFICE_ID,

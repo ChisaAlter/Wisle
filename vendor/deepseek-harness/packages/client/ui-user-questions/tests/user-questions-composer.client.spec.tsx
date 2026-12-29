@@ -321,12 +321,12 @@ describe('QuestionComposer', () => {
     expect(fireEvent.keyDown(option, { key: 'Enter' })).toBe(false)
     expect(option.getAttribute('aria-checked')).toBe('false')
     const notice = await screen.findByRole('alert')
-    expect(notice.textContent).toBe('请先完成这道问题。')
+    expect(notice.textContent).toBe('请先回答此题。')
     expect(ui.container.contains(notice)).toBe(false)
-    expect(ui.container.querySelector('footer')?.textContent).not.toContain('请先完成这道问题。')
+    expect(ui.container.querySelector('footer')?.textContent).not.toContain('请先回答此题。')
     expect(option.getAttribute('aria-checked')).toBe('false')
     fireEvent.keyDown(option, { key: 'Enter' })
-    expect((await screen.findByRole('alert')).textContent).toBe('请先完成这道问题。')
+    expect((await screen.findByRole('alert')).textContent).toBe('请先回答此题。')
     expect(answer).not.toHaveBeenCalled()
   })
 
@@ -551,7 +551,7 @@ describe('QuestionComposer', () => {
     fireEvent.click(screen.getByLabelText('下一题'))
     fireEvent.click(screen.getByRole('checkbox', { name: '产品判断' }))
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
-    expect(screen.getByText('请先完成这道问题。')).toBeTruthy()
+    expect(screen.getByText('请先回答此题。')).toBeTruthy()
     expect(screen.getByText('2 / 3')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('上一题'))
     expect(screen.getByText('1 / 3')).toBeTruthy()
@@ -1151,7 +1151,7 @@ describe('timed card', () => {
     fireEvent.click(screen.getByLabelText('收起问题面板，可从工具调用重新打开'))
 
     expect(hide).toHaveBeenCalledOnce()
-    expect(screen.queryByText('当前无法提交，请稍候再试。')).toBeNull()
+    expect(screen.queryByText('当前无法提交，请稍后重试。')).toBeNull()
   })
 
   it('reports an unavailable channel instead of cancelling into the gap', () => {
@@ -1162,7 +1162,7 @@ describe('timed card', () => {
 
     fireEvent.click(screen.getByLabelText('放弃整组问题'))
 
-    expect(screen.getByText('当前无法提交，请稍候再试。')).toBeTruthy()
+    expect(screen.getByText('当前无法提交，请稍后重试。')).toBeTruthy()
   })
 
   it('prunes drafts no card owns on mount and clears its own draft when the card closes', () => {

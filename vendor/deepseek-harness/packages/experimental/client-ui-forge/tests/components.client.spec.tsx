@@ -108,7 +108,7 @@ describe('ActionToast', () => {
     const b = toast()
     act(() => { b.notices.report('toast.removed', { tone: 'success', params: { name: '#7' } }) })
     const alert = screen.getByRole('alert')
-    expect(alert.textContent).toBe('Removed #7 from this Session')
+    expect(alert.textContent).toBe(en['toast.removed'].replace('{name}', '#7'))
     expect(alert.querySelector(`.${toastCss.success}`)).not.toBeNull()
     act(() => { vi.advanceTimersByTime(4000) })
     expect(screen.queryByRole('alert')).toBeNull()

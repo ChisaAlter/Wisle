@@ -62,7 +62,9 @@ describe('EnterBehaviorRow', () => {
   it('explains the busy-only scope over Enter and Send and shows Queue by default', () => {
     mount()
     expect(screen.getByText('Send while running')).toBeDefined()
-    expect(screen.getByText('Enter action while running (Cmd/Ctrl+Enter toggles)')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'About Send while running' }))
+    expect(screen.getByRole('tooltip').textContent).toContain('while the agent is running')
+    fireEvent.pointerDown(document.body)
     expect(screen.getByRole('button', { name: /Queue/ }).getAttribute('aria-expanded')).toBe('false')
   })
 

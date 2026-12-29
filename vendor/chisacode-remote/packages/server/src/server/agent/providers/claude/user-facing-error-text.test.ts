@@ -9,10 +9,12 @@ describe("formatClaudeUserFacingErrorText", () => {
 
     const formatted = formatClaudeUserFacingErrorText(raw);
 
-    expect(formatted).toContain("模型暂时不可用（HTTP 503）");
-    expect(formatted).toContain("保护机制临时不可用");
+    expect(formatted).toContain("模型暂时不可用");
+    expect(formatted).not.toContain("HTTP 503");
+    expect(formatted).toContain("原因：模型服务暂时不可用。");
+    expect(formatted).toContain("请检查模型提供商地址或 API 密钥");
     expect(formatted).not.toContain("选错了模型");
-    expect(formatted).toContain("127.0.0.1:6767");
+    expect(formatted).not.toContain("127.0.0.1:6767");
     expect(formatted).not.toContain("API Error:");
   });
 
@@ -22,16 +24,18 @@ describe("formatClaudeUserFacingErrorText", () => {
 
     const formatted = formatClaudeUserFacingErrorText(raw);
 
-    expect(formatted).toContain("模型鉴权失败（HTTP 401）");
-    expect(formatted).toContain("API Key");
+    expect(formatted).toContain("模型认证失败");
+    expect(formatted).not.toContain("HTTP 401");
+    expect(formatted).toContain("API 密钥");
   });
 
   it("rewrites generic API Error lines while preserving detail", () => {
     const raw = "API Error: 502 bad gateway from upstream";
     const formatted = formatClaudeUserFacingErrorText(raw);
 
-    expect(formatted).toContain("模型请求失败（HTTP 502）");
-    expect(formatted).toContain("bad gateway from upstream");
+    expect(formatted).toContain("模型请求失败");
+    expect(formatted).not.toContain("HTTP 502");
+    expect(formatted).not.toContain("详情：");
   });
 
   it("leaves ordinary assistant text unchanged", () => {

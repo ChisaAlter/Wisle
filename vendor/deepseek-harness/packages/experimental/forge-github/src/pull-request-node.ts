@@ -32,11 +32,11 @@ export async function pullRequestNode(
   ], signal)
   if (!node.ok) return { code: node.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: node.failure.message }
   const parsed = nodeSchema.safeParse(node.body)
-  if (!parsed.success) return { code: 'failed', message: 'unexpected GitHub response to the pull request read' }
+  if (!parsed.success) return { code: 'failed', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const pull = parsed.data.data.repository?.pullRequest
-  if (pull == null) return { code: 'failed', message: `pull request ${ref.number} was not found` }
+  if (pull == null) return { code: 'failed', message: `未找到拉取请求 ${ref.number}` }
   if (headSha !== null && pull.headRefOid.toLowerCase() !== headSha.toLowerCase()) {
-    return { code: 'stale', message: `the pull request head moved from ${headSha} to ${pull.headRefOid}` }
+    return { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
   }
   return pull.id
 }

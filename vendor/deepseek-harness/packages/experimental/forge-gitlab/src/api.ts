@@ -109,7 +109,7 @@ export class GitLabApi {
     if (output.exitCode !== 0) return { ok: false, failure: failureOf(output) }
     const data = typeof body === 'object' && body !== null && 'data' in body ? body.data : undefined
     return typeof data === 'object' && data !== null
-      ? { ok: true, body: data } : { ok: false, failure: { code: 'unavailable', message: 'GitLab returned no GraphQL data' } }
+      ? { ok: true, body: data } : { ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } }
   }
 
   /**
@@ -173,7 +173,7 @@ export class GitLabApi {
       const message = messages.join('; ')
       return { code: AUTHENTICATION.test(message) ? 'unauthenticated' : 'failed', message }
     }
-    return written.ok ? { code: 'unknown', message: `unexpected GitLab response to ${field}` } : written.failure
+    return written.ok ? { code: 'unknown', message: `GitLab 返回了无法识别的内容，请稍后重试。` } : written.failure
   }
 
   /** Run `glab`, mapping a runner that cannot finish to a failure. */
@@ -194,7 +194,7 @@ export class GitLabApi {
 function parsed(output: GlabOutput): ApiResult {
   if (output.exitCode !== 0) return { ok: false, failure: failureOf(output) }
   const body = json(output.stdout)
-  return body === undefined ? { ok: false, failure: { code: 'unavailable', message: 'GitLab returned output that is not JSON' } } : { ok: true, body }
+  return body === undefined ? { ok: false, failure: { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } } : { ok: true, body }
 }
 
 /**

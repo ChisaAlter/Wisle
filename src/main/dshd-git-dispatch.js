@@ -49,21 +49,21 @@ function isAllowedGitAction(action) {
  */
 async function dispatchGitTunnel({ action, cwd, payload, git }) {
   if (!isAllowedGitAction(action)) {
-    throw new Error(`git 操作不允许转发：${action}`);
+    throw new Error(`该 Git 操作暂不支持在手机上执行，请在桌面端操作。`);
   }
   if (!git || typeof git !== 'object') {
-    throw new Error('git 后端未安装');
+    throw new Error('Git 功能尚未就绪，请稍后重试或检查桌面端 Git 配置。');
   }
   const handler = GIT_TUNNEL_HANDLERS[/** @type {string} */ (action)];
   if (typeof handler !== 'function') {
-    throw new Error(`git 操作不允许转发：${action}`);
+    throw new Error(`该 Git 操作暂不支持在手机上执行，请在桌面端操作。`);
   }
   const body = /** @type {{ [key: string]: unknown }} */ (payload && typeof payload === 'object' ? payload : {});
   const result = await handler(git, cwd, body);
   if (action === 'git-commit' && result && typeof result === 'object' && 'status' in result && result.status === 'review_changed') {
     const paths = 'changedPaths' in result && Array.isArray(result.changedPaths) ? result.changedPaths : [];
     const detail = paths.length ? paths.slice(0, 5).join('、') : 'message' in result ? result.message : '';
-    return { ...result, message: `提交内容或分支已变化：${detail}。请刷新变更后重新确认。` };
+    return { ...result, message: `提交内容或分支已变化，请刷新改动后重新确认。` };
   }
   return result;
 }

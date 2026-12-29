@@ -2,7 +2,8 @@ import type { SessionInboundMessage, SessionOutboundMessage } from "../messages.
 
 type MuxFrameHandler = (frame: { rpcId: string; envelope: unknown }) => void;
 
-export type DshdDesktopRpcHooks = {
+/** Desktop services exposed to the paired daemon session. */
+export interface DshdDesktopRpcHooks {
   hostRpc(input: {
     method: string;
     payload?: unknown;
@@ -14,12 +15,12 @@ export type DshdDesktopRpcHooks = {
   }): Promise<unknown>;
   respond(input: { rpcId: string; value: unknown }): Promise<unknown>;
   subscribeMux(onFrame: MuxFrameHandler): () => void;
-};
+}
 
 function desktopRpc(): DshdDesktopRpcHooks {
   const hooks = (globalThis as { __dshdDesktopRpc?: DshdDesktopRpcHooks }).__dshdDesktopRpc;
   if (!hooks) {
-    throw new Error("桌面端未启动");
+    throw new Error("请先启动桌面端");
   }
   return hooks;
 }
@@ -30,6 +31,16 @@ function errorText(error: unknown): string {
 }
 
 const muxUnsubs = new WeakMap<object, () => void>();
+
+/**
+ * Release this session's listener when its subscription or reconnect window ends.
+ * @param sessionKey The owning daemon session
+ */
+export function unsubscribeDesktopMux(sessionKey: object): void {
+  const unsubscribe = muxUnsubs.get(sessionKey);
+  muxUnsubs.delete(sessionKey);
+  unsubscribe?.();
+}
 
 export function dispatchDshdDesktopRpc(
   msg: SessionInboundMessage,
@@ -44,8 +55,7 @@ export function dispatchDshdDesktopRpc(
     case "dshd.host.mux.subscribe":
       return handleMuxSubscribe(msg, emit, sessionKey);
     case "dshd.host.mux.unsubscribe":
-      muxUnsubs.get(sessionKey)?.();
-      muxUnsubs.delete(sessionKey);
+      unsubscribeDesktopMux(sessionKey);
       return Promise.resolve();
     default:
       return undefined;
@@ -114,7 +124,7 @@ async function handleMuxSubscribe(
   emit: (message: SessionOutboundMessage) => void,
   sessionKey: object,
 ): Promise<void> {
-  muxUnsubs.get(sessionKey)?.();
+  unsubscribeDesktopMux(sessionKey);
   const unsub = desktopRpc().subscribeMux((frame) => {
     emit({
       type: "dshd.host.mux.frame",

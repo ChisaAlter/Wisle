@@ -68,10 +68,10 @@ export async function readDescription(
   const read = await api.graphql(ref.repository.host, DESCRIPTION_QUERY, { path, iid: String(ref.number) }, signal)
   if (!read.ok) return read.failure
   const parsed = descriptionSchema.safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the description read' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const { project } = parsed.data
   const merge = project?.mergeRequest
-  if (project === null || merge == null) return { code: 'not-found', message: `merge request ${ref.number} was not found` }
+  if (project === null || merge == null) return { code: 'not-found', message: `未找到合并请求 ${ref.number}` }
   return {
     body: withUploadAddresses(merge.description ?? '', ref.repository.host, project.id),
     labels: merge.labels.nodes.map(label => ({ name: label.title, color: COLOR.exec(label.color)?.[1]?.toLowerCase() ?? null })),

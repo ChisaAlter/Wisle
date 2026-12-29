@@ -476,7 +476,7 @@ test('BUG-02: structured peer/offline RPC race error preserves code and opens cl
   assert.equal(sessionMod.markActivePeerOfflineFromError(caught), true);
   assert.equal(connBanner.classList.contains('hidden'), false);
   assert.equal(connBanner.dataset.phase, 'peer-offline');
-  assert.equal(connBanner.textContent, '设备 办公主机-Win11 · 2222 已离线，上线后自动恢复');
+  assert.equal(connBanner.textContent, '设备 办公主机-Win11 · 2222 已离线，重新上线后会自动恢复连接。');
 });
 
 test('BUG-03: open remote Bot room shows restrained peer-offline banner, disables sending, and auto-recovers on reconnect', async () => {
@@ -547,7 +547,7 @@ test('BUG-03: open remote Bot room shows restrained peer-offline banner, disable
   const banner = overlay.querySelector('[data-bots-offline-banner="true"]');
   assert.ok(banner, 'renders restrained peer-offline banner inside Bots overlay');
   assert.equal(banner.dataset.phase, 'peer-offline');
-  assert.equal(banner.textContent, '设备 办公主机-Win11 · 2222 已离线，上线后自动恢复');
+  assert.equal(banner.textContent, '设备 办公主机-Win11 · 2222 已离线，重新上线后会自动恢复连接。');
   assert.equal(overlay.querySelector('.error'), null, 'must not render raw English p.error');
   assert.match(overlay.textContent, /Windows #1 监控就绪/, 'preserves existing group messages non-destructively');
   const sendButton = overlay.querySelectorAll('button').find((b) => b.textContent === '发送');
@@ -683,7 +683,7 @@ test('BUG-06: live-peer workspaces & archived sessions disable delete with guida
   dialogsMod.renderDialog();
   const alertNode = dialogRoot.querySelector('[role="alert"]');
   assert.ok(alertNode, 'confirm dialog renders state.sessionConfirm.error inline');
-  assert.match(alertNode.textContent, /请前往来源设备删除/);
+  assert.match(alertNode.textContent, /共享工作区仅支持在来源设备移除/);
   const confirmOkBtn = dialogRoot.querySelectorAll('button').find((b) => b.textContent === '移除');
   assert.equal(confirmOkBtn?.disabled, true);
   assert.equal(state.toastActions.length, 0, 'permanent source-only denial must not offer 重试 toast button');
@@ -704,7 +704,7 @@ test('BUG-07: New Session workspace chooser renders restrained .source-badge for
     error: '',
     presets: [],
     workspaces: [
-      { id: '', name: '无工作目录', cwd: '/workspace/.dsh/scratch' },
+      { id: '', name: '通用对话', cwd: '/workspace/.dsh/scratch' },
       { id: 'sbx-ws-hub', name: '云端沙箱仓库', cwd: '/workspace/repo', shareSource: 'cloud-sandbox' },
       { id: `peer~${MCH_WIN1}~ws~x~y`, name: '后端网关', cwd: 'C:\\Work\\gw', shareSource: 'live-peer', originMachineId: MCH_WIN1 },
       { id: `peer~${MCH_WIN2}~ws~ml`, name: '后端网关', cwd: 'D:\\Work\\gw', shareSource: 'live-peer', originMachineId: MCH_WIN2 },
@@ -715,7 +715,7 @@ test('BUG-07: New Session workspace chooser renders restrained .source-badge for
   pickersMod.renderSheet();
   const items = sheetRoot.querySelectorAll('.sheet-item');
   assert.equal(items.length, 5);
-  assert.equal(items[0].querySelector('.source-badge'), null, '无工作目录 stays unbadged');
+  assert.equal(items[0].querySelector('.source-badge'), null, '通用对话 stays unbadged');
   assert.equal(items[1].querySelector('.source-badge')?.textContent, '云端');
   assert.equal(items[2].querySelector('.source-badge')?.textContent, '云端 · 办公主机-Win11 · 2222');
   assert.equal(items[2].querySelector('.source-badge-suffix')?.textContent, ' · 2222');

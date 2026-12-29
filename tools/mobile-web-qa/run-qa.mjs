@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startQaServer, qaServerOptions, qaServerUrl } from './server.mjs';
+import { verifyCommandAttachments, verifyCommandHistoryRecovery, verifyCommandSwitch, verifyComposerTargets } from './commands.mjs';
+import { verifyPartialCommit, verifyCleanCommit, verifyInterruptedPush } from './git-cases.mjs';
 import { prepareSessionPanel, verifySessionPanel, verifyUnreadFilter } from './session-panel.mjs';
 
 function loadPlaywright() {
@@ -112,6 +114,7 @@ async function closeOverlays(page) {
   await page.evaluate(() => {
     document.querySelector('#sheet-root .sheet-mask')?.click();
     document.querySelector('#dialog-root .dialog-mask')?.click();
+    if (!document.querySelector('#workspace-page')?.classList.contains('hidden')) document.querySelector('#workspace-back')?.click();
     const closer = document.querySelector('#close-settings');
     if (closer && !document.querySelector('#settings')?.classList.contains('hidden')) closer.click();
   });
@@ -153,11 +156,13 @@ async function main() {
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage', ...(/msedge\.exe$/i.test(CHROME) ? ['--edge-skip-compat-layer-relaunch'] : [])],
   });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   activePage = page;
   await page.setViewportSize({ width: 390, height: 844 });
   const consoleErrors = [];
+  const warnings = [];
   page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
     const url = message.location()?.url || '';
     if (message.type() === 'error' && !message.text().includes('favicon') && !url.includes('favicon')) {
       consoleErrors.push(`${message.text()} (${url})`);
@@ -257,7 +262,8 @@ async function main() {
     assert(state.toolSummary.includes('npm test'), 'tool detail summary missing');
     assert(state.todo && state.changes && state.errorRow && state.reasoning, 'rich rows missing');
     assert(state.meta.includes('上下文已压缩') || state.meta.includes('压缩'), `compaction meta: ${state.meta}`);
-    assert(state.meta.includes('qa_future_kind'), `unknown-type fallback: ${state.meta}`);
+    assert(state.meta.includes('暂不支持此消息。') && !state.meta.includes('qa_future_kind'), `unknown-type fallback: ${state.meta}`);
+    assert(warnings.some((line) => line.includes('unsupported message type') && line.includes('qa_future_kind')), 'missing message type diagnostic');
     assert(!state.injectedImg && state.literalImgText, 'raw HTML was not neutralized');
     assert(state.link === 'https://example.com/doc', 'markdown link missing');
   });
@@ -339,8 +345,8 @@ async function main() {
     }));
     assert(view.rows === 1, `stale rows still in log: ${view.rows}`);
     assert(view.staleAssistant === 0, 'previous session rows leaked under the new session');
-    assert(view.placeholder.includes('加载会话失败'), `placeholder copy: ${view.placeholder}`);
-    assert(view.placeholder.includes('timeline exploded'), 'daemon error text missing from placeholder');
+    assert(view.placeholder.includes('加载会话失败，请重试。') && !view.placeholder.includes('timeline exploded'), `placeholder copy: ${view.placeholder}`);
+    assert(warnings.some((line) => line.includes('session history load failed') && line.includes('timeline exploded')), 'missing session history diagnostic');
   });
   await shot('mobile-web-phase3-open-failure');
 
@@ -367,6 +373,14 @@ async function main() {
     await setInput(page, '#draft', '');
   });
   await shot('mobile-web-phase1-slash');
+
+  await check('窄屏：计划模式运行中，工具栏和附件删除都可点按', () => verifyComposerTargets(page));
+  await check('斜杠命令被拒绝时保留草稿和图片，移除图片后可重新发送', () => verifyCommandAttachments(page));
+  await check('斜杠命令成功后刷新失败，只重试读取会话', () => verifyCommandHistoryRecovery(page));
+  await check('命令已成功，切换会话时历史仍在加载', () => verifyCommandSwitch(page, 'session.history'));
+  await check('命令确认晚于会话切换，只清理原草稿', () => verifyCommandSwitch(page, 'commands/execute'));
+  await check('命令确认前切回原会话，新输入的文字和同一张新附图片均保留', () =>
+    verifyCommandSwitch(page, 'commands/execute', { editBeforeReply: true }));
 
   await check('模型：chip 显示 effort；selectModel；无 reasoning 的模型无假档', async () => {
     await waitFor(page, () => document.querySelector('#model-chip').textContent.includes('R3'), 'model chip');
@@ -487,8 +501,8 @@ async function main() {
     assert(view.composerHidden, 'composer must hide for read-only');
     assert(view.title.includes('子任务'), `child title: ${view.title}`);
     await page.click('#subagents-btn');
-    await waitFor(page, () => [...document.querySelectorAll('#sheet-root .sheet-item')].some((n) => n.textContent.includes('返回父会话')), 'parent entry');
-    await clickByText(page, '#sheet-root .sheet-item', '返回父会话');
+    await waitFor(page, () => [...document.querySelectorAll('#sheet-root .sheet-item')].some((n) => n.textContent.includes('返回上级会话')), 'parent entry');
+    await clickByText(page, '#sheet-root .sheet-item', '返回上级会话');
     await waitFor(page, () => (document.querySelector('#chat-title')?.textContent || '').includes('会话 1'), 'back to parent');
     // A child absent from session.list must still open through its durable catalog address.
     await page.click('#subagents-btn');
@@ -498,8 +512,8 @@ async function main() {
     const historyCalls = await qaCalls(page, 'session.history');
     assert(historyCalls.some(([p]) => p?.address?.kind === 'subagent' && p.address.childSessionId === 's-sub2' && p.address.parentSessionId === 's-1'), 'subagent history address missing');
     await page.click('#subagents-btn');
-    await waitFor(page, () => [...document.querySelectorAll('#sheet-root .sheet-item')].some((n) => n.textContent.includes('返回父会话')), 'parent entry for catalog child');
-    await clickByText(page, '#sheet-root .sheet-item', '返回父会话');
+    await waitFor(page, () => [...document.querySelectorAll('#sheet-root .sheet-item')].some((n) => n.textContent.includes('返回上级会话')), 'parent entry for catalog child');
+    await clickByText(page, '#sheet-root .sheet-item', '返回上级会话');
     await waitFor(page, () => (document.querySelector('#chat-title')?.textContent || '').includes('会话 1'), 'back to parent again');
   });
   await shot('mobile-web-phase1-readonly');
@@ -549,14 +563,14 @@ async function main() {
   await check('新会话：已有工作区 + 无目录 + 浏览本机；零 createAgent', async () => {
     await openDrawer(page);
     await clickId(page, 'new-session');
-    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('无工作目录'), 'chooser');
+    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('通用对话'), 'chooser');
     const labels = await page.evaluate(
       () => [...document.querySelectorAll('#sheet-root .sheet-item')].map((node) => node.textContent),
     );
     assert(labels.some((label) => label.includes('mobile')), `workspace missing: ${labels}`);
-    assert(labels.some((label) => label.includes('浏览电脑目录')), `browse missing: ${labels}`);
-    await clickByText(page, '#sheet-root .sheet-item', '浏览电脑目录');
-    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('使用此目录'), 'browse listing');
+    assert(labels.some((label) => label.includes('浏览电脑文件夹')), `browse missing: ${labels}`);
+    await clickByText(page, '#sheet-root .sheet-item', '浏览电脑文件夹');
+    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('使用此文件夹'), 'browse listing');
     const clickedDir = await page.evaluate(() => {
       const hit = [...document.querySelectorAll('#sheet-root .sheet-item')]
         .find((node) => node.querySelector('.sheet-item-main span')?.textContent === 'new-app');
@@ -566,7 +580,7 @@ async function main() {
     });
     assert(clickedDir, 'new-app directory row missing');
     await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('/repo/new-app'), 'entered new-app');
-    await clickByText(page, '#sheet-root .task-actions button', '使用此目录');
+    await clickByText(page, '#sheet-root .task-actions button', '使用此文件夹');
     await waitFor(page, () => !document.querySelector('#sheet-root .sheet'), 'chooser closed');
     const created = await qaCalls(page, 'workspace.create');
     const sessions = await qaCalls(page, 'session.create');
@@ -580,14 +594,13 @@ async function main() {
     await openDrawer(page);
     await clickByText(page, '#session-list .session', '会话 1');
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 2, 's-1 open');
-    await openDrawer(page);
-    await clickId(page, 'nav-workspace');
-    await waitFor(page, () => document.querySelector('#options .git-capsule'), 'git capsule');
-    const primary = await page.evaluate(() => document.querySelector('#options .cap-primary')?.textContent || '');
+    await page.click('#git-pill');
+    await waitFor(page, () => document.querySelector('#workspace-body .git-capsule'), 'git capsule');
+    const primary = await page.evaluate(() => document.querySelector('#workspace-body .cap-primary')?.textContent || '');
     assert(['提交并推送', '提交'].includes(primary), `primary: ${primary}`);
     // refreshGit can replace the capsule between pointer-down and pointer-up.
     // Dispatch on the current control, then verify the actual branch RPC/UI.
-    await page.$eval('#options .cap-branch', (node) => node.click());
+    await page.$eval('#workspace-body .cap-branch', (node) => node.click());
     await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('新建并切换'), 'branch sheet');
     await setInput(page, '#sheet-root input.paste', 'qa-branch');
     await clickByText(page, '#sheet-root .sheet-item', '新建并切换分支「qa-branch」');
@@ -599,70 +612,32 @@ async function main() {
         && window.__qa.calls.some((call) => call.method === 'git-create-branch' || (call.method === 'gitRpc' && call.args[0] === 'git-create-branch')),
       'git-create-branch called',
     );
-    await page.click('#close-settings');
+    await waitFor(page, () => document.querySelector('#workspace-body .cap-branch:enabled')?.textContent.includes('qa-branch'), 'workspace branch updated');
+    await page.click('#workspace-back');
   });
 
-  await check('Git：提交并推送 先 commit 再 push', async () => {
-    await openDrawer(page);
-    await clickId(page, 'nav-workspace');
-    await waitFor(page, () => document.querySelector('#options .git-capsule'), 'git capsule');
-    await page.evaluate(() => {
-      window.__qa.world.git.hasWorkingTreeChanges = true;
-      window.__qa.world.git.hasUpstream = true;
-      window.__qa.world.git.isDefaultRef = true;
-      window.__qa.world.git.refName = 'main';
-      const entries = [{ path: 'mobile/web/app.js', xy: ' M' }, { path: 'assets/logo.png', xy: '??' }];
-      const files = entries.map(({ path }, index) => ({ path, version: `100644:${String(index + 1).repeat(40)}` }));
-      window.__qa.world.gitListing = { entries, review: { gitDir: '/repo/.git', head: 'a'.repeat(40), branch: 'main', files } };
-    });
-    await closeOverlays(page);
-    await openDrawer(page);
-    await clickId(page, 'nav-workspace');
-    await waitFor(
-      page,
-      () => (document.querySelector('#options .cap-branch')?.textContent || '').includes('main')
-        && (document.querySelector('#options .cap-primary')?.textContent || '').includes('提交并推送'),
-      'primary 提交并推送 restored',
-    );
-    await page.click('#options .cap-primary');
-    await waitFor(
-      page,
-      () => [...document.querySelectorAll('#dialog-root .dialog button')].some((node) => node.textContent.includes('提交并推送') && !node.disabled),
-      'commit dialog ready',
-    );
-    await page.click('#dialog-root .file-choice:last-of-type input');
-    await clickByText(page, '#dialog-root .dialog button', '提交并推送');
-    await waitFor(
-      page,
-      () => {
-        const git = window.__qa.calls.filter((call) => call.method === 'gitRpc').map((call) => call.args[0]);
-        const commit = git.lastIndexOf('git-commit');
-        const push = git.lastIndexOf('git-push');
-        return !document.querySelector('#dialog-root .dialog') && commit >= 0 && push > commit;
-      },
-      'commit then push',
-    );
-    const calls = await qaCalls(page, 'gitRpc');
-    assert(calls.findLast(([action]) => action === 'git-status-entries')[2].includeReview, 'commit dialog must request a review');
-    const payload = calls.findLast(([action]) => action === 'git-commit')[2];
-    assert(payload.filePaths.length === 1 && payload.filePaths[0] === 'mobile/web/app.js'
-      && payload.options.review.files.length === 1 && payload.options.review.files[0].path === payload.filePaths[0]
-      && payload.options.review.files[0].version === `100644:${'1'.repeat(40)}`, 'commit must pin only the reviewed file');
-    await page.click('#close-settings');
-  });
+
+  await check('Git：提交并推送 先 commit 再 push', () => verifyPartialCommit(page, { waitFor, closeOverlays, clickByText, qaCalls }));
 
   await check('Files/Diff/MCP：正式服务的真实内容，不是空列表', async () => {
+    await page.click('#git-pill');
+    await waitFor(page, () => document.querySelector('#workspace-body .diff-file'), 'git-diff files');
+    await clickByText(page, '#workspace-body .ws-tab', '文件');
+    await waitFor(page, () => [...document.querySelectorAll('#workspace-body .file-name')].some((node) => node.textContent === 'README.md'), 'workspaceFiles.list rows');
+    await page.click('#workspace-body .cap-menu');
+    await clickByText(page, '#sheet-root .sheet-item', '更改与文件');
+    await waitFor(page, () => document.querySelector('#workspace-page:not(.hidden) .diff-file') && document.querySelector('#settings.hidden'), 'Git menu returned to changes');
+    await page.click('#workspace-back');
     await openDrawer(page);
-    await clickId(page, 'nav-workspace');
-    await waitFor(page, () => document.querySelector('#options .diff-file'), 'git-diff files');
-    await clickByText(page, '#options .ws-tab', '文件');
-    await waitFor(page, () => [...document.querySelectorAll('#options .file-name')].some((node) => node.textContent === 'README.md'), 'workspaceFiles.list rows');
-    await page.click('#settings-back');
+    await clickId(page, 'nav-settings');
     await clickByText(page, '#options .link-row', 'MCP');
     await waitFor(page, () => document.querySelectorAll('#options .ext-row').length > 0, 'mcpServers.list rows');
     await page.click('#close-settings');
   });
   await shot('mobile-web-phase2-files');
+
+  await check('Git：提交剩余更改后，当前面板和重新打开的面板均为空', () => verifyCleanCommit(page, { waitFor }));
+  await check('Git：推送失败后丢弃过时的差异，重试只推送一次', () => verifyInterruptedPush(page, { waitFor }));
 
   await check('Kill-list：全程零 fetchAgents/createAgent/写文件 RPC', async () => {
     const banned = await page.evaluate(() => {
@@ -746,7 +721,8 @@ async function main() {
     await clickId(page, 'paste-enter');
     await waitFor(page, () => !document.querySelector('#screen-chat').classList.contains('hidden'), 'chat visible');
     await openDrawer(page);
-    await waitFor(page, () => (document.querySelector('#drawer-directory')?.textContent || '').includes('桌面端未启动'), 'harness-down copy');
+    await waitFor(page, () => (document.querySelector('#drawer-directory')?.textContent || '').includes('请先启动桌面端'), 'harness-down copy');
+    assert(warnings.some((line) => line.includes('session catalog load failed') && line.includes('桌面端未启动')), 'missing startup diagnostic');
     const titles = await page.evaluate(() => [...document.querySelectorAll('#drawer-directory .session b')].map((n) => n.textContent));
     assert(!titles.includes('新会话') || titles.length === 0, `empty new-session pretend: ${titles}`);
   });
@@ -760,11 +736,12 @@ async function main() {
     await waitFor(page, () => document.querySelectorAll('#drawer-directory .session').length >= 3, 'catalog retry');
     const cleared = await page.evaluate(() => (
       !document.querySelector('#banner')?.textContent
-      && !(document.querySelector('#drawer-directory')?.textContent || '').includes('桌面端未启动')
+      && !(document.querySelector('#drawer-directory')?.textContent || '').includes('请先启动桌面端')
       && !document.querySelector('#toast-root .toast[data-tone="error"]')
     ));
     assert(cleared, 'sync error did not clear');
   });
+
 
   console.log(results.join('\n'));
   console.log(`\n${results.length - failures}/${results.length} checks passed`);

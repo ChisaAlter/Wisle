@@ -7,6 +7,7 @@ import kotlinx.serialization.json.*
 import java.util.TimeZone
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import ai.deepseek.harness.mobile.wisleLogW
 
 private class NativeDesktopOwner(val identity: String, val revision: Long? = null) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<NativeDesktopOwner>
@@ -22,7 +23,10 @@ internal class NativeDesktopController(
     git: suspend (String, JsonObject) -> JsonElement,
     private val accountConnection: (() -> suspend (String, JsonObject) -> JsonElement)? = null,
     private val onConfigChanged: () -> Unit = {},
-    sessionRpc: suspend (String, JsonObject) -> JsonElement = { type, _ -> error("当前连接不支持：$type") },
+    sessionRpc: suspend (String, JsonObject) -> JsonElement = { type, _ ->
+        wisleLogW("WisleDesktop", "当前连接不支持：$type")
+        error("不支持此操作。")
+    },
     private val sendSessionMessage: (JsonObject) -> Unit = {},
     private val sendBinaryFrame: (ByteArray) -> Unit = {},
     private val registerTerminalFrameListener: (((TerminalStreamFrame) -> Unit) -> () -> Unit)? = null,
@@ -134,7 +138,7 @@ internal class NativeDesktopController(
         "account" -> readAccount()
         "terminal" -> readTerminals()
         "automation" -> readAutomation()
-        else -> error("未知的电脑功能")
+        else -> error("桌面端不支持此功能，请更新后重试。")
     }
     fun refresh() = run {
         val data = readSection()
@@ -146,7 +150,7 @@ internal class NativeDesktopController(
     fun listFiles(path: String) { if (!state.busy) { state = state.copy(path = path, detail = obj(), loaded = false); refresh() } }
     fun diff(baseRef: String) { if (!state.busy) { state = state.copy(baseRef = baseRef.trim(), path = "", detail = obj(), loaded = false); refresh() } }
     fun readFile(path: String, offset: Int = 1) = run {
-        require(sessionId().isNotBlank()) { "先打开有工作目录的会话" }
+        require(sessionId().isNotBlank()) { "先打开含文件夹的会话" }
         val image = path.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
         val page = if (image) host("workspaceFiles.readImage", fileArgs(path)).objectValue()
             else host("workspaceFiles.read", fileArgs(path, "range" to obj("offset" to offset, "limit" to 200))).objectValue()
@@ -174,7 +178,7 @@ internal class NativeDesktopController(
         val value = host(method, payload)
         val notice = when {
             method.startsWith("pluginManager.") -> nativePluginResult(value.objectValue())
-            method == "mcpServers.authorize" -> "已在电脑端发起 OAuth 授权"
+            method == "mcpServers.authorize" -> "已在桌面端打开授权页面，请完成授权。"
             method == "mcpServers.test" -> value.toString()
             else -> "修改已保存"
         }
@@ -206,7 +210,7 @@ internal class NativeDesktopController(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (request == revision && owner() == identity) {
-                    val msg = if (failure.isMissingHostMethod("skillInventory.searchHub")) "当前电脑端版本不支持在线技能库搜索" else formatDesktopError(failure)
+                    val msg = if (failure.isMissingHostMethod("skillInventory.searchHub")) "当前桌面端版本不支持在线技能库搜索，请升级桌面端后重试。" else formatDesktopError(failure)
                     skillHubError = msg
                     state = state.copy(busy = false)
                 }
@@ -266,10 +270,10 @@ internal class NativeDesktopController(
         scope.launch(NativeDesktopOwner(identity)) {
             try {
                 val result = host("pluginManager.cancelInstall", args("requestId" to id)).objectValue()
-                if (owner() == identity) state = state.copy(notice = when (result.string("status")) { "cancelled" -> "已取消安装，配置已恢复"; "too-late" -> "安装已进入应用阶段，请等待结果"; else -> "电脑上没有对应的进行中安装，请刷新核对" })
+                if (owner() == identity) state = state.copy(notice = when (result.string("status")) { "cancelled" -> "已取消安装，配置已恢复"; "too-late" -> "正在安装，请稍候。"; else -> "电脑上没有对应的进行中安装，请刷新核对" })
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (owner() == identity) state = state.copy(error = failure.message ?: "取消安装失败")
+                if (owner() == identity) state = state.copy(error = failure.message ?: "取消安装失败，请重试。")
             }
         }
     }
@@ -282,7 +286,7 @@ internal class NativeDesktopController(
                 state.copy(data = readSection(), detail = obj("installation" to result), notice = nativePluginResult(result))
             } else {
                 installUncertain = false; uncertainInstallRequestId = ""
-                state.copy(data = readSection(), notice = "电脑未保留这次安装的进行中结果。未确认成功，请核对插件清单后再决定是否重新安装。")
+                state.copy(data = readSection(), notice = "无法确认安装是否成功，请先核对已安装插件再决定是否重装。")
             }
         }
     }
@@ -308,14 +312,15 @@ internal class NativeDesktopController(
     }
     private fun formatDesktopError(failure: Throwable): String {
         val raw = failure.message?.trim().orEmpty()
-        if (raw == "Terminal manager not available") return "电脑端的终端服务不可用。"
+        if (raw == "Terminal manager not available") return "桌面端的终端服务不可用，请确认桌面端已启动后重试。"
         if (raw.contains("ENOENT", ignoreCase = true) && raw.contains("official-plugins.md", ignoreCase = true)) {
-            return "电脑端缺少内置技能模板 official-plugins.md。请升级桌面端或检查安装目录。"
+            return "桌面端缺少内置技能模板，请升级桌面端或重新安装。"
         }
         if (raw.contains("ENOENT", ignoreCase = true)) {
-            return "电脑端文件或资源不存在（ENOENT）：$raw"
+            wisleLogW("WisleDesktop", "电脑端文件或资源不存在（ENOENT）：$raw")
+            return "桌面端找不到所需文件，请检查后重试。"
         }
-        return raw.ifBlank { "电脑没有响应" }
+        return raw.ifBlank { "电脑没有响应，请确认桌面端在线后重试。" }
     }
 
     private suspend fun readAccount(): JsonObject {
@@ -323,8 +328,8 @@ internal class NativeDesktopController(
         if (view.string("status") != "credential-stored") return obj("view" to view)
         suspend fun query(method: String): JsonElement = try {
             val result = host(method, args("client" to clientMetadata()))
-            check(result !is JsonNull) { "账户登录状态已变化，请刷新" }
-            if (method == "account.getNotifications") check(result is JsonObject && result["notifications"] is JsonArray) { "账户通知格式无效" }
+            check(result !is JsonNull) { "账号登录状态已变化，请刷新" }
+            if (method == "account.getNotifications") check(result is JsonObject && result["notifications"] is JsonArray) { "账号通知格式无效" }
             result
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
@@ -368,7 +373,7 @@ internal class NativeDesktopController(
                 error("电脑或会话已切换，请重新登录")
             }
             val attemptId = view["attempt"].objectValue().string("id")
-            require(attemptId.isNotBlank()) { "账户服务未返回登录身份" }
+            require(attemptId.isNotBlank()) { "账号服务未返回登录身份，请重新登录。" }
             loginAttemptId = attemptId
             loginJob = scope.launch(NativeDesktopOwner(identity)) {
                 var signInCompleted = false
@@ -382,7 +387,7 @@ internal class NativeDesktopController(
                             val current = ownedAccount("account.getState", args()).objectValue()["attempt"].objectValue()
                             require(current.string("id") == attemptId) { "登录请求已变化，请重新登录" }
                             val completed = ownedAccount("account.completeSignIn", args("code" to code, "state" to token)).objectValue()
-                            require(completed["completed"].flag()) { "账户授权未完成" }
+                            require(completed["completed"].flag()) { "账号授权未完成，请重试。" }
                             completed.string("completionUrl")
                         }
                     }
@@ -396,19 +401,24 @@ internal class NativeDesktopController(
                             }
                         }
                         val attempt = view["attempt"].objectValue()
-                        require(attempt.string("phase") == "waiting-browser") { "账户授权失败：${attempt.string("errorCode").ifBlank { attempt.string("phase") }}" }
+                        val authPhase = attempt.string("phase")
+                        val authErrorCode = attempt.string("errorCode")
+                        if (authPhase != "waiting-browser") {
+                            wisleLogW("WisleDesktop", "账号授权失败：errorCode=${authErrorCode.ifBlank { "无" }} phase=${authPhase.ifBlank { "无" }}")
+                        }
+                        require(authPhase == "waiting-browser") { "账号授权失败，请关闭页面后重新登录。" }
                         val url = attempt.string("authorizeUrl")
-                        require(url.startsWith("https://")) { "账户服务未返回有效授权地址" }
+                        require(url.startsWith("https://")) { "无法开始登录，请重试。" }
                         check(owner() == identity) { "电脑或会话已切换，请重新登录" }
                         openUrl(url)
                         callbackJob.await()
                         signInCompleted = true
                         onConfigChanged()
-                        if (owner() == identity && state.section == "account") state = state.copy(data = readAccount(), notice = "账户已登录")
+                        if (owner() == identity && state.section == "account") state = state.copy(data = readAccount(), notice = "账号已登录")
                     } finally { callbackJob.cancel(); callback.close() }
                 } catch (failure: Throwable) {
                     if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                    if (owner() == identity && state.section == "account") state = state.copy(error = failure.message ?: "账户登录失败，请取消后重试")
+                    if (owner() == identity && state.section == "account") state = state.copy(error = failure.message ?: "账号登录失败，请取消后重试")
                 } finally {
                     callback.close()
                     if (login === callback) login = null
@@ -426,14 +436,17 @@ internal class NativeDesktopController(
         }
     }
     fun loadNotificationContent(id: String) = run {
-        require(id.isNotBlank()) { "缺少通知 ID" }
+        require(id.isNotBlank()) { "无法处理此通知，请刷新后重试。" }
         val content = host("account.getNotificationContent", args("id" to id, "client" to clientMetadata()))
-        check(content !is JsonNull) { "账户登录状态已变化，请刷新" }
+        check(content !is JsonNull) { "账号登录状态已变化，请刷新" }
         state.copy(detail = obj("notification" to content))
     }
 
     fun reportNotificationEvent(id: String, event: String) {
-        require(event in setOf("displayed", "cta_clicked", "dismissed")) { "无效的通知交互类型：$event" }
+        if (event !in setOf("displayed", "cta_clicked", "dismissed")) {
+            wisleLogW("WisleDesktop", "无效的通知交互类型：$event")
+        }
+        require(event in setOf("displayed", "cta_clicked", "dismissed")) { "不支持此通知操作，请刷新后重试。" }
         if (id.isBlank()) return
         val payload = args("id" to id, "event" to event, "client" to clientMetadata())
         if (event == "displayed") {
@@ -447,10 +460,10 @@ internal class NativeDesktopController(
             val accepted = try {
                 host("account.reportNotificationEvent", payload)
             } catch (failure: Exception) {
-                if (failure.isMissingHostMethod("account.reportNotificationEvent")) error("当前电脑端不支持处理通知")
+                if (failure.isMissingHostMethod("account.reportNotificationEvent")) error("当前桌面端不支持处理通知")
                 throw failure
             }
-            check(accepted.flag()) { "账户登录状态已变化，请刷新" }
+            check(accepted.flag()) { "账号登录状态已变化，请刷新" }
             state.copy(
                 data = readSection(),
                 detail = obj(),
@@ -495,8 +508,8 @@ internal class NativeDesktopController(
         if (currentCoroutineContext()[NativeDesktopOwner]?.identity != owner()) return
         val err = payload.string("error")
         require(err.isBlank()) { err }
-        val wireSlot = requireNotNull(payload["slot"].number()) { "终端订阅未返回通道编号" }
-        require(wireSlot in 0L..255L) { "终端通道编号无效" }
+        val wireSlot = requireNotNull(payload["slot"].number()) { "无法获取终端输出，请重试。" }
+        require(wireSlot in 0L..255L) { "终端连接无效，请重试。" }
         val slot = wireSlot.toInt()
         slotToTerminal.put(slot, terminalId)?.let { terminalSlots.remove(it) }
         terminalSlots[terminalId] = slot
@@ -508,14 +521,14 @@ internal class NativeDesktopController(
 
     private suspend fun readTerminals(): JsonObject {
         val root = cwd().trim()
-        require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
+        require(root.isNotBlank()) { "请先打开包含工作区的会话" }
         val result = sessionRpc("list_terminals_request", obj("cwd" to root)).objectValue()
         require(result.string("error").isBlank()) { result.string("error") }
-        require(result["terminals"] is JsonArray) { "电脑端未返回终端列表" }
+        require(result["terminals"] is JsonArray) { "无法读取终端列表，请刷新后重试。" }
         val list = result.objects("terminals")
         val terminalIds = list.mapTo(mutableSetOf()) { it.string("id") }
         require(terminalIds.size == result["terminals"].arrayValue().size && terminalIds.none { it.isBlank() }) {
-            "电脑端返回的终端列表不完整"
+            "终端列表不完整，请刷新后重试。"
         }
         terminalBuffers.keys.retainAll(terminalIds)
         terminalSlots.keys.filterNot { it in terminalIds }.forEach { terminalSlots.remove(it) }
@@ -554,7 +567,7 @@ internal class NativeDesktopController(
 
     fun createTerminal(name: String = "") = run {
         val root = cwd().trim()
-        require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
+        require(root.isNotBlank()) { "请先打开包含工作区的会话" }
         requestTerminal(root, name)
     }
 
@@ -562,14 +575,14 @@ internal class NativeDesktopController(
         if (state.terminalRegistration !== pending || state.section != "terminal") return
         run {
             val root = pending.directory
-            check(owner() == pending.owner && cwd().trim() == root) { "会话目录已变更，请重新新建终端" }
+            check(owner() == pending.owner && cwd().trim() == root) { "文件夹已变更，请重新新建终端" }
             val response = sessionRpc("open_project_request", obj("cwd" to root)).objectValue()
             val error = response.string("error")
             require(error.isBlank()) { error }
             val workspace = response["workspace"].objectValue()
             val registered = workspace.string("workspaceDirectory").ifBlank { workspace.string("projectRootPath") }
             require(workspace.string("id").isNotBlank() && registered == root && cwd().trim() == root) {
-                "电脑未确认登记此目录，未新建终端"
+                "桌面端未确认此工作区，未新建终端。请刷新后重试。"
             }
             requestTerminal(root, pending.name)
         }
@@ -582,14 +595,14 @@ internal class NativeDesktopController(
         if (err.startsWith("Terminal cwd is outside registered workspace directories:")) {
             // Only offer the current session's directory, never a path from the error.
             return state.copy(
-                error = "电脑的远程终端服务尚未登记此工作区。",
+                error = "桌面端尚未关联此工作区，无法打开远程终端。请刷新后重试。",
                 terminalRegistration = TerminalRegistration(owner(), root, name),
             )
         }
         require(err.isBlank()) { err }
         val created = res["terminal"].objectValue()
         val newId = created.string("id")
-        require(newId.isNotBlank()) { "电脑端未返回新建的终端编号" }
+        require(newId.isNotBlank()) { "无法新建终端，请重试。" }
         activeTerminalId = newId
         terminalBuffers[newId] = TerminalOutputBuffer()
         return state.copy(data = readTerminals(), notice = "已新建终端")
@@ -599,13 +612,13 @@ internal class NativeDesktopController(
         val clean = title.trim()
         require(clean.isNotBlank()) { "终端名称不能为空" }
         val res = sessionRpc("terminal.rename.request", obj("terminalId" to terminalId, "title" to clean)).objectValue()
-        if (!res["success"].flag()) error(res.string("error").ifBlank { "重命名终端失败" })
+        if (!res["success"].flag()) error(res.string("error").ifBlank { "重命名终端失败，请重试。" })
         state.copy(data = readTerminals(), notice = "终端名称已更新")
     }
 
     fun killTerminal(terminalId: String) = run {
         val res = sessionRpc("kill_terminal_request", obj("terminalId" to terminalId)).objectValue()
-        if (!res["success"].flag()) error(res.string("error").ifBlank { "关闭终端失败" })
+        if (!res["success"].flag()) error(res.string("error").ifBlank { "关闭终端失败，请重试。" })
         terminalSlots.remove(terminalId)?.let { slotToTerminal.remove(it) }
         terminalBuffers.remove(terminalId)
         if (activeTerminalId == terminalId) {
@@ -673,7 +686,7 @@ internal class NativeDesktopController(
             require(items is JsonArray && items.all {
                 val id = it.objectValue().string("id")
                 id.isNotBlank() && ids.add(id)
-            }) { "电脑端返回的任务列表不完整，请刷新" }
+            }) { "桌面端返回的任务列表不完整，请刷新" }
         }
         return obj("schedules" to schedules, "loops" to loops)
     }
@@ -716,7 +729,7 @@ internal class NativeDesktopController(
 
     fun pauseSchedule(scheduleId: String) = changeSchedule(scheduleId, "pause", "已暂停定时任务")
     fun resumeSchedule(scheduleId: String) = changeSchedule(scheduleId, "resume", "已恢复定时任务")
-    fun runScheduleOnce(scheduleId: String) = changeSchedule(scheduleId, "run-once", "已触发定时任务单次运行")
+    fun runScheduleOnce(scheduleId: String) = changeSchedule(scheduleId, "run-once", "已让定时任务运行一次")
 
     fun deleteSchedule(scheduleId: String) = run {
         val result = automationRpc("schedule/delete", obj("scheduleId" to scheduleId))
@@ -729,8 +742,8 @@ internal class NativeDesktopController(
         val cleanPrompt = prompt.trim()
         require(cleanPrompt.isNotBlank()) { "请输入定时任务提示词" }
         val root = cwd().trim()
-        require(root.isNotBlank()) { "当前会话没有工作目录" }
-        val cadence = parseAndroidCadence(cadenceInput) ?: error("频率格式无效，请输入 15m、1h 或 5 段 Cron")
+        require(root.isNotBlank()) { "当前会话没有文件夹" }
+        val cadence = parseAndroidCadence(cadenceInput) ?: error("频率格式无效，请输入如 15m、1h 或有效的 Cron 表达式。")
         val payload = buildJsonObject {
             put("prompt", cleanPrompt)
             if (name.isNotBlank()) put("name", name.trim())
@@ -751,7 +764,7 @@ internal class NativeDesktopController(
         val cleanPrompt = prompt.trim()
         require(cleanPrompt.isNotBlank()) { "请输入自主循环目标提示词" }
         val root = cwd().trim()
-        require(root.isNotBlank()) { "当前会话没有工作目录" }
+        require(root.isNotBlank()) { "当前会话没有文件夹" }
         val payload = buildJsonObject {
             put("prompt", cleanPrompt)
             put("cwd", root)

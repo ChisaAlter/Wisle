@@ -22,12 +22,12 @@ if (typeof window === 'undefined' && worker.clients && worker.registration) {
 export async function connectNotificationWorker(container) {
   const registration = await container.register(import.meta.url, { type: 'module' });
   const active = registration.active || registration.installing || registration.waiting;
-  if (!active) throw new Error('通知服务未就绪');
+  if (!active) throw new Error('通知服务尚未就绪，请稍后重试。');
   if (active.state !== 'activated') {
     await new Promise((resolve, reject) => {
       function changed() {
         if (active?.state === 'activated') resolve(undefined);
-        else if (active?.state === 'redundant') reject(new Error('通知服务不可用'));
+        else if (active?.state === 'redundant') reject(new Error('通知服务不可用，请刷新页面后重试。'));
         else return;
         active.removeEventListener('statechange', changed);
       }
@@ -39,7 +39,7 @@ export async function connectNotificationWorker(container) {
   const clientId = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       channel.port1.close();
-      reject(new Error('通知服务超时'));
+      reject(new Error('通知服务超时，请重试。'));
     }, 5000);
     channel.port1.onmessage = (event) => {
       clearTimeout(timeout);

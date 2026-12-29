@@ -401,7 +401,7 @@ describe('QueueDock', () => {
     expect(view.getByRole('img', { name: '排队消息图片' }).getAttribute('src')).toBe('blob:queue-preview')
     expect(view.getByLabelText('排队文件 notes.txt').textContent).toContain('2.4GB')
     expect(view.getByRole('status').textContent).toBe('发送中…')
-    for (const name of ['编辑排队消息', '删除排队消息', '插话发送']) {
+    for (const name of ['编辑排队消息', "移除排队消息", '插话发送']) {
       const button = view.getByRole('button', { name }) as HTMLButtonElement
       expect(button.disabled).toBe(true)
       fireEvent.click(button)
@@ -418,7 +418,7 @@ describe('QueueDock', () => {
     expect(view.getAllByText('等待上传')).toHaveLength(1)
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
     expect(view.queryByRole('status')).toBeNull()
-    for (const name of ['编辑排队消息', '删除排队消息', '插话发送']) {
+    for (const name of ['编辑排队消息', "移除排队消息", '插话发送']) {
       expect((view.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false)
     }
     fireEvent.click(view.getByRole('button', { name: '编辑排队消息' }))
@@ -475,7 +475,7 @@ describe('QueueDock', () => {
     })
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
     expect(view.getByText('queued image')).toBeTruthy()
-    expect(view.getByRole('button', { name: '删除排队消息' })).toHaveProperty('disabled', false)
+    expect(view.getByRole('button', { name: "移除排队消息" })).toHaveProperty('disabled', false)
     expect(view.queryByRole('img', { name: '排队消息图片' })).toBeNull()
     expect(loadImage).toHaveBeenCalledOnce()
 
@@ -570,10 +570,10 @@ describe('QueueDock', () => {
       const single = snapshotWith([row('i-tip', 'queued draft')])
       const source = liveSession(single)
       const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useProjection={source.useProjection} />)
-      fireEvent.pointerEnter(view.getByLabelText('删除排队消息'))
+      fireEvent.pointerEnter(view.getByLabelText("移除排队消息"))
       act(() => { vi.advanceTimersByTime(500) })
       const tooltip = view.getByRole('tooltip')
-      expect(tooltip.textContent).toBe('删除排队消息')
+      expect(tooltip.textContent).toBe("移除排队消息")
       expect(tooltip.parentElement).toBe(document.body)
     } finally {
       vi.useRealTimers()
@@ -589,7 +589,7 @@ describe('QueueDock', () => {
       <QueueDock {...kitFor(single, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
-    fireEvent.click(view.getByLabelText('删除排队消息'))
+    fireEvent.click(view.getByLabelText("移除排队消息"))
     act(() => {
       source.push(snapshotWith([row('i-remove', 'remove me'), row('i-2', 'second')]))
     })
@@ -688,7 +688,7 @@ describe('QueueDock', () => {
       .toEqual(['第一条排队消息', 'image'])
     expect(container.querySelectorAll('button')).toHaveLength(7)
     expect(container.querySelectorAll('[aria-label="编辑排队消息"]')).toHaveLength(2)
-    expect(container.querySelectorAll('[aria-label="删除排队消息"]')).toHaveLength(2)
+    expect(container.querySelectorAll('[aria-label="移除排队消息"]')).toHaveLength(2)
     expect(container.querySelectorAll('[aria-label="插话发送"]')).toHaveLength(2)
     expect((container.querySelectorAll('[aria-label="编辑排队消息"]')[0] as HTMLButtonElement).disabled).toBe(false)
     expect((container.querySelectorAll('[aria-label="编辑排队消息"]')[1] as HTMLButtonElement).disabled).toBe(true)
@@ -782,7 +782,7 @@ describe('QueueDock', () => {
     const editor = getByLabelText('编辑排队消息') as HTMLTextAreaElement
     expect(getByLabelText('保存排队消息')).toBeTruthy()
     expect(getByLabelText('取消编辑')).toBeTruthy()
-    expect(queryByLabelText('删除排队消息')).toBeNull()
+    expect(queryByLabelText("移除排队消息")).toBeNull()
     fireEvent.change(editor, { target: { value: 'after' } })
     fireEvent.keyDown(editor, { key: 'Enter' })
 
@@ -885,7 +885,7 @@ describe('QueueDock', () => {
     act(() => { source.push(snapshotWith([])) })
 
     expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
-    expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+    expect(notify).toHaveBeenCalledExactlyOnceWith('error', "无法编辑，消息可能已开始发送。")
   })
 
   it.each([
@@ -923,7 +923,7 @@ describe('QueueDock', () => {
       expect(appendToDraft).not.toHaveBeenCalled()
       expect(notify).not.toHaveBeenCalled()
     } else {
-      expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+      expect(notify).toHaveBeenCalledExactlyOnceWith('error', "无法编辑，消息可能已开始发送。")
       expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
     }
   })
@@ -937,7 +937,7 @@ describe('QueueDock', () => {
     )
 
     fireEvent.click(getByRole('button', { name: '2 条排队消息' }))
-    fireEvent.click(getAllByLabelText('删除排队消息')[0]!)
+    fireEvent.click(getAllByLabelText("移除排队消息")[0]!)
     await waitFor(() => {
       expect(updateQueue).toHaveBeenCalledWith(iid('i-1'), { kind: 'remove' })
     })
@@ -981,7 +981,7 @@ describe('QueueDock', () => {
 
     expect(view.getByText('pending child follow-up')).toBeTruthy()
     expect(view.getByLabelText('编辑排队消息')).toBeTruthy()
-    expect(view.getByLabelText('删除排队消息')).toBeTruthy()
+    expect(view.getByLabelText("移除排队消息")).toBeTruthy()
     expect(view.getByLabelText('插话发送')).toBeTruthy()
   })
 
@@ -1003,7 +1003,7 @@ describe('QueueDock', () => {
 
     expect(view.getByText('pending child follow-up')).toBeTruthy()
     expect(view.queryByLabelText('编辑排队消息')).toBeNull()
-    expect(view.queryByLabelText('删除排队消息')).toBeNull()
+    expect(view.queryByLabelText("移除排队消息")).toBeNull()
     expect(view.queryByLabelText('插话发送')).toBeNull()
   })
 
@@ -1035,9 +1035,9 @@ describe('QueueDock', () => {
       <QueueDock {...kitFor(snap, { updateQueue, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
-    fireEvent.click(getByLabelText('删除排队消息'))
+    fireEvent.click(getByLabelText("移除排队消息"))
     await waitFor(() => {
-      expect(notify).toHaveBeenCalledWith('error', '删除失败：这条消息可能已经开始发送。')
+      expect(notify).toHaveBeenCalledWith('error', "无法移除，消息可能已开始发送。")
     })
     expect(getByText('pending')).toBeTruthy()
   })
@@ -1051,7 +1051,7 @@ describe('QueueDock', () => {
     expect(view.getByText('在场')).toBeTruthy()
     expect(view.container.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
     expect(view.container.firstElementChild?.hasAttribute('inert')).toBe(true)
-    expect(view.queryByRole('button', { name: '删除排队消息' })).toBeNull()
+    expect(view.queryByRole('button', { name: "移除排队消息" })).toBeNull()
     await waitFor(() => { expect(view.container.firstChild).toBeNull() })
   })
 

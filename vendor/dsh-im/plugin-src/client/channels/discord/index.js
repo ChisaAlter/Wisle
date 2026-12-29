@@ -14,10 +14,10 @@ const channel = createTokenChannelSettings({
   installStyles: installDiscordStyles,
   pageClass: 'ddc-page',
   avatarClass: 'ddc-avatar',
-  connectionLabel: 'Gateway 长连接',
+  connectionLabel: 'Discord 连接',
   tokenPlaceholder: '填写 Discord Developer Portal 的 Bot Token',
-  emptyTitle: '接入 Discord 机器人',
-  emptyDescription: '在 Developer Portal 创建并邀请 Bot 后，填写 Bot Token 接入。',
+  emptyTitle: '连接 Discord 机器人',
+  emptyDescription: '在 Developer Portal 创建 Bot 后，填入 Bot Token 连接。',
   platformLabel: 'Discord Developer Portal',
 });
 

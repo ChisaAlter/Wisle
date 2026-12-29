@@ -1260,6 +1260,7 @@ describe('ModelsSection', () => {
     expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).placeholder)
       .toBe('https://api.deepseek.com/anthropic (defaults to DEEPSEEK_BASE_URL)')
     expect(screen.queryByLabelText(en.customApi)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.baseUrl}` }))
     expect(screen.getByText(en.deepSeekEndpointHint)).toBeTruthy()
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-messages-test' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://messages.example/anthropic' } })
@@ -1943,7 +1944,7 @@ describe('ModelsSection', () => {
     const pick = await screen.findByLabelText(en.provider)
     fireEvent.click(pick)
     fireEvent.click(screen.getByRole('menuitem', { name: 'broken' }))
-    await screen.findByText(/Unresolvable settings path/)
+    await screen.findByText(/Couldn’t load settings for this provider/)
     fireEvent.click(await screen.findByLabelText(en.provider))
     fireEvent.click(screen.getByRole('menuitem', { name: 'plain' }))
     await waitFor(() => {
@@ -2258,8 +2259,7 @@ describe('ModelsSection', () => {
     const modes = screen.getByRole('tablist', { name: en.addMode })
     expect(within(modes).getByRole('tab', { name: en.addCatalog }).getAttribute('aria-selected')).toBe('true')
     expect(within(modes).getByRole('tab', { name: en.addCustom }).getAttribute('aria-selected')).toBe('false')
-    expect(screen.getByText(en.addCatalogHint)).toBeTruthy()
-    expect(screen.queryByText(en.addCustomHint)).toBeNull()
+    expect(screen.queryByRole('button', { name: `About ${en.addCustom}` })).toBeNull()
     expect(screen.getByRole('button', { name: en.provider })).toBeTruthy()
     // The custom panel is mounted but hidden, so its fields are not reachable.
     expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull()
@@ -2271,8 +2271,8 @@ describe('ModelsSection', () => {
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-catalog' } })
 
     fireEvent.click(screen.getByRole('tab', { name: en.addCustom }))
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.addCustom}` }))
     expect(screen.getByText(en.addCustomHint)).toBeTruthy()
-    expect(screen.queryByText(en.addCatalogHint)).toBeNull()
     expect(screen.queryByRole('button', { name: en.provider })).toBeNull()
     fireEvent.change(screen.getByRole('textbox', { name: en.customRoute }), { target: { value: 'acme' } })
 
@@ -3487,7 +3487,7 @@ it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation 
 it('localizes known llm-pi-ai route diagnostics while preserving unknown error strings', () => {
   const raw = 'llm-pi-ai: provider "magpie" model "auto/gpt-6-astra" needs a baseURL; the installed catalog does not describe this route'
   expect(localizeProviderError(raw, key => zh[key])).toBe(
-    '提供商“magpie”的模型“auto/gpt-6-astra”缺少 API 地址：内置目录未包含该路由，请补充 API 地址。',
+    zh.providerErrorNeedsBaseUrl.replace('{provider}', 'magpie').replace('{model}', 'auto/gpt-6-astra'),
   )
   expect(localizeProviderError(raw, t)).toContain('magpie')
   expect(localizeProviderError(raw, t)).toContain('auto/gpt-6-astra')

@@ -61,7 +61,6 @@ export function ShortcutsRow({ actions, t, useCatalog }: PropsRuntime<'settings.
   return <div className={css.setting}>
     <div className={css.settingText}>
       <div className={css.settingTitle}>{t('settings')}</div>
-      <p className={css.settingDescription}>{t('description')}</p>
     </div>
     <Tooltip disabled={!shortcut?.keys.length} label={t('global-hint')} shortcutKeys={shortcut?.keys}>
       <Button className={css.button} variant="outline" shape="pill" type="button" aria-label={t('view')} aria-keyshortcuts={shortcut?.aria}

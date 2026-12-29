@@ -389,10 +389,10 @@ function excludedReply(reply: ExportMessage, template: string | undefined, stepC
   if (reply.status !== 'FINISHED') {
     return {
       code: UNFINISHED_STATUS_CODES.get(reply.status) ?? 'DEEPSEEK_EXPORT_UNFINISHED_REPLY',
-      message: `The original reply ended with status ${JSON.stringify(reply.status)} and is excluded from the model context.`,
+      message: `原回复未正常完成，已从后续会话上下文中排除。`,
     }
   }
-  return stepCount === 0 ? { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: 'The original reply has no importable content.' } : undefined
+  return stepCount === 0 ? { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: '原始回复没有可导入的内容。' } : undefined
 }
 
 function failure(code: string, message: string): { kind: 'error'; error: LlmFailure } {

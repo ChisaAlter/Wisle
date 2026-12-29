@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell, type DesktopConfig } from './desktop-shell.ts'
 import css from './AcpAgentsRow.module.css'
 
@@ -45,8 +45,7 @@ export function AcpAgentsRow({ t }: AcpAgentsRowProps) {
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('acpAgents.title')}</div>
-        <div className={css.desc}>{t('acpAgents.description')}</div>
+        <div className={css.title}>{t('acpAgents.title')}<InfoTip subject={t('acpAgents.title')} content={t('acpAgents.description')} /></div>
       </div>
       <Switch
         label={t('acpAgents.title')}

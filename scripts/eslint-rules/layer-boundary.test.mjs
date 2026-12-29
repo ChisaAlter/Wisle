@@ -28,8 +28,7 @@ cjsTester.run('whaleisle/layer-boundary (commonjs)', layerBoundary, {
     { filename: 'src/shared/ipc-contract.js', code: "const helper = require('./main/helper');", options: baseOptions },
     { filename: 'src/shared/ipc-contract.js', code: "const helperUpper = require('./Main/helper');", options: baseOptions },
     { filename: 'src/shared/ipc-contract.js', code: "const pkg = require('some-pkg/main/index');", options: baseOptions },
-    { filename: 'src/shared/cloud-multiplexer/events-mux.js', code: "const { createIdRouter } = require('./id-routing.js');", options: baseOptions },
-    { filename: 'src/shared/cloud-multiplexer/events-mux.js', code: "const { IPC_ROLES } = require('../ipc-roles');", options: baseOptions },
+    { filename: 'src/shared/env-contract/migration-manifest.js', code: "const { IPC_ROLES } = require('../ipc-roles');", options: baseOptions },
     { filename: 'src/main/ipc-register.js', code: "const { IPC_CONTRACT } = require('../shared/ipc-contract');", options: baseOptions },
     { filename: 'src/main/marketplace-install.js', code: "const host = require('../host/install-dsh-plugin-client');", options: baseOptions },
     { filename: 'src/launcher/product.js', code: "const id = require('../shared/product-identity');", options: baseOptions },
@@ -75,7 +74,7 @@ cjsTester.run('whaleisle/layer-boundary (commonjs)', layerBoundary, {
       errors: [{ messageId: 'forbiddenLayer', data: { fromLayer: 'src/shared', toLayer: 'src/main', specifier: '../main/ipc-register', allowed: 'src/shared' } }],
     },
     {
-      filename: 'src/shared/cloud-multiplexer/events-mux.js',
+      filename: 'src/shared/env-contract/migration-manifest.js',
       code: "const mainMod = require('../../main/config');",
       options: baseOptions,
       errors: [{ messageId: 'forbiddenLayer', data: { fromLayer: 'src/shared', toLayer: 'src/main', specifier: '../../main/config', allowed: 'src/shared' } }],
@@ -216,7 +215,7 @@ describe('eslint.config.mjs layer-boundary integration', () => {
   it('rejects unlisted cross-layer imports across src/ and mobile/web/ with actionable messages', () => {
     for (const [filename, code] of [
       ['src/shared/example.js', "const a = require('../main/ipc-register');\n"],
-      ['src/shared/cloud-multiplexer/example.js', "const b = require('../../preload/index');\n"],
+      ['src/shared/env-contract/example.js', "const b = require('../../preload/index');\n"],
       ['src/shared/example.mjs', "import '../renderer/boot.js';\n"],
       ['src/launcher/new-module.js', "const cfg = require('../main/config');\n"],
       ['src/main/new-module.js', "const src = require('../launcher/release-source');\n"],

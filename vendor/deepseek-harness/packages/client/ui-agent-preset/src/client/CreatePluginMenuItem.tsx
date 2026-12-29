@@ -31,7 +31,7 @@ export function CreatePluginMenuItem({
   const enabled = roster.status === 'ready' && roster.options.some(option => option.id === 'cordis')
   useEffect(() => { void load() }, [load])
 
-  let description = t('createPluginDescription')
+  let description: string | undefined
   if (roster.status === 'idle' || roster.status === 'loading') description = t('createPluginChecking')
   else if (roster.status === 'error' || roster.status === 'unavailable') description = t('createPluginUnavailable')
   else if (!enabled) description = t('createPluginMissing')
@@ -44,7 +44,7 @@ export function CreatePluginMenuItem({
     <MenuItemButton icon={<IconAgentPresetOutlineRegular size={14} />} disabled={!enabled} onSelect={onSelect}>
       <span className={css.copy}>
         <span>{t('createPlugin')}</span>
-        <span className={css.description} title={description}>{description}</span>
+        {description === undefined ? null : <span className={css.description} title={description}>{description}</span>}
       </span>
     </MenuItemButton>
   )

@@ -47,7 +47,7 @@ describe("listManagedMcpServers", () => {
       { type: "provider", provider: "dsh", label: "DeepSeek Harness" },
     ];
 
-    expect(result.scopes).toEqual([{ type: "global", label: "Global" }, ...expectedProviders]);
+    expect(result.scopes).toEqual([{ type: "global", label: "全局" }, ...expectedProviders]);
   });
 
   test("includes system ChisaCode server and user servers", () => {

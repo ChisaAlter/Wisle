@@ -276,7 +276,7 @@ internal fun nativeSessionGroups(
         NativeSessionGroup(
             "other:$key",
             first.workspace.ifBlank {
-                first.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { "无工作目录" }
+                first.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { "通用对话" }
             },
             null,
             orderedRows(rows),
@@ -441,6 +441,7 @@ internal data class NativeChatState(
     val planOn: Boolean = false,
     val offline: Boolean = false,
     val banner: String = "",
+    val bannerTone: FeedbackTone = FeedbackTone.Info,
     val draft: String = "",
     val attachments: List<NativeImage> = emptyList(),
     val busy: Boolean = false,

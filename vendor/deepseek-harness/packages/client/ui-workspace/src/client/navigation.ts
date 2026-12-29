@@ -19,7 +19,7 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type {
-  IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  IWorkspaces, SessionActivity, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -221,7 +221,10 @@ export interface UiWorkspace {
    * @param sessionId - Session to archive.
    * @param options - `stopActivity` asks the Host to stop the Session's running work instead of refusing.
    */
-  archiveSession(sessionId: SessionId, options?: { readonly stopActivity?: boolean }): Promise<void>
+  archiveSession(
+    sessionId: SessionId,
+    options?: { readonly stopActivity?: boolean, readonly acknowledgedActivity?: readonly SessionActivity[] },
+  ): Promise<void>
   /**
    * Unarchive a Session, restoring it to its recorded Workspace position.
    * @param sessionId - Session to unarchive.
@@ -297,6 +300,15 @@ declare module '@deepseek-ai/cordis' {
     /** Cross-Controller Workspace navigation and directory UI capability. */
     uiWorkspace: UiWorkspace
   }
+  interface Events {
+    /**
+     * Let independent catalogs publish a missing startup selection before blank resolution.
+     * @param sessionId - saved Session absent from the initial list.
+     * @param signal - cancels the wait on later navigation or disposal.
+     * @mode parallel
+     */
+    'workspace/resolve-saved-session'(sessionId: SessionId, signal: AbortSignal): Promise<void>
+  }
 }
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
@@ -333,8 +345,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }>()
   private blankOperationSeq = 0
   private readonly lifetime = new AbortController()
+  // Embedded viewers select an explicit Session. They neither restore nor overwrite the
+  // standalone workspace selection, and must not try to create a blank Session on startup.
+  private readonly externalNavigation = this.ctx.get('connection')?.ownsInitialNavigation === true
   private readonly selection = createSnapshotStore<MainSelection>(
-    {}, { persist: { name: 'dsh.sessions.current' } },
+    {}, this.externalNavigation ? {} : { persist: { name: 'dsh.sessions.current' } },
   )
   private mainReference: SessionReference | undefined
   private blankPrewarmRef: SessionReference | undefined
@@ -525,6 +540,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         workspaceId: workspace.workspaceId,
         ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
       }, this.lifetime.signal)
+      if (!receipt.reused) this.refreshDeclinedBlank(receipt.sessionId, workspace, options.agentPreset)
       return receipt.sessionId
     }
     const archived = this.workspaces.list.getSnapshot().archivedSessionIds
@@ -541,6 +557,34 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       workspaceId: workspace.workspaceId,
       ...(candidate === undefined ? {} : { sessionId: candidate }),
       ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
+    })
+  }
+
+  /**
+   * The Host can decline a cold blank without a named reuse request. Its log
+   * may already have a turn beyond the cached checkpoint. Reconcile the row
+   * in the background so it no longer disappears behind the new blank.
+   */
+  private refreshDeclinedBlank(created: SessionId, workspace: WorkspaceView | undefined, agentPreset?: string): void {
+    if (this.lifetime.signal.aborted) return
+    const catalog = this.workspaces.list.getSnapshot()
+    const cwd = workspace?.path ?? catalog.scratchCwd
+    if (cwd === undefined) return
+    const sessions = this.sessions.list.getSnapshot()
+    const declined = (workspace?.sessionIds ?? sessions.ids).find(id => {
+      if (id === created || catalog.archivedSessionIds.includes(id)) return false
+      const row = sessions.byId[id]
+      if (!isOrdinaryBlank(row) || row.cwd !== cwd) return false
+      if (workspace === undefined && catalog.items.some(item => item.sessionIds.includes(id))) return false
+      const listed = row.projectionValues?.agentPreset
+      return agentPreset === undefined || typeof listed !== 'string' || listed === agentPreset
+    })
+    if (declined !== undefined) this.reloadBlank(declined)
+  }
+
+  private reloadBlank(id: SessionId): void {
+    void this.sessions.refreshProjections(id).catch((reason: unknown) => {
+      if (!this.lifetime.signal.aborted) console.warn('declined blank Session projection reload failed:', reason)
     })
   }
 
@@ -565,18 +609,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
       }, this.lifetime.signal)
       if (request.sessionId !== undefined && request.sessionId !== receipt.sessionId) {
-        void this.sessions.refreshProjections(request.sessionId).catch((reason: unknown) => {
-          console.warn('declined blank Session projection reload failed:', reason)
-        })
+        this.reloadBlank(request.sessionId)
       }
       return receipt.sessionId
     }
     const sessionId = await this.sessions.create(request)
     const named = request.sessionId
     if (named !== undefined && named !== sessionId) {
-      void this.sessions.refreshProjections(named).catch((reason: unknown) => {
-        console.warn('declined blank Session projection reload failed:', reason)
-      })
+      this.reloadBlank(named)
     }
     return sessionId
   }
@@ -756,7 +796,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     throw new Error(message)
   }
 
-  async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
+  async archiveSession(
+    sessionId: SessionId,
+    options: { readonly stopActivity?: boolean, readonly acknowledgedActivity?: readonly SessionActivity[] } = {},
+  ): Promise<void> {
     await this.workspaces.archiveSession(sessionId, options)
     if (this.mainReference?.sessionId === sessionId) this.clearMain()
   }
@@ -799,6 +842,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         noDirectory: true,
         ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
       }, this.lifetime.signal)
+      if (!receipt.reused) this.refreshDeclinedBlank(receipt.sessionId, undefined, options.agentPreset)
       return receipt.sessionId
     }
     const cwd = await this.connectScratchCwd()
@@ -926,7 +970,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   private watchNavigation(): () => void {
-    let initial: 'waiting' | 'connecting' | 'done' = 'waiting'
+    let initial: 'waiting' | 'connecting' | 'done' = this.externalNavigation ? 'done' : 'waiting'
     const reconcile = (): void => {
       if (this.lifetime.signal.aborted) return
       if (this.clearArchivedCurrent()) return
@@ -960,11 +1004,24 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
+  private beginRestoration(): AbortSignal {
+    this.restorationNavigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    return this.restorationNavigation
+  }
+
   private async restoreSelection(workspaces: WorkspaceSnapshot, sessions: SessionListState): Promise<void> {
     const saved = this.selection.getSnapshot()
     if (saved.subagentAddress !== undefined) {
       this.replaceMain(saved.subagentAddress, this.lifetime.signal, 'preserve')
       return
+    }
+    let pending: AbortSignal | undefined
+    if (saved.sessionId !== undefined && sessions.byId[saved.sessionId] === undefined) {
+      pending = this.beginRestoration()
+      await this.ctx.parallel('workspace/resolve-saved-session', saved.sessionId, pending)
+      if (pending.aborted || this.mainReference !== undefined || this.selection.getSnapshot() !== saved) return
+      sessions = this.sessions.list.getSnapshot()
+      workspaces = this.workspaces.list.getSnapshot()
     }
     const summary = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
     const workspace = summary === undefined ? undefined
@@ -973,8 +1030,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.replaceMain(summary.id, this.lifetime.signal, 'preserve')
       return
     }
-    const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
-    this.restorationNavigation = navigation
+    const navigation = pending ?? this.beginRestoration()
     let sessionId: SessionId | undefined
     if (summary !== undefined && workspace !== undefined && summary.cwd === workspace.path
       && !workspaces.archivedSessionIds.includes(summary.id)) {

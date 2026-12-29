@@ -106,13 +106,13 @@ export async function writeGitHubReview(
     '-F', `number=${ref.number}`, ...target === null ? [] : ['-f', `target=${target}`]], signal)
   if (!checked.ok) return { ok: false, code: 'failed', message: checked.failure.message }
   const parsed = checkSchema.safeParse(checked.body)
-  if (!parsed.success) return { ok: false, code: 'failed', message: 'unexpected GitHub response to the pull request check' }
+  if (!parsed.success) return { ok: false, code: 'failed', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const pull = parsed.data.data.repository.pullRequest
   if (pull.headRefOid.toLowerCase() !== write.headSha.toLowerCase()) {
-    return { ok: false, code: 'stale', message: `the pull request head moved from ${write.headSha} to ${pull.headRefOid}` }
+    return { ok: false, code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
   }
   if (target !== null && parsed.data.data.target?.pullRequest?.id !== pull.id) {
-    return { ok: false, code: 'failed', message: `${target} is not a review thread or comment of pull request ${ref.number}` }
+    return { ok: false, code: 'failed', message: `${target} 不是拉取请求 ${ref.number} 的审查线程或评论` }
   }
   const pending = pull.reviews.nodes.find(review => review.viewerDidAuthor)?.id ?? null
   signal.throwIfAborted()
@@ -126,13 +126,13 @@ export async function writeGitHubReview(
     if (!started.ok) return started
     const review = z.object({ pullRequestReview: stringId }).safeParse(started.payload)
     return review.success ? { ok: true, id: review.data.pullRequestReview.id }
-      : { ok: false, code: 'unknown', message: 'unexpected GitHub response to starting a pending review' }
+      : { ok: false, code: 'unknown', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   }
   switch (write.kind) {
     case 'reply': {
       // GitHub adds every reply of a user with a pending review to that review, even one sent without its id.
       if (!write.pending && pending !== null) {
-        return { ok: false, code: 'failed', message: 'GitHub adds a reply to the pending review while one exists; submit or discard it first' }
+        return { ok: false, code: 'failed', message: '当前已有待提交审查，请先提交或丢弃后再回复。' }
       }
       const review = write.pending ? await pendingReview() : { ok: true as const, id: null }
       if (!review.ok) return review
@@ -188,5 +188,5 @@ function draftThread(comment: ForgeLineComment): Readonly<Record<string, unknown
 }
 
 function missingReview(review: ForgeReviewId): ForgeReviewWriteResult {
-  return { ok: false, code: 'failed', message: `the pending review ${review} is no longer the signed-in user's pending review` }
+  return { ok: false, code: 'failed', message: `待提交审查 ${review} 已失效或不再属于当前账号，请刷新后重试。` }
 }

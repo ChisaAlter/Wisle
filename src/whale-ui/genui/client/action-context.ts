@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { t } from './i18n/runtime.ts'
 
 /** Acknowledgements describe the host outcome, never merely the click. */
 export type GenuiActionAck =
@@ -13,7 +14,7 @@ export async function invokeGenuiAction(handler: GenuiActionHandler, action: str
   try {
     const ack = await handler(action, payload)
     if (ack?.status === 'queued' || ack?.status === 'completed' || ack?.status === 'failed' || ack?.status === 'cancelled') return ack
-    return { status: 'failed', message: 'The host did not acknowledge the action.' }
+    return { status: 'failed', message: t('action.unconfirmed') }
   } catch (error) {
     return { status: 'failed', message: error instanceof Error ? error.message : String(error) }
   }

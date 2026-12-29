@@ -196,7 +196,7 @@ export class GitHubProvider implements ForgeProvider {
     }
     if (output.exitCode === 0) {
       if (isSavedComment(parseJson(output.stdout))) return undefined
-      return { code: 'unknown', message: 'unexpected GitHub response to the comment' }
+      return { code: 'unknown', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     }
     const { message } = refusal(output)
     if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
@@ -371,9 +371,9 @@ export class GitHubProvider implements ForgeProvider {
       ], signal)
       if (typeof output !== 'string') return output
       const commits = mapPullRequestCommitsResponse(parseJson(output))
-      if (commits === undefined) return { code: 'unavailable', message: 'unexpected GitHub response to the pull request commit read' }
+      if (commits === undefined) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
       if (commits.head.toLowerCase() !== headSha.toLowerCase()) {
-        return { code: 'stale', message: `the pull request head moved from ${headSha} to ${commits.head}` }
+        return { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
       }
       if (early?.base.toLowerCase() === commits.base.toLowerCase()) return await early.patch
       await discard()
@@ -426,7 +426,7 @@ export class GitHubProvider implements ForgeProvider {
     ], signal)
     if (typeof output !== 'string') return output
     const commit = output.trim()
-    return isCommit(commit) ? commit.toLowerCase() : { code: 'unavailable', message: 'unexpected GitHub response to the merge base read' }
+    return isCommit(commit) ? commit.toLowerCase() : { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   }
 
   /** Read the viewer's viewed marks through GraphQL, at most `maxViewedFiles`, every page at `headSha`. */
@@ -457,7 +457,7 @@ export class GitHubProvider implements ForgeProvider {
     const snapshot = await this.fetchChecks(ref, signal)
     if ('code' in snapshot) return { code: snapshot.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: snapshot.message }
     if (snapshot.headSha.toLowerCase() !== request.headSha.toLowerCase()) {
-      return { code: 'stale', message: `the pull request head moved from ${request.headSha} to ${snapshot.headSha}` }
+      return { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
     }
     const endpoint = `repos/${owner}/${name}/actions`
     const failed = new Set<number>()
@@ -470,8 +470,8 @@ export class GitHubProvider implements ForgeProvider {
     }
     const runs = [...failed].filter(run => !running.has(run))
     if (runs.length === 0) {
-      return { code: 'failed', message: failed.size === 0 ? 'No failed GitHub Actions job of the head commit can be rerun'
-        : 'Every workflow run with a failed job is still running; rerun it once it finishes' }
+      return { code: 'failed', message: failed.size === 0 ? '没有可重新运行的失败 GitHub Actions 作业'
+        : '所有含失败作业的工作流运行仍在进行；结束后再重新运行' }
     }
     const refusals: string[] = []
     for (const run of runs) {
@@ -482,7 +482,7 @@ export class GitHubProvider implements ForgeProvider {
       refusals.push(`run ${run}: ${refused.message}`)
     }
     return refusals.length === 0 ? undefined
-      : { code: 'failed', message: `GitHub refused to rerun ${refusals.length} of ${runs.length} workflow runs: ${refusals.join('; ')}` }
+      : { code: 'failed', message: `GitHub 拒绝重新运行 ${runs.length} 个工作流中的 ${refusals.length} 个，请稍后重试。` }
   }
 
   async requestReviews(
@@ -520,7 +520,7 @@ export class GitHubProvider implements ForgeProvider {
       if (output.exitCode === 0) return { state: 'ready', message: null, signIn: null }
       return {
         state: 'unauthenticated',
-        message: firstLine(output.stderr) ?? firstLine(output.stdout) ?? `gh is not signed in to ${host}`,
+        message: firstLine(output.stderr) ?? firstLine(output.stdout) ?? `gh 未登录 ${host}，请先运行 gh auth login。`,
         signIn: { command: `gh auth login --hostname ${host}` },
       }
     } catch (error) {
@@ -557,7 +557,7 @@ export class GitHubProvider implements ForgeProvider {
     const output = await this.read(args, signal)
     if (typeof output !== 'string') return { ok: false, failure: output }
     const body = parseJson(output)
-    if (!hasGraphqlFields(body)) return { ok: false, failure: { code: 'unavailable', message: 'unexpected GitHub response' } }
+    if (!hasGraphqlFields(body)) return { ok: false, failure: { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' } }
     const errors = typeof body === 'object' && body !== null && 'errors' in body && Array.isArray(body.errors) ? body.errors : []
     if (errors.length > 0) return { ok: false, failure: responseFailure({ exitCode: 0, stdout: output, stderr: '' }, errors[0]) }
     return { ok: true, body }
@@ -595,7 +595,7 @@ export class GitHubProvider implements ForgeProvider {
 
   private hostFailure(host: string): ForgeFailure | undefined {
     return this.served.has(host.toLowerCase()) ? undefined : {
-      code: 'unavailable', message: `forge-github: host ${JSON.stringify(host)} is not configured`,
+      code: 'unavailable', message: `未配置 GitHub 主机 ${JSON.stringify(host)}，请在插件设置中添加。`,
     }
   }
 
@@ -653,7 +653,7 @@ export class GitHubProvider implements ForgeProvider {
     const body = parseJson(output.stdout)
     // A complete check read retains every response it reads, so all of them share one byte budget.
     let bytes = Buffer.byteLength(output.stdout)
-    const tooLarge: ForgeFailure = { code: 'too-large', message: 'GitHub check details exceed the output size limit' }
+    const tooLarge: ForgeFailure = { code: 'too-large', message: 'GitHub 检查详情超出显示上限，请在 GitHub 网页查看。' }
     const overBudget = (page: GhOutput): boolean => {
       if (!completeChecks) return false
       bytes += Buffer.byteLength(page.stdout)
@@ -728,7 +728,7 @@ function startFailure(error: GhUnavailableError): ForgeFailure {
 /** Why `gh` refused: GitHub's message, else its first diagnostic line, with the HTTP status it names. */
 function refusal(output: GhOutput): { readonly message: string; readonly status: string | undefined } {
   return {
-    message: hostMessage(output.stdout) ?? firstLine(output.stderr) ?? `gh exited with ${output.exitCode}`,
+    message: hostMessage(output.stdout) ?? firstLine(output.stderr) ?? `GitHub CLI 执行失败，请重试。`,
     status: HTTP_STATUS.exec(output.stderr)?.[1],
   }
 }
@@ -754,7 +754,7 @@ function responseFailure(output: GhOutput, body: unknown): ForgeFailure {
   const detail = typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
     ? firstLine(body.message) : undefined
   const message = firstLine(output.stderr) ?? detail
-    ?? (output.exitCode === 0 ? 'unexpected GitHub response' : `gh exited with ${output.exitCode}`)
+    ?? (output.exitCode === 0 ? 'GitHub 返回了无法识别的内容，请稍后重试。' : 'GitHub CLI 执行失败，请重试。')
   const limited = typeof body === 'object' && body !== null && 'type' in body && body.type === 'RATE_LIMITED'
   return { code: AUTHENTICATION.test(message) ? 'unauthenticated' : limited || RATE_LIMIT.test(message) ? 'rate-limited' : 'unavailable', message }
 }

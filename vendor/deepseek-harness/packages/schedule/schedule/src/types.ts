@@ -477,6 +477,11 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
   readonly involvedSessionIds: SessionId[]
   /** Only `active` tasks have a timer obligation; `paused` and `ended` tasks stay visible. */
   readonly status: 'active' | 'paused' | 'ended'
+  /**
+   * The task is `paused` only because its target Session is archived. Unarchiving that Session makes it `active` again
+   * from its next occurrence; a task that somebody paused never carries this field and stays paused.
+   */
+  readonly pausedByArchive?: true
   /** Canonical UTC creation time. */
   readonly createdAt?: string
   /** Canonical UTC time of the latest stored change; editors send it back as `expectedUpdatedAt`. */

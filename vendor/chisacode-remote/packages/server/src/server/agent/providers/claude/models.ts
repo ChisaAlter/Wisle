@@ -6,23 +6,23 @@ import type { Logger } from "pino";
 import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 
 const CLAUDE_THINKING_OPTIONS = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-  { id: "max", label: "Max" },
+  { id: "low", label: "低" },
+  { id: "medium", label: "中" },
+  { id: "high", label: "高" },
+  { id: "max", label: "最高" },
 ] as const;
 
 const CLAUDE_OPUS_EXTENDED_THINKING_OPTIONS = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-  { id: "xhigh", label: "Extra High" },
-  { id: "max", label: "Max" },
+  { id: "low", label: "低" },
+  { id: "medium", label: "中" },
+  { id: "high", label: "高" },
+  { id: "xhigh", label: "极高" },
+  { id: "max", label: "最高" },
 ] as const;
 
 const CLAUDE_ULTRACODE_THINKING_OPTIONS = [
   ...CLAUDE_OPUS_EXTENDED_THINKING_OPTIONS,
-  { id: "ultracode", label: "Ultracode" },
+  { id: "ultracode", label: "极限编码" },
 ] as const;
 
 // Pricing per 1M tokens, in USD. Sources: Anthropic pricing page (claude.com/pricing),
@@ -39,7 +39,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-8[1m]",
     label: "Opus 4.8 1M",
-    description: "Opus 4.8 with 1M context window",
+    description: "Opus 4.8，100 万上下文窗口",
     contextWindowMaxTokens: 1_000_000,
     supportsImages: true,
     cost: OPUS_1M_COST,
@@ -49,7 +49,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-8",
     label: "Opus 4.8",
-    description: "Opus 4.8 · Latest release",
+    description: "Opus 4.8 · 最新版本",
     isDefault: true,
     contextWindowMaxTokens: 200_000,
     supportsImages: true,
@@ -60,7 +60,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-7[1m]",
     label: "Opus 4.7 1M",
-    description: "Opus 4.7 with 1M context window",
+    description: "Opus 4.7，100 万上下文窗口",
     contextWindowMaxTokens: 1_000_000,
     supportsImages: true,
     cost: OPUS_1M_COST,
@@ -70,7 +70,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-7",
     label: "Opus 4.7",
-    description: "Opus 4.7 · Previous release",
+    description: "Opus 4.7 · 上一版本",
     contextWindowMaxTokens: 200_000,
     supportsImages: true,
     cost: OPUS_COST,
@@ -80,7 +80,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-6[1m]",
     label: "Opus 4.6 1M",
-    description: "Opus 4.6 with 1M context window",
+    description: "Opus 4.6，100 万上下文窗口",
     contextWindowMaxTokens: 1_000_000,
     supportsImages: true,
     cost: OPUS_1M_COST,
@@ -90,7 +90,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-opus-4-6",
     label: "Opus 4.6",
-    description: "Opus 4.6 · Most capable for complex work",
+    description: "Opus 4.6 · 最适合复杂任务",
     contextWindowMaxTokens: 200_000,
     supportsImages: true,
     cost: OPUS_COST,
@@ -100,7 +100,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-sonnet-4-6[1m]",
     label: "Sonnet 4.6 1M",
-    description: "Sonnet 4.6 with 1M context window",
+    description: "Sonnet 4.6，100 万上下文窗口",
     contextWindowMaxTokens: 1_000_000,
     supportsImages: true,
     cost: SONNET_1M_COST,
@@ -110,7 +110,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-sonnet-4-6",
     label: "Sonnet 4.6",
-    description: "Sonnet 4.6 · Best for everyday tasks",
+    description: "Sonnet 4.6 · 最适合日常任务",
     contextWindowMaxTokens: 200_000,
     supportsImages: true,
     cost: SONNET_COST,
@@ -120,7 +120,7 @@ const CLAUDE_MODELS: AgentModelDefinition[] = [
     provider: "claude",
     id: "claude-haiku-4-5",
     label: "Haiku 4.5",
-    description: "Haiku 4.5 · Fastest for quick answers",
+    description: "Haiku 4.5 · 快速回答最快",
     contextWindowMaxTokens: 200_000,
     supportsImages: true,
     cost: HAIKU_COST,
@@ -218,7 +218,7 @@ function addSettingsModel(
     provider: "claude",
     id,
     label: id,
-    description: `From Claude settings.json ${settingsKey}`,
+    description: `来自 Claude settings.json ${settingsKey}`,
   });
 }
 

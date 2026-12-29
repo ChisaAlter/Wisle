@@ -10,7 +10,7 @@
 
 const { titlebarMenuLooksOpen } = require('./titlebar-menu');
 
-const SMOKE_SURFACES = 'right panel|surfaces|inspector|\\u53f3\\u4fa7\\u680f|\\u53f3\\u4fa7\\u68c0\\u67e5\\u5668|\\u68c0\\u67e5\\u5668';
+const SMOKE_SURFACES = 'right sidebar|right panel|surfaces|inspector|\\u53f3\\u4fa7\\u8fb9\\u680f|\\u53f3\\u4fa7\\u680f|\\u53f3\\u4fa7\\u68c0\\u67e5\\u5668|\\u68c0\\u67e5\\u5668';
 const SMOKE_BRANCH = 'switch branch|\\u5207\\u6362\\u5206\\u652f';
 const SMOKE_GIT = 'git actions|git \\u64cd\\u4f5c';
 const SMOKE_TERMINAL = 'terminal|\\u7ec8\\u7aef';
@@ -57,7 +57,7 @@ function buildFindTitlebarButtonExpr(pattern) {
       return st.display !== 'none' && st.visibility !== 'hidden';
     };
     const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').trim();
-    const isSurfaces = match.test('right panel') || match.test('inspector');
+    const isSurfaces = match.test('right sidebar') || match.test('right panel') || match.test('inspector');
     const isTerminal = match.test('terminal');
     const classic = document.querySelector('#dshd-shell-titlebar-trailing');
     const tools = document.querySelector('[data-workspace-tools="inline"]');

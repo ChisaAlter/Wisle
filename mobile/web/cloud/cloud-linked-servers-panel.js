@@ -11,7 +11,9 @@ import {
   runSwitchLinkedNode,
   runToggleLinkedServerPolicy,
 } from './cloud-linked-servers.js';
+import { OFFICIAL_CLOUD_URL, loadCloudSessionForOrigin } from './cloud-store.js';
 import { openSafeExternalBrowserUrl } from './cloud-panels.js';
+import { infoTipNode } from '../ui/info-tip.js';
 
 /**
  * @typedef {import('./cloud-panels.js').CloudSettingsUi} CloudSettingsUi
@@ -76,7 +78,7 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
       onToast?.('无法访问剪贴板，请手动全选复制', { tone: 'error' });
     }
   });
-  const dismissBtn = ui.ghostButton('我已复制，关闭', () => {
+  const dismissBtn = ui.ghostButton('已复制，关闭', () => {
     state.secretResult = null;
     onRefresh();
   });
@@ -90,34 +92,93 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
  * @param {CloudLinkedServer} server
  * @param {{
  *   isCurrent: boolean,
+ *   hasSavedSession?: boolean,
  *   canManage: boolean,
  *   busy: boolean,
  *   onConnect: (srv: CloudLinkedServer) => void,
  *   onTogglePolicy: (srv: CloudLinkedServer) => void,
- *   onRotate: (srv: CloudLinkedServer) => void,
- *   onDelete: (srv: CloudLinkedServer) => void,
+ *   onRotate: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onDelete: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} handlers
  * @returns {HTMLElement}
  */
-function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete }) {
+function renderLinkedServerItem(ui, server, { isCurrent, hasSavedSession = false, canManage, busy, onConnect, onTogglePolicy, onRotate, onDelete, onConfirm }) {
   const row = document.createElement('div');
   row.className = 'cloud-linked-item';
   row.setAttribute('data-linked-item', server.id);
 
   const policy = server.allowAnyWisleUser ? '允许所有 Wisle 用户' : '仅本人账号';
+  const sessionTag = isCurrent ? '当前' : (hasSavedSession ? '已登录' : '');
   const title = document.createElement('div');
   title.className = 'cloud-head-title';
-  title.textContent = isCurrent ? `${server.name}（当前）` : server.name;
+  title.textContent = sessionTag ? `${server.name}（${sessionTag}）` : server.name;
 
   const meta = document.createElement('div');
   meta.className = 'cloud-meta';
   meta.textContent = `${server.serverOrigin} · ${policy}`;
 
+  /** @type {{ box: HTMLElement, title: HTMLElement, lead: HTMLElement, confirm: HTMLButtonElement } | null} */
+  let inlineConfirm = null;
+  /** @type {(() => void | Promise<void>) | null} */
+  let inlinePendingRun = null;
+
+  const ensureInlineConfirm = () => {
+    if (inlineConfirm) return inlineConfirm;
+    const box = document.createElement('div');
+    box.className = 'cloud-linked-confirm';
+    box.setAttribute('data-linked-confirm', 'true');
+    box.hidden = true;
+    const confirmTitle = document.createElement('div');
+    confirmTitle.className = 'cloud-head-title';
+    const confirmLead = ui.descNode('', 'cloud-info');
+    const confirmActions = document.createElement('div');
+    confirmActions.className = 'cloud-actions';
+    const cancelBtn = ui.ghostButton('取消', () => {
+      inlinePendingRun = null;
+      if (inlineConfirm) inlineConfirm.box.hidden = true;
+    });
+    cancelBtn.setAttribute('data-linked-confirm-action', 'cancel');
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'danger-btn';
+    okBtn.setAttribute('data-linked-confirm-action', 'confirm');
+    okBtn.addEventListener('click', () => {
+      const pending = inlinePendingRun;
+      inlinePendingRun = null;
+      if (inlineConfirm) inlineConfirm.box.hidden = true;
+      if (pending) void pending();
+    });
+    confirmActions.append(cancelBtn, okBtn);
+    box.append(confirmTitle, confirmLead, confirmActions);
+    row.append(box);
+    inlineConfirm = { box, title: confirmTitle, lead: confirmLead, confirm: okBtn };
+    return inlineConfirm;
+  };
+
+  /**
+   * @param {{ title: string, lead: string, label: string, run: () => void | Promise<void> }} opts
+   */
+  const requestConfirmation = (opts) => {
+    if (busy) return;
+    if (typeof onConfirm === 'function') {
+      onConfirm(opts);
+      return;
+    }
+    const confirm = ensureInlineConfirm();
+    confirm.title.textContent = opts.title;
+    confirm.lead.textContent = opts.lead;
+    confirm.confirm.textContent = opts.label;
+    inlinePendingRun = opts.run;
+    confirm.box.hidden = false;
+  };
+
   const actions = document.createElement('div');
   actions.className = 'cloud-actions';
+  const switchLabel = hasSavedSession ? '直接切换' : '连接并切换';
   const switchBtn = isCurrent
     ? ui.ghostButton('当前已连接', () => {})
-    : ui.primaryButton('连接并切换', () => onConnect(server));
+    : ui.primaryButton(switchLabel, () => onConnect(server));
   switchBtn.disabled = busy || isCurrent;
   switchBtn.setAttribute('data-linked-action', 'connect');
   actions.append(switchBtn);
@@ -127,11 +188,21 @@ function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConn
     toggleBtn.disabled = busy;
     toggleBtn.setAttribute('data-linked-action', 'toggle-policy');
 
-    const rotateBtn = ui.ghostButton('重置密钥', () => onRotate(server));
+    const rotateBtn = ui.ghostButton('重置密钥', () => requestConfirmation({
+      title: '重置密钥？',
+      lead: `重置「${server.name}」的 OIDC 密钥后，旧密钥将立即失效。你需要将新生成的 .env 配置更新到该自建服务器。`,
+      label: '重置密钥',
+      run: () => onRotate(server),
+    }));
     rotateBtn.disabled = busy;
     rotateBtn.setAttribute('data-linked-action', 'rotate');
 
-    const delBtn = ui.ghostButton('移除', () => onDelete(server));
+    const delBtn = ui.ghostButton('移除', () => requestConfirmation({
+      title: '移除自建服务器？',
+      lead: `移除「${server.name}」后，将无法再通过此列表快捷切换登录该服务器。`,
+      label: '移除',
+      run: () => onDelete(server),
+    }));
     delBtn.disabled = busy;
     delBtn.setAttribute('data-linked-action', 'delete');
     actions.append(toggleBtn, rotateBtn, delBtn);
@@ -181,7 +252,7 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
   checkText.textContent = '允许所有 Wisle 账号登录';
   checkLabel.append(checkbox, checkText);
 
-  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加并生成接入配置', onSubmit);
+  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加服务器', onSubmit);
   const refreshDisabled = () => {
     submitBtn.disabled = state.busy || !state.nameInput.trim() || !state.originInput.trim();
   };
@@ -209,11 +280,12 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
  *   onRefresh: () => void,
  *   onCreate: () => void,
  *   onTogglePolicy: (srv: CloudLinkedServer) => void,
- *   onRotateSecret: (srv: CloudLinkedServer) => void,
- *   onDelete: (srv: CloudLinkedServer) => void,
+ *   onRotateSecret: (srv: CloudLinkedServer) => void | Promise<void>,
+ *   onDelete: (srv: CloudLinkedServer) => void | Promise<void>,
  *   onSwitchNode: (target: { mode: 'official' } | { mode: 'self-hosted', serverOrigin: string, oidcProviderId?: string, name?: string }) => void,
  *   onRefreshSection: () => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} params
  */
 export function renderLinkedServersSection({
@@ -229,6 +301,7 @@ export function renderLinkedServersSection({
   onSwitchNode,
   onRefreshSection,
   onToast,
+  onConfirm,
 }) {
   const wrap = document.createElement('div');
   wrap.className = 'cloud-billing-wrap';
@@ -249,7 +322,8 @@ export function renderLinkedServersSection({
     refreshBtn.disabled = state.loading || state.busy;
     topActions.append(refreshBtn);
   } else {
-    const officialBtn = ui.primaryButton('切回官方云', () => onSwitchNode({ mode: 'official' }));
+    const hasOfficialSaved = Boolean(loadCloudSessionForOrigin(OFFICIAL_CLOUD_URL, globalThis.localStorage));
+    const officialBtn = ui.primaryButton(hasOfficialSaved ? '切回官方云（已登录）' : '切回官方云', () => onSwitchNode({ mode: 'official' }));
     officialBtn.disabled = state.busy;
     officialBtn.setAttribute('data-linked-action', 'switch-official');
     topActions.append(officialBtn);
@@ -278,6 +352,7 @@ export function renderLinkedServersSection({
     for (const srv of state.servers) {
       listWrap.append(renderLinkedServerItem(ui, srv, {
         isCurrent: session.serverOrigin === srv.serverOrigin,
+        hasSavedSession: Boolean(loadCloudSessionForOrigin(srv.serverOrigin, globalThis.localStorage)),
         canManage: state.enabled,
         busy: state.busy,
         onConnect: (target) => onSwitchNode({
@@ -289,6 +364,7 @@ export function renderLinkedServersSection({
         onTogglePolicy,
         onRotate: onRotateSecret,
         onDelete,
+        onConfirm,
       }));
     }
     wrap.append(listWrap);
@@ -300,7 +376,7 @@ export function renderLinkedServersSection({
 
   options.append(ui.sectionNode(
     '自建服务器',
-    '使用 Wisle 账号快捷登录自建服务器',
+    infoTipNode('自建服务器', '关联你的自建 Wisle 服务器后，可用当前 Wisle 账号快捷切换并登录。\n• 在官方云状态下可新增、移除服务器，切换访问策略（仅本人或所有 Wisle 用户）以及重置接入密钥。\n• 当前处于自建服务器时仅显示本地缓存列表，切回官方云后可管理。'),
     wrap,
   ));
 }
@@ -315,8 +391,10 @@ export function renderLinkedServersSection({
  *   state: LinkedServersUiState,
  *   getLiveState: () => { session: CloudSessionState | null },
  *   onRefresh?: () => void,
+ *   onDirectSwitch?: (session: CloudSessionState) => void | Promise<void>,
  *   onPrepareSwitch?: (prep: { mode: 'official' | 'self-hosted', serverOrigin: string, authorizeUrl: string }) => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
+ *   onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void,
  * }} params
  */
 export function mountLinkedServersSection({
@@ -326,8 +404,10 @@ export function mountLinkedServersSection({
   state,
   getLiveState,
   onRefresh,
+  onDirectSwitch,
   onPrepareSwitch,
   onToast,
+  onConfirm,
 }) {
   const notifyRefresh = () => onRefresh?.();
   void loadLinkedServersState({ state, session, getLiveState, onDone: notifyRefresh });
@@ -339,19 +419,21 @@ export function mountLinkedServersSection({
     onRefresh: () => void loadLinkedServersState({ state, session, force: true, getLiveState, onDone: notifyRefresh }),
     onCreate: () => void runCreateLinkedServer({ state, session, getLiveState, onRefresh: notifyRefresh, onToast }),
     onTogglePolicy: (srv) => void runToggleLinkedServerPolicy({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
-    onRotateSecret: (srv) => void runRotateLinkedServerSecret({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
-    onDelete: (srv) => void runDeleteLinkedServer({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
+    onRotateSecret: (srv) => runRotateLinkedServerSecret({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
+    onDelete: (srv) => runDeleteLinkedServer({ state, session, server: srv, getLiveState, onRefresh: notifyRefresh, onToast }),
     onSwitchNode: (target) => void runSwitchLinkedNode({
       state,
       target,
       session,
       getLiveState,
       onOpenExternal: openSafeExternalBrowserUrl,
+      onDirectSwitch,
       onPrepareSwitch,
       onRefresh: notifyRefresh,
       onToast,
     }),
     onRefreshSection: notifyRefresh,
     onToast,
+    onConfirm,
   });
 }

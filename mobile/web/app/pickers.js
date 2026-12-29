@@ -95,10 +95,10 @@ function renderModePickerSheet() {
 
 const DRILL_ICONS = {
   effort: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('circle', { cx: '10', cy: '10', r: '7', stroke: 'currentColor', 'stroke-width': '1.4' }),
-    h('path', { d: 'M10 6v4l2.5 2', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' })),
+    h('circle', { cx: '10', cy: '10', r: '7', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'M10 6v4l2.5 2', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })),
   mode: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linejoin': 'round' })),
+    h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' })),
   more: () => h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': 'true' },
     h('circle', { cx: '4.5', cy: '10', r: '1.5' }),
     h('circle', { cx: '10', cy: '10', r: '1.5' }),
@@ -148,7 +148,7 @@ function setPickerPage(page) {
   renderSheet();
 }
 
-/** 模型 picker root page: current provider's models + 思考强度/权限/更多模型 drills. */
+/** 模型 picker root page: current provider's models + 推理等级/权限/更多模型 drills. */
 function renderModelPickerRoot(sheet, { current, rows }) {
   const efforts = effortsFor(current, rows);
   const provider = current?.provider || rows[0]?.provider;
@@ -165,7 +165,7 @@ function renderModelPickerRoot(sheet, { current, rows }) {
     drillCard.className = 'card';
     drillCard.append(drillRow({
       icon: DRILL_ICONS.effort, page: 'effort',
-      title: '思考强度',
+      title: '推理等级',
       value: effortName,
       accent: true,
       onClick: () => setPickerPage('effort'),
@@ -193,7 +193,7 @@ function renderModelPickerRoot(sheet, { current, rows }) {
   sheet.append(moreCard);
 }
 
-/** 模型 picker「思考强度」page: effort rows with a trailing check. */
+/** 模型 picker「推理等级」page: effort rows with a trailing check. */
 function renderModelPickerEffort(sheet, { current, rows }) {
   const card = document.createElement('div');
   card.className = 'card';
@@ -242,7 +242,7 @@ function renderModelPickerMore(sheet, { current, rows, pane }) {
 
 /** 模型 picker: provider models on the root page, drills switch pages in place. */
 function renderModelPickerSheet() {
-  const pageTitles = { effort: '思考强度', mode: '权限', more: '更多模型' };
+  const pageTitles = { effort: '推理等级', mode: '权限', more: '更多模型' };
   const { layer, sheet } = sheetLayer(pageTitles[state.pickerPage] || '选择模型', closePicker);
   if (!state.modelPane) loadModelPane();
   const pane = state.modelPane;
@@ -312,7 +312,7 @@ function renderWorkspaceMenuSheet() {
     }),
     sheetItem({
       label: '从列表移除',
-      hint: isLivePeer ? '请前往来源设备删除' : '保留本地目录',
+      hint: isLivePeer ? '请前往来源设备删除' : '保留本地文件夹',
       enabled: !isLivePeer,
       onClick: () => {
         state.workspaceMenu = '';
@@ -382,7 +382,7 @@ function renderGitMenu() {
     const ref = document.createElement('span');
     ref.className = 'git-sheet-ref';
     ref.append(h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-      h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' })));
+      h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })));
     const refName = document.createElement('b');
     refName.textContent = status.refName ?? '—';
     ref.append(refName);
@@ -427,8 +427,7 @@ function renderGitMenu() {
     hint: '未提交更改 · 工作区文件',
     onClick: () => {
       closeGitLayer();
-      openSettings('工作区');
-      refreshGit();
+      emit(AppEvents.WORKSPACE_OPEN, 'changes');
     },
   }));
   sheetRoot.append(layer);
@@ -508,7 +507,7 @@ export function renderSheet() {
           label: branch.name,
           enabled: !state.gitBusy && !state.branchLoading && !current && switchable,
           hint: !switchable
-            ? '分支名含不支持字符'
+            ? '分支名含不支持的字符，请修改名称。'
             : (branch.isRemote ? '远程' : current ? '当前' : ''),
           onClick: () => switchBranch(branch.isRemote ? branch.name.replace(/^origin\//, '') : branch.name),
         });

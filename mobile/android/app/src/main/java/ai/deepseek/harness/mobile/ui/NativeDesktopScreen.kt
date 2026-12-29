@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
+import ai.deepseek.harness.mobile.wisleLogW
 
 @Composable
 internal fun NativeDesktopScreen(vm: DshViewModel) {
@@ -164,7 +165,7 @@ private fun NativeFilesPanel(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (detail.isEmpty()) {
             item(key = "file_search") {
-                NativeField(fileQuery, { fileQuery = it }, "搜索当前目录文件或文件夹…", leadingGlyph = NativeGlyph.Search)
+                NativeField(fileQuery, { fileQuery = it }, "搜索当前文件夹…", leadingGlyph = NativeGlyph.Search)
             }
             item(key = "breadcrumbs") {
                 val segments = remember(state.path) { state.path.split('/').filter { it.isNotBlank() } }
@@ -222,12 +223,12 @@ private fun NativeFilesPanel(
                     NativeChoiceRow("上一级", enabled = available, glyph = NativeGlyph.Back, onClick = { controller.listFiles(nativeParentPath(state.path)) })
                 }
             }
-            if (state.data["truncated"].flag()) item { DesktopNote("目录项达到电脑端上限；此处仅显示返回的条目。") }
+            if (state.data["truncated"].flag()) item { DesktopNote("文件夹内容过多，仅显示部分文件。") }
             val trimmed = fileQuery.trim()
             val entries = state.data.objects("entries")
                 .filter { trimmed.isBlank() || it.string("name").contains(trimmed, ignoreCase = true) }
                 .sortedWith(compareBy<JsonObject> { it.string("type") != "directory" }.thenBy { it.string("name").lowercase() })
-            if (state.loaded && entries.isEmpty()) item { DesktopNote(if (trimmed.isNotBlank()) "没有匹配「$trimmed」的文件" else "此目录为空") }
+            if (state.loaded && entries.isEmpty()) item { DesktopNote(if (trimmed.isNotBlank()) "没有匹配「$trimmed」的文件" else "此文件夹为空") }
             itemsIndexed(entries, key = { index, entry -> "${entry.string("type")}:${entry.string("name")}:$index" }) { _, entry ->
                 val directory = entry.string("type") == "directory"
                 val entryName = entry.string("name")
@@ -239,7 +240,8 @@ private fun NativeFilesPanel(
                     onClick = {
                         val path = nativeRelativeChildOrNull(state.path, entryName)
                         if (path == null) {
-                            invalidEntryError = "电脑返回了无效的文件名称：${entryName.ifBlank { "（空）" }}"
+                            wisleLogW("WisleDesktopFiles", "电脑返回了无效的文件名称：${entryName.ifBlank { "（空）" }}")
+            invalidEntryError = "文件名无效，无法打开。"
                         } else if (directory) {
                             controller.listFiles(path)
                         } else {
@@ -268,7 +270,7 @@ private fun NativeFilesPanel(
                             modifier = Modifier.heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, colors.borderL2),
-                        ) { Text("插入路径到聊天", fontSize = 12.sp) }
+                        ) { Text("将路径插入到消息中", fontSize = 12.sp) }
                         if (!detail["image"].flag() && detail.string("text").isNotEmpty()) {
                             OutlinedButton(
                                 onClick = {
@@ -394,7 +396,7 @@ private fun NativeFilesPanel(
             "无法打开条目",
             onDismiss = { invalidEntryError = "" },
             feedback = invalidEntryError,
-            feedbackHint = "请刷新目录或检查电脑端文件名。",
+            feedbackHint = "请刷新文件夹或检查文件名。",
             actions = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { invalidEntryError = "" }) { Text("关闭") }
@@ -418,7 +420,7 @@ private fun NativeDiffPanel(
     val split = state.baseRef.isBlank() && state.path.isBlank()
     var diffFilter by rememberSaveable(state.baseRef, state.path) { mutableStateOf("all") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.data["truncated"].flag()) item { DesktopNote("电脑端差异达到输出上限，内容不完整。") }
+        if (state.data["truncated"].flag()) item { DesktopNote("更改内容过多，仅显示部分差异。") }
         if (state.detail.isEmpty() && state.path.isNotBlank()) {
             if (state.loaded && !state.busy) item { DesktopNote("未找到这个文件的差异。请返回 Git 刷新变更。") }
         } else if (state.detail.isEmpty()) {

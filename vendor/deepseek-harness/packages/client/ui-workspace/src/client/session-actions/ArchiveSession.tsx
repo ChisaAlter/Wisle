@@ -83,14 +83,14 @@ function ArchiveConfirmForm({ request, stopAndArchiveSession, onSettle, t }: {
     if (archiving) return
     setArchiving(true)
     setError(null)
-    stopAndArchiveSession(request.sessionId).then(() => {
+    stopAndArchiveSession(request.sessionId, request.activity).then((settled) => {
       setArchiving(false)
-      onSettle()
+      if (settled !== false) onSettle()
     }).catch((reason: unknown) => {
       setArchiving(false)
       setError(reason instanceof Error ? reason.message : String(reason))
     })
-  }, [archiving, onSettle, request.sessionId, stopAndArchiveSession])
+  }, [archiving, onSettle, request.activity, request.sessionId, stopAndArchiveSession])
   return (
     <Modal
       open

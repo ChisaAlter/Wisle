@@ -8,12 +8,22 @@ const http = require('node:http');
 const { createHash } = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { withOwnedTempDir } = require('../src/shared/fs-safe.js');
-if (process.env.NODE_PATH) require('node:module').Module._initPaths();
+const { once } = require('node:events');
+const { setTimeout: wait } = require('node:timers/promises');
+const { terminateChild } = require('./lib/electron-sandbox.cjs');
 const electron = require('electron');
 
 /** @typedef {{file: string, range: string|undefined, socketClosed: boolean, res: import('node:http').ServerResponse, bytes: number}} FixtureRequest */
 /** @typedef {{range: string|undefined, response: boolean, status?: number, bytes: number, earlyClose: boolean}} WireRequest */
 
+/** @typedef {{requests: FixtureRequest[], mode: string, stalled?: FixtureRequest, observeServerStall?: () => void}} Transfer */
+/** @typedef {{name: string, result: 'passed', reason?: string, socketClosed?: boolean, ranges?: number,
+ * settledMs?: number, closeBeforeResponse?: boolean, idleWindowMs?: number, transferred?: number, assetSize?: number}} TestResult */
+/**
+ * @template T
+ * @param {Promise<T>} pending
+ * @param {string} label
+ */
 async function bounded(pending, label, ms = 2000) {
   let timer;
   try {
@@ -22,22 +32,25 @@ async function bounded(pending, label, ms = 2000) {
     })]);
   } finally { clearTimeout(timer); }
 }
+/** @param {() => boolean | undefined} predicate @param {string} label */
 async function until(predicate, label) {
   const end = Date.now() + 2000;
   while (!predicate()) {
     assert.ok(Date.now() < end, label);
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await wait(10);
   }
 }
-async function launch() {
+/** @param {string} executable */
+async function launch(executable) {
   // Windows environment keys are case insensitive; preserve only one spelling.
-  const env = {}, seen = new Set();
+  /** @type {NodeJS.ProcessEnv} */
+  const env = {};
+  const seen = new Set();
   for (const [key, value] of Object.entries(process.env)) {
     const upper = key.toUpperCase();
     if (['ELECTRON_RUN_AS_NODE', 'TEMP', 'TMP'].includes(upper) || seen.has(upper)) continue;
     seen.add(upper); env[key] = value;
   }
-  const executable = process.env.ELECTRON_PATH || electron;
   assert.ok(fs.existsSync(executable), 'provide ELECTRON_PATH for an installed Electron');
   // Chromium can release its userData handles a moment after the child closes,
   // so teardown retries instead of failing on the first attempt.
@@ -46,29 +59,116 @@ async function launch() {
     process.exitCode = await new Promise((resolve, reject) => {
       const child = require('node:child_process').spawn(executable, [__filename, `--qa-temp=${dir}`], { env, stdio: 'inherit', windowsHide: true });
       let expired = false;
-      const timer = setTimeout(() => { expired = true; child.kill(); }, 30000);
+      const timer = setTimeout(() => { expired = true; void terminateChild(child); }, 30000);
       child.once('error', error => { clearTimeout(timer); reject(error); });
       child.once('close', code => { clearTimeout(timer); resolve(expired ? 124 : (code ?? 1)); });
     });
   }, { rmOptions: { maxRetries: 4, retryDelay: 100 } });
 }
-async function runNative() {
-  const { app } = electron;
-  const dir = process.argv.find(arg => arg.startsWith('--qa-temp='))?.slice('--qa-temp='.length);
+/** @param {typeof import('electron')} runtime */
+async function runNative(runtime) {
+  const { app, BrowserWindow } = runtime;
+  const dir = process.argv.find(arg => arg.startsWith('--qa-temp='))?.slice('--qa-temp='.length) ?? '';
   assert.ok(dir && fs.existsSync(dir), 'launch this QA with node so the parent owns temporary cleanup');
-  const sockets = new Set(), cases = [], violations = [];
-  let server, active, failure;
+  const server = http.createServer();
+  /** @type {TestResult[]} */
+  const cases = [];
+  /** @type {string[]} */
+  const violations = [];
+  /** @type {Transfer} */
+  let active;
+  let failure;
+  /** @param {string} what @returns {never} */
   const forbid = what => { violations.push(what); throw new Error(`${what} forbidden`); };
+  /** @param {Buffer} bytes @param {'hex'|'base64'} [encoding] */
   const hash = (bytes, encoding = 'hex') => createHash('sha512').update(bytes).digest(encoding);
   const half = 32 * 1024;
   const oldBytes = Buffer.concat([Buffer.alloc(half, 'a'), Buffer.alloc(half, 'b')]);
   const newBytes = Buffer.concat([Buffer.alloc(half, 'a'), Buffer.alloc(half, 'c')]);
   const oldHash = hash(oldBytes), newHash = hash(newBytes);
   const asset = 'Wisle-Setup-1.1.0.exe', oldAsset = 'Whale-Isle-Setup-1.0.0.exe';
+  /** @param {Buffer} bytes */
   const blockmap = bytes => gzipSync(JSON.stringify({ version: '2', files: [{ name: 'file', offset: 0,
     sizes: [half, half], checksums: [0, 1].map(i => createHash('sha256').update(bytes.subarray(i * half, (i + 1) * half)).digest('hex')),
   }] }));
   const maps = { [asset + '.blockmap']: blockmap(newBytes), [oldAsset + '.blockmap']: blockmap(oldBytes) };
+  /**
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {string} mode
+   */
+  function serveFullDownload(req, res, mode) {
+    const offset = Number(/^bytes=(\d+)-$/.exec(req.headers.range || '')?.[1] || 0);
+    if (!offset) {
+      res.writeHead(200, { 'content-length': newBytes.length, etag: '"full-v1"' });
+      res.write(newBytes.subarray(0, half));
+      setTimeout(() => res.destroy(), 30);
+    } else {
+      assert.equal(req.headers['if-range'], '"full-v1"');
+      const repeatReset = mode === 'full-repeat-reset' && offset === half;
+      assert.ok(offset === half || (mode === 'full-repeat-reset' && offset === half + half / 2));
+      res.writeHead(206, { 'content-length': newBytes.length - offset,
+        'content-range': `bytes ${offset}-${newBytes.length - 1}/${newBytes.length}`,
+        ...(repeatReset ? {} : { etag: '"full-v1"' }) });
+      if (repeatReset) {
+        res.write(newBytes.subarray(offset, offset + half / 2));
+        setTimeout(() => res.destroy(), 30);
+      } else res.end(newBytes.subarray(offset));
+    }
+  }
+
+  /** @param {string} base */
+  async function checkFullDownloads(base) {
+    // The complete-file release path uses Node HTTPS in production. Map only
+    // the localhost fixture's URL protocol to exercise real HTTP resets and
+    // file writes with the unchanged production downloader.
+    const https = require('node:https');
+    const originalGet = https.get;
+    const update = require('../src/main/update');
+    /** @typedef {(response: import('node:http').IncomingMessage) => void} ResponseListener */
+    /**
+     * @param {string | URL | import('node:https').RequestOptions} url
+     * @param {import('node:https').RequestOptions | ResponseListener} [options]
+     * @param {ResponseListener} [callback]
+     */
+    function localGet(url, options, callback) {
+      assert.ok(typeof url === 'string' && url.startsWith(base));
+      return typeof options === 'function' ? http.get(url, options) : http.get(url, options ?? {}, callback);
+    }
+    https.get = localGet;
+    try {
+      for (const mode of ['full', 'full-repeat-reset']) {
+        /** @type {FixtureRequest[]} */
+        const requests = [];
+        active = { requests, mode };
+        const fullDest = path.join(dir, mode, asset);
+        /** @type {import('../src/main/update-download').TransferProgress[]} */
+        const fullProgress = [];
+        await update.downloadReleaseAsset({ assetName: asset, assetUrl: base + 'full.exe', checksumUrl: base + 'full-sums' },
+          fullDest, p => fullProgress.push(p));
+        assert.equal(hash(fs.readFileSync(fullDest)), newHash);
+        const fullRequests = requests.filter(r => r.file === 'full.exe');
+        assert.deepEqual(fullRequests.map(r => r.range), mode === 'full' ? [undefined, `bytes=${half}-`]
+          : [undefined, `bytes=${half}-`, `bytes=${half + half / 2}-`]);
+        assert.ok(fullProgress.some(p => p.resumed && p.received === newBytes.length));
+        cases.push({ name: mode === 'full' ? 'full-reset-resume-sha512' : 'full-repeat-reset-pinned-validator',
+          result: 'passed', transferred: newBytes.length, assetSize: newBytes.length });
+      }
+      // A completed transfer is not installable until its checksum agrees.
+      // A mismatch must discard the partial without publishing an installer.
+      active = { requests: [], mode: 'bad-checksum' };
+      const destination = path.join(dir, 'bad-checksum', asset);
+      await assert.rejects(update.downloadReleaseAsset({
+        assetName: asset, assetUrl: base + 'full.exe', checksumUrl: base + 'wrong-sums',
+      }, destination), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+      assert.ok(active.requests.some(request => request.file === 'full.exe' && request.range));
+      assert.equal(fs.existsSync(destination), false);
+      assert.equal(fs.existsSync(destination + '.part'), false);
+      assert.deepEqual(violations, []);
+      cases.push({ name: 'full-resume-reject-corrupt', result: 'passed' });
+    } finally { https.get = originalGet; }
+  }
+
   let versions;
   try {
     const userData = path.join(dir, 'electron');
@@ -82,35 +182,22 @@ async function runNative() {
       versions = { electron: process.versions.electron, node: process.versions.node,
         electronUpdater: require('electron-updater/package.json').version };
       assert.equal(versions.electronUpdater, '6.8.11', 'QA targets the pinned updater');
-      server = http.createServer((req, res) => {
+      server.on('request', (req, res) => {
         try {
+          assert.ok(req.url);
           const file = new URL(req.url, 'http://127.0.0.1').pathname.slice(1), f = active;
           const record = { file, range: req.headers.range, socketClosed: false, res, bytes: 0 };
           f.requests.push(record);
           const stalled = () => {
             f.stalled = record;
             req.socket.once('close', () => { record.socketClosed = true; });
+            assert.ok(f.observeServerStall);
             f.observeServerStall();
           };
           if (file === 'full-sums') { res.end(`${newHash}  ${asset}`); }
+          else if (file === 'wrong-sums') { res.end(`${oldHash}  ${asset}`); }
           else if (file === 'full.exe') {
-            const offset = Number(/^bytes=(\d+)-$/.exec(req.headers.range || '')?.[1] || 0);
-            if (!offset) {
-              res.writeHead(200, { 'content-length': newBytes.length, etag: '"full-v1"' });
-              res.write(newBytes.subarray(0, half));
-              setTimeout(() => res.destroy(), 30);
-            } else {
-              assert.equal(req.headers['if-range'], '"full-v1"');
-              const repeatReset = f.mode === 'full-repeat-reset' && offset === half;
-              assert.ok(offset === half || (f.mode === 'full-repeat-reset' && offset === half + half / 2));
-              res.writeHead(206, { 'content-length': newBytes.length - offset,
-                'content-range': `bytes ${offset}-${newBytes.length - 1}/${newBytes.length}`,
-                ...(repeatReset ? {} : { etag: '"full-v1"' }) });
-              if (repeatReset) {
-                res.write(newBytes.subarray(offset, offset + half / 2));
-                setTimeout(() => res.destroy(), 30);
-              } else res.end(newBytes.subarray(offset));
-            }
+            serveFullDownload(req, res, f.mode);
           } else if (file === 'latest.yml') {
             if (f.mode === 'metadata' || f.mode === 'headers') { stalled(); return; } // No headers at all.
             res.end(`version: 1.1.0\nfiles:\n  - url: ${asset}\n    sha512: ${hash(newBytes, 'base64')}\n    size: ${newBytes.length}\n`);
@@ -119,7 +206,7 @@ async function runNative() {
           else if (file === asset) {
             assert.equal(req.method, 'GET');
             const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
-            if (!range) forbid('whole installer GET');
+            if (!range) return forbid('whole installer GET');
             assert.equal(req.headers.range, `bytes=${half}-${newBytes.length - 1}`);
             const status = f.mode === 'error' ? 503 : f.mode === 'ignored-range' ? 200 : 206;
             res.writeHead(status, { 'content-type': 'application/octet-stream',
@@ -138,18 +225,23 @@ async function runNative() {
             }
             else { record.bytes = 10; res.write(newBytes.subarray(half, half + 10)); res.flushHeaders(); stalled(); }
           } else forbid(`unexpected route ${file}`);
-        } catch (error) { violations.push(error.message); res.destroy(); }
+        } catch (error) { violations.push(String(error)); res.destroy(); }
       });
-      server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
-      await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-      const base = `http://127.0.0.1:${server.address().port}/`;
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+      const base = `http://127.0.0.1:${address.port}/`;
+      /** @param {string} name @param {string} mode */
       async function fixture(name, mode) {
         const home = path.join(dir, name), cache = path.join(home, 'cache'), config = path.join(home, 'app-update.yml');
         fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, 'installer.exe'), oldBytes);
         fs.writeFileSync(config, `provider: generic\nurl: ${base}\nuseMultipleRangeRequest: false\nupdaterCacheDirName: cache\n`);
         const adapter = { version: '1.0.0', name: 'NetworkQA', isPackaged: true, baseCachePath: home, userDataPath: home,
-          appUpdateConfigPath: config, whenReady: async () => {}, onQuit: () => forbid('adapter.onQuit'), quit: () => forbid('adapter.quit') };
-        const updater = new (strictNsisUpdaterClass(NsisUpdater))(null, adapter);
+          appUpdateConfigPath: config, whenReady: async () => {}, relaunch: () => forbid('adapter.relaunch'),
+          onQuit: () => forbid('adapter.onQuit'), quit: () => forbid('adapter.quit') };
+        const StrictUpdater = strictNsisUpdaterClass(NsisUpdater);
+        const updater = new StrictUpdater(null, adapter);
         updater.logger = null;
         updater.quitAndInstall = updater.install = updater.doInstall = () => forbid('installation');
         const options = updater.createProviderRuntimeOptions.bind(updater);
@@ -173,7 +265,7 @@ async function runNative() {
           const event = { range: opts.headers?.range, response: false, bytes: 0, earlyClose: false }; wire.push(event);
           const request = createRequest.call(this, opts, response => {
             event.response = true; event.status = response.statusCode;
-            response.on('data', chunk => { event.bytes += chunk.length; observeStall(); });
+            response.on('data', (/** @type {Buffer} */ chunk) => { event.bytes += chunk.length; observeStall(); });
             observeStall();
             callback(response);
           });
@@ -187,28 +279,34 @@ async function runNative() {
             checksumUrl: base + 'base-sums', blockmapUrl: base + oldAsset + '.blockmap' }) };
         const helper = await updater.getOrCreateDownloadHelper();
         assert.equal(helper.cacheDir, cache);
-        active = { name, mode, requests: /** @type {FixtureRequest[]} */ ([]), wire, updater, helper, cache, stalledOnWire,
+        const transfer = { name, mode, requests: /** @type {FixtureRequest[]} */ ([]), wire, updater, helper, cache, stalledOnWire,
           stalled: /** @type {FixtureRequest | undefined} */ (undefined),
           observeServerStall: () => { serverStalled = true; observeStall(); },
-          run: (signal, timeoutMs = 8000, watchdog = false) => downloadLatestViaUpdater({ expectedCheck: target, signal, timeoutMs }, null,
-            watchdog ? { ...deps, requestSetTimeout: (fn, ms) => setTimeout(fn, ms === 45000 || ms === 20000 ? 250 : ms),
+          /** @param {AbortSignal} [signal] */
+          run: (signal, timeoutMs = 8000, watchdog = false) => downloadLatestViaUpdater({ expectedCheck: target, signal, timeoutMs }, undefined,
+            watchdog ? { ...deps, requestSetTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => setTimeout(fn, ms === 45000 || ms === 20000 ? 250 : ms),
               requestClearTimeout: clearTimeout } : deps) };
-        return active;
+        active = transfer;
+        return transfer;
       }
+      /** @typedef {Awaited<ReturnType<typeof fixture>>} Fixture */
+      /** @param {Fixture} f */
       const ranges = f => f.requests.filter(r => r.file === asset);
+      /** @param {Fixture} f */
       function invariant(f) {
         assert.deepEqual(violations, []);
-        assert.equal(electron.BrowserWindow.getAllWindows().length, 0, 'no GUI windows');
+        assert.equal(BrowserWindow.getAllWindows().length, 0, 'no GUI windows');
         assert.equal(f.updater.downloadPromise, null, `${f.name}: download cleanup`);
         assert.equal(hash(fs.readFileSync(path.join(f.cache, 'installer.exe'))), oldHash, 'installed base unchanged');
         for (const home of [f.cache, f.helper.cacheDirForPendingUpdate]) {
           assert.equal(fs.existsSync(path.join(home, 'current.blockmap')), false, 'no premature map promotion');
         }
       }
+      /** @param {Fixture} f */
       async function retry(f) {
         const before = ranges(f).length; f.mode = 'ok';
         const result = await bounded(f.run(), `${f.name}: same-instance retry`);
-        assert.equal(result.ok, true, result.message); assert.equal(result.differential, true);
+        assert.ok(result.ok, result.ok ? undefined : result.message); assert.equal(result.differential, true);
         assert.equal(result.version, '1.1.0'); assert.equal(result.downloadPercent, 50);
         assert.ok(path.resolve(result.installer).startsWith(f.cache + path.sep), 'installer stays in QA cache');
         assert.equal(hash(fs.readFileSync(result.installer)), newHash, 'reconstructed SHA512');
@@ -263,49 +361,30 @@ async function runNative() {
       const slow = await fixture('continuously-progressing', 'slow');
       const slowStart = Date.now();
       const slowResult = await bounded(slow.run(undefined, 8000, true), 'continuous progress');
-      assert.equal(slowResult.ok, true, slowResult.message);
+      assert.ok(slowResult.ok, slowResult.ok ? undefined : slowResult.message);
       assert.ok(Date.now() - slowStart > 250, 'transfer outlives a single idle window');
       assert.equal(hash(fs.readFileSync(slowResult.installer)), newHash);
       invariant(slow);
       cases.push({ name: 'continuously-progressing', result: 'passed', idleWindowMs: 250 });
-      // The complete-file release path uses Node HTTPS in production. Map only
-      // the localhost fixture's URL protocol to exercise real HTTP resets and
-      // file writes with the unchanged production downloader.
-      const https = require('node:https'), originalGet = https.get;
-      const update = require('../src/main/update');
-      https.get = (url, options, callback) => {
-        assert.ok(url.startsWith(base));
-        return http.get(url, options, callback);
-      };
-      try {
-        for (const mode of ['full', 'full-repeat-reset']) {
-          active = { requests: [], mode };
-          const fullDest = path.join(dir, mode, asset), fullProgress = [];
-          await update.downloadReleaseAsset({ assetName: asset, assetUrl: base + 'full.exe', checksumUrl: base + 'full-sums' },
-            fullDest, p => fullProgress.push(p));
-          assert.equal(hash(fs.readFileSync(fullDest)), newHash);
-          const fullRequests = active.requests.filter(r => r.file === 'full.exe');
-          assert.deepEqual(fullRequests.map(r => r.range), mode === 'full' ? [undefined, `bytes=${half}-`]
-            : [undefined, `bytes=${half}-`, `bytes=${half + half / 2}-`]);
-          assert.ok(fullProgress.some(p => p.resumed && p.received === newBytes.length));
-          cases.push({ name: mode === 'full' ? 'full-reset-resume-sha512' : 'full-repeat-reset-pinned-validator',
-            result: 'passed', transferred: newBytes.length, assetSize: newBytes.length });
-        }
-      } finally { https.get = originalGet; }
+      await checkFullDownloads(base);
     })(), 'whole runtime QA', 20000);
   } catch (error) { failure = error; }
   finally {
     try {
-      for (const socket of sockets) socket.destroy();
-      if (server?.listening) await bounded(new Promise(resolve => server.close(resolve)), 'server cleanup');
+      if (server.listening) {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await bounded(closed, 'server cleanup');
+      }
     } catch (error) { failure ||= error; }
     const result = { versions, cases, noInstallation: violations.length === 0 };
-    if (failure) { result.failure = failure.message; result.violations = violations; console.error(JSON.stringify(result)); }
+    if (failure) console.error(JSON.stringify({ ...result, failure: String(failure), violations }));
     else console.log(JSON.stringify(result));
     app.exit(failure ? 1 : 0);
   }
 }
-(typeof electron === 'string' ? launch() : runNative()).catch(error => {
+(typeof electron === 'string' ? launch(process.env.ELECTRON_PATH || electron) : runNative(electron)).catch(error => {
   console.error(JSON.stringify({ failure: error.message }));
   if (typeof electron === 'string') process.exitCode = 1; else electron.app.exit(1);
 });

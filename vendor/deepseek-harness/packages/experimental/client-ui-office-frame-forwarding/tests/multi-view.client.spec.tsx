@@ -296,7 +296,7 @@ test.each(['pane', 'float'] as const)('a slideshow started from a %s holds fulls
     // Only one view holds fullscreen: the covered view cannot start a slideshow of its own meanwhile.
     await act(async () => { covered.play() })
     await act(async () => {})
-    expect(within(f.pane(view.container, 'a')).getByRole('alert').textContent).toContain('Another view is already fullscreen.')
+    expect(within(f.pane(view.container, 'a')).getByRole('alert').textContent).toContain(en.failure)
     expect(f.remote.presentation).not.toHaveBeenCalledWith('doc-1', expect.anything())
     // Escape leaves fullscreen on its own: the slideshow ends and the covered view renders again.
     act(() => { f.fullscreen.change(null) }); await f.flush()

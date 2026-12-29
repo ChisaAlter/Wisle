@@ -123,10 +123,12 @@ describe('shared Schedule management', () => {
     expect(await service.catalog()).toEqual([])
   })
 
-  it.each(['session', 'new_once'] as const)('reports and stops active reminders targeting an existing %s Session', async (kind) => {
+  it.each(['session', 'new_once'] as const)('reports and suspends active reminders targeting an existing %s Session', async (kind) => {
     const { ctx, service, fiber, resolve, createSession } = await setup()
+    const archivedIds: SessionId[] = []
+    ctx.provide('workspaceRegistry', { archivedSessionIds: archivedIds })
     let sessionId = brandString<SessionId>('archive-admission')
-    const listeners = (event: 'workspace/session-activity' | 'workspace/session-stop') =>
+    const listeners = (event: 'workspace/session-activity' | 'workspace/session-archived' | 'workspace/session-unarchiving' | 'workspace/session-unarchived') =>
       ctx.events._hooks[event]?.length ?? 0
     const delegated = vi.fn(async () => [{ kind: 'turn' } as const])
     const ask = (next?: typeof delegated) =>
@@ -141,38 +143,38 @@ describe('shared Schedule management', () => {
     sessionId = created.target.sessionId
     await createLiveSession(ctx, { id: sessionId })
     expect(created.target.kind).toBe(kind)
-    // The armed row is the reason to refuse the archive, and it names what must stop.
+    // The armed row is the reason to refuse the archive, and it names what will pause.
     expect(await ask()).toEqual([{ kind: 'schedule', items: [{ id: created.id, label: 'Check the build' }] }])
     expect(await ctx.waterfall(
       'workspace/session-activity', { sessionId: brandString<SessionId>('archive-cold') }, () => Promise.resolve([]),
     )).toEqual([])
-    // A stop request deletes the armed rows, so a second one has nothing left to stop.
-    await ctx.parallel('workspace/session-stop', { sessionId })
-    expect(await service.catalog()).toEqual([])
+    // Archiving suspends the armed row without deleting it, and nothing fires while archived.
+    archivedIds.push(sessionId)
+    await ctx.parallel('workspace/session-archived', { sessionId })
+    expect(await service.catalog()).toMatchObject([{ id: created.id, status: 'paused', pausedByArchive: true }])
+    expect(await ask()).toEqual([])
     await vi.advanceTimersByTimeAsync(3_600_000)
     expect(resolve).not.toHaveBeenCalled()
     expect(createSession).not.toHaveBeenCalled()
-    await ctx.parallel('workspace/session-stop', { sessionId })
-    expect(await service.catalog()).toEqual([])
-    // Disposal withdraws both listeners with the plugin.
+    // Disposal withdraws all archive listeners with the plugin.
     const armedActivity = listeners('workspace/session-activity')
-    const armedStop = listeners('workspace/session-stop')
+    const armedArchived = listeners('workspace/session-archived')
+    const armedUnarchiving = listeners('workspace/session-unarchiving')
+    const armedUnarchived = listeners('workspace/session-unarchived')
     await fiber.dispose()
     expect(listeners('workspace/session-activity')).toBe(armedActivity - 1)
-    expect(listeners('workspace/session-stop')).toBe(armedStop - 1)
+    expect(listeners('workspace/session-archived')).toBe(armedArchived - 1)
+    expect(listeners('workspace/session-unarchiving')).toBe(armedUnarchiving - 1)
+    expect(listeners('workspace/session-unarchived')).toBe(armedUnarchived - 1)
     expect(await ask(delegated)).toEqual([{ kind: 'turn' }])
   })
 
-  it('stops a Session whose create write is still in flight', async () => {
-    // Real timers: the test observes that the stop has not settled while the
-    // create holds the queue, which a fake clock cannot express.
+  it('announces suspension for a Session whose create write is still in flight', async () => {
     vi.useRealTimers()
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let gated = false
     const pool = new MemoryMediaPool()
-    // Hold the first stored row open so the stop request lands while the create
-    // that owns it still holds the only queue slot.
     const backend = gatedScheduleBackend(pool, {
       putRecord: async (table) => {
         if (table !== 'tasks' || gated) return
@@ -184,26 +186,24 @@ describe('shared Schedule management', () => {
     const test = await harness({ pool, backend })
     tests.push(test)
     const { ctx, service } = test
-    const sessionId = brandString<SessionId>('stop-while-creating')
-    const creating = service.create({ prompt: 'check the build', title: 'Check the build', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
+    const archivedIds: SessionId[] = []
+    ctx.provide('workspaceRegistry', { archivedSessionIds: archivedIds })
+    const sessionId = brandString<SessionId>('archive-while-creating')
+    const changed = vi.fn()
+    ctx.on('schedule/changed', changed)
+    const creating = service.create({ prompt: 'check the build', title: 'Check the build', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId } }, sessionId)
     await entered.promise
-    const stopping = ctx.parallel('workspace/session-stop', { sessionId })
-    let settled = false
-    void stopping.then(() => { settled = true })
-    await new Promise(resolve => setTimeout(resolve, 25))
-    // A stop that enumerated outside the queue has already returned, having read
-    // the table before the row it must delete was committed.
-    expect(settled).toBe(false)
+    archivedIds.push(sessionId)
+    await ctx.parallel('workspace/session-archived', { sessionId })
     release.resolve(undefined)
     await creating
-    await stopping
-    // The stop joined the create's queue slot, so it saw the committed row and
-    // removed it: nothing stays armed to fire after an unarchive.
+    // The queued announcement sees the committed row and projects it as suspended.
     expect((await service.list({ active: true })).items).toEqual([])
-    expect(await service.catalog()).toEqual([])
+    expect(await service.catalog()).toMatchObject([{ status: 'paused', pausedByArchive: true }])
+    expect(changed.mock.calls.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('announces a stop failure so observers read the catalog again', async () => {
+  it('announces an ended-task removal failure so observers read the catalog again', async () => {
     const pool = new MemoryMediaPool()
     let batches = 0
     const backend = gatedScheduleBackend(pool, {
@@ -213,54 +213,53 @@ describe('shared Schedule management', () => {
         throw new Error('injected batch failure')
       },
     })
-    const test = await harness({ pool, backend })
+    const test = await harness({
+      pool,
+      backend,
+      beforeService: async (_ctx, facility) => {
+        await seedTasks(facility, [
+          seededTask(createAfterScheduleRecord(brandString<ScheduleId>('ended-1'), 'first', 60, Date.parse(NOW), 'First'), { kind: 'new', create: {} }, { status: 'ended' }),
+        ])
+      },
+    })
     tests.push(test)
     const { ctx, service } = test
-    const sessionId = brandString<SessionId>('stop-partial')
-    await service.create({ prompt: 'first', title: 'First', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
-    await service.create({ prompt: 'second', title: 'Second', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
     const changed = vi.fn()
     ctx.on('schedule/changed', changed)
-    const failure = await ctx.parallel('workspace/session-stop', { sessionId })
-      .then(() => undefined, (error: unknown) => error)
-    expect(failure).toBeInstanceOf(AggregateError)
+    await expect(service.deleteInactive()).rejects.toThrow('injected batch failure')
     expect(batches).toBe(1)
-    // The batch may have landed some rows under unknown-state, so the service
-    // announces the change before the rejection reaches the caller.
     expect(changed).toHaveBeenCalledTimes(1)
-    expect((await service.catalog()).map(entry => entry.title).sort()).toEqual(['First', 'Second'])
   })
 
-  it('reports a stop failure whose rejection reason is not an Error', async () => {
+  it('reports an ended-task removal failure whose rejection reason is not an Error', async () => {
     const pool = new MemoryMediaPool()
     let batches = 0
     const backend = gatedScheduleBackend(pool, {
-      // A reason that is not an Error is still a rejection the caller must see.
       deleteRecords: async (table) => {
         if (table !== 'tasks') return
         batches += 1
         throw undefined
       },
     })
-    const test = await harness({ pool, backend })
+    const test = await harness({
+      pool,
+      backend,
+      beforeService: async (_ctx, facility) => {
+        await seedTasks(facility, [
+          seededTask(createAfterScheduleRecord(brandString<ScheduleId>('ended-2'), 'first', 60, Date.parse(NOW), 'First'), { kind: 'new', create: {} }, { status: 'ended' }),
+        ])
+      },
+    })
     tests.push(test)
     const { ctx, service } = test
-    const sessionId = brandString<SessionId>('stop-undefinable')
-    await service.create({ prompt: 'first', title: 'First', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
     const changed = vi.fn()
     ctx.on('schedule/changed', changed)
-    const failure = await ctx.parallel('workspace/session-stop', { sessionId })
-      .then(() => undefined, (error: unknown) => error)
-    // Nothing landed, and a reason that carries no Error must not read as success
-    // with the reminder still armed.
-    expect(failure).toBeInstanceOf(AggregateError)
-    expect((failure as AggregateError).errors.map(String).some(text => text.includes('schedule stop failed'))).toBe(true)
+    await expect(service.deleteInactive()).rejects.toThrow(/schedule ended-task removal failed/)
     expect(batches).toBe(1)
     expect(changed).toHaveBeenCalledTimes(1)
-    expect((await service.catalog()).map(entry => entry.title)).toEqual(['First'])
   })
 
-  it('removes the whole stop set in one batch write', async () => {
+  it('removes ended tasks in one batch write', async () => {
     const pool = new MemoryMediaPool()
     const batches: string[][] = []
     const backend = gatedScheduleBackend(pool, {
@@ -268,13 +267,19 @@ describe('shared Schedule management', () => {
         if (table === 'tasks') batches.push([...keys])
       },
     })
-    const test = await harness({ pool, backend })
+    const test = await harness({
+      pool,
+      backend,
+      beforeService: async (_ctx, facility) => {
+        await seedTasks(facility, [
+          seededTask(createAfterScheduleRecord(brandString<ScheduleId>('ended-a'), 'first', 60, Date.parse(NOW), 'First'), { kind: 'new', create: {} }, { status: 'ended' }),
+          seededTask(createAfterScheduleRecord(brandString<ScheduleId>('ended-b'), 'second', 60, Date.parse(NOW), 'Second'), { kind: 'new', create: {} }, { status: 'ended' }),
+        ])
+      },
+    })
     tests.push(test)
-    const { ctx, service } = test
-    const sessionId = brandString<SessionId>('stop-one-batch')
-    await service.create({ prompt: 'first', title: 'First', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId } }, sessionId)
-    await service.create({ prompt: 'second', title: 'Second', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId } }, sessionId)
-    await ctx.parallel('workspace/session-stop', { sessionId })
+    const { service } = test
+    expect(await service.deleteInactive()).toEqual({ deleted: 2 })
     expect(batches).toHaveLength(1)
     expect(batches[0]).toHaveLength(2)
     expect(await service.catalog()).toEqual([])

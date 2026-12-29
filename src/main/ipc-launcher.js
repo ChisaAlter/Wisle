@@ -61,6 +61,7 @@ function configPayload(config) {
   return {
     ...publicConfig(config),
     locale: configLocale(config),
+    launcherTheme: ['system', 'light', 'dark'].includes(config.launcherTheme) ? config.launcherTheme : 'system',
     theme: config.theme || 'midnight',
     // themeTokens stay live: the harness writes its own settings.yaml when the
     // user changes the UI theme, so this must re-read per call.
@@ -138,7 +139,17 @@ function registerLauncherChannels({ launcher, dsh, harness, startDesktop, record
 
   handle('shell:launcher-status', () => launcher.status());
 
-  handle('shell:save-launcher-config', (/** @type {any} */ _event, /** @type {any} */ patch) => launcher.saveLauncherConfig(patch));
+  handle('shell:save-launcher-config', (/** @type {any} */ _event, /** @type {any} */ patch) => {
+    const result = launcher.saveLauncherConfig(patch);
+    if (patch && typeof patch.locale === 'string' && result?.ok !== false) {
+      try {
+        require('./chrome').applyAppLocale?.(result.locale);
+      } catch {
+        // Unit tests without Electron runtime may not have chrome available.
+      }
+    }
+    return result;
+  });
 
   handle('shell:scan-import', (/** @type {any} */ _event, /** @type {any} */ payload) => launcher.scanImport(payload));
 

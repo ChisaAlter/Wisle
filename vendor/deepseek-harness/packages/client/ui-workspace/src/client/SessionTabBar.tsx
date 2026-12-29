@@ -8,7 +8,7 @@
  */
 import {
   memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
+  type DragEvent as ReactDragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
 } from 'react'
 import clsx from 'clsx'
 import {
@@ -230,6 +230,27 @@ function resolveSidebarDropSlot(element: HTMLDivElement, index: number, clientX:
   return index
 }
 
+function resolveBarDropSlot(
+  visibleIds: readonly SessionId[],
+  tabNodes: ReadonlyMap<SessionId, HTMLDivElement>,
+  strip: HTMLDivElement | null,
+  clientX: number,
+): number {
+  if (visibleIds.length === 0) return 0
+  const stripRect = strip?.getBoundingClientRect()
+  if (stripRect !== undefined && stripRect.width > 0 && clientX >= stripRect.right) {
+    return visibleIds.length
+  }
+  for (let i = 0; i < visibleIds.length; i += 1) {
+    const node = tabNodes.get(visibleIds[i]!)
+    if (node === undefined) continue
+    const rect = node.getBoundingClientRect()
+    if (rect.width <= 0) continue
+    if (clientX < rect.left + rect.width / 2) return i
+  }
+  return visibleIds.length
+}
+
 interface PointerTabDrag {
   readonly id: SessionId
   readonly pointerId: number
@@ -322,6 +343,13 @@ const SessionTabItem = memo(function SessionTabItem({
   const wsName = resolveTabWorkspaceName(summary, workspaceName, t('defaultWorkspace.title'))
   const tooltip = wsName && wsName !== title ? `${title} · ${wsName}` : title
   const hasAgentPreset = hasSessionAgentPreset(summary)
+  const handleDragHover = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasSessionDrag(event.dataTransfer.types)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+    onDragOverTab(resolveSidebarDropSlot(event.currentTarget, index, event.clientX))
+  }
 
   return (
     <div
@@ -347,13 +375,8 @@ const SessionTabItem = memo(function SessionTabItem({
       onPointerDown={(event) => { onPointerDownTab(id, event) }}
       onDragStart={(event) => { event.preventDefault() }}
       onClick={() => { onSelect(id) }}
-      onDragOver={(event) => {
-        if (!hasSessionDrag(event.dataTransfer.types)) return
-        event.preventDefault()
-        event.stopPropagation()
-        event.dataTransfer.dropEffect = 'copy'
-        onDragOverTab(resolveSidebarDropSlot(event.currentTarget, index, event.clientX))
-      }}
+      onDragEnter={handleDragHover}
+      onDragOver={handleDragHover}
       onDrop={(event) => {
         if (!hasSessionDrag(event.dataTransfer.types)) return
         event.preventDefault()
@@ -552,7 +575,11 @@ export function SessionTabBar({
     }
     return key
   }
+  const [sessionDragActive, setSessionDragActive] = useState(false)
+  const sessionDragActiveRef = useRef(false)
   const [dragOverStrip, setDragOverStrip] = useState(false)
+  const dragOverStripRef = useRef(false)
+  dragOverStripRef.current = dragOverStrip
   const [draggingTabId, setDraggingTabId] = useState<SessionId | null>(null)
   const [dropSlotIndex, setDropSlotIndex] = useState<number | null>(null)
   const [exitingTabs, setExitingTabs] = useState<readonly ExitingTabGhost[]>([])
@@ -603,6 +630,35 @@ export function SessionTabBar({
     for (const timer of exitTimersRef.current.values()) window.clearTimeout(timer)
     exitTimersRef.current.clear()
   }, [clearClickSuppression])
+
+  useEffect(() => {
+    const onDragStart = (event: DragEvent) => {
+      if (event.dataTransfer && hasSessionDrag(event.dataTransfer.types)) {
+        sessionDragActiveRef.current = true
+        setSessionDragActive(true)
+      }
+    }
+    const endSessionDrag = () => {
+      if (!sessionDragActiveRef.current && !dragOverStripRef.current) return
+      sessionDragActiveRef.current = false
+      setSessionDragActive(false)
+      setDragOverStrip(false)
+      setDropSlotIndex(null)
+    }
+    const onMouseMove = (event: MouseEvent) => {
+      if (event.buttons === 0) endSessionDrag()
+    }
+    document.addEventListener('dragstart', onDragStart)
+    document.addEventListener('dragend', endSessionDrag)
+    document.addEventListener('drop', endSessionDrag)
+    document.addEventListener('mousemove', onMouseMove)
+    return () => {
+      document.removeEventListener('dragstart', onDragStart)
+      document.removeEventListener('dragend', endSessionDrag)
+      document.removeEventListener('drop', endSessionDrag)
+      document.removeEventListener('mousemove', onMouseMove)
+    }
+  }, [])
 
   useEffect(() => {
     const onSessionsPurged = (event: Event) => {
@@ -928,6 +984,8 @@ export function SessionTabBar({
 
   const acceptDraggedSession = useCallback((rawId: string, insertIndex: number | null) => {
     const draggedId = rawId.trim() as SessionId
+    sessionDragActiveRef.current = false
+    setSessionDragActive(false)
     setDragOverStrip(false)
     setDropSlotIndex(null)
     if (!draggedId || !sessionIdSet.has(draggedId)) return
@@ -952,7 +1010,10 @@ export function SessionTabBar({
           pos = without.length
         }
       }
-      const next = [...without.slice(0, pos), draggedId, ...without.slice(pos)].slice(0, MAX_TABS)
+      let next = [...without.slice(0, pos), draggedId, ...without.slice(pos)]
+      if (next.length > MAX_TABS) {
+        next = pos >= MAX_TABS ? next.slice(next.length - MAX_TABS) : next.slice(0, MAX_TABS)
+      }
       if (sameSessionIds(prev, next)) return prev
       return next
     })
@@ -1336,6 +1397,21 @@ export function SessionTabBar({
     }
   }, [])
 
+  const handleBarDragHover = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasSessionDrag(event.dataTransfer.types)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+    if (!dragOverStrip) setDragOverStrip(true)
+    const nextSlot = resolveBarDropSlot(
+      visibleTabIdsRef.current,
+      tabNodesRef.current,
+      scrollStripRef.current,
+      event.clientX,
+    )
+    setDropSlotIndex(prev => (prev === nextSlot ? prev : nextSlot))
+  }
+
   return (
     <div
       className={clsx(
@@ -1345,19 +1421,9 @@ export function SessionTabBar({
       )}
       data-dsh-session-tabs=""
       data-empty={visibleTabIds.length === 0 ? 'true' : undefined}
-      onDragOver={(event) => {
-        if (!hasSessionDrag(event.dataTransfer.types)) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'copy'
-        if (!dragOverStrip) setDragOverStrip(true)
-        const visible = visibleTabIdsRef.current
-        const lastId = visible.at(-1)
-        const lastNode = lastId === undefined ? undefined : tabNodesRef.current.get(lastId)
-        const lastRect = lastNode?.getBoundingClientRect()
-        if (lastRect !== undefined && lastRect.width > 0 && event.clientX >= lastRect.right) {
-          setDropSlotIndex(prev => (prev === visible.length ? prev : visible.length))
-        }
-      }}
+      data-session-drag-active={sessionDragActive ? 'true' : undefined}
+      onDragEnter={handleBarDragHover}
+      onDragOver={handleBarDragHover}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setDragOverStrip(false)
@@ -1367,8 +1433,15 @@ export function SessionTabBar({
       onDrop={(event) => {
         if (!hasSessionDrag(event.dataTransfer.types)) return
         event.preventDefault()
+        event.stopPropagation()
         const id = event.dataTransfer.getData(SESSION_DRAG_TYPE)
-        acceptDraggedSession(id, dropSlotIndex)
+        const slot = dropSlotIndex ?? resolveBarDropSlot(
+          visibleTabIdsRef.current,
+          tabNodesRef.current,
+          scrollStripRef.current,
+          event.clientX,
+        )
+        acceptDraggedSession(id, slot)
       }}
     >
       <div

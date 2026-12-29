@@ -122,7 +122,7 @@ it.each([new Error('offline'), 'offline'])('offers an in-place retry after disco
   const h = mount()
   h.loadShells.mockRejectedValueOnce(error)
   h.open()
-  await h.view.findByText('Terminal error: offline')
+  await h.view.findByText(en.failed)
   fireEvent.click(h.view.getByRole('menuitem', { name: en.retry }))
   await h.view.findByRole('menuitem', { name: 'bash' })
   expect(h.loadShells).toHaveBeenCalledTimes(2)

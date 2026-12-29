@@ -19,7 +19,7 @@ export function InterfaceSection({ renderSlot, t }: InterfaceSectionComponentPro
   const translate = t ?? ((key: SettingsKey) => en[key])
   return (
     <SettingsPage className={css.page}>
-      <SettingsPageHeader title={translate('interface.nav')} description={translate('interface.intro')} />
+      <SettingsPageHeader title={translate('interface.nav')} />
       <div className={css.card}>
         {renderSlot('settings.interface.item', {})}
       </div>

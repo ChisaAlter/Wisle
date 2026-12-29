@@ -41,8 +41,8 @@ const PRODUCT_NAMES = {
 export const zh = {
   'close': '关闭',
   'menu.openIn': '打开方式',
-  'menu.openInSidebar': '侧边栏打开',
-  'menu.openInFloat': '浮窗打开',
+  'menu.openInSidebar': '右侧栏打开',
+  'menu.openInFloat': '在浮窗中打开',
   'menu.finder': '访达中显示',
   'menu.reveal': '显示位置',
   'menu.defaultApp': '默认应用',
@@ -77,8 +77,8 @@ export const zh = {
 export const en: Record<OpenInAppKey, string> = {
   'close': 'Close',
   'menu.openIn': 'Open in',
-  'menu.openInSidebar': 'Open in sidebar',
-  'menu.openInFloat': 'Floating panel',
+  'menu.openInSidebar': 'Open in right sidebar',
+  'menu.openInFloat': 'Open in floating panel',
   'menu.finder': 'Show in Finder',
   'menu.reveal': 'Show in folder',
   'menu.defaultApp': 'Default app',

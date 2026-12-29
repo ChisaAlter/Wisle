@@ -82,14 +82,14 @@ export async function readViewed(
     ], signal)
     if (!body.ok) return body.failure
     const parsed = pageSchema.safeParse(body.body)
-    if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the viewed file read' }
+    if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     const pull = parsed.data.data.repository?.pullRequest
-    if (pull == null) return { code: 'not-found', message: `pull request ${ref.number} was not found` }
+    if (pull == null) return { code: 'not-found', message: `未找到拉取请求 ${ref.number}` }
     if (pull.headRefOid.toLowerCase() !== headSha.toLowerCase()) {
-      return { code: 'stale', message: `the pull request head moved from ${headSha} to ${pull.headRefOid}` }
+      return { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
     }
     // GitHub answers null for the files of a pull request whose diff it cannot list.
-    if (pull.files === null) return { code: 'unavailable', message: 'GitHub did not list the pull request files' }
+    if (pull.files === null) return { code: 'unavailable', message: 'GitHub 未返回该拉取请求的文件列表，请稍后重试。' }
     const { totalCount, pageInfo: { hasNextPage, endCursor }, nodes } = pull.files
     for (const node of nodes) files.set(node.path, STATES.get(node.viewerViewedState) ?? 'unviewed')
     listed += nodes.length
@@ -97,7 +97,7 @@ export async function readViewed(
     if (!hasNextPage || listed >= limit) {
       return { headSha: pull.headRefOid, files: Object.fromEntries(files), truncated: totalCount > listed }
     }
-    if (endCursor === null || cursors.has(endCursor)) return { code: 'unavailable', message: 'GitHub file pagination did not advance' }
+    if (endCursor === null || cursors.has(endCursor)) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     cursors.add(endCursor)
     cursor = endCursor
   }

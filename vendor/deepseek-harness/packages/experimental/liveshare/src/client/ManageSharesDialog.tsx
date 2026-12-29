@@ -209,7 +209,6 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
       footer={<Button variant="primary" onClick={onClose}>{t('manage.done')}</Button>}
     >
       <div className={css.form}>
-        <p className={css.description}>{t('manage.description')}</p>
         {!loaded && error === '' ? <p className={css.noRequests}>{t('manage.loading')}</p> : null}
         {loaded && shareList.length === 0 ? <p className={css.noRequests}>{t('manage.empty')}</p> : null}
         {shareList.length === 0 ? null : (

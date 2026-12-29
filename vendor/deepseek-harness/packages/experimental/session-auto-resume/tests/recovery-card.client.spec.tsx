@@ -47,7 +47,7 @@ describe('decisions', () => {
     const run = show(value)
     expect(screen.getByRole('heading').textContent).toBe('2 sessions were interrupted by a restart')
     expect(status()).toBe('2 sessions were interrupted by a restart')
-    expect(screen.getByText('The app quit soon after it last started, so sessions were not continued automatically. Choose which to continue.')).not.toBeNull()
+    expect(screen.getByText('The app quit soon after starting, so sessions weren’t resumed automatically. Choose which to continue.')).not.toBeNull()
     expect(checkbox('Select all').checked).toBe(true)
     fireEvent.click(checkbox('Untitled session'))
     expect(checkbox('Select all').checked).toBe(false)
@@ -146,10 +146,10 @@ describe('progress', () => {
 
   it.each([
     [{ error: 'busy', errorCode: 'session/agent-busy' }, 'The session is busy. Try continuing it later.'],
-    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another instance of the app is using this session.'],
-    [{ error: 'internal failure', errorCode: 'gateway/internal' }, 'Could not continue: internal failure'],
-    [{ error: 'restore exploded' }, 'Could not continue: restore exploded'],
-    [{}, 'Could not continue: '],
+    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another Wisle window is using this session. Switch to it or close it and try again.'],
+    [{ error: 'internal failure', errorCode: 'gateway/internal' }, en['failure.other']],
+    [{ error: 'restore exploded' }, en['failure.other']],
+    [{}, en['failure.other']],
   ])('describes a failed Session with its localized reason (%j)', (failure, reason) => {
     show(view([item('a', 'failed', failure)]))
     expect(screen.getByText('Failed')).not.toBeNull()
@@ -161,7 +161,7 @@ describe('progress', () => {
     show(view([item('a', 'resumed', { error: 'unacknowledged', errorCode: 'SESSION_AUTO_RESUME_UNFLUSHED' }), item('b', 'resumed')]))
     expect(screen.getByRole('heading').textContent).toBe('Continued 2 sessions')
     const [noted, plain] = screen.getAllByRole('button', { name: 'Open session: Untitled session' })
-    expect(document.getElementById(noted!.getAttribute('aria-describedby')!)?.textContent).toBe('The continuation message may not have been saved.')
+    expect(document.getElementById(noted!.getAttribute('aria-describedby')!)?.textContent).toBe('The continuation message may not have saved. Open the session to check before retrying.')
     expect(plain?.hasAttribute('aria-describedby')).toBe(false)
   })
 })

@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Button, IconPlusOutlineRegular, IconRefreshOutline16, Modal, SegmentedControl, SettingsPage,
+  Button, IconPlusOutlineRegular, IconRefreshOutline16, InfoTip, Modal, SegmentedControl, SettingsPage,
   SettingsPageHeader, SettingsSelect, StateDot, Tag, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -632,7 +632,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       <SettingsPage className={styles['section']}>
         <SettingsPageHeader
           title={t('title')}
-          description={t('intro')}
           actions={(
             <Tooltip label={`${t('loadFailed')}: ${errorText}`} portal>
               <Button
@@ -654,7 +653,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   if (!hasReadySnapshot && state.status !== 'ready') {
     return (
       <SettingsPage className={styles['section']}>
-        <SettingsPageHeader title={t('title')} description={t('intro')} />
+        <SettingsPageHeader title={t('title')} />
       </SettingsPage>
     )
   }
@@ -667,7 +666,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     <SettingsPage className={styles['section']}>
       <SettingsPageHeader
         title={t('title')}
-        description={t('intro')}
         badges={configured.length > 0
           ? (
             <>
@@ -739,38 +737,41 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             <div className={styles['addCard']}>
               <div className={styles['addModes']}>
                 {bothOffered && (
-                  <SegmentedControl
-                    id={addId}
-                    label={t('addMode')}
-                    value={mode}
-                    disabled={switchLocked}
-                    options={[
-                      {
-                        value: 'catalog',
-                        label: t('addCatalog'),
-                        disabled: !catalogEnabled,
-                        ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                      },
-                      {
-                        value: 'custom',
-                        label: t('addCustom'),
-                        disabled: !customEnabled,
-                        ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                      },
-                    ]}
-                    onChange={changeAddMode}
-                  />
+                  <div className={styles['editorHeader']}>
+                    <SegmentedControl
+                      id={addId}
+                      label={t('addMode')}
+                      value={mode}
+                      disabled={switchLocked}
+                      options={[
+                        {
+                          value: 'catalog',
+                          label: t('addCatalog'),
+                          disabled: !catalogEnabled,
+                          ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+                        },
+                        {
+                          value: 'custom',
+                          label: t('addCustom'),
+                          disabled: !customEnabled,
+                          ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+                        },
+                      ]}
+                      onChange={changeAddMode}
+                    />
+                    {mode === 'custom' ? <InfoTip subject={t('addCustom')} content={t('addCustomHint')} /> : null}
+                  </div>
                 )}
                 {!bothOffered && (
                   // One mode alone has no switch to name it, so the card
                   // carries the mode as its title instead.
                   <div className={styles['editorHeader']}>
-                    <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
+                    <span className={styles['editorTitle']}>
+                      {t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}
+                      {mode === 'custom' ? <InfoTip subject={t('addCustom')} content={t('addCustomHint')} /> : null}
+                    </span>
                   </div>
                 )}
-                <p className={styles['advancedHint']}>
-                  {t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint')}
-                </p>
               </div>
               {mounted('catalog') && draft !== undefined
                 && (

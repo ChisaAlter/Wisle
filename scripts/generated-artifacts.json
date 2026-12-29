@@ -61,8 +61,8 @@
           "mobile/web/chisacode/daemon-client.bundle.js",
           "mobile/web/chisacode/daemon-client.bundle.js.map"
         ],
-        "sourceHash": "7fe2f08aaab4e72b9f7191c91965167d233ff40c9d0977ed4f7404ce533d7ef3",
-        "artifactHash": "bb183e5313223fe1039d93cefdecb4154898582c95d0a05a4bdc5460a695663f",
+        "sourceHash": "5848a676b6e4519268ddb354d6d24ea5917326b4afad1072534e38b0a65bdb6f",
+        "artifactHash": "35b2cf3c83607d37bbeed49b611387f7a39967ad403f564e8086782da1369daf",
         "recordCommands": [
           [
             "scripts/prepare-dshd-remote.mjs",
@@ -169,7 +169,7 @@
         ]
       }
     },
-    "vendor/dsh-cloud/client/client.js": {
+    "vendor/dsh-cloud-v2/client/client.js": {
       "kind": "rebuild",
       "classification": "native-dsh-plugin-bundle",
       "trackingPolicy": "tracked-plugin-delivery",
@@ -178,27 +178,28 @@
         "electron-desktop",
         "electron-builder-extraResources"
       ],
-      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-cloud/client-src/index.js (vendor/dsh-cloud/scripts/build.mjs)",
-      "rebuildCommand": "node vendor/dsh-cloud/scripts/build.mjs",
+      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-cloud-v2/src/client/index.jsx (scripts/build-dsh-cloud-v2-client.mjs)",
+      "rebuildCommand": "npm run prepare:dsh-cloud-v2-client -- --force --no-minify",
       "rebuild": {
         "inputs": [
-          "vendor/dsh-cloud/package.json",
-          "vendor/dsh-cloud/scripts/build.mjs",
-          "vendor/dsh-cloud/client-src",
-          "vendor/dsh-shared/package.json",
-          "vendor/dsh-shared/lib",
-          "src/shared/cloud-multiplexer"
+          "scripts/build-dsh-cloud-v2-client.mjs",
+          "vendor/dsh-cloud-v2/package.json",
+          "vendor/dsh-cloud-v2/src",
+          "vendor/dsh-shared/lib/execution-icons.mjs",
+          "src/shared/env-client"
         ],
         "links": [
           "node_modules"
         ],
         "commands": [
           [
-            "vendor/dsh-cloud/scripts/build.mjs"
+            "scripts/build-dsh-cloud-v2-client.mjs",
+            "--force",
+            "--no-minify"
           ]
         ],
         "outputs": [
-          "vendor/dsh-cloud/client/client.js"
+          "vendor/dsh-cloud-v2/client/client.js"
         ]
       }
     },

@@ -64,7 +64,7 @@ describe('searchSettings', () => {
     { sectionId: 'appearance', title: 'Font size', desc: 'Text size of the app' },
     { sectionId: 'conversation', title: 'Custom instructions', desc: 'Added to every session' },
   ]
-  const label = (id: string) => ({ general: 'General', appearance: 'Appearance', conversation: 'Conversation' })[id] ?? id
+  const label = (id: string) => ({ general: 'General', appearance: 'Appearance', conversation: 'Sessions' })[id] ?? id
 
   it('ranks title matches before description and page matches', () => {
     expect(searchSettings(entries, 'size', label).map(hit => hit.title)).toEqual(['Font size'])
@@ -131,7 +131,7 @@ describe('resolveStaticSearchEntries', () => {
       { sectionId: 'interface', title: '顶栏显示 Git 入口', desc: '在会话顶栏快速查看分支与提交状态。' },
       { sectionId: 'conversation', title: '视觉回复', desc: '允许智能体生成交互式页面。' },
     ])
-    const label = (id: string) => ({ appearance: '外观', interface: '界面', conversation: '对话' })[id] ?? id
+    const label = (id: string) => ({ appearance: '外观', interface: '界面', conversation: '会话设置' })[id] ?? id
     expect(searchSettings(entries, '界面字体', label).map(hit => hit.title)).toEqual(['界面字体'])
     expect(searchSettings(entries, '视觉回复', label).map(hit => hit.sectionId)).toEqual(['conversation'])
   })

@@ -46,6 +46,9 @@ function hydrateSessionRecord(saved) {
   if (saved.automatic === true) rec.automatic = true;
   if (typeof saved.lastBankedGoalId === 'string' && saved.lastBankedGoalId) rec.lastBankedGoalId = saved.lastBankedGoalId;
   if (typeof saved.reworkDigest === 'string' && /^[0-9a-f]{32}$/.test(saved.reworkDigest)) rec.reworkDigest = saved.reworkDigest;
+  if (typeof saved.reworkGuidance === 'string' && saved.reworkGuidance.trim() && saved.reworkGuidance.length <= 64 * 1024) {
+    rec.reworkGuidance = saved.reworkGuidance;
+  }
   if (typeof saved.auditDigest === 'string' && /^[0-9a-f]{32}$/.test(saved.auditDigest)) rec.auditDigest = saved.auditDigest;
   return rec;
 }
@@ -106,6 +109,7 @@ export async function writePersistedState(stateDir, stateFile, { records, suppre
     if (rec.roundsBanked) saved.roundsBanked = rec.roundsBanked;
     if (rec.lastBankedGoalId) saved.lastBankedGoalId = rec.lastBankedGoalId;
     if (rec.reworkDigest) saved.reworkDigest = rec.reworkDigest;
+    if (rec.reworkGuidance) saved.reworkGuidance = rec.reworkGuidance;
     if (rec.auditDigest) saved.auditDigest = rec.auditDigest;
     sessions[sessionId] = saved;
   }
@@ -161,7 +165,7 @@ export async function inspectCompanionPackage(companionDir) {
     detail: '',
   };
   if (!companionDir) {
-    return { ...base, detail: '未找到 DSH profile 目录，无法检查外部配套插件。' };
+    return { ...base, detail: '未找到 DSH 配置目录，无法检查配套插件。' };
   }
   const packageDir = join(companionDir, 'node_modules', COMPANION_PACKAGE);
   try {
@@ -173,7 +177,7 @@ export async function inspectCompanionPackage(companionDir) {
         installed: true,
         version,
         status: 'outdated',
-        detail: `已检测到外部插件 ${COMPANION_PACKAGE}${version ? `@${version}` : ''}，建议升级至 ≥ ${COMPANION_MIN_VERSION} 以启用归属让路。`,
+        detail: `已检测到外部插件 ${COMPANION_PACKAGE}${version ? `@${version}` : ''}，建议升级至 ${COMPANION_MIN_VERSION} 或更高版本以保证兼容。`,
       };
     }
     const markers = await readCompanionPatchMarkers(packageDir);
@@ -184,7 +188,7 @@ export async function inspectCompanionPackage(companionDir) {
         compatible: true,
         version,
         status: 'ok',
-        detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，归属让路与兼容钩子已就绪。`,
+        detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，兼容钩子已就绪。`,
       };
     }
     return {
@@ -192,7 +196,7 @@ export async function inspectCompanionPackage(companionDir) {
       installed: true,
       version,
       status: 'incompatible',
-      detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，缺少持续模式归属让路钩子。`,
+      detail: `已检测到外部插件 ${COMPANION_PACKAGE}@${version}，缺少持续模式兼容钩子。`,
     };
   } catch (error) {
     const code = error && typeof error === 'object' ? error.code : undefined;

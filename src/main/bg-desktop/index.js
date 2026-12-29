@@ -142,15 +142,15 @@ function createBackgroundDesktopManager(deps = {}) {
         level: 'info',
         code: 'precheck',
         message: res.data.wts_child_sessions_enabled
-          ? '环境自检完成：子会话已启用。'
-          : '环境自检完成：子会话尚未启用。',
+          ? '环境自检完成：后台桌面已启用。'
+          : '环境自检完成：后台桌面尚未启用。',
       });
     } else {
       dispatch({
         type: 'APPEND_EVENT',
         level: 'error',
         code: 'precheck_failed',
-        message: res.error || '环境自检失败。',
+        message: res.error || '环境自检失败，请重试。',
       });
     }
     return projectSnapshot(state);
@@ -168,7 +168,7 @@ function createBackgroundDesktopManager(deps = {}) {
         type: 'APPEND_EVENT',
         level: 'info',
         code: 'enable',
-        message: '已开启 Windows 子会话后台桌面环境（如需还原可随时点击「还原系统配置」）。',
+        message: '已启用后台桌面；可随时点「还原系统配置」撤销。',
       });
       await runPrecheck();
       dispatch({ type: 'PHASE', phase: activeServe ? state.phase : PHASE.IDLE, error: '' });
@@ -177,8 +177,8 @@ function createBackgroundDesktopManager(deps = {}) {
     const cancelled = Boolean(res.data?.cancelled);
     const code = cancelled ? 'enable_cancelled' : 'enable_failed';
     const errMsg = cancelled
-      ? '已取消 UAC 管理员授权，未修改系统设置。'
-      : (res.data?.error || res.error || '启用后台桌面环境失败。');
+      ? '已取消管理员授权，未修改系统设置。'
+      : (res.data?.error || res.error || '无法启用后台桌面，请重试。');
     dispatch({
       type: 'PHASE',
       phase: cancelled ? PHASE.IDLE : PHASE.ERROR,
@@ -213,15 +213,15 @@ function createBackgroundDesktopManager(deps = {}) {
         type: 'APPEND_EVENT',
         level: 'info',
         code: 'restore',
-        message: '已注销子会话并还原系统后台桌面配置。',
+        message: '已关闭后台桌面并还原系统配置。',
       });
       await runPrecheck();
       dispatch({ type: 'PHASE', phase: PHASE.IDLE, childSessionId: null, error: '' });
       return { ok: true, snapshot: projectSnapshot(state) };
     }
     const errMsg = res.data?.cancelled
-      ? '已取消 UAC 管理员授权，未还原系统配置。'
-      : (res.data?.error || res.error || '还原系统配置失败。');
+      ? '已取消管理员授权，未还原系统配置。'
+      : (res.data?.error || res.error || '无法还原系统配置，请重试。');
     dispatch({
       type: 'APPEND_EVENT',
       level: res.data?.cancelled ? 'info' : 'error',
@@ -234,7 +234,7 @@ function createBackgroundDesktopManager(deps = {}) {
 
   /** @param {{ authMode: string, windowMode: string }} opts */
   async function runStart(opts) {
-    if (disposed) return ipcFailure('disposed', '后台桌面管理器已关闭。', { error: '后台桌面管理器已关闭。', snapshot: projectSnapshot(state) });
+    if (disposed) return ipcFailure('disposed', '后台桌面已关闭。', { error: '后台桌面已关闭。', snapshot: projectSnapshot(state) });
     if (!state.supported) {
       return ipcFailure('unsupported', state.unsupportedReason, { error: state.unsupportedReason, snapshot: projectSnapshot(state) });
     }
@@ -242,7 +242,7 @@ function createBackgroundDesktopManager(deps = {}) {
       await runPrecheck();
     }
     if (state.precheck && !state.precheck.childSessionsEnabled) {
-      const msg = 'Windows 子会话尚未启用，请先点击「启用后台桌面环境」。';
+      const msg = '后台桌面尚未启用，请先点「启用后台桌面环境」。';
       dispatch({ type: 'APPEND_EVENT', level: 'warn', code: 'child_disabled', message: msg });
       return ipcFailure('child_disabled', msg, { error: msg, snapshot: projectSnapshot(state) });
     }
@@ -271,11 +271,12 @@ function createBackgroundDesktopManager(deps = {}) {
         activeServe = null;
         if (state.phase === PHASE.STARTING || state.phase === PHASE.READY || state.phase === PHASE.STOPPING) {
           const unexpected = code !== 0 && state.phase !== PHASE.STOPPING;
+          if (unexpected) log(`[bg-desktop] sidecar exited unexpectedly (code ${String(code)})`);
           dispatch({
             type: 'PHASE',
             phase: unexpected ? PHASE.ERROR : PHASE.IDLE,
             childSessionId: null,
-            error: unexpected ? `后台桌面服务进程已退出（退出码 ${String(code)}）` : state.lastError,
+            error: unexpected ? '后台桌面意外退出，请重新启用。' : state.lastError,
           });
         }
       },
@@ -289,8 +290,8 @@ function createBackgroundDesktopManager(deps = {}) {
     const cmd = validateBgDesktopCommand(payload);
     if (cmd.action === 'set_visibility') {
       if (!activeServe) {
-        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动。', {
-          error: '后台桌面尚未启动。',
+        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动，请先启动。', {
+          error: '后台桌面尚未启动，请先启动。',
           snapshot: projectSnapshot(state),
         }));
       }
@@ -299,8 +300,8 @@ function createBackgroundDesktopManager(deps = {}) {
     }
     if (cmd.action === 'focus') {
       if (!activeServe) {
-        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动。', {
-          error: '后台桌面尚未启动。',
+        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动，请先启动。', {
+          error: '后台桌面尚未启动，请先启动。',
           snapshot: projectSnapshot(state),
         }));
       }
@@ -327,7 +328,7 @@ function createBackgroundDesktopManager(deps = {}) {
           await stopActiveServe();
           return { ok: true, snapshot: projectSnapshot(state) };
         default:
-          return ipcFailure('unknown_action', '未知操作', { error: '未知操作', snapshot: projectSnapshot(state) });
+          return ipcFailure('unknown_action', '不支持此操作，请重试。', { error: '不支持此操作，请重试。', snapshot: projectSnapshot(state) });
       }
     });
   }

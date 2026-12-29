@@ -7,6 +7,7 @@ import {
   normalizeServerUrl,
   saveCloudSession,
   setActiveCloudSpace,
+  switchActiveCloudOrigin,
 } from '../cloud/cloud-store.js';
 import {
   CloudGatewayError,
@@ -38,6 +39,7 @@ import {
 import { runtimeMatchesCloudSession, sharedDevicesCacheKey } from '../cloud/cloud-session-state.js';
 import { applyLinkedSwitchForm } from '../cloud/cloud-linked-servers.js';
 import { mountLinkedServersSection } from '../cloud/cloud-linked-servers-panel.js';
+import { appendSavedOriginsSwitcher } from '../cloud/cloud-target-switcher.js';
 import {
   buildCloudSummaryLabels,
   downloadExportedBundleJson,
@@ -53,8 +55,7 @@ import {
 } from '../cloud/cloud-panels.js';
 import { extractSubscription, renderSandboxSpecBlock } from '../cloud/cloud-subscription-panel.js';
 import {
-  createSharedDevicesUiState, loadCloudSharedDevicesState,
-  renderOnlineSharedDevicesBlock, renderSettingsSharedDevicesSection,
+  createSharedDevicesUiState, loadCloudSharedDevicesState, renderOnlineSharedDevicesBlock, renderSettingsSharedDevicesSection,
 } from '../cloud/cloud-shared-devices-panel.js';
 import { extractOnlineSharedDevices, resolveAccountHubSpaceId } from '../host/peer-provenance.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -71,48 +72,24 @@ import { descNode, ghostButton, groupNode, hairRow, primaryButton, sectionNode, 
  */
 
 const form = {
-  expanded: false,
-  serverKind: 'official',
-  serverUrl: '',
-  authKind: 'token',
-  usernameOrEmail: '',
-  password: '',
-  token: '',
-  probing: false,
-  submitting: false,
-  refreshing: false,
-  probeNote: '',
-  error: '',
-  initialized: false,
+  expanded: false, serverKind: 'official', serverUrl: '', authKind: 'token',
+  usernameOrEmail: '', password: '', token: '', probing: false, submitting: false, refreshing: false,
+  probeNote: '', error: '', initialized: false,
   /** @type {{ origin: string, items: CloudAuthProvider[], status: 'loading'|'ready'|'unsupported'|'failed' } | null} */
   providers: null,
   externalAuthUrl: '',
   /** @type {CloudBillingSummary | null} */
   billing: null,
-  billingDisabled: false,
-  billingKey: '',
-  billingLoading: false,
-  billingError: '',
-  billingSeq: 0,
-  redeemCode: '',
-  redeemBusy: false,
-  redeemMessage: '',
-  redeemError: '',
-  redeemSeq: 0,
-  machineSizeBusy: false,
-  machineSizeMessage: '',
-  machineSizeError: '',
-  machineSizeSeq: 0,
+  billingDisabled: false, billingKey: '', billingLoading: false, billingError: '', billingSeq: 0,
+  redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '', redeemSeq: 0,
+  machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '', machineSizeSeq: 0,
   spacesSyncSeq: 0,
   spacePatchSeqById: /** @type {Record<string, number>} */ ({}),
   patchedSpaceFieldsById: /** @type {Record<string, any>} */ ({}),
   bundleBusy: false,
   /** @type {Record<string, any> | null} */
   bundleExported: null,
-  bundleImportText: '',
-  bundleMessage: '',
-  bundleError: '',
-  switchLoginOpen: false,
+  bundleImportText: '', bundleMessage: '', bundleError: '', switchLoginOpen: false,
   linkedServers: createLinkedServersUiState(),
   sharedDevices: createSharedDevicesUiState(),
 };
@@ -194,7 +171,7 @@ function providerBlock() {
     providers: list?.items ?? [],
     loading: list?.status === 'loading',
     unsupported: list?.status === 'unsupported',
-    error: list?.status === 'failed' ? '第三方登录方式加载失败' : '',
+    error: list?.status === 'failed' ? '第三方登录方式加载失败，请重试。' : '',
     pendingUrl: form.externalAuthUrl,
     busy: Boolean(lastDockHandlers?.busy) || form.submitting,
     onRetry: () => { void loadAuthProviders(true); },
@@ -309,7 +286,7 @@ async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers)
     });
     setToast('云端空间已更新', { tone: 'success' });
   } catch (error) {
-    form.error = errorMessage(error, '刷新云端空间失败');
+    form.error = errorMessage(error, '无法刷新云端空间，请重试。');
   } finally {
     form.refreshing = false;
     renderCloudDock({ busy: false, onConnect: handlers.onConnect });
@@ -373,6 +350,19 @@ function renderSignedInCard(card, session, { busy = false, onConnect }) {
     devices: liveDevices, loading: form.sharedDevices.loading, error: form.sharedDevices.error, busy,
     onConnectHub: () => { form.error = ''; void onConnect?.(resolveAccountHubSpaceId(session) || selectedSpaceId); },
   }));
+  appendSavedOriginsSwitcher({
+    card, activeOrigin: session.serverOrigin, activeSpaceId: selectedSpaceId, busy, storage: localStorage,
+    onActivateOrigin: (item) => {
+      const activated = item.serverOrigin ? switchActiveCloudOrigin(item.serverOrigin, localStorage) : null;
+      if (!activated) return;
+      resetCloudAccountCache();
+      if (item.spaceId) setActiveCloudSpace(item.spaceId, localStorage);
+      form.switchLoginOpen = false;
+      form.error = '';
+      renderCloudDock({ busy: false, onConnect });
+      void onConnect?.(item.spaceId || activated.activeSpaceId);
+    },
+  });
 }
 
 /** @param {CloudDockHandlers} handlers */
@@ -399,7 +389,7 @@ async function probeConfiguredServer({ onConnect }) {
       form.authKind = 'token';
     }
   } catch (error) {
-    form.error = errorMessage(error, '无法连接该 Wisle 服务器');
+    form.error = errorMessage(error, '无法连接该 Wisle 服务器，请检查地址后重试。');
   } finally {
     form.probing = false;
     renderCloudDock({ busy: false, onConnect });
@@ -425,7 +415,7 @@ async function handleExternalAuthClick(provider, handlers) {
       tone: 'info',
     });
   } catch (error) {
-    if (form.providers === list) form.error = errorMessage(error, `启动 ${provider.name} 登录失败`);
+    if (form.providers === list) form.error = errorMessage(error, `启动 ${provider.name} 登录失败，请重试。`);
   } finally {
     if (form.providers === list) renderCloudDock(handlers);
   }
@@ -520,7 +510,7 @@ async function handleCloudLoginSubmit(onConnect) {
     await onConnect?.(sessionPatch.activeSpaceId);
   } catch (error) {
     form.submitting = false;
-    form.error = errorMessage(error, '云端登录失败');
+    form.error = errorMessage(error, '云端登录失败，请检查账号或网络后重试。');
     renderCloudDock({ busy: false, onConnect });
   }
 }
@@ -681,7 +671,7 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
     options.append(sectionNode(
       '云端沙箱状态',
       null,
-      descNode('官方云端沙箱暂已关闭，如需托管云端沙箱请部署并连接自建服务器；账号与跨账号远程互联功能免费开放。', 'cloud-info'),
+      descNode('官方云端沙箱已暂停；账号与跨账号远程连接免费，需要沙箱请连接自建服务器。', 'cloud-info'),
     ));
     return;
   }
@@ -742,9 +732,9 @@ export function renderCloudBillingPane({ options, state, onRefresh }) {
 
 /**
  * Render Settings -> 高级网络与迁移 for cloud mode (session backup and self-hosted servers).
- * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} params
+ * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onConnectOrigin?: (spaceId?: string) => void | Promise<void>, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} params
  */
-export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported }) {
+export function renderCloudAdvancedPane({ options, state, onDisconnect, onConnectOrigin, onRefresh, onSessionImported, onConfirm }) {
   const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
   if (!ctx?.session) return;
   const { session, currentSpaceId, getLiveState } = ctx;
@@ -759,7 +749,15 @@ export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefres
   });
   mountLinkedServersSection({
     options, ui: settingsUi, session, state: form.linkedServers, getLiveState, onRefresh, onToast: setToast,
+    onDirectSwitch: (activated) => {
+      resetCloudAccountCache();
+      form.switchLoginOpen = false;
+      form.error = '';
+      if (typeof onConnectOrigin === 'function') void onConnectOrigin(activated.activeSpaceId || '');
+      else onDisconnect?.();
+    },
     onPrepareSwitch: (prep) => { applyLinkedSwitchForm(form, prep); onDisconnect?.(); },
+    onConfirm,
   });
 }
 

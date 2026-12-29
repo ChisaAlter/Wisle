@@ -65,12 +65,12 @@ class DshViewModelTransportTest {
         relay.transportMode.value = TransportMode.P2P
         runCurrent()
         assertEquals(TransportMode.P2P, vm.transportMode)
-        assertEquals("P2P 直连", vm.chat.transportLabel)
+        assertEquals("点对点直连", vm.chat.transportLabel)
 
         relay.transportMode.value = TransportMode.TURN
         runCurrent()
         assertEquals(TransportMode.TURN, vm.transportMode)
-        assertEquals("TURN 中继", vm.chat.transportLabel)
+        assertEquals("中继连接", vm.chat.transportLabel)
 
         relay.transportMode.value = TransportMode.LAN
         runCurrent()

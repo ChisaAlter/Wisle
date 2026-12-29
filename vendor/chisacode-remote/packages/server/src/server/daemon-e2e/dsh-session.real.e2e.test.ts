@@ -127,7 +127,7 @@ describe("daemon E2E (real dsh) — transport without credentials", () => {
           provider: "dsh",
           model: "deepseek-v4-flash",
         }),
-      ).rejects.toThrow(/尚未配置 API 密钥|DEEPSEEK_API_KEY/i);
+      ).rejects.toThrow(/尚未配置 API 密钥/i);
     } finally {
       await closeDshDaemon(harness);
     }

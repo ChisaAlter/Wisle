@@ -80,7 +80,7 @@ export function buildSetupPolicy(teamEnabled) {
   return lines.join('\n');
 }
 
-export function buildContinuousPolicy(teamEnabled) {
+export function buildContinuousPolicy(teamEnabled, reworkGuidance) {
   const lines = [
     '## Persistent quality mode — deep work phase (active)',
     '',
@@ -94,6 +94,9 @@ export function buildContinuousPolicy(teamEnabled) {
     '- Equally, do not manufacture busywork, churn files, or prolong the goal after the quality bar is genuinely met. When the work meets that standard, mark the work goal complete and leave an evidence-backed final report—the artifacts and checks remain the authority, not the wording of your report.',
   ];
   if (teamEnabled) lines.push(TEAM_COLLAB_POLICY);
+  if (typeof reworkGuidance === 'string' && reworkGuidance.trim()) {
+    lines.push('', reworkGuidance.trim());
+  }
   lines.push(
     '- Ordinary user messages during this goal are feedback, new evidence, constraints or mid-course corrections. Treat them as part of the current work; do not rewrite or replace the objective merely because a new message arrived. Carry the relevant instructions into the current work and following rounds.',
     '- Only when the user clearly replaces the desired outcome or materially redirects the goal should you update the objective yourself. Do this only during a direct human turn with the native update_goal action "edit", reframing it as a clear outcome-focused objective in your own words. Never rewrite it just to echo every sentence or record minor feedback. Automatic goal rounds cannot edit the objective; keep working toward the current one.',
@@ -140,28 +143,41 @@ export function objectiveDigest(objective) {
 
 export function rootObjectiveOf(objective) {
   let text = typeof objective === 'string' ? objective.trim() : '';
-  if (text.startsWith(REWORK_OBJECTIVE_PREFIX)) text = text.slice(REWORK_OBJECTIVE_PREFIX.length).trim();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    if (text.startsWith(REWORK_OBJECTIVE_PREFIX)) {
+      text = text.slice(REWORK_OBJECTIVE_PREFIX.length).trim();
+      changed = true;
+    }
+    if (text.startsWith(AUDIT_OBJECTIVE_PREFIX)) {
+      text = text.slice(AUDIT_OBJECTIVE_PREFIX.length).trim();
+      changed = true;
+    }
+  }
   const marker = text.indexOf(REWORK_MARKER);
   if (marker >= 0) text = text.slice(0, marker).trim();
   return text;
 }
 
 export function auditObjectiveFor(objective) {
-  const text = typeof objective === 'string' ? objective.trim() : '';
-  if (!text) return '';
-  if (text.startsWith(AUDIT_OBJECTIVE_PREFIX)) return text;
-  return `${AUDIT_OBJECTIVE_PREFIX}${text}`;
+  return rootObjectiveOf(objective);
 }
 
-export function reworkObjectiveFor(rootObjective, issues, summaryText, advice = {}) {
+export function reworkGuidanceFor(rootObjective, issues, summaryText, advice = {}) {
   const root = rootObjectiveOf(rootObjective);
   const clean = (value, cap) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, cap);
-  const lines = [];
+  const lines = [
+    '## 独立复核整改要求（本轮内部指导）',
+    '',
+    `原目标：${clean(root, 1200)}`,
+  ];
   if (clean(summaryText, 1200)) lines.push(`复核结论：${clean(summaryText, 1200)}`);
   const list = (Array.isArray(issues) ? issues : [])
     .map((issue) => clean(issue, 1200))
     .filter(Boolean)
     .slice(0, 24);
+  lines.push('', '需要解决的复核问题：');
   for (const issue of list.length ? list : ['复核认为仍有需要继续验证或打磨的细节，请重新对照原目标检查并给出实证。']) {
     lines.push(`- ${issue}`);
   }
@@ -173,7 +189,7 @@ export function reworkObjectiveFor(rootObjective, issues, summaryText, advice = 
     lines.push('', '以下是独立复核附带的可选改进与创新建议。它们不是本次未通过的必需缺陷，不要为了清空建议而扩大范围；只顺手落实与目标一致、收益明确且风险可控的条目，其余在完成报告中简要说明取舍。', ...optional);
   }
   lines.push('', '不要把“已经存在实现或测试通过”直接当作完成。先复现并核验每条意见；修复后重新运行相关检查、观察真实输出，并在完成报告里写明证据。若某条意见不成立，也要给出可复核的反证。');
-  return `${REWORK_OBJECTIVE_PREFIX}${root}${REWORK_MARKER}${lines.join('\n')}`;
+  return lines.join('\n');
 }
 
 function appendAdvisoryLines(lines, items, kind, label) {
@@ -192,48 +208,54 @@ function appendAdvisoryLines(lines, items, kind, label) {
   }
 }
 
-function appendOutcomeSummary(lines, passed, review, detail) {
-  if (!passed) {
-    const outcome = review?.outcome === 'revise'
-      ? '复核未通过：仍有需要整改的阻塞问题'
-      : review?.outcome === 'blocked'
-        ? '复核受阻：缺少继续验证所需的外部条件'
-        : '复核不可用或异常结束：没有得到可接受的质量结论';
-    lines.push(`复核状态：${outcome}`);
-    const explanation = String(review?.summary || detail || '').trim();
-    if (explanation) lines.push(`停止说明：${explanation}`);
-    if (detail && detail !== explanation) lines.push(`系统记录：${detail}`);
+function reviewNoticeSummary(review, reason) {
+  const passed = reason === 'verified-pass' && review?.outcome === 'pass';
+  if (passed) return '独立复核已通过';
+  if (reason === 'review-blocked' || review?.outcome === 'blocked') return '独立复核发现阻塞';
+  return '持续模式已停止';
+}
+
+function stopOutcomeLabel(review, reason) {
+  if (review?.outcome === 'blocked' || reason === 'review-blocked') {
+    return '独立复核发现阻塞条件';
+  }
+  if (review?.outcome === 'revise') {
+    return '独立复核未通过，仍有需要整改的问题';
+  }
+  if (reason === 'iteration-budget' || reason === 'time-budget' || reason === 'round-budget') {
+    return '复核仍未通过，已达到持续模式的停止条件';
+  }
+  return '独立复核不可用或异常结束，没有得到可接受的质量结论';
+}
+
+function appendReviewOutcomeBody(lines, passed, review, reason, detail) {
+  if (passed) {
+    lines.push('独立复核已通过，持续模式已停止。');
+    if (review?.summary) lines.push(`复核结论：${review.summary}`);
     return;
   }
-  if (review.summary) lines.push(`复核结论：${review.summary}`);
+  lines.push('持续模式已停止。', `复核结果：${stopOutcomeLabel(review, reason)}`);
+  const explanation = String(review?.summary || detail || '').trim();
+  if (explanation) lines.push(`说明：${explanation}`);
+  if (detail && detail !== explanation) lines.push(`停止原因：${detail}`);
 }
 
 export function reviewOutcomeNotice(review, reason, detail) {
   const passed = reason === 'verified-pass' && review?.outcome === 'pass';
-  const lines = [
-    passed ? '【独立复核已通过 · 持续模式已关闭】' : '【独立复核未完成或发现问题 · 持续模式已关闭】',
-    passed
-      ? '这不是新的任务。独立复核子代理已经结束，以下是它返回并已由系统接收的最终结果。'
-      : '这不是新的任务。独立复核已停止，连续模式也已关闭；以下是最终审批结果或停止原因。',
-  ];
-  appendOutcomeSummary(lines, passed, review, detail);
+  const summary = reviewNoticeSummary(review, reason);
+  const lines = [];
+  appendReviewOutcomeBody(lines, passed, review, reason, detail);
   const issues = (review?.issues ?? []).slice(0, 10);
   if (issues.length) {
     lines.push('', '需要解决的问题：', ...issues.map((issue, index) => `${index + 1}. ${issue}`));
   }
   const evidence = (review?.evidence ?? []).slice(0, 8);
   if (evidence.length) {
-    lines.push('', '复核实际检查或验证过的证据：', ...evidence.map((item, index) => `${index + 1}. ${item}`));
+    lines.push('', '复核检查到的证据：', ...evidence.map((item, index) => `${index + 1}. ${item}`));
   }
   appendAdvisoryLines(lines, review?.improvements, 'improvement', '可选的改进方向');
   appendAdvisoryLines(lines, review?.innovations, 'innovation', '可选的创新想法');
-  lines.push(
-    '',
-    passed
-      ? '请现在直接向用户提交最终交付报告：概述成果、关键验证证据、真实存在的限制或取舍；可选建议可择要提及，不必全部展开。不要因为可选建议继续修改、重跑测试或创建新 Goal。'
-      : '请现在直接向用户提交最终说明：说明当前成果、已经验证的范围、复核发现的未解决问题或缺失验证；不要把未通过的工作说成全部完成。不要继续修改、重跑测试或重新开启目标，等待用户决定下一步。',
-  );
-  return lines.join('\n');
+  return { text: lines.join('\n'), summary };
 }
 
 export function reviewPromptFor(objective, request, report, environment = {}) {

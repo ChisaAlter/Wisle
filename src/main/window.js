@@ -280,8 +280,9 @@ function attachPrivilegedNavigationGuards(contents, options) {
   });
 }
 
+/** @param {(origin: string) => void} listener @returns {() => void} */
 const onHarnessOriginChange = (listener) => harnessOriginListeners.add(listener);
-/** @param {(win: Electron.BrowserWindow | null) => void} listener */
+/** @param {(win: Electron.BrowserWindow | null) => void} listener @returns {() => void} */
 const onMainWindowChange = (listener) => mainWindowListeners.add(listener);
 const notifyHarnessOrigin = () => harnessOriginListeners.emit(getHarnessOrigin());
 const isHarnessNavigationUrl = (url) => Boolean(harnessOrigin && isSameOriginLoopbackUrl(url, harnessOrigin));
@@ -484,7 +485,7 @@ function watchPluginBoot(view, win) {
       if (!isCurrent()) return;
       const settled = Boolean(status.hasApp);
       const timedOut = !settled && !status.failed && Date.now() > deadline;
-      const error = status.error || (timedOut ? 'Web UI 插件加载超时，应用界面未就绪' : '');
+      const error = status.error || (timedOut ? '应用启动超时，请重试或重新安装 Wisle。' : '');
       const payload = {
         ready: status.ready,
         total: status.total,
@@ -499,7 +500,7 @@ function watchPluginBoot(view, win) {
         sendPluginBoot(payload);
       }
       if (status.failed || timedOut) {
-        finish(reject, new Error(error || '插件加载失败'));
+        finish(reject, new Error(error || '插件加载失败，请重试或重启应用。'));
         return;
       }
       if (settled) {

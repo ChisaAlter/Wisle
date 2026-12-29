@@ -782,7 +782,7 @@
 }
 
 .topbarTabs {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   height: 100%;
   display: flex;
@@ -791,7 +791,7 @@
 
 /* Guaranteed >= 48px pure drag zone between tabs/'+' and the window controls plate. */
 .topbarDragSpacer {
-  flex: 1 0 48px;
+  flex: 0 0 48px;
   min-width: 48px;
   height: 100%;
   pointer-events: none;

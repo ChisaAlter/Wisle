@@ -281,28 +281,28 @@ export class PlanModeController extends Service {
       commandCtx.commands.register({
         definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-plan-mode'),
         name: 'plan',
-        description: 'Enter or leave plan mode',
+        description: '进入或退出计划模式',
         input: { hint: '[off|message]', attachments: true },
         handler: ({ agent, rawInput, attachments }) => {
           const message = rawInput.trim()
           if (message === 'off' && attachments.length > 0) {
-            return { kind: 'error', text: 'Attachments cannot accompany /plan off.' }
+            return { kind: 'error', text: '附件不能随 /plan off 一起提供。' }
           }
           if (message === 'off') {
             switch (this.set(agent, false)) {
               case 'committed':
-                return { kind: 'success', text: 'Plan mode off.' }
+                return { kind: 'success', text: '计划模式已关闭。' }
               case 'queued':
-                return { kind: 'success', text: 'Leaving plan mode (applies from the next step).' }
+                return { kind: 'success', text: '正在退出计划模式（从下一步起生效）。' }
               case 'cancelled':
-                return { kind: 'success', text: 'Plan mode entry cancelled.' }
+                return { kind: 'success', text: '进入计划模式已取消。' }
               case 'noop':
                 // Repeat the queued wording while an exit still awaits the
                 // next accepted pre-step; only a truly inactive session reads
                 // idempotent.
                 return this.loggedActive(agent.session)
-                  ? { kind: 'success', text: 'Leaving plan mode (applies from the next step).' }
-                  : { kind: 'success', text: 'Plan mode is already inactive.' }
+                  ? { kind: 'success', text: '正在退出计划模式（从下一步起生效）。' }
+                  : { kind: 'success', text: '计划模式已处于未启用状态。' }
             }
           }
           const outcome = this.set(agent, true)
@@ -318,8 +318,8 @@ export class PlanModeController extends Service {
           return {
             kind: 'success',
             text: outcome === 'committed'
-              ? 'Plan mode on. Use /plan off to leave.'
-              : 'Entering plan mode (applies from the next step). Use /plan off to leave.',
+              ? '计划模式已开启。使用 /plan off 退出。'
+              : '正在进入计划模式（从下一步生效），可用 /plan off 退出。',
           }
         },
       })
@@ -370,12 +370,12 @@ export class PlanModeController extends Service {
           answer = await interaction.ask({
             questions: [{
               id: REVIEW_ID,
-              header: 'Plan review',
+              header: '计划审阅',
               question: 'Approve this plan and leave plan mode?',
               detail: args.plan,
               options: [
-                { label: APPROVE_LABEL, description: 'Leave plan mode; the plan is carried out from the next step.' },
-                { label: KEEP_PLANNING_LABEL, description: 'Stay in plan mode; feedback goes back to the model.' },
+                { label: APPROVE_LABEL, description: '退出计划模式；从下一步起执行该计划。' },
+                { label: KEEP_PLANNING_LABEL, description: '留在计划模式；反馈会交回模型。' },
               ],
               // Presentation only: a capable UI renders the plan as a review
               // decision instead of a generic question, and answers with one of
@@ -421,13 +421,13 @@ export class PlanModeController extends Service {
       },
       presentCall: args => ({
         card: 'generic',
-        title: firstHeading(args.plan) ?? 'Plan',
+        title: firstHeading(args.plan) ?? '计划',
         kind: 'other',
         content: [{ type: 'text', text: args.plan }],
       }),
       presentResult: (_args, result) => ({
         card: 'generic',
-        title: 'Plan review',
+        title: '计划审阅',
         content: result.content,
       }),
     })), 'dsh-plan-mode: exit tool')

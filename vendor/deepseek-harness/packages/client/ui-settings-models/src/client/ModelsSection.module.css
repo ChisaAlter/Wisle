@@ -1307,6 +1307,13 @@
   min-width: 0;
 }
 
+.compatHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+}
+
 .compatToggle {
   align-self: flex-start;
   padding-left: 4px;

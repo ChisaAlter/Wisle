@@ -75,7 +75,7 @@ function payloadFailure(endpoint, payload) {
   }
   if (endpoint === QQ_ENDPOINTS.setAgentPreset) {
     return validAgentPresetPayload(payload)
-      ? null : '请选择 Agent Preset。';
+      ? null : '请选择智能体预设。';
   }
   return 'Unknown QQ endpoint.';
 }
@@ -150,7 +150,7 @@ export function createQqRpcHandler(controller, { encodeQr = qrDataUrl } = {}) {
           ) === true;
           if (!connected || typeof controller.sendConnectionTest !== 'function') {
             testMessage = publicConnectionTestResult(
-              connectionTestTargetUnavailable('QQ机器人'),
+              connectionTestTargetUnavailable('QQ 机器人'),
             );
           } else {
             let testError = null;

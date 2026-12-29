@@ -689,12 +689,19 @@ export class VoiceAssistantWebSocketServer {
     request: IncomingMessage,
     password: string | undefined,
   ): Promise<void> {
+    const requestMetadata = extractSocketRequestMetadata(request);
+    const handlePreAuthError = (error: unknown) => {
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.logger.warn({ ...requestMetadata, err }, "ws_pre_auth_error");
+    };
+    ws.on("error", handlePreAuthError);
+
     if (!password) {
       await this.attachSocket(ws, request);
+      ws.off("error", handlePreAuthError);
       return;
     }
 
-    const requestMetadata = extractSocketRequestMetadata(request);
     const earlyMessages: Array<Buffer | ArrayBuffer | Buffer[] | string> = [];
     let earlyMessageBytes = 0;
     const queueEarlyMessage = (data: Buffer | ArrayBuffer | Buffer[] | string) => {
@@ -735,6 +742,7 @@ export class VoiceAssistantWebSocketServer {
       return;
     }
     await this.attachSocket(ws, request);
+    ws.off("error", handlePreAuthError);
     for (const data of earlyMessages) {
       await this.handleRawMessage(ws, data);
     }
@@ -743,11 +751,7 @@ export class VoiceAssistantWebSocketServer {
   public broadcast(message: WSOutboundMessage): void {
     const payload = JSON.stringify(message);
     for (const ws of this.sessions.keys()) {
-      // WebSocket.OPEN = 1
-      if (ws.readyState === 1) {
-        ws.send(payload);
-        this.runtimeMetrics.recordOutboundMessage(message, ws.bufferedAmount);
-      }
+      this.sendSerializedToClient(ws, payload, message);
     }
   }
 
@@ -854,7 +858,11 @@ export class VoiceAssistantWebSocketServer {
     this.wss.close();
   }
 
-  private sendToClient(ws: WebSocketLike, message: WSOutboundMessage): void {
+  private sendSerializedToClient(
+    ws: WebSocketLike,
+    payload: string,
+    message: WSOutboundMessage,
+  ): void {
     // WebSocket.OPEN = 1. The check is a fast path; the socket can still
     // transition to closed between here and ws.send(), so guard the send too —
     // a synchronous throw here would propagate as an uncaughtException.
@@ -862,11 +870,18 @@ export class VoiceAssistantWebSocketServer {
       return;
     }
     try {
-      ws.send(JSON.stringify(message));
+      ws.send(payload);
       this.runtimeMetrics.recordOutboundMessage(message, ws.bufferedAmount);
     } catch (err) {
       this.logger.warn({ err }, "ws_send_failed");
     }
+  }
+
+  private sendToClient(ws: WebSocketLike, message: WSOutboundMessage): void {
+    if (ws.readyState !== 1) {
+      return;
+    }
+    this.sendSerializedToClient(ws, JSON.stringify(message), message);
   }
 
   private sendBinaryToClient(ws: WebSocketLike, frame: Uint8Array): void {
@@ -1077,7 +1092,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_pairing_channel_binding_invalid",
-        "Relay pairing is not bound to this encrypted channel",
+        "配对连接校验失败，请重新配对。",
       );
       return false;
     }
@@ -1091,7 +1106,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_pairing_token_invalid",
-        "Relay pairing token invalid or reused",
+        "配对链接已失效，请重新生成并配对。",
       );
       return false;
     }
@@ -1122,7 +1137,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_issue_failed",
-        error instanceof Error ? error.message : "Relay device issue failed",
+        error instanceof Error ? error.message : "无法完成设备配对，请重试。",
       );
       return false;
     }
@@ -1147,7 +1162,7 @@ export class VoiceAssistantWebSocketServer {
           ws,
           pending,
           "relay_device_auth_required",
-          "Relay device auth required; upgrade and re-pair",
+          "需要中继设备认证，请升级并重新配对",
         );
         return false;
       }
@@ -1163,7 +1178,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_store_unavailable",
-        "Relay device auth unavailable",
+        "设备认证服务暂不可用，请稍后重试。",
       );
       return false;
     }
@@ -1188,7 +1203,7 @@ export class VoiceAssistantWebSocketServer {
         ws,
         pending,
         "relay_device_auth_incomplete",
-        "Relay device auth proof and channel binding required",
+        "设备认证信息不完整，请重新配对。",
       );
       return false;
     }
@@ -1208,7 +1223,7 @@ export class VoiceAssistantWebSocketServer {
       ? verifyRelayDeviceAuthProof(computeRelayDeviceAuthProof(accountKey, proofFields), auth.proof)
       : store.verifyDeviceProof(proofFields);
     if (!ok) {
-      this.rejectRelayAuth(ws, pending, "relay_device_auth_invalid", "Relay device auth failed");
+      this.rejectRelayAuth(ws, pending, "relay_device_auth_invalid", "设备认证失败，请重新配对。");
       return false;
     }
     pending.authenticatedDeviceId = auth.deviceId;
@@ -1695,7 +1710,7 @@ export class VoiceAssistantWebSocketServer {
         type: "status",
         payload: {
           status: "error",
-          message: "Invalid message",
+          message: "无效消息",
         },
       }),
     );
@@ -2037,7 +2052,7 @@ export class VoiceAssistantWebSocketServer {
         type: "status",
         payload: {
           status: "error",
-          message: "Invalid message",
+          message: "无效消息",
         },
       }),
     );

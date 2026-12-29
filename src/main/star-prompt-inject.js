@@ -52,22 +52,22 @@
 
   const COPY = {
     zh: {
-      title: '给 Wisle 点颗 Star',
+      title: '在 GitHub 为 Wisle 点 Star',
       invite: '你的支持会帮助更多开发者发现这个项目。',
-      starBtn: '一键点 Star',
-      starringBtn: '点亮中…',
+      starBtn: '在 GitHub 点 Star',
+      starringBtn: '正在点 Star…',
       browserBtn: '前往 GitHub 点 Star',
-      laterBtn: '稍后再说',
+      laterBtn: '稍后',
       dismissForeverBtn: '不再提醒',
       closeLabel: '关闭',
-      successText: '感谢支持，已点亮 Star！',
+      successText: '已为 Wisle 点 Star，感谢支持。',
       errors: {
-        'auth-failed': '授权不足，请前往 GitHub 页面点 Star',
+        'auth-failed': '授权不足，请去 GitHub 点 Star。',
         'request-failed': '请求失败，请前往 GitHub 页面点 Star',
       },
     },
     en: {
-      title: 'Star Wisle',
+      title: 'Star Wisle on GitHub',
       invite: 'Your star helps more developers discover the project.',
       starBtn: 'Star on GitHub',
       starringBtn: 'Starring…',
@@ -75,9 +75,9 @@
       laterBtn: 'Later',
       dismissForeverBtn: "Don't ask again",
       closeLabel: 'Close',
-      successText: 'Thank you for starring!',
+      successText: 'Thanks for starring Wisle.',
       errors: {
-        'auth-failed': 'Authorization failed. Open GitHub to star.',
+        'auth-failed': 'Insufficient authorization. Open GitHub to star.',
         'request-failed': 'Request failed. Open GitHub to star.',
       },
     },

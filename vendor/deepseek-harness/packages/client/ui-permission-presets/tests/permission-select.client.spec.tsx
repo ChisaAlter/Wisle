@@ -161,8 +161,8 @@ describe('PermissionSelect', () => {
       .not.toBe(screen.getByRole('menuitem', { name: '完全权限' }).querySelector('svg')!.innerHTML)
     fireEvent.click(autoOption)
 
-    const dialog = screen.getByRole('dialog', { name: '确认启用自动审查（实验）？' })
-    expect(dialog.textContent).toContain('不使用沙箱')
+    const dialog = screen.getByRole('dialog', { name: '启用自动审查（实验）？' })
+    expect(dialog.textContent).toContain('无沙箱')
     expect(dialog.textContent).toContain('误放行或误拒绝')
     fireEvent.click(screen.getByRole('checkbox', { name: '我已知晓风险' }))
     fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))

@@ -422,18 +422,17 @@
   align-items: center;
 }
 
-.settingsTitle {
+.settingsTitleRow {
+  display: flex;
   flex: 1 1 auto;
+  gap: 4px;
+  align-items: center;
   min-width: 0;
-  font-weight: 500;
 }
 
-.settingsDescription {
-  flex: 0 0 auto;
-  margin: 0 0 4px;
-  padding-right: 6px;
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+.settingsTitle {
+  min-width: 0;
+  font-weight: 500;
 }
 
 /* One rule, and the add field above them at the same height. */
@@ -504,6 +503,18 @@
   align-items: center;
   min-width: 0;
   cursor: pointer;
+}
+
+.respectOption {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.respectOption .ruleLabel {
+  flex: 0 1 auto;
 }
 
 .ruleCheck {

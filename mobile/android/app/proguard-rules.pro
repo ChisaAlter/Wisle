@@ -1,4 +1,4 @@
-# Keep WebRTC native bindings, kotlinx.serialization metadata, and WebView JS bridges.
+# Keep WebRTC native bindings and kotlinx.serialization metadata.
 -keep class org.webrtc.** { *; }
 -keep class ai.deepseek.harness.mobile.remote.** { *; }
 -keepattributes *Annotation*, InnerClasses
@@ -9,7 +9,4 @@
 }
 -keepclasseswithmembers class ai.deepseek.harness.mobile.** {
     kotlinx.serialization.KSerializer serializer(...);
-}
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
 }

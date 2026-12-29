@@ -37,7 +37,7 @@ function resolveChatsForBot(chats: BotChatRow[] | undefined, bot: BotRecord): Bo
     return ordered;
   }
   const homeSid = bot.chatSessionId ?? bot.homeSessionId;
-  return homeSid ? [{ chatId: homeSid, sessionId: homeSid, origin: 'home', title: 'Home Chat' }] : [];
+  return homeSid ? [{ chatId: homeSid, sessionId: homeSid, origin: 'home', title: 'Main session' }] : [];
 }
 
 function isHomeChat(chat: BotChatRow, homeSessionId: string | null): boolean {
@@ -237,7 +237,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
               }}
             >
               <IconMessageSquare size={13} />
-              <span>{locale === 'zh-CN' ? '新建支线对话' : 'New side chat'}</span>
+              <span>{locale === 'zh-CN' ? '新建支线会话' : 'New side session'}</span>
             </button>
             <button
               type="button"
@@ -250,7 +250,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
             >
               <IconHome size={13} />
               <span>
-                {locale === 'zh-CN' ? '新建主对话（从头开始）' : 'New Home Chat (start fresh)'}
+                {locale === 'zh-CN' ? '新建主会话' : 'New main session'}
               </span>
             </button>
           </AccessibleMenu>
@@ -269,7 +269,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
   }
 
   const pauseLabel = bot.paused ? tr('bots.row.resume', 'Resume bot') : tr('bots.row.pause', 'Pause bot');
-  const settingsLabel = locale === 'zh-CN' ? '队友设置' : 'Bot settings';
+  const settingsLabel = locale === 'zh-CN' ? '队友设置' : 'Teammate settings';
 
   return (
     <div className="dsh-bots-conv-actions" data-dsh-bots-conv-actions={bot.id}>
@@ -528,12 +528,12 @@ export function BotConversationFrame({
       },
       bots,
       cloudDevices,
-    ) || offlineActiveBotBanner.originHostName || (zh ? '对端设备' : 'Peer device');
+    ) || offlineActiveBotBanner.originHostName || (zh ? '其他设备' : 'Other device');
     const bannerMessage = tr(
       'bots.offline.banner',
       zh
-        ? `设备 ${offlineDeviceName} 已离线，上线后自动恢复`
-        : `Device ${offlineDeviceName} is offline. It will restore automatically when back online.`,
+        ? `设备 ${offlineDeviceName} 已离线，重新上线后会自动恢复连接。`
+        : `Device ${offlineDeviceName} is offline. The connection will restore automatically when back online.`,
       { device: offlineDeviceName },
     );
     return (

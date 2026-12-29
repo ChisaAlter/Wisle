@@ -81,7 +81,7 @@ describe('SessionLogDownloadDialog', () => {
         bySession: { [SID]: { open: true, status: 'error', error: '' } },
       })
     })
-    expect(b.view.getByRole('alert').textContent).toBe('Could not start the session export.')
+    expect(b.view.getByRole('alert').textContent).toBe('Couldn’t start the session export. Try again.')
     await act(async () => { await vi.runOnlyPendingTimersAsync() })
     expect(b.dismiss).toHaveBeenCalledExactlyOnceWith(SID)
     expect(b.view.queryByRole('alert')).toBeNull()

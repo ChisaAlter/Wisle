@@ -62,16 +62,21 @@ describe('NextPromptRow', () => {
     {
       copy: zh,
       name: '下一句提示',
-      description: /Tab.*额外调用模型/,
+      infoName: '关于「下一句提示」的说明',
+      description: /Tab.*额外调用.*模型/,
     },
     {
       copy: en,
       name: 'Next-prompt suggestions',
-      description: /press Tab to accept.*uses model call/,
+      infoName: 'About Next-prompt suggestions',
+      description: /press Tab to accept.*extra model call/,
     },
-  ])('exposes the localized label and call cost, and disables suggestions on click ($name)', ({ copy, name, description }) => {
+  ])('exposes the localized label and call cost, and disables suggestions on click ($name)', ({ copy, name, infoName, description }) => {
     const mounted = mount(copy)
-    const toggle = screen.getByRole('switch', { name, description })
+    const toggle = screen.getByRole('switch', { name })
+    fireEvent.click(screen.getByRole('button', { name: infoName }))
+    expect(screen.getByRole('tooltip').textContent).toMatch(description)
+    fireEvent.pointerDown(document.body)
     expect(toggle).toHaveProperty('checked', true)
     fireEvent.click(toggle)
     expect(mounted.setNextPrompt).toHaveBeenCalledExactlyOnceWith(false)

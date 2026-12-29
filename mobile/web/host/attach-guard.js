@@ -3,7 +3,7 @@
 // before the request leaves the phone. Unknown modalities defer to the host,
 // which owns the vision-fallback decision and answers with a visible error.
 
-const IMAGE_UNSUPPORTED_MESSAGE = '当前模型不支持图片，请切换支持图片的模型';
+const IMAGE_UNSUPPORTED_MESSAGE = '当前模型不支持图片，请切换支持图片的模型。';
 
 function attachmentGuard({ current, attachments }) {
   const hasImages = Array.isArray(attachments) && attachments.length > 0;

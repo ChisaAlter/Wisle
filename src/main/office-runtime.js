@@ -138,23 +138,24 @@ function officeRuntimeCandidates(options = {}) {
 function readRuntimeManifest(source) {
   const file = path.join(source, 'runtime.json');
   if (!fs.existsSync(file)) {
-    throw new Error(`Office 运行时缺少 runtime.json：${file}`);
+    throw Object.assign(new Error('内置 Office 组件缺少配置文件，请重新下载并重装 Wisle。'), { detail: file });
   }
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    throw new Error(`Office 运行时 runtime.json 无法解析：${error instanceof Error ? error.message : String(error)}`);
+    throw Object.assign(new Error('内置 Office 组件配置损坏，请重新下载并重装 Wisle。'), {
+      detail: error instanceof Error ? error.message : String(error), cause: error,
+    });
   }
   if (!manifest || typeof manifest !== 'object'
     || manifest.platform !== process.platform || manifest.arch !== process.arch) {
-    throw new Error(
-      `Office 运行时与当前平台不匹配（需要 ${process.platform}/${process.arch}，`
-      + `清单为 ${manifest && manifest.platform}/${manifest && manifest.arch}）`,
-    );
+    throw Object.assign(new Error('内置 Office 组件与当前系统不匹配，请重新下载安装包。'), {
+      detail: `expected ${process.platform}/${process.arch}, manifest ${manifest && manifest.platform}/${manifest && manifest.arch}`,
+    });
   }
   if (typeof manifest.payloadDigest !== 'string' || !manifest.payloadDigest) {
-    throw new Error('Office 运行时 runtime.json 缺少 payloadDigest');
+    throw new Error('内置 Office 组件配置不完整，请重新下载并重装 Wisle。');
   }
   return manifest;
 }
@@ -181,7 +182,7 @@ function resolveOfficeKit(harnessRoot) {
     }
   }
   if (!providerManifestFile) {
-    throw new Error(`Office 组件缺失：${OFFICE_KIT_PACKAGE} 在 Harness 运行时中不可解析`);
+    throw Object.assign(new Error('内置 Office 组件缺失，请重新下载并重装 Wisle。'), { detail: OFFICE_KIT_PACKAGE });
   }
   // Resolve from the rc.2 Office provider, which owns the Kit dependency.
   const requireFromProvider = createRequire(providerManifestFile);
@@ -189,12 +190,12 @@ function resolveOfficeKit(harnessRoot) {
   try {
     manifestFile = requireFromProvider.resolve(`${KIT_PACKAGE}/package.json`);
   } catch {
-    throw new Error(`Office 组件缺失：${KIT_PACKAGE} 在 Harness 运行时中不可解析`);
+    throw Object.assign(new Error('内置 Office 组件缺失，请重新下载并重装 Wisle。'), { detail: KIT_PACKAGE });
   }
   const packageDir = path.dirname(manifestFile);
   const cli = path.join(packageDir, KIT_CLI_ENTRY);
   if (!fs.existsSync(cli)) {
-    throw new Error(`Office 组件缺少 CLI 入口：${cli}`);
+    throw Object.assign(new Error('内置 Office 组件不完整，请重新下载并重装 Wisle。'), { detail: cli });
   }
   const kit = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   const version = kit.version;
@@ -208,34 +209,31 @@ function resolveOfficeKit(harnessRoot) {
   try {
     engineManifestFile = requireFromKit.resolve(`${engineName}/package.json`);
   } catch {
-    throw new Error(
-      `Office 缺少原生引擎包 ${engineName}（当前平台不允许 WASM 回落）。`
-      + '源码运行请执行 npm run setup:harness；安装包请重新下载并重装。',
-    );
+    throw Object.assign(new Error('内置 Office 引擎组件缺失，请重新下载并重装 Wisle。'), { detail: engineName });
   }
   const enginePackageDir = path.dirname(engineManifestFile);
   const engineManifest = JSON.parse(fs.readFileSync(engineManifestFile, 'utf8'));
   const engineVersion = requiredEngineVersion(kit, engineName);
   if (engineManifest.version !== engineVersion) {
-    throw new Error(`Office 引擎版本不匹配：${engineName}@${engineManifest.version}，kit 需要 ${engineVersion}`);
+    throw Object.assign(new Error('内置 Office 引擎版本不匹配，请重新下载并重装 Wisle。'), { detail: `${engineName}@${engineManifest.version}, kit needs ${engineVersion}` });
   }
   const prebuildsFile = path.join(enginePackageDir, 'prebuilds.json');
   if (!fs.existsSync(prebuildsFile)) {
-    throw new Error(`Office 引擎包缺少 prebuilds.json：${prebuildsFile}`);
+    throw Object.assign(new Error('内置 Office 引擎文件缺失，请重新下载并重装 Wisle。'), { detail: prebuildsFile });
   }
   const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
   const target = `${process.platform}-${process.arch}`;
   if (prebuilds.status !== 'built' || prebuilds.platform !== target || prebuilds.version !== engineVersion
     || prebuilds.engine?.kind !== 'native' || typeof prebuilds.engine.executable !== 'string'
     || typeof prebuilds.engine.programDirectory !== 'string') {
-    throw new Error(`Office 引擎清单无效：${prebuildsFile}（platform=${prebuilds.platform}，status=${prebuilds.status}）`);
+    throw Object.assign(new Error('内置 Office 组件配置无效，请重新下载并重装 Wisle。'), { detail: `${prebuildsFile} platform=${prebuilds.platform} status=${prebuilds.status}` });
   }
   const executable = path.join(enginePackageDir, prebuilds.engine.executable);
   if (!fs.existsSync(executable)) {
-    throw new Error(`Office 引擎可执行文件缺失：${executable}`);
+    throw Object.assign(new Error('内置 Office 引擎文件缺失，请重新下载并重装 Wisle。'), { detail: executable });
   }
   const program = path.join(enginePackageDir, prebuilds.engine.programDirectory);
-  if (!fs.existsSync(program)) throw new Error(`Office 引擎程序目录缺失：${program}`);
+  if (!fs.existsSync(program)) throw Object.assign(new Error('内置 Office 引擎文件夹缺失，请重新下载并重装 Wisle。'), { detail: program });
   return { cli, packageDir, version, enginePackageDir };
 }
 
@@ -274,6 +272,11 @@ function officeRuntimeEnv(options = {}) {
   return source ? { DSH_BUNDLED_PRIMARY_RUNTIME: source } : {};
 }
 
+/** @param {unknown} error @returns {{ ok: false, error: string, detail?: any }} */
+function officeErrorResult(error) {
+  return { ok: false, error: error instanceof Error ? error.message : String(error), detail: /** @type {any} */ (error)?.detail };
+}
+
 /**
  * Write the desktop office overlay and validate the bundled payload. Runs
  * before `dsh.start` extracts the packaged Harness, so package-dir checks
@@ -284,7 +287,7 @@ function officeRuntimeEnv(options = {}) {
  *   isPackaged?: boolean, platform?: string, resourcesPath?: string, projectRoot?: string,
  *   dshHome?: string }} [options]
  * @returns {{ ok: boolean, added?: boolean, disabled?: boolean, present?: boolean,
- *   error?: string, warning?: string, overlayFile?: string, source?: string,
+ *   error?: string, detail?: any, warning?: string, overlayFile?: string, source?: string,
  *   root?: string, assetRoot?: string, node?: string, cli?: string,
  *   payloadDigest?: string }}
  */
@@ -313,13 +316,13 @@ function ensureDesktopOfficeRuntime(options = {}) {
     removeOverlay();
     const platform = options.platform || process.platform;
     if (isPackaged && platform !== 'win32' && !env.DSH_PRIMARY_RUNTIME) {
-      return { ok: true, present: false, warning: '此平台未提供内置 Office 运行时，Office 技能不可用。' };
+      return { ok: true, present: false, warning: '当前系统未提供内置 Office 组件，Office 技能不可用。' };
     }
     if (isPackaged) {
       return {
         ok: false,
         present: false,
-        error: `安装包缺少 Office 运行时（${candidates[0]}）。请重新下载并重装。`,
+        error: '安装包缺少内置 Office 组件，请重新下载并重装。',
       };
     }
     return {
@@ -332,20 +335,20 @@ function ensureDesktopOfficeRuntime(options = {}) {
   try {
     manifest = readRuntimeManifest(source);
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return officeErrorResult(error);
   }
   const node = path.join(
     source, 'dependencies', 'node', 'bin',
     process.platform === 'win32' ? 'node.exe' : 'node',
   );
   if (!fs.existsSync(node)) {
-    return { ok: false, error: `Office 运行时缺少独立 Node：${node}` };
+    return { ok: false, error: '内置 Office 组件缺失，请重新下载并重装 Wisle。' };
   }
   const assetRoot = path.join(path.dirname(source), OFFICE_SKILLS_DIRNAME);
   const missingAssets = OFFICE_SKILL_FOLDERS.map((name) => path.join(assetRoot, name, 'SKILL.md'))
     .filter((file) => !fs.existsSync(file));
   if (missingAssets.length) {
-    return { ok: false, error: `Office 技能资源缺失：${missingAssets.join('；')}` };
+    return { ok: false, error: 'Office 技能文件缺失，请重新下载并重装 Wisle。', detail: missingAssets.join('；') };
   }
   const harnessRoot = options.harnessRoot || defaultHarnessRoot();
   let cli;
@@ -353,14 +356,14 @@ function ensureDesktopOfficeRuntime(options = {}) {
     try {
       ({ cli } = resolveOfficeKit(harnessRoot));
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return officeErrorResult(error);
     }
   } else if (harnessRoot) {
     // Packaged first boot: extraction has not run yet; afterPack already
     // asserted the flattened closure, so assert at the canonical location.
     cli = expectedPackagedKitCli(harnessRoot);
   } else {
-    return { ok: false, error: '缺少 Harness 根路径，无法定位 Office 组件' };
+    return { ok: false, error: '无法定位 Office 组件，请重新安装 Wisle。' };
   }
   const dshHome = options.dshHome || getDesktopDshHome();
   const root = path.join(dshHome, 'dsh-runtimes', PRIMARY_RUNTIME_DIRNAME);

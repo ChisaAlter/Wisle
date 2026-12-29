@@ -96,33 +96,6 @@ const stringPair = (args) => [asString(args[0]), asString(args[1])];
 const stringTriple = (args) => [asString(args[0]), asString(args[1]), asString(args[2])];
 /** @type {(args: unknown[]) => unknown[]} */
 const objectArg = (args) => [asObject(args[0])];
-/**
- * Validate cloud session export payload, rejecting any `dshHome` override.
- * @type {(args: unknown[]) => unknown[]}
- */
-const cloudSessionExportPayload = (args) => {
-  const payload = asObject(args[0]);
-  if (payload && Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
-    throw Object.assign(new Error('dshHome override is not allowed'), { code: 'VALIDATION_ERROR' });
-  }
-  return [payload];
-};
-/**
- * Validate cloud session import payload, rejecting `dshHome` overrides and inline `bundle` payloads over IPC.
- * @type {(args: unknown[]) => unknown[]}
- */
-const cloudSessionImportPayload = (args) => {
-  const payload = asObject(args[0]);
-  if (payload) {
-    if (Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
-      throw Object.assign(new Error('dshHome override is not allowed'), { code: 'VALIDATION_ERROR' });
-    }
-    if (Object.prototype.hasOwnProperty.call(payload, 'bundle') && payload.bundle !== undefined) {
-      throw Object.assign(new Error('inline bundle import is not allowed over IPC'), { code: 'VALIDATION_ERROR' });
-    }
-  }
-  return [payload];
-};
 /** @type {(args: unknown[]) => unknown[]} */
 const stringObjectPair = (args) => [asString(args[0]), asObject(args[1])];
 /** @type {(args: unknown[]) => unknown[]} */
@@ -667,53 +640,6 @@ const IPC_CONTRACT = Object.freeze([
     authorize: OWNED, validate: noArgs },
   { channel: 'shell:approval-popup-changed', kind: 'event', roles: [SURFACES.APPROVAL_POPUP] },
 
-  // --- Wisle Cloud runtime & handoff (harness) ----------------------------------------------
-  { channel: 'shell:cloud-get-state', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-sync-profile', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-reconnect', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-set-server', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-sign-in-oauth', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-cancel-sign-in', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-sign-in-password', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-sign-out', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-confirm-foreign-device', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-repair-device', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-list-devices', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-revoke-device', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-reset-trust', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-grant-standing', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-revoke-standing', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-credential-sync-list', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-credential-sync-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-credential-routing-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-handoff-to-local', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-handoff-to-cloud', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-auth-providers', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-sign-in-external', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-billing-summary', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-subscription-redeem', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-space-sandbox-config', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-session-export', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: cloudSessionExportPayload },
-  { channel: 'shell:cloud-session-import', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: cloudSessionImportPayload },
-  { channel: 'shell:cloud-switch-start', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: cloudSessionExportPayload },
-  { channel: 'shell:cloud-switch-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-switch-list-pending', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-linked-servers-list', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-linked-server-create', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-linked-server-update', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-linked-server-rotate-secret', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-linked-server-delete', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-linked-server-switch', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-share-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-share-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-share-status', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-share-set-exclusion', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-profile-sync-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:cloud-profile-sync-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-profile-sync-now', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:cloud-state-changed', kind: 'event', roles: HARNESS_ONLY },
-
   // --- Background desktop (Windows RDP Child Session) ---------------------------------------
   { channel: 'shell:bg-desktop-status', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:bg-desktop-open-panel', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
@@ -727,6 +653,31 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:bg-desktop-panel-close', kind: 'send', roles: [SURFACES.BG_DESKTOP_PANEL],
     authorize: OWNED, validate: noArgs },
   { channel: 'shell:bg-desktop-panel-changed', kind: 'event', roles: [SURFACES.BG_DESKTOP_PANEL] },
+
+  // --- Cloud v2 privilege-split control & transactional transfer surface (harness) ----------
+  { channel: 'shell:cloud-v2-get-state', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-v2-list-targets', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-v2-data-request', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-get-credits', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: optionalObject },
+  { channel: 'shell:cloud-v2-auth-action', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-read-offline', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-ensure-ready', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-transfer-start', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-transfer-status', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-transfer-cancel', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-transfer-respond', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-transfer-recover', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
+  { channel: 'shell:cloud-v2-state-changed', kind: 'event', roles: HARNESS_ONLY },
 ]);
 
 module.exports = {

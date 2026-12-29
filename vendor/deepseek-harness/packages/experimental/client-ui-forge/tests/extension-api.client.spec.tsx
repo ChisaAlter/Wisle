@@ -2,6 +2,7 @@
 /** The changes view's face for other Client plugins, the merged annotations of a view, and a view's lens run. */
 import { act, cleanup, fireEvent, render, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -269,22 +270,31 @@ describe('LensFilterMenu', () => {
   })
 
   it('offers no lens and each lens with its count, and chooses one', () => {
-    const choose = vi.fn()
-    const view = render(<LensFilterMenu lenses={lenses} chosen={null} run={{ kind: 'idle' }} choose={choose} visible t={t} />)
-    const trigger = view.getByRole('button', { name: 'Filter lens' })
-    expect(trigger.textContent).toBe('Lens')
-    expect(trigger.hasAttribute('data-active')).toBe(false)
-    act(() => { trigger.click() })
-    const menu = within(document.body)
-    expect(menu.getAllByRole('menuitem').map(row => row.textContent)).toEqual(['No lens', 'Exports3', 'Lint—'])
-    act(() => { menu.getByRole('menuitem', { name: 'Lint—' }).click() })
-    expect(choose).toHaveBeenCalledWith('lint')
-    act(() => { trigger.click() })
-    act(() => { menu.getByRole('menuitem', { name: 'No lens' }).click() })
-    expect(choose).toHaveBeenLastCalledWith(null)
-    act(() => { trigger.click() })
-    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }) })
-    expect(document.body.querySelectorAll('[role="menuitem"]')).toHaveLength(0)
+    vi.useFakeTimers()
+    try {
+      const choose = vi.fn()
+      const view = render(<LensFilterMenu lenses={lenses} chosen={null} run={{ kind: 'idle' }} choose={choose} visible t={t} />)
+      const trigger = view.getByRole('button', { name: 'Filter lens' })
+      expect(trigger.textContent).toBe('Lens')
+      expect(trigger.hasAttribute('data-active')).toBe(false)
+      act(() => { trigger.click() })
+      const menu = within(document.body)
+      expect(menu.getAllByRole('menuitem').map(row => row.textContent)).toEqual(['No lens', 'Exports3', 'Lint—'])
+      act(() => { menu.getByRole('menuitem', { name: 'Lint—' }).click() })
+      expect(choose).toHaveBeenCalledWith('lint')
+      act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+      act(() => { trigger.click() })
+      act(() => { menu.getByRole('menuitem', { name: 'No lens' }).click() })
+      expect(choose).toHaveBeenLastCalledWith(null)
+      act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+      act(() => { trigger.click() })
+      act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }) })
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+      expect(document.body.querySelectorAll('[role="menuitem"]')).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the chosen lens tinted with the files it keeps, its progress while it runs, and stays closed in a hidden tab', () => {

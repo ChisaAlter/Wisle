@@ -2,11 +2,11 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
-  'error.incomplete': '请先完成这道问题。',
+  'error.incomplete': '请先回答此题。',
   'error.unanswered': '请选择一个选项或填写自定义答案。',
-  'error.unavailable': '当前无法提交，请稍候再试。',
+  'error.unavailable': '当前无法提交，请稍后重试。',
   'error.resubmit': '回答未送达，工作已继续，请再提交一次。',
-  'status.sent': '回答已发送；面板未能关闭。',
+  'status.sent': '回答已发送，但面板未能自动关闭，请手动关闭。',
   'wait.takeTime': '慢慢回答',
   'wait.countdown': '{seconds} 秒后继续工作',
   'wait.rejectCountdown': '{seconds} 秒后超时拒绝',
@@ -31,7 +31,7 @@ export const zh = {
   'action.skip': '跳过',
   'action.next': '下一题',
   'plan.header': '计划待审',
-  'plan.approve': '同意执行',
+  'plan.approve': '批准执行',
   'plan.decline': '拒绝',
   'plan.discuss': '要求修改',
 } satisfies Record<string, string>
@@ -41,12 +41,12 @@ export type QuestionKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'error.incomplete': 'Please complete this question first.',
-  'error.unanswered': 'Please select an option or enter a custom answer.',
-  'error.unavailable': 'Cannot submit right now; try again in a moment.',
+  'error.incomplete': 'Answer this question first.',
+  'error.unanswered': 'Select an option or enter a custom answer.',
+  'error.unavailable': 'Couldn’t submit right now. Try again in a moment.',
   'error.resubmit': 'The answer did not arrive before work continued; submit it again.',
-  'status.sent': 'Reply sent; the panel could not close.',
-  'wait.takeTime': 'Take time',
+  'status.sent': 'Answer sent, but the panel couldn’t close automatically. Close it manually.',
+  'wait.takeTime': 'Take your time',
   'wait.countdown': 'Continuing in {seconds}s',
   'wait.rejectCountdown': 'Rejecting in {seconds}s',
   'wait.paused': 'Paused · {seconds}s remaining',
@@ -71,7 +71,7 @@ export const en = {
   'action.next': 'Next',
   'plan.header': 'Plan review',
   'plan.approve': 'Approve',
-  'plan.decline': 'Refuse',
+  'plan.decline': 'Deny',
   'plan.discuss': 'Request changes',
 } satisfies Record<QuestionKey, string>
 

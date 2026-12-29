@@ -10,23 +10,27 @@
     <link rel="stylesheet" href="../shared/dsh-webui-tokens.css" />
     <link rel="stylesheet" href="feedback.css" />
     <link rel="stylesheet" href="bg-desktop-panel.css" />
+    <link rel="stylesheet" href="../launcher/info-tip.css" />
     <script src="theme.js"></script>
     <script src="../shared/status-indicator.js" defer></script>
     <script src="ipc-resilience.js" defer></script>
+    <script src="../launcher/info-tip.js" defer></script>
     <script src="bg-desktop-panel.js" defer></script>
   </head>
   <body>
     <main class="shell">
       <header class="header">
         <div>
-          <h1 class="title">Windows 后台桌面</h1>
-          <p class="subtitle">Windows 原生子会话 · 独立焦点与输入</p>
+          <div class="title-row">
+            <h1 class="title">Windows 后台桌面</h1>
+            <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label="Windows 后台桌面" data-info-tip-text="在后台创建独立的 Windows 桌面供智能体操作鼠标与键盘，不抢占主桌面焦点和输入。&#10;• 需要 Windows 专业版、企业版或教育版（家庭版不支持）。&#10;• 仅隔离界面与焦点，与主桌面共用账号权限和本地文件，并非沙箱。" aria-label="关于「Windows 后台桌面」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+          </div>
         </div>
         <span class="phase-badge" id="phase-badge" role="status">未就绪</span>
       </header>
 
       <section class="banner warn" id="security-banner">
-        <strong>安全边界说明：</strong>仅隔离界面与焦点，与主桌面共用当前 Windows 账号权限与文件（非沙箱）。锁屏时暂停敏感操作，凭据仅驻留本地内存。
+        <strong>安全边界说明：</strong>非沙箱：仅隔离界面与焦点，与主桌面共用账号权限与文件。锁屏时暂停敏感操作，凭据仅驻留内存。
       </section>
 
       <section class="banner error" id="error-banner" role="alert" hidden></section>
@@ -41,7 +45,7 @@
         <div class="env-options">
           <label class="checkbox-row" title="最小化窗口时保持后台桌面持续渲染">
             <input type="checkbox" id="chk-suppress-min" checked />
-            <span>最小化保活</span>
+            <span>最小化时保持运行</span>
           </label>
           <label class="checkbox-row" title="仅当本地连接被禁用时勾选">
             <input type="checkbox" id="chk-allow-ts" />
@@ -56,15 +60,15 @@
 
       <section class="card">
         <div class="card-head">
-          <h2>子会话运行控制</h2>
+          <h2>后台桌面控制</h2>
           <span class="meta" id="session-meta" role="status">未连接</span>
         </div>
         <div class="field-row">
           <label for="auth-select">登录认证方式</label>
           <select id="auth-select">
-            <option value="credui">系统凭据框（推荐）</option>
+            <option value="credui">系统凭据窗口（推荐）</option>
             <option value="sso">免密登录（SSO）</option>
-            <option value="rdp-ui">远程桌面登录框</option>
+            <option value="rdp-ui">远程桌面登录窗口</option>
           </select>
         </div>
         <div class="actions">
@@ -72,7 +76,7 @@
           <button class="btn danger" id="btn-stop" type="button">停止并注销</button>
         </div>
         <div class="actions">
-          <button class="btn" id="btn-vis-pip" type="button">画中画小窗</button>
+          <button class="btn" id="btn-vis-pip" type="button">画中画窗口</button>
           <button class="btn" id="btn-vis-normal" type="button">普通窗口</button>
           <button class="btn" id="btn-vis-hidden" type="button">后台隐藏</button>
           <button class="btn" id="btn-focus" type="button">置顶接管</button>

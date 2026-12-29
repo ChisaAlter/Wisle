@@ -386,7 +386,7 @@ describe('PreviewPanel', () => {
     })
     typeUrl('http://127.0.0.1:3000')
     submitBar()
-    expect((await screen.findByRole('alert')).textContent).toContain('The browser action failed. Please try again.')
+    expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t complete the browser action. Try again.')
   })
 
   it('opens http://127.0.0.1 through previewOpen with shared scope', async () => {
@@ -471,7 +471,7 @@ describe('PreviewPanel', () => {
     const b = mount()
     typeUrl('ftp://example.com')
     submitBar()
-    expect(await screen.findByText('Invalid URL or unsupported protocol.')).toBeTruthy()
+    expect(await screen.findByText('Invalid URL or unsupported protocol. Check the address and try again.')).toBeTruthy()
     expect(b.previewOpen).not.toHaveBeenCalled()
   })
 
@@ -899,7 +899,7 @@ describe('PreviewPanel', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Screenshot' }))
     await waitFor(() => {
       expect(screen.getByRole('alert').getAttribute('data-tone')).toBe('error')
-      expect(screen.getByRole('alert').textContent).toContain('The browser action failed. Please try again.')
+      expect(screen.getByRole('alert').textContent).toContain('Couldn’t complete the browser action. Try again.')
     })
   })
 
@@ -936,7 +936,7 @@ describe('PreviewPanel', () => {
     act(() => {
       send({ ok: true, id: 'pv-1', unreachable: true })
     })
-    expect(screen.getByText("This site can't be reached.")).toBeTruthy()
+    expect(screen.getByText('This site can’t be reached. Check the URL, network, or local server and try again.')).toBeTruthy()
   })
 
   it('disables reload and stop when no guest is open', () => {
@@ -1250,7 +1250,7 @@ describe('PreviewPanel', () => {
       send({ ok: false, id: 'pv-1' })
     })
     expect(screen.getByRole('alert').getAttribute('data-tone')).toBe('error')
-    expect(screen.getByRole('alert').textContent).toContain('The browser action failed. Please try again.')
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t complete the browser action. Try again.')
     act(() => {
       send({ ok: false, id: 'pv-1', message: 'blocked' })
     })

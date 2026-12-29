@@ -542,7 +542,7 @@ test('the phone Git tunnel pins selected content without changing the legacy lis
   const stale = await commit();
   assert.equal(stale.ok, false);
   assert.equal(stale.status, 'review_changed');
-  assert.match(stale.message, /a\.md.*重新确认/);
+  assert.match(stale.message, /提交内容或分支已变化.*重新确认/);
   write('a.md', 'first');
   assert.equal((await commit()).ok, true);
   assert.equal(git(cwd, ['ls-tree', '-r', '--name-only', 'HEAD']).trim(), 'a.md');

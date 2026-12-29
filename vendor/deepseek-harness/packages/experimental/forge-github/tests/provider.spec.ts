@@ -166,7 +166,7 @@ describe('GitHub provider fetch', () => {
       const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit })
       const result = await subject.fetchChecks(pull(1), signal)
       if (limit === total) expect(result).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })
-      else expect(result).toEqual({ code: 'too-large', message: 'GitHub check details exceed the output size limit' })
+      else expect(result).toEqual({ code: 'too-large', message: 'GitHub 检查详情超出显示上限，请在 GitHub 网页查看。' })
       expect((await subject.fetch([pull(1)], signal)).get(changeRequestKey(pull(1)))).toMatchObject({ unresolvedThreads: 2 })
     }
   })
@@ -188,9 +188,9 @@ describe('GitHub provider fetch', () => {
     [output({ message: 'API rate limit exceeded' }, 1), 'rate-limited', 'API rate limit exceeded'],
     [output({ errors: [{ message: 'Check page failed' }] }, 1), 'unavailable', 'Check page failed'],
     [output({ data: { node: { contexts: { pageInfo: { hasNextPage: true, endCursor: 'page-1' }, nodes: [] } } } }), 'unavailable',
-      'GitHub check pagination did not advance'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
     [output({ data: { node: { contexts: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } } } }), 'unavailable',
-      'GitHub check pagination did not advance'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
   ])('rejects an incomplete check read without losing another pull request', async (page, code, message) => {
     const gh = fakeGh(args => args.includes('id=fixed-rollup') ? page : output({ data: { r0: { p0: firstPage(), p1: pullRequestNode(2) } } }))
     const subject = provider(gh.run)
@@ -244,9 +244,9 @@ describe('GitHub provider fetch', () => {
     [{ message: 'Bad credentials' }, 1, 'gh: Bad credentials (HTTP 401)', 'unauthenticated', 'gh: Bad credentials (HTTP 401)'],
     [{ message: 'API rate limit exceeded' }, 1, 'gh: API rate limit exceeded (HTTP 403)', 'rate-limited', 'gh: API rate limit exceeded (HTTP 403)'],
     [{ message: 'Bad credentials' }, 1, '', 'unauthenticated', 'Bad credentials'],
-    [{ message: '' }, 0, '', 'unavailable', 'unexpected GitHub response'],
-    [null, 1, '', 'unavailable', 'gh exited with 1'],
-    [[], 0, '', 'unavailable', 'unexpected GitHub response'],
+    [{ message: '' }, 0, '', 'unavailable', 'GitHub 返回了无法识别的内容，请稍后重试。'],
+    [null, 1, '', 'unavailable', 'GitHub CLI 执行失败，请重试。'],
+    [[], 0, '', 'unavailable', 'GitHub 返回了无法识别的内容，请稍后重试。'],
   ])('preserves HTTP failure diagnostics for %j', async (body, exitCode, stderr, code, message) => {
     const gh = fakeGh(() => output(body, exitCode, stderr))
     const subject = provider(gh.run)
@@ -264,7 +264,7 @@ describe('GitHub provider fetch', () => {
     const denied = pull(2, { ...enterprise, host: 'unconfigured.example' })
     const results = await provider(gh.run).fetch([denied, pull(1)], signal)
     expect(gh.calls.map(call => call[3])).toEqual(['github.com'])
-    expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })
+    expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: '未配置 GitHub 主机 "unconfigured.example"，请在插件设置中添加。' })
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ title: 'Change 1' })
   })
 
@@ -273,7 +273,7 @@ describe('GitHub provider fetch', () => {
     const retained = provider(gh.run).changeRequestFromUrl('https://ghe.corp.example/team/svc/pull/2')!
     const replacement = new GitHubProvider(gh.run, ['github.com'], limits)
     const results = await replacement.fetch([retained], signal)
-    await expect(replacement.findByHead(retained.repository, 'topic', signal)).rejects.toThrow('is not configured')
+    await expect(replacement.findByHead(retained.repository, 'topic', signal)).rejects.toThrow('未配置 GitHub 主机')
     expect(results.get(changeRequestKey(retained))).toMatchObject({ code: 'unavailable' })
     expect(gh.calls).toEqual([])
   })
@@ -321,7 +321,7 @@ describe('GitHub provider fetch', () => {
   it('names the exit code when gh prints nothing', async () => {
     const results = await provider(fakeGh(() => output('', 4)).run).fetch([pull(1)], signal)
 
-    expect(results.get(changeRequestKey(pull(1)))).toEqual({ code: 'unavailable', message: 'gh exited with 4' })
+    expect(results.get(changeRequestKey(pull(1)))).toEqual({ code: 'unavailable', message: 'GitHub CLI 执行失败，请重试。' })
   })
 
   it('propagates a runner rejection', async () => {
@@ -453,7 +453,7 @@ describe('GitHub provider head branch lookup', () => {
     await expect(provider(fakeGh(() => output('', 1, 'HTTP 502')).run).findByHead(demo, 'topic', signal))
       .rejects.toThrow('forge-github: head branch lookup failed: HTTP 502')
     await expect(provider(fakeGh(() => output('', 2)).run).findByHead(demo, 'topic', signal))
-      .rejects.toThrow('forge-github: head branch lookup failed: gh exited with 2')
+      .rejects.toThrow('forge-github: head branch lookup failed: GitHub CLI 执行失败，请重试。')
   })
 })
 
@@ -471,7 +471,7 @@ describe('GitHub provider readiness', () => {
     await expect(provider(fakeGh(() => output('github.com\n  X Failed to log in', 1)).run).readiness('github.com', signal))
       .resolves.toEqual({ state: 'unauthenticated', message: 'github.com', signIn: { command: 'gh auth login --hostname github.com' } })
     await expect(provider(fakeGh(() => output('', 1)).run).readiness('github.com', signal))
-      .resolves.toEqual({ state: 'unauthenticated', message: 'gh is not signed in to github.com', signIn: { command: 'gh auth login --hostname github.com' } })
+      .resolves.toEqual({ state: 'unauthenticated', message: 'gh 未登录 github.com，请先运行 gh auth login。', signIn: { command: 'gh auth login --hostname github.com' } })
   })
 
   it('names a gh that is not installed apart from one that cannot start, and rethrows other failures', async () => {
@@ -522,7 +522,7 @@ describe('GitHub provider actions', () => {
     ['rejected credentials', { message: 'Bad credentials' }, 'gh: Bad credentials (HTTP 401)', { code: 'unauthenticated', message: 'Bad credentials' }],
     ['an error body without a message', { errors: [] }, 'gh: Validation Failed (HTTP 422)', { code: 'failed', message: 'gh: Validation Failed (HTTP 422)' }],
     ['an empty message', { message: ' ' }, 'gh: Not Found (HTTP 404)', { code: 'failed', message: 'gh: Not Found (HTTP 404)' }],
-    ['no output', '', '', { code: 'failed', message: 'gh exited with 1' }],
+    ['no output', '', '', { code: 'failed', message: 'GitHub CLI 执行失败，请重试。' }],
   ])('reports a merge refused for %s', async (_label, body, stderr, failure) => {
     await expect(provider(fakeGh(() => output(body, 1, stderr)).run).merge(pull(7), { method: 'merge', headSha: head }, signal)).resolves.toEqual(failure)
   })
@@ -605,7 +605,7 @@ describe('GitHub provider reads', () => {
     const moved = 'e'.repeat(40)
     for (const [answer, expected, compares] of [
       [output({ data: { repository: { pullRequest: { headRefOid: pushed, baseRefOid: base } } } }),
-        { code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` }, [base]],
+        { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }, [base]],
       [output({ data: { repository: { pullRequest: { headRefOid: head, baseRefOid: moved } } } }), 'diff --git a/y b/y\n', [base, moved]],
       [output('', 1, 'gh: Something went wrong (HTTP 502)'), { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }, [base]],
     ] as const) {
@@ -640,7 +640,7 @@ describe('GitHub provider reads', () => {
     const gh = pinned({ head: pushed, base })
 
     await expect(provider(gh.run).diff(pull(7), head, signal))
-      .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
+      .resolves.toEqual({ code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` })
     expect(gh.calls).toHaveLength(1)
   })
 
@@ -650,9 +650,9 @@ describe('GitHub provider reads', () => {
     { code: 'not-found', message: 'gh: Could not resolve to a PullRequest with the number of 7.' }],
     ['a refusal', output({ message: 'Server Error' }, 1, 'gh: Server Error (HTTP 502)'), { code: 'unavailable', message: 'Server Error' }],
     ['an answer without commits', output({ data: { repository: {} } }),
-      { code: 'unavailable', message: 'unexpected GitHub response to the pull request commit read' }],
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
     ['a base that is not a commit object name', output({ data: { repository: { pullRequest: { headRefOid: head, baseRefOid: 'main' } } } }),
-      { code: 'unavailable', message: 'unexpected GitHub response to the pull request commit read' }],
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
   ] as const)('reports a commit read that fails with %s without reading the diff', async (_label, answer, failure) => {
     const gh = pinned(answer)
 
@@ -718,7 +718,7 @@ describe('GitHub provider reads', () => {
     ['another refusal', { message: 'Server Error' }, 'gh: Server Error (HTTP 502)', { code: 'unavailable', message: 'Server Error' }],
     ['a missing sign-in', '', 'To get started with GitHub CLI, please run:  gh auth login',
       { code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' }],
-    ['no output', '', '', { code: 'unavailable', message: 'gh exited with 1' }],
+    ['no output', '', '', { code: 'unavailable', message: 'GitHub CLI 执行失败，请重试。' }],
   ])('reports a read refused for %s', async (_label, body, stderr, failure) => {
     await expect(provider(pinned(undefined, () => output(body, 1, stderr)).run).diff(pull(7), head, signal)).resolves.toEqual(failure)
   })
@@ -776,36 +776,36 @@ describe('GitHub provider commits', () => {
   it('refuses a listing whose head or count moves between pages, or whose pages do not advance', async () => {
     const moved = fakeGh(args => args.includes('cursor=page-1') ? page([node(3)], null, sha(4)) : page([node(1)], 'page-1'))
     await expect(provider(moved.run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'The pull request head changed while its commits were read' })
+      .resolves.toEqual({ code: 'unavailable', message: '拉取请求有新的提交，请刷新后重试。' })
     const recounted = fakeGh(args => args.includes('cursor=page-1') ? page([node(3)], null, sha(3), 4) : page([node(1)], 'page-1'))
     await expect(provider(recounted.run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'The pull request head changed while its commits were read' })
+      .resolves.toEqual({ code: 'unavailable', message: '拉取请求有新的提交，请刷新后重试。' })
     // A page that repeats the cursor it was read after would be requested again forever.
     const stuck = fakeGh(args => page(args.includes('cursor=page-1') ? [] : [node(1)], 'page-1'))
     await expect(provider(stuck.run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'GitHub commit pagination did not advance' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
     expect(stuck.calls).toHaveLength(2)
     const endless = fakeGh(() => output({ data: { repository: { pullRequest: {
       headRefOid: sha(3), commits: { totalCount: 3, pageInfo: { hasNextPage: true, endCursor: null }, nodes: [node(1)] },
     } } } }))
     await expect(provider(endless.run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'GitHub commit pagination did not advance' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
   })
 
   it('refuses a missing pull request and an unexpected response', async () => {
     await expect(provider(fakeGh(() => output({ data: { repository: { pullRequest: null } } })).run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
+      .resolves.toEqual({ code: 'not-found', message: '未找到拉取请求 7' })
     await expect(provider(fakeGh(() => output({ data: { repository: null } })).run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
+      .resolves.toEqual({ code: 'not-found', message: '未找到拉取请求 7' })
     await expect(provider(fakeGh(() => output({ data: { repository: { pullRequest: { headRefOid: 1 } } } })).run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the commit listing' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
   })
 
   it('reports GraphQL errors, a body that is not GraphQL, and a refused request as failures', async () => {
     await expect(provider(fakeGh(() => output({ errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] })).run).commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'Resource not accessible' })
     await expect(provider(fakeGh(() => output('not json')).run).commits(pull(7), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
     await expect(provider(fakeGh(() => output('', 1, 'To get started with GitHub CLI, please run:  gh auth login')).run).commits(pull(7), signal))
       .resolves.toEqual({ code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' })
   })
@@ -830,7 +830,7 @@ it('rejects readiness, actions, and content reads for an unconfigured host witho
   const gh = fakeGh(() => output('unexpected'))
   const subject = provider(gh.run)
   const target = pull(7, { ...demo, host: 'unconfigured.example' })
-  const message = 'forge-github: host "unconfigured.example" is not configured'
+  const message = '未配置 GitHub 主机 "unconfigured.example"，请在插件设置中添加。'
   await expect(subject.readiness(target.repository.host, signal)).resolves.toEqual({ state: 'unavailable', message, signIn: null })
   await expect(subject.markReady(target, signal)).resolves.toEqual({ code: 'failed', message })
   await expect(subject.merge(target, { method: 'squash', headSha: 'a'.repeat(40) }, signal)).resolves.toEqual({ code: 'failed', message })
@@ -867,7 +867,7 @@ describe('GitHub provider merge bases', () => {
     await expect(provider(fakeGh(() => output('', 1, 'gh: No common ancestor (HTTP 404)')).run).mergeBase(pull(7), base, head, signal))
       .resolves.toMatchObject({ code: 'not-found' })
     await expect(provider(fakeGh(() => output('null\n')).run).mergeBase(pull(7), base, head, signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the merge base read' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
   })
 
   it('refuses commits that cannot be inlined without starting gh', async () => {
@@ -925,7 +925,7 @@ describe('GitHub provider overview and viewed marks', () => {
     ['a GraphQL error that leaves the outcome unknown', output({ data: null, errors: [{ message: 'Something went wrong' }] }),
       { code: 'unknown', message: 'Something went wrong' }],
     ['a refusal without a body', output('', 1, 'gh: Bad credentials (HTTP 401)'), { code: 'failed', message: 'gh: Bad credentials (HTTP 401)' }],
-    ['a body that is not GraphQL', output({ message: 'Not Found' }), { code: 'unknown', message: 'unexpected GitHub response to unmarkFileAsViewed' }],
+    ['a body that is not GraphQL', output({ message: 'Not Found' }), { code: 'unknown', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
   ])('reports a mutation answered with %s as refused or as of unknown outcome', async (_label, answer, failure) => {
     const gh = double(() => node, () => answer)
     await expect(provider(gh.run).setViewed(pull(1), { path: 'a', viewed: false, headSha: HEAD }, signal)).resolves.toEqual(failure)
@@ -980,7 +980,7 @@ describe('GitHub provider overview and viewed marks', () => {
     ['a refusal while the head stays', HEAD, refused('Pull request Pull request is in clean status'),
       { code: 'failed', message: 'Pull request Pull request is in clean status' }, 2],
     ['a refusal after the head moved', MOVED, refused('Head moved'),
-      { code: 'stale', message: `the pull request head moved from ${HEAD} to ${MOVED}` }, 2],
+      { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }, 2],
     ['an error that does not name a refusal', HEAD, output({ data: null, errors: [{ message: 'Something went wrong' }] }, 1),
       { code: 'unknown', message: 'Something went wrong' }, 1],
     ['a server error', HEAD, output('', 1, 'gh: HTTP 502'), { code: 'unknown', message: 'gh: HTTP 502' }, 1],
@@ -1029,7 +1029,7 @@ describe('GitHub provider overview and viewed marks', () => {
     const gh = fakeGh(args => args[1] === 'graphql' ? output({ data: { r0: { p0: pullRequestNode(1, {}, contexts) } } })
       : args[5]?.includes('/runs/1/') === true ? output({ message: 'Conflict' }, 1, 'gh: Conflict (HTTP 409)') : output(''))
     await expect(provider(gh.run).rerunChecks(pull(1), { headSha: HEAD }, signal))
-      .resolves.toEqual({ code: 'failed', message: 'GitHub refused to rerun 1 of 2 workflow runs: run 1: Conflict' })
+      .resolves.toEqual({ code: 'failed', message: 'GitHub 拒绝重新运行 2 个工作流中的 1 个，请稍后重试。' })
     expect(gh.calls.filter(args => args[4] === 'POST').map(args => args[5])).toEqual([
       'repos/octo/demo/actions/runs/1/rerun-failed-jobs', 'repos/octo/demo/actions/runs/2/rerun-failed-jobs',
     ])
@@ -1043,16 +1043,16 @@ describe('GitHub provider overview and viewed marks', () => {
     await expect(provider(finished.run).rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject({ code: 'unauthenticated' })
     const running = fakeGh(() => output({ data: { r0: { p0: pullRequestNode(1, {}, [check('lint', 'COMPLETED', 'FAILURE'), check('e2e', 'QUEUED', null)]) } } }))
     await expect(provider(running.run).rerunChecks(pull(1), { headSha: HEAD }, signal))
-      .resolves.toEqual({ code: 'failed', message: 'Every workflow run with a failed job is still running; rerun it once it finishes' })
+      .resolves.toEqual({ code: 'failed', message: '所有含失败作业的工作流运行仍在进行；结束后再重新运行' })
     expect(running.calls.filter(args => args[4] === 'POST')).toEqual([])
   })
 
   it.each([
     ['a moved head', () => output({ data: { r0: { p0: pullRequestNode(1, { headRefOid: 'e'.repeat(40) }) } } }), { code: 'stale' }],
     ['no failed Actions job', () => output({ data: { r0: { p0: pullRequestNode(1, {}, [checkRun('lint', 'COMPLETED', 'SUCCESS')]) } } }),
-      { code: 'failed', message: 'No failed GitHub Actions job of the head commit can be rerun' }],
+      { code: 'failed', message: '没有可重新运行的失败 GitHub Actions 作业' }],
     ['an unreadable status', () => output('', 1, 'gh: HTTP 401: Bad credentials'), { code: 'unauthenticated' }],
-    ['a status read that failed', () => output({ data: { r0: { p0: null } } }), { code: 'failed', message: 'pull request not found' }],
+    ['a status read that failed', () => output({ data: { r0: { p0: null } } }), { code: 'failed', message: '未找到拉取请求' }],
   ])('refuses a rerun after %s', async (_label, answer, failure) => {
     await expect(provider(fakeGh(answer).run).rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject(failure)
   })
@@ -1065,7 +1065,7 @@ describe('GitHub provider overview and viewed marks', () => {
   it('refuses every overview and viewed operation on an unconfigured host without running gh', async () => {
     const gh = fakeGh(() => output(''))
     const subject = provider(gh.run)
-    const failure = { code: 'failed', message: 'forge-github: host "gitlab.com" is not configured' }
+    const failure = { code: 'failed', message: '未配置 GitHub 主机 "gitlab.com"，请在插件设置中添加。' }
     await expect(subject.viewedFiles(unconfigured, HEAD, signal)).resolves.toEqual({ ...failure, code: 'unavailable' })
     await expect(subject.setViewed(unconfigured, { path: 'a', viewed: true, headSha: HEAD }, signal)).resolves.toEqual(failure)
     await expect(subject.rerunChecks(unconfigured, { headSha: HEAD }, signal)).resolves.toEqual(failure)

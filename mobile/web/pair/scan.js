@@ -46,10 +46,10 @@ async function detectScanSupport(env) {
 
 function scanUnavailableHint(reason) {
   if (reason === 'insecure-context') {
-    return '当前非加密连接（HTTP），无法在页面内调用相机。请使用系统相机扫码，或在下方粘贴配对链接。';
+    return '当前为非加密连接，无法调起相机。请用系统相机扫码，或在下方粘贴链接。';
   }
   if (reason === 'no-camera' || reason === 'no-detector') {
-    return '此浏览器不支持应用内扫码。请使用系统相机扫码，或在下方粘贴配对链接。';
+    return '浏览器不支持应用内扫码，请用系统相机扫码或粘贴链接。';
   }
   return '';
 }

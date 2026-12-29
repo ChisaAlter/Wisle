@@ -222,8 +222,8 @@ function buildCodexThinkingOptionMap(
       label: resolvedDefaultReasoningEffort,
       description:
         configuredDefaultThinkingOptionId === resolvedDefaultReasoningEffort
-          ? "Configured default reasoning effort"
-          : "Model default reasoning effort",
+          ? "已配置的默认推理等级"
+          : "模型默认推理等级",
     });
   }
   return thinkingById;

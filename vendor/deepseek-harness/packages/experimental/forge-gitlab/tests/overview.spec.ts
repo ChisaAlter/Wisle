@@ -33,15 +33,15 @@ describe('GitLab pipeline retries', () => {
   })
 
   it.each([
-    ['no failed job', [check('success'), check('failure', null)], 'No failed GitLab job of the head pipeline can be retried'],
-    ['a pending job', [check('failure'), check('pending')], 'The head pipeline still runs jobs; retry its failed jobs once they finish'],
+    ['no failed job', [check('success'), check('failure', null)], '没有可重试的失败 GitLab 作业。'],
+    ['a pending job', [check('failure'), check('pending')], '头部流水线仍在运行作业；等结束后再重试失败作业'],
   ] as const)('refuses a pipeline with %s', async (_label, checks, message) => {
     await expect(rerun(snapshot(checks))).resolves.toEqual({ result: { code: 'failed', message }, calls: [] })
   })
 
   it('refuses a moved head, reports a failed read, and reports a retry GitLab refused', async () => {
     await expect(rerun(snapshot([check('failure')]), undefined, sha('9'))).resolves.toEqual({
-      result: { code: 'stale', message: `the merge request head moved from ${sha('9')} to ${HEAD}` }, calls: [],
+      result: { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }, calls: [],
     })
     await expect(rerun({ code: 'unauthenticated', message: 'sign in' })).resolves.toMatchObject({ result: { code: 'unauthenticated' } })
     await expect(rerun({ code: 'unavailable', message: 'down' })).resolves.toMatchObject({ result: { code: 'failed', message: 'down' } })
@@ -75,20 +75,20 @@ describe('GitLab review requests', () => {
 
   it('refuses a second reviewer where GitLab takes one, team reviewers, and an empty request', async () => {
     await expect(request([{ kind: 'user', login: 'lin' }], reviewers([{ id: 'u1', username: 'zhou' }], false))).resolves.toEqual({
-      result: { code: 'failed', message: 'This GitLab merge request takes one reviewer; change its reviewer on GitLab' }, sent: [],
+      result: { code: 'failed', message: '此 GitLab 合并请求仅支持一名审查人；请在 GitLab 上更改审查人' }, sent: [],
     })
     await expect(request([{ kind: 'user', login: 'zhou' }], reviewers([{ id: 'u1', username: 'zhou' }], false))).resolves.toMatchObject({ result: undefined })
     await expect(request([{ kind: 'team', login: 'group/team' }], reviewers([]))).resolves.toEqual({
-      result: { code: 'failed', message: 'GitLab has no team reviewers' }, sent: [],
+      result: { code: 'failed', message: 'GitLab 不支持团队审查人' }, sent: [],
     })
-    await expect(request([], reviewers([]))).resolves.toEqual({ result: { code: 'failed', message: 'No reviewer was named' }, sent: [] })
+    await expect(request([], reviewers([]))).resolves.toEqual({ result: { code: 'failed', message: '请至少指定一位审查人。' }, sent: [] })
   })
 
   it('reports a failed reviewer read and a refused request', async () => {
     await expect(request([{ kind: 'user', login: 'lin' }], output('', 1, 'glab: (HTTP 401)'))).resolves.toMatchObject({ result: { code: 'unauthenticated' } })
     await expect(request([{ kind: 'user', login: 'lin' }], output('', 1, 'glab: (HTTP 404)'))).resolves.toMatchObject({ result: { code: 'failed' } })
     await expect(request([{ kind: 'user', login: 'lin' }], json({ data: { project: null } }))).resolves.toMatchObject({
-      result: { code: 'failed', message: 'unexpected GitLab response to the reviewer read' },
+      result: { code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' },
     })
     const refusing = (field: string) => json({ data: { [field]: { errors: ['nope'] } } })
     await expect(request([{ kind: 'user', login: 'lin' }], reviewers([]), refusing)).resolves.toMatchObject({ result: { code: 'failed', message: 'nope' } })
@@ -123,7 +123,7 @@ describe('GitLab reviewer candidates', () => {
       .resolves.toMatchObject({ result: [] })
     await expect(candidates(json({ data: { project: { autocompleteUsers: [{ username: 'a', name: 'A', avatarUrl: null }], mergeRequest: { author: null } } } })))
       .resolves.toMatchObject({ result: [{ login: 'a', avatarUrl: null }] })
-    await expect(candidates(json({ data: { project: null } }))).resolves.toMatchObject({ result: { code: 'not-found', message: 'project group/sub/app is not visible' } })
+    await expect(candidates(json({ data: { project: null } }))).resolves.toMatchObject({ result: { code: 'not-found', message: '无法访问项目 group/sub/app，请检查项目路径或权限。' } })
     await expect(candidates(json({ data: { project: 'nope' } }))).resolves.toMatchObject({ result: { code: 'unavailable' } })
     await expect(candidates(output('', 1, 'glab: (HTTP 404)'))).resolves.toMatchObject({ result: { code: 'not-found' } })
   })
@@ -143,12 +143,12 @@ describe('GitLab rebases', () => {
   })
 
   it('refuses a merge, a moved head, a rebase in progress, and reports reads and rebases GitLab refused', async () => {
-    await expect(update({}, 'merge')).resolves.toEqual({ result: { code: 'failed', message: 'GitLab updates a merge request branch only by rebasing it' }, calls: [] })
+    await expect(update({}, 'merge')).resolves.toEqual({ result: { code: 'failed', message: 'GitLab 仅通过变基更新合并请求分支' }, calls: [] })
     await expect(update({ [read]: json({ sha: sha('9') }) })).resolves.toEqual({
-      result: { code: 'stale', message: `the merge request head moved from ${HEAD} to ${sha('9')}` }, calls: [[read]],
+      result: { code: 'stale', message: `合并请求有新的提交，请刷新后重试。` }, calls: [[read]],
     })
-    await expect(update({ [read]: json({ sha: HEAD, rebase_in_progress: true }) })).resolves.toMatchObject({ result: { code: 'failed', message: 'GitLab is already rebasing the merge request' } })
-    await expect(update({ [read]: json({ id: 1 }) })).resolves.toMatchObject({ result: { code: 'failed', message: 'unexpected GitLab response to the merge request read' } })
+    await expect(update({ [read]: json({ sha: HEAD, rebase_in_progress: true }) })).resolves.toMatchObject({ result: { code: 'failed', message: 'GitLab 已在变基该合并请求' } })
+    await expect(update({ [read]: json({ id: 1 }) })).resolves.toMatchObject({ result: { code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } })
     await expect(update({ [read]: output('', 1, 'glab: (HTTP 401)') })).resolves.toMatchObject({ result: { code: 'unauthenticated' } })
     await expect(update({ [read]: output('', 1, 'glab: (HTTP 404)') })).resolves.toMatchObject({ result: { code: 'failed' } })
     await expect(update({ [read]: json({ sha: HEAD }), [`${mrPath(6)}/rebase`]: refused(403) })).resolves.toMatchObject({ result: { code: 'failed', message: 'no (HTTP 403)' } })
@@ -186,7 +186,7 @@ describe('GitLab automatic merges', () => {
     ['a merge request the user may not merge', forbidden, failure('failed', 'no permission')],
     ['rejected credentials', refused(401, '401 Unauthorized'), failure('unauthenticated', '401 Unauthorized (HTTP 401)')],
     ['a server error', refused(502, '502 Bad Gateway'), failure('unknown', '502 Bad Gateway (HTTP 502)')],
-    ['an answer without the mutation', json({ data: {} }), failure('unknown', 'unexpected GitLab response to mergeRequestAccept')],
+    ['an answer without the mutation', json({ data: {} }), failure('unknown', 'GitLab 返回了无法识别的内容，请稍后重试。')],
   ])('reports %s when turning it on, sending the request once', async (_label, answer, expected) => {
     const { result, calls } = await set({ enabled: true, method: 'merge', headSha: HEAD }, answer)
     expect(result).toEqual(expected)

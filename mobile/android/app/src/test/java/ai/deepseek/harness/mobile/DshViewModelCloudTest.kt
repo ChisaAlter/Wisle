@@ -736,7 +736,7 @@ class DshViewModelCloudTest {
     @Test
     fun cloudSettingsAndConnectShowNodeManagedComputeInsteadOfAnEmptyAllowance() {
         val node = CloudSubscriptionSummary()
-        assertEquals("算力由节点管理", cloudPlanBadge(node))
+        assertEquals("算力由云端管理", cloudPlanBadge(node))
         assertEquals("免费版 · 云沙箱 0 分钟", cloudPlanBadge(node.copy(enforcementEnabled = true)))
         val metered = node.copy(planId = "pro", includedComputeMinutes = 120, remainingComputeMinutes = 10)
         assertEquals("Pro · 剩余 10 分钟", cloudPlanBadge(metered))

@@ -188,7 +188,7 @@ export function VisionModelPicker(props: VisionModelPickerProps): ReactNode {
       <SettingsGroup>
         <SettingsRow
           title={t('visionModel')}
-          description={t('visionModelHint')}
+          info={t('visionModelHint')}
           control={(
             <SettingsSelect
               variant="inline"

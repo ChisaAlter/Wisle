@@ -24,7 +24,7 @@ test('createInitialState gates non-Windows and missing-binary hosts to unsupport
   const missing = createInitialState({ platform: 'win32', binaryAvailable: false });
   assert.equal(missing.supported, false);
   assert.equal(missing.phase, PHASE.UNSUPPORTED);
-  assert.match(missing.unsupportedReason, /后台桌面组件程序/);
+  assert.match(missing.unsupportedReason, /缺少后台桌面组件/);
 
   const readyHost = createInitialState({ platform: 'win32', binaryAvailable: true });
   assert.equal(readyHost.supported, true);
@@ -111,7 +111,7 @@ test('reduceBgDesktopState drives full child-session lifecycle and bounds event 
   });
   assert.equal(st.phase, PHASE.ERROR);
   assert.equal(st.childSessionId, null);
-  assert.match(st.lastError, /2055/);
+  assert.match(st.lastError, /登录验证失败/);
 
   for (let i = 0; i < MAX_EVENTS + 15; i += 1) {
     st = reduceBgDesktopState(st, { type: 'APPEND_EVENT', level: 'info', code: 'tick', message: `m-${i}` });
@@ -122,8 +122,8 @@ test('reduceBgDesktopState drives full child-session lifecycle and bounds event 
 });
 
 test('disconnect and logon diagnostic translators explain key error codes', () => {
-  assert.match(describeDisconnect(5639, 0, ''), /Credential Guard/);
-  assert.match(describeDisconnect(516, 0, ''), /TermService/);
+  assert.match(describeDisconnect(5639, 0, ''), /系统策略阻止了免密登录/);
+  assert.match(describeDisconnect(516, 0, ''), /远程桌面服务/);
   assert.match(describeDisconnect(2, 0, ''), /正常关闭/);
   assert.match(describeLogonError(1327), /空密码/);
   assert.match(describeLogonError(-2), /PIN/);

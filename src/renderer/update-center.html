@@ -8,9 +8,11 @@
     <link rel="stylesheet" href="../shared/dsh-webui-tokens.css">
     <link rel="stylesheet" href="update-dialog.css">
     <link rel="stylesheet" href="feedback.css">
+    <link rel="stylesheet" href="../launcher/info-tip.css">
     <link rel="stylesheet" href="update-center.css">
     <script src="theme.js"></script>
     <script src="../shared/shell-i18n.js"></script>
+    <script src="../launcher/info-tip.js"></script>
   </head>
   <body class="update-dialog update-center">
     <main id="center" data-kind="update" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="title">
@@ -41,17 +43,22 @@
           <span class="pref-label" id="route-label" data-i18n="updateCenter.routeLabel">下载线路</span>
           <div id="routes" class="segmented" role="radiogroup" aria-labelledby="route-label"></div>
         </div>
-        <label class="pref-row">
-          <span class="pref-label" data-i18n="updateCenter.proxyLabel">更新代理</span>
+        <div class="pref-row">
+          <span class="pref-label-row">
+            <label class="pref-label" for="proxy" data-i18n="updateCenter.proxyLabel">更新代理</label>
+            <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="updateCenter.proxyLabel" data-info-tip-text-key="updateCenter.proxyInfo" aria-label="关于「更新代理」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+          </span>
           <input id="proxy" class="text-field" type="text" inputmode="url" spellcheck="false" autocomplete="off"
-            placeholder="http://127.0.0.1:7890" aria-describedby="proxy-hint">
-        </label>
+            placeholder="http://127.0.0.1:7890">
+        </div>
         <p id="proxy-error" class="pref-error" role="alert" hidden></p>
-        <p id="proxy-hint" class="pref-hint" data-i18n="updateCenter.proxyHint">留空跟随系统代理，仅支持 HTTP 代理。</p>
-        <label class="pref-row toggle">
-          <span class="pref-label" data-i18n="updateCenter.autoDownloadLabel">后台自动下载更新</span>
+        <div class="pref-row toggle">
+          <span class="pref-label-row">
+            <label class="pref-label" for="auto-download" data-i18n="updateCenter.autoDownloadLabel">后台自动下载更新</label>
+            <button type="button" class="info-tip-trigger" data-info-tip data-info-tip-label-key="updateCenter.autoDownloadLabel" data-info-tip-text-key="updateCenter.autoDownloadInfo" aria-label="关于「后台自动下载更新」的说明"><span class="info-tip-glyph" aria-hidden="true">i</span></button>
+          </span>
           <input id="auto-download" type="checkbox" role="switch">
-        </label>
+        </div>
       </section>
 
       <div id="actions"></div>

@@ -115,8 +115,8 @@ describe('brief mapping', () => {
     expect([...results.values()]).toEqual([
       brief(pull(1)),
       { code: 'not-found', message: 'Could not resolve to a PullRequest with the number of 2.' },
-      { code: 'not-found', message: 'pull request not found' },
-      { code: 'unavailable', message: 'unexpected pull request fields' },
+      { code: 'not-found', message: '未找到拉取请求' },
+      { code: 'unavailable', message: '拉取请求数据异常，请稍后重试。' },
       { code: 'rate-limited', message: 'API rate limit exceeded' },
     ])
   })
@@ -127,7 +127,7 @@ describe('brief mapping', () => {
 
     expect([...mapBriefResponse({ data: null, errors: [{ message: timeout.message }] }, query).values()]).toEqual([timeout, timeout])
     expect([...mapBriefResponse([], query).values()]).toEqual([
-      { code: 'unavailable', message: 'unexpected GitHub response' }, { code: 'unavailable', message: 'unexpected GitHub response' },
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }, { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' },
     ])
   })
 })
@@ -223,7 +223,7 @@ describe('GitHub provider briefs', () => {
     const results = await provider(gh.run).fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
 
     expect(gh.calls.map(call => [call[3], queried(call)])).toEqual([['github.com', [1, 3]], ['ghe.corp.example', [2]]])
-    expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })
+    expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: '未配置 GitHub 主机 "unconfigured.example"，请在插件设置中添加。' })
     expect(results.get(changeRequestKey(pull(3)))).toEqual(brief(pull(3)))
     expect(results.size).toBe(4)
   })

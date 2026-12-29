@@ -211,7 +211,7 @@ export function WorkspaceDirectoryPicker({
     },
       h('span', { className: 'dim-directoryHiddenBox', 'aria-hidden': 'true' }),
       h('span', null, '显示隐藏文件夹')),
-    h('p', { id: noticeId, className: 'dim-directoryPickerNotice' }, '切换工作区会清除当前机器人的旧会话映射。'),
+    h('p', { id: noticeId, className: 'dim-directoryPickerNotice' }, '切换工作区后，此机器人的现有会话将重置。'),
     h('div', { className: 'dim-directoryPickerActions' },
       h(ActionButton, { type: 'button', variant: 'outline', size: 'md', shape: 'pill', onClick: onCancel, disabled: busy }, '取消'),
       h(ActionButton, {

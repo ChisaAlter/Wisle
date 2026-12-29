@@ -401,9 +401,9 @@ function watchDaemonStartup(timeoutMs) {
     finish = error => error ? reject(error) : resolve(undefined);
   });
   const deadline = setTimeout(() => {
-    finish(new Error(`手机连接服务未能在 ${timeoutMs / 1000} 秒内启动`));
+    finish(new Error(`手机连接服务启动超时，请重试。`));
   }, timeoutMs);
-  const stalled = () => finish(new Error(`手机连接服务启动时连续 ${DAEMON_START_STALL_MS / 1000} 秒没有进展`));
+  const stalled = () => finish(new Error(`手机连接服务启动无响应，请重试。`));
   let idle = timeoutMs > DAEMON_START_STALL_MS ? setTimeout(stalled, DAEMON_START_STALL_MS) : null;
   let resolved = 0;
   return {

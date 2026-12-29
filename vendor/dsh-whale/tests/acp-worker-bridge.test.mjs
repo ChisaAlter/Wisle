@@ -181,7 +181,7 @@ test('bot_work_start dispatches ACP worker inside detached Git worktree with iso
 
     // Outcome recorded in items-store.js
     const evs = harness.runtime.itemsStore.events(added.item.uid).events;
-    assert.ok(evs.some((e) => JSON.stringify(e).includes('实证校验通过')));
+    assert.ok(evs.some((e) => JSON.stringify(e).includes('任务验证通过')));
 
     // Now test keepWorktree: false cleans up the worktree
     const resDiscard = await harness.workStart.execute({

@@ -166,7 +166,7 @@ function safeErrorText(error) {
     case 'workspace-not-directory':
       return t('工作区路径必须指向一个目录。');
     case 'workspace-bot-not-found':
-      return t('机器人正在移除或已重新接入，无法操作原会话的工作区。');
+      return t('机器人正在移除或已重新连接，无法操作原会话的工作区。');
     default:
       return t('操作失败，请稍后重试。');
   }
@@ -176,9 +176,9 @@ function artifactFailureText(fileName, error) {
   const name = String(fileName ?? t('结果文件')).replace(/[\r\n]+/g, ' ').trim() || t('结果文件');
   switch (error?.code) {
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但机器人缺少飞书文件上传权限 im:resource。请私聊机器人执行 /repair 命令，或在「设置 › 远程 › 消息渠道」中点击「补全权限」并扫码。完成飞书要求的发布审批后重试。', { name });
+      return t('「{name}」未发送：缺少飞书上传权限。请私聊发 /repair，或在「设置 › 远程 › 消息渠道」点「补全权限」扫码并完成飞书审批后重试。', { name });
     case 'artifact-too-large':
-      return t('结果文件「{name}」超过飞书 30 MB 上限，未发送。', { name });
+      return t('「{name}」超过飞书 30 MB 上限，未发送。请在桌面端查看或缩小文件。', { name });
     case 'artifact-empty':
       return t('结果文件「{name}」为空，飞书不允许发送空文件。', { name });
     case 'artifact-changed':
@@ -1214,11 +1214,11 @@ export class FeishuHarnessBridge {
     }
     const actorOpenId = strictSenderOpenId(event);
     if (!actorOpenId) {
-      await this.#send(event.message.chat_id, t('无法识别当前发送者，未发起修复。'));
+      await this.#send(event.message.chat_id, t('无法识别当前发送者，未发起修复。请私聊机器人重试。'));
       return;
     }
     if (!this.#repair) {
-      await this.#send(event.message.chat_id, t('当前 Host 版本暂不支持聊天内修复，请先更新插件。'));
+      await this.#send(event.message.chat_id, t('当前版本暂不支持聊天内修复，请更新插件后重试。'));
       return;
     }
 
@@ -1238,7 +1238,7 @@ export class FeishuHarnessBridge {
     if (!attempt) {
       await this.#send(
         chatId,
-        t('当前 Runtime 没有可恢复的修复任务记录（机器人可能刚完成密钥更新并重启）。本命令不会启动新的授权；请查看机器人发送的验证结果，确认上一次任务已结束后再发送 /repair。'),
+        t('没有可恢复的修复记录（机器人可能刚重启）。此命令不会发起新授权，请先查看验证结果，确认结束后再发 /repair。'),
       );
       return;
     }
@@ -1374,7 +1374,7 @@ export class FeishuHarnessBridge {
       } catch {
         attempt.stopped = true;
         await this.#repair.cancel(this.#repairArgs(attempt)).catch(() => undefined);
-        await this.#send(chatId, t('飞书返回了无法安全验证的授权链接，已中止本次修复。'));
+        await this.#send(chatId, t('飞书返回的授权链接无法安全验证，已停止修复。请稍后发 /repair 重试。'));
         return;
       }
     }
@@ -1387,7 +1387,7 @@ export class FeishuHarnessBridge {
     }
     if (!attempt.verificationUrl) {
       attempt.stopped = true;
-      await this.#send(chatId, t('飞书未返回授权链接，已中止本次修复。'));
+      await this.#send(chatId, t('飞书未返回授权链接，已停止修复。请稍后发 /repair 重试。'));
       return;
     }
     await this.#sendRepairLink(chatId, attempt.verificationUrl, snapshot, { restarted });
@@ -1442,7 +1442,7 @@ export class FeishuHarnessBridge {
           attempt.announcedSaving = true;
           await this.#send(
             attempt.chatId,
-            t('授权已确认，正在发送并等待测试按钮回调；收到真实回调后才会完成。'),
+            t('授权已确认，正在发送测试按钮并等待响应；收到响应后才会完成。'),
           );
         }
         if (REPAIR_TERMINAL_STATES.has(snapshot.state)) {
@@ -1463,7 +1463,7 @@ export class FeishuHarnessBridge {
       this.#logger.warn?.('[dsh-feishu] callback repair status monitoring failed');
       await this.#send(
         attempt.chatId,
-        t('修复状态查询中断，现有机器人连接不受影响；发送 /repair status 重试查询。'),
+        t('修复状态查询中断，现有连接不受影响；发 /repair status 重试。'),
       ).catch(() => undefined);
     });
   }
@@ -1472,11 +1472,11 @@ export class FeishuHarnessBridge {
     const remaining = snapshot.remainingSeconds
       ?? (snapshot.expiresAt ? Math.max(0, Math.ceil((snapshot.expiresAt - Date.now()) / 1000)) : null);
     const expiry = remaining === null
-      ? t('链接为短期有效')
+      ? t('链接仅在短期内有效')
       : t('链接约 {minutes} 分钟后过期', { minutes: Math.max(1, Math.ceil(remaining / 60)) });
     await this.#send(chatId, [
-      restarted ? t('旧授权链接已作废，已生成新的修复链接。') : t('🔧 准备补全权限与回调。'),
-      t('本次最多增量添加三项：卡片回调 card.action.trigger；飞书显示为“获取单聊、群组消息”的租户权限 im:message:readonly（用于读取用户消息中的图片或文件）；以及 im:resource（用于上传机器人发送的图片或文件）。确认页只会显示当前缺少的项；若出现上述范围之外的配置，请取消。'),
+      restarted ? t('旧授权链接已作废，已生成新的修复链接。') : t('🔧 准备补全权限。'),
+      t('本次最多补充三项权限：读取消息图片/文件、上传机器人图片/文件、卡片按钮交互。确认页仅显示缺失项，若出现其他权限请取消。'),
       '',
       t('当前设备直接打开：'),
       url,
@@ -1520,10 +1520,10 @@ export class FeishuHarnessBridge {
 
   #repairStatusText(snapshot, { verificationFocused = false } = {}) {
     if (snapshot.state === 'succeeded') {
-      return t('✅ 修复完成：已实测收到 card.action.trigger，菜单按钮现在可用。');
+      return t('✅ 修复完成：菜单按钮已验证可用。');
     }
     if (snapshot.state === 'expired' || snapshot.error?.code === 'expired_token') {
-      return t('授权链接已过期；平台未返回成功结果，无法确认已修复。发送 /repair 生成新链接。');
+      return t('授权链接已过期，无法确认修复结果。请发送 /repair 生成新链接。');
     }
     if (snapshot.state === 'cancelled' || snapshot.error?.code === 'abort') {
       return t('已取消本次修复授权，未确认完成修复。');
@@ -1533,13 +1533,13 @@ export class FeishuHarnessBridge {
     }
     if (snapshot.error?.code === 'card_action_probe_timeout'
       || snapshot.error?.code === 'card-action-probe-timeout') {
-      return t('授权已提交，但未收到测试按钮回调。可能尚未点击或配置仍在传播；稍后发送 /repair verify 查询，不要盲目重复授权。');
+      return t('授权已提交，但未收到测试按钮响应。可能未点击或仍在生效，请稍后发 /repair verify 查询，勿重复授权。');
     }
     if (snapshot.state === 'error') {
       return t('修复流程暂时失败，现有机器人连接不受影响；发送 /repair 可重试。');
     }
     if (snapshot.state === 'saving') {
-      return t('授权已确认，正在等待专用测试按钮的真实回调；回调到达前不会宣告成功。');
+      return t('授权已确认，正在等待测试按钮响应，收到后即完成修复。');
     }
     if (verificationFocused) {
       return t('授权尚未完成，暂时不能验证卡片按钮。请先打开授权链接并确认。');
@@ -1728,8 +1728,8 @@ export class FeishuHarnessBridge {
         await this.#send(
           chatId,
           isPlanGate
-            ? t('⚠️ 桌面端暂不支持处理此计划审批请求，请在桌面端手动确认。')
-            : t('⚠️ 桌面端暂不支持处理此确认请求，请在桌面端手动确认。'),
+            ? t('⚠️ 飞书暂不支持审批此计划，请在桌面端确认。')
+            : t('⚠️ 飞书暂不支持此确认，请在桌面端确认。'),
         );
       }, { eventId, operatorOpenId });
     }
@@ -1834,7 +1834,7 @@ export class FeishuHarnessBridge {
     }
     this.#logger.warn?.('[dsh-feishu] card action queue is full; dropping callbacks');
     let tracked;
-    tracked = this.#send(entry.chatId, t('操作过于频繁，请稍后再试。'))
+    tracked = this.#send(entry.chatId, t('操作过于频繁，请稍后重试。'))
       .catch(() => undefined)
       .finally(() => {
         this.#cardActionTasks.delete(tracked);
@@ -2066,7 +2066,7 @@ export class FeishuHarnessBridge {
       return;
     }
     if (action === 'repair') {
-      await this.#send(chatId, t('修复需在私聊中验证接入者身份，请直接发送 /repair 开始。'));
+      await this.#send(chatId, t('修复需在私聊中验证身份，请私聊机器人发 /repair。'));
       return;
     }
     if (action === 'compact') {
@@ -2653,7 +2653,7 @@ export class FeishuHarnessBridge {
       const result = await runCompactCommand(
         '/compact', this.#harness, this.#state, key, { signal: this.#signal },
       );
-      await this.#send(chatId, result?.message || t('上下文压缩失败。'));
+      await this.#send(chatId, result?.message || t('上下文压缩失败，请稍后重试。'));
     } catch (error) {
       await this.#sendFailure(chatId, error, { logLabel: 'compact' });
     }
@@ -2908,7 +2908,7 @@ export class FeishuHarnessBridge {
       return Array.isArray(listed?.sessions) ? listed.sessions : [];
     };
     if (numeric !== null) {
-      if (!currentPath) return { error: t('当前机器人没有可用的工作区，无法按序号解析会话。') };
+      if (!currentPath) return { error: t('当前没有可用工作区，无法按序号查找会话。请先用 /workspace 设置工作区。') };
       const sessions = this.#visibleSessions(await listSessions(currentPath));
       const session = sessions[numeric - 1];
       if (!session?.sessionId) {
@@ -3006,7 +3006,7 @@ export class FeishuHarnessBridge {
     };
     this.#ensureEventWatcher();
     if (typeof this.#state?.setWatch !== 'function') {
-      await reply(t('当前状态存储不支持关注。'));
+      await reply(t('当前版本不支持关注会话。'));
       return { ok: false, changed: false, reason: 'unsupported' };
     }
     let resolved;
@@ -3018,7 +3018,7 @@ export class FeishuHarnessBridge {
           signal: workspaceHint ? this.#cardDataSignal() : this.#signal,
         });
     } catch (error) {
-      await reply(t('无法解析会话：{message}', { message: safeErrorText(error) }));
+      await reply(t('无法找到会话：{message}', { message: safeErrorText(error) }));
       return { ok: false, changed: false, reason: 'resolve' };
     }
     if (resolved.error) {
@@ -3607,7 +3607,7 @@ export class FeishuHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = '飞书交互问题发送失败。';
+        this.#status.lastError = '飞书问题发送失败，请在桌面端回答。';
         this.#logger.error?.('[dsh-feishu] failed to retry an interaction question');
         pending.interaction.reconnect?.();
       }
@@ -3626,7 +3626,7 @@ export class FeishuHarnessBridge {
       try {
         await this.#presentInteraction(pending);
       } catch {
-        this.#status.lastError = '飞书交互问题发送失败。';
+        this.#status.lastError = '飞书问题发送失败，请在桌面端回答。';
         this.#logger.error?.('[dsh-feishu] failed to send the next interaction question');
         pending.interaction.reconnect?.();
       }
@@ -3657,7 +3657,7 @@ export class FeishuHarnessBridge {
       pending.submitting = false;
       pending.answers.pop();
       pending.index -= 1;
-      this.#status.lastError = '回答提交失败。';
+      this.#status.lastError = '回答提交失败，请重试。';
       this.#logger.error?.('[dsh-feishu] failed to answer a Harness interaction');
       await this.#send(event.message.chat_id, t('回答提交失败，请重新发送当前问题的答案。'))
         .catch(() => undefined);
@@ -3704,7 +3704,7 @@ export class FeishuHarnessBridge {
       });
       await this.#send(
         chatId,
-        t('检测到这个 Session 中遗留的待回答问题，已安全取消并继续处理你刚才的消息。'),
+        t('已自动取消会话中遗留的待回答问题，并继续处理你刚才的消息。'),
       ).catch(() => undefined);
       return;
     }

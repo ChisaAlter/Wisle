@@ -208,8 +208,8 @@ describe('composer stats pills', () => {
     // it; the usage pill leads with the whole-log token total. Its accessible
     // name separates the segments the visual sep glyph joins.
     const usagePill = view.getAllByRole('button')
-    expect(usagePill.map(pill => pill.textContent)).toEqual(['105 tok·Cache hit 90%'])
-    expect(usagePill[0]!.getAttribute('aria-label')).toBe('105 tok · Cache hit 90%')
+    expect(usagePill.map(pill => pill.textContent)).toEqual(['105 tokens·Cache hit 90%'])
+    expect(usagePill[0]!.getAttribute('aria-label')).toBe('105 tokens · Cache hit 90%')
     const empty = makeSource()
     const emptyView = render(<StatsPills {...props(empty.source, {
       tokenUsage: { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
@@ -306,7 +306,7 @@ describe('composer stats pills', () => {
     const pills = [...view.container.querySelectorAll('[data-composer-stat]')]
     expect(pills.map(pill => [pill.getAttribute('data-composer-stat'), pill.textContent])).toEqual([
       ['activity', '1 turns 1 steps·20 tok/s'],
-      ['usage', '105 tok·Cache hit 90%'],
+      ['usage', '105 tokens·Cache hit 90%'],
     ])
   })
 
@@ -348,15 +348,15 @@ describe('composer stats pills', () => {
     expect(dialog.getAttribute('aria-label')).toBe('Token usage')
     expect(dialog.parentElement).toBe(document.body)
     // Headline total: all prompt-side buckets (10 + 90 + 0) plus output (5).
-    expect(dialog.firstChild?.textContent).toBe('Token usage105 tok')
+    expect(dialog.firstChild?.textContent).toBe('Token usage105 tokens')
     const tokens = dialog.querySelector('[data-session-stats-usage]') as HTMLElement
     expect(tokens).toBeTruthy()
     expect(tokens.textContent).toContain('Cache hit90%')
-    expect(tokens.textContent).toContain('Uncached input10 tok')
-    expect(tokens.textContent).toContain('Cached input90 tok')
+    expect(tokens.textContent).toContain('Uncached input10 tokens')
+    expect(tokens.textContent).toContain('Cache read90 tokens')
     // A session that never wrote cache drops the row rather than showing 0.
     expect(tokens.textContent).not.toContain('Cache write')
-    expect(tokens.textContent).toContain('Output5 tok')
+    expect(tokens.textContent).toContain('Output5 tokens')
     // The time split lives on the counts pill's own dialog, not here.
     expect(dialog.textContent).not.toContain('LLM time')
   })
@@ -416,24 +416,24 @@ describe('composer stats pills', () => {
     const { source } = makeSource({ nodes: [timedStep()] })
     const view = render(<StatsPills {...props(source, { tokenUsage: tokenUsage(9_995, 5) })} t={t} />)
     const [timePill, usagePill] = [...view.getAllByRole('button')] as [HTMLElement, HTMLElement]
-    expect(timePill.textContent).toBe('1 轮 1 步·20 tok/s')
+    expect(timePill.textContent).toBe('1 轮 1 步·20 Token/s')
     // Whole-log total 9995 + 5 + 1 compacts to 10K.
-    expect(usagePill.textContent).toBe('10K tok·缓存命中 99.95%')
+    expect(usagePill.textContent).toBe('10K Token·缓存命中 99.95%')
     fireEvent.click(timePill)
     const timeDialog = view.getByRole('dialog')
     expect(timeDialog.getAttribute('aria-label')).toBe('会话统计')
     expect(timeDialog.textContent).toContain('模型用时3.8秒')
     expect(timeDialog.textContent).toContain('平均首字延迟（TTFT）0.8秒')
-    expect(timeDialog.textContent).toContain('输出速度（TPS）20 tok/s')
+    expect(timeDialog.textContent).toContain('输出速度（TPS）20 Token/s')
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(usagePill)
     const usageDialog = view.getByRole('dialog')
     expect(usageDialog.getAttribute('aria-label')).toBe('Token 用量')
-    expect(usageDialog.textContent).toContain('未缓存输入5 tok')
+    expect(usageDialog.textContent).toContain('未缓存输入5 Token')
   })
 
   describe('full reading of a cut-off pill', () => {
-    const FULL = '105 tok · Cache hit 90%'
+    const FULL = '105 tokens · Cache hit 90%'
 
     function renderCut(overflow: boolean, mode: 'detailed' | 'compact' = 'detailed') {
       vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(overflow ? 200 : 80)
@@ -488,7 +488,7 @@ describe('composer stats pills', () => {
     // Context occupancy lives on the composer's ContextMeter ring, not here.
     const pills = view.getAllByRole('button')
     expect(pills).toHaveLength(1)
-    expect(pills[0]!.textContent).toBe('105 tok·Cache hit 90%')
+    expect(pills[0]!.textContent).toBe('105 tokens·Cache hit 90%')
   })
 
   it('drops the usage pill when no projection is composed', () => {
@@ -572,8 +572,8 @@ describe('composer stats pills', () => {
       tokenUsage: { uncachedInputTokens: 0, outputTokens: 7, cacheReadTokens: 0, cacheWriteTokens: 0 },
     })} />)
     const usagePill = view.getAllByRole('button')[0]!
-    expect(usagePill.textContent).toBe('7 tok')
-    expect(usagePill.getAttribute('aria-label')).toBe('7 tok')
+    expect(usagePill.textContent).toBe('7 tokens')
+    expect(usagePill.getAttribute('aria-label')).toBe('7 tokens')
     // Output-only activity still fills the dialog's token rows.
     fireEvent.click(usagePill)
     expect(view.getByRole('dialog').textContent).toContain('Output7 tok')
@@ -589,10 +589,10 @@ describe('composer stats pills', () => {
         cacheWriteTokens: 100,
       },
     })} />)
-    expect(view.getAllByRole('button')[0]!.textContent).toBe('207 tok·Cache hit 45%')
+    expect(view.getAllByRole('button')[0]!.textContent).toBe('207 tokens·Cache hit 45%')
     // A session that did write cache keeps the row, exact.
     fireEvent.click(view.getAllByRole('button')[0]!)
-    expect(view.getByRole('dialog').textContent).toContain('Cache write100 tok')
+    expect(view.getByRole('dialog').textContent).toContain('Cache write100 tokens')
   })
 
   it('renders ZERO times during streaming chunk frames (RFC hard acceptance)', () => {

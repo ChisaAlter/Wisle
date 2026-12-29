@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { EventEmitter } = require('node:events');
-const { createForegroundPolicy } = require('./foreground');
+const { createForegroundPolicy, bindHarnessFocusHandoff } = require('./foreground');
 
 function fixture({ visible = [], focused = null } = {}) {
   const app = new EventEmitter();
@@ -60,4 +60,53 @@ test('background presentation never activates or flashes', () => {
   const main = f.win();
   assert.equal(f.policy.present(main, false), 'inactive');
   assert.deepEqual(main.calls, ['showInactive']);
+});
+
+test('bindHarnessFocusHandoff cleanup guards destroyed BrowserWindow without touching webContents', () => {
+  let destroyed = false;
+  const winEmitter = new EventEmitter();
+  const wcEmitter = new EventEmitter();
+  const win = {
+    isDestroyed: () => destroyed,
+    on: (ev, fn) => winEmitter.on(ev, fn),
+    removeListener: (ev, fn) => {
+      if (destroyed) throw new TypeError('Object has been destroyed');
+      winEmitter.removeListener(ev, fn);
+    },
+    get webContents() {
+      if (destroyed) throw new TypeError('Object has been destroyed');
+      return {
+        isDestroyed: () => false,
+        on: (ev, fn) => wcEmitter.on(ev, fn),
+        removeListener: (ev, fn) => wcEmitter.removeListener(ev, fn),
+      };
+    },
+  };
+  const dispose = bindHarnessFocusHandoff(win, () => ({ view: null, revealed: false }));
+  assert.equal(winEmitter.listenerCount('focus'), 1);
+  assert.equal(wcEmitter.listenerCount('focus'), 1);
+  assert.equal(wcEmitter.listenerCount('did-finish-load'), 1);
+
+  destroyed = true;
+  assert.doesNotThrow(() => dispose());
+});
+
+test('bindHarnessFocusHandoff cleanup removes listeners when window is alive', () => {
+  const winEmitter = new EventEmitter();
+  const wcEmitter = new EventEmitter();
+  const win = {
+    isDestroyed: () => false,
+    on: (ev, fn) => winEmitter.on(ev, fn),
+    removeListener: (ev, fn) => winEmitter.removeListener(ev, fn),
+    webContents: {
+      isDestroyed: () => false,
+      on: (ev, fn) => wcEmitter.on(ev, fn),
+      removeListener: (ev, fn) => wcEmitter.removeListener(ev, fn),
+    },
+  };
+  const dispose = bindHarnessFocusHandoff(win, () => ({ view: null, revealed: false }));
+  dispose();
+  assert.equal(winEmitter.listenerCount('focus'), 0);
+  assert.equal(wcEmitter.listenerCount('focus'), 0);
+  assert.equal(wcEmitter.listenerCount('did-finish-load'), 0);
 });

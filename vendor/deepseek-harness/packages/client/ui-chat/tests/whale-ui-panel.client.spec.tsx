@@ -169,7 +169,7 @@ describe('Whale UI persisted Tool results', () => {
     }
     expect(apply).not.toHaveBeenCalled()
     view.rerender(<WhaleUiToolView {...props} seq={11} />)
-    expect(screen.getByRole('status').textContent).toContain('No Whale UI surface')
+    expect(screen.getByRole('status').textContent).toContain('Couldn’t find the interface to update')
     view.rerender(<WhaleUiToolView {...props} sessionId={'other' as SessionId} streaming />)
     expect(screen.getByRole('status').textContent).toContain('Updating')
     expect(apply).toHaveBeenCalledOnce()

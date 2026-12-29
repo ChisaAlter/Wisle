@@ -41,6 +41,8 @@ interface ChatScrollState extends ChatReadingState {
   readonly historyPending: boolean
   readonly historyEdgeRef: (element: HTMLDivElement | null) => void
   readonly returnToBottom: () => void
+  /** Release the tail for a jump that the reader asked for elsewhere, such as document search. */
+  readonly leaveTail: () => void
   readonly isReaderActive: () => boolean
   readonly motion: FlowMotionRows
 }
@@ -70,10 +72,13 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     applied: ChatScrollInput | null
     opened: boolean
     sessionId: string | undefined
-    switchedSession: boolean
   }>({
-    input, applied: null, opened: false, sessionId, switchedSession: false,
+    input, applied: null, opened: false, sessionId,
   })
+  // Capture the deactivated window head before inactive renders can advance firstSeq.
+  const latestFirstSeqRef = useRef(firstSeq)
+  latestFirstSeqRef.current = firstSeq
+  const parkedFirstSeqRef = useRef<{ readonly value: ChatScrollInput['firstSeq'] } | null>(null)
   // A fold batch owns layout and scrolling until it lands: at the tail for own input or a following
   // reader, otherwise with the reader's content still. Growth consumes any room the landing installed.
   const cancelPendingFollow = useCallback(() => { viewport.motion.cancelInput() }, [viewport])
@@ -91,8 +96,6 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     content.current.applied = current
     if (current.isOpen && !content.current.opened) {
       content.current.opened = true
-      const wasSessionSwitch = content.current.switchedSession
-      content.current.switchedSession = false
       navigation.reset()
       // A cold reopen can contain only the last 24 turns. Applying an old
       // pixel offset there would clamp it to the floor and erase the anchor.
@@ -102,12 +105,11 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
         navigation.restoreHistory(saved)
         return
       }
-      // On a shared host scrollport, defer layout-dependent scroll writes to the post-layout
-      // ResizeObserver (or single pre-paint rAF fallback) so opening a cold session or switching
-      // sessions on ResidentChatView never forces synchronous reflow inside useLayoutEffect.
-      if (viewport.isSharedHost && (reading.followingTail || wasSessionSwitch)) {
-        viewport.deferInitialLayout()
-        if (saved !== null) reading.scheduleRestore(saved)
+      // A shared scrollport delivers its layout before paint, and only there can the rows of a saved position
+      // still be mounted in the same frame; a layout effect can neither read cheaply nor commit again.
+      if (viewport.isSharedHost) {
+        viewport.requestLayout()
+        reading.resume()
         reading.refreshActiveTurn()
         return
       }
@@ -131,7 +133,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       || current.firstSeq !== previous.firstSeq || current.lastKey !== previous.lastKey
       || current.order.length !== previous.order.length || current.running !== previous.running
       || current.steeringId !== previous.steeringId || current.submissionId !== previous.submissionId
-    if (tipChanged && reading.followingTail) {
+    if (tipChanged && reading.tracksTail) {
       navigation.cancel()
       if (viewport.awaitingFirstSize) {
         reading.refreshActiveTurn()
@@ -143,8 +145,15 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [reading, navigation, viewport])
 
   useLayoutEffect(() => {
+    const remember = (): void => {
+      if (content.current.opened && !navigation.awaitingRestore) reading.rememberPosition()
+    }
     const disconnectViewport = viewport.connect({
-      beforeDetach: () => { if (content.current.opened && !navigation.awaitingRestore) reading.rememberPosition() },
+      beforeLeave: remember,
+      beforeDetach: () => {
+        // A deactivated slot saved its position as it left; the shared scroller now belongs elsewhere.
+        if (content.current.input.active !== false) remember()
+      },
       scroll: (event) => {
         if (!content.current.opened) return
         if (!event.movedByReader && viewport.motion.foldActive()) return
@@ -161,17 +170,21 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       },
       intent: () => {
         if (navigation.awaitingRestore) navigation.readerInteracted()
+        reading.readerActed()
         cancelPendingFollow()
         reading.interruptFollow()
       },
+      measured: () => {
+        if (content.current.opened && !navigation.awaitingRestore) reading.onMeasured()
+      },
       resize: () => {
         if (!content.current.opened) return
-        navigation.requestHistoryCheck()
         if (navigation.contentCommitted()) {
           navigation.reconcile()
           return
         }
         if (!content.current.input.deferCompletedTurns || !viewport.motion.foldActive()) reading.onResize()
+        navigation.requestHistoryCheck()
         navigation.reconcile()
       },
     })
@@ -189,23 +202,30 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [viewport, reading, navigation, processContent, cancelPendingFollow])
 
   useLayoutEffect(() => {
-    if (!active && content.current.opened && !navigation.awaitingRestore) {
-      reading.rememberPositionFromMemory()
+    if (!active) {
+      parkedFirstSeqRef.current = { value: latestFirstSeqRef.current }
+      reading.leave()
+    } else if (parkedFirstSeqRef.current !== null) {
+      const parkedFirstSeq = parkedFirstSeqRef.current.value
+      parkedFirstSeqRef.current = null
+      const saved = content.current.input.chatScroll.read()
+      if (saved !== null && content.current.opened && !reading.followingTail
+        && latestFirstSeqRef.current !== parkedFirstSeq) {
+        // History was trimmed while parked: reopen cold so the saved history/anchor restores.
+        content.current.opened = false
+        content.current.applied = null
+      } else if (content.current.opened) reading.resume()
     }
-    viewport.setActive(active, reading.followingTail)
+    viewport.setActive(active)
   }, [active, viewport, reading, navigation])
 
   useLayoutEffect(() => {
     const previous = content.current.input
     const sessionChanged = content.current.sessionId !== sessionId
     if (sessionChanged) {
-      // Resident ChatView has already committed the incoming session's DOM; save outgoing
-      // memory purely from cached reading state with zero DOM layout reads.
-      if (content.current.opened && !navigation.awaitingRestore) reading.rememberPositionFromMemory()
       content.current.sessionId = sessionId
       content.current.opened = false
       content.current.applied = null
-      content.current.switchedSession = true
       viewport.resetForSession()
       navigation.reset()
       reading.switchSession(chatScroll, loadedTurns.at(-1)?.turn ?? null, isOpen)
@@ -259,6 +279,11 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     reading.followTail()
   }, [navigation, reading, cancelPendingFollow])
 
+  const leaveTail = useCallback(() => {
+    navigation.cancel()
+    reading.pauseFollowing()
+  }, [navigation, reading])
+
   const isReaderActive = useCallback(() => reading.pending || viewport.hasReaderIntent, [reading, viewport])
 
   return {
@@ -270,6 +295,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     historyInputHeld,
     historyEdgeRef: viewport.setHistoryEdge,
     returnToBottom,
+    leaveTail,
     isReaderActive,
   }
 }

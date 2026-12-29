@@ -191,42 +191,42 @@ export function createActionTokenRegistry(options = {}) {
   function verify({ code, verb, channel = null, accountId = null, targetId = null, consume = true } = {}) {
     const normCode = cleanStr(code).toUpperCase();
     if (!normCode) {
-      return { ok: false, code: 'invalid_token', error: '操作码无效或已过期。' };
+      return { ok: false, code: 'invalid_token', error: '操作已失效，请重新操作。' };
     }
     const entry = entries.get(normCode);
     if (!entry) {
-      return { ok: false, code: 'token_not_found', error: '未找到该操作码，可能已过期或已被使用。' };
+      return { ok: false, code: 'token_not_found', error: '未找到该操作，可能已过期或已被使用。' };
     }
     const now = nowFn();
     if (entry.expiresAt <= now) {
       entries.delete(normCode);
-      return { ok: false, code: 'token_expired', error: '该操作码已过期，请重新触发确认。' };
+      return { ok: false, code: 'token_expired', error: '该操作已过期，请重新发起确认。' };
     }
     const expectedTag = signId(secret, entry.id, entry);
     const providedBuf = Buffer.from(entry.tag, 'utf8');
     const expectedBuf = Buffer.from(expectedTag, 'utf8');
     if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-      return { ok: false, code: 'invalid_signature', error: '操作码签名校验失败。' };
+      return { ok: false, code: 'invalid_signature', error: '操作验证失败，请重新操作。' };
     }
     const allowedActions = compatibleActionsForVerb(verb);
     if (!allowedActions.includes(entry.action)) {
       return {
         ok: false,
         code: 'action_mismatch',
-        error: `该操作码不支持 /${verb} 命令。`,
+        error: `该操作不支持 /${verb} 命令。`,
       };
     }
     const normChannel = cleanStr(channel).toLowerCase();
     if (entry.channel && normChannel && entry.channel !== normChannel) {
-      return { ok: false, code: 'channel_mismatch', error: '该操作码不属于当前 IM 渠道。' };
+      return { ok: false, code: 'channel_mismatch', error: '该操作不属于当前消息渠道。' };
     }
     const normAccount = cleanStr(accountId);
     if (entry.accountId && normAccount && entry.accountId !== normAccount) {
-      return { ok: false, code: 'account_mismatch', error: '该操作码不属于当前机器人账号。' };
+      return { ok: false, code: 'account_mismatch', error: '该操作不属于当前机器人。' };
     }
     const normTarget = cleanStr(targetId);
     if (entry.targetId && normTarget && entry.targetId !== normTarget) {
-      return { ok: false, code: 'target_mismatch', error: '该操作码不属于当前会话。' };
+      return { ok: false, code: 'target_mismatch', error: '该操作不属于当前会话。' };
     }
     if (entry.consumedAt !== null) {
       return {

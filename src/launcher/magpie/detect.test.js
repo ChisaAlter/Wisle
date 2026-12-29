@@ -105,7 +105,7 @@ test('toLoopbackHostPort enforces loopback whitelist and rejects non-loopback/us
   assert.equal(toLoopbackHostPort('0.0.0.0:3425'), '127.0.0.1:3425');
 
   for (const bad of ['evil.example:3425', '192.168.1.2:3425', 'user@127.0.0.1:3425', '127.0.0.1:3425/steal']) {
-    assert.throws(() => toLoopbackHostPort(bad), /非回环|非法/);
+    assert.throws(() => toLoopbackHostPort(bad), /无效|本机地址/);
   }
   let fetched = 0;
   const gw = await probeGateway('evil.example:3425', {

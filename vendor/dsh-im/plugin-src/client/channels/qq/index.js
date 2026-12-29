@@ -65,15 +65,15 @@ function Heading({ totals, adding, busy, primaryAction, onAdd, onCredential, cre
           onClick: onAdd,
           disabled: adding || busy,
           ref: addButtonRef,
-          'aria-label': '扫码接入 QQ 机器人', loading: adding, }, h(QrActionIcon), '扫码接入机器人'),
+          'aria-label': '扫码连接 QQ 机器人', loading: adding, }, h(QrActionIcon), '扫码连接机器人'),
         h(Button, {
           kind: 'credential',
           className: 'dim-credentialButton',
           onClick: onCredential,
           disabled: adding || busy,
           'aria-pressed': credentialOpen,
-          'aria-label': '使用 AppID 和 AppSecret 绑定 QQ 机器人',
-        }, h(CredentialActionIcon), credentialOpen ? '收起凭据' : '手动接入')),
+          'aria-label': '使用 AppID 和 AppSecret 连接 QQ 机器人',
+        }, h(CredentialActionIcon), credentialOpen ? '收起凭据' : '手动连接')),
       totals.configured > 0
         ? h('div', { className: 'ddt-badge dim-onlineBadge' },
             h('span', null, `${totals.connected} / ${totals.configured} 在线`))
@@ -91,8 +91,8 @@ function EmptyView({ busy, onStart }) {
     h('div', { className: 'ddt-cardBody ddt-empty dim-surfaceBody dim-emptyView' },
       h('div', { className: 'dim-emptyCopy' },
         h('div', { className: 'ddt-stateLabel dim-stateLabel' },
-          h('span', { className: 'ddt-dot dim-stateDot' }), h('span', null, '尚未绑定 QQ 机器人')),
-        h('h3', null, '扫码接入 QQ 机器人'),
+          h('span', { className: 'ddt-dot dim-stateDot' }), h('span', null, '尚未连接 QQ 机器人')),
+        h('h3', null, '扫码连接 QQ 机器人'),
         h('p', null, '通过腾讯官方扫码完成授权，无需手动填写凭据。'),
         h('div', { className: 'ddt-actions dim-viewActions' },
           h(Button, { kind: 'primary', onClick: onStart, disabled: busy, loading: busy, },
@@ -111,7 +111,7 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
     h('div', { className: 'ddt-cardBody ddt-qrLayout dim-surfaceBody dim-qrLayout' },
       h('div', { className: 'ddt-qrColumn dim-qrColumn' },
         h('div', { className: 'ddt-qrFrame dim-qrFrame' },
-          source ? h('img', { src: source, alt: '用于绑定 QQ 机器人的一次性二维码' })
+          source ? h('img', { src: source, alt: '用于连接 QQ 机器人的一次性二维码' })
             : h('div', { className: 'ddt-qrFallback dim-qrFallback' },
                 refreshing ? '二维码正在自动刷新…' : '二维码图片正在生成…')),
         h('div', { className: 'ddt-countdown dim-countdown' },
@@ -123,14 +123,14 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
         h('div', { className: 'ddt-stateLabel dim-stateLabel' },
           h('span', { className: 'ddt-dot dim-stateDot', 'data-tone': 'warning' }),
           h('span', null, refreshing ? '正在刷新二维码' : '等待手机 QQ 扫码')),
-        h('h3', null, '使用手机 QQ 完成机器人绑定'),
-        h('p', null, '腾讯页面会创建或绑定一个 QQ 机器人，并把连接凭据安全交给本机 Wisle。'),
+        h('h3', null, '使用手机 QQ 完成机器人连接'),
+        h('p', null, '将在腾讯页创建或连接 QQ 机器人，并把凭据安全保存至本机。'),
         h('ol', { className: 'ddt-steps dim-steps' },
           h('li', null, '打开手机 QQ，扫描左侧二维码'),
-          h('li', null, '在腾讯授权页面确认创建或绑定机器人'),
+          h('li', null, '在腾讯授权页面确认创建或连接机器人'),
           h('li', null, '返回这里等待连接完成')),
         h('div', { className: 'ddt-actions dim-viewActions' },
-          h(Button, { onClick: onRefresh, disabled: busy }, '重新生成二维码'),
+          h(Button, { onClick: onRefresh, disabled: busy }, '重新生成'),
           h(Button, { kind: 'quiet', onClick: onCancel, disabled: busy }, '取消')))));
 }
 
@@ -139,26 +139,26 @@ function ProvisionView({ provision, busy, onRetry, onClose }) {
     return h('div', { className: 'ddt-card ddt-loading dim-surfaceCard dim-specialView', 'aria-busy': 'true' },
       h('div', { className: 'ddt-spinner dim-spinner' }),
       h('h3', null, 'QQ 已授权，正在连接机器人'),
-      h('p', null, '凭据正在写入本机，并启动 QQ WebSocket 消息连接。'));
+      h('p', null, '正在保存凭据并启动 QQ 消息连接。'));
   }
-  const error = provision.error ?? { code: 'QQ_PROVISION_FAILED', message: 'QQ 机器人没有绑定完成' };
+  const error = provision.error ?? { code: 'QQ_PROVISION_FAILED', message: 'QQ 机器人尚未连接' };
   return h('div', { className: 'ddt-card dim-surfaceCard' },
     h('div', { className: 'ddt-inlineError dim-inlineError', role: 'alert' },
-      h('h3', null, 'QQ 机器人没有绑定完成'),
+      h('h3', null, 'QQ 机器人尚未连接'),
       h('p', null, error.message),
       h('span', { className: 'ddt-errorCode' }, error.code),
       h('div', { className: 'ddt-actions dim-viewActions' },
-        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成二维码'),
+        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成'),
         h(Button, { onClick: onClose, disabled: busy }, '关闭'))));
 }
 
 function RemoveConfirmation({ account, busy, error, feedbackSequence, onConfirm, onCancel }) {
   return h(ConfirmDialog, { className: 'ddt-confirm dim-confirm', role: 'alertdialog', onClose: onCancel, busy: Boolean(busy), error, feedbackSequence },
     h('strong', null, `从 Wisle 移除“${account.bot.name}”？`),
-    h('p', null, '这会停止消息连接，并删除本机保存的应用凭据、机器人配置及会话映射。腾讯平台中的机器人不会被自动删除。'),
+    h('p', null, '将停止连接，删除本机凭据、配置及会话关联。腾讯平台中的机器人不会被删除。'),
     h('div', { className: 'ddt-actions dim-viewActions' },
       h(Button, { onClick: onCancel, disabled: busy }, '保留机器人'),
-      h(Button, { kind: 'danger', onClick: onConfirm, disabled: busy, loading: busy, }, '确认移除接入')));
+      h(Button, { kind: 'danger', onClick: onConfirm, disabled: busy, loading: busy, }, '移除连接')));
 }
 
 export function AccountCard({
@@ -176,7 +176,7 @@ export function AccountCard({
   onCancelRemove,
 }) {
   const tone = account.connected ? 'success' : account.state === 'error' ? 'error' : 'warning';
-  const stateLabel = account.connected ? '运行正常' : account.state === 'connecting' ? '正在连接' : '连接未就绪';
+  const stateLabel = account.connected ? '已连接' : account.state === 'connecting' ? '正在连接' : '尚未连接';
   const summary = account.error?.message ?? (account.connected ? null : account.health.summary);
   return h('article', { className: 'ddt-card dim-botCard', 'data-bot-id': account.botId },
     h('div', { className: 'ddt-cardBody dim-botCardBody' },
@@ -207,7 +207,7 @@ export function AccountCard({
         h('div', { className: 'dim-cardFooterLayout' },
           h('div', { className: 'ddt-actions dim-cardActions' },
             h(Button, { className: 'dim-cardAction', onClick: onReconnect, disabled: Boolean(busy), loading: busy === 'reconnect', }, account.connected ? '检查连接' : '重试连接'),
-            h(Button, { className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy) }, '移除接入')),
+            h(Button, { className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy) }, '移除连接')),
           summary ? h('div', { className: 'ddt-summary dim-cardSummary' }, summary) : null,
           account.lastMessageError ? h(LastMessageErrorSummary, {
             className: 'ddt-summary',
@@ -251,7 +251,7 @@ export function QqSettingsTab({ rpcCall }) {
   }, []);
 
   const invoke = React.useCallback(async (endpoint, payload = {}, signal) => {
-    if (typeof rpcCall !== 'function') throw new TypeError('QQ 设置页缺少 RPC 连接');
+    if (typeof rpcCall !== 'function') throw new TypeError('QQ 设置页无法连接，请刷新后重试。');
     return unwrapRpcResult(await rpcCall(endpoint, payload, signal));
   }, [rpcCall]);
 
@@ -458,8 +458,8 @@ export function QqSettingsTab({ rpcCall }) {
     ? h('section', { className: 'dim-listSection' },
         h(ChannelListHeading, {
           className: 'ddt-listHeading',
-          title: '已绑定的 QQ 机器人',
-          connectionLabel: 'WebSocket 长连接',
+          title: '已连接的 QQ 机器人',
+          connectionLabel: '企业微信连接',
         }),
         h('ul', { className: 'ddt-list dim-botList' }, model.bots.map((account) =>
           h('li', { key: account.botId }, h(AccountCard, {

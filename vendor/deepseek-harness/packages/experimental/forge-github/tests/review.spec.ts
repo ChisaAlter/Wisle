@@ -70,7 +70,7 @@ describe('review submission', () => {
     expect(gh).toHaveBeenCalledTimes(1)
   })
   it.each([
-    ['detail', '', 'detail'], ['', 'stdout detail', 'stdout detail'], ['', '', 'GitHub request failed'],
+    ['detail', '', 'detail'], ['', 'stdout detail', 'stdout detail'], ['', '', 'GitHub 请求失败，请稍后重试。'],
   ])('reports preflight refusal without mutation (%s, %s)', async (stderr, stdout, message) => {
     const { gh, provider, signal } = fixture()
     gh.mockReset().mockResolvedValue({ exitCode: 1, stdout, stderr })

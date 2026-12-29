@@ -70,6 +70,10 @@ function startQaServer(options = 3180) {
       let filePath;
       if (asset === 'chisacode/daemon-client.bundle.js') {
         filePath = fakeClientPath;
+      } else if (asset === 'chisacode/fake-git.mjs') {
+        filePath = join(here, 'fake-git.mjs');
+      } else if (asset === 'chisacode/fake-workspace.mjs') {
+        filePath = join(here, 'fake-workspace.mjs');
       } else if (asset === '__qa__/interaction-cases.mjs') {
         filePath = join(here, 'interaction-cases.mjs');
       } else {

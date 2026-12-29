@@ -37,18 +37,20 @@ function buildMapNode(markers: MarkerInfo[], route: [number, number][] | null): 
 function MapView(p: any) {
   const selected = useStateField("selected", p.selected), selectedRef = useRef(selected); selectedRef.current = selected;
   const host = useRef<HTMLDivElement>(null), controllerRef = useRef<MapController | null>(null), [error, setError] = useState(""), [retry, setRetry] = useState(0);
-  const [routeError, setRouteError] = useState(""), [route, setRoute] = useState<[number, number][] | null>(null);
-  const routeRef = useRef(route); routeRef.current = route;
   const markers: MarkerInfo[] = p.markers.map(markerData).filter(Boolean);
   const markersRef = useRef(markers); markersRef.current = markers;
+  const coords = markers.map(marker => `${marker.lng},${marker.lat}`).join(";");
+  const prewarmed: [number, number][] | null = p.route && p.prewarmedRoute?.coords === coords ? p.prewarmedRoute.points : null;
+  const [routeError, setRouteError] = useState(""), [route, setRoute] = useState<[number, number][] | null>(prewarmed);
+  const routeRef = useRef(route); routeRef.current = route;
   const key = JSON.stringify(markers), routeKey = JSON.stringify(markers.map(({ lat, lng }) => [lng, lat]));
   const clickMarker = (marker: MarkerInfo) => selectedRef.current.setValue(marker.label);
   useEffect(() => {
     if (!p.route || markers.length < 2) { setRoute(null); setRouteError(""); return; }
+    if (retry === 0 && p.prewarmedRoute?.coords === coords) { setRoute(p.prewarmedRoute.points); setRouteError(""); return; }
     const controller = new AbortController(); setRoute(null); setRouteError("");
     const load = async () => {
       try {
-        const coords = markers.map(marker => `${marker.lng},${marker.lat}`).join(";");
         const response = await fetch(`/api/street-route?coords=${encodeURIComponent(coords)}`, { signal: controller.signal }), json = await response.json();
         if (!response.ok) throw new Error(json.error?.message ?? t("streetRouteUnavailable"));
         const points = routeCoordinates(Array.isArray(json.points) ? json.points : []);
@@ -57,7 +59,7 @@ function MapView(p: any) {
       } catch (problem) { if (!controller.signal.aborted) setRouteError(problem instanceof Error ? problem.message : t("streetRouteUnavailable")); }
     };
     void load(); return () => controller.abort();
-  }, [p.route, routeKey, retry]);
+  }, [p.route, routeKey, retry, coords, p.prewarmedRoute]);
   useEffect(() => {
     let cancelled = false, controller: MapController | null = null, resize: ResizeObserver | undefined, themeObserver: MutationObserver | undefined;
     if (!host.current || !markers.length) return;
@@ -118,17 +120,45 @@ function MapView(p: any) {
   const active = markers.find(marker => marker.label === selected.value);
   return <div className="whale-map"><div className="whale-map-canvas" ref={host} style={{ height: Math.max(160, p.height ?? 320) }} role="region" aria-label={t("streetMap")} />{!markers.length && <Feedback>{t("noLocations")}</Feedback>}{error && <Feedback error>{error} <button type="button" className="whale-button" data-variant="ghost" data-size="sm" onClick={() => setRetry(retry + 1)}>{t("retryMap")}</button></Feedback>}{routeError && <Feedback error>{routeError}</Feedback>}{p.route && markers.length >= 2 && !route && !routeError && <Feedback>{t("loadingRoute")}</Feedback>}<div className="whale-map-locations" role="list">{markers.map((marker, i) => <button key={`${marker.label}-${i}`} type="button" className="whale-map-location" data-selected={selected.value === marker.label || undefined} aria-pressed={selected.value === marker.label} onClick={() => { clickMarker(marker); controllerRef.current?.select(marker.label); }}><span className="whale-map-label-pin">{marker.icon ?? i + 1}</span><span>{marker.label}{marker.category && <span className="whale-caption">{marker.category}</span>}</span></button>)}</div>{active && <div className="whale-map-selected"><Glyph name="map-pin" size={16} /><span>{active.label}</span></div>}</div>;
 }
+const STREAMING_ROUTE_PREWARM_MS = 400;
+type PrewarmedRoute = { coords: string; points: [number, number][] };
 function MapGate(p: any) {
   const streaming = useIsStreaming();
+  const prewarmedRef = useRef<PrewarmedRoute | null>(null);
+  const markers: MarkerInfo[] = Array.isArray(p.markers) ? p.markers.map(markerData).filter(Boolean) : [];
+  const coords = markers.length >= 2 ? markers.map(marker => `${marker.lng},${marker.lat}`).join(";") : "";
+  useEffect(() => {
+    if (!streaming) return;
+    void loadMapEngine().catch(() => {});
+  }, [streaming]);
+  useEffect(() => {
+    if (!streaming || !p.route || !coords) return;
+    if (prewarmedRef.current?.coords === coords) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await fetch(`/api/street-route?coords=${encodeURIComponent(coords)}`, { signal: controller.signal });
+          if (!response.ok || controller.signal.aborted) return;
+          const json = await response.json();
+          const points = routeCoordinates(Array.isArray(json.points) ? json.points : []);
+          if (!controller.signal.aborted && points.length >= 2) prewarmedRef.current = { coords, points };
+        } catch { /* best-effort background pre-warm */ }
+      })();
+    }, STREAMING_ROUTE_PREWARM_MS);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [streaming, p.route, coords]);
   if (streaming) {
+    const height = Math.max(160, Math.min(960, typeof p.height === "number" && Number.isFinite(p.height) ? Math.round(p.height) : 320));
     return (
-      <div className="whale-streaming-placeholder" role="status" aria-busy="true" data-whale-streaming-kind="map">
+      <div className="whale-streaming-placeholder" role="status" aria-busy="true" data-whale-streaming-kind="map" style={{ minHeight: `${height}px` }}>
+        <span className="whale-streaming-placeholder-label">{t("streamingMap")}</span>
         <span className="whale-streaming-placeholder-bar" />
         <span className="whale-streaming-placeholder-bar short" />
       </div>
     );
   }
-  return <MapView {...p} />;
+  return <MapView {...p} prewarmedRoute={prewarmedRef.current} />;
 }
 export const MapComponent = define("Map", { markers: z.array(MapMarker.ref), route: z.boolean().optional(), selected: reactive(z.string()).optional(), height: z.number().optional() }, "MapLibre street map fitted to markers. Optional street route follows marker order; clicking a marker updates the selected binding.", p => <MapGate {...p} />);
 export const mapDefinitions = [MapComponent, MapMarker];

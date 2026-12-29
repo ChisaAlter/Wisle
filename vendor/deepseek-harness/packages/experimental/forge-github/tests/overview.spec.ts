@@ -28,10 +28,10 @@ const node = (headRefOid = HEAD) => ({ data: { repository: { pullRequest: { id: 
 
 describe('pull request node reads', () => {
   it.each([
-    ['a head that moved', node('e'.repeat(40)), HEAD, { code: 'stale', message: `the pull request head moved from ${HEAD} to ${'e'.repeat(40)}` }],
-    ['an unexpected response', { data: {} }, HEAD, { code: 'failed', message: 'unexpected GitHub response to the pull request read' }],
-    ['a missing pull request', { data: { repository: { pullRequest: null } } }, HEAD, { code: 'failed', message: 'pull request 7 was not found' }],
-    ['a missing repository', { data: { repository: null } }, null, { code: 'failed', message: 'pull request 7 was not found' }],
+    ['a head that moved', node('e'.repeat(40)), HEAD, { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }],
+    ['an unexpected response', { data: {} }, HEAD, { code: 'failed', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
+    ['a missing pull request', { data: { repository: { pullRequest: null } } }, HEAD, { code: 'failed', message: '未找到拉取请求 7' }],
+    ['a missing repository', { data: { repository: null } }, null, { code: 'failed', message: '未找到拉取请求 7' }],
     ['a refused read', new Error('rate limited'), null, { code: 'failed', message: 'rate limited' }],
     ['a missing sign-in', new Error('signed out'), null, { code: 'unauthenticated', message: 'signed out' }],
   ])('refuses %s', async (_label, body, head, failure) => {
@@ -84,9 +84,9 @@ describe('review requests', () => {
   })
 
   it.each([
-    ['an unknown user', [{ kind: 'user' as const, login: 'ghost' }], { data: { u0: null } }, 'GitHub has no user ghost'],
-    ['a hidden team', [{ kind: 'team' as const, login: 'octo/secret' }], { data: { t0: { team: null } } }, 'GitHub shows the signed-in user no team octo/secret'],
-    ['an unexpected lookup', [{ kind: 'user' as const, login: 'mona' }], { errors: [] }, 'unexpected GitHub response to the reviewer lookup'],
+    ['an unknown user', [{ kind: 'user' as const, login: 'ghost' }], { data: { u0: null } }, 'GitHub 中未找到用户 ghost，请检查用户名。'],
+    ['a hidden team', [{ kind: 'team' as const, login: 'octo/secret' }], { data: { t0: { team: null } } }, '当前账号无法访问团队 octo/secret，请检查权限或团队名。'],
+    ['an unexpected lookup', [{ kind: 'user' as const, login: 'mona' }], { errors: [] }, 'GitHub 返回了无法识别的内容，请稍后重试。'],
   ])('refuses %s without writing', async (_label, reviewers, ids, message) => {
     const write = vi.fn<GraphqlWriter>()
     await expect(requestGitHubReviews(reader(node(), ids).read, write, pull(7), { reviewers }, signal)).resolves.toEqual({ code: 'failed', message })
@@ -106,14 +106,14 @@ describe('review requests', () => {
     const write = vi.fn<GraphqlWriter>()
     const none = reader()
     await expect(requestGitHubReviews(none.read, write, pull(7), { reviewers: [{ kind: 'team', login }] }, signal))
-      .resolves.toEqual({ code: 'failed', message: `Team ${JSON.stringify(login)} is not named organization/slug` })
+      .resolves.toEqual({ code: 'failed', message: `团队名 ${JSON.stringify(login)} 格式无效，请使用「组织/团队标识」格式。` })
     expect(none.calls).toEqual([])
   })
 
   it('refuses an empty request without reading, and a failed node read without writing', async () => {
     const write = vi.fn<GraphqlWriter>()
     const empty = reader()
-    await expect(requestGitHubReviews(empty.read, write, pull(7), { reviewers: [] }, signal)).resolves.toEqual({ code: 'failed', message: 'No reviewer was named' })
+    await expect(requestGitHubReviews(empty.read, write, pull(7), { reviewers: [] }, signal)).resolves.toEqual({ code: 'failed', message: '请至少指定一位审查人。' })
     expect(empty.calls).toEqual([])
     await expect(requestGitHubReviews(reader(new Error('down')).read, write, pull(7), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal))
       .resolves.toEqual({ code: 'failed', message: 'down' })
@@ -145,7 +145,7 @@ describe('auto-merge', () => {
   const MOVED = 'e'.repeat(40)
   const on = { enabled: true, method: 'squash', headSha: HEAD } as const
   const refusal = { code: 'failed', message: 'Pull request Pull request is in clean status' } as const
-  const stale = { code: 'stale', message: `the pull request head moved from ${HEAD} to ${MOVED}` } as const
+  const stale = { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` } as const
 
   it.each([['squash', 'SQUASH'], ['merge', 'MERGE'], ['rebase', 'REBASE']] as const)(
     'turns it on by %s for the confirmed head as GitHub expects it, after one read', async (method, mergeMethod) => {
@@ -231,8 +231,8 @@ describe('reviewer candidates', () => {
 
   it.each([
     ['a refused read', new Error('down'), { code: 'unavailable', message: 'down' }],
-    ['an unexpected response', { data: {} }, { code: 'unavailable', message: 'unexpected GitHub response to the reviewer listing' }],
-    ['a hidden repository', { data: { repository: null } }, { code: 'not-found', message: 'repository octo/demo is not visible' }],
+    ['an unexpected response', { data: {} }, { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
+    ['a hidden repository', { data: { repository: null } }, { code: 'not-found', message: '无法访问仓库 octo/demo，请检查仓库名称或权限。' }],
   ])('reports %s', async (_label, body, failure) => {
     await expect(gitHubReviewerCandidates(reader(body).read, pull(7), '', signal)).resolves.toEqual(failure)
   })

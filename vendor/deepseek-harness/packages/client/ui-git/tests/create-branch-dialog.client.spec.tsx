@@ -33,7 +33,6 @@ describe('CreateBranchDialog', () => {
   it('shows the create-and-checkout copy and disables submit until a name is typed', () => {
     mount()
     expect(screen.getByRole('dialog', { name: 'New branch' })).toBeTruthy()
-    expect(screen.getByText('Create a local branch from HEAD and switch to it.')).toBeTruthy()
     expect(screen.getByText('Branches from current HEAD.')).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create and switch' }).disabled).toBe(true)
   })

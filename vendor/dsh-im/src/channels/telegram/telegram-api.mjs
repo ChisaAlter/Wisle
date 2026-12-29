@@ -405,7 +405,7 @@ export async function inspectTelegramToken(token, options = {}) {
   if (!bot?.id || bot?.is_bot !== true) throw new Error('Telegram token does not belong to a bot');
   return {
     platformId: String(bot.id),
-    name: cleanString([bot.first_name, bot.last_name].filter(Boolean).join(' ')) ?? t('Telegram机器人'),
+    name: cleanString([bot.first_name, bot.last_name].filter(Boolean).join(' ')) ?? t('Telegram 机器人'),
     username: cleanString(bot.username),
   };
 }

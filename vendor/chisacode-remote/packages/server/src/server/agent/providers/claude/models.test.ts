@@ -54,12 +54,12 @@ describe("getClaudeModels", () => {
 
     expect(opus48Models).toHaveLength(2);
     for (const model of opus48Models) {
-      expect(model.thinkingOptions).toContainEqual({ id: "ultracode", label: "Ultracode" });
+      expect(model.thinkingOptions).toContainEqual({ id: "ultracode", label: "极限编码" });
     }
     for (const model of otherModels) {
       expect(model.thinkingOptions ?? []).not.toContainEqual({
         id: "ultracode",
-        label: "Ultracode",
+        label: "极限编码",
       });
     }
   });
@@ -117,37 +117,37 @@ describe("ClaudeAgentClient.listModels", () => {
         provider: "claude",
         id: "us.anthropic.claude-opus-4-7[1m]",
         label: "us.anthropic.claude-opus-4-7[1m]",
-        description: "From Claude settings.json model",
+        description: "来自 Claude settings.json model",
       },
       {
         provider: "claude",
         id: "openrouter/anthropic/claude-sonnet-4.5",
         label: "openrouter/anthropic/claude-sonnet-4.5",
-        description: "From Claude settings.json env.ANTHROPIC_MODEL",
+        description: "来自 Claude settings.json env.ANTHROPIC_MODEL",
       },
       {
         provider: "claude",
         id: "ollama/qwen3-coder",
         label: "ollama/qwen3-coder",
-        description: "From Claude settings.json env.ANTHROPIC_SMALL_FAST_MODEL",
+        description: "来自 Claude settings.json env.ANTHROPIC_SMALL_FAST_MODEL",
       },
       {
         provider: "claude",
         id: "bedrock-opus-from-env",
         label: "bedrock-opus-from-env",
-        description: "From Claude settings.json env.ANTHROPIC_DEFAULT_OPUS_MODEL",
+        description: "来自 Claude settings.json env.ANTHROPIC_DEFAULT_OPUS_MODEL",
       },
       {
         provider: "claude",
         id: "glm-5.1",
         label: "glm-5.1",
-        description: "From Claude settings.json env.ANTHROPIC_DEFAULT_SONNET_MODEL",
+        description: "来自 Claude settings.json env.ANTHROPIC_DEFAULT_SONNET_MODEL",
       },
       {
         provider: "claude",
         id: "glm-5",
         label: "glm-5",
-        description: "From Claude settings.json env.ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        description: "来自 Claude settings.json env.ANTHROPIC_DEFAULT_HAIKU_MODEL",
       },
     ]);
   });

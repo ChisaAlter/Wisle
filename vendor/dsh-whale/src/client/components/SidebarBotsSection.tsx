@@ -338,7 +338,7 @@ function CollapsedPreviewStrip({
     });
     const header = zh
       ? `点击展开其余 ${preview.hidden.length} 位队友：`
-      : `Click to expand ${preview.hidden.length} more bots:`;
+      : `Click to expand ${preview.hidden.length} more teammates:`;
     return {
       signal,
       tooltip: `${header}\n${lines.join('\n')}`,
@@ -437,7 +437,7 @@ function EmptyBotsCard() {
         {tr('bots.section.emptyCardTitle', '你的大肥鱼队友')}
       </div>
       <div className="dsh-bots-empty-subtitle">
-        {tr('bots.section.emptyCardSubtitle', '常驻协作、自主巡视与多鱼联动')}
+        {tr('bots.section.emptyCardSubtitle', '常驻协作、自主巡视与多队友联动')}
       </div>
       <div className="dsh-bots-empty-actions">
         <button
@@ -476,6 +476,7 @@ const selectSidebarBotsState = (s: BotsState) => ({
   sidebarBotsHeight: s.sidebarBotsHeight,
   sidebarProjectsFirst: s.sidebarProjectsFirst,
   chatsByBot: s.chatsByBot,
+  remoteTargetHealth: s.remoteTargetHealth,
   modal: s.modal,
 });
 
@@ -496,6 +497,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     sidebarBotsHeight: storedHeight,
     sidebarProjectsFirst: projectsFirst,
     chatsByBot,
+    remoteTargetHealth,
     modal,
   } = useBotsState(selectSidebarBotsState, shallowEqual);
 
@@ -552,6 +554,10 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = useMemo(() => dedupedBots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [dedupedBots, needsYou]);
+  const hasOfflineRemoteTargets = useMemo(
+    () => Object.values(remoteTargetHealth).some((entry) => entry.offline),
+    [remoteTargetHealth],
+  );
 
   const allEntries = useMemo<SidebarEntry[]>(() => [
     ...groups.map((group): SidebarEntry => ({ kind: 'group', id: group.id, group })),
@@ -647,6 +653,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const handleDragOverBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     const rect = event.currentTarget.getBoundingClientRect();
     const isBefore = isIconsMode
       ? event.clientX - rect.left < rect.width / 2
@@ -655,14 +662,13 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   };
 
   const handleDropBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
+    if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
-    if (draggingBotId && draggingBotId !== targetId) {
-      const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
-      const idx = ids.indexOf(targetId);
-      if (idx >= 0) {
-        ids.splice(dropTarget?.position === 'after' ? idx + 1 : idx, 0, draggingBotId);
-        void botsStore.reorderBots(ids);
-      }
+    const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
+    const idx = ids.indexOf(targetId);
+    if (idx >= 0) {
+      ids.splice(dropTarget?.position === 'after' ? idx + 1 : idx, 0, draggingBotId);
+      void botsStore.reorderBots(ids);
     }
     setDraggingBotId(null);
     setDropTarget(null);
@@ -784,6 +790,14 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
         className="dsh-bots-section-disclosure"
         onPresenceChange={setSectionBodyPresent}
       >
+        {hasOfflineRemoteTargets && (
+          <div className="dsh-bots-search-banner" data-dsh-bots-remote-offline="true" role="status">
+            <span>{zh ? '云端队友离线 · 已保留只读' : 'Cloud teammates offline · Read-only'}</span>
+            <button type="button" className="dsh-bots-link-btn" onClick={() => void botsStore.refresh()}>
+              {zh ? '重试' : 'Retry'}
+            </button>
+          </div>
+        )}
 
         {bots.length === 0 && groups.length === 0 ? (
           <EmptyBotsCard />
@@ -812,6 +826,11 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                 data-display-mode={displayMode}
                 data-sidebar-nested-scroller=""
                 style={{ maxHeight: effectiveMaxHeight ? `${effectiveMaxHeight}px` : '40vh' }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setDropTarget(null);
+                  }
+                }}
               >
                 {isIconsMode ? (
                   <>
@@ -919,7 +938,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label={zh ? '调整大肥鱼队友分区高度' : 'Resize bots section'}
+              aria-label={zh ? '调整大肥鱼队友分区高度' : 'Resize teammates section'}
               tabIndex={0}
               className="dsh-bots-resize-handle"
               data-dragging={dragHeight !== null ? 'true' : 'false'}

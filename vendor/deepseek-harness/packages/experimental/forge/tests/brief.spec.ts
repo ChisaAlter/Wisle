@@ -264,7 +264,7 @@ describe('forge brief watch', () => {
     const context = await setup(provider)
     const list = briefs(context)
     await vi.advanceTimersByTimeAsync(0)
-    expect(list.updates).toEqual([{ key, fetchedAt: START, failure: { code: 'unavailable', message: `provider returned no result for ${key}` } }])
+    expect(list.updates).toEqual([{ key, fetchedAt: START, failure: { code: 'unavailable', message: `未能获取 ${key} 的结果，请稍后重试。` } }])
 
     provider.briefImpl = async () => { throw new Error('briefs down') }
     await vi.advanceTimersByTimeAsync(2_000)
@@ -281,7 +281,7 @@ describe('forge brief watch', () => {
 
     await fiber.dispose()
 
-    const failure = { code: 'unavailable', message: 'no provider is registered for "fake"' }
+    const failure = { code: 'unavailable', message: '未启用 fake 集成，请在插件设置中开启。' }
     expect(list.updates.at(-1)).toEqual({ key, fetchedAt: START, failure })
     expect(panel.updates.at(-1)).toEqual({ key: changeRequestKey(ref(2)), fetchedAt: START, failure })
     expect(ctx.forge.latest(ref(1))).toBeUndefined()

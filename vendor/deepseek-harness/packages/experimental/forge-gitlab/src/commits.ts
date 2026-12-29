@@ -28,7 +28,7 @@ const commitSchema = z.object({
 export async function readCommits(
   api: GitLabApi, ref: ChangeRequestRef, limit: number, signal: AbortSignal,
 ): Promise<ForgeCommitList | ForgeFailure> {
-  const unexpected: ForgeFailure = { code: 'unavailable', message: 'unexpected GitLab response to the commit listing' }
+  const unexpected: ForgeFailure = { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const host = ref.repository.host
   const path = `${mergeRequestPath(ref)}/commits?per_page=${PAGE}`
   const first = await api.restPage(host, `${path}&page=1`, signal)
@@ -36,7 +36,7 @@ export async function readCommits(
   const parsed = z.array(commitSchema).safeParse(first.body)
   if (!parsed.success) return unexpected
   const newest = parsed.data[0]
-  if (newest === undefined) return { code: 'unavailable', message: `merge request ${ref.number} lists no commits` }
+  if (newest === undefined) return { code: 'unavailable', message: `合并请求 ${ref.number} 未列出任何提交` }
   const total = first.total ?? parsed.data.length
   // Entries are numbered newest first from 0; the oldest `limit` start at `total - limit`.
   const skip = Math.max(0, total - limit)

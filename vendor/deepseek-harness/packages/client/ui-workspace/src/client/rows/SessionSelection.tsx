@@ -81,8 +81,13 @@ function batchErrorText(reason: unknown, t: WorkspaceBrowserProps['t']): string 
   if (code === 'session-delete-partial') return t('delete.session.partial')
   if (code === 'session-delete-incomplete') return t('delete.session.incomplete')
   if (code === 'session-delete-in-progress') return t('delete.session.inProgress')
-  if (reason instanceof Error) return reason.message
+  if (code === 'LIVE_PEER_DELETE_SOURCE_ONLY') return t('delete.livePeerSourceOnly')
+  if (reason instanceof Error) {
+    if (reason.message.includes('LIVE_PEER_DELETE_SOURCE_ONLY')) return t('delete.livePeerSourceOnly')
+    return reason.message
+  }
   if (typeof reason === 'object' && reason !== null && 'message' in reason && typeof reason.message === 'string') {
+    if (reason.message.includes('LIVE_PEER_DELETE_SOURCE_ONLY')) return t('delete.livePeerSourceOnly')
     return reason.message
   }
   return String(reason)

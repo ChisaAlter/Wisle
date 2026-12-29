@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   archivedSessionRows,
+  canResumeReturnedSession,
   heldSessionRow,
   liveSessionRows,
   withHeldLiveRow,
@@ -11,6 +12,7 @@ import {
   browseStartPath,
   insertSessionMove,
   presetChoices,
+  returnedLocalSessions,
 } from './catalog.js';
 
 const sessions = {
@@ -64,6 +66,36 @@ const workspaces = {
   archivedSessionIds: ['arch-1'],
 };
 
+test('paired Desktop returns resolve only to a visible local chat in the same workspace', () => {
+  const source = { sessionId: 'source', returnedSessionId: 'target' };
+  const target = { sessionId: 'target' };
+  const group = { workspaceId: 'ws', sessionIds: ['source', 'target'] };
+  function resolve(items, workspaces = { items: [group] }) {
+    const sessions = { items };
+    return [...returnedLocalSessions(sessions, liveSessionRows({ sessions, workspaces }))];
+  }
+  assert.deepEqual(resolve([source, target]), [['source', 'target']]);
+  assert.deepEqual(resolve([source]), []);
+  assert.deepEqual(resolve([source, target], { items: [group], archivedSessionIds: ['target'] }), []);
+  assert.deepEqual(resolve([source, target], { items: [
+    { ...group, sessionIds: ['source'] }, { workspaceId: 'other', sessionIds: ['target'] },
+  ] }), []);
+  for (const flags of [
+    { blank: true }, { origin: 'dshbot' }, { readOnly: true }, { shareSource: 'cloud-sandbox' },
+    { shareSource: 'live-peer' }, { originMachineId: 'remote' }, { returnedSessionId: 'source' },
+  ]) assert.deepEqual(resolve([source, { ...target, ...flags }]), []);
+});
+
+test('a live return cannot discard unsent work or interrupt an approval', () => {
+  const state = { connected: true, attachments: [], outbox: [], pendingApprovals: [], pendingQuestions: [] };
+  assert.equal(canResumeReturnedSession(state, ''), true);
+  assert.equal(canResumeReturnedSession(state, 'draft'), false);
+  for (const flags of [
+    { connected: false }, { timelineLoading: true }, { queueEdit: {} }, { subagentRow: {} }, { sendBusy: true },
+    { attachments: [{}] }, { outbox: [{}] }, { pendingApprovals: [{}] }, { pendingQuestions: [{}] },
+  ]) assert.equal(canResumeReturnedSession({ ...state, ...flags }, ''), false);
+});
+
 test('liveSessionRows hides blank (even renamed), dshbot, and archived sessions', () => {
   const rows = liveSessionRows({ sessions, workspaces });
   assert.deepEqual(rows.map((row) => row.sessionId).sort(), ['child-1', 'live-1', 'unblanked-by-meta']);
@@ -91,7 +123,7 @@ test('archivedSessionRows keeps summary-less archived ids as 缺失会话', () =
     workspaces: { ...workspaces, archivedSessionIds: ['arch-1', 'ghost-1'] },
   });
   assert.deepEqual(rows.map((row) => row.sessionId), ['arch-1', 'ghost-1']);
-  assert.equal(rows[1].projections.values.title, '缺失会话');
+  assert.equal(rows[1].projections.values.title, '会话不存在');
   assert.equal(rows[1].archived, true);
   assert.equal(rows[1].blank, false);
 });
@@ -181,7 +213,7 @@ test('workspaceChoices maps host workspace.list plus the no-directory sentinel i
   assert.equal(choices[0].id, 'ws-1');
   assert.equal(choices[0].cwd, 'C:\\proj');
   assert.equal(noFolder.id, '');
-  assert.equal(noFolder.name, '无工作目录');
+  assert.equal(noFolder.name, '通用对话');
   // Describe fallback when the baseline carries no scratch cwd.
   assert.equal(noFolder.cwd, 'C:\\dsh\\none');
   // The Workspace baseline value wins: it is what the desktop lists against.

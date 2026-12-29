@@ -17,6 +17,14 @@ import { symbolsFontUrl } from "./assets.ts";
 import { isMacPlatform } from "./platform.ts";
 import { isTerminalFocusEscapeShortcut } from "./terminalKeyShortcuts.ts";
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
 let nextFocusHintId = 0;
 
 export const DEFAULT_TERMINAL_FONT_SIZE = 12;
@@ -621,7 +629,7 @@ export class GhosttyTerminalSurface {
     const scrollbar = document.createElement("div");
     scrollbar.className = "t3-ghostty-scrollbar";
     scrollbar.setAttribute("role", "scrollbar");
-    scrollbar.setAttribute("aria-label", "Terminal scrollback");
+    scrollbar.setAttribute("aria-label", isZhCopy() ? "终端滚动条" : "Terminal scrollback");
     scrollbar.setAttribute("aria-orientation", "vertical");
     scrollbar.tabIndex = 0;
     scrollbar.hidden = true;

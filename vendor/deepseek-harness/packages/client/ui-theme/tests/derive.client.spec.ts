@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_THEME_FAMILIES } from '../src/builtin-families.ts'
-import { computeOpticalMaterial, computeOpticalMetrics } from '../src/optical-material.ts'
+import { parseRules } from './stylesheet-scan.ts'
+import { BUILTIN_THEME_FAMILIES, DEEPSEEK_FAMILY } from '../src/builtin-families.ts'
+import { computeOpticalMaterial, computeOpticalMetrics, DEEPSEEK_SOLID_SURFACES } from '../src/optical-material.ts'
 import { deriveThemePreview, deriveThemeTokens, contrastRatio, NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST, NAV_ITEM_ACTIVE_MIN_CONTRAST, pickReadableText } from '../src/derive.ts'
 
 const LIGHT = {
@@ -290,32 +291,56 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(lightBlock, `light ${token}`).toContain(`${token}:`)
       expect(darkBlock, `dark ${token}`).toContain(`${token}:`)
     }
-    expect(lightBlock).toContain('--dsh-chrome-topbar-bg: #f0f2f5;')
     expect(lightBlock).toContain('--dsh-chrome-tab-bg: color-mix(in srgb, var(--dsh-workspace-surface-bg) 30%, transparent);')
     expect(lightBlock).toContain('--dsh-chrome-tab-hover-bg: color-mix(in srgb, var(--dsh-workspace-surface-bg) 65%, transparent);')
-    expect(lightBlock).toContain('--dsh-chrome-tab-active-bg: var(--dsh-workspace-surface-bg);')
     expect(lightBlock).toContain('--dsh-chrome-tab-active-shadow: inset 0 0 0 0.5px var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1));')
-    expect(lightBlock).toContain('--dsh-workspace-surface-bg: #ffffff;')
-    expect(darkBlock).toContain('--dsh-chrome-topbar-bg: #111215;')
-    expect(darkBlock).toContain('--dsh-chrome-tab-active-bg: var(--dsh-workspace-surface-bg);')
-    expect(darkBlock).toContain('--dsh-workspace-surface-bg: #181a1f;')
-    const solidLightMatch = platformCss.match(/html\[data-dsh-backdrop='solid'\]\[data-dsh-theme='deepseek'\]:not\(\[data-dsh-skin\]\) body \{([\s\S]*?)\n\}/)
-    const solidDarkMatch = platformCss.match(/html\[data-dsh-backdrop='solid'\]\[data-dsh-theme='deepseek'\]:not\(\[data-dsh-skin\]\) body\[data-ds-dark-theme\] \{([\s\S]*?)\n\}/)
-    expect(solidLightMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: var(--dsh-workspace-surface-bg);')
-    expect(solidLightMatch?.[1]).toContain('--dsh-workspace-surface-bg: #ffffff;')
-    expect(solidLightMatch?.[1]).toContain('--dsh-workspace-surface-pattern: none;')
-    expect(solidDarkMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: var(--dsh-workspace-surface-bg);')
-    expect(solidDarkMatch?.[1]).toContain('--dsh-workspace-surface-bg: #121722;')
-    expect(solidDarkMatch?.[1]).toContain('--dsh-workspace-surface-pattern: none;')
-    expect(darkBlock).toContain('--dsh-composer-bg: #22252d;')
-    expect(darkBlock).toContain('--dsh-panel-bg: #16181d;')
-    expect(darkBlock).toContain('--dsh-panel-rail-bg: #13151a;')
-    expect(darkBlock).toContain('--dsh-panel-card-bg: #1f2229;')
-    expect(darkBlock).toContain('--dsh-panel-elevated-bg: #252831;')
-    expect(luminance('#1f2229')).toBeGreaterThan(luminance('#16181d'))
-    expect(luminance('#16181d')).toBeGreaterThan(luminance('#13151a'))
-    expect(luminance('#ffffff')).toBeGreaterThan(luminance('#f8f9fb'))
-    expect(luminance('#f8f9fb')).toBeGreaterThan(luminance('#f1f3f6'))
+    expect(lightBlock).toContain('--dsh-workspace-surface-pattern: none;')
+    const solidRules = parseRules(platformCss).filter(rule => rule.selectors.some(selector => selector.includes("[data-dsh-backdrop='solid']")))
+    for (const { selectors, declarations } of solidRules) {
+      expect(selectors[0]).toContain("[data-dsh-theme='deepseek']")
+      for (const [key] of declarations) {
+        expect(key).not.toMatch(/^--dsw-(?:alias|static)-|^--dsh-(?:chrome-topbar-bg|chrome-tab-active-bg|workspace-surface-bg|sidebar-bg|composer-bg)$/)
+      }
+    }
+    for (const block of [lightBlock, darkBlock]) {
+      expect(block).toContain('--dsh-chrome-topbar-bg: var(--dsw-specific-sidebar-fill);')
+      expect(block).toContain('--dsh-sidebar-bg: var(--dsw-specific-sidebar-fill);')
+      expect(block).toContain('--dsh-chrome-tab-active-bg: var(--dsh-workspace-surface-bg);')
+      expect(block).toContain('--dsh-workspace-surface-bg: var(--dsw-alias-bg-base);')
+      expect(block).toContain('--dsh-composer-bg: var(--dsw-specific-input-major);')
+    }
+    for (const mode of ['light', 'dark'] as const) {
+      const surfaces = DEEPSEEK_SOLID_SURFACES[mode]
+      expect(luminance(surfaces['--dsh-panel-card-bg'])).toBeGreaterThan(luminance(surfaces['--dsh-panel-bg']))
+      expect(luminance(surfaces['--dsh-panel-bg'])).toBeGreaterThan(luminance(surfaces['--dsh-panel-rail-bg']))
+    }
+  })
+
+  it('keeps the DSH palette, boot seeds, preview and optical surface colors in sync', () => {
+    const rules = parseRules(readFileSync(fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)), 'utf8'))
+    for (const mode of ['light', 'dark'] as const) {
+      const selectors = new Set([':root', 'body'])
+      if (mode === 'dark') selectors.add('body[data-ds-dark-theme]')
+      const palette = new Map(rules.filter(rule => rule.selectors.some(sel => selectors.has(sel))).flatMap(rule => rule.declarations))
+      const resolve = (name: string) => {
+        let value = palette.get(name)
+        const seen = new Set<string>()
+        while (value?.startsWith('var(') && !seen.has(value)) {
+          seen.add(value)
+          value = palette.get(value.slice(4, -1))
+        }
+        const rgb = value?.match(/^rgba?\((\d+), (\d+), (\d+)/)
+        return rgb ? '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('') : value
+      }
+      const seeds = DEEPSEEK_FAMILY[mode]
+      expect(resolve('--dsw-alias-bg-base')).toBe(seeds.background)
+      expect(resolve('--dsw-alias-label-primary')).toBe(seeds.foreground)
+      expect(resolve('--dsw-alias-state-business-primary')).toBe(seeds.accent)
+      for (const [name, color] of Object.entries(DEEPSEEK_SOLID_SURFACES[mode])) {
+        const source = name === '--dsh-panel-elevated-surface-bg' ? '--dsh-panel-elevated-bg' : name
+        expect(resolve(source), `${mode} ${name}`).toBe(color)
+      }
+    }
   })
 
   it('routes menus through the single semantic formula, keeps material.css hex-free with DWM isolation, and scales 0-100 optical translucency', () => {
@@ -392,10 +417,10 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
 
     const acrylicTokens = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
     expect(acrylicTokens['--dsh-material-solidity']).toBe('40%')
-    expect(acrylicTokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #181a1f 43%, transparent)')
-    expect(acrylicTokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 22%, transparent)')
-    expect(acrylicTokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #111215 22%, transparent)')
-    expect(acrylicTokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 47%, transparent)')
+    expect(acrylicTokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #151517 43%, transparent)')
+    expect(acrylicTokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #1b1b1c 22%, transparent)')
+    expect(acrylicTokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #1b1b1c 22%, transparent)')
+    expect(acrylicTokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #151517 47%, transparent)')
     expect(acrylicTokens['--dsh-chrome-tab-active-bg']).toBe(acrylicTokens['--dsh-workspace-surface-bg'])
     expect(acrylicTokens['--dsw-alias-label-primary']).toBe('rgba(255, 255, 255, 0.96)')
     expect(acrylicTokens['--dsw-alias-label-tertiary']).toBe('rgba(255, 255, 255, 0.66)')
@@ -536,8 +561,8 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     )
     expect(dark['--dsh-gradient-frost']).toBe('none')
     expect(dark['--dsh-gradient-tab-frost']).toBe(dark['--dsh-gradient-frost'])
-    expect(dark['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #151923 12%, transparent)')
-    expect(dark['--dsw-specific-input-major']).toBe('color-mix(in srgb, #2d3442 40%, transparent)')
+    expect(dark['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #151517 12%, transparent)')
+    expect(dark['--dsw-specific-input-major']).toBe('color-mix(in srgb, #2c2c2e 40%, transparent)')
     const light = computeOpticalMaterial({ backdrop: 'gradient', mode: 'light', glassOpacity: 40 })
     expect(light['--dsh-chrome-tab-bg']).toBeUndefined()
     expect(light['--dsh-chrome-tab-hover-bg']).toBeUndefined()
@@ -589,7 +614,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(transparentLight['--dsh-sidebar-row-selected-shadow']).toBe('none')
 
     const opaqueDark = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 100 })
-    expect(opaqueDark['--dsh-sidebar-row-selected-bg']).toBe('#23262e')
+    expect(opaqueDark['--dsh-sidebar-row-selected-bg']).toBe('#43454a')
     expect(opaqueDark['--dsh-sidebar-row-hover-bg']).toBeUndefined()
   })
 
@@ -616,7 +641,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
       const expectedDarkAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 53 : 46
       const expectedDarkElevatedAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 86 : 84
-      const expectedDarkBase = backdrop === 'acrylic' || backdrop === 'crystal' ? '#27292d' : '#1e2025'
+      const expectedDarkBase = backdrop === 'acrylic' || backdrop === 'crystal' ? '#2b2b2c' : '#232324'
       expect(dark['--dsh-l3-modal-panel-alpha'], `${backdrop} dark alpha`).toBe(`${expectedDarkAlpha}%`)
       expect(dark['--dsh-modal-panel-bg'], `${backdrop} dark modal`).toBe(`color-mix(in srgb, ${expectedDarkBase} ${expectedDarkAlpha}%, transparent)`)
       expect(dark['--dsh-modal-mask-bg'], `${backdrop} dark mask`).toBe('rgba(0, 0, 0, 0.16)')
@@ -630,10 +655,10 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       const expectedLightAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 58 : 52
       const expectedLightElevatedAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 88 : 87
       expect(light['--dsh-l3-modal-panel-alpha'], `${backdrop} light alpha`).toBe(`${expectedLightAlpha}%`)
-      expect(light['--dsh-modal-panel-bg'], `${backdrop} light modal`).toBe(`color-mix(in srgb, #f8f9fb ${expectedLightAlpha}%, transparent)`)
+      expect(light['--dsh-modal-panel-bg'], `${backdrop} light modal`).toBe(`color-mix(in srgb, #f9fafb ${expectedLightAlpha}%, transparent)`)
       expect(light['--dsh-modal-mask-bg'], `${backdrop} light mask`).toBe('rgba(0, 0, 0, 0.08)')
-      expect(light['--dsh-panel-rail-bg'], `${backdrop} light rail`).toBe('color-mix(in srgb, #f1f3f6 60%, transparent)')
-      expect(light['--dsh-panel-subtle-bg'], `${backdrop} light subtle`).toBe('color-mix(in srgb, #f4f6f9 58%, transparent)')
+      expect(light['--dsh-panel-rail-bg'], `${backdrop} light rail`).toBe('color-mix(in srgb, #f5f6f7 60%, transparent)')
+      expect(light['--dsh-panel-subtle-bg'], `${backdrop} light subtle`).toBe('color-mix(in srgb, #f5f6f7 58%, transparent)')
       expect(light['--dsh-panel-elevated-surface-bg'], `${backdrop} light elevated`).toContain(` ${expectedLightElevatedAlpha}%, transparent)`)
       expect(light['--dsw-alias-phone-drawer-canvas'], `${backdrop} light phone drawer`).toContain(` ${expectedLightElevatedAlpha}%, transparent)`)
     }
@@ -641,14 +666,14 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     // Transparent wallpaper keeps a luminous frosted modal surface, light mask, and subtle rail tint.
     const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
     expect(transparentDark['--dsh-l3-modal-panel-alpha']).toBe('18%')
-    expect(transparentDark['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #323438 18%, transparent)')
+    expect(transparentDark['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #363637 18%, transparent)')
     expect(transparentDark['--dsh-modal-mask-bg']).toBe('rgba(0, 0, 0, 0.16)')
     expect(transparentDark['--dsh-panel-rail-bg']).toBe('rgba(0, 0, 0, 0.06)')
     expect(transparentDark['--dsh-panel-elevated-surface-bg']).toContain(' 76%, transparent)')
 
     const transparentLight = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 40, transparent: true })
     expect(transparentLight['--dsh-l3-modal-panel-alpha']).toBe('26%')
-    expect(transparentLight['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #f8f9fb 26%, transparent)')
+    expect(transparentLight['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #f9fafb 26%, transparent)')
     expect(transparentLight['--dsh-modal-mask-bg']).toBe('rgba(0, 0, 0, 0.08)')
 
     // At 100% solidity, derived families keep their own panel/rail/subtle colors and fall back to the opaque mask.
@@ -800,7 +825,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       for (const token of translucentTokens) {
         expect(dark[token], `${backdrop} dark ${token}`).toMatch(/^(color-mix\(|rgba\()/)
       }
-      // Dark glass cards must lift slightly lighter than the solid #1f2229 baseline (31+34+41 = 106).
+      // Keep the existing minimum brightness for lifted dark cards, above the solid #212123 fill.
       expect(parseMixedHexLuminance(dark['--dsw-alias-card-fill']!)).toBeGreaterThan(31 + 34 + 41)
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
@@ -951,28 +976,28 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(lightDerive['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-border']).toBe(lightDerive['--dsw-alias-border-l3'])
-    expect(lightDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
+    expect(lightDerive['--dsh-composer-inner-light']).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
-    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('inset 0 1px 0')
-    expect(darkDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
+    expect(darkDerive['--dsh-composer-focus-inner-light']).toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-composer-inner-light']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
     const lightGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'light', glassOpacity: 40 })
     const darkGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
     expect(lightGlass['--dsh-composer-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightGlass['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightGlass['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
-    expect(lightGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
+    expect(lightGlass['--dsh-composer-inner-light']).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightGlass['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkGlass['--dsh-composer-focus-shadow']).toContain('0 24px 52px -12px')
-    expect(darkGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
+    expect(darkGlass['--dsh-composer-inner-light']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
     // Base & Solid Light use a crisp 1px neutral rim so white composers stay clearly framed on white canvases,
     // while Base Dark explicitly overrides --dsh-composer-border so it never inherits light dark-ink strokes.
     const restShadowBlocks = [...platformCss.matchAll(/--dsh-composer-shadow:[\s\S]*?;/g)].map(m => m[0])
     expect(restShadowBlocks.length).toBe(4)
     expect(restShadowBlocks[0]).toMatch(/0 0 0 1px var\(--dsh-composer-border/)
-    expect(restShadowBlocks[2]).toMatch(/0 0 0 1px rgba\(18, 32, 62, 0\.16\)/)
+    expect(restShadowBlocks[2]).toMatch(/0 0 0 1px rgba\(0, 0, 0, 0\.16\)/)
     const composerBorderBlocks = [...platformCss.matchAll(/--dsh-composer-border:\s*[^;]+;/g)].map(m => m[0])
     expect(composerBorderBlocks.length).toBe(4)
 

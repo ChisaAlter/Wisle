@@ -64,9 +64,9 @@ describe('CustomInstructionsRow', () => {
   it('renders the titled editor with a character counter', () => {
     mount({ text: 'Always answer tersely.' })
     expect(screen.getByText('Custom instructions')).toBeDefined()
-    expect(screen.getByText(
-      'Global rules applied to all tasks',
-    )).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'About Custom instructions' }))
+    expect(screen.getByRole('tooltip').textContent).toContain('standing rules for the agent')
+    fireEvent.pointerDown(document.body)
     const textarea = screen.getByRole('textbox', { name: 'Custom instructions' })
     expect((textarea as HTMLTextAreaElement).value).toBe('Always answer tersely.')
     expect(screen.getByText(`22 / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH}`)).toBeDefined()

@@ -122,7 +122,7 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
 
   await ctx.plugin(UserQuestions)
   const ask = vi.spyOn(ctx.userQuestions, 'ask').mockImplementation(async ({ questions }) => ({
-    answers: [{ id: questions[0]!.id, selected: ['Allow for this session'] }],
+    answers: [{ id: questions[0]!.id, selected: [questions[0]!.id === 'cua-app-access' ? '本次会话允许' : 'Allow for this session'] }],
   }))
   native.request.mockResolvedValueOnce({ appHandle: 'app', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
@@ -199,7 +199,7 @@ it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
   'preserves %s without a second Host dispatch or an extra activity reminder', async (code) => {
     const { ctx, call, step } = await setup(true, 'off')
     await ctx.plugin(UserQuestions)
-    ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+    ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['本次会话允许'] }] }))
     native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
       authorization: { id: 'a'.repeat(64), name: 'Editor' } })
     await call({ method: 'getApp', params: { selector: 'Editor' } })
@@ -215,7 +215,7 @@ it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
 
 async function selectEditor(f: Awaited<ReturnType<typeof setup>>) {
   await f.ctx.plugin(UserQuestions)
-  f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['本次会话允许'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
   expect((await f.call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)

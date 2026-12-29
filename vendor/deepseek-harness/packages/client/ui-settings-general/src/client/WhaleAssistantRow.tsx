@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell, type DesktopConfig } from './desktop-shell.ts'
 import css from './WhaleAssistantRow.module.css'
 
@@ -44,8 +44,7 @@ export function WhaleAssistantRow({ t }: WhaleAssistantRowProps) {
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('pet.whaleAssistant')}</div>
-        <div className={css.desc}>{t('pet.whaleAssistantDesc')}</div>
+        <div className={css.title}>{t('pet.whaleAssistant')}<InfoTip subject={t('pet.whaleAssistant')} content={t('pet.whaleAssistantDesc')} /></div>
       </div>
       <Switch
         label={t('pet.whaleAssistant')}

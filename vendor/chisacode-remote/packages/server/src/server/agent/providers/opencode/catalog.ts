@@ -17,21 +17,21 @@ import {
 export const DEFAULT_MODES: AgentMode[] = [
   {
     id: OPENCODE_BUILD_MODE_ID,
-    label: "Build",
-    description: "Allows edits and tool execution for implementation work",
+    label: "构建",
+    description: "允许编辑和执行工具以完成实现工作",
   },
   {
     id: "plan",
-    label: "Plan",
-    description: "Read-only planning mode that avoids file edits",
+    label: "计划",
+    description: "只读规划模式，不修改文件",
   },
 ];
 
 export type OpenCodeAgentConfig = AgentSessionConfig & { provider: "opencode" };
 
 const OPENCODE_HANDLED_BUILTIN_SLASH_COMMANDS: AgentSlashCommand[] = [
-  { name: "compact", description: "Compact the current session", argumentHint: "" },
-  { name: "summarize", description: "Compact the current session", argumentHint: "" },
+  { name: "compact", description: "压缩当前会话", argumentHint: "" },
+  { name: "summarize", description: "压缩当前会话", argumentHint: "" },
 ];
 
 export function normalizeOpenCodeModeId(modeId: string | null | undefined): string {

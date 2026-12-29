@@ -8,7 +8,8 @@ import {
   InspectButton, JsonBlock, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
+  ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UseDisclosure, UserContentAttachment, UserContentData,
+  UserContentInput,
 } from '../contract/slots.ts'
 import type { ChatSnapshot, ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
@@ -103,7 +104,7 @@ function retryIcon(node: ModelRetryNode, failed: boolean): ReactNode {
   return failed ? <IconWifiOffOutlineRegular /> : <IconWifiOutlineRegular />
 }
 
-function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }: {
+function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, useDisclosure, t }: {
   node: ModelRetryNode
   /** The retry is waiting out its delay; the countdown runs. */
   active: boolean
@@ -113,10 +114,10 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }:
   /** Whether the row sits beside step-group headers and uses their type size. */
   grouped: boolean
   inspect: (() => void) | undefined
+  useDisclosure: UseDisclosure
   t: ChatViewSlotProps['t']
 }) {
-  const [open, setOpen] = useState(false)
-  const toggle = useCallback(() => { setOpen(value => !value) }, [])
+  const { expanded: open, toggle } = useDisclosure('retry')
   // Anchor the host-scheduled delay to this browser's first render of the
   // retry node. Host event time and Date.now() may belong to different clocks.
   const deadline = useMemo(() => Date.now() + node.delayMs, [node.delayMs, node.seq])
@@ -414,15 +415,19 @@ function latestUserRowKey(snapshot: ChatSnapshot): string | null {
  * bubble without asking for it.
  */
 export const UserMessageNodeView = memo(function UserMessageNodeView({
-  node, renderFactorySlot, loadImage, useChat, renderSlot, renderSlotChain, t,
+  node, renderFactorySlot, loadImage, useChat, useDisclosure, renderSlot, renderSlotChain, t,
 }: ChatNodeViewProps<'user'> & PropsRenderSlots<'conversation.chat.user-actions' | 'conversation.chat.user-editor'> & {
   /** Bound by the `user` keyed registration, the only entry that declares the seat. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
 }) {
   const data = node.data
-  const [editing, setEditing] = useState(false)
-  const startEdit = useCallback(() => { setEditing(true) }, [])
-  const cancelEdit = useCallback(() => { setEditing(false) }, [])
+  const { expanded: editing, setExpanded: setEditing, deferEnd } = useDisclosure('edit')
+  const [resumed, setResumed] = useState(editing)
+  const startEdit = useCallback(() => {
+    setResumed(false)
+    setEditing(true)
+  }, [setEditing])
+  const cancelEdit = useCallback(() => { setEditing(false) }, [setEditing])
   // The transcript's last user-authored row keeps its actions row shown, the
   // same recency gate turn tails use; earlier rows reveal on hover.
   const isLatestUserRow = useChat((snapshot) => {
@@ -450,6 +455,8 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       seq: data.seq,
       content: data.content,
       cancelEdit,
+      resumed,
+      deferEnd,
     })
   }
   return (
@@ -504,7 +511,7 @@ export const SteeringMessageNodeView = memo(function SteeringMessageNodeView({
 })
 
 /** Injected-context keyed Chat renderer. */
-export const ContextMessageNodeView = memo(function ContextMessageNodeView({ node, t }: ChatNodeViewProps<'context'>) {
+export const ContextMessageNodeView = memo(function ContextMessageNodeView({ node, useDisclosure, t }: ChatNodeViewProps<'context'>) {
   const data = node.data
   return (
     <ContextInjectionRow
@@ -512,6 +519,7 @@ export const ContextMessageNodeView = memo(function ContextMessageNodeView({ nod
       source={data.source}
       producer={data.producer}
       form={data.form}
+      useDisclosure={useDisclosure}
       t={t}
     />
   )
@@ -553,12 +561,12 @@ export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
 })
 
 /** Correlated retry-chain keyed Chat renderer. */
-export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest, stepRunsGrouped, t }: ChatNodeViewProps<'model-retry'>) {
+export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest, stepRunsGrouped, useDisclosure, t }: ChatNodeViewProps<'model-retry'>) {
   const { current, failed, inFlight } = node.data
   const inspect = useMemo(() => inspectRequest === undefined
     ? undefined
     : () => { inspectRequest(current.turn, current.step) }, [inspectRequest, current.turn, current.step])
-  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} inspect={inspect} t={t} />
+  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} inspect={inspect} useDisclosure={useDisclosure} t={t} />
 })
 
 /** Terminal turn-error keyed Chat renderer. */

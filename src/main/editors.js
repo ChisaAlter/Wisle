@@ -41,7 +41,7 @@ const EDITORS = [
   { id: 'rubymine', label: 'RubyMine', commands: ['rubymine'], launchStyle: 'line-column' },
   { id: 'rustrover', label: 'RustRover', commands: ['rustrover'], launchStyle: 'line-column' },
   { id: 'webstorm', label: 'WebStorm', commands: ['webstorm'], launchStyle: 'line-column' },
-  { id: 'file-manager', label: 'File Manager', commands: null, launchStyle: 'direct-path' },
+  { id: 'file-manager', label: 'File manager', commands: null, launchStyle: 'direct-path' },
 ];
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
@@ -346,7 +346,7 @@ async function probeAvailableEditors(deps) {
 }
 
 /**
- * Editors whose commands exist on PATH. File Manager (`commands: null`) is skipped.
+ * Editors whose commands exist on PATH. File manager (`commands: null`) is skipped.
  * @param {{ execFile?: Function, fs?: { stat: Function, access: Function }, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv, now?: () => number, useCache?: boolean }} [deps]
  * @returns {Promise<{ id: string, label: string }[]>}
  */

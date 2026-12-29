@@ -829,20 +829,18 @@
   height: min(var(--dsh-dockkit-float-height), 100dvh - var(--dsh-dockkit-float-top, 0px));
   display: flex;
   flex-direction: column;
-  /* The body inside is unpadded and reaches the edges, so the frame clips it
-     to its own corners. */
-  overflow: hidden;
   isolation: isolate;
   border-radius: var(--dsw-radius-panel);
   /* The menu's shadow with the stroke rebound one step lighter than the
      default (l2): the panel reads as the same kind of raised surface, and the
      shadow's hairline outlines it, so the frame draws no border of its own. */
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  box-shadow: var(--dsw-elevation-prominent);
   pointer-events: auto;
 }
 
-/* Keep the blur off the frame so fixed tooltips retain viewport coordinates. */
+/* Keep the blur off the frame so fixed tooltips retain viewport coordinates. The
+   frosted layer draws the shadow too: a stroke below it would lose its
+   antialiased arcs to the blur. */
 .float::before {
   content: '';
   position: absolute;
@@ -851,16 +849,15 @@
   border-radius: inherit;
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
   pointer-events: none;
 }
 
 /* A retained body can own its complete floating surface. The dockkit still
    owns positioning, focus, drag gestures and the resize corner. */
 .float:has([data-dockkit-float-chrome='content']) {
-  overflow: visible;
   border: 0;
   border-radius: 0;
-  box-shadow: none;
 }
 
 .float:has([data-dockkit-float-chrome='content'])::before {
@@ -873,6 +870,7 @@
 
 .float:has([data-dockkit-float-chrome='content']) > .floatBody {
   overflow: visible;
+  border-radius: 0;
 }
 
 .float:has([data-dockkit-float-motion='morph']) [data-dockkit-float-motion-part] {
@@ -972,7 +970,10 @@
 .floatBody {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;  /* This sheet draws elevated surfaces (the strip and the menu), so a scroller
+  overflow: auto;
+  /* Unpadded content reaches the frame's bottom corners. */
+  border-radius: 0 0 var(--dsw-radius-panel) var(--dsw-radius-panel);
+  /* This sheet draws elevated surfaces (the strip and the menu), so a scroller
      inside it rebinds the thumb indirection in a complete pair — a base-surface
      thumb on an elevated ground reads as a smudge. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);

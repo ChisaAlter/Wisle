@@ -1560,11 +1560,21 @@ test('launcher retry-full-plugins leaves last-start recording to startDesktop', 
   }
 });
 
+test('the boot state IPC reads the same flushed log snapshot as pushes and restarts', async () => {
+  const expected = { state: 'starting', logs: ['one', 'two'] };
+  const ipc = loadIpc({ harness: { bootSnapshot: () => expected } });
+  try {
+    assert.deepEqual(await ipc.invoke('shell:get-state', bootEvent()), expected);
+  } finally {
+    ipc.restore();
+  }
+});
+
 test('boot shell:restart writes last-desktop-start ok:true on success', async () => {
   const ipc = loadIpc({
     harness: {
       retryFullPlugins: async () => ({ state: 'ready' }),
-      snapshot: () => ({ state: 'ready' }),
+      bootSnapshot: () => ({ state: 'ready' }),
     },
   });
   try {
@@ -2087,7 +2097,7 @@ test('disable-plugin keeps ok when harness restart fails after disk write', asyn
     const result = await ipc.invoke('shell:disable-plugin', launcherEvent(), 'user-pack');
     assert.equal(result.ok, true);
     assert.equal(result.harnessRestarted, false);
-    assert.match(result.error, /核心服务未能自动重启/);
+    assert.match(result.error, /服务未能自动重启。请手动重启 Wisle/);
     assert.equal(ipc.startHarness(), 1);
   } finally {
     ipc.restore();
@@ -2542,7 +2552,7 @@ test('boot restart owns the maintenance slot while pending — competitors are r
   const ipc = loadIpc({
     harness: {
       retryFullPlugins: () => new Promise((resolve) => { releaseRetry = () => resolve({ state: 'ready' }); }),
-      snapshot: () => ({ state: 'ready' }),
+      bootSnapshot: () => ({ state: 'ready' }),
     },
   });
   try {

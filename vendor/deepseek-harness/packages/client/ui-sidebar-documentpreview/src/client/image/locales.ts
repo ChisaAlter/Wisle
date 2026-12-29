@@ -5,9 +5,9 @@ export const zh = {
   ...zoomZh,
   title: '图片',
   preview: '图片预览：{name}',
-  loading: '渲染中…',
-  failed: '无法显示这张图片',
-  unsupported: '图片预览需要完整文件内容',
+  loading: '正在打开…',
+  failed: '无法显示此图片，请检查文件是否损坏或用系统应用打开。',
+  unsupported: '无法加载完整图片，请重新加载或用系统应用打开。',
 } satisfies Record<string, string>
 
 /** Image renderer dictionary keys. */
@@ -18,9 +18,9 @@ export const en = {
   ...zoomEn,
   title: 'Image',
   preview: 'Image preview: {name}',
-  loading: 'Rendering…',
-  failed: 'This image could not be displayed.',
-  unsupported: 'Image preview requires the complete file contents.',
+  loading: 'Opening…',
+  failed: 'Couldn’t display this image. Check if the file is damaged or open it in a system app.',
+  unsupported: 'Couldn’t load the full image. Reload or open it in a system app.',
 } satisfies Record<ImagePreviewKey, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

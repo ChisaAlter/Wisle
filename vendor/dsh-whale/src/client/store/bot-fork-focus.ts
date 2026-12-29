@@ -469,7 +469,7 @@ export async function forkBotSessionToFocusDirectory(
   const targets = resolveBotFocusTargets(focusInput);
   const placement = await resolveForkPlacement(targets, deps.createWorkspace);
   if (!placement) {
-    const message = '未找到可创建新对话的目标目录，请先添加一个工作区。';
+    const message = '未找到可创建新会话的工作区文件夹，请先添加一个工作区。';
     deps.notifyError?.(message);
     throw new Error(message);
   }

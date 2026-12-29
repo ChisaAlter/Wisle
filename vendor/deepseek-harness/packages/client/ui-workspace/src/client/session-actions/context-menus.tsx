@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {
   ArchiveSessionInjected, ForkSessionInjected, PinSessionInjected, RenameSessionInjected, SessionIdInjected,
 } from '../contract/slots.ts'
+import { isLivePeerSession } from '../live-peer.ts'
 import type { UiWorkspace } from '../navigation.ts'
 
 type Actions = Omit<PinSessionInjected & ArchiveSessionInjected, 'hooks'>
@@ -30,6 +31,8 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     sessions.list.getSnapshot().byId[sessionId]?.presentation
   const projectOwned = (sessionId: ContextMenuTargetMap['session']['sessionId']): boolean =>
     presentationOf(sessionId)?.owner === 'project'
+  const sourceOnly = (sessionId: SessionId): boolean =>
+    isLivePeerSession(sessionId, sessions.list.getSnapshot().byId[sessionId], ctx.workspaces.list.getSnapshot().items)
   const isNavigationOwned = (sessionId: ContextMenuTargetMap['session']['sessionId']): boolean =>
     uiWorkspace?.sessionNavigation.getSnapshot().some(entry => entry.sessionId === sessionId) === true
   const register = (
@@ -84,7 +87,7 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
       run: () => { actions.markSession(target.sessionId, !unread) },
     }]
   }, [ctx.uiSession.sessionStatus, ctx.uiSession.sessionStatus.readingReady])
-  register('fork', 300, ['session/fork'], target => allowed(target, 'session/fork') && !projectOwned(target.sessionId) ? [{
+  register('fork', 300, ['session/fork'], target => allowed(target, 'session/fork') && !projectOwned(target.sessionId) && !sourceOnly(target.sessionId) ? [{
     id: 'fork', label: t('menu.fork'), icon: { key: 'workspace.fork' }, commandId: 'session.fork' as ShortcutCommandId,
     run: () => { actions.forkSession(target.sessionId) },
   }] : [])

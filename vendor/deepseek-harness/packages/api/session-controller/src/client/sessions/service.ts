@@ -62,6 +62,8 @@ export interface SessionSummary {
   targetMode?: string
   targetDeviceId?: string
   executionTarget?: SessionExecutionTarget
+  clientSessionKey?: string
+  target?: SessionExecutionTarget
   backend?: 'local' | 'cloud'
   spaceId?: string
   cloudState?: string
@@ -899,6 +901,8 @@ export class ClientSessions implements ISessions {
         ...(entry.targetMode !== undefined ? { targetMode: entry.targetMode } : {}),
         ...(entry.targetDeviceId !== undefined ? { targetDeviceId: entry.targetDeviceId } : {}),
         ...(entry.executionTarget !== undefined ? { executionTarget: entry.executionTarget } : {}),
+        ...(entry.clientSessionKey !== undefined ? { clientSessionKey: entry.clientSessionKey } : {}),
+        ...(entry.target !== undefined ? { target: entry.target } : {}),
         ...(entry.backend !== undefined ? { backend: entry.backend } : {}),
         ...(entry.spaceId !== undefined ? { spaceId: entry.spaceId } : {}),
         ...(entry.cloudState !== undefined ? { cloudState: entry.cloudState } : {}),

@@ -344,7 +344,7 @@ async function trust(
     hostname: destination.hostname,
     port: Number(destination.port),
     keys: keys.map(({ type, fingerprint }) => ({ type, fingerprint })),
-    detail: `Trust the SSH host key of ${destination.knownHostsName}? Compare with \`ssh-keygen -lf\` of the host's /etc/ssh/ssh_host_*_key.pub:\n${listing}`,
+    detail: `信任 ${destination.knownHostsName} 的 SSH 主机密钥？请用 \`ssh-keygen -lf\` 查看主机的 /etc/ssh/ssh_host_*_key.pub 并比对：\n${listing}`,
   }
   const accepted = context.confirm !== undefined && await context.confirm(question)
   context.signal.throwIfAborted()

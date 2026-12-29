@@ -243,7 +243,7 @@ describe('TrajectoryTable', () => {
     expect(toolNames('Removed tools')).toEqual(['bashRun a command'])
 
     fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
-    expect(screen.getByText(/Instructions in effect at this point/)).toBeTruthy()
+    expect(screen.getByText(/Shown combined here/)).toBeTruthy()
     expect(sources()).toEqual(['harness:identityIdentity.', 'plan:statusPlan mode is off.'])
     fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
     expect([...view.container.querySelectorAll('summary')].map(summary => summary.textContent))
@@ -257,7 +257,7 @@ describe('TrajectoryTable', () => {
     expect(groups()).toEqual(['Added tools', 'Removed tools'])
     fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     // It was sent as shown, so it carries no note about incremental delivery.
-    expect(screen.queryByText(/Instructions in effect at this point/)).toBeNull()
+    expect(screen.queryByText(/Shown combined here/)).toBeNull()
     expect([...rebuilt.container.querySelectorAll('[data-prompt-source]')].map(source => source.textContent))
       .toEqual(['harness:identityIdentity.', 'plan:statusPlan mode is off.'])
     cleanup()
@@ -289,7 +289,7 @@ describe('TrajectoryTable', () => {
     expect(groups()).toEqual(['System message updates'])
     expect(legacy.container.textContent).toContain('+Plan mode is off.')
     fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
-    expect(screen.queryByText(/Instructions in effect at this point/)).toBeNull()
+    expect(screen.queryByText(/Shown combined here/)).toBeNull()
     expect(legacy.container.querySelector('[data-prompt-source]')).toBeNull()
     cleanup()
 
@@ -366,7 +366,7 @@ describe('TrajectoryTable', () => {
 
     expect(screen.getByText('500 ms')).toBeTruthy()
     expect(screen.getByText('1.00 s')).toBeTruthy()
-    expect(screen.getByText('20.0 tok/s')).toBeTruthy()
+    expect(screen.getByText('20.0 tokens/s')).toBeTruthy()
   })
 
   it('shows a tool record Duration as exact milliseconds', () => {
@@ -395,11 +395,11 @@ describe('TrajectoryTable', () => {
     fireEvent.click(screen.getByRole('row', { name: /ASSISTANT/ }))
 
     expect(screen.getByText('Tokens')).toBeTruthy()
-    expect(screen.getByText('20 tok')).toBeTruthy()
+    expect(screen.getByText('20 tokens')).toBeTruthy()
     expect(screen.getByText('Reasoning')).toBeTruthy()
-    expect(screen.getByText('5 tok')).toBeTruthy()
+    expect(screen.getByText('5 tokens')).toBeTruthy()
     expect(screen.getByText('Content')).toBeTruthy()
-    expect(screen.getByText('15 tok')).toBeTruthy()
+    expect(screen.getByText('15 tokens')).toBeTruthy()
   })
 
   it('marks Summary scroll regions for interaction-only scrollbar thumbs', () => {
@@ -873,7 +873,7 @@ describe('TrajectoryTable', () => {
     )
 
     const table = screen.getByRole('table')
-    const loadButton = screen.getByRole('button', { name: 'Load earlier' })
+    const loadButton = screen.getByRole('button', { name: 'Load earlier history' })
     const loadRow = table.querySelector('tbody > tr:first-child')
     expect(loadRow?.contains(loadButton)).toBe(true)
     expect(loadRow?.getAttribute('aria-rowindex')).toBe('1')
@@ -890,14 +890,14 @@ describe('TrajectoryTable', () => {
 
     resolveOlder?.(false)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Load earlier' })
+      expect(screen.getByRole('button', { name: 'Load earlier history' })
         .hasAttribute('disabled')).toBe(false)
     })
 
     view.rerender(
       <TrajectoryTable turns={TURNS} {...FOLD_PROPS} />,
     )
-    expect(screen.queryByRole('button', { name: 'Load earlier' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull()
     expect(table.getAttribute('aria-rowcount')).toBe('3')
   })
 

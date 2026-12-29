@@ -6,6 +6,21 @@ import { historyQuery } from '../host/history.js?v=20261028-mobile';
 import { isReadOnlyRow, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
 import { state } from './context.js?v=20261117-app-split';
 
+export function currentPair() {
+  if (state.transport === 'cloud') return state.cloud;
+  return state.transport === 'chisacode' ? state.chisacode : null;
+}
+
+// A socket can change spaces, and a catalog refresh can replace the active chat.
+export function reconnectTarget() {
+  const paired = currentPair();
+  const serverId = paired?.serverId;
+  const { sessionId, sessionEpoch: epoch } = state;
+  const stillCurrent = () => currentPair() === paired && paired?.serverId === serverId;
+  const sameChat = () => state.sessionId === sessionId && state.sessionEpoch === epoch;
+  return { paired, sessionId, epoch, stillCurrent, sameChat };
+}
+
 export function currentRow() {
   const live = state.sessions.find((/** @type {any} */ row) => row.sessionId === state.sessionId);
   if (live) return live;
@@ -55,7 +70,7 @@ export function currentReadOnlyReason() {
   if (row.archived === true) {
     return '已归档会话（只读）。可在「已归档会话」里取消归档。';
   }
-  return '子智能体会话（只读）。由父会话驱动，不能直接发消息。';
+  return '子智能体会话（只读）。不能直接发消息，请在上级会话中操作。';
 }
 
 /** @param {any} sessionId */

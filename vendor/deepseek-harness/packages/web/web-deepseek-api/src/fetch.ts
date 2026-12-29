@@ -29,8 +29,8 @@ export class DeepSeekFetchApiProvider implements WebFetchProvider {
   readonly id = DEEPSEEK_FETCH_API_PROVIDER_ID
   /** Picker description: what this provider suits and what it costs or cannot do. */
   readonly description: NonNullable<WebFetchProvider['description']> = {
-    en: "Can't reach intranet or local addresses. Incurs charges, paid by the account or API key chosen under Billing.",
-    zh: '无法访问内网和本机。会产生费用，由「计费方式」选定的账号或 API Key 支付。',
+    en: "Can’t reach intranet or local addresses. Incurs charges, paid by the account or API key chosen under Billing.",
+    zh: '无法访问内网和本机。会产生费用，由「计费方式」选定的账号或 API 密钥支付。',
     ja: 'イントラネットやローカルのアドレスにはアクセスできません。料金が発生し、「課金方法」で選んだアカウントまたは API キーに請求されます。',
     es: 'No puede acceder a direcciones de la intranet ni locales. Genera cargos, que paga la cuenta o la clave de API elegida en Facturación.',
     fr: "N'accède pas aux adresses intranet ou locales. Entraîne des frais, payés par le compte ou la clé API choisi dans Facturation.",

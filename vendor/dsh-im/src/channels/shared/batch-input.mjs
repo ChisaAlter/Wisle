@@ -154,7 +154,7 @@ export class BatchInputManager {
     }
 
     if (text.trim().startsWith('/')) {
-      return result('blocked-command', t('当前正在批量输入，请先发送 /send 提交或 /cancel 取消。'), {
+      return result('blocked-command', t('当前正在批量输入，请先发 /send 提交或 /cancel 取消。'), {
         count: batch.messages.length,
         limit: BATCH_INPUT_LIMIT,
       });

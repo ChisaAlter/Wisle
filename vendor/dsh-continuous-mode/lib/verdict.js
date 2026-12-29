@@ -109,12 +109,27 @@ export function latestHumanRequest(session, fallback) {
   return fallback.slice(0, 6000);
 }
 
-export function reviewUserMessage(text) {
+function noticeSummaryFrom(text) {
+  const first = String(text ?? '').split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+  const compact = first.replace(/^[【\[]|[】\]]$/gu, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return compact || '持续模式通知';
+}
+
+export function reviewUserMessage(text, options = {}) {
+  const requested = typeof options === 'string'
+    ? options
+    : options && typeof options.summary === 'string' ? options.summary : '';
+  const summary = requested.replace(/\s+/g, ' ').trim().slice(0, 120) || noticeSummaryFrom(text);
   return {
     id: `msg-${randomUUID().replace(/-/g, '')}`,
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'user' },
+    source: {
+      kind: 'plugin',
+      plugin: 'dsh-continuous-mode',
+      form: 'notice',
+      summary,
+    },
   };
 }
 

@@ -32,11 +32,16 @@ import { changeAgentMode, changeAgentModel, closeSettings, loadModelPane, openSe
 import { approvalActionButtons, closeGitLayer, sheetTrigger } from './app/sheets.js?v=20261117-app-split';
 import { broadcastWhaleUiTheme, resetWhaleUiCards } from './app/whale-ui.js?v=20261117-app-split';
 import { openChangesTab } from './app/work-panes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { closeWorkspace, openWorkspace, renderWorkspace } from './app/workspace-panel.js?v=20261226-scheme-a';
 
 // —— Layer 3 Composition Root: wire cross-layer event listeners & commands before boot —— //
 
 function registerAppBus() {
   on(AppEvents.RENDER_SCREEN, () => renderScreen());
+  on(AppEvents.RENDER_WORKSPACE, () => renderWorkspace());
+  on(AppEvents.WORKSPACE_OPEN, openWorkspace);
+  on(AppEvents.WORKSPACE_CLOSE, () => closeWorkspace());
   on(AppEvents.RENDER_SETTINGS, () => renderSettings());
   on(AppEvents.RENDER_SETTINGS_FOR_SESSION, () => renderSettingsForSession());
   on(AppEvents.RENDER_SHEET, () => renderSheet());
@@ -165,6 +170,36 @@ el('drawer-add-workspace').addEventListener('click', () => {
   void openDirectoryBrowse();
 });
 
+el('drawer-filter-toggle')?.addEventListener('click', () => {
+  state.drawerFilterOpen = !state.drawerFilterOpen;
+  if (!state.drawerFilterOpen) {
+    state.drawerFilterQuery = '';
+    const input = /** @type {HTMLInputElement | null} */ (el('drawer-filter-input'));
+    if (input) input.value = '';
+  }
+  renderDrawer();
+  if (state.drawerFilterOpen) el('drawer-filter-input')?.focus();
+});
+
+el('drawer-sort-toggle')?.addEventListener('click', () => {
+  state.drawerSortMenuOpen = !state.drawerSortMenuOpen;
+  renderDrawer();
+});
+
+el('drawer-view-toggle')?.addEventListener('click', () => {
+  state.sessionView = state.sessionView === 'flat' ? 'grouped' : 'flat';
+  renderSessions();
+});
+
+el('drawer-sort-mode')?.addEventListener('click', () => {
+  state.drawerSortMode = state.drawerSortMode === 'recent' ? 'manual' : 'recent';
+  renderDrawer();
+});
+
+el('drawer-open-workspace')?.addEventListener('click', () => openWorkspacePane());
+
+el('workspace-back')?.addEventListener('click', () => closeWorkspace());
+
 el('new-session').addEventListener('click', () => {
   createSession().catch((error) => showBanner(error.message));
 });
@@ -222,7 +257,7 @@ planChip.addEventListener('click', () => {
   buttonBusy(planChip, true, { label: '关闭中…' });
   runHostCommand('/plan off').then(() => {
     renderComposer();
-  }).catch((error) => showBanner(error.message || '无法关闭计划')).finally(() => {
+  }).catch((error) => showBanner(error.message || '无法关闭计划，请重试。')).finally(() => {
     planChip.disabled = false;
     buttonBusy(planChip, false);
   });
@@ -255,7 +290,7 @@ if (window.location.origin === 'https://wisle-remote.invalid') {
     .then(status => fetch('/account-connection?status=' + status, { method: 'POST' }))
     .catch(() => showError('远程授权已结束，请重新连接'));
 } else if (hasOfferFragment(window.location.hash)) {
-  connect(window.location.href).catch((error) => showError(error.message || '配对链接无效'));
+  connect(window.location.href).catch((error) => showError(error.message || '配对链接无效，请重新扫描或粘贴桌面端生成的完整配对链接。'));
 } else {
   const stickyId = listStickyServerIds().length ? getMostRecentStickyServerId() : '';
   const stickySavedAt = stickyId ? (Number(loadSecrets()[stickyId]?.savedAt) || 0) : -1;

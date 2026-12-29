@@ -246,7 +246,6 @@ test('repository registry governs all native dsh web plugin bundles and .gitattr
   const nativePluginBundles = [
     { artifact: 'dsh-acp/client/client.js', pkg: 'dsh-acp/package.json' },
     { artifact: 'vendor/dsh-whale/client/client.js', pkg: 'vendor/dsh-whale/package.json' },
-    { artifact: 'vendor/dsh-cloud/client/client.js', pkg: 'vendor/dsh-cloud/package.json' },
   ];
   for (const { artifact, pkg } of nativePluginBundles) {
     const entry = entries[artifact];
@@ -269,7 +268,6 @@ test('repository registry governs all native dsh web plugin bundles and .gitattr
   }
   for (const required of [
     'vendor/dsh-whale/client/client.js',
-    'vendor/dsh-cloud/client/client.js',
     'dsh-acp/client/client.js',
     'src/main/preview-guest-preload.bundle.js',
     'mobile/web/chisacode/daemon-client.bundle.js',

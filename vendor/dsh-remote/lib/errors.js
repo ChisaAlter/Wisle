@@ -13,28 +13,28 @@ export function classifyError(err, opts = {}) {
   if (/host key/i.test(msg) && /(change|mismatch|fingerprint|verify|unknown host)/i.test(msg)) {
     return {
       category: 'hostkey',
-      hint: `主机指纹校验失败${where}：可能遭遇中间人攻击，或该主机重装或更换过密钥。确认无异常后，请在远程工作区设置中移除旧指纹并重新信任。`,
+      hint: `主机指纹验证失败${where}，可能存在中间人攻击或主机密钥变更。确认安全后，请在远程工作区设置移除旧指纹并重新信任。`,
       raw: msg,
     }
   }
   if (/permission denied|all configured authentication methods failed|authentication failed/i.test(msg)) {
     return {
       category: 'auth',
-      hint: `认证失败${where}：请检查用户名、密码、私钥路径及私钥口令；若服务器要求动态口令或二次验证，请开启交互式认证。`,
+      hint: `认证失败${where}，请检查账号、密码或私钥；若需动态口令或二次验证，请开启交互式认证。`,
       raw: msg,
     }
   }
   if (/no credentials/i.test(msg)) {
     return {
       category: 'credentials',
-      hint: '缺少认证凭据：请填写密码或私钥路径，或为该机器启用 SSH Agent。',
+      hint: '缺少认证凭据：请填写密码或私钥路径，或为该主机启用 SSH Agent。',
       raw: msg,
     }
   }
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(msg)) {
     return {
       category: 'network',
-      hint: `无法连接主机${where}：请检查主机地址、IP 或 DNS；内网机器可能需要配置跳板机或连接 VPN。`,
+      hint: `无法连接主机${where}，请检查地址或 DNS；内网主机请配跳板机或 VPN。`,
       raw: msg,
     }
   }
@@ -48,7 +48,7 @@ export function classifyError(err, opts = {}) {
   if (/sftp operation timed out|sftp failed|readdir|writeFile|fastGet|fastPut/i.test(msg)) {
     return {
       category: 'sftp',
-      hint: 'SFTP 文件操作失败：可能是远端磁盘或权限不足，或服务器无响应（已触发超时保护），请检查目标路径权限。',
+      hint: 'SFTP 文件操作失败，请检查远程磁盘空间、路径权限及服务器状态后重试。',
       raw: msg,
     }
   }
@@ -73,6 +73,5 @@ export function classifyError(err, opts = {}) {
 export function friendlyMessage(err, opts = {}) {
   const c = classifyError(err, opts)
   if (c.category === 'other') return c.raw
-  if (c.raw && c.raw !== c.hint) return `${c.hint}（原始错误：${c.raw}）`
   return c.hint
 }

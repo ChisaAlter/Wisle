@@ -273,7 +273,7 @@ export class DingtalkController {
     } catch (error) {
       if (record.controller.signal.aborted || error?.name === 'AbortError') {
         record.state = 'cancelled';
-        record.error = safeError('cancelled', t('扫码接入已取消。'));
+        record.error = safeError('cancelled', t('扫码连接已取消。'));
       } else {
         record.state = 'failed';
         record.error = safeError('qr-start-failed', t('无法生成钉钉二维码，请稍后重试。'));
@@ -322,7 +322,7 @@ export class DingtalkController {
       } catch {
         this.#errors.set(
           identity.botId,
-          safeError('connection-failed', t('钉钉已接入，但消息连接暂未就绪，请稍后重试。')),
+          safeError('connection-failed', t('钉钉已连接，但消息连接暂未就绪，请稍后重试。')),
         );
         this.#logger.warn?.('[dsh-dingtalk] credential-bound bot saved but its connection is not ready');
       }
@@ -363,7 +363,7 @@ export class DingtalkController {
       record.controller.abort();
       await record.pollTask?.catch(() => undefined);
       if (!TERMINAL_ATTEMPT_STATES.has(record.state)) record.state = 'cancelled';
-      record.error ??= safeError('cancelled', t('扫码接入已取消。'));
+      record.error ??= safeError('cancelled', t('扫码连接已取消。'));
     }
     if (this.#activeAttemptId === record.id) this.#activeAttemptId = null;
     this.#touch();
@@ -510,8 +510,8 @@ export class DingtalkController {
         health: {
           status: connected ? 'healthy' : accountError ? 'error' : 'offline',
           summary: connected
-            ? t('钉钉 Stream 消息连接运行正常')
-            : accountError?.message ?? t('钉钉消息连接当前离线'),
+            ? t('钉钉消息连接运行正常')
+            : accountError?.message ?? t('钉钉连接已断开'),
           lastCheckedAt: currentStatus.lastCheckedAt ?? null,
         },
         stats: {
@@ -597,13 +597,13 @@ export class DingtalkController {
     } catch (error) {
       if (record.controller.signal.aborted || error?.name === 'AbortError') {
         record.state = 'cancelled';
-        record.error = safeError('cancelled', t('扫码接入已取消。'));
+        record.error = safeError('cancelled', t('扫码连接已取消。'));
         if (this.#activeAttemptId === record.id) this.#activeAttemptId = null;
       } else if (record.state === 'connecting') {
         record.state = 'failed';
         record.error = safeError(
           'activation-failed',
-          t('钉钉已授权，但无法安全保存接入配置。'),
+          t('钉钉已授权，但无法保存连接配置，请检查权限后重新扫码。'),
         );
         if (this.#activeAttemptId === record.id) this.#activeAttemptId = null;
         this.#logger.error?.('[dsh-dingtalk] bot activation failed');
@@ -664,7 +664,7 @@ export class DingtalkController {
         }
         this.#errors.set(
           identity.botId,
-          safeError('connection-failed', t('钉钉已接入，但消息连接暂未就绪，请稍后重试。')),
+          safeError('connection-failed', t('钉钉已连接，但消息连接暂未就绪，请稍后重试。')),
         );
         this.#logger.warn?.('[dsh-dingtalk] authorized bot saved but its connection is not ready');
       }

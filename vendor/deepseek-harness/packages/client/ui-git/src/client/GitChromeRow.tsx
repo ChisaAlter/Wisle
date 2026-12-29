@@ -2,7 +2,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NS } from './locales.ts'
 import css from './GitChromeRow.module.css'
 
@@ -40,8 +40,10 @@ export function GitChromeRow({
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t('settings.titlebarGit.title')}</div>
-        <div className={css.desc}>{t('settings.titlebarGit.description')}</div>
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t('settings.titlebarGit.title')}</div>
+          <InfoTip content={t('settings.titlebarGit.description')} subject={t('settings.titlebarGit.title')} />
+        </div>
       </div>
       <Switch
         checked={visible}

@@ -163,6 +163,36 @@ test('Mac Close menu dispatches page.close, clears unbound keycaps, and guards f
   assert.deepEqual(blocked.calls, []);
 });
 
+for (const platform of ['darwin', 'win32', 'linux']) {
+  test(`${platform} blocks menu fallbacks while the main window owns a recording or overlay`, () => {
+    let blocked = true;
+    const { applicationMenu, dockMenu, calls } = loadMenu(platform, {
+      currentRevision: () => undefined,
+      dispatchMenuCommand: () => false,
+      isInputBlocked: () => blocked,
+    });
+    const file = applicationMenu.find(item => item.label === '文件').submenu;
+    const settings = (platform === 'darwin' ? applicationMenu[0].submenu : file).find(item => item.label === '设置…');
+    const workspace = file.find(item => item.label === '打开工作区…');
+    const market = file.find(item => item.label === '插件市场…');
+    const run = applicationMenu.find(item => item.label === '运行').submenu;
+    settings.click();
+    workspace.click();
+    market.click();
+    dockMenu?.[0].click();
+    run[0].click();
+    run[1].click();
+    assert.deepEqual(calls, []);
+    blocked = false;
+    settings.click();
+    workspace.click();
+    market.click();
+    run[0].click();
+    run[1].click();
+    assert.deepEqual(calls, [['settings', undefined], ['workspace'], ['marketplace'], ['restart'], ['reload']]);
+  });
+}
+
 test('Mac Finder resolves the current workspace through the renderer registry, not the boot config', () => {
   const dispatched = [];
   const { applicationMenu, calls } = loadMenu('darwin', {
@@ -179,6 +209,7 @@ test('Mac native redo sends the same editing key as Command-Shift-Z and preserve
   for (const owned of [true, false]) {
     const keys = [];
     const { applicationMenu, calls } = loadMenu('darwin', {
+      currentRevision: () => undefined,
       sendEditingKey: (key, modifiers) => { keys.push([key, Array.from(modifiers)]); return owned; },
     });
     const edit = applicationMenu.find(item => item.role === 'editMenu');
@@ -218,7 +249,7 @@ test('buildMenu localizes application, platform, and macOS dock menus for Englis
   assert.ok(enMac.applicationMenu.some(i => i.label === 'Run'));
   assert.ok(enMac.applicationMenu.some(i => i.label === 'View'));
   assert.ok(enMac.applicationMenu.some(i => i.label === 'Help'));
-  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open Workspace…', 'Open Launcher']);
+  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open workspace…', 'Open launcher']);
 
   const jaWin = loadMenu('win32', undefined, 'ja');
   const jaFile = jaWin.applicationMenu.find(i => i.label === 'ファイル');

@@ -177,7 +177,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
         <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label className="dsh-bots-field-label">
-              {locale === 'zh-CN' ? '鱼群名称' : 'Group name'}
+              {locale === 'zh-CN' ? '群聊名称' : 'Group name'}
             </label>
             <input
               ref={nameInputRef}
@@ -185,7 +185,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
               className="dsh-bots-input"
               maxLength={BOT_GROUP_LIMITS.nameMaxLength}
               value={name}
-              placeholder={suggestedName ?? (locale === 'zh-CN' ? '输入鱼群名称' : 'Name this group')}
+              placeholder={suggestedName ?? (locale === 'zh-CN' ? '输入群聊名称' : 'Name this group chat')}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={handleNameKeyDown}
             />
@@ -256,7 +256,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
             {missing === 'pickTwo'
               ? (locale === 'zh-CN' ? '请至少选择 2 位大肥鱼队友' : 'Select at least 2 bots')
               : missing === 'pickOne'
-                ? (locale === 'zh-CN' ? '请至少保留 1 位队友' : 'Keep at least 1 bot')
+                ? (locale === 'zh-CN' ? '请至少保留 1 位队友' : 'Keep at least 1 teammate')
                 : (locale === 'zh-CN' ? `已选择 ${orderedIds.length} 位成员` : `${orderedIds.length} selected`)}
           </span>
           <div style={{ display: 'flex', gap: 8 }}>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The worktree row page: the summary names the switch, and the page stages it until one explicit save. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { bindSnapshotSelector, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { en } from '../src/client/locales.ts'
 import { WorktreeSettingsForm, type WorktreeSettings as WorktreeSettingsFields } from '../src/client/worktree-settings-form.ts'
@@ -36,7 +36,9 @@ it('stages each toggle as a boolean write until save, and rejects a draft that i
   try {
     const toggle = m.rendered.getByRole('switch', { name: TITLE })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
-    expect(m.rendered.getByText(en['settings.retainOnArchive.description'])).toBeTruthy()
+    const info = m.rendered.getByRole('button', { name: `About ${TITLE}` })
+    fireEvent.click(info)
+    expect(screen.getByRole('tooltip').textContent).toContain(en['settings.retainOnArchive.description'])
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)

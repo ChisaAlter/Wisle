@@ -567,11 +567,11 @@ describe('command attachments', () => {
     ctx.commands.register({ ...command('deploy'), handler })
     const execution = await ctx.commands.execute(
       agent, '/deploy now', [{ type: 'image', mediaType: 'image/png', data: PNG }], new AbortController().signal)
-    expect(execution?.result).toEqual({ kind: 'error', text: '/deploy does not accept attachments' })
+    expect(execution?.result).toEqual({ kind: 'error', text: '/deploy 不支持附件，请移除附件后重试。' })
     expect(handler).not.toHaveBeenCalled()
     expect(lifecycleOf(agent)).toMatchObject([
       { type: 'command/run', data: { name: 'deploy' } },
-      { type: 'command/done', data: { kind: 'error', text: '/deploy does not accept attachments' } },
+      { type: 'command/done', data: { kind: 'error', text: '/deploy 不支持附件，请移除附件后重试。' } },
     ])
   })
 
@@ -583,7 +583,7 @@ describe('command attachments', () => {
       agent, '/vision x', [{ type: 'image', mediaType: 'image/png', data: PNG }], new AbortController().signal)
     expect(execution?.result).toEqual({
       kind: 'error',
-      text: '/vision: attachments are unavailable because no attachment store is composed',
+      text: '/vision 暂不支持附件，当前环境未启用附件存储。',
     })
   })
 

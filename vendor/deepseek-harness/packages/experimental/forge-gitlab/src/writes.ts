@@ -55,7 +55,7 @@ class Writer {
     if (!read.ok) return { ok: false, code: 'failed', message: read.failure.message }
     const parsed = draftList.safeParse(read.body)
     return parsed.success ? parsed.data.map(draft => draft.id)
-      : { ok: false, code: 'failed', message: 'unexpected GitLab response to the draft note read' }
+      : { ok: false, code: 'failed', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   }
 
   /** The position of a comment on the lines of `version`, or a refusal when GitLab could not place it. */
@@ -63,13 +63,13 @@ class Writer {
     version: DiffVersion, comment: ForgeLineComment,
   ): Promise<{ readonly position: Readonly<Record<string, unknown>> } | Refusal> {
     const files = await this.files(version.id)
-    if (files === undefined) return { ok: false, code: 'failed', message: 'GitLab did not list the changed files of the merge request' }
+    if (files === undefined) return { ok: false, code: 'failed', message: 'GitLab 未返回该合并请求的变更文件列表，请稍后重试。' }
     const file = files.get(comment.path)
     const position = file === undefined ? undefined
       : textPosition({ base: version.base_commit_sha, start: version.start_commit_sha, head: version.head_commit_sha }, file, comment)
     return position !== undefined ? { position } : {
       ok: false, code: 'failed',
-      message: `merge request ${this.ref.number} does not change lines ${comment.startLine}-${comment.endLine} of ${comment.path} on that side`,
+      message: `合并请求 ${this.ref.number} 未改动 ${comment.path} 该侧的 ${comment.startLine}-${comment.endLine} 行`,
     }
   }
 
@@ -80,7 +80,7 @@ class Writer {
   async approve(headSha: string): Promise<Refusal | undefined> {
     const read = await this.api.rest(this.ref.repository.host, `${mergeRequestPath(this.ref)}/approvals`, this.signal)
     const approvals = read.ok ? z.object({ user_has_approved: z.boolean() }).safeParse(read.body) : undefined
-    if (approvals?.success !== true) return { ok: false, code: 'failed', message: read.ok ? 'unexpected GitLab response to the approval read' : read.failure.message }
+    if (approvals?.success !== true) return { ok: false, code: 'failed', message: read.ok ? 'GitLab 返回了无法识别的内容，请稍后重试。' : read.failure.message }
     if (approvals.data.user_has_approved) return undefined
     const approved = await this.send('POST', '/approve', { sha: headSha })
     if (approved.ok) return undefined
@@ -104,8 +104,7 @@ class Writer {
     if (left.length === 0) return failure
     return {
       ok: false, code: 'unknown',
-      message: `${failure.message}; ${left.length} pending ${left.length === 1 ? 'comment' : 'comments'} of yours may remain on merge request `
-        + `${this.ref.number}, so check its pending comments before you submit again`,
+      message: `提交未完成，${left.length} 条待提交评论可能仍留在合并请求 ${this.ref.number}，请检查后再提交。`,
     }
   }
 }
@@ -131,7 +130,7 @@ export async function writeGitLabReview(
   api: GitLabApi, files: VersionFiles, ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal,
 ): Promise<ForgeReviewWriteResult> {
   const writer = new Writer(api, ref, files, signal)
-  const unknownTarget: Refusal = { ok: false, code: 'failed', message: `merge request ${ref.number} has no discussion or note with that id` }
+  const unknownTarget: Refusal = { ok: false, code: 'failed', message: `合并请求 ${ref.number} 中没有该 ID 的讨论或评论` }
   const version = await writer.version(write.headSha)
   if ('ok' in version) return version
   switch (write.kind) {
@@ -180,7 +179,7 @@ export async function writeGitLabReview(
         const deleted = await writer.send('DELETE', `/draft_notes/${id}`)
         if (!deleted.ok) {
           const failure = refusal(deleted.failure)
-          return index === 0 ? failure : { ...failure, message: `GitLab deleted ${index} of ${drafts.length} pending comments: ${failure.message}` }
+          return index === 0 ? failure : { ...failure, message: `仅删除了 ${drafts.length} 条待提交评论中的 ${index} 条，请检查后重试。` }
         }
       }
       return { ok: true }
@@ -224,10 +223,10 @@ export async function submitGitLabReview(
   const existing = await writer.drafts()
   if ('ok' in existing) return existing
   if (existing.length > 0) {
-    return { ok: false, code: 'failed', message: 'GitLab holds pending comments of yours on this merge request; submit or discard them first' }
+    return { ok: false, code: 'failed', message: 'GitLab 在此合并请求上仍有你的待提交评论；请先提交或丢弃' }
   }
   if (request.event === 'comment' && request.comments.length === 0 && request.body.trim() === '') {
-    return { ok: false, code: 'failed', message: 'A review without a decision needs a comment or a summary' }
+    return { ok: false, code: 'failed', message: '未选择审查结论时，请至少填写一条评论或总结。' }
   }
   const positions: Readonly<Record<string, unknown>>[] = []
   for (const comment of request.comments) {
@@ -240,7 +239,7 @@ export async function submitGitLabReview(
     const draft = await writer.send('POST', '/draft_notes', { note: comment.body, position: positions[index] })
     const id = draft.ok ? z.object({ id: z.number() }).safeParse(draft.body).data?.id : undefined
     if (id === undefined) {
-      return await writer.rollBack(draft.ok ? { ok: false, code: 'unknown', message: 'unexpected GitLab response to a draft note' } : refusal(draft.failure),
+      return await writer.rollBack(draft.ok ? { ok: false, code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' } : refusal(draft.failure),
         written)
     }
     written.push(id)
@@ -266,7 +265,7 @@ async function afterRefusedPublish(writer: Writer, written: readonly number[], f
   if (!('ok' in drafts) && written.every(id => drafts.includes(id))) return await writer.rollBack(failure, written)
   return {
     ok: false, code: 'unknown',
-    message: `${failure.message}; GitLab may have published the comments of this review, so check the merge request before you submit again`,
+    message: `提交出错，评论可能已发布，请检查合并请求后再提交。`,
   }
 }
 
@@ -274,7 +273,7 @@ async function afterRefusedPublish(writer: Writer, written: readonly number[], f
 async function pendingDrafts(writer: Writer, review: string): Promise<number[] | Refusal> {
   const drafts = review === DRAFT_REVIEW ? await writer.drafts() : []
   if ('ok' in drafts) return drafts
-  return drafts.length > 0 ? drafts : { ok: false, code: 'failed', message: `the pending review ${review} is no longer the signed-in user's pending review` }
+  return drafts.length > 0 ? drafts : { ok: false, code: 'failed', message: `待提交审查 ${review} 已失效或不再属于当前账号，请刷新后重试。` }
 }
 
 /** Publish every draft note with an optional summary and the review state of `event`. */

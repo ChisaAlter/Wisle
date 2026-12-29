@@ -217,14 +217,14 @@ function validateLocalSideloadPath(inputPath) {
   try {
     const pkgReal = fs.realpathSync(pkgPath);
     if (!isWithinDirectory(realRoot, pkgReal) || !fs.statSync(pkgReal).isFile()) {
-      return { ok: false, error: '本地插件 package.json 超出所选目录边界' };
+      return { ok: false, error: '本地插件文件超出了所选文件夹范围，请选择包含插件文件的文件夹。' };
     }
   } catch {
-    return { ok: false, error: '本地插件目录缺少有效的 package.json' };
+    return { ok: false, error: '所选文件夹不是有效的插件目录（缺少有效的 package.json）' };
   }
   const escaping = findEscapingSymlink(realRoot, realRoot);
   if (escaping) {
-    return { ok: false, error: `检测到指向所选目录外部的符号链接：${path.relative(realRoot, escaping)}` };
+    return { ok: false, error: `所选文件夹中存在指向外部位置的链接：${path.relative(realRoot, escaping)}。请移除该链接后重试。` };
   }
   return {
     ok: true,

@@ -320,9 +320,9 @@ it('shows conflicting command labels and preserves a blocked draft', async () =>
       } } } })
   } })
   press('KeyJ')
-  expect(screen.getByText('Already used by “Other action”')).toBeTruthy()
+  expect(screen.getByText('Already used by “Other action”. Choose another combination.')).toBeTruthy()
   expect(f.storage.write).not.toHaveBeenCalled()
-  expect(f.onError).toHaveBeenCalledWith('Already used by “Other action”')
+  expect(f.onError).toHaveBeenCalledWith('Already used by “Other action”. Choose another combination.')
 })
 
 it.each(['reserved', 'conflict', 'unknown-conflict', 'empty-conflict'] as const)('shows the save-time %s diagnosis', async (status) => {
@@ -331,7 +331,7 @@ it.each(['reserved', 'conflict', 'unknown-conflict', 'empty-conflict'] as const)
       : status === 'conflict' ? { conflicts: [id] }
         : status === 'unknown-conflict' ? { conflicts: ['dormant.action' as ShortcutCommandId] } : {}) }) })
   press('KeyJ')
-  const message = status === 'reserved' ? en.reserved : `Already used by “${status === 'conflict' ? 'Toggle sidebar' : status === 'unknown-conflict' ? 'dormant.action' : ''}”`
+  const message = status === 'reserved' ? en.reserved : `Already used by “${status === 'conflict' ? 'Toggle sidebar' : status === 'unknown-conflict' ? 'dormant.action' : ''}”. Choose another combination.`
   await screen.findByText(message)
   expect(f.onClose).not.toHaveBeenCalled(); expect(f.onSaved).not.toHaveBeenCalled()
 })
@@ -500,7 +500,7 @@ it.each(['macos', 'windows'] as const)('retries a %s command conflict while cont
   const modifiers = platform === 'macos' ? { metaKey: true } : { ctrlKey: true }
   fireEvent.keyDown(recorder, { code: 'KeyK', key: 'k', ...modifiers })
   fireEvent.keyUp(recorder, { code: 'KeyK', ...modifiers })
-  expect(f.onError).toHaveBeenCalledWith('Already used by “Other action”')
+  expect(f.onError).toHaveBeenCalledWith('Already used by “Other action”. Choose another combination.')
   expect(f.storage.write).not.toHaveBeenCalled()
   expect(document.activeElement).toBe(recorder)
   fireEvent.keyDown(recorder, { code: 'KeyJ', key: 'j', ...modifiers })

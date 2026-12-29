@@ -26,6 +26,17 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { createRegisterIpc } = require('./ipc-register');
+const { createChordTracker } = require('./shortcut-input');
+
+/** @typedef {import('./shortcut-types').View} View */
+/** @typedef {import('./shortcut-types').NormalizedBinding} Binding */
+/** @typedef {import('./shortcut-types').MenuBinding} MenuBinding */
+/** @typedef {import('./shortcut-types').Protocol} Protocol */
+/** @typedef {import('./shortcut-types').Persistence} Persistence */
+/** @typedef {import('./shortcut-types').ShortcutPlatform} Platform */
+
+/** @type {Binding['modifiers']} */
+const MODIFIERS = ['control', 'alt', 'shift', 'meta'];
 
 // The vendored harness ships inside resources/vendor/deepseek-harness.tar in
 // packaged builds, so the bridge binds a snapshot under src/main instead of
@@ -42,7 +53,9 @@ const CHANNELS = {
 };
 
 // presentBinding().aria segments → Electron accelerator tokens.
+/** @type {Record<string, string | undefined>} */
 const ARIA_MODIFIERS = { Control: 'CmdOrCtrl', Alt: 'Alt', Shift: 'Shift', Meta: 'Super' };
+/** @type {Record<string, string | undefined>} */
 const ARIA_KEYS = {
   ',': ',', '.': '.', '/': '/', '\\': '\\', '`': '`', '-': '-', '=': '=',
   ';': ';', "'": "'", '[': '[', ']': ']',
@@ -50,17 +63,21 @@ const ARIA_KEYS = {
   ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
 };
 
+/**
+ * @param {string | undefined} aria
+ * @param {Platform} [platform]
+ */
 function ariaToAccelerator(aria, platform) {
   if (typeof aria !== 'string' || aria === '') return undefined;
   const parts = aria.split('+');
-  const key = parts.pop();
+  const key = parts.pop() ?? '';
   const accelerator = parts.map((part) => {
     if (platform === 'macos' && part === 'Control') return 'Control';
     if (platform === 'macos' && part === 'Meta') return 'Command';
     return ARIA_MODIFIERS[part];
   });
   if (accelerator.some((part) => part === undefined)) return undefined;
-  const suffix = key in ARIA_KEYS ? ARIA_KEYS[key]
+  const suffix = Object.hasOwn(ARIA_KEYS, key) ? ARIA_KEYS[key]
     : /^(F\d{1,2}|[A-Z0-9])$/u.test(key) ? key : undefined;
   if (suffix === undefined) return undefined;
   return accelerator.length === 0 ? suffix : `${accelerator.join('+')}+${suffix}`;
@@ -69,45 +86,22 @@ function ariaToAccelerator(aria, platform) {
 const MENU_COMMAND_IDS = ['page.close', 'settings.open', 'workspace.add'];
 
 /**
- * @param {any} binding
- * @param {any} input
- * @param {string[]} modifiers
- * @param {string | undefined} accelerator
- * @returns {boolean}
+ * @param {MenuBinding} entry
+ * @param {Electron.Input} input
+ * @param {Binding['modifiers']} modifiers
  */
-function matchesMenuKey(binding, input, modifiers, accelerator) {
-  if (!binding || binding.secondCode !== undefined || modifiers.join('+') !== binding.modifiers.join('+')) {
-    return false;
-  }
-  const inputKey = typeof input.key === 'string' ? input.key : '';
+function matchesMenuKey({ binding, accelerator }, input, modifiers) {
+  if (binding.secondCode !== undefined || modifiers.join('+') !== binding.modifiers.join('+')) return false;
+  const inputKey = input.key;
   if (binding.code.startsWith('Key')) return inputKey.toUpperCase() === binding.code.slice(3);
   if (binding.code.startsWith('Digit')) return inputKey === binding.code.slice(5);
-  const acceleratorKey = typeof accelerator === 'string' ? accelerator.split('+').at(-1) : undefined;
+  const acceleratorKey = accelerator?.split('+').at(-1);
   return acceleratorKey !== undefined && acceleratorKey.length === 1
     ? inputKey.toUpperCase() === acceleratorKey.toUpperCase()
     : input.code === binding.code;
 }
 
-/**
- * @param {Array<{ binding: any, accelerator: string | undefined }>} entries
- * @param {any} input
- * @param {string[]} modifiers
- * @returns {boolean}
- */
-function matchesMenuBinding(entries, input, modifiers) {
-  return entries.some((entry) => matchesMenuKey(entry.binding, input, modifiers, entry.accelerator));
-}
-
-/**
- * @param {boolean} recording
- * @param {boolean} match
- * @param {boolean} menuMatch
- * @returns {boolean}
- */
-function shouldIgnoreMenuShortcuts(recording, match, menuMatch) {
-  return recording || match || menuMatch;
-}
-
+/** @param {string} file @param {string} raw */
 function writeFileAtomic(file, raw) {
   atomicWriteFileSync(file, raw, { encoding: 'utf8', mode: 0o600 });
 }
@@ -129,13 +123,13 @@ function matchesOrigin(/** @type {unknown} */ frameUrl, /** @type {unknown} */ e
  * @param {object} options
  * @param {Parameters<typeof createRegisterIpc>[0] & { removeHandler?: (channel: string) => void }} options.ipcMain - Electron ipcMain (or a compatible mock).
  * @param {string} options.userData - device preference directory (keybindings.json lives here).
- * @param {string} options.platform - 'windows' | 'macos' | 'linux'.
- * @param {() => object|undefined} options.getView - Harness BrowserView whose webContents owns the bridge.
- * @param {() => object|undefined} options.getWindow - owning product window.
+ * @param {Platform} options.platform - 'windows' | 'macos' | 'linux'.
+ * @param {() => View | null | undefined} options.getView - Harness BrowserView whose webContents owns the bridge.
+ * @param {() => Electron.BrowserWindow | null | undefined} options.getWindow - owning product window.
  * @param {() => string} options.getOrigin - trusted harness origin ('http://127.0.0.1:port').
- * @param {(window: object) => {revision:number, blocked:boolean}} [options.overlayInput] - shell overlay blocking state.
+ * @param {(window: Electron.BrowserWindow) => {revision:number, blocked:boolean}} [options.overlayInput] - shell overlay blocking state.
  * @param {() => void} [options.onMenuChanged] - rebuild the application menu when accelerators change.
- * @param {object} [options.protocol] - vendored shortcuts protocol module (tests inject; prod lazy-imports).
+ * @param {Protocol} [options.protocol] - vendored shortcuts protocol module (tests inject; prod lazy-imports).
  */
 function createShortcutService(options) {
   const {
@@ -145,87 +139,107 @@ function createShortcutService(options) {
     protocol: injectedProtocol,
   } = options;
 
-  let protocol = injectedProtocol ?? null;
-  let persistence = null;
+  /** @type {Protocol | undefined} */
+  let protocol;
+  /** @type {Persistence | undefined} */
+  let persistence;
+  /** @type {readonly import('./shortcut-types').Definition[]} */
   let definitions = [];
-  let recording = false;
+  /** @type {string | undefined} */
   let revision;
-  let rows = [];
-  let keys = new Set();
-  /** @type {Array<{ binding: any, accelerator: string | undefined }>} */
+  let disposed = false;
+  let recording = false;
+  /** @type {Map<string, string>} */
+  let accelerators = new Map();
+  /** @type {MenuBinding[]} */
   let menuBindings = [];
-  const disposers = new Set();
+  /** @type {Set<string>} */
+  const keys = new Set();
+  /** @type {Map<Electron.WebContents, {window: Electron.BrowserWindow, reset: () => void, clearPresses: () => void, dispose: () => void}>} */
+  const inputs = new Map();
+  /** @type {Electron.WebContents | undefined} */
+  let owner;
 
   const keybindingsPath = path.join(userData, 'keybindings.json');
   const migrationReceiptPath = path.join(userData, 'keybindings-migration.json');
 
-  const menuAccelerators = () => {
-    const table = {};
-    if (protocol === null) return table;
-    for (const row of rows) {
-      if (row.binding !== null && row.issue === null && row.conflicts.length === 0) {
-        const accelerator = ariaToAccelerator(protocol.presentBinding(row.binding, platform).aria, platform);
-        if (accelerator !== undefined) table[row.id] = accelerator;
-      }
-    }
-    return table;
-  };
-
-  const publish = (snapshot) => {
+  /**
+   * Build the input index and the native menu together, once per accepted revision.
+   * @param {Protocol} api
+   * @param {import('./shortcut-types').Snapshot} snapshot
+   */
+  function publish(api, snapshot) {
+    const enabled = definitions.length > 0 && snapshot.status !== 'loading';
     const wasEnabled = revision !== undefined;
-    const previous = JSON.stringify(menuAccelerators());
-    revision = definitions.length === 0 || snapshot.status === 'loading' ? undefined : snapshot.revision;
-    rows = snapshot.status === 'loading' || definitions.length === 0
-      ? []
-      : protocol.effectiveShortcuts(definitions, snapshot.document, 'desktop', platform);
-    const activeById = new Map();
-    keys = new Set(rows.flatMap((row) => {
-      if (row.binding === null || row.issue !== null || row.conflicts.length !== 0) return [];
-      activeById.set(row.id, row.binding);
-      return [protocol.bindingKey(row.binding)];
-    }));
-    const accelerators = /** @type {Record<string, string | undefined>} */ (menuAccelerators());
-    menuBindings = MENU_COMMAND_IDS.flatMap((id) => {
-      const binding = activeById.get(id);
-      return binding ? [{ binding, accelerator: accelerators[id] }] : [];
-    });
-    if (wasEnabled !== (revision !== undefined) || previous !== JSON.stringify(accelerators)) {
-      onMenuChanged();
+    revision = enabled ? snapshot.revision : undefined;
+    const next = new Map();
+    keys.clear();
+    menuBindings = [];
+    const rows = enabled ? api.effectiveShortcuts(definitions, snapshot.document, 'desktop', platform) : [];
+    for (const { id, binding, issue, conflicts } of rows) {
+      if (!binding || issue !== null || conflicts.length) continue;
+      keys.add(api.bindingKey(binding));
+      const accelerator = ariaToAccelerator(api.presentBinding(binding, platform).aria, platform);
+      if (accelerator !== undefined) next.set(id, accelerator);
+      if (MENU_COMMAND_IDS.includes(id)) menuBindings.push({ binding, accelerator });
     }
-    const contents = view()?.webContents;
-    if (contents && matchesOrigin(contents.mainFrame?.url, getOrigin())) {
-      contents.send(CHANNELS.changed, snapshot);
-    }
-  };
+    const changed = wasEnabled !== enabled || accelerators.size !== next.size
+      || [...next].some(([id, value]) => accelerators.get(id) !== value);
+    accelerators = next;
+    if (changed) onMenuChanged();
+    if (!definitions.length) return;
+    const contents = trustedContents();
+    contents?.send(CHANNELS.changed, snapshot);
+  }
 
-  const buildPersistence = () => new protocol.ShortcutPersistence({
-    read: async () => {
-      try {
-        return await fs.promises.readFile(keybindingsPath, 'utf8');
-      } catch (error) {
-        if (error && error.code === 'ENOENT') return null;
-        throw error;
-      }
-    },
-    write: async (raw) => writeFileAtomic(keybindingsPath, raw),
-  }, 'desktop', platform, false, publish);
-
-  const protocolPromise = injectedProtocol === undefined
-    ? import(PROTOCOL_URL).then((module) => {
-      protocol = module;
-      persistence = buildPersistence();
-      return module;
-    })
-    : Promise.resolve(protocol).then((module) => {
-      persistence = buildPersistence();
-      return module;
-    });
+  /** @type {Promise<Protocol>} */
+  const source = injectedProtocol ? Promise.resolve(injectedProtocol) : import(PROTOCOL_URL);
+  const ready = source.then((api) => {
+    protocol = api;
+    persistence = new api.ShortcutPersistence({
+      read: async () => {
+        try {
+          return await fs.promises.readFile(keybindingsPath, 'utf8');
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+          throw error;
+        }
+      },
+      write: async (raw) => writeFileAtomic(keybindingsPath, raw),
+    }, 'desktop', platform, false, (snapshot) => publish(api, snapshot));
+    return { api, store: persistence };
+  });
 
   const view = () => {
+    if (disposed) return;
     const target = getView();
-    return target && target.webContents && !target.webContents.isDestroyed() ? target : undefined;
+    return target && !target.webContents.isDestroyed() ? target : undefined;
   };
 
+  function focusedWindow() {
+    if (disposed) return;
+    const win = getWindow();
+    return win && !win.isDestroyed() && win.isFocused() ? win : undefined;
+  }
+
+  /** @param {Electron.BrowserWindow} win */
+  function blocked(win) {
+    return recording || !win.isEnabled() || overlayInput(win).blocked;
+  }
+
+  function releaseCatalog() {
+    recording = false;
+    if (!definitions.length) return;
+    definitions = [];
+    persistence?.setDefinitions(null);
+  }
+
+  function trustedContents() {
+    const contents = view()?.webContents;
+    return contents && matchesOrigin(contents.mainFrame.url, getOrigin()) ? contents : undefined;
+  }
+
+  /** @param {Electron.IpcMainInvokeEvent} event */
   const assertSender = (event) => {
     const target = view();
     if (!target || event.sender !== target.webContents
@@ -240,9 +254,10 @@ function createShortcutService(options) {
   // main frame, only when no device file exists yet, and only when it parses
   // as a current schema. The source localStorage entry stays as the backup;
   // a receipt records the mapping.
-  const migrateFromWeb = (raw) => {
-    if (typeof raw !== 'string' || raw === '' || fs.existsSync(keybindingsPath)) return;
-    if (typeof protocol.parseShortcutDocument(raw) === 'string') return;
+  /** @param {Protocol} api @param {string | null} raw */
+  const migrateFromWeb = (api, raw) => {
+    if (!raw || fs.existsSync(keybindingsPath)) return;
+    if (typeof api.parseShortcutDocument(raw) === 'string') return;
     try {
       writeFileAtomic(keybindingsPath, raw);
       writeFileAtomic(migrationReceiptPath, `${JSON.stringify({
@@ -251,7 +266,7 @@ function createShortcutService(options) {
         target: 'keybindings.json',
       }, null, 2)}\n`);
     } catch {
-      // A failed migration leaves the device file absent; the next read serves defaults.
+      // Never remove the source. A failed receipt write may still leave a valid device file.
     }
   };
 
@@ -262,28 +277,33 @@ function createShortcutService(options) {
   register({
     channel: CHANNELS.get,
     authorize: assertSender,
-    handler: async (_event, input, webRaw) => {
-      const module = await protocolPromise;
-      definitions = module.parseShortcutDefinitions(input);
-      migrateFromWeb(webRaw);
-      persistence.setDefinitions(definitions);
-      return persistence.readCurrent();
+    /** @param {Electron.IpcMainInvokeEvent} event @param {unknown} input @param {string | null} webRaw */
+    handler: async (event, input, webRaw) => {
+      const { api, store } = await ready;
+      // The requesting document can disappear while the protocol is loading.
+      assertSender(event);
+      definitions = api.parseShortcutDefinitions(input);
+      migrateFromWeb(api, webRaw);
+      store.setDefinitions(definitions);
+      return store.readCurrent();
     },
   });
   register({
     channel: CHANNELS.edit,
     authorize: assertSender,
-    handler: async (_event, input, expectedRevision) => {
-      if (typeof expectedRevision !== 'string') throw new Error('desktop shortcuts: invalid revision');
-      const module = await protocolPromise;
-      return persistence.edit(module.parseShortcutEdit(input), expectedRevision);
+    /** @param {Electron.IpcMainInvokeEvent} event @param {unknown} input @param {string} expectedRevision */
+    handler: async (event, input, expectedRevision) => {
+      const { api, store } = await ready;
+      assertSender(event);
+      return store.edit(api.parseShortcutEdit(input), expectedRevision);
     },
   });
   register({
     channel: CHANNELS.recording,
     authorize: assertSender,
+    /** @param {Electron.IpcMainInvokeEvent} _event @param {View} target @param {boolean} active */
     handler: (_event, target, active) => {
-      if (typeof active !== 'boolean') throw new Error('desktop shortcuts: invalid recording state');
+      for (const input of inputs.values()) input.clearPresses();
       recording = active;
       target.webContents.setIgnoreMenuShortcuts(active);
     },
@@ -291,183 +311,84 @@ function createShortcutService(options) {
   register({
     channel: CHANNELS.closeWindow,
     authorize: assertSender,
+    /** @param {Electron.IpcMainInvokeEvent} _event @param {string} expected */
     handler: (_event, expected) => {
-      const win = getWindow();
-      if (expected !== revision || revision === undefined || recording || !win
-        || win.isDestroyed() || !win.isFocused() || !win.isEnabled() || overlayInput(win).blocked) return;
-      win.close();
+      const win = focusedWindow();
+      if (win && revision !== undefined && expected === revision && !blocked(win)) win.close();
     },
   });
 
-  // Explicit menu click → registry dispatch carrying the accepted revision.
-  // @returns whether the command was delivered to the registry dispatcher.
+  /** @param {string} commandId */
   const dispatchMenuCommand = (commandId) => {
-    const win = getWindow();
-    const contents = view()?.webContents;
-    if (!win || !contents || win.isDestroyed() || !win.isFocused()
-      || !win.isEnabled() || revision === undefined || recording || overlayInput(win).blocked) {
-      return false;
-    }
+    const win = focusedWindow();
+    if (!win || revision === undefined || blocked(win)) return false;
+    const contents = trustedContents();
+    if (!contents) return false;
     contents.send(CHANNELS.input, { kind: 'menu', commandId, revision });
     return true;
   };
 
   const isInputBlocked = () => {
-    const win = /** @type {any} */ (getWindow());
-    return Boolean(win && !win.isDestroyed() && win.isFocused()
-      && (recording || !win.isEnabled() || overlayInput(win).blocked));
+    const win = focusedWindow();
+    return win ? blocked(win) : false;
   };
 
-  const acceleratorFor = (commandId) => menuAccelerators()[commandId];
+  /** @param {string} commandId */
+  const acceleratorFor = (commandId) => accelerators.get(commandId);
 
   // Upstream attachInput: native interception for accepted bindings with
   // chord tracking; guest webview contents attach through the same path with
   // a lease name instead of main-frame semantics.
   const scopedDesktop = platform === 'windows' || platform === 'macos';
-  const guestInputs = new Map();
+  /** @type {Electron.WebContents | undefined} */
   let editingInput;
 
-  function attachInput(window, contents, guestName) {
+  /**
+   * @param {Electron.WebContents} contents
+   * @param {string} [guestName]
+   */
+  function attachInput(contents, guestName) {
+    if (disposed) throw new Error('desktop shortcuts: service disposed');
+    const window = getWindow();
+    if (!window) throw new Error('desktop shortcuts: missing owner window');
+    inputs.get(contents)?.dispose();
     let deadKey = false;
-    const held = new Set();
-    const consumed = new Map();
-    let inputFrame = null;
-    let inputRevision;
+    const chord = createChordTracker();
     let overlayRevision = overlayInput(window).revision;
-    const resetInput = () => {
+
+    const clearPresses = () => {
       deadKey = false;
-      held.clear();
-      consumed.clear();
-      inputFrame = null;
-      inputRevision = undefined;
+      chord.reset();
+    };
+    const resetInput = () => {
+      clearPresses();
       if (!contents.isDestroyed()) contents.setIgnoreMenuShortcuts(false);
     };
-    if (guestName !== undefined) guestInputs.set(contents, { window, reset: resetInput });
+    if (guestName === undefined) owner = contents;
     const resetWindow = () => {
-      resetInput();
-      for (const guest of guestInputs.values()) if (guest.window === window) guest.reset();
+      for (const input of inputs.values()) if (input.window === window) input.reset();
     };
     const clear = () => {
       resetInput();
-      if (guestName !== undefined) return;
-      definitions = [];
-      keys.clear();
-      menuBindings = [];
-      recording = false;
-      rows = [];
-      persistence?.setDefinitions(null);
+      if (guestName === undefined) releaseCatalog();
     };
+    /** @param {Electron.WebContentsDidStartNavigationEventParams} event */
     const navigation = (event) => {
       if (event.isMainFrame && !event.isSameDocument) clear();
     };
-    const beforeInput = (event, input) => {
-      const overlay = overlayInput(window);
-      if (overlay.revision !== overlayRevision) {
-        resetInput();
-        overlayRevision = overlay.revision;
-      }
-      if (overlay.blocked) {
-        // The overlay owns every input path: page keys AND native menu
-        // accelerators must not fire commands while it is up.
-        contents.setIgnoreMenuShortcuts(true);
-        event.preventDefault();
-        return;
-      }
-      if (event.defaultPrevented) {
-        resetInput();
-        return;
-      }
-      if (editingInput === contents) {
-        held.clear();
-        consumed.clear();
-        contents.setIgnoreMenuShortcuts(true);
-        return;
-      }
-      if (window !== getWindow() || !window.isFocused() || !window.isEnabled()
-        || revision === undefined || protocol === null
-        || (guestName !== undefined && !contents.isFocused())) {
-        contents.setIgnoreMenuShortcuts(false);
-        held.clear();
-        consumed.clear();
-        return;
-      }
-      const modifiers = ['control', 'alt', 'shift', 'meta'].filter((modifier) => input[modifier]);
-      const key = protocol.bindingKey({ code: input.code, modifiers });
-      const match = keys.has(key);
-      const menuMatch = matchesMenuBinding(menuBindings, input, modifiers);
-      contents.setIgnoreMenuShortcuts(shouldIgnoreMenuShortcuts(recording, match, menuMatch));
-      const frame = contents.focusedFrame;
-      const composing = input.isComposing || input.key === 'Dead' || deadKey
-        || (typeof input.modifiers?.includes === 'function' && input.modifiers.includes('altgr'));
-      if (input.type === 'keyDown') deadKey = input.key === 'Dead';
-      if (recording || composing || frame === null) {
-        held.clear();
-        consumed.clear();
-        return;
-      }
-      let binding = { code: input.code, modifiers };
-      let priority = false;
-      if (scopedDesktop) {
-        if (frame !== inputFrame || inputRevision !== revision) {
-          held.clear();
-          inputFrame = frame;
-          inputRevision = revision;
-        }
-        const modifierKey = /^(Control|Alt|Shift|Meta)(Left|Right)$/u.test(input.code);
-        if (input.type === 'keyUp') {
-          // A chord's first key reached the renderer, so its release must
-          // reach the same input handlers.
-          if (consumed.get(input.code) === 'press') event.preventDefault();
-          consumed.delete(input.code);
-          held.delete(input.code);
-          if (modifierKey) held.clear();
-          return;
-        }
-        if (!input.isAutoRepeat) consumed.delete(input.code);
-        if (modifierKey) {
-          held.clear();
-          return;
-        }
-        if (input.isAutoRepeat && consumed.has(input.code) && !match) {
-          event.preventDefault();
-          return;
-        }
-        if (input.isAutoRepeat && !held.has(input.code) && !match) return;
-        held.add(input.code);
-        const codes = [input.code, ...[...held].filter((value) => value !== input.code)];
-        codes.sort();
-        const pair = { code: codes[0], ...(codes[1] === undefined ? {} : { secondCode: codes[1] }), modifiers };
-        priority = keys.has(key);
-        if (codes.length === 2 && keys.has(protocol.bindingKey(pair))) {
-          binding = pair;
-          priority = true;
-        }
-      }
+
+    /**
+     * @param {Electron.Input} input
+     * @param {Electron.WebFrameMain} frame
+     * @param {Binding} binding
+     */
+    const dispatch = (input, frame, binding) => {
       const main = guestName === undefined && frame === contents.mainFrame;
-      if (!priority && (main || !match)) return;
-      event.preventDefault();
-      if (input.type !== 'keyDown') return;
-      if (scopedDesktop) {
-        if (!input.isAutoRepeat) {
-          if (binding.secondCode !== undefined) {
-            consumed.set(binding.code, 'repeat');
-            consumed.set(binding.secondCode, 'repeat');
-          }
-          consumed.set(input.code, 'press');
-        }
-        // Electron can omit both keyups after interception; completed
-        // presses cannot seed another chord.
-        held.clear();
-      }
       let embedding = frame;
-      while (guestName === undefined && !main && embedding.parent !== null && embedding.parent !== contents.mainFrame) {
+      while (guestName === undefined && !main && embedding.parent && embedding.parent !== contents.mainFrame) {
         embedding = embedding.parent;
       }
-      // The product document (harness BrowserView) owns the registry
-      // dispatcher — guest/iframe inputs route to it, not the chrome window.
-      const dispatcher = view()?.webContents;
-      if (!dispatcher || dispatcher.isDestroyed()) return;
-      dispatcher.send(CHANNELS.input, {
+      trustedContents()?.send(CHANNELS.input, {
         kind: guestName === undefined ? (main ? 'keyboard' : 'iframe') : 'webview',
         revision,
         frameName: guestName ?? (main ? '' : embedding.name),
@@ -480,47 +401,103 @@ function createShortcutService(options) {
         meta: input.meta,
       });
     };
+
+    /** @param {Electron.Event} event @param {Electron.Input} input */
+    const intercept = (event, input) => {
+      const api = protocol;
+      if (revision === undefined || !api) return resetInput();
+      const modifiers = MODIFIERS.filter((modifier) => input[modifier]);
+      const single = { code: input.code, modifiers };
+      const match = keys.has(api.bindingKey(single));
+      const menuMatch = menuBindings.some((entry) => matchesMenuKey(entry, input, modifiers));
+      contents.setIgnoreMenuShortcuts(recording || match || menuMatch);
+      const frame = contents.focusedFrame;
+      const composing = input.isComposing || input.key === 'Dead' || deadKey || input.modifiers.includes('altgr');
+      if (input.type === 'keyDown') deadKey = input.key === 'Dead';
+      if (recording || composing || !frame) return chord.reset();
+      const main = guestName === undefined && frame === contents.mainFrame;
+      const binding = scopedDesktop
+        ? chord.handle(event, input, frame, revision, single, match, (pair) => keys.has(api.bindingKey(pair)))
+        : !main && match ? single : undefined;
+      if (!binding) return;
+      event.preventDefault();
+      if (input.type === 'keyDown') dispatch(input, frame, binding);
+    };
+
+    /** @param {Electron.Event} event @param {Electron.Input} input */
+    const beforeInput = (event, input) => {
+      const overlay = overlayInput(window);
+      if (overlay.revision !== overlayRevision) {
+        resetInput();
+        overlayRevision = overlay.revision;
+      }
+      if (overlay.blocked) {
+        clearPresses();
+        // The overlay owns every input path: page keys AND native menu
+        // accelerators must not fire commands while it is up.
+        contents.setIgnoreMenuShortcuts(true);
+        event.preventDefault();
+        return;
+      }
+      if (event.defaultPrevented) {
+        resetInput();
+        return;
+      }
+      if (editingInput === contents) {
+        chord.reset();
+        contents.setIgnoreMenuShortcuts(true);
+        return;
+      }
+      if (window !== getWindow() || !window.isFocused() || !window.isEnabled()
+        || (guestName !== undefined && !contents.isFocused())) return resetInput();
+      intercept(event, input);
+    };
+
     const dispose = () => {
+      if (inputs.get(contents)?.dispose !== dispose) return;
+      inputs.delete(contents);
       contents.off('did-start-navigation', navigation);
       contents.off('before-input-event', beforeInput);
       contents.off('blur', resetInput);
       contents.off('destroyed', dispose);
-      if (guestName === undefined && window) {
+      if (guestName === undefined) {
         window.off('blur', resetWindow);
-        window.off('closed', closed);
+        window.off('closed', dispose);
+        owner = undefined;
+        for (const input of inputs.values()) input.dispose();
       }
-      disposers.delete(dispose);
-      guestInputs.delete(contents);
-      if (!contents.isDestroyed()) contents.setIgnoreMenuShortcuts(false);
-    };
-    const closed = () => {
       clear();
-      dispose();
     };
     contents.on('did-start-navigation', navigation);
     contents.on('before-input-event', beforeInput);
     contents.on('blur', resetInput);
     contents.once('destroyed', dispose);
-    if (guestName === undefined && window) {
-      window.on('closed', closed);
+    if (guestName === undefined) {
+      window.on('closed', dispose);
       window.on('blur', resetWindow);
     }
-    disposers.add(dispose);
+    inputs.set(contents, { window, dispose, reset: resetInput, clearPresses });
     return dispose;
   }
 
+  /** @param {View | Electron.WebContents} targetView */
   function attach(targetView) {
-    const contents = targetView.webContents ?? targetView;
-    return attachInput(getWindow(), contents);
+    const contents = 'webContents' in targetView ? targetView.webContents : targetView;
+    if (owner) {
+      const previous = inputs.get(owner)?.dispose;
+      if (owner === contents && previous) return previous;
+      previous?.();
+    }
+    return attachInput(contents);
   }
 
   /**
    * Intercept an approved browser guest's keys until its lease ends.
-   * @param {object} guest - approved browser guest webContents.
+   * @param {Electron.WebContents} guest - approved browser guest webContents.
    * @param {string} name - main-issued lease used as the webview element name.
    */
   function attachGuest(guest, name) {
-    return attachInput(getWindow(), guest, name);
+    return attachInput(guest, name);
   }
 
   /**
@@ -528,16 +505,17 @@ function createShortcutService(options) {
    * shortcuts (upstream sendEditingKey: interception bypasses the synthetic
    * pair so menu roles still reach inputs).
    * @param {string} keyCode - edit key.
-   * @param {string[]} modifiers - Electron edit modifiers.
+   * @param {Electron.KeyboardInputEvent['modifiers']} modifiers - Electron edit modifiers.
    * @returns {boolean} whether the focused product window owns this action.
    */
   function sendEditingKey(keyCode, modifiers) {
-    const window = getWindow();
-    if (!window || window.isDestroyed() || !window.isFocused()) return false;
-    if (overlayInput(window).blocked || recording || !window.isEnabled()) return true;
-    const contents = [...guestInputs].find(([guest, owner]) => owner.window === window && !guest.isDestroyed() && guest.isFocused())?.[0]
-      ?? view()?.webContents;
-    if (!contents || contents.isDestroyed()) return false;
+    const window = focusedWindow();
+    if (!window) return false;
+    if (blocked(window)) return true;
+    const focused = [...inputs].find(([guest, input]) => guest !== owner && input.window === window
+      && !guest.isDestroyed() && guest.isFocused());
+    const contents = focused?.[0] ?? trustedContents();
+    if (!contents) return false;
     contents.focus();
     const previous = editingInput;
     editingInput = contents;
@@ -560,22 +538,22 @@ function createShortcutService(options) {
     acceleratorFor,
     currentRevision: () => revision,
     dispose() {
-      for (const dispose of [...disposers]) dispose();
+      if (disposed) return;
+      disposed = true;
+      releaseCatalog();
       persistence?.dispose();
+      for (const input of inputs.values()) input.dispose();
       for (const channel of [CHANNELS.get, CHANNELS.edit, CHANNELS.recording, CHANNELS.closeWindow]) {
         ipcMain.removeHandler?.(channel);
       }
     },
-    // Test seams.
-    _persistence: () => persistence,
-    _keybindingsPath: keybindingsPath,
-    _migrationReceiptPath: migrationReceiptPath,
-    _protocol: () => protocolPromise,
   };
 }
 
+/** @type {ReturnType<typeof createShortcutService> | null} */
 let shortcutService = null;
 
+/** @param {Parameters<typeof createShortcutService>[0]} options */
 function installShortcutService(options) {
   if (shortcutService) shortcutService.dispose();
   shortcutService = createShortcutService(options);

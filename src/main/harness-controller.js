@@ -3,7 +3,6 @@ const { isPluginTreeFailure } = require('./plugin-tree-failure');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
 const { formatHostFailureMessage, formatHostFailureDetail, formatPluginSkipReason } = require('./desktop-host-process');
 const { capDiagnosticDetail } = require('../shared/error-format');
-const { resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const {
   resolveStartConfigPhase,
   prepareBuiltinOverlaysPhase,
@@ -18,10 +17,10 @@ const STOP_DRAIN_MS = 2000;
 const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
 const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
-const errorMessage = (/** @type {unknown} */ error) => formatHostFailureMessage(error, 'Harness 启动失败');
+const errorMessage = (/** @type {unknown} */ error) => formatHostFailureMessage(error, 'Wisle 服务启动失败');
 const errorDetail = (/** @type {unknown} */ error) => formatHostFailureDetail(error);
 
-function operationCancelled(message = 'Harness 启动已取消') {
+function operationCancelled(message = 'Wisle 服务启动已取消') {
   const error = new Error(message);
   error.code = 'HARNESS_OPERATION_CANCELLED';
   return error;
@@ -78,8 +77,8 @@ class HarnessController extends EventEmitter {
     this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
     this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
+    this.ensureDshCloudV2Plugin = ensureFn(options.ensureDshCloudV2Plugin);
     this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
-    this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
     this.ensureDshPadPlugin = ensureFn(options.ensureDshPadPlugin);
     this.ensureDeepSeekToolsPlugin = ensureFn(options.ensureDeepSeekToolsPlugin);
     this.ensureDesktopMarket = options.ensureDesktopMarket
@@ -187,12 +186,17 @@ class HarnessController extends EventEmitter {
     };
   }
 
-  sendState(dshSnapshot) {
-    // Deliver pending log lines before the state push: the snapshot below
-    // already contains them, so an unflushed batch would re-send the same
-    // tail lines after the replay and duplicate them in the boot drawer.
+  // Initial reads, restart replies and state pushes all include the complete
+  // log buffer. A queued batch must precede it or the drawer sees those lines twice.
+  /** @param {ReturnType<import('./dsh.js').DshManager['snapshot']>} [dshSnapshot] */
+  bootSnapshot(dshSnapshot) {
     this.flushLogBatch();
-    const snapshot = this.snapshot(dshSnapshot);
+    return this.snapshot(dshSnapshot);
+  }
+
+  /** @param {ReturnType<import('./dsh.js').DshManager['snapshot']>} [dshSnapshot] */
+  sendState(dshSnapshot) {
+    const snapshot = this.bootSnapshot(dshSnapshot);
     this.sendToBoot('shell:state', snapshot);
     this.emit('state', snapshot);
     return snapshot;

@@ -481,7 +481,7 @@ describe('expanded ChangeRequestCard', () => {
   it.each([
     [new Error('timeout'), 'timeout'],
     ['offline', 'offline'],
-  ])('retains the preview after rejection %s and retries loading complete checks', async (failure, message) => {
+  ])('retains the preview after rejection %s and retries loading complete checks', async (failure, _message) => {
     const partial = snapshot(1, { checks: [check('old lint', { state: 'failure' })], checksTruncated: true })
     const waiting = Promise.withResolvers<ReturnType<typeof snapshot>>()
     const readChecks = vi.fn<NonNullable<ChangeRequestActions['readChecks']>>()
@@ -496,7 +496,7 @@ describe('expanded ChangeRequestCard', () => {
     expect(readChecks).toHaveBeenCalledTimes(1)
     await act(async () => { waiting.reject(failure); await Promise.resolve() })
     expect(screen.getByText('old lint')).toBeTruthy()
-    expect(screen.getByText(`Could not load more checks: ${message}`)).toBeTruthy()
+    expect(screen.getByText(en['change.checks.loadFailed'])).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['change.checks.retry'] })) })
     expect(screen.queryByText('old lint')).toBeNull()
     expect(checkRows()).toEqual(['Show 1 more (passed, skipped)'])
@@ -522,7 +522,7 @@ describe('expanded ChangeRequestCard', () => {
     await act(async () => { older.reject(new Error('cancelled request')); await Promise.resolve() })
     expect(screen.getByText(en['change.checks.loading'])).toBeTruthy()
     expect(screen.getByText('preview')).toBeTruthy()
-    expect(screen.queryByText('Could not load more checks: cancelled request')).toBeNull()
+    expect(screen.queryByText(en['change.checks.loadFailed'])).toBeNull()
     expect(screen.queryByRole('button', { name: en['change.checks.retry'] })).toBeNull()
 
     await act(async () => { newer.resolve(snapshot(1, { checks: [check('current result', { state: 'failure' })] })); await Promise.resolve() })

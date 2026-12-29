@@ -131,7 +131,7 @@ if (nativeAndroidApp) {
         case 'refresh': await runNativeRefresh(); break;
       }
     };
-    void execute().catch((error) => showBanner(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')));
+    void execute().catch((error) => showBanner(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应')));
     if (action.type !== 'draft') scheduleNativeSnapshot();
     return true;
   };

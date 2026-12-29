@@ -927,10 +927,10 @@ describe('workspace browser rows', () => {
     render(<TasksSectionHeader expanded={false} containsCurrent onToggle={onToggle} onCreate={onCreate}
       useRemoteAccess={allowAllAccess.useRemoteAccess} t={t} />)
     const row = screen.getByRole('treeitem')
-    expect(row.textContent).toContain('无工作目录')
+    expect(row.textContent).toContain('通用对话')
     expect(row.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('button', { name: /工作区/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '在“无工作目录”中新建会话' }))
+    fireEvent.click(screen.getByRole('button', { name: '在“通用对话”中新建会话' }))
     expect(onCreate).toHaveBeenCalledTimes(1)
     // The ＋ click stops at the button: the section did not toggle.
     expect(onToggle).not.toHaveBeenCalled()
@@ -1201,7 +1201,7 @@ describe('workspace browser rows', () => {
   it.each([
     ['approval', 'Approval'],
     ['plan-review', 'Plan review'],
-    ['question', 'Answer'],
+    ['question', 'Awaiting answer'],
   ] as const)('uses the compact English %s row label', (pendingInteraction, compactLabel) => {
     const node: SessionNode = {
       id: sid(pendingInteraction), title: 'Needs input', blank: false,
@@ -1211,7 +1211,7 @@ describe('workspace browser rows', () => {
     render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} t={tEn} />)
     const row = screen.getByRole('treeitem')
     expect(screen.getByText('Needs input').parentElement?.nextElementSibling?.textContent).toBe(compactLabel)
-    expect(screen.getByText(compactLabel).getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getAllByText(compactLabel).some(element => element.getAttribute('aria-hidden') === 'true')).toBe(true)
     expect(row.textContent).not.toContain('now')
   })
 
@@ -1364,7 +1364,7 @@ describe('workspace browser rows', () => {
     // the pin marker stays off an archived row.
     expect(screen.queryByRole('img', { name: '已归档' })).toBeNull()
     expect(screen.queryByRole('img', { name: '已置顶' })).toBeNull()
-    expect(row.getAttribute('aria-description')).toBe('已归档会话暂时无法打开，请取消归档后查看')
+    expect(row.getAttribute('aria-description')).toBe("已归档会话无法直接打开，请先取消归档。")
   })
 
   it('double-clicking the title asks for the rename dialog with the current title, but not on a blank row', () => {
@@ -1607,7 +1607,12 @@ describe('session row decoration seats', () => {
       cardLayout={cardLayout} renderSlot={renderSlot} t={t} />)
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.leading', expect.anything())
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.trailing', expect.anything())
-    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
+    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', {
+      sessionId: idle.id,
+      cardLayout,
+      isMergedMultiHost: false,
+      isRemoteOnly: false,
+    })
     expect(screen.getByRole('treeitem').querySelectorAll('[data-seat="sidebar.session.row.badge"]')).toHaveLength(1)
   })
 
@@ -1621,7 +1626,12 @@ describe('session row decoration seats', () => {
     const badge = screen.getByRole('treeitem').querySelector('[data-seat="sidebar.session.row.badge"]')
     expect(badge?.parentElement?.previousElementSibling?.textContent).toBe('Idle Session')
     expect(badge?.nextElementSibling?.textContent).toBe('刚刚')
-    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
+    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', {
+      sessionId: idle.id,
+      cardLayout: false,
+      isMergedMultiHost: false,
+      isRemoteOnly: false,
+    })
   })
 
   it('renders the schedule section between the relative time and the trailing status line', () => {

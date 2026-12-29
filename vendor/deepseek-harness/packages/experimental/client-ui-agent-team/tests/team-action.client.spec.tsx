@@ -144,9 +144,9 @@ describe('TeamAction', () => {
 
     expect(screen.getByRole('button', { name: project ? /^协调者/u : /^lead/u })).toBeTruthy()
     const member = screen.getByRole('button', { name: project ? /^修复登录/u : /^worker/u })
-    expect(screen.getByText(project ? '负责人: 修复登录' : 'Owner: worker')).toBeTruthy()
-    expect(screen.getByText(project ? '负责人: 协调者' : 'Owner: lead')).toBeTruthy()
-    expect(screen.getByText(project ? '依赖: 确认接口' : '依赖: task-2')).toBeTruthy()
+    expect(screen.getByText(project ? '负责人: 修复登录' : '负责人: worker')).toBeTruthy()
+    expect(screen.getByText(project ? '负责人: 协调者' : '负责人: lead')).toBeTruthy()
+    expect(screen.getByText(project ? '等待前置依赖: 确认接口' : '等待前置依赖: task-2')).toBeTruthy()
     const taskCard = within(screen.getByText('修复登录', { selector: 'strong' }).closest('article')!)
     if (project) {
       expect(screen.queryByText(TASK_1)).toBeNull()
@@ -329,7 +329,7 @@ describe('TeamAction', () => {
     render(<TeamAction {...b.props} />)
     openPanel()
     expect(screen.queryByText(zh.loading)).toBeNull()
-    expect(screen.getByRole('status').textContent).toBe('Team 暂不可用')
+    expect(screen.getByRole('status').textContent).toBe(zh.unavailable)
   })
 
   it('surfaces a Team projection failure beside the last valid state', () => {
@@ -338,7 +338,7 @@ describe('TeamAction', () => {
     })
     render(<TeamAction {...b.props} />)
     openPanel()
-    expect(screen.getByRole('alert').textContent).toBe('团队持久记录无效：revision is not contiguous')
+    expect(screen.getByRole('alert').textContent).toBe(zh.failure)
     expect(screen.getByText('Implement runtime')).toBeTruthy()
   })
 
@@ -372,8 +372,8 @@ describe('TeamAction', () => {
     expect(screen.getByText('provider failed')).toBeTruthy()
     expect(screen.getByText(zh.ready)).toBeTruthy()
     expect(screen.getByText(zh.blocked)).toBeTruthy()
-    expect(screen.getAllByText('Owner: 未分配')).toHaveLength(2)
-    expect(screen.getByText('Owner: worker')).toBeTruthy()
+    expect(screen.getAllByText('负责人: 未分配')).toHaveLength(2)
+    expect(screen.getByText('负责人: worker')).toBeTruthy()
     const failedMember = screen.getByRole<HTMLButtonElement>('button', { name: /failed-worker/u })
     const provisioningMember = screen.getByRole<HTMLButtonElement>('button', { name: /provisioning-worker/u })
     expect(failedMember.disabled).toBe(true)
@@ -683,7 +683,7 @@ describe('Project Team entry', () => {
       [failed.id, { running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false }],
     ])) })
     expect(screen.getByRole('button', { name: '智能体团队，2 名成员运行中' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /failed-job失败.*回合运行中.*Turn failed/u })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /failed-job失败.*当前轮次运行中.*Turn failed/u })).toBeTruthy()
     act(() => { b.statuses.set(new Map([[WORKER, { running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false }]])) })
     expect(screen.getByRole('button', { name: '智能体团队，0 名成员运行中' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: zh['project.history'] }))
@@ -704,7 +704,7 @@ describe('Project Team entry', () => {
       expect(container.querySelector('[data-team-running-count]')).toBe(counter)
       expect(counter?.textContent).toBe('?')
       expect(screen.getByText(zh['project.activityStale'])).toBeTruthy()
-      expect(screen.getByRole('button', { name: /worker空闲.*后台命令上次仍在运行/u })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /worker空闲.*上次确认仍在运行/u })).toBeTruthy()
     }
     act(() => { activity.set({ [SESSION]: { state: 'ready', runningJobSessionIds: [] } }) })
     setProjection(b.sessions, SESSION, { ...team, failure: 'invalid record' })

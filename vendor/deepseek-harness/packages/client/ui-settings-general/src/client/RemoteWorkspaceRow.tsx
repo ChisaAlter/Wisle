@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell, type DesktopConfig } from './desktop-shell.ts'
 import css from './RemoteWorkspaceRow.module.css'
 
@@ -45,8 +45,7 @@ export function RemoteWorkspaceRow({ t }: RemoteWorkspaceRowProps) {
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('remoteWorkspace.title')}</div>
-        <div className={css.desc}>{t('remoteWorkspace.description')}</div>
+        <div className={css.title}>{t('remoteWorkspace.title')}<InfoTip subject={t('remoteWorkspace.title')} content={t('remoteWorkspace.description')} /></div>
       </div>
       <Switch
         label={t('remoteWorkspace.title')}

@@ -36,7 +36,7 @@ export function PerformanceUsageRow({ usePerformanceUsage, setPerformanceUsage, 
   return (
     <PreferenceRow
       title={t('settings.performance.title')}
-      description={t('settings.performance.description')}
+      info={t('settings.performance.description')}
       value={mode}
       options={OPTIONS.map(option => ({ id: option.id, label: t(option.label) }))}
       onSelect={selectMode}

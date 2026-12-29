@@ -497,7 +497,7 @@ describe('Computer Use MCP composition', () => {
   it('keeps session consent across a reset: a granted application is selected again without a request, while a one-time refusal asks again', async () => {
     const select = (served: Awaited<ReturnType<typeof setup>>) => served.run('var app = await cua.getApp("test.fixture"); inspect("selected")')
     const granted = await setup({
-      consent: 'elicit', granted: false, elicit: async () => ({ action: 'accept', content: { decision: 'Allow for this session' } }),
+      consent: 'elicit', granted: false, elicit: async () => ({ action: 'accept', content: { decision: '本次会话允许' } }),
     })
     expect((await select(granted)).isError).not.toBe(true)
     await granted.client.callTool({ name: 'cua_reset', arguments: {} })
@@ -505,7 +505,7 @@ describe('Computer Use MCP composition', () => {
     expect(granted.elicitations).toHaveLength(1)
 
     const refused = await setup({
-      consent: 'elicit', granted: false, elicit: async () => ({ action: 'accept', content: { decision: 'Deny' } }),
+      consent: 'elicit', granted: false, elicit: async () => ({ action: 'accept', content: { decision: '拒绝' } }),
     })
     expect((await select(refused)).isError).toBe(true)
     await refused.client.callTool({ name: 'cua_reset', arguments: {} })
@@ -611,10 +611,10 @@ describe('Computer Use MCP composition', () => {
   })
 
   it('forwards application consent to the client as an elicitation and asks again after a one-time refusal', async () => {
-    const decisions = ['Deny', 'Allow for this session']
+    const decisions = ['拒绝', '本次会话允许']
     const { run, elicitations, native } = await setup({
       consent: 'elicit', granted: false,
-      elicit: async () => ({ action: 'accept', content: { decision: decisions.shift() ?? 'Deny' } }),
+      elicit: async () => ({ action: 'accept', content: { decision: decisions.shift() ?? '拒绝' } }),
     })
     const denied = await run('var app = await cua.getApp("test.fixture"); app.appHandle')
     expect(denied.isError).toBe(true)
@@ -622,7 +622,7 @@ describe('Computer Use MCP composition', () => {
     expect(elicitations).toHaveLength(1)
     expect(elicitations[0]).toMatchObject({
       message: expect.stringContaining('Fixture') as string,
-      requestedSchema: { type: 'object', properties: { decision: { type: 'string', enum: ['Allow for this session', 'Deny'] } }, required: ['decision'] },
+      requestedSchema: { type: 'object', properties: { decision: { type: 'string', enum: ['本次会话允许', '拒绝'] } }, required: ['decision'] },
     })
     expect(native.calls.map(call => call.method)).not.toContain('getState')
     // A one-time refusal prompts again; a subsequent session grant is reused without asking again.

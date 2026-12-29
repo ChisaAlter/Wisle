@@ -233,7 +233,7 @@ test('reverse forwards require forwardIn and report an explicit failure without 
   const def = manager.define({ direction: 'reverse', listenPort: port, targetHost: '127.0.0.1', targetPort: 9 })
   const result = await manager.start(def)
   assert.equal(result.ok, false)
-  assert.match(result.error, /forwardIn/)
+  assert.match(result.error, /当前环境不支持反向端口转发/)
   assert.equal(manager.servers.has(def.id), false)
   t.after(() => manager.stopAll())
 })
@@ -395,7 +395,7 @@ test('reverse listen errors remain explicit and do not activate a forward', asyn
   const def = manager.define({ direction: 'reverse', listenPort: await freePort(), targetHost: '127.0.0.1', targetPort: 9 })
   const result = await manager.start(def)
   assert.equal(result.ok, false)
-  assert.match(result.error, /远端监听 .* 失败: synthetic: remote listen denied/)
+  assert.match(result.error, /远程端口 .* 监听失败，请检查端口占用或权限后重试/)
   assert.equal(manager.servers.size, 0)
 })
 

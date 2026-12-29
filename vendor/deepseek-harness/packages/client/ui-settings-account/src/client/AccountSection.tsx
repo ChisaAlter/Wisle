@@ -1,7 +1,7 @@
 /** Account settings renders safe Host state and explicit login actions. */
 import { Big } from 'big.js'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Button, IconRightUpOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconRightUpOutlineRegular, InfoTip, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountDetails, AccountView, SignInAttemptId, SignInAttemptView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsRuntime, PropsLocale, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PlatformPage, PlatformPages } from './platform-pages.ts'
@@ -173,10 +173,8 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
       {failureNotice}
       <div className={css.signedOutContent}>
         <div className={css.signedOutCopy}>
-          <span className={css.signedOutTitle}>{t('settingsSignedOutTitle')}</span>
-          <span className={css.signedOutDescription} role="status">
-            {streamFailed ? t('failed') : t('settingsSignedOutDescription')}
-          </span>
+          <span className={css.signedOutTitle}>{t('settingsSignedOutTitle')}<InfoTip subject={t('settingsSignedOutTitle')} content={t('settingsSignedOutDescription')} /></span>
+          {streamFailed ? <span className={css.signedOutDescription} role="status">{t('failed')}</span> : null}
         </div>
         <Button variant="primary" className={css.signInButton} disabled={busy || state === undefined} loading={busy}
           onClick={openSignIn}>{t('signIn')}</Button>

@@ -1,6 +1,6 @@
 /** The worktree service's row page on the Plugins page: the archive cleanup switch. */
 import { useCallback, useId } from 'react'
-import { SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { NS } from './locales.ts'
@@ -26,8 +26,10 @@ export function WorktreeSettings(props: WorktreeSettingsProps) {
   return <SettingsForm labels={rowFormLabels(t, 'settings.unavailable')} state={state} onSave={props.save} onDiscard={props.discard}>
     <div className={css.row}>
       <div className={css.text}>
-        <label className={css.title} htmlFor={id}>{t('settings.retainOnArchive.title')}</label>
-        <p className={css.description}>{t('settings.retainOnArchive.description')}</p>
+        <div className={css.titleRow}>
+          <label className={css.title} htmlFor={id}>{t('settings.retainOnArchive.title')}</label>
+          <InfoTip subject={t('settings.retainOnArchive.title')} content={t('settings.retainOnArchive.description')} />
+        </div>
       </div>
       <Switch checked={state.retainOnArchive.text === 'true'} disabled={disabled} label={t('settings.retainOnArchive.title')}
         onChange={changeRetention} />

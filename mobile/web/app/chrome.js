@@ -194,7 +194,7 @@ export function openPullRequest() {
     if (url.protocol !== 'https:') throw new Error('Pull request URL must use HTTPS');
     window.open(url.toString(), '_blank', 'noopener');
   } catch {
-    showBanner(state.transport === 'cloud' ? 'PR 链接不可用，请在浏览器或桌面端打开' : 'PR 链接不可用，请在电脑端打开');
+    showBanner(state.transport === 'cloud' ? 'PR 链接不可用，请在浏览器或桌面端打开' : 'PR 链接不可用，请在桌面端打开');
   }
 }
 
@@ -360,7 +360,7 @@ export function renderToast() {
         button.disabled = true;
         buttonBusy(button, true);
         try { await action.onClick(); }
-        catch (error) { operationError(error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'), action.onClick); }
+        catch (error) { operationError(error?.message || (state.transport === 'cloud' ? '云端服务无响应，请稍后重试。' : '桌面端无响应，请确认在线后重试。'), action.onClick); }
         finally { button.disabled = false; buttonBusy(button, false); }
       });
       actions.append(button);

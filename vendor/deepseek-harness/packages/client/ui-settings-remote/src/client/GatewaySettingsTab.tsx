@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconInfoOutline16,
-  IconShieldOutline16, IconWarningOutline16, Input, SegmentedControl, SettingsDirtyBar,
+  IconShieldOutline16, IconWarningOutline16, InfoTip, Input, SegmentedControl, SettingsDirtyBar,
   SettingsFieldRow, SettingsGroup, SettingsPage, SettingsRow, SettingsSelect, SettingsTextarea,
   Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -336,6 +336,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
         <SettingsGroup title={t('groupConnection')}>
           <SettingsRow
             title={t('mode')}
+            info={t('modeHintInfo')}
             description={modeHint}
             control={(
               <SegmentedControl
@@ -378,7 +379,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
           <SettingsFieldRow
             label={t('relayUrl')}
             htmlFor={relayUrlId}
-            hint={t('relayUrlHint')}
+            info={t('relayUrlHintInfo')}
             reset={defaultRelayUrl ? (
               <Button
                 size="sm"
@@ -411,7 +412,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
               label={t('relayToken')}
               htmlFor={relayTokenId}
               badge={snap.relayTokenSet ? <Tag tone="neutral">{t('relayTokenSet')}</Tag> : undefined}
-              hint={t('relayTokenHint')}
+              info={t('relayTokenHintInfo')}
               reset={(
                 <Button
                   size="sm"
@@ -448,7 +449,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
 
           <SettingsRow
             title={t('bindScope')}
-            description={bindAddress === '127.0.0.1' ? t('bindLoopbackHint') : t('bindAll')}
+            info={t('bindLoopbackHintInfo')}
             control={(
               <SettingsSelect
                 align="end"
@@ -465,8 +466,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
           />
 
           <SettingsRow
-            title={<label htmlFor={portId} className={css.rowLabel}>{t('port')}</label>}
-            description={t('portHint')}
+            title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><label htmlFor={portId} className={css.rowLabel}>{t('port')}</label><InfoTip subject={t('port')} content={t('portHintInfo')} /></span>}
             control={(
               <Input
                 id={portId}
@@ -496,7 +496,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
             label={t('iceServers')}
             htmlFor={iceId}
             badge={<Tag tone="neutral">{t('optionalTag')}</Tag>}
-            hint={t('iceServersShortHint')}
+            info={t('iceServersShortHintInfo')}
             reset={(
               <Button
                 size="sm"
@@ -534,13 +534,13 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
         <SettingsGroup title={t('groupMaintenance')}>
           <SettingsRow
             title={t('lanTransport')}
-            description={t('lanTlsHint')}
+            info={t('lanTlsHintInfo')}
             control={<Tag tone="success" className={css.e2eeTag}>{t('statusE2ee')}</Tag>}
           />
 
           <SettingsRow
             title={t('rotateToken')}
-            description={t('rotateTokenHint')}
+            info={t('rotateTokenHintInfo')}
             control={(
               <Button
                 size="sm"
@@ -563,14 +563,13 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
                 aria-expanded={legacyOpen}
                 onClick={() => { setLegacyOpen(value => !value) }}
               >
-                <span className={css.legacyTitle}>{t('legacyConfiguration')}</span>
+                <span className={css.legacyTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{t('legacyConfiguration')}<InfoTip subject={t('legacyConfiguration')} content={t('relayTokenHintInfo')} /></span>
                 {legacyOpen
                   ? <IconChevronUpOutlineRegular size={14} className={css.legacyChevron} aria-hidden="true" />
                   : <IconChevronDownOutlineRegular size={14} className={css.legacyChevron} aria-hidden="true" />}
               </button>
               {legacyOpen ? (
                 <div className={css.legacyBody}>
-                  <p className={css.legacyDesc}>{t('relayTokenHint')}</p>
                   {snap.legacyRelayTokenSet ? (
                     <Button
                       size="sm"

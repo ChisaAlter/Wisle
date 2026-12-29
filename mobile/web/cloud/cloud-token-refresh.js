@@ -2,6 +2,7 @@ import {
   clearCloudSession,
   isSameOriginCloudServer,
   loadCloudSession,
+  loadCloudSessionForOrigin,
   mergeCloudUserSummary,
   normalizeServerUrl,
   saveCloudSession,
@@ -108,31 +109,27 @@ function isSameAccountIdentity(a, b) {
   return hasMatchingTokenCredential(a, b);
 }
 
-/**
- * @param {string} refreshToken
- * @returns {string}
- */
-function getOrCreateRotationKey(refreshToken) {
-  let key = rotationKeyByRefreshToken.get(refreshToken);
+/** @param {string} serverOrigin @param {string} refreshToken */
+function rotationMapKey(serverOrigin, refreshToken) {
+  return `${serverOrigin}::${refreshToken}`;
+}
+
+/** @param {string} serverOrigin @param {string} refreshToken */
+function getOrCreateRotationKey(serverOrigin, refreshToken) {
+  const mapKey = rotationMapKey(serverOrigin, refreshToken);
+  let key = rotationKeyByRefreshToken.get(mapKey);
   if (!key) {
     key = createCloudId('rot');
     if (rotationKeyByRefreshToken.size > 32) {
       const oldest = rotationKeyByRefreshToken.keys().next().value;
       if (oldest !== undefined) rotationKeyByRefreshToken.delete(oldest);
     }
-    rotationKeyByRefreshToken.set(refreshToken, key);
+    rotationKeyByRefreshToken.set(mapKey, key);
   }
   return key;
 }
 
-/**
- * @template T
- * @param {string} serverOrigin
- * @param {Storage | null | undefined} storage
- * @param {{ origin?: string } | null | undefined} locationLike
- * @param {() => Promise<T>} fn
- * @returns {Promise<T>}
- */
+/** @template T @param {string} serverOrigin @param {Storage | null | undefined} storage @param {{ origin?: string } | null | undefined} locationLike @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function withSameOriginRefreshLock(serverOrigin, storage, locationLike, fn) {
   const canUseWebLock = Boolean(
     storage &&
@@ -144,37 +141,53 @@ async function withSameOriginRefreshLock(serverOrigin, storage, locationLike, fn
   return globalThis.navigator.locks.request(SAME_ORIGIN_WEBLOCK_NAME, async () => fn());
 }
 
-/**
- * @param {import('./cloud-store.js').CloudSessionState} session
- * @param {Storage | null | undefined} storage
- * @param {{ origin?: string } | null | undefined} locationLike
- * @param {(() => import('./cloud-store.js').CloudSessionState | null) | undefined} getLiveSession
- * @returns {import('./cloud-store.js').CloudSessionState | null}
- */
+/** @param {string} a @param {string} b */
+function isSameOriginUrl(a, b) {
+  try {
+    return Boolean(a && b && normalizeServerUrl(a) === normalizeServerUrl(b));
+  } catch {
+    return false;
+  }
+}
+
+/** @param {import('./cloud-store.js').CloudSessionState} session @param {Storage | null | undefined} storage @param {{ origin?: string } | null | undefined} locationLike @param {(() => import('./cloud-store.js').CloudSessionState | null) | undefined} getLiveSession */
 function readLiveSession(session, storage, locationLike, getLiveSession) {
   if (typeof getLiveSession === 'function') return getLiveSession();
-  if (storage) return loadCloudSession(storage, { location: locationLike });
+  if (storage) return loadCloudSession(storage, { bootstrapWebSession: false, location: locationLike });
   return session;
 }
 
-/**
- * @param {{ sessionEpoch?: number } | null | undefined} a
- * @param {{ sessionEpoch?: number } | null | undefined} b
- * @returns {boolean}
- */
+/** @param {import('./cloud-store.js').CloudSessionState} session @param {Storage | null | undefined} storage @param {{ origin?: string } | null | undefined} locationLike @param {(() => import('./cloud-store.js').CloudSessionState | null) | undefined} getLiveSession */
+function readOriginSession(session, storage, locationLike, getLiveSession) {
+  if (typeof getLiveSession === 'function') {
+    const live = getLiveSession();
+    if (live && isSameOriginUrl(live.serverOrigin, session.serverOrigin)) return live;
+    if (storage) return loadCloudSessionForOrigin(session.serverOrigin, storage);
+    return live;
+  }
+  if (storage) {
+    const byOrigin = loadCloudSessionForOrigin(session.serverOrigin, storage);
+    if (byOrigin) return byOrigin;
+    const active = loadCloudSession(storage, { location: locationLike });
+    return active && isSameOriginUrl(active.serverOrigin, session.serverOrigin) ? active : null;
+  }
+  return session;
+}
+
+/** @param {import('./cloud-store.js').CloudSessionState} session @param {Storage | null | undefined} storage @param {{ origin?: string } | null | undefined} locationLike @param {(() => import('./cloud-store.js').CloudSessionState | null) | undefined} getLiveSession */
+function isOriginCurrentlyActive(session, storage, locationLike, getLiveSession) {
+  const active = readLiveSession(session, storage, locationLike, getLiveSession);
+  return Boolean(active && isSameAccountIdentity(active, session) && hasSameSessionEpoch(active, session));
+}
+
+/** @param {{ sessionEpoch?: number } | null | undefined} a @param {{ sessionEpoch?: number } | null | undefined} b */
 function hasSameSessionEpoch(a, b) {
   const epochA = typeof a?.sessionEpoch === 'number' && Number.isFinite(a.sessionEpoch) ? a.sessionEpoch : 0;
   const epochB = typeof b?.sessionEpoch === 'number' && Number.isFinite(b.sessionEpoch) ? b.sessionEpoch : 0;
   return epochA === epochB;
 }
 
-/**
- * @param {import('./cloud-store.js').CloudSessionState} session
- * @param {import('./cloud-store.js').CloudSessionState | null} live
- * @param {string} staleToken
- * @param {boolean} hasLiveSource
- * @returns {CloudRefreshOutcome | null}
- */
+/** @param {import('./cloud-store.js').CloudSessionState} session @param {import('./cloud-store.js').CloudSessionState | null} live @param {string} staleToken @param {boolean} hasLiveSource @returns {CloudRefreshOutcome | null} */
 function checkPreRefreshLive(session, live, staleToken, hasLiveSource) {
   if (!hasLiveSource) return null;
   if (!live || !isSameAccountIdentity(live, session) || !hasSameSessionEpoch(live, session)) {
@@ -186,35 +199,22 @@ function checkPreRefreshLive(session, live, staleToken, hasLiveSource) {
   return null;
 }
 
-/**
- * @param {import('./cloud-store.js').CloudSessionState} session
- * @param {import('./cloud-store.js').CloudSessionState | null} postLive
- * @param {string} staleToken
- * @param {string} currentRefresh
- * @param {boolean} hasLiveSource
- * @returns {CloudRefreshOutcome | null}
- */
+/** @param {import('./cloud-store.js').CloudSessionState} session @param {import('./cloud-store.js').CloudSessionState | null} postLive @param {string} staleToken @param {string} currentRefresh @param {boolean} hasLiveSource @returns {CloudRefreshOutcome | null} */
 function checkPostRefreshLive(session, postLive, staleToken, currentRefresh, hasLiveSource) {
   if (!hasLiveSource) return null;
   if (!postLive || !isSameAccountIdentity(postLive, session) || !hasSameSessionEpoch(postLive, session)) {
     return { ok: false, status: 'stale_session', session: null };
   }
-  if (
-    postLive.refreshToken &&
-    !constantTimeEqual(postLive.refreshToken, currentRefresh) &&
-    postLive.accessToken &&
-    !constantTimeEqual(postLive.accessToken, staleToken)
-  ) {
-    return { ok: true, status: 'reused', session: postLive };
+  if (!postLive.refreshToken || !constantTimeEqual(postLive.refreshToken, currentRefresh)) {
+    if (postLive.accessToken && !constantTimeEqual(postLive.accessToken, staleToken)) {
+      return { ok: true, status: 'reused', session: postLive };
+    }
+    return { ok: false, status: 'stale_session', session: null };
   }
   return null;
 }
 
-/**
- * @param {any} refreshed
- * @param {number | null} fallback
- * @returns {number | null}
- */
+/** @param {any} refreshed @param {number | null} fallback */
 function resolveRefreshedExpiresAt(refreshed, fallback) {
   if (typeof refreshed.expiresAtMs === 'number' && Number.isFinite(refreshed.expiresAtMs)) {
     return refreshed.expiresAtMs;
@@ -231,9 +231,10 @@ function resolveRefreshedExpiresAt(refreshed, fallback) {
  * @param {string} currentRefresh
  * @param {Storage | null | undefined} storage
  * @param {{ origin?: string } | null | undefined} locationLike
+ * @param {{ setActive?: boolean }} [opts]
  * @returns {import('./cloud-store.js').CloudSessionState}
  */
-function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, locationLike) {
+function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, locationLike, { setActive = true } = {}) {
   const nextRefresh = typeof refreshed.refreshToken === 'string' && refreshed.refreshToken.trim()
     ? refreshed.refreshToken.trim()
     : currentRefresh;
@@ -252,7 +253,7 @@ function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, 
       expiresAtMs: nextExpiresAtMs,
       sessionEpoch: targetBase.sessionEpoch,
       ...(refreshed.user !== undefined ? { user: nextUser } : {}),
-    }, storage, { location: locationLike })
+    }, storage, { location: locationLike, setActive, syncWebSession: setActive })
     : {
       ...targetBase,
       accessToken: refreshed.accessToken,
@@ -263,7 +264,7 @@ function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, 
     };
 
   if (!constantTimeEqual(nextRefresh, currentRefresh)) {
-    rotationKeyByRefreshToken.delete(currentRefresh);
+    rotationKeyByRefreshToken.delete(rotationMapKey(targetBase.serverOrigin, currentRefresh));
   }
   return updatedSession;
 }
@@ -275,7 +276,7 @@ function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, 
  * @returns {Promise<{ ok: true, refreshed: any } | { ok: false, outcome: CloudRefreshOutcome }>}
  */
 async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
-  const idempotencyKey = getOrCreateRotationKey(currentRefresh);
+  const idempotencyKey = getOrCreateRotationKey(serverOrigin, currentRefresh);
   let refreshed;
   try {
     refreshed = await refreshCloudToken(serverOrigin, currentRefresh, {
@@ -286,7 +287,7 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
     const err = error instanceof Error ? error : new Error(String(error));
     const status = /** @type {any} */ (err).status;
     if (status === 400 || status === 401) {
-      rotationKeyByRefreshToken.delete(currentRefresh);
+      rotationKeyByRefreshToken.delete(rotationMapKey(serverOrigin, currentRefresh));
       return { ok: false, outcome: { ok: false, status: 'auth_invalid', error: err } };
     }
     return { ok: false, outcome: { ok: false, status: 'transient_error', error: err } };
@@ -297,7 +298,7 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
       outcome: {
         ok: false,
         status: 'transient_error',
-        error: new CloudGatewayError('刷新登录凭据失败，服务器未返回有效访问令牌', { code: 'INVALID_RESPONSE', status: 500 }),
+        error: new CloudGatewayError('登录凭据刷新失败，请重新登录。', { code: 'INVALID_RESPONSE', status: 500 }),
       },
     };
   }
@@ -349,12 +350,18 @@ function invalidateMatchingLiveSession({
   error,
 }) {
   const hasLiveSource = Boolean(storage || typeof getLiveSession === 'function');
-  const postLive = readLiveSession(session, storage, locationLike, getLiveSession);
+  const postLive = readOriginSession(session, storage, locationLike, getLiveSession);
   if (hasLiveSource && !isLiveSessionStillInvalidatedTarget(postLive, baseSession, currentRefresh)) {
     return false;
   }
+  const isActiveOrigin = isOriginCurrentlyActive(baseSession, storage, locationLike, getLiveSession);
   if (storage) {
-    clearCloudSession(storage, { keepServer: true, location: locationLike });
+    clearCloudSession(storage, {
+      origin: serverOrigin,
+      keepServer: isActiveOrigin,
+      syncWebSession: isActiveOrigin,
+      location: locationLike,
+    });
   }
   onAuthInvalid?.(error);
   const info = {
@@ -399,7 +406,7 @@ async function executeRefreshAttempt(ctx) {
     onAuthInvalid,
   } = ctx;
   const hasLiveSource = Boolean(storage || typeof getLiveSession === 'function');
-  const live = readLiveSession(session, storage, locationLike, getLiveSession);
+  const live = readOriginSession(session, storage, locationLike, getLiveSession);
   const preCheck = checkPreRefreshLive(session, live, staleToken, hasLiveSource);
   if (preCheck) return preCheck;
 
@@ -430,16 +437,19 @@ async function executeRefreshAttempt(ctx) {
     return rotated.outcome;
   }
 
-  const postLive = readLiveSession(session, storage, locationLike, getLiveSession);
+  const postLive = readOriginSession(session, storage, locationLike, getLiveSession);
   const postCheck = checkPostRefreshLive(session, postLive, staleToken, currentRefresh, hasLiveSource);
   if (postCheck) return postCheck;
 
+  const targetBase = postLive || baseSession;
+  const isActiveOrigin = isOriginCurrentlyActive(targetBase, storage, locationLike, getLiveSession);
   const updatedSession = commitRefreshedSession(
-    postLive || baseSession,
+    targetBase,
     rotated.refreshed,
     currentRefresh,
     storage,
     locationLike,
+    { setActive: isActiveOrigin },
   );
   onRefreshed?.(updatedSession, rotated.refreshed);
   for (const listener of [...tokenRefreshSubscribers]) {
@@ -523,9 +533,7 @@ async function refreshCloudSessionSingleFlight(opts) {
  */
 function hasFallbackRefreshPath(activeSession, storage, locationLike, getLiveSession) {
   if (activeSession.refreshToken) return true;
-  const latestLive = typeof getLiveSession === 'function'
-    ? getLiveSession()
-    : (storage ? loadCloudSession(storage, { location: locationLike }) : null);
+  const latestLive = readOriginSession(activeSession, storage, locationLike, getLiveSession);
   if (!latestLive || !isSameAccountIdentity(latestLive, activeSession)) return false;
   if (latestLive.refreshToken) return true;
   return Boolean(latestLive.accessToken && !constantTimeEqual(latestLive.accessToken, activeSession.accessToken));
@@ -647,7 +655,7 @@ export async function fetchWithCloudAuth(opts) {
     run,
   } = opts;
 
-  const liveCandidate = readLiveSession(session, storage, locationLike, getLiveSession);
+  const liveCandidate = readOriginSession(session, storage, locationLike, getLiveSession);
   const initialSession = liveCandidate && isSameAccountIdentity(liveCandidate, session)
     ? liveCandidate
     : session;
@@ -688,7 +696,8 @@ function toGatewayRefreshResult(outcome) {
  * @returns {Promise<{ accessToken: string, refreshToken?: string, expiresInSec?: number, expiresAtMs?: number | null, user?: any } | null>}
  */
 async function refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl, onAuthInvalid }) {
-  const idempotencyKey = getOrCreateRotationKey(refreshToken);
+  const originKey = normalizeServerUrl(serverUrl);
+  const idempotencyKey = getOrCreateRotationKey(originKey, refreshToken);
   let refreshed;
   try {
     refreshed = await refreshCloudToken(serverUrl, refreshToken, { fetchImpl, idempotencyKey });
@@ -696,7 +705,7 @@ async function refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl,
     const err = error instanceof Error ? error : new Error(String(error));
     const status = /** @type {any} */ (err).status;
     if (status === 400 || status === 401) {
-      rotationKeyByRefreshToken.delete(refreshToken);
+      rotationKeyByRefreshToken.delete(rotationMapKey(originKey, refreshToken));
       onAuthInvalid?.(err);
       return null;
     }
@@ -704,7 +713,7 @@ async function refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl,
   }
   if (!refreshed?.accessToken) return null;
   if (refreshed.refreshToken && !constantTimeEqual(refreshed.refreshToken, refreshToken)) {
-    rotationKeyByRefreshToken.delete(refreshToken);
+    rotationKeyByRefreshToken.delete(rotationMapKey(originKey, refreshToken));
   }
   return refreshed;
 }
@@ -737,7 +746,7 @@ export async function refreshGatewayClientToken({
   onAuthInvalid,
 }) {
   if (storage) {
-    const stored = loadCloudSession(storage);
+    const stored = loadCloudSessionForOrigin(serverUrl, storage) || loadCloudSession(storage);
     const matchesIdentity = Boolean(
       stored
       && isSameAccountIdentity(stored, { serverOrigin: serverUrl, userId, refreshToken, accessToken })

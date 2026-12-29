@@ -20,7 +20,7 @@ export function normalizeMobileAccessDecision(decision) {
 /** Invoke a whitelisted `bots.*` method over E2EE or Wisle Cloud `dshBots.rpc`. */
 export async function callBotsRpc(/** @type {any} */ client, /** @type {string} */ method, /** @type {Record<string, unknown>} */ params = {}) {
   const name = String(method || '').trim();
-  if (!ALLOW_SET.has(name)) throw new Error('不允许转发此移动端大肥鱼操作');
+  if (!ALLOW_SET.has(name)) throw new Error('移动端不支持此大肥鱼操作');
   if (typeof client?.dshBotsRpc === 'function') {
     return unwrapHost(await client.dshBotsRpc(name, params));
   }
@@ -207,10 +207,10 @@ async function readUsage(client, botId) {
   if (!botId) return { budget: null, budgetError: '' };
   try {
     const budget = await callBotsRpc(client, 'bots.budget.usage', { botId, days: 1 });
-    if (!budget || (budget.botId && budget.botId !== botId)) throw new Error('队友用量记录不匹配');
+    if (!budget || (budget.botId && budget.botId !== botId)) throw new Error('无法读取该队友的用量记录，请刷新后重试。');
     return { budget, budgetError: '' };
   } catch (error) {
-    return { budget: null, budgetError: isPeerOfflineError(error) ? '源设备已离线' : (error instanceof Error ? error.message : '读取失败') };
+    return { budget: null, budgetError: isPeerOfflineError(error) ? '源设备已离线' : (error instanceof Error ? error.message : '读取失败，请重试。') };
   }
 }
 
@@ -245,10 +245,10 @@ export function createBotsBridge(client) {
     async loadItemDetail(/** @type {string} */ uid) {
       const detail = await callBotsRpc(client, 'bots.items.detail', { uid });
       const botId = detail?.item?.ownerBotId;
-      if (!botId || detail.item.uid !== uid) throw new Error('未找到该事项的负责队友');
+      if (!botId || detail.item.uid !== uid) throw new Error('未找到该事项的负责队友，请刷新列表。');
       const decisions = await callBotsRpc(client, 'bots.decisions.read', { botId, itemUid: uid });
       const rows = Array.isArray(decisions) ? decisions : decisions?.rows;
-      if (!Array.isArray(rows)) throw new Error('决策记录读取失败');
+      if (!Array.isArray(rows)) throw new Error('决策记录读取失败，请重试。');
       return { detail, decisions: rows };
     },
     reviewItem: (/** @type {any} */ item, /** @type {string} */ action, reason = '') => callBotsRpc(client, 'bots.items.owner.review', {

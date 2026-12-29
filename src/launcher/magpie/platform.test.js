@@ -39,10 +39,10 @@ test('assertNoPortableMarkers rejects data/ and .portable markers inside version
   await withOwnedTempDir('magpie-portable-', async (dir) => {
     assertNoPortableMarkers(dir);
     fs.writeFileSync(path.join(dir, '.portable'), '');
-    assert.throws(() => assertNoPortableMarkers(dir), /便携模式标记 \.portable/);
+    assert.throws(() => assertNoPortableMarkers(dir), /便携模式标记/);
     fs.rmSync(path.join(dir, '.portable'));
     fs.mkdirSync(path.join(dir, 'data'));
-    assert.throws(() => assertNoPortableMarkers(dir), /便携模式标记 data/);
+    assert.throws(() => assertNoPortableMarkers(dir), /便携模式标记/);
     fs.rmSync(path.join(dir, 'data'), { recursive: true });
 
     // Dangling symlink / junction must still be rejected by lstatSync

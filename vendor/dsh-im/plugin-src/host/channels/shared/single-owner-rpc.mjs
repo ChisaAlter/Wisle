@@ -174,7 +174,7 @@ export function createSingleOwnerRpcHandler(gate) {
         ? rpcError('cancelled', 'The request was cancelled.')
         : rpcError(
             typeof error?.code === 'string' ? error.code : 'access-operation-failed',
-            error?.message ?? '单人助理配对操作失败，请稍后重试。',
+            error?.message ?? '单人授权配对失败，请稍后重试。',
           );
     }
   };

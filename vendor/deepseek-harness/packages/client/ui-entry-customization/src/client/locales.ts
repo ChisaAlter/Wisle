@@ -5,7 +5,7 @@ export const en = {
   install: 'Browse plugins',
   create: 'Create plugin',
   'createPrompt.sidebar': 'Create a Wisle plugin with a left sidebar entry.',
-  'createPrompt.conversation': 'Create a Wisle conversation view plugin.',
+  'createPrompt.conversation': 'Create a Wisle session view plugin.',
   'createPrompt.rightbar': 'Create a Wisle plugin with a right sidebar entry.',
 } as const
 

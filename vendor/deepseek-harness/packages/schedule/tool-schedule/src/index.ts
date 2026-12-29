@@ -100,6 +100,7 @@ const TASK_PROPERTIES = {
     scheduledAtLocal: { type: 'string', required: true },
     target: { ...TARGET_SCHEMA, required: true },
     status: { type: 'string', required: true, enum: ['active', 'paused', 'ended'] },
+    pausedByArchive: { type: 'boolean' },
     updatedAt: { type: 'string' },
     lastDelivery: DELIVERY_SCHEMA,
   },
@@ -265,7 +266,7 @@ function renderValue(_args: unknown, value: unknown): ContentBlock[] {
 }
 
 /** Authoritative timing and management fields, without Host delivery bookkeeping. */
-type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'updatedAt'> & {
+type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'pausedByArchive' | 'updatedAt'> & {
   readonly scheduledAtLocal: string
   readonly lastDelivery?: Pick<ScheduleDeliveryReceipt, 'scheduledAt' | 'deliveredAt' | 'targetSessionId'>
 }

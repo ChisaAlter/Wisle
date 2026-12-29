@@ -182,7 +182,7 @@ describe('web e2e: released plugin blank Session is never reused', () => {
   }
 
   async function clickNewSession(entryPoint: EntryPoint, workspaceTitle: string): Promise<void> {
-    const label = entryPoint === 'workspace' ? workspaceTitle : 'No workspace folder'
+    const label = entryPoint === 'workspace' ? workspaceTitle : 'General'
     const groupRow = page!.locator('[role="treeitem"][aria-expanded]')
       .filter({ has: page!.getByText(label, { exact: true }) }).first()
     await groupRow.waitFor({ timeout: 15_000 })

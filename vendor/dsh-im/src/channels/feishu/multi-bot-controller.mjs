@@ -178,7 +178,7 @@ export class MultiBotDshFeishuController {
       if (config.deletionPending) {
         this.#botErrors.set(config.id, {
           code: 'deletion_pending',
-          message: '机器人正在等待完成本地删除，请重试移除。',
+          message: '机器人正在删除，请稍后重试移除。',
         });
         return;
       }
@@ -188,14 +188,14 @@ export class MultiBotDshFeishuController {
       } catch {
         this.#botErrors.set(config.id, {
           code: 'missing_credentials',
-          message: '无法读取机器人凭据，请检查凭据存储。',
+          message: '无法读取机器人凭据，请重启 Wisle 后重试。',
         });
         return;
       }
       if (!resolved?.value) {
         this.#botErrors.set(config.id, {
           code: 'missing_credentials',
-          message: '机器人凭据缺失，请删除后重新扫码接入。',
+          message: '机器人凭据缺失，请删除后重新扫码连接。',
         });
         return;
       }
@@ -232,7 +232,7 @@ export class MultiBotDshFeishuController {
       source: 'deepseek-harness',
       createOnly: true,
       appPreset: {
-        name: '{user} 的 Wisle AI 助手',
+        name: '{user} 的 Wisle 机器人',
         desc: '连接飞书与 Wisle，在聊天中使用 AI 助手。',
       },
       addons: {
@@ -468,7 +468,7 @@ export class MultiBotDshFeishuController {
         } catch {
           this.#botErrors.set(botId, {
             code: 'connection_failed',
-            message: '机器人已经绑定，但长连接未就绪，请点击重试。',
+            message: '机器人已连接，但连接尚未就绪，请点击重试。',
           });
         }
       });
@@ -484,7 +484,7 @@ export class MultiBotDshFeishuController {
       if (config.deletionPending) {
         this.#botErrors.set(botId, {
           code: 'deletion_pending',
-          message: '机器人正在等待完成本地删除，请重试移除。',
+          message: '机器人正在删除，请稍后重试移除。',
         });
         return this.status(botId);
       }
@@ -500,7 +500,7 @@ export class MultiBotDshFeishuController {
       if (!resolved?.value) {
         this.#botErrors.set(botId, {
           code: 'missing_credentials',
-          message: '机器人凭据缺失，请删除后重新扫码接入。',
+          message: '机器人凭据缺失，请删除后重新扫码连接。',
         });
         this.#touch();
         return this.status(botId);
@@ -822,7 +822,7 @@ export class MultiBotDshFeishuController {
       } catch (error) {
         this.#botErrors.set(record.botId, {
           code: 'connection_failed',
-          message: '群消息权限已开通，但机器人长连接未就绪，请点击重试。',
+          message: '群消息权限已开通，但机器人连接未就绪，请点击重试。',
         });
         this.#touch();
         throw this.#callbackRepairError(
@@ -964,7 +964,7 @@ export class MultiBotDshFeishuController {
           // safely retry this forward state later.
           this.#botErrors.set(record.botId, {
             code: 'connection_failed',
-            message: '机器人回调修复已保存，但长连接未就绪，请点击重试。',
+            message: '机器人权限修复已保存，但连接未就绪，请点击重试。',
           });
           this.#touch();
           throw this.#callbackRepairError(
@@ -1149,7 +1149,7 @@ export class MultiBotDshFeishuController {
             await this.#withBotTransition(botId, () => this.#stopRuntime(botId));
             this.#botErrors.set(botId, {
               code: 'deletion_pending',
-              message: '机器人正在等待完成本地删除，请重试移除。',
+              message: '机器人正在删除，请稍后重试移除。',
             });
           }
           this.#touch();
@@ -1168,7 +1168,7 @@ export class MultiBotDshFeishuController {
       }
       this.#botErrors.set(botId, {
         code: 'connection_failed',
-        message: '机器人已经创建，但长连接未就绪，请点击重试。',
+        message: '机器人已创建，但连接未就绪，请点击重试。',
       });
       this.#touch();
       throw error;
@@ -1241,7 +1241,7 @@ export class MultiBotDshFeishuController {
     } catch (error) {
       this.#botErrors.set(botId, {
         code: 'state_cleanup_failed',
-        message: '无法删除机器人的本地会话数据，请稍后重试。',
+        message: '无法清理机器人的会话关联，请稍后重试。',
       });
       throw new Error('Unable to remove the Feishu bot session state.', { cause: error });
     }

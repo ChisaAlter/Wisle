@@ -279,7 +279,7 @@ export class SlackHarnessBridge extends TextHarnessBridge {
         if (normalizedMessage.replyTarget) {
           await this.#slackBot.sendText(
             normalizedMessage.replyTarget,
-            t('已退出当前线程。需要我再次参与时，请在线程中 @我。'),
+            t('已退出当前话题。需要我再次参与时，请在该话题中 @我。'),
           );
           this.#slackStatus.messagesReplied += 1;
           this.#slackStatus.lastReplyAt = new Date().toISOString();

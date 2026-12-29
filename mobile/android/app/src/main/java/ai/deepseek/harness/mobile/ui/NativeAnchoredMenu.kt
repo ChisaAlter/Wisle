@@ -104,6 +104,7 @@ internal fun NativeAnchoredMenu(
     maxHeight: Dp = 420.dp,
     allowFlipBelow: Boolean = false,
     alignStart: Boolean = false,
+    dismissOnBackFirst: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = dsh()
@@ -118,7 +119,11 @@ internal fun NativeAnchoredMenu(
     val preferredSize = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
     Popup(
         popupPositionProvider = MenuWindowOrigin,
-        onDismissRequest = { if (popupImeVisible) keyboard?.hide() else if (onBack != null) onBack() else onDismiss() },
+        onDismissRequest = {
+            if (!dismissOnBackFirst && popupImeVisible) keyboard?.hide()
+            else if (onBack != null) onBack()
+            else onDismiss()
+        },
         properties = PopupProperties(focusable = true, dismissOnClickOutside = false, clippingEnabled = false),
     ) {
         val view = LocalView.current

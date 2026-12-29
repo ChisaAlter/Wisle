@@ -6,7 +6,7 @@
  */
 
 import type { ReactNode } from 'react'
-import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import { ShareCapabilitiesPicker, type PluginAccess } from './ShareCapabilitiesPicker.tsx'
@@ -51,14 +51,14 @@ export interface SharePermissionFieldsProps extends PropsLocale<typeof NS> {
  * @returns The shared permission rows.
  */
 export function SharePermissionFields({
-  sessionMode, modeUnsupported = false, allowsFork, offered, pluginAccess, capabilities, disabled,
+  sessionMode, allowsFork, offered, pluginAccess, capabilities, disabled,
   sessionModeControlId, capabilityControlId, onSessionMode, onAllowsFork, onPluginAccess, onCapabilities, t,
 }: SharePermissionFieldsProps): ReactNode {
   return (
     <div className={css.permissionSections}>
       <div className={css.permissionBlock}>
         <div className={css.row}>
-          <span className={css.rowLabel}>{t('dialog.sessionMode')}</span>
+          <span className={css.rowLabel}>{t('dialog.sessionMode')}<InfoTip subject={t('dialog.sessionMode')} content={t('dialog.sessionMode.hint.view')} /></span>
           {sessionMode === undefined ? (
             <span className={css.testWarn}>{t('dialog.permissions.modeUnsupported')}</span>
           ) : (
@@ -72,15 +72,12 @@ export function SharePermissionFields({
             />
           )}
         </div>
-        {modeUnsupported || sessionMode === undefined ? null : (
-          <p className={css.hint}>{t(`dialog.sessionMode.hint.${sessionMode}` as const)}</p>
-        )}
         {/* The share sandbox bounds a viewer's tools, not the PTC program a viewer starts. */}
         <p className={css.warning} role="note">{t('dialog.ptcSandboxWarning')}</p>
       </div>
       <div className={css.permissionBlock}>
         <div className={css.row}>
-          <span className={css.rowLabel}>{t('dialog.allowsFork')}</span>
+          <span className={css.rowLabel}>{t('dialog.allowsFork')}<InfoTip subject={t('dialog.allowsFork')} content={t('dialog.allowsForkHint')} /></span>
           <Switch
             checked={allowsFork}
             disabled={disabled}
@@ -88,7 +85,6 @@ export function SharePermissionFields({
             onChange={onAllowsFork}
           />
         </div>
-        <p className={css.hint}>{t('dialog.allowsForkHint')}</p>
       </div>
       <div className={css.permissionBlock}>
         {offered.length === 0

@@ -68,7 +68,9 @@ it('shows signed-out DeepSeek account title, built-in search/fetch billing hint,
   render(<DeepSeekAccountModelsHeader {...makeHeaderProps(snapshot, { dictionary: zh, start, contactUs })} />)
 
   expect(screen.getByRole('region', { name: zh.deepSeekAccountTitle })).toBeTruthy()
-  expect(screen.getByText(zh.deepSeekAccountSearchBillingHint)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: `关于「${zh.deepSeekAccountTitle}」的说明` }))
+  expect(screen.getByText(zh.deepSeekAccountSearchBillingHint.split('\n')[0]!)).toBeTruthy()
+  expect(screen.getByText('该账号余额同时用于内置联网搜索与网页获取计费')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: zh.contactUsSignedOut }))
   expect(contactUs).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: zh.signIn }))

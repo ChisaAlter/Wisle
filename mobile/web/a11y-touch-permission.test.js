@@ -101,7 +101,9 @@ test('tokens.css and app.css define 44px touch tokens, focus rings, and aria-che
   assert.match(appCss, /\.icon-btn\.topbar-btn\s*\{\s*width:\s*var\(--mobile-touch-min\);\s*height:\s*var\(--mobile-touch-min\);/);
   assert.match(appCss, /\.jump-bottom\s*\{[\s\S]*?width:\s*var\(--mobile-touch-min\);\s*height:\s*var\(--mobile-touch-min\);/);
   assert.match(appCss, /\.connect-dock > \.primary-btn[\s\S]*?min-height:\s*var\(--mobile-touch-min\)/);
-  assert.match(appCss, /\.phone \.composer-row\s*\{\s*gap:\s*12px;\s*\}/);
+  assert.match(appCss, /\.composer-row > button \{[^}]*height: var\(--mobile-touch-min\);[^}]*min-width: var\(--mobile-touch-min\);[^}]*border: 6px solid transparent;/);
+  assert.match(appCss, /\.phone \.composer-row > button::before \{ content: none; \}/);
+  assert.match(appCss, /\.attach-remove \{[^}]*position: absolute;[^}]*width: var\(--mobile-touch-min\); height: var\(--mobile-touch-min\);/);
 });
 
 test('permission screen provides back, retry, and paste controls wired to closeScan and startScan', () => {

@@ -57,6 +57,12 @@ export function canReuseBlankInspection(inspection: SessionInspection): boolean 
   return true
 }
 
+/** Match a cold draft and a live draft by their last selection, including changes after creation. */
+export function recordedBlankPreset(inspection: SessionInspection): string | undefined {
+  const selection = (inspection.events as readonly SessionEvent[]).findLast(event => event.type === 'agent-preset/selected')
+  return selection?.data.agentPreset ?? inspection.meta.agentPreset
+}
+
 const COMPLETED_OPERATION_MAX_ENTRIES = 64
 
 /**

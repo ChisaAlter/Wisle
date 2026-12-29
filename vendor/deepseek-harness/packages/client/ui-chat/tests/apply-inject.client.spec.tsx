@@ -594,14 +594,14 @@ describe('Chat inject API', () => {
           { summary: [{ type: 'image' }, { type: 'text', text: ' ' }] }].map(data => ({ ...event, data }))]
       for (const invalid of records) {
         b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [{ type: 'event', event: invalid }] } })
-        expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
+        expect(await row.openCompaction(42, signal)).toContain('无法查看压缩摘要')
       }
       b.events.mockRejectedValueOnce(new Error('offline'))
       expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
       b.events.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
       expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
       b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [] } })
-      expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
+      expect(await row.openCompaction(42, signal)).toContain('无法查看压缩摘要')
       expect(await row.openCompaction(42, AbortSignal.abort())).toBeNull()
       const pending = new AbortController()
       b.events.mockImplementationOnce(async () => {
@@ -730,6 +730,21 @@ describe('Chat inject API', () => {
     // Partial historical turn lacking turn/start falls back to turn/end seq.
     injected.chatScroll.save({ anchorKey: '["node-2","reasoning"]', anchorTurn: 2, anchorTop: 10, scrollTop: 400 })
     expect(injected.chatScroll.read()?.history).toEqual({ turn: 2, seq: SessionSeq(25) })
+
+    // An input row precedes its Turn, so it borrows the following Turn's history boundary.
+    await b.runtime.sessions.replaceEvents(ROOT, [
+      { type: 'event', event: { type: 'user/message', seq: SessionSeq(30), time: 30, surfaceOp: 'append', data: {
+        id: brandString<MessageId>('prompt-3'), role: 'user', content: [{ type: 'text', text: 'question' }], source: { kind: 'user' },
+      } } },
+      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(31), time: 31, data: { turn: 3 } } },
+      { type: 'event', event: { type: 'step/start', seq: SessionSeq(32), time: 32, data: { turn: 3, step: 1 } } },
+      { type: 'event', event: { type: 'assistant/message', seq: SessionSeq(33), time: 33, surfaceOp: 'append', data: {
+        turn: 3, step: 1, stream: [], message: { id: brandString<MessageId>('reply-3'), role: 'assistant', content: [{ type: 'text', text: 'answer' }], source: { kind: 'model', provider: 'fixture', model: 'fixture' } },
+      } } },
+      { type: 'event', event: { type: 'turn/end', seq: SessionSeq(34), time: 34, data: { turn: 3, reason: { kind: 'completed' } } } },
+    ])
+    injected.chatScroll.save({ anchorKey: '13:input-messageprompt-3', anchorTop: 48, scrollTop: 0 })
+    expect(injected.chatScroll.read()?.history).toEqual({ turn: 3, seq: SessionSeq(31) })
 
     injected.chatScroll.save(null)
     expect(injected.chatScroll.read()).toBeNull()

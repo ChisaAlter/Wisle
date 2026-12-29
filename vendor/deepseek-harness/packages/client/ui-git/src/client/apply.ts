@@ -18,6 +18,15 @@ import { en, NS, zh, type GitKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 export type { GitActionsInjected, GitActionsProps } from './GitActionsControl.tsx'
 export type { GitKey } from './locales.ts'
 export type { GitResult, VcsStatus } from './git-logic.ts'
@@ -52,11 +61,19 @@ interface GitShell {
 }
 
 function noBranchList(): Promise<{ ok: boolean; message: string; branches: BranchRef[] }> {
-  return Promise.resolve({ ok: false, message: unavailable().message ?? 'Git status is unavailable.', branches: [] })
+  return Promise.resolve({
+    ok: false,
+    message: unavailable().message
+      ?? (isZhCopy() ? '无法获取 Git 状态，请在桌面端打开。' : 'Git status is unavailable. Open in the desktop app.'),
+    branches: [],
+  })
 }
 
 function unavailable(): GitResult {
-  return { ok: false, message: 'Git status is unavailable.' }
+  return {
+    ok: false,
+    message: isZhCopy() ? '无法获取 Git 状态，请在桌面端打开。' : 'Git status is unavailable. Open in the desktop app.',
+  }
 }
 
 /**
