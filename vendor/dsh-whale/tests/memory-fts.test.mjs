@@ -269,8 +269,8 @@ test('incremental memory FTS: idx_memory_meta_scope_file keeps schema v7, filesW
   });
 
   // 1. Verify idx_memory_meta_scope_file is present at current BOTS_SCHEMA_VERSION
-  assert.equal(BOTS_SCHEMA_VERSION, 8);
-  assert.equal(Number(runtime.db.prepare('PRAGMA user_version').get().user_version), 8);
+  assert.equal(BOTS_SCHEMA_VERSION, 9);
+  assert.equal(Number(runtime.db.prepare('PRAGMA user_version').get().user_version), 9);
   const plan = runtime.db.prepare(
     "EXPLAIN QUERY PLAN SELECT entry_id, line_hash FROM memory_index_meta WHERE scope = 'bot' AND scope_id = 'b1' AND source_file = 'NOTES.md'",
   ).all();

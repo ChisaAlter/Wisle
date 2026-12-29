@@ -94,7 +94,7 @@ function makeTaintedThenOwnerEvents() {
 }
 
 test('1. SCHEMA_V7_SQL: idempotent v6 -> v7 upgrade preserves legacy rows and adds multi-machine, parking, and budget reservation schema', (t) => {
-  assert.equal(BOTS_SCHEMA_VERSION, 8);
+  assert.equal(BOTS_SCHEMA_VERSION, 9);
   const root = makeTempDir('whale-v7-mig-');
   t.after(() => cleanupTempDir(root));
   const dbPath = path.join(root, 'bots.db');
@@ -128,8 +128,8 @@ test('1. SCHEMA_V7_SQL: idempotent v6 -> v7 upgrade preserves legacy rows and ad
   // Upgrade v6 -> v7
   const h1 = openBotsDatabase(dbPath);
   try {
-    assert.equal(h1.schemaVersion, 8);
-    assert.equal(h1.db.prepare('PRAGMA user_version').get().user_version, 8);
+    assert.equal(h1.schemaVersion, 9);
+    assert.equal(h1.db.prepare('PRAGMA user_version').get().user_version, 9);
 
     const workCols = h1.db.prepare('PRAGMA table_info(bot_work)').all().map((c) => c.name);
     for (const col of [
@@ -167,7 +167,7 @@ test('1. SCHEMA_V7_SQL: idempotent v6 -> v7 upgrade preserves legacy rows and ad
   // Reopen at v7 is strictly idempotent
   const h2 = openBotsDatabase(dbPath);
   try {
-    assert.equal(h2.schemaVersion, 8);
+    assert.equal(h2.schemaVersion, 9);
     assert.equal(h2.db.prepare("SELECT state FROM bot_executions WHERE dispatch_id = 'd-v6'").get().state, 'parked');
   } finally {
     h2.close();

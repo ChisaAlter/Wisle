@@ -404,7 +404,7 @@ export const arrangeBotSidebarEntries = sortAndFilterBots;
 
 export const CHAT_TREE_CAPS = Object.freeze({
   runningShown: 5,
-  finishedShown: 2,
+  finishedShown: 4,
   step: 8,
 });
 

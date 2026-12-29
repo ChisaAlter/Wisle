@@ -620,10 +620,10 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     const execCtx = { agent: { id: sid, session: { id: sid } } };
 
     // 1. Plugin tool registration isolation:
-    // bot-tools registers 32 bot_* tools + 4 bot-scoped schedule_* tools + built-in end_turn (0 whale_*); worker-tools registers WORKER_ALLOWED_TOOLS + end_turn
+    // bot-tools registers 36 bot_* tools (incl. the 4 bot_worker_* continuation tools) + 4 bot-scoped schedule_* tools + built-in end_turn (0 whale_*); worker-tools registers WORKER_ALLOWED_TOOLS + end_turn
     const botToolNames = [];
     registerBotTools({ tools: { register: (t) => { botToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
-    assert.equal(botToolNames.length, 37);
+    assert.equal(botToolNames.length, 41);
     assert.equal(botToolNames.includes('end_turn'), true);
     assert.equal(botToolNames.includes('schedule_create'), true);
     assert.equal(botToolNames.includes('schedule_list'), true);

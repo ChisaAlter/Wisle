@@ -9,6 +9,7 @@ import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
 import { isSilentTurnEndReason } from './runtime-live-wiring.js';
 import { ACTIVE_LIVE_STATES, createSessionHandoverOps } from './session-handover.js';
+import { mergeSubagentWorkers } from './subagent-projection.js';
 import { getOrCreateBotAgentLifecycleGate } from './agent-lifecycle-gate.js';
 
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
@@ -51,11 +52,11 @@ export function liveKindFromDot(state) {
 
 /**
  * Create chat/work management and view projection helpers bound to a session runtime.
- * @param {{ ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, openHomeChat?: (botId: string, opts?: any) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
+ * @param {{ ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, subagentStore?: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, openHomeChat?: (botId: string, opts?: any) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
  */
 export function createSessionWorkOps(deps) {
   const {
-    ctx = null, db = null, botsStore, itemsStore = null, workStore, eventBus, liveBySession, startingSessions,
+    ctx = null, db = null, botsStore, itemsStore = null, workStore, subagentStore = null, eventBus, liveBySession, startingSessions,
     inFlightTurns, controllerOf, requireBot, cancelSession, openHomeChat = null,
   } = deps;
   const handoverOps = createSessionHandoverOps({
@@ -64,6 +65,7 @@ export function createSessionWorkOps(deps) {
     botsStore,
     itemsStore,
     workStore,
+    subagentStore,
     eventBus,
     liveBySession,
     startingSessions,
@@ -187,6 +189,14 @@ export function createSessionWorkOps(deps) {
     const running = [];
     const finished = [];
     for (const w of workers) {
+      // Durable subagent rows arrive pre-projected (see projectSubagentWorker):
+      // they carry their own sessionId (the continuable child chat) and need
+      // no linkedChat to survive into the finished list.
+      if (w?.subagent === true) {
+        if (!w.closedAt && (w.state === 'working' || w.state === 'needs-you')) running.push(w);
+        else finished.push(w);
+        continue;
+      }
       const linkedChat = linkCtx?.matchedChatByWorkId?.get(w.id) ?? null;
       if (linkedChat && linkCtx?.openNonHomeChatIds?.has(linkedChat.sessionId)) continue;
       if (!w.closedAt) {
@@ -195,6 +205,11 @@ export function createSessionWorkOps(deps) {
         finished.push(projectWorker(w, linkedChat));
       }
     }
+    // needs_you first, then running, then finished by recency.
+    /** @param {any} w */
+    const rank = (w) => (w.state === 'needs-you' ? 0 : 1);
+    running.sort((a, b) => rank(a) - rank(b) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    finished.sort((a, b) => (b.settledAt ?? b.closedAt ?? 0) - (a.settledAt ?? a.closedAt ?? 0));
     return { running, finished };
   }
 
@@ -227,9 +242,10 @@ export function createSessionWorkOps(deps) {
     const live = liveBySession.get(chat.sessionId);
     const linkedWork = linkCtx?.matchedWorkByChatSessionId?.get(chat.sessionId) ?? null;
     const dotState = resolveChatDotState(chat, live, linkedWork);
-    const workers = Array.isArray(preloadedWorkers)
+    const baseWorkers = Array.isArray(preloadedWorkers)
       ? preloadedWorkers
       : (workStore.listChatWorkersByBot(bot.id, { chatIds: [chat.sessionId] }).get(chat.sessionId) ?? []);
+    const workers = mergeSubagentWorkers(baseWorkers, subagentStore, bot.id, chat.sessionId);
     const { running, finished } = partitionChatWorkers(workers, linkCtx);
     return {
       ...chat, id: chat.sessionId, chatId: chat.chatId ?? chat.sessionId, isHome: bot.chatSessionId === chat.sessionId, closed: Boolean(chat.closedAt),

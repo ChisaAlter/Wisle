@@ -172,6 +172,7 @@ async function resolveRouteToApply(ctrl, launch, fallbackDefault, strictRequire)
  *   workStore: any,
  *   eventBus: any,
  *   getController?: () => any,
+ *   subagentStore?: any,
  *   budgetService?: any,
  *   getBudgetService?: () => any,
  *   getLookAroundUpNext?: (botId: string) => any[],
@@ -180,7 +181,7 @@ async function resolveRouteToApply(ctrl, launch, fallbackDefault, strictRequire)
  * }} deps
  */
 export function createSessionRuntime(deps) {
-  const { ctx, db = null, dshHome, botsStore, itemsStore, workStore, eventBus } = deps;
+  const { ctx, db = null, dshHome, botsStore, itemsStore, workStore, subagentStore = null, eventBus } = deps;
   const controllerOf = () => (typeof deps.getController === 'function' ? deps.getController() : controllerFrom(ctx));
   const budgetOf = () => (typeof deps.getBudgetService === 'function' ? deps.getBudgetService() : (deps.budgetService ?? null));
 
@@ -615,6 +616,7 @@ export function createSessionRuntime(deps) {
     botsStore,
     itemsStore,
     workStore,
+    subagentStore,
     eventBus,
     liveBySession,
     startingSessions,

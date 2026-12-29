@@ -365,6 +365,10 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
         if (!rt) return { ok: false, resumed: false, reason: lastRuntimeError || 'bots_runtime_unavailable' };
         await rt.groupsService?.resumePending?.();
         await rt.executionEngine?.drainWakeOutbox?.();
+        const { drainSubagentWakes } = await import('./subagent-lifecycle.js');
+        await drainSubagentWakes(rt).catch(() => {
+          /* Wake delivery failure is retried on the next resume or drain cycle. */
+        });
         await rt.worktreeRunner?.retryPendingCleanups?.();
         return { ok: true, resumed: true };
       } catch (error) {

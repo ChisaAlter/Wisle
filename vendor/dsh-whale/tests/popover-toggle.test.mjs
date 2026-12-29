@@ -931,24 +931,32 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
   assert.equal(whaleWrap.querySelector('.dsh-bots-card')?.getAttribute('data-active'), 'true');
   assert.equal(whaleWrap.querySelector('.dsh-bots-card')?.getAttribute('data-has-active-child'), 'false');
 
-  // 3. CSS layout contract: subrow-more-btn and worker-stop-btn use flex flow (no position: absolute overlap),
-  //    and worker rows share the exact 16px centered icon slot + 8px padding + 6px gap as sibling subrows so icons & titles align.
+  // 3. CSS layout contract (round-3 redesign): worker rows carry NO left icon/dot,
+  //    render zero state text, and reserve a fixed-width right slot for exactly one
+  //    item (state glyph or settled time). Hover actions overlay the slot without
+  //    moving the title or right content.
   const cssText = [...doc.head.querySelectorAll('style[data-dsh-whale-style]')].map((el) => el.textContent).join('\n');
   const subrowMoreBlock = /\.dsh-bots-subrow-more-btn\s*\{([^}]*)\}/.exec(cssText);
   assert.ok(subrowMoreBlock && !/position:\s*absolute/.test(subrowMoreBlock[1]), '.dsh-bots-subrow-more-btn must not use position: absolute');
-  const workerStopBlock = /\.dsh-bots-worker-row\s+\.dsh-bots-worker-stop-btn\s*\{([^}]*)\}/.exec(cssText);
-  assert.ok(workerStopBlock && !/position:\s*absolute/.test(workerStopBlock[1]), '.dsh-bots-worker-row .dsh-bots-worker-stop-btn must not use position: absolute');
-  const subrowIconBlock = /\.dsh-bots-subrow-icon\s*\{([^}]*)\}/.exec(cssText);
-  const workerIconBlock = /\.dsh-bots-worker-icon\s*\{([^}]*)\}/.exec(cssText);
-  assert.ok(subrowIconBlock && /width:\s*16px/.test(subrowIconBlock[1]), '.dsh-bots-subrow-icon must be 16px wide');
+  assert.ok(!/\.dsh-bots-worker-state/.test(cssText), 'round-3: .dsh-bots-worker-state text badge must be gone');
+  assert.ok(!/\.dsh-bots-worker-dot/.test(cssText), 'round-3: .dsh-bots-worker-dot must be gone');
+  const slotBlock = /\.dsh-bots-worker-slot\s*\{([^}]*)\}/.exec(cssText);
+  assert.ok(slotBlock && /width:\s*44px/.test(slotBlock[1]) && /justify-content:\s*flex-end/.test(slotBlock[1]),
+    '.dsh-bots-worker-slot must be a fixed-width right-aligned slot');
   assert.ok(
-    workerIconBlock && /width:\s*16px/.test(workerIconBlock[1]) && /justify-content:\s*center/.test(workerIconBlock[1]),
-    '.dsh-bots-worker-icon must be a centered 16px box matching .dsh-bots-subrow-icon',
+    homeWorkerRow.querySelector('.dsh-bots-worker-slot'),
+    'worker row must render the fixed right slot',
   );
-  assert.ok(
-    homeWorkerRow.querySelector('.dsh-bots-worker-icon > .dsh-bots-worker-dot'),
-    'worker dot must render inside .dsh-bots-worker-icon so icon centers and title left edges align with .dsh-bots-subrow',
+  assert.equal(
+    homeWorkerRow.querySelector('.dsh-bots-worker-icon, .dsh-bots-worker-dot, .dsh-bots-worker-state'),
+    null,
+    'worker row must not render left icon, dot, or text badge',
   );
+  const hoverActions = homeWorkerRow.querySelector('.dsh-bots-worker-hover-actions');
+  assert.ok(hoverActions, 'worker row must render hover actions container');
+  const hoverBlock = /\.dsh-bots-worker-hover-actions\s*\{([^}]*)\}/.exec(cssText);
+  assert.ok(hoverBlock && /position:\s*absolute/.test(hoverBlock[1]) && /right:\s*0/.test(hoverBlock[1]),
+    'hover actions must overlay the right slot absolutely so nothing shifts');
 
   // 4. Real backend subrow WITHOUT chatId opens '...' menu on first click and executes Open / Delete.
   const workSubrow = whaleWrap.querySelector('.dsh-bots-subrow');
@@ -2098,4 +2106,51 @@ domTest('icons displayMode BotSidebarIconTile remains draggable with application
   tile.dispatchEvent(ev);
   assert.equal(written['application/x-dsh-session'], 'sess-whale-home');
   assert.equal(dt.effectAllowed, 'copy');
+});
+
+nodeTest('round-3 source contract: pending handling lives in the bot conversation, child sessions stay view-only', () => {
+  const stripSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotLiveStrip.tsx'), 'utf8');
+  // The pending jump pill must detect a worker (child) session and redirect the
+  // jump target to the parent bot chat instead of jumping inside the child.
+  assert.match(stripSrc, /parentChatSessionId/, 'BotPendingJumpPill must resolve the parent chat session');
+  assert.match(stripSrc, /inWorkerSession/, 'BotPendingJumpPill must detect worker sessions');
+  assert.match(stripSrc, /openBotChat\(effectiveBotId, jumpSessionId\)/, 'pill must open the parent bot chat before jumping');
+
+  const rowsSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotSubChatList.tsx'), 'utf8');
+  // Rows open the child session for VIEWING (spec correction: 子代理是可以点进去看的).
+  assert.match(rowsSrc, /onOpenSession\(targetSession, isRowActive\)/, 'worker rows must still open the child session');
+  // No state text anywhere: the labels map may exist for aria/tooltip only.
+  assert.ok(!/dsh-bots-worker-state/.test(rowsSrc), 'round-3: no state text badge element in rows');
+  assert.ok(!/dsh-bots-worker-elapsed/.test(rowsSrc), 'round-3: no running timer text in rows');
+  // aria + tooltip carry the state name.
+  assert.match(rowsSrc, /aria-label=\{stateName\}/, 'state name must survive as aria-label');
+  assert.match(rowsSrc, /title=\{stateName\}/, 'state name must survive as hover tooltip');
+
+  const deckSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotTaskDeckCards.tsx'), 'utf8');
+  // The round-2 去处理 → variant for needs_you/interrupted must stay removed;
+  // only waiting_approval carries the 去审批 jump (which targets parentSessionId).
+  assert.ok(!/去处理/.test(deckSrc), 'round-3: 去处理 jump variant must be gone from deck cards');
+
+  const popoverSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotTaskDeckPopover.tsx'), 'utf8');
+  assert.match(popoverSrc, /task\.parentSessionId \?\? effectiveSessionId/, 'approval jump must target the parent (bot) conversation');
+});
+
+nodeTest('round-3-review source contract: rows open the child in every state, strip pill is the approval jump entry', () => {
+  const rowsSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotSubChatList.tsx'), 'utf8');
+  // Round-3-review correction: the row click must open the CHILD session in
+  // every state including pending approval — no waitingApproval branch may
+  // redirect the row click to the parent conversation.
+  const clickBlock = rowsSrc.match(/onPrimaryClick=\{\(e\) => \{([\s\S]*?)\n            \}\}/);
+  assert.ok(clickBlock, 'row primary click handler must exist');
+  assert.ok(!/waitingApproval/.test(clickBlock[1]), 'row click must not branch on waitingApproval');
+  assert.ok(!/parentSessionId/.test(clickBlock[1]), 'row click must never target the parent session');
+  assert.match(clickBlock[1], /onOpenSession\(targetSession, isRowActive\)/, 'row click opens the child session');
+
+  const stripSrc = fs.readFileSync(path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'client', 'components', 'BotLiveStrip.tsx'), 'utf8');
+  // The 待审批 strip pill is THE jump entry to the approval card: it must jump
+  // (not merely toggle the deck) whenever waitingApprovalCount > 0, and target
+  // the owning bot chat when clicked inside a child session.
+  assert.match(stripSrc, /jumpToChatAnchor\(\{ sessionId: targetSid, focusApproval: true \}\)/, 'strip pill must jump to the approval card');
+  assert.match(stripSrc, /if \(snapshot\.waitingApprovalCount > 0\)[\s\S]{0,900}jumpToChatAnchor/, 'the approval-count branch must own the jump');
+  assert.match(stripSrc, /ownerChatSessionId/, 'strip must resolve the owning chat session for child-session clicks');
 });

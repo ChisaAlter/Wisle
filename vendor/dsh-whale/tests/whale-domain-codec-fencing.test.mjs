@@ -153,7 +153,7 @@ function seedCleanBot(runtime, { id = 'bot-alpha', name = 'Alpha', folder = 'alp
 }
 
 test('1. Schema v8 idempotently upgrades v7 DB with logical_chat_id, host_raw_session_id, bot_placement_fences, and bot_fenced_cron_claims', (t) => {
-  assert.equal(BOTS_SCHEMA_VERSION, 8);
+  assert.equal(BOTS_SCHEMA_VERSION, 9);
   const root = makeTempDir('whale-v8-mig-');
   t.after(() => cleanupTempDir(root));
   const dbPath = path.join(root, 'bots.db');
@@ -185,8 +185,8 @@ test('1. Schema v8 idempotently upgrades v7 DB with logical_chat_id, host_raw_se
 
   const h1 = openBotsDatabase(dbPath);
   try {
-    assert.equal(h1.schemaVersion, 8);
-    assert.equal(h1.db.prepare('PRAGMA user_version').get().user_version, 8);
+    assert.equal(h1.schemaVersion, 9);
+    assert.equal(h1.db.prepare('PRAGMA user_version').get().user_version, 9);
 
     const chatCols = h1.db.prepare('PRAGMA table_info(bot_chats)').all().map((c) => c.name);
     assert.ok(chatCols.includes('logical_chat_id'));
@@ -216,7 +216,7 @@ test('1. Schema v8 idempotently upgrades v7 DB with logical_chat_id, host_raw_se
   // Reopen is strictly idempotent
   const h2 = openBotsDatabase(dbPath);
   try {
-    assert.equal(h2.schemaVersion, 8);
+    assert.equal(h2.schemaVersion, 9);
     assert.equal(h2.bots.getChat('ses-home-v7')?.logicalChatId, 'home:b-v7');
   } finally {
     h2.close();

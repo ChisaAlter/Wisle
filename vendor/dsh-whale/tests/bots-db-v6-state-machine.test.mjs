@@ -111,7 +111,7 @@ test('WAL activation waits for a competing initializer before migrating the data
 });
 
 test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL collision and migrates legacy rows', async (t) => {
-  assert.equal(BOTS_SCHEMA_VERSION, 8);
+  assert.equal(BOTS_SCHEMA_VERSION, 9);
   const tmp = makeTempDir('dual-boot');
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dbPath = path.join(tmp, 'bots.db');
@@ -146,8 +146,8 @@ test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL colli
     if (result.status === 'rejected') throw result.reason;
     return result.value;
   });
-  assert.equal(r1.schemaVersion, 8);
-  assert.equal(r2.schemaVersion, 8);
+  assert.equal(r1.schemaVersion, 9);
+  assert.equal(r2.schemaVersion, 9);
   assert.ok(r1.localNodeId && r1.localNodeId === r2.localNodeId);
   assert.notEqual(r1.bootEpoch, r2.bootEpoch);
   assert.equal(r1.synchronous, 2, 'PRAGMA synchronous must be FULL (2)');

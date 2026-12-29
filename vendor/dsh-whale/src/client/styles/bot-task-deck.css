@@ -2065,6 +2065,28 @@ html[data-dsh-minimal] .dsh-td-jump-pill {
   background: var(--dsw-alias-label-tertiary);
 }
 
+/* Delegation-owned states carry shape-distinctive icons instead of the dot:
+   the icon itself is the shape, so the span drops the circle and only colors. */
+.dsh-td-inline-dot-needs_you {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-state-warn-primary);
+  display: inline-flex;
+  align-items: center;
+}
+
+.dsh-td-inline-dot-interrupted {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  display: inline-flex;
+  align-items: center;
+}
+
 .dsh-td-inline-meta {
   display: flex;
   flex-wrap: wrap;
