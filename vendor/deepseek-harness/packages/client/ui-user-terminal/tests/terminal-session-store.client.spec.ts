@@ -33,6 +33,33 @@ describe('createTerminalSessionStore', () => {
     })
   })
 
+  it('routes output only while a conversation owns terminals, including after closing and reopening', () => {
+    const handle = createTerminalSessionStore()
+    const empty = handle.create('empty')
+    const background = handle.create('background')
+    const readEmpty = vi.spyOn(empty, 'getSnapshot')
+    const readBackground = vi.spyOn(background, 'getSnapshot')
+
+    background.actions.newTerminal('one', '/work')
+    background.actions.split('two', '/work', 'vertical')
+    handle.dispatchExit('one')
+    expect(handle.dispatchData('two', 'still running', 1)).toBe(1)
+    expect(terminalOutputOf(background.actions, 'two')?.readText()).toBe('still running')
+    expect(readEmpty).not.toHaveBeenCalled()
+
+    background.actions.close('two')
+    readBackground.mockClear()
+    expect(handle.dispatchData('two', 'late output', 2)).toBe(0)
+    expect(readBackground).not.toHaveBeenCalled()
+
+    background.actions.split('three', '/work', 'horizontal')
+    expect(handle.dispatchData('three', 'reopened', 3)).toBe(3)
+    handle.dispatchExit('three')
+    readBackground.mockClear()
+    expect(handle.dispatchData('three', 'late exit', 4)).toBe(0)
+    expect(readBackground).not.toHaveBeenCalled()
+  })
+
   it('keeps two handles on independent session tables', () => {
     const drawer = createTerminalSessionStore().create('session-1')
     const surface = createTerminalSessionStore().create('session-1')
