@@ -6,6 +6,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeChatStateTest {
+    @Test fun returnedDraftFollowsItsComputerOnceWithoutOverwritingAnotherDraft() {
+        val draft = obj("desktop/old" to "草稿", "other/old" to "keep")
+        val links = mapOf("old" to "current", "previous" to "current")
+        fun move(source: kotlinx.serialization.json.JsonObject) = moveReturnedDrafts(source, links) { "desktop/$it" }
+        val result = move(draft)
+        assertEquals(obj("desktop/current" to "草稿", "other/old" to "keep"), result)
+        assertEquals(result, move(result))
+        for (id in listOf("current", "previous")) {
+            val conflict = obj("desktop/old" to "草稿", "desktop/$id" to "other text")
+            assertEquals(conflict, move(conflict))
+        }
+    }
+
+    @Test fun onlyFollowConfirmedSessionReturnsWithinOneVisiblePairedProject() {
+        val source = NativeSession("first", "Chat", "Demo", false, false, workspaceId = "project")
+        val target = source.copy(id = "returned")
+        val rows = mapOf("first" to obj("returnedSessionId" to "returned"))
+        fun replacements(vararg sessions: NativeSession) =
+            returnedLocalSessions(ActiveTargetKind.COMPUTER, sessions.toList(), rows)
+        assertEquals(mapOf("first" to "returned"), replacements(source, target))
+        assertTrue(replacements(source).isEmpty())
+        assertTrue(replacements(source, target.copy(workspaceId = "other")).isEmpty())
+        assertTrue(replacements(source, target.copy(archived = true)).isEmpty())
+        assertTrue(replacements(source, target.copy(readOnly = true)).isEmpty())
+        assertTrue(replacements(source, target.copy(originMachineId = "another")).isEmpty())
+        assertTrue(returnedLocalSessions(ActiveTargetKind.CLOUD, listOf(source, target), rows).isEmpty())
+        assertTrue(returnedLocalSessions(ActiveTargetKind.COMPUTER, listOf(source, target), emptyMap()).isEmpty())
+    }
+
     @Test fun sidebarGroupsPreserveWorkspaceOrderFilterHiddenGroupsKeepEmptyVisibleWorkspacesAndPinCurrentBlank() {
         val workspaces = listOf(
             NativeWorkspace("w2", "Second", "C:/two"),

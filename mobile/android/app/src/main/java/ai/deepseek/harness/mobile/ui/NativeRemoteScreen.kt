@@ -159,7 +159,7 @@ internal fun NativeRemoteScreen(
         val owner = vm.uiOwnerEpoch
         WhaleUiHostBinding(
             scopeKey = scopeKey,
-            onNotify = vm::report,
+            onNotify = { message, tone -> vm.report(message, tone) },
             sendCardPrompt = { text, mode -> vm.sendCardPrompt(owner, sessionId, text, mode) },
         )
     }

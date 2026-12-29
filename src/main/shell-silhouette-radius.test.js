@@ -8,7 +8,8 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 const inject = read('main/harness-chrome-inject.js');
 const boot = read('renderer/boot.css');
-const launcher = read('renderer/launcher.css');
+const launcherGlobals = read('launcher-ui/src/styles/globals.css');
+const launcherTokens = read('launcher-ui/src/styles/tokens.css');
 const scrim = read('renderer/update-dialog.css');
 const themeTokens = read('../vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css');
 const skinTokens = read('../vendor/deepseek-harness/packages/client/ui-theme/src/styles/skins.css');
@@ -50,20 +51,24 @@ test('boot page silhouette layers use the shared radius and zero out maximized w
 });
 
 test('launcher shell uses the shared radius, the l2 edge ring, and zeroes out maximized without win32 overrides', () => {
-  const shell = launcher.match(/\.shell\s*\{([^}]*)\}/)?.[1];
-  const ring = launcher.match(/\.shell::after\s*\{([^}]*)\}/)?.[1];
-  assert.ok(shell, 'shell rule');
-  assert.ok(ring, 'shell edge ring rule');
-  assert.match(shell, /border-radius:\s*20px/);
+  const shell = launcherGlobals.match(/\.launcher-shell\s*\{([^}]*)\}/)?.[1];
+  const ring = launcherGlobals.match(/\.launcher-shell::after\s*\{([^}]*)\}/)?.[1];
+  assert.ok(shell, 'launcher-shell rule');
+  assert.ok(ring, 'launcher-shell edge ring rule');
+  assert.match(launcherTokens, /--radius-window:\s*20px;/);
+  assert.match(shell, /border-radius:\s*var\(--radius-window\)/);
+  assert.match(shell, /corner-shape:\s*round/);
   // Keep a single edge ring on the overlay so child backgrounds cannot cover
   // it; a second inset shadow on the shell would darken the rounded edge.
   assert.doesNotMatch(shell, /box-shadow:/);
-  assert.match(ring, /border:\s*var\(--dsh-window-hairline, 1px\) solid var\(--dsw-alias-border-l2\)/);
-  assert.match(ring, /border-radius:\s*inherit/);
+  assert.match(ring, /border:\s*var\(--dsh-window-hairline, 1px\) solid var\(--border-window\)/);
+  assert.match(ring, /border-radius:\s*var\(--radius-window\)/);
+  assert.match(ring, /corner-shape:\s*round/);
   assert.match(ring, /pointer-events:\s*none/);
-  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell[\s\S]*?border-radius:\s*0/);
-  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell::after[\s\S]*?border:\s*0/);
-  assert.doesNotMatch(launcher, /html\[data-platform=["']win32["']\][^{]*\.shell/);
+  assert.match(launcherTokens, /html\[data-window-maximized\],\s*html\[data-fullscreen\]\s*\{[^}]*--radius-window:\s*0px;/s);
+  assert.match(launcherGlobals, /html\[data-fullscreen\]\s*\.launcher-shell::after,\s*html\[data-window-maximized\]\s*\.launcher-shell::after\s*\{[^}]*border:\s*0;/s);
+  assert.doesNotMatch(launcherGlobals, /html\[data-platform=["']win32["']\][^{]*\.launcher-shell/);
+  assert.doesNotMatch(launcherTokens, /html\[data-platform=["']win32["']\][^{]*--radius-window/);
 });
 
 // Transparent shell and overlay windows opt out of the OS corner mask so the

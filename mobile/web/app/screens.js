@@ -4,18 +4,15 @@ import { visibleScreen } from '../ui/chrome.js';
 import { focusScreenRoot } from '../ui/surfaces.js?v=20261025-anchored-menus';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { refreshBotsOverview, renderBotsOverlay, syncBotsDrawerEntry } from './bots-view.js?v=20261117-app-split';
-import { backdrop, dialogRoot, el, lightboxRoot, phone, screenChat, screenConnect, screenPermission, screenScan, sessionsPage, settings, sheetRoot, state } from './context.js?v=20261117-app-split';
-import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { backdrop, dialogRoot, el, lightboxRoot, phone, screenChat, screenConnect, screenPermission, screenScan, sessionsPage, settings, sheetRoot, state, workspacePage } from './context.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigation, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 
 const renderCloudDock = () => emit(AppEvents.RENDER_CLOUD_DOCK);
 const renderSavedComputers = () => emit(AppEvents.RENDER_SAVED_COMPUTERS);
-const openFilesPane = (/** @type {any} */ path = undefined) => emit(AppEvents.FILES_OPEN_PANE, path);
-const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
 const renderBlankHero = () => emit(AppEvents.RENDER_BLANK_HERO);
 const openSettings = (/** @type {any} */ pane = undefined) => emit(AppEvents.SETTINGS_OPEN, pane);
-const openChangesTab = () => emit(AppEvents.WORK_OPEN_CHANGES_TAB);
 
 const botsBack = () => { navigation.back(); };
 const botsConnections = () => {
@@ -28,6 +25,7 @@ let lastVisibleScreen = '';
 function openBotsPane() {
   setDrawerOpen(false);
   state.settingsOpen = false;
+  state.workspaceOpen = false;
   state.sessionsOpen = false;
   state.botsOpen = true;
   renderScreen();
@@ -62,6 +60,7 @@ export function renderScreen() {
   screenChat.classList.toggle('hidden', name !== 'chat');
   screenChat.hidden = name !== 'chat';
   settings.classList.toggle('hidden', !(name === 'chat' && state.settingsOpen));
+  workspacePage?.classList.toggle('hidden', !(name === 'chat' && state.workspaceOpen));
   sessionsPage.classList.toggle('hidden', !(name === 'chat' && state.sessionsOpen));
   syncBotsDrawerEntry({ drawer: el('drawer'), state, onOpen: openBotsPane });
   renderBotsOverlay({ phone, state, visible: name === 'chat' && Boolean(state.botsOpen), onBack: botsBack, onConnections: botsConnections });
@@ -70,7 +69,7 @@ export function renderScreen() {
     lightboxRoot.firstElementChild
     || dialogRoot.firstElementChild
     || sheetRoot.firstElementChild
-    || (name === 'chat' && (state.settingsOpen || state.sessionsOpen || state.botsOpen || state.drawerOpen)),
+    || (name === 'chat' && (state.settingsOpen || state.workspaceOpen || state.sessionsOpen || state.botsOpen || state.drawerOpen)),
   );
   if (prevScreen && prevScreen !== name && !hasOpenSurface) {
     const screenMap = {
@@ -94,8 +93,5 @@ export function setDrawerOpen(open) {
 }
 
 export function openWorkspacePane() {
-  openSettings('工作区');
-  refreshGit();
-  if (state.wsTab === 'files') openFilesPane();
-  else openChangesTab();
+  emit(AppEvents.WORKSPACE_OPEN);
 }

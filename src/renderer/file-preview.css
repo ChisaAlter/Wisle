@@ -3,23 +3,23 @@
 }
 
 :root {
-  --fp-tok-comment: #6e7781;
-  --fp-tok-keyword: #0550ae;
-  --fp-tok-string: #0a3069;
-  --fp-tok-number: #953800;
-  --fp-tok-property: #116329;
-  --fp-live-bg: rgba(0, 88, 190, 0.12);
-  --fp-live-fg: #0058be;
+  --fp-tok-comment: var(--dsw-alias-label-caption);
+  --fp-tok-keyword: var(--dsw-alias-state-business-primary);
+  --fp-tok-string: color-mix(in srgb, var(--dsw-alias-state-business-primary) 72%, var(--dsw-alias-label-primary));
+  --fp-tok-number: var(--dsw-alias-state-warn-label);
+  --fp-tok-property: var(--dsw-alias-state-success-primary);
+  --fp-live-bg: var(--dsh-accent-soft);
+  --fp-live-fg: var(--dsw-alias-state-business-primary);
 }
 
 [data-ds-dark-theme] {
-  --fp-tok-comment: #8b949e;
-  --fp-tok-keyword: #79c0ff;
-  --fp-tok-string: #a5d6ff;
-  --fp-tok-number: #ffa657;
-  --fp-tok-property: #7ee787;
-  --fp-live-bg: rgba(94, 155, 255, 0.18);
-  --fp-live-fg: #8cb8ff;
+  --fp-tok-comment: var(--dsw-alias-label-caption);
+  --fp-tok-keyword: var(--dsw-alias-state-business-primary);
+  --fp-tok-string: color-mix(in srgb, var(--dsw-alias-state-business-primary) 65%, var(--dsw-alias-label-primary));
+  --fp-tok-number: var(--dsw-alias-state-warn-label);
+  --fp-tok-property: var(--dsw-alias-state-success-primary);
+  --fp-live-bg: var(--dsh-accent-soft);
+  --fp-live-fg: var(--dsw-alias-state-business-primary);
 }
 
 html,
@@ -167,7 +167,7 @@ body {
 .workbenchBtn {
   appearance: none;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-compact, 6px);
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
@@ -297,7 +297,7 @@ body {
   font-family: var(--ds-font-family-code);
   font-size: 12px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs, 4px);
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l1);
   color: var(--dsw-alias-label-primary);
@@ -306,7 +306,7 @@ body {
 .mdCodeBlock {
   margin: 10px 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm, 8px);
   border: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
   overflow-x: auto;

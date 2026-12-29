@@ -791,6 +791,5 @@ module.exports = {
   buildSettlementOutcome,
   createApprovalWireClient,
   createSharedLoopbackMux,
-  getSharedLoopbackMux,
   notifyRemoteApprovalSettled,
 };

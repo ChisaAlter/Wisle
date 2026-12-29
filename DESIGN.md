@@ -8,8 +8,8 @@ Wisle 桌面端与内置前端界面的统一视觉与交互规范。所有表�
 
 Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作台气质：界面退后一步，让对话内容、代码与任务成为视觉主角。
 
-- **Light 浅色基调**：洁净瓷白 / 矿物工作室灰白画布（Default `#ffffff` / `#f0f2f5`，Solid "Mineral Atelier" `#f1f4f9` + `#ffffff` 内容层），以克制的冷灰细描边与柔和层次阴影区分前景与背景，仅在关键主操作与品牌锚点使用钴蓝（`#2f6bff` / `#2563eb`）。
-- **Dark 深色基调**：中性石墨 / 深靛石板（Default `#181a1f` / `#111215`，Solid "Obsidian Studio" `#121722` / `#0a0d14`），通过低饱和明度阶梯、柔和暗影与 `inset 0 1px 0` 顶部微光斜边（bevel）呈现材质深度，而不是高对比度霓虹描边。
+- **Light 浅色基调**沿用 DSH 官方白色画布（`#ffffff`）、浅灰侧栏与顶栏（`#f9fafb`）、正文（`#0f1115`）和品牌蓝（`#4176e6`）。
+- **Dark 深色基调**沿用 DSH 官方中性深灰画布（`#151517`）、侧栏与顶栏（`#1b1b1c`）、正文（`#f9fafb`）和品牌蓝（`#7aaaff`）。输入框与用户消息使用 `#2c2c2e`。
 - **Material & Motion 材质与动效**：支持 Solid（无特效高清晰）、Acrylic / Crystal（原生毛玻璃）与 Minimal（极简无阴影降级）；动效遵循统一物理缓动曲线（`--ds-ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1)`，`--ds-duration-panel: 220ms`），并完全响应 `prefers-reduced-motion: reduce`。
 
 ---
@@ -138,7 +138,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 #### 其他主题族与消费端约定
 
-- **Solid Light / Dark（Mineral Atelier / Obsidian Studio）**（[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)）、**Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 的内光保留 `inset 0 1px 0` 顶部高光）。
+- **Solid Light / Dark（DSH 默认配色）**（[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)）、**Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 的内光保留 `inset 0 1px 0` 顶部高光）。
 - **主输入框消费端**（[InputBar.module.css](vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css)）：`.card:not(.cardWorkspaceTrigger):focus-within` 将 `--dsh-composer-shadow` 与 `--dsh-composer-hover-shadow` 映射至 `var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))`。
 - **大肥鱼群聊输入框**（[bots-panels.css](vendor/dsh-whale/src/client/styles/bots-panels.css)）：`.dsh-bots-group-composer` 直接复用 `--dsh-composer-hover-shadow` 与 `--dsh-composer-focus-shadow`。
 - **描边由模糊层自己画**：表面把 `backdrop-filter` 放在 `::before` 上时，描边与投影也写在同一个 `::before` 上；留在宿主上会被模糊层盖掉圆弧处的抗锯齿像素，弧线比直边细。因此 `--dsh-composer-*-shadow` 只含描边与外投影（画在模糊层上），`inset` 内光放在 `--dsh-composer-*-inner-light`（画在模糊层下）。宿主必须裁剪内容（`overflow: hidden / auto`）时画不出外描边，才保留在宿主上。

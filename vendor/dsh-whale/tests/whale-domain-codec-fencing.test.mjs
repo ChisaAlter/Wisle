@@ -573,6 +573,19 @@ test('4. Phase 1 pre-flight blockers reject active group, active worker, active 
     (err) => err.code === WHALE_SWITCH_ERROR_CODES.unsupportedConsumer,
   );
 
+  const routeFile = path.join(botMetaDir(dshHome), 'im-routes.json');
+  for (const invalid of ['{"private":', '{"routes":[]}', '{"routes":{"im":null}}', '{"version":9,"routes":{}}']) {
+    writeAtomicFile(routeFile, invalid);
+    await assert.rejects(
+      () => sealBotDomainState({ dshHome, db: rt.db, botId: imBot.bot.id }),
+      err => err.code === WHALE_SWITCH_ERROR_CODES.unsupportedConsumer && !err.message.includes('private'),
+    );
+  }
+  writeImRoutes(botMetaDir(dshHome), {
+    routes: { feishu: { targetKind: 'bot', botId: imBot.bot.id, enabled: false } },
+  });
+  assert.equal((await sealBotDomainState({ dshHome, db: rt.db, botId: imBot.bot.id })).botId, imBot.bot.id);
+
   // 4e. Plaintext secret in NOTES.md -> BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET (must not leak raw secret)
   const secBot = seedCleanBot(rt, { id: 'b-sec', name: 'SecBot', folder: 'sec-bot' });
   const fakeSecret = 'sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456';

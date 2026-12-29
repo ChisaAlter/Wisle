@@ -94,12 +94,12 @@ it.each([false, true])('defines the approved light static steps in the dark=%s p
 
 it('resolves the dark artwork colors through the neutral graphite dark palette', () => {
   expect(illustrationColors(definitions(true))).toEqual({
-    background: [31, 34, 41],
-    backing: [43, 48, 58],
-    detail: [73, 80, 94],
-    inset: [43, 48, 58],
-    shadow: [43, 48, 58],
-    surface: [52, 57, 69],
+    background: [44, 44, 46],
+    backing: [67, 69, 74],
+    detail: [129, 133, 140],
+    inset: [67, 69, 74],
+    shadow: [67, 69, 74],
+    surface: [97, 102, 107],
   })
 })
 

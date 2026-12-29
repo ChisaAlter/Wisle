@@ -165,8 +165,8 @@ export class Session implements SessionFace {
   }>()
   /** Owns the addressed page/follow lifecycle while this Session is open. */
   private events: SessionEventStream | undefined
-  /** Cursor already hydrated from an inline baseline (e.g. `ensureBlank`) awaiting lazy live attachment. */
-  private hydratedCursor: number | undefined
+  /** Retain the inline window until the Host either confirms its cursor or replaces it. */
+  private hydratedWindow: { cursor: number; records: SessionReadBaseline['page']['records'] } | undefined
 
   /**
    * Per-session projection value store (push model; see the session-projection
@@ -434,7 +434,7 @@ export class Session implements SessionFace {
   hydrateBaseline(baseline: SessionReadBaseline): void {
     if (this.events !== undefined) return
     const entries = historyEntries(baseline.page.records)
-    this.hydratedCursor = baseline.cursor
+    this.hydratedWindow = { cursor: baseline.cursor, records: baseline.page.records }
     this.blankBit = baseline.essential.blank
     this.running = baseline.essential.running
     this.openError = null
@@ -452,16 +452,15 @@ export class Session implements SessionFace {
 
   /** Lazily attach an incremental read stream when a baseline-hydrated Session becomes active. */
   private attachHydratedStreamIfNeeded(): void {
-    if (this.events !== undefined || this.hydratedCursor === undefined || this.openState !== 'open') return
+    if (this.events !== undefined || this.hydratedWindow === undefined || this.openState !== 'open') return
     const generation = this.openGeneration
-    const fromCursor = this.hydratedCursor
-    this.hydratedCursor = undefined
+    const { cursor, records } = this.hydratedWindow
+    this.hydratedWindow = undefined
     const events = new SessionEventStream(this.remote, this.sessionAddress(), {
-      initialCursor: fromCursor,
+      initialCursor: cursor,
+      initialRecords: records,
       publish: (change) => {
         if (generation !== this.openGeneration || this.events !== events) return
-        // When attaching from an already-hydrated cursor with no new records, keep current window intact.
-        if (change.type === 'replace' && change.entries.length === 0 && fromCursor >= 0) return
         this.acceptEventChange(change)
       },
       failed: (error) => {
@@ -735,15 +734,15 @@ export class Session implements SessionFace {
 
   /** Attach a deferred baseline-hydrated stream when a live control frame advances beyond the hydrated cursor. */
   handleControlEvent(seq: number): void {
-    if (this.hydratedCursor !== undefined && seq > this.hydratedCursor) {
+    if (this.hydratedWindow !== undefined && seq > this.hydratedWindow.cursor) {
       this.attachHydratedStreamIfNeeded()
     }
   }
 
   /**
    * Set `SessionSnapshot.removed`; the resident instance is retained.
-   * When a transiently offline peer returns (`removed: true -> false`) while
-   * `openState === 'error'` with `peer/offline`, explicitly trigger `resync()`.
+   * When a transiently offline target/peer returns (`removed: true -> false`) while
+   * `openState === 'error'` with `target/offline` or `peer/offline`, explicitly trigger `resync()`.
    * @param removed - whether the Host Session list omits this Session.
    */
   handleRemoved(removed: boolean): void {
@@ -751,7 +750,8 @@ export class Session implements SessionFace {
     if (wasRemoved === removed) return
     this.removed = removed
     this.notifier.markDirty()
-    if (wasRemoved && !removed && this.openState === 'error' && this.openError?.code === 'peer/offline') {
+    if (wasRemoved && !removed && this.openState === 'error'
+      && (this.openError?.code === 'target/offline' || this.openError?.code === 'peer/offline')) {
       void this.resync()
     }
   }
@@ -795,7 +795,7 @@ export class Session implements SessionFace {
   async disconnect(): Promise<void> {
     if (this.openState === 'cold') return
     this.openGeneration++
-    this.hydratedCursor = undefined
+    this.hydratedWindow = undefined
     this.clearOlderHistory()
     const events = this.events
     this.events = undefined

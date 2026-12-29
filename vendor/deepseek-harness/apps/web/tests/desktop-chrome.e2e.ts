@@ -91,7 +91,7 @@ describe('web e2e: titlebar cluster and right sidebar guide', () => {
     const gitMenu = cluster.getByRole('button', { name: 'Git actions' })
     const sessionPanel = cluster.getByRole('button', { name: 'Session panel' })
     const terminal = cluster.getByRole('button', { name: 'Toggle terminal drawer' })
-    const surfaces = cluster.getByRole('button', { name: 'Toggle right panel' })
+    const surfaces = cluster.getByRole('button', { name: 'Toggle right sidebar' })
     expect(await sessionLog.count()).toBe(0)
     const more = page.getByRole('button', { name: 'More actions', exact: true })
     await more.click()
@@ -128,7 +128,7 @@ describe('web e2e: titlebar cluster and right sidebar guide', () => {
     expect(snapshot).toContain('Git actions')
     expect(snapshot).toContain('Session panel')
     expect(snapshot).toContain('Toggle terminal drawer')
-    expect(snapshot).toContain('Toggle right panel')
+    expect(snapshot).toContain('Toggle right sidebar')
     expect(tripwire.pageErrors, tripwire.pageErrors.join('\n')).toEqual([])
   })
 
@@ -257,7 +257,7 @@ describe('web e2e: titlebar cluster and right sidebar guide', () => {
 
   it('opens the right panel on the shipped guide', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-desktop-chrome-surfaces'))
-    const surfaces = page.getByRole('button', { name: 'Toggle right panel' })
+    const surfaces = page.getByRole('button', { name: 'Toggle right sidebar' })
     if (await surfaces.getAttribute('aria-pressed') !== 'true') {
       await surfaces.click()
     }
@@ -276,7 +276,7 @@ describe('web e2e: titlebar cluster and right sidebar guide', () => {
 
   it('opens Files from the guide and keeps the add-tab control', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-desktop-chrome-files-tabs'))
-    const surfaces = page.getByRole('button', { name: 'Toggle right panel' })
+    const surfaces = page.getByRole('button', { name: 'Toggle right sidebar' })
     if (await surfaces.getAttribute('aria-pressed') !== 'true') {
       await surfaces.click()
     }
@@ -293,7 +293,7 @@ describe('web e2e: titlebar cluster and right sidebar guide', () => {
 
   it('keeps trailing controls apart and opens the branch menu while surfaces is open', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-desktop-chrome-surfaces-titlebar'))
-    const surfaces = page.getByRole('button', { name: 'Toggle right panel' })
+    const surfaces = page.getByRole('button', { name: 'Toggle right sidebar' })
     if (await surfaces.getAttribute('aria-pressed') !== 'true') {
       await surfaces.click()
     }

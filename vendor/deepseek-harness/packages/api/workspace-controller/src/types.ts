@@ -27,7 +27,17 @@ export interface WorkspaceView {
   readonly createdAt: string
   /** ISO-8601 last-mutation instant. */
   readonly updatedAt: string
-  /** Optional cloud multiplexer / live-peer provenance metadata. */
+  /** Optional structured execution target metadata. */
+  readonly target?: {
+    readonly targetKey?: string
+    readonly kind?: 'local' | 'primary-cloud' | 'peer-device' | 'other-cloud' | string
+    readonly endpointId?: string
+    readonly spaceId?: string
+    readonly nodeId?: string
+    readonly displayName?: string
+    readonly trustTier?: string
+  }
+  /** Optional cloud / remote provenance metadata. */
   readonly backend?: 'local' | 'cloud'
   readonly spaceId?: string
   readonly shareSource?: 'live-peer' | 'cloud-sandbox' | string

@@ -16,7 +16,7 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
     if (!dialog) return null;
     if (dshField('^提供商 id$|^provider id$', dialog)) return 'already-open';
-    const btn = dshFind('add model provider|添加模型提供商', dialog);
+    const btn = dshFind('add provider|添加提供商', dialog);
     if (!btn || btn.disabled) return null;
     btn.click();
     return 'clicked';
@@ -38,7 +38,7 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
   `), 8_000);
   const detail = form ? '' : JSON.stringify(await pageScript(wc, `
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
-    const btn = dialog && dshFind('add model provider|添加模型提供商', dialog);
+    const btn = dialog && dshFind('add provider|添加提供商', dialog);
     const tabs = dialog ? Array.from(dialog.querySelectorAll('[role="tab"]')).map((el) => dshLabel(el)) : [];
     return { dialog: Boolean(dialog), addDisabled: btn?.disabled ?? null, tabs };
   `));

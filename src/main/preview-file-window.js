@@ -52,6 +52,7 @@ function previewKey(cwd, relativePath, platform) {
   return platform === 'win32' ? raw.toLowerCase() : raw;
 }
 
+/** @param {Electron.BrowserWindowConstructorOptions} options */
 function defaultCreateWindow(options) {
   const { BrowserWindow } = require('electron');
   return new BrowserWindow(options);
@@ -337,11 +338,16 @@ function createFilePreviewWindowController(options = {}) {
     },
     handler: async (/** @type {any} */ event) => {
       const entry = findEntryForEvent(event);
-      if (!onOpenInWorkbench) return { ok: false, message: 'Main window is unavailable. Reopen the window and try again.' };
-      await Promise.resolve(onOpenInWorkbench({
+      const sent = onOpenInWorkbench ? await onOpenInWorkbench({
         cwd: entry.cwd,
         relativePath: entry.relativePath,
-      }));
+      }) : false;
+      if (sent === false) {
+        const message = getLocale() === 'en'
+          ? 'Main window is unavailable. Reopen the window and try again.'
+          : '主窗口不可用，请重新打开主窗口后重试。';
+        return { ok: false, message };
+      }
       return { ok: true };
     },
   });

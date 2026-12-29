@@ -27,41 +27,41 @@ const refreshProjections = (/** @type {any} */ opts = undefined) => invoke(AppCo
 
 const FLOW_ICON_CHILDREN = {
   think: [
-    h('path', { d: 'M8 1.75a4.25 4.25 0 0 1 2.4 7.76c-.4.28-.65.7-.65 1.17V11H6.25v-.32c0-.47-.25-.9-.65-1.17A4.25 4.25 0 0 1 8 1.75Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'M6.5 13h3M7 14.5h2', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' }),
+    h('path', { d: 'M8 1.75a4.25 4.25 0 0 1 2.4 7.76c-.4.28-.65.7-.65 1.17V11H6.25v-.32c0-.47-.25-.9-.65-1.17A4.25 4.25 0 0 1 8 1.75Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M6.5 13h3M7 14.5h2', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }),
   ],
   search: [
-    h('circle', { cx: '7', cy: '7', r: '4.25', stroke: 'currentColor', 'stroke-width': '1.2' }),
-    h('path', { d: 'm10.2 10.2 3.3 3.3', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' }),
+    h('circle', { cx: '7', cy: '7', r: '4.25', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'm10.2 10.2 3.3 3.3', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }),
   ],
   read: [
-    h('path', { d: 'M4 1.75h5.2L13 5.55V13.25a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'M9 1.75V5.5h4M5.5 8.5h5M5.5 11h5', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' }),
+    h('path', { d: 'M4 1.75h5.2L13 5.55V13.25a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M9 1.75V5.5h4M5.5 8.5h5M5.5 11h5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }),
   ],
   bash: [
-    h('rect', { x: '1.75', y: '2.75', width: '12.5', height: '10.5', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.2' }),
-    h('path', { d: 'm4.5 6 2 2-2 2M8 10h3.5', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    h('rect', { x: '1.75', y: '2.75', width: '12.5', height: '10.5', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'm4.5 6 2 2-2 2M8 10h3.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
   ],
   write: [
-    h('path', { d: 'M4 1.75h5.2L13 5.55V13.25a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'M8 7v5M5.5 9.5h5', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' }),
+    h('path', { d: 'M4 1.75h5.2L13 5.55V13.25a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M8 7v5M5.5 9.5h5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }),
   ],
   edit: [
-    h('path', { d: 'm10.6 2.4 3 3-7.7 7.7-3.6.6.6-3.6 7.7-7.7Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'm9.2 3.8 3 3', stroke: 'currentColor', 'stroke-width': '1.2' }),
+    h('path', { d: 'm10.6 2.4 3 3-7.7 7.7-3.6.6.6-3.6 7.7-7.7Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'm9.2 3.8 3 3', stroke: 'currentColor', 'stroke-width': '1.5' }),
   ],
   code: [
-    h('path', { d: 'm5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.3 2.5 6.7 13.5', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'm5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.3 2.5 6.7 13.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
   ],
   others: [
-    h('path', { d: 'M9.3 2.2a3.4 3.4 0 0 0 4.2 4.3l-6.9 6.9a1.6 1.6 0 1 1-2.3-2.3l6.9-6.9Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M9.3 2.2a3.4 3.4 0 0 0 4.2 4.3l-6.9 6.9a1.6 1.6 0 1 1-2.3-2.3l6.9-6.9Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
   ],
   subagent: [
-    h('circle', { cx: '8', cy: '5', r: '2.5', stroke: 'currentColor', 'stroke-width': '1.2' }),
-    h('path', { d: 'M3.5 13.5a4.5 4.5 0 0 1 9 0', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' }),
+    h('circle', { cx: '8', cy: '5', r: '2.5', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'M3.5 13.5a4.5 4.5 0 0 1 9 0', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }),
   ],
   chevron: [
-    h('path', { d: 'm4 6 4 4 4-4', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'm4 6 4 4 4-4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
   ],
 };
 
@@ -466,8 +466,8 @@ function messageActionsNode(text) {
   copy.setAttribute('aria-label', '复制回复');
   copy.title = '复制回复';
   copy.append(h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('rect', { x: '5.5', y: '5.5', width: '8', height: '8', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.2' }),
-    h('path', { d: 'M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-5A1.25 1.25 0 0 0 3 3.25v5A1.25 1.25 0 0 0 4.25 9.5h.25', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' })));
+    h('rect', { x: '5.5', y: '5.5', width: '8', height: '8', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.5' }),
+    h('path', { d: 'M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-5A1.25 1.25 0 0 0 3 3.25v5A1.25 1.25 0 0 0 4.25 9.5h.25', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })));
   copy.addEventListener('click', () => { void copyText(text, { done: '回复已复制' }); });
   actions.append(copy);
   return actions;

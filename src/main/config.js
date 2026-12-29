@@ -13,13 +13,8 @@ const { normalizeUpdateProxy } = require('./system-proxy');
 const { PRODUCT_NAME, LEGACY_PRODUCT_NAMES } = require('../shared/product-identity');
 const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 const {
-  PET_LEDGER_VERSION,
-  petLedgerPath,
-  isDefaultPetLedger,
-  hasLegacyPetLedger,
-  stripPetLedgerFields,
-  publicLive2dPetProjection,
-  createPetLedgerStore,
+  PET_LEDGER_VERSION, petLedgerPath, isDefaultPetLedger, hasLegacyPetLedger,
+  stripPetLedgerFields, publicLive2dPetProjection, createPetLedgerStore,
 } = require('./config-pet-ledger');
 
 const REMOTE_FEATURE_ENABLED = true;
@@ -250,6 +245,7 @@ function normalizeLauncherSettings(config) {
     updateProxy: validUpdateProxy(config.updateProxy),
     updateChannel: ['stable', 'nightly'].includes(config.updateChannel) ? config.updateChannel : '',
     downloadRoute: config.downloadRoute === 'gitee' ? 'cnb' : ['github', 'cnb'].includes(config.downloadRoute) ? config.downloadRoute : '',
+    launcherTheme: ['system', 'light', 'dark'].includes(config.launcherTheme) ? config.launcherTheme : 'system',
     disabledPlugins: normalizeDisabledPlugins(config.disabledPlugins),
   };
 }
@@ -263,8 +259,9 @@ function normalizeLauncherConfigPatch(patch) {
     if (['quitAfterStart', 'autoStartDesktop', 'askOnUpdate', 'closeToTray'].includes(key)) {
       if (typeof value !== 'boolean') throw new TypeError(`${key} must be a boolean`);
       next[key] = value;
-    } else if (key === 'downloadRoute') {
-      if (typeof value !== 'string' || !['', 'github', 'cnb'].includes(value)) throw new TypeError('downloadRoute must be "", "github" or "cnb"');
+    } else if (key === 'downloadRoute' || key === 'locale' || key === 'launcherTheme') {
+      const allowed = key === 'downloadRoute' ? ['', 'github', 'cnb'] : key === 'locale' ? ['zh', 'en'] : ['system', 'light', 'dark'];
+      if (typeof value !== 'string' || !allowed.includes(value)) throw new TypeError(`${key} must be one of ${allowed.join(', ')}`);
       next[key] = value;
     } else if (key === 'components') {
       if (!isPlainObject(value) || JSON.stringify(value).length > 65536) throw new TypeError('components must be a plain object under 64KiB');

@@ -44,7 +44,8 @@ export class WorkspaceCommands {
   constructor(private readonly ctx: Context) {}
 
   /**
-   * Create or resolve one Workspace over an existing directory.
+   * Register a directory and let the registry adopt newly imported Sessions
+   * even when the Workspace already exists.
    * @param request - directory path to register.
    * @returns the Workspace and whether this call created it.
    */
@@ -52,11 +53,8 @@ export class WorkspaceCommands {
     return this.enqueue(async () => {
       try {
         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
-        if (existing !== undefined) {
-          return { workspace: workspaceView(existing), created: false }
-        }
         const workspace = await this.ctx.workspaceRegistry.create(request.path)
-        return { workspace: workspaceView(workspace), created: true }
+        return { workspace: workspaceView(workspace), created: existing === undefined }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
         throw new RemoteError(
@@ -172,11 +170,11 @@ export class WorkspaceCommands {
         request.sessionId,
         request.stopActivity === true
           ? {
-              stopActivity: true,
-              ...(request.acknowledgedActivity === undefined
-                ? {}
-                : { acknowledgedActivity: request.acknowledgedActivity }),
-            }
+            stopActivity: true,
+            ...(request.acknowledgedActivity === undefined
+              ? {}
+              : { acknowledgedActivity: request.acknowledgedActivity }),
+          }
           : {},
       )
     } catch (error) {

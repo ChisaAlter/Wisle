@@ -319,32 +319,79 @@ export function switchNode(on, onToggle) {
 
 export function folderIcon() {
   return h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h3.1a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3h3.5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }));
+    h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h3.1a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3h3.5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
 
 export function drillChevron() {
   return h('svg', { class: 'chev', width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+}
+
+/** Canonical 24x24 1.5px-stroke origin glyphs matching execution-icons.mjs & prototype Piece 03. */
+const ORIGIN_ICON_PATHS = {
+  cloud: 'M6.65 18.75h11.3a4.2 4.2 0 0 0 .04-8.4 6.05 6.05 0 0 0-11.86-1.23 4.83 4.83 0 0 0 .52 9.63Z',
+  laptop: 'M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16',
+  smallLaptop: 'M4.2 16.4V6.6A1.6 1.6 0 0 1 5.8 5h12.4a1.6 1.6 0 0 1 1.6 1.6v9.8L22 19H2zM4.2 16.4h15.6',
+  peer: 'M4 5h11a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 15 14H4a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 4 5Zm9 6h7a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 20 20h-7a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 13 11ZM2.5 17h7',
+  globe: 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm0 0c2.6 2.5 4 5.9 4 9.5s-1.4 7-4 9.5m0-19c-2.6 2.5-4 5.9-4 9.5s1.4 7 4 9.5M3 12h18',
+};
+
+/**
+ * Render a canonical 1.5px-stroke origin SVG icon (`cloud` | `laptop` | `peer` | `globe`).
+ * Uses `non-scaling-stroke` for micro (`<= 14px`) badges so strokes stay crisp at 1.5px.
+ * @param {'cloud' | 'laptop' | 'peer' | 'globe'} kind
+ * @param {number} [size]
+ * @returns {Element}
+ */
+export function originIconNode(kind, size = 14) {
+  const pathKey = kind === 'laptop' && size < 14 ? 'smallLaptop' : (kind in ORIGIN_ICON_PATHS ? kind : 'cloud');
+  /** @type {Record<string, string>} */
+  const pathAttrs = { d: ORIGIN_ICON_PATHS[pathKey] };
+  if (size <= 14) pathAttrs['vector-effect'] = 'non-scaling-stroke';
+  return h(
+    'svg',
+    {
+      class: `origin-icon origin-icon--${kind}`,
+      width: String(size),
+      height: String(size),
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.5',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    h('path', pathAttrs),
+  );
 }
 
 /**
- * Render a restrained Cloud / Device provenance pill (`云端` or `云端 · <设备名>`).
+ * Render a restrained Cloud / Device provenance pill (`云端` or `云端 · <设备名>`)
+ * with a canonical 1.5px-stroke origin glyph (`cloud` / `peer` / `globe`).
  * Splits duplicate-hostname suffixes (`· xxxx`) into a non-shrinking trailing span
  * while placing `text-overflow: ellipsis` on the inner block main span so suffixes
  * stay legible on narrow screens.
  * @param {import('../host/peer-provenance.js').CloudSourceBadge | null | undefined} badge
+ * @param {{ externalCloud?: boolean }} [opts]
  * @returns {HTMLSpanElement | null}
  */
-export function sourceBadgeNode(badge) {
+export function sourceBadgeNode(badge, { externalCloud = false } = {}) {
   if (!badge) return null;
   const elBadge = document.createElement('span');
   elBadge.className = 'source-badge';
-  elBadge.dataset.sourceKind = badge.kind;
+  const visualKind = badge.kind === 'live-peer' ? 'live-peer' : (externalCloud ? 'external-cloud' : 'cloud-sandbox');
+  elBadge.dataset.sourceKind = visualKind;
   elBadge.title = badge.tooltip || badge.label;
+  const glyphKind = badge.kind === 'live-peer' ? 'peer' : (externalCloud ? 'globe' : 'cloud');
+  const iconWrap = document.createElement('span');
+  iconWrap.className = 'source-badge-icon';
+  iconWrap.setAttribute('aria-hidden', 'true');
+  iconWrap.append(originIconNode(glyphKind, 12));
   const main = document.createElement('span');
   main.className = 'source-badge-main';
   main.textContent = badge.prefixLabel || badge.label;
-  elBadge.append(main);
+  elBadge.append(iconWrap, main);
   if (badge.suffixLabel) {
     const suffix = document.createElement('span');
     suffix.className = 'source-badge-suffix';

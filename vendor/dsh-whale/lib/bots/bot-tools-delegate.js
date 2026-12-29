@@ -8,7 +8,6 @@
  *   return contract.
  */
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   NON_OWNER_IM_REFUSAL_TEXT,
@@ -18,8 +17,20 @@ import {
   isUnattendedPulseTurn,
 } from '../call-origin.js';
 import { BOT_WORKER_PRESET_ID } from '../preset.js';
+import {
+  formatDeliverableChecksSummary,
+  normalizeDeliverableChecks,
+  runDeliverableChecks,
+} from './deliverable-checks.js';
+import { resolveBotWorkerAgentOptions, resolveBotWorkerLaunch } from './launch-route.js';
+import {
+  duplicateDelegationResult,
+  finalizeLocalDelegation,
+  findDuplicateDelegation,
+  hasOpenWriteConflict,
+  serializeDelegation,
+} from './bot-tools-delegate-local.js';
 import { executeWorkStart } from './bot-tools-work.js';
-import { watchSubagentSettlement } from './subagent-lifecycle.js';
 import { checkSensitiveTurnRefusal, collectKnownWorkspacesSync } from './bot-tools-workspaces.js';
 import { readCordisService, unwrapCordisHost } from './cordis-service.js';
 import {
@@ -38,6 +49,7 @@ export const BOT_DELEGATE_PARAMETERS = Object.freeze({
   target: { type: 'string', description: "Execution target: 'local' (default native subagent), 'cloud', 'paired-device', 'ssh', 'acp:<agentId>', or a machine ref." },
   model: { type: 'string', description: 'Optional model override for the delegated worker.' },
   verifyCmd: { type: 'string', description: 'Optional verification command (no shell chaining/redirection) for workspace-write tasks.' },
+  deliverableChecks: { type: 'array', description: 'Optional deterministic file checks (file_exists, contains, not_contains, heading, min_bytes) for non-code deliverables.' },
 });
 
 const READ_ONLY_DELEGATE_REFUSAL = '当前回合或权限模式仅允许 read-only 只读委派，禁止 workspace-write、worktree 或验证命令写入。';
@@ -90,6 +102,19 @@ function validateModeAndIsolation(rawMode, rawIso) {
   return null;
 }
 
+/** @param {unknown} rawChecks */
+function validateOptionalDeliverableChecks(rawChecks) {
+  try {
+    const normalized = normalizeDeliverableChecks(rawChecks);
+    return { ok: /** @type {const} */ (true), checks: normalized ? [...normalized] : undefined };
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    const code = e && e.code ? e.code : 'invalid_deliverable_checks';
+    const msg = e && e.message ? e.message : String(err);
+    return { ok: /** @type {const} */ (false), error: `${code}: ${msg}` };
+  }
+}
+
 /** @param {any} args */
 function parseDelegateArgs(args) {
   const input = args && typeof args === 'object' ? args : {};
@@ -107,6 +132,9 @@ function parseDelegateArgs(args) {
   const verifyErr = validateOptionalVerifyCmd(verifyCmd);
   if (verifyErr) return { ok: /** @type {const} */ (false), error: verifyErr };
 
+  const checksRes = validateOptionalDeliverableChecks(input.deliverableChecks);
+  if (!checksRes.ok) return { ok: /** @type {const} */ (false), error: checksRes.error };
+
   return {
     ok: /** @type {const} */ (true),
     description,
@@ -118,7 +146,18 @@ function parseDelegateArgs(args) {
     target: optStr(input.target) || 'local',
     model: optStr(input.model),
     verifyCmd,
+    deliverableChecks: checksRes.checks,
   };
+}
+
+/** @param {any} runtime @param {any} caller @param {string} dshHome */
+function resolveSingleKnownLocalWorkspace(runtime, caller, dshHome) {
+  const knownLocal = collectKnownWorkspacesSync(runtime, caller.bot, { includeLegacy: true, limit: 10, dshHome })
+    .workspaces
+    .filter((item) => item && item.kind !== 'cloud' && item.path);
+  if (knownLocal.length !== 1) return null;
+  const checked = validateLocalWorkspaceCwd(knownLocal[0].path, { dshHome });
+  return checked.ok ? checked.canonicalPath : null;
 }
 
 /**
@@ -137,7 +176,8 @@ function resolveLocalWorkspace(runtime, caller, rawWorkspace) {
     if (bound?.needsRebind) {
       return { ok: false, error: `workspace_needs_rebind: Bound workspace "${bound.id}" needs rebind (${bound.rebindReason}).` };
     }
-    const defaultCwd = resolveDefaultLocalBoundCwd(runtime, caller.bot, { dshHome });
+    const defaultCwd = resolveDefaultLocalBoundCwd(runtime, caller.bot, { dshHome })
+      || resolveSingleKnownLocalWorkspace(runtime, caller, dshHome);
     if (!defaultCwd) {
       return { ok: false, error: 'workspace_required: No bound local workspace. Call bot_list_workspaces first and pass workspace.' };
     }
@@ -232,8 +272,8 @@ async function rollbackSubagentWorktree(spec, opts) {
   }
 }
 
-/** @param {any} runtime @param {any} linkage @param {any} started @param {any} worktreeSpec @param {(r: any, t: string, e: unknown, m?: any) => void} reportError */
-function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportError) {
+/** @param {any} runtime @param {any} linkage @param {any} started @param {any} worktreeSpec @param {(r: any, t: string, e: unknown, m?: any) => void} reportError @param {string | null} [botHome] */
+function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportError, botHome = null) {
   try {
     if (typeof runtime?.recordDelegationLinkage === 'function') {
       runtime.recordDelegationLinkage(linkage);
@@ -277,6 +317,16 @@ function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, report
           reportError(runtime, 'bot_delegate:worktree-settle', err, { childId: linkage.childId });
         }
       }
+      if (Array.isArray(linkage.deliverableChecks) && linkage.deliverableChecks.length > 0) {
+        try {
+          const report = runDeliverableChecks(linkage.deliverableChecks, { cwd: linkage.effectiveCwd, botHome });
+          linkage.deliverableCheckReport = report;
+          linkage.deliverableChecksSummary = formatDeliverableChecksSummary(report);
+          runtime?.eventBus?.emit?.({ botIds: [linkage.botId], kinds: ['workers'] });
+        } catch (err) {
+          reportError(runtime, 'bot_delegate:deliverable-checks', err, { childId: linkage.childId });
+        }
+      }
     }, (/** @type {any} */ err) => {
       reportError(runtime, 'bot_delegate:settlement', err, { childId: linkage.childId });
     });
@@ -304,9 +354,68 @@ function resolveLocalSubagentRuntime(runtime, exec, options) {
   return { ok: /** @type {const} */ (true), subagents, parentAgent };
 }
 
+/** @param {any} runtime @param {any} parentAgent */
+function readProjectedModelProvider(runtime, parentAgent) {
+  const session = parentAgent ? parentAgent.session : null;
+  if (!session) return null;
+  const projections = readCordisService(parentAgent.ctx ?? null, 'sessionProjections')
+    || readCordisService(getHostCtx(runtime), 'sessionProjections');
+  if (!projections || typeof projections.getProjections !== 'function') return null;
+  try {
+    const values = projections.getProjections(session)?.values;
+    const sel = values ? values.modelSelection : null;
+    if (!sel) return null;
+    return optStr(sel.next && sel.next.provider) || optStr(sel.lastUsed && sel.lastUsed.provider) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {any} runtime @param {any} parentAgent */
+function resolveParentProvider(runtime, parentAgent) {
+  if (!parentAgent) return null;
+  const opts = parentAgent.options;
+  const sess = parentAgent.session;
+  const direct = optStr(opts && opts.provider)
+    || optStr(sess && sess.modelSelection && sess.modelSelection.provider)
+    || optStr(sess && sess.model && sess.model.provider);
+  return direct || readProjectedModelProvider(runtime, parentAgent);
+}
+
+/** @param {any} runtime @param {any} parentAgent @param {any} options */
+function resolveKnownProviders(runtime, parentAgent, options) {
+  if (Array.isArray(options?.knownProviders)) return options.knownProviders;
+  if (options?.knownProviders instanceof Set) return options.knownProviders;
+  const llm = readCordisService(parentAgent?.ctx ?? null, 'llm')
+    || readCordisService(getHostCtx(runtime), 'llm');
+  if (llm && typeof llm.listProviders === 'function') {
+    try {
+      const list = llm.listProviders();
+      if (Array.isArray(list)) {
+        const ids = list.map((p) => optStr(p?.id ?? p?.name ?? (typeof p === 'string' ? p : ''))).filter(Boolean);
+        return ids.length > 0 ? ids : null;
+      }
+    } catch { /* ignore catalog error */ }
+  }
+  return null;
+}
+
+/** @param {any} runtime @param {any} bot @param {any} parsed @param {any} parentAgent @param {any} options */
+function buildWorkerAgentOptions(runtime, bot, parsed, parentAgent, options) {
+  const parentProvider = resolveParentProvider(runtime, parentAgent) || optStr(bot?.launch?.provider) || null;
+  const knownProviders = resolveKnownProviders(runtime, parentAgent, options);
+  const opts = resolveBotWorkerAgentOptions(bot, parsed.model, { parentProvider, knownProviders });
+  /** @type {Record<string, any>} */
+  const out = {};
+  if (opts.provider) out.provider = opts.provider;
+  if (opts.model) out.model = opts.model;
+  if (opts.reasoningEffort) out.reasoningEffort = opts.reasoningEffort;
+  return out;
+}
+
 /** @param {any} parsed @param {any} state @param {any} params */
 function buildLocalActivationSpec(parsed, state, params) {
-  const { subagents, parentAgent, effectiveCwd, signal, worktreeSpec, options } = params;
+  const { runtime, subagents, parentAgent, effectiveCwd, signal, worktreeSpec, options } = params;
   const sandboxModeOverride = (parsed.mode === 'read-only' || state.isUnattended || state.isLookAround || state.isBotReadOnly)
     ? 'read-only'
     : 'workspace-write';
@@ -317,6 +426,7 @@ function buildLocalActivationSpec(parsed, state, params) {
     ...(state.isTainted ? { tainted: true } : {}),
   };
   const provider = (options && options.localSubagentProvider) || pickLocalProvider(subagents);
+  const agentOptions = buildWorkerAgentOptions(runtime, state.bot, parsed, parentAgent, options);
   const spec = {
     provider,
     label: parsed.description,
@@ -328,7 +438,7 @@ function buildLocalActivationSpec(parsed, state, params) {
     sandboxModeOverride,
     delegatedApproval,
     ...(worktreeSpec ? { worktree: worktreeSpec } : {}),
-    ...(parsed.model ? { agentOptions: { model: parsed.model } } : {}),
+    ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}),
   };
   return { spec, sandboxModeOverride, delegatedApproval };
 }
@@ -365,98 +475,6 @@ async function startActivationWithRollback(subagents, spec, worktreeSpec, ctxInf
 }
 
 /**
- * Execute local native subagent delegation via Harness `ctx.subagents.startActivation`.
- * @param {any} runtime
- * @param {any} caller
- * @param {any} parsed
- * @param {any} state
- * @param {any} deps
- */
-/**
- * Same-task dedup within this parent chat: an open subagent with an identical
- * normalized title means the model re-delegated instead of continuing it.
- * @param {any} runtime @param {any} caller @param {any} parsed
- */
-function findDuplicateDelegation(runtime, caller, parsed) {
-  try {
-    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { chatIds: [caller.sessionId] });
-    const existing = (grouped?.get(caller.sessionId) ?? []).find((/** @type {any} */ row) =>
-      (row.state === 'running' || row.state === 'needs_you')
-      && String(row.title ?? '').trim().toLowerCase() === String(parsed.description ?? '').trim().toLowerCase());
-    return existing ?? null;
-  } catch {
-    /* Dedup is best-effort; delegation continues on lookup failure. */
-    return null;
-  }
-}
-
-/** @param {any} runtime @param {any} caller @param {any} existing @param {any} parsed */
-function duplicateDelegationResult(runtime, caller, existing, parsed) {
-  void runtime; void caller;
-  return okOut(JSON.stringify({
-    ok: true, kind: 'local', target: 'local', childId: existing.childSessionId, name: existing.title,
-    deduplicated: true, description: parsed.description,
-    notice: '已有同一事的子代理在跑，没有重复新开。要补充或纠正请用 bot_worker_send 发给它；然后正常结束本轮。',
-  }));
-}
-
-/**
- * Resolve the git working-tree identity for one directory: the top-level of the
- * worktree containing it, or the directory itself when it is not inside a git
- * worktree. Synchronous because the delegation conflict check must not yield
- * between inspection and registration.
- * @param {string} dir
- */
-function resolveGitWorktreeRootSync(dir) {
-  try {
-    const res = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
-      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const top = typeof res.stdout === 'string' ? res.stdout.trim() : '';
-    if (res.status === 0 && top) return normalizeComparePath(top);
-  } catch {
-    /* Fall through to the directory itself. */
-  }
-  return normalizeComparePath(dir);
-}
-
-/**
- * Two write delegations conflict when they share one git working tree — not
- * only when their cwds are byte-identical. A subagent delegated at a repo root
- * conflicts with a new write delegation anywhere inside that same worktree
- * (and vice versa); a subagent already isolated into its own managed worktree
- * never conflicts with the shared tree it forked from.
- * @param {any} row @param {string} targetTreeRoot
- */
-function rowSharesWorktree(row, targetTreeRoot) {
-  if (row.mode === 'read-only' || row.sandboxMode === 'read-only') return false;
-  // A row already isolated into a managed worktree owns that tree alone.
-  if (row.worktreePath) return false;
-  const rowCwd = row.effectiveCwd ?? row.cwd ?? '';
-  if (!rowCwd) return false;
-  return resolveGitWorktreeRootSync(rowCwd) === targetTreeRoot;
-}
-
-/**
- * Concurrent write tasks in the same repository must not share one working
- * tree: when an open write-capable subagent already works this git worktree,
- * the new write delegation automatically isolates into its own Git worktree.
- * @param {any} runtime @param {any} caller @param {string} targetPath
- */
-function hasOpenWriteConflict(runtime, caller, targetPath) {
-  try {
-    const grouped = runtime.subagentStore?.listSubagentsByBot?.(caller.bot.id, { limit: 200 });
-    const open = [...(grouped?.values() ?? [])].flat().filter((/** @type {any} */ row) =>
-      row.state === 'running' || row.state === 'needs_you');
-    const targetTreeRoot = resolveGitWorktreeRootSync(targetPath);
-    return open.some((/** @type {any} */ row) => rowSharesWorktree(row, targetTreeRoot));
-  } catch {
-    /* Auto-isolation is best-effort; explicit isolation still applies. */
-    return false;
-  }
-}
-
-/**
  * @param {any} runtime @param {any} caller @param {any} parsed @param {any} workspaceRes
  * @param {any} subRt @param {any} signal @param {any} options
  */
@@ -488,61 +506,6 @@ async function provisionDelegationWorktree(runtime, caller, parsed, workspaceRes
   }
 }
 
-/** @param {any} linkage @param {any} started @param {any} worktreeSpec @param {any} built @param {any} parsed @param {any} workspaceRes @param {string} effectiveCwd */
-function buildSubagentRegistrationRow(linkage, started, worktreeSpec, built, parsed, workspaceRes, effectiveCwd) {
-  return {
-    id: linkage.childId,
-    botId: linkage.botId,
-    parentSessionId: linkage.parentSessionId,
-    childSessionId: started.childId,
-    title: parsed.description,
-    prompt: parsed.prompt,
-    cwd: workspaceRes.canonicalPath,
-    effectiveCwd,
-    mode: built.sandboxModeOverride,
-    isolation: parsed.isolation,
-    sandboxMode: built.sandboxModeOverride,
-    worktreePath: worktreeSpec?.path ?? null,
-    repoRoot: worktreeSpec?.repoRoot ?? null,
-    branchName: worktreeSpec?.branch ?? null,
-    baseSha: worktreeSpec?.baseCommit ?? null,
-  };
-}
-
-
-/**
- * Per-bot promise chains serializing local write delegations. The conflict
- * check reads durable rows, but registration happens only after the activation
- * start resolves — without serialization two delegations issued in the same
- * turn (the common "连发三句" case) can both pass the check before either
- * registers and both land in one working tree.
- * @type {Map<string, Promise<any>>}
- */
-const delegationChains = new Map();
-
-/**
- * Run `fn` after every prior delegation for this bot settled, regardless of
- * their outcomes.
- * @param {string} botId @param {() => Promise<any>} fn
- */
-function serializeDelegation(botId, fn) {
-  const key = String(botId ?? '');
-  const prior = delegationChains.get(key) ?? Promise.resolve();
-  const run = prior.catch(() => {
-    /* A failed earlier delegation must not block later ones in the chain. */
-  }).then(fn);
-  // The chain stores a never-releasing tail so one failure cannot reject every
-  // later delegation; the entry is dropped once this run is the chain's end.
-  const tail = run.catch(() => {
-    /* The tail exists only to keep the chain unrolled; errors surface to callers. */
-  });
-  delegationChains.set(key, tail);
-  void tail.then(() => {
-    if (delegationChains.get(key) === tail) delegationChains.delete(key);
-  });
-  return run;
-}
-
 /**
  * @param {any} runtime @param {any} caller @param {any} parsed @param {any} state @param {any} deps
  */
@@ -552,53 +515,28 @@ async function executeLocalDelegationSerialized(runtime, caller, parsed, state, 
   if (!workspaceRes.ok) return errOut(workspaceRes.error);
 
   const duplicate = findDuplicateDelegation(runtime, caller, parsed);
-  if (duplicate) return duplicateDelegationResult(runtime, caller, duplicate, parsed);
+  if (duplicate) return duplicateDelegationResult(duplicate, parsed);
 
   const subRt = resolveLocalSubagentRuntime(runtime, exec, options);
   if (!subRt.ok) return errOut(subRt.error);
 
-  const signal = (exec && exec.signal) || new AbortController().signal;
+  const signal = exec?.signal || new AbortController().signal;
   const wt = await provisionDelegationWorktree(runtime, caller, parsed, workspaceRes, subRt, signal, options);
   if (!wt.ok) return errOut(String(wt.error ?? 'worktree_create_failed'));
   const worktreeSpec = wt.worktreeSpec;
 
-  const effectiveCwd = (worktreeSpec && (worktreeSpec.childCwd || worktreeSpec.path)) || workspaceRes.canonicalPath;
+  const effectiveCwd = worktreeSpec?.childCwd || worktreeSpec?.path || workspaceRes.canonicalPath;
   const built = buildLocalActivationSpec(parsed, state, {
-    subagents: subRt.subagents, parentAgent: subRt.parentAgent, effectiveCwd, signal, worktreeSpec, options,
+    runtime, subagents: subRt.subagents, parentAgent: subRt.parentAgent, effectiveCwd, signal, worktreeSpec, options,
   });
   const launch = await startActivationWithRollback(subRt.subagents, built.spec, worktreeSpec, { runtime, options, reportToolAsyncError });
   if (!launch.ok) return errOut(launch.error);
 
-  const started = launch.started;
-  const callId = exec ? (exec.callId ?? null) : null;
-  const childName = started.name ?? started.childId;
-  const worktree = projectWorktreeSummary(worktreeSpec);
-  const linkage = {
-    callId, childId: started.childId, name: childName, botId: caller.bot.id, parentSessionId: caller.sessionId,
-    description: parsed.description, workspace: workspaceRes.canonicalPath, effectiveCwd,
-    mode: built.sandboxModeOverride, isolation: parsed.isolation, target: 'local',
-    sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval,
-    tainted: state.isTainted, worktree, createdAt: Date.now(),
-  };
-  recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportToolAsyncError);
-
-  // Durable registration + settlement watch: drives the sidebar rows, the
-  // continuation tools, and the parent-chat wake on completion.
-  try {
-    runtime.subagentStore?.registerSubagent?.(
-      buildSubagentRegistrationRow(linkage, started, worktreeSpec, built, parsed, workspaceRes, effectiveCwd));
-    watchSubagentSettlement(runtime, linkage, started);
-    runtime.eventBus?.emit?.({ botIds: [caller.bot.id], kinds: ['workers', 'chats', 'status'] });
-  } catch (err) {
-    reportToolAsyncError(runtime, 'bot_delegate:subagent-register', err, { childId: linkage.childId });
-  }
-
-  return okOut(JSON.stringify({
-    ok: true, kind: 'local', target: 'local', childId: started.childId, name: childName, callId,
-    description: parsed.description, workspace: workspaceRes.canonicalPath, effectiveCwd,
-    mode: built.sandboxModeOverride, isolation: parsed.isolation,
-    sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval, worktree,
-    notice: '\u4efb\u52a1\u5df2\u6d3e\u51fa\u3002\u7528\u4e00\u53e5\u8bdd\u544a\u8bc9\u7528\u6237\u4ea4\u7ed9\u4e86\u8c01\uff0c\u7136\u540e\u6b63\u5e38\u7ed3\u675f\u672c\u8f6e\uff0c\u4e0d\u8981\u7b49\u5f85\u3001\u4e0d\u8981\u8f6e\u8be2\u3001\u4e0d\u8981\u81ea\u5df1\u91cd\u505a\uff1b\u5b8c\u6210\u540e\u7cfb\u7edf\u4f1a\u81ea\u52a8\u53eb\u9192\u4f60\u6838\u5bf9\u7ed3\u679c\u3002',
+  return okOut(finalizeLocalDelegation({
+    runtime, caller, parsed, state, deps,
+    started: launch.started, worktreeSpec, workspaceRes, effectiveCwd, built,
+    worktree: projectWorktreeSummary(worktreeSpec),
+    recordDelegationLinkage,
   }));
 }
 
@@ -637,11 +575,12 @@ function resolveRemoteLocalCwd(runtime, caller, parsed, isAcp) {
   return resolved.ok ? { ok: true, localCwd: resolved.canonicalPath } : resolved;
 }
 
-/** @param {any} parsed @param {boolean} isAcp @param {string | null} acpAgent @param {string | undefined} localCwd */
-function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd) {
+/** @param {any} parsed @param {boolean} isAcp @param {string | null} acpAgent @param {string | undefined} localCwd @param {any} [bot] */
+function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd, bot = null) {
   const lowTarget = parsed.target.toLowerCase();
   const isCloudTarget = !isAcp && (lowTarget === 'cloud' || lowTarget.startsWith('cloud:'));
   const useWorktree = parsed.isolation === 'worktree' || isCloudTarget;
+  const workerLaunch = resolveBotWorkerLaunch(bot, parsed.model);
   /** @type {Record<string, any>} */
   const workArgs = {
     machine: isAcp ? 'local' : parsed.target,
@@ -651,10 +590,12 @@ function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd) {
     prompt: parsed.prompt,
   };
   if (acpAgent) workArgs.workerAgent = acpAgent;
-  if (parsed.model) workArgs.workerModel = parsed.model;
+  if (workerLaunch.model) workArgs.workerModel = workerLaunch.model;
+  if (workerLaunch.reasoningEffort) workArgs.workerReasoningEffort = workerLaunch.reasoningEffort;
   if (localCwd) workArgs.cwd = localCwd;
   else if (parsed.workspace) workArgs.workspaceRef = parsed.workspace;
   if (parsed.verifyCmd) workArgs.verifyCmd = parsed.verifyCmd;
+  if (parsed.deliverableChecks) workArgs.deliverableChecks = parsed.deliverableChecks;
   return workArgs;
 }
 
@@ -674,7 +615,7 @@ async function executeRemoteOrAcpDelegation(runtime, caller, parsed, deps) {
   const cwdRes = resolveRemoteLocalCwd(runtime, caller, parsed, isAcp);
   if (!cwdRes.ok) return errOut(cwdRes.error);
 
-  const workRes = await executeWorkStart(runtime, caller, buildRemoteWorkArgs(parsed, isAcp, acpAgent, cwdRes.localCwd), deps);
+  const workRes = await executeWorkStart(runtime, caller, buildRemoteWorkArgs(parsed, isAcp, acpAgent, cwdRes.localCwd, caller.bot), deps);
   if (!workRes || !workRes.ok) return workRes;
 
   const execution = parseWorkExecutionJson(workRes.detail);
@@ -711,6 +652,7 @@ function checkDelegateSensitivity(exec, options) {
 function buildDelegateTurnState(caller, exec) {
   const sessionHolder = exec ? (exec.agent ?? exec.session ?? exec) : null;
   return {
+    bot: caller ? caller.bot : null,
     isUnattended: isUnattendedPulseTurn(exec),
     isLookAround: isLookAroundTurn(caller, exec),
     isBotReadOnly: Boolean(caller && caller.bot && caller.bot.permissionMode === 'read-only'),

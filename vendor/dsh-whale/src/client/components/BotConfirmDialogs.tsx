@@ -39,8 +39,6 @@ interface BotDraftHostWindow {
 function collectBotHomeSessionIds(bot?: {
   chatSessionId?: string | null;
   homeSessionId?: string | null;
-  activeHostKind?: string | null;
-  spaceId?: string | null;
 } | null): string[] {
   const candidates: string[] = [];
   const push = (value: string | null | undefined) => {
@@ -49,21 +47,8 @@ function collectBotHomeSessionIds(bot?: {
       candidates.push(trimmed);
     }
   };
-  const rawPrimary = bot?.chatSessionId ?? bot?.homeSessionId ?? null;
-  const rawSecondary = bot?.homeSessionId ?? null;
-  const isCloud = Boolean(bot && bot.activeHostKind && bot.activeHostKind !== 'local' && bot.spaceId);
-  const encodeIfCloud = (sid: string | null | undefined) => {
-    const trimmed = typeof sid === 'string' ? sid.trim() : '';
-    if (!trimmed) return null;
-    if (isCloud && bot?.spaceId && !trimmed.startsWith('cloud:')) {
-      return `cloud:${bot.spaceId}:${trimmed}`;
-    }
-    return trimmed;
-  };
-  push(encodeIfCloud(rawPrimary));
-  push(rawPrimary);
-  push(encodeIfCloud(rawSecondary));
-  push(rawSecondary);
+  push(bot?.chatSessionId ?? null);
+  push(bot?.homeSessionId ?? null);
   return candidates;
 }
 

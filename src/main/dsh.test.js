@@ -725,7 +725,7 @@ test('failed Windows taskkill preserves a real owned process tree and PID until 
   assert.equal(fallbackAttempts, 0, 'a parent-only signal must not discard tree ownership');
   assert.equal(h.manager.state, 'error');
   assert.equal(h.manager.failure?.phase, 'stop');
-  assert.match(h.manager.error, /未停止/);
+  assert.match(h.manager.error, /无法停止 Wisle 服务/);
   assert.equal(h.manager.child, child);
   assert.equal(h.calls.clearPid, clearsBefore, 'a live process must retain its PID file');
   assert.equal(originalKill(child.pid, 0), true);

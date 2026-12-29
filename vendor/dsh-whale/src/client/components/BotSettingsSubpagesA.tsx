@@ -228,6 +228,8 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     : (ext.launch?.model || ext.model || '');
   const currentEffort = ext.launch?.reasoningEffort || ext.reasoningEffort || '';
   const currentWorkerAgent = ext.defaultWorkerAgent || '';
+  const currentWorkerModel = ext.defaultWorkerModel || '';
+  const currentWorkerEffort = ext.defaultWorkerReasoningEffort || '';
 
   const saveLaunch = async (modelVal: string, effortVal: string) => {
     const slash = modelVal.indexOf('/');
@@ -250,6 +252,26 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     } as Partial<BotRecord>);
     botsStore.pushToast({
       message: zh ? '已更新默认编码智能体' : 'Default coding agent saved',
+      tone: 'success',
+    });
+  };
+
+  const saveWorkerModel = async (workerModelVal: string) => {
+    await botsStore.updateBot(bot.id, {
+      defaultWorkerModel: workerModelVal || null,
+    } as Partial<BotRecord>);
+    botsStore.pushToast({
+      message: zh ? '已更新 Worker 默认模型' : 'Worker default model saved',
+      tone: 'success',
+    });
+  };
+
+  const saveWorkerEffort = async (workerEffortVal: string) => {
+    await botsStore.updateBot(bot.id, {
+      defaultWorkerReasoningEffort: workerEffortVal || null,
+    } as Partial<BotRecord>);
+    botsStore.pushToast({
+      message: zh ? '已更新 Worker 推理等级' : 'Worker reasoning effort saved',
       tone: 'success',
     });
   };
@@ -293,7 +315,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
               options={[
                 { id: '', label: zh ? '跟随会话默认模型' : 'Follow session default' },
                 ...models.map((m) => {
-                  const val = m.provider && !m.id.includes('/') ? `${m.provider}/${m.id}` : m.id;
+                  const val = m.provider && !m.id.startsWith(`${m.provider}/`) ? `${m.provider}/${m.id}` : m.id;
                   return { id: val, label: m.label || val };
                 }),
               ]}
@@ -303,6 +325,9 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
         />
         <SettingsRow
           title={zh ? '推理等级' : 'Reasoning effort'}
+          info={zh
+            ? '控制队友主对话的推理强度（建议保持较低以换取更快的响应节奏）；派发给 Worker 的任务可在下方单独设置更高的推理等级。'
+            : 'Controls reasoning effort for this teammate’s main conversation (lower keeps replies fast). Delegated Worker effort can be configured independently below.'}
           control={(
             <SettingsSelect
               aria-label={zh ? '推理等级' : 'Reasoning effort'}
@@ -336,6 +361,53 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
               value={currentWorkerAgent}
               options={workerOptions}
               onChange={(next) => void saveDefaultWorker(next)}
+            />
+          )}
+        />
+        <SettingsRow
+          title={zh ? 'Worker 默认模型' : 'Worker default model'}
+          info={zh
+            ? '为派发的隔离 Worker 单独指定默认模型；选择「跟随队友默认模型」时沿用上方主模型。'
+            : 'Optionally assign a dedicated default model for delegated Worker tasks, or follow the teammate’s default model above.'}
+          control={(
+            <SettingsSelect
+              aria-label={zh ? 'Worker 默认模型' : 'Worker default model'}
+              variant="inline"
+              size="sm"
+              align="end"
+              fallbackClassName="dsh-bots-pselect"
+              value={currentWorkerModel}
+              options={[
+                { id: '', label: zh ? '跟随队友默认模型' : 'Follow teammate default' },
+                ...models.map((m) => {
+                  const val = m.provider && !m.id.startsWith(`${m.provider}/`) ? `${m.provider}/${m.id}` : m.id;
+                  return { id: val, label: m.label || val };
+                }),
+              ]}
+              onChange={(next) => void saveWorkerModel(next)}
+            />
+          )}
+        />
+        <SettingsRow
+          title={zh ? 'Worker 推理等级' : 'Worker reasoning effort'}
+          info={zh
+            ? '为派发的隔离 Worker 设置推理强度，默认「高」以保证复杂探索、编码与验证的质量。'
+            : 'Reasoning effort for delegated Worker tasks. Defaults to High for deeper exploration, coding, and verification.'}
+          control={(
+            <SettingsSelect
+              aria-label={zh ? 'Worker 推理等级' : 'Worker reasoning effort'}
+              variant="inline"
+              size="sm"
+              align="end"
+              fallbackClassName="dsh-bots-pselect"
+              value={currentWorkerEffort}
+              options={[
+                { id: '', label: zh ? '默认（高）' : 'Default (High)' },
+                { id: 'low', label: zh ? '低' : 'Low' },
+                { id: 'medium', label: zh ? '中' : 'Medium' },
+                { id: 'high', label: zh ? '高' : 'High' },
+              ]}
+              onChange={(next) => void saveWorkerEffort(next)}
             />
           )}
         />

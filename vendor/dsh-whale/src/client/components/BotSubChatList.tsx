@@ -18,7 +18,7 @@ import {
   useBotsState,
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
-import { botHostScopeOf } from '../store/peer-routing';
+import { botHostScopeOf } from './bot-host-display';
 import { readOptionalService, useOptionalServicesVersion } from '../store/ctx-service';
 import { getTaskDeckClientContext, useCachedExternalSnapshot, type SessionStatusEntryLike } from '../hooks/useBotTaskDeck';
 import { ConfirmDialogShell } from './BotConfirmDialogs';

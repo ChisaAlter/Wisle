@@ -471,6 +471,8 @@ export function buildNewBotRecord({ params, name, folder, template, existing, no
     muted: params.muted === true,
     projectId: projectCheck.projectId,
     ...(params.launch ? { launch: params.launch } : {}),
+    ...(params.defaultWorkerModel ? { defaultWorkerModel: params.defaultWorkerModel } : {}),
+    ...(params.defaultWorkerReasoningEffort ? { defaultWorkerReasoningEffort: params.defaultWorkerReasoningEffort } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
     ...(typeof params.imDefault === 'boolean' ? { imDefault: params.imDefault } : {}),
     notifications: { ...DEFAULT_BOT_NOTIFICATIONS },
@@ -562,7 +564,7 @@ function applyBotPlacementPatch(patch, next) {
 /** @param {any} existing @param {any} patch @param {number} now @param {{ dshHome?: string }} [options] */
 export function applyBotFieldPatch(existing, patch, now, options = {}) {
   const next = { ...existing };
-  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'defaultWorkerAgent', 'defaultWorkerModel', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
+  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'defaultWorkerAgent', 'defaultWorkerModel', 'defaultWorkerReasoningEffort', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
   }
   applyStructuredBotPatchFields(existing, patch, next, now, options);

@@ -15,7 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ModelCatalogDirectory } from './catalog.ts'
+import { LOCAL_TARGET_KEY, type ModelCatalogDirectory } from './catalog.ts'
 
 /** Directory snapshot both entries render from. */
 export interface ModelDirectoryState {
@@ -83,14 +83,23 @@ export class ModelDirectory {
     private readonly projected: ObservableSnapshot<unknown>,
     private readonly isBlank: () => boolean,
     private readonly track?: TrackProductEvent,
+    readonly targetKey: string = LOCAL_TARGET_KEY,
   ) {
-    this.unsubscribeCatalog = catalog.store.subscribe(() => { this.syncInputs() })
+    this.unsubscribeCatalog = catalog.getStore(this.targetKey).subscribe(() => { this.syncInputs() })
     this.unsubscribeSelection = projected.subscribe(() => { this.syncInputs() })
     this.syncInputs()
   }
 
+  /** Return the resolved routable model id for `awaitHydrated` checks, or null if unresolved. */
+  getResolvedModelId(expectedTargetKey?: string): string | null {
+    if (expectedTargetKey !== undefined && expectedTargetKey !== this.targetKey) return null
+    const snap = this.store.getSnapshot()
+    if (snap.status !== 'ready' || snap.routable !== true || snap.current === null) return null
+    return snap.current.model
+  }
+
   /**
-   * Ensure the Host generation's shared available catalog is loaded.
+   * Ensure the target generation's shared available catalog is loaded.
    * @returns the fresh directory value.
    */
   async load(): Promise<ModelDirectoryState> {
@@ -100,7 +109,7 @@ export class ModelDirectory {
     // synchronous `load()` caller sees `current` immediately. Do not guess a
     // route in the constructor — `started` stays false until this call.
     this.syncInputs()
-    await this.catalog.load()
+    await this.catalog.load(this.targetKey)
     this.syncInputs()
     return this.store.getSnapshot()
   }
@@ -123,8 +132,8 @@ export class ModelDirectory {
     this.assertAvailable()
     this.started = true
     const previous = this.store.getSnapshot().current
-    const previousEffort = previous?.reasoningEffort ?? (previous === null ? undefined : this.catalog.reasoningFor(previous)?.defaultEffort)
-    const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection)?.defaultEffort
+    const previousEffort = previous?.reasoningEffort ?? (previous === null ? undefined : this.catalog.reasoningFor(previous, this.targetKey)?.defaultEffort)
+    const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection, this.targetKey)?.defaultEffort
     const generation = ++this.generation
     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
     const result = await this.selectModel(
@@ -184,13 +193,13 @@ export class ModelDirectory {
 
   private syncInputs(): void {
     if (this.disposed || !this.started) return
-    const catalog = this.catalog.store.getSnapshot()
+    const catalog = this.catalog.getStore(this.targetKey).getSnapshot()
     const projected = modelSelectionProjection(this.projected.getSnapshot())
     const defaultSelection = this.address() === undefined
       ? catalog.value?.default
       : undefined
     const intended = projected?.next ?? defaultSelection
-    const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)
+    const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended, this.targetKey)
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined
       : reasoning?.efforts.find(level => level.id === effort)?.name ?? effort
@@ -208,12 +217,27 @@ export class ModelDirectory {
       })
       return
     }
-    const selection = projected.next ?? defaultSelection
-    const routable = selection !== undefined && catalog.value.groups.some(group => group.id === selection.provider
-      && group.models.some(model => model.id === selection.model))
+    const isRoutableInTarget = (candidate: ModelSelection | undefined): boolean => (
+      candidate !== undefined
+      && catalog.value!.groups.some(group => group.id === candidate.provider
+        && group.models.some(model => model.id === candidate.model))
+    )
+    let selection = projected.next ?? defaultSelection
+    let routable = isRoutableInTarget(selection)
+    // Invariant I3: when a session moved across targets and its previous model is
+    // absent from the destination target's catalog, map explicitly to the target's
+    // routable default model instead of locking in an unroutable/loading state.
+    if (!routable && this.targetKey !== LOCAL_TARGET_KEY && isRoutableInTarget(defaultSelection)) {
+      selection = defaultSelection
+      routable = true
+    }
+    const resolvedReasoning = selection === undefined ? undefined : this.catalog.reasoningFor(selection, this.targetKey)
+    const resolvedEffort = selection?.reasoningEffort ?? resolvedReasoning?.defaultEffort
+    const finalRetainedEffort = resolvedEffort === undefined ? undefined
+      : resolvedReasoning?.efforts.find(level => level.id === resolvedEffort)?.name ?? resolvedEffort
     this.store.set({
       current: selection ?? null,
-      ...retainedEffort === undefined ? {} : { retainedEffort },
+      ...finalRetainedEffort === undefined ? {} : { retainedEffort: finalRetainedEffort },
       routable,
       groups: catalog.value.groups,
       failures: catalog.value.failures,

@@ -10,19 +10,34 @@ const apk = resolve(process.argv[2] || join('dist/android/release', apkName))
 const directory = resolve('dist/android/smoke')
 const applicationId = 'ai.deepseek.harness.mobile'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 60000 }).trim()
+/** @type {string[]} */
 const steps = []
 await mkdir(directory, { recursive: true })
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 /**
  * @param {(value: string) => boolean} predicate
  * @param {string} label
+ * @param {{ firstLaunch?: boolean }} [options]
  */
-async function uiUntil(predicate, label) {
+async function uiUntil(predicate, label, { firstLaunch = false } = {}) {
   const deadline = Date.now() + 30000
   let xml = ''
   while (Date.now() < deadline) {
     adb('shell', 'uiautomator', 'dump', '/sdcard/whale-ui.xml')
     xml = adb('shell', 'cat', '/sdcard/whale-ui.xml')
+    // Android 13+ puts the notification request in front of the first screen.
+    // Handle only Wisle's startup dialog, regardless of the system locale.
+    if (firstLaunch && !steps.includes('first-run-notification-denied')) {
+      const nodes = xml.match(/<node\b[^>]*>/g) || []
+      const permission = (/** @type {string} */ id) => nodes.find(node =>
+        node.includes('permissioncontroller:id/' + id + '"'))
+      if (permission('permission_message')?.includes('Wisle')) {
+        tapNode(permission('permission_deny_button'), 'notification permission denial')
+        steps.push('first-run-notification-denied')
+        await pause(300)
+        continue
+      }
+    }
     if (predicate(xml)) return xml
     await pause(300)
   }
@@ -35,7 +50,10 @@ async function capture(name, xml) {
 }
 function tap(xml, text) {
   const nodes = xml.match(/<node\b[^>]*>/g) || []
-  const node = nodes.find(value => value.includes('text="' + text + '"'))
+  tapNode(nodes.find(value => value.includes('text="' + text + '"')), text)
+}
+/** @param {string | undefined} node @param {string} text */
+function tapNode(node, text) {
   assert.ok(node, 'Visible control missing: ' + text)
   const bounds = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
   assert.ok(bounds, 'Control bounds missing: ' + text)
@@ -48,11 +66,12 @@ try {
   steps.push('signed-release-installed')
   adb('logcat', '-c')
   adb('shell', 'am', 'start', '-W', '-n', applicationId + '/.MainActivity')
-  let xml = await uiUntil(value => value.includes('扫描二维码') && value.includes('粘贴配对链接'), 'native connection entry')
+  let xml = await uiUntil(value => value.includes('扫描二维码') && value.includes('粘贴配对链接'), 'native connection entry', { firstLaunch: true })
   await capture('connect-light', xml)
   steps.push('native-connect-rendered')
   tap(xml, '粘贴配对链接')
-  xml = await uiUntil(value => value.includes('收起粘贴输入') && value.includes('粘贴含 #offer='), 'paste field expanded')
+  xml = await uiUntil(value => value.includes('收起粘贴输入') && value.includes('粘贴完整配对链接')
+    && value.includes('class="android.widget.EditText"'), 'paste field expanded')
   await capture('paste-expanded', xml)
   steps.push('paste-entry-expanded')
   // Empty paste keeps Connect disabled. Enter invalid nonempty text so this

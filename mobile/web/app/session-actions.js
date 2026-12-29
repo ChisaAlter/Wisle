@@ -25,10 +25,7 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, isCloudViewer, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, assertNotLegacyHostRpc, call, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
 
-const draftStore = {
-  save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
-  saveAttachments: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
-};
+const currentDraftStore = () => invoke(AppCommands.CONNECT_DRAFT_STORE);
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
 const clearApproval = (/** @type {any} */ id = undefined) => emit(AppEvents.CONNECT_CLEAR_APPROVAL, id);
@@ -302,7 +299,10 @@ export async function createSession() {
   await openSession(sessionId);
 }
 
-export async function runHostCommand(line, images = []) {
+/** @typedef {import('../host/commands.js').SubmittedImage} SubmittedImage */
+
+/** @param {string} line @param {readonly SubmittedImage[]} [images] @param {() => void} [onAccepted] */
+export async function runHostCommand(line, images = [], onAccepted) {
   const owner = sessionOwner(state);
   const value = await hostCall(
     owner.client,
@@ -310,14 +310,33 @@ export async function runHostCommand(line, images = []) {
     commandExecutePayload(owner.sessionId, line, images),
   );
   admitCommandResult(value, line);
+  // Acknowledgement owns the submitted draft. History may arrive after a session switch.
+  onAccepted?.();
   if (!owner.owns()) return;
-  const history = await hostCall(owner.client, 'session.history', historyRequest(owner.sessionId));
+  await refreshCommandHistory(owner);
   if (!owner.owns()) return;
-  applyHistoryPayload(history, { merge: true });
-  renderLog();
-  renderComposer();
-  renderSettings();
   void refreshProjections();
+}
+
+/** @param {ReturnType<typeof sessionOwner>} owner */
+async function refreshCommandHistory(owner) {
+  if (!owner.owns()) return;
+  state.historyRetry = null;
+  renderComposer();
+  try {
+    const history = await hostCall(owner.client, 'session.history', historyRequest(owner.sessionId));
+    if (!owner.owns()) return;
+    applyHistoryPayload(history, { merge: true });
+    renderLog();
+    renderComposer();
+    renderSettings();
+  } catch (error) {
+    // The command already succeeded. Retrying the submission could repeat its effects.
+    if (!owner.owns()) return;
+    console.warn('[mobile/web/app/session-actions.js] command history refresh failed', error);
+    state.historyRetry = { owns: owner.owns, retry: () => refreshCommandHistory(owner) };
+    renderComposer();
+  }
 }
 
 /** @typedef {{sessionId: string, epoch: number, text: string}} CardPrompt */
@@ -362,11 +381,11 @@ export async function sendPrompt(card) {
   const images = card ? [] : state.attachments.slice();
   if (!state.sessionId || (!text && !images.length)) return { ok: false, error: '没有可发送的消息' };
   if (!card && isSlashSubmitLine(text)) {
+    const drafts = currentDraftStore();
     state.sendBusy = true;
     renderComposer();
     try {
-      await runHostCommand(text, images);
-      if (owner.owns()) finishSubmittedDraft(submittedText, images);
+      await runHostCommand(text, images, () => finishSubmittedDraft(submittedText, images, owner.sessionId, drafts));
     } finally {
       if (owner.owns()) { state.sendBusy = false; renderComposer(); }
     }
@@ -457,11 +476,18 @@ function requirePromptReceipt(value) {
   }
 }
 
-function finishSubmittedDraft(submittedText, images) {
-  if (draft.value === submittedText) draft.value = '';
-  state.attachments = state.attachments.filter((image) => !images.includes(image));
-  draftStore?.save(state.sessionId, draft.value);
-  draftStore?.saveAttachments(state.sessionId, state.attachments);
+function finishSubmittedDraft(submittedText, images, sessionId = state.sessionId, drafts = currentDraftStore()) {
+  const visible = sessionId === state.sessionId && drafts === currentDraftStore();
+  if (!visible && !drafts) return;
+  const text = visible ? draft.value : drafts.load(sessionId);
+  const attachments = visible ? state.attachments : drafts.loadAttachments(sessionId);
+  const remainingText = text === submittedText ? '' : text;
+  const remainingImages = attachments.filter((/** @type {SubmittedImage} */ image) => !images.includes(image));
+  if (text !== remainingText) drafts?.save(sessionId, remainingText);
+  if (attachments.length !== remainingImages.length) drafts?.saveAttachments(sessionId, remainingImages);
+  if (!visible) return;
+  if (draft.value !== remainingText) draft.value = remainingText;
+  state.attachments = remainingImages;
   renderComposer(); renderSlashPop(); renderHeader();
 }
 
