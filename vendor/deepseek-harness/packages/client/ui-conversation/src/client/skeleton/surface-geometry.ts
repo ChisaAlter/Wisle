@@ -7,7 +7,7 @@
  * Invariants:
  * - Zero `getComputedStyle` or synchronous `clientWidth`/`clientHeight` reads
  *   during React render or `useLayoutEffect` mount hot paths.
- * - One `ResizeObserver` per resident surface observes `body`, `scroller`, and `seat`.
+ * - One `ResizeObserver` per resident surface observes `body`, `scroller`, `seat`, and the centered hero stack.
  * - Publishes an immutable `SurfaceGeometrySnapshot` and writes CSS custom
  *   properties (`--dsh-conversation-column-width`, `--dsh-chat-user-width`,
  *   `--dsh-conversation-viewport-width`, `--dsh-conversation-viewport-height`,
@@ -142,7 +142,7 @@ export class SurfaceGeometryController {
   private explicitFollowingTail: boolean | undefined
   private onCollapseGuardTriggered: (() => void) | undefined
   private collapseObserver: MutationObserver | null = null
-  private readonly resizeListeners = new Set<() => void>()
+  private onHeroResize: (() => void) | undefined
   private readonly isEmbedded: boolean
 
   constructor(variant: 'main' | 'embedded') {
@@ -274,16 +274,28 @@ export class SurfaceGeometryController {
     }
   }
 
-  /** Subscribe to every ResizeObserver delivery on this surface (including hero layout updates). */
-  onResizeTick(listener: () => void): () => void {
-    this.resizeListeners.add(listener)
-    return () => { this.resizeListeners.delete(listener) }
+  /**
+   * Observe the centered stack for the lifetime of one draft. A fresh observation
+   * delivers its initial size even when the previous draft had identical bounds.
+   * @param stack - The composer stack inside the full-height hero seat.
+   * @param onResize - Reads the card position after stack or viewport layout.
+   * @returns Stops tracking the draft without detaching the other surface elements.
+   */
+  observeHeroStack(stack: HTMLElement, onResize: () => void): () => void {
+    const observer = this.ensureObserver()
+    this.onHeroResize = onResize
+    observer?.observe(stack, { box: 'border-box' })
+    return () => {
+      observer?.unobserve(stack)
+      this.onHeroResize = undefined
+    }
   }
 
   /** Dispose observers and animations on surface unmount. */
   dispose(): void {
     this.observer?.disconnect()
     this.observer = null
+    this.onHeroResize = undefined
     this.collapseObserver?.disconnect()
     this.collapseObserver = null
     this.cancelFlips()
@@ -386,7 +398,11 @@ export class SurfaceGeometryController {
       composerHeight: nextComposerHeight,
       reservedBottom: nextReservedBottom,
     })
-    for (const listener of this.resizeListeners) listener()
+    if (this.onHeroResize !== undefined) {
+      // A hidden tab has no usable start position for the glide.
+      const stackEntry = entries.find(entry => entry.target === this.stackEl)
+      if (stackEntry === undefined || stackEntry.contentRect.height > 0) this.onHeroResize()
+    }
   }
 
   private publish(patch: Partial<Omit<SurfaceGeometrySnapshot, 'revision'>>): void {

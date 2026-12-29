@@ -64,9 +64,21 @@ Range.prototype.getBoundingClientRect = () => ({
 })
 
 
-function fakeWiring() {
+function fakeWiring(readSession: () => SessionSnapshot) {
   const sink = vi.fn(() => Promise.resolve({ kind: 'success' as const }))
-  const shell = new SessionInputShell({ actx: {} as Context, defaultSink: sink, commandAttachments: { serialize: () => Promise.resolve([]), release: () => {}, unsupportedNotice: (token: string) => `${token.trim()} attachments-unsupported` } })
+  const shell = new SessionInputShell({
+    actx: {} as Context,
+    defaultSink: sink,
+    submissionState: () => {
+      const { blank, running } = readSession()
+      return { runMode: 'default', running, newSession: blank }
+    },
+    commandAttachments: {
+      serialize: () => Promise.resolve([]),
+      release: () => {},
+      unsupportedNotice: (token: string) => `${token.trim()} attachments-unsupported`,
+    },
+  })
   return { wiring: shell, sink, shell }
 }
 
@@ -81,7 +93,10 @@ class ResizeObserverStub {
   }
 
   observe(target: Element): void { this.targets.push(target) }
-  unobserve(): void {}
+  unobserve(target: Element): void {
+    const index = this.targets.indexOf(target)
+    if (index >= 0) this.targets.splice(index, 1)
+  }
   disconnect(): void { this.targets.length = 0 }
 }
 
@@ -224,7 +239,7 @@ function mount(
   )
   const store = createConversationStore().create()
   store.actions.setDraft('ordinary draft')
-  const { wiring, sink } = fakeWiring()
+  const { wiring, sink } = fakeWiring(() => session.getSnapshot())
   wiring.setDraft(store.store.getSnapshot().draft)
   const useInput = bindSnapshotSelector(wiring.state)
   const inputActions = wiring.actions
@@ -964,6 +979,55 @@ describe('ConversationRoot resident composer', () => {
     expect(entering.style.getPropertyValue('--dsh-composer-enter-offset')).toBe('')
     act(() => { b.session.set(sessionSnapshotOf({ blank: false, promptAttempted: true, running: true })) })
     expect(b.view.container.querySelector('[data-composer-entering]')).toBeNull()
+  })
+
+  it('starts at the latest draft position when only the centered stack resizes', () => {
+    const b = mount(sessionSnapshotOf({ blank: true }))
+    const stack = b.view.container.querySelector<HTMLElement>('[data-hero-chrome]')!.parentElement!
+    const card = stack.querySelector<HTMLElement>('[data-composer-card]')!
+    const rect = vi.spyOn(card, 'getBoundingClientRect')
+    rect.mockReturnValue(new DOMRect(0, 400, 600, 114))
+    fireResize(stack, 600, 240)
+    rect.mockReturnValue(new DOMRect(0, 364, 600, 186))
+    fireResize(stack, 600, 312)
+    rect.mockReturnValue(new DOMRect())
+    fireResize(stack, 0, 0)
+
+    rect.mockReturnValue(new DOMRect(0, 800, 600, 98))
+    act(() => { b.session.set(sessionSnapshotOf({ blank: true, promptAttempted: true })) })
+    expect(stack.style.getPropertyValue('--dsh-composer-enter-offset')).toBe('-436px')
+    expect(resizeObservers.some(observer => observer.targets.includes(stack))).toBe(false)
+  })
+
+  it('keeps the draft centered when running arrives before the first send receipt', async () => {
+    const b = mount(sessionSnapshotOf({ blank: true }))
+    const input = b.view.getByRole('textbox')
+    const stack = b.view.container.querySelector<HTMLElement>('[data-hero-chrome]')!.parentElement!
+    const card = stack.querySelector<HTMLElement>('[data-composer-card]')!
+    const rect = vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 360, 600, 186))
+    fireResize(stack, 600, 312)
+
+    const receipt = Promise.withResolvers<{ kind: 'success' }>()
+    b.sink.mockReturnValueOnce(receipt.promise)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(b.sink).toHaveBeenCalledOnce()
+    act(() => { b.session.set(sessionSnapshotOf({ blank: false, running: true })) })
+    expect(b.frameOwner()).toEqual({ hero: true })
+    expect(b.view.container.querySelector('[data-dshd-caption="title"]')).toBeNull()
+    expect(stack.hasAttribute('data-composer-entering')).toBe(false)
+
+    act(() => { b.session.set(sessionSnapshotOf({ blank: false, running: true, promptAttempted: true })) })
+    expect(b.frameOwner()).toEqual({ hero: true })
+    rect.mockReturnValue(new DOMRect(0, 800, 600, 98))
+    await act(async () => {
+      receipt.resolve({ kind: 'success' })
+      await receipt.promise
+    })
+    expect(b.frameOwner()).toEqual({ hero: false })
+    expect(b.wiring.snapshot.draft).toBe('')
+    expect(b.view.container.querySelector('[data-dshd-caption="title"]')).not.toBeNull()
+    expect(b.view.getByRole('textbox')).toBe(input)
+    expect(stack.style.getPropertyValue('--dsh-composer-enter-offset')).toBe('-440px')
   })
 
   it('starts the glide in the send commit without waiting for the main thread', () => {

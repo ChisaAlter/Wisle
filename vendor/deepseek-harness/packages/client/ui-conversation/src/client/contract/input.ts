@@ -370,6 +370,8 @@ export interface InputState {
    * attachments are read-only in all three.
    */
   readonly phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
+  /** The pending message was submitted while this Session was blank. */
+  readonly sendingFirstPrompt?: true
   /** Present exactly while claimed/submitting (claim snapshot during flight; submit closure withheld). */
   readonly claim?: { readonly name: string; readonly token: string; readonly hint?: string; readonly attachments?: boolean }
   /** Reference occurrence view of the editor's chips, sorted by offset. */

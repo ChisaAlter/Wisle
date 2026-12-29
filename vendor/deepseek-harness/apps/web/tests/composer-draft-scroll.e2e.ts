@@ -29,7 +29,7 @@ import {
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-draft-scroll', import.meta.url))
 /**
@@ -73,14 +73,14 @@ function draftText(page: Page): Promise<string> {
 }
 
 /**
- * Measure the conversation scrollport that holds the composer.
+ * Measure the conversation scrollport beside the docked composer.
  * @param page - the page under test.
  * @returns its scroll offset and whether its content overflows it.
  */
 function conversationScroll(page: Page): Promise<{ top: number; scrollable: boolean }> {
   return surface(page).evaluate((element) => {
-    const scroller = element.closest<HTMLElement>('[data-conversation-scroll]')
-    if (scroller === null) throw new Error('the composer surface is not inside a conversation scrollport')
+    const scroller = element.closest('[data-conversation-content]')?.querySelector<HTMLElement>('[data-conversation-scroll]')
+    if (scroller == null) throw new Error('the composer has no conversation scrollport')
     return { top: scroller.scrollTop, scrollable: scroller.scrollHeight > scroller.clientHeight }
   })
 }
@@ -225,13 +225,15 @@ describe('web e2e: composer draft scrolling', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
-    await seedSession(scaffold, HISTORY.log, 'composer-draft-scroll-home-end')
+    const seed = await seedSession(scaffold, HISTORY.log, 'composer-draft-scroll-home-end')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    await workspace.attachSession(seed)
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    await connectFreshWorkspace(page, scaffold.workspaceCwd, 'composer-draft-scroll')
+    await page.locator('[data-phase="hero"] [data-composer-input][contenteditable="true"]').waitFor()
     await typeDraft(page, DRAFT_ROWS)
   }, 180_000)
 
@@ -360,8 +362,8 @@ describe('web e2e: composer draft scrolling', () => {
     // macOS key bindings map Home and End to scrolling the document, which in
     // the composer scrolled the conversation instead of moving the caret.
     // Other platforms move the caret natively, so the case holds everywhere.
-    await page.getByRole('button', { name: 'Search sessions' }).click()
-    await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(HISTORY.markers.user(1))
+    await page.getByRole('button', { name: 'Search teammates and sessions', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Search teammates and sessions', exact: true }).fill(HISTORY.markers.user(1))
     const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
     await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
     await result.click()

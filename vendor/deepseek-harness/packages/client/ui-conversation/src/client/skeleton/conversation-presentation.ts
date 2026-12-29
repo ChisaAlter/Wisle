@@ -20,6 +20,7 @@ export interface PresentationSessionSlice {
 export interface ConversationPresentationInput {
   readonly sessionId: SessionId | undefined
   readonly session: PresentationSessionSlice | undefined
+  readonly sendingFirstPrompt?: boolean
   readonly hasActiveTargets: boolean | undefined
   readonly summaryBlank: boolean | undefined
   readonly presentationOwned: boolean
@@ -76,9 +77,12 @@ export function deriveConversationPresentation(
     && session?.openState === 'loading'
     && summaryBlank !== true
 
+  // The running update can precede the receipt. Keep the centered draft and
+  // blank header together until the editor clears and the dock has its final height.
+  const sendingFirstPrompt = input.sendingFirstPrompt === true
   const rawHero = sessionId === undefined
     || (!presentationOwned
-      && phaseOfTranscript === 'blank'
+      && (phaseOfTranscript === 'blank' || sendingFirstPrompt)
       && (session?.openState === 'open' || summaryBlank === true))
 
   const hero = variant === 'embedded' && presentationOwned ? false : rawHero
@@ -90,6 +94,7 @@ export function deriveConversationPresentation(
 
   const blankChrome = !presentationOwned && (
     session === undefined
+    || sendingFirstPrompt
     || hasActiveTargets === undefined
     || (session.blank && !session.running && !session.promptAttempted && !hasActiveTargets)
   )

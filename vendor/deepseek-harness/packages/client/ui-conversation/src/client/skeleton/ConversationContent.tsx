@@ -432,47 +432,38 @@ export function ConversationContent(props: ConversationContentProps) {
     if (pendingNoDirectory && noDirectorySession) setPendingNoDirectory(false)
   }, [pendingNoDirectory, noDirectorySession])
 
-  // Track hero composer starting top only after paint (0 synchronous mount
-  // layout reads) and keep it updated when SurfaceGeometry observes resizes.
-  const previousComposer = useRef<{ sessionId: typeof sessionId; hero: boolean; top: number | null } | null>(null)
+  // The hero seat fills the viewport, so a growing draft can move the card
+  // without resizing the seat. Measure after layout, never on a session switch.
+  const heroOrigin = useRef<{ sessionId: typeof sessionId; top: number | null } | null>(null)
+  useEffect(() => {
+    const stack = stackRef.current
+    if (!effectiveHero || stack === null) return
+    heroOrigin.current = { sessionId, top: null }
+    return geometry.observeHeroStack(stack, () => {
+      const card = stack.querySelector<HTMLElement>('[data-composer-card]')
+      if (card !== null) heroOrigin.current = { sessionId, top: card.getBoundingClientRect().top }
+    })
+  }, [effectiveHero, sessionId, geometry])
+
   useLayoutEffect(() => {
-    const previous = previousComposer.current
     const stack = stackRef.current
     if (effectiveHero) {
       setComposerEntering(stack, false)
       return
     }
-    if (previous?.hero !== true || previous.sessionId !== sessionId || !session?.promptAttempted) {
-      previousComposer.current = null
+    const origin = heroOrigin.current
+    heroOrigin.current = null
+    if (origin === null || origin.sessionId !== sessionId || !session?.promptAttempted
+      || document.documentElement.hasAttribute('data-dsh-minimal')) {
       setComposerEntering(stack, false)
       return
     }
     const card = stack?.querySelector<HTMLElement>('[data-composer-card]')
     if (stack === null || card === undefined || card === null) return
-    const top = card.getBoundingClientRect().top
-    if (!document.documentElement.hasAttribute('data-dsh-minimal')) {
-      const offset = previous.top === null ? 0 : previous.top - top
-      stack.style.setProperty('--dsh-composer-enter-offset', `${offset}px`)
-      setComposerEntering(stack, true)
-    }
-    previousComposer.current = { sessionId, hero: false, top }
+    const offset = origin.top === null ? 0 : origin.top - card.getBoundingClientRect().top
+    stack.style.setProperty('--dsh-composer-enter-offset', `${offset}px`)
+    setComposerEntering(stack, true)
   }, [effectiveHero, sessionId, session?.promptAttempted])
-
-  useEffect(() => {
-    if (!effectiveHero) return
-    const stack = stackRef.current
-    // Record hero presence synchronously without reading layout; let
-    // SurfaceGeometry's post-layout ResizeObserver delivery capture the hero
-    // card top so switching to a blank session causes 0 forced reflows.
-    previousComposer.current = { sessionId, hero: true, top: null }
-    const captureTop = () => {
-      const card = stack?.querySelector<HTMLElement>('[data-composer-card]')
-      if (card !== null && card !== undefined) {
-        previousComposer.current = { sessionId, hero: true, top: card.getBoundingClientRect().top }
-      }
-    }
-    return geometry.onResizeTick(captureTop)
-  }, [effectiveHero, sessionId, geometry])
 
   // Attach animation end/cancel listeners once on the resident composer stack
   // (never re-subscribed on sessionId switches).

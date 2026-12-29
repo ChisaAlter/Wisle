@@ -1127,6 +1127,7 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
       ...(typeof this.restoringImages === 'object' ? { imageRestoreError: this.restoringImages.error } : {}),
       draftRev: this.rev,
       phase: core.phase,
+      ...(this.core.sendingAttempt?.submission?.state?.newSession === true ? { sendingFirstPrompt: true } : {}),
       ...(core.claim !== undefined ? { claim: core.claim } : {}),
       occurrences: this.projection.occurrences,
       queue: this.deps.inbox?.getSnapshot()?.['next-turn'] ?? EMPTY_QUEUE,
