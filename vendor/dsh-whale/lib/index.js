@@ -50,6 +50,7 @@ import {
   whaleHomeDir,
   appendPetOutbox,
 } from './preset.js';
+import { createWhalePlacement } from './bots/placement.js';
 import { delegateBotsEndpoint, ensureWhaleOrBotSession, mountBotsLazy } from './bots/host-mount.js';
 import { installHarnessApprovalConfirmationProvider } from './confirmation-provider.js';
 import { installWhaleLazySubsystems, runLazySideQuestion } from './host-lazy.js';
@@ -874,6 +875,7 @@ export function apply(ctx) {
     if (!preset.ok) ctx.logger?.warn?.(`dsh-whale preset ensure failed: ${preset.error}`);
   }
   const botsRuntime = home ? mountBotsLazy(ctx, { home, allowLegacyMigration: hadLegacyWhale }) : null;
+  if (botsRuntime) ctx.provide?.('whalePlacement', createWhalePlacement(botsRuntime));
 
   // Persona resolves from the live catalog per assemble — renaming or
   // re-personalizing lands on the next turn without a preset rewrite. The

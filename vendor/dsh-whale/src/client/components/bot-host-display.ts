@@ -1,8 +1,7 @@
-// Pure display helpers for Bot host provenance, restrained cloud/device source labels,
-// 4-char short suffix disambiguation for duplicate peer hostnames, and host-prefixed paths.
+// Pure display helpers for Bot execution target provenance aligned onto
+// structured `ExecutionTargetRef` (`local` | `primary-cloud` | `peer-device` | `other-cloud`).
 
-import type { BotRecord } from '../store/rpc';
-import { parsePeerEntityId } from '../store/peer-routing';
+import type { BotHostKind, BotRecord, ExecutionTargetKind, ExecutionTargetRef } from '../store/rpc';
 
 export interface CloudDeviceSummary {
   machineId?: string | null;
@@ -18,7 +17,7 @@ export interface CloudDeviceSummary {
   cloudShareEnabled?: boolean | null;
 }
 
-export type BotSourceBadgeKind = 'cloud-sandbox' | 'device-shared' | 'cloud-local-target';
+export type BotSourceBadgeKind = ExecutionTargetKind;
 
 export interface BotSourceBadgeInfo {
   kind: BotSourceBadgeKind;
@@ -30,7 +29,7 @@ export interface BotSourceBadgeInfo {
 
 type BotHostLike = Pick<
   BotRecord,
-  'activeHostKind' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
+  'target' | 'activeHostKind' | 'spaceId' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
 > & { id?: string | null };
 
 function firstNonEmpty(...values: Array<string | null | undefined>): string {
@@ -40,25 +39,76 @@ function firstNonEmpty(...values: Array<string | null | undefined>): string {
   return '';
 }
 
+export function normalizeTargetKind(bot: BotHostLike | null | undefined): ExecutionTargetKind {
+  if (!bot) return 'local';
+  const structuredKind = bot.target?.kind;
+  if (
+    structuredKind === 'local'
+    || structuredKind === 'primary-cloud'
+    || structuredKind === 'peer-device'
+    || structuredKind === 'other-cloud'
+  ) {
+    return structuredKind;
+  }
+  const hostKind: BotHostKind | undefined = bot.activeHostKind;
+  if (hostKind === 'primary-cloud' || hostKind === 'cloud-sandbox') return 'primary-cloud';
+  if (hostKind === 'other-cloud') return 'other-cloud';
+  if (hostKind === 'peer-device' || hostKind === 'device-shared' || hostKind === 'cloud-local-target' || bot.shareSource === 'live-peer') {
+    return 'peer-device';
+  }
+  return 'local';
+}
+
+export function resolveBotTargetRef(bot: BotHostLike | null | undefined): ExecutionTargetRef {
+  const kind = normalizeTargetKind(bot);
+  if (kind === 'local') {
+    // The local transport and model directory use their well-known alias.
+    // Main-process placement keys are for receipts and validation only.
+    return { ...bot?.target, kind, targetKey: 'local', connectionId: 'local', spaceId: null,
+      displayName: firstNonEmpty(bot?.target?.displayName, bot?.hostName, bot?.originHostName) || null };
+  }
+  if (bot?.target) {
+    return {
+      ...bot.target,
+      kind,
+    };
+  }
+  return {
+    kind,
+    targetKey: bot?.spaceId ? `${kind}:${bot.spaceId}` : kind,
+    connectionId: null,
+    spaceId: bot?.spaceId ?? null,
+    displayName: firstNonEmpty(bot?.hostName, bot?.originHostName) || null,
+  };
+}
+
 export function isDeviceSharedBot(bot: BotHostLike | null | undefined): boolean {
-  if (!bot) return false;
-  return bot.activeHostKind === 'device-shared'
-    || bot.shareSource === 'live-peer'
-    || Boolean(bot.id && parsePeerEntityId(bot.id));
+  return normalizeTargetKind(bot) === 'peer-device';
 }
 
 export function isCloudSandboxOrTargetBot(bot: BotHostLike | null | undefined): boolean {
-  if (!bot) return false;
-  return bot.activeHostKind === 'cloud-sandbox' || bot.activeHostKind === 'cloud-local-target';
+  const kind = normalizeTargetKind(bot);
+  return kind === 'primary-cloud' || kind === 'other-cloud';
 }
 
 export function isNonLocalBot(bot: BotHostLike | null | undefined): boolean {
-  return isDeviceSharedBot(bot) || isCloudSandboxOrTargetBot(bot);
+  return normalizeTargetKind(bot) !== 'local';
 }
 
-/**
- * 4-char lowercase alphanumeric suffix aligned with `dsh-cloud/client-src/hybrid-environment.js`.
- */
+export function botHostScopeOf(bot: BotHostLike | null | undefined): string {
+  if (!bot) return 'local';
+  if (bot.target?.targetKey && bot.target.targetKey !== 'local') {
+    return bot.target.targetKey;
+  }
+  const kind = normalizeTargetKind(bot);
+  if (kind === 'local') return 'local';
+  if (kind === 'peer-device') {
+    const machine = firstNonEmpty(bot.originMachineId, bot.originDeviceId) || 'peer';
+    return bot.spaceId ? `peer-device:${bot.spaceId}:${machine}` : `peer-device:${machine}`;
+  }
+  return bot.spaceId ? `${kind}:${bot.spaceId}` : kind;
+}
+
 export function formatDeviceShortSuffix(id: string | null | undefined): string {
   const clean = String(id || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
   return clean.length >= 4 ? clean.slice(-4) : clean;
@@ -91,21 +141,17 @@ function findMatchingCloudDevice(
   return null;
 }
 
-/**
- * Resolve the peer source device display name, appending a stable 4-char suffix
- * (e.g. `MacBook Pro · a3f9`) when two or more distinct devices/peers share the same hostname.
- */
 export function resolvePeerDeviceDisplayName(
   bot: BotHostLike,
   allBots: readonly BotHostLike[] = [],
   cloudDevices: readonly CloudDeviceSummary[] = [],
 ): string {
-  const parsedPeer = bot.id ? parsePeerEntityId(bot.id) : null;
-  const originMachineId = firstNonEmpty(bot.originMachineId, parsedPeer?.machineId);
+  const originMachineId = firstNonEmpty(bot.originMachineId);
   const originDeviceId = firstNonEmpty(bot.originDeviceId);
   const matched = findMatchingCloudDevice(originMachineId, originDeviceId, cloudDevices);
 
   const rawName = firstNonEmpty(
+    bot.target?.displayName,
     matched?.alias,
     matched?.name,
     matched?.hostname,
@@ -125,47 +171,25 @@ export function resolvePeerDeviceDisplayName(
 
   const targetNorm = rawName.toLowerCase();
   const distinctKeys = new Set<string>();
-
   for (const dev of cloudDevices) {
     if (!dev) continue;
     const label = firstNonEmpty(dev.alias, dev.name, dev.hostname);
     if (!label || label.toLowerCase() !== targetNorm) continue;
-    const key = firstNonEmpty(dev.machineId, dev.deviceId, dev.id) || label;
-    distinctKeys.add(key);
+    distinctKeys.add(firstNonEmpty(dev.machineId, dev.deviceId, dev.id) || label);
   }
   for (const candidate of allBots) {
     if (!isDeviceSharedBot(candidate)) continue;
-    const candParsed = candidate.id ? parsePeerEntityId(candidate.id) : null;
-    const candMachine = firstNonEmpty(candidate.originMachineId, candParsed?.machineId);
-    const candDevice = firstNonEmpty(candidate.originDeviceId);
-    const candMatched = findMatchingCloudDevice(candMachine, candDevice, cloudDevices);
-    const label = firstNonEmpty(
-      candMatched?.alias,
-      candMatched?.name,
-      candMatched?.hostname,
-      candidate.originHostName,
-      candidate.hostName,
-      candDevice,
-      candMachine,
-    );
+    const label = firstNonEmpty(candidate.target?.displayName, candidate.originHostName, candidate.hostName);
     if (!label || label.toLowerCase() !== targetNorm) continue;
-    const key = firstNonEmpty(candMachine, candMatched?.machineId, candDevice, candMatched?.deviceId, candMatched?.id) || label;
-    distinctKeys.add(key);
+    distinctKeys.add(firstNonEmpty(candidate.originMachineId, candidate.originDeviceId) || label);
   }
-  if (disambigId) {
-    distinctKeys.add(disambigId);
-  }
+  if (disambigId) distinctKeys.add(disambigId);
 
   if (distinctKeys.size < 2) return rawName;
   const suffix = formatDeviceShortSuffix(disambigId);
   return suffix ? `${rawName} · ${suffix}` : rawName;
 }
 
-/**
- * Resolve restrained cloud/device source badge metadata (`null` for local bots).
- * - `cloud-sandbox`: `云端` / `Cloud` (tooltip: `云端沙箱` / `Cloud sandbox`)
- * - `device-shared`: `云端 · <设备名>` / `Cloud · <Device>` (with 4-char disambiguation)
- */
 export function resolveBotSourceBadge(
   bot: BotHostLike | null | undefined,
   allBots: readonly BotHostLike[] = [],
@@ -174,23 +198,16 @@ export function resolveBotSourceBadge(
 ): BotSourceBadgeInfo | null {
   if (!bot) return null;
   const zh = locale === 'zh-CN';
-  const cloudWord = zh ? '云端' : 'Cloud';
+  const kind = normalizeTargetKind(bot);
+  if (kind === 'local') return null;
 
-  if (isDeviceSharedBot(bot)) {
-    const parsedPeer = bot.id ? parsePeerEntityId(bot.id) : null;
-    const originMachineId = firstNonEmpty(bot.originMachineId, parsedPeer?.machineId);
-    const originDeviceId = firstNonEmpty(bot.originDeviceId);
-    const matched = findMatchingCloudDevice(originMachineId, originDeviceId, cloudDevices);
+  if (kind === 'peer-device') {
     const deviceName = resolvePeerDeviceDisplayName(bot, allBots, cloudDevices);
-    const platformLabel = formatPlatformLabel(firstNonEmpty(bot.originPlatform, matched?.platform, matched?.os));
-    const label = deviceName ? `${cloudWord} · ${deviceName}` : cloudWord;
-    const tooltip = [
-      label,
-      platformLabel,
-      zh ? '在线共享中' : 'Online sharing',
-    ].filter(Boolean).join(' · ');
+    const platformLabel = formatPlatformLabel(firstNonEmpty(bot.originPlatform));
+    const label = deviceName || (zh ? '其他设备' : 'Peer device');
+    const tooltip = [label, platformLabel].filter(Boolean).join(' · ');
     return {
-      kind: 'device-shared',
+      kind: 'peer-device',
       label,
       tooltip,
       deviceName: deviceName || undefined,
@@ -198,31 +215,24 @@ export function resolveBotSourceBadge(
     };
   }
 
-  if (bot.activeHostKind === 'cloud-sandbox') {
+  if (kind === 'other-cloud') {
+    const name = firstNonEmpty(bot.target?.displayName, bot.hostName) || (zh ? '外部云端' : 'External cloud');
     return {
-      kind: 'cloud-sandbox',
-      label: cloudWord,
-      tooltip: zh ? '云端运行' : 'Cloud',
+      kind: 'other-cloud',
+      label: name,
+      tooltip: name,
+      deviceName: name,
     };
   }
 
-  if (bot.activeHostKind === 'cloud-local-target') {
-    const hostName = firstNonEmpty(bot.hostName, bot.originHostName);
-    const label = hostName ? `${cloudWord} · ${hostName}` : cloudWord;
-    return {
-      kind: 'cloud-local-target',
-      label,
-      tooltip: label,
-      deviceName: hostName || undefined,
-    };
-  }
-
-  return null;
+  const label = firstNonEmpty(bot.target?.displayName, bot.hostName) || (zh ? 'Wisle 云端' : 'Wisle Cloud');
+  return {
+    kind: 'primary-cloud',
+    label,
+    tooltip: zh ? '云端沙箱' : 'Cloud sandbox',
+  };
 }
 
-/**
- * Resolve source host prefix for displaying non-local bot `homePath` (`null` for local bots).
- */
 export function resolveBotHostPathPrefix(
   bot: BotHostLike | null | undefined,
   allBots: readonly BotHostLike[] = [],
@@ -231,15 +241,16 @@ export function resolveBotHostPathPrefix(
 ): string | null {
   if (!bot || !isNonLocalBot(bot)) return null;
   const zh = locale === 'zh-CN';
-  if (isDeviceSharedBot(bot)) {
-    return resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '云端设备' : 'Cloud device');
+  const kind = normalizeTargetKind(bot);
+  if (kind === 'peer-device') {
+    return resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '其他设备' : 'Peer device');
   }
-  return firstNonEmpty(bot.hostName, bot.originHostName) || (zh ? '云端运行' : 'Cloud');
+  if (kind === 'other-cloud') {
+    return firstNonEmpty(bot.target?.displayName, bot.hostName) || (zh ? '外部云端' : 'External cloud');
+  }
+  return firstNonEmpty(bot.target?.displayName, bot.hostName) || (zh ? 'Wisle 云端' : 'Wisle Cloud');
 }
 
-/**
- * Format a bot's home path for display, prefixing with the source host name for non-local bots.
- */
 export function formatBotHomePathDisplay(
   bot: BotHostLike | null | undefined,
   rawPath: string | null | undefined,

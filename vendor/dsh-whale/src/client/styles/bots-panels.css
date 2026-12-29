@@ -1945,6 +1945,12 @@ button.dsh-bots-settings-row {
   outline-offset: -2px;
 }
 
+.dsh-bots-settings-advanced-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
 /* Fallback layout classes matching ui-primitives SettingsLayout for test/headless environments */
 .dsh-bots-ui-group {
   display: flex;

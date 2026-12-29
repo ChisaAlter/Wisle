@@ -186,6 +186,35 @@ describe("dispatch ?? chain routing", () => {
     vi.clearAllMocks();
   });
 
+  it("releases the desktop stream once on replacement, unsubscribe and session cleanup", async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const last = vi.fn();
+    const subscribeMux = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second)
+      .mockReturnValueOnce(last);
+    vi.stubGlobal("__dshdDesktopRpc", { subscribeMux });
+    try {
+      const subscribe = (requestId: string) =>
+        session.handleMessage({ type: "dshd.host.mux.subscribe", requestId });
+      await subscribe("a");
+      await subscribe("b");
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+      await session.handleMessage({ type: "dshd.host.mux.unsubscribe", requestId: "stop" });
+      expect(second).toHaveBeenCalledTimes(1);
+      await subscribe("c");
+      expect(last).not.toHaveBeenCalled();
+      await session.cleanup();
+      expect(last).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe("dispatchAgentLifecycleMessage", () => {
     it("routes create_agent_request to agent lifecycle handler", async () => {
       const internals = asSessionInternals(session) as any;

@@ -148,7 +148,8 @@ function applyTheme(theme) {
   applyDarkAttribute(dark);
   const root = document.documentElement;
   root.style.colorScheme = theme.scheme || 'dark';
-  if (isBootTheme() || isOfficialShell()) {
+  // DeepSeek already ships both halves in dsh-webui-tokens.css.
+  if (isBootTheme() || isOfficialShell() || theme.id === 'deepseek') {
     clearWallpaperOverrides(root);
     return;
   }

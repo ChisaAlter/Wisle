@@ -1,11 +1,15 @@
 import {
   formatCustomIceServersText,
   loadCustomIceServers,
+  loadSecrets,
   parseCustomIceServersText,
   saveCustomIceServers,
+  savedComputerRows,
 } from '../chisacode/session.js';
 import { h } from '../ui/dom.js';
 import { renderSettingsSharedDevicesSection } from '../cloud/cloud-shared-devices-panel.js';
+import { buildUnifiedTargetItems, renderUnifiedTargetSwitcher } from '../cloud/cloud-target-switcher.js';
+import { setActiveCloudSpace, switchActiveCloudOrigin } from '../cloud/cloud-store.js';
 import {
   getCloudConnectionSummary,
   renderCloudAdvancedPane,
@@ -30,7 +34,7 @@ const SUB_PANE_ICONS = {
 function subPaneIcon(pane) {
   const children = SUB_PANE_ICONS[pane] || SUB_PANE_ICONS['高级网络与迁移'];
   return h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('g', { stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    h('g', { stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
       ...children.map((/** @type {Element} */ child) => child.cloneNode(true))));
 }
 
@@ -62,9 +66,27 @@ function drillRow(pane, desc, onClick) {
 }
 
 /**
- * @param {{ onLogout: () => void, onRefresh?: () => void, onOpenSubPane?: (pane: string) => void, onLogoutCloudAccount?: () => void }} handlers
+ * @param {{
+ *   onLogout: () => void,
+ *   onRefresh?: () => void,
+ *   onOpenSubPane?: (pane: string) => void,
+ *   onLogoutCloudAccount?: () => void,
+ *   onConnectCloud?: (spaceId?: string) => void | Promise<void>,
+ *   onConnectSaved?: (serverId: string) => void | Promise<void>,
+ *   onSwitchCloudSpace?: (spaceId: string) => void | Promise<void>,
+ *   onReconnect?: () => void | Promise<void>,
+ * }} handlers
  */
-export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane, onLogoutCloudAccount }) {
+export function renderConnectionDetailsPane({
+  onLogout,
+  onRefresh,
+  onOpenSubPane,
+  onLogoutCloudAccount,
+  onConnectCloud,
+  onConnectSaved,
+  onSwitchCloudSpace,
+  onReconnect,
+}) {
   const offline = composerOffline();
   const hostVal = valueNode(state.hostName);
   hostVal.dataset.emphasis = 'strong';
@@ -80,6 +102,52 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
       hairRow('状态', '', statusVal),
     ),
   ));
+
+  const computers = savedComputerRows(loadSecrets());
+  const switcherItems = buildUnifiedTargetItems({
+    computers,
+    storage: globalThis.localStorage,
+    activeTransport: state.transport,
+    activeServerId: state.chisacode?.serverId || '',
+    activeCloudOrigin: state.cloud?.serverOrigin || '',
+    activeSpaceId: state.cloud?.spaceId || '',
+    offline,
+    loading: state.connPhase === 'reconnecting',
+  });
+  if (switcherItems.length > 0 && (onConnectCloud || onConnectSaved || onReconnect)) {
+    options.append(sectionNode(
+      '切换运行环境',
+      null,
+      renderUnifiedTargetSwitcher({
+        items: switcherItems,
+        onSelect: (item) => {
+          if (item.active) {
+            if (item.needsReconnect) void onReconnect?.();
+            return;
+          }
+          if (item.kind === 'local' && item.serverId) {
+            void onConnectSaved?.(item.serverId);
+            return;
+          }
+          if (item.serverOrigin && item.hasSavedSession) {
+            if (state.transport === 'cloud' && state.cloud?.serverOrigin === item.serverOrigin && item.spaceId && onSwitchCloudSpace) {
+              void onSwitchCloudSpace(item.spaceId);
+              return;
+            }
+            const activated = switchActiveCloudOrigin(item.serverOrigin, globalThis.localStorage);
+            if (activated) {
+              resetCloudAccountCache();
+              if (item.spaceId) setActiveCloudSpace(item.spaceId, globalThis.localStorage);
+              void onConnectCloud?.(item.spaceId || activated.activeSpaceId);
+            }
+            return;
+          }
+          onOpenSubPane?.('高级网络与迁移');
+        },
+        onReconnect: () => { void onReconnect?.(); },
+      }),
+    ));
+  }
 
   if (state.transport === 'cloud') {
     const { spaceLabel, balanceText, onlineSharedCount, devices } = getCloudConnectionSummary(state, onRefresh);
@@ -142,11 +210,11 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
 
 /**
  * Render Settings -> 高级网络与迁移 full-screen task pane.
- * @param {{ onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} handlers
+ * @param {{ onDisconnect?: () => void, onConnectOrigin?: (spaceId?: string) => void | Promise<void>, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} handlers
  */
-export function renderAdvancedNetworkPane({ onDisconnect, onRefresh, onSessionImported, onConfirm }) {
+export function renderAdvancedNetworkPane({ onDisconnect, onConnectOrigin, onRefresh, onSessionImported, onConfirm }) {
   if (state.transport === 'cloud') {
-    renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported, onConfirm });
+    renderCloudAdvancedPane({ options, state, onDisconnect, onConnectOrigin, onRefresh, onSessionImported, onConfirm });
     return;
   }
   if (state.transport === 'chisacode') {

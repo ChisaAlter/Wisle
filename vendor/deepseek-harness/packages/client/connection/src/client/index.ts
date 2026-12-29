@@ -90,6 +90,8 @@ export interface ClientTransportHooks {
    * Host such as a test mock plugs in here).
    */
   rpc?: ClientConnectionRpc
+  /** Optional per-operation routing. It leaves connection generations and the native socket intact. */
+  routes?: LogicalRoutes
   /** Transport for generic unary RPC channels (the Typert gateway); unused when `rpc` is present. */
   fetch?: RpcFetch
   /** Worker-local Gateway stream carrier; absent when the page uses the Gateway WebSocket or `rpc` is present. */
@@ -115,10 +117,20 @@ export interface ClientTransportHooks {
    * transport can set this; served pages never carry the global at all.
    */
   ownsHost?: boolean
+  /** A served page selects its own initial document instead of the last local workspace. */
+  ownsInitialNavigation?: boolean
   /** Authenticated WebSocket factory; omission uses the browser API and its cookie jar. */
   createWebSocket?: ConnectionWebSocketFactory
   /** Host base URL for desktop or Node sockets; omission uses the document base. */
   streamBaseUrl?: string
+}
+
+/** A shell may dispatch individual logical operations without replacing the physical Host. */
+interface LogicalRoutes {
+  /** The next carrier is already bound to this Context and owns native request correlation. */
+  call(next: ClientConnectionRpc, ...args: Parameters<ClientConnectionRpc['call']>): ReturnType<ClientConnectionRpc['call']>
+  /** The next opener includes the browser mux when the Host has no in-process stream carrier. */
+  open(next: RpcStreamOpen, ...args: Parameters<RpcStreamOpen>): ReturnType<RpcStreamOpen>
 }
 
 /** Page global carrying {@link ClientTransportHooks}; absent in the served web app. */
@@ -156,12 +168,16 @@ export interface ConnectionHandle {
    * ({@link ClientTransportHooks.ownsHost}), or the context is not a browser.
    */
   readonly isLoopback: boolean
+  /** The carrier owns the initial route and does not share persisted local selections. */
+  readonly ownsInitialNavigation?: boolean
   /** Current Remote event generation and the Host facts carried by its opening frame. */
   readonly generation: ConnectionGenerationState
   /** Current recovery lifecycle for connection-specific consumers. */
   readonly state: ConnectionStateSource
   /** Generic logical RPC channels over the same Connection transport. */
   readonly rpc: ClientConnectionRpc
+  /** Per-operation routing installed by a dynamic browser transport. */
+  readonly routes?: LogicalRoutes | undefined
   /**
    * Create a socket on the selected carrier; the channel owns framing and closing.
    * @param path - absolute logical channel path, resolved beneath the Host mount.
@@ -260,6 +276,8 @@ function createDynamicConnectionRpc(): ClientConnectionRpc {
   const dynamicRpc: ClientConnectionRpc = {
     call(channel, endpoint, payload, signal) {
       const target = resolveRpc()
+      const routes = readGlobalTransport()?.routes
+      if (routes !== undefined) return routes.call(target, channel, endpoint, payload, signal)
       return target.call(channel, endpoint, payload, signal)
     },
   }
@@ -349,6 +367,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
       const current = explicitTransport ?? readGlobalTransport()
       return openConnectionWebSocket(path, current?.createWebSocket, current?.streamBaseUrl)
     },
+    ownsInitialNavigation: initialTransport?.ownsInitialNavigation === true,
     isLoopback: initialTransport?.ownsHost === true || pageLocation === undefined || isLoopbackHostname(pageLocation.hostname),
     generation: {
       getSnapshot: () => generation,
@@ -365,6 +384,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
       },
     },
     rpc,
+    get routes() { return explicitTransport === undefined ? readGlobalTransport()?.routes : undefined },
     reconnect() {
       owner?.controller.reconnect()
     },

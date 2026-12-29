@@ -17,6 +17,12 @@ import {
   isUnattendedPulseTurn,
 } from '../call-origin.js';
 import { BOT_WORKER_PRESET_ID } from '../preset.js';
+import {
+  formatDeliverableChecksSummary,
+  normalizeDeliverableChecks,
+  runDeliverableChecks,
+} from './deliverable-checks.js';
+import { resolveBotWorkerAgentOptions, resolveBotWorkerLaunch } from './launch-route.js';
 import { executeWorkStart } from './bot-tools-work.js';
 import { checkSensitiveTurnRefusal, collectKnownWorkspacesSync } from './bot-tools-workspaces.js';
 import { readCordisService, unwrapCordisHost } from './cordis-service.js';
@@ -36,6 +42,7 @@ export const BOT_DELEGATE_PARAMETERS = Object.freeze({
   target: { type: 'string', description: "Execution target: 'local' (default native subagent), 'cloud', 'paired-device', 'ssh', 'acp:<agentId>', or a machine ref." },
   model: { type: 'string', description: 'Optional model override for the delegated worker.' },
   verifyCmd: { type: 'string', description: 'Optional verification command (no shell chaining/redirection) for workspace-write tasks.' },
+  deliverableChecks: { type: 'array', description: 'Optional deterministic file checks (file_exists, contains, not_contains, heading, min_bytes) for non-code deliverables.' },
 });
 
 const READ_ONLY_DELEGATE_REFUSAL = '当前回合或权限模式仅允许 read-only 只读委派，禁止 workspace-write、worktree 或验证命令写入。';
@@ -88,6 +95,19 @@ function validateModeAndIsolation(rawMode, rawIso) {
   return null;
 }
 
+/** @param {unknown} rawChecks */
+function validateOptionalDeliverableChecks(rawChecks) {
+  try {
+    const normalized = normalizeDeliverableChecks(rawChecks);
+    return { ok: /** @type {const} */ (true), checks: normalized ? [...normalized] : undefined };
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    const code = e && e.code ? e.code : 'invalid_deliverable_checks';
+    const msg = e && e.message ? e.message : String(err);
+    return { ok: /** @type {const} */ (false), error: `${code}: ${msg}` };
+  }
+}
+
 /** @param {any} args */
 function parseDelegateArgs(args) {
   const input = args && typeof args === 'object' ? args : {};
@@ -105,6 +125,9 @@ function parseDelegateArgs(args) {
   const verifyErr = validateOptionalVerifyCmd(verifyCmd);
   if (verifyErr) return { ok: /** @type {const} */ (false), error: verifyErr };
 
+  const checksRes = validateOptionalDeliverableChecks(input.deliverableChecks);
+  if (!checksRes.ok) return { ok: /** @type {const} */ (false), error: checksRes.error };
+
   return {
     ok: /** @type {const} */ (true),
     description,
@@ -116,7 +139,18 @@ function parseDelegateArgs(args) {
     target: optStr(input.target) || 'local',
     model: optStr(input.model),
     verifyCmd,
+    deliverableChecks: checksRes.checks,
   };
+}
+
+/** @param {any} runtime @param {any} caller @param {string} dshHome */
+function resolveSingleKnownLocalWorkspace(runtime, caller, dshHome) {
+  const knownLocal = collectKnownWorkspacesSync(runtime, caller.bot, { includeLegacy: true, limit: 10, dshHome })
+    .workspaces
+    .filter((item) => item && item.kind !== 'cloud' && item.path);
+  if (knownLocal.length !== 1) return null;
+  const checked = validateLocalWorkspaceCwd(knownLocal[0].path, { dshHome });
+  return checked.ok ? checked.canonicalPath : null;
 }
 
 /**
@@ -135,7 +169,8 @@ function resolveLocalWorkspace(runtime, caller, rawWorkspace) {
     if (bound?.needsRebind) {
       return { ok: false, error: `workspace_needs_rebind: Bound workspace "${bound.id}" needs rebind (${bound.rebindReason}).` };
     }
-    const defaultCwd = resolveDefaultLocalBoundCwd(runtime, caller.bot, { dshHome });
+    const defaultCwd = resolveDefaultLocalBoundCwd(runtime, caller.bot, { dshHome })
+      || resolveSingleKnownLocalWorkspace(runtime, caller, dshHome);
     if (!defaultCwd) {
       return { ok: false, error: 'workspace_required: No bound local workspace. Call bot_list_workspaces first and pass workspace.' };
     }
@@ -230,8 +265,8 @@ async function rollbackSubagentWorktree(spec, opts) {
   }
 }
 
-/** @param {any} runtime @param {any} linkage @param {any} started @param {any} worktreeSpec @param {(r: any, t: string, e: unknown, m?: any) => void} reportError */
-function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportError) {
+/** @param {any} runtime @param {any} linkage @param {any} started @param {any} worktreeSpec @param {(r: any, t: string, e: unknown, m?: any) => void} reportError @param {string | null} [botHome] */
+function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportError, botHome = null) {
   try {
     if (typeof runtime?.recordDelegationLinkage === 'function') {
       runtime.recordDelegationLinkage(linkage);
@@ -275,6 +310,16 @@ function recordDelegationLinkage(runtime, linkage, started, worktreeSpec, report
           reportError(runtime, 'bot_delegate:worktree-settle', err, { childId: linkage.childId });
         }
       }
+      if (Array.isArray(linkage.deliverableChecks) && linkage.deliverableChecks.length > 0) {
+        try {
+          const report = runDeliverableChecks(linkage.deliverableChecks, { cwd: linkage.effectiveCwd, botHome });
+          linkage.deliverableCheckReport = report;
+          linkage.deliverableChecksSummary = formatDeliverableChecksSummary(report);
+          runtime?.eventBus?.emit?.({ botIds: [linkage.botId], kinds: ['workers'] });
+        } catch (err) {
+          reportError(runtime, 'bot_delegate:deliverable-checks', err, { childId: linkage.childId });
+        }
+      }
     }, (/** @type {any} */ err) => {
       reportError(runtime, 'bot_delegate:settlement', err, { childId: linkage.childId });
     });
@@ -302,9 +347,68 @@ function resolveLocalSubagentRuntime(runtime, exec, options) {
   return { ok: /** @type {const} */ (true), subagents, parentAgent };
 }
 
+/** @param {any} runtime @param {any} parentAgent */
+function readProjectedModelProvider(runtime, parentAgent) {
+  const session = parentAgent ? parentAgent.session : null;
+  if (!session) return null;
+  const projections = readCordisService(parentAgent.ctx ?? null, 'sessionProjections')
+    || readCordisService(getHostCtx(runtime), 'sessionProjections');
+  if (!projections || typeof projections.getProjections !== 'function') return null;
+  try {
+    const values = projections.getProjections(session)?.values;
+    const sel = values ? values.modelSelection : null;
+    if (!sel) return null;
+    return optStr(sel.next && sel.next.provider) || optStr(sel.lastUsed && sel.lastUsed.provider) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {any} runtime @param {any} parentAgent */
+function resolveParentProvider(runtime, parentAgent) {
+  if (!parentAgent) return null;
+  const opts = parentAgent.options;
+  const sess = parentAgent.session;
+  const direct = optStr(opts && opts.provider)
+    || optStr(sess && sess.modelSelection && sess.modelSelection.provider)
+    || optStr(sess && sess.model && sess.model.provider);
+  return direct || readProjectedModelProvider(runtime, parentAgent);
+}
+
+/** @param {any} runtime @param {any} parentAgent @param {any} options */
+function resolveKnownProviders(runtime, parentAgent, options) {
+  if (Array.isArray(options?.knownProviders)) return options.knownProviders;
+  if (options?.knownProviders instanceof Set) return options.knownProviders;
+  const llm = readCordisService(parentAgent?.ctx ?? null, 'llm')
+    || readCordisService(getHostCtx(runtime), 'llm');
+  if (llm && typeof llm.listProviders === 'function') {
+    try {
+      const list = llm.listProviders();
+      if (Array.isArray(list)) {
+        const ids = list.map((p) => optStr(p?.id ?? p?.name ?? (typeof p === 'string' ? p : ''))).filter(Boolean);
+        return ids.length > 0 ? ids : null;
+      }
+    } catch { /* ignore catalog error */ }
+  }
+  return null;
+}
+
+/** @param {any} runtime @param {any} bot @param {any} parsed @param {any} parentAgent @param {any} options */
+function buildWorkerAgentOptions(runtime, bot, parsed, parentAgent, options) {
+  const parentProvider = resolveParentProvider(runtime, parentAgent) || optStr(bot?.launch?.provider) || null;
+  const knownProviders = resolveKnownProviders(runtime, parentAgent, options);
+  const opts = resolveBotWorkerAgentOptions(bot, parsed.model, { parentProvider, knownProviders });
+  /** @type {Record<string, any>} */
+  const out = {};
+  if (opts.provider) out.provider = opts.provider;
+  if (opts.model) out.model = opts.model;
+  if (opts.reasoningEffort) out.reasoningEffort = opts.reasoningEffort;
+  return out;
+}
+
 /** @param {any} parsed @param {any} state @param {any} params */
 function buildLocalActivationSpec(parsed, state, params) {
-  const { subagents, parentAgent, effectiveCwd, signal, worktreeSpec, options } = params;
+  const { runtime, subagents, parentAgent, effectiveCwd, signal, worktreeSpec, options } = params;
   const sandboxModeOverride = (parsed.mode === 'read-only' || state.isUnattended || state.isLookAround || state.isBotReadOnly)
     ? 'read-only'
     : 'workspace-write';
@@ -315,6 +419,7 @@ function buildLocalActivationSpec(parsed, state, params) {
     ...(state.isTainted ? { tainted: true } : {}),
   };
   const provider = (options && options.localSubagentProvider) || pickLocalProvider(subagents);
+  const agentOptions = buildWorkerAgentOptions(runtime, state.bot, parsed, parentAgent, options);
   const spec = {
     provider,
     label: parsed.description,
@@ -326,7 +431,7 @@ function buildLocalActivationSpec(parsed, state, params) {
     sandboxModeOverride,
     delegatedApproval,
     ...(worktreeSpec ? { worktree: worktreeSpec } : {}),
-    ...(parsed.model ? { agentOptions: { model: parsed.model } } : {}),
+    ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}),
   };
   return { spec, sandboxModeOverride, delegatedApproval };
 }
@@ -393,7 +498,7 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
 
   const effectiveCwd = (worktreeSpec && (worktreeSpec.childCwd || worktreeSpec.path)) || workspaceRes.canonicalPath;
   const built = buildLocalActivationSpec(parsed, state, {
-    subagents: subRt.subagents, parentAgent: subRt.parentAgent, effectiveCwd, signal, worktreeSpec, options,
+    runtime, subagents: subRt.subagents, parentAgent: subRt.parentAgent, effectiveCwd, signal, worktreeSpec, options,
   });
   const launch = await startActivationWithRollback(subRt.subagents, built.spec, worktreeSpec, { runtime, options, reportToolAsyncError });
   if (!launch.ok) return errOut(launch.error);
@@ -402,20 +507,23 @@ async function executeLocalDelegation(runtime, caller, parsed, state, deps) {
   const callId = exec ? (exec.callId ?? null) : null;
   const childName = started.name ?? started.childId;
   const worktree = projectWorktreeSummary(worktreeSpec);
+  const botHome = typeof deps.botHomeDir === 'function' ? deps.botHomeDir(runtime, caller.bot) : null;
   const linkage = {
     callId, childId: started.childId, name: childName, botId: caller.bot.id, parentSessionId: caller.sessionId,
     description: parsed.description, workspace: workspaceRes.canonicalPath, effectiveCwd,
     mode: built.sandboxModeOverride, isolation: parsed.isolation, target: 'local',
     sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval,
     tainted: state.isTainted, worktree, createdAt: Date.now(),
+    ...(parsed.deliverableChecks ? { deliverableChecks: parsed.deliverableChecks } : {}),
   };
-  recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportToolAsyncError);
+  recordDelegationLinkage(runtime, linkage, started, worktreeSpec, reportToolAsyncError, botHome);
 
   return okOut(JSON.stringify({
     ok: true, kind: 'local', target: 'local', childId: started.childId, name: childName, callId,
     description: parsed.description, workspace: workspaceRes.canonicalPath, effectiveCwd,
     mode: built.sandboxModeOverride, isolation: parsed.isolation,
     sandboxModeOverride: built.sandboxModeOverride, delegatedApproval: built.delegatedApproval, worktree,
+    ...(parsed.deliverableChecks ? { deliverableChecksCount: parsed.deliverableChecks.length, deliverableChecksMode: 'on_completion' } : {}),
   }));
 }
 
@@ -438,11 +546,12 @@ function resolveRemoteLocalCwd(runtime, caller, parsed, isAcp) {
   return resolved.ok ? { ok: true, localCwd: resolved.canonicalPath } : resolved;
 }
 
-/** @param {any} parsed @param {boolean} isAcp @param {string | null} acpAgent @param {string | undefined} localCwd */
-function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd) {
+/** @param {any} parsed @param {boolean} isAcp @param {string | null} acpAgent @param {string | undefined} localCwd @param {any} [bot] */
+function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd, bot = null) {
   const lowTarget = parsed.target.toLowerCase();
   const isCloudTarget = !isAcp && (lowTarget === 'cloud' || lowTarget.startsWith('cloud:'));
   const useWorktree = parsed.isolation === 'worktree' || isCloudTarget;
+  const workerLaunch = resolveBotWorkerLaunch(bot, parsed.model);
   /** @type {Record<string, any>} */
   const workArgs = {
     machine: isAcp ? 'local' : parsed.target,
@@ -452,10 +561,12 @@ function buildRemoteWorkArgs(parsed, isAcp, acpAgent, localCwd) {
     prompt: parsed.prompt,
   };
   if (acpAgent) workArgs.workerAgent = acpAgent;
-  if (parsed.model) workArgs.workerModel = parsed.model;
+  if (workerLaunch.model) workArgs.workerModel = workerLaunch.model;
+  if (workerLaunch.reasoningEffort) workArgs.workerReasoningEffort = workerLaunch.reasoningEffort;
   if (localCwd) workArgs.cwd = localCwd;
   else if (parsed.workspace) workArgs.workspaceRef = parsed.workspace;
   if (parsed.verifyCmd) workArgs.verifyCmd = parsed.verifyCmd;
+  if (parsed.deliverableChecks) workArgs.deliverableChecks = parsed.deliverableChecks;
   return workArgs;
 }
 
@@ -475,7 +586,7 @@ async function executeRemoteOrAcpDelegation(runtime, caller, parsed, deps) {
   const cwdRes = resolveRemoteLocalCwd(runtime, caller, parsed, isAcp);
   if (!cwdRes.ok) return errOut(cwdRes.error);
 
-  const workRes = await executeWorkStart(runtime, caller, buildRemoteWorkArgs(parsed, isAcp, acpAgent, cwdRes.localCwd), deps);
+  const workRes = await executeWorkStart(runtime, caller, buildRemoteWorkArgs(parsed, isAcp, acpAgent, cwdRes.localCwd, caller.bot), deps);
   if (!workRes || !workRes.ok) return workRes;
 
   const execution = parseWorkExecutionJson(workRes.detail);
@@ -512,6 +623,7 @@ function checkDelegateSensitivity(exec, options) {
 function buildDelegateTurnState(caller, exec) {
   const sessionHolder = exec ? (exec.agent ?? exec.session ?? exec) : null;
   return {
+    bot: caller ? caller.bot : null,
     isUnattended: isUnattendedPulseTurn(exec),
     isLookAround: isLookAroundTurn(caller, exec),
     isBotReadOnly: Boolean(caller && caller.bot && caller.bot.permissionMode === 'read-only'),

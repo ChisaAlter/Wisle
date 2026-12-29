@@ -188,7 +188,7 @@
 - **How do I connect to a cloud space?**
   On desktop, sign in to Wisle Cloud or connect through **Settings → Account → Use private server**, then choose a target for a new chat. If your node serves the mobile web client, open its `/mobile/` page on your phone and sign in to a personal or team space. No desktop pairing is required.
 
-  A catalog-only node displays chat history. Sending messages and delegating read-only reports each require a runner with the corresponding capability. Copying a session creates an independent copy without syncing later changes or transferring control. See [cloud workspaces](vendor/dsh-cloud/README.md).
+  A catalog-only node displays chat history. Sending messages and delegating read-only reports each require a runner with the corresponding capability. Copying a session creates an independent copy without syncing later changes or transferring control.
 - **What should I check before approving an action on my phone?**
   Check the space, chat and target before answering a question or choosing **Allow once** or **Reject**. Viewers can only read requests. Switching spaces leaves requests in the original space.
 

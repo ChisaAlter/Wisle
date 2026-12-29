@@ -21,6 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { isLivePeerSession } from './live-peer.ts'
 import type { NavigationSessionSummary, NavigationWorkspace } from './navigation-projection.ts'
 
 /** Optional multi-host / cloud federation metadata attached to a WorkspaceView at runtime. */
@@ -48,7 +49,8 @@ type WorkspaceWithMeta = WorkspaceView & WorkspaceRemoteMetadata
  * @param workspace - Workspace view or minimal identity slice.
  * @returns true when backed by `cloud` or prefixed with `cloud:`.
  */
-export function isRemoteWorkspace(workspace: Pick<WorkspaceView, 'workspaceId' | 'backend'>): boolean {
+export function isRemoteWorkspace(workspace: Pick<WorkspaceView, 'workspaceId' | 'backend' | 'target'>): boolean {
+  if (workspace.target?.kind !== undefined) return workspace.target.kind !== 'local'
   return workspace.backend === 'cloud' || String(workspace.workspaceId).startsWith('cloud:')
 }
 
@@ -200,24 +202,13 @@ export const PINNED_SECTION_KEY = '::pinned'
  * @returns scope key string.
  */
 export function workspaceScopeKey(workspace: WorkspaceView): string {
-  const id = String(workspace.workspaceId)
-  const isCloud = workspace.backend === 'cloud' || id.startsWith('cloud:')
-  if (!isCloud) return 'local::'
-  let spaceId = workspace.spaceId ?? ''
-  let originMachineId = workspace.originMachineId ?? ''
-  if (id.startsWith('cloud:')) {
-    const rest = id.slice('cloud:'.length)
-    const sep = rest.indexOf(':')
-    if (sep > 0) {
-      if (spaceId === '') spaceId = rest.slice(0, sep)
-      const rawId = rest.slice(sep + 1)
-      if (originMachineId === '' && rawId.startsWith('peer~')) {
-        const afterPrefix = rawId.slice('peer~'.length)
-        const secondTilde = afterPrefix.indexOf('~')
-        if (secondTilde > 0) originMachineId = afterPrefix.slice(0, secondTilde)
-      }
-    }
+  if (workspace.target?.targetKey) {
+    return `target:${workspace.target.targetKey}`
   }
+  const isRemote = isRemoteWorkspace(workspace)
+  if (!isRemote) return 'local::'
+  const spaceId = workspace.target?.spaceId ?? workspace.spaceId ?? ''
+  const originMachineId = workspace.target?.nodeId ?? workspace.originMachineId ?? ''
   return `cloud:${spaceId}:${originMachineId}`
 }
 
@@ -341,6 +332,8 @@ export interface SessionNode {
   pinned: boolean
   /** In the registry-global archive set: shown grayed in place and not openable. */
   archived: boolean
+  /** Archived row actions must direct permanent deletion to the source device. */
+  deleteSourceOnly?: boolean
   updatedAt: number
   /** Display label of the owning Workspace; present only on rows of the pinned section. */
   context?: string | undefined
@@ -406,6 +399,8 @@ export interface SearchResultNode {
   failed: boolean
   /** In the registry-global archive set: shown grayed and not openable. */
   archived: boolean
+  /** Archived row actions must direct permanent deletion to the source device. */
+  deleteSourceOnly?: boolean
   snippet?: string
 }
 
@@ -819,7 +814,7 @@ function sessionNode(
     archived: archived.has(s.id),
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
-    ...(s.backend === 'cloud' || String(s.id).startsWith('cloud:') ? { isRemote: true } : {}),
+    ...((s.target?.kind !== undefined && s.target.kind !== 'local') || s.backend === 'cloud' ? { isRemote: true } : {}),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
   }
 }
@@ -844,7 +839,9 @@ export function deriveArchived(
     const session: SessionSummary = summary ?? {
       id, title: missingTitle, displayTitle: missingTitle, running: false, retainedBy: {}, blank: false, updatedAt: 0,
     }
-    rows.push(sessionNode(session, list, statuses, new Set(), archived))
+    const node = sessionNode(session, list, statuses, new Set(), archived)
+    if (isLivePeerSession(id, summary, workspaces)) node.deleteSourceOnly = true
+    rows.push(node)
   }
   return rows
 }
@@ -1204,6 +1201,7 @@ export function deriveSearchResults(
         completed: status?.completionUnread === true,
         failed: status?.completionFailed === true,
         archived: archived.has(summary.id),
+        ...(archived.has(summary.id) && isLivePeerSession(summary.id, summary, workspaces) ? { deleteSourceOnly: true } : {}),
         ...match === undefined ? {} : { snippet: match.snippet },
       }
     }),

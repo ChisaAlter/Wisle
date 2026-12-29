@@ -45,17 +45,9 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     htmlPath: options.filePreviewHtmlPath,
     platform: options.platform,
     onOpenInWorkbench(/** @type {any} */ target) {
-      const focusHost = typeof options.focusHost === 'function'
-        ? options.focusHost
-        : () => {
-          try {
-            require('./window').showMain();
-          } catch {
-            // Outside Electron runtime (unit tests).
-          }
-        };
+      const focusHost = options.focusHost ?? (() => require('./window').showMain());
       focusHost();
-      sendToHost('shell:open-workbench-file', target);
+      return sendToHost('shell:open-workbench-file', target);
     },
   });
   let host = null;
@@ -158,8 +150,9 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     return hostGeneration;
   };
   const sendToHost = (channel, payload) => {
-    if (host && typeof host.isDestroyed === 'function' && host.isDestroyed()) return;
-    if (host && typeof host.send === 'function') host.send(channel, payload);
+    if (!host || host.isDestroyed?.()) return false;
+    host.send(channel, payload);
+    return true;
   };
   /** @param {() => unknown} work @returns {Promise<any>} */
   const asResult = (work) => Promise.resolve()

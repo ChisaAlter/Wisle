@@ -32,11 +32,16 @@ import { changeAgentMode, changeAgentModel, closeSettings, loadModelPane, openSe
 import { approvalActionButtons, closeGitLayer, sheetTrigger } from './app/sheets.js?v=20261117-app-split';
 import { broadcastWhaleUiTheme, resetWhaleUiCards } from './app/whale-ui.js?v=20261117-app-split';
 import { openChangesTab } from './app/work-panes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { closeWorkspace, openWorkspace, renderWorkspace } from './app/workspace-panel.js?v=20261226-scheme-a';
 
 // —— Layer 3 Composition Root: wire cross-layer event listeners & commands before boot —— //
 
 function registerAppBus() {
   on(AppEvents.RENDER_SCREEN, () => renderScreen());
+  on(AppEvents.RENDER_WORKSPACE, () => renderWorkspace());
+  on(AppEvents.WORKSPACE_OPEN, openWorkspace);
+  on(AppEvents.WORKSPACE_CLOSE, () => closeWorkspace());
   on(AppEvents.RENDER_SETTINGS, () => renderSettings());
   on(AppEvents.RENDER_SETTINGS_FOR_SESSION, () => renderSettingsForSession());
   on(AppEvents.RENDER_SHEET, () => renderSheet());
@@ -164,6 +169,36 @@ el('drawer-add-workspace').addEventListener('click', () => {
   startNewSessionChooser();
   void openDirectoryBrowse();
 });
+
+el('drawer-filter-toggle')?.addEventListener('click', () => {
+  state.drawerFilterOpen = !state.drawerFilterOpen;
+  if (!state.drawerFilterOpen) {
+    state.drawerFilterQuery = '';
+    const input = /** @type {HTMLInputElement | null} */ (el('drawer-filter-input'));
+    if (input) input.value = '';
+  }
+  renderDrawer();
+  if (state.drawerFilterOpen) el('drawer-filter-input')?.focus();
+});
+
+el('drawer-sort-toggle')?.addEventListener('click', () => {
+  state.drawerSortMenuOpen = !state.drawerSortMenuOpen;
+  renderDrawer();
+});
+
+el('drawer-view-toggle')?.addEventListener('click', () => {
+  state.sessionView = state.sessionView === 'flat' ? 'grouped' : 'flat';
+  renderSessions();
+});
+
+el('drawer-sort-mode')?.addEventListener('click', () => {
+  state.drawerSortMode = state.drawerSortMode === 'recent' ? 'manual' : 'recent';
+  renderDrawer();
+});
+
+el('drawer-open-workspace')?.addEventListener('click', () => openWorkspacePane());
+
+el('workspace-back')?.addEventListener('click', () => closeWorkspace());
 
 el('new-session').addEventListener('click', () => {
   createSession().catch((error) => showBanner(error.message));

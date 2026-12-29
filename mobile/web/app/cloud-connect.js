@@ -7,6 +7,7 @@ import {
   normalizeServerUrl,
   saveCloudSession,
   setActiveCloudSpace,
+  switchActiveCloudOrigin,
 } from '../cloud/cloud-store.js';
 import {
   CloudGatewayError,
@@ -38,6 +39,7 @@ import {
 import { runtimeMatchesCloudSession, sharedDevicesCacheKey } from '../cloud/cloud-session-state.js';
 import { applyLinkedSwitchForm } from '../cloud/cloud-linked-servers.js';
 import { mountLinkedServersSection } from '../cloud/cloud-linked-servers-panel.js';
+import { appendSavedOriginsSwitcher } from '../cloud/cloud-target-switcher.js';
 import {
   buildCloudSummaryLabels,
   downloadExportedBundleJson,
@@ -70,48 +72,24 @@ import { descNode, ghostButton, groupNode, hairRow, primaryButton, sectionNode, 
  */
 
 const form = {
-  expanded: false,
-  serverKind: 'official',
-  serverUrl: '',
-  authKind: 'token',
-  usernameOrEmail: '',
-  password: '',
-  token: '',
-  probing: false,
-  submitting: false,
-  refreshing: false,
-  probeNote: '',
-  error: '',
-  initialized: false,
+  expanded: false, serverKind: 'official', serverUrl: '', authKind: 'token',
+  usernameOrEmail: '', password: '', token: '', probing: false, submitting: false, refreshing: false,
+  probeNote: '', error: '', initialized: false,
   /** @type {{ origin: string, items: CloudAuthProvider[], status: 'loading'|'ready'|'unsupported'|'failed' } | null} */
   providers: null,
   externalAuthUrl: '',
   /** @type {CloudBillingSummary | null} */
   billing: null,
-  billingDisabled: false,
-  billingKey: '',
-  billingLoading: false,
-  billingError: '',
-  billingSeq: 0,
-  redeemCode: '',
-  redeemBusy: false,
-  redeemMessage: '',
-  redeemError: '',
-  redeemSeq: 0,
-  machineSizeBusy: false,
-  machineSizeMessage: '',
-  machineSizeError: '',
-  machineSizeSeq: 0,
+  billingDisabled: false, billingKey: '', billingLoading: false, billingError: '', billingSeq: 0,
+  redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '', redeemSeq: 0,
+  machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '', machineSizeSeq: 0,
   spacesSyncSeq: 0,
   spacePatchSeqById: /** @type {Record<string, number>} */ ({}),
   patchedSpaceFieldsById: /** @type {Record<string, any>} */ ({}),
   bundleBusy: false,
   /** @type {Record<string, any> | null} */
   bundleExported: null,
-  bundleImportText: '',
-  bundleMessage: '',
-  bundleError: '',
-  switchLoginOpen: false,
+  bundleImportText: '', bundleMessage: '', bundleError: '', switchLoginOpen: false,
   linkedServers: createLinkedServersUiState(),
   sharedDevices: createSharedDevicesUiState(),
 };
@@ -372,6 +350,19 @@ function renderSignedInCard(card, session, { busy = false, onConnect }) {
     devices: liveDevices, loading: form.sharedDevices.loading, error: form.sharedDevices.error, busy,
     onConnectHub: () => { form.error = ''; void onConnect?.(resolveAccountHubSpaceId(session) || selectedSpaceId); },
   }));
+  appendSavedOriginsSwitcher({
+    card, activeOrigin: session.serverOrigin, activeSpaceId: selectedSpaceId, busy, storage: localStorage,
+    onActivateOrigin: (item) => {
+      const activated = item.serverOrigin ? switchActiveCloudOrigin(item.serverOrigin, localStorage) : null;
+      if (!activated) return;
+      resetCloudAccountCache();
+      if (item.spaceId) setActiveCloudSpace(item.spaceId, localStorage);
+      form.switchLoginOpen = false;
+      form.error = '';
+      renderCloudDock({ busy: false, onConnect });
+      void onConnect?.(item.spaceId || activated.activeSpaceId);
+    },
+  });
 }
 
 /** @param {CloudDockHandlers} handlers */
@@ -741,9 +732,9 @@ export function renderCloudBillingPane({ options, state, onRefresh }) {
 
 /**
  * Render Settings -> 高级网络与迁移 for cloud mode (session backup and self-hosted servers).
- * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} params
+ * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onConnectOrigin?: (spaceId?: string) => void | Promise<void>, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void, onConfirm?: (opts: { title: string, lead: string, label: string, run: () => void | Promise<void> }) => void }} params
  */
-export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported, onConfirm }) {
+export function renderCloudAdvancedPane({ options, state, onDisconnect, onConnectOrigin, onRefresh, onSessionImported, onConfirm }) {
   const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
   if (!ctx?.session) return;
   const { session, currentSpaceId, getLiveState } = ctx;
@@ -758,6 +749,13 @@ export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefres
   });
   mountLinkedServersSection({
     options, ui: settingsUi, session, state: form.linkedServers, getLiveState, onRefresh, onToast: setToast,
+    onDirectSwitch: (activated) => {
+      resetCloudAccountCache();
+      form.switchLoginOpen = false;
+      form.error = '';
+      if (typeof onConnectOrigin === 'function') void onConnectOrigin(activated.activeSpaceId || '');
+      else onDisconnect?.();
+    },
     onPrepareSwitch: (prep) => { applyLinkedSwitchForm(form, prep); onDisconnect?.(); },
     onConfirm,
   });

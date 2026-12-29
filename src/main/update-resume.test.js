@@ -158,6 +158,26 @@ test('a server returning 200 to resumed Range truncates before writing a fresh c
   assert.deepEqual(fs.readFileSync(f.dest), bytes);
 });
 
+test('a late error draining a redirect body cannot abort the selected installer stream', async t => {
+  let redirect;
+  const { dest, requests } = fixture(t, (response, attempt) => {
+    if (attempt === 1) {
+      redirect = response;
+      response.statusCode = 302;
+      response.headers.location = 'https://cdn.example.invalid/installer';
+    } else {
+      response.headers['content-length'] = String(bytes.length);
+      response.once('ready', () => {
+        redirect.destroy(new Error('redirect body closed early'));
+        setImmediate(() => response.end(bytes));
+      });
+    }
+  });
+  await downloadFile('https://example.invalid/latest', dest, undefined, { ...options, maxAttempts: 1, agent: null });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(fs.readFileSync(dest), bytes);
+});
+
 test('resume Range and If-Range survive redirects without forwarding GitHub credentials', async t => {
   const f = fixture(t, (response, attempt, headers, url) => {
     if (url.includes('github.com/')) {

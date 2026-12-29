@@ -13,6 +13,36 @@ const { constantTimeEqual } = require('../shared/secret.js');
 const muxListeners = new Set();
 const pendingApprovals = new Map();
 const pendingQuestions = new Map();
+/** @type {{rpcId: string, rows: Map<string, {sessionId: string, completedTurn: number}>} | null} */
+let readingSnapshot = null;
+/** @type {Map<string, string>} */
+const returnedSessions = new Map();
+
+/**
+ * Follow repeated cloud returns, exposing only destinations visible to this caller.
+ * @param {unknown} reply
+ */
+function withSessionReturns(reply) {
+  if (!returnedSessions.size || !reply || typeof reply !== 'object'
+      || !('ok' in reply) || reply.ok !== true || !('value' in reply)) return reply;
+  const { value } = reply;
+  if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)) return reply;
+  const visible = new Set(value.items.map(row => row?.sessionId));
+  const items = value.items.map(row => {
+    let next = returnedSessions.get(row?.sessionId);
+    if (next === undefined) return row;
+    const seen = new Set([row.sessionId]);
+    let id;
+    do {
+      id = next;
+      if (seen.has(id)) return row;
+      seen.add(id);
+      next = returnedSessions.get(id);
+    } while (next !== undefined);
+    return visible.has(id) ? { ...row, returnedSessionId: id } : row;
+  });
+  return { ...reply, value: { ...value, items } };
+}
 
 function approvalKey(payload) {
   return JSON.stringify([payload.sessionId, payload.approvalId]);
@@ -37,14 +67,29 @@ function currentCookie() {
   return harnessCookie;
 }
 
+function clearMuxReplay() {
+  pendingApprovals.clear();
+  pendingQuestions.clear();
+  readingSnapshot = null;
+}
+
+/** The shared status stream sends one baseline, then complete per-session replacements.
+ * @param {{sessionId: string, completedTurn: number}} state
+ */
+function rememberReadingState(state) {
+  if (!readingSnapshot || typeof state?.sessionId !== 'string' || !state.sessionId ||
+      !Number.isSafeInteger(state.completedTurn) || state.completedTurn < 0) return;
+  const prior = readingSnapshot.rows.get(state.sessionId);
+  if (!prior || state.completedTurn >= prior.completedTurn) readingSnapshot.rows.set(state.sessionId, state);
+}
+
 function closeMux() {
   if (muxAbort) {
     try { muxAbort.abort(); } catch { /* ignore */ }
     muxAbort = null;
   }
   muxRunning = false;
-  pendingApprovals.clear();
-  pendingQuestions.clear();
+  clearMuxReplay();
 }
 
 function dispatchMux(envelope) {
@@ -55,6 +100,11 @@ function dispatchMux(envelope) {
   else if (payload?.type === 'approval/resolved') pendingApprovals.delete(approvalKey(payload));
   else if (payload?.type === 'question/requested') pendingQuestions.set(questionKey(payload), frame);
   else if (payload?.type === 'question/resolved') pendingQuestions.delete(questionKey(payload));
+  else if (payload?.type === 'host/session-status-baseline') {
+    readingSnapshot = { rpcId: envelope.rpcId, rows: new Map() };
+    for (const state of payload.items) rememberReadingState(state);
+  } else if (payload?.type === 'host/session-unread-changed') rememberReadingState(payload.state);
+  else if (payload?.type === 'host/session-removed') readingSnapshot?.rows.delete(payload.sessionId);
   for (const listener of muxListeners) {
     try { listener(frame); } catch { /* ignore */ }
   }
@@ -78,7 +128,7 @@ function ensureMux() {
     origin,
     cookie,
     onEnvelope: (envelope) => { if (!signal.aborted) dispatchMux(envelope); },
-    onDisconnect: () => { if (!signal.aborted) { pendingApprovals.clear(); pendingQuestions.clear(); } },
+    onDisconnect: () => { if (!signal.aborted) clearMuxReplay(); },
     signal,
   }).catch(() => {
     if (muxAbort?.signal === signal) {
@@ -131,7 +181,8 @@ async function gitRpc({ action, cwd, payload }) {
 export function installDesktopRpcHooks() {
   globalThis.__dshdDesktopRpc = {
     async hostRpc({ method, payload }) {
-      return forwardHostRpc({ origin: currentOrigin(), cookie: currentCookie(), method, payload });
+      const reply = await forwardHostRpc({ origin: currentOrigin(), cookie: currentCookie(), method, payload });
+      return method === 'session.list' ? withSessionReturns(reply) : reply;
     },
     async respond({ rpcId, value }) {
       const pending = [...pendingApprovals.values()].find((frame) => frame.rpcId === rpcId);
@@ -152,6 +203,11 @@ export function installDesktopRpcHooks() {
     subscribeMux(onFrame) {
       muxListeners.add(onFrame);
       ensureMux();
+      if (readingSnapshot) {
+        const { rpcId, rows } = readingSnapshot;
+        const payload = { type: 'host/session-status-baseline', items: [...rows.values()] };
+        try { onFrame({ rpcId, envelope: { type: 'server-request', rpcId, payload } }); } catch { /* isolate a subscriber */ }
+      }
       for (const frame of pendingApprovals.values()) {
         try { onFrame(frame); } catch { /* isolate a subscriber from the shared stream */ }
       }
@@ -169,9 +225,23 @@ export function installDesktopRpcHooks() {
 export function applyDaemonStdinLine(line) {
   if (line === 'stop') return 'stop';
   if (line.startsWith('harness-origin ')) {
+    returnedSessions.clear();
     process.env.DSHD_HARNESS_ORIGIN = line.slice('harness-origin '.length).trim();
     scheduleEnsureMux();
     return 'origin';
+  }
+  if (line.startsWith('session-return ')) {
+    let pair;
+    try { pair = JSON.parse(line.slice('session-return '.length)); } catch { return ''; }
+    if (!Array.isArray(pair) || pair.length !== 2 || pair[0] === pair[1] ||
+        !pair.every(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id))) return '';
+    const [from, to] = pair;
+    if (returnedSessions.get(from) !== to) {
+      returnedSessions.set(from, to);
+      dispatchMux({ type: 'server-request', rpcId: 'session-return#' + returnedSessions.size,
+        payload: { type: 'host/workspace-changed' } });
+    }
+    return 'session-return';
   }
   if (line.startsWith('harness-cookie ')) {
     harnessCookie = sanitizeHarnessCookie(line.slice('harness-cookie '.length));

@@ -27,7 +27,9 @@ import { drillChevron, groupNode, statusNode } from './nodes.js?v=20261117-app-s
 // @ts-expect-error -- browser cache-busting query string
 import { currentModeState, currentModelState, currentReadOnlyReason, currentRow, historyRequest, isCloudViewer } from './selectors.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { openSettings, openWorkspaceTab } from './settings.js?v=20261117-app-split';
+import { openSettings } from './settings.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { openWorkspaceTab } from './workspace-panel.js?v=20261226-scheme-a';
 
 /** @param {string} page */
 function show(page) {

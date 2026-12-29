@@ -16,7 +16,7 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { useBotsLocale, useBotsState } from '../store/bots-store';
-import { isDeviceSharedBot, resolveBotSourceBadge, type CloudDeviceSummary } from './bot-host-display';
+import { isDeviceSharedBot, normalizeTargetKind, resolveBotSourceBadge, type CloudDeviceSummary } from './bot-host-display';
 import { IconCloud, IconGauge, IconLaptop, IconPause } from './Icons';
 
 const EMPTY_BOTS: readonly BotRecord[] = [];
@@ -42,7 +42,7 @@ export interface BotAvatarProps {
   name?: string | null;
   host?: Pick<
     BotRecord,
-    'activeHostKind' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
+    'target' | 'activeHostKind' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
   > & { id?: string | null };
   size?: number;
   radius?: number;
@@ -295,10 +295,9 @@ export function BotAvatar({
   const showWarningRing = effectiveStatus === 'usage-limit';
   const hasCutoutDot = Boolean(effectiveStatus);
   const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
-  const cloud = isDeviceShared
-    || host?.activeHostKind === 'cloud-sandbox'
-    || host?.activeHostKind === 'cloud-local-target';
-  const takenOver = host?.hostState === 'taken_over';
+  const targetKind = host ? normalizeTargetKind({ ...host, id: host.id ?? botId ?? undefined }) : 'local';
+  const cloud = targetKind === 'primary-cloud' || targetKind === 'other-cloud' || targetKind === 'peer-device';
+  const takenOver = host?.hostState === 'taken_over' || host?.hostState === 'confirming' || host?.hostState === 'committed_unhealthy';
   const HostIcon = cloud ? IconCloud : IconLaptop;
   const compact = size <= 24;
   let hostLabel: string | undefined;
@@ -390,7 +389,7 @@ export function BotAvatar({
       {host && (
         <span
           className="dsh-bots-avatar-host"
-          data-host-badge={isDeviceShared ? 'device-shared' : (cloud ? 'cloud' : 'local')}
+          data-host-badge={targetKind}
           data-host-state={takenOver ? 'taken_over' : undefined}
           role="img"
           aria-label={hostLabel}

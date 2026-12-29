@@ -188,6 +188,9 @@ function loadSlimLauncherHarness(options = {}) {
     '../launcher/launcher-confirm': {
       createLauncherConfirm: () => ({ ask: async () => null }),
     },
+    '../shared/vendor-module-loader': {
+      installVendorModuleHooks: () => ({ installed: true }),
+    },
   };
 
   const fakeProcess = Object.assign(new EventEmitter(), {

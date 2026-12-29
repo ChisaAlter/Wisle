@@ -28,11 +28,9 @@
 }
 
 .historyPending {
-  position: absolute;
-  inset-inline: 0;
-  top: 16px;
-  z-index: 1;
+  flex: none;
   display: flex;
+  padding-block: 16px;
   justify-content: center;
   pointer-events: none;
 }
@@ -426,7 +424,20 @@
   }
 }
 
+.historyDetail {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .openError {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  overflow-y: auto;
+  max-height: 40%;
   color: var(--dsw-alias-state-error-primary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));

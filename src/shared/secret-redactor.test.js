@@ -16,7 +16,7 @@ function runNodeCheck(code, env = {}) {
   }).trim();
 }
 
-test('secret-redactor and git-snapshot-core load from app.asar.unpacked without process.resourcesPath', (t) => {
+test('secret-redactor loads from app.asar.unpacked without process.resourcesPath', (t) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-vendor-loader-unpacked-'));
   t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -26,32 +26,20 @@ test('secret-redactor and git-snapshot-core load from app.asar.unpacked without 
   fs.mkdirSync(vendorLib, { recursive: true });
 
   fs.copyFileSync(path.join(ROOT, 'src', 'shared', 'secret-redactor.js'), path.join(unpackedShared, 'secret-redactor.js'));
-  fs.copyFileSync(path.join(ROOT, 'src', 'shared', 'git-snapshot-core.js'), path.join(unpackedShared, 'git-snapshot-core.js'));
   fs.writeFileSync(
     path.join(vendorLib, 'secret-redactor.cjs'),
     "module.exports = { REDACTED_MARKER: '[REDACTED]', SECRET_KEY_NAME_RE: /token/i, redactText: () => ({ ok: true, text: 'ok', redacted: false, matchCount: 0 }), redactValue: (v) => v };\n",
-  );
-  fs.writeFileSync(
-    path.join(vendorLib, 'git-snapshot-core.cjs'),
-    "module.exports = { marker: 'unpacked-git-snapshot-core' };\n",
   );
 
   const output = runNodeCheck(`
     if (process.resourcesPath !== undefined) throw new Error('expected undefined resourcesPath in plain node worker');
     const redactor = require(${JSON.stringify(path.join(unpackedShared, 'secret-redactor.js'))});
-    const { loadGitSnapshotCore } = require(${JSON.stringify(path.join(unpackedShared, 'git-snapshot-core.js'))});
-    console.log(JSON.stringify({
-      marker: redactor.REDACTED_MARKER,
-      gitCore: loadGitSnapshotCore().marker,
-    }));
+    console.log(JSON.stringify({ marker: redactor.REDACTED_MARKER }));
   `);
-  assert.deepEqual(JSON.parse(output), {
-    marker: '[REDACTED]',
-    gitCore: 'unpacked-git-snapshot-core',
-  });
+  assert.deepEqual(JSON.parse(output), { marker: '[REDACTED]' });
 });
 
-test('secret-redactor and git-snapshot-core resolve via process.resourcesPath in packaged main layout', (t) => {
+test('secret-redactor resolves via process.resourcesPath in packaged main layout', (t) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-vendor-loader-main-'));
   t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -62,27 +50,15 @@ test('secret-redactor and git-snapshot-core resolve via process.resourcesPath in
   fs.mkdirSync(vendorLib, { recursive: true });
 
   fs.copyFileSync(path.join(ROOT, 'src', 'shared', 'secret-redactor.js'), path.join(appShared, 'secret-redactor.js'));
-  fs.copyFileSync(path.join(ROOT, 'src', 'shared', 'git-snapshot-core.js'), path.join(appShared, 'git-snapshot-core.js'));
   fs.writeFileSync(
     path.join(vendorLib, 'secret-redactor.cjs'),
     "module.exports = { REDACTED_MARKER: '[MAIN-REDACTED]', SECRET_KEY_NAME_RE: /secret/i, redactText: () => ({ ok: true, text: 'ok', redacted: false, matchCount: 0 }), redactValue: (v) => v };\n",
-  );
-  fs.writeFileSync(
-    path.join(vendorLib, 'git-snapshot-core.cjs'),
-    "module.exports = { marker: 'resources-git-snapshot-core' };\n",
   );
 
   const output = runNodeCheck(`
     Object.defineProperty(process, 'resourcesPath', { value: ${JSON.stringify(resourcesDir)}, configurable: true });
     const redactor = require(${JSON.stringify(path.join(appShared, 'secret-redactor.js'))});
-    const { loadGitSnapshotCore } = require(${JSON.stringify(path.join(appShared, 'git-snapshot-core.js'))});
-    console.log(JSON.stringify({
-      marker: redactor.REDACTED_MARKER,
-      gitCore: loadGitSnapshotCore().marker,
-    }));
+    console.log(JSON.stringify({ marker: redactor.REDACTED_MARKER }));
   `);
-  assert.deepEqual(JSON.parse(output), {
-    marker: '[MAIN-REDACTED]',
-    gitCore: 'resources-git-snapshot-core',
-  });
+  assert.deepEqual(JSON.parse(output), { marker: '[MAIN-REDACTED]' });
 });

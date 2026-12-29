@@ -1193,3 +1193,13 @@ test('PickerWithTeam passes through dsh-continuous-mode options and trigger labe
   assert.match(bundleSource, /conversation\.input\.model\.label/);
   assert.match(bundleSource, /renderHostLabel/);
 });
+
+test('SETTINGS_CSS binds colors and radii to DSH tokens without hardcoded hex or rgba leaks', () => {
+  assert.doesNotMatch(SETTINGS_CSS, /#[0-9a-f]{3,8}\b/i);
+  assert.doesNotMatch(SETTINGS_CSS, /\brgba?\s*\(/i);
+  assert.match(SETTINGS_CSS, /var\(--dsw-alias-state-success-primary\)/);
+  assert.match(SETTINGS_CSS, /var\(--dsw-alias-state-error-primary\)/);
+  assert.match(SETTINGS_CSS, /var\(--dsw-alias-state-warn-primary\)/);
+  assert.match(SETTINGS_CSS, /var\(--dsw-radius-md\)/);
+  assert.match(SETTINGS_CSS, /var\(--dsw-radius-sm\)/);
+});

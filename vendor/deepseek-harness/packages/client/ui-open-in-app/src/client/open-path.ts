@@ -34,12 +34,24 @@ function sameApplications(left: Applications, right: Applications): boolean {
 }
 
 /**
- * Whether an entity (workspace or session) targets the local Host rather than a cloud / live-peer backend.
+ * Whether an entity (workspace or session) targets the local Host rather than a cloud / remote target.
  * Non-local entities must disable native Finder/Explorer/Editor opens while keeping clipboard copy intact.
  */
-export function isLocalEntityTarget(entityId: string | undefined, backend?: string): boolean {
+export function isLocalEntityTarget(
+  entityId: string | undefined,
+  backend?: string,
+  target?: { readonly kind?: string } | null,
+): boolean {
+  if (target?.kind !== undefined && target.kind !== 'local') return false
   if (backend !== undefined && backend !== 'local') return false
-  if (typeof entityId === 'string' && entityId.startsWith('cloud:')) return false
+  const registry = (globalThis as {
+    readonly __DSH_ENV_REGISTRY__?: { readonly resolveSessionTarget?: (id: string) => string | null }
+  }).__DSH_ENV_REGISTRY__
+  if (typeof entityId === 'string') {
+    const bound = registry?.resolveSessionTarget?.(entityId)
+    if (typeof bound === 'string' && bound !== '' && bound !== 'local') return false
+    if (entityId.startsWith('cloud:')) return false
+  }
   return true
 }
 

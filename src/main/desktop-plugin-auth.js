@@ -6,6 +6,12 @@ const {
   capabilityForRoute,
   isFirstPartyOnlyRoute,
 } = require('../shared/desktop-capabilities');
+const {
+  CAPTAIN_CLOUD_CONTROL_SCOPE,
+  isCaptainCloudControlRoute,
+  registerControlSecret,
+  unregisterControlSecret,
+} = require('./control-origin-guard');
 
 /**
  * Resolve the Authorization header against either the host first-party token
@@ -119,9 +125,88 @@ async function authorizePluginRoute(method, pathname, pluginId, checkCapability)
   return { allowed: true };
 }
 
+/**
+ * Resolve `Authorization: Bearer <token>` against minted `captain-cloud-control` scope tokens.
+ * @param {string} header
+ * @param {{ captainIdsByToken?: Map<string, string> } | null} state
+ * @returns {{ kind: 'scoped', scope: string, callerId: string } | null}
+ */
+function resolveCaptainAuthContext(header, state) {
+  if (!state?.captainIdsByToken?.size) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(String(header || '').trim());
+  if (!match) return null;
+  for (const [token, callerId] of state.captainIdsByToken.entries()) {
+    if (constantTimeEqual(match[1], token)) {
+      return { kind: 'scoped', scope: CAPTAIN_CLOUD_CONTROL_SCOPE, callerId };
+    }
+  }
+  return null;
+}
+
+/** @param {string} callerId @param {any} state */
+function mintCaptainControlToken(callerId, state) {
+  const id = String(callerId || 'captain-default').trim() || 'captain-default';
+  if (!state) return '';
+  if (!state.captainTokensById) state.captainTokensById = new Map();
+  if (!state.captainIdsByToken) state.captainIdsByToken = new Map();
+  const existing = state.captainTokensById.get(id);
+  if (existing) return existing;
+  const token = `dsh_capt_${crypto.randomBytes(24).toString('hex')}`;
+  state.captainTokensById.set(id, token);
+  state.captainIdsByToken.set(token, id);
+  registerControlSecret(token);
+  return token;
+}
+
+/** @param {string} callerIdOrToken @param {any} state */
+function revokeCaptainControlToken(callerIdOrToken, state) {
+  const key = String(callerIdOrToken || '').trim();
+  if (!key || !state) return;
+  const byId = state.captainTokensById?.get(key);
+  if (byId) {
+    state.captainTokensById?.delete(key);
+    state.captainIdsByToken?.delete(byId);
+    unregisterControlSecret(byId);
+    return;
+  }
+  const ownerId = state.captainIdsByToken?.get(key);
+  if (ownerId) {
+    state.captainIdsByToken?.delete(key);
+    state.captainTokensById?.delete(ownerId);
+    unregisterControlSecret(key);
+  }
+}
+
+/** @param {string} method @param {string} pathname @param {any} auth */
+function authorizeCaptainScopeBoundary(method, pathname, auth) {
+  const isCaptainRoute = isCaptainCloudControlRoute(method, pathname);
+  if (auth.kind === 'scoped') {
+    if (auth.scope === CAPTAIN_CLOUD_CONTROL_SCOPE && isCaptainRoute) return { allowed: true };
+    return {
+      allowed: false,
+      status: 403,
+      body: { ok: false, error: 'forbidden', code: 'scope_route_forbidden', scope: auth.scope || CAPTAIN_CLOUD_CONTROL_SCOPE },
+      audit: { route: pathname, pluginId: auth.callerId || 'scoped', decision: 'denied', allowed: false, action: method, reason: 'scope_route_forbidden' },
+    };
+  }
+  if (auth.kind === 'plugin' && isCaptainRoute) {
+    return {
+      allowed: false,
+      status: 403,
+      body: { ok: false, error: 'forbidden', code: 'captain_route_forbidden_for_plugin' },
+      audit: { route: pathname, pluginId: auth.pluginId || 'plugin', decision: 'denied', allowed: false, action: method, reason: 'captain_route_forbidden_for_plugin' },
+    };
+  }
+  return { allowed: true };
+}
+
 module.exports = {
   resolveAuthContext,
   mintScopedPluginToken,
   revokeScopedPluginToken,
   authorizePluginRoute,
+  resolveCaptainAuthContext,
+  mintCaptainControlToken,
+  revokeCaptainControlToken,
+  authorizeCaptainScopeBoundary,
 };

@@ -8,6 +8,7 @@ import path from 'node:path'
 import {
   EXISTING_WORKSPACE_ENV,
   assertDesktopHarnessHome,
+  assertSmokeResult,
   assertWorkspaceOutsideScratchRoot,
   createSmokeDirs,
   createWritableSmokeDirs,
@@ -279,4 +280,29 @@ test('smoke config enables the whale assistant and suppresses the idle star prom
     dismissedForever: true,
     snoozedUntil: '',
   })
+})
+
+test('assertSmokeResult accepts renamed right sidebar toggle labels in English and Chinese', () => {
+  const makeResult = (titlebarButtons) => ({
+    ok: true,
+    ptyStatus: 'echoed:ok',
+    pageErrors: [],
+    result: {
+      hasFrame: true,
+      hasTitlebar: true,
+      titlebarButtons,
+      hasDragStrip: false,
+      hasDragMark: false,
+      hasHitMark: false,
+      captionRegion: 'drag',
+      hasBootShellApi: true,
+      bootShellApiIsScoped: true,
+      hasHarnessShellApi: true,
+      harnessShellApiIsScoped: true,
+      titlebarHits: { hits: { surfaces: 1, branch: 1, git: 1 }, error: null },
+    },
+  })
+  assert.doesNotThrow(() => assertSmokeResult({ code: 0 }, makeResult(['Toggle terminal drawer', 'Toggle right sidebar'])))
+  assert.doesNotThrow(() => assertSmokeResult({ code: 0 }, makeResult(['切换终端抽屉', '切换右侧边栏'])))
+  assert.throws(() => assertSmokeResult({ code: 0 }, makeResult(['Toggle terminal drawer', 'Something else'])), /Smoke failed/)
 })

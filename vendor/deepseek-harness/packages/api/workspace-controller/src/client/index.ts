@@ -11,14 +11,14 @@ import {
 import type { WorkspaceFollowFrame, WorkspaceFollowIncrement } from '../types.ts'
 import type { WorkspaceFollowSink } from './model.ts'
 import { ClientWorkspaceModel } from './model.ts'
-import { WorkspaceController } from './service.ts'
+import { WorkspaceController, type WorkspaceFollowProjection } from './service.ts'
 
 export { ClientWorkspaceModel } from './model.ts'
 export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
 export { WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError } from './service.ts'
-export type { IWorkspaces, WorkspaceSource } from './service.ts'
+export type { IWorkspaces, WorkspaceFollowProjection, WorkspaceSource } from './service.ts'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, WorkspaceId,
   WorkspaceView,
@@ -48,9 +48,10 @@ export const inject = ['remote', 'remote.workspace']
  */
 export function apply(ctx: Context): void {
   const model = new ClientWorkspaceModel(ctx.remote.workspace)
-  new WorkspaceController(ctx, model)
+  const controller = new WorkspaceController(ctx, model)
   const control = createWorkspaceStateStream(ctx.remote, {
     accept: model,
+    project: frame => controller.projectFollow(frame),
     carrierFailed: () => { model.handleCarrierFailure() },
     failed: (error) => { model.handleStreamFailure(error) },
   })
@@ -82,6 +83,8 @@ export function apply(ctx: Context): void {
 export interface WorkspaceStateStreamOptions {
   /** Destinations for decoded Workspace state operations. */
   readonly accept: WorkspaceFollowSink
+  /** Apply other registries after generation checks and immediately before publishing. */
+  readonly project?: WorkspaceFollowProjection
   /** Observe a retryable carrier loss before reconnection. */
   readonly carrierFailed?: (error: RemoteStreamCarrierFailure) => void
   /** Publish a terminal business or protocol failure. */
@@ -106,17 +109,21 @@ export function createWorkspaceStateStream(
       : new Error('Workspace state stream ended before its opening snapshot'),
     ...(options.carrierFailed === undefined ? {} : { carrierFailed: options.carrierFailed }),
   })
+  const publish = (frame: WorkspaceFollowFrame): void => {
+    acceptFrame(options.accept, options.project?.(frame) ?? frame)
+  }
   return new RemoteSnapshotStream<WorkspaceBaselineFrame, WorkspaceFollowIncrement>(stream, {
     name: 'Workspace state stream',
     isSnapshot: (frame): frame is WorkspaceBaselineFrame => frame.type === 'baseline',
-    replace: (frame) => { options.accept.replaceBaseline(frame.value) },
-    update: (frame) => { acceptIncrement(options.accept, frame) },
+    replace: publish,
+    update: publish,
     failed: options.failed,
   })
 }
 
-function acceptIncrement(accept: WorkspaceFollowSink, frame: WorkspaceFollowIncrement): void {
+function acceptFrame(accept: WorkspaceFollowSink, frame: WorkspaceFollowFrame): void {
   switch (frame.type) {
+    case 'baseline':
     case 'replace':
       accept.replaceBaseline(frame.value)
       return

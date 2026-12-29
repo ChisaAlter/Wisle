@@ -10,12 +10,12 @@ const CHECKED_FILES = [
   'mobile/web/**/*.{js,mjs,cjs}',
   'tools/**/*.{js,mjs,cjs}',
   'vendor/dsh-whale/lib/**/*.{js,mjs,cjs}',
+  'vendor/dsh-cloud-v2/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-task-control/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-remote/**/*.{js,mjs,cjs}',
   'vendor/dsh-shared/**/*.{js,mjs,cjs}',
-  'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
   'vendor/dsh-continuous-mode/**/*.{js,mjs}',
   'dsh-acp/**/*.{js,mjs,cjs}',
 ];
@@ -43,15 +43,13 @@ const NODE_ESM_FILES = [
   'scripts/**/*.mjs',
   'tools/**/*.mjs',
   'vendor/dsh-whale/lib/**/*.{js,mjs}',
+  'vendor/dsh-cloud-v2/lib/**/*.{js,mjs}',
   'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs}',
   'vendor/dsh-task-control/lib/**/*.{js,mjs}',
   'vendor/dsh-platform-session/lib/**/*.{js,mjs}',
   'vendor/dsh-remote/lib/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/**/*.mjs',
   'vendor/dsh-shared/lib/**/*.{js,mjs}',
-  'vendor/dsh-cloud/lib/**/*.{js,mjs}',
-  'vendor/dsh-cloud/scripts/**/*.mjs',
-  'vendor/dsh-cloud/tests/**/*.{js,mjs}',
   'vendor/dsh-continuous-mode/index.js',
   'vendor/dsh-continuous-mode/lib/**/*.{js,mjs}',
   'vendor/dsh-continuous-mode/tests/**/*.{js,mjs}',
@@ -72,7 +70,6 @@ const BROWSER_SCRIPT_FILES = [
 const BROWSER_MODULE_FILES = [
   'mobile/web/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/client/**/*.js',
-  'vendor/dsh-cloud/client-src/**/*.js',
   'dsh-acp/client-src/**/*.js',
 ];
 
@@ -199,17 +196,19 @@ export default [
       'vendor/dshmarket/**',
       // 自有插件只检查 lib/ 源码（ignores 不能在已忽略目录内重新包含子目录，故逐个列出范围外部分）
       'vendor/dsh-whale/client/**', // 页面侧注入脚本（本期范围外）
+      'vendor/dsh-cloud-v2/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-whale/presets/**', // 数据资源
       'vendor/dsh-whale/stickers/**', // 数据资源
       'vendor/dsh-deepseek-tools/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-deepseek-tools/tests/**', // 插件测试（本期范围外）
       'vendor/dsh-remote/lib/client.js', // 打包产物（esbuild，源码在 plugin-src/client）
-      'vendor/dsh-cloud/client/client.js', // 打包产物（esbuild，源码在 vendor/dsh-cloud/client-src）
       'dsh-acp/client/client.js', // 打包产物（esbuild，源码在 dsh-acp/client-src）
       'dsh-acp/lib/vendor/**', // 打包产物（tools/runtime-build 输出）
       // 范围内的打包 / 第三方产物
       'src/whale-ui/**', // TS 项目，由 tsc 负责
       'src/renderer/whale-ui/**', // 同上（任务约定路径）
+      'src/launcher-ui/**', // React + TS 子项目，由 tsc 负责
+      'src/renderer/launcher-ui/**', // Vite 构建产物
       'src/renderer/openui/**', // gitignore 生成产物
       'mobile/web/whale-ui/**', // 同上
       'src/renderer/pet-live2d/anime4k.js', // 第三方 UMD bundle（anime4k.LICENSE）
@@ -280,12 +279,12 @@ export default [
   {
     files: [
       'vendor/dsh-whale/lib/**/*.{js,mjs,cjs}',
+  'vendor/dsh-cloud-v2/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-task-control/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-shared/**/*.{js,mjs,cjs}',
       'vendor/dsh-remote/**/*.{js,mjs,cjs}',
-      'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
       'vendor/dsh-continuous-mode/**/*.{js,mjs}',
       'dsh-acp/**/*.{js,mjs,cjs}',
     ],
@@ -385,7 +384,6 @@ export default [
       'src/launcher/**/*.{js,mjs,cjs}',
       'mobile/web/**/*.{js,mjs}',
       'vendor/dsh-remote/plugin-src/client/**/*.{js,mjs}',
-      'vendor/dsh-cloud/client-src/**/*.{js,mjs}',
       'dsh-acp/client-src/**/*.{js,mjs}',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],

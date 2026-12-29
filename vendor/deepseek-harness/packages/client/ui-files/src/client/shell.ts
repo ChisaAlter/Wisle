@@ -205,6 +205,7 @@ export interface RemoteSessionDescriptor {
   readonly id?: string | undefined
   readonly backend?: string | undefined
   readonly shareSource?: string | undefined
+  readonly target?: { readonly kind?: string; readonly targetKey?: string } | undefined
 }
 
 /** Transport RPC surface exposed on `window.__DSH_TRANSPORT__.rpc`. */
@@ -243,9 +244,15 @@ export interface ReadFilesShellOptions {
   remoteBridge?: RemoteFilesBridge | undefined
 }
 
-/** Whether a session identity addresses a cloud or live-peer remote session. */
+/** Whether a session identity addresses a non-local remote session via registry binding or legacy prefix. */
 export function isRemoteSessionId(sessionId: string | undefined | null): sessionId is string {
-  return typeof sessionId === 'string' && sessionId.startsWith('cloud:')
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return false
+  const registry = (globalThis as {
+    readonly __DSH_ENV_REGISTRY__?: { readonly resolveSessionTarget?: (id: string) => string | null }
+  }).__DSH_ENV_REGISTRY__
+  const bound = registry?.resolveSessionTarget?.(sessionId)
+  if (typeof bound === 'string' && bound !== '' && bound !== 'local') return true
+  return sessionId.startsWith('cloud:')
 }
 
 /** Whether a session (by ID or summary provenance) belongs to a non-local remote workspace. */
@@ -253,6 +260,7 @@ export function isRemoteFilesSession(
   sessionId: string | undefined | null,
   summary?: RemoteSessionDescriptor | null,
 ): boolean {
+  if (summary?.target?.kind !== undefined && summary.target.kind !== 'local') return true
   if (isRemoteSessionId(sessionId)) return true
   if (summary?.backend === 'cloud') return true
   return summary?.shareSource === 'live-peer' || summary?.shareSource === 'cloud-sandbox'

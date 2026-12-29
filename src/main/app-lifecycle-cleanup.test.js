@@ -233,9 +233,9 @@ test('cleanupDesktopResources closes platformView on restart and disposes it on 
   assert.equal(disposed, 1, 'quit cleanup must dispose platformView');
 });
 
-test('app-lifecycle aggregates tunnelPool.inFlightRpcs into shellWork and wires admission pause', () => {
+test('taskProtection shellWork reports active cloud-v2 transfers', () => {
   const module = { exports: {} };
-  let capturedTaskProtectionOpts = null;
+  let capturedShellWork = null;
   const stubs = {
     electron: { app: { exit() {}, on() {} }, dialog: {} },
     './config': { loadConfig: () => ({}), saveConfig: () => {} },
@@ -256,14 +256,16 @@ test('app-lifecycle aggregates tunnelPool.inFlightRpcs into shellWork and wires 
     './import-guard': {},
     './desktop-reload': { createReloadWithCleanup: () => async () => {} },
     './task-protection': {
-      createTaskProtection: (opts) => { capturedTaskProtectionOpts = opts; return {}; },
+      createTaskProtection: (opts) => {
+        capturedShellWork = opts.shellWork;
+        return {};
+      },
       installTaskProtection: () => {},
     },
     './task-control-peer': { createTaskControlPeer: () => ({}) },
     './closing-overlay': { showClosingOverlay: () => {} },
     './desktop-live2d': { getLive2dPet: () => null },
     './desktop-install-control': { stopDesktopInstallControl: async () => {} },
-    './workspace-authority': { invalidateWorkspaceAuthorities: () => {} },
     '../shared/launcher-bridges': { flushBootLogs: async () => {} },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app-lifecycle.js'), 'utf8'), {
@@ -279,23 +281,12 @@ test('app-lifecycle aggregates tunnelPool.inFlightRpcs into shellWork and wires 
     Promise,
   });
 
-  const pauseHistory = [];
-  const state = {
-    cloudRuntime: {
-      activeShellWork: () => [{ kind: 'cloud-rpc', id: 'rpc-1', method: 'fs.write' }],
-      tunnelPool: {
-        getState: () => ({
-          partitions: [
-            { inFlightRpcs: 2 },
-            { inFlightRpcs: 1 },
-          ],
-        }),
-      },
-      setAdmissionPaused: (locked) => pauseHistory.push(locked),
-    },
-  };
+  let activeTransfers = 0;
   module.exports.createAppLifecycle({
-    state,
+    state: {
+      desktopResources: { pty: { count: () => 0 } },
+      cloudV2: { getActiveTransferCount: () => activeTransfers },
+    },
     dsh: { state: 'idle', snapshot: () => ({ state: 'idle' }), log: () => {} },
     harness: {},
     quitApp: () => {},
@@ -303,14 +294,10 @@ test('app-lifecycle aggregates tunnelPool.inFlightRpcs into shellWork and wires 
     confirmTaskStop: async () => true,
   });
 
-  assert.ok(capturedTaskProtectionOpts);
-  const work = JSON.parse(JSON.stringify(capturedTaskProtectionOpts.shellWork()));
-  assert.deepEqual(work, [
-    { kind: 'cloud-rpc', id: 'tunnel-in-flight-rpcs', count: 2 },
-    { kind: 'cloud-rpc', id: 'rpc-1', method: 'fs.write' },
+  assert.equal(typeof capturedShellWork, 'function');
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedShellWork())), []);
+  activeTransfers = 2;
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedShellWork())), [
+    { kind: 'cloud-v2-transfer', id: 'cloud-v2-transfers', count: 2 },
   ]);
-
-  capturedTaskProtectionOpts.onAdmissionLockChange(true);
-  capturedTaskProtectionOpts.onAdmissionLockChange(false);
-  assert.deepEqual(pauseHistory, [true, false]);
 });

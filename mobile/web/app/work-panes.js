@@ -11,6 +11,7 @@ import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, 
 
 const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 
 function ensureDiffPane() {
   if (!state.diffPane) {
@@ -20,22 +21,20 @@ function ensureDiffPane() {
 }
 
 function refreshDiffBody() {
-  if (state.settingsOpen && state.settingsPane === '工作区' && state.wsTab === 'changes') renderSettings();
+  if (state.workspaceOpen && state.wsTab === 'changes') renderWorkspace();
+  else if (state.settingsOpen && state.settingsPane === '工作区' && state.wsTab === 'changes') renderSettings();
 }
 
 /** Git diff of the session workspace: uncommitted changes, or against a base ref. */
-async function loadDiff() {
+async function loadDiff({ fromRender = false } = {}) {
   const pane = ensureDiffPane();
   const owner = sessionOwner(state);
   const cwd = state.cwd;
-  if (!owner.client || !cwd) {
-    refreshDiffBody();
-    return;
-  }
+  if (!owner.client || !cwd) return;
   const seq = ++pane.seq;
   pane.loading = true;
   pane.error = '';
-  refreshDiffBody();
+  if (!fromRender) refreshDiffBody();
   try {
     const value = await gitCall(owner.client, 'git-diff', cwd, { options: pane.baseRef ? { baseRef: pane.baseRef } : {} });
     if (!owner.owns() || state.diffPane !== pane || pane.seq !== seq) return;
@@ -211,7 +210,7 @@ export function renderDiffInto(target) {
     return;
   }
   const pane = ensureDiffPane();
-  if (!pane.loaded && !pane.loading && !pane.error) void loadDiff();
+  if (!pane.loaded && !pane.loading && !pane.error) void loadDiff({ fromRender: true });
   const refRow = document.createElement('div');
   refRow.className = 'diff-ref';
   const input = fieldInput(pane.baseRef, '基准分支或提交（留空查看未提交更改）', (value) => { pane.baseRef = value.trim(); }, { label: '对比基准' });

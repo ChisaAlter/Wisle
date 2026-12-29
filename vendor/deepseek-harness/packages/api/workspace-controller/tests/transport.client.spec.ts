@@ -86,6 +86,38 @@ describe('Workspace Controller Client apply', () => {
     expect(client.ctx.get('workspaces')).toBeUndefined()
   }, COLD_BOOT_TIMEOUT_MS)
 
+  pluginTest('merges at delivery even when follow opened before registration and drops detached sources', async ({ mock, start }) => {
+    const client = await pluginClient(mock, start, openStream())
+    await vi.waitFor(() => { expect(streamStates(mock)).toEqual(['open']) })
+    const { workspaces } = client.ctx
+    const remote = workspace('away', { sessionIds: [sid('r')] })
+    const detach = workspaces.addFollowProjection((frame) => {
+      if (frame.type === 'pinned') return { ...frame, pinnedSessionIds: [...frame.pinnedSessionIds, sid('r')] }
+      if (frame.type === 'archived') return { ...frame, archivedSessionIds: [...frame.archivedSessionIds, sid('a')] }
+      if (frame.type !== 'baseline' && frame.type !== 'replace') return frame
+      return { ...frame, value: { ...frame.value, items: [...frame.value.items, remote] } }
+    })
+    const snapshot = () => workspaces.list.getSnapshot()
+    mock.streams.push(FOLLOW, baseline('home'))
+    await vi.waitFor(() => { expect(snapshot().items).toEqual([workspace('home'), remote]) })
+    mock.streams.push(FOLLOW, { type: 'replace', value: baseline('renamed').value })
+    mock.streams.push(FOLLOW, { type: 'pinned', pinnedSessionIds: [sid('local')] })
+    mock.streams.push(FOLLOW, { type: 'archived', archivedSessionIds: [] })
+    await vi.waitFor(() => {
+      expect(snapshot()).toMatchObject({
+        items: [workspace('renamed'), remote],
+        pinnedSessionIds: [sid('local'), sid('r')],
+        archivedSessionIds: [sid('a')],
+      })
+    })
+    detach()
+    mock.streams.push(FOLLOW, { type: 'replace', value: baseline('after').value })
+    await vi.waitFor(() => {
+      expect(snapshot()).toMatchObject({ items: [workspace('after')], pinnedSessionIds: [], archivedSessionIds: [] })
+    })
+    expect(streamStates(mock)).toEqual(['open'])
+  })
+
   pluginTest('reopens the follow and re-provides the service across a Loader rebuild', async ({ mock, start }) => {
     const client = await pluginClient(mock, start, openStream([baseline('mounted')]))
     await vi.waitFor(() => {

@@ -53,14 +53,9 @@ test('applyDaemonStdinLine stores the git tunnel token for gitRpc', async () => 
   }
 });
 
-test('shared mux replays only current pending approvals to a later subscriber', async () => {
+async function sharedMux(t) {
   const { applyDaemonStdinLine, installDesktopRpcHooks } = await import('./dshd-daemon-hooks.mjs');
   const previousSocket = globalThis.WebSocket;
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    return new Response(JSON.stringify({ type: 'server-response', rpcId: body.rpcId, result: { ok: true } }));
-  };
   const sockets = [];
   class Socket {
     constructor() { this.listeners = new Map(); this.sent = []; this.readyState = 0; sockets.push(this); }
@@ -69,8 +64,8 @@ test('shared mux replays only current pending approvals to a later subscriber', 
     send(text) { this.sent.push(JSON.parse(text)); }
     close() { this.readyState = 3; this.emit('close', {}); }
     open() { this.readyState = 1; this.emit('open', {}); }
-    item(value) {
-      const streamId = this.sent.find(frame => frame.endpoint === '$events').streamId;
+    item(value, endpoint = '$events') {
+      const streamId = this.sent.find(frame => frame.endpoint === endpoint).streamId;
       this.emit('message', { data: JSON.stringify({ type: 'item', streamId, value }) });
     }
   }
@@ -81,9 +76,61 @@ test('shared mux replays only current pending approvals to a later subscriber', 
     subscriptions.push(globalThis.__dshdDesktopRpc.subscribeMux(frame => frames.push(frame)));
     return frames;
   };
-  try {
+  t.after(() => {
+    for (const unsubscribe of subscriptions) unsubscribe();
     applyDaemonStdinLine('harness-origin ');
-    installDesktopRpcHooks();
+    globalThis.WebSocket = previousSocket;
+  });
+  applyDaemonStdinLine('harness-origin ');
+  installDesktopRpcHooks();
+  return { applyDaemonStdinLine, sockets, subscribe };
+}
+
+test('a later phone receives the current reading snapshot without resetting other subscribers', async (t) => {
+  const { applyDaemonStdinLine, sockets, subscribe } = await sharedMux(t);
+  applyDaemonStdinLine('harness-origin http://127.0.0.1:3080');
+  const first = subscribe();
+  const socket = sockets[0];
+  socket.open();
+  assert.deepEqual(subscribe(), [], 'wait for the host baseline');
+  const status = frame => socket.item(frame, 'sessionStatus/follow');
+  const before = { sessionId: 'a', completedTurn: 2, readTurn: 1, manualUnread: false };
+  const after = { ...before, completedTurn: 3, readTurn: 3 };
+  const manual = { ...before, sessionId: 'b', manualUnread: true };
+  status({ type: 'baseline', items: [before, { ...before, sessionId: 'removed' }] });
+  status({ type: 'changed', state: { ...after, readTurn: 2 } });
+  status({ type: 'changed', state: after });
+  status({ type: 'changed', state: before });
+  status({ type: 'changed', state: manual });
+  socket.item({ type: 'emit', event: 'api-session/removed', args: ['removed'] });
+  const later = subscribe();
+  assert.equal(sockets.length, 1);
+  assert.equal(first.filter(frame => frame.envelope.payload.type === 'host/session-status-baseline').length, 1);
+  assert.equal(later.length, 1);
+  assert.deepEqual(later[0].envelope.payload, { type: 'host/session-status-baseline', items: [after, manual] });
+  status({ type: 'baseline', items: [] });
+  assert.deepEqual(subscribe()[0].envelope.payload.items, [], 'an empty snapshot replaces all prior records');
+  status({ type: 'changed', state: manual });
+  socket.close();
+  assert.deepEqual(subscribe(), [], 'gateway disconnect invalidates the snapshot');
+  applyDaemonStdinLine('harness-cookie replace=one');
+  await Promise.resolve();
+  const replacement = sockets.at(-1);
+  replacement.open();
+  replacement.item({ type: 'baseline', items: [after] }, 'sessionStatus/follow');
+  assert.deepEqual(subscribe()[0].envelope.payload.items, [after]);
+  applyDaemonStdinLine('harness-cookie replace=two');
+  assert.deepEqual(subscribe(), [], 'another login cannot inherit reading state');
+});
+
+test('shared mux replays only current pending approvals to a later subscriber', async (t) => {
+  const { applyDaemonStdinLine, sockets, subscribe } = await sharedMux(t);
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    return new Response(JSON.stringify({ type: 'server-response', rpcId: body.rpcId, result: { ok: true } }));
+  };
+  try {
     const initial = subscribe();
     applyDaemonStdinLine('harness-origin http://127.0.0.1:3080');
     await Promise.resolve();
@@ -140,9 +187,6 @@ test('shared mux replays only current pending approvals to a later subscriber', 
     socket.item({ type: 'waterfall', event: 'approval/request', eventId: 'stale-event', agentId: 'session-old', request: { requestId: 'stale-approval' } });
     assert.deepEqual(subscribe(), [], 'new origins must not inherit approvals or late frames from the old stream');
   } finally {
-    for (const unsubscribe of subscriptions) unsubscribe();
-    applyDaemonStdinLine('harness-origin ');
-    globalThis.WebSocket = previousSocket;
     globalThis.fetch = previousFetch;
   }
 });

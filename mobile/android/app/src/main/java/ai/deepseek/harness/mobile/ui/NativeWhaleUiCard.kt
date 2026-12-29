@@ -145,7 +145,7 @@ internal fun NativeWhaleUiCard(
                             .semantics { contentDescription = "复制源码" }
                             .clickable(role = Role.Button) {
                                 clipboard.setText(AnnotatedString(payload.program))
-                                currentOnNotify("已复制源码")
+                                currentOnNotify("已复制源码", FeedbackTone.Success)
                             }
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
@@ -170,7 +170,7 @@ internal fun NativeWhaleUiCard(
                         selected = !effectiveShowSource,
                         onClick = {
                             if (!viewerSupported) {
-                                currentOnNotify("请先更新系统 WebView")
+                                currentOnNotify("请先更新系统 WebView", FeedbackTone.Warn)
                             } else {
                                 viewerError = ""
                                 showSource = false
@@ -315,9 +315,9 @@ internal fun NativeWhaleUiCard(
                     },
                     onClipboardAction = { text ->
                         clipboard.setText(AnnotatedString(text))
-                        currentOnNotify("已复制到剪贴板")
+                        currentOnNotify("已复制到剪贴板", FeedbackTone.Success)
                     },
-                    onNotify = { msg -> currentOnNotify(msg) },
+                    onNotify = { msg, tone -> currentOnNotify(msg, tone) },
                     onMissingAssets = { err ->
                         viewerError = err
                         showSource = true
