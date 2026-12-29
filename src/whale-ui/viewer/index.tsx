@@ -12,6 +12,7 @@ import { createPersistentStore, documentState, restoreDocumentState } from '../r
 import { setGenuiAssetLoader, setGenuiBundleLoader, setGenuiDownloadHandler, setGenuiLocale, setGenuiMapConfig } from '../genui/embed.ts';
 import { createHostBridge } from './bridge.ts';
 import { applyTheme } from './theme.ts';
+import { whaleMessages, type WhaleLocale } from './locale.ts';
 import {
   DEFAULT_WHALE_CAPABILITIES,
   resolveWhaleCapabilities,
@@ -76,14 +77,11 @@ function buildFallbackExcerpt(source: string): string {
   return truncated ? `${excerpt}\n…` : excerpt;
 }
 
-function FallbackCard({ locale, program, error, hasDiagnostics }: { locale: 'zh' | 'en'; program: string; error?: string | null; hasDiagnostics?: boolean }) {
+function FallbackCard({ locale, program, error, hasDiagnostics }: { locale: WhaleLocale; program: string; error?: string | null; hasDiagnostics?: boolean }) {
   const excerpt = buildFallbackExcerpt(program);
-  const title = error
-    ? (locale === 'zh' ? '显示此内容时遇到问题' : 'Something went wrong while displaying this content')
-    : (locale === 'zh' ? '无法完整显示此视图' : 'Unable to display this view completely');
-  const note = hasDiagnostics
-    ? (locale === 'zh' ? '以下为原始内容摘录，可展开下方诊断查看详情。' : 'Showing a readable excerpt below. Expand diagnostics for details.')
-    : (locale === 'zh' ? '以下为原始内容摘录。' : 'Showing a readable excerpt below.');
+  const text = whaleMessages(locale);
+  const title = error ? text.fallbackErrorTitle : text.fallbackTitle;
+  const note = hasDiagnostics ? text.fallbackWithDiagnostics : text.fallbackWithoutDiagnostics;
   return (
     <section className="whale-viewer-fallback" role={error ? 'alert' : 'region'} aria-label={title}>
       <div className="whale-viewer-fallback-head">
@@ -220,12 +218,12 @@ function Viewer() {
           const script = document.createElement('script');
           script.src = url;
           script.onload = () => { script.remove(); resolve(); };
-          script.onerror = () => { script.remove(); reject(new Error(`The ${name} rendering engine could not start.`)); };
+           script.onerror = () => { script.remove(); reject(new Error(whaleMessages(hostContext?.locale === 'zh' ? 'zh' : 'en').renderingEngineStartFailed(name))); };
           document.head.append(script);
         });
         const key = name.replace(/-(\w)/g, (_match, character: string) => character.toUpperCase());
         const engine = (window as Window & { __GenuiAssets__?: Record<string, unknown> }).__GenuiAssets__?.[key];
-        if (!engine) throw new Error(`The ${name} rendering engine did not register.`);
+         if (!engine) throw new Error(whaleMessages(hostContext?.locale === 'zh' ? 'zh' : 'en').renderingEngineRegistrationFailed(name));
         return engine;
       } finally { URL.revokeObjectURL(url); }
     });
@@ -303,10 +301,11 @@ function Viewer() {
   }
   const stateError = initialState.current?.error;
   const viewerLocale = hostContext?.locale === 'zh' ? 'zh' : 'en';
+  const text = whaleMessages(viewerLocale);
   const parseDiagnostics: Diagnostic[] = !renderDoc?.streaming && parse ? [
-    ...(parse.meta.incomplete ? [{ phase: 'parse' as const, code: 'incomplete-input', message: viewerLocale === 'zh' ? '程序不完整，缺少语句。' : 'The completed program contains an incomplete statement.' }] : []),
-    ...(parse.meta.unresolved.length ? [{ phase: 'parse' as const, code: 'unresolved-reference', message: viewerLocale === 'zh' ? `未定义的引用：${parse.meta.unresolved.join(', ')}。` : `Undefined references: ${parse.meta.unresolved.join(', ')}.` }] : []),
-    ...(parse.queryStatements.length || parse.mutationStatements.length ? [{ phase: 'evaluate' as const, code: 'unsupported-business-provider', message: viewerLocale === 'zh' ? '此界面不支持直接调用业务工具，请先通过会话工具获取数据。' : 'This interface has no business-tool provider. Obtain data using session tools first.' }] : []),
+    ...(parse.meta.incomplete ? [{ phase: 'parse' as const, code: 'incomplete-input', message: text.incompleteInput }] : []),
+    ...(parse.meta.unresolved.length ? [{ phase: 'parse' as const, code: 'unresolved-reference', message: text.unresolvedReference(parse.meta.unresolved.join(', ')) }] : []),
+    ...(parse.queryStatements.length || parse.mutationStatements.length ? [{ phase: 'evaluate' as const, code: 'unsupported-business-provider', message: text.unsupportedBusinessProvider }] : []),
   ] : [];
   const diagnostics = [...(compiled?.diagnostics ?? []), ...runtimeErrors, ...parseDiagnostics, ...(stateError ? [stateError] : []), ...(hostFault?.key === sourceKey ? [hostFault.error] : []), ...Object.values(renderDiagnostics).filter(value => value.key === sourceKey).flatMap(value => value.errors)];
   const complete = !!renderDoc && !renderDoc.streaming && compiled?.complete === true && !!parse && runtimeResult?.key === sourceKey
@@ -331,7 +330,7 @@ function Viewer() {
     if (event.type === 'continue_conversation') await bridge.action({ action: 'assistant', message: event.humanFriendlyMessage, formState: event.formState, context: event.params?.context });
     else if (event.type === 'open_url' && typeof event.params?.url === 'string') await bridge.action({ action: 'open-url', url: event.params.url });
     else if (event.type === 'CopyToClipboard' && typeof event.params?.text === 'string') await bridge.action({ action: 'clipboard', text: event.params.text });
-    else throw new Error(`Action "${event.type}" is not supported.`);
+    else throw new Error(whaleMessages(locale).unsupportedViewerAction(event.type));
     return { ok: true };
   }, [bridge]);
   const locale = hostContext?.locale === 'zh' ? 'zh' : 'en';
@@ -349,8 +348,8 @@ function Viewer() {
     {showFallback && renderDoc && <FallbackCard locale={locale} program={renderDoc.program} hasDiagnostics={diagnostics.length > 0} />}
     {!renderDoc?.streaming && diagnostics.length > 0 && <details className="whale-viewer-diagnostics">
       <summary>
-        <span>{locale === 'zh' ? '界面诊断' : 'Interface diagnostics'}</span>
-        <span className="whale-viewer-diagnostics-count" aria-label={locale === 'zh' ? `${diagnostics.length} 项诊断` : `${diagnostics.length} diagnostics`}>{diagnostics.length}</span>
+        <span>{text.diagnosticsTitle}</span>
+        <span className="whale-viewer-diagnostics-count" aria-label={text.diagnosticCount(diagnostics.length)}>{diagnostics.length}</span>
       </summary>
       <ul>{diagnostics.map((diagnostic, index) => <li key={`${diagnostic.code}:${index}`}>{diagnostic.path ? `${diagnostic.path}: ` : ''}{diagnostic.message}</li>)}</ul>
     </details>}
