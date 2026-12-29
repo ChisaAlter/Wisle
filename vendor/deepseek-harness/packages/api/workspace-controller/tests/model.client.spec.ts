@@ -326,6 +326,36 @@ describe('ClientWorkspaceModel', () => {
     expect(model.getSnapshot().items).toEqual([])
   })
 
+  it('restores a disconnected cloud Workspace only from its own target stream', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    const view: WorkspaceView = {
+      ...workspace('cloud', [sid('first')]), backend: 'cloud', target: { targetKey: 'space-a' },
+    }
+    baseline(model, [view])
+    const pending = deferred<RemoteResult<WorkspaceValue>>()
+    remote.onRename = () => pending.promise
+    const rename = model.rename(view.workspaceId, 'late')
+    model.removeView(view.workspaceId)
+    model.removeView(view.workspaceId)
+    pending.resolve(remoteOk({ workspace: view }))
+    await rename
+    expect(model.getSnapshot().items).toEqual([])
+    model.upsertView({ ...view, target: { targetKey: 'space-b' } })
+    baseline(model, [workspace('cloud')])
+    expect(model.getSnapshot().items).toEqual([])
+
+    const current = { ...view, sessionIds: [sid('returned')] }
+    model.upsertView(current)
+    expect(model.getSnapshot().items).toEqual([current])
+    model.removeView(view.workspaceId)
+    baseline(model, [current])
+    expect(model.getSnapshot().items).toEqual([current])
+    await model.delete(current.workspaceId)
+    model.upsertView(current)
+    expect(model.getSnapshot().items).toEqual([])
+  })
+
   it('does not let delayed unary data resurrect a removed Workspace', async () => {
     const remote = new FakeWorkspaceRemote()
     const model = modelFor(remote)

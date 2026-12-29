@@ -92,8 +92,10 @@ function bindHarnessFocusHandoff(win, getState) {
   win.webContents?.on?.('focus', handOff);
   win.webContents?.on?.('did-finish-load', handOff);
   return () => {
-    win.removeListener?.('focus', handOff);
-    if (win.webContents && !win.webContents.isDestroyed?.()) {
+    if (!win.isDestroyed?.()) {
+      win.removeListener?.('focus', handOff);
+    }
+    if (!win.isDestroyed?.() && win.webContents && !win.webContents.isDestroyed?.()) {
       win.webContents.removeListener?.('focus', handOff);
       win.webContents.removeListener?.('did-finish-load', handOff);
     }

@@ -15,6 +15,7 @@ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { SessionInspection } from '@deepseek-ai/dsh-session-persistence'
 import { canReuseBlankInspection, inspectAttachedSession } from './blank-reuse.ts'
+import { assertSessionWritable } from './placement.ts'
 
 /** Cold Session identity absent from persistence. */
 export class ApiSessionNotFound extends Error {}
@@ -270,7 +271,10 @@ export class ApiSessionAgentController {
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
     if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
-    return this.inOrder(named, async () => this.created(await this.claim(named, request)))
+    return this.inOrder(named, async () => {
+      assertSessionWritable(this.ctx, named, 'create')
+      return this.created(await this.claim(named, request))
+    })
   }
 
   /**
@@ -427,6 +431,7 @@ export class ApiSessionAgentController {
     request: ApiSessionCreateRequest,
     composition: ApiSessionComposition,
   ): Promise<Agent | undefined> {
+    assertSessionWritable(this.ctx, live.id, 'create')
     if (!request.reusable(live.id) || !this.isBlank(live.session)) return undefined
     this.assertPresetApplicable(live.id, request.agentPreset)
     const current = this.presetForSession(live.session)
@@ -447,6 +452,7 @@ export class ApiSessionAgentController {
     return async (agentCtx, agent) => {
       if (!this.isBlank(agent.session)) throw new ApiSessionStartedSinceObserved()
       const commit = await composition.setup(agentCtx, agent)
+      assertSessionWritable(this.ctx, agent.id, 'create')
       const target = composition.agentPreset
       if (target !== undefined && this.presetForSession(agent.session) !== target) {
         agent.session.append('agent-preset/selected', { agentPreset: target })
@@ -480,6 +486,7 @@ export class ApiSessionAgentController {
     } catch (error: unknown) {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
     }
+    assertSessionWritable(this.ctx, sessionId, 'create')
     return (await this.ctx.agents.create({
       sessionId,
       agentOptions: this.agentOptions(),

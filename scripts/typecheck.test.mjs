@@ -238,7 +238,6 @@ test('classic page programs resolve their own shared globals and keep the two pa
   const { default: ts } = await import('typescript');
   for (const [page, file, symbol, other] of [
     ['pet', 'pet-live2d-animation.js', 'ctx2d', 'launcher-home.js'],
-    ['launcher', 'launcher-home.js', '$', 'pet-live2d-animation.js'],
   ]) {
     const project = fileURLToPath(new URL(`../tsconfig.check.${page}.json`, import.meta.url));
     const parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(project, ts.sys.readFile).config, ts.sys, fileURLToPath(new URL('../', import.meta.url)));
@@ -277,7 +276,7 @@ test('evaluateHardCodePolicy enforces ratchet and zero modes with exact exemptio
   assert.equal(HARD_FAIL_CODES.has('TS2304'), true);
   assert.equal(HARD_FAIL_CODES.has('TS2554'), true);
   assert.equal(HARD_FAIL_CODES.has('TS7006'), false);
-  assert.equal(HARD_FAIL_EXEMPT.unresolvedModules.length, 38);
+  assert.equal(HARD_FAIL_EXEMPT.unresolvedModules.length, 10);
 
   const base = parseDiagnostics([
     "src/a.js(1,1): error TS2554: Expected 1 arguments, but got 2.",

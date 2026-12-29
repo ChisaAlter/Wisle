@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { logicalRealpathSync } = require('./logical-realpath');
-const { hasSensitivePathSegment } = require('./cloud/secret-file-barrier');
+const { hasSensitivePathSegment } = require('../shared/secret-file-barrier');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
 const {
   computeRegistryStamp,

@@ -1,4 +1,5 @@
 import { IconEditOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { isLivePeerEntity, isLivePeerSession } from './live-peer.ts'
 import { SessionMenu } from './session-actions/SessionMenu.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
@@ -403,10 +404,15 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
   const sessionDeleteRequest = createSnapshotStore<SessionDeleteRequest | null>(null)
   const directoryActionFailure = createSnapshotStore<string | null>(null)
-  const isLivePeerEntity = (id: string | undefined, meta?: { readonly shareSource?: string }): boolean => (
-    meta?.shareSource === 'live-peer'
-    || (typeof id === 'string' && id.startsWith('cloud:') && id.includes(':peer~'))
-  )
+  const sourceOnly = (sessionId: SessionId): boolean =>
+    isLivePeerSession(sessionId, sessions.list.getSnapshot().byId[sessionId], workspaces.list.getSnapshot().items)
+  const requestSessionDelete = (sessionId: SessionId, title: string): void => {
+    if (!sourceOnly(sessionId)) sessionDeleteRequest.set({ sessionId, title })
+  }
+  const deleteSession = async (sessionId: SessionId): Promise<void> => {
+    if (sourceOnly(sessionId)) throw livePeerDeleteSourceOnlyError()
+    await uiWorkspace.deleteSession(sessionId)
+  }
   const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete'): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
     if (workspace === undefined || !ctx.remoteAccess.source('workspace', workspaceId, `workspace/${action}`).getSnapshot()) return
@@ -515,10 +521,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   }
   const browserInjected = (): WorkspaceBrowserInjected => ({
     settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
-    requestSessionDelete: (sessionId, title) => {
-      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) return
-      sessionDeleteRequest.set({ sessionId, title })
-    },
+    requestSessionDelete,
     settleSessionDelete: () => { sessionDeleteRequest.set(null) },
     dismissDirectoryActionFailure: () => { directoryActionFailure.set(null) },
     // Explicit group actions keep their target; unscoped New Session inherits
@@ -540,19 +543,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       if (isLivePeerEntity(workspaceId, workspace)) throw livePeerDeleteSourceOnlyError()
       await uiWorkspace.deleteWorkspace(workspaceId)
     },
-    deleteSession: async (sessionId) => {
-      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) throw livePeerDeleteSourceOnlyError()
-      await uiWorkspace.deleteSession(sessionId)
-    },
+    deleteSession,
     archiveSessionForBatch: async (sessionId, options) => {
       await uiWorkspace.archiveSession(sessionId, options)
     },
     deleteSessionForBatch: async (sessionId) => {
-      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) throw livePeerDeleteSourceOnlyError()
+      if (sourceOnly(sessionId)) throw livePeerDeleteSourceOnlyError()
       if (!workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)) {
         await uiWorkspace.archiveSession(sessionId)
       }
-      await uiWorkspace.deleteSession(sessionId)
+      await deleteSession(sessionId)
     },
     insertWorkspaceBefore: async (workspaceId, beforeWorkspaceId) => {
       await workspaces.insertBefore(workspaceId, beforeWorkspaceId)
@@ -607,13 +607,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   // An archived Session without a plugin owner can be deleted for good; the browser owns the confirmation.
   ctx.effect(() => ctx.contextMenus.register({
     id: 'session.delete', target: 'session', order: 700,
-    observe: () => [workspaces.list, uiWorkspace.sessionNavigation, ctx.locale],
+    observe: () => [workspaces.list, sessions.list, uiWorkspace.sessionNavigation, ctx.locale],
     resolve: ({ sessionId, displayTitle }) => {
       const archived = workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)
       const owned = uiWorkspace.sessionNavigation.getSnapshot().some(entry => entry.sessionId === sessionId && entry.owner !== undefined)
       if (!archived || owned) return []
-      const sessionMeta = sessions.list.getSnapshot().byId[sessionId]
-      if (isLivePeerEntity(sessionId, sessionMeta)) {
+      if (sourceOnly(sessionId)) {
         return [{
           id: 'delete-source-only',
           label: ctx.locale.bind(NS)('delete.livePeerSourceOnlyHint'),
@@ -625,7 +624,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       }
       return [{
         id: 'delete', label: ctx.locale.bind(NS)('menu.deleteSession'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
-        run: () => { sessionDeleteRequest.set({ sessionId, title: displayTitle }) },
+        run: () => { requestSessionDelete(sessionId, displayTitle) },
       }]
     },
   }), 'workspace: delete archived session menu action')

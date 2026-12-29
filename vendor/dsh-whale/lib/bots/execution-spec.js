@@ -10,6 +10,7 @@ import {
   FORBIDDEN_VERIFY_SHELL_EXECUTABLES,
   parseAndValidateVerifyCommand,
 } from 'dsh-shared/verify-command';
+import { normalizeDeliverableChecks } from './deliverable-checks.js';
 
 export const EXECUTION_SPEC_VERSION = 1;
 export const MACHINE_KINDS = Object.freeze(['local', 'cloud', 'paired-device', 'ssh']);
@@ -390,6 +391,7 @@ function extractOptionalMultimachineFields(raw) {
     writePaths: optFrozenArray(raw.writePaths),
     protectedRelPaths: optFrozenArray(raw.protectedRelPaths),
     checkManagedBotHome: raw.checkManagedBotHome === true ? true : undefined,
+    deliverableChecks: normalizeDeliverableChecks(raw.deliverableChecks) ?? undefined,
   };
 }
 

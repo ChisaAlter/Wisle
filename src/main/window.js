@@ -280,8 +280,9 @@ function attachPrivilegedNavigationGuards(contents, options) {
   });
 }
 
+/** @param {(origin: string) => void} listener @returns {() => void} */
 const onHarnessOriginChange = (listener) => harnessOriginListeners.add(listener);
-/** @param {(win: Electron.BrowserWindow | null) => void} listener */
+/** @param {(win: Electron.BrowserWindow | null) => void} listener @returns {() => void} */
 const onMainWindowChange = (listener) => mainWindowListeners.add(listener);
 const notifyHarnessOrigin = () => harnessOriginListeners.emit(getHarnessOrigin());
 const isHarnessNavigationUrl = (url) => Boolean(harnessOrigin && isSameOriginLoopbackUrl(url, harnessOrigin));

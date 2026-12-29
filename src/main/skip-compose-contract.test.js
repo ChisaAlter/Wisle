@@ -23,8 +23,8 @@ const {
   USAGE_ID,
   MARKET_ID,
   WHALE_ID,
+  CLOUD_V2_ID,
   REMOTE_ID,
-  CLOUD_ID,
   PAD_ID,
   WORKSPACE_DEPS_ID,
   SKILL_OFFICE_ID,
@@ -35,7 +35,7 @@ const {
 } = require('../../scripts/check-skip-compose-contract');
 
 const PAD_ROW = `- id: ${PAD_ID}\n  config:\n    updateCheck: false\n`;
-const DESKTOP_ROWS = `- id: ${TASK_CONTROL_ID}\n- id: ${ENGINEERING_POLICY_ID}\n- id: ${CONTINUOUS_MODE_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`;
+const DESKTOP_ROWS = `- id: ${TASK_CONTROL_ID}\n- id: ${ENGINEERING_POLICY_ID}\n- id: ${CONTINUOUS_MODE_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${CLOUD_V2_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`;
 const FULL_PAD_ROW = `- id: ${PAD_ID}\n  disabled: true\n  config:\n    dataFile: home-panels.json\n    agentRefresh: false\n    updateCheck: false\n`;
 const FULL_DESKTOP_ROWS = DESKTOP_ROWS.replace(PAD_ROW, FULL_PAD_ROW);
 const FULL_ONLY_ROWS = `- id: ${SESSION_SEARCH_ID}\n  config:\n    openAt: first-search\n`;
@@ -60,8 +60,8 @@ test('composeContractProblems demands positive evidence before canary absence', 
   assert.match(empty[5], new RegExp(IM_ID));
   assert.match(empty[6], new RegExp(MARKET_ID));
   assert.match(empty[7], new RegExp(WHALE_ID));
-  assert.match(empty[8], new RegExp(REMOTE_ID));
-  assert.match(empty[9], new RegExp(CLOUD_ID));
+  assert.match(empty[8], new RegExp(CLOUD_V2_ID));
+  assert.match(empty[9], new RegExp(REMOTE_ID));
   // Skip round that still composes the user layer is the core violation.
   const resurrect = composeContractProblems('skip', `${DESKTOP_ROWS}- id: ${CANARY_ID}\n`);
   assert.equal(resurrect.length, 1);
@@ -95,10 +95,6 @@ test('composeContractProblems demands positive evidence before canary absence', 
   const missingIm = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${IM_ID}\n`, ''));
   assert.equal(missingIm.length, 1);
   assert.match(missingIm[0], new RegExp(IM_ID));
-  // Missing dsh-cloud alone is a violation too (built-in rides every start in contract).
-  const missingCloud = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${CLOUD_ID}\n`, ''));
-  assert.equal(missingCloud.length, 1);
-  assert.match(missingCloud[0], new RegExp(CLOUD_ID));
   // Missing dsh-whale alone is a violation too (the contract run always
   // mounts its overlay with enabled:true — production gates it on config).
   const missingWhale = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${WHALE_ID}\n`, ''));
@@ -110,10 +106,6 @@ test('composeContractProblems demands positive evidence before canary absence', 
   const missingRemote = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${REMOTE_ID}\n`, ''));
   assert.equal(missingRemote.length, 1);
   assert.match(missingRemote[0], new RegExp(REMOTE_ID));
-  const doubledCloud = composeContractProblems('full', `- id: ${CANARY_ID}\n${FULL_DESKTOP_ROWS}${FULL_ONLY_ROWS}- id: ${CLOUD_ID}\n`);
-  assert.equal(doubledCloud.length, 1);
-  assert.match(doubledCloud[0], /dsh-cloud/);
-  assert.match(doubledCloud[0], /双挂载/);
   const doubledWhale = composeContractProblems('full', `- id: ${CANARY_ID}\n${FULL_DESKTOP_ROWS}${FULL_ONLY_ROWS}- id: ${WHALE_ID}\n`);
   assert.equal(doubledWhale.length, 1);
   assert.match(doubledWhale[0], /dsh-whale/);
@@ -188,7 +180,6 @@ test('composeContractRounds mirrors production overlay order on skip and full st
     '/p/desktop-install.patch.yml',
     '/p/desktop-usage.patch.yml',
     '/p/desktop-dsh-im.patch.yml',
-    '/p/desktop-dsh-cloud.patch.yml',
     '/p/desktop-market.patch.yml',
     '/p/desktop-dsh-whale.patch.yml',
     '/p/desktop-dsh-remote.patch.yml',
@@ -198,7 +189,6 @@ test('composeContractRounds mirrors production overlay order on skip and full st
     '/p/desktop-usage.patch.yml',
     '/p/session-search.patch.yml',
     '/p/desktop-dsh-im.patch.yml',
-    '/p/desktop-dsh-cloud.patch.yml',
     '/p/desktop-market.patch.yml',
     '/p/desktop-dsh-whale.patch.yml',
     '/p/desktop-dsh-remote.patch.yml',
@@ -210,7 +200,6 @@ test('composeContractRounds mirrors production overlay order on skip and full st
     '--patch', '/p/desktop-install.patch.yml',
     '--patch', '/p/desktop-usage.patch.yml',
     '--patch', '/p/desktop-dsh-im.patch.yml',
-    '--patch', '/p/desktop-dsh-cloud.patch.yml',
     '--patch', '/p/desktop-market.patch.yml',
     '--patch', '/p/desktop-dsh-whale.patch.yml',
     '--patch', '/p/desktop-dsh-remote.patch.yml',
@@ -223,7 +212,6 @@ test('composeContractRounds mirrors production overlay order on skip and full st
     '--patch', '/p/desktop-usage.patch.yml',
     '--patch', '/p/session-search.patch.yml',
     '--patch', '/p/desktop-dsh-im.patch.yml',
-    '--patch', '/p/desktop-dsh-cloud.patch.yml',
     '--patch', '/p/desktop-market.patch.yml',
     '--patch', '/p/desktop-dsh-whale.patch.yml',
     '--patch', '/p/desktop-dsh-remote.patch.yml',
@@ -281,9 +269,9 @@ test('runSkipComposeContract replays the managed-block migration and passes over
   const officeOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'office', 'desktop-office.patch.yml');
   const usageOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-usage-panel', 'desktop-usage-panel.patch.yml');
   const imOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-im', 'desktop-dsh-im.patch.yml');
-  const cloudOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-cloud', 'desktop-dsh-cloud.patch.yml');
   const marketOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-market', 'desktop-dsh-market.patch.yml');
   const whaleOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-whale', 'desktop-dsh-whale.patch.yml');
+  const cloudV2Overlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-cloud-v2', 'desktop-dsh-cloud-v2.patch.yml');
   const remoteOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-remote', 'desktop-dsh-remote.patch.yml');
   const searchOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'session-search', 'desktop-session-search.patch.yml');
   const padOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-pad', 'desktop-dsh-pad.patch.yml');
@@ -314,11 +302,11 @@ test('runSkipComposeContract replays the managed-block migration and passes over
   assert.equal(skipCall.args[15], '--patch');
   assert.equal(skipCall.args[16], imOverlay);
   assert.equal(skipCall.args[17], '--patch');
-  assert.equal(skipCall.args[18], cloudOverlay);
+  assert.equal(skipCall.args[18], marketOverlay);
   assert.equal(skipCall.args[19], '--patch');
-  assert.equal(skipCall.args[20], marketOverlay);
+  assert.equal(skipCall.args[20], whaleOverlay);
   assert.equal(skipCall.args[21], '--patch');
-  assert.equal(skipCall.args[22], whaleOverlay);
+  assert.equal(skipCall.args[22], cloudV2Overlay);
   assert.equal(skipCall.args[23], '--patch');
   assert.equal(skipCall.args[24], remoteOverlay);
   assert.equal(skipCall.args[25], '--dump-config');
@@ -337,9 +325,9 @@ test('runSkipComposeContract replays the managed-block migration and passes over
     '--patch', usageOverlay,
     '--patch', searchOverlay,
     '--patch', imOverlay,
-    '--patch', cloudOverlay,
     '--patch', marketOverlay,
     '--patch', whaleOverlay,
+    '--patch', cloudV2Overlay,
     '--patch', remoteOverlay,
     '--dump-config',
   ]);

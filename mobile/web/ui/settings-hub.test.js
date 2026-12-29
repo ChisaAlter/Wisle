@@ -63,7 +63,7 @@ test('hostSettingsSection maps host panes to desktop settings sections', () => {
   assert.equal(hostSettingsSection('关于'), '');
 });
 
-test('settingsGroups lists only panes the paired phone can actually open', () => {
+test('settingsGroups follows the unified 5-group Scheme A taxonomy', () => {
   const groups = settingsGroups({
     channel: 'HTTPS 中继',
     accessMode: '只读',
@@ -72,34 +72,39 @@ test('settingsGroups lists only panes the paired phone can actually open', () =>
     usage: '输入 1.2K · 输出 300',
   });
   assert.deepEqual(groups.map((group) => group.label), [
-    '当前连接', '当前会话', '工作区', '当前设备', '桌面端', '关于',
+    '连接与账号', '偏好与交互', '模型与扩展', '数据与用量', '关于',
   ]);
   assert.deepEqual(
     groups.flatMap((group) => group.rows.map((row) => row.pane)),
-    ['连接详情', '断开此电脑', '权限', '模型', '会话用量', '工作区', '文件', '外观',
-      '阅读与输入', '自动化', 'MCP', '技能', '插件', '关于'],
+    [
+      '电脑与连接', '高级网络与迁移', '断开此电脑',
+      '外观与排版', '会话与输入', '会话模型与权限',
+      '模型与提供商', 'MCP 服务器', '技能', '插件', '市场',
+      '归档会话', '当前会话用量',
+      '关于',
+    ],
   );
-  const disconnect = groups[0].rows[1];
+  const disconnect = groups[0].rows[2];
   assert.equal(disconnect.danger, true);
   assert.equal(disconnect.action, 'logout');
   assert.equal(groups[0].rows[0].desc, 'HTTPS 中继');
-  assert.equal(groups[1].rows[0].desc, '只读');
-  assert.equal(groups[1].rows[2].desc, '输入 1.2K · 输出 300');
-  assert.equal(groups[2].rows[0].desc, 'main · 已与上游同步');
-  assert.equal(groups[3].rows[0].desc, '跟随系统');
-  // Desktop window, gallery and market windows have no phone entry (feature card NEVER).
-  for (const pane of ['电脑外观', '界面设置', '市场', '通用设置']) {
-    assert.equal(groups.some((group) => group.rows.some((row) => row.pane === pane)), false, pane);
-  }
+  assert.equal(groups[1].rows[0].desc, '跟随系统');
+  assert.equal(groups[1].rows[2].desc, '只读');
+  assert.equal(groups[3].rows[1].desc, '输入 1.2K · 输出 300');
+  // Workspace is decoupled from Settings and lives in #workspace-page.
+  assert.equal(groups.some((group) => group.rows.some((row) => row.pane === '工作区')), false);
+  // Desktop-only 电脑外观 appears only on LAN transport.
+  const lanGroups = settingsGroups({ transport: 'lan' });
+  assert.equal(lanGroups[1].rows.some((row) => row.pane === '电脑外观'), true);
 });
 
-test('权限 row falls back to provider-decided copy when no snapshot mode exists', () => {
+test('会话模型与权限 row falls back to provider-decided copy when no snapshot mode exists', () => {
   const groups = settingsGroups({ channel: '', accessMode: '', gitLine: '', scheme: 'light' });
-  const row = groups[1].rows.find((entry) => entry.pane === '权限');
+  const row = groups[1].rows.find((entry) => entry.pane === '会话模型与权限');
   assert.equal(row.desc, '由提供商决定');
 });
 
-test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud mode', () => {
+test('settingsGroups surfaces Wisle 账号与云空间 and 账号与账单 in cloud mode', () => {
   const groups = settingsGroups({
     channel: 'Wisle 云端直连',
     accessMode: '自动审批',
@@ -112,13 +117,11 @@ test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud
   });
   assert.deepEqual(
     groups[0].rows.map((row) => row.pane),
-    ['连接详情', '云端空间', '账号与账单', '断开云端连接'],
+    ['电脑与连接', 'Wisle 账号与云空间', '高级网络与迁移', '账号与账单', '断开云端连接'],
   );
-  assert.equal(groups[0].rows[3].desc, '保留登录状态');
-  assert.equal(groups[4].label, '云端空间');
-  assert.match(groups[4].rows[0].desc, /需连接电脑/);
+  assert.equal(groups[0].rows[4].desc, '保留登录状态');
   assert.equal(groups[0].rows[1].desc, 'Tokyo-Space-01');
-  assert.equal(groups[0].rows[2].desc, '余额 ¥48.20 · 配额与兑换码');
+  assert.equal(groups[0].rows[3].desc, '余额 ¥48.20 · 配额与兑换码');
 });
 
 test('ui-conversation.nextPrompt helpers parse defaults, mutate host settings, and roll back on error', async () => {

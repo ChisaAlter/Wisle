@@ -10,6 +10,10 @@ const {
   mintScopedPluginToken,
   revokeScopedPluginToken,
   authorizePluginRoute,
+  resolveCaptainAuthContext,
+  mintCaptainControlToken,
+  revokeCaptainControlToken,
+  authorizeCaptainScopeBoundary,
 } = require('./desktop-plugin-auth.js');
 const {
   setActiveAuditLogPath,
@@ -18,16 +22,30 @@ const {
   appendConfirmAudit,
 } = require('./desktop-confirm-audit.js');
 const { readBodyLimited } = require('../shared/secret');
-const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
-const {
-  resolveCaptainAuthContext, mintCaptainControlToken, revokeCaptainControlToken,
-  authorizeCaptainScopeBoundary, dispatchCaptainCloudRoute,
-} = require('./cloud/desktop-captain-routes');
 const {
   registerControlOrigin, unregisterControlOrigin, registerControlSecret,
-  unregisterControlSecret, stripControlBridgeSecretsFromEnv,
-} = require('./cloud/control-origin-guard');
+  unregisterControlSecret,
+} = require('./control-origin-guard');
 const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
+
+/** @param {any} req @param {any} res @param {any} desktop */
+async function handleDesktopDecisionLedger(req, res, desktop) {
+  if (typeof desktop?.decisionLedger !== 'function') {
+    sendJson(res, 503, { ok: false, error: 'decision-ledger unavailable' });
+    return;
+  }
+  const payload = await readJsonPayload(req, res);
+  if (!payload) return;
+  try {
+    sendJson(res, 200, await desktop.decisionLedger(payload));
+  } catch (error) {
+    const status = Number(/** @type {any} */ (error)?.status);
+    sendJson(res, status >= 400 && status < 500 ? status : 500, {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
@@ -628,9 +646,7 @@ async function dispatchDesktopSettingsOrPlugin(/** @type {any} */ req, /** @type
     return;
   }
   if (req.method === 'POST' && pathname === '/desktop/plugin') return handleDesktopPlugin(req, res, desktop, ops);
-  if (req.method === 'POST' && pathname === '/desktop/cloud-credentials') return handleDesktopCloudCredentials(req, res, desktop, { readJsonPayload, sendJson, badRequest });
-  if (req.method === 'POST' && pathname === '/desktop/cloud-status') return handleDesktopCloudStatus(req, res, desktop, { readJsonPayload, sendJson });
-  if (await dispatchCaptainCloudRoute(req, res, pathname, desktop, { readJsonPayload, sendJson, badRequest })) return;
+  if (req.method === 'POST' && pathname === '/desktop/decision-ledger') return handleDesktopDecisionLedger(req, res, desktop);
   sendJson(res, 404, { ok: false, error: 'not found' });
 }
 
@@ -724,5 +740,5 @@ module.exports = {
   desktopInstallEnv, desktopInstallToken, desktopInstallReady,
   mintPluginToken, revokePluginToken, mintCaptainCloudControlToken, revokeCaptainCloudControlToken,
   startDesktopInstallControl, stopDesktopInstallControl,
-  redactAuditSecrets, resolveConfirmAuditPath, stripControlBridgeSecretsFromEnv,
+  redactAuditSecrets, resolveConfirmAuditPath,
 };

@@ -12,6 +12,7 @@
     "src/session-resource.ts",
     "src/agent.ts",
     "src/blank-reuse.ts",
+    "src/placement.ts",
     "src/assistant-stream.ts",
     "src/catalog.ts",
     "src/commands.ts",

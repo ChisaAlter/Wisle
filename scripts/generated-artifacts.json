@@ -169,7 +169,7 @@
         ]
       }
     },
-    "vendor/dsh-cloud/client/client.js": {
+    "vendor/dsh-cloud-v2/client/client.js": {
       "kind": "rebuild",
       "classification": "native-dsh-plugin-bundle",
       "trackingPolicy": "tracked-plugin-delivery",
@@ -178,27 +178,28 @@
         "electron-desktop",
         "electron-builder-extraResources"
       ],
-      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-cloud/client-src/index.js (vendor/dsh-cloud/scripts/build.mjs)",
-      "rebuildCommand": "node vendor/dsh-cloud/scripts/build.mjs",
+      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-cloud-v2/src/client/index.jsx (scripts/build-dsh-cloud-v2-client.mjs)",
+      "rebuildCommand": "npm run prepare:dsh-cloud-v2-client -- --force --no-minify",
       "rebuild": {
         "inputs": [
-          "vendor/dsh-cloud/package.json",
-          "vendor/dsh-cloud/scripts/build.mjs",
-          "vendor/dsh-cloud/client-src",
-          "vendor/dsh-shared/package.json",
-          "vendor/dsh-shared/lib",
-          "src/shared/cloud-multiplexer"
+          "scripts/build-dsh-cloud-v2-client.mjs",
+          "vendor/dsh-cloud-v2/package.json",
+          "vendor/dsh-cloud-v2/src",
+          "vendor/dsh-shared/lib/execution-icons.mjs",
+          "src/shared/env-client"
         ],
         "links": [
           "node_modules"
         ],
         "commands": [
           [
-            "vendor/dsh-cloud/scripts/build.mjs"
+            "scripts/build-dsh-cloud-v2-client.mjs",
+            "--force",
+            "--no-minify"
           ]
         ],
         "outputs": [
-          "vendor/dsh-cloud/client/client.js"
+          "vendor/dsh-cloud-v2/client/client.js"
         ]
       }
     },

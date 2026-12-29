@@ -28,6 +28,7 @@ const {
   missingDshImRuntimeClosure,
   assertDshImSharpRuntime,
   assertLibreOfficeKitEngine,
+  assertPackagedVendorModulesLoad,
 } = require('../../scripts/after-pack');
 
 const RC7_PIN = { npm: '0.1.0-rc.7' };
@@ -1376,6 +1377,48 @@ test('afterPack enforces dsh-engineering-policy and dsh-shared runtime exports w
 
   fs.writeFileSync(path.join(sharedDest, 'lib', 'a.test.mjs'), 'export {};\n');
   assert.throws(() => assertVendoredDirHasNoTests(resources, 'dsh-shared'), /a\.test\.mjs/);
+});
+
+test('afterPack probes packaged vendor modules in isolated tmp cwd', (t) => {
+  const source = fs.readFileSync(path.join(__dirname, '../../scripts/after-pack.js'), 'utf8');
+  assert.ok(source.includes('assertPackagedVendorModulesLoad(resources, productExe, target)'));
+
+  // Cross-platform target must fail closed before executing the runner binary.
+  assert.throws(
+    () => assertPackagedVendorModulesLoad('unused', 'must-not-execute', {
+      platform: process.platform === 'darwin' ? 'win32' : 'darwin',
+      arch: process.arch,
+    }),
+    /native runner matching/,
+  );
+
+  // Verify spawn options use os.tmpdir() cwd and ELECTRON_RUN_AS_NODE=1.
+  let seenOpts = null;
+  let seenArgs = null;
+  assert.doesNotThrow(() => assertPackagedVendorModulesLoad(
+    '/fake/resources',
+    process.execPath,
+    { platform: process.platform, arch: process.arch },
+    {
+      spawnSync: (_bin, args, opts) => {
+        seenArgs = args;
+        seenOpts = opts;
+        return { status: 0, stdout: '', stderr: '' };
+      },
+    },
+  ));
+  assert.equal(seenOpts.cwd, os.tmpdir());
+  assert.equal(seenOpts.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(seenArgs[0], '-e');
+  assert.equal(seenArgs[2], '/fake/resources');
+
+  // Non-zero exit from the probe fails closed with stderr details.
+  const emptyResources = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-vendor-probe-'));
+  t.after(() => fs.rmSync(emptyResources, { recursive: true, force: true }));
+  assert.throws(
+    () => assertPackagedVendorModulesLoad(emptyResources, process.execPath),
+    /packaged vendor module load probe failed/,
+  );
 });
 
 test('package.json build.files 排除生产包不需要的测试夹具与子进程脚本', () => {

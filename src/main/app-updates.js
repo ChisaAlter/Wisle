@@ -1,6 +1,9 @@
 'use strict';
 
 const { app } = require('electron');
+
+/** @import {InstallTarget, InstallOptions} from './update-types' */
+/** @typedef {InstallTarget & { notes?: string, current?: string, tag?: string, downloadMode?: InstallOptions['downloadMode'] }} UpdateCheck */
 const { pathToFileURL } = require('node:url');
 const { loadConfig } = require('./config');
 const { checkUpdate, updateDownloadMethods, currentVersion } = require('./update');
@@ -43,17 +46,16 @@ function createUpdateFlow({
 }) {
   const currentLocale = () => normalizeLocale(loadConfig()?.locale);
 
-  const updateAttention = new UpdateAttention(() => (
-    typeof currentLocale === 'function' && typeof t === 'function'
-      ? {
-          title: t('main.update.availableTitle', undefined, currentLocale()),
-          body: t('main.update.availableBody', undefined, currentLocale()),
-        }
-      : { title: '发现新版本', body: '回到窗口查看新版本更新说明。' }
-  ));
+  const updateAttention = new UpdateAttention(() => {
+    const locale = currentLocale();
+    return {
+      title: t('main.update.availableTitle', undefined, locale),
+      body: t('main.update.availableBody', undefined, locale),
+    };
+  });
 
   /**
-   * @param {any} win
+   * @param {Electron.BrowserWindow} win
    */
   function returnToUpdateConfirmation(win) {
     if (win.isDestroyed()) return;
@@ -63,14 +65,13 @@ function createUpdateFlow({
     shellConfirm().focus();
   }
 
-  const updateReadyAttention = new UpdateAttention(() => (
-    typeof currentLocale === 'function' && typeof t === 'function'
-      ? {
-          title: t('main.update.readyTitle', undefined, currentLocale()),
-          body: t('main.update.readyBody', undefined, currentLocale()),
-        }
-      : { title: '更新已就绪', body: '下载完成，回到窗口点击安装。' }
-  ));
+  const updateReadyAttention = new UpdateAttention(() => {
+    const locale = currentLocale();
+    return {
+      title: t('main.update.readyTitle', undefined, locale),
+      body: t('main.update.readyBody', undefined, locale),
+    };
+  });
   const updateCenterWindow = new UpdateCenterWindow({
     overlays: shellOverlays,
     preload: require('node:path').join(__dirname, '..', 'preload', 'update-center.js'),
@@ -84,7 +85,7 @@ function createUpdateFlow({
 
   /**
    * Open the update center over `parent`, or the first visible shell window.
-   * @param {any} [parent]
+   * @param {Electron.BrowserWindow | null} [parent]
    * @param {number} [attempts]
    */
   function openUpdateCenter(parent, attempts = 0) {
@@ -95,25 +96,15 @@ function createUpdateFlow({
       if (attempts >= MAX_OPEN_UPDATE_CENTER_ATTEMPTS) return;
       showForeground();
       const timer = setTimeout(() => openUpdateCenter(undefined, attempts + 1), 300);
-      timer.unref?.();
+      timer.unref();
       return;
     }
     updateCenterWindow.open(target);
   }
 
-  // Keep the full release notes in the update dialog's reading region.
-  /**
-   * @param {Record<string, any>} check
-   */
-  function updateAskDetail(check) {
-    return plainReleaseNotes(check?.notes) || t('main.update.noNotes', undefined, currentLocale());
-  }
-
-  /**
-   * @param {Record<string, any>} check
-   */
+  /** @param {UpdateCheck} check */
   async function updateAskOptions(check) {
-    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const loc = currentLocale();
     const isEn = loc === 'en';
     const downloadMethods = await updateDownloadMethods(check);
     if (isLauncherPackage()) {
@@ -133,27 +124,43 @@ function createUpdateFlow({
       kind: 'update',
       locale: loc,
       context: isEn ? `Current version v${current} → v${latest}` : `当前版本 v${current} → v${latest}`,
-      detail: updateAskDetail(check),
-      detailTabs: releaseNotesTabs(check?.notes),
+      detail: plainReleaseNotes(check.notes) || t('main.update.noNotes', undefined, loc),
+      detailTabs: releaseNotesTabs(check.notes),
       downloadMethods,
       noLink: true,
     };
   }
 
-  // Slim-package cold start talks to the managed runtime: route-aware checks,
-  // installs that keep the launcher alive, and external process start.
+  /** @param {UpdateCheck} check */
+  async function confirmLauncherUpdate(check) {
+    const win = getLauncherWindow();
+    try {
+      if (win && !win.isDestroyed() && !win.isFocused()) {
+        updateAttention.ready(check.latest || check.version || 'update', win, shellConfirm().window,
+          () => returnToUpdateConfirmation(win));
+      }
+      const result = await confirmDialog(win, await updateAskOptions(check));
+      if (result.response !== 0) return false;
+      check.downloadMode = result.downloadMode;
+      return true;
+    } finally {
+      updateAttention.clear();
+    }
+  }
+
   /**
-   * @param {any} onProgress
-   * @param {Record<string, any>} check
+   * @param {(progress: unknown) => void} onProgress
+   * @param {UpdateCheck} check
+   * @param {{ parent?: Electron.BrowserWindow | null, downloadMode?: UpdateCheck['downloadMode'] }} [options]
    */
-  async function gateInstallUpdate(onProgress, check) {
+  async function gateInstallUpdate(onProgress, check, { parent, downloadMode = check.downloadMode } = {}) {
     await state.commandManager?.idle?.();
     state.updateInstalling = true;
     try {
       return await state.desktopResources.launcher.installUpdate(onProgress, {
-        confirmUnverified: confirmUnverifiedColdStart,
+        confirmUnverified: (/** @type {UpdateCheck} */ info) => confirmUnverifiedColdStart(info, parent),
         expectedCheck: check,
-        downloadMode: check?.downloadMode,
+        downloadMode,
       });
     } finally {
       state.updateInstalling = false;
@@ -162,13 +169,13 @@ function createUpdateFlow({
 
   /**
    * Cold-start twin of the ipc.js unverified-install confirmation.
-   * @param {any} info
-   * @param {any} [parent]
+   * @param {UpdateCheck} info
+   * @param {Electron.BrowserWindow | null} [parent]
    */
   async function confirmUnverifiedColdStart(info, parent = getLauncherWindow()) {
     const loc = currentLocale();
     const isEn = loc === 'en';
-    const ver = info?.tag || info?.latest || '';
+    const ver = info.tag || info.latest || '';
     const result = await confirmDialog(parent, {
       type: 'warning',
       buttons: isEn ? ['Install anyway', 'Cancel'] : ['仍要安装', '取消'],
@@ -201,17 +208,7 @@ function createUpdateFlow({
         ? () => checkDesktopUpdate()
         : async () => ({ status: 'none' }),
       installUpdate: gateInstallUpdate,
-      confirmUpdate: async (/** @type {any} */ check) => {
-        const win = getLauncherWindow();
-        if (win && !win.isDestroyed() && !win.isFocused()) {
-          updateAttention.ready(String(check.latest || check.version || 'update'), win, shellConfirm().window,
-            () => returnToUpdateConfirmation(win));
-        }
-        const result = await confirmDialog(win, await updateAskOptions(check));
-        updateAttention.clear();
-        if (result.response === 0) check.downloadMode = result.downloadMode;
-        return result.response === 0;
-      },
+      confirmUpdate: confirmLauncherUpdate,
       openLauncher: () => openLauncher(options),
       sendToLauncher,
       recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir }),
@@ -220,7 +217,7 @@ function createUpdateFlow({
       startDesktop: launcherPackage
         ? () => startExternalDesktop()
         : () => startDesktopFromLauncher(options),
-      log: /** @type {any} */ ((/** @type {any} */ line, /** @type {any} */ level) => dsh.log(line, level)),
+      log: (line, level) => dsh.log(line, level),
     });
   }
 
@@ -248,17 +245,7 @@ function createUpdateFlow({
       config: loadConfig(),
       isPackaged: app.isPackaged,
       check,
-      confirmUpdate: async (/** @type {any} */ pending) => {
-        const win = getLauncherWindow();
-        if (win && !win.isDestroyed() && !win.isFocused()) {
-          updateAttention.ready(String(pending.latest || pending.version || 'update'), win, shellConfirm().window,
-            () => returnToUpdateConfirmation(win));
-        }
-        const result = await confirmDialog(win, await updateAskOptions(pending));
-        updateAttention.clear();
-        if (result.response === 0) pending.downloadMode = result.downloadMode;
-        return result.response === 0;
-      },
+      confirmUpdate: confirmLauncherUpdate,
       installUpdate: gateInstallUpdate,
       openLauncher,
       sendToLauncher,
@@ -286,32 +273,22 @@ function createUpdateFlow({
     if (info.status === 'available') {
       const ask = await confirmDialog(win, await updateAskOptions(info));
       if (ask.response !== 0) return;
-      await state.commandManager?.idle?.();
-      state.updateInstalling = true;
-      let result;
-      try {
-        result = await state.desktopResources.launcher.installUpdate(() => {}, {
-          confirmUnverified: (/** @type {any} */ unverified) => confirmUnverifiedColdStart(unverified, win),
-          expectedCheck: info,
-          downloadMode: ask.downloadMode,
-        });
-      } finally {
-        state.updateInstalling = false;
-      }
+      const result = await gateInstallUpdate(() => {}, info, { parent: win, downloadMode: ask.downloadMode });
       if (result.launched || result.declined || (result.cancelled && result.code === 'cancelled')) return;
       await confirmDialog(win, installOutcomeDialogOptions(result));
       return;
     }
     if (info.status === 'error') {
-      await confirmDialog(win, checkErrorDialogOptions(info)).then((r) => (r.response === 0 ? openDesktopUpdate() : undefined));
+      const result = await confirmDialog(win, checkErrorDialogOptions(info));
+      if (result.response === 0) await openDesktopUpdate();
       return;
     }
     await confirmDialog(win, upToDateDialogOptions());
   }
 
-  /** @param {any} result */
+  /** @param {{ manualInstall?: boolean, openedPage?: boolean, cancelled?: boolean, message?: string, error?: string, code?: string }} result */
   function installOutcomeDialogOptions(result) {
-    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const loc = currentLocale();
     const isEn = loc === 'en';
     const message = result.manualInstall
       ? (isEn ? 'Complete the update in the opened disk image.' : '请在打开的安装映像中完成更新步骤')
@@ -333,9 +310,9 @@ function createUpdateFlow({
     };
   }
 
-  /** @param {any} info */
+  /** @param {{message?: string}} info */
   function checkErrorDialogOptions(info) {
-    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const loc = currentLocale();
     const isEn = loc === 'en';
     return {
       type: 'error',
@@ -351,7 +328,7 @@ function createUpdateFlow({
   }
 
   function upToDateDialogOptions() {
-    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const loc = currentLocale();
     const isEn = loc === 'en';
     return {
       type: 'info',

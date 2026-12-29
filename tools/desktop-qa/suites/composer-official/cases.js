@@ -251,8 +251,8 @@ async function runMentionCase(wc, helpers, pageErrors, rec) {
       if (!panel) return false;
       const row = Array.from(panel.querySelectorAll('li')).find((el) =>
         dshShown(el) && /note\.md/i.test((el.querySelector('span') && el.querySelector('span')?.textContent) || dshLabel(el)));
-      const btn = /** @type {HTMLButtonElement | null} */ ((row && dshFind('mention in composer|引用到输入框|add reference|引用到对话', row))
-        || dshFind('mention in composer|引用到输入框|add reference|引用到对话', panel));
+      const btn = /** @type {HTMLButtonElement | null} */ ((row && dshFind('mention in composer|引用到输入框|add reference|引用到对话|引用到会话', row))
+        || dshFind('mention in composer|引用到输入框|add reference|引用到对话|引用到会话', panel));
       if (!btn || btn.disabled) return false;
       btn.click();
       return true;

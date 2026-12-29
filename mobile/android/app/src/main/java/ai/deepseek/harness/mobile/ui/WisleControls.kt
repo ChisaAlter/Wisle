@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -124,7 +125,7 @@ internal fun WisleSwitch(
         ) {
             Box(
                 Modifier
-                    .offset(x = thumbOffset, y = 2.dp)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 2.dp.roundToPx()) }
                     .size(20.dp)
                     .shadow(2.dp, CircleShape, clip = false)
                     .clip(CircleShape)
@@ -222,7 +223,7 @@ internal fun WisleSegmentedControl(
             )
             Box(
                 Modifier
-                    .offset(x = thumbX)
+                    .offset { IntOffset(thumbX.roundToPx(), 0) }
                     .width(segWidth)
                     .height(36.dp)
                     .shadow(2.dp, RoundedCornerShape(9.dp), clip = false)
@@ -648,27 +649,44 @@ internal fun CloudSourceBadge(
     text: String,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 148.dp,
+    glyph: NativeGlyph? = null,
+    externalCloud: Boolean = false,
 ) {
     val clean = text.trim()
     if (clean.isEmpty()) return
     val colors = dsh()
+    val resolvedGlyph = glyph ?: when {
+        clean.contains("·") -> NativeGlyph.Peer
+        externalCloud -> NativeGlyph.Globe
+        else -> NativeGlyph.Cloud
+    }
+    val iconTint = when (resolvedGlyph) {
+        NativeGlyph.Cloud -> colors.buttonInfoFill
+        else -> colors.labelSecondary
+    }
     Surface(
         modifier = modifier.widthIn(max = maxWidth),
         shape = RoundedCornerShape(4.dp),
         color = colors.bgModule,
         border = BorderStroke(0.5.dp, colors.borderL2),
     ) {
-        Text(
-            text = clean,
-            color = colors.labelSecondary,
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.padding(start = 5.dp, end = 5.dp, top = 1.dp, bottom = 2.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            NativeIcon(resolvedGlyph, tint = iconTint, size = 10.dp)
+            Text(
+                text = clean,
+                color = colors.labelSecondary,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

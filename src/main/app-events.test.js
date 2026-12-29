@@ -5,7 +5,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { createDeepLinkCoordinator } = require('./cloud/deep-link');
+const { createDeepLinkCoordinator } = require('./deep-link');
 
 function loadAppEvents({ app, live2dPet } = {}) {
   const module = { exports: {} };

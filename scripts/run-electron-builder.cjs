@@ -65,6 +65,7 @@ async function run() {
     forbiddenRoots: [projectDir, path.join(projectDir, 'build')],
   })
   await (await import('./prepare-whale-ui.mjs')).prepareWhaleUi()
+  await (await import('./prepare-launcher-ui.mjs')).prepareLauncherUi()
   require('./prepare-preview-guest-preload.cjs').preparePreviewGuestPreload()
   if (process.platform === 'win32') {
     // The official NSIS decoder uses BCJ; 7za handles the complete staged directory.
