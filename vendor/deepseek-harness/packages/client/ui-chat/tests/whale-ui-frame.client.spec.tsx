@@ -1054,7 +1054,7 @@ describe('Whale UI performance optimization guards', () => {
 
   it('advertises open-file only when openWhaleUiFile is provided, updates via context, and validates/dispatches open-file actions', async () => {
     const h = harness()
-    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number) => ({ ok: true as const }))
+    const openWhaleUiFile = vi.fn(async (_path: string, _line?: number): Promise<{ ok: true } | { ok: false; error?: string }> => ({ ok: true }))
     const view = render(
       <WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, openWhaleUiFile }} />,
     )
