@@ -130,14 +130,18 @@ export function resolveSkillScope(
   const rawPreset = projected?.agentPreset ?? row?.projectionValues?.agentPreset
   const presetRevision = typeof rawPreset === 'string' && rawPreset.length > 0 ? rawPreset : 'default'
   const backend = row?.backend ?? 'local'
-  const spaceId = row?.spaceId ?? ''
-  const targetDeviceId = row?.targetDeviceId ?? ''
+  const targetKey = row?.target?.targetKey ?? ''
+  const targetKind = row?.target?.kind ?? ''
+  const spaceId = row?.target?.spaceId ?? row?.spaceId ?? ''
+  const targetDeviceId = row?.target?.deviceId ?? row?.targetDeviceId ?? ''
   const targetMode = row?.targetMode ?? ''
   const presentationOwner = row?.presentation?.owner ?? ''
   const composerMode = row?.presentation?.composer ?? ''
   const workspaceRevision = JSON.stringify([
     canonicalCwd,
     backend,
+    targetKey,
+    targetKind,
     spaceId,
     targetDeviceId,
     targetMode,

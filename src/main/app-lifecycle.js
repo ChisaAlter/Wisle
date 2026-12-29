@@ -59,24 +59,15 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       if (state.bgDesktop && typeof state.bgDesktop.hasActiveSession === 'function' && state.bgDesktop.hasActiveSession()) {
         work.push({ kind: 'bg-desktop', id: 'windows-child-session', count: 1 });
       }
-      const cloudTasks = state.cloudRuntime && typeof state.cloudRuntime.activeShellWork === 'function'
-        ? state.cloudRuntime.activeShellWork()
-        : [];
-      const tunnelState = state.cloudRuntime?.tunnelPool && typeof state.cloudRuntime.tunnelPool.getState === 'function'
-        ? state.cloudRuntime.tunnelPool.getState()
-        : null;
-      const inFlightRpcs = Array.isArray(tunnelState?.partitions)
-        ? tunnelState.partitions.reduce((/** @type {number} */ sum, /** @type {any} */ entry) => sum + (Number(entry?.inFlightRpcs) || 0), 0)
-        : (Number(tunnelState?.inFlightRpcs) || 0);
-      const trackedCloudRpcs = cloudTasks.filter((/** @type {any} */ item) => item?.kind === 'cloud-rpc').length;
-      const untrackedInFlight = Math.max(0, inFlightRpcs - trackedCloudRpcs);
-      if (untrackedInFlight > 0) {
-        work.push({ kind: 'cloud-rpc', id: 'tunnel-in-flight-rpcs', count: untrackedInFlight });
+      const cloudTransferCount = Number(
+        state.cloudV2 && typeof state.cloudV2.getActiveTransferCount === 'function'
+          ? state.cloudV2.getActiveTransferCount()
+          : 0,
+      );
+      if (cloudTransferCount > 0) {
+        work.push({ kind: 'cloud-v2-transfer', id: 'cloud-v2-transfers', count: cloudTransferCount });
       }
-      return [...work, ...cloudTasks];
-    },
-    onAdmissionLockChange: (locked) => {
-      state.cloudRuntime?.setAdmissionPaused?.(locked);
+      return work;
     },
     log: (message) => dsh.log(message, 'app'),
   });

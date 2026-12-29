@@ -18,4 +18,3 @@ vendor/dsh-remote/lib/client.js text eol=lf linguist-generated=true
 vendor/dsh-usage-panel/lib/client.js text eol=lf linguist-generated=true
 vendor/dsh-usage-panel/lib/index.js text eol=lf linguist-generated=true
 vendor/dsh-whale/client/client.js text eol=lf linguist-generated=true
-vendor/dsh-cloud/client/client.js text eol=lf linguist-generated=true

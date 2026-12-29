@@ -16,7 +16,7 @@ internal class MobilePreferences(context: Context) {
     var messageScale by mutableFloatStateOf(prefs.getFloat("messageScale", 1f).coerceIn(0.85f, 1.3f))
         private set
     var paletteFamily by mutableStateOf(
-        prefs.getString("paletteFamily", "claude").orEmpty().let { if (it in setOf("claude", "wisle", "slate")) it else "claude" },
+        prefs.getString("paletteFamily", "wisle").orEmpty().let { if (it in setOf("wisle", "claude", "slate")) it else "wisle" },
     )
         private set
     var drawerViewMode by mutableStateOf(
@@ -47,7 +47,7 @@ internal class MobilePreferences(context: Context) {
     fun updateMessageScale(value: Float) { messageScale = value.coerceIn(0.85f, 1.3f); prefs.edit().putFloat("messageScale", messageScale).apply() }
     fun updateProseScaleIndex(index: Int) { updateMessageScale(PROSE_SCALE_STEPS[index.coerceIn(PROSE_SCALE_STEPS.indices)]) }
     fun updatePaletteFamily(value: String) {
-        val safe = if (value in setOf("claude", "wisle", "slate")) value else "claude"
+        val safe = if (value in setOf("wisle", "claude", "slate")) value else "wisle"
         paletteFamily = safe
         prefs.edit().putString("paletteFamily", safe).apply()
     }

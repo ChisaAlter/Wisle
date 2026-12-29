@@ -653,6 +653,7 @@ function makeHarness(
     completeViewRequest: () => {},
     openFile,
     openExternalLink: vi.fn(),
+    retryHistory: vi.fn(async () => {}),
     loadOlder,
     consumeOlder,
     loadThrough,
@@ -5706,7 +5707,30 @@ describe('ChatView', () => {
     expect(view.getByText('later')).toBeTruthy()
   })
 
-  it('floats history errors and overlays an accessible loading indicator', async () => {
+  it('keeps one retry for a failed opening, then clears it on recovery without fetching an older page', async () => {
+    const h = makeHarness({}, {
+      openState: 'error', openError: { code: 'gateway/internal', message: 'initial' } as never,
+    })
+    const pending = Promise.withResolvers<void>()
+    const retryHistory = vi.fn(() => pending.promise)
+    const view = render(<h.ChatView {...h.props} retryHistory={retryHistory} />)
+    const notice = await view.findByRole('alert')
+    const retry = within(notice).getByRole('button', { name: '重试' }) as HTMLButtonElement
+    expect(within(notice).queryByRole('button', { name: '关闭' })).toBeNull()
+    fireEvent.click(retry)
+    fireEvent.click(retry)
+    expect(retry.disabled).toBe(true)
+    expect(retryHistory).toHaveBeenCalledOnce()
+    await act(async () => { pending.reject(new Error('still offline')) })
+    expect(retry.disabled).toBe(false)
+    fireEvent.click(within(notice).getByRole('button', { name: '查看' }))
+    expect(notice.textContent).toContain('still offline')
+    act(() => { h.setSession({ openState: 'open', openError: null }) })
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(h.loadOlder).not.toHaveBeenCalled()
+  })
+
+  it('keeps history errors and the accessible loading indicator inside the chat', async () => {
     const h = makeHarness({}, {
       openState: 'error',
       openError: { code: 'gateway/internal', message: 'boom' } as never,
@@ -5714,7 +5738,8 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const notice = await view.findByRole('alert')
     expect(notice.textContent).toContain('无法加载历史消息，请重试。')
-    expect(view.container.contains(notice)).toBe(false)
+    expect(view.container.contains(notice)).toBe(true)
+    expect(notice.hasAttribute('data-dsh-feedback')).toBe(true)
     view.rerender(<h.ChatView {...h.props} />)
     expect(view.getByRole('alert')).toBe(notice)
     act(() => { h.setSession({ openError: { code: 'gateway/internal', message: 'again' } as never }) })
@@ -6029,6 +6054,7 @@ describe('ResidentChatView', () => {
       openExternalLink: () => {},
       resolveFilePath: p => p,
       dispatchInteraction: () => null,
+      retryHistory: async () => {},
       loadOlder: () => {},
       consumeOlder: () => false,
       loadThrough: async () => {},
@@ -6077,6 +6103,51 @@ describe('ResidentChatView', () => {
   function activeSlotId(container: HTMLElement): string | undefined {
     return container.querySelector<HTMLElement>('[data-chat-resident-active]')?.dataset.chatResidentSlot
   }
+
+  it('drops a signed-out parked session without a navigation and remounts a replacement binding with the same id', () => {
+    const bindings = new Map([
+      ['cloud', makeResidentSessionBinding('cloud').binding],
+      ['local', makeResidentSessionBinding('local').binding],
+    ])
+    const listeners = new Set<() => void>()
+    const baseProps = makeResidentProps(bindings, {
+      subscribeChatSessions(listener) {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    })
+    const publish = () => { for (const listener of listeners) listener() }
+    const view = render(<ResidentChatView {...baseProps} sessionId={'cloud' as SessionId} />)
+    const slot = (id: string) => view.container.querySelector('[data-chat-resident-slot="' + id + '"]')
+    const first = slot('cloud')
+    expect(first).not.toBeNull()
+    view.rerender(<ResidentChatView {...baseProps} sessionId={'local' as SessionId} />)
+    const local = slot('local')
+    expect(slot('cloud')).toBe(first)
+    act(() => {
+      bindings.delete('cloud')
+      publish()
+    })
+    expect(slotIds(view.container)).toEqual(['local'])
+    expect(slot('local')).toBe(local)
+    act(() => {
+      bindings.set('cloud', makeResidentSessionBinding('cloud').binding)
+      publish()
+    })
+    view.rerender(<ResidentChatView {...baseProps} sessionId={'cloud' as SessionId} />)
+    const second = slot('cloud')
+    expect(second).not.toBeNull()
+    expect(second).not.toBe(first)
+    act(() => {
+      bindings.set('cloud', makeResidentSessionBinding('cloud').binding)
+      publish()
+    })
+    expect(activeSlotId(view.container)).toBe('cloud')
+    expect(slot('cloud')).not.toBe(second)
+    expect(slot('local')).toBe(local)
+    view.unmount()
+    expect(listeners.size).toBe(0)
+  })
 
   it('preserves slot order, LRU accuracy, and deferred eviction across StrictMode and rapid > MAX_RESIDENT_SESSIONS switches', () => {
     vi.useFakeTimers()

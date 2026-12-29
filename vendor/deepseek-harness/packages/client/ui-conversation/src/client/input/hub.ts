@@ -267,11 +267,12 @@ export class InputHub implements SessionInputResolver {
       shell.finishImageRestore(ids)
     }
     const initialSnap = session.getSnapshot()
-    const initialTransientOffline = initialSnap.openError?.code === 'peer/offline'
+    const initialTransientOffline = initialSnap.openError?.code === 'target/offline'
+      || initialSnap.openError?.code === 'peer/offline'
     if (initialSnap.removed && !initialTransientOffline) {
       images?.clear()
     } else if (initialSnap.removed && initialTransientOffline) {
-      // Preserve draft images across transient `peer/offline` disconnects until the peer returns.
+      // Preserve draft images across transient `target/offline` / `peer/offline` disconnects until target returns.
     } else if (images && marked && files && images.matches(files)) {
       attach(files)
     } else if (images && saved?.length) {
@@ -321,13 +322,14 @@ export class InputHub implements SessionInputResolver {
     const sync = (): void => {
       const snap = binding.session.getSnapshot()
       const removed = snap.removed
-      const transientPeerOffline = snap.openError?.code === 'peer/offline'
+      const transientTargetOffline = snap.openError?.code === 'target/offline'
+        || snap.openError?.code === 'peer/offline'
       const ids = shell.draftAttachmentIds()
-      const needed = (!removed || transientPeerOffline)
+      const needed = (!removed || transientTargetOffline)
         && (shell.snapshot.restoringImages === true || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
       // Text edits and streaming Session updates do not rewrite or re-serialize the selection.
-      // Preserve draft images across transient `peer/offline` disconnects; clear only on durable removal.
-      if (removed && !transientPeerOffline) images?.clear()
+      // Preserve draft images across transient `target/offline` / `peer/offline` disconnects; clear only on durable removal.
+      if (removed && !transientTargetOffline) images?.clear()
       else if (!removed && images && previous !== ids) {
         previous = ids
         if (ids.length) syncImages()

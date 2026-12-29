@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url'
 import { isResidentServiceArgs, watchParentLifeline, watchParentPid } from './parent-lifeline.mjs'
 
 const require = nodeModule.createRequire(import.meta.url)
+require('../shared/vendor-module-loader.js').installVendorModuleHooks()
 const { signalProcessTree } = require('../shared/process-tree.js')
 const { collectInternalSecrets, INTERNAL_SECRETS_ENV } = require('../shared/secret.js')
 const { scheduleCompileCacheFlush } = require('../shared/compile-cache-flush.js')

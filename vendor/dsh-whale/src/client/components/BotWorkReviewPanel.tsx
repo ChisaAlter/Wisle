@@ -19,6 +19,7 @@ import {
   IconX,
 } from './Icons';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
+import { humanizeBotErrorMessage } from './bot-ui-helpers';
 
 export interface WorkItemReviewSummary {
   reviewUid?: string;
@@ -81,6 +82,18 @@ function formatParkedReasonLabel(reason: string, zh: boolean): string {
   }
   if (clean === 'park_deadline_exceeded') {
     return zh ? '等待设备重连已超时' : 'Reconnection wait timed out';
+  }
+  if (clean === 'runner_paused') {
+    return zh ? '远端执行已暂停' : 'Remote execution is paused';
+  }
+  if (clean === 'resume_failed') {
+    return zh ? '远端任务恢复失败，请重试' : 'Failed to resume remote task';
+  }
+  if (clean === 'worker_disconnected') {
+    return zh ? '执行连接已断开，等待重连' : 'Worker disconnected; waiting to reconnect';
+  }
+  if (clean === 'workspace_required') {
+    return zh ? '尚未绑定有效本地工作区' : 'No valid local workspace bound';
   }
   return clean;
 }
@@ -286,9 +299,9 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
   const ready = Boolean(review.targetKey && review.candidateOid);
 
   function fail(err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    const mismatch = /review_changed|review_candidate_mismatch|oid_drift|changed|drift/i.test(message);
-    setError(mismatch && zh ? '交付或目标分支已变化，请重新查看改动或退回补充。' : message);
+    const raw = err instanceof Error ? err.message : String(err);
+    const mismatch = /review_changed|review_candidate_mismatch|oid_drift|changed|drift/i.test(raw);
+    setError(humanizeBotErrorMessage(err, zh));
     if (mismatch) {
       setStale(true);
       setDiffResult(null);
@@ -391,6 +404,21 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
         <div className="dsh-bots-writable-dir-err" role="alert" data-dsh-bots-review-error="">
           <IconAlertTriangle size={12} style={{ marginTop: 2 }} />
           <span>{error}</span>
+          {stale && (
+            <button
+              type="button"
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+              data-dsh-bots-review-refresh=""
+              onClick={() => {
+                setStale(false);
+                setError(null);
+                onMutated?.();
+                void botsStore.refresh();
+              }}
+            >
+              {zh ? '刷新状态' : 'Refresh'}
+            </button>
+          )}
         </div>
       )}
 

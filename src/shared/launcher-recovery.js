@@ -30,41 +30,29 @@
  * @property {{ state?: string, pluginRecovery?: { skipUserPlugins?: boolean } } | null} [desktop]
  */
 
-/** @type {{ summarizeErrorText?: (raw: unknown, opts?: { maxChars?: number, fallback?: string }) => string, isVerboseErrorText?: (raw: unknown, maxChars?: number) => boolean } | null} */
-const sharedErrorFormat = typeof require === 'function'
-  ? (() => { try { return require('./error-format'); } catch { return null; } })()
-  : null;
-
-const MAX_VERDICT_ERROR_CHARS = 220;
+/** @typedef {string | { locale?: string } | undefined} LocaleOpt */
 
 /**
- * Browser-safe fallback summarizer when launcher-recovery.js is loaded via <script>.
- * @param {string} raw
- * @returns {{ summary: string, truncated: boolean }}
+ * Resolve explicit locale option, shellI18n bridge, or document locale.
+ * @param {LocaleOpt} [opts]
+ * @returns {boolean}
  */
-function summarizeLastStartError(raw) {
-  const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
-  if (!text) return { summary: '', truncated: false };
-  if (sharedErrorFormat && typeof sharedErrorFormat.summarizeErrorText === 'function') {
-    const summary = sharedErrorFormat.summarizeErrorText(text, { maxChars: MAX_VERDICT_ERROR_CHARS, fallback: '' });
-    const truncated = Boolean(sharedErrorFormat.isVerboseErrorText?.(text, MAX_VERDICT_ERROR_CHARS)) || summary !== text;
-    return { summary, truncated };
+function isEn(opts) {
+  const explicit = typeof opts === 'string' ? opts : opts?.locale;
+  if (explicit && String(explicit).trim()) {
+    return String(explicit).trim().toLowerCase().startsWith('en');
   }
-  const lines = text
-    .split('\n')
-    .filter((line) => !/^\s*at\s+/.test(line) && !/^---\s+startup\b/i.test(line.trim()))
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const first = (lines[0] || text.split('\n')[0] || '').replace(/\s+/g, ' ').trim();
-  const clipped = first.length > MAX_VERDICT_ERROR_CHARS
-    ? `${first.slice(0, MAX_VERDICT_ERROR_CHARS - 1).trimEnd()}…`
-    : first;
-  return { summary: clipped, truncated: text.includes('\n') || text.length > MAX_VERDICT_ERROR_CHARS };
-}
-
-/** @returns {boolean} */
-function isEn() {
-  return (/** @type {any} */ (globalThis)).shellI18n?.getLocale?.() === 'en';
+  const bridgeLocale = (/** @type {any} */ (globalThis)).shellI18n?.getLocale?.();
+  if (bridgeLocale && String(bridgeLocale).trim()) {
+    return String(bridgeLocale).trim().toLowerCase().startsWith('en');
+  }
+  if (typeof document !== 'undefined') {
+    const domLocale = document.documentElement?.dataset?.locale || document.documentElement?.lang || '';
+    if (domLocale && String(domLocale).trim()) {
+      return String(domLocale).trim().toLowerCase().startsWith('en');
+    }
+  }
+  return false;
 }
 
 /** @returns {boolean} */
@@ -110,9 +98,12 @@ const PLUGIN_ERROR_LABELS_EN = {
   'missing-name': 'Plugin name is missing.',
 };
 
-/** @param {string} cause */
-function genericLabel(cause) {
-  if (isEn()) return GENERIC_LABELS_EN[cause] || String(cause);
+/**
+ * @param {string} cause
+ * @param {LocaleOpt} [opts]
+ */
+function genericLabel(cause, opts) {
+  if (isEn(opts)) return GENERIC_LABELS_EN[cause] || String(cause);
   if (cause === 'port-excluded' && isWindowsRuntime()) {
     return '端口被系统保留或无权监听（与插件无关）。请重试自动换端口；仍失败请在终端检查系统保留端口段并更换启动端口。';
   }
@@ -121,10 +112,11 @@ function genericLabel(cause) {
 
 /**
  * @param {string} code
+ * @param {LocaleOpt} [opts]
  * @returns {string}
  */
-function pluginErrorLabel(code) {
-  if (isEn()) return PLUGIN_ERROR_LABELS_EN[code] || code || 'Operation failed';
+function pluginErrorLabel(code, opts) {
+  if (isEn(opts)) return PLUGIN_ERROR_LABELS_EN[code] || code || 'Operation failed';
   return PLUGIN_ERROR_LABELS[code] || code || '操作失败，请查看组件日志后重试。';
 }
 
@@ -159,13 +151,14 @@ function shouldShowRecovery(lastStart, recovery, forensics, desktop) {
 
 /**
  * @param {{ desktopRuntimeDamage?: boolean, orphanSuspects?: Array<{name:string, inBox?:boolean}> }|null|undefined} forensics
+ * @param {LocaleOpt} [opts]
  * @returns {string}
  */
-function desktopRuntimeDamageVerdict(forensics) {
+function desktopRuntimeDamageVerdict(forensics, opts) {
   const rawNames = (forensics?.orphanSuspects || [])
     .filter((row) => row.inBox)
     .map((row) => row.name);
-  if (isEn()) {
+  if (isEn(opts)) {
     const names = rawNames.join(', ');
     return `Built-in desktop components are damaged${names ? `: ${names}` : ''}. Disabling plugins can’t fix this; reinstall Wisle.`;
   }
@@ -184,9 +177,12 @@ function skippedBuiltins(lastStart) {
     .map((row) => ({ label: String(row.label), error: String(row.error || '') }));
 }
 
-/** @param {Parameters<typeof skippedBuiltins>[0]} lastStart */
-function skippedBuiltinsVerdict(lastStart) {
-  if (isEn()) {
+/**
+ * @param {Parameters<typeof skippedBuiltins>[0]} lastStart
+ * @param {LocaleOpt} [opts]
+ */
+function skippedBuiltinsVerdict(lastStart, opts) {
+  if (isEn(opts)) {
     const rows = skippedBuiltins(lastStart).map((row) => (row.error ? `${row.label} (${row.error})` : row.label));
     return `Wisle started, but these built-in features didn’t load: ${rows.join(', ')}. Other features work normally; reinstalling Desktop usually fixes this.`;
   }
@@ -207,14 +203,17 @@ function disableableSuspectNames(forensics) {
     .map((row) => row.name))];
 }
 
-/** @param {string[]} names */
-function disableSuspectsGuidance(names) {
-  if (isEn()) {
+/**
+ * @param {string[]} names
+ * @param {LocaleOpt} [opts]
+ */
+function disableSuspectsGuidance(names, opts) {
+  if (isEn(opts)) {
     return {
       kind: 'disable',
       names,
       title: 'Plugin loading failed',
-      body: `These plugins failed to load: ${names.join(', ')}. Disabling them keeps other plugins active without deleting plugins or session data; re-enable them in Plugins.`,
+      body: `These plugins failed to load: ${names.join(', ')}. Disabling them keeps other plugins active without deleting plugins or session data; re-enable them in Settings → Maintenance & Plugin Diagnostics.`,
       confirmText: 'Disable & Start Wisle',
     };
   }
@@ -222,13 +221,14 @@ function disableSuspectsGuidance(names) {
     kind: 'disable',
     names,
     title: '插件加载失败',
-    body: `以下插件未能加载：${names.join('、')}。禁用后其余插件保持启用，不删插件或会话数据，可在「插件排查」重新启用。`,
+    body: `以下插件未能加载：${names.join('、')}。禁用后其余插件保持启用，不删插件或会话数据，可在「设置 → 维护与插件排查」重新启用。`,
     confirmText: '禁用并启动 Wisle',
   };
 }
 
-function skipPluginsGuidance() {
-  if (isEn()) {
+/** @param {LocaleOpt} [opts] */
+function skipPluginsGuidance(opts) {
+  if (isEn(opts)) {
     return {
       kind: 'skip',
       names: [],
@@ -249,23 +249,27 @@ function skipPluginsGuidance() {
 /**
  * A suggested action is not consent; the launcher asks before changing plugins.
  * @param {LauncherStatus | null | undefined} status
+ * @param {LocaleOpt} [opts]
  * @returns {{ kind: string, names: string[], title: string, body: string, confirmText: string } | null}
  */
-function startupRecoveryGuidance(status) {
+function startupRecoveryGuidance(status, opts) {
   const forensics = status?.forensics;
   if (!forensics || forensics.genericCause || forensics.desktopRuntimeDamage) return null;
   const recovery = status.recovery || status.desktop?.pluginRecovery || forensics.recovery;
   if (!recovery?.skipUserPlugins && status.lastStart?.ok !== false && status.desktop?.state !== 'error') return null;
   if (!recovery?.skipUserPlugins && (status.desktop?.state === 'ready' || status.desktop?.state === 'running-external')) return null;
   const names = disableableSuspectNames(forensics);
-  if (names.length) return disableSuspectsGuidance(names);
-  if (!recovery?.skipUserPlugins && forensics.pluginTreeFailure) return skipPluginsGuidance();
+  if (names.length) return disableSuspectsGuidance(names, opts);
+  if (!recovery?.skipUserPlugins && forensics.pluginTreeFailure) return skipPluginsGuidance(opts);
   return null;
 }
 
-/** @param {string[]} names */
-function skipModeVerdict(names) {
-  if (isEn()) {
+/**
+ * @param {string[]} names
+ * @param {LocaleOpt} [opts]
+ */
+function skipModeVerdict(names, opts) {
+  if (isEn(opts)) {
     return names.length
       ? `Started without user plugins. Failing plugins: ${names.join(', ')}. Click “Disable & Start Wisle” to restore the rest.`
       : 'Running without user plugins. Click “Full mode” to restore all plugins; disabling one won’t restore the rest.';
@@ -275,9 +279,12 @@ function skipModeVerdict(names) {
     : '当前已跳过用户插件。请点「完整模式启动」恢复全部插件；禁用单项不会恢复全部。';
 }
 
-/** @param {string[]} rawNames */
-function suspectsVerdict(rawNames) {
-  if (isEn()) {
+/**
+ * @param {string[]} rawNames
+ * @param {LocaleOpt} [opts]
+ */
+function suspectsVerdict(rawNames, opts) {
+  if (isEn(opts)) {
     const names = rawNames.join(', ');
     return names
       ? `Startup logs point to suspected plugins: ${names}. Disable them one by one and restart.`
@@ -289,14 +296,9 @@ function suspectsVerdict(rawNames) {
     : '插件加载失败。可逐项禁用下列插件后重新启动。';
 }
 
-/**
- * @param {string | undefined} error
- * @param {string | undefined} [detail]
- */
-function lastStartFailureVerdict(error, detail) {
-  const { summary, truncated } = summarizeLastStartError(error || '');
-  const hasMore = truncated || Boolean(detail && String(detail).trim() && String(detail).trim() !== summary);
-  if (isEn()) return 'Last startup failed. Check the logs or try again.';
+/** @param {LocaleOpt} [opts] */
+function lastStartFailureVerdict(opts) {
+  if (isEn(opts)) return 'Last startup failed. Check the logs or try again.';
   return '上次启动失败，请查看日志或重试。';
 }
 
@@ -304,24 +306,25 @@ function lastStartFailureVerdict(error, detail) {
  * @param {{ ok?: boolean|null, error?: string, detail?: string }|null|undefined} lastStart
  * @param {{ skipUserPlugins?: boolean, reason?: string }|null|undefined} recovery
  * @param {LauncherForensics | null | undefined} forensics
+ * @param {LocaleOpt} [opts]
  * @returns {string}
  */
-function recoveryVerdict(lastStart, recovery, forensics) {
-  if (forensics?.genericCause === 'session-cache') return genericLabel('session-cache');
+function recoveryVerdict(lastStart, recovery, forensics, opts) {
+  if (forensics?.genericCause === 'session-cache') return genericLabel('session-cache', opts);
   // In-box damage outranks the sticky-skip banner: neither「恢复完整插件」nor
   // per-plugin disable can repair a broken harness runtime, so saying so first
   // is the only honest verdict. port-excluded joins that family: no plugin
   // choice can un-reserve a Windows port block.
-  if (forensics?.desktopRuntimeDamage) return desktopRuntimeDamageVerdict(forensics);
-  if (forensics?.genericCause === 'port-excluded') return genericLabel('port-excluded');
-  if (recovery?.skipUserPlugins) return skipModeVerdict(disableableSuspectNames(forensics));
-  if (forensics?.genericCause) return genericLabel(forensics.genericCause);
+  if (forensics?.desktopRuntimeDamage) return desktopRuntimeDamageVerdict(forensics, opts);
+  if (forensics?.genericCause === 'port-excluded') return genericLabel('port-excluded', opts);
+  if (recovery?.skipUserPlugins) return skipModeVerdict(disableableSuspectNames(forensics), opts);
+  if (forensics?.genericCause) return genericLabel(forensics.genericCause, opts);
   if (forensics?.pluginTreeFailure || (forensics?.suspects && forensics.suspects.length)) {
-    return suspectsVerdict((forensics.suspects || []).map((row) => row.name));
+    return suspectsVerdict((forensics.suspects || []).map((row) => row.name), opts);
   }
-  if (lastStart?.ok === false) return lastStartFailureVerdict(lastStart.error, lastStart.detail);
-  if (skippedBuiltins(lastStart).length) return skippedBuiltinsVerdict(lastStart);
-  return isEn()
+  if (lastStart?.ok === false) return lastStartFailureVerdict(opts);
+  if (skippedBuiltins(lastStart).length) return skippedBuiltinsVerdict(lastStart, opts);
+  return isEn(opts)
     ? 'Desktop is not ready. Review the plugins below and restart.'
     : '桌面端未就绪。可检查下列插件后重新启动。';
 }

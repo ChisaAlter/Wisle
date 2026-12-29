@@ -850,3 +850,62 @@ test('CSS theme scope guard blocks bare :not([data-dsh-skin]) color/gradient/bra
   assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body" without \[data-dsh-theme='deepseek'\] scope/);
   assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body\[data-ds-dark-theme\]" without \[data-dsh-theme='deepseek'\] scope/);
 });
+
+test('ACP settings token hygiene guard blocks hardcoded hex and rgb()/rgba() leaks in styles-settings.js', (t) => {
+  const clean = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': [
+      'export const SETTINGS_CSS = `',
+      '.dsh-acp-badge[data-tone="success"] {',
+      '  color: var(--dsw-alias-state-success-primary);',
+      '  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);',
+      '}',
+      '`;',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const brokenHex = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': 'export const SETTINGS_CSS = `.x { color: #ef4444; }`;\n',
+  });
+  assert.match(
+    collect(brokenHex).join('\n'),
+    /dsh-acp\/client-src\/styles-settings\.js: forbidden hardcoded color literal "#ef4444"/,
+  );
+
+  const brokenRgba = makeFixture(t, {
+    'dsh-acp/client-src/styles-settings.js': 'export const SETTINGS_CSS = `.x { background: rgba(24, 24, 27, 0.96); }`;\n',
+  });
+  assert.match(
+    collect(brokenRgba).join('\n'),
+    /dsh-acp\/client-src\/styles-settings\.js: forbidden hardcoded color literal "rgba\("/,
+  );
+
+  for (const [label, css] of [
+    ['hsl()', '.x { color: hsl(210 100% 50%); }'],
+    ['hsla()', '.x { color: hsla(210, 100%, 50%, 0.5); }'],
+    ['oklch()', '.x { color: oklch(0.65 0.15 240); }'],
+    ['oklab()', '.x { color: oklab(0.65 0.1 -0.1); }'],
+    ['lab()', '.x { color: lab(50% 40 59.5); }'],
+    ['lch()', '.x { color: lch(52.2% 72.2 50); }'],
+    ['raw color-mix()', '.x { background: color-mix(in srgb, red 50%, white); }'],
+    ['mixed raw color-mix()', '.x { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 50%, white); }'],
+  ]) {
+    const brokenModern = makeFixture(t, {
+      'dsh-acp/client-src/styles-settings.js': `export const SETTINGS_CSS = \`${css}\`;\n`,
+    });
+    assert.match(
+      collect(brokenModern).join('\n'),
+      /dsh-acp\/client-src\/styles-settings\.js: forbidden hardcoded color literal/,
+      label,
+    );
+  }
+
+  // Fails closed when dsh-acp/ exists but styles-settings.js is missing
+  const missingStyles = makeFixture(t, {
+    'dsh-acp/package.json': '{"name":"dsh-acp"}\n',
+  });
+  assert.match(
+    collect(missingStyles).join('\n'),
+    /dsh-acp\/client-src\/styles-settings\.js: missing ACP settings styles file/,
+  );
+});

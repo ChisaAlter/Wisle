@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { runtimeManifest, stageAssets, auditAssets, MANIFEST, isDevelopmentFile } from './runtime-assets.mjs';
 
 async function fixture(t) {
-  const temp = await mkdtemp(resolve(tmpdir(), 'dshd-assets-'));
+  // The macOS temp root commonly starts at /var, an alias of /private/var.
+  const temp = await mkdtemp(resolve(await realpath(tmpdir()), 'dshd-assets-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const source = resolve(temp, 'web');
   const output = resolve(temp, 'stage');
@@ -93,6 +94,9 @@ test('unsafe staging roots and non-staging directories are rejected', async (t) 
   await assert.rejects(stageAssets(source, temp));
   const unrelated = resolve(temp, 'unrelated');
   await mkdir(unrelated);
+  const alias = resolve(temp, 'alias');
+  await symlink(unrelated, alias, 'junction');
+  await assert.rejects(stageAssets(source, alias), /symlinks or aliases/);
   await writeFile(resolve(unrelated, 'user.txt'), 'preserve');
   await assert.rejects(stageAssets(source, unrelated));
   assert.equal(await readFile(resolve(unrelated, 'user.txt'), 'utf8'), 'preserve');

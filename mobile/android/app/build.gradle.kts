@@ -11,8 +11,8 @@ android {
         applicationId = "ai.deepseek.harness.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.17"
+        versionCode = 7
+        versionName = "0.3.19"
         providers.gradleProperty("dshTestApplicationId").orNull?.takeIf { it.isNotBlank() }?.let {
             testApplicationId = it
         }

@@ -335,6 +335,9 @@ function makeHarnessCtx(disposers, options = {}) {
         if (prop === 'effect') {
           return baseCtx.effect;
         }
+        if (prop === 'provide') {
+          return activateService;
+        }
         if (prop === 'inject') {
           return (deps, cb) => {
             const depList = Array.isArray(deps) ? deps : Object.keys(deps ?? {});
@@ -1156,16 +1159,13 @@ domTest('Pressing Esc or clicking modal backdrop closes ONLY BotTaskDetailModal 
   });
 });
 
-domTest('BotLiveStrip workspace dropdown portals to document.body and resets aria-expanded="false" on outside click', async (t) => {
+domTest('BotLiveStrip omits the workspace selector and collapses to null when idle even if projects exist', async (t) => {
   const {
     doc,
     root,
     act,
     h,
-    rpcCalls,
     flush,
-    pressAndClick,
-    pressKey,
     slotComp,
   } = createDomHarness(t, {
     rpcOverride: (method) => {
@@ -1194,44 +1194,8 @@ domTest('BotLiveStrip workspace dropdown portals to document.body and resets ari
   await flush();
 
   const dockHost = doc.querySelector('#dock-host');
-  const switcherBtn = dockHost.querySelector('[data-bot-workspace-switcher="true"]');
-  assert.ok(switcherBtn, 'workspace switcher trigger must render inside BotLiveStrip');
-  assert.equal(switcherBtn.getAttribute('aria-haspopup'), 'menu');
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'false');
-
-  // 1. Click workspace switcher -> dropdown portals directly to document.body (outside #dock-host).
-  await pressAndClick(switcherBtn);
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'true', 'opening dropdown must set aria-expanded="true"');
-
-  const dropdown = doc.querySelector('[data-dsh-bots-popover="workspace-switcher"][role="menu"]');
-  assert.ok(dropdown, 'workspace switcher dropdown menu must mount');
-  assert.equal(dropdown.parentElement, doc.body, 'workspace dropdown must portal directly to document.body');
-  assert.equal(dockHost.contains(dropdown), false, 'workspace dropdown must NOT be nested inside dock host');
-
-  // 2. Outside click dismisses dropdown and resets aria-expanded="false".
-  const outsideTarget = doc.querySelector('#outside-target');
-  await pressAndClick(outsideTarget);
-  assert.equal(doc.querySelector('[data-dsh-bots-popover="workspace-switcher"]'), null, 'outside click must dismiss workspace dropdown');
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'false', 'outside click must reset aria-expanded="false"');
-
-  // 3. Escape dismisses dropdown and resets aria-expanded="false".
-  await pressAndClick(switcherBtn);
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'true');
-  await pressKey(doc, 'Escape');
-  assert.equal(doc.querySelector('[data-dsh-bots-popover="workspace-switcher"]'), null, 'Escape must dismiss workspace dropdown');
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'false', 'Escape must reset aria-expanded="false"');
-
-  // 4. Selecting another workspace invokes bots.update and resets aria-expanded="false".
-  await pressAndClick(switcherBtn);
-  const betaItem = [...doc.querySelectorAll('[data-dsh-bots-popover="workspace-switcher"] [role="menuitemradio"]')]
-    .find((el) => (el.textContent || '').includes('Docs Site'));
-  assert.ok(betaItem, 'second workspace option must render');
-  await pressAndClick(betaItem);
-  assert.equal(switcherBtn.getAttribute('aria-expanded'), 'false');
-  assert.ok(
-    rpcCalls.some((c) => c.method === 'bots.update' && c.params?.botId === 'bot-whale' && c.params?.projectId === 'proj-beta'),
-    'selecting workspace must invoke bots.update with new projectId',
-  );
+  assert.equal(dockHost.querySelector('[data-bot-workspace-switcher="true"]'), null, 'workspace switcher must not render above composer');
+  assert.ok(dockHost.querySelector('[data-bot-live-strip-deck-trigger="true"]'), 'live activity pill must still render while tasks are active');
 });
 
 domTest('BotWorktreeReviewCard triggers CAS diff/merge/drift/discard flows with destructive confirmation', async (t) => {
@@ -1893,6 +1857,10 @@ domTest('strict throwing Cordis Context & sub-service Proxy: BotTaskDeckToggle, 
   });
 
   // Verify the strict Proxy genuinely enforces Cordis inject semantics before testing UI slots.
+  const placement = host.ctx.get('whalePlacementUi');
+  assert.equal(typeof placement.publishDestination, 'function');
+  assert.equal(typeof placement.homeForSession, 'function');
+  assert.throws(() => host.ctx.whalePlacementUi, /cannot get property "whalePlacementUi" without inject/);
   assert.throws(() => host.ctx.uiSession, /cannot get property "uiSession" without inject/);
   assert.throws(() => host.ctx.workspaces, /cannot get property "workspaces" without inject/);
   assert.throws(() => host.ctx.remote.subagents, /cannot get property "remote\.subagents" without inject/);
@@ -2262,14 +2230,10 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
     'BotConversationFrame must NOT mirror --dsh-conversation-viewport-height (avoids 314px clamp under first-dock)',
   );
 
-  // P1-1: Real pointer click on workspace switcher & live activity pill inside BotLiveStrip both work.
-  const wsBtn = zhHarness.doc.querySelector('#dock-host [data-bot-workspace-switcher="true"]');
+  // P1-1: Workspace selector is removed above composer; live activity pill still opens Task Deck on real click.
+  assert.equal(zhHarness.doc.querySelector('#dock-host [data-bot-workspace-switcher="true"]'), null, 'workspace switcher must not render above composer');
   const runPill = zhHarness.doc.querySelector('#dock-host [data-bot-live-strip-deck-trigger="true"]');
-  assert.ok(wsBtn && runPill, 'BotLiveStrip workspace switcher and running pill must render');
-
-  await zhHarness.pressAndClick(wsBtn);
-  assert.equal(wsBtn.getAttribute('aria-expanded'), 'true');
-  assert.ok(zhHarness.doc.body.querySelector('.dsh-td-ws-dropdown[role="menu"]'), 'workspace menu must open on real click');
+  assert.ok(runPill, 'BotLiveStrip running pill must render');
 
   await zhHarness.pressAndClick(runPill);
   const deck = zhHarness.doc.querySelector('aside[data-bot-task-deck="true"]');

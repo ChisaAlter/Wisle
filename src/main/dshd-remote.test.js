@@ -1034,7 +1034,18 @@ test('Windows daemon timeout keeps refused Node and Electron owned trees tracked
       const handle = f.remote.daemon;
       child = handle.child;
       descendantPid = Number(fs.readFileSync(path.join(home, 'owned-descendant.pid'), 'utf8'));
-      await assert.rejects(f.remote.stopDaemon(), /未停止.*tree stop denied/);
+      await assert.rejects(f.remote.stopDaemon(), (error) => {
+        assert.ok(error instanceof AggregateError);
+        assert.match(error.message, /无法停止远程连接服务/);
+        assert.equal(error.errors.length, 1);
+        const stopError = error.errors[0];
+        assert.equal(stopError.code, 'DSHD_REMOTE_STOP_FAILED');
+        assert.match(stopError.message, new RegExp(`PID ${child.pid}`));
+        assert.equal(stopError.cause?.code, 'PROCESS_TREE_STOP_FAILED');
+        assert.match(stopError.cause?.message || '', /tree stop denied/);
+        assert.equal(stopError.cause?.cause?.message, 'tree stop denied');
+        return true;
+      });
       assert.deepEqual(commands, ['taskkill']);
       assert.equal(f.remote.daemon, handle);
       assert.equal(process.kill(child.pid, 0), true);

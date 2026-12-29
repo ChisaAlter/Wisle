@@ -7,7 +7,7 @@ Use this index to find the code that owns a desktop feature. [provenance.json](p
 | `chisacode-remote/` | Phone pairing and remote daemon | [Desktop changes](chisacode-remote/DESKTOP-FORK.md) · [AGPL distribution](chisacode-remote/AGPL-SHIPPING.md) |
 | `deepseek-harness/` | DSH host, CLI and Web UI | [Pinned revision](harness-upstream.json) · [Sync steps](deepseek-harness/DESKTOP-FORK.md#upstream-sync-steps) · [GUI contracts](deepseek-harness/DESKTOP-FORK.md#gui-contract-invariants) · [Runtime layout](deepseek-harness/DESKTOP-FORK.md#runtime-instance-layout) · [Fork checks](../src/shared/harness-desktop-forks.js) |
 | `dsh-acp/` | ACP coding agents and Agent Teams | [Source at the repository root](../dsh-acp/) · [Desktop registration](../src/main/dsh-acp-agents-desktop.js) |
-| `dsh-cloud/` | Wisle Cloud accounts, devices and session placement | [Client and host](dsh-cloud/README.md) |
+| `dsh-cloud-v2/` | Cloud v2 execution target switcher, transfer UX, and account settings | [Plugin](dsh-cloud-v2/README.md) · [Client source](dsh-cloud-v2/src/client/) · [Client build](../scripts/build-dsh-cloud-v2-client.mjs) |
 | `dsh-continuous-mode/` | Persistent quality mode with independent read-only review | [Desktop changes](dsh-continuous-mode/DESKTOP-FORK.md) · [Desktop registration](../src/main/dsh-continuous-mode-desktop.js) |
 | `dsh-deepseek-tools/` | Speech synthesis, transcription and OCR | [Model tools](dsh-deepseek-tools/README.md) |
 | `dsh-engineering-policy/` | Engineering guidance for coding presets | [Plugin](dsh-engineering-policy/lib/) · [Desktop registration](../src/main/dsh-engineering-policy-desktop.js) |

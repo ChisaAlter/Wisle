@@ -641,7 +641,6 @@ function createOverlayInstaller(config) {
 
 module.exports = {
   resolveProjectSourceDir,
-  resolveDefaultHarnessRoot,
   createAliasFilter,
   validatePluginSource,
   createOverlayInstaller,

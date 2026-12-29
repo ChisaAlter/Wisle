@@ -99,4 +99,38 @@ class EncryptedDeviceStoreTest {
         assertTrue(store.iceConfigJson.contains("stun.example"))
         assertEquals("", store.recoveryNotice)
     }
+
+    @Test
+    fun cloudSessionsJsonCommitsSynchronouslyAndPersistsAcrossReads() {
+        val prefs = InMemorySharedPreferences()
+        val store = EncryptedDeviceStore(prefsProvider = { prefs })
+        val payload = """{"activeOrigin":"https://cloud.wisle.ai","sessions":{"https://cloud.wisle.ai":{"cloudBaseUrl":"https://cloud.wisle.ai","accessToken":"tok-a"}}}"""
+
+        val beforeCommits = prefs.commitCount
+        store.cloudSessionsJson = payload
+        assertEquals(beforeCommits + 1, prefs.commitCount)
+        assertEquals(payload, store.cloudSessionsJson)
+
+        store.cloudSessionsJson = ""
+        assertEquals(beforeCommits + 2, prefs.commitCount)
+        assertEquals("", store.cloudSessionsJson)
+    }
+
+    @Test
+    fun pendingOAuthJsonCommitsSynchronouslyAndRemovesKeyOnClear() {
+        val prefs = InMemorySharedPreferences()
+        val store = EncryptedDeviceStore(prefsProvider = { prefs })
+        val payload = """{"version":1,"byState":{"st_1":{"serverOrigin":"https://tokyo.example.com","providerId":"wisle","codeVerifier":"ver_1","expectedState":"st_1","createdAtMs":1000}}}"""
+
+        val beforeCommits = prefs.commitCount
+        store.pendingOAuthJson = payload
+        assertEquals(beforeCommits + 1, prefs.commitCount)
+        assertEquals(payload, store.pendingOAuthJson)
+        assertTrue(prefs.contains("wislePendingOAuth"))
+
+        store.pendingOAuthJson = ""
+        assertEquals(beforeCommits + 2, prefs.commitCount)
+        assertEquals("", store.pendingOAuthJson)
+        assertFalse(prefs.contains("wislePendingOAuth"))
+    }
 }

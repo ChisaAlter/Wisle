@@ -251,7 +251,7 @@
       return rootBg;
     }
     if (document.body?.hasAttribute('data-ds-dark-theme') || document.documentElement?.getAttribute('data-theme') === 'dark') {
-      return '#181a1f';
+      return '#151517';
     }
     return '#ffffff';
   }

@@ -244,6 +244,7 @@ function childSpawnEnv(config, {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_NO_ASAR;
   deleteEnvIgnoreCase(env, 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN');
+  deleteEnvIgnoreCase(env, 'DSH_CLOUD_PLACEMENT_HANDSHAKE');
   deleteEnvIgnoreCase(env, 'DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN');
   applyOfficialDeepSeekSpawnEnv(env, config);
   env.npm_config_update_notifier = 'false';

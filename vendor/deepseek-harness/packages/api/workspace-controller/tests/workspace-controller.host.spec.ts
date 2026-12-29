@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
@@ -145,6 +145,29 @@ describe('WorkspaceController commands', () => {
       created: false,
       workspace: { workspaceId, title: 'renamed' },
     })
+  })
+
+  it('adopts later imports when the client reopens a registered directory', async () => {
+    const { controller, ctx, root } = await harness()
+    const path = stageDir(root, 'project')
+    const { workspace: { workspaceId } } = await controller.create({ path })
+    await controller.rename({ workspaceId, title: 'Existing project' })
+    const imported = brandString<SessionId>('imported')
+    const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: imported, createdAt: 20, isSeeded: false, cwd: path }
+    const other = { ...header, id: brandString<SessionId>('other'), cwd: stageDir(root, 'other') }
+    type Revision = Awaited<ReturnType<typeof ctx.sessionPersistence.list>>[number]['revision']
+    vi.spyOn(ctx.sessionPersistence, 'list').mockResolvedValue([
+      { header, revision: brandString<Revision>('imported-revision') },
+      { header: other, revision: brandString<Revision>('other-revision') },
+    ])
+
+    const reopened = await controller.create({ path })
+    expect(reopened).toMatchObject({
+      created: false,
+      workspace: { workspaceId, title: 'Existing project', sessionIds: [imported] },
+    })
+    expect(await controller.create({ path })).toEqual(reopened)
+    expect(ctx.workspaceRegistry.list()).toHaveLength(1)
   })
 
   it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
