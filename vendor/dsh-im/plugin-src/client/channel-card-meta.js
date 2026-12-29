@@ -33,7 +33,7 @@ export function ChannelListHeading({ className = '', id, title, connectionLabel 
           className: 'dim-channelTooltip',
           role: 'tooltip',
         },
-        h('span', null, '消息通道'),
+        h('span', null, '消息渠道'),
         h('strong', null, connectionLabel)))));
 }
 

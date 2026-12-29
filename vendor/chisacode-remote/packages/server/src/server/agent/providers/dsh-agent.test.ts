@@ -236,7 +236,7 @@ describe("DshAgentClient launch", () => {
         } as never,
         undefined,
       ),
-    ).rejects.toThrow(/尚未配置 API 密钥.*DEEPSEEK_API_KEY/s);
+    ).rejects.toThrow(/尚未配置 API 密钥.*请在设置中配置 API 密钥/s);
   });
 
   test("createSession rewrites the managed composition when the session picks a non-default model", async () => {

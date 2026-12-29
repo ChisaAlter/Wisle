@@ -12,6 +12,8 @@ export interface ChatReadingState {
   readonly initialized: boolean
   readonly followingTail: boolean
   readonly activeTurn: number | null
+  /** A restored position currently rests at the floor; new content at the tail then resumes following. */
+  readonly atFloor: boolean
 }
 
 /** Settled reader position delivered to history-navigation policy. */
@@ -28,10 +30,14 @@ export class ChatReading {
   private sampleTimer: number | null = null
   private probeFrame: number | null = null
   private sampled: ((sample: ReadingSample) => void) | null = null
-  /** Saved position deferred until the host scrollport's ResizeObserver delivers natural layout before paint. */
-  private deferredRestore: ChatScrollPosition | null = null
-  /** Last settled non-tail position remembered in memory so resident session switches need 0 DOM reads. */
-  private lastSavedPosition: ChatScrollPosition | null = null
+  /** The view shows a stored position and the reader has not acted in it yet. */
+  private restoring = false
+  /**
+   * The stored position has been reached. Until then every layout delivery places it again, because the rows and the
+   * composer reserve that lower the floor below it can still be on their way; from then on the viewport keeps what
+   * is on screen still, as it does for any reader, and the stored position follows.
+   */
+  private placed = false
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -51,38 +57,40 @@ export class ChatReading {
    * @returns whether content growth retains bottom-follow ownership.
    */
   get followingTail(): boolean { return this.state.followingTail }
+  /** Whether new content at the tail should be followed: the reader follows it, or a restored view rests on it. */
+  get tracksTail(): boolean { return this.state.followingTail || (this.state.atFloor && !this.viewport.awaitingFirstSize) }
 
   /**
    * Adopt a new Session's scroll memory in place on a resident ChatView without remounting.
    */
   switchSession(store: PositionStore, initialTurn: number | null, opened: boolean): void {
     this.cancelPending()
-    this.deferredRestore = null
     this.store = store
     const saved = store.read()
-    this.lastSavedPosition = saved
     const followingTail = saved === null
     this.follow.reset()
-    this.publish({ initialized: opened && followingTail, followingTail, activeTurn: saved?.anchorTurn ?? initialTurn })
+    this.publish({ initialized: opened && followingTail, followingTail, activeTurn: saved?.anchorTurn ?? initialTurn, atFloor: false })
+  }
+
+  /** Place the stored position from the next layout delivery on, or keep following the tail. */
+  resume(): void {
+    this.cancelPending()
+    if (this.store.read() === null) {
+      this.publish({ ...this.state, followingTail: true, atFloor: false })
+      return
+    }
+    this.restoring = true
+    this.publish({ ...this.state, followingTail: false })
   }
 
   /**
-   * Persist the outgoing Session's position purely from in-memory reading state with zero DOM reads.
-   * Used on resident session switches where React has already replaced the DOM with the incoming session.
+   * The reader touched the transcript: their view, not the stored position, is now the reference. Input that arrives
+   * before this Session was ever laid out was aimed at the one it replaced.
    */
-  rememberPositionFromMemory(): void {
-    if (this.state.followingTail) {
-      this.store.save(null)
-    } else if (this.lastSavedPosition !== null) {
-      this.store.save(this.lastSavedPosition)
-    }
-    this.cancelPending()
-  }
-
-  /** Defer anchor restoration to the pre-paint ResizeObserver callback to avoid forced reflow in useLayoutEffect. */
-  scheduleRestore(position: ChatScrollPosition): void {
-    this.deferredRestore = position
-    this.publish({ ...this.state, followingTail: false })
+  readerActed(): void {
+    if (!this.restoring || this.viewport.awaitingFirstSize) return
+    this.restoring = false
+    this.onMeasured()
   }
 
   /**
@@ -101,6 +109,9 @@ export class ChatReading {
     return () => { if (this.sampled === sampled) this.sampled = null }
   }
 
+  /** Stop sampling a view that left the scrollport. */
+  leave(): void { this.cancelPending() }
+
   /** Cancel timers and animation frames and detach the sample listener. */
   dispose(): void {
     this.cancelPending()
@@ -115,6 +126,10 @@ export class ChatReading {
       this.store.save(null)
       return
     }
+    // The store already holds a settled or restoring position. By the time an outgoing view on a shared scrollport
+    // detaches, that scrollport can hold the incoming Session, whose geometry must not replace it.
+    if (!this.pending && !this.viewport.hasReaderIntent && this.store.read() !== null
+      && (this.restoring || this.viewport.isSharedHost)) return
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
     const following = this.follow.nearBottom(scroll.metrics)
@@ -173,15 +188,17 @@ export class ChatReading {
 
   /** Restore the Session's semantic position, or follow the tail when none is saved. */
   restore(): void {
-    this.deferredRestore = null
     const saved = this.store.read()
     if (saved === null) { this.followTail(); return }
     const landing = this.viewport.restore(saved)
     if (landing === null) return
     this.cancelPending()
-    const following = this.follow.nearBottom(landing.metrics)
-    this.commit(landing, following, following ? this.viewport.latestTurn : this.state.activeTurn, following)
-    if (!this.state.followingTail && landing.position === null) {
+    this.restoring = true
+    this.placed = landing.position !== null && Math.abs(landing.position.anchorTop - saved.anchorTop) <= 1
+    this.publish({
+      initialized: true, followingTail: false, activeTurn: this.state.activeTurn, atFloor: this.follow.nearBottom(landing.metrics),
+    })
+    if (landing.position === null) {
       const position = this.viewport.capturePosition()
       if (position !== null) this.store.save(position)
     }
@@ -214,10 +231,15 @@ export class ChatReading {
   readonly onScroll = (scroll: ViewportScroll): void => {
     // Native follow animation progress is not reader movement; scrollend settles it.
     if (this.follow.animating) return
+    if (scroll.movedByReader) this.restoring = false
     if ((!scroll.movedByReader && this.state.followingTail)
       || (scroll.movedByReader && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1)) {
       this.followTail()
       this.sampled?.({ position: null, movedByReader: scroll.movedByReader, followingTail: true })
+      return
+    }
+    if (!scroll.movedByReader) {
+      this.onMeasured()
       return
     }
     this.sampleTimer ??= window.setTimeout(this.flushSample, SCROLL_SAMPLE_INTERVAL_MS)
@@ -244,16 +266,26 @@ export class ChatReading {
     this.flushSample()
   }
 
+  /** Keep the saved position on the row the reader stopped at when late layout moved it. */
+  onMeasured(): void {
+    if (this.pending || this.state.followingTail || (this.restoring && !this.placed)) return
+    const saved = this.store.read()
+    const position = saved === null ? null : this.viewport.refreshPosition(saved)
+    if (position !== null) this.store.save(position)
+  }
+
   /** Reconcile a layout change without overriding unsampled reader input. */
   onResize(): void {
     if (this.pending) return
-    if (this.deferredRestore !== null) {
-      this.deferredRestore = null
+    if (this.restoring && !this.placed) {
       this.restore()
       return
     }
-    if (this.state.followingTail) this.followTail()
-    else this.refreshActiveTurn()
+    if (this.state.followingTail) { this.followTail(); return }
+    this.onMeasured()
+    const scroll = this.restoring ? this.viewport.readScroll() : null
+    if (scroll !== null) this.publish({ ...this.state, atFloor: this.follow.nearBottom(scroll.metrics) })
+    this.refreshActiveTurn()
   }
 
   /** Resolve the active turn from tail ownership or a coalesced reading-line probe. */
@@ -263,11 +295,11 @@ export class ChatReading {
       this.publish({ ...this.state, initialized: true, activeTurn: this.viewport.latestTurn })
       return
     }
-    if (this.deferredRestore !== null) {
+    if (this.restoring && this.viewport.awaitingFirstSize) {
       this.publish({
         ...this.state,
         initialized: true,
-        activeTurn: this.deferredRestore.anchorTurn ?? this.state.activeTurn,
+        activeTurn: this.store.read()?.anchorTurn ?? this.state.activeTurn,
       })
       return
     }
@@ -279,25 +311,23 @@ export class ChatReading {
   private commit(
     landing: ViewportLanding, followingTail: boolean, activeTurn: number | null, initialized = true,
   ): void {
-    if (followingTail) {
-      this.lastSavedPosition = null
-      this.store.save(null)
-    } else if (landing.position !== null) {
-      this.lastSavedPosition = landing.position
-      this.store.save(landing.position)
-    }
-    this.publish({ initialized, followingTail, activeTurn })
+    if (followingTail) this.store.save(null)
+    else if (landing.position !== null) this.store.save(landing.position)
+    this.publish({ initialized, followingTail, activeTurn, atFloor: false })
   }
 
-  private publish(state: ChatReadingState): void {
+  private publish(next: ChatReadingState): void {
+    const state = next.atFloor && !this.restoring ? { ...next, atFloor: false } : next
     this.follow.setFollowing(state.followingTail)
     if (state.initialized === this.state.initialized && state.followingTail === this.state.followingTail
-      && state.activeTurn === this.state.activeTurn) return
+      && state.activeTurn === this.state.activeTurn && state.atFloor === this.state.atFloor) return
     this.state = state
     this.onChange(state)
   }
 
   private cancelPending(): void {
+    this.restoring = false
+    this.placed = false
     if (this.sampleTimer !== null) window.clearTimeout(this.sampleTimer)
     if (this.probeFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.probeFrame)
     this.sampleTimer = null
@@ -313,6 +343,11 @@ export class ChatReading {
     this.publish({ ...this.state, initialized: true, activeTurn })
   }
 
+  /** Return to the tail; rows folding right now move it themselves, and a jump would cut across their animation. */
+  private resumeTail(): void {
+    if (!this.viewport.followInputFold(this.follow, false)) this.followTail()
+  }
+
   private readonly flushSample = (): void => {
     if (!this.pending) return
     this.cancelPending()
@@ -320,16 +355,13 @@ export class ChatReading {
     if (scroll === null) return
     const followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
     let position: ChatScrollPosition | null = null
-    if (!scroll.movedByReader && followingTail) this.followTail()
+    if (!scroll.movedByReader && followingTail) this.resumeTail()
     else {
       position = followingTail ? null : this.viewport.capturePosition()
       this.viewport.acknowledge(scroll.metrics)
-      if (followingTail || position !== null) {
-        this.lastSavedPosition = position
-        this.store.save(position)
-      }
+      if (followingTail || position !== null) this.store.save(position)
       const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
-      this.publish({ initialized: true, followingTail, activeTurn })
+      this.publish({ initialized: true, followingTail, activeTurn, atFloor: false })
     }
     this.sampled?.({ position, movedByReader: scroll.movedByReader, followingTail })
   }
@@ -348,7 +380,7 @@ export function useChatReading(
 ): { reading: ChatReading; state: ChatReadingState } {
   const [state, setState] = useState<ChatReadingState>(() => {
     const followingTail = store.read() === null
-    return { initialized: opened && followingTail, followingTail, activeTurn: initialTurn }
+    return { initialized: opened && followingTail, followingTail, activeTurn: initialTurn, atFloor: false }
   })
   const follow = useScrollFollow(state.followingTail, FOLLOW_THRESHOLD + 1)
   const [reading] = useState(() => new ChatReading(viewport, store, state, setState, follow))

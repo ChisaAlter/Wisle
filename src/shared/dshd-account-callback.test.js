@@ -33,7 +33,7 @@ test('expired invalid and failed callbacks never report success or return provid
 test('callback input and completion destination cannot redirect arbitrary host requests', async () => {
   const unexpected = () => { throw new Error('unexpected request'); };
   for (const payload of [{ code: '', state: 's' }, { code: 'x', state: '' }, { code: 'x'.repeat(4097), state: 's' },
-    { code: 'x', state: 'bad\r\nvalue' }]) await assert.rejects(complete(unexpected, payload), /无效/);
+    { code: 'x', state: 'bad\r\nvalue' }]) await assert.rejects(complete(unexpected, payload), /登录未完成/);
   await assert.rejects(complete(unexpected, { code: 'x', state: 's' }, 'https://unrelated.example'), /loopback/);
   for (const location of ['http://platform.example/dsh/authorized', 'https://platform.example/other', 'not-a-url']) {
     await assert.rejects(complete(async () => new Response(null, { status: 302, headers: { location } })), /地址无效/);

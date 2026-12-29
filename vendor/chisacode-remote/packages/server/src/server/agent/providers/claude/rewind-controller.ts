@@ -35,7 +35,7 @@ export type ClaudeConversationRewindTarget =
 
 const REWIND_COMMAND: AgentSlashCommand = {
   name: "rewind",
-  description: "Rewind tracked files to a previous user message",
+  description: "将已跟踪文件回退到上一条用户消息",
   argumentHint: "[user_message_uuid]",
 };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

@@ -173,7 +173,7 @@ test('UpdateCenter.installVersion rejects release without checksumUrl', async ()
     });
     const snap = await uc.command('installVersion', 'v0.3.17');
     assert.equal(snap.phase, 'error');
-    assert.match(snap.error?.message || '', /校验文件/);
+    assert.match(snap.error?.message || '', /验证文件/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

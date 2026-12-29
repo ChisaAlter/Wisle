@@ -32,7 +32,7 @@ export function deriveQqBotIdentity(appId) {
 
 export function maskQqAppId(appId) {
   const value = cleanString(appId) ?? '';
-  if (value.length <= 10) return value ? `${value.slice(0, 3)}•••` : t('QQ机器人');
+  if (value.length <= 10) return value ? `${value.slice(0, 3)}•••` : t('QQ 机器人');
   return `${value.slice(0, 6)}••••${value.slice(-4)}`;
 }
 

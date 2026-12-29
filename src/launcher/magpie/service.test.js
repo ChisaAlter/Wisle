@@ -288,14 +288,14 @@ test('external Magpie updates through its own updater and supports Wisle integra
         return exe;
       },
       runExternalUpdater: async (file, address, onProgress) => {
-        assert.equal(file, exe);
+        assert.equal(file, fs.realpathSync(exe));
         assert.equal(address, addr);
         updates++;
         onProgress(50);
         if (restartOnUpdate) runningVersion = '0.1.4710';
       },
       execFile: async (file, args) => {
-        assert.equal(file, exe);
+        assert.equal(file, fs.realpathSync(exe));
         assert.deepEqual(args, ['--version']);
         return 'magpie 0.1.4710\n';
       },
@@ -323,7 +323,7 @@ test('external Magpie updates through its own updater and supports Wisle integra
     assert.equal(row.ownership, 'external');
     assert.equal(row.enabled, true);
     assert.equal(row.state, 'running');
-    assert.deepEqual(row.actionLabels, { start: '开启接入', stop: '停用接入' });
+    assert.deepEqual(row.actionLabels, { start: '开启连接', stop: '停用连接' });
     assert.equal(row.updateAvailable, true);
     assert.equal(row.capabilities.canStop, true);
     assert.equal(row.capabilities.canStart, false);
@@ -334,7 +334,7 @@ test('external Magpie updates through its own updater and supports Wisle integra
     assert.match((await svc.update()).message, /正在处理请求/);
     busy = false;
     fs.writeFileSync(listening, JSON.stringify({ addr, pid: 9999 }));
-    assert.match((await svc.update()).message, /无法确认本机 Magpie/);
+    assert.match((await svc.update()).message, /找不到本机 Magpie/);
     assert.equal(updates, 0);
     fs.writeFileSync(listening, JSON.stringify({ addr, pid: 8888 }));
     const phases = [];
@@ -342,7 +342,7 @@ test('external Magpie updates through its own updater and supports Wisle integra
     assert.equal(updateRes.ok, true);
     assert.equal(updates, 1);
     assert.equal(updateRes.component.installedVersion, '0.1.4708');
-    assert.match(updateRes.message, /已安装 Magpie v0\.1\.4710，尚未检测到网关切换/);
+    assert.match(updateRes.message, /Magpie v0\.1\.4710 已安装，但新版本尚未生效/);
     assert.deepEqual(phases, ['check', 'download', 'wait', 'done']);
     assert.equal(svc.installed(), null);
     assert.equal(fs.readFileSync(exe, 'utf8'), 'external Magpie');
@@ -387,7 +387,7 @@ test('external Magpie updates through its own updater and supports Wisle integra
 
     const uninstallRes = await svc.uninstall();
     assert.equal(uninstallRes.ok, false);
-    assert.match(uninstallRes.message, /外部 Magpie/);
+    assert.match(uninstallRes.message, /外部安装/);
   });
 });
 
@@ -874,14 +874,14 @@ test('install stops newly spawned process on syncDshAndRemap failure, stopCompan
 
     const failInstall = await svc.install();
     assert.equal(failInstall.ok, false);
-    assert.match(failInstall.message, /渠道同步失败/);
+    assert.match(failInstall.message, /同步模型配置失败/);
     assert.equal(livePids.size, 0, 'newly spawned managed process must be stopped when DSH sync fails');
     assert.equal(svc.row().state, 'stopped');
 
     // start() also rolls back newly spawned process when DSH sync fails
     const failStart = await svc.start();
     assert.equal(failStart.ok, false);
-    assert.match(failStart.message, /渠道同步失败/);
+    assert.match(failStart.message, /同步 Magpie 模型配置失败/);
     assert.equal(livePids.size, 0, 'newly spawned managed process on start() must be stopped when DSH sync fails');
 
     // Start succeeds once /v1/models recovers and triggers non-blocking reconcile tail call
@@ -1022,7 +1022,7 @@ test('waitForMagpieReady aborts immediately on child signalCode or foreign gw.pi
     const sigRes = await svc.install();
     const waitElapsedMs = Date.now() - spawnAt;
     assert.equal(sigRes.ok, false);
-    assert.match(sigRes.message, /SIGKILL/);
+    assert.match(sigRes.message, /Magpie 启动意外中断/);
     assert.ok(spawnAt > 0, 'spawn must have been invoked');
     assert.ok(bootPollCount <= 1, `signal exit must abort immediately without polling /boot.js (got ${bootPollCount} polls)`);
     assert.ok(waitElapsedMs < 1500, `signal exit must abort immediately without waiting for readyTimeoutMs (took ${waitElapsedMs}ms)`);

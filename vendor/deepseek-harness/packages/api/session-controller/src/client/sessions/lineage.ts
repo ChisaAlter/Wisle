@@ -43,6 +43,8 @@ export interface SessionListEntry {
   targetMode?: SessionSummary['targetMode']
   targetDeviceId?: SessionSummary['targetDeviceId']
   executionTarget?: SessionSummary['executionTarget']
+  clientSessionKey?: SessionSummary['clientSessionKey']
+  target?: SessionSummary['target']
   backend?: SessionSummary['backend']
   spaceId?: SessionSummary['spaceId']
   cloudState?: SessionSummary['cloudState']

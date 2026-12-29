@@ -138,7 +138,7 @@ describe('ThreadCard writes', () => {
     open.unmount()
     const settled = render(<ThreadCard thread={reviewThread({ id: 't2' as ForgeThreadId, resolved: true, viewerCanResolve: true })} place={LINE}
       actions={actions({ writes: writes({ write }), focused: { id: 't2' as ForgeThreadId, revision: 1 } })} t={t} />)
-    fireEvent.click(settled.getByRole('button', { name: 'Unresolve thread' }))
+    fireEvent.click(settled.getByRole('button', { name: 'Reopen thread' }))
     await vi.waitFor(() => { expect(write).toHaveBeenLastCalledWith({ kind: 'resolve', thread: 't2', resolved: false }) })
     expect(settled.queryByRole('alert')).toBeNull()
     expect(write).toHaveBeenNthCalledWith(1, { kind: 'resolve', thread: 't1', resolved: true })
@@ -286,7 +286,7 @@ describe('ThreadCard', () => {
     })
     const view = render(<ThreadCard thread={reviewThread()} place={LINE} actions={shared} t={t} />)
     expect(view.queryByRole('button', { name: en['review.addToInput'] })).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: 'Add to chat' }))
+    fireEvent.click(view.getByRole('button', { name: 'Add to session' }))
     expect(shared.inputFailed).not.toHaveBeenCalled()
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(shared.inputFailed).toHaveBeenCalledOnce()
@@ -341,7 +341,7 @@ describe('ThreadCard', () => {
     view.rerender(<ThreadCard thread={outdated()} place={OUTDATED} actions={failing} t={t} />)
     fireEvent.click(view.getByRole('button', { name: en['thread.viewOriginal'] }))
     await act(async () => { await Promise.resolve() })
-    expect(view.getByRole('alert').textContent).toBe('Could not read the file at that commit: gone')
+    expect(view.getByRole('alert').textContent).toBe('Couldn’t read the file at that commit. Try again.')
   })
 
   it('offers no file at that commit for an old-side thread and no excerpt without a recorded hunk', () => {

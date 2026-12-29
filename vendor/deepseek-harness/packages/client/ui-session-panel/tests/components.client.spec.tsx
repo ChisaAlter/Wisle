@@ -288,7 +288,7 @@ describe('SessionPanelToggle', () => {
     expect(button.hasAttribute('aria-controls')).toBe(false)
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(button)
-    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切至“对话”视图后可用')
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切至「会话」视图后可用')
   })
 
   it('renders nothing when no active conversation is shown (blank home, no mainView session, managed session, rightbar=none, or other panel)', () => {
@@ -1259,16 +1259,16 @@ describe('ProjectRow', () => {
     expect(folderOf(view.container)).toEqual({ name: 'fix', parent: '~/projects/app/.worktrees' })
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement)
-    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('工作目录\n~/projects/app/.worktrees/fix')
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('工作文件夹\n~/projects/app/.worktrees/fix')
     fireEvent.blur(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement)
     expect(tooltipAfterHover(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement))
       .toEqual({ early: false, at500: true })
     expect(renderFactorySlot).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
       target: { kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/app/.worktrees/fix' } },
-      label: '工作目录操作',
+      label: '工作文件夹操作',
     }))
     expect(renderFactorySlot.mock.calls[0]?.[1]).not.toHaveProperty('size')
-    expect(screen.getByRole('button', { name: '工作目录操作' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '工作文件夹操作' })).toBeTruthy()
   })
 
   it('marks its parts for the panel\'s row rules: icon and folder in the body, then the More button as the row menu', () => {
@@ -1281,7 +1281,7 @@ describe('ProjectRow', () => {
     expect([...body.children].map(part => part.getAttribute('data-row-part'))).toEqual(['icon', 'content'])
     expect(body.children[0]?.getAttribute('aria-hidden')).toBe('true')
     expect(body.children[1]?.textContent).toBe('app/srv')
-    expect(menu.querySelector('button')?.textContent).toBe('工作目录操作')
+    expect(menu.querySelector('button')?.textContent).toBe('工作文件夹操作')
   })
 
   it('falls back to the directory the Session was created in and opens the directory menu on right-click', () => {
@@ -1470,8 +1470,8 @@ describe('ActivitySection', () => {
     expect(formatActivityDuration(90_000_000, t)).toBe('1天1小时')
     const base = 1_000_000_000_000
     expect(formatActivityRelativeTime(base - 10_000, base, t)).toBe('刚刚')
-    expect(formatActivityRelativeTime(base - 5 * 60_000, base, t)).toBe('5分钟前')
-    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, t)).toBe('3小时前')
+    expect(formatActivityRelativeTime(base - 5 * 60_000, base, t)).toBe('5 分钟前')
+    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, t)).toBe('3 小时前')
     expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, t)).toBe('4天前')
     expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, t)).toBe('2个月前')
     expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, t)).toBe('1年前')
@@ -1482,12 +1482,12 @@ describe('ActivitySection', () => {
     expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, enT)).toBe('4d ago')
     expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, enT)).toBe('2mo ago')
     expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, enT)).toBe('1y ago')
-    expect(formatActivityTokens(-5, enT)).toBe('0 tok')
-    expect(formatActivityTokens(517, enT)).toBe('517 tok')
-    expect(formatActivityTokens(2_500, enT)).toBe('2.5K tok')
-    expect(formatActivityTokens(517_000, enT)).toBe('517K tok')
-    expect(formatActivityTokens(1_230_000, enT)).toBe('1.2M tok')
-    expect(formatActivityTokens(123_000_000, enT)).toBe('123M tok')
+    expect(formatActivityTokens(-5, enT)).toBe('0 tokens')
+    expect(formatActivityTokens(517, enT)).toBe('517 tokens')
+    expect(formatActivityTokens(2_500, enT)).toBe('2.5K tokens')
+    expect(formatActivityTokens(517_000, enT)).toBe('517K tokens')
+    expect(formatActivityTokens(1_230_000, enT)).toBe('1.2M tokens')
+    expect(formatActivityTokens(123_000_000, enT)).toBe('123M tokens')
     expect(en['activity.status.attention']).toBe('Action required')
   })
 
@@ -1578,7 +1578,7 @@ describe('ActivitySection', () => {
     expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Running subagent')
     expect(document.querySelector('[data-session-panel-details] [data-hover-body="goto-row"]')?.textContent).toBe('Hover:goto-row')
     expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('运行中·7秒')
-    expect(document.querySelector('[data-session-panel-details] [data-fact="tokens"]')?.textContent).toBe('2K tok')
+    expect(document.querySelector('[data-session-panel-details] [data-fact="tokens"]')?.textContent).toBe('2K Token')
     expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')).toBeNull()
     fireEvent.pointerLeave(gotoAnchor, { pointerType: 'mouse' })
 
@@ -1618,7 +1618,7 @@ describe('ActivitySection', () => {
 
     // Settled rows sit behind Expand when 2+ are hidden; expanding shows relative time with ago and stopped duration.
     fireEvent.click(screen.getByRole('button', { name: '展开（Demo）' }))
-    expect(view.container.querySelector('[data-activity-row="done-row"] [data-activity-time]')?.textContent).toBe('2分钟前')
+    expect(view.container.querySelector('[data-activity-row="done-row"] [data-activity-time]')?.textContent).toBe('2 分钟前')
     const doneAnchor = view.container.querySelector('[data-activity-row="done-row"]')!
     fireEvent.pointerEnter(doneAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
@@ -1655,7 +1655,7 @@ describe('ActivitySection', () => {
     expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('★等待中·in 5m')
     fireEvent.pointerLeave(labelAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(30_000) })
-    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1分钟前')
+    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1 分钟前')
   })
 
   it('puts an activity\'s row-end controls in place of the goto arrow after the stop button and before the expand chevron', () => {
@@ -2179,10 +2179,10 @@ describe('ActivitySection', () => {
     fireEvent.pointerLeave(iconRow, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
 
-    // Hovering a row with distinct statusText and relative time shows both (`空闲·1分钟前`).
+    // Hovering a row with distinct statusText and relative time shows both (`空闲·1 分钟前`).
     fireEvent.pointerEnter(fallbackRow, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('空闲·1分钟前')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('空闲·1 分钟前')
     fireEvent.pointerLeave(fallbackRow, { pointerType: 'mouse' })
   })
 })

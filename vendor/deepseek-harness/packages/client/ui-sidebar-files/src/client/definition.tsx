@@ -35,7 +35,6 @@ export function filesDefinition(t: TranslateNS<'sidebarFiles'>): SidebarRightTab
       commandId: 'workspace.files' as ShortcutCommandId,
       order: 10,
       title: () => t('guide.title'),
-      description: () => t('guide.description'),
       icon: GuideArtworkFiles,
     }],
   }

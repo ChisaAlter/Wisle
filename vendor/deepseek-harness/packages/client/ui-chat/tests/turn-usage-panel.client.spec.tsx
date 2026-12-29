@@ -26,7 +26,7 @@ describe('TurnUsagePanel', () => {
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
 
     const trigger = view.getByRole('button')
-    expect(trigger.textContent).toBe('Usage 15.8K tok')
+    expect(trigger.textContent).toBe('Usage 15.8K tokens')
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -38,15 +38,15 @@ describe('TurnUsagePanel', () => {
     expect(dialog.getAttribute('aria-label')).toBe('Turn usage')
     // Portaled out of the trigger's row, with a heading row carrying the total.
     expect(dialog.parentElement).toBe(document.body)
-    expect(dialog.firstChild?.textContent).toBe('Turn usage15,800 tok')
+    expect(dialog.firstChild?.textContent).toBe('Turn usage15,800 tokens')
     const details = dialog.querySelector('[data-turn-usage-details]') as HTMLElement
     expect(details).toBeTruthy()
     expect(details.textContent).toContain('Provider / modeldeepseek/deepseek-chat')
     expect(details.textContent).toContain('Cache hit49.4%')
-    expect(details.textContent).toContain('Uncached input5,060 tok')
-    expect(details.textContent).toContain('Cached input4,940 tok')
-    expect(details.textContent).toContain('Cache write0 tok')
-    expect(details.textContent).toContain('Output5,800 tok (42 tok reasoning)')
+    expect(details.textContent).toContain('Uncached input5,060 tokens')
+    expect(details.textContent).toContain('Cache read4,940 tokens')
+    expect(details.textContent).toContain('Cache write0 tokens')
+    expect(details.textContent).toContain('Output5,800 tokens (42 tokens reasoning)')
     expect(details.textContent).not.toContain('Total')
   })
 
@@ -59,11 +59,11 @@ describe('TurnUsagePanel', () => {
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
 
     const trigger = view.getByRole('button')
-    expect(trigger.textContent).toBe('Usage 150 tok')
+    expect(trigger.textContent).toBe('Usage 150 tokens')
     fireEvent.click(trigger)
     expect(view.queryByText('Provider / model')).toBeNull()
     expect(view.queryByText('Cache hit')).toBeNull()
-    expect(view.queryByText('Cached input')).toBeNull()
+    expect(view.queryByText("Cache read")).toBeNull()
     expect(view.queryByText('Cache write')).toBeNull()
     expect(view.queryByText(/reasoning/)).toBeNull()
   })
@@ -79,7 +79,7 @@ describe('TurnUsagePanel', () => {
     const trigger = view.getByRole('button')
     // The pill carries the compact total; cache-hit rate and exact token
     // counts stay in the dialog.
-    expect(trigger.textContent).toBe('Usage 1.1K tok')
+    expect(trigger.textContent).toBe('Usage 1.1K tokens')
 
     fireEvent.click(trigger)
     const dialog = view.getByRole('dialog')

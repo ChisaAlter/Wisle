@@ -45,7 +45,7 @@ describe('CloseBehaviorRow', () => {
       expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
     })
     expect(screen.getByText('Close button')).toBeTruthy()
-    expect(screen.getByText('Action when closing the window')).toBeTruthy()
+    expect(screen.queryByText('Action when closing the window')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Run in background/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Quit' }))

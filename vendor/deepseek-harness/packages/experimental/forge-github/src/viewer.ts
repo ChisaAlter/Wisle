@@ -118,12 +118,12 @@ export async function readViewerList(
   read: GraphqlReader, query: ForgeViewerQuery, signal: AbortSignal,
 ): Promise<ForgeViewerList | ForgeFailure> {
   const text = searchText(query)
-  if (text === undefined) return { code: 'not-found', message: 'the repository or author name cannot be searched' }
+  if (text === undefined) return { code: 'not-found', message: '无法搜索仓库或作者名称' }
   const output = await read(['api', 'graphql', '--hostname', query.host, '-f', `query=${VIEWER_LIST_QUERY}`, '-f', `q=${text}`,
     '-F', `first=${query.limit}`], signal)
   if (!output.ok) return output.failure
   const parsed = listSchema.safeParse(output.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the pull request search' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const viewer = parsed.data.data.viewer.login
   // Logins compare without case.
   if (query.filter === 'authored' && query.author !== null && query.author.toLowerCase() !== viewer.toLowerCase()) {
@@ -154,7 +154,7 @@ export async function countViewerLists(
     '-f', `review=${text('review-requested')}`, '-f', `authored=${text('authored')}`, '-f', `involved=${text('involved')}`], signal)
   if (!output.ok) return output.failure
   const parsed = countSchema.safeParse(output.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the pull request count' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const { review, authored, involved } = parsed.data.data
   return new Map<ForgeViewerFilter, number>([
     ['review-requested', review.issueCount], ['authored', authored.issueCount], ['involved', involved.issueCount],

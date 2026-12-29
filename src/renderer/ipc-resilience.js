@@ -41,7 +41,7 @@ const dshIpcResilience = (() => {
    * @param {string} [fallback]
    * @returns {string}
    */
-  function normalizeIpcError(error, fallback = '未知错误') {
+  function normalizeIpcError(error, fallback = '操作失败，请重试。') {
     let raw = '';
     if (error instanceof Error) {
       raw = error.message || '';

@@ -224,7 +224,7 @@ export class ForwardManager {
     const host = String(targetHost || '127.0.0.1').trim() || '127.0.0.1'
     const port = Number(targetPort)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      return { ok: false, error: `无效的目标端口：${targetPort}` }
+      return { ok: false, error: `目标端口 ${targetPort} 无效，请输入 1–65535 之间的端口。` }
     }
     const sid = sessionId != null && String(sessionId).trim() ? String(sessionId).trim() : null
     return { ok: true, host, port, sid }
@@ -269,7 +269,7 @@ export class ForwardManager {
   renewEphemeralLease(id, ttlMs = undefined) {
     const eph = this.ephemerals.get(id)
     if (!eph || !this.servers.has(id)) {
-      return { ok: false, code: 'LEASE_NOT_FOUND', error: `临时转发不存在或已过期：${id}` }
+      return { ok: false, code: 'LEASE_NOT_FOUND', error: `该临时转发不存在或已过期，请刷新列表。` }
     }
     const nextTtl = ttlMs !== undefined ? Number(ttlMs) : eph.leaseTtlMs
     if (!Number.isFinite(nextTtl) || nextTtl <= 0) {
@@ -340,7 +340,7 @@ export class ForwardManager {
           try { socket.destroy() } catch { /* ignore */ }
         })
       })
-      server.on('error', (e) => reject(new Error(`本地转发 ${d.listenPort} 启动失败: ${e.message}`)))
+      server.on('error', (e) => reject(new Error(`无法启动本地端口 ${d.listenPort} 转发，请检查端口占用后重试。`)))
       server.listen(d.listenPort, '127.0.0.1', () => {
         const addr = server.address()
         const boundPort = addr && typeof addr === 'object' ? addr.port : d.listenPort
@@ -355,10 +355,10 @@ export class ForwardManager {
       // ssh2 calls the remote TCP listen API `forwardIn` (NOT openssh_forwardIn,
       // which in ssh2 >= 1.16 is stream-local only).
       if (typeof client.forwardIn !== 'function') {
-        return reject(new Error('此 ssh2 版本不支持反向转发 (forwardIn)'))
+        return reject(new Error('当前环境不支持反向端口转发。'))
       }
       client.forwardIn('127.0.0.1', d.listenPort, (err) => {
-        if (err) return reject(new Error(`远端监听 ${d.listenPort} 失败: ${(err && err.message) || err}`))
+        if (err) return reject(new Error(`远程端口 ${d.listenPort} 监听失败，请检查端口占用或权限后重试。`))
         this.servers.set(d.id, { kind: 'reverse', sockets: new Set(), client })
         resolve()
       })

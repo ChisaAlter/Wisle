@@ -167,7 +167,7 @@ describe('@deepseek-ai/dsh-command-compact registration', () => {
     expect(test.ctx.commands.list(test.agent)).toContainEqual({
       definitionId: '@deepseek-ai/dsh-command-compact',
       name: 'compact',
-      description: 'Compact older conversation history',
+      description: '压缩较早的会话历史',
     })
 
     await test.plugin.dispose()
@@ -182,7 +182,7 @@ describe('/compact human command', () => {
     const execution = await run(test, '', controller)
     expect(execution.result).toEqual({
       kind: 'success',
-      text: 'Compacted 3 history items (~42 tokens).',
+      text: '已压缩 3 条历史记录（约 42 Token）。',
       sourceEventSeq: RESULT.summarySeq,
     })
     expect(execution.commandId).toBe(expectLastLifecycle(test, '', execution.result))
@@ -195,7 +195,7 @@ describe('/compact human command', () => {
     const empty = await run(test)
     expect(empty.result).toEqual({
       kind: 'success',
-      text: 'No compactable history yet.',
+      text: '暂无可压缩的历史记录。',
     })
     expect(empty.commandId).toBe(expectLastLifecycle(test, '', empty.result))
 
@@ -209,12 +209,12 @@ describe('/compact human command', () => {
   })
 
   it.each([
-    ['busy', 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.'],
-    ['cancelled', 'Compaction cancelled.'],
-    ['changed', 'The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.'],
-    ['summary', 'Compaction could not produce a useful summary. The attempt is recorded in the session log.'],
-    ['commit', 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.'],
-    ['persistence', 'Compaction finished, but the session could not be saved.'],
+    ['busy', '当前正在压缩或智能体仍在运行，请等任务结束后重试。'],
+    ['cancelled', '压缩已取消。'],
+    ['changed', '会话历史在压缩期间已更新，请重新运行 /compact。'],
+    ['summary', '未能生成有效摘要，请稍后重试 /compact。'],
+    ['commit', '压缩未正常完成，部分会话历史可能已更改。重试前请检查当前会话状态。'],
+    ['persistence', '压缩已完成，但会话保存失败，请检查磁盘空间或权限后重试。'],
   ] as const)('maps expected %s failures to direct errors', async (code, text) => {
     const test = await harness()
     test.compact.failure = new ManualCompactionError(code, 'backend detail')

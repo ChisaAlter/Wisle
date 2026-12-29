@@ -84,15 +84,15 @@ describe('forge registry', () => {
     const elsewhere = { ...demo, forge: 'missing' }
     const signal = new AbortController().signal
 
-    expect(() => ctx!.forge.changeRequestUrl(ref(1, elsewhere))).toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.findByHead(elsewhere, 'topic', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.readiness(elsewhere, signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.markReady(ref(1, elsewhere), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
+    expect(() => ctx!.forge.changeRequestUrl(ref(1, elsewhere))).toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    await expect(ctx.forge.findByHead(elsewhere, 'topic', signal)).rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    await expect(ctx.forge.readiness(elsewhere, signal)).rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    await expect(ctx.forge.markReady(ref(1, elsewhere), signal)).rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
     await expect(ctx.forge.merge(ref(1, elsewhere), { method: 'squash', headSha: 'a'.repeat(40) }, signal))
-      .rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    expect(() => ctx!.forge.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow('forge: no provider is registered for "missing"')
+      .rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    await expect(ctx.forge.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    await expect(ctx.forge.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
+    expect(() => ctx!.forge.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow('forge: 未启用 missing 集成，请在插件设置中开启。')
   })
 
   it('reads complete check details when supported without changing polling state', async () => {
@@ -132,7 +132,7 @@ describe('forge registry', () => {
 
     await expect(ctx.forge.commits(ref(3), signal)).resolves.toBeUndefined()
     await expect(ctx.forge.compare(ref(3), 'a'.repeat(40), 'b'.repeat(40), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'This provider does not read commits' })
+      .resolves.toEqual({ code: 'unavailable', message: '此提供商不读取提交' })
     const commits = vi.fn(async () => list)
     Object.assign(provider, { commits })
     await expect(ctx.forge.commits(ref(3), signal)).resolves.toBeUndefined()
@@ -151,7 +151,7 @@ describe('forge registry', () => {
     const signal = new AbortController().signal
 
     await expect(ctx.forge.readReview(ref(3), 'a'.repeat(40), signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not support review reads' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不支持审查读取' })
     const review: ForgeReviewData = {
       headSha: 'a'.repeat(40), viewer: 'octo', threads: [], truncated: false, pendingReview: null, viewerCanReview: false, reviewEvents: [],
     }
@@ -169,7 +169,7 @@ describe('forge registry', () => {
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: 'a'.repeat(40), thread: 'thread-1' as ForgeThreadId, resolved: true }
 
     await expect(ctx.forge.writeReview(ref(3), write, signal))
-      .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
+      .resolves.toEqual({ ok: false, code: 'unsupported', message: '此提供商不支持审查写入' })
     const writeReview = vi.fn(async () => ({ ok: true as const }))
     Object.assign(provider, { writeReview })
     await expect(ctx.forge.writeReview(ref(3), write, signal)).resolves.toEqual({ ok: true })
@@ -185,7 +185,7 @@ describe('forge registry', () => {
     const request = { path: 'src/a.ts', viewed: true, headSha: 'a'.repeat(40) }
 
     await expect(ctx.forge.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.setViewed(ref(3), request, signal)).resolves.toEqual({ code: 'failed', message: 'This provider keeps no viewed marks' })
+    await expect(ctx.forge.setViewed(ref(3), request, signal)).resolves.toEqual({ code: 'failed', message: '此提供商不保存已查看标记' })
     const viewedFiles = vi.fn(async () => marks)
     Object.assign(provider, { viewedFiles })
     await expect(ctx.forge.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
@@ -206,14 +206,14 @@ describe('forge registry', () => {
     const reviewers = { reviewers: [{ kind: 'user' as const, login: 'mona' }] }
     const update = { method: 'rebase' as const, headSha: 'a'.repeat(40) }
 
-    await expect(ctx.forge.rerunChecks(ref(3), rerun, signal)).resolves.toEqual({ code: 'failed', message: 'This provider reruns no checks' })
-    await expect(ctx.forge.requestReviews(ref(3), reviewers, signal)).resolves.toEqual({ code: 'failed', message: 'This provider requests no reviews' })
+    await expect(ctx.forge.rerunChecks(ref(3), rerun, signal)).resolves.toEqual({ code: 'failed', message: '此提供商不支持重新运行检查' })
+    await expect(ctx.forge.requestReviews(ref(3), reviewers, signal)).resolves.toEqual({ code: 'failed', message: '此提供商不请求审查' })
     await expect(ctx.forge.reviewerCandidates(ref(3), 'mo', signal))
-      .resolves.toEqual({ code: 'unsupported', message: 'This provider requests no reviews' })
-    await expect(ctx.forge.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'failed', message: 'This provider updates no branches' })
+      .resolves.toEqual({ code: 'unsupported', message: '此提供商不请求审查' })
+    await expect(ctx.forge.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'failed', message: '此提供商不支持更新分支' })
     const auto = { enabled: true as const, method: 'squash' as const, headSha: 'a'.repeat(40) }
-    await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toEqual({ code: 'failed', message: 'This provider sets no automatic merge' })
-    await expect(ctx.forge.changeState(ref(3), 'close', signal)).resolves.toEqual({ code: 'failed', message: 'This provider changes no state' })
+    await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toEqual({ code: 'failed', message: '此提供商不支持设置自动合并' })
+    await expect(ctx.forge.changeState(ref(3), 'close', signal)).resolves.toEqual({ code: 'failed', message: '此提供商不支持更改状态' })
     // Requests need both halves of the review request capability.
     const requestReviews = vi.fn(async () => undefined)
     Object.assign(provider, { requestReviews })

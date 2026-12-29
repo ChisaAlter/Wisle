@@ -1,11 +1,12 @@
 // Child process: run the REAL importer (importSessions -> copyDirAtomic ->
 // replaceDirJournaled -> commitStagedDir) and crash at a chosen transaction
-// checkpoint. Two crash knobs:
-//   CRASH_AFTER_JOURNAL=N — exit after the Nth journal writeJsonAtomic
-//     rename (1=staged, 2=replacing, 3=committed): models a crash between
-//     recorded transaction states.
-//   CRASH_AFTER_RENAMES=N — exit after the Nth fs.promises.rename
+// checkpoint. Crash knobs:
+//   crashAfterRenames — exit after the Nth fs.promises.rename
 //     (1=dest->bak, 2=tmp->dest): models a crash mid directory swap.
+//   crashAfterJournal — exit after a transaction journal reaches the named
+//     state ('staging', 'staged', 'replacing', 'committed').
+//   configPoint — config transaction crash point ('staging', 'partial', 'committed').
+//   crashMidCopy — exit after copying a file into staging ('session' or 'attachments').
 // Leaves journal + staged tmp/bak on disk exactly as a mid-transaction
 // crash would. Parent recovers in a separate process.
 const fs = require('fs');
@@ -13,8 +14,9 @@ const path = require('path');
 
 const [ , , sourceHome, destHome, userDataDir, crashAfterRenames, crashAfterJournal ] = process.argv;
 const renameLimit = Number(crashAfterRenames || '0');
-const journalLimit = Number(crashAfterJournal || '0');
-const configPoint = process.argv[7];
+const journalState = crashAfterJournal && crashAfterJournal !== '0' ? crashAfterJournal : '';
+const configPoint = process.argv[7] || '';
+const crashMidCopy = process.argv[8] || '';
 
 // Exercise the real synchronous publication path, not an artificial journal.
 if (configPoint) {
@@ -29,15 +31,14 @@ if (configPoint) {
   };
 }
 
-if (journalLimit > 0) {
+if (journalState) {
   const realRenameSync = fs.renameSync.bind(fs);
-  let journalWrites = 0;
   fs.renameSync = (a, b) => {
     const out = realRenameSync(a, b);
-    // Count only transaction-journal writes, not unrelated renames.
+    // Match only transaction-journal writes by recorded state name.
     if (String(b).includes('.import-txn-')) {
-      journalWrites += 1;
-      if (journalWrites >= journalLimit) process.exit(9);
+      const parsed = JSON.parse(fs.readFileSync(b, 'utf8'));
+      if (parsed && parsed.state === journalState) process.exit(9);
     }
     return out;
   };
@@ -49,6 +50,24 @@ if (renameLimit > 0) {
     const out = await realRename(a, b);
     renames += 1;
     if (renames >= renameLimit) process.exit(9);
+    return out;
+  };
+}
+if (crashMidCopy === 'txn-tmp') {
+  const realRenameSync = fs.renameSync.bind(fs);
+  fs.renameSync = (from, to) => {
+    if (String(to).includes('.import-txn-') && String(from).endsWith('.tmp')) {
+      process.exit(9);
+    }
+    return realRenameSync(from, to);
+  };
+}
+if (crashMidCopy === 'session' || crashMidCopy === 'attachments') {
+  const realCopyFile = fs.promises.copyFile.bind(fs.promises);
+  const needle = crashMidCopy === 'attachments' ? 'attachments.import-tmp-' : 'sess-a.import-tmp-';
+  fs.promises.copyFile = async (src, dst, ...rest) => {
+    const out = await realCopyFile(src, dst, ...rest);
+    if (String(dst).includes(needle)) process.exit(9);
     return out;
   };
 }

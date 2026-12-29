@@ -69,7 +69,9 @@ export function useOpenUIErrors({
       errors.push({
         source: "parser",
         code: "parse-failed",
-        message: "Response could not be parsed as valid openui-lang",
+        message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+          ? "界面内容无法解析，请重试。"
+          : "Couldn’t parse the interface content. Try again.",
         hint: `The entire response must be valid openui-lang code starting with root = ${library.root ?? "Root"}(...)`,
       });
     }

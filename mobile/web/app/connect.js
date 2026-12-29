@@ -15,8 +15,8 @@ import { classifyScan } from '../pair/scan.js';
 import { composerOffline, operationError, renderConnBanner, setToast, showBanner, showError } from './chrome.js?v=20261117-app-split';
 import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, resetHostView, resetSessionControls, savedComputersEl, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentRow, historyRequest, promoteHeldLive, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
-import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, handleCloudDevicesChanged, loadSessionModels, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentPair, currentRow, historyRequest, promoteHeldLive, reconnectTarget, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
+import { applyHistoryPayload, applyHostCatalog, applyRefreshedCatalog, assertNotLegacyHostRpc, call, handleCloudDevicesChanged, loadSessionModels, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
 import { resetWhaleUiCards } from './whale-ui.js?v=20261117-app-split';
 
 const [renderComposer, renderSlashPop, renderDialog, renderLightbox, renderSessions] = [
@@ -169,8 +169,8 @@ export async function switchCloudSpace(spaceId) {
     setToast(`已切换到空间：${nextName}`, { tone: 'success' });
   } catch (error) {
     if (state.cloud !== cloud) return;
-    const action = cloud.spaceId === spaceId ? '新空间的会话读取失败' : '未能切换云端空间';
-    setToast(`${action}：${error instanceof Error ? error.message : '云端服务无响应'}`, { tone: 'error' });
+    const action = cloud.spaceId === spaceId ? '无法读取新空间会话，请刷新后重试。' : '未能切换云端空间，请重试。';
+    setToast(`${action}：${error instanceof Error ? error.message : '云端服务无响应，请稍后重试。'}`, { tone: 'error' });
   } finally {
     cloud.switchingTo = '';
     if (state.cloud === cloud && state.settingsOpen) renderSettings();
@@ -220,7 +220,8 @@ export async function runInitialConnect(attempt, { replace = false, serverId = '
     deviceLine.textContent = '连接失败';
     const reason = /timed? out/i.test(error?.message || '') ? '连接超时' : (error?.message || '服务无响应');
     const cleanReason = String(reason).replace(/。+$/, '');
-    showError(`${cleanReason}。请确认目标服务已就绪。`, { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
+    console.warn('[mobile/web/app/connect.js] connection failed', cleanReason);
+    showError('连接失败，请确认桌面端或服务器已开启后重试。', { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
   } finally {
     if (pendingConnect === controller) {
       pendingConnect = null;
@@ -257,8 +258,8 @@ export function renderSavedComputers() {
     tile.className = 'saved-tile';
     tile.setAttribute('aria-hidden', 'true');
     tile.append(h('svg', { width: '16', height: '16', viewBox: '0 0 20 20', fill: 'none' },
-      h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.4' }),
-      h('path', { d: 'M7 16.5h6M10 13.5v3', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' })));
+      h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5', stroke: 'currentColor', 'stroke-width': '1.5' }),
+      h('path', { d: 'M7 16.5h6M10 13.5v3', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' })));
     const main = document.createElement('span');
     main.className = 'saved-main';
     const name = document.createElement('b');
@@ -274,7 +275,7 @@ export function renderSavedComputers() {
     open.setAttribute('aria-label', `${entry.computerName} · ${desc.textContent}`);
     main.append(name, desc);
     open.append(tile, main, h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', class: 'chev' },
-      h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+      h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
     buttonBusy(open, connectBusy && connectingServerId === entry.serverId, { label: '连接中…' });
     open.addEventListener('click', () => { void connectSaved(entry.serverId); });
     const forget = document.createElement('button');
@@ -456,22 +457,23 @@ export function clearApproval(requestId) {
 }
 
 export async function runReconnectResync() {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
-  if ((state.transport !== 'chisacode' && state.transport !== 'cloud') || !paired || paired.resyncing) return;
+  const { paired, sessionId, epoch, stillCurrent, sameChat } = reconnectTarget();
+  if (!paired || paired.resyncing) return;
   paired.resyncing = true;
   state.catalogBusy = true;
-  const sessionId = state.sessionId;
-  const serverId = paired.serverId;
-  const stillCurrent = () => (state.transport === 'cloud' ? state.cloud : state.chisacode) === paired && paired.serverId === serverId;
   renderSessions();
   try {
-    const { sessions, workspaces, history } = await resyncAfterReconnect(paired.client, {
+    const { history } = await resyncAfterReconnect(paired.client, {
       sessionId,
       address: subagentHistoryAddress(sessionId),
+      async applyCatalog(catalog) {
+        if (!stillCurrent()) return false;
+        await applyRefreshedCatalog(catalog, epoch);
+        return stillCurrent() && sameChat();
+      },
     });
     if (!stillCurrent()) return;
-    applyHostCatalog({ sessions, workspaces });
-    if (history && state.sessionId === sessionId) {
+    if (history && sameChat()) {
       applyHistoryPayload(history, { merge: true });
       state.timelineError = '';
       state.timelineLoading = false;
@@ -490,12 +492,12 @@ export async function runReconnectResync() {
     setToast('已重新连接并同步', { tone: 'success' });
   } catch (error) {
     if (!stillCurrent()) return;
-    state.sessionsError = `同步失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+    console.warn('[mobile/web/app/connect.js] reconnect resync failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应')); state.sessionsError = '同步失败，请检查连接后重试。';
     state.banner = state.sessionsError;
     operationError(state.sessionsError, runReconnectResync);
   } finally {
     paired.resyncing = false;
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) {
+    if (currentPair() === paired) {
       state.catalogBusy = false;
       renderSessions();
     }
@@ -503,15 +505,15 @@ export async function runReconnectResync() {
 }
 
 export async function resumeRemoteConnection() {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
+  const paired = currentPair();
   if (!paired || !state.connected || connectBusy || paired.checkingForeground || paired.getAuthError?.()) return;
   paired.checkingForeground = true;
   try {
     if (await checkForegroundConnection(paired.client)) {
-      if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) await runReconnectResync();
+      if (currentPair() === paired) await runReconnectResync();
     }
   } catch {
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) renderConnBanner();
+    if (currentPair() === paired) renderConnBanner();
   } finally {
     paired.checkingForeground = false;
   }
@@ -603,9 +605,10 @@ async function loadConnectedHostCatalog(signal, isCurrent) {
     if (signal?.aborted || !isCurrent()) return null;
     state.sessions = [];
     state.workspaces = { items: [], archivedSessionIds: [] };
+    console.warn('[mobile/web/app/connect.js] session catalog load failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
     const loadError = error?.message?.includes('桌面端未启动')
-      ? '桌面端未启动'
-      : `无法加载会话：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
+      ? '请先启动桌面端'
+      : '无法加载会话，请检查连接后重试。';
     state.sessionsError = loadError;
     return loadError;
   }
@@ -664,8 +667,9 @@ function switchSessionDirectory(previousSessionId) {
 function handleOpenSessionHistoryError(sessionId, options, error) {
   state.timelineLoading = false;
   if (markActivePeerOfflineFromError(error)) { renderLog({ anchor: 'bottom' }); return false; }
-  state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
-  operationError(`加载会话失败：${state.timelineError}`, () => openSession(sessionId, options));
+  state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
+  console.warn('[mobile/web/app/connect.js] session history load failed', state.timelineError);
+  operationError('加载会话失败，请重试或刷新会话列表。', () => openSession(sessionId, options));
   renderLog({ anchor: 'bottom' });
   return true;
 }
@@ -769,21 +773,20 @@ pasteToggle.addEventListener('click', () => {
 el('paste-enter').addEventListener('click', () => {
   const outcome = classifyScan(pasteInput.value, origin);
   if (outcome.kind === 'invalid') {
-    showError('链接无效');
+    showError('配对链接无效，请重新扫描或粘贴完整链接。');
     return;
   }
   if (outcome.kind === 'navigate') {
     window.location.replace(outcome.url);
     return;
   }
-  connect(outcome.offerUrl).catch((error) => showError(error.message || '连接失败'));
+  connect(outcome.offerUrl).catch((error) => showError(error.message || '连接失败，请检查网络后重试。'));
 });
 window.addEventListener('online', () => { void resumeRemoteConnection(); });
 window.addEventListener('dshd-resume', () => { void resumeRemoteConnection(); });
 window.addEventListener('dshd-repair', () => {
-  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
-  const authError = paired?.getAuthError?.();
-  if (!paired || !state.connected || connectBusy || !authError) return;
+  const authError = currentPair()?.getAuthError?.();
+  if (!state.connected || connectBusy || !authError) return;
   forceLogout(authError.message || '授权已失效，请重新连接', { forget: true });
 });
 window.addEventListener('pageshow', (event) => {

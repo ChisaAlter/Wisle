@@ -40,6 +40,6 @@ function resolveTimeoutOptions<T>(options: TimeoutOptions<T>): {
   return {
     promise: options.promise,
     timeoutMs: options.timeoutMs,
-    message: `Timed out after ${options.timeoutMs}ms (${options.label})`,
+    message: `超时（${options.timeoutMs}ms，${options.label}）`,
   };
 }

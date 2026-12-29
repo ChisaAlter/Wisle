@@ -182,7 +182,7 @@ describe('ReviewDetail before a status', () => {
 
   it('explains a link whose host no code host component serves', () => {
     const b = renderDetail({ read: stream(undefined, { code: 'forgePanel/unrecognized-url', message: 'no provider' }) })
-    expect(b.view.getByRole('status').textContent).toBe('Unknown code hostThis link\'s host has not been added to a code host component.')
+    expect(b.view.getByRole('status').textContent).toBe(`${en['reviewPage.unrecognized']}${en['reviewPage.unrecognizedHint']}`)
     expect(b.view.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(b.view.queryByRole('button', { name: 'Add host…' })).toBeNull()
   })
@@ -260,14 +260,14 @@ describe('ReviewDetail header', () => {
     const { markReady: _markReady, ...actions } = renderDetail().actions
     cleanup()
     const b = renderDetail({ read: stream(changed({ draft: true })), actions })
-    expect(b.view.queryByRole('button', { name: 'Ready for review' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Mark as ready for review' })).toBeNull()
     expect(b.view.getByRole('button', { name: 'More actions' })).toBeTruthy()
   })
 
   it('offers the primary action before the three link actions, which open GitHub, copy with a mark, and read the status again', async () => {
     vi.useFakeTimers()
     const b = renderDetail({ read: stream(changed({ draft: true })) })
-    const primary = b.view.getByRole('button', { name: 'Ready for review' })
+    const primary = b.view.getByRole('button', { name: 'Mark as ready for review' })
     expect(primary.closest(`.${css.primary}`)).not.toBeNull()
     fireEvent.click(primary)
     expect(b.actions.markReady).toHaveBeenCalledOnce()
@@ -690,7 +690,7 @@ describe('ReviewDetail tabs', () => {
     const b = renderDetail({ read: stream(changed({ additions: 1234, deletions: 5 })) })
     const tabs = b.view.getAllByRole('tab')
     expect(tabs.map(tab => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([
-      ['Summary', 'true'], ['Changes+1,234−5', 'false'], ['Chat', 'false'],
+      ['Summary', 'true'], ['Changes+1,234−5', 'false'], ['Session', 'false'],
     ])
     const panel = b.view.getByRole('tabpanel')
     expect(panel.getAttribute('aria-labelledby')).toBe('forge-review-tab-summary')
@@ -713,13 +713,13 @@ describe('ReviewDetail tabs', () => {
 
   it('counts on the chat tab the quotes added to the conversation while the tab was not shown', () => {
     const b = renderDetail()
-    const chat = (): HTMLElement => b.view.getByRole('tab', { name: /^Chat/ })
-    expect(chat().textContent).toBe('Chat')
+    const chat = (): HTMLElement => b.view.getByRole('tab', { name: /^Session/ })
+    expect(chat().textContent).toBe('Session')
     b.rerender({ unseenQuotes: 2 })
-    expect(chat().textContent).toBe('Chat2')
+    expect(chat().textContent).toBe('Session2')
     expect(within(chat()).getByLabelText('2 quotes to send').matches(`.${css.tabBadge}`)).toBe(true)
     b.rerender({ unseenQuotes: 0 })
-    expect(chat().textContent).toBe('Chat')
+    expect(chat().textContent).toBe('Session')
   })
 })
 
@@ -955,7 +955,7 @@ describe('ReviewDetail activity', () => {
     fireEvent.change(within(region).getByRole('textbox', { name: 'Leave a comment' }), { target: { value: 'Again' } })
     fireEvent.click(within(region).getByRole('button', { name: 'Comment' }))
     await settle()
-    expect(within(region).getByRole('alert').textContent).toBe('The comment was not posted: no answer')
+    expect(within(region).getByRole('alert').textContent).toBe('Couldn’t post the comment. Try again.')
   })
 })
 
@@ -987,7 +987,7 @@ describe('ReviewDetail description', () => {
     const b = renderDetail({ readDescription })
     await settle()
     const notice = within(b.view.getByRole('region', { name: 'Description' })).getByRole('status')
-    expect(notice.textContent).toContain('Couldn\'t read the description: GitHub is down')
+    expect(notice.textContent).toContain(en['reviewPage.descriptionFailed'])
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
     await settle()
     expect(b.view.getByText('First')).toBeTruthy()

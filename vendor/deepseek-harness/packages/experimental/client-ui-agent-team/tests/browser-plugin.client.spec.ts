@@ -172,7 +172,7 @@ describe('ui-team browser plugin', () => {
 
     const b = await bench({ sidebar: true })
     expect([...b.tabTypes].map(type => [type.id, type.kind, type.title()]))
-      .toEqual([[TEAM_SIDEBAR_ID, TEAM_SIDEBAR_KIND, 'Agent Team']])
+      .toEqual([[TEAM_SIDEBAR_ID, TEAM_SIDEBAR_KIND, 'Agent team']])
     expect(b.page()).toMatchObject({ locale: 'project-team' })
 
     await b.fiber.dispose()

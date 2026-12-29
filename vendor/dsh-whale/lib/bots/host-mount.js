@@ -257,7 +257,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
       }
       if (!rt) {
         res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: { code: 'bots_runtime_unavailable', message: 'bots runtime unavailable' } }));
+        res.end(JSON.stringify({ ok: false, error: { code: 'bots_runtime_unavailable', message: '大肥鱼队友功能暂不可用，请稍后重试或检查插件状态。' } }));
         return;
       }
       await rt.http.handler(req, res, peer);

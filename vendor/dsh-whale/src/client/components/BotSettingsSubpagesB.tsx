@@ -17,7 +17,7 @@ import {
 import { BotConnectorsTab } from './BotConnectorsTab';
 import type { SubpageProps } from './BotSettingsSubpagesA';
 import { IconFileText, IconPlus, IconSearch, IconTrash } from './Icons';
-import { Button, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
+import { Button, InfoTip, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
 import { isImeComposing } from './bot-ui-helpers';
 
 export {
@@ -26,10 +26,20 @@ export {
   BotToolsSubpage,
 } from './BotSettingsSubpagesC';
 
+interface MemoryForgottenItem {
+  date?: string | null;
+  body: string;
+  key: string;
+}
+
 interface MemoryNotesPayload {
   content?: string;
   topicFiles?: string[];
   journalFiles?: string[];
+  forgotten?: MemoryForgottenItem[];
+  notesChars?: number;
+  notesSoftLimit?: number;
+  lockedSections?: string[];
 }
 
 export function BotMemorySubpage({ bot }: SubpageProps) {
@@ -39,7 +49,13 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
   const [notesDraft, setNotesDraft] = useState('');
   const [loadingNotes, setLoadingNotes] = useState(true);
   const [savingNotes, setSavingNotes] = useState(false);
+  const [slimmingNotes, setSlimmingNotes] = useState(false);
   const [extraFiles, setExtraFiles] = useState<string[]>([]);
+  const [forgottenEntries, setForgottenEntries] = useState<MemoryForgottenItem[]>([]);
+  const [notesChars, setNotesChars] = useState(0);
+  const [notesSoftLimit, setNotesSoftLimit] = useState(12_000);
+  const [lockedSections, setLockedSections] = useState<string[]>([]);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<{ relPath: string; content: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState<'all' | 'bot' | 'team' | 'project'>('all');
@@ -68,6 +84,10 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
       const topics = Array.isArray(listRes?.topicFiles) ? listRes.topicFiles.map((n) => `memory/${n}`) : [];
       const journals = Array.isArray(listRes?.journalFiles) ? listRes.journalFiles.map((n) => `memory/journal/${n}`) : [];
       setExtraFiles([...journals, ...topics]);
+      setForgottenEntries(Array.isArray(listRes?.forgotten) ? listRes.forgotten : []);
+      setNotesChars(typeof listRes?.notesChars === 'number' ? listRes.notesChars : text.length);
+      setNotesSoftLimit(typeof listRes?.notesSoftLimit === 'number' && listRes.notesSoftLimit > 0 ? listRes.notesSoftLimit : 12_000);
+      setLockedSections(Array.isArray(listRes?.lockedSections) ? listRes.lockedSections : []);
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
@@ -113,11 +133,57 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
         content: notesDraft,
       });
       setDiskNotes(notesDraft);
+      await loadNotes();
       botsStore.pushToast({ message: `${zh ? '长期笔记' : 'Notes'} · ${tr('settings.bots.saved', 'Saved')}`, tone: 'success' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const slimNotesNow = async () => {
+    if (slimmingNotes || loadingNotes) return;
+    setSlimmingNotes(true);
+    try {
+      const res = await callBotRpc<{ slimmed?: boolean; archivedCount?: number; reason?: string }>('bots.memory.slim', { botId: bot.id });
+      if (res?.slimmed) {
+        botsStore.pushToast({
+          message: zh
+            ? `已整理归档 ${res.archivedCount ?? 0} 条旧记录，锁定规则完整保留。`
+            : `Archived ${res.archivedCount ?? 0} older entries; locked rules preserved.`,
+          tone: 'success',
+        });
+        await loadNotes();
+      } else {
+        botsStore.pushToast({
+          message: zh
+            ? '当前笔记在安全容量内，无需瘦身。'
+            : 'Notes are within the safe limit; no slimming needed.',
+          tone: 'info',
+        });
+      }
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setSlimmingNotes(false);
+    }
+  };
+
+  const restoreForgotten = async (entry: MemoryForgottenItem) => {
+    if (restoringKey) return;
+    setRestoringKey(entry.key);
+    try {
+      await callBotRpc('bots.memory.unforget', { botId: bot.id, match: entry.key || entry.body });
+      botsStore.pushToast({
+        message: zh ? '已允许重新记忆该规则。' : 'Allowed this rule to be learned again.',
+        tone: 'info',
+      });
+      await loadNotes();
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setRestoringKey(null);
     }
   };
 
@@ -143,7 +209,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           }}
         />
         <SettingsSelect
-          aria-label={zh ? '记忆检索作用域' : 'Memory search scope'}
+          aria-label={zh ? '记忆搜索范围' : 'Memory search range'}
           variant="inline"
           size="sm"
           align="end"
@@ -152,7 +218,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           value={searchScope}
           options={[
             { id: 'all', label: zh ? '全部' : 'All' },
-            { id: 'bot', label: zh ? '队友' : 'Bot' },
+            { id: 'bot', label: zh ? '队友' : 'Teammate' },
             { id: 'team', label: zh ? '团队' : 'Team' },
             { id: 'project', label: zh ? '项目' : 'Project' },
           ]}
@@ -188,7 +254,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
             </button>
           </div>
           {searchHits.length === 0 ? (
-            <div className="dsh-bots-muted">{zh ? '未命中相关记忆条目。' : 'No matching memories.'}</div>
+            <div className="dsh-bots-muted">{zh ? '没有找到匹配的记忆条目。' : 'No matching memories.'}</div>
           ) : (
             searchHits.map((hit, idx) => (
               <div key={hit.entryId ?? idx} className="dsh-bots-timeline-entry">
@@ -205,10 +271,35 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
 
       <div className="dsh-bots-psection">
         <div className="dsh-bots-row">
-          <span className="dsh-bots-section-title">{zh ? '长期笔记' : 'Notes'}</span>
-          <span className="dsh-bots-muted">
-            {zh ? '长期笔记 · 上下文压缩后自动回读' : 'Durable notes · auto-reloaded after compaction'}
+          <span className="dsh-bots-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span>{zh ? '长期笔记' : 'Notes'}</span>
+            <InfoTip
+              subject={zh ? '长期笔记' : 'Notes'}
+              content={zh
+                ? '记录需要该队友长期记住的偏好、背景和规则（保存在本地 NOTES.md）。\n• 即使对话变长触发历史摘要，这里的内容也会自动重新载入，不会遗忘。\n• 「## 禁止事项」「## Never」「## 约定」章节在自动整理时会按原样锁定保留。'
+                : 'Store preferences, background, and rules this teammate should remember long-term (saved in NOTES.md).\n• Even when long conversations are summarized, these notes are reloaded automatically.\n• Locked sections (## Never / ## 禁止事项 / ## 约定) are preserved byte-for-byte during auto-slimming.'}
+            />
           </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span className="dsh-bots-badge" data-dsh-bots-memory-capacity="">
+              {notesChars} / {notesSoftLimit}
+            </span>
+            {lockedSections.length > 0 && (
+              <span className="dsh-bots-badge" data-dsh-bots-memory-locked="">
+                {zh ? `锁定 ${lockedSections.length} 节` : `${lockedSections.length} locked`}
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              shape="pill"
+              disabled={loadingNotes || slimmingNotes || dirty}
+              data-dsh-bots-memory-slim=""
+              onClick={() => void slimNotesNow()}
+            >
+              <span>{slimmingNotes ? (zh ? '整理中…' : 'Slimming…') : (zh ? '整理瘦身' : 'Slim')}</span>
+            </Button>
+          </div>
         </div>
         <SettingsTextarea
           mono
@@ -235,6 +326,35 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           onSave={() => void saveNotes()}
         />
       </div>
+
+      {forgottenEntries.length > 0 && (
+        <div className="dsh-bots-pcard" data-dsh-bots-memory-forgotten="">
+          <div className="dsh-bots-row">
+            <span className="dsh-bots-section-title">
+              {zh ? `已遗忘规则（${forgottenEntries.length}）` : `Forgotten rules (${forgottenEntries.length})`}
+            </span>
+            <span className="dsh-bots-muted" style={{ fontSize: 11.5 }}>
+              {zh ? '删除后不会在后续对话中被自动重新记回' : 'Deleted rules will not be re-added automatically'}
+            </span>
+          </div>
+          {forgottenEntries.map((entry) => (
+            <div key={entry.key} className="dsh-bots-row" style={{ gap: 8 }}>
+              <span style={{ fontSize: 12, lineHeight: '18px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                {entry.date ? `[${entry.date}] ` : ''}{entry.body}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                shape="pill"
+                disabled={restoringKey !== null}
+                onClick={() => void restoreForgotten(entry)}
+              >
+                <span>{restoringKey === entry.key ? (zh ? '恢复中…' : '…') : (zh ? '允许重新记忆' : 'Restore')}</span>
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {extraFiles.length > 0 && (
         <div className="dsh-bots-psection" style={{ marginTop: 6 }}>
@@ -371,7 +491,7 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     }
                   }}
                 >
-                  {zh ? '批准加入白名单' : 'Approve'}
+                  {zh ? '批准加入' : 'Approve'}
                 </Button>
                 <Button
                   variant="outline"

@@ -196,7 +196,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
     return {
       blocked: true,
       code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-      error: `禁止转发到受保护的桌面控制通道目标 ${canonical}:${port}`,
+      error: `无法转发到受保护的桌面控制端口目标 ${canonical}:${port}。`,
       matchedOrigin: anyLoopback.origin,
       resolvedAddress: canonical,
     }
@@ -206,7 +206,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
     return {
       blocked: true,
       code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-      error: `禁止转发到受保护的桌面控制通道目标 ${canonical}:${port}`,
+      error: `无法转发到受保护的桌面控制端口目标 ${canonical}:${port}。`,
       matchedOrigin: exact.origin,
       resolvedAddress: canonical,
     }
@@ -216,7 +216,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
     return {
       blocked: true,
       code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-      error: `无法解析受保护的控制端口目标主机 ${canonical}:${port}，已阻止转发`,
+      error: `无法解析受保护的桌面控制端口主机 ${canonical}:${port}，已阻止转发。`,
       matchedOrigin: blockedTargets[0].origin,
       resolvedAddresses: [],
     }
@@ -226,7 +226,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
       return {
         blocked: true,
         code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-        error: `禁止转发到指向本机控制端口的目标 ${canonical}（${addr}:${port}）`,
+        error: `无法转发到指向本机控制端口的目标 ${canonical}（${addr}:${port}）。`,
         matchedOrigin: anyLoopback.origin,
         resolvedAddress: addr,
       }
@@ -236,7 +236,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
       return {
         blocked: true,
         code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-        error: `禁止转发到受保护的控制通道 IP ${addr}:${port}`,
+        error: `无法转发到受保护的桌面控制 IP ${addr}:${port}。`,
         matchedOrigin: ipMatch.origin,
         resolvedAddress: addr,
       }

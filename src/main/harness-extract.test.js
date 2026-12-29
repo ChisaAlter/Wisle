@@ -256,7 +256,7 @@ test('a packaged digest mismatch preserves the old runtime before extraction', a
   await writeRuntimeArchiveIdentity(archive);
   fs.writeFileSync(archive, 'archive-v2');
   fs.writeFileSync(path.join(fixture.resources, 'vendor', 'harness-upstream.json'), JSON.stringify({ sha: 'same', npm: 'same' }));
-  await assert.rejects(ensurePackagedHarness(), /归档校验失败/);
+  await assert.rejects(ensurePackagedHarness(), /安装包文件验证失败/);
   assert.equal(fs.readFileSync(path.join(fixture.dest, 'keep.txt'), 'utf8'), 'old-runtime');
   assert.equal(fs.existsSync(`${fixture.dest}.previous`), false);
 });
@@ -372,7 +372,7 @@ test('ensurePackagedHarness throws without deleting a partial extract when the a
   fs.writeFileSync(path.join(fixture.dest, 'apps', 'cli', 'lib', 'bin.js'), 'export {}\n');
   await assert.rejects(
     () => ensurePackagedHarness(() => {}),
-    /缺少运行时归档/,
+    /安装包不完整，请重新下载安装包/,
   );
   assert.equal(fs.existsSync(path.join(fixture.dest, 'apps', 'cli', 'lib', 'bin.js')), true);
 });
@@ -383,7 +383,7 @@ test('ensurePackagedHarness throws before touching the extract when the pin is m
   fs.writeFileSync(path.join(fixture.resources, 'vendor', 'deepseek-harness.tar'), 'not-a-real-archive');
   await assert.rejects(
     () => ensurePackagedHarness(() => {}),
-    /harness-upstream\.json/,
+    /安装包不完整，请重新下载安装包/,
   );
   assert.equal(hasBuiltHarness(fixture.dest), true);
 });

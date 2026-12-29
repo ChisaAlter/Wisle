@@ -16,7 +16,7 @@ export async function verifySessionPanel(page) {
   await page.fill('#draft', '轮次跳转草稿');
   await page.click('#session-details');
   await panel.getByText('核对任务提醒').waitFor();
-  await panel.getByText('对话轨迹').click();
+  await panel.getByText('会话轨迹').click();
   await panel.getByText('最早的提问').click();
   await panel.getByText('用户第 1 条', { exact: true }).waitFor();
   await panel.getByRole('button', { name: '返回' }).click();

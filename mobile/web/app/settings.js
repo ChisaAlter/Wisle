@@ -2,7 +2,7 @@ import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
-import { settingsGroups, gitStatusLine, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
+import { settingsGroups, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -14,19 +14,21 @@ import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillin
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
-import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentModeState, currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, groupNode, hairRow, infoTipNode, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, isCloudViewer } from './selectors.js?v=20261117-app-split';
 import { loadSessionModels, refreshProjections } from './session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
-import { detachTerminalView, openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
-import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
+import { detachTerminalView } from './terminal.js?v=20261209-terminal-auto';
+import { EXT_PANES, extToggle, loadExtensions, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const forceLogout = (/** @type {any} */ msg = undefined, /** @type {any} */ opts = undefined) => emit(AppEvents.CONNECT_FORCE_LOGOUT, { msg, opts });
+const connectCloud = (/** @type {any} */ spaceId = undefined) => invoke(AppCommands.CONNECT_CLOUD, spaceId);
+const connectSaved = (/** @type {any} */ serverId = undefined) => invoke(AppCommands.CONNECT_SAVED, serverId);
+const resumeConnection = () => invoke(AppCommands.CONNECT_RESUME);
 const logoutCloudAccount = (/** @type {any} */ opts = undefined) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
 const onCloudBundleImported = (/** @type {any} */ res = undefined) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
 const shell = (/** @type {any} */ name = undefined, /** @type {any} */ payload = undefined) => invoke(AppCommands.CONNECT_SHELL, name, payload);
@@ -42,17 +44,17 @@ const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommand
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    showBanner(state.transport === 'cloud' ? '云端工作空间不支持控制电脑窗口，请直接在当前设备设置中操作。' : '远程配对暂不支持控制电脑窗口，请在电脑端操作。');
+    showBanner(state.transport === 'cloud' ? '云端工作区不支持控制电脑窗口，请直接在当前设备设置中操作。' : '远程连接暂不支持控制电脑窗口，请在桌面端操作。');
     return;
   }
   try {
     await shell(name, payload);
     setToast(name === 'openGallery'
-      ? '已请求电脑端打开外观设置，请在电脑端点击「浏览图库」。'
-      : name === 'openSettings' ? '已请求在电脑端打开设置' : '已发送到电脑端', { tone: 'info' });
+      ? '已请求桌面端打开外观设置，请在桌面端点击「浏览图库」。'
+      : name === 'openSettings' ? '已请求在桌面端打开设置' : '已发送到桌面端', { tone: 'info' });
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) {
-      showBanner(error.message || '电脑端无响应');
+      showBanner(error.message || '桌面端无响应，请确认运行正常后重试。');
     }
   }
 }
@@ -83,6 +85,10 @@ export function openSettings(pane = '') {
   state.gitDialog = '';
   clearExclusiveDialogs();
   renderSheet(); renderDialog();
+  if (state.workspaceOpen) {
+    detachTerminalView();
+    state.workspaceOpen = false;
+  }
   state.settingsOpen = true;
   state.settingsPane = pane;
   state.settingsParentPane = '';
@@ -103,17 +109,26 @@ export function closeSettings() {
 
 /** @type {Record<string, Element[]>} */
 const SETTINGS_ROW_ICON_CHILDREN = {
+  '电脑与连接': [h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5' }), h('path', { d: 'M7 16.5h6M10 13.5v3' })],
+  'Wisle 账号与云空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
   '高级网络与迁移': [h('rect', { x: '7.5', y: '3', width: '5', height: '4', rx: '1' }), h('rect', { x: '3', y: '13', width: '5', height: '4', rx: '1' }), h('rect', { x: '12', y: '13', width: '5', height: '4', rx: '1' }), h('path', { d: 'M10 7v3M5.5 13v-2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2' })],
+  '会话与输入': [h('path', { d: 'M4 14.5 3 17l3.2-1.1A7 7 0 1 0 4 14.5Z' })],
   '阅读与输入': [h('path', { d: 'M4 14.5 3 17l3.2-1.1A7 7 0 1 0 4 14.5Z' })],
+  '当前会话用量': [h('path', { d: 'M4 16.5V11M8.5 16.5V7M13 16.5V9.5M17 16.5V4' })],
   '会话用量': [h('path', { d: 'M4 16.5V11M8.5 16.5V7M13 16.5V9.5M17 16.5V4' })],
+  '会话模型与权限': [h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z' })],
   '权限': [h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z' })],
+  '模型与提供商': [h('path', { d: 'M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8' })],
   '模型': [h('path', { d: 'M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8' })],
+  '归档会话': [h('rect', { x: '3', y: '4', width: '14', height: '3.5', rx: '1' }), h('path', { d: 'M4.5 7.5v8a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-8M8 11.5h4' })],
   '文件': [h('path', { d: 'M5 2.5h6.5L15 6v11.5H5v-15Z' }), h('path', { d: 'M11 2.5V6.5h4' })],
+  '外观与排版': [h('path', { d: 'M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5Z' })],
   '外观': [h('path', { d: 'M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5Z' })],
   '电脑外观': [h('rect', { x: '2.5', y: '3.5', width: '15', height: '10', rx: '1.5' }), h('path', { d: 'M7 16.5h6M10 13.5v3' })],
   '界面设置': [h('path', { d: 'M4 6.5h12M4 13.5h12' }), h('circle', { cx: '8', cy: '6.5', r: '2' }), h('circle', { cx: '13', cy: '13.5', r: '2' })],
+  'MCP 服务器': [h('path', { d: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0V7ZM10 15v2.5' })],
   'MCP': [h('path', { d: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0V7ZM10 15v2.5' })],
   '技能': [h('path', { d: 'M4 3.5h9.5A2.5 2.5 0 0 1 16 6v10.5H6.5A2.5 2.5 0 0 1 4 14V3.5Z' }), h('path', { d: 'M4 14a2.5 2.5 0 0 1 2.5-2.5H16' })],
   '插件': [h('path', { d: 'M8 3.5v3M8 13.5v3M3.5 8h3M13.5 8h3' }), h('path', { d: 'M5.5 5.5h9v9h-9z' })],
@@ -128,17 +143,15 @@ function settingsRowIcon(pane) {
       ...children.map((child) => child.cloneNode(true))));
 }
 
-export function openWorkspaceTab(/** @type {string} */ tab) {
-  state.wsTab = tab;
-  if (!state.settingsOpen) openSettings('工作区');
-  refreshGit();
-  if (state.wsTab === 'files') openFilesPane();
-  else if (state.wsTab === 'terminal') openTerminalTab();
-  else if (state.wsTab === 'automation') openAutomationPane();
-  else openChangesTab();
-}
-
 function openSettingsRow(pane, parentPane = '') {
+  if (pane === '归档会话') {
+    state.settingsOpen = false;
+    state.settingsPane = '';
+    state.settingsParentPane = '';
+    renderScreen();
+    emit(AppEvents.SESSION_OPEN_HISTORY);
+    return;
+  }
   if (pane === '模型' || pane === '权限') {
     state.settingsOpen = false;
     state.settingsPane = '';
@@ -149,7 +162,6 @@ function openSettingsRow(pane, parentPane = '') {
   }
   state.settingsPane = pane;
   state.settingsParentPane = parentPane;
-  if (pane === '工作区') openWorkspaceTab(state.wsTab);
   if (pane === '文件') openFilesPane();
   if (pane === '自动化') openAutomationPane();
   if (pane === '模型') state.modelPane = null;
@@ -160,6 +172,8 @@ function openSettingsRow(pane, parentPane = '') {
   }
   renderSettings();
 }
+
+/** @param {{ desc?: string }} item */ const linkRowDesc = (item) => item.desc || '';
 
 function renderSettingsHub() {
   // Computer card: this phone's connected host + a 「已连接」tag.
@@ -176,33 +190,11 @@ function renderSettingsHub() {
   computer.addEventListener('click', () => openSettingsRow('连接详情'));
   options.append(computer);
 
-  // Current workspace card (only when a workspace/title is known).
-  const row = currentRow();
-  const wsTitle = row?.workspaceTitle || state.cwd;
-  if (wsTitle) {
-    const card = document.createElement('div');
-    card.className = 'group promo';
-    const h = document.createElement('h3');
-    h.textContent = wsTitle;
-    const p = document.createElement('p');
-    p.textContent = state.gitAuthError || gitStatusLine(state.gitStatus);
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'primary-btn promo-btn';
-    open.dataset.focusKey = 'settings:hub:workspace';
-    open.textContent = '打开工作区';
-    open.addEventListener('click', () => openSettingsRow('工作区'));
-    card.append(h, p, open);
-    options.append(card);
-  }
-
-  // One card per settings group, no group labels; rows already represented
-  // elsewhere (连接详情 / 工作区 / logout) are skipped.
+  // Unified 5-group Settings taxonomy aligned with Android.
   const cloudSummary = state.transport === 'cloud' ? getCloudConnectionSummary(state, renderSettings) : null;
   const groups = settingsGroups({
     channel: connectionLabel(),
     accessMode: currentModeState().currentLabel,
-    gitLine: state.gitAuthError || gitStatusLine(state.gitStatus),
     scheme: store.scheme,
     usage: usageSummary(),
     transport: state.transport,
@@ -210,17 +202,21 @@ function renderSettingsHub() {
     billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText}` : '',
   });
   for (const group of groups) {
-    const rows = group.rows.filter((item) => (
-      !item.danger && item.action !== 'logout' && item.pane !== '连接详情' && item.pane !== '工作区'
-    ));
+    const rows = group.rows.filter((item) => !item.danger && item.action !== 'logout');
     if (!rows.length) continue;
+    const section = document.createElement('div');
+    section.className = 'settings-hub-group';
+    const heading = document.createElement('h3');
+    heading.className = 'settings-group-label';
+    heading.textContent = group.label;
     const body = document.createElement('div');
     body.className = 'group';
     for (const item of rows) {
+      const target = item.targetPane || item.pane;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'link-row';
-      button.dataset.focusKey = `settings:hub:${item.pane}`;
+      button.dataset.focusKey = `settings:hub:${target}`;
       button.append(settingsRowIcon(item.pane));
       const main = document.createElement('span');
       main.className = 'link-main';
@@ -229,16 +225,20 @@ function renderSettingsHub() {
       title.textContent = item.pane;
       const desc = document.createElement('span');
       desc.className = 'link-desc';
-      desc.textContent = item.desc;
+      desc.textContent = linkRowDesc(item);
       main.append(title, desc);
       const chev = document.createElement('span');
       chev.className = 'chev';
       chev.textContent = '›';
       button.append(main, chev);
-      button.addEventListener('click', () => openSettingsRow(item.pane));
+      button.addEventListener('click', () => {
+        if (item.action === 'history') openSettingsRow('归档会话');
+        else openSettingsRow(target);
+      });
       body.append(button);
     }
-    options.append(body);
+    section.append(heading, body);
+    options.append(section);
   }
 
   // Danger card at the bottom, then the notice as a bare caption.
@@ -249,7 +249,7 @@ function renderSettingsHub() {
   dangerRow.className = 'link-row danger';
   dangerRow.dataset.focusKey = 'settings:hub:logout';
   dangerRow.append(h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M8 3.5H4.5v13H8M12 6.5 15.5 10 12 13.5M15.5 10H7.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+    h('path', { d: 'M8 3.5H4.5v13H8M12 6.5 15.5 10 12 13.5M15.5 10H7.5', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
   const dangerMain = document.createElement('span');
   dangerMain.className = 'link-main';
   const dangerTitle = document.createElement('span');
@@ -263,7 +263,7 @@ function renderSettingsHub() {
 
   options.append(descNode(state.transport === 'cloud'
     ? '界面偏好仅存本地；云端设置不影响已配对电脑。'
-    : '界面偏好仅存本地；扩展修改将同步至电脑端。', 'row-desc settings-note'));
+    : '界面偏好仅存本地；插件修改将同步至桌面端。', 'row-desc settings-note'));
 }
 
 function renderPhoneAppearance() {
@@ -310,7 +310,7 @@ function renderPhoneAppearance() {
     applyAppearance();
   });
   sliderRow.append(slider, sliderValue);
-  options.append(sectionNode('玻璃透明度', '数值越低越通透', groupNode(sliderRow)));
+  options.append(sectionNode('玻璃透明度', infoTipNode('玻璃透明度', '调节界面玻璃背景的透明程度（0%–100%），数值越低越通透；仅作用于当前设备。'), groupNode(sliderRow)));
 
   const fontInput = fieldInput(store.uiFont, '系统默认', (value) => {
     store.uiFont = value;
@@ -320,7 +320,7 @@ function renderPhoneAppearance() {
   fontInput.dataset.focusKey = 'settings:ui-font';
   options.append(sectionNode(
     '字体',
-    '留空使用系统默认',
+    null,
     groupNode(hairRow('界面字体', '', fontInput)),
   ));
 }
@@ -343,10 +343,9 @@ export async function changeAgentMode(modeId) {
   } catch (error) {
     if (!owner.owns()) return;
     state.permission = { ...state.permission, current: before, planOn: before === 'plan' };
-    state.pickerError = error?.message || '切换权限失败';
-    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
-    showBanner(`切换权限模式失败：${error?.message || noResp}`);
-    operationError(`切换权限模式失败：${error?.message || noResp}`, () => changeAgentMode(modeId));
+    state.pickerError = error?.message || '无法切换权限，请重试。';
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应';
+    console.warn('[mobile/web/app/settings.js] permission mode switch failed', error?.message || noResp); showBanner('无法切换权限模式，请重试。'); operationError('无法切换权限模式，请重试。', () => changeAgentMode(modeId));
   } finally {
     if (owner.owns()) {
       state.modeBusy = false;
@@ -387,7 +386,7 @@ function renderModePane() {
     button.addEventListener('click', () => changeAgentMode(mode.id));
     group.append(button);
   }
-  options.append(sectionNode('权限预设', '仅当前会话生效', group));
+  options.append(sectionNode('权限预设', infoTipNode('权限预设', '切换当前会话的权限模式，仅对本会话生效，不影响其他会话或新会话的默认权限。'), group));
 }
 
 export async function changeAgentModel(provider, model, reasoningEffort) {
@@ -419,10 +418,10 @@ export async function changeAgentModel(provider, model, reasoningEffort) {
   } catch (error) {
     if (!owner.owns()) return;
     state.modelCatalog = { ...state.modelCatalog, current: before };
-    state.pickerError = error?.message || '切换模型失败';
-    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
-    showBanner(`切换模型失败：${error?.message || noResp}`);
-    operationError(`切换模型失败：${error?.message || noResp}`, () => changeAgentModel(provider, model, reasoningEffort));
+    state.pickerError = error?.message || '无法切换模型，请重试。';
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应';
+    console.warn('[mobile/web/app/settings.js] model switch failed', error?.message || noResp); showBanner('无法切换模型，请重试。');
+    operationError('无法切换模型，请重试。', () => changeAgentModel(provider, model, reasoningEffort));
   } finally {
     if (owner.owns()) {
       state.modelBusy = false;
@@ -516,63 +515,8 @@ function renderModelPane() {
       });
       effortGroup.append(button);
     }
-    options.append(sectionNode('思考强度', null, effortGroup));
+    options.append(sectionNode('推理等级', null, effortGroup));
   }
-}
-
-function renderWorkspacePane() {
-  if (state.sessionId && state.cwd) {
-    const gitBlock = document.createElement('div');
-    gitBlock.className = 'git-block';
-    if (!state.gitAuthError && !isCloudViewer()) gitBlock.append(gitCapsuleNode());
-    gitBlock.append(descNode(state.gitAuthError || gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
-    options.append(gitBlock);
-  }
-  const tabs = tabListNode({
-    tabs: [
-      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:changes' },
-      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:files' },
-      { id: 'terminal', label: '终端', idAttr: 'ws-tab-terminal', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:terminal' },
-      { id: 'automation', label: '自动化', idAttr: 'ws-tab-automation', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:automation' },
-    ],
-    activeId: state.wsTab,
-    label: '工作区视图',
-    className: 'ws-tabs',
-    tabClassName: 'ws-tab',
-    onSelect: (/** @type {string} */ id) => {
-      state.wsTab = id;
-      if (id === 'files') openFilesPane();
-      if (id === 'changes') openChangesTab();
-      if (id === 'terminal') openTerminalTab();
-      if (id === 'automation') openAutomationPane();
-      renderSettings();
-    },
-  });
-  options.append(tabs);
-  const panel = document.createElement('div');
-  panel.id = 'ws-tabpanel';
-  panel.setAttribute('role', 'tabpanel');
-  const activeWsTabId = state.wsTab === 'files' || state.wsTab === 'terminal' || state.wsTab === 'automation'
-    ? `ws-tab-${state.wsTab}`
-    : 'ws-tab-changes';
-  panel.setAttribute('aria-labelledby', activeWsTabId);
-  panel.style.display = 'flex';
-  panel.style.flexDirection = 'column';
-  panel.style.gap = state.wsTab === 'changes' ? '12px' : '24px';
-  if (state.wsTab === 'files') {
-    renderFilesInto(panel);
-  } else if (state.wsTab === 'terminal') {
-    renderTerminalInto(panel);
-  } else if (state.wsTab === 'automation') {
-    renderAutomationInto(panel);
-  } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    renderDiffInto(panel);
-  } else {
-    panel.append(descNode(state.gitStatus.hasWorkingTreeChanges
-      ? '有未提交更改'
-      : '暂无未提交更改'));
-  }
-  options.append(panel);
 }
 
 function renderHostRequestPane(pane) {
@@ -584,15 +528,15 @@ function renderHostRequestPane(pane) {
   if (section) {
     options.append(sectionNode(
       null,
-      '在电脑端打开对应设置页',
-      primaryButton(`在电脑端打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
+      '在桌面端打开对应设置页',
+      primaryButton(`在桌面端打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
     ));
     return;
   }
   options.append(sectionNode(
     null,
-    '窗口行为请在电脑端修改',
-    ghostButton('在电脑端打开设置', () => requestHost('openSettings')),
+    '窗口行为请在桌面端修改',
+    ghostButton('在桌面端打开设置', () => requestHost('openSettings')),
   ));
 }
 
@@ -641,9 +585,9 @@ function renderReadingPane() {
     }, 'settings:scale',
   )));
   options.append(sectionNode('会话显示', null, groupNode(
-    hairRow('显示思考过程', '展示智能体推理过程', preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
-    hairRow('默认展开工具详情', '展开工具输入与结果', preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
-    hairRow('标题栏 Git 分支', '顶部显示分支快捷入口', preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
+    hairRow('显示思考过程', null, preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
+    hairRow('默认展开工具详情', infoTipNode('默认展开工具详情', '开启后，消息中的工具调用卡片默认展开，直接显示输入参数与执行结果；关闭后默认折叠，点击卡片可查看。'), preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
+    hairRow('标题栏 Git 分支', infoTipNode('标题栏 Git 分支', '开启后，在会话顶部标题栏显示当前 Git 分支快捷入口，点击可查看工作区变更与分支状态；关闭后隐藏该入口。'), preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
   )));
   const nextPromptClient = state.transport === 'cloud' ? state.cloud?.client : state.chisacode?.client;
   if (nextPromptClient && !state.nextPromptSetting.loaded && !state.nextPromptSetting.loading && !composerOffline()) {
@@ -657,10 +601,10 @@ function renderReadingPane() {
   }, state.nextPromptSetting.busy || !nextPromptClient || isCloudViewer() || composerOffline() || state.nextPromptSetting.writable === false);
   nextPromptSwitch.dataset.focusKey = 'settings:host:next-prompt';
   options.append(sectionNode('输入', null, groupNode(
-    hairRow('回车键发送', '外接键盘回车发送，Shift+Enter 换行', preferenceSwitch('enterSend', '回车键发送', applyComposerPreferences)),
-    hairRow('下一句提示', '回答结束后在输入框上方提供追问建议', nextPromptSwitch),
+    hairRow('回车键发送', infoTipNode('回车键发送', '使用外接物理键盘时，按 Enter 键直接发送消息，按 Shift+Enter 换行；关闭后按 Enter 换行。'), preferenceSwitch('enterSend', '回车键发送', applyComposerPreferences)),
+    hairRow('下一句提示', infoTipNode('下一句提示', '智能体回答结束后，在输入框上方提供快捷追问建议，点击即可发送。此设置同步保存到已连接的桌面端或云端。'), nextPromptSwitch),
   )));
-  options.append(sectionNode('回复进行中发送', '生成中发送新消息的方式', choiceTiles(
+  options.append(sectionNode('回复进行中发送', null, choiceTiles(
     [['queue', '排到下一轮'], ['steer', '转入当前回复']], store.runningSend, '回复进行中发送', (value) => {
       store.runningSend = value;
       persistPhoneStore('runningSend', value);
@@ -716,7 +660,7 @@ function renderAboutPane() {
     hairRow('应用', '', valueNode('Wisle（鲸屿） · 移动端')),
     hairRow('客户端', '', valueNode(nativeAndroidApp ? 'Android 客户端' : '浏览器')),
     hairRow('连接', '', valueNode(connectionLabel())),
-    hairRow(isCloud ? '云端工作空间' : '电脑端', '', valueNode(state.hostName)),
+    hairRow(isCloud ? '云端工作区' : '桌面端', '', valueNode(state.hostName)),
   )));
   options.append(descNode(
     isCloud
@@ -726,14 +670,13 @@ function renderAboutPane() {
   ));
 }
 
-const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
+const TASK_PANES = new Set(['文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
 
 /** @type {Record<string, () => void>} */
 const PANE_RENDERERS = {
   '': renderSettingsHub,
   '外观': renderPhoneAppearance,
   '阅读与输入': renderReadingPane,
-  '工作区': renderWorkspacePane,
   '文件': () => renderFilesInto(options),
   '自动化': () => renderAutomationInto(options),
   '连接详情': () => renderConnectionDetailsPane({
@@ -741,6 +684,16 @@ const PANE_RENDERERS = {
     onRefresh: renderSettings,
     onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
     onLogoutCloudAccount: logoutCloudAccount,
+    onConnectCloud: (/** @type {string | undefined} */ spaceId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectCloud(spaceId || '');
+    },
+    onConnectSaved: (/** @type {string} */ serverId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectSaved(serverId);
+    },
+    onSwitchCloudSpace: switchCloudSpace,
+    onReconnect: () => resumeConnection(),
   }),
   '云端空间': () => renderCloudSpacesPane({
     options,
@@ -755,8 +708,13 @@ const PANE_RENDERERS = {
   }),
   '高级网络与迁移': () => renderAdvancedNetworkPane({
     onDisconnect: logoutDevice,
+    onConnectOrigin: (/** @type {string | undefined} */ spaceId) => {
+      emit(AppEvents.SETTINGS_CLOSE);
+      return connectCloud(spaceId || '');
+    },
     onRefresh: renderSettings,
     onSessionImported: onCloudBundleImported,
+    onConfirm: (/** @type {any} */ opts) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts),
   }),
   '权限': renderModePane,
   '模型': renderModelPane,

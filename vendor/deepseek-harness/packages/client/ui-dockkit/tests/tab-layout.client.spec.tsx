@@ -204,7 +204,10 @@ it('lets content own its chrome at 38px while retaining the same editable body a
   const body = draft.closest<HTMLElement>(`.${css.floatBody}`)!
   fireEvent.change(draft, { target: { value: 'Unsaved content' } })
   expect(getComputedStyle(h.node('[data-dockkit-float-grip]').parentElement!).display).toBe('none')
-  expect(getComputedStyle(host).boxShadow).toBe('none')
+  // The frame's fill, frost, and shadow all belong to this layer, whose computed style jsdom does not expose.
+  expect(host.querySelector('[data-dockkit-float-chrome="content"]')).not.toBeNull()
+  expect(readFileSync(resolve(import.meta.dirname, '../src/client/components/dockkit.module.css'), 'utf8'))
+    .toMatch(/\.float:has\(\[data-dockkit-float-chrome='content'\]\)::before \{\s*display: none;/)
   expect(body.hidden).toBe(false)
   expect(body.inert).toBe(false)
   expect(body.getAttribute('aria-hidden')).toBeNull()

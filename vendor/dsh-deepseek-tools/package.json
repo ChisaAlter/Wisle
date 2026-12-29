@@ -5,7 +5,7 @@
   "type": "module",
   "main": "lib/index.js",
   "license": "MIT",
-  "description": "DeepSeek application APIs: configurable speech synthesis, transcription and OCR tools.",
+  "description": "DeepSeek API",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./client/client.js",

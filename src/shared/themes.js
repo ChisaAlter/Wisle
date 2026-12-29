@@ -39,8 +39,8 @@ const DEFAULT_FAMILY_ID = 'deepseek';
 const FAMILY_SEEDS = {
   deepseek: {
     name: 'DeepSeek',
-    light: { accent: '#2f6bff', background: '#ffffff', foreground: '#14161a' },
-    dark: { accent: '#5e9bff', background: '#181a1f', foreground: '#f4f6fa' },
+    light: { accent: '#4176e6', background: '#ffffff', foreground: '#0f1115' },
+    dark: { accent: '#7aaaff', background: '#151517', foreground: '#f9fafb' },
   },
   midnight: {
     name: '午夜',
@@ -404,7 +404,8 @@ function resolveTheme(config = {}, options = {}) {
  * @returns {string}
  */
 function officialShellBackground(theme = {}) {
-  return theme.scheme === 'dark' ? '#181a1f' : '#FFFFFF';
+  const family = FAMILY_SEEDS[DEFAULT_FAMILY_ID];
+  return theme.scheme === 'dark' ? family.dark.background : family.light.background.toUpperCase();
 }
 
 /**

@@ -6,9 +6,9 @@ export default function App() {
     <View style={styles.root}>
       <StatusBar style="dark" />
       <Text style={styles.kicker}>Wisle 移动端</Text>
-      <Text style={styles.title}>请使用 Wisle Android 应用或系统浏览器扫描电脑端二维码</Text>
+      <Text style={styles.title}>扫描桌面端二维码连接</Text>
       <Text style={styles.lead}>
-        请安装 Wisle Android 客户端，或直接使用系统浏览器打开桌面端提供的配对链接。
+        请用 Wisle Android 应用或浏览器打开配对链接。
       </Text>
     </View>
   );

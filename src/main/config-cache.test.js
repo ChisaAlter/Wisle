@@ -115,7 +115,7 @@ test('missing, unreadable and corrupt files never reuse a previous good cache', 
   assert.equal(loadConfig().closeToTray, true);
   fs.mkdirSync(configPath());
   assert.equal(loadConfig().closeToTray, true);
-  assert.throws(() => saveConfig({ theme: 'midnight' }), /设置文件暂时无法读取/);
+  assert.throws(() => saveConfig({ theme: 'midnight' }), /设置文件无法读取/);
   fs.rmdirSync(configPath());
   writeSettings({ closeToTray: false });
   loadConfig();

@@ -13,7 +13,7 @@ import type {
   AuthorizationWirePrompt,
   CredentialRecordInfo,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, InfoTip, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsOperations } from './operations.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -99,8 +99,8 @@ export function ProviderOAuthControl(props: ProviderOAuthControlProps): ReactNod
   const signInLabel = isOpenAi ? t('oauthSignInChatGpt') : oauthMethod.label
   const featured = title !== undefined
   const boxClass = featured ? styles['oauthBox'] + ' ' + styles['oauthFeatured'] : styles['oauthBox']
-  const heading = featured ? <h3 className={styles['oauthTitle']}>{title}</h3> : null
-  const hint = isOpenAi ? <p className={styles[featured ? 'oauthDescription' : 'advancedHint']}>{t('oauthChatGptHint')}</p> : null
+  const hint = isOpenAi ? <InfoTip subject={t('oauthChatGptSubscription')} content={t('oauthChatGptHint')} /> : null
+  const heading = featured ? <h3 className={styles['oauthTitle']}>{title}{hint}</h3> : null
 
   const handleEvent = (
     event: AuthorizationStreamEvent,
@@ -244,6 +244,7 @@ export function ProviderOAuthControl(props: ProviderOAuthControlProps): ReactNod
         <div className={styles['oauthRow']}>
           <div className={styles['oauthIdentity']}>
             {heading}
+            {!featured && isOpenAi ? hint : null}
             <span className={styles['accountStatus']}>
               <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
               {isOpenAi ? t('oauthConnectedChatGpt') : t('accountSignedIn')}
@@ -293,6 +294,7 @@ export function ProviderOAuthControl(props: ProviderOAuthControlProps): ReactNod
           <>
             {heading}
             <div className={styles['oauthRow']}>
+              {!featured && isOpenAi ? hint : null}
               <span className={styles['advancedHint']}>{notice?.message ?? t('oauthSigningIn')}</span>
               <div className={styles['oauthActions']}>
                 {notice?.url !== undefined
@@ -382,7 +384,8 @@ export function ProviderOAuthControl(props: ProviderOAuthControlProps): ReactNod
         : (
           <>
             <div className={styles['oauthRow']}>
-              {featured ? <div className={styles['oauthIdentity']}>{heading}{hint}</div> : null}
+              {featured ? <div className={styles['oauthIdentity']}>{heading}</div> : null}
+              {!featured && isOpenAi ? hint : null}
               <Button
                 size="sm"
                 shape="pill"
@@ -393,7 +396,6 @@ export function ProviderOAuthControl(props: ProviderOAuthControlProps): ReactNod
                 {signInLabel}
               </Button>
             </div>
-            {featured ? null : hint}
           </>
         )}
       {error !== undefined ? <p className={styles['error']}>{error}</p> : null}

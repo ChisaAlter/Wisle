@@ -21,7 +21,7 @@ export async function selectConversationSession(harness, state, key, resolution)
   const isWhale = Boolean(bound && bound === resolution.residentId);
   if (origin?.kind === 'manual') {
     if (!resolution.sessionId && (isWhale || (typeof harness.sessionPreset === 'function' && await harness.sessionPreset(bound) === 'whale-girl'))) {
-      throw Object.assign(new Error('Wisle 助手 IM 模式已关闭或预设已切换；请显式选择其他会话。'), { code: 'whale-im-disabled' });
+      throw Object.assign(new Error('Wisle 机器人 IM 模式已关闭或预设已切换，请重新选择其他会话。'), { code: 'whale-im-disabled' });
     }
     return { sessionId: bound, shared: isWhale, origin };
   }
@@ -36,10 +36,10 @@ export async function selectConversationSession(harness, state, key, resolution)
   }
   if (!origin && bound && !isWhale && typeof harness.sessionPreset === 'function') {
     const preset = await harness.sessionPreset(bound);
-    if (preset === 'whale-girl' && !resolution.sessionId) throw Object.assign(new Error('旧版助理会话绑定来源不明，请使用 /new 或 /session 明确选择；历史记录已保留。'), { code: 'whale-binding-review' });
+    if (preset === 'whale-girl' && !resolution.sessionId) throw Object.assign(new Error('旧会话绑定不明确，请用 /new 或 /session 重选，历史记录已保留。'), { code: 'whale-binding-review' });
   }
   if (isWhale && !origin) {
-    throw Object.assign(new Error('旧版助理会话绑定来源不明，已停止继续执行。请使用 /new 清除此对话绑定，或使用 /session 明确选择会话；历史记录已保留。'), { code: 'whale-binding-review' });
+    throw Object.assign(new Error('旧会话绑定不明确，已停止。请发 /new 或 /session 重选，历史已保留。'), { code: 'whale-binding-review' });
   }
   return { sessionId: bound, shared: false,
     origin: origin ?? (bound ? null : { kind: 'auto', preset: resolution.preset }) };

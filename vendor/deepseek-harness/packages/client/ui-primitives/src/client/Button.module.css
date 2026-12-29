@@ -157,10 +157,6 @@
   --dsh-state-dot-color: currentColor;
 }
 
-.pill .feedback {
-  padding-inline: 6px;
-}
-
 .busyIcon {
   visibility: hidden;
 }

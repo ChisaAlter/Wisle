@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -58,6 +59,20 @@ class CloudGatewayClientTest {
         assertFalse(CloudGatewayClient.isLegacyOfficialServerUrl("https://self.example.com"))
         assertEquals("https://wisle.net", CloudGatewayClient.migrateLegacyOfficialServerUrl("https://cloud.wisle.ai/"))
         assertEquals("https://self.example.com", CloudGatewayClient.migrateLegacyOfficialServerUrl("https://self.example.com/"))
+    }
+
+    @Test
+    fun cloudApiDoesNotFollowRedirectsPastTheConfiguredServer() {
+        val server = MockCloudServer(expectedJwt = "")
+        try {
+            val error = assertThrows(CloudApiException::class.java) {
+                runBlocking { OkHttpCloudGatewayApi().fetchServerInfo("${server.baseUrl}/redirect") }
+            }
+            assertEquals(302, error.status)
+            assertEquals(listOf("GET /redirect/api/v1/server-info"), server.seenHttpRequests)
+        } finally {
+            server.close()
+        }
     }
 
     @Test
@@ -470,7 +485,7 @@ class CloudGatewayClientTest {
                     sock.use {
                         val input = BufferedInputStream(it.getInputStream())
                         readHttpHeader(input)
-                        val body = """{"ok":false,"error":{"code":"RBAC_SPACE_ACCESS_DENIED","message":"没有访问该云端空间的权限"}}"""
+                        val body = """{"ok":false,"error":{"code":"RBAC_SPACE_ACCESS_DENIED","message":"没有访问该云端空间的权限，请联系管理员确认。"}}"""
                         val payload = body.toByteArray(StandardCharsets.UTF_8)
                         val resp = (
                             "HTTP/1.1 403 Forbidden\r\n" +
@@ -988,6 +1003,12 @@ class CloudGatewayClientTest {
                 val bodyText = bodyBytes.toString(StandardCharsets.UTF_8)
                 val path = target.substringBefore('?')
                 seenHttpRequests.add("$method $path")
+
+                if (path == "/redirect/api/v1/server-info") {
+                    val redirect = "HTTP/1.1 302 Found\r\nLocation: $baseUrl/api/v1/server-info\r\nContent-Length: 0\r\n\r\n"
+                    output.write(redirect.toByteArray(StandardCharsets.US_ASCII))
+                    return
+                }
 
                 val (status, jsonText) = when {
                     method == "GET" && path == "/api/v1/server-info" -> 200 to obj(

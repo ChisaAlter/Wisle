@@ -16,11 +16,11 @@ test('parseSha256Sums parses binary entries and rejects empty, malformed, or dup
   assert.equal(map.get('magpie-cli-darwin-arm64'), 'b'.repeat(64));
 
   assert.throws(() => parseSha256Sums('# only comment\n'), /为空/);
-  assert.throws(() => parseSha256Sums('not-a-hash  file.exe'), /格式无效/);
-  assert.throws(() => parseSha256Sums(`${hashA}  ../evil.exe`), /格式无效/);
-  assert.throws(() => parseSha256Sums(`${hashA}  sub/dir.exe`), /格式无效/);
-  assert.throws(() => parseSha256Sums(`${hashA}  same.exe\n${hashA}  ./same.exe`), /重复条目/);
-  assert.throws(() => parseSha256Sums(`${hashA}  same.exe\n${hashA}  same.exe`), /重复条目/);
+  assert.throws(() => parseSha256Sums('not-a-hash  file.exe'), /验证文件无效/);
+  assert.throws(() => parseSha256Sums(`${hashA}  ../evil.exe`), /验证文件无效/);
+  assert.throws(() => parseSha256Sums(`${hashA}  sub/dir.exe`), /验证文件无效/);
+  assert.throws(() => parseSha256Sums(`${hashA}  same.exe\n${hashA}  ./same.exe`), /验证文件异常/);
+  assert.throws(() => parseSha256Sums(`${hashA}  same.exe\n${hashA}  same.exe`), /验证文件异常/);
 });
 
 test('resolveLatestMagpieRelease uses GitHub redirect + SHA256SUMS without REST API', async () => {
@@ -170,7 +170,7 @@ test('resolveLatestMagpieRelease preserves prerelease tag suffixes, paginates CN
         return new Response(JSON.stringify([{ tag_name: 'v0.3.21', draft: false, prerelease: false, assets: [] }]), { status: 200 });
       },
     }),
-    /尚未同步/,
+    /尚未提供 Magpie 组件/,
   );
   assert.equal(shortPageCalls, 1);
 
@@ -185,7 +185,7 @@ test('resolveLatestMagpieRelease preserves prerelease tag suffixes, paginates CN
         return new Response(JSON.stringify(fullDesktopPage(100)), { status: 200 });
       },
     }),
-    /尚未同步/,
+    /尚未提供 Magpie 组件/,
   );
   assert.equal(dupPageCalls, 2);
 
@@ -202,7 +202,7 @@ test('resolveLatestMagpieRelease preserves prerelease tag suffixes, paginates CN
         return new Response(JSON.stringify(fullDesktopPage(page * 100)), { status: 200 });
       },
     }),
-    /尚未同步/,
+    /尚未提供 Magpie 组件/,
   );
   assert.equal(maxPageCalls, 3);
 

@@ -1351,7 +1351,7 @@ describe('DeepSeekAdapter against a mock server', () => {
           efforts: [{
             id: brandString<ReasoningEffortId>('off'),
             name: 'Off',
-            description: 'Use for simple tasks that do not need reasoning.',
+            description: '用于无需推理的简单任务。',
           }],
           defaultEffort: brandString<ReasoningEffortId>('off'),
         },
@@ -1830,7 +1830,7 @@ describe('plugin registration and config', () => {
         provider: 'deepseek-official',
         id: 'deepseek-v4-pro',
         name: 'DeepSeek-V4-Pro',
-        description: 'Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.',
+        description: '编码与深度推理更强，适合复杂或高要求任务，费用更高。',
         inputModalities: ['text'],
       },
     ])
@@ -1845,10 +1845,10 @@ describe('plugin registration and config', () => {
         defaultMaxTokens: 256_000,
         reasoning: {
           efforts: [
-            { id: brandString<ReasoningEffortId>('off'), name: 'Off', description: 'Use for simple tasks that do not need reasoning.' },
-            { id: brandString<ReasoningEffortId>('low'), name: 'Low', description: 'Prefer for routine or latency-sensitive tasks.' },
-            { id: brandString<ReasoningEffortId>('high'), name: 'High', description: 'The default balance for most tasks.' },
-            { id: brandString<ReasoningEffortId>('max'), name: 'Max', description: 'Reserve for the hardest quality-first tasks.' },
+            { id: brandString<ReasoningEffortId>('off'), name: 'Off', description: '用于无需推理的简单任务。' },
+            { id: brandString<ReasoningEffortId>('low'), name: 'Low', description: '适合常规或对延迟敏感的任务。' },
+            { id: brandString<ReasoningEffortId>('high'), name: 'High', description: '大多数任务的默认均衡选项。' },
+            { id: brandString<ReasoningEffortId>('max'), name: 'Max', description: '留给最难、最看重质量的任务。' },
           ],
           defaultEffort: brandString<ReasoningEffortId>('high'),
         },
@@ -1883,10 +1883,10 @@ describe('plugin registration and config', () => {
       .resolves.toMatchObject({
         reasoning: {
           efforts: [
-            { id: brandString<ReasoningEffortId>('off'), name: 'Off', description: 'Use for simple tasks that do not need reasoning.' },
-            { id: brandString<ReasoningEffortId>('low'), name: 'Low', description: 'Prefer for routine or latency-sensitive tasks.' },
-            { id: brandString<ReasoningEffortId>('high'), name: 'High', description: 'The default balance for most tasks.' },
-            { id: brandString<ReasoningEffortId>('max'), name: 'Max', description: 'Reserve for the hardest quality-first tasks.' },
+            { id: brandString<ReasoningEffortId>('off'), name: 'Off', description: '用于无需推理的简单任务。' },
+            { id: brandString<ReasoningEffortId>('low'), name: 'Low', description: '适合常规或对延迟敏感的任务。' },
+            { id: brandString<ReasoningEffortId>('high'), name: 'High', description: '大多数任务的默认均衡选项。' },
+            { id: brandString<ReasoningEffortId>('max'), name: 'Max', description: '留给最难、最看重质量的任务。' },
           ],
           defaultEffort: brandString<ReasoningEffortId>(effort),
         },
@@ -1908,7 +1908,7 @@ describe('plugin registration and config', () => {
           efforts: [{
             id: brandString<ReasoningEffortId>('off'),
             name: 'Off',
-            description: 'Use for simple tasks that do not need reasoning.',
+            description: '用于无需推理的简单任务。',
           }],
           defaultEffort: brandString<ReasoningEffortId>('off'),
         },
@@ -1945,7 +1945,7 @@ describe('plugin registration and config', () => {
         efforts: [{
           id: brandString<ReasoningEffortId>('off'),
           name: 'Off',
-          description: 'Use for simple tasks that do not need reasoning.',
+          description: '用于无需推理的简单任务。',
         }],
         defaultEffort: brandString<ReasoningEffortId>('off'),
       },
@@ -1964,7 +1964,7 @@ describe('plugin registration and config', () => {
         provider: 'deepseek-official',
         id: 'deepseek-v4-pro',
         name: 'DeepSeek-V4-Pro',
-        description: 'Stronger agentic coding, knowledge, and difficult reasoning; suited to complex or quality-critical tasks at higher cost.',
+        description: '编码与深度推理更强，适合复杂或高要求任务，费用更高。',
         inputModalities: ['text'],
       },
     ])

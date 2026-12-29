@@ -292,7 +292,7 @@ function createDesktopPetManager(options = {}) {
         return false;
       }
     })();
-    template.push({ label: isEn ? 'Hide Desktop Pet' : '隐藏桌面宠物', click: () => setEnabled(false) });
+    template.push({ label: isEn ? 'Hide desktop pet' : '隐藏桌面宠物', click: () => setEnabled(false) });
     const menu = Menu.buildFromTemplate(template);
     const anchor = lastBounds || { x: 0, y: 0, width: 0, height: 0 };
     menu.popup({

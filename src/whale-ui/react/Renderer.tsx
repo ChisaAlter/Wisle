@@ -129,7 +129,9 @@ class ElementErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       source: "runtime",
       code: "render-error",
       component: name,
-      message: `Component ${name} render failed: ${error.message}`,
+      message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+        ? `界面组件 ${name} 渲染失败：${error.message}。请重试。`
+        : `Interface component ${name} failed to render: ${error.message}. Try again.`,
     });
   }
 
@@ -219,7 +221,7 @@ function ensureLoadingStyle() {
 const DefaultQueryLoader = () => (
   <div
     role="status"
-    aria-label="Loading data"
+    aria-label={typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang) ? "正在加载数据" : "Loading data"}
     style={{
       position: "absolute",
       top: 8,

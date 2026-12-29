@@ -311,8 +311,8 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     assert.equal(MOBILE_BOTS_RPC_ALLOWLIST.length, REQUIRED_SAFE_METHODS.length);
     assert.equal(normalizeMobileAccessDecision('denied'), 'declined');
     assert.equal(normalizeMobileAccessDecision('approve'), 'granted');
-    await assert.rejects(() => callBotsRpc(pairedClient, 'bots.delete', { botId: 'cap' }), /不允许/);
-    await assert.rejects(() => callBotsRpc(pairedClient, 'bots.soul.write', { botId: 'cap' }), /不允许/);
+    await assert.rejects(() => callBotsRpc(pairedClient, 'bots.delete', { botId: 'cap' }), /不支持此大肥鱼操作/);
+    await assert.rejects(() => callBotsRpc(pairedClient, 'bots.soul.write', { botId: 'cap' }), /不支持此大肥鱼操作/);
 
     const bridge = createBotsBridge(pairedClient);
     const overview = await bridge.loadOverview();
@@ -547,7 +547,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       } } };
       let opened = 0;
       await refreshBotsOverview({ phone, state, onBack() {}, onConnections() { opened += 1; } });
-      assert.match(phone.textContent, /当前工作空间未提供大肥鱼服务/);
+      assert.match(phone.textContent, /当前工作区未提供大肥鱼服务/);
       const button = phone.querySelector('.surface-content').querySelector('.ghost-btn');
       assert.equal(button.textContent, '打开连接详情');
       button.click();

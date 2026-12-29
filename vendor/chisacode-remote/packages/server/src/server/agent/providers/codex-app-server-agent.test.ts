@@ -597,7 +597,7 @@ describe("Codex app-server provider", () => {
       provider: "codex",
       name: "CodexBash",
       kind: "tool",
-      title: "Run command: git restore README.md",
+      title: "运行命令：git restore README.md",
       description: "requires escalated permissions",
       input: {
         command: "git restore README.md",
@@ -1443,7 +1443,7 @@ describe("Codex app-server provider", () => {
           provider: "codex",
           name: "request_user_input",
           kind: "question",
-          title: "Question",
+          title: "问题",
           detail: {
             type: "plain_text",
             text: "Drink: Which drink do you want?\nOptions: Coffee, Tea",
@@ -2074,7 +2074,7 @@ describe("Codex app-server provider", () => {
 
     await expect(session.listCommands?.()).resolves.toContainEqual({
       name: "compact",
-      description: "Summarize conversation to prevent hitting the context limit",
+      description: "压缩会话以防超出上下文上限",
       argumentHint: "",
     });
 
@@ -2242,19 +2242,19 @@ describe("Codex app-server provider", () => {
         provider: "codex",
         name: "CodexPlanApproval",
         kind: "plan",
-        title: "Plan",
+        title: "计划",
         input: {
           plan: "- Inspect the existing auth flow\n- Implement the button behavior",
         },
         actions: [
           expect.objectContaining({
             id: "reject",
-            label: "Reject",
+            label: "拒绝",
             behavior: "deny",
           }),
           expect.objectContaining({
             id: "implement",
-            label: "Implement",
+            label: "实现",
             behavior: "allow",
           }),
         ],

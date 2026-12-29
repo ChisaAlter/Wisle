@@ -140,6 +140,7 @@ interface RetainedSession {
 }
 
 class FakeSessions implements ISessions {
+  ensureBlank?: NonNullable<ISessions['ensureBlank']>
   readonly canReuseBlank = vi.fn<(id: SessionId, signal?: AbortSignal) => Promise<boolean>>(async () => true)
   readonly list: MutableSource<SessionListState>
   readonly create: ReturnType<typeof vi.fn<ISessions['create']>>
@@ -212,6 +213,7 @@ class FakeWorkspaces implements IWorkspaces {
   }
 
   readonly archiveAllSessions = vi.fn<IWorkspaces['archiveAllSessions']>(async () => [])
+  declare readonly addFollowProjection: IWorkspaces['addFollowProjection']
   declare readonly create: IWorkspaces['create']
   declare readonly rename: IWorkspaces['rename']
   declare readonly insertBefore: IWorkspaces['insertBefore']
@@ -298,6 +300,7 @@ class FakeDirectoryPicker {
 }
 
 interface BenchOptions {
+  readonly externalNavigation?: boolean
   readonly conversation?: boolean
   readonly configureWorkspaces?: (workspaces: FakeWorkspaces) => void
   readonly workspaces?: WorkspaceSnapshot
@@ -312,6 +315,7 @@ function bench(options: BenchOptions = {}) {
   locale.setLocale('en')
   ctx.effect(() => locale.register('workspace', { en, zh }))
   ctx.provide('locale', locale)
+  if (options.externalNavigation) ctx.provide('connection', { ownsInitialNavigation: true } as never)
   const requestDraftInitialization = vi.fn<SessionInputResolver['requestDraftInitialization']>(() => 'applied')
   if (options.conversation !== false) ctx.provide('conversation', { input: { requestDraftInitialization } })
   const layout = new LayoutController({
@@ -376,6 +380,22 @@ describe('UiWorkspaceService', () => {
     b.uiWorkspace.resolveSessionAction(project.id, 'archive')!()
     expect(replacement).toHaveBeenCalledWith(project.id)
     remove()
+  })
+
+  it('leaves startup to a routed viewer and preserves the standalone selection', async () => {
+    const saved = { sessionId: sid('personal') }
+    const storage = persistSelection(saved)
+    const b = bench({ externalNavigation: true })
+    b.sessions.list.set(sessionState([summary('personal'), summary('shared')]))
+    b.workspaces.list.set(workspaceState([workspace('work', [sid('personal'), sid('shared')])]))
+    expect(b.sessions.retain).not.toHaveBeenCalled()
+    expect(b.sessions.create).not.toHaveBeenCalled()
+    expect(b.workspaces.initializeDefault).not.toHaveBeenCalled()
+    b.uiWorkspace.openSession(sid('shared'))
+    await vi.waitFor(() => {
+      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('shared'), { source: 'mainView', facets: { conversation: true } })
+    })
+    expect(storage.get('dsh.sessions.current')).toBe(JSON.stringify(saved))
   })
 
   it('prepares and selects the default Workspace after both startup baselines', async () => {
@@ -1447,10 +1467,10 @@ describe('UiWorkspaceService', () => {
         if (failure === 'missing binding') b.sessions.binding.mockReturnValueOnce(undefined)
 
         b.uiWorkspace.startSession(wid('a'), { prompt: 'unsent' })
-        await expect(lastOpening(opening)).rejects.toThrow('Could not fill the draft. Please try again shortly.')
+        await expect(lastOpening(opening)).rejects.toThrow("Could not fill the draft. Try again shortly.")
 
         expect(b.notify).toHaveBeenCalledExactlyOnceWith({
-          kind: 'createFailed', message: 'Could not fill the draft. Please try again shortly.',
+          kind: 'createFailed', message: "Could not fill the draft. Try again shortly.",
         })
         expect(warning).toHaveBeenCalledExactlyOnceWith('new session failed:', expect.any(Error))
         expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
@@ -1623,6 +1643,38 @@ describe('UiWorkspaceService', () => {
     await expect(b.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('fresh'))
 
     expect(b.sessions.refreshProjections).toHaveBeenCalledExactlyOnceWith(sid('stale'))
+  })
+
+  it.each([true, false])('reconciles a hidden row after an authoritative blank creation (workspace=%s)', async registered => {
+    const cwd = registered ? '/w/a' : '/dsh-home/no-workspace'
+    const b = bench({
+      sessions: sessionState([
+        summary('fresh', { blank: true, cwd }),
+        summary('running', { blank: true, cwd, running: true }),
+        summary('stale', { blank: true, cwd }),
+      ], 'pending'),
+      workspaces: workspaceState(registered ? [workspace('a', [sid('running'), sid('stale')])] : []),
+      configureSessions: (sessions) => {
+        sessions.ensureBlank = async () => ({ sessionId: sid('fresh'), reused: false })
+      },
+    })
+    const opened = registered ? b.uiWorkspace.connectWorkspace(wid('a')) : b.uiWorkspace.connectNoDirectory()
+    await expect(opened).resolves.toBe(sid('fresh'))
+    expect(b.sessions.refreshProjections).toHaveBeenCalledExactlyOnceWith(sid('stale'))
+    expect(b.sessions.canReuseBlank).not.toHaveBeenCalled()
+    expect(b.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it('does not reload other drafts when the Host reuses a blank', async () => {
+    const b = bench({
+      sessions: sessionState([summary('other', { blank: true, cwd: '/w/a' })], 'pending'),
+      workspaces: workspaceState([workspace('a', [sid('other'), sid('existing')])]),
+      configureSessions: (sessions) => {
+        sessions.ensureBlank = async () => ({ sessionId: sid('existing'), reused: true })
+      },
+    })
+    await expect(b.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('existing'))
+    expect(b.sessions.refreshProjections).not.toHaveBeenCalled()
   })
 
   it('leaves the projections of a reused blank to its own follow', async () => {
@@ -1898,6 +1950,31 @@ describe('UiWorkspaceService', () => {
     b.uiWorkspace.openSession(sid('blank'))
     b.workspaces.list.set(workspaceState([workspace('a', [sid('blank')])], [sid('blank')]))
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    expect(b.sessions.create).not.toHaveBeenCalled()
+  })
+
+  it.each(['restore', 'navigate', 'purge'])('resolves a delayed catalog before choosing a blank on startup (%s)', async action => {
+    const id = sid('saved')
+    persistSelection({ sessionId: id })
+    const b = bench({ workspaces: workspaceState([workspace('local')]) })
+    const catalog = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<AbortSignal>()
+    b.ctx.on('workspace/resolve-saved-session', async (saved, signal) => {
+      expect(saved).toBe(id)
+      started.resolve(signal)
+      await catalog.promise
+    })
+    b.sessions.list.set(sessionState([summary('local')]))
+    const signal = await started.promise
+    expect(b.sessions.create).not.toHaveBeenCalled()
+    if (action === 'navigate') b.uiWorkspace.openSession(sid('local'))
+    if (action === 'purge') b.uiWorkspace.clearMatchingSessions(value => value === id)
+    expect(signal.aborted).toBe(action !== 'restore')
+    b.sessions.list.set(sessionState([summary('local'), summary('saved')]))
+    catalog.resolve()
+    await setImmediate()
+    const expected = action === 'navigate' ? [sid('local')] : [id]
+    expect(b.sessions.retain.mock.calls.map(([target]) => target)).toEqual(action === 'purge' ? [] : expected)
     expect(b.sessions.create).not.toHaveBeenCalled()
   })
 

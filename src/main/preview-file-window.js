@@ -52,6 +52,7 @@ function previewKey(cwd, relativePath, platform) {
   return platform === 'win32' ? raw.toLowerCase() : raw;
 }
 
+/** @param {Electron.BrowserWindowConstructorOptions} options */
 function defaultCreateWindow(options) {
   const { BrowserWindow } = require('electron');
   return new BrowserWindow(options);
@@ -337,11 +338,16 @@ function createFilePreviewWindowController(options = {}) {
     },
     handler: async (/** @type {any} */ event) => {
       const entry = findEntryForEvent(event);
-      if (!onOpenInWorkbench) return { ok: false, message: 'Workbench bridge is unavailable.' };
-      await Promise.resolve(onOpenInWorkbench({
+      const sent = onOpenInWorkbench ? await onOpenInWorkbench({
         cwd: entry.cwd,
         relativePath: entry.relativePath,
-      }));
+      }) : false;
+      if (sent === false) {
+        const message = getLocale() === 'en'
+          ? 'Main window is unavailable. Reopen the window and try again.'
+          : '主窗口不可用，请重新打开主窗口后重试。';
+        return { ok: false, message };
+      }
       return { ok: true };
     },
   });
@@ -402,7 +408,7 @@ function createFilePreviewWindowController(options = {}) {
     let message = null;
     const result = await readWorkspaceFile(cwd, relativePath);
     if (!result?.ok) {
-      message = result?.message || (en ? 'Could not read the file.' : '无法读取该文件。');
+      message = result?.message || (en ? 'Couldn’t read the file. Check that it exists and try again.' : '无法读取该文件，请检查文件是否存在后重试。');
     } else if (result.binary === true) {
       kind = 'unsupported';
       message = en ? 'This binary file cannot be previewed.' : '二进制文件无法预览。';
@@ -564,7 +570,7 @@ function createFilePreviewWindowController(options = {}) {
     const isStale = () => epoch !== closeEpoch || keySequences.get(key) !== sequence;
 
     const opened = await workspacePreview.fileUrl(target);
-    if (isStale()) return { ok: false, message: en ? 'Preview request was replaced.' : '预览请求已被替换。' };
+    if (isStale()) return { ok: false, message: en ? 'The preview was refreshed. View the latest content.' : '预览已刷新，请查看最新内容。' };
     if (!opened?.ok || typeof opened.url !== 'string') return opened;
 
     let kind = previewFileKind(relativePath);
@@ -577,7 +583,7 @@ function createFilePreviewWindowController(options = {}) {
       const watchTarget = resolveWatchTarget(cwd, relativePath);
       if (watchTarget) initialStamp = fileStampSync(watchTarget);
       const payload = await readTextPayload(cwd, relativePath, en);
-      if (isStale()) return { ok: false, message: en ? 'Preview request was replaced.' : '预览请求已被替换。' };
+      if (isStale()) return { ok: false, message: en ? 'The preview was refreshed. View the latest content.' : '预览已刷新，请查看最新内容。' };
       kind = payload.kind;
       text = payload.text;
       truncated = payload.truncated;
@@ -613,7 +619,7 @@ function createFilePreviewWindowController(options = {}) {
     }
     await Promise.resolve(win.loadFile(htmlPath));
     if (isStale() || win.isDestroyed()) {
-      return { ok: false, message: 'Preview request was replaced.' };
+      return { ok: false, message: 'The preview was refreshed. View the latest content.' };
     }
     attachWatcher(entry, initialStamp);
     if (typeof win.showInactive === 'function') win.showInactive();

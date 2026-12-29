@@ -73,7 +73,7 @@ export class TokenBotController {
         if (!token) {
           this.#errors.set(config.botId, safeError(
             'missing-token',
-            t('{label}机器人凭据缺失，请移除后重新接入。', {
+            t('{label}机器人凭据缺失，请移除后重新连接。', {
               label: this.#descriptor.label,
             }),
           ));
@@ -86,7 +86,7 @@ export class TokenBotController {
           this.#errors.set(config.botId, ownershipSafeError(
             error,
             'connection-failed',
-            t('{label}连接未就绪，插件会自动重试。', {
+            t('{label}连接未就绪，将自动重试。', {
               label: this.#descriptor.label,
             }),
           ));
@@ -137,7 +137,7 @@ export class TokenBotController {
       } catch (error) {
         this.#errors.set(identity.botId, safeError(
           'connection-failed',
-          t('{label}机器人已接入，消息连接暂未就绪。', {
+          t('{label}机器人已连接，消息连接暂未就绪。', {
             label: this.#descriptor.label,
           }),
         ));
@@ -285,10 +285,10 @@ export class TokenBotController {
             label: this.#descriptor.label,
             connectionLabel: t(this.#descriptor.connectionLabel),
           })
-            : state === 'error' ? t('{label}连接未就绪，插件会自动重试', {
+            : state === 'error' ? t('{label}连接未就绪，将自动重试', {
               label: this.#descriptor.label,
             })
-              : t('{label}连接当前离线', { label: this.#descriptor.label }),
+              : t('{label} 连接已断开', { label: this.#descriptor.label }),
           lastCheckedAt: runtimeStatus?.lastCheckedAt ?? null,
           lastConnectedAt: runtimeStatus?.lastConnectedAt ?? null,
         },

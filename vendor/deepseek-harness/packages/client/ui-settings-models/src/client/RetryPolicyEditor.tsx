@@ -10,7 +10,7 @@
 
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Checkbox, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Checkbox, InfoTip, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -305,10 +305,15 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
     const id = path.join('.')
     const invalid = invalidAt(path)
     const storedValue = fieldAt(current, path)
+    const inputId = `${props.failureId}-input-${id}`
     return (
-      <label key={id} className={className}>
-        <span className={styles['modelFieldLabel']}>{label(path[path.length - 1] as string)}</span>
+      <div key={id} className={className}>
+        <span className={styles['modelFieldLabel']}>
+          <label htmlFor={inputId}>{label(path[path.length - 1] as string)}</label>
+          {path[path.length - 1] === 'jitterRatio' ? <InfoTip subject={label('jitterRatio')} content={t('retryJitterHint')} /> : null}
+        </span>
         <Input
+          id={inputId}
           variant="form"
           className={styles['input']}
           type="text"
@@ -325,7 +330,7 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
             props.onChange(withField(current, path, value === '' ? undefined : value))
           }}
         />
-      </label>
+      </div>
     )
   }
   const codesField = (root: SchemaNode, path: readonly string[], node: SchemaNode): ReactNode => {

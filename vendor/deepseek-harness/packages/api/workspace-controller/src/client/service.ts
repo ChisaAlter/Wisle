@@ -4,7 +4,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { WorkspaceView } from '../types.ts'
+import type { WorkspaceArchiveSessionRequest, WorkspaceFollowFrame, WorkspaceView } from '../types.ts'
 import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
 
 /** Structured create failure for callers that distinguish Host business errors. */
@@ -44,10 +44,19 @@ export interface WorkspaceSource {
   subscribe(listener: () => void): () => void
 }
 
+/** Synchronous projection of a decoded Host frame together with other live registries. */
+export type WorkspaceFollowProjection = (frame: WorkspaceFollowFrame) => WorkspaceFollowFrame
+
 /** Workspace Controller's Client service face. */
 export interface IWorkspaces {
   /** Host-authoritative Workspace rows, order, archive set, and follow lifecycle. */
   readonly list: WorkspaceSource
+  /**
+   * Merge additional registries at the instant a Host frame is applied, including on open streams.
+   * @param project - synchronous projection owned by the contributing plugin.
+   * @returns a function that removes this registration.
+   */
+  addFollowProjection(project: WorkspaceFollowProjection): () => void
   /**
    * Apply the archive-set echo returned by a Session deletion immediately.
    * @param sessionIds - complete Host archive set replacing the local archive projection.
@@ -90,7 +99,10 @@ export interface IWorkspaces {
    * @throws {WorkspaceArchiveError} when the Host refuses; without `stopActivity` a Session with
    *   running work fails as `workspace/session-active`, its details naming what runs.
    */
-  archiveSession(sessionId: SessionId, options?: { readonly stopActivity?: boolean }): Promise<void>
+  archiveSession(
+    sessionId: SessionId,
+    options?: Pick<WorkspaceArchiveSessionRequest, 'stopActivity' | 'acknowledgedActivity'>,
+  ): Promise<void>
   /**
    * Unarchive a Session from the archived Session list.
    * @param sessionId - Session to unarchive.
@@ -131,6 +143,7 @@ export interface IWorkspaces {
 /** Owns the bare Workspace snapshot and Workspace-only commands. */
 export class WorkspaceController extends Service implements IWorkspaces {
   readonly list: WorkspaceSource
+  private readonly projections = new Set<WorkspaceFollowProjection>()
 
   /**
    * @param ctx - Client root Context.
@@ -139,6 +152,20 @@ export class WorkspaceController extends Service implements IWorkspaces {
   constructor(ctx: Context, private readonly model: ClientWorkspaceModel) {
     super(ctx, 'workspaces')
     this.list = model
+  }
+
+  addFollowProjection(project: WorkspaceFollowProjection): () => void {
+    this.projections.add(project)
+    return () => { this.projections.delete(project) }
+  }
+
+  /**
+   * @param frame - Host update accepted by the current follow generation.
+   * @returns the update with the currently registered projections applied.
+   */
+  projectFollow(frame: WorkspaceFollowFrame): WorkspaceFollowFrame {
+    for (const project of this.projections) frame = project(frame)
+    return frame
   }
 
   applyArchivedEcho(sessionIds: readonly SessionId[]): void {
@@ -173,7 +200,10 @@ export class WorkspaceController extends Service implements IWorkspaces {
     if (!result.ok) throw commandError('reorder', result.error)
   }
 
-  async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
+  async archiveSession(
+    sessionId: SessionId,
+    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity' | 'acknowledgedActivity'> = {},
+  ): Promise<void> {
     const result = await this.model.archiveSession(sessionId, options)
     if (!result.ok) throw new WorkspaceArchiveError(result.error)
   }

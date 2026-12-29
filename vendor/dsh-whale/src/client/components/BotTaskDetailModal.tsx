@@ -51,7 +51,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
-import { ModalDialog, Switch } from './Primitives';
+import { InfoTip, ModalDialog, Switch } from './Primitives';
 
 interface NativeModalProps {
   open: boolean;
@@ -344,7 +344,7 @@ function TaskDetailVariantA({
                   <IconAlertTriangle size={14} />
                   <span>
                     {detail.approvalSummary
-                      || (zh ? '该子任务正在等待你的权限或操作审批。' : 'This task is waiting for your approval in chat.')}
+                      || (zh ? '该子任务正在等待你在会话中批准权限或操作。' : 'This subtask is waiting for your permission or action approval in chat.')}
                   </span>
                 </div>
                 <button
@@ -352,7 +352,7 @@ function TaskDetailVariantA({
                   className="dsh-td-btn dsh-td-btn-sm dsh-td-btn-warn"
                   onClick={() => jumpAndCloseBoth({ focusApproval: true })}
                 >
-                  <span>{zh ? '去对话审批 →' : 'Approve in chat →'}</span>
+                  <span>{zh ? '去会话审批 →' : 'Approve in session →'}</span>
                 </button>
               </div>
             )}
@@ -363,8 +363,8 @@ function TaskDetailVariantA({
                   <IconEye size={14} />
                   <span>
                     {zh
-                      ? `隔离工作树已产生 ${worktree.changedFilesCount || 1} 处文件改动，等待审阅合入。`
-                      : `Isolated worktree has ${worktree.changedFilesCount || 1} changed file(s) ready for review.`}
+                      ? `隔离分支已有 ${worktree.changedFilesCount || 1} 处文件改动，等待审阅合入。`
+                      : `Isolated branch has ${worktree.changedFilesCount || 1} changed file(s) ready for review.`}
                   </span>
                 </div>
                 <button
@@ -372,7 +372,7 @@ function TaskDetailVariantA({
                   className="dsh-td-btn dsh-td-btn-sm dsh-td-btn-primary"
                   onClick={() => jumpAndCloseBoth({ focusReview: true })}
                 >
-                  <span>{zh ? '去对话审阅 →' : 'Review in chat →'}</span>
+                  <span>{zh ? '去会话审阅 →' : 'Review in session →'}</span>
                 </button>
               </div>
             )}
@@ -428,7 +428,7 @@ function TaskDetailVariantA({
               <section className="dsh-td-detail-section">
                 <div className="dsh-td-detail-section-head">
                   <span className="dsh-td-detail-section-title">
-                    {zh ? `参与子代理 (${subagents.length})` : `Subagents (${subagents.length})`}
+                    {zh ? `参与子智能体 (${subagents.length})` : `Subagents (${subagents.length})`}
                   </span>
                 </div>
                 <div className="dsh-td-subagent-list">
@@ -480,7 +480,7 @@ function TaskDetailVariantA({
                           <div className="dsh-td-subagent-log" data-subagent-log={sub.id}>
                             {sub.logs.length === 0 ? (
                               <div className="dsh-td-empty-note">
-                                {zh ? '暂无子代理输出日志。' : 'No transcript output recorded yet.'}
+                                {zh ? '暂无子智能体输出日志。' : 'No transcript output recorded yet.'}
                               </div>
                             ) : (
                               sub.logs.map((entry) => (
@@ -493,7 +493,7 @@ function TaskDetailVariantA({
                                       ? (entry.toolName || 'tool')
                                       : entry.kind === 'error'
                                         ? (zh ? '错误' : 'Error')
-                                        : (zh ? '回复' : 'Output')}
+                                        : (zh ? '回复' : 'Reply')}
                                   </span>
                                   <div className="dsh-td-log-text">{entry.text}</div>
                                 </div>
@@ -598,7 +598,7 @@ function TaskDetailVariantA({
             onClick={() => jumpAndCloseBoth()}
           >
             <IconMessageSquare size={13} />
-            <span>{zh ? '定位对话流' : 'Locate in chat'}</span>
+            <span>{zh ? '定位会话' : 'Locate in session'}</span>
           </button>
           {detail?.waitingApproval ? (
             <button
@@ -606,7 +606,7 @@ function TaskDetailVariantA({
               className="dsh-td-btn dsh-td-btn-primary"
               onClick={() => jumpAndCloseBoth({ focusApproval: true })}
             >
-              <span>{zh ? '去对话审批 →' : 'Approve →'}</span>
+              <span>{zh ? '去会话审批 →' : 'Approve in session →'}</span>
             </button>
           ) : worktree?.reviewReady ? (
             <button
@@ -630,8 +630,8 @@ function TaskDetailVariantA({
         busy={stoppingAll}
         title={zh ? '停止整个后台任务？' : 'Stop this entire task?'}
         description={zh
-          ? `将中断「${title}」及其仍在运行的子代理步骤，未完成的中间输出可能不会提交。`
-          : `This will interrupt "${title}" and its active subagent execution.`}
+          ? `将中断「${title}」及运行中的子智能体，未完成的输出可能不会保存。`
+          : `Interrupts "${title}" and its active subagents. Unfinished output may not be saved.`}
         confirmLabel={zh ? '停止整个任务' : 'Stop task'}
         onCancel={() => { if (!stoppingAll) setConfirmStopAllOpen(false); }}
         onConfirm={() => void handleStopAll()}
@@ -755,7 +755,7 @@ function StandingDetailVariantB({
     const cadence = cadenceLabel ? `（${cadenceLabel}）` : '';
     const text = zh
       ? `请帮我调整常驻任务「${title}」${cadence}的规则或触发时间：`
-      : `Please help me adjust the standing task "${title}" (${cadenceLabel || 'schedule'}): `;
+      : `Help me adjust the standing task "${title}" (${cadenceLabel || 'schedule'}): `;
     onClose();
     onCloseDeck?.();
     actions.prefillChatAdjust(text);
@@ -839,7 +839,7 @@ function StandingDetailVariantB({
               <div className="dsh-td-attention-strip dsh-td-attention-accent" role="status">
                 <div className="dsh-td-attention-copy">
                   <span className="dsh-td-dot dsh-td-dot-running" aria-hidden="true" />
-                  <span>{zh ? '当前正在执行一次常驻轮次…' : 'Standing task is currently executing…'}</span>
+                  <span>{zh ? '常驻任务正在执行中…' : 'Standing task is running…'}</span>
                 </div>
                 {detail?.liveExecution?.matchedRunningSessionIds?.[0] && onOpenTarget ? (
                   <button
@@ -864,7 +864,7 @@ function StandingDetailVariantB({
                       actions.jumpToChatAnchor({ sessionId: detail?.liveExecution?.targetSessionId });
                     }}
                   >
-                    <span>{zh ? '查看对话 →' : 'Open chat →'}</span>
+                    <span>{zh ? '查看会话 →' : 'Open session →'}</span>
                   </button>
                 )}
               </div>
@@ -895,8 +895,10 @@ function StandingDetailVariantB({
               <section className="dsh-td-safety-box">
                 <IconShield size={14} />
                 <div className="dsh-td-safety-copy">
-                  <div className="dsh-td-safety-title">{localizedSafety.label}</div>
-                  <div className="dsh-td-safety-desc">{localizedSafety.description}</div>
+                  <div className="dsh-td-safety-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span>{localizedSafety.label}</span>
+                    <InfoTip subject={localizedSafety.label} content={localizedSafety.description} />
+                  </div>
                 </div>
               </section>
             )}
@@ -923,7 +925,7 @@ function StandingDetailVariantB({
                     const timeStr = entry.at
                       ? `${formatRelativeTime(entry.at, now, locale)} · ${new Date(entry.at).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
                       : (entry.deliveredAt || entry.scheduledAt || '—');
-                    const summary = entry.error || entry.summary || (failed ? (zh ? '执行失败' : 'Run failed') : (zh ? '已送达对话' : 'Delivered to chat'));
+                    const summary = entry.error || entry.summary || (failed ? (zh ? '执行失败' : 'Run failed') : (zh ? '已送达会话' : 'Delivered to session'));
                     return (
                       <li key={entry.runId ?? entry.claimId ?? entry.messageId ?? `hist-${idx}`} className="dsh-td-history-row">
                         <div className="dsh-td-history-main">
@@ -974,7 +976,7 @@ function StandingDetailVariantB({
             onClick={handleAdjustInChat}
           >
             <IconMessageSquare size={13} />
-            <span>{zh ? '在对话中调整' : 'Adjust in chat'}</span>
+            <span>{zh ? '在会话中调整' : 'Adjust in session'}</span>
           </button>
         </div>
       </div>
@@ -985,8 +987,8 @@ function StandingDetailVariantB({
         busy={deleting}
         title={zh ? `删除常驻任务「${title}」？` : `Delete standing task "${title}"?`}
         description={zh
-          ? '删除后将不再按计划自动运行该任务，已产生的对话记录会保留。'
-          : 'This permanently removes the schedule. Past chat messages will be preserved.'}
+          ? '将永久删除该任务，不再自动运行；已产生的会话记录会保留。'
+          : 'Permanently deletes this task so it won’t run again. Past session history is kept.'}
         confirmLabel={zh ? '删除任务' : 'Delete task'}
         onCancel={() => { if (!deleting) setConfirmDeleteOpen(false); }}
         onConfirm={() => void handleDelete()}
@@ -1007,9 +1009,9 @@ export function BotTaskDetailModal({
   const open = target !== null;
   const title = target
     ? (target.kind === 'task'
-      ? (target.initialCard?.title ?? (zh ? '任务详情' : 'Task Detail'))
-      : (target.initialCard ? formatLocalizedStandingTitle(target.initialCard, locale) : (zh ? '常驻任务详情' : 'Standing Task Detail')))
-    : (zh ? '任务详情' : 'Task Detail');
+      ? (target.initialCard?.title ?? (zh ? '任务详情' : 'Task detail'))
+      : (target.initialCard ? formatLocalizedStandingTitle(target.initialCard, locale) : (zh ? '常驻任务详情' : 'Standing task detail')))
+    : (zh ? '任务详情' : 'Task detail');
 
   const NativeModal = resolveNativeModal();
   const content = target === null

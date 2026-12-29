@@ -432,7 +432,7 @@ describe('TerminalDrawer', () => {
     expect(b.writeClipboard).toHaveBeenCalledWith('http://127.0.0.1:5173')
     fireEvent.click(screen.getByRole('button', { name: 'Open link' }))
     expect(b.openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:5173', { cwd: '/work' })
-    fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to session' }))
     expect(b.mentionTerminal).toHaveBeenCalledWith(SID, 'http://127.0.0.1:5173')
     term.options.onCopy('copied-bytes')
     expect(b.writeClipboard).toHaveBeenCalledWith('copied-bytes')
@@ -506,7 +506,7 @@ describe('TerminalDrawer', () => {
     })
     term.selection = 'ls\n'
     for (const handler of term.selectionHandlers) handler()
-    const add = await screen.findByRole('button', { name: 'Add to chat' })
+    const add = await screen.findByRole('button', { name: 'Add to session' })
     expect((add as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(add)
     expect(b.mentionTerminal).not.toHaveBeenCalled()
@@ -745,7 +745,7 @@ describe('TerminalDrawer', () => {
     const b = await mount({ cwd: '/work' })
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Could not initialize the terminal: wasm-down. Close and reopen the terminal to retry.')
+      expect(screen.getByRole('alert').textContent).toContain('Couldn’t initialize the terminal. Close and reopen the terminal to try again.')
     })
     expect(b.ptyWrite).not.toHaveBeenCalled()
   })
@@ -756,7 +756,7 @@ describe('TerminalDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain(
-        'Unable to initialize libghostty-vt',
+        'Couldn’t initialize the terminal. Close and reopen the terminal to try again.',
       )
     })
   })
@@ -1017,7 +1017,7 @@ describe('TerminalDrawer', () => {
       ptyCreate,
       t: key => (zh as Record<string, string>)[key] ?? key,
     })
-    await waitFor(() => expect(screen.getByText('无法启动终端')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('无法启动终端，请重试。')).toBeTruthy())
     expect(ptyCreate).toHaveBeenCalledTimes(1)
     for (const run of observers) run()
     await Promise.resolve()
@@ -1194,7 +1194,7 @@ describe('TerminalPane', () => {
     })
 
     const bar = await screen.findByTestId('terminal-failure-bar')
-    expect(bar.textContent).toContain('Exit 1')
+    expect(bar.textContent).toContain('Exit code 1')
     expect(bar.textContent).toContain('npm test')
 
     fireEvent.click(screen.getByRole('button', { name: en['action.askToFix'] }))

@@ -66,7 +66,7 @@ describe('ContextMeter', () => {
     expect(panel.textContent).toContain('上下文已用')
     expect(panel.textContent).toContain('系统提示词~120')
     expect(panel.textContent).toContain('工具定义~21.5K')
-    expect(panel.textContent).toContain('对话消息~477K')
+    expect(panel.textContent).toContain('会话消息~477K')
     // The occupancy bar splits into one colored segment per composition row.
     expect(panel.getElementsByClassName(segmentClass)).toHaveLength(3)
     // Clicking the trigger again toggles the panel shut.
@@ -136,7 +136,7 @@ describe('ContextMeter', () => {
     const panel = view.queryByRole('dialog')!
     expect(panel.textContent).toContain('~32K / 128K')
     expect(panel.textContent).not.toContain('系统提示词')
-    expect(panel.textContent).not.toContain('对话消息')
+    expect(panel.textContent).not.toContain("会话消息")
     // Without composition shares, the bar falls back to one plain segment.
     expect(panel.getElementsByClassName(segmentClass)).toHaveLength(1)
   })

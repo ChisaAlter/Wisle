@@ -778,7 +778,7 @@ test('same-version install with an advanced stamp but a FAILED installer does no
   assert.notEqual(result.status, 'installed', 'a failed installer must not be promoted by a touched timestamp');
   assert.equal(result.ok, false);
   assert.equal(result.status, 'error');
-  assert.match(result.message, /spawn-fail/);
+  assert.match(result.message, /安装程序未能完成/);
 });
 
 test('same-version repair exits promptly as unconfirmed, never installed', async () => {

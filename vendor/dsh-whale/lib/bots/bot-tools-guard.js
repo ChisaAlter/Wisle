@@ -679,6 +679,17 @@ function evaluateTurnOriginAndTaint(runtime, principal, toolName, normalized, ar
   return evaluateScheduleOwnershipSync(runtime, principal, toolName, normalized, args);
 }
 
+/** @param {any} runtime @param {any} principal @param {string} toolName @param {string} normalized @param {any} args @param {any} exec */
+function evaluateBotBodyWithBudget(runtime, principal, toolName, normalized, args, exec) {
+  const fenceDenial = evaluateV2BotBodyFence(runtime, principal, toolName, normalized, args);
+  if (fenceDenial) return fenceDenial;
+  return runtime?.roundBudget?.evaluateGuard?.(principal.sessionId, toolName, {
+    isV2BotBody: true,
+    isWorker: principal.isWorker,
+    stepKey: exec?.stepId ?? exec?.messageId ?? null,
+  });
+}
+
 /**
  * Synchronous Harness `ToolGuard` evaluator for Bot & Bot Worker sessions.
  * Returns `undefined` to abstain, or a structured `ToolGuardDenial` to block.
@@ -716,7 +727,7 @@ export function evaluateBotToolGuard(runtime, exec, { presetScoped = false } = {
   }
 
   if (principal.isV2BotBody) {
-    return evaluateV2BotBodyFence(runtime, principal, toolName, normalized, args);
+    return evaluateBotBodyWithBudget(runtime, principal, toolName, normalized, args, exec);
   }
 
   return undefined;

@@ -150,7 +150,7 @@ export function createTaskStore(ctx, storeFile) {
       id: task.deliveryMessageId,
       role: 'user',
       content: [{ type: 'text', text: `${task.agentName} (${task.modelName || task.model}) task ${task.taskId}: ${statusOf(task.stopReason)}.${task.repositoryRoot ? `\nRetained checkout: ${task.cwd}` : ''}\n${text(task.output)}${task.diagnostic ? `\n${task.diagnostic}` : ''}` }],
-      source: { kind: 'subagent-settled', form: 'notice', senderSessionId: task.childId, runId: task.hostRunId || task.taskId, summary: `Configured agent task ${statusOf(task.stopReason)}.` },
+      source: { kind: 'subagent-settled', form: 'notice', senderSessionId: task.childId, runId: task.hostRunId || task.taskId, summary: `配置的智能体任务${statusOf(task.stopReason)}。` },
     };
     // The inbox is durable. A crash before the index update is reconciled by
     // message identity, not by replaying the child's prompt or model request.

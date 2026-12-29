@@ -473,13 +473,13 @@ describe('forge watch', () => {
     expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: 'plain failure' } })
     provider.fetchImpl = async () => new Map()
     await vi.advanceTimersByTimeAsync(4_000)
-    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: `provider returned no result for ${key}` } })
+    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: `未能获取 ${key} 的结果，请稍后重试。` } })
 
     await fiber.dispose()
-    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: 'no provider is registered for "fake"' } })
+    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: '未启用 fake 集成，请在插件设置中开启。' } })
     await vi.advanceTimersByTimeAsync(6_000)
     expect(updates).toHaveLength(5)
-    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: 'no provider is registered for "fake"' } })
+    expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable', message: '未启用 fake 集成，请在插件设置中开启。' } })
   })
 
   it('notifies only the watches of the forge whose provider left', async () => {

@@ -9,9 +9,9 @@ import {
 function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
 export function unwrapOfficeRpc(result) {
-  if (!record(result) || typeof result.ok !== 'boolean') throw new Error('AI Office 服务返回了无法识别的响应');
+  if (!record(result) || typeof result.ok !== 'boolean') throw new Error('AI Office 服务返回异常响应，请稍后重试。');
   if (!result.ok) {
-    const error = new Error(typeof result.error?.message === 'string' ? result.error.message : 'AI Office 操作失败');
+    const error = new Error(typeof result.error?.message === 'string' ? result.error.message : 'AI Office 操作失败，请重试。');
     error.code = typeof result.error?.code === 'string' ? result.error.code : 'office-rpc-error';
     throw error;
   }

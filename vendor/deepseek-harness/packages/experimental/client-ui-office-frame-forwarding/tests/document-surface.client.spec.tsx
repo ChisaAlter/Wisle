@@ -143,7 +143,7 @@ test('video presentation errors that never show a new image repaint with backoff
   }
   expect(f.paint.mock.calls.length - painted).toBe(3)
   expect(f.onFailure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Desktop dropped a frame during presentation' }))
-  expect(screen.getByRole('alert').textContent).toContain('Desktop dropped a frame during presentation')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
   expect(screen.queryByRole('button', { name: en.reconnect })).toBeNull()
 })
 
@@ -173,7 +173,7 @@ test('a rejected slideshow video playback leaves fullscreen and falls back inste
   expect(f.onFailure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'play denied' }))
   expect(f.fullscreen.exit).toHaveBeenCalledOnce()
   expect(document.fullscreenElement).toBeNull()
-  expect(screen.getByRole('alert').textContent).toContain('play denied')
+  expect(screen.getByRole('alert').textContent).toContain(en.failure)
   expect(screen.queryByRole('button', { name: en.reconnect })).toBeNull()
   expect(screen.queryByRole('toolbar', { name: en.playbackControls })).toBeNull()
 })

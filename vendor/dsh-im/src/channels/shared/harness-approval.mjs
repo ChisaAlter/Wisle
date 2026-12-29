@@ -73,7 +73,7 @@ export function harnessApprovalText(payload, {
     t('Wisle 需要你的审批：'),
     '',
     t('工具：{tool}', { tool: printableText(payload.toolName) }),
-    t('操作参数：'),
+    t('操作内容：'),
     operation,
   ];
   const reason = printableText(payload.reason);

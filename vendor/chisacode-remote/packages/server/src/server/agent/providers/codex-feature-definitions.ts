@@ -5,18 +5,18 @@ const CODEX_FAST_MODE_SUPPORTED_MODEL_PREFIXES = ["gpt-5", "gpt-4.1", "o3", "o4-
 export const CODEX_FAST_MODE_FEATURE: Omit<AgentFeatureToggle, "value"> = {
   type: "toggle",
   id: "fast_mode",
-  label: "Fast",
-  description: "Priority inference at 2x usage",
-  tooltip: "Toggle fast mode",
+  label: "快速",
+  description: "优先推理，按 2 倍用量计费",
+  tooltip: "切换快速模式",
   icon: "zap",
 };
 
 export const CODEX_PLAN_MODE_FEATURE: Omit<AgentFeatureToggle, "value"> = {
   type: "toggle",
   id: "plan_mode",
-  label: "Plan",
-  description: "Switch Codex into planning-only collaboration mode",
-  tooltip: "Toggle plan mode",
+  label: "计划",
+  description: "将 Codex 切换到仅规划协作模式",
+  tooltip: "切换计划模式",
   icon: "list-todo",
 };
 

@@ -10,6 +10,7 @@ import { patchSchema } from '../src/records.ts'
 import { measureAll, patchTasks } from '../src/tasks.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
+  InfoTip: ({ subject }: { subject?: string }) => <button type="button" aria-label={subject === undefined ? 'About' : `About ${subject}`} />,
   Tooltip: ({
     children,
     label,
@@ -168,10 +169,10 @@ describe('progress display precision', () => {
     render(<Progress value={0} status="active" label="Progress" parts={parts} t={translate} />)
     const bar = screen.getByRole('progressbar')
     expect(bar.getAttribute('aria-valuetext')).toBe(
-      '0 项已完成的工作 (0.00%)\n2 项进行中的工作 (100.00%)\n0 项待开始的工作 (0.00%)\n0 项阻塞的工作 (0.00%)',
+      '已完成的工作：0 项（0.00%）\n进行中的工作：2 项（100.00%）\n待开始的工作：0 项（0.00%）\n阻塞的工作：0 项（0.00%）',
     )
     fireEvent.mouseEnter(segment(bar, 'active'))
-    expect(bar.getAttribute('data-tooltip')).toBe('2 项进行中的工作 (100.00%)')
+    expect(bar.getAttribute('data-tooltip')).toBe('进行中的工作：2 项（100.00%）')
   })
 
   it.each([5, 6, 7])('shows a bounded list after 0.5 seconds for %s tasks', (count) => {

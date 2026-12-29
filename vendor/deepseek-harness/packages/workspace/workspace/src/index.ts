@@ -135,6 +135,23 @@ export interface ArchiveSessionOptions {
    * a provider failure is logged without undoing the archive.
    */
   readonly stopActivity?: boolean
+  /**
+   * Activity the caller's user agreed to stop, as a refusal reported it. With `stopActivity`, the
+   * providers are asked again and anything outside this list refuses the archive like an unrequested
+   * stop does, so work that began after the question was asked is never stopped unseen.
+   * Omission agrees to whatever runs.
+   */
+  readonly acknowledgedActivity?: readonly SessionActivity[]
+}
+
+/** Whether every reported item was acknowledged; a family without per-item identity is covered by its kind. */
+function acknowledges(acknowledged: readonly SessionActivity[], activity: readonly SessionActivity[]): boolean {
+  return activity.every((entry) => {
+    const seen = acknowledged.filter(candidate => candidate.kind === entry.kind)
+    if (seen.length === 0) return false
+    const ids = new Set(seen.flatMap(candidate => (candidate.items ?? []).map(item => item.id)))
+    return (entry.items ?? []).every(item => ids.has(item.id))
+  })
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -161,7 +178,7 @@ declare module '@deepseek-ai/cordis' {
      * Stop a session's running work because the caller archived it with
      * `stopActivity`; the archive set is durable when this dispatches. Each
      * provider stops its own families — cancelling a turn, its subagent
-     * descendants, owned jobs, or active schedules — through the same cancel
+     * descendants, or owned jobs — through the same cancel
      * paths the user's own stop actions use, so the session log ends every
      * open turn regularly and a later unarchive can continue the
      * conversation. Listeners issue their stop requests without waiting for
@@ -188,6 +205,15 @@ declare module '@deepseek-ai/cordis' {
      * @mode parallel
      */
     'workspace/session-unarchiving'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * Resume work that the archive set suspended, once the Session has durably left it.
+     * Dispatched inside the registry's write queue under the same terms as
+     * `workspace/session-archived`: a listener registers its work and returns. Listener failures
+     * are logged and leave the Session unarchived.
+     * @param request - Session that left the archive set; an unarchived Session does not dispatch.
+     * @mode parallel
+     */
+    'workspace/session-unarchived'(request: SessionActivityRequest): Promise<void> | void
   }
 }
 
@@ -463,8 +489,9 @@ export class WorkspaceRegistry extends Service {
    * Without `stopActivity` the session must also be inactive: the
    * `workspace/session-activity` waterfall is asked once, and any reported
    * activity rejects with {@link WorkspaceActiveSessionError} before anything
-   * is written. With `stopActivity` the archive is written without an
-   * activity check, and the `workspace/session-stop` providers are then asked
+   * is written. With `stopActivity` only activity outside
+   * `acknowledgedActivity` refuses, and nothing refuses when that list is
+   * omitted; the `workspace/session-stop` providers are asked after the write
    * to stop the session's work: the durable archive set is what a provider's
    * `agent/pre-step` gate reads, so every wake the stops induce is already
    * blocked. Archiving drops the session's pin in the same durable write
@@ -482,11 +509,12 @@ export class WorkspaceRegistry extends Service {
       if (!(await this.sessionKnown(sessionId))) {
         throw new WorkspaceUnknownSessionError(sessionId, 'archive')
       }
-      if (options.stopActivity !== true) {
+      const agreed = options.stopActivity === true ? options.acknowledgedActivity : []
+      if (agreed !== undefined) {
         const activity = await this.ctx.waterfall(
           'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
         )
-        if (activity.length > 0) throw new WorkspaceActiveSessionError(sessionId, activity)
+        if (!acknowledges(agreed, activity)) throw new WorkspaceActiveSessionError(sessionId, activity)
       }
       const state = this.requireState()
       await this.setState({
@@ -566,6 +594,11 @@ export class WorkspaceRegistry extends Service {
         ...state,
         archivedSessionIds: state.archivedSessionIds.filter(id => id !== sessionId),
       })
+      try {
+        await this.ctx.parallel('workspace/session-unarchived', { sessionId })
+      } catch (error) {
+        this.ctx.logger.warn('Session unarchived, but resuming its suspended work failed: %s', error)
+      }
     })
   }
 

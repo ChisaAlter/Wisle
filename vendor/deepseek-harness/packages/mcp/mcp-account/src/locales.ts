@@ -36,7 +36,7 @@ export type McpAccountKey = keyof typeof zh
 const en: Record<McpAccountKey, string> = {
   'status.checking': 'Checking',
   'status.disconnected': 'Not connected',
-  'status.waiting-browser': 'Confirm in browser',
+  'status.waiting-browser': 'Waiting for browser confirmation',
   'status.authorizing': 'Connecting',
   'status.connecting': 'Connecting',
   'status.connected': 'Connected',

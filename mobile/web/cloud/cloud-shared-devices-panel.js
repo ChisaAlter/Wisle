@@ -7,6 +7,7 @@
 
 import { fetchCloudDevices, fetchWithCloudAuth } from './cloud-client.js';
 import { sharedDevicesCacheKey } from './cloud-session-state.js';
+import { infoTipNode } from '../ui/info-tip.js';
 import {
   extractOnlineSharedDevices,
   resolveAccountHubSpaceId,
@@ -50,7 +51,7 @@ function prepareSharedDevicesFetch(uiState, key, force) {
 /** @param {unknown} error */
 function sharedDevicesErrorText(error) {
   const status = error && typeof error === 'object' ? Number(/** @type {any} */ (error).status || 0) : 0;
-  return status === 404 || status === 501 ? '' : '在线设备列表暂不可用';
+  return status === 404 || status === 501 ? '' : '在线设备列表暂不可用，请稍后重试。';
 }
 
 /**
@@ -187,7 +188,7 @@ export function renderOnlineSharedDevicesBlock({
   hint.textContent = error
     || (loading
       ? '正在查询同账号在线共享电脑…'
-      : '暂无在线共享电脑；在桌面端「设置 → 账号」开启云端共享后可直接访问，无需扫码。');
+      : '暂无在线电脑。在桌面端「设置 → 账号」开启云端共享即可访问。');
   block.append(hint);
   return block;
 }
@@ -197,7 +198,7 @@ export function renderOnlineSharedDevicesBlock({
  * @param {{
  *   options: HTMLElement,
  *   ui: {
- *     sectionNode: (title: string | null, desc: string | null, ...children: Node[]) => HTMLElement,
+ *     sectionNode: (title: string | null, desc: string | Node | null, ...children: Node[]) => HTMLElement,
  *     groupNode: (...rows: Node[]) => HTMLElement,
  *     hairRow: (label: string, hint: string, control: Node) => HTMLElement,
  *     valueNode: (text: string) => HTMLElement,
@@ -213,7 +214,7 @@ export function renderSettingsSharedDevicesSection({ options, ui, devices }) {
     options.append(sectionNode(
       '同账号在线共享设备',
       null,
-      descNode('暂无在线共享电脑；桌面端开启「云端共享」后将自动同步对话、目录与大肥鱼，无需扫码。', 'row-desc'),
+      descNode('暂无在线的共享电脑。请在桌面端开启「云端共享」。', 'row-desc'),
     ));
     return;
   }
@@ -224,7 +225,7 @@ export function renderSettingsSharedDevicesSection({ options, ui, devices }) {
   });
   options.append(sectionNode(
     `同账号在线共享设备（${online.length} 台在线）`,
-    '已通过鲸屿账号自动互通，离线设备会自动隐藏。',
+    infoTipNode('在线共享设备', '已通过当前 Wisle 账号自动互通。\n• 桌面端开启「云端共享」并保持在线时，可免扫码直接访问对应电脑的会话、文件夹与大肥鱼。\n• 电脑离线后会自动从此列表隐藏。'),
     groupNode(...rows),
   ));
 }

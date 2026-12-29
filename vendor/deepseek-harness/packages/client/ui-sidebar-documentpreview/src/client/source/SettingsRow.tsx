@@ -1,6 +1,6 @@
 /** General settings row for the switch that turns on the new file preview. */
 import { useCallback, useState } from 'react'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './locales.ts'
@@ -39,7 +39,10 @@ export function SettingsRow({ useNewFilePreview, setEnabled, t }:
   }, [setEnabled])
   return <div className={css.row}>
     <div>
-      <div className={css.title}>{t('settings.title')}</div>
+      <div className={css.titleRow}>
+        <div className={css.title}>{t('settings.title')}</div>
+        <InfoTip content={t('settings.description')} subject={t('settings.title')} />
+      </div>
       {write === 'failed' && <div className={css.error} role="alert">{t('settings.error')}</div>}
     </div>
     <Switch label={t('settings.title')} checked={value?.newFilePreview === true}

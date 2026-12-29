@@ -1,3 +1,3 @@
 name: PTC 模式
-description: 具备标准模式的全部能力，并通过 Code Mode SDK 呈现工具，让模型用一个 TypeScript 程序组合多步操作。
+description: 具备标准模式的全部能力，并让模型通过编写 TypeScript 代码组合多步工具调用，适合批量处理或复杂数据流转。
 order: 2

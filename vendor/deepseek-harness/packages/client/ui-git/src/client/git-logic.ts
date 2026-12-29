@@ -2,6 +2,15 @@
 
 import type { GitKey } from './locales.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** Provider that owns change-request wording. */
 export interface SourceControlProvider {
   kind: 'github' | 'gitlab' | 'azure-devops' | 'bitbucket' | 'unknown'
@@ -325,7 +334,9 @@ export function resolveQuickAction(
       label: 'Commit',
       disabled: true,
       kind: 'show_hint',
-      hint: `Create and checkout a ref before pushing or opening a ${terminology.singular}.`,
+      hint: isZhCopy()
+        ? `先新建并切换到分支，再推送或创建 ${terminology.singular}。`
+        : `Create and switch to a branch before pushing or opening a ${terminology.singular}.`,
     }
   }
 

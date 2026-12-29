@@ -538,15 +538,15 @@ function resolveRegisteredVersion(installPath, registryVersion, target, runningV
 
 /** @param {string} platform @param {string} productName */
 function manualUninstallHint(platform, productName) {
-  if (platform === 'darwin') return `请在「应用程序」文件夹中移除 ${productName}。`;
-  if (platform === 'win32') return `请用「设置 → 应用」卸载已安装的 ${productName}。`;
-  return `请通过系统应用管理卸载已安装的 ${productName}。`;
+  if (platform === 'darwin') return `请在「应用程序」文件夹中将 ${productName} 移到废纸篓。`;
+  if (platform === 'win32') return `请在「设置 → 应用」中卸载 ${productName}。`;
+  return `请通过系统应用管理卸载 ${productName}。`;
 }
 
-/** @param {string} platform @param {string} searchedLabel @param {string} productName */
-function uninstallerMissingMessage(platform, searchedLabel, productName) {
-  if (platform === 'win32') return `未找到卸载程序（已查找：${searchedLabel}）。请在「设置 → 应用」中卸载 ${productName}。`;
-  if (platform === 'darwin') return `请在「应用程序」文件夹中移除 ${productName}。`;
+/** @param {string} platform @param {string} _searchedLabel @param {string} productName */
+function uninstallerMissingMessage(platform, _searchedLabel, productName) {
+  if (platform === 'win32') return `未找到卸载程序，请在「设置 → 应用」中卸载 ${productName}。`;
+  if (platform === 'darwin') return `请在「应用程序」文件夹中将 ${productName} 移到废纸篓。`;
   return `请通过系统应用管理卸载 ${productName}。`;
 }
 
@@ -584,25 +584,22 @@ function getInstalledAppInfo(deps = {}) {
   }
 
   const uninstallUsesSettings = discovery.uninstallMode === 'settings';
-  const searchedLabel = discovery.searchedPaths.length
-    ? discovery.searchedPaths.join('、')
-    : '安装目录与注册表';
 
   const platform = resolvePlatform(deps);
   const manualHint = manualUninstallHint(platform, target.productName);
 
   let uninstallNote = '';
   if (runningFromSource && !registeredInstall) {
-    uninstallNote = `当前为源码运行，无本机安装包可卸载。${manualHint}`;
+    uninstallNote = `当前以源码方式运行，没有可卸载的本机安装。${manualHint}`;
   } else if (runningFromSource && registeredInstall) {
     uninstallNote = discovery.uninstallMode === 'direct'
-      ? '当前为源码运行；卸载将移除本机已安装的版本。'
-      : '已检测到本机安装记录，但未找到卸载程序。可打开「设置 → 应用」手动卸载。';
+      ? '当前以源码方式运行；卸载将移除本机已安装的版本。'
+      : '未找到卸载程序，请打开「设置 → 应用」手动卸载。';
   } else if (uninstallUsesSettings) {
-    uninstallNote = `未找到卸载程序（已查找：${searchedLabel}）。可打开「设置 → 应用」手动卸载。`;
+    uninstallNote = '未找到卸载程序，请打开「设置 → 应用」手动卸载。';
   } else if (packaged && discovery.uninstallMode === 'none') {
     uninstallNote = platform === 'win32'
-      ? `未找到卸载程序（已查找：${searchedLabel}）。可打开「设置 → 应用」手动卸载。`
+      ? '未找到卸载程序，请打开「设置 → 应用」手动卸载。'
       : manualHint;
   }
 
@@ -627,9 +624,6 @@ async function launchUninstaller(deps = {}) {
   const doSpawn = deps.spawn || spawn;
   const target = resolveTarget(deps);
   const discovery = discoverWindowsInstall(deps);
-  const searchedLabel = discovery.searchedPaths.length
-    ? discovery.searchedPaths.join('、')
-    : '安装目录与注册表';
 
   if (discovery.uninstallMode === 'direct' && discovery.uninstallCommand) {
     // Never spawn the registry UninstallString through a shell: the value is
@@ -660,7 +654,7 @@ async function launchUninstaller(deps = {}) {
       ok: false,
       error: 'uninstaller-not-found',
       searchedPaths: discovery.searchedPaths,
-      message: `未找到卸载程序（已查找：${searchedLabel}）。请在「设置 → 应用」中卸载 ${target.productName}。`,
+      message: `未找到卸载程序，请在「设置 → 应用」中卸载 ${target.productName}。`,
     };
   }
 
@@ -678,7 +672,7 @@ async function launchUninstaller(deps = {}) {
       ok: false,
       error: 'uninstaller-not-found',
       searchedPaths: discovery.searchedPaths,
-      message: `未找到卸载程序（已查找：${searchedLabel}）。请在「设置 → 应用」中卸载 ${target.productName}。`,
+      message: `未找到卸载程序，请在「设置 → 应用」中卸载 ${target.productName}。`,
     };
   }
 
@@ -694,7 +688,7 @@ async function launchUninstaller(deps = {}) {
     return {
       ok: false,
       error: 'source-run-no-install',
-      message: `当前为源码运行，无本机安装包可卸载。${manualUninstallHint(resolvePlatform(deps), target.productName)}`,
+      message: `当前以源码方式运行，没有可卸载的本机安装。${manualUninstallHint(resolvePlatform(deps), target.productName)}`,
     };
   }
 
@@ -702,7 +696,7 @@ async function launchUninstaller(deps = {}) {
     ok: false,
     error: 'uninstaller-not-found',
     searchedPaths: discovery.searchedPaths,
-    message: uninstallerMissingMessage(resolvePlatform(deps), searchedLabel, target.productName),
+    message: uninstallerMissingMessage(resolvePlatform(deps), '', target.productName),
   };
 }
 

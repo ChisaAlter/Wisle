@@ -36,13 +36,13 @@ const WINDOW_MODE_LABELS = Object.freeze({
 });
 
 const REASON_TRANSLATIONS = [
-  ['Home/Core', '当前 Windows 版本为家庭版（不支持原生子会话）'],
-  ['Child sessions currently disabled', '子会话尚未启用，首次启用通常需输入一次电脑密码或重启'],
-  ['Credential Guard', '已启用 VBS / Credential Guard（会阻止默认凭据免密登录，需输入账号密码）'],
-  ['DevicePasswordLessBuildVersion=2', '系统处于 Windows Hello 无密码模式（PIN 通常无法直接用于本地子会话，需输入真实账号密码）'],
-  ['CloudAP', '当前使用微软账号 / Windows Hello 登录，可能需要输入完整账号密码'],
-  ['LimitBlankPasswordUse=1', '系统禁止空密码账号通过本地远程桌面登录（需先为账号设置密码）'],
-  ['CredentialsDelegation GPO', '组策略覆盖了默认凭据委派规则（需要输入密码或调整组策略）'],
+  ['Home/Core', 'Windows 家庭版不支持后台桌面（需专业版、企业版或教育版）。'],
+  ['Child sessions currently disabled', '尚未启用后台桌面，首次启用可能需要密码或重启。'],
+  ['Credential Guard', '已启用系统安全保护，不支持免密登录，需输入账号密码。'],
+  ['DevicePasswordLessBuildVersion=2', '当前为 Windows Hello 无密码模式，PIN 通常不可用，需输入账号密码。'],
+  ['CloudAP', '使用微软账号或 Windows Hello 时，可能需要输入完整密码。'],
+  ['LimitBlankPasswordUse=1', '系统禁止空密码登录后台桌面，请先为账号设置密码。'],
+  ['CredentialsDelegation GPO', '组策略限制了免密登录，需输入密码或调整策略。'],
 ];
 
 /**
@@ -195,16 +195,15 @@ function normalizePrecheck(raw) {
 function describeDisconnect(discReason, extendedReason, description) {
   if (discReason >= 1 && discReason <= 3) return '后台桌面会话已正常关闭。';
   if (discReason === 2055) {
-    return '登录凭据验证失败（错误码 2055）：若使用 Windows Hello PIN，请改用真实的微软账号密码或本地账号密码；若为无密码微软账号，请先在系统登录选项中允许密码，并在本机锁屏使用密码解锁一次以建立缓存。';
+    return '登录验证失败，请改用真实账号密码（而非 PIN）；若为无密码账号，请先开启密码登录并锁屏解锁一次。';
   }
   if (discReason === 5639 || discReason === 5895) {
-    return `凭据委派受限（错误码 ${discReason}）：本机策略或 Credential Guard 阻止了免密登录，请切换「系统凭据框」并输入账号密码。`;
+    return '系统策略阻止了免密登录，请切换「系统凭据框」并输入密码。';
   }
   if (discReason === 516 || discReason === 3335) {
-    return `无法建立本地远程桌面连接（错误码 ${discReason}）：请确认远程桌面服务（TermService）已启动，或尝试在启用环境时勾选允许远程桌面连接选项。`;
+    return '无法连接后台桌面，请确认远程桌面服务已启动，或在启用时勾选允许远程桌面连接。';
   }
-  const detail = description ? `（${description}）` : '';
-  return `后台桌面连接已断开（原因 ${discReason}，扩展码 ${extendedReason}）${detail}`;
+  return '后台桌面连接已断开，请重试或重新启用。';
 }
 
 /**
@@ -214,12 +213,12 @@ function describeDisconnect(discReason, extendedReason, description) {
  */
 function describeLogonError(errorCode) {
   if (errorCode === -2 || errorCode === 1326) {
-    return `Windows 登录验证失败（错误码 ${errorCode}）：账号或密码不正确（请确认输入的是真实登录密码而非 PIN）。`;
+    return 'Windows 登录验证失败，账号或密码有误（请用真实密码而非 PIN）。';
   }
   if (errorCode === 1327) {
-    return 'Windows 安全策略禁止空密码账号通过子会话登录（错误码 1327），请先为当前账号设置登录密码。';
+    return '系统禁止空密码账号登录后台桌面，请先为账号设置密码。';
   }
-  return `子会话登录失败（错误码 ${errorCode}）。`;
+  return '后台桌面登录失败，请重试。';
 }
 
 /**
@@ -245,19 +244,19 @@ function computeSupport(platform, binaryAvailable, precheck) {
   if (platform !== 'win32') {
     return {
       supported: false,
-      unsupportedReason: '当前系统不是 Windows，不支持 Windows 后台桌面功能。',
+      unsupportedReason: '当前系统不支持 Windows 后台桌面。',
     };
   }
   if (!binaryAvailable) {
     return {
       supported: false,
-      unsupportedReason: '未找到后台桌面组件程序，请尝试重新安装 Wisle。',
+      unsupportedReason: '缺少后台桌面组件，请重新安装 Wisle。',
     };
   }
   if (precheck && !precheck.skuSupported) {
     return {
       supported: false,
-      unsupportedReason: `当前 Windows 版本（${precheck.productTypeName || '家庭版'}）不支持原生后台桌面（需要专业版、企业版或教育版）。`,
+      unsupportedReason: `当前系统（${precheck.productTypeName || '家庭版'}）不支持后台桌面，需专业版、企业版或教育版。`,
     };
   }
   return { supported: true, unsupportedReason: '' };
@@ -312,8 +311,8 @@ function reduceSidecarErrorEvent(state, ev, at) {
   const code = typeof ev.code === 'string' ? ev.code : 'SIDECAR_ERROR';
   const cancelled = code === 'AUTH_CANCELLED';
   const msg = cancelled
-    ? '已取消系统凭据输入，后台桌面未启动。'
-    : (typeof ev.message === 'string' && ev.message ? ev.message : `后台桌面异常（${code}）。`);
+    ? '已取消凭据输入，后台桌面未启动。'
+    : (typeof ev.message === 'string' && ev.message ? ev.message : '后台桌面异常，请重试或重新启用。');
   return {
     ...state,
     phase: cancelled ? PHASE.IDLE : PHASE.ERROR,
@@ -334,18 +333,18 @@ function reduceSidecarEvent(state, ev, at) {
       return {
         ...state,
         windowMode: typeof ev.mode === 'string' ? ev.mode : state.windowMode,
-        events: appendEvent(state.events, 'info', 'ready', '后台桌面窗口已就绪，正在建立子会话连接。', at),
+        events: appendEvent(state.events, 'info', 'ready', '后台桌面窗口已就绪，正在连接后台桌面。', at),
       };
     case 'connecting':
       return {
         ...state,
         phase: PHASE.STARTING,
-        events: appendEvent(state.events, 'info', 'connecting', '正在连接本地子会话…', at),
+        events: appendEvent(state.events, 'info', 'connecting', '正在连接后台桌面…', at),
       };
     case 'connected':
       return {
         ...state,
-        events: appendEvent(state.events, 'info', 'connected', '远程桌面通道已连接，等待桌面登录完成。', at),
+        events: appendEvent(state.events, 'info', 'connected', '后台桌面已连接，正在等待登录…', at),
       };
     case 'login_complete': {
       const childSessionId = intOrNull(ev.child_session_id) ?? state.childSessionId;
@@ -354,7 +353,7 @@ function reduceSidecarEvent(state, ev, at) {
         phase: PHASE.READY,
         childSessionId,
         lastError: '',
-        events: appendEvent(state.events, 'info', 'login_complete', `后台桌面已就绪（子会话 ${childSessionId ?? '未知'}）。`, at),
+        events: appendEvent(state.events, 'info', 'login_complete', '后台桌面已就绪。', at),
       };
     }
     case 'visibility_changed': {
@@ -386,7 +385,7 @@ function reduceSidecarEvent(state, ev, at) {
     case 'disconnected':
       return reduceDisconnectedEvent(state, ev, at);
     case 'warning':
-      return { ...state, events: appendEvent(state.events, 'warn', 'warning', `远程桌面警告（错误码 ${Number(ev.code || 0)}）。`, at) };
+      return { ...state, events: appendEvent(state.events, 'warn', 'warning', '后台桌面连接警告', at) };
     case 'fatal_error':
     case 'error':
       return reduceSidecarErrorEvent(state, ev, at);

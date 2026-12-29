@@ -41,7 +41,7 @@ function sessionUsage(values) {
 
 /** The `session.updateQueue` request for one queued item, validated like Android. */
 function queueUpdate(sessionId, item, kind, { text = '', running = false } = {}) {
-  if (!item) throw new Error('这条消息已不在待发送队列，请等待同步');
+  if (!item) throw new Error('这条消息已不在待发送列表，请等待同步。');
   const action = { kind };
   if (kind === 'edit') {
     if (!item.editable || item.hasAttachments || !text.trim()) throw new Error('只能编辑非空的纯文本待发送消息');
@@ -49,7 +49,7 @@ function queueUpdate(sessionId, item, kind, { text = '', running = false } = {})
   } else if (kind === 'steer') {
     if (item.target !== 'next-turn' || !running) throw new Error('当前回复已结束，无法转入这条消息');
   } else if (kind !== 'remove') {
-    throw new Error('未知队列操作');
+    throw new Error('无法完成此操作，请刷新后重试。');
   }
   return { sessionId, itemId: item.id, action };
 }

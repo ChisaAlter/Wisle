@@ -107,7 +107,7 @@ describe('HarnessRestartRow', () => {
     fireEvent.click(toggle)
     expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('checked', false)
     await act(async () => { rejectSave(new Error('disk full')) })
-    expect(screen.getByRole('alert').textContent).toBe('Failed to read or save settings: disk full')
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t read or save settings. Try again.')
     expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('checked', true)
   })
 
@@ -137,7 +137,7 @@ describe('HarnessRestartRow', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('checked', true)
     await act(async () => { rejectors[1]!(new Error('disk full')) })
-    expect(screen.getByRole('alert').textContent).toBe('Failed to read or save settings: disk full')
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t read or save settings. Try again.')
   })
 
   it('stays inert when the shell cannot persist', async () => {

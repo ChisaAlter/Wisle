@@ -126,6 +126,8 @@ export interface UseTranscriptCommandsOptions {
   readonly frameRef: React.RefObject<HTMLDivElement | null>
   readonly viewport: ChatViewport
   readonly virtualizer: TranscriptVirtualizerHandle
+  /** Runs before the view moves to a match, so a reader following the tail leaves it. */
+  readonly onReveal?: () => void
   readonly onRevealTurnProcess?: (turn: number) => void
 }
 
@@ -150,11 +152,13 @@ export interface TranscriptCommandsState {
 }
 
 export function useTranscriptCommands({
-  sessionId, enabled = true, entries, nodeStore, groupedView, frameRef, viewport, virtualizer, onRevealTurnProcess,
+  sessionId, enabled = true, entries, nodeStore, groupedView, frameRef, viewport, virtualizer, onReveal, onRevealTurnProcess,
 }: UseTranscriptCommandsOptions): TranscriptCommandsState {
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findActiveIndex, setFindActiveIndex] = useState(0)
+  /** Steps between matches, so stepping onto a sole match returns to it. */
+  const [findJump, setFindJump] = useState(0)
   const [findFocusTrigger, setFindFocusTrigger] = useState(0)
   const [selectAllOpen, setSelectAllOpen] = useState(false)
   const [selectAllCopied, setSelectAllCopied] = useState(false)
@@ -195,19 +199,15 @@ export function useTranscriptCommands({
     : Math.min(findActiveIndex, searchResult.matches.length - 1)
   const activeMatch = searchResult.matches[clampedActiveIndex] ?? null
 
-  const revealMatch = useCallback((match: DocumentSearchMatch | null) => {
+  const { revealIndex } = virtualizer
+  const revealMatch = useCallback((match: DocumentSearchMatch) => {
     const column = viewport.columnElement()
-    if (match === null) {
-      applyMatchDomHighlight(column, null)
-      return
-    }
     if (match.turn !== undefined) {
       onRevealTurnProcess?.(match.turn)
     }
-    const targetScrollTop = virtualizer.revealIndex(match.entryIndex, 'center', false)
-    if (targetScrollTop !== null) {
-      viewport.scrollToOffset(targetScrollTop)
-    }
+    onReveal?.()
+    const depth = revealIndex(match.entryIndex, 'center', false)
+    if (depth !== null) viewport.scrollToOffset(depth)
     // Highlight after the bounded target slice is mounted synchronously.
     applyMatchDomHighlight(viewport.columnElement(), match)
     if (match.groupKey !== undefined && column !== null) {
@@ -218,15 +218,23 @@ export function useTranscriptCommands({
         queueMicrotask(() => { applyMatchDomHighlight(viewport.columnElement(), match) })
       }
     }
-  }, [viewport, virtualizer, onRevealTurnProcess])
+  }, [viewport, revealIndex, onReveal, onRevealTurnProcess])
 
+  // Each step to a match moves the view once. Afterwards the reader scrolls freely, and rows that stream in or load
+  // above only re-create the same match.
+  const target = !findOpen || activeMatch === null ? null
+    : JSON.stringify([findJump, activeMatch.query, activeMatch.entryKey, activeMatch.startOffset])
+  const revealedRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!findOpen) {
+    if (activeMatch === null || target === null) {
+      revealedRef.current = null
       applyMatchDomHighlight(viewport.columnElement(), null)
       return
     }
+    if (revealedRef.current === target) return
+    revealedRef.current = target
     revealMatch(activeMatch)
-  }, [findOpen, activeMatch, revealMatch, viewport])
+  }, [target, activeMatch, revealMatch, viewport])
 
   // Re-apply active match highlight once the bounded virtual window commits the target row.
   useEffect(() => {
@@ -247,13 +255,12 @@ export function useTranscriptCommands({
   const onFindClose = useCallback(() => {
     setFindOpen(false)
     applyMatchDomHighlight(viewport.columnElement(), null)
-    virtualizer.clearPin()
     const previous = previousFocusRef.current
     previousFocusRef.current = null
     if (previous !== null && previous.isConnected) {
       previous.focus()
     }
-  }, [viewport, virtualizer])
+  }, [viewport])
 
   const onFindQueryChange = useCallback((nextQuery: string) => {
     setFindQuery(nextQuery)
@@ -264,12 +271,14 @@ export function useTranscriptCommands({
     const total = searchResult.matches.length
     if (total === 0) return
     setFindActiveIndex(current => (current + 1) % total)
+    setFindJump(count => count + 1)
   }, [searchResult.matches.length])
 
   const onFindPrevious = useCallback(() => {
     const total = searchResult.matches.length
     if (total === 0) return
     setFindActiveIndex(current => (current - 1 + total) % total)
+    setFindJump(count => count + 1)
   }, [searchResult.matches.length])
 
   const copyAllDocumentText = useCallback(() => {

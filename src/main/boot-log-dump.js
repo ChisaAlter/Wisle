@@ -2,14 +2,14 @@
 
 const path = require('path');
 
-function dash(value) {
+function dash(/** @type {unknown} */ value) {
   if (value === undefined || value === null || value === '') {
     return '-';
   }
   return String(value);
 }
 
-function pad2(value) {
+function pad2(/** @type {number} */ value) {
   return String(value).padStart(2, '0');
 }
 
@@ -26,6 +26,14 @@ function bootLogFilename(now = new Date()) {
   return `dshd-boot-${stamp}.log`;
 }
 
+/**
+ * @param {{
+ *   version?: unknown,
+ *   savedAt?: unknown,
+ *   snapshot?: Record<string, any>,
+ *   logs?: unknown[],
+ * }} [dump]
+ */
 function formatBootLogDump({ version, savedAt, snapshot = {}, logs = [] } = {}) {
   const failure = snapshot.failure || {};
   const lines = [
@@ -86,7 +94,7 @@ async function saveBootLog({
     await writeFile(result.filePath, dump, 'utf8');
     return { ok: true, canceled: false, path: result.filePath };
   } catch (error) {
-    return { ok: false, error: error?.message || String(error) };
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 

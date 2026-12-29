@@ -23,7 +23,7 @@ function clean(value, max = 8_000) {
 function safeFailure(error) {
   if (error?.code === 'office-job-alias-invalid') return error.message;
   if (error?.code === 'turn-stopped') return t('本机 Wisle 已停止这次执行。');
-  if (error?.code === 'office-job-conflict') return t('Office Job 已被领取、取消或结束。');
+  if (error?.code === 'office-job-conflict') return t('AI Office 任务已被领取、取消或结束。');
   return t('本机 Wisle 未能完成任务；请检查会话后重试。');
 }
 
@@ -32,7 +32,7 @@ function renderPrompt(job, preset) {
     '# AI Office Handoff',
     '',
     t('你正在本机 Wisle 中继续一个来自 AI Office 的任务。'),
-    t('只在当前 Workspace 内行动。完成后必须返回：结果摘要、改动文件、验证证据、未解决风险。'),
+    t('只在当前工作区内操作。完成后必须返回：结果摘要、改动文件、验证证据、未解决风险。'),
     '',
     t('## 本机 Instruction Preset'),
     preset,
@@ -217,12 +217,12 @@ export class OfficeJobExecutor {
       const workspace = this.#config.workspaces[job.workspaceAlias];
       const preset = this.#config.instructionPresets[job.instructionPreset];
       if (!workspace || !preset) {
-        const error = new Error(t('Office Job 引用了本机未配置的 Workspace/Preset alias。'));
+        const error = new Error(t('该任务引用了本机未配置的工作区或预设别名，请先在设置中配置。'));
         error.code = 'office-job-alias-invalid';
         throw error;
       }
       entry.harness = this.#createHarness({ workspace });
-      await this.#progress(jobId, entry, { kind: 'status', message: t('已领取 Job，准备 Workspace alias：{alias}', { alias: job.workspaceAlias }) }, true);
+      await this.#progress(jobId, entry, { kind: 'status', message: t('已领取任务，正在准备工作区别名：{alias}', { alias: job.workspaceAlias }) }, true);
       entry.sessionId = await entry.harness.createSession({ signal, workspace });
       await this.#progress(jobId, entry, { kind: 'status', message: t('Wisle 会话已创建。'), sessionId: entry.sessionId }, true);
       const answer = await entry.harness.ask(entry.sessionId, renderPrompt(job, preset), {

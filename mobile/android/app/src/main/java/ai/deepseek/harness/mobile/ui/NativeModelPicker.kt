@@ -44,20 +44,20 @@ internal fun localizeModelProviderError(raw: String): String {
     val lower = clean.lowercase()
     return when {
         "resolves no models" in lower && "catalog does not describe" in lower ->
-            "该提供商尚未声明可用模型，请在提供商设置中添加模型列表"
+            "该提供商尚未配置可用模型，请在提供商设置中添加模型列表"
         "has no models" in lower || "no models configured" in lower ->
-            "该提供商尚未配置模型列表"
+            "该提供商尚未配置模型，请在桌面端添加模型。"
         "missing api key" in lower || ("api key" in lower && ("missing" in lower || "required" in lower || "empty" in lower)) ||
             "credential" in lower && ("missing" in lower || "not configured" in lower || "unresolved" in lower) ->
-            "缺少或未配置 API Key 凭据"
+            "缺少或未配置 API 密钥，请先配置。"
         "401" in lower || "unauthorized" in lower || "invalid_api_key" in lower || "invalid api key" in lower ->
-            "API Key 无效或未授权"
+            "API 密钥无效或未授权，请检查后重试。"
         "403" in lower || "forbidden" in lower ->
-            "提供商拒绝访问（权限不足）"
+            "提供商拒绝访问（权限不足），请检查 API 密钥权限。"
         "econnrefused" in lower || "connection refused" in lower ->
-            "无法连接到提供商接口地址"
+            "无法连接到提供商接口地址，请检查网络或地址。"
         "timeout" in lower || "timed out" in lower ->
-            "连接提供商超时"
+            "连接提供商超时，请稍后重试。"
         else -> clean
     }
 }
@@ -73,8 +73,8 @@ private fun effortDetailDescription(effortId: String): String = when (effortId.l
     "low" -> "极速响应，适合轻量问答、格式转换与快速浏览。"
     "medium" -> "速度与推演深度的日常平衡档位，适合常规编码与排查。"
     "high" -> "展开更充分的多步分析与边界自检，适合复杂重构。"
-    "xhigh", "max" -> "最大化思考深度，适合架构决策、疑难故障定位与全量审阅。"
-    else -> "按所选推理强度运行当前模型。"
+    "xhigh", "max" -> "最大化推理等级，适合架构决策、疑难故障定位与全量审阅。"
+    else -> "按所选推理等级运行当前模型。"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -138,7 +138,7 @@ internal fun NativeModelPickerContent(
                 }
                 else -> {
                     Text(
-                        "电脑端当前未启用可用模型，请先检查提供商接口与 API 凭据配置。",
+                        "桌面端暂无可用模型，请先检查提供商地址和 API 密钥。",
                         color = colors.labelSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
@@ -206,7 +206,7 @@ internal fun NativeModelPickerContent(
     val grouped = remember(matches) {
         val map = linkedMapOf<String, MutableList<NativeModelOption>>()
         for (option in matches) {
-            val groupName = option.providerLabel.ifBlank { option.provider.ifBlank { "默认提供方" } }
+            val groupName = option.providerLabel.ifBlank { option.provider.ifBlank { "默认提供商" } }
             map.getOrPut(groupName) { mutableListOf() }.add(option)
         }
         map
@@ -282,7 +282,7 @@ internal fun NativeModelPickerContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val detailLine = listOfNotNull(
-                            if (!model.configured) "未配置密钥或路由" else null,
+                            if (!model.configured) "未配置密钥或接口地址" else null,
                             badgeText.takeIf { it.isNotBlank() },
                             model.description.takeIf { it.isNotBlank() },
                         ).joinToString(" · ")
@@ -404,7 +404,7 @@ internal fun NativeModelEffortStepTwo(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "推理思考强度",
+                "推理等级",
                 color = colors.labelTertiary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -504,7 +504,7 @@ internal fun NativePermissionPickerContent(
     }
     if (state.permissionOptions.isEmpty()) {
         Text(
-            "权限选项尚未加载",
+            "权限选项尚未加载，请稍后重试。",
             Modifier.padding(12.dp),
             color = colors.labelSecondary,
             fontSize = 14.sp,

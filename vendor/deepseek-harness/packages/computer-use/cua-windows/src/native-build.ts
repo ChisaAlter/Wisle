@@ -114,8 +114,8 @@ export async function buildNativeExecutable(spec: NativeBuildSpec): Promise<stri
       if (spec.signal.aborted) throw fallbackError
       const expected = join(directory, 'dsh-cua-windows.exe')
       throw new Error(
-        `未找到 .NET 10 SDK（dotnet 不在 PATH 中），且未找到预构建的 Windows Computer Use 辅助程序（${expected}）。请安装 .NET 10 SDK 后重试，或提供预构建的 dsh-cua-windows.exe。`
-        + ` / .NET 10 SDK ("dotnet") was not found on PATH and no prebuilt helper exists at ${expected}. Install .NET 10 SDK or provide the prebuilt dsh-cua-windows.exe.`,
+        `未找到 .NET 10 SDK（PATH 中无 dotnet）及预构建程序（${expected}）。请安装 .NET 10 SDK 或提供 dsh-cua-windows.exe 后重试。`
+        + ` / .NET 10 SDK (dotnet on PATH) and prebuilt helper (${expected}) not found. Install .NET 10 SDK or provide dsh-cua-windows.exe and try again.`,
         { cause: error },
       )
     }

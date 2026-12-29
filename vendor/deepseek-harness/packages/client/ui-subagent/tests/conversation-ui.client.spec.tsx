@@ -961,12 +961,12 @@ describe('CatalogTree', () => {
     const input = props(catalog({ entries }), {}, summaries)
     render(<HeaderCatalog {...input} />)
 
-    const runningRow = screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1分10秒/ })
-    expect(within(runningRow).getByText('4.6K tok')).toBeTruthy()
+    const runningRow = screen.getByRole('treeitem', { name: /running.*4\.6K Token · 1分10秒/ })
+    expect(within(runningRow).getByText('4.6K Token')).toBeTruthy()
     expect(within(runningRow).getByText('1分10秒')).toBeTruthy()
-    const finishedRow = screen.getByRole('treeitem', { name: /finished.*已完成.*123 tok · 1小时02分03秒/ })
+    const finishedRow = screen.getByRole('treeitem', { name: /finished.*已完成.*123 Token · 1小时02分03秒/ })
     expect(finishedRow.querySelector('[data-state="done"]')).not.toBeNull()
-    const interruptedRow = screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M tok · 6秒/ })
+    const interruptedRow = screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M Token · 6秒/ })
     expect(interruptedRow.querySelector('[data-state="idle"]')).not.toBeNull()
     for (const row of [runningRow, finishedRow, interruptedRow]) {
       expect(row.querySelector('[data-state]')?.parentElement?.className).toContain('rowActivitySlot')
@@ -981,9 +981,9 @@ describe('CatalogTree', () => {
     expect(screen.getByText('约1年')).toBeTruthy()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
-    expect(screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1分11秒/ })).toBeTruthy()
-    expect(screen.getByRole('treeitem', { name: /finished.*已完成.*123 tok · 1小时02分03秒/ })).toBeTruthy()
-    expect(screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M tok · 6秒/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /running.*4\.6K Token · 1分11秒/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /finished.*已完成.*123 Token · 1小时02分03秒/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M Token · 6秒/ })).toBeTruthy()
   })
 
 
@@ -1615,7 +1615,7 @@ describe('breadcrumb switcher', () => {
     expect(within(worker).getByText('worker-agent')).toBeTruthy()
     expect(within(worker).queryByText(/tok|秒/)).toBeNull()
     const tokens = menu.getByRole('treeitem', { name: /^tokens/ })
-    expect([within(tokens).getByText('1.2K tok').nextElementSibling]).toEqual([null])
+    expect([within(tokens).getByText('1.2K Token').nextElementSibling]).toEqual([null])
     const duration = menu.getByRole('treeitem', { name: /^duration/ })
     expect(within(duration).getByText('3秒').previousElementSibling).toBeNull()
   })
@@ -1716,7 +1716,7 @@ describe('breadcrumb switcher', () => {
 describe('SubagentReadOnlyComposer', () => {
   it('keeps an unknown child read-only until its descriptor is available', () => {
     render(<SubagentReadOnlyComposer matched={{ reason: 'unknown' }} t={t} />)
-    expect(screen.getByRole('status').textContent).toContain('读取子会话后才能确定是否可继续')
+    expect(screen.getByRole('status').textContent).toContain('打开子会话后才能确定能否继续')
   })
 
   it('explains that one-shot histories never accept follow-ups', () => {

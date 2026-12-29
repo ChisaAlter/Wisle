@@ -117,8 +117,7 @@ describe('BrowserBody', () => {
       }
     } })
     expect(mounted.view.getByRole('alert').getAttribute('data-tone')).toBe('error')
-    expect(mounted.view.getByRole('alert').textContent).toContain('DNS failure')
-    expect(mounted.view.getByRole('alert').textContent).toContain('-105')
+    expect(mounted.view.getByRole('alert').textContent).toBe(zh['load.failed.detail'])
     act(() => { state.set({ ...state.getSnapshot(), error: { code: -105, description: undefined } }) })
     expect(mounted.view.getByRole('alert').textContent).toBe(zh['load.failed'])
     act(() => { providers[0]!.openRequested('https://new.example/') })

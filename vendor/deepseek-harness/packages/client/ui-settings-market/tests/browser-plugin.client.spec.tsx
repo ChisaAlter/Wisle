@@ -114,7 +114,7 @@ describe('ui-settings-market browser plugin', () => {
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     const entry = b.slots.entries('settings.section')[0]!
     const injected = (entry.inject as unknown as () => MarketSectionInjected)()
-    await expect(injected.listInstalled()).rejects.toThrow('无法读取已安装插件；当前列表可能不是最新状态。')
+    await expect(injected.listInstalled()).rejects.toThrow('无法读取已安装插件，列表可能已过期，请刷新重试。')
     await b.ctx.fiber.dispose()
   })
 

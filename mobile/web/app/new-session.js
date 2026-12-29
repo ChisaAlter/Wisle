@@ -36,7 +36,7 @@ export function updateNewSession(patch) {
 }
 
 export function startNewSessionChooser() {
-  if (isCloudViewer()) return showBanner('你在当前工作空间仅有查看权限。');
+  if (isCloudViewer()) return showBanner('你在当前工作区仅有查看权限。');
   state.pickerSheet = '';
   state.pickerPage = '';
   state.history = null;
@@ -55,7 +55,7 @@ export function startNewSessionChooser() {
     workspaces: [
       noFolder,
       ...choices,
-      { id: '__browse__', name: state.transport === 'cloud' ? '浏览云端目录…' : '浏览电脑目录…', cwd: '', browse: true },
+      { id: '__browse__', name: state.transport === 'cloud' ? '浏览云端文件夹…' : '浏览电脑文件夹…', cwd: '', browse: true },
     ],
     browse: null,
     presets: [],
@@ -87,7 +87,8 @@ export async function createWorkspaceSession(workspaceId, extra = {}) {
     renderSessions();
     if (sessionId) await openSession(sessionId);
   } catch (error) {
-    showBanner(`无法创建会话：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/new-session.js] create session failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    showBanner('无法创建会话，请重试。');
   }
 }
 
@@ -128,7 +129,7 @@ export async function chooseNewSessionWorkspace(workspace, options = {}) {
     await finishNewSession(owner, task, created);
   } catch (error) {
     if (!owner.owns() || state.newSession !== task) return;
-    updateNewSession({ creating: false, loading: false, error: error?.message || '无法创建会话' });
+    updateNewSession({ creating: false, loading: false, error: error?.message || '无法创建会话，请重试。' });
   }
 }
 
@@ -149,7 +150,7 @@ export async function openDirectoryBrowse() {
     updateNewSession({ loading: false, browse: listed });
   } catch (error) {
     if (state.newSession !== session) return;
-    updateNewSession({ loading: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应') });
+    updateNewSession({ loading: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应') });
   }
 }
 
@@ -166,7 +167,7 @@ export async function browseDirectory(path) {
     updateNewSession({ loading: false, browse: listed });
   } catch (error) {
     if (state.newSession !== session || session.browseRequest !== request) return;
-    updateNewSession({ loading: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应') });
+    updateNewSession({ loading: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应') });
   }
 }
 
@@ -183,14 +184,14 @@ export async function createBrowsedWorkspace() {
     const created = cachedWorkspaceId ? null : await hostCall(client, 'workspace.create', { path });
     if (!owner.owns() || state.newSession !== active) return;
     const workspaceId = cachedWorkspaceId || workspaceIdFromCreate(created);
-    if (!workspaceId) throw new Error('工作区创建失败');
+    if (!workspaceId) throw new Error('无法创建工作区，请重试。');
     active.createdWorkspaceId = workspaceId;
     active.createdWorkspacePath = path;
     const session = await hostCall(client, 'session.create', { workspaceId });
     await finishNewSession(owner, active, session);
   } catch (error) {
     if (state.newSession !== active) return;
-    updateNewSession({ loading: false, creating: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应') });
+    updateNewSession({ loading: false, creating: false, error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应') });
   }
 }
 
@@ -221,7 +222,7 @@ export async function submitFolderCreate() {
   } catch (error) {
     if (state.folderCreate !== create) return;
     create.busy = false;
-    create.error = error?.message || '无法创建文件夹';
+    create.error = error?.message || '无法创建文件夹，请检查名称后重试。';
     operationError(create.error, () => {
       state.newSession = task;
       state.folderCreate = create;
@@ -284,7 +285,8 @@ export async function submitWorkspaceRename() {
     renderDialog();
     try { await refreshHostCatalog(); }
     catch (error) {
-      operationError(`工作区已重命名；同步失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`, runReconnectResync);
+      console.warn('[mobile/web/app/new-session.js] workspace rename sync failed', error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+      operationError('工作区已重命名，但同步失败，请检查网络后重试。', runReconnectResync);
       return;
     }
     renderSessions();
@@ -292,7 +294,7 @@ export async function submitWorkspaceRename() {
   } catch (error) {
     if (state.workspaceRename !== rename) return;
     rename.busy = false;
-    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应');
     operationError(rename.error, () => {
       state.workspaceRename = rename;
       renderDialog();

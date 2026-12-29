@@ -20,6 +20,15 @@ import type { CSSProperties, ReactNode } from 'react'
 import katex from 'katex'
 import type { KatexOptions } from 'katex'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** KaTeX's parse-only entry, which its typings omit. */
 interface ParsingKatex {
   /** Parse TeX source to a syntax tree, throwing KaTeX's `ParseError` for source that does not parse. */
@@ -138,7 +147,7 @@ export function renderTexToReact(value: string, displayMode: boolean): ReactNode
       <span
         className="katex-error"
         style={{ color: 'var(--dsw-alias-state-error-primary)' }}
-        title={`TeX expression exceeded ${MAX_KATEX_SOURCE_CHARS} characters`}
+        title={isZhCopy() ? `公式超过 ${MAX_KATEX_SOURCE_CHARS} 个字符，无法渲染` : `Formula exceeds ${MAX_KATEX_SOURCE_CHARS} characters and can’t be rendered`}
       >
         {value}
       </span>

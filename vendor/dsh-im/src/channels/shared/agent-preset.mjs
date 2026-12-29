@@ -19,7 +19,7 @@ export function validateAgentPresetId(value) {
   if (value == null || value === '') return null;
   const id = normalizeAgentPresetId(value);
   if (!id) {
-    const error = new Error(t('Agent Preset 无效。'));
+    const error = new Error(t('智能体预设无效，请重新选择。'));
     error.code = 'agent-preset-invalid';
     throw error;
   }

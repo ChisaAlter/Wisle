@@ -110,7 +110,7 @@ async function downloadWhatsappImage(message, download, {
       throw new ImagePromptError(
         'image-download-failed',
         `WhatsApp image download timed out after ${IMAGE_DOWNLOAD_TIMEOUT_MS} ms`,
-        t('图片下载失败，请重新发送后再试。'),
+        t('图片下载失败，请重新发送。'),
       );
     }
     throw error;
@@ -140,7 +140,7 @@ async function downloadWhatsappImage(message, download, {
       throw new ImagePromptError(
         'image-download-failed',
         `WhatsApp image stream timed out after ${IMAGE_DOWNLOAD_TIMEOUT_MS} ms`,
-        t('图片下载失败，请重新发送后再试。'),
+        t('图片下载失败，请重新发送。'),
       );
     }
     throw error;
@@ -733,7 +733,7 @@ export class WhatsappRuntime {
 
   async sendConnectionTest(text) {
     if (!this.#status.ready || !this.#client) {
-      const error = new Error(t('WhatsApp机器人尚未连接'));
+      const error = new Error(t('WhatsApp 机器人尚未连接'));
       error.code = 'test-target-unavailable';
       throw error;
     }

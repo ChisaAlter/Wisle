@@ -3,19 +3,19 @@ import type { AgentMode, AgentSessionConfig } from "../../agent-sdk-types.js";
 export const CODEX_MODES: AgentMode[] = [
   {
     id: "auto",
-    label: "Default Permissions",
-    description: "Edit files and run commands with Codex's default approval flow.",
+    label: "默认权限",
+    description: "使用 Codex 的默认审批流程编辑文件并运行命令。",
   },
   {
     id: "auto-review",
     label: "Auto-review",
     description:
-      "Same workspace-write permissions as Default, but eligible `on-request` approvals are routed through the auto-reviewer subagent.",
+      "拥有默认写入权限，但常规审批交由自动审查子智能体处理。",
   },
   {
     id: "full-access",
-    label: "Full Access",
-    description: "Edit files, run commands, and access the network without additional prompts.",
+    label: "完全权限",
+    description: "编辑文件、运行命令并访问网络，无需额外询问。",
   },
 ];
 

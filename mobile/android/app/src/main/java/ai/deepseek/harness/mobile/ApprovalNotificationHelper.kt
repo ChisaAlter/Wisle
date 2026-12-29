@@ -41,7 +41,6 @@ internal class AndroidAttentionNotifier(private val context: Context) : Attentio
 
     private fun ensureChannel(result: Boolean): String {
         val id = if (result) RESULT_CHANNEL else APPROVAL_NOTIFICATION_CHANNEL_ID
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return id
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return id
         if (manager.getNotificationChannel(id) != null) return id
         val channel = NotificationChannel(

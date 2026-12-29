@@ -45,7 +45,7 @@ function props(block: SkillRowProps['block'], inspect?: () => void): SkillRowPro
     toolName: 'skill',
     ...('kind' in block ? { phase: 'result' as const, block }
       : block.phase === 'preparing' ? { phase: 'preparing' as const, block } : { phase: 'start' as const, block }),
-    useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() }),
+    useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn(), deferEnd: vi.fn(() => false) }),
     loadImage: vi.fn<ToolCallOwnerProps['loadImage']>(),
     openFile: vi.fn(),
     inspect,
@@ -130,7 +130,7 @@ describe('SkillRow', () => {
     const stoppedView = render(<SkillRow {...props(settled({
       error: { name: 'InterruptedError', code: 'interrupted' },
     }))} />)
-    const stoppedSummary = stoppedView.getByText('已中止')
+    const stoppedSummary = stoppedView.getByText('已停止')
     expect(stoppedSummary.parentElement?.className).toContain('stoppedSummary')
     expect(stoppedView.container.querySelector('[data-tool="skill"] [role="button"] svg')).not.toBeNull()
     expect(stoppedView.container.querySelector('[data-tool="skill"] [data-state]')).toBeNull()

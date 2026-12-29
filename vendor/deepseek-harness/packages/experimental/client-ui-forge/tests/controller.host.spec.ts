@@ -2169,7 +2169,7 @@ describe('forgePanel actions', () => {
     const on = { enabled: true as const, method: 'merge' as const, headSha: 'a'.repeat(40) }
 
     await expect(opened.ctx.forgePanel.setAutoMerge(opened.session, pullUrl(7), on, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider sets no automatic merge' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不支持设置自动合并' })
     const setAutoMerge = vi.fn<NonNullable<ForgeProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
     Object.assign(opened.provider, { setAutoMerge })
     await opened.ctx.forgePanel.setAutoMerge(opened.session, pullUrl(7), on, signal)
@@ -2196,7 +2196,7 @@ describe('forgePanel actions', () => {
 
     await expect(opened.ctx.forgePanel.changeRequestViewed(opened.session, pullUrl(7), head, false, signal)).resolves.toBeNull()
     await expect(opened.ctx.forgePanel.setFileViewed(opened.session, pullUrl(7), request, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider keeps no viewed marks' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不保存已查看标记' })
     const marks = { headSha: head, files: { 'src/app.ts': 'dismissed' as const }, truncated: false }
     const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>(async () => marks)
     const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>(async () => undefined)
@@ -2290,9 +2290,9 @@ describe('forgePanel actions', () => {
     const reviewers = [{ kind: 'user' as const, login: 'mona' }]
 
     await expect(opened.ctx.forgePanel.rerunChecks(opened.session, pullUrl(7), { headSha: head }, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider reruns no checks' })
+      .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: '此提供商不支持重新运行检查' })
     await expect(opened.ctx.forgePanel.reviewerCandidates(opened.session, pullUrl(7), '', signal))
-      .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: 'This provider requests no reviews' })
+      .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: '此提供商不请求审查' })
     const candidates = [{ login: 'mona', name: 'Mona', avatarUrl: null, suggested: true }]
     const rerunChecks = vi.fn<NonNullable<ForgeProvider['rerunChecks']>>(async () => undefined)
     const requestReviews = vi.fn<NonNullable<ForgeProvider['requestReviews']>>(async () => undefined)

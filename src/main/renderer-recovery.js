@@ -438,7 +438,9 @@ function attachRecovery(contents, {
   });
   contents.on('did-fail-load', (_event, code, desc, url, isMainFrame) => {
     if (isMainFrame === false || code === -3 || String(url).startsWith('data:')) return;
-    void recover(formatDesktopMessage(activeLocale().messages.recoveryLoadFailed, { detail: desc || code }));
+    const detail = desc || code;
+    if (detail) console.warn('[renderer-recovery] main-frame load failed:', detail);
+    void recover(activeLocale().messages.recoveryLoadFailed);
   });
   contents.on('unresponsive', () => {
     if (hangTimer) clearTimeout(hangTimer);

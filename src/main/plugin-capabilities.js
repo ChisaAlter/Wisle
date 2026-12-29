@@ -19,13 +19,6 @@ const {
 } = require('../shared/model-tool-effects');
 const { webProfileDir, listInstalledPlugins } = require('./plugins');
 
-const {
-  CAPTAIN_CLOUD_CONTROL_SCOPE,
-  isCaptainCloudControlRoute,
-  isInternalControlScope,
-  listRegisteredInternalScopes,
-} = require('./cloud/control-origin-guard');
-
 const STORE_FILENAME = 'plugin-capabilities.json';
 
 /** @type {string} */
@@ -402,11 +395,11 @@ function registerPluginCapabilityIpc({
   handle('shell:pick-local-plugin-dir', async () => {
     const config = loadConfig();
     if (config.developerMode !== true) {
-      return { ok: false, canceled: true, error: '请先开启开发者模式' };
+      return { ok: false, canceled: true, error: '请先在设置中开启开发者模式' };
     }
     const win = getMainWindow();
     const picked = await dialog.showOpenDialog(win || undefined, {
-      title: '选择本地插件目录',
+      title: '选择本地插件文件夹',
       properties: ['openDirectory'],
     });
     if (picked.canceled || !Array.isArray(picked.filePaths) || !picked.filePaths[0]) {
@@ -418,7 +411,7 @@ function registerPluginCapabilityIpc({
   handle('shell:sideload-local-plugin', async (/** @type {any} */ event, /** @type {any} */ dirPath, /** @type {Record<string, any>} */ options = {}) => {
     const config = loadConfig();
     if (config.developerMode !== true) {
-      return { ok: false, error: '仅在开启开发者模式后允许侧载本地插件目录' };
+      return { ok: false, error: '请先开启开发者模式再安装本地插件。' };
     }
     const result = await require('./marketplace-install').sideloadLocalPlugin(dirPath, {
       developerMode: true,
@@ -443,7 +436,7 @@ function registerPluginCapabilityIpc({
       return {
         ok: false,
         pluginId: result.pluginId,
-        error: result.error || '无法更新插件能力权限',
+        error: result.error || '无法更新插件权限，请重试。',
       };
     }
     return getPluginCapabilityInfo(result.pluginId);
@@ -451,10 +444,6 @@ function registerPluginCapabilityIpc({
 }
 
 module.exports = {
-  CAPTAIN_CLOUD_CONTROL_SCOPE,
-  isCaptainCloudControlRoute,
-  isInternalControlScope,
-  listRegisteredInternalScopes,
   setCapabilitiesStorePath,
   isCapabilityGranted,
   setPluginCapability,

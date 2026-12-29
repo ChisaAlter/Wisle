@@ -226,7 +226,7 @@ test('FeishuHarnessBridge.onCardAction dispatches needs_you_approve / needs_you_
   });
   await bridge.waitForIdle();
   const fallbackMessages = sentTexts.slice(sentBeforeFallback);
-  assert.ok(fallbackMessages.some((body) => body.includes('桌面端暂不支持处理此确认请求')));
+  assert.ok(fallbackMessages.some((body) => body.includes('飞书暂不支持此确认')));
   assert.equal(fallbackMessages.some((body) => body.includes('这个菜单已过期')), false);
 });
 

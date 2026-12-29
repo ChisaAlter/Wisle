@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Input } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ActionButton, ConfirmDialog, FeedbackToast } from './feedback.js';
 import { h, localizeText } from './i18n.js';
+import { InfoTip } from './info-tip.js';
 
 export const SINGLE_OWNER_ACCESS_CHANNEL = '/dsh-im';
 
@@ -45,10 +46,10 @@ function unwrapAccessResult(result) {
     ? result.result
     : result;
   if (!isRecord(payload) || typeof payload.ok !== 'boolean') {
-    throw new Error('单人助理配对服务返回了无法识别的响应');
+    throw new Error('单人授权配对返回异常响应，请稍后重试。');
   }
   if (!payload.ok) {
-    const message = cleanText(payload.error?.message) || '单人助理配对操作失败，请稍后重试。';
+    const message = cleanText(payload.error?.message) || '单人授权配对失败，请稍后重试。';
     const error = new Error(message);
     error.code = cleanText(payload.error?.code) || 'access-operation-failed';
     throw error;
@@ -68,7 +69,7 @@ export function normalizeSingleOwnerBot(raw) {
   const owner = isRecord(raw.owner) && cleanText(raw.owner.senderKey)
     ? Object.freeze({
         senderKey: cleanText(raw.owner.senderKey),
-        displayName: cleanText(raw.owner.displayName) || '已配对用户',
+        displayName: cleanText(raw.owner.displayName) || '已授权用户',
         pairedAt: cleanText(raw.owner.pairedAt) || null,
         source: cleanText(raw.owner.source) || 'paired',
       })
@@ -97,8 +98,8 @@ export function normalizeSingleOwnerBot(raw) {
 }
 
 function sourceBadgeLabel(source) {
-  if (source === 'migrated') return '历史迁移';
-  if (source === 'manual') return '手动绑定';
+  if (source === 'migrated') return '已迁移';
+  if (source === 'manual') return '手动连接';
   return '短码配对';
 }
 
@@ -312,7 +313,7 @@ export function SingleOwnerPairingPanel({
         senderKey: target.owner.senderKey,
         confirm: true,
       },
-      '已撤销授权用户绑定。',
+      '已撤销授权用户访问权限。',
     );
     if (ok && mountedRef.current) {
       setRevokeTarget(null);
@@ -328,13 +329,12 @@ export function SingleOwnerPairingPanel({
   return h('section', {
     className: 'dim-surfaceCard dim-pairingCard',
     'data-single-owner-panel': channel,
-    'aria-label': '单人助理配对',
+    'aria-label': '单人授权配对',
   },
   h('div', { className: 'dim-pairingHeader' },
     h('div', { className: 'dim-pairingHeaderCopy' },
-      h('h3', { className: 'dim-pairingTitle' }, '单人助理配对'),
-      h('p', { className: 'dim-pairingSubtitle' },
-        '仅限已授权用户私聊使用，界面自动脱敏'),
+      h('h3', { className: 'dim-pairingTitle', style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, '单人授权配对',
+        h(InfoTip, { subject: localizeText('单人授权配对'), content: localizeText('仅允许已通过配对批准的授权用户私聊使用此机器人。\n• 私聊机器人获取配对短码后，可在此批准配对或输入短码完成授权。\n• 界面会自动隐藏用户姓名和账号等隐私信息。\n• 随时可撤销授权，撤销后需重新私聊并批准新短码。') })),
     ),
     h(ActionButton, {
       variant: 'outline',
@@ -363,7 +363,7 @@ export function SingleOwnerPairingPanel({
       ? h('p', { className: 'dim-pairingHint', 'data-pairing-empty': 'true' },
           passiveLoadError
             ? localizeText('暂时无法加载配对状态，请稍后点击刷新。')
-            : `${localizeText(label)} 暂无配对记录，接入后私聊机器人即可在此批准。`)
+            : `${localizeText(label)} 暂无配对记录，连接后私聊机器人即可在此批准。`)
       : h('div', { className: 'dim-pairingBotList' },
           bots.map((bot) => {
             const codeValue = codeInputs[bot.botId] ?? '';
@@ -403,7 +403,7 @@ export function SingleOwnerPairingPanel({
               : h('div', { className: 'dim-pairingPendingBlock' },
                   bot.pending.length === 0
                     ? h('p', { className: 'dim-pairingHint' },
-                        '私聊机器人获取配对短码，或在下方输入批准。')
+                        '私聊机器人获取配对短码，或在下方输入短码批准。')
                     : h('ul', { className: 'dim-pairingPendingList' },
                         bot.pending.map((item) => {
                           const approveBusy = busyKey === `approve:${bot.botId}:${item.requestId}`;
@@ -473,9 +473,9 @@ export function SingleOwnerPairingPanel({
         busy: busyKey === `revoke:${revokeTarget.botId}`,
         onClose: () => setRevokeTarget(null),
       },
-      h('strong', null, '撤销授权用户绑定？'),
+      h('strong', null, '撤销授权用户访问？'),
       h('p', null,
-        `撤销「${revokeTarget.owner.displayName}」后，该账号将立即失去此机器人的 Wisle 助手访问权限，后续需重新私聊并在此批准配对短码。`),
+        `撤销后「${revokeTarget.owner.displayName}」将立即失去访问权限，后续需重新私聊并批准新配对短码。`),
       h('div', { className: 'dim-viewActions' },
         h(ActionButton, {
           variant: 'outline',
@@ -493,7 +493,7 @@ export function SingleOwnerPairingPanel({
           loading: busyKey === `revoke:${revokeTarget.botId}`,
           disabled: busyKey !== '',
           onClick: () => { void handleConfirmRevoke(); },
-        }, '确认撤销'),
+        }, '撤销'),
       ))
     : null);
 }

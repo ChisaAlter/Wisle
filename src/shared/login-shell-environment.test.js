@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const {
   DEFAULT_LOGIN_SHELL_TIMEOUT_MS,
@@ -58,7 +59,8 @@ function exited(pid) {
 }
 
 /**
- * @param {() => unknown} predicate
+ * @template T
+ * @param {() => T} predicate
  * @param {{ timeoutMs?: number, intervalMs?: number }} [options]
  */
 async function waitFor(predicate, { timeoutMs = 4_000, intervalMs = 20 } = {}) {
@@ -71,10 +73,18 @@ async function waitFor(predicate, { timeoutMs = 4_000, intervalMs = 20 } = {}) {
     } catch (error) {
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    await delay(intervalMs);
   }
   if (lastError) throw lastError;
   throw new Error('waitFor timed out');
+}
+
+/** @param {string} pidFile */
+function waitForChildPid(pidFile) {
+  return waitFor(() => {
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    return pid > 0 ? pid : 0;
+  });
 }
 
 /**
@@ -269,18 +279,27 @@ test('readDesktopLoginShellEnvironment completes at closing delimiter even when 
   assert.equal(exited(childPid), false);
 });
 
-test('readDesktopLoginShellEnvironment kills timed-out candidate process group and falls back to base', { skip: process.platform === 'win32' }, async () => {
+test('readDesktopLoginShellEnvironment kills timed-out candidate process group and falls back to base', { skip: process.platform === 'win32' }, async (t) => {
   const pidFile = path.join(tmpDir, 'timeout-child.pid');
   const hanging = makeStandInShell('hanging', `sleep 30 & echo $! > '${pidFile}'; wait`);
   const base = { PATH: '/usr/bin:/bin' };
-  const result = await readDesktopLoginShellEnvironment(base, { timeoutMs: 1_000 }, {
+  // Keep process readiness on the real clock and expire the probe only after the child exists.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = readDesktopLoginShellEnvironment(base, { timeoutMs: 1_000 }, {
     platform: 'linux',
     shells: [hanging],
   });
+  let childPid;
+  try {
+    childPid = await waitForChildPid(pidFile);
+    assert.equal(exited(childPid), false);
+  } finally {
+    t.mock.timers.tick(1_000);
+    t.mock.timers.reset();
+  }
+  const result = await pending;
   assert.equal(result.environment, base);
   assert.deepEqual(result.failures, [{ shell: hanging, reason: 'timeout' }]);
-  const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
-  assert.ok(childPid > 0);
   await waitFor(() => exited(childPid));
 });
 
@@ -295,10 +314,7 @@ test('readDesktopLoginShellEnvironment kills running candidate process group on 
     shells: [hanging, unused],
     signal: controller.signal,
   });
-  const childPid = /** @type {number} */ (await waitFor(() => {
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-    return pid > 0 ? pid : 0;
-  }));
+  const childPid = await waitForChildPid(pidFile);
   controller.abort();
   const result = await pending;
   assert.equal(result.environment, base);

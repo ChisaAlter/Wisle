@@ -23,6 +23,7 @@ import {
   IconSkillOutline16,
   IconTrashOutline16,
   IconWarningOutline16,
+  InfoTip,
   Input,
   Menu,
   Modal,
@@ -264,7 +265,7 @@ export function SkillsSection(props: SkillsSectionProps) {
   const pageHeader = (
     <SettingsPageHeader
       title={t('title')}
-      description={t('intro')}
+      info={t('intro')}
       actions={view.status === 'ready' ? (
         <>
           <Button
@@ -500,7 +501,7 @@ export function SkillsSection(props: SkillsSectionProps) {
           <span className={styles.summary}>
             <span className={styles.name}>{skill.name}</span>
             {readError !== undefined
-              ? <span className={styles.errorDescription} title={readError}>{format(t('unreadableDetail'), { error: readError })}</span>
+              ? <span className={styles.errorDescription} title={readError}>{t('unreadableDetail')}</span>
               : <span className={styles.description}>{skill.description}</span>}
           </span>
         </button>
@@ -823,7 +824,7 @@ export function SkillsSection(props: SkillsSectionProps) {
         onClose={() => { if (!deletePending) setDeleting(undefined) }}
         title={format(t('deleteTitle'), { name: deleting?.name ?? '' })}
         closeLabel={t('close')}
-        description={format(t('deleteBody'), { name: deleting?.name ?? '' })}
+        description={t('deleteBody')}
         footer={(
           <>
             <Button disabled={deletePending} onClick={() => { setDeleting(undefined) }}>{t('cancel')}</Button>
@@ -924,13 +925,15 @@ function SkillHub({
       onClose={onClose}
       title={confirming === undefined ? t('hubTitle') : t('hubConfirmTitle')}
       closeLabel={t('close')}
+      headerActions={confirming === undefined
+        ? <InfoTip subject={t('hubTitle')} content={t('hubIntro')} />
+        : undefined}
       {...styles.hubModal === undefined ? {} : { className: styles.hubModal }}
       {...styles.hubContent === undefined ? {} : { contentClassName: styles.hubContent }}
       footer={footer}
     >
       {confirming === undefined ? (
         <div className={styles.hubBody}>
-          <p className={styles.intro}>{t('hubIntro')}</p>
           <fieldset className={styles.scopeField} disabled={searching}>
             <legend className={styles.label}>{t('hubScope')}</legend>
             <div className={styles.scopeOptions}>
@@ -1159,15 +1162,13 @@ function SkillEditor({ open, creating, draft, cwd, groups, pending, t, onClose, 
           <legend className={styles.label}>{t('invocationTitle')}</legend>
           <label className={styles.switchRow}>
             <span>
-              <span className={styles.switchLabel}>{t('model')}</span>
-              <span className={styles.switchHint}>{t('modelHint')}</span>
+              <span className={styles.switchLabel}>{t('model')}<InfoTip subject={t('model')} content={t('modelHint')} /></span>
             </span>
             <Switch checked={form.modelInvocable} onChange={(event: ChangeEvent<HTMLInputElement>) => { setField('modelInvocable', event.target.checked) }} />
           </label>
           <label className={styles.switchRow}>
             <span>
-              <span className={styles.switchLabel}>{t('user')}</span>
-              <span className={styles.switchHint}>{t('userHint')}</span>
+              <span className={styles.switchLabel}>{t('user')}<InfoTip subject={t('user')} content={t('userHint')} /></span>
             </span>
             <Switch checked={form.userInvocable} onChange={(event: ChangeEvent<HTMLInputElement>) => { setField('userInvocable', event.target.checked) }} />
           </label>

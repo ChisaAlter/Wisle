@@ -359,7 +359,7 @@ describe.skipIf(!canRun)("daemon E2E (real codex) - Auto-review mode", () => {
     });
   }, 90_000);
 
-  test("Default Permissions surfaces the same approval as a client permission request", async () => {
+  test("默认权限 surfaces the same approval as a client permission request", async () => {
     const result = await runScenario("auto");
     const methods = result.rawCodexEvents.map((event) => event.method);
 
@@ -368,7 +368,7 @@ describe.skipIf(!canRun)("daemon E2E (real codex) - Auto-review mode", () => {
     expect(methods).not.toContain("item/autoApprovalReview/completed");
     expect(hasClientPermissionRequest(result.websocketMessages)).toBe(true);
 
-    await appendQaSection("E2E Default Permissions Wire Payloads", {
+    await appendQaSection("E2E 默认权限 Wire Payloads", {
       rawCodexEvents: result.rawCodexEvents.filter(
         (event) => event.method === "item/commandExecution/requestApproval",
       ),

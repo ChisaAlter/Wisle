@@ -12,7 +12,6 @@ const {
   validatePluginSource,
 } = require('./desktop-plugin-installer');
 const { ensureDesktopDshIm } = require('./dsh-im-desktop');
-const { withoutDshCloudAliases } = require('./dsh-cloud-desktop');
 const { ensureDesktopDshPad } = require('./dsh-pad-desktop');
 const { ensureDesktopMarket } = require('./dsh-market-desktop');
 
@@ -23,7 +22,6 @@ const WIRING_MODULES = [
   'dsh-im-desktop.js',
   'dsh-remote-desktop.js',
   'dsh-whale-desktop.js',
-  'dsh-cloud-desktop.js',
   'dsh-pad-desktop.js',
   'dsh-market-desktop.js',
 ];
@@ -39,7 +37,6 @@ test('createAliasFilter trims string entries and handles non-array input', () =>
   assert.deepEqual(filter([' foo ', 'keep', '  @scope/bar\t', 'other']), ['keep', 'other']);
   assert.deepEqual(filter(null), []);
   assert.deepEqual(filter(undefined), []);
-  assert.deepEqual(withoutDshCloudAliases([' dsh-cloud ', 'keep', 'dsh-cloud']), ['keep']);
 });
 
 test('resolveProjectSourceDir falls back via path.join when ./paths throws', () => {

@@ -85,7 +85,7 @@ export class WhatsappController {
         } catch (error) {
           this.#errors.set(config.botId, error?.code === 'relink-required'
             ? safeError('relink-required', t('WhatsApp 关联设备已失效，请移除后重新扫码。'))
-            : ownershipSafeError(error, 'connection-failed', t('WhatsApp 连接未就绪，插件会自动重试。')));
+            : ownershipSafeError(error, 'connection-failed', t('WhatsApp 连接未就绪，将自动重试。')));
           this.#logger.warn?.(`[dsh-im:whatsapp] bot ${config.botId} failed to initialize`);
         } finally {
           this.#touch();
@@ -172,7 +172,7 @@ export class WhatsappController {
       await record.task?.catch(() => undefined);
       if (!TERMINAL_ATTEMPT_STATES.has(record.state)) {
         record.state = 'cancelled';
-        record.error = safeError('cancelled', t('扫码接入已取消。'));
+        record.error = safeError('cancelled', t('扫码连接已取消。'));
       }
       await this.#deleteAuth(record.authDirectory).catch(() => undefined);
     }
@@ -206,14 +206,14 @@ export class WhatsappController {
     return this.#withBotTransition(botId, async () => {
       const runtime = this.#runtimes.get(botId);
       if (!runtime?.status?.ready || typeof runtime.sendConnectionTest !== 'function') {
-        const error = new Error(t('WhatsApp机器人尚未连接'));
+        const error = new Error(t('WhatsApp 机器人尚未连接'));
         error.code = 'test-target-unavailable';
         throw error;
       }
       return runtime.sendConnectionTest(
         connectionTestMessage(
           `${config.name}（${maskWhatsappAccount(config.accountJid)}）`,
-          t('WhatsApp机器人'),
+          t('WhatsApp 机器人'),
         ),
       );
     });
@@ -273,7 +273,7 @@ export class WhatsappController {
         health: {
           status: connected ? 'healthy' : state === 'error' ? 'error' : 'offline',
           summary: connected ? t('WhatsApp Web 关联设备运行正常')
-            : state === 'error' ? t('WhatsApp 连接未就绪') : t('WhatsApp 连接当前离线'),
+            : state === 'error' ? t('WhatsApp 尚未连接') : t('WhatsApp 连接已断开'),
           lastCheckedAt: runtimeStatus?.lastCheckedAt ?? null,
           lastConnectedAt: runtimeStatus?.lastConnectedAt ?? null,
         },
@@ -338,7 +338,7 @@ export class WhatsappController {
         await this.#startRuntime(config);
         this.#errors.delete(botId);
       } catch (error) {
-        this.#errors.set(botId, safeError('connection-failed', t('WhatsApp 已绑定，消息连接暂未就绪。')));
+        this.#errors.set(botId, safeError('connection-failed', t('WhatsApp 已关联，消息连接暂未就绪，请稍后重试。')));
         this.#logger.warn?.(`[dsh-im:whatsapp] bot ${botId} did not reconnect after QR binding`);
       }
       if (previous?.authDirectory && previous.authDirectory !== config.authDirectory) {
@@ -361,11 +361,11 @@ export class WhatsappController {
         await this.#deleteAuth(record.authDirectory).catch(() => undefined);
         if (previous) await this.#startRuntime(previous).catch(() => undefined);
         record.state = 'cancelled';
-        record.error = safeError('cancelled', t('扫码接入已取消。'));
+        record.error = safeError('cancelled', t('扫码连接已取消。'));
       } else {
         await this.#deleteAuth(record.authDirectory).catch(() => undefined);
         record.state = 'failed';
-        record.error = safeError('activation-failed', t('WhatsApp 已扫码，但无法保存关联设备。'));
+        record.error = safeError('activation-failed', t('WhatsApp 已扫码，但无法保存关联设备，请检查权限后重新扫码。'));
         this.#logger.error?.('[dsh-im:whatsapp] unable to persist linked-device session');
       }
     } finally {
@@ -378,7 +378,7 @@ export class WhatsappController {
     if (TERMINAL_ATTEMPT_STATES.has(record.state)) return;
     if (record.controller.signal.aborted || error?.name === 'AbortError') {
       record.state = 'cancelled';
-      record.error = safeError('cancelled', t('扫码接入已取消。'));
+      record.error = safeError('cancelled', t('扫码连接已取消。'));
     } else {
       record.state = 'failed';
       record.error = safeError('qr-connect-failed', t('无法连接 WhatsApp，请重新生成二维码。'));

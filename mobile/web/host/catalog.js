@@ -7,6 +7,16 @@ function sessionItems(sessions) {
   return [];
 }
 
+/** @param {{items?: unknown, archivedSessionIds?: unknown, scratchCwd?: unknown, remoteScratchCwds?: unknown} | null} workspaces */
+function normalizeCatalogWorkspaces(workspaces) {
+  return {
+    items: Array.isArray(workspaces?.items) ? workspaces.items : [],
+    archivedSessionIds: Array.isArray(workspaces?.archivedSessionIds) ? workspaces.archivedSessionIds : [],
+    ...(typeof workspaces?.scratchCwd === 'string' ? { scratchCwd: workspaces.scratchCwd } : {}),
+    ...(Array.isArray(workspaces?.remoteScratchCwds) ? { remoteScratchCwds: workspaces.remoteScratchCwds } : {}),
+  };
+}
+
 function archivedSet(workspaces) {
   const ids = workspaces?.archivedSessionIds;
   return new Set(Array.isArray(ids) ? ids : []);
@@ -148,7 +158,7 @@ function missingArchivedRow(sessionId) {
     workspaceId: '',
     workspaceTitle: '',
     workspacePath: '',
-    projections: { values: { title: '缺失会话' } },
+    projections: { values: { title: '会话不存在' } },
     archived: true,
     blank: false,
   };
@@ -167,6 +177,36 @@ function liveSessionRows({ sessions, workspaces, allowCloudUngrouped = false }) 
     if (!isListed(session, workspace, scratchCwds, allowCloudUngrouped)) return [];
     return [toRow(session, workspace, false)];
   });
+}
+
+/**
+ * The paired Desktop resolves the journal chain. Accept only the final,
+ * visible local session in the same registered workspace.
+ * @typedef {{sessionId: string, returnedSessionId?: string, readOnly?: boolean}} ReturnRow
+ * @param {ReturnRow[] | {items?: ReturnRow[]}} sessions
+ * @param {{sessionId: string, workspaceId: string, archived?: boolean, blank?: boolean,
+ *   originMachineId?: string, shareSource?: string}[]} liveRows
+ * @returns {Map<string, string>}
+ */
+function returnedLocalSessions(sessions, liveRows) {
+  const raw = new Map(sessionItems(sessions).map((/** @type {ReturnRow} */ row) => [row?.sessionId, row]));
+  const local = new Map(liveRows.filter(row => row.workspaceId && !row.archived && !row.blank &&
+    !row.originMachineId && !row.shareSource && !raw.get(row.sessionId)?.readOnly)
+    .map(row => [row.sessionId, row]));
+  const returned = new Map();
+  for (const [id, row] of local) {
+    const next = raw.get(id)?.returnedSessionId;
+    if (next && next !== id && local.get(next)?.workspaceId === row.workspaceId &&
+        !raw.get(next)?.returnedSessionId) returned.set(id, next);
+  }
+  return returned;
+}
+
+/** @param {typeof import('../app/context.js').state} state @param {string} text */
+function canResumeReturnedSession(state, text) {
+  return state.connected && !text && !state.attachments.length && !state.outbox.length &&
+    !state.sendBusy && !state.timelineLoading && !state.queueEdit && !state.subagentRow &&
+    !state.pendingApprovals.length && !state.pendingQuestions.length;
 }
 
 function archivedSessionRows({ sessions, workspaces, allowCloudUngrouped = false }) {
@@ -317,10 +357,13 @@ function workspaceIdFromCreate(value) {
 export {
   archivedSessionRows,
   browseStartPath,
+  canResumeReturnedSession,
   heldSessionRow,
   insertSessionMove,
   liveSessionRows,
+  normalizeCatalogWorkspaces,
   presetChoices,
+  returnedLocalSessions,
   withHeldLiveRow,
   workspaceChoices,
   workspaceDrawerSections,

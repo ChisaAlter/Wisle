@@ -10,7 +10,7 @@
  * remembers the dismissal.
  */
 
-import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { IconAgentPresetOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './ComposerPresetNotice.module.css'
 
@@ -49,6 +49,30 @@ const ARROW_AREA = `${ARROW_OUTLINE}V0H0Z`
 export function ComposerPresetNotice({ title, body, closeLabel, onClose, onYield }: ComposerPresetNoticeProps) {
   const titleId = useId()
   const root = useRef<HTMLSpanElement>(null)
+  const [liftPx, setLiftPx] = useState<number>(12)
+
+  // Keep the guidance bubble above the composer card's top edge so it never covers the input placeholder or text.
+  useLayoutEffect(() => {
+    const el = root.current
+    const anchor = el?.parentElement
+    const card = el?.closest(COMPOSER_CARD)
+    if (!anchor || !card) return
+    const update = (): void => {
+      const cardRect = card.getBoundingClientRect()
+      const anchorRect = anchor.getBoundingClientRect()
+      if (cardRect.height > 0 && anchorRect.top > cardRect.top) {
+        setLiftPx(Math.ceil(anchorRect.top - cardRect.top) + 12)
+      } else {
+        setLiftPx(12)
+      }
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(card)
+    observer.observe(anchor)
+    return () => { observer.disconnect() }
+  }, [])
 
   // Text typed under the notice would be unreadable, so the first input in the editor hides it.
   useEffect(() => {
@@ -86,6 +110,7 @@ export function ComposerPresetNotice({ title, body, closeLabel, onClose, onYield
       role="note"
       aria-labelledby={titleId}
       className={css.notice}
+      style={{ '--dsh-composer-notice-lift': `${String(liftPx)}px` } as CSSProperties}
       onKeyDown={closeOnEscape}
       onClick={yieldToEditor}
     >

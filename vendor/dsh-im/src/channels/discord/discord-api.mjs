@@ -335,7 +335,7 @@ export async function inspectDiscordToken(token, options = {}) {
   if (!bot?.id || bot?.bot !== true) throw new Error('Discord token does not belong to a bot');
   return {
     platformId: String(bot.id),
-    name: cleanString(bot.global_name) ?? cleanString(bot.username) ?? t('Discord机器人'),
+    name: cleanString(bot.global_name) ?? cleanString(bot.username) ?? t('Discord 机器人'),
     username: cleanString(bot.username),
   };
 }

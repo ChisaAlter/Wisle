@@ -98,10 +98,10 @@ describe('GitLab provider status', () => {
     const results = await subject.fetch([merge(1), merge(2), merge(3), merge(4), merge(5, { ...app, host: 'elsewhere.test' })], signal)
     expect(results.get(changeRequestKey(merge(1)))).toMatchObject({ state: 'open', mergeMethods: ['merge', 'squash'], closingIssues: [{ number: 9 }] })
     expect(results.get(changeRequestKey(merge(2)))).toMatchObject({ mergeMethods: ['rebase', 'squash'] })
-    expect(results.get(changeRequestKey(merge(3)))).toEqual({ code: 'not-found', message: 'merge request 3 was not found' })
-    expect(results.get(changeRequestKey(merge(4)))).toEqual({ code: 'not-found', message: 'merge request 4 was not found' })
+    expect(results.get(changeRequestKey(merge(3)))).toEqual({ code: 'not-found', message: '未找到合并请求 3' })
+    expect(results.get(changeRequestKey(merge(4)))).toEqual({ code: 'not-found', message: '未找到合并请求 4' })
     expect(results.get(changeRequestKey(merge(5, { ...app, host: 'elsewhere.test' })))).toEqual({
-      code: 'unavailable', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting',
+      code: 'unavailable', message: '未配置 GitLab 主机 elsewhere.test，请在插件设置中添加。',
     })
     const queries = calls.filter(call => call.args.includes('graphql'))
     expect(queries.map(call => sent(call).variables)).toEqual([
@@ -149,7 +149,7 @@ describe('GitLab provider status', () => {
 
   it('reports an answer it cannot read as unavailable', async () => {
     const { subject } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 1: { mergeRequestsFfOnlyEnabled: 'no' } }) : noIssues())
-    await expect(subject.fetch([merge(1)], signal)).resolves.toEqual(new Map([[changeRequestKey(merge(1)), { code: 'unavailable', message: 'unexpected GitLab response to the status read' }]]))
+    await expect(subject.fetch([merge(1)], signal)).resolves.toEqual(new Map([[changeRequestKey(merge(1)), { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }]]))
   })
 
   it('reuses closing issues read at the same update time and keeps the last list when a read fails', async () => {
@@ -187,13 +187,13 @@ describe('GitLab provider status', () => {
   })
 
   it.each([
-    ['a page without a cursor', () => json({}), { hasNextPage: true, endCursor: null }, { code: 'unavailable', message: 'GitLab job pagination did not advance' }],
+    ['a page without a cursor', () => json({}), { hasNextPage: true, endCursor: null }, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     ['a failed page', () => output('', 1, 'glab: (HTTP 500)'), undefined, { code: 'unavailable', message: '(HTTP 500)' }],
-    ['an unexpected page', () => json({ data: { project: null } }), undefined, { code: 'unavailable', message: 'unexpected GitLab response to the job read' }],
-    ['a page that is not a project', () => json({ data: { project: 5 } }), undefined, { code: 'unavailable', message: 'unexpected GitLab response to the job read' }],
-    ['a page without jobs', () => json({ data: { project: { mergeRequest: { diffRefs: null, headPipeline: null } } } }), undefined, { code: 'unavailable', message: 'unexpected GitLab response to the job read' }],
-    ['a moved head', () => json({ data: { project: { mergeRequest: { diffRefs: { headSha: sha('d') }, headPipeline: { jobs: { pageInfo: { hasNextPage: false }, nodes: [] } } } } } }), undefined, { code: 'unavailable', message: 'the merge request head moved while its checks were read' }],
-    ['pages over maxOutputBytes', () => json({ data: { project: { mergeRequest: { diffRefs: { headSha: sha('a') }, headPipeline: { jobs: { pageInfo: { hasNextPage: false }, nodes: [job('x'.repeat(5000), 'SUCCESS')] } } } } } }), undefined, { code: 'too-large', message: 'the checks of merge request 6 exceed maxOutputBytes' }],
+    ['an unexpected page', () => json({ data: { project: null } }), undefined, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
+    ['a page that is not a project', () => json({ data: { project: 5 } }), undefined, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
+    ['a page without jobs', () => json({ data: { project: { mergeRequest: { diffRefs: null, headPipeline: null } } } }), undefined, { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
+    ['a moved head', () => json({ data: { project: { mergeRequest: { diffRefs: { headSha: sha('d') }, headPipeline: { jobs: { pageInfo: { hasNextPage: false }, nodes: [] } } } } } }), undefined, { code: 'unavailable', message: '合并请求有新的提交，请刷新后重试。' }],
+    ['pages over maxOutputBytes', () => json({ data: { project: { mergeRequest: { diffRefs: { headSha: sha('a') }, headPipeline: { jobs: { pageInfo: { hasNextPage: false }, nodes: [job('x'.repeat(5000), 'SUCCESS')] } } } } } }), undefined, { code: 'too-large', message: '合并请求 6 的检查结果超出显示上限，请在 GitLab 查看。' }],
   ])('fails a complete check read with %s', async (_label, next, pageInfo, failure) => {
     const { subject } = provider((path, call) => {
       if (path !== 'graphql') return noIssues()
@@ -225,13 +225,13 @@ describe('GitLab provider lookups and readiness', () => {
   it.each([
     [(path: string) => path.endsWith('app') ? output('', 1, 'glab: (HTTP 404)') : json([]), 'forge-gitlab: head branch lookup failed: (HTTP 404)'],
     [(path: string) => path.endsWith('app') ? json({ default_branch: null }) : output('', 1, 'glab: (HTTP 500)'), 'forge-gitlab: head branch lookup failed: (HTTP 500)'],
-    [(path: string) => path.endsWith('app') ? json({}) : json([]), 'forge-gitlab: unexpected GitLab response to the head branch lookup'],
+    [(path: string) => path.endsWith('app') ? json({}) : json([]), 'forge-gitlab: GitLab 返回了无法识别的内容，请稍后重试。'],
   ])('rejects a lookup GitLab did not answer', async (answer, message) => {
     await expect(provider(answer).subject.findByHead(app, 'feat', signal)).rejects.toThrow(message)
   })
 
   it('rejects a lookup on an unserved host', async () => {
-    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal)).rejects.toThrow('does not serve elsewhere.test')
+    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal)).rejects.toThrow('未配置 GitLab 主机 elsewhere.test')
   })
 
   it('reports readiness with the sign-in command glab needs', async () => {
@@ -278,7 +278,7 @@ describe('GitLab provider actions', () => {
   it.each([
     [json({ data: { mergeRequestSetDraft: { errors: ['You cannot do that'] } } }), { code: 'failed', message: 'You cannot do that' }],
     [output(JSON.stringify({ errors: [{ message: 'does not exist' }], data: { mergeRequestSetDraft: null } }), 1), { code: 'failed', message: 'does not exist' }],
-    [json({ unexpected: true }), { code: 'unknown', message: 'unexpected GitLab response to mergeRequestSetDraft' }],
+    [json({ unexpected: true }), { code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
     [output('', 1, 'glab: 401 Unauthorized (HTTP 401)'), { code: 'unauthenticated', message: '401 Unauthorized (HTTP 401)' }],
   ])('reports a ready mark GitLab did not take', async (answer, failure) => {
     await expect(provider(() => answer).subject.markReady(merge(6), signal)).resolves.toEqual(failure)
@@ -321,7 +321,7 @@ describe('GitLab provider actions', () => {
     const { subject, calls } = provider(() => json({}))
     for (const request of [{ enabled: true, method: 'merge', headSha: sha('a') }, { enabled: false }] as const) {
       await expect(subject.setAutoMerge(unserved, request, signal)).resolves.toEqual({
-        code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting',
+        code: 'failed', message: '未配置 GitLab 主机 elsewhere.test，请在插件设置中添加。',
       })
     }
     await expect(subject.setAutoMerge(merge(6), { enabled: true, method: 'merge', headSha: 'HEAD' }, signal))
@@ -346,7 +346,7 @@ describe('GitLab provider actions', () => {
     ['answered with a server error', output('', 1, 'glab: 502 Bad Gateway (HTTP 502)'),
       { code: 'unknown', message: '502 Bad Gateway (HTTP 502)' }],
     ['accepted without a note in the answer', json({ commands_changes: {}, summary: ['Closed this merge request.'] }),
-      { code: 'unknown', message: 'unexpected GitLab response to the comment' }],
+      { code: 'unknown', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }],
   ])('reports a comment GitLab %s, sending it once', async (_label, answer, failure) => {
     const { subject, calls } = provider(() => answer)
     await expect(subject.addComment(merge(6), '/close', signal)).resolves.toEqual(failure)
@@ -356,7 +356,7 @@ describe('GitLab provider actions', () => {
   it('refuses a comment on an unserved host without a request', async () => {
     const { subject, calls } = provider(() => json({ id: 41 }))
     await expect(subject.addComment(merge(6, { ...app, host: 'elsewhere.test' }), 'Thanks.', signal)).resolves.toEqual({
-      code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting',
+      code: 'failed', message: '未配置 GitLab 主机 elsewhere.test，请在插件设置中添加。',
     })
     expect(calls).toEqual([])
   })
@@ -548,7 +548,7 @@ describe('GitLab provider writes', () => {
     })
     const unreadable = provider(answer(() => output('', 1, 'glab: (HTTP 500)')))
     await expect(unreadable.subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal))
-      .resolves.toEqual({ ok: false, code: 'failed', message: 'GitLab did not list the changed files of the merge request' })
+      .resolves.toEqual({ ok: false, code: 'failed', message: 'GitLab 未返回该合并请求的变更文件列表，请稍后重试。' })
   })
 
   it('reruns checks from a complete check read, requests reviews, lists candidates, and rebases', async () => {
@@ -577,7 +577,7 @@ describe('GitLab provider writes', () => {
   it('refuses writes on an unserved host and invalid heads', async () => {
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     const { subject, calls } = provider(() => json({}))
-    const refused = { ok: false, code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
+    const refused = { ok: false, code: 'failed', message: '未配置 GitLab 主机 elsewhere.test，请在插件设置中添加。' }
     await expect(subject.writeReview(unserved, { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
     await expect(subject.submitReview(unserved, { kind: 'comment', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
     for (const action of [
@@ -633,7 +633,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
 
   it('refuses lists, counts, descriptions, and activity on an unserved host without a request', async () => {
     const { subject, calls } = provider(() => json({}))
-    const refused = { code: 'unavailable', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
+    const refused = { code: 'unavailable', message: '未配置 GitLab 主机 elsewhere.test，请在插件设置中添加。' }
     await expect(subject.listForViewer({ ...involved, host: 'elsewhere.test' }, signal)).resolves.toEqual(refused)
     await expect(subject.countForViewer('elsewhere.test', signal)).resolves.toEqual(refused)
     await expect(subject.readDescription(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
@@ -700,7 +700,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('keeps no username from a read GitLab did not answer', async () => {
     let user: string | null = null
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, user))
-    const signedOut = { code: 'unauthenticated', message: `GitLab named no signed-in user on ${HOST}` }
+    const signedOut = { code: 'unauthenticated', message: `未检测到 ${HOST} 的 GitLab 登录账号，请先登录。` }
     await expect(subject.listForViewer({ ...involved, filter: 'authored' }, signal)).resolves.toEqual(signedOut)
     await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(signedOut)
     user = 'lin'

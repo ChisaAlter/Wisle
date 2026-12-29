@@ -79,8 +79,7 @@ export class DeepSeekAuthError extends HarnessError {
  */
 function unusableKey(reason: ApiKeyRejection, owner: string, reference: string): string {
   const defect: Record<ApiKeyRejection, string> = {
-    empty: `is blank; set ${reference} to the raw key (the web Models page writes it) or export it in the launching`
-      + ' environment',
+    empty: `为空；请在「设置 → 模型」填写，或在启动环境中设置 ${reference}。`,
     illegalCharacters: `contains characters no HTTP header can carry; set ${reference} to the raw key alone (the web Models`
       + ' page writes it)',
   }

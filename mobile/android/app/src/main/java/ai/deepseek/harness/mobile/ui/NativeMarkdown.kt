@@ -301,10 +301,10 @@ internal object SharedMarkdownPool {
     private val partsCache = BoundedLruCache<PartsKey, List<NativeMarkdownPart>>(MAX_PARSED_PARTS)
     private val spannedCache = BoundedLruCache<SpannedKey, Spanned>(MAX_SPANNED_ENTRIES)
 
-    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
         spannedCache.clear()
         partsCache.clear()
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             cache.clear()
         }
     }
@@ -564,7 +564,7 @@ private fun NativeMarkdownParts(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
                             Text(
-                                if (part.title != null) "交互卡片「${part.title}」需要在电脑端查看" else "交互卡片需要在电脑端查看",
+                                if (part.title != null) "交互卡片「${part.title}」需要在桌面端查看" else "交互卡片需要在桌面端查看",
                                 color = colors.labelTertiary,
                                 fontSize = (13 * scale).sp,
                                 lineHeight = (20 * scale).sp,

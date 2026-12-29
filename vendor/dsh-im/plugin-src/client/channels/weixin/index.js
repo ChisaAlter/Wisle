@@ -52,7 +52,7 @@ function Heading({ totals, adding, busy, primaryAction, onAdd, addButtonRef }) {
         onClick: onAdd,
         disabled: adding || busy,
         ref: addButtonRef,
-        'aria-label': '扫码接入微信机器人', loading: adding, }, h(QrActionIcon), '扫码接入机器人'),
+        'aria-label': '扫码连接微信机器人', loading: adding, }, h(QrActionIcon), '扫码连接机器人'),
       totals.configured > 0
         ? h('div', { className: 'dxw-badge dim-onlineBadge' },
             h('span', null, `${totals.connected} / ${totals.configured} 在线`))
@@ -72,8 +72,8 @@ function EmptyView({ onStart, busy }) {
     h('div', { className: 'dxw-cardBody dxw-empty dim-surfaceBody dim-emptyView' },
       h('div', { className: 'dim-emptyCopy' },
         h('div', { className: 'dxw-stateLabel dim-stateLabel' },
-          h('span', { className: 'dxw-dot dim-stateDot' }), h('span', null, '尚未绑定微信')),
-        h('h3', null, '扫码接入微信'),
+          h('span', { className: 'dxw-dot dim-stateDot' }), h('span', null, '尚未连接微信')),
+        h('h3', null, '扫码连接微信'),
         h('p', null, '扫码确认后，凭据将加密保存至本机。'),
         h('div', { className: 'dxw-actions dim-viewActions' },
           h(Button, { kind: 'primary', onClick: onStart, disabled: busy, loading: busy, },
@@ -100,7 +100,7 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
           source && !imageFailed
             ? h('img', {
                 src: source,
-                alt: '用于把微信机器人绑定到 Wisle 的一次性二维码',
+                alt: '用于把微信机器人连接到 Wisle 的一次性二维码',
                 onError: () => setImageFailed(true),
               })
             : h('div', { className: 'dxw-qrFallback dim-qrFallback' }, '二维码图片未就绪，请使用备用链接。'),
@@ -116,14 +116,14 @@ function QrPanel({ provision, now, busy, onRefresh, onCancel }) {
           h('span', { className: 'dxw-dot dim-stateDot', 'data-tone': provision.status === 'scanned' ? 'success' : 'warning' }),
           h('span', null, provision.status === 'scanned' ? '已扫码，请在手机上确认' : '等待微信扫码')),
         h('h3', null, expired ? '二维码已失效' : '使用手机微信扫描二维码'),
-        h('p', null, '请在手机上核对并确认授权。部分账号会额外显示一个配对数字，页面会在需要时提示输入。'),
+        h('p', null, '请在手机确认授权；若显示配对数字，按页面提示输入即可。'),
         h('ol', { className: 'dxw-steps dim-steps' },
           h('li', null, '打开手机微信并扫描左侧二维码'),
           h('li', null, '在微信中确认连接该机器人'),
-          h('li', null, '保持本页打开，等待消息长轮询变为在线')),
+          h('li', null, '保持本页打开，等待消息连接变为在线')),
         h('div', { className: 'dxw-actions dim-viewActions' },
           expired
-            ? h(Button, { kind: 'primary', onClick: onRefresh, disabled: busy }, '重新生成二维码')
+            ? h(Button, { kind: 'primary', onClick: onRefresh, disabled: busy }, '重新生成')
             : null,
           href ? h('a', {
             className: 'dxw-button', href, target: '_blank', rel: 'noopener noreferrer',
@@ -149,7 +149,7 @@ function VerificationPanel({ provision, busy, onSubmit, onCancel }) {
     h('div', { className: 'dxw-stateLabel' },
       h('span', { className: 'dxw-dot', 'data-tone': 'warning' }), h('span', null, '需要配对码')),
     h('h3', null, '输入手机微信显示的数字'),
-    h('p', null, '这是微信附加的安全确认步骤。配对码只用于本次扫码轮询，不会写入配置或日志。'),
+    h('p', null, '配对码仅用于本次安全验证，不会写入配置或日志。'),
     h('div', { className: 'dxw-codeRow' },
       h('input', {
         className: 'dxw-input',
@@ -169,27 +169,27 @@ function VerificationPanel({ provision, busy, onSubmit, onCancel }) {
         className: 'dxw-button',
         'data-kind': 'primary',
         disabled: !valid || busy, loading: busy, }, '继续连接')),
-    h(Button, { onClick: onCancel, disabled: busy }, '取消绑定')));
+    h(Button, { onClick: onCancel, disabled: busy }, '取消设置')));
 }
 
 function ProgressPanel({ scanned, onCancel, busy }) {
   return h('div', { className: 'dxw-card dxw-loading dim-surfaceCard dim-loadingView', 'aria-busy': 'true' },
     h('div', { className: 'dxw-spinner dim-spinner' }),
     h('h3', null, scanned ? '微信已确认，正在启动消息连接' : '正在准备微信二维码'),
-    h('p', null, scanned ? '正在保存凭据并验证 Wisle 与微信长轮询。' : '正在联系腾讯微信 iLink 服务。'),
+    h('p', null, scanned ? '正在保存凭据并连接微信。' : '正在连接微信服务。'),
     onCancel ? h('div', { className: 'dxw-actions dim-viewActions', style: { justifyContent: 'center', marginTop: 14 } },
       h(Button, { onClick: onCancel, disabled: busy }, '取消')) : null);
 }
 
 function ProvisionError({ provision, busy, onRetry, onClose }) {
-  const error = provision.error ?? { code: 'WEIXIN_PROVISION_FAILED', message: '微信绑定没有完成' };
+  const error = provision.error ?? { code: 'WEIXIN_PROVISION_FAILED', message: '微信连接未完成' };
   return h('div', { className: 'dxw-card dim-surfaceCard' },
     h('div', { className: 'dxw-error dim-inlineError', role: 'alert' },
-      h('h3', null, provision.status === 'expired' ? '二维码已过期' : '微信没有绑定完成'),
+      h('h3', null, provision.status === 'expired' ? '二维码已过期' : '微信尚未连接'),
       h('p', null, error.message),
       h('span', { className: 'dxw-errorCode' }, error.code),
       h('div', { className: 'dxw-actions dim-viewActions' },
-        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成二维码'),
+        h(Button, { kind: 'primary', onClick: onRetry, disabled: busy }, '重新生成'),
         h(Button, { onClick: onClose, disabled: busy }, '关闭'))));
 }
 
@@ -231,7 +231,7 @@ export function AccountCard({
           className: 'dxw-health',
           dotClassName: 'dxw-dot',
           tone,
-          stateLabel: account.connected ? '运行正常' : state === 'connecting' ? '正在连接' : '连接未就绪',
+          stateLabel: account.connected ? '已连接' : state === 'connecting' ? '正在连接' : '尚未连接',
           lastCheckedAt: account.health.lastCheckedAt,
           formatCheckedTime: checkedTime,
         })),
@@ -250,7 +250,7 @@ export function AccountCard({
           h('div', { className: 'dxw-actions dim-cardActions' },
             h(Button, { className: 'dim-cardAction', onClick: onReconnect, disabled: Boolean(busy), loading: busy === 'reconnect', },
               account.connected ? '检查连接' : '重试连接'),
-            h(Button, { className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy) }, '移除接入')),
+            h(Button, { className: 'dim-cardAction', kind: 'danger', onClick: onRequestRemove, disabled: Boolean(busy) }, '移除连接')),
           summary ? h('div', { className: 'dxw-summary dim-cardSummary' }, summary) : null,
           account.lastMessageError ? h(LastMessageErrorSummary, {
             className: 'dxw-summary',
@@ -259,7 +259,7 @@ export function AccountCard({
           null))),
     removing ? h(ConfirmDialog, { className: 'dxw-confirm dim-confirm', role: 'alertdialog', onClose: onCancelRemove, busy: Boolean(busy), error: removeError, feedbackSequence: removeFeedbackSequence },
       h('strong', null, '从 Wisle 移除这个微信账号？'),
-      h('p', null, '这会停止消息连接，并删除本机保存的登录凭据、账号配置和会话映射。其他微信账号不受影响。'),
+      h('p', null, '这会停止消息连接，并删除本机保存的登录凭据、账号配置和会话关联。其他微信账号不受影响。'),
       h('div', { className: 'dxw-actions dim-viewActions' },
         h(Button, { onClick: onCancelRemove, disabled: busy === 'delete' }, '保留账号'),
         h(Button, { kind: 'danger', onClick: onConfirmRemove, disabled: busy === 'delete', loading: busy === 'delete', },
@@ -271,8 +271,8 @@ function AccountList(props) {
   return h('section', { className: 'dim-listSection' },
     h(ChannelListHeading, {
       className: 'dxw-listHeading',
-      title: '已接入的微信账号',
-      connectionLabel: 'iLink 长轮询',
+      title: '已连接的微信账号',
+      connectionLabel: '微信连接',
     }),
     h('ul', { className: 'dxw-list dim-botList' }, props.bots.map((account) => h('li', { key: account.botId },
       h(AccountCard, {
@@ -437,7 +437,7 @@ export function WeixinSettingsTab({ rpcCall }) {
         await invoke(WEIXIN_ENDPOINTS.cancelProvisioning, { attemptId: provision.attemptId });
       }
       setProvision(null);
-      announce('已取消微信绑定。');
+      announce('已取消微信连接。');
       scheduleAnimationFrame(() => addButtonRef.current?.focus(), 'focus');
     } catch (error) {
       setProvision((current) => ({ ...current, status: 'failed', error: presentError(error) }));
@@ -496,8 +496,8 @@ export function WeixinSettingsTab({ rpcCall }) {
           }
           setProvision(null);
           announce(result.alreadyConnected
-            ? '这个微信账号已经绑定并保持在线。'
-            : '微信已绑定，可以开始向已绑定的机器人发消息。');
+            ? '此微信账号已连接并保持在线。'
+            : '微信已连接，可以开始向机器人发消息。');
           return;
         }
         setProvision((current) => current?.attemptId === attemptId
@@ -551,7 +551,7 @@ export function WeixinSettingsTab({ rpcCall }) {
       const refreshed = snapshot.bots.find((bot) => bot.botId === account.botId);
       let feedback;
       if (!refreshed?.connected) {
-        feedback = '微信仍未连接，插件会继续自动重试。';
+        feedback = '微信仍未连接，将继续自动重试。';
       } else if (snapshot.testMessage?.sent) {
         feedback = '微信连接检查完成，测试消息已发送。';
       } else if (snapshot.testMessage?.code === 'test-target-unavailable') {
@@ -645,7 +645,7 @@ export function WeixinSettingsTab({ rpcCall }) {
       if (mountedRef.current) setRemoveErrorsByBot((current) => ({
         ...current,
         [account.botId]: {
-          message: `移除失败：${presentError(error).message}`,
+          message: '移除失败，请重试。',
           sequence: (current[account.botId]?.sequence ?? 0) + 1,
         },
       }));
@@ -698,7 +698,7 @@ export function WeixinSettingsTab({ rpcCall }) {
     Object.entries(removeErrorsByBot).map(([botId, failure]) => botId !== removeTarget
       ? h(FeedbackToast, { key: botId, text: failure.message, tone: 'error', sequence: failure.sequence }) : null),
     model.error && model.phase === 'ready'
-      ? h(FeedbackToast, { text: `状态刷新失败：${model.error.message}`, tone: "error" })
+      ? h(FeedbackToast, { text: '状态刷新失败，请重试。', tone: "error" })
       : null,
     model.phase === 'loading'
       ? h(LoadingView)

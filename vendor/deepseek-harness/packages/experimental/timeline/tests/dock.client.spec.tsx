@@ -13,6 +13,7 @@ import { patchTasks } from '../src/tasks.ts'
 import type { ProgressPrecision } from '../src/policy.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
+  InfoTip: ({ subject }: { subject?: string }) => <button type="button" aria-label={subject === undefined ? 'About' : `About ${subject}`} />,
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
   Tooltip: ({ children }: { children: ReactNode }) => children,
   IconRightUpOutlineRegular: () => <span />,
@@ -177,7 +178,7 @@ describe('the composer task strip', () => {
     expect(screen.getByText('100.00%')).toBeTruthy()
     expect(screen.getByRole('progressbar').getAttribute('data-status')).toBe('done')
   })
-  it('opens the active tree in the Task Tree tab and clears an older tree’s detail state', () => {
+  it('opens the active tree in the Task tree tab and clears an older tree’s detail state', () => {
     render(<TaskDock {...props()} />)
     fireEvent.click(screen.getByRole('button'))
     const patch = update.mock.calls[0]?.[0] as Partial<ViewState> | undefined

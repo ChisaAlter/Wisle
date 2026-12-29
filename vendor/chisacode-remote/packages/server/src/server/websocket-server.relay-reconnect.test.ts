@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -85,6 +86,12 @@ const sessionMock = vi.hoisted(() => {
 
 vi.mock("ws", () => ({
   WebSocketServer: wsModuleMock.MockWebSocketServer,
+  WebSocket: {
+    CONNECTING: 0,
+    OPEN: 1,
+    CLOSING: 2,
+    CLOSED: 3,
+  },
 }));
 
 vi.mock("./session.js", () => ({
@@ -113,13 +120,16 @@ import {
   WEBSOCKET_MAX_PAYLOAD_BYTES,
   VoiceAssistantWebSocketServer,
 } from "./websocket-server";
+import { hashDaemonPassword } from "./auth.js";
 import { parseServerInfoStatusPayload } from "./messages.js";
 import type { SpeechReadinessSnapshot } from "./speech/speech-runtime.js";
 import { summarizeUntrustedLogIdentifier } from "./log-metadata.js";
 
 interface WebSocketServerInternals {
   attachSocket(ws: unknown, req: unknown): Promise<void>;
+  attachAuthenticatedSocket(ws: unknown, req: unknown, password: string | undefined): Promise<void>;
   sessions: Map<MockSocket, { session: unknown; authenticatedDeviceId: string | null }>;
+  pendingConnections: Map<unknown, unknown>;
 }
 
 const TEST_DAEMON_VERSION = "1.2.3-test";
@@ -1131,6 +1141,107 @@ describe("relay external socket reconnect behavior", () => {
       clientId: "cid-gen-ui-feature",
     });
     expect(serverInfo.features?.generativeUi).toBe(true);
+    await server.close();
+  });
+
+  test("continues broadcasting to remaining clients when one client send throws", async () => {
+    const logger = createLogger();
+    const server = createServer({ logger });
+
+    const failingSocket = new MockSocket();
+    const healthySocket = new MockSocket();
+    await attachRelayAndHello({
+      server,
+      socket: failingSocket,
+      clientId: "cid-broadcast-failing",
+    });
+    await attachRelayAndHello({
+      server,
+      socket: healthySocket,
+      clientId: "cid-broadcast-healthy",
+    });
+
+    failingSocket.send = () => {
+      throw new Error("socket write failed");
+    };
+    const healthySentBefore = healthySocket.sent.length;
+
+    expect(() => {
+      server.publishSpeechReadiness(createReadySpeechReadinessSnapshot());
+    }).not.toThrow();
+
+    expect(healthySocket.sent).toHaveLength(healthySentBefore + 1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error) }),
+      "ws_send_failed",
+    );
+
+    await server.close();
+  });
+
+  test("handles underlying socket error during async password verification for valid and invalid passwords", async () => {
+    vi.useRealTimers();
+    const logger = createLogger();
+    const server = createServer({ logger });
+    const internals = asInternals<WebSocketServerInternals>(server);
+    const passwordHash = hashDaemonPassword("expected-password");
+
+    const createEmitterSocket = () => {
+      const emitter = new EventEmitter();
+      const closeCalls: Array<{ code?: number; reason?: string }> = [];
+      const socket = Object.assign(emitter, {
+        readyState: 1,
+        bufferedAmount: 0,
+        sent: [] as unknown[],
+        closeCalls,
+        send(data: unknown) {
+          this.sent.push(data);
+        },
+        close(code?: number, reason?: string) {
+          this.readyState = 3;
+          closeCalls.push({ code, reason });
+          emitter.emit("close", code ?? 1000, reason ?? "");
+        },
+      });
+      return socket;
+    };
+
+    // Case 1: valid password, error + close happens while async verification is in flight
+    const validSocket = createEmitterSocket();
+    const validReq = {
+      ...createDirectRequest(),
+      headers: {
+        ...createDirectRequest().headers,
+        "sec-websocket-protocol": "chisacode.bearer.expected-password",
+      },
+    };
+    const validPending = internals.attachAuthenticatedSocket(validSocket, validReq, passwordHash);
+    expect(() => validSocket.emit("error", new Error("pre-auth socket reset"))).not.toThrow();
+    validSocket.readyState = 3;
+    await validPending;
+    expect(internals.pendingConnections.has(validSocket)).toBe(false);
+
+    // Case 2: invalid password, error happens while async verification is in flight
+    const invalidSocket = createEmitterSocket();
+    const invalidReq = {
+      ...createDirectRequest(),
+      headers: {
+        ...createDirectRequest().headers,
+        "sec-websocket-protocol": "chisacode.bearer.wrong-password",
+      },
+    };
+    const invalidPending = internals.attachAuthenticatedSocket(
+      invalidSocket,
+      invalidReq,
+      passwordHash,
+    );
+    expect(() => invalidSocket.emit("error", new Error("pre-auth invalid reset"))).not.toThrow();
+    await invalidPending;
+    expect(internals.pendingConnections.has(invalidSocket)).toBe(false);
+    expect(invalidSocket.closeCalls).toEqual([{ code: 4401, reason: "Incorrect password" }]);
+    // Trailing error after rejection must still not throw
+    expect(() => invalidSocket.emit("error", new Error("post-reject error"))).not.toThrow();
+
     await server.close();
   });
 });

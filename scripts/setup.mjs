@@ -119,6 +119,7 @@ async function main() {
   // prepare-whale-ui installs the whale-ui dependencies and self-skips a fresh
   // build; typecheck:whale-ui only needs the dependency half.
   run(process.execPath, [path.join('scripts', 'prepare-whale-ui.mjs')]);
+  run(process.execPath, [path.join('scripts', 'prepare-launcher-ui.mjs')]);
 
   // The vendored daemon dist feeds the dshd-remote behavior tests (strict
   // WHALE_REQUIRE_TEST_PREREQS mode included); the script self-skips once the

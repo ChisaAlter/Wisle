@@ -127,7 +127,7 @@ export async function archiveChisaCodeWorktreeCommand(
     return {
       ok: false,
       code: "NOT_ALLOWED",
-      message: "Worktree is outside the caller workspace scope",
+      message: "工作树不在调用方工作区范围内",
       removedAgents: [],
     };
   }
@@ -139,7 +139,7 @@ export async function archiveChisaCodeWorktreeCommand(
     return {
       ok: false,
       code: "NOT_ALLOWED",
-      message: "Worktree is not a ChisaCode-owned worktree",
+      message: "该工作树不是 ChisaCode 创建的工作树",
       removedAgents: [],
     };
   }

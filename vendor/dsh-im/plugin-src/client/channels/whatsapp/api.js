@@ -40,10 +40,10 @@ function timestamp(value) {
 
 export function unwrapRpcResult(result) {
   if (!isRecord(result) || typeof result.ok !== 'boolean') {
-    throw new Error('WhatsApp 服务返回了无法识别的响应');
+    throw new Error('WhatsApp 服务返回异常响应，请稍后重试。');
   }
   if (!result.ok) {
-    const error = new Error(text(result.error?.message, 'WhatsApp 操作失败'));
+    const error = new Error(text(result.error?.message, 'WhatsApp 操作失败，请重试。'));
     error.code = text(result.error?.code, 'WHATSAPP_RPC_ERROR', 80);
     throw error;
   }
@@ -57,9 +57,9 @@ export function safeQrSource(value) {
 
 export function normalizeProvisioning(value, now = Date.now()) {
   const source = isRecord(value?.provisioning) ? value.provisioning : value;
-  if (!isRecord(source)) throw new Error('WhatsApp 服务没有返回扫码进度');
+  if (!isRecord(source)) throw new Error('WhatsApp 未返回扫码进度，请重试。');
   const attemptId = id(source.attemptId);
-  if (!attemptId) throw new Error('WhatsApp 服务没有返回有效的扫码任务');
+  if (!attemptId) throw new Error('WhatsApp 未返回有效的扫码任务，请重试。');
   const reported = text(source.status, 'failed', 32);
   const result = {
     attemptId,
@@ -73,7 +73,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   if (id(source.botId)) result.botId = id(source.botId);
   if (isRecord(source.error)) result.error = {
     code: text(source.error.code, 'WHATSAPP_PROVISION_FAILED', 80),
-    message: text(source.error.message, 'WhatsApp 没有接入完成'),
+    message: text(source.error.message, 'WhatsApp 尚未连接'),
   };
   return result;
 }
@@ -104,13 +104,13 @@ function normalizeBot(value) {
     },
     health: {
       summary: text(value.health?.summary, connected
-        ? 'WhatsApp Web 关联设备运行正常' : 'WhatsApp 连接尚未就绪'),
+        ? 'WhatsApp Web 关联设备运行正常' : 'WhatsApp 尚未连接'),
       lastCheckedAt: timestamp(value.health?.lastCheckedAt),
     },
     lastMessageError: normalizeLastMessageError(value.lastMessageError),
     error: isRecord(value.error) ? {
       code: text(value.error.code, 'WHATSAPP_ACCOUNT_ERROR', 80),
-      message: text(value.error.message, 'WhatsApp 连接尚未就绪'),
+      message: text(value.error.message, 'WhatsApp 尚未连接'),
     } : null,
   };
 }
@@ -118,7 +118,7 @@ function normalizeBot(value) {
 export function normalizeSnapshot(value) {
   const source = isRecord(value?.snapshot) ? value.snapshot : value;
   if (!isRecord(source) || !Array.isArray(source.bots)) {
-    throw new Error('WhatsApp 服务没有返回有效的机器人列表');
+    throw new Error('无法读取 WhatsApp 账号列表，请刷新后重试。');
   }
   const bots = source.bots.map(normalizeBot).filter(Boolean);
   return {

@@ -37,36 +37,36 @@ export interface AgentProviderDefinition {
 const CLAUDE_MODES: AgentProviderModeDefinition[] = [
   {
     id: "default",
-    label: "Always Ask",
-    description: "Prompts for permission the first time a tool is used",
+    label: "每次询问",
+    description: "首次使用工具时请求权限",
     icon: "ShieldCheck",
     colorTier: "safe",
   },
   {
     id: "auto",
-    label: "Auto mode",
-    description: "Uses a model classifier to review permission prompts automatically",
+    label: "自动模式",
+    description: "使用模型分类器自动审查权限请求",
     icon: "ShieldQuestionMark",
     colorTier: "moderate",
   },
   {
     id: "acceptEdits",
-    label: "Accept File Edits",
-    description: "Automatically approves edit-focused tools without prompting",
+    label: "接受文件编辑",
+    description: "自动批准以编辑为主的工具，无需每次询问",
     icon: "ShieldAlert",
     colorTier: "moderate",
   },
   {
     id: "plan",
-    label: "Plan Mode",
-    description: "Analyze the codebase without executing tools or edits",
+    label: "计划模式",
+    description: "在不执行工具或编辑的情况下分析代码库",
     icon: "ShieldCheck",
     colorTier: "planning",
   },
   {
     id: "bypassPermissions",
-    label: "Bypass",
-    description: "Skip all permission prompts (use with caution)",
+    label: "跳过权限",
+    description: "跳过全部权限询问（请谨慎使用）",
     icon: "ShieldAlert",
     colorTier: "dangerous",
     isUnattended: true,
@@ -76,8 +76,8 @@ const CLAUDE_MODES: AgentProviderModeDefinition[] = [
 const CODEX_MODES: AgentProviderModeDefinition[] = [
   {
     id: "auto",
-    label: "Default Permissions",
-    description: "Edit files and run commands with Codex's default approval flow.",
+    label: "默认权限",
+    description: "使用 Codex 的默认审批流程编辑文件并运行命令。",
     icon: "ShieldAlert",
     colorTier: "moderate",
   },
@@ -85,14 +85,14 @@ const CODEX_MODES: AgentProviderModeDefinition[] = [
     id: "auto-review",
     label: "Auto-review",
     description:
-      "Same workspace-write permissions as Default, but eligible `on-request` approvals are routed through the auto-reviewer subagent.",
+      "拥有默认写入权限，但常规审批交由自动审查子智能体处理。",
     icon: "ShieldQuestionMark",
     colorTier: "moderate",
   },
   {
     id: "full-access",
-    label: "Full Access",
-    description: "Edit files, run commands, and access the network without additional prompts.",
+    label: "完全权限",
+    description: "编辑文件、运行命令并访问网络，无需额外询问。",
     icon: "ShieldAlert",
     colorTier: "dangerous",
     isUnattended: true,
@@ -102,15 +102,15 @@ const CODEX_MODES: AgentProviderModeDefinition[] = [
 const OPENCODE_MODES: AgentProviderModeDefinition[] = [
   {
     id: "build",
-    label: "Build",
-    description: "Allows edits and tool execution for implementation work",
+    label: "构建",
+    description: "允许编辑和执行工具以完成实现工作",
     icon: "Bot",
     colorTier: "moderate",
   },
   {
     id: "plan",
-    label: "Plan",
-    description: "Read-only planning mode that avoids file edits",
+    label: "计划",
+    description: "只读规划模式，不修改文件",
     icon: "Bot",
     colorTier: "planning",
   },
@@ -139,8 +139,8 @@ const MOCK_SLOW_MODES: AgentProviderModeDefinition[] = [
 const KIMI_MODES: AgentProviderModeDefinition[] = [
   {
     id: "default",
-    label: "Default",
-    description: "Default Kimi Code agent mode",
+    label: "默认",
+    description: "Kimi Code 智能体默认模式",
     icon: "Bot",
     colorTier: "moderate",
   },
@@ -151,8 +151,8 @@ const KIMI_MODES: AgentProviderModeDefinition[] = [
 const DSH_MODES: AgentProviderModeDefinition[] = [
   {
     id: "default",
-    label: "Default",
-    description: "Default DeepSeek Harness mode",
+    label: "默认",
+    description: "DeepSeek Harness 默认模式",
     icon: "Bot",
     colorTier: "moderate",
   },
@@ -162,7 +162,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
   {
     id: "claude",
     label: "Claude",
-    description: "Anthropic's multi-tool assistant with MCP support, streaming, and deep reasoning",
+    description: "Anthropic 多工具助手，支持 MCP、流式输出与深度推理",
     defaultModeId: "default",
     modes: CLAUDE_MODES,
     voice: {
@@ -174,7 +174,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
   {
     id: "codex",
     label: "Codex",
-    description: "OpenAI's Codex workspace agent with sandbox controls and optional network access",
+    description: "OpenAI 的工作区智能体，支持沙箱控制和可选联网。",
     defaultModeId: "auto",
     modes: CODEX_MODES,
     voice: {
@@ -186,7 +186,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
   {
     id: "opencode",
     label: "OpenCode",
-    description: "Open-source coding assistant with multi-provider model support",
+    description: "开源编码助手，支持多家模型提供商",
     defaultModeId: "build",
     modes: OPENCODE_MODES,
     voice: {
@@ -197,28 +197,28 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
   {
     id: "pi",
     label: "Pi",
-    description: "Minimal terminal-based coding agent with multi-provider LLM support",
+    description: "极简的终端编码智能体，支持多家 LLM 提供商",
     defaultModeId: null,
     modes: [],
   },
   {
     id: "kimi",
     label: "Kimi Code",
-    description: "Moonshot AI's open-source terminal coding agent via ACP",
+    description: "Moonshot AI 的开源终端编码智能体（通过 ACP）",
     defaultModeId: "default",
     modes: KIMI_MODES,
   },
   {
     id: "grokbuild",
     label: "Grok Build",
-    description: "xAI's terminal coding agent via ACP",
+    description: "xAI 的终端编码智能体（通过 ACP）",
     defaultModeId: null,
     modes: [],
   },
   {
     id: "dsh",
     label: "DeepSeek Harness",
-    description: "DeepSeek's official coding-agent harness via ACP (automation transport)",
+    description: "DeepSeek 官方编码智能体（通过 ACP 接入）",
     defaultModeId: "default",
     modes: DSH_MODES,
   },

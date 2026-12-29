@@ -11,7 +11,7 @@ internal suspend fun readNativeDiff(
 ): JsonObject {
     suspend fun fetch(options: JsonObject): JsonObject {
         val value = git("git-diff", obj("options" to options))
-        require(value is JsonObject && value["files"] is JsonArray) { "无法读取差异，请确认工作目录已登记为 Git 仓库，且对比引用有效。" }
+        require(value is JsonObject && value["files"] is JsonArray) { "无法读取更改，请确认当前工作区是 Git 仓库且对比基准有效。" }
         return value
     }
 

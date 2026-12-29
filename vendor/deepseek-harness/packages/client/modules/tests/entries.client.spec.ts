@@ -395,7 +395,7 @@ it('reports reconciliation before startup and missing service activation without
   await expect(b.modules.entries.sync(graph())).rejects.toThrow('have not started')
   await b.modules.entries.start(b.ctx.loader, b.modules.manifest)
   await b.modules.entries.sync(graph(row('pending')))
-  expect(b.modules.entries.state.getSnapshot().failures[0]?.message).toContain('waiting for activation')
+  expect(b.modules.entries.state.getSnapshot().failures[0]?.message).toContain('is waiting to activate')
   b.ctx.provide('missing', {})
   await b.modules.entries.retry()
   expect(b.modules.entries.state.getSnapshot().failures).toEqual([])

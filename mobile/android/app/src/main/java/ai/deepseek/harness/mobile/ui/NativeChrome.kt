@@ -121,6 +121,8 @@ internal enum class NativeGlyph(val paths: List<String>, val filled: Boolean = f
     Subagent(listOf("M4 3V12H9.5", "M4 6.5H9.5", "M9.5 4.75H13V8.25H9.5Z", "M9.5 10.25H13V13.75H9.5Z")),
     Monitor(listOf("M2 3C2 2.45 2.45 2 3 2H13C13.55 2 14 2.45 14 3V10.5C14 11.05 13.55 11.5 13 11.5H3C2.45 11.5 2 11.05 2 10.5V3Z", "M5.5 14H10.5", "M8 11.5V14")),
     Cloud(listOf("M4.8 12.5H11.6C13.15 12.5 14.4 11.27 14.4 9.75C14.4 8.33 13.31 7.17 11.92 7.02C11.46 4.86 9.55 3.25 7.25 3.25C4.63 3.25 2.5 5.38 2.5 8C2.5 8.18 2.51 8.36 2.53 8.54C1.9 9.04 1.5 9.8 1.5 10.65C1.5 11.67 2.33 12.5 3.35 12.5H4.8Z")),
+    Globe(listOf("M8 1.75A6.25 6.25 0 1 0 8 14.25A6.25 6.25 0 1 0 8 1.75Z", "M8 1.75C9.7 3.4 10.6 5.6 10.6 8C10.6 10.4 9.7 12.6 8 14.25", "M8 1.75C6.3 3.4 5.4 5.6 5.4 8C5.4 10.4 6.3 12.6 8 14.25", "M2 8H14")),
+    Peer(listOf("M2.5 3.5H9.8C10.45 3.5 11 4.05 11 4.7V8.5C11 9.15 10.45 9.7 9.8 9.7H2.5C1.85 9.7 1.3 9.15 1.3 8.5V4.7C1.3 4.05 1.85 3.5 2.5 3.5Z", "M8.8 7.5H13.5C14.15 7.5 14.7 8.05 14.7 8.7V12.5C14.7 13.15 14.15 13.7 13.5 13.7H8.8C8.15 13.7 7.6 13.15 7.6 12.5V8.7C7.6 8.05 8.15 7.5 8.8 7.5Z", "M1.8 11.5H6.2")),
     Palette(listOf("M8 1.75C4.55 1.75 1.75 4.4 1.75 7.67C1.75 10.8 4.2 13.25 7.25 13.25C8.08 13.25 8.5 12.7 8.5 12.1C8.5 11.75 8.35 11.45 8.35 11.1C8.35 10.45 8.85 10 9.5 10H10.9C12.75 10 14.25 8.6 14.25 6.85C14.25 4.03 11.45 1.75 8 1.75Z")),
     Chat(listOf("M2.5 3.25C2.5 2.56 3.06 2 3.75 2H12.25C12.94 2 13.5 2.56 13.5 3.25V9.75C13.5 10.44 12.94 11 12.25 11H6.5L3.3 13.6V11H3.75C3.06 11 2.5 10.44 2.5 9.75V3.25Z")),
     Cpu(listOf("M4.5 4.5H11.5V11.5H4.5Z", "M6.5 2V4.5", "M9.5 2V4.5", "M6.5 11.5V14", "M9.5 11.5V14", "M2 6.5H4.5", "M2 9.5H4.5", "M11.5 6.5H14", "M11.5 9.5H14")),
@@ -168,7 +170,7 @@ internal fun NativeIcon(
                 scale(factor, factor, Offset.Zero)
             }
         }) {
-            val strokeStyle = Stroke(width = 1.35f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val strokeStyle = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             paths.forEach { original ->
                 if (glyph.filled) drawPath(original, tint) else drawPath(original, tint, style = strokeStyle)
             }
@@ -299,6 +301,8 @@ internal fun NativeChoiceRow(
     trailingText: String = "",
     iconTint: Color? = null,
     iconBadge: Boolean = false,
+    info: String = "",
+    infoSubject: String = label,
 ) {
     val colors = dsh()
     val effectiveTint = when {
@@ -358,6 +362,9 @@ internal fun NativeChoiceRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (info.isNotBlank()) {
+            WisleInfoTip(subject = infoSubject, text = info)
         }
         if (trailingText.isNotBlank()) {
             Text(

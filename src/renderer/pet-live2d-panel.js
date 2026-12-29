@@ -468,7 +468,7 @@ function drawPanel() {
   const halfW = (p.w - PANEL_PAD * 2) / 2;
   ctx2d.fillStyle = css('--dsw-alias-state-business-primary');
   mid('⚡', padL, gy + 52);
-  dim(`今日 ${todayUsed}`, padL + 13, gy + 52);
+  dim(`今日消耗 ${todayUsed}`, padL + 13, gy + 52);
   ctx2d.fillStyle = lvlColor;
   mid('🍚', padL + halfW, gy + 52);
   dim(`已投喂 ${fed}`, padL + halfW + 13, gy + 52);

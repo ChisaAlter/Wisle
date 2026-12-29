@@ -8,5 +8,5 @@ export function badRequest(message) {
 }
 
 export function cancelled() {
-  return rpcFailure({ code: 'cancelled', message: 'The request was cancelled.' });
+  return rpcFailure({ code: 'cancelled', message: '请求已取消。' });
 }

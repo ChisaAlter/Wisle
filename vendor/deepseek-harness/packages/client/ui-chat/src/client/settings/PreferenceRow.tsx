@@ -1,6 +1,6 @@
 /** Localized two-column selector shared by Chat preference rows. */
 import { useCallback, useRef } from 'react'
-import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './PreferenceRow.module.css'
 
 /**
@@ -8,9 +8,9 @@ import css from './PreferenceRow.module.css'
  * @param props - localized copy, selected value, choices, and mutation callback.
  * @returns the settings row.
  */
-export function PreferenceRow({ title, description, value, options, onSelect }: {
+export function PreferenceRow({ title, info, value, options, onSelect }: {
   title: string
-  description: string
+  info?: string | undefined
   value: string
   options: readonly { id: string; label: string }[]
   onSelect: (value: string) => void
@@ -24,8 +24,10 @@ export function PreferenceRow({ title, description, value, options, onSelect }: 
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{title}</div>
-        <div className={css.desc}>{description}</div>
+        <div className={css.titleRow}>
+          <div className={css.title}>{title}</div>
+          {info !== undefined && <InfoTip content={info} subject={title} />}
+        </div>
       </div>
       <SettingsSelect
         ref={selectorRef}

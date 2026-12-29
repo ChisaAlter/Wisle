@@ -1,3 +1,4 @@
+require('../shared/vendor-module-loader').installVendorModuleHooks();
 const { app, dialog, safeStorage } = require('electron');
 // Respect OS/Electron GPU power policy by default (gpu-tier.js handles low-power hints);
 // opt in to discrete GPU only when explicitly requested.
@@ -220,7 +221,7 @@ const updates = createUpdateFlow({
 });
 
 const { isLauncherPackage } = require('../launcher/product');
-const { createDeepLinkCoordinator } = require('./cloud/deep-link');
+const { createDeepLinkCoordinator } = require('./deep-link');
 const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
 const deepLinks = createDeepLinkCoordinator({
   isLauncherPackage,

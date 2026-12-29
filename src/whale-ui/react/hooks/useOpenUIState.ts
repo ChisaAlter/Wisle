@@ -28,6 +28,28 @@ import { parseResponseBundle } from "../responseBundle";
 import { useOpenUIErrors } from "./useOpenUIErrors";
 import { COMPONENT_STATE_KEY, unwrapFieldValue, wrapFieldValue } from "../field-state";
 
+export function isLocalActionStep(step: unknown): boolean {
+  if (!step || typeof step !== "object") return false;
+  const candidate = step as { type?: unknown; call?: { k?: unknown; name?: unknown; args?: unknown[] } };
+  if (candidate.type === ACTION_STEPS.Set || candidate.type === ACTION_STEPS.Reset) return true;
+  if (candidate.type === "deferred_action" && candidate.call?.k === "Comp") {
+    const { name, args } = candidate.call;
+    if (name === "Set") {
+      return Array.isArray(args) && args.length >= 2 && (args[0] as { k?: unknown } | undefined)?.k === "StateRef";
+    }
+    if (name === "Reset") {
+      return Array.isArray(args) && args.some((arg) => (arg as { k?: unknown } | undefined)?.k === "StateRef");
+    }
+  }
+  return false;
+}
+
+export function isLocalActionPlan(action: unknown): action is ActionPlan {
+  if (!action || typeof action !== "object" || !("steps" in action)) return false;
+  const planSteps = (action as { steps?: unknown }).steps;
+  return Array.isArray(planSteps) && planSteps.length > 0 && planSteps.every(isLocalActionStep);
+}
+
 export interface UseOpenUIStateOptions {
   /** Raw response: openui-lang code, or a stored message with protocol markers. */
   response: string | null;
@@ -123,7 +145,9 @@ export function useOpenUIState(
       parseExceptionRef.current = {
         source: "parser",
         code: "parse-exception",
-        message: `Parser crashed: ${msg}`,
+        message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+          ? `解析界面时出错：${msg}。请重试。`
+          : `Couldn’t parse the interface: ${msg}. Try again.`,
         hint: "The response may contain syntax the parser cannot handle",
       };
       return null;
@@ -148,15 +172,18 @@ export function useOpenUIState(
   // Declared defaults are not a user change, so they do not fire onStateUpdate: a saved
   // default read from a half-streamed statement would come back as initialState and stick.
   const initializingRef = useRef(false);
-  const storeInitKeyRef = useRef<{ store: Store; key: string } | null>(null);
+  const storeInitKeyRef = useRef<{ store: Store; declKey: string; initialKey: string } | null>(null);
   useEffect(() => {
     if (!result?.stateDeclarations && !initialState) return;
-    const key = `${JSON.stringify(result?.stateDeclarations)}::${JSON.stringify(initialState)}`;
-    if (storeInitKeyRef.current?.store === store && storeInitKeyRef.current.key === key) return;
-    storeInitKeyRef.current = { store, key };
+    const declKey = JSON.stringify(result?.stateDeclarations);
+    const initialKey = JSON.stringify(initialState);
+    const prev = storeInitKeyRef.current;
+    if (prev?.store === store && prev.declKey === declKey && prev.initialKey === initialKey) return;
+    const shouldHydrate = !prev || prev.store !== store || prev.initialKey !== initialKey;
+    storeInitKeyRef.current = { store, declKey, initialKey };
 
     initializingRef.current = true;
-    try { store.initialize(result?.stateDeclarations ?? {}, initialState ?? {}); }
+    try { store.initialize(result?.stateDeclarations ?? {}, shouldHydrate ? (initialState ?? {}) : {}); }
     catch (error) {
       parseExceptionRef.current = { source: "runtime", code: error instanceof RuntimeBudgetError ? "budget-exceeded" : "runtime-error", message: error instanceof Error ? error.message : String(error) };
     } finally { initializingRef.current = false; }
@@ -360,7 +387,8 @@ export function useOpenUIState(
       formName?: string,
       action?: ActionPlan | { type?: string; params?: Record<string, any> },
     ) => {
-      if (blocked) return;
+      const localOnly = isLocalActionPlan(action);
+      if (blocked && (!localOnly || !!bundle.error || (bundle.isBundle && !bundle.complete))) return;
       const revision = actionLifetime.current.revision;
       const assertCurrent = () => {
         if (!actionLifetime.current.alive || revision !== actionLifetime.current.revision) {
@@ -408,6 +436,7 @@ export function useOpenUIState(
           assertCurrent();
           const step = resolveActionStep(planned, evaluationContext);
           if (!step) throw new Error("Action step is invalid");
+          if (blocked && step.type !== ACTION_STEPS.Set && step.type !== ACTION_STEPS.Reset) return;
           switch (step.type) {
             case ACTION_STEPS.Run: {
               if (step.refType === "mutation") {
@@ -482,7 +511,7 @@ export function useOpenUIState(
         formName,
       });
     },
-    [blocked, queryManager, evaluationContext, getFormPayload, store, schema.actions],
+    [blocked, bundle.complete, bundle.error, bundle.isBundle, queryManager, evaluationContext, getFormPayload, store, schema.actions],
   );
 
   // ─── reportError (for error boundary) ───
@@ -526,7 +555,9 @@ export function useOpenUIState(
       errors.push({
         source: "runtime",
         code: "runtime-error",
-        message: `Prop evaluation failed: ${msg}`,
+        message: typeof document !== "undefined" && /^zh\b/i.test(document.documentElement.lang)
+          ? `界面属性计算失败：${msg}。请重试。`
+          : `Couldn’t evaluate interface properties: ${msg}. Try again.`,
       });
       runtimeErrorsRef.current = errors;
       return { ...result, root: null };

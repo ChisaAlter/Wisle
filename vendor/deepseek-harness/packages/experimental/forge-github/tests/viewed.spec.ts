@@ -61,17 +61,17 @@ describe('viewed file reads', () => {
   })
 
   it.each([
-    ['a head that moved', [page([], { head: 'e'.repeat(40) })], { code: 'stale', message: `the pull request head moved from ${HEAD} to ${'e'.repeat(40)}` }],
+    ['a head that moved', [page([], { head: 'e'.repeat(40) })], { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }],
     ['a head that moved on a later page', [page([['a', 'VIEWED']], { next: 'files-1' }), page([], { head: 'e'.repeat(40) })], { code: 'stale' }],
     ['a refused read', [new Error('rate limited')], { code: 'unavailable', message: 'rate limited' }],
-    ['an unexpected response', [{ data: {} }], { code: 'unavailable', message: 'unexpected GitHub response to the viewed file read' }],
-    ['a missing pull request', [{ data: { repository: { pullRequest: null } } }], { code: 'not-found', message: 'pull request 7 was not found' }],
+    ['an unexpected response', [{ data: {} }], { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
+    ['a missing pull request', [{ data: { repository: { pullRequest: null } } }], { code: 'not-found', message: '未找到拉取请求 7' }],
     ['a missing repository', [{ data: { repository: null } }], { code: 'not-found' }],
     ['files GitHub cannot list', [{ data: { repository: { pullRequest: { headRefOid: HEAD, files: null } } } }],
-      { code: 'unavailable', message: 'GitHub did not list the pull request files' }],
+      { code: 'unavailable', message: 'GitHub 未返回该拉取请求的文件列表，请稍后重试。' }],
     ['a page without a cursor', [page([['a', 'VIEWED']], { next: null, total: 9 }), page([])], undefined],
     ['a repeated cursor', [page([['a', 'VIEWED']], { next: 'files-1' }), page([['b', 'VIEWED']], { next: 'files-1' })],
-      { code: 'unavailable', message: 'GitHub file pagination did not advance' }],
+      { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
   ] as const)('refuses %s', async (_label, bodies, failure) => {
     const result = await readViewed(reader(...bodies).read, pull(7), HEAD, 3_000, signal)
     if (failure === undefined) expect(result).toMatchObject({ truncated: true })
@@ -82,7 +82,7 @@ describe('viewed file reads', () => {
     const body = page([['a', 'VIEWED']], { total: 9 }) as { data: { repository: { pullRequest: { files: { pageInfo: object } } } } }
     body.data.repository.pullRequest.files.pageInfo = { hasNextPage: true, endCursor: null }
     await expect(readViewed(reader(body).read, pull(7), HEAD, 3_000, signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'GitHub file pagination did not advance' })
+      .resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
   })
 
   it('refuses a head that is not a full commit object name before reading', async () => {

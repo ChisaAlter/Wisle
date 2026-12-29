@@ -1339,6 +1339,16 @@ it('BUG-D3: remote live-peer workspace & archived session menus disable delete w
     disabled: true,
   })
   expect(sessDeleteItem?.danger).not.toBe(true)
+  expect(sessMenu.source.getSnapshot().some(item => item.id.startsWith('session.fork/'))).toBe(false)
+  browser.requestSessionDelete(peerSid, 'Peer Session')
+  expect(browser.hooks.sessionDeleteRequest.getSnapshot()).toBeNull()
+  await expect(browser.deleteSession(peerSid)).rejects.toMatchObject({ code: 'LIVE_PEER_DELETE_SOURCE_ONLY' })
+  await expect(browser.deleteSessionForBatch(peerSid)).rejects.toMatchObject({ code: 'LIVE_PEER_DELETE_SOURCE_ONLY' })
+
+  // A new membership snapshot must release the restriction for ordinary sessions.
+  b.setWorkspaces(workspaceState([workspace(peerWsId, [peerSid])], [peerSid]))
+  browser.requestSessionDelete(peerSid, 'Local copy')
+  expect(browser.hooks.sessionDeleteRequest.getSnapshot()).toMatchObject({ sessionId: peerSid, title: 'Local copy' })
 })
 
 it('BUG-11: safe remote actions work on cloud:* live-peer sessions while destructive deletes & unsupported peer fork are guarded', async () => {

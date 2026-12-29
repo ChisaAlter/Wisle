@@ -145,7 +145,7 @@ export function watchWindowActivity(ctx: Context, config: Config, runtime: Windo
     const rows = owner.staged.splice(0).filter(row => allowed.has(row.appHandle))
     if (!rows.length) return decision
     const notice = createUserMessage({
-      source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
+      source: { kind: 'cua-activity', form: 'notice', summary: '电脑操作状态更新' },
       content: [{ type: 'text', text: activityText(rows) }],
     })
     return { ...decision, messages: [...decision.messages, notice] }

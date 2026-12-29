@@ -25,12 +25,12 @@ const CALLBACK_PAGE = (lines: readonly string[]): string => '<!doctype html><htm
   + lines.map(line => '<p>' + line + '</p>').join('') + '</body></html>'
 const CALLBACK_PAGES = {
   received: CALLBACK_PAGE([
-    '已收到授权。可以关闭此页，回到 DSH 查看连接结果。',
-    'Authorization received. You can close this page and check the connection in DSH.',
+    '已收到授权。可以关闭此页，回到 Wisle 查看连接结果。',
+    'Authorization received. You can close this page and check the connection in Wisle.',
   ]),
   incomplete: CALLBACK_PAGE([
-    '授权未完成。请回到 DSH 重试。',
-    'Authorization was not completed. Return to DSH to try again.',
+    '授权未完成。请回到 Wisle 重试。',
+    'Authorization was not completed. Return to Wisle to try again.',
   ]),
 }
 

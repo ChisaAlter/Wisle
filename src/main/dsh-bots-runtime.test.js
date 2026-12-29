@@ -824,8 +824,9 @@ test('Wave 3 E2E: signed webhooks, prompt inspect/diff, budget fuse, crew, decis
     const usage = await call('bots.budget.usage', { botId: b1.id });
     assert.equal(usage.exceeded, true);
     assert.ok(usage.nextPeakSwitchMs === null || (usage.nextPeakSwitchMs >= 0 && usage.nextPeakSwitchMs <= 7 * 86_400_000));
-    assert.equal((await call('bots.automations.runNow', { id: whAuto.id })).reason, 'skipped_budget');
-    assert.equal((await call('bots.lookAround.lookNow', { botId: b1.id })).reason, 'budget_exceeded');
+    // Manual user runNow is foreground (allowed); scheduled/background triggers stay budget-gated.
+    assert.equal((await runtime.automationsService.runNow(whAuto.id, { triggerKind: 'schedule' })).reason, 'skipped_budget');
+    assert.equal((await call('bots.lookAround.lookNow', { botId: b1.id, isBackground: true })).reason, 'budget_exceeded');
   });
 });
 

@@ -2,7 +2,7 @@
 import { useCallback } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BusyEnterBehavior } from '../contract/composer-submission.ts'
 import type { ConversationKey } from '../locales.ts'
 import css from './EnterBehaviorRow.module.css'
@@ -46,8 +46,10 @@ export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehavio
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('settings.enter.title')}</div>
-        <div className={css.desc}>{t('settings.enter.description')}</div>
+        <div className={css.titleRow}>
+          <div className={css.title}>{t('settings.enter.title')}</div>
+          <InfoTip content={t('settings.enter.description')} subject={t('settings.enter.title')} />
+        </div>
       </div>
       <SettingsSelect
         align="end"

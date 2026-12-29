@@ -1,7 +1,7 @@
 /** Interface Settings row: whether the sidebar draws the Archived section. */
 import { useId } from 'react'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { createWorkspaceViewStore } from './stores.ts'
 import type { WorkspaceKey } from './locales.ts'
 import css from './ShowArchivedListRow.module.css'
@@ -26,8 +26,10 @@ export function ShowArchivedListRow({ useStore, actions, t }: ShowArchivedListRo
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t(title)}</div>
-        <div className={css.desc}>{t(description)}</div>
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t(title)}</div>
+          <InfoTip content={t(description)} subject={t(title)} />
+        </div>
       </div>
       <Switch
         checked={show}

@@ -285,11 +285,11 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
       return {
         ok: false,
         reason: 'cancelled',
-        message: `the run request for dynamic plugin "${pluginId}" was cancelled before activation`,
+        message: `动态插件「${pluginId}」的运行请求在激活前已取消`,
       }
     }
     if (this.registry.pendingRequestFor(pluginId) !== undefined) {
-      return { ok: false, reason: 'transition-in-flight', message: `dynamic plugin "${pluginId}" already has a pending run request` }
+      return { ok: false, reason: 'transition-in-flight', message: `动态插件「${pluginId}」已有待处理的运行请求` }
     }
     const attempt = this.createAttempt(plan)
     plan.plugin.nextPackageId = packageId
@@ -363,13 +363,13 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     if (requestId !== null) {
       const pending = this.registry.peekRequest(requestId)
       if (pending === undefined || pending.pluginId !== pluginId || pending.packageId !== packageId || pending.mode !== mode) {
-        return { ok: false, message: `run request "${requestId}" does not authorize ${pluginId}/${packageId}` }
+        return { ok: false, message: `运行请求「${requestId}」无权操作 ${pluginId}/${packageId}` }
       }
       const latest = plan.plugin.latestRun
       const expectedStatus = pending.requiresApproval ? 'awaiting-approval' : 'starting-host'
       if (latest === undefined || latest.pluginRunId !== pending.pluginRunId
         || (latest.status !== expectedStatus && (!pending.requiresApproval && latest.status !== 'client-pending'))) {
-        return { ok: false, message: `run request "${requestId}" no longer identifies the latest run of ${pluginId}` }
+        return { ok: false, message: `运行请求「${requestId}」已不再指向 ${pluginId} 的最新运行` }
       }
       attempt = latest
       if (pending.requiresApproval) {
@@ -378,7 +378,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
       }
     } else {
       const pending = this.registry.pendingRequestFor(pluginId)
-      if (pending !== undefined) return { ok: false, message: `dynamic plugin "${pluginId}" has pending run request ${pending}` }
+      if (pending !== undefined) return { ok: false, message: `动态插件「${pluginId}」已有待处理运行请求 ${pending}` }
       const attached = plan.plugin.run?.packageId === packageId
         && plan.plugin.latestRun?.pluginRunId === plan.plugin.run.pluginRunId
         ? plan.plugin.latestRun
@@ -485,7 +485,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     if (plugin === undefined) return { ok: false, reason: 'plugin-missing', message: missingPluginMessage(pluginId) }
     const pending = this.registry.pendingRequestFor(pluginId)
     if (plugin.run === undefined && pending === undefined) {
-      return { ok: false, reason: 'not-running', message: `dynamic plugin "${pluginId}" is not running` }
+      return { ok: false, reason: 'not-running', message: `动态插件「${pluginId}」未在运行` }
     }
     if (pending !== undefined) this.cancelPending(pluginId, `dynamic plugin "${pluginId}" was stopped before approval`)
     if (plugin.run !== undefined) await this.retract(plugin)
@@ -774,15 +774,15 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
   ): Promise<DynamicCordisInvokeResult> {
     const plugin = this.registry.get(pluginId)
     if (plugin === undefined || plugin.run === undefined) {
-      return { ok: false, code: 'plugin-not-running', message: `dynamic plugin "${pluginId}" is not running` }
+      return { ok: false, code: 'plugin-not-running', message: `动态插件「${pluginId}」未在运行` }
     }
     const run = plugin.run
     if (run.pluginRunId !== pluginRunId) {
-      return { ok: false, code: 'stale-run', message: `activation "${pluginRunId}" is no longer active` }
+      return { ok: false, code: 'stale-run', message: `激活「${pluginRunId}」已不再活跃` }
     }
     const handler = run.handlers.get(method)
     if (handler === undefined) {
-      return { ok: false, code: 'method-not-found', message: `dynamic plugin "${pluginId}" registered no Host method "${method}"` }
+      return { ok: false, code: 'method-not-found', message: `动态插件「${pluginId}」未注册 Host 方法「${method}」` }
     }
     try {
       return { ok: true, value: await handler(args) as JsonValue }
@@ -804,7 +804,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     if (plugin === undefined) return { ok: false, response: { ok: false, reason: 'plugin-missing', message: missingPluginMessage(pluginId) } }
     const definition = plugin.packages.get(packageId)
     if (definition === undefined) {
-      return { ok: false, response: { ok: false, reason: 'package-missing', message: `plugin "${pluginId}" has no package "${packageId}"` } }
+      return { ok: false, response: { ok: false, reason: 'package-missing', message: `插件「${pluginId}」没有包「${packageId}」` } }
     }
     const current = plugin.currentPackageId
     if (mode === 'update' && (current === undefined || current === packageId)) {
@@ -814,8 +814,8 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
           ok: false,
           reason: 'invalid-mode',
           message: current === undefined
-            ? `plugin "${pluginId}" has no successful version yet; start "${packageId}" with mode "run"`
-            : `package "${packageId}" is already current; use mode "run"`,
+            ? `插件「${pluginId}」尚无成功版本；请以 run 模式启动「${packageId}」`
+            : `包「${packageId}」已是最新；请使用 run 模式`,
         },
       }
     }
@@ -825,12 +825,12 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
         response: {
           ok: false,
           reason: 'invalid-mode',
-          message: `package "${packageId}" differs from current "${current}"; use mode "update"`,
+          message: `包「${packageId}」与当前「${current}」不同；请使用 update 模式`,
         },
       }
     }
     if (!allowActiveAttach && this.starting.has(pluginId)) {
-      return { ok: false, response: { ok: false, reason: 'transition-in-flight', message: `plugin "${pluginId}" is already starting` } }
+      return { ok: false, response: { ok: false, reason: 'transition-in-flight', message: `插件「${pluginId}」正在启动` } }
     }
     return { ok: true, plugin, definition, mode }
   }
@@ -947,7 +947,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     resolution: DynamicCordisRunResolution,
     requestId?: ApprovalRequestId,
   ): Promise<DynamicCordisRunResponse> {
-    if (plugin === undefined) return { ok: false, reason: 'plugin-missing', message: 'the dynamic plugin was removed during activation' }
+    if (plugin === undefined) return { ok: false, reason: 'plugin-missing', message: '动态插件在激活期间已被移除' }
     const attempt = plugin.latestRun
     if (!resolution.ok) {
       if (resolution.reason === 'rejected') {
@@ -956,7 +956,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
           attempt.error = this.diagnostic(plugin, attempt, 'approval', resolution.message ?? 'the run request was declined')
           attempt.client = { status: 'stopped', waitingFor: [] }
         }
-        return { ok: false, reason: 'rejected', message: resolution.message ?? 'the run request was declined' }
+        return { ok: false, reason: 'rejected', message: resolution.message ?? '运行请求被拒绝' }
       }
       const run = plugin.run
       const ownsRun = run !== undefined
@@ -984,7 +984,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     }
     const run = plugin.run
     if (run === undefined || run.pluginRunId !== resolution.pluginRunId) {
-      return { ok: false, reason: 'client-half-failed', message: `activation "${resolution.pluginRunId}" is no longer active` }
+      return { ok: false, reason: 'client-half-failed', message: `激活「${resolution.pluginRunId}」已不再活跃` }
     }
     if (attempt !== undefined && attempt.pluginRunId === run.pluginRunId) {
       attempt.client = {

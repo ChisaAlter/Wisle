@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type ComponentType,
   type CSSProperties,
@@ -26,6 +27,7 @@ import {
 import { createPortal } from 'react-dom';
 import * as UiPrimitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { IconInfo } from './Icons';
 import { BOT_CLOSE_POPOVERS_EVENT, dispatchCloseAllBotPopovers, isImeComposing } from './bot-ui-helpers';
 
 function resolvePrimitive<P>(name: string): ComponentType<P> | null {
@@ -227,19 +229,269 @@ export function SettingsSelect({
   );
 }
 
+
+export interface InfoTipProps {
+  content: ReactNode;
+  subject?: string;
+  ariaLabel?: string;
+  title?: string;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  align?: 'center' | 'end';
+  className?: string;
+  iconSize?: number;
+  disabled?: boolean;
+}
+
+function defaultInfoAriaLabel(subject?: string): string {
+  if (!subject) return '说明';
+  return /[\u4e00-\u9fff]/.test(subject) ? `关于「${subject}」的说明` : `About ${subject}`;
+}
+
+function renderInfoTipBlocks(content: ReactNode): ReactNode {
+  if (typeof content !== 'string') return content;
+  const blocks: Array<{ kind: 'p'; text: string } | { kind: 'list'; items: string[] }> = [];
+  let list: string[] | null = null;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) { list = null; continue; }
+    const bullet = /^(?:[•·●▪]|-)\s+(.+)$/.exec(line);
+    if (bullet) {
+      if (list === null) { list = []; blocks.push({ kind: 'list', items: list }); }
+      list.push(bullet[1]!);
+    } else {
+      list = null;
+      blocks.push({ kind: 'p', text: line });
+    }
+  }
+  if (blocks.length === 0) return null;
+  return blocks.map((block, index) => (
+    block.kind === 'list'
+      ? (
+        <ul key={index} className="dsh-bots-infotip-list">
+          {block.items.map((item, itemIndex) => (
+            <li key={itemIndex} className="dsh-bots-infotip-list-item">{item}</li>
+          ))}
+        </ul>
+      )
+      : <p key={index} className="dsh-bots-infotip-p">{block.text}</p>
+  ));
+}
+
+/**
+ * Progressive-disclosure info icon (ⓘ) with a portaled detail popover.
+ * Uses the host ui-primitives InfoTip when available; otherwise provides an
+ * equivalent local implementation for standalone/headless bundles.
+ */
+export function InfoTip({
+  content,
+  subject,
+  ariaLabel,
+  title,
+  side = 'bottom',
+  align = 'center',
+  className,
+  iconSize = 13,
+  disabled = false,
+}: InfoTipProps) {
+  const Primitive = resolvePrimitive<InfoTipProps>('InfoTip');
+  if (Primitive) {
+    return <Primitive content={content} subject={subject} ariaLabel={ariaLabel} title={title} side={side} align={align} className={className} iconSize={iconSize} disabled={disabled} />;
+  }
+  return <InfoTipFallback content={content} subject={subject} ariaLabel={ariaLabel} title={title} side={side} align={align} className={className} iconSize={iconSize} disabled={disabled} />;
+}
+
+function InfoTipFallback({
+  content,
+  subject,
+  ariaLabel,
+  title,
+  side = 'bottom',
+  align = 'center',
+  className,
+  iconSize = 13,
+  disabled = false,
+}: InfoTipProps) {
+  const id = useId();
+  const anchorRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hover = useRef({ anchor: false, popover: false, focus: false });
+
+  const clearTimers = useCallback(() => {
+    if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null; }
+    if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+
+  const openNow = useCallback(() => {
+    if (disabled) return;
+    clearTimers();
+    setVisible(true);
+  }, [clearTimers, disabled]);
+
+  const dismiss = useCallback(() => {
+    clearTimers();
+    hover.current = { anchor: false, popover: false, focus: false };
+    setPinned(false);
+    setVisible(false);
+  }, [clearTimers]);
+
+  const scheduleClose = useCallback(() => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      if (!pinned && !hover.current.anchor && !hover.current.popover && !hover.current.focus) setVisible(false);
+    }, 160);
+  }, [pinned]);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  useEffect(() => {
+    if (!visible || typeof document === 'undefined') return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dismiss();
+    };
+    const onPointerDown = (event: PointerEvent | MouseEvent) => {
+      const target = event.target as Node | null;
+      if (target && (anchorRef.current?.contains(target) || popoverRef.current?.contains(target))) return;
+      dismiss();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('mousedown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('mousedown', onPointerDown, true);
+    };
+  }, [dismiss, visible]);
+
+  useLayoutEffect(() => {
+    if (!visible) return undefined;
+    const fit = () => {
+      const anchor = anchorRef.current;
+      const popover = popoverRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = popover?.offsetWidth ?? 320;
+      const height = popover?.offsetHeight ?? 120;
+      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
+      let left = align === 'end' ? rect.right - width : rect.left + rect.width / 2 - width / 2;
+      left = Math.max(12, Math.min(left, viewportW - width - 12));
+      let top = side === 'top' ? rect.top - height - 8 : rect.bottom + 8;
+      if (top + height > viewportH - 12) top = Math.max(12, rect.top - height - 8);
+      if (top < 12) top = Math.min(viewportH - height - 12, rect.bottom + 8);
+      setPosition({ left, top });
+    };
+    fit();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', fit);
+      window.addEventListener('scroll', fit, true);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', fit);
+        window.removeEventListener('scroll', fit, true);
+      }
+    };
+  }, [visible, align, side, content]);
+
+  if (content == null || (typeof content === 'string' && content.trim() === '')) return null;
+  const resolvedAriaLabel = ariaLabel ?? defaultInfoAriaLabel(subject ?? title);
+  const popover = visible && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={popoverRef}
+        id={id}
+        role="tooltip"
+        className="dsh-bots-infotip-popover"
+        data-side={side}
+        data-pinned={pinned ? 'true' : undefined}
+        style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+        onPointerEnter={() => { hover.current.popover = true; }}
+        onPointerLeave={() => { hover.current.popover = false; if (!pinned) scheduleClose(); }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {title ? <div className="dsh-bots-infotip-title">{title}</div> : null}
+        <div className="dsh-bots-infotip-body">{renderInfoTipBlocks(content)}</div>
+      </div>,
+      document.body,
+    )
+    : null;
+
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        className={className ? `dsh-bots-infotip-trigger ${className}` : 'dsh-bots-infotip-trigger'}
+        aria-label={resolvedAriaLabel}
+        aria-expanded={visible}
+        aria-describedby={visible ? id : undefined}
+        disabled={disabled}
+        onPointerEnter={(event) => {
+          if (disabled || event.pointerType === 'touch') return;
+          hover.current.anchor = true;
+          if (visible) return;
+          if (openTimer.current !== null) clearTimeout(openTimer.current);
+          openTimer.current = setTimeout(() => { openTimer.current = null; openNow(); }, 220);
+        }}
+        onPointerLeave={() => {
+          hover.current.anchor = false;
+          if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null; }
+          if (!pinned) scheduleClose();
+        }}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (disabled) return;
+          clearTimers();
+          hover.current.focus = false;
+          if (pinned) {
+            setPinned(false);
+            setVisible(false);
+          } else {
+            setPinned(true);
+            openNow();
+          }
+        }}
+        onFocus={() => { if (!disabled) { hover.current.focus = true; openNow(); } }}
+        onBlur={() => {
+          hover.current.focus = false;
+          if (!pinned && !hover.current.anchor && !hover.current.popover) setVisible(false);
+        }}
+      >
+        <IconInfo size={iconSize} />
+      </button>
+      {popover}
+    </>
+  );
+}
+
 export interface SettingsGroupProps {
   title?: ReactNode;
+  info?: ReactNode;
+  infoLabel?: string;
   action?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
-export function SettingsGroup({ title, action, description, children, className }: SettingsGroupProps) {
+export function SettingsGroup({ title, info, infoLabel, action, description, children, className }: SettingsGroupProps) {
   const Primitive = resolvePrimitive<SettingsGroupProps>('SettingsGroup');
   if (Primitive) {
     return (
-      <Primitive title={title} action={action} description={description} className={className}>
+      <Primitive title={title} info={info} infoLabel={infoLabel} action={action} description={description} className={className}>
         {children}
       </Primitive>
     );
@@ -248,7 +500,14 @@ export function SettingsGroup({ title, action, description, children, className 
     <section className={className ? `dsh-bots-ui-group ${className}` : 'dsh-bots-ui-group'}>
       {(title !== undefined || action !== undefined) && (
         <div className="dsh-bots-ui-group-header">
-          {title !== undefined ? <div className="dsh-bots-ui-group-title">{title}</div> : <span />}
+          {title !== undefined ? (
+            <div className="dsh-bots-ui-group-title">
+              <span>{title}</span>
+              {info !== undefined && info !== null && (
+                <InfoTip content={info} subject={typeof title === 'string' ? title : undefined} ariaLabel={infoLabel} />
+              )}
+            </div>
+          ) : <span />}
           {action !== undefined && <div className="dsh-bots-ui-group-action">{action}</div>}
         </div>
       )}
@@ -260,6 +519,8 @@ export function SettingsGroup({ title, action, description, children, className 
 
 export interface SettingsRowProps {
   title: ReactNode;
+  info?: ReactNode;
+  infoLabel?: string;
   badge?: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
@@ -270,6 +531,8 @@ export interface SettingsRowProps {
 
 export function SettingsRow({
   title,
+  info,
+  infoLabel,
   badge,
   description,
   control,
@@ -282,6 +545,8 @@ export function SettingsRow({
     return (
       <Primitive
         title={title}
+        info={info}
+        infoLabel={infoLabel}
         badge={badge}
         description={description}
         control={control}
@@ -299,6 +564,9 @@ export function SettingsRow({
         <div className="dsh-bots-ui-row-text">
           <div className="dsh-bots-ui-row-title-line">
             <span className="dsh-bots-ui-row-title">{title}</span>
+            {info !== undefined && info !== null && (
+              <InfoTip content={info} subject={typeof title === 'string' ? title : undefined} ariaLabel={infoLabel} />
+            )}
             {badge !== undefined && badge !== null && <span className="dsh-bots-ui-row-badge">{badge}</span>}
           </div>
           {description !== undefined && description !== null && (

@@ -74,7 +74,7 @@ export class DshFeishuController {
       if (!resolved?.value) {
         this.#lastError = {
           code: 'missing_credentials',
-          message: '机器人凭据缺失，请重新扫码接入。',
+          message: '机器人凭据缺失，请重新扫码连接。',
         };
         return this.status();
       }
@@ -97,7 +97,7 @@ export class DshFeishuController {
       source: 'deepseek-harness',
       createOnly: true,
       appPreset: {
-        name: '{user} 的 Wisle AI 助手',
+        name: '{user} 的 Wisle 机器人',
         desc: '连接飞书与 Wisle，在聊天中使用 AI 助手。',
       },
       addons: {
@@ -122,7 +122,7 @@ export class DshFeishuController {
       if (!config || !resolved?.value) {
         this.#lastError = {
           code: 'missing_credentials',
-          message: '没有可用的机器人凭据，请重新扫码接入。',
+          message: '没有可用的机器人凭据，请重新扫码连接。',
         };
         return this.status();
       }
@@ -218,7 +218,7 @@ export class DshFeishuController {
     } catch (error) {
       this.#lastError = {
         code: 'connection_failed',
-        message: '机器人已经创建，但长连接未就绪，请点击重试。',
+        message: '机器人已创建，但连接未就绪，请点击重试。',
       };
       throw error;
     }

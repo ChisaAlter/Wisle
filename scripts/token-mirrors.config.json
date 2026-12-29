@@ -2,6 +2,576 @@
   "version": 1,
   "source": "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css",
   "rebuildCommand": "npm run generate:tokens",
+  "palettes": {
+    "dshDefault": {
+      "light": {
+        "bgBase": "#FFFFFF",
+        "bgLayer1": "#F5F6F7",
+        "bgLayer2": "#FFFFFF",
+        "bgLayer3": "#FFFFFF",
+        "bgModule": "#F1F3F5",
+        "borderL1": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x0A"
+        },
+        "borderL2": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x1A"
+        },
+        "borderL3": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x1F"
+        },
+        "borderHair": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x1A"
+        },
+        "buttonPrimaryFill": "#0F1115",
+        "buttonPrimaryHover": "#43454A",
+        "buttonInfoFill": "rgb(65, 118, 230)",
+        "buttonInfoHover": "rgb(122, 170, 255)",
+        "buttonElevated": "#FFFFFF",
+        "buttonFloating": "#FFFFFF",
+        "interactiveHover": {
+          "r": 38,
+          "g": 49,
+          "b": 72,
+          "a": "0x0F"
+        },
+        "interactiveActive": {
+          "r": 38,
+          "g": 49,
+          "b": 72,
+          "a": "0x1A"
+        },
+        "hoverDanger": {
+          "r": 236,
+          "g": 19,
+          "b": 19,
+          "a": "0x0D"
+        },
+        "labelPrimary": "#0F1115",
+        "labelPrimaryForeground": "#FFFFFF",
+        "labelSecondary": "#61666B",
+        "labelTertiary": "#646D7E",
+        "labelCaption": "#646D7E",
+        "error": "rgb(220, 18, 18)",
+        "success": "rgb(21, 128, 61)",
+        "warn": "rgb(180, 100, 0)",
+        "warnSecondary": "rgb(247, 173, 49)",
+        "warnTertiary": "rgb(254, 245, 231)",
+        "bubble": "#EDF3FE",
+        "sidebarFill": "#F9FAFB",
+        "navActive": "#EBEEF2",
+        "navActiveAccent": "#E4EDFD",
+        "navHover": "#F1F3F5",
+        "inputMajor": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xE6"
+        },
+        "composerSurface": "#FFFFFF",
+        "composerRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xE6"
+        },
+        "newSessionFill": "#FFFFFF",
+        "selectorFill": "#F5F6F7",
+        "cardFill": "#FFFFFF",
+        "specificMenu": "#FFFFFF",
+        "toastBg": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xEB"
+        },
+        "toastLabel": "#0F1115",
+        "markdownInlineCode": {
+          "r": 38,
+          "g": 49,
+          "b": 72,
+          "a": "0x0F"
+        },
+        "diffAddedBg": "rgb(230, 244, 231)",
+        "diffDeletedBg": "rgb(252, 230, 226)",
+        "diffAddedGutter": "rgb(237, 247, 237)",
+        "diffAddedMarker": "rgb(21, 128, 61)",
+        "diffDeletedGutter": "rgb(253, 236, 233)",
+        "diffDeletedMarker": "rgb(220, 18, 18)",
+        "mask": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x3D"
+        },
+        "lightboxBackdrop": {
+          "r": 15,
+          "g": 17,
+          "b": 21,
+          "a": "0xEC"
+        },
+        "lightboxInk": "rgb(249, 250, 251)",
+        "lightboxMutedInk": "rgb(173, 178, 184)",
+        "lightboxControlFill": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x24"
+        },
+        "accent": "#4176E6",
+        "accentSoft": {
+          "hex": "#4176E6",
+          "alpha": 0.1
+        },
+        "switchTrackChecked": "#0F1115",
+        "switchTrackUnchecked": "#D6DAE0",
+        "switchThumbChecked": "#FFFFFF",
+        "switchThumbUnchecked": "#FFFFFF",
+        "topRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xE6"
+        }
+      },
+      "dark": {
+        "bgBase": "#151517",
+        "bgLayer1": "#1B1B1C",
+        "bgLayer2": "#2C2C2E",
+        "bgLayer3": "#353638",
+        "bgModule": "#232324",
+        "borderL1": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x0F"
+        },
+        "borderL2": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x1F"
+        },
+        "borderL3": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x29"
+        },
+        "borderHair": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x14"
+        },
+        "buttonPrimaryFill": "#F9FAFB",
+        "buttonPrimaryHover": "#EBEEF2",
+        "buttonInfoFill": "rgb(122, 170, 255)",
+        "buttonInfoHover": "rgb(100, 152, 245)",
+        "buttonElevated": "#353638",
+        "buttonFloating": "#2C2C2E",
+        "interactiveHover": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x14"
+        },
+        "interactiveActive": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x22"
+        },
+        "hoverDanger": {
+          "r": 242,
+          "g": 90,
+          "b": 90,
+          "a": "0x26"
+        },
+        "labelPrimary": "#F9FAFB",
+        "labelPrimaryForeground": "#0F1115",
+        "labelSecondary": "#CFD3D6",
+        "labelTertiary": "#ADB2B8",
+        "labelCaption": "#ADB2B8",
+        "error": "rgb(242, 90, 90)",
+        "success": "rgb(74, 222, 128)",
+        "warn": "rgb(245, 166, 66)",
+        "warnSecondary": "rgb(247, 173, 49)",
+        "warnTertiary": "rgb(39, 36, 31)",
+        "bubble": "#2C2C2E",
+        "sidebarFill": "#1B1B1C",
+        "navActive": "#353638",
+        "navActiveAccent": "#283142",
+        "navHover": "#2C2C2E",
+        "inputMajor": {
+          "r": 44,
+          "g": 44,
+          "b": 46,
+          "a": "0xE6"
+        },
+        "composerSurface": "#2C2C2E",
+        "composerRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x1C"
+        },
+        "newSessionFill": "#2C2C2E",
+        "selectorFill": "#353638",
+        "cardFill": "#2C2C2E",
+        "specificMenu": "#303136",
+        "toastBg": {
+          "r": 48,
+          "g": 49,
+          "b": 54,
+          "a": "0xEB"
+        },
+        "toastLabel": "#F9FAFB",
+        "markdownInlineCode": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x14"
+        },
+        "diffAddedBg": "rgb(31, 49, 36)",
+        "diffDeletedBg": "rgb(60, 31, 27)",
+        "diffAddedGutter": "rgb(19, 32, 22)",
+        "diffAddedMarker": "rgb(74, 222, 128)",
+        "diffDeletedGutter": "rgb(40, 19, 14)",
+        "diffDeletedMarker": "rgb(242, 90, 90)",
+        "mask": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x80"
+        },
+        "lightboxBackdrop": {
+          "r": 10,
+          "g": 10,
+          "b": 12,
+          "a": "0xEC"
+        },
+        "lightboxInk": "rgb(249, 250, 251)",
+        "lightboxMutedInk": "rgb(173, 178, 184)",
+        "lightboxControlFill": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x24"
+        },
+        "accent": "#7AAAFF",
+        "accentSoft": {
+          "hex": "#7AAAFF",
+          "alpha": 0.16
+        },
+        "switchTrackChecked": "#F9FAFB",
+        "switchTrackUnchecked": "#3E4046",
+        "switchThumbChecked": "#0F1115",
+        "switchThumbUnchecked": "#ADB2B8",
+        "topRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x1C"
+        }
+      }
+    },
+    "mobileSchemeA": {
+      "light": {
+        "bgBase": "#FAF9F5",
+        "bgLayer1": "#F4F2EC",
+        "bgLayer2": "#FFFDF8",
+        "bgLayer3": "#FFFFFF",
+        "bgModule": "#EFECE4",
+        "borderL1": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x14"
+        },
+        "borderL2": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x22"
+        },
+        "borderL3": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x2E"
+        },
+        "borderHair": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x18"
+        },
+        "buttonPrimaryFill": "#1A1917",
+        "buttonPrimaryHover": "#34322E",
+        "buttonInfoFill": "rgb(65, 118, 230)",
+        "buttonInfoHover": "rgb(103, 158, 254)",
+        "buttonElevated": "#FFFDF8",
+        "buttonFloating": "#FFFDF8",
+        "interactiveHover": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x0D"
+        },
+        "interactiveActive": {
+          "r": 26,
+          "g": 25,
+          "b": 23,
+          "a": "0x1A"
+        },
+        "hoverDanger": {
+          "r": 186,
+          "g": 39,
+          "b": 35,
+          "a": "0x14"
+        },
+        "labelPrimary": "#1A1917",
+        "labelPrimaryForeground": "#FAF9F5",
+        "labelSecondary": "#6B6860",
+        "labelTertiary": "#88847B",
+        "labelCaption": "#9B978E",
+        "error": "rgb(186, 39, 35)",
+        "success": "rgb(1, 162, 65)",
+        "warn": "rgb(217, 119, 6)",
+        "warnSecondary": "rgb(234, 154, 42)",
+        "warnTertiary": "rgb(253, 243, 231)",
+        "bubble": "#EFECE4",
+        "sidebarFill": "#F4F2EC",
+        "navActive": "#E7E3D8",
+        "navActiveAccent": "#F6E7E1",
+        "navHover": "#EAE6DC",
+        "inputMajor": {
+          "r": 255,
+          "g": 253,
+          "b": 248,
+          "a": "0xE6"
+        },
+        "composerSurface": "#FFFDF8",
+        "composerRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xE6"
+        },
+        "newSessionFill": "#FFFDF8",
+        "selectorFill": "#EAE6DC",
+        "cardFill": "#FFFDF8",
+        "specificMenu": "#FFFDF8",
+        "toastBg": {
+          "r": 255,
+          "g": 253,
+          "b": 248,
+          "a": "0xEB"
+        },
+        "toastLabel": "#1A1917",
+        "markdownInlineCode": {
+          "r": 38,
+          "g": 49,
+          "b": 72,
+          "a": "0x0F"
+        },
+        "diffAddedBg": "rgb(230, 244, 231)",
+        "diffDeletedBg": "rgb(252, 230, 226)",
+        "diffAddedGutter": "rgb(237, 247, 237)",
+        "diffAddedMarker": "rgb(1, 162, 65)",
+        "diffDeletedGutter": "rgb(253, 236, 233)",
+        "diffDeletedMarker": "rgb(186, 39, 35)",
+        "mask": {
+          "r": 20,
+          "g": 18,
+          "b": 14,
+          "a": "0x45"
+        },
+        "lightboxBackdrop": {
+          "r": 16,
+          "g": 15,
+          "b": 13,
+          "a": "0xEC"
+        },
+        "lightboxInk": "rgb(250, 249, 245)",
+        "lightboxMutedInk": "rgb(196, 192, 184)",
+        "lightboxControlFill": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x24"
+        },
+        "accent": "#C96442",
+        "accentSoft": {
+          "hex": "#C96442",
+          "alpha": 0.13
+        },
+        "switchTrackChecked": "#1A1917",
+        "switchTrackUnchecked": "#DAD5CA",
+        "switchThumbChecked": "#FFFFFF",
+        "switchThumbUnchecked": "#FFFFFF",
+        "topRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0xE6"
+        }
+      },
+      "dark": {
+        "bgBase": "#1E1D1B",
+        "bgLayer1": "#242320",
+        "bgLayer2": "#282724",
+        "bgLayer3": "#302F2B",
+        "bgModule": "#242320",
+        "borderL1": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x17"
+        },
+        "borderL2": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x24"
+        },
+        "borderL3": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x33"
+        },
+        "borderHair": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x15"
+        },
+        "buttonPrimaryFill": "#F2EFE9",
+        "buttonPrimaryHover": "#DCD8CF",
+        "buttonInfoFill": "rgb(122, 170, 255)",
+        "buttonInfoHover": "rgb(100, 152, 245)",
+        "buttonElevated": "#33312D",
+        "buttonFloating": "#282724",
+        "interactiveHover": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x14"
+        },
+        "interactiveActive": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x22"
+        },
+        "hoverDanger": {
+          "r": 250,
+          "g": 66,
+          "b": 62,
+          "a": "0x26"
+        },
+        "labelPrimary": "#F2EFE9",
+        "labelPrimaryForeground": "#1E1D1B",
+        "labelSecondary": "#ACA89F",
+        "labelTertiary": "#8B877E",
+        "labelCaption": "#7B7770",
+        "error": "rgb(250, 66, 62)",
+        "success": "rgb(65, 201, 119)",
+        "warn": "rgb(245, 166, 35)",
+        "warnSecondary": "rgb(247, 173, 49)",
+        "warnTertiary": "rgb(42, 36, 28)",
+        "bubble": "#302F2B",
+        "sidebarFill": "#191816",
+        "navActive": "#34322E",
+        "navActiveAccent": "#3B2D28",
+        "navHover": "#2A2926",
+        "inputMajor": {
+          "r": 40,
+          "g": 39,
+          "b": 36,
+          "a": "0xE6"
+        },
+        "composerSurface": "#282724",
+        "composerRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x1C"
+        },
+        "newSessionFill": "#282724",
+        "selectorFill": "#32302C",
+        "cardFill": "#282724",
+        "specificMenu": "#2C2B27",
+        "toastBg": {
+          "r": 48,
+          "g": 47,
+          "b": 43,
+          "a": "0xEB"
+        },
+        "toastLabel": "#F2EFE9",
+        "markdownInlineCode": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x14"
+        },
+        "diffAddedBg": "rgb(31, 49, 36)",
+        "diffDeletedBg": "rgb(60, 31, 27)",
+        "diffAddedGutter": "rgb(19, 32, 22)",
+        "diffAddedMarker": "rgb(65, 201, 119)",
+        "diffDeletedGutter": "rgb(40, 19, 14)",
+        "diffDeletedMarker": "rgb(250, 66, 62)",
+        "mask": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": "0x80"
+        },
+        "lightboxBackdrop": {
+          "r": 10,
+          "g": 10,
+          "b": 9,
+          "a": "0xEC"
+        },
+        "lightboxInk": "rgb(242, 239, 233)",
+        "lightboxMutedInk": "rgb(172, 168, 159)",
+        "lightboxControlFill": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x24"
+        },
+        "accent": "#DA7756",
+        "accentSoft": {
+          "hex": "#DA7756",
+          "alpha": 0.16
+        },
+        "switchTrackChecked": "#F2EFE9",
+        "switchTrackUnchecked": "#3D3B37",
+        "switchThumbChecked": "#1E1D1B",
+        "switchThumbUnchecked": "#ACA89F",
+        "topRim": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": "0x1C"
+        }
+      }
+    }
+  },
   "targets": {
     "desktop": {
       "output": "src/shared/dsh-webui-tokens.css",
@@ -30,8 +600,19 @@
         "--dsw-mask-blur: blur(2px);",
         "--dsw-menu-backdrop-filter: blur(40px) saturate(150%);",
         "/* Radii mirror vendor ui-theme base.css: xs/sm/md/lg/xl/panel/dialog/button. */",
+        "/* Canonical 4px/8px spatial scale mirroring vendor ui-theme base.css. */",
+        "--dsw-space-1: 4px;",
+        "--dsw-space-2: 8px;",
+        "--dsw-space-3: 12px;",
+        "--dsw-space-4: 16px;",
+        "--dsw-space-5: 20px;",
+        "--dsw-space-6: 24px;",
+        "--dsw-icon-stroke: 1.5px;",
+        "--dsw-control-press-opacity: 0.86;",
         "--dsw-radius-xs: 4px;",
+        "--dsw-radius-compact: 6px;",
         "--dsw-radius-sm: 8px;",
+        "--dsw-radius-inset: 10px;",
         "--dsw-radius-md: 12px;",
         "--dsw-radius-lg: 16px;",
         "--dsw-radius-xl: 20px;",
@@ -180,14 +761,6 @@
             "value": "80%",
             "reason": "Standalone desktop shells lack a native acrylic/vibrancy backdrop; 80% keeps translucent overlays legible."
           },
-          "--dsw-alias-bg-layer-1": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light surface for desktop shells without window vibrancy."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light elevated surface for desktop shells without window vibrancy."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff; asserted by launcher-theme.test.js)."
@@ -226,20 +799,12 @@
           }
         },
         "dark": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark surface for desktop shells without window vibrancy."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark elevated surface for desktop shells without window vibrancy."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229; asserted by launcher-theme.test.js)."
+            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #2c2c2e; asserted by launcher-theme.test.js)."
           },
           "--dsw-alias-label-caption": {
-            "value": "rgb(136, 144, 160)",
+            "value": "rgb(173, 178, 184)",
             "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
           },
           "--dsw-alias-state-success-primary": {
@@ -251,7 +816,7 @@
             "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
           },
           "--dsw-specific-input-major": {
-            "value": "color-mix(in srgb, rgb(34, 37, 45) 80%, transparent)",
+            "value": "color-mix(in srgb, rgb(44, 44, 46) 80%, transparent)",
             "reason": "Dense 80% glass fill for dark inputs on non-vibrancy desktop shells."
           },
           "--dsw-specific-menu": {
@@ -281,9 +846,9 @@
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
           "--dsw-elevation-stroke-color": "var(--dsw-alias-border-l3)",
           "--dsw-alias-settings-card-stroke": "var(--dsw-alias-border-l4)",
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
-          "--dsw-alias-bg-panel-solid": "rgb(31, 34, 41)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(31, 34, 41)"
+          "--dsh-panel-elevated-surface-bg": "var(--dsw-alias-bg-layer-2)",
+          "--dsw-alias-bg-panel-solid": "var(--dsw-alias-bg-layer-2)",
+          "--dsw-specific-sidebar-nav-item-hover": "var(--dsw-alias-interactive-bg-hover)"
         }
       },
       "betweenBlocksCss": [
@@ -375,7 +940,8 @@
       "format": "css",
       "headerLines": [
         "Official dsh web semantic tokens for mobile WebViews that cannot import ui-theme.",
-        "Values mirror vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css."
+        "Default Light/Dark mirrors canonical DSH palette (palettes.dshDefault, shared with Android DshGeneratedTokens.kt).",
+        "Scheme A (Warm Paper Editorial / Warm Charcoal) is preserved as an opt-in [data-dsh-theme='claude'] family."
       ],
       "lightSelector": ":root",
       "darkSelector": "html[data-ds-dark-theme],\nbody[data-ds-dark-theme]",
@@ -397,7 +963,15 @@
         "--dsw-menu-backdrop-filter: blur(20px);",
         "--dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);",
         "--dsw-target-size-min: 24px;",
-        "--dsw-target-size-touch: 44px;"
+        "--dsw-target-size-touch: 44px;",
+        "--dsw-space-1: 4px;",
+        "--dsw-space-2: 8px;",
+        "--dsw-space-3: 12px;",
+        "--dsw-space-4: 16px;",
+        "--dsw-space-5: 20px;",
+        "--dsw-space-6: 24px;",
+        "--dsw-icon-stroke: 1.5px;",
+        "--dsw-control-press-opacity: 0.86;"
       ],
       "darkPreamble": [
         "color-scheme: dark;"
@@ -417,6 +991,7 @@
         "--dsw-alias-bg-base",
         "--dsw-alias-bg-layer-1",
         "--dsw-alias-bg-layer-2",
+        "--dsw-alias-bg-layer-3",
         "--dsw-alias-settings-card-fill",
         "--dsh-panel-card-bg",
         "--dsw-alias-markdown-code-block",
@@ -428,6 +1003,7 @@
         "--dsw-alias-bg-module-platform",
         "--dsw-alias-border-l1",
         "--dsw-alias-border-l2",
+        "--dsw-alias-border-l3",
         "--dsw-alias-border-l2-darkmode-thin",
         "--dsw-alias-border-inverted",
         "--dsw-alias-brand-primary",
@@ -448,12 +1024,16 @@
         "--dsw-alias-label-caption",
         "--dsw-alias-label-dimmed",
         "--dsw-alias-state-business-primary",
+        "--dsh-accent-soft",
         "--dsw-alias-state-error-primary",
         "--dsw-alias-state-success-primary",
         "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
+        "--dsw-alias-switch-thumb",
+        "--dsw-alias-switch-thumb-checked",
+        "--dsw-alias-switch-track-checked",
         "--dsw-alias-code-diff-added",
         "--dsw-alias-code-diff-deleted",
         "--dsw-specific-bubble",
@@ -467,6 +1047,7 @@
         "--dsw-alias-bg-base",
         "--dsw-alias-bg-layer-1",
         "--dsw-alias-bg-layer-2",
+        "--dsw-alias-bg-layer-3",
         "--dsw-alias-settings-card-fill",
         "--dsh-panel-card-bg",
         "--dsw-alias-markdown-code-block",
@@ -478,6 +1059,7 @@
         "--dsw-alias-bg-module-platform",
         "--dsw-alias-border-l1",
         "--dsw-alias-border-l2",
+        "--dsw-alias-border-l3",
         "--dsw-alias-border-l2-darkmode-thin",
         "--dsw-alias-border-inverted",
         "--dsw-alias-brand-primary",
@@ -498,12 +1080,16 @@
         "--dsw-alias-label-caption",
         "--dsw-alias-label-dimmed",
         "--dsw-alias-state-business-primary",
+        "--dsh-accent-soft",
         "--dsw-alias-state-error-primary",
         "--dsw-alias-state-success-primary",
         "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
+        "--dsw-alias-switch-thumb",
+        "--dsw-alias-switch-thumb-checked",
+        "--dsw-alias-switch-track-checked",
         "--dsw-alias-code-diff-added",
         "--dsw-alias-code-diff-deleted",
         "--dsw-specific-bubble",
@@ -516,99 +1102,457 @@
       "overrides": {
         "light": {
           "--dsw-alias-glass-opacity": {
-            "value": "80%",
-            "reason": "Mobile WebView surfaces have no desktop acrylic backdrop; 80% keeps translucent surfaces legible."
+            "value": "90%",
+            "reason": "Matches DSH Default inputMajor alpha (0xE6 ≈ 90%) on opaque mobile WebView surfaces."
+          },
+          "--dsw-alias-bg-base": {
+            "value": "$palette:dshDefault.bgBase",
+            "reason": "DSH Default base surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-1": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light surface for mobile WebViews."
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default recessed surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-2": {
-            "value": "rgb(255, 255, 255)",
-            "reason": "Opaque light elevated surface for mobile WebViews."
+            "value": "$palette:dshDefault.bgLayer2",
+            "reason": "DSH Default elevated card/sheet surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-bg-layer-3": {
+            "value": "$palette:dshDefault.bgLayer3",
+            "reason": "DSH Default highest surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff)."
+            "reason": "Binds settings cards to DSH Default elevated layer-2 surface."
+          },
+          "--dsh-panel-card-bg": {
+            "value": "$palette:dshDefault.cardFill",
+            "reason": "DSH Default panel card surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-markdown-code-block": {
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default code block surface shared with Android."
+          },
+          "--dsh-codeblock-bg": {
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default code block surface shared with Android."
+          },
+          "--dsw-alias-toast-bg": {
+            "value": "$palette:dshDefault.toastBg",
+            "reason": "DSH Default toast surface shared with Android."
+          },
+          "--dsw-alias-toast-label": {
+            "value": "$palette:dshDefault.toastLabel",
+            "reason": "DSH Default toast text shared with Android."
+          },
+          "--dsw-alias-toast-action": {
+            "value": "$palette:dshDefault.accent",
+            "reason": "DSH Default brand blue accent for toast actions shared with Android."
+          },
+          "--dsw-alias-bg-mask-1": {
+            "value": "$palette:dshDefault.mask",
+            "reason": "DSH Default warm scrim shared with Android."
+          },
+          "--dsw-alias-bg-module-platform": {
+            "value": "$palette:dshDefault.bgModule",
+            "reason": "DSH Default module surface shared with Android."
+          },
+          "--dsw-alias-border-l1": {
+            "value": "$palette:dshDefault.borderL1",
+            "reason": "DSH Default warm ink border L1 shared with Android."
+          },
+          "--dsw-alias-border-l2": {
+            "value": "$palette:dshDefault.borderL2",
+            "reason": "DSH Default warm ink border L2 shared with Android."
+          },
+          "--dsw-alias-border-l3": {
+            "value": "$palette:dshDefault.borderL3",
+            "reason": "DSH Default warm ink border L3 shared with Android."
+          },
+          "--dsw-alias-border-l2-darkmode-thin": {
+            "value": "$palette:dshDefault.borderHair",
+            "reason": "DSH Default hairline border shared with Android."
+          },
+          "--dsw-alias-brand-primary": {
+            "value": "$palette:dshDefault.buttonPrimaryFill",
+            "reason": "DSH Default monochrome warm ink primary brand token shared with Android."
+          },
+          "--dsw-alias-button-primary-fill": {
+            "value": "$palette:dshDefault.buttonPrimaryFill",
+            "reason": "DSH Default monochrome warm ink primary button fill shared with Android."
+          },
+          "--dsw-alias-button-primary-hover": {
+            "value": "$palette:dshDefault.buttonPrimaryHover",
+            "reason": "DSH Default primary button hover fill shared with Android."
+          },
+          "--dsw-alias-button-info-fill": {
+            "value": "$palette:dshDefault.buttonInfoFill",
+            "reason": "DSH Default info button fill shared with Android."
+          },
+          "--dsw-alias-button-info-hover": {
+            "value": "$palette:dshDefault.buttonInfoHover",
+            "reason": "DSH Default info button hover fill shared with Android."
+          },
+          "--dsw-alias-button-elevated-fill": {
+            "value": "$palette:dshDefault.buttonElevated",
+            "reason": "DSH Default elevated button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-fill": {
+            "value": "$palette:dshDefault.buttonFloating",
+            "reason": "DSH Default floating button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-hover": {
+            "value": "$palette:dshDefault.navHover",
+            "reason": "DSH Default warm floating button hover fill shared with Android."
+          },
+          "--dsw-alias-interactive-bg-hover": {
+            "value": "$palette:dshDefault.interactiveHover",
+            "reason": "DSH Default warm ink hover tint shared with Android."
+          },
+          "--dsw-alias-interactive-bg-active": {
+            "value": "$palette:dshDefault.interactiveActive",
+            "reason": "DSH Default warm ink active tint shared with Android."
+          },
+          "--dsw-alias-label-primary": {
+            "value": "$palette:dshDefault.labelPrimary",
+            "reason": "DSH Default warm charcoal primary text shared with Android."
+          },
+          "--dsw-alias-label-primary-foreground": {
+            "value": "$palette:dshDefault.labelPrimaryForeground",
+            "reason": "DSH Default warm paper foreground on primary ink button shared with Android."
+          },
+          "--dsw-alias-label-secondary": {
+            "value": "$palette:dshDefault.labelSecondary",
+            "reason": "DSH Default secondary ink text shared with Android (5.28:1 on bgBase)."
+          },
+          "--dsw-alias-label-tertiary": {
+            "value": "rgb(100, 109, 126)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for Mobile Web tertiary text on light DSH surfaces."
           },
           "--dsw-alias-label-caption": {
             "value": "rgb(100, 109, 126)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation on light base and sidebar surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on light DSH surfaces (aligned with desktop)."
           },
           "--dsw-alias-state-business-primary": {
             "value": "rgb(29, 86, 224)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for accent text and links on light surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) DSH brand blue for Mobile Web links, running labels, and focus rings (aligned with desktop)."
+          },
+          "--dsh-accent-soft": {
+            "value": "$palette:dshDefault.accentSoft",
+            "reason": "DSH Default soft brand blue accent tint shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-state-error-primary": {
-            "value": "rgb(220, 18, 18)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for error text on light surfaces (PR #822)."
+            "value": "$palette:dshDefault.error",
+            "reason": "DSH Default error ink shared with Android (5.86:1 on bgBase)."
           },
           "--dsw-alias-state-success-primary": {
             "value": "rgb(21, 128, 61)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text on light DSH surfaces (aligned with desktop)."
           },
           "--dsw-alias-state-warn-label": {
             "value": "rgb(158, 86, 0)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light base, sidebar, and tint surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light DSH surfaces (aligned with desktop)."
           },
           "--dsw-alias-state-warn-primary": {
             "value": "rgb(180, 100, 0)",
-            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light surfaces (PR #822)."
+            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light DSH surfaces (aligned with desktop)."
+          },
+          "--dsw-alias-state-warn-secondary": {
+            "value": "$palette:dshDefault.warnSecondary",
+            "reason": "DSH Default warning secondary tone shared with Android."
+          },
+          "--dsw-alias-state-warn-tertiary": {
+            "value": "$palette:dshDefault.warnTertiary",
+            "reason": "DSH Default warning tint background shared with Android."
+          },
+          "--dsw-alias-switch-thumb": {
+            "value": "$palette:dshDefault.switchThumbUnchecked",
+            "reason": "DSH Default monochrome switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-thumb-checked": {
+            "value": "$palette:dshDefault.switchThumbChecked",
+            "reason": "DSH Default monochrome checked switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-track-checked": {
+            "value": "$palette:dshDefault.switchTrackChecked",
+            "reason": "DSH Default monochrome checked switch track shared with Android."
+          },
+          "--dsw-alias-code-diff-added": {
+            "value": "$palette:dshDefault.diffAddedBg",
+            "reason": "DSH Default diff added background shared with Android."
+          },
+          "--dsw-alias-code-diff-deleted": {
+            "value": "$palette:dshDefault.diffDeletedBg",
+            "reason": "DSH Default diff deleted background shared with Android."
+          },
+          "--dsw-specific-bubble": {
+            "value": "$palette:dshDefault.bubble",
+            "reason": "DSH Default warm user bubble surface shared with Android."
           },
           "--dsw-specific-input-major": {
-            "value": "rgba(255, 255, 255, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:dshDefault.inputMajor",
+            "reason": "DSH Default warm composer rgba() fallback for older WebViews; upgraded via @supports."
           },
           "--dsw-specific-menu": {
-            "value": "rgba(255, 255, 255, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:dshDefault.specificMenu",
+            "reason": "DSH Default warm menu fallback for older WebViews; upgraded via @supports."
+          },
+          "--dsw-specific-sidebar-fill": {
+            "value": "$palette:dshDefault.sidebarFill",
+            "reason": "DSH Default drawer/sidebar fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active": {
+            "value": "$palette:dshDefault.navActive",
+            "reason": "DSH Default active nav item fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active-accent": {
+            "value": "$palette:dshDefault.navActiveAccent",
+            "reason": "DSH Default warm brand blue active nav tint shared with Android."
           }
         },
         "dark": {
+          "--dsw-alias-bg-base": {
+            "value": "$palette:dshDefault.bgBase",
+            "reason": "DSH Default base surface shared with Android DshGeneratedTokens.kt."
+          },
           "--dsw-alias-bg-layer-1": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark surface for mobile WebViews."
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default recessed surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-bg-layer-2": {
-            "value": "rgb(31, 34, 41)",
-            "reason": "Opaque dark elevated surface for mobile WebViews."
+            "value": "$palette:dshDefault.bgLayer2",
+            "reason": "DSH Default elevated card/sheet surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-bg-layer-3": {
+            "value": "$palette:dshDefault.bgLayer3",
+            "reason": "DSH Default highest surface shared with Android DshGeneratedTokens.kt."
           },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229)."
+            "reason": "Binds settings cards to DSH Default elevated layer-2 surface."
+          },
+          "--dsh-panel-card-bg": {
+            "value": "$palette:dshDefault.cardFill",
+            "reason": "DSH Default panel card surface shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-markdown-code-block": {
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default code block surface shared with Android."
+          },
+          "--dsh-codeblock-bg": {
+            "value": "$palette:dshDefault.bgLayer1",
+            "reason": "DSH Default code block surface shared with Android."
+          },
+          "--dsw-alias-toast-bg": {
+            "value": "$palette:dshDefault.toastBg",
+            "reason": "DSH Default toast surface shared with Android."
+          },
+          "--dsw-alias-toast-label": {
+            "value": "$palette:dshDefault.toastLabel",
+            "reason": "DSH Default toast text shared with Android."
+          },
+          "--dsw-alias-toast-action": {
+            "value": "$palette:dshDefault.accent",
+            "reason": "DSH Default warm brand blue accent for dark toast actions shared with Android."
+          },
+          "--dsw-alias-bg-mask-1": {
+            "value": "$palette:dshDefault.mask",
+            "reason": "DSH Default dark scrim shared with Android."
+          },
+          "--dsw-alias-bg-module-platform": {
+            "value": "$palette:dshDefault.bgModule",
+            "reason": "DSH Default module surface shared with Android."
+          },
+          "--dsw-alias-border-l1": {
+            "value": "$palette:dshDefault.borderL1",
+            "reason": "DSH Default dark border L1 shared with Android."
+          },
+          "--dsw-alias-border-l2": {
+            "value": "$palette:dshDefault.borderL2",
+            "reason": "DSH Default dark border L2 shared with Android."
+          },
+          "--dsw-alias-border-l3": {
+            "value": "$palette:dshDefault.borderL3",
+            "reason": "DSH Default dark border L3 shared with Android."
+          },
+          "--dsw-alias-border-l2-darkmode-thin": {
+            "value": "$palette:dshDefault.borderHair",
+            "reason": "DSH Default dark hairline border shared with Android."
+          },
+          "--dsw-alias-brand-primary": {
+            "value": "$palette:dshDefault.buttonPrimaryFill",
+            "reason": "DSH Default monochrome warm cream primary brand token shared with Android."
+          },
+          "--dsw-alias-button-primary-fill": {
+            "value": "$palette:dshDefault.buttonPrimaryFill",
+            "reason": "DSH Default monochrome warm cream primary button fill shared with Android."
+          },
+          "--dsw-alias-button-primary-hover": {
+            "value": "$palette:dshDefault.buttonPrimaryHover",
+            "reason": "DSH Default dark primary button hover fill shared with Android."
+          },
+          "--dsw-alias-button-info-fill": {
+            "value": "$palette:dshDefault.buttonInfoFill",
+            "reason": "DSH Default dark info button fill shared with Android."
+          },
+          "--dsw-alias-button-info-hover": {
+            "value": "$palette:dshDefault.buttonInfoHover",
+            "reason": "DSH Default dark info button hover fill shared with Android."
+          },
+          "--dsw-alias-button-elevated-fill": {
+            "value": "$palette:dshDefault.buttonElevated",
+            "reason": "DSH Default dark elevated button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-fill": {
+            "value": "$palette:dshDefault.buttonFloating",
+            "reason": "DSH Default dark floating button fill shared with Android."
+          },
+          "--dsw-alias-button-floating-hover": {
+            "value": "$palette:dshDefault.navHover",
+            "reason": "DSH Default dark floating button hover fill shared with Android."
+          },
+          "--dsw-alias-interactive-bg-hover": {
+            "value": "$palette:dshDefault.interactiveHover",
+            "reason": "DSH Default dark hover tint shared with Android."
+          },
+          "--dsw-alias-interactive-bg-active": {
+            "value": "$palette:dshDefault.interactiveActive",
+            "reason": "DSH Default dark active tint shared with Android."
+          },
+          "--dsw-alias-label-primary": {
+            "value": "$palette:dshDefault.labelPrimary",
+            "reason": "DSH Default warm off-white primary text shared with Android."
+          },
+          "--dsw-alias-label-primary-foreground": {
+            "value": "$palette:dshDefault.labelPrimaryForeground",
+            "reason": "DSH Default warm charcoal foreground on primary cream button shared with Android."
+          },
+          "--dsw-alias-label-secondary": {
+            "value": "$palette:dshDefault.labelSecondary",
+            "reason": "DSH Default warm secondary text shared with Android (7.10:1 on bgBase)."
+          },
+          "--dsw-alias-label-tertiary": {
+            "value": "rgb(173, 178, 184)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for Mobile Web tertiary text on dark DSH surfaces."
           },
           "--dsw-alias-label-caption": {
-            "value": "rgb(136, 144, 160)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
+            "value": "rgb(173, 178, 184)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark DSH surfaces (aligned with desktop)."
+          },
+          "--dsw-alias-state-business-primary": {
+            "value": "rgb(122, 170, 255)",
+            "reason": "Canonical DSH Dark brand blue accent (aligned with desktop)."
+          },
+          "--dsh-accent-soft": {
+            "value": "$palette:dshDefault.accentSoft",
+            "reason": "DSH Default dark soft brand blue accent tint shared with Android DshGeneratedTokens.kt."
+          },
+          "--dsw-alias-state-error-primary": {
+            "value": "rgb(242, 90, 90)",
+            "reason": "Canonical DSH Dark error tone (aligned with desktop)."
           },
           "--dsw-alias-state-success-primary": {
             "value": "rgb(74, 222, 128)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on dark surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for dark DSH surfaces (aligned with desktop)."
           },
           "--dsw-alias-state-warn-label": {
             "value": "rgb(245, 166, 66)",
-            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark DSH surfaces (aligned with desktop)."
+          },
+          "--dsw-alias-state-warn-primary": {
+            "value": "rgb(245, 166, 66)",
+            "reason": "WCAG non-text (>= 3.0:1) warning tone on dark DSH surfaces."
+          },
+          "--dsw-alias-state-warn-secondary": {
+            "value": "$palette:dshDefault.warnSecondary",
+            "reason": "DSH Default dark warning secondary tone shared with Android."
+          },
+          "--dsw-alias-state-warn-tertiary": {
+            "value": "$palette:dshDefault.warnTertiary",
+            "reason": "DSH Default dark warning tint background shared with Android."
+          },
+          "--dsw-alias-switch-thumb": {
+            "value": "$palette:dshDefault.switchThumbUnchecked",
+            "reason": "DSH Default monochrome dark switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-thumb-checked": {
+            "value": "$palette:dshDefault.switchThumbChecked",
+            "reason": "DSH Default monochrome dark checked switch thumb shared with Android."
+          },
+          "--dsw-alias-switch-track-checked": {
+            "value": "$palette:dshDefault.switchTrackChecked",
+            "reason": "DSH Default monochrome dark checked switch track shared with Android."
+          },
+          "--dsw-alias-code-diff-added": {
+            "value": "$palette:dshDefault.diffAddedBg",
+            "reason": "DSH Default dark diff added background shared with Android."
+          },
+          "--dsw-alias-code-diff-deleted": {
+            "value": "$palette:dshDefault.diffDeletedBg",
+            "reason": "DSH Default dark diff deleted background shared with Android."
+          },
+          "--dsw-specific-bubble": {
+            "value": "$palette:dshDefault.bubble",
+            "reason": "DSH Default dark warm user bubble surface shared with Android."
           },
           "--dsw-specific-input-major": {
-            "value": "rgba(34, 37, 45, 0.8)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:dshDefault.inputMajor",
+            "reason": "DSH Default warm dark composer rgba() fallback for older WebViews; upgraded via @supports."
           },
           "--dsw-specific-menu": {
-            "value": "rgba(48, 49, 54, 0.88)",
-            "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
+            "value": "$palette:dshDefault.specificMenu",
+            "reason": "DSH Default warm dark menu fallback for older WebViews; upgraded via @supports."
+          },
+          "--dsw-specific-sidebar-fill": {
+            "value": "$palette:dshDefault.sidebarFill",
+            "reason": "DSH Default drawer/sidebar fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active": {
+            "value": "$palette:dshDefault.navActive",
+            "reason": "DSH Default dark active nav item fill shared with Android."
+          },
+          "--dsw-specific-sidebar-nav-item-active-accent": {
+            "value": "$palette:dshDefault.navActiveAccent",
+            "reason": "DSH Default dark warm brand blue active nav tint shared with Android."
           }
         }
       },
       "extraTokens": {
         "light": {
+          "--dsh-accent": "$palette:dshDefault.accent",
+          "--dsh-sidebar-fill": "$palette:dshDefault.sidebarFill",
+          "--dsh-composer-surface": "$palette:dshDefault.composerSurface",
+          "--dsh-composer-rim": "$palette:dshDefault.composerRim",
+          "--dsh-top-rim": "$palette:dshDefault.topRim",
+          "--dsh-new-session-fill": "$palette:dshDefault.newSessionFill",
+          "--dsh-selector-fill": "$palette:dshDefault.selectorFill",
+          "--dsh-card-fill": "$palette:dshDefault.cardFill",
+          "--dsh-bg-base": "$palette:dshDefault.bgBase",
+          "--dsh-bg-layer-1": "$palette:dshDefault.bgLayer1",
+          "--dsh-bg-layer-2": "$palette:dshDefault.bgLayer2",
+          "--dsh-bg-layer-3": "$palette:dshDefault.bgLayer3",
+          "--dsh-border-hair": "$palette:dshDefault.borderHair",
+          "--dsh-nav-active": "$palette:dshDefault.navActive",
+          "--dsh-nav-active-accent": "$palette:dshDefault.navActiveAccent",
+          "--dsh-nav-hover": "$palette:dshDefault.navHover",
+          "--dsh-hover-danger": "$palette:dshDefault.hoverDanger",
+          "--dsh-markdown-inline-code": "$palette:dshDefault.markdownInlineCode",
+          "--dsh-switch-track-checked": "$palette:dshDefault.switchTrackChecked",
+          "--dsh-switch-track-unchecked": "$palette:dshDefault.switchTrackUnchecked",
+          "--dsh-switch-thumb-checked": "$palette:dshDefault.switchThumbChecked",
+          "--dsh-switch-thumb-unchecked": "$palette:dshDefault.switchThumbUnchecked",
+          "--dsh-diff-added-gutter": "$palette:dshDefault.diffAddedGutter",
+          "--dsh-diff-added-marker": "$palette:dshDefault.diffAddedMarker",
+          "--dsh-diff-deleted-gutter": "$palette:dshDefault.diffDeletedGutter",
+          "--dsh-diff-deleted-marker": "$palette:dshDefault.diffDeletedMarker",
           "--dsw-alias-border-control": "rgba(17, 20, 26, 0.46)",
           "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
           "--dsw-focus-ring-width": "2px",
           "--dsw-focus-ring-offset": "2px",
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
-          "--dsh-panel-elevated-surface-bg": "rgb(255, 255, 255)",
-          "--dsw-specific-dialog": "rgba(255, 255, 255, 0.8)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(241, 243, 245)",
+          "--dsh-panel-elevated-surface-bg": "$palette:dshDefault.bgLayer3",
+          "--dsw-specific-dialog": "$palette:dshDefault.inputMajor",
+          "--dsw-specific-sidebar-nav-item-hover": "$palette:dshDefault.navHover",
           "--mobile-touch-min": "44px",
           "--mobile-focus-ring-width": "2px",
           "--mobile-focus-ring-offset": "-2px",
@@ -638,14 +1582,40 @@
           "--mobile-connect-grain": "\n    radial-gradient(1px 1px at 18% 34%, rgba(51, 96, 119, 0.28) 50%, transparent 60%),\n    radial-gradient(1px 1px at 72% 58%, rgba(51, 96, 119, 0.24) 50%, transparent 60%),\n    radial-gradient(1px 1px at 42% 76%, rgba(51, 96, 119, 0.22) 50%, transparent 60%)"
         },
         "dark": {
+          "--dsh-accent": "$palette:dshDefault.accent",
+          "--dsh-sidebar-fill": "$palette:dshDefault.sidebarFill",
+          "--dsh-composer-surface": "$palette:dshDefault.composerSurface",
+          "--dsh-composer-rim": "$palette:dshDefault.composerRim",
+          "--dsh-top-rim": "$palette:dshDefault.topRim",
+          "--dsh-new-session-fill": "$palette:dshDefault.newSessionFill",
+          "--dsh-selector-fill": "$palette:dshDefault.selectorFill",
+          "--dsh-card-fill": "$palette:dshDefault.cardFill",
+          "--dsh-bg-base": "$palette:dshDefault.bgBase",
+          "--dsh-bg-layer-1": "$palette:dshDefault.bgLayer1",
+          "--dsh-bg-layer-2": "$palette:dshDefault.bgLayer2",
+          "--dsh-bg-layer-3": "$palette:dshDefault.bgLayer3",
+          "--dsh-border-hair": "$palette:dshDefault.borderHair",
+          "--dsh-nav-active": "$palette:dshDefault.navActive",
+          "--dsh-nav-active-accent": "$palette:dshDefault.navActiveAccent",
+          "--dsh-nav-hover": "$palette:dshDefault.navHover",
+          "--dsh-hover-danger": "$palette:dshDefault.hoverDanger",
+          "--dsh-markdown-inline-code": "$palette:dshDefault.markdownInlineCode",
+          "--dsh-switch-track-checked": "$palette:dshDefault.switchTrackChecked",
+          "--dsh-switch-track-unchecked": "$palette:dshDefault.switchTrackUnchecked",
+          "--dsh-switch-thumb-checked": "$palette:dshDefault.switchThumbChecked",
+          "--dsh-switch-thumb-unchecked": "$palette:dshDefault.switchThumbUnchecked",
+          "--dsh-diff-added-gutter": "$palette:dshDefault.diffAddedGutter",
+          "--dsh-diff-added-marker": "$palette:dshDefault.diffAddedMarker",
+          "--dsh-diff-deleted-gutter": "$palette:dshDefault.diffDeletedGutter",
+          "--dsh-diff-deleted-marker": "$palette:dshDefault.diffDeletedMarker",
           "--dsw-alias-border-control": "rgba(255, 255, 255, 0.38)",
           "--dsw-alias-state-success-text": "rgb(74, 222, 128)",
           "--dsw-focus-ring-width": "2px",
           "--dsw-focus-ring-offset": "2px",
           "--dsw-focus-ring-color": "var(--dsw-alias-state-business-primary)",
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
-          "--dsw-specific-dialog": "rgba(31, 34, 41, 0.8)",
-          "--dsw-specific-sidebar-nav-item-hover": "rgb(31, 34, 41)",
+          "--dsh-panel-elevated-surface-bg": "$palette:dshDefault.bgLayer3",
+          "--dsw-specific-dialog": "$palette:dshDefault.inputMajor",
+          "--dsw-specific-sidebar-nav-item-hover": "$palette:dshDefault.navHover",
           "--mobile-connect-ink": "rgb(234, 240, 244)",
           "--mobile-connect-muted": "rgb(151, 170, 182)",
           "--mobile-connect-mark": "rgb(186, 221, 236)",
@@ -701,7 +1671,200 @@
         "  --dsw-focus-ring-color: transparent;",
         "  outline-color: transparent;",
         "}"
+      ],
+      "optInThemes": [
+        {
+          "id": "claude",
+          "palette": "mobileSchemeA",
+          "lightSelector": "html[data-dsh-theme='claude']",
+          "darkSelector": "html[data-dsh-theme='claude'][data-ds-dark-theme],\nhtml[data-dsh-theme='claude'] body[data-ds-dark-theme]",
+          "overrides": {
+            "light": {
+              "--dsw-alias-bg-base": "$palette:mobileSchemeA.bgBase",
+              "--dsw-alias-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+              "--dsw-alias-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+              "--dsw-alias-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+              "--dsw-alias-settings-card-fill": "var(--dsw-alias-bg-layer-2)",
+              "--dsh-panel-card-bg": "$palette:mobileSchemeA.cardFill",
+              "--dsw-alias-markdown-code-block": "$palette:mobileSchemeA.bgLayer1",
+              "--dsh-codeblock-bg": "$palette:mobileSchemeA.bgLayer1",
+              "--dsw-alias-toast-bg": "$palette:mobileSchemeA.toastBg",
+              "--dsw-alias-toast-label": "$palette:mobileSchemeA.toastLabel",
+              "--dsw-alias-toast-action": "$palette:mobileSchemeA.accent",
+              "--dsw-alias-bg-mask-1": "$palette:mobileSchemeA.mask",
+              "--dsw-alias-bg-module-platform": "$palette:mobileSchemeA.bgModule",
+              "--dsw-alias-border-l1": "$palette:mobileSchemeA.borderL1",
+              "--dsw-alias-border-l2": "$palette:mobileSchemeA.borderL2",
+              "--dsw-alias-border-l3": "$palette:mobileSchemeA.borderL3",
+              "--dsw-alias-border-l2-darkmode-thin": "$palette:mobileSchemeA.borderHair",
+              "--dsw-alias-brand-primary": "$palette:mobileSchemeA.buttonPrimaryFill",
+              "--dsw-alias-button-primary-fill": "$palette:mobileSchemeA.buttonPrimaryFill",
+              "--dsw-alias-button-primary-hover": "$palette:mobileSchemeA.buttonPrimaryHover",
+              "--dsw-alias-button-info-fill": "$palette:mobileSchemeA.buttonInfoFill",
+              "--dsw-alias-button-info-hover": "$palette:mobileSchemeA.buttonInfoHover",
+              "--dsw-alias-button-elevated-fill": "$palette:mobileSchemeA.buttonElevated",
+              "--dsw-alias-button-floating-fill": "$palette:mobileSchemeA.buttonFloating",
+              "--dsw-alias-button-floating-hover": "$palette:mobileSchemeA.navHover",
+              "--dsw-alias-interactive-bg-hover": "$palette:mobileSchemeA.interactiveHover",
+              "--dsw-alias-interactive-bg-active": "$palette:mobileSchemeA.interactiveActive",
+              "--dsw-alias-label-primary": "$palette:mobileSchemeA.labelPrimary",
+              "--dsw-alias-label-primary-foreground": "$palette:mobileSchemeA.labelPrimaryForeground",
+              "--dsw-alias-label-secondary": "$palette:mobileSchemeA.labelSecondary",
+              "--dsw-alias-label-tertiary": "$palette:mobileSchemeA.labelSecondary",
+              "--dsw-alias-label-caption": "$palette:mobileSchemeA.labelSecondary",
+              "--dsw-alias-state-business-primary": "rgb(176, 76, 43)",
+              "--dsh-accent-soft": "$palette:mobileSchemeA.accentSoft",
+              "--dsw-alias-state-error-primary": "$palette:mobileSchemeA.error",
+              "--dsw-alias-state-success-primary": "rgb(19, 118, 56)",
+              "--dsw-alias-state-warn-label": "rgb(158, 86, 0)",
+              "--dsw-alias-state-warn-primary": "rgb(180, 100, 0)",
+              "--dsw-alias-state-warn-secondary": "$palette:mobileSchemeA.warnSecondary",
+              "--dsw-alias-state-warn-tertiary": "$palette:mobileSchemeA.warnTertiary",
+              "--dsw-alias-switch-thumb": "$palette:mobileSchemeA.switchThumbUnchecked",
+              "--dsw-alias-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+              "--dsw-alias-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+              "--dsw-alias-code-diff-added": "$palette:mobileSchemeA.diffAddedBg",
+              "--dsw-alias-code-diff-deleted": "$palette:mobileSchemeA.diffDeletedBg",
+              "--dsw-specific-bubble": "$palette:mobileSchemeA.bubble",
+              "--dsw-specific-input-major": "$palette:mobileSchemeA.inputMajor",
+              "--dsw-specific-menu": "$palette:mobileSchemeA.specificMenu",
+              "--dsw-specific-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+              "--dsw-specific-sidebar-nav-item-active": "$palette:mobileSchemeA.navActive",
+              "--dsw-specific-sidebar-nav-item-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+              "--dsh-accent": "$palette:mobileSchemeA.accent",
+              "--dsh-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+              "--dsh-composer-surface": "$palette:mobileSchemeA.composerSurface",
+              "--dsh-composer-rim": "$palette:mobileSchemeA.composerRim",
+              "--dsh-top-rim": "$palette:mobileSchemeA.topRim",
+              "--dsh-new-session-fill": "$palette:mobileSchemeA.newSessionFill",
+              "--dsh-selector-fill": "$palette:mobileSchemeA.selectorFill",
+              "--dsh-card-fill": "$palette:mobileSchemeA.cardFill",
+              "--dsh-bg-base": "$palette:mobileSchemeA.bgBase",
+              "--dsh-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+              "--dsh-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+              "--dsh-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+              "--dsh-border-hair": "$palette:mobileSchemeA.borderHair",
+              "--dsh-nav-active": "$palette:mobileSchemeA.navActive",
+              "--dsh-nav-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+              "--dsh-nav-hover": "$palette:mobileSchemeA.navHover",
+              "--dsh-hover-danger": "$palette:mobileSchemeA.hoverDanger",
+              "--dsh-markdown-inline-code": "$palette:mobileSchemeA.markdownInlineCode",
+              "--dsh-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+              "--dsh-switch-track-unchecked": "$palette:mobileSchemeA.switchTrackUnchecked",
+              "--dsh-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+              "--dsh-switch-thumb-unchecked": "$palette:mobileSchemeA.switchThumbUnchecked",
+              "--dsh-diff-added-gutter": "$palette:mobileSchemeA.diffAddedGutter",
+              "--dsh-diff-added-marker": "$palette:mobileSchemeA.diffAddedMarker",
+              "--dsh-diff-deleted-gutter": "$palette:mobileSchemeA.diffDeletedGutter",
+              "--dsh-diff-deleted-marker": "$palette:mobileSchemeA.diffDeletedMarker",
+              "--dsw-alias-border-control": "rgba(26, 25, 23, 0.48)",
+              "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
+              "--dsh-panel-elevated-surface-bg": "$palette:mobileSchemeA.bgLayer3",
+              "--dsw-specific-dialog": "$palette:mobileSchemeA.inputMajor",
+              "--dsw-specific-sidebar-nav-item-hover": "$palette:mobileSchemeA.navHover"
+            },
+            "dark": {
+              "--dsw-alias-bg-base": "$palette:mobileSchemeA.bgBase",
+              "--dsw-alias-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+              "--dsw-alias-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+              "--dsw-alias-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+              "--dsw-alias-settings-card-fill": "var(--dsw-alias-bg-layer-2)",
+              "--dsh-panel-card-bg": "$palette:mobileSchemeA.cardFill",
+              "--dsw-alias-markdown-code-block": "$palette:mobileSchemeA.bgLayer1",
+              "--dsh-codeblock-bg": "$palette:mobileSchemeA.bgLayer1",
+              "--dsw-alias-toast-bg": "$palette:mobileSchemeA.toastBg",
+              "--dsw-alias-toast-label": "$palette:mobileSchemeA.toastLabel",
+              "--dsw-alias-toast-action": "$palette:mobileSchemeA.accent",
+              "--dsw-alias-bg-mask-1": "$palette:mobileSchemeA.mask",
+              "--dsw-alias-bg-module-platform": "$palette:mobileSchemeA.bgModule",
+              "--dsw-alias-border-l1": "$palette:mobileSchemeA.borderL1",
+              "--dsw-alias-border-l2": "$palette:mobileSchemeA.borderL2",
+              "--dsw-alias-border-l3": "$palette:mobileSchemeA.borderL3",
+              "--dsw-alias-border-l2-darkmode-thin": "$palette:mobileSchemeA.borderHair",
+              "--dsw-alias-brand-primary": "$palette:mobileSchemeA.buttonPrimaryFill",
+              "--dsw-alias-button-primary-fill": "$palette:mobileSchemeA.buttonPrimaryFill",
+              "--dsw-alias-button-primary-hover": "$palette:mobileSchemeA.buttonPrimaryHover",
+              "--dsw-alias-button-info-fill": "$palette:mobileSchemeA.buttonInfoFill",
+              "--dsw-alias-button-info-hover": "$palette:mobileSchemeA.buttonInfoHover",
+              "--dsw-alias-button-elevated-fill": "$palette:mobileSchemeA.buttonElevated",
+              "--dsw-alias-button-floating-fill": "$palette:mobileSchemeA.buttonFloating",
+              "--dsw-alias-button-floating-hover": "$palette:mobileSchemeA.navHover",
+              "--dsw-alias-interactive-bg-hover": "$palette:mobileSchemeA.interactiveHover",
+              "--dsw-alias-interactive-bg-active": "$palette:mobileSchemeA.interactiveActive",
+              "--dsw-alias-label-primary": "$palette:mobileSchemeA.labelPrimary",
+              "--dsw-alias-label-primary-foreground": "$palette:mobileSchemeA.labelPrimaryForeground",
+              "--dsw-alias-label-secondary": "$palette:mobileSchemeA.labelSecondary",
+              "--dsw-alias-label-tertiary": "rgb(154, 150, 142)",
+              "--dsw-alias-label-caption": "rgb(154, 150, 142)",
+              "--dsw-alias-state-business-primary": "$palette:mobileSchemeA.accent",
+              "--dsh-accent-soft": "$palette:mobileSchemeA.accentSoft",
+              "--dsw-alias-state-error-primary": "rgb(255, 107, 103)",
+              "--dsw-alias-state-success-primary": "$palette:mobileSchemeA.success",
+              "--dsw-alias-state-warn-label": "rgb(245, 166, 66)",
+              "--dsw-alias-state-warn-primary": "$palette:mobileSchemeA.warn",
+              "--dsw-alias-state-warn-secondary": "$palette:mobileSchemeA.warnSecondary",
+              "--dsw-alias-state-warn-tertiary": "$palette:mobileSchemeA.warnTertiary",
+              "--dsw-alias-switch-thumb": "$palette:mobileSchemeA.switchThumbUnchecked",
+              "--dsw-alias-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+              "--dsw-alias-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+              "--dsw-alias-code-diff-added": "$palette:mobileSchemeA.diffAddedBg",
+              "--dsw-alias-code-diff-deleted": "$palette:mobileSchemeA.diffDeletedBg",
+              "--dsw-specific-bubble": "$palette:mobileSchemeA.bubble",
+              "--dsw-specific-input-major": "$palette:mobileSchemeA.inputMajor",
+              "--dsw-specific-menu": "$palette:mobileSchemeA.specificMenu",
+              "--dsw-specific-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+              "--dsw-specific-sidebar-nav-item-active": "$palette:mobileSchemeA.navActive",
+              "--dsw-specific-sidebar-nav-item-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+              "--dsh-accent": "$palette:mobileSchemeA.accent",
+              "--dsh-sidebar-fill": "$palette:mobileSchemeA.sidebarFill",
+              "--dsh-composer-surface": "$palette:mobileSchemeA.composerSurface",
+              "--dsh-composer-rim": "$palette:mobileSchemeA.composerRim",
+              "--dsh-top-rim": "$palette:mobileSchemeA.topRim",
+              "--dsh-new-session-fill": "$palette:mobileSchemeA.newSessionFill",
+              "--dsh-selector-fill": "$palette:mobileSchemeA.selectorFill",
+              "--dsh-card-fill": "$palette:mobileSchemeA.cardFill",
+              "--dsh-bg-base": "$palette:mobileSchemeA.bgBase",
+              "--dsh-bg-layer-1": "$palette:mobileSchemeA.bgLayer1",
+              "--dsh-bg-layer-2": "$palette:mobileSchemeA.bgLayer2",
+              "--dsh-bg-layer-3": "$palette:mobileSchemeA.bgLayer3",
+              "--dsh-border-hair": "$palette:mobileSchemeA.borderHair",
+              "--dsh-nav-active": "$palette:mobileSchemeA.navActive",
+              "--dsh-nav-active-accent": "$palette:mobileSchemeA.navActiveAccent",
+              "--dsh-nav-hover": "$palette:mobileSchemeA.navHover",
+              "--dsh-hover-danger": "$palette:mobileSchemeA.hoverDanger",
+              "--dsh-markdown-inline-code": "$palette:mobileSchemeA.markdownInlineCode",
+              "--dsh-switch-track-checked": "$palette:mobileSchemeA.switchTrackChecked",
+              "--dsh-switch-track-unchecked": "$palette:mobileSchemeA.switchTrackUnchecked",
+              "--dsh-switch-thumb-checked": "$palette:mobileSchemeA.switchThumbChecked",
+              "--dsh-switch-thumb-unchecked": "$palette:mobileSchemeA.switchThumbUnchecked",
+              "--dsh-diff-added-gutter": "$palette:mobileSchemeA.diffAddedGutter",
+              "--dsh-diff-added-marker": "$palette:mobileSchemeA.diffAddedMarker",
+              "--dsh-diff-deleted-gutter": "$palette:mobileSchemeA.diffDeletedGutter",
+              "--dsh-diff-deleted-marker": "$palette:mobileSchemeA.diffDeletedMarker",
+              "--dsw-alias-border-control": "rgba(255, 255, 255, 0.38)",
+              "--dsw-alias-state-success-text": "$palette:mobileSchemeA.success",
+              "--dsh-panel-elevated-surface-bg": "$palette:mobileSchemeA.bgLayer3",
+              "--dsw-specific-dialog": "$palette:mobileSchemeA.inputMajor",
+              "--dsw-specific-sidebar-nav-item-hover": "$palette:mobileSchemeA.navHover"
+            }
+          }
+        }
       ]
+    },
+    "android": {
+      "output": "mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/theme/DshGeneratedTokens.kt",
+      "format": "kotlin",
+      "packageName": "ai.deepseek.harness.mobile.ui.theme",
+      "objectName": "DshGeneratedTokens",
+      "palette": "dshDefault",
+      "headerLines": [
+        "Official Wisle DSH Default mobile palette tokens for Android Compose (Light/Dark),",
+        "plus opt-in Scheme A Warm Paper / Warm Charcoal (SchemeALight/SchemeADark).",
+        "Values mirror scripts/token-mirrors.config.json (shared with Mobile Web tokens.css)."
+      ],
+      "optInPalettes": {
+        "SchemeA": "mobileSchemeA"
+      }
     },
     "genui": {
       "output": "src/whale-ui/genui/client/artifact/standalone-theme.ts",
@@ -850,14 +2013,6 @@
       ],
       "overrides": {
         "light": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "var(--dsw-static-neutral-bluish-00)",
-            "reason": "Opaque light surface for standalone exported GenUI HTML documents."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "var(--dsw-static-neutral-bluish-00)",
-            "reason": "Opaque light elevated surface for standalone exported GenUI HTML documents."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff)."
@@ -872,20 +2027,12 @@
           }
         },
         "dark": {
-          "--dsw-alias-bg-layer-1": {
-            "value": "var(--dsw-static-neutral-bluish-875)",
-            "reason": "Opaque dark surface for standalone exported GenUI HTML documents."
-          },
-          "--dsw-alias-bg-layer-2": {
-            "value": "var(--dsw-static-neutral-bluish-875)",
-            "reason": "Opaque dark elevated surface for standalone exported GenUI HTML documents."
-          },
           "--dsw-alias-settings-card-fill": {
             "value": "var(--dsw-alias-bg-layer-2)",
-            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229)."
+            "reason": "Binds settings cards to layer-2 (resolves identically to upstream #2c2c2e)."
           },
           "--dsw-specific-input-major": {
-            "value": "var(--dsw-alias-bg-layer-1)",
+            "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Opaque dark input surface for standalone exported GenUI HTML documents."
           },
           "--dsw-specific-menu": {
@@ -901,7 +2048,7 @@
           "--dsw-alias-markdown-hr": "var(--dsw-alias-border-l2)"
         },
         "dark": {
-          "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
+          "--dsh-panel-elevated-surface-bg": "var(--dsw-alias-bg-layer-2)",
           "--dsw-alias-fill-hover": "var(--dsw-alias-interactive-bg-hover)",
           "--dsw-alias-markdown-hr": "var(--dsw-alias-border-l2)"
         }

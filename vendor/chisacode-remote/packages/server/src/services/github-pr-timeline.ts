@@ -218,7 +218,7 @@ function parsePullRequestTimeline(
     truncated: Boolean(
       pullRequest?.reviews.pageInfo.hasNextPage || pullRequest?.comments.pageInfo.hasNextPage,
     ),
-    error: pullRequest ? null : { kind: "not_found", message: "Pull request not found" },
+    error: pullRequest ? null : { kind: "not_found", message: "未找到拉取请求" },
   };
 }
 

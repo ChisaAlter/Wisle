@@ -59,10 +59,70 @@ html { overflow: auto; }
 html, body { padding: 0; margin: 0; color: var(--whale-fg); background: transparent; font-family: var(--whale-font); font-size: var(--whale-font-size, 14px); line-height: 22px; }
 .whale-viewer-root { container: whale-page / inline-size; width: 100%; min-width: 0; display: flow-root; padding: 20px; overflow-wrap: anywhere; }
 .whale-viewer-root > .whale-col { gap: 20px; }
-.whale-viewer-error { color: var(--whale-danger-text); white-space: pre-wrap; font-size: 14px; line-height: 22px; padding: 8px 12px; border-inline-start: 2px solid var(--whale-danger); }
+.whale-viewer-error { color: var(--whale-danger-text); white-space: pre-wrap; font-size: 13px; line-height: 20px; margin: 0; padding: 8px 12px; border-inline-start: 2px solid var(--whale-danger); }
+.whale-viewer-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--whale-radius-surface);
+  border: 1px solid var(--whale-border);
+  background: var(--whale-panel);
+  color: var(--whale-fg);
+}
+.whale-viewer-fallback-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.whale-viewer-fallback-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--whale-fg);
+}
+.whale-viewer-fallback-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--whale-fg-muted);
+}
+.whale-viewer-fallback-excerpt {
+  margin: 0;
+  padding: 12px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: var(--whale-radius);
+  border: 1px solid var(--whale-border);
+  background: var(--whale-surface);
+  color: var(--whale-fg);
+  font-family: var(--whale-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.whale-viewer-fallback-excerpt code { font: inherit; background: none; padding: 0; }
 .whale-viewer-diagnostics { font: 12px/18px var(--whale-font); color: var(--whale-fg-muted); margin: 12px 0 0; }
-.whale-viewer-diagnostics summary { cursor: pointer; }
-.whale-viewer-diagnostics ul { padding-inline-start: 20px; }
+.whale-viewer-diagnostics summary { cursor: pointer; user-select: none; padding: 2px 0; }
+.whale-viewer-diagnostics summary:focus-visible { outline: 2px solid var(--whale-fg); outline-offset: 2px; border-radius: 4px; }
+.whale-viewer-diagnostics-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 6px;
+  margin-inline-start: 6px;
+  border-radius: 9999px;
+  border: 1px solid var(--whale-border);
+  background: var(--whale-surface);
+  color: var(--whale-fg-muted);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  vertical-align: baseline;
+}
+.whale-viewer-diagnostics ul { margin: 8px 0 0; padding-inline-start: 20px; }
 .whale-streaming-placeholder {
   display: flex;
   flex-direction: column;
@@ -72,6 +132,11 @@ html, body { padding: 0; margin: 0; color: var(--whale-fg); background: transpar
   border-radius: var(--whale-radius-surface);
   border: 1px solid var(--whale-border);
   background: var(--whale-surface);
+}
+.whale-streaming-placeholder-label {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--whale-fg-muted);
 }
 .whale-streaming-placeholder-bar {
   display: block;

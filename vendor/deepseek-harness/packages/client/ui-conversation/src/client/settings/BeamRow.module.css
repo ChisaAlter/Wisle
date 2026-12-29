@@ -83,3 +83,10 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}

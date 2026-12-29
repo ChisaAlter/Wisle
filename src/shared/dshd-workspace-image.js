@@ -16,7 +16,7 @@ function imageMediaType(data) {
   if (data.length >= 6 && ['GIF87a', 'GIF89a'].includes(data.toString('ascii', 0, 6))) return 'image/gif';
   if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   if (data.length >= 14 && data.toString('ascii', 0, 2) === 'BM') return 'image/bmp';
-  throw new Error('此文件不是支持的 PNG、JPEG、GIF、WebP 或 BMP 图片');
+  throw new Error('仅支持 PNG、JPEG、GIF、WebP 或 BMP 图片，请重新选择。');
 }
 
 /**
@@ -25,8 +25,8 @@ function imageMediaType(data) {
  */
 async function limitedResponse(response) {
   const declared = Number(response.headers.get('content-length'));
-  if (declared > RESPONSE_MAX_BYTES) throw new Error('图片响应超过 2 MiB 上限');
-  if (!response.body) throw new Error('图片响应为空');
+  if (declared > RESPONSE_MAX_BYTES) throw new Error('图片超过 2 MiB 上限，请换一张较小的图片。');
+  if (!response.body) throw new Error('无法加载图片预览，请重新选择图片。');
   const reader = response.body.getReader();
   const chunks = [];
   let length = 0;
@@ -35,7 +35,7 @@ async function limitedResponse(response) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > RESPONSE_MAX_BYTES) throw new Error('图片响应超过 2 MiB 上限');
+      if (length > RESPONSE_MAX_BYTES) throw new Error('图片超过 2 MiB 上限，请换一张较小的图片。');
       chunks.push(Buffer.from(value));
     }
   } catch (error) {
@@ -54,7 +54,7 @@ async function limitedResponse(response) {
 async function forwardWorkspaceImage({ origin, payload, cookie, fetchImpl = globalThis.fetch, signal }) {
   if (!payload || typeof payload.workspaceFileScopeId !== 'string' || !payload.workspaceFileScopeId
       || typeof payload.path !== 'string' || !payload.path.trim()) {
-    throw new Error('图片预览缺少会话或文件路径');
+    throw new Error('无法预览图片，请重新打开会话后重试。');
   }
   const originUrl = new URL(assertLoopbackHarnessOrigin(origin));
   const rpcId = randomUUID();
@@ -69,21 +69,21 @@ async function forwardWorkspaceImage({ origin, payload, cookie, fetchImpl = glob
       payload: { args: { workspaceFileScopeId: payload.workspaceFileScopeId, path: payload.path,
         options: { range: { offset: 0, length: IMAGE_MAX_BYTES } } } } }),
   });
-  if (!response.ok) throw new Error(`图片预览 HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`无法加载图片预览，请重试。`);
   const bounded = await limitedResponse(response);
   const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   if (mediaType === 'application/json') {
     const full = await bounded.json();
     if (full?.type !== 'server-response' || full.rpcId !== rpcId || full.result?.ok !== false) {
-      throw new Error('无效的图片响应');
+      throw new Error('无法加载图片预览，请重试。');
     }
     return { ok: false, rpcId, error: full.result.error };
   }
-  if (mediaType !== 'multipart/form-data') throw new Error('无效的图片响应类型');
+  if (mediaType !== 'multipart/form-data') throw new Error('无法预览图片，文件格式不受支持，请更换图片。');
   const form = await bounded.formData();
   const metadata = form.getAll('metadata');
   if (metadata.length !== 1 || typeof metadata[0] !== 'string' || metadata[0].length > 16 * 1024) {
-    throw new Error('无效的图片响应元数据');
+    throw new Error('无法加载图片预览，请重试或更换图片。');
   }
   const full = JSON.parse(metadata[0]);
   const attachment = full?.attachments?.[0];
@@ -93,13 +93,13 @@ async function forwardWorkspaceImage({ origin, payload, cookie, fetchImpl = glob
       || !Array.isArray(attachment.path) || attachment.path.length !== 1 || attachment.path[0] !== 'data'
       || typeof attachment.part !== 'string' || attachment.part === 'metadata'
       || value?.data !== null || value.offset !== 0 || typeof value.absolutePath !== 'string') {
-    throw new Error('无效的图片响应元数据');
+    throw new Error('无法加载图片预览，请重试或更换图片。');
   }
   const fields = [...form.keys()];
   const parts = form.getAll(attachment.part);
-  if (fields.length !== 2 || parts.length !== 1 || !(parts[0] instanceof Blob)) throw new Error('无效的图片响应字段');
+  if (fields.length !== 2 || parts.length !== 1 || !(parts[0] instanceof Blob)) throw new Error('无法加载图片预览，请重试或更换图片。');
   if (!value.eof || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > IMAGE_MAX_BYTES
-      || parts[0].size !== value.bytes) throw new Error('图片超过 2 MiB 上限或文件在读取时发生变化');
+      || parts[0].size !== value.bytes) throw new Error('图片超过 2 MiB 上限，或文件在读取时被修改。请重新选择图片。');
   const data = Buffer.from(await parts[0].arrayBuffer());
   signal?.throwIfAborted();
   return { ok: true, rpcId, value: { absolutePath: value.absolutePath, version: value.version, bytes: data.length,

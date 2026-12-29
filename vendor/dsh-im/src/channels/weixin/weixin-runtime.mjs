@@ -273,7 +273,7 @@ export class WeixinRuntime {
           const code = response.errcode ?? response.ret;
           throw new WeixinApiError(
             code === -14 ? 'stale-token' : 'updates-rejected',
-            code === -14 ? t('微信登录凭据已失效，请移除账号后重新扫码。') : t('微信消息同步请求被拒绝。'),
+            code === -14 ? t('微信登录凭据已失效，请移除账号后重新扫码。') : t('微信消息同步失败，请稍后重试。'),
           );
         }
         consecutiveFailures = 0;

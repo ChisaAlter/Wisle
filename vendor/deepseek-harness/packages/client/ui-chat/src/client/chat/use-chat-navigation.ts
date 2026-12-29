@@ -164,6 +164,7 @@ export class ChatNavigation {
   private checkHistory(): void {
     const input = this.input
     if (!input.isOpen || this.jump !== null || this.historyRequested || input.loadingOlder) return
+    if (!this.viewport.isActive || this.viewport.awaitingFirstSize) return
     if (input.historyLoadStatus === 'error') return
     if (input.historyLoadStatus === 'pendingConsumption') {
       if (this.historyIntent === 'none') return

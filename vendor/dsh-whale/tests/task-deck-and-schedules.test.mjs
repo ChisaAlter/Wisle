@@ -1477,23 +1477,23 @@ test('P2-3: bot_work running cards inherit human title + startedAt from bot_exec
     promptPreview: 'Read-only proactive sweep for open items, pending reviews, and workspace updates.',
     metadata: { hasCustomFocus: false, focus: '' },
   };
-  assert.equal(formatLocalizedStandingTitle(laCard, 'zh-CN'), '主动巡检');
-  assert.equal(formatLocalizedStandingTitle(laCard, 'en-US'), 'Look Around');
+  assert.equal(formatLocalizedStandingTitle(laCard, 'zh-CN'), '主动巡视');
+  assert.equal(formatLocalizedStandingTitle(laCard, 'en-US'), 'Look around');
   assert.equal(formatLocalizedStandingCadence(laCard, 'zh-CN'), '每 4 小时（08:00–20:00，工作日）');
   assert.equal(formatLocalizedStandingCadence(laCard, 'en-US'), 'Every 4 hours, 8 AM to 8 PM (weekdays)');
-  assert.match(formatLocalizedStandingSummary(laCard, 'zh-CN'), /^只读主动巡检/);
-  assert.match(formatLocalizedStandingSummary(laCard, 'en-US'), /^Read-only proactive sweep/);
+  assert.equal(formatLocalizedStandingSummary(laCard, 'zh-CN'), '主动巡视');
+  assert.equal(formatLocalizedStandingSummary(laCard, 'en-US'), 'Look around');
 
   assert.equal(
     formatLocalizedSafetyPolicy({ mode: 'read-only' }, 'schedule', 'zh-CN')?.label,
-    '无人值守巡检 · 仅只读，不执行破坏性操作',
+    '无人值守保护',
   );
   assert.equal(
     formatLocalizedSafetyPolicy({ mode: 'read-only' }, 'schedule', 'en-US')?.label,
-    'Unattended pulse · Read-only / no destructive actions',
+    'Unattended protection',
   );
   assert.equal(
     formatLocalizedSafetyPolicy({ mode: 'read-only' }, 'look-around', 'zh-CN')?.label,
-    '只读主动巡检 · 免打扰，不弹窗请求审批',
+    '只读免打扰模式',
   );
 });

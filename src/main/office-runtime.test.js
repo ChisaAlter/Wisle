@@ -154,7 +154,7 @@ test('every bundled Office skill is required before writing the overlay', (t) =>
     fs.unlinkSync(skill);
     const result = ensureDesktopOfficeRuntime(config);
     assert.equal(result.ok, false, folder);
-    assert.ok(result.error.includes(skill), result.error);
+    assert.ok(result.detail && result.detail.includes(skill), result.detail);
     fs.writeFileSync(skill, contents);
   }
 });
@@ -180,7 +180,7 @@ test('Windows packaged without a payload fails as runtime damage', () => {
     resourcesPath: path.join(home, 'resources'),
   }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /Office 运行时/);
+  assert.match(result.error, /内置 Office 组件/);
 });
 
 test('Mac packaged without the Windows-only Office payload stays bootable without an overlay', () => {
@@ -204,7 +204,7 @@ test('Mac packaged still rejects an explicitly configured missing Office runtime
     env: { DSH_PRIMARY_RUNTIME: path.join(home, 'explicit-missing-runtime') },
   }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /Office 运行时/);
+  assert.match(result.error, /内置 Office 组件/);
 });
 
 test('empty DSH_PRIMARY_RUNTIME disables the rows and removes a stale overlay', () => {
@@ -240,7 +240,7 @@ test('platform mismatch blocks the overlay', () => {
   fs.writeFileSync(path.join(source, 'runtime.json'), `${JSON.stringify(manifest)}\n`, 'utf8');
   const result = ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /平台不匹配/);
+  assert.match(result.error, /与当前系统不匹配/);
 });
 
 test('missing standalone node, office-skills, or kit cli fail with actionable errors', () => {
@@ -273,8 +273,8 @@ test('win-x64-style targets fail when the declared native engine is missing', ()
   fs.rmSync(path.join(harnessRoot, 'node_modules', ...engineName.split('/')), { recursive: true });
   const result = ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source, harnessRoot }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /原生引擎包/);
-  assert.match(result.error, new RegExp(engineName.replace(/[/]/g, '\\/')));
+  assert.match(result.error, /内置 Office 引擎组件缺失/);
+  assert.match(result.detail || '', new RegExp(engineName.replace(/[/]/g, '\\/')));
 });
 
 test('engine manifest drift (version/platform/status) fails validation', () => {
@@ -289,7 +289,7 @@ test('engine manifest drift (version/platform/status) fails validation', () => {
   fs.writeFileSync(path.join(engineDir, 'prebuilds.json'), `${JSON.stringify(prebuilds)}\n`, 'utf8');
   const result = ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source, harnessRoot }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /引擎清单无效/);
+  assert.match(result.error, /内置 Office 组件配置无效/);
 });
 
 test('pre-extract packaged harness computes the flattened cli path without existence checks', () => {
@@ -355,7 +355,11 @@ test('officeRuntimeCandidates honors explicit env over bundled paths', () => {
 
 test('readRuntimeManifest requires runtime.json and a matching payloadDigest', () => {
   const home = tempHome();
-  assert.throws(() => readRuntimeManifest(home), /runtime\.json/);
+  assert.throws(() => readRuntimeManifest(home), (error) => {
+    assert.match(error.message, /内置 Office 组件缺少配置文件/);
+    assert.match(error.detail || '', /runtime\.json/);
+    return true;
+  });
   const source = writePayload(home);
   const manifest = readRuntimeManifest(source);
   assert.equal(manifest.payloadDigest, 'sha256-test');

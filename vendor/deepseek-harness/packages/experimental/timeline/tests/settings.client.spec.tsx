@@ -12,6 +12,7 @@ import { en } from '../src/client/locales.ts'
 import type { TimelineKey } from '../src/client/locales.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
+  InfoTip: ({ subject }: { subject?: string }) => <button type="button" aria-label={subject === undefined ? 'About' : `About ${subject}`} />,
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
   Switch: ({
     checked,
@@ -218,7 +219,7 @@ describe('the Timeline Settings section', () => {
     const unit = screen.getByRole('combobox', { name: 'Unit 2' })
     fireEvent.change(unit, { target: { value: 'minute' } })
     fireEvent.change(unit, { target: { value: 'hour' } })
-    const second = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Period 2' })
+    const second = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Report interval 2' })
     fireEvent.change(second, { target: { value: '2' } })
     expect(second.value).toBe('2')
     fireEvent.click(screen.getByRole('button', { name: /^4h/ }))
@@ -319,12 +320,12 @@ describe('the Timeline Settings section', () => {
   it('rejects sub-minute, equal, or descending periods and accepts non-multiples in either unit', async () => {
     const save = vi.fn().mockResolvedValue(true)
     render(<Fixture save={save} />)
-    const first = screen.getByRole('spinbutton', { name: 'Period 1' })
+    const first = screen.getByRole('spinbutton', { name: 'Report interval 1' })
     fireEvent.change(first, { target: { value: '0' } })
     expect(saveButton().disabled).toBe(true)
     fireEvent.change(first, { target: { value: '10' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'Unit 2' }), { target: { value: 'minute' } })
-    const second = screen.getByRole('spinbutton', { name: 'Period 2' })
+    const second = screen.getByRole('spinbutton', { name: 'Report interval 2' })
     expect((second as HTMLInputElement).value).toBe('60')
     for (const period of ['10', '9']) {
       fireEvent.change(second, { target: { value: period } })

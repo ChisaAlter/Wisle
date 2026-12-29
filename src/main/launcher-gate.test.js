@@ -342,7 +342,7 @@ test('cold-start gate stays on the launcher after a source-run installer launch'
     assert.equal(result.outcome, 'launcher');
     assert.equal(calls.startDesktop, 0);
     const hint = calls.sent.filter((row) => row.channel === 'shell:launcher-hint').at(-1);
-    assert.match(hint.payload.check.message, /安装器已启动/);
+    assert.match(hint.payload.check.message, /安装程序已启动/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

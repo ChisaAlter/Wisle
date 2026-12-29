@@ -80,6 +80,9 @@
 }
 
 .capTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ForgeDiffFile } from '../src/types.ts'
 import { ChangedFiles, ChangedFilesMenu, type ChangedFilesState } from '../src/client/ChangedFiles.tsx'
@@ -135,12 +136,19 @@ it('centers the selected file on each menu opening and then follows selection st
   const props = { files, t: makeTranslate(en), filter: vi.fn(), toggle: vi.fn(), jump: vi.fn() }
   const menu = render(<ChangedFilesMenu {...props} state={{ query: '', collapsed: {}, selected: 'f.ts' }} visible />)
   const trigger = menu.getByRole('button', { name: 'All 10 files' })
-  for (const opening of [1, 2]) {
-    fireEvent.click(trigger)
-    // f.ts spans 250–280 and the view 100–190, so its middle moves to the view's middle.
-    expect(rows().scrollTop, `opening ${opening}`).toBe(120)
-    fireEvent.click(trigger)
-    expect(document.querySelector('[data-forge-file-tree]')).toBeNull()
+  vi.useFakeTimers()
+  try {
+    for (const opening of [1, 2]) {
+      fireEvent.click(trigger)
+      // f.ts spans 250–280 and the view 100–190, so its middle moves to the view's middle.
+      expect(rows().scrollTop, `opening ${opening}`).toBe(120)
+      fireEvent.click(trigger)
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+      expect(document.querySelector('[data-forge-file-tree]')).toBeNull()
+    }
+  } finally {
+    vi.useRealTimers()
   }
   menu.rerender(<ChangedFilesMenu {...props} state={{ query: '', collapsed: {}, selected: 'b.ts' }} visible />)
   fireEvent.click(trigger)

@@ -1,4 +1,4 @@
-// Lightweight inline SVG icon set matching Orca / Lucide 1.75px stroke geometry.
+// Lightweight inline SVG icon set matching unified Wisle 1.5px stroke geometry.
 
 import type { CSSProperties, ReactNode } from 'react';
 import { cloudPath, laptopPath, smallLaptopPath } from '../../../../dsh-shared/lib/execution-icons.mjs';
@@ -12,7 +12,7 @@ export interface IconProps {
 
 function Svg({
   size = 15,
-  strokeWidth = 1.75,
+  strokeWidth = 1.5,
   className,
   style,
   children,
@@ -33,6 +33,16 @@ function Svg({
     >
       {children}
     </svg>
+  );
+}
+
+export function IconInfo(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </Svg>
   );
 }
 

@@ -141,16 +141,16 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
     status: routeStatus,
     async send(route, effectId, text, admit) {
       if (typeof admit !== 'function' || await routeStatus(route) !== 'ready') {
-        throw Object.assign(new Error(`原 ${channelLabel} 渠道不可用。`), { knownUnsent: true });
+        throw Object.assign(new Error(`原 ${channelLabel} 渠道不可用，请重新连接渠道后重试。`), { knownUnsent: true });
       }
       // No await between final authorization and the provider dispatch.
       service?.assertImRoute?.(route);
       if (currentRouteStatus(route) !== 'ready') {
-        throw Object.assign(new Error(`原 ${channelLabel} 渠道不可用。`), { knownUnsent: true });
+        throw Object.assign(new Error(`原 ${channelLabel} 渠道不可用，请重新连接渠道后重试。`), { knownUnsent: true });
       }
       admit();
       if (typeof sendGuarded !== 'function') {
-        throw Object.assign(new Error(`渠道 ${channelLabel} 未配置安全投递通道。`), { knownUnsent: true });
+        throw Object.assign(new Error(`渠道 ${channelLabel} 未配置后台任务发送方式，请检查渠道配置。`), { knownUnsent: true });
       }
       return sendGuarded(route, effectId, text);
     },
@@ -229,9 +229,9 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
     const text = String(message?.content ?? '').trim();
     if (!/^\/task(?:\s|$)/u.test(text)) return null;
     if (!resolveImChannelTaskEnabled({ home: resolveHome(), channel, accountId: botId })) {
-      return `当前 ${channelLabel} 渠道已关闭后台 /task 任务功能。`;
+      return `当前 ${channelLabel} 渠道已关闭后台 /task 功能，请在桌面端设置开启。`;
     }
-    if (!service?.available) return '后台任务服务不可用，未接收任务。';
+    if (!service?.available) return '后台任务服务不可用，未接收任务。请稍后重试。';
     if (!actor || !isSingleOwner(actor)) {
       return '当前用户不能提交后台任务。';
     }
@@ -246,11 +246,11 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       accountId: botId,
     });
     if (!resolvedSession && syncResolution.targetKind !== 'group') {
-      return '当前机器人未进入 Wisle 助手共享对话，未接收后台任务。';
+      return '当前机器人未关联共享会话，未接收任务。请在桌面端检查机器人设置。';
     }
     await ensureOwnerSynced(actor);
     const route = { channel, botId, incarnation, actor, chatId, messageId };
-    if (await routeStatus(route) !== 'ready') return '原渠道已失效，未接收任务。';
+    if (await routeStatus(route) !== 'ready') return '当前消息渠道已失效，未接收任务。请重新连接渠道后重试。';
     const owner = lookupOwnerRecord();
     if (!owner || owner.actor !== actor) {
       return '请先在桌面端「设置 › 远程 › 消息渠道」完成当前机器人的授权用户配对。';
@@ -269,7 +269,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       const prior = service.store.tasks.get(
         `task-${crypto.createHash('sha256').update(JSON.stringify([eventId])).digest('hex').slice(0, 32)}`,
       );
-      if (prior) return `此消息已接收任务 ${prior.id}（状态：${prior.state}），无需重复提交。`;
+      if (prior) return `此消息已提交任务，无需重复提交。`;
       const home = resolveHome();
       let inputMessage = message;
       if (!message?.files?.length && resolveReferencedMessage) {
@@ -283,7 +283,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
           load: async ({ signal: fileSignal } = {}) => {
             const value = await file.load({ signal: fileSignal, maxBytes: maxAttachmentBytes });
             if ((value?.length ?? 0) > maxAttachmentBytes) {
-              throw new Error('附件超过单文件 100KB 限制。');
+              throw new Error('附件超过单文件 100 KB 限制。');
             }
             return value;
           },
@@ -294,7 +294,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
         signal,
       });
       if (!staged?.files?.length) {
-        return '请回复自己在此会话发送的文本文件并输入 /task 目标说明，或附带文本文件发送；不能读取任意本地路径。';
+        return '请回复或附带文本文件并发送 /task 目标说明（不支持读取本地路径）。';
       }
       const selected = command.natural
         ? staged.files.map((file) => file.name)
@@ -325,8 +325,8 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       const task = await service.accept(origin);
       service.schedule(task.id);
       return `已接收任务 ${task.id}，正在后台整理，完成后将回到本${channelLabel}会话。\n可发送 /task status ${task.id} 查看进度，或 /task stop ${task.id} 停止。`;
-    } catch (error) {
-      return `未能接收后台任务：${error.message}`;
+    } catch {
+      return `未能接收后台任务，请稍后重试。`;
     } finally {
       await staged?.cleanup();
     }
@@ -349,7 +349,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
     ) {
       return '仅支持 status、stop、resume 操作，不接受模型或资料修改。';
     }
-    if (!service?.available || !actor) return '后台任务服务不可用。';
+    if (!service?.available || !actor) return '后台任务服务不可用，请稍后重试。';
     await ensureOwnerSynced(actor);
     if (cmd.action === 'list') {
       if (!isSingleOwner(actor)) return '当前用户不能查询后台任务。';
@@ -376,11 +376,11 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
           || !isSingleOwner(actor)
           || currentRouteStatus(route) !== 'ready'
         ) {
-          throw new Error('任务授权或原会话已失效。');
+          throw new Error('任务授权或原会话已失效，请在桌面端查看。');
         }
       };
       validate();
-      if (await routeStatus(route) !== 'ready') throw new Error('任务路线不可用。');
+      if (await routeStatus(route) !== 'ready') throw new Error('当前渠道不可用，无法继续后台任务。请重新连接渠道后重试。');
       validate();
       const eventId = `${channel}-control-${hash([botId, incarnation, messageId])}`;
       const control = service.grantControl(task.id, cmd.action, { actor, eventId, messageId }, validate);

@@ -220,7 +220,7 @@ describe('More menu registrations', () => {
 
   it.each([
     ['en', 'sidebar.panellist.actions', 'Create a Wisle plugin with a left sidebar entry.'],
-    ['en', 'conversation.session.header.views.actions', 'Create a Wisle conversation view plugin.'],
+    ['en', 'conversation.session.header.views.actions', 'Create a Wisle session view plugin.'],
     ['en', 'sidebar.right.tab.guide.actions', 'Create a Wisle plugin with a right sidebar entry.'],
     ['zh', 'sidebar.panellist.actions', '创建一个带左侧栏入口的 Wisle 插件。'],
     ['zh', 'conversation.session.header.views.actions', '创建一个 Wisle 会话视图插件。'],

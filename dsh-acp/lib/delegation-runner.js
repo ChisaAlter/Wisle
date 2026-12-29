@@ -284,7 +284,7 @@ export function createDelegationRunner({
       const child = await subagents.startActivation({
         provider: DELEGATION_PROVIDER, childId,
         environment: { cwd: identity.cwd, admissionPolicy: TASK_ADMISSION },
-        label: args.description || `Delegate to ${agent.name}`,
+        label: args.description || `委派给 ${agent.name}`,
         ...(args.name ? { name: args.name } : {}),
         ...request, request, signal, delivery: 'caller',
       });

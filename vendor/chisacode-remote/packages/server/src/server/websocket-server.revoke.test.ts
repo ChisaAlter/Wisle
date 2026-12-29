@@ -487,7 +487,7 @@ describe("WebSocket server device revocation & E2EE handshake timeout", () => {
     expect(internals.sessions.size).toBe(0);
     expect(serverSocket.closeCalls).toContainEqual({
       code: 4401,
-      reason: "Relay device auth failed",
+      reason: "设备认证失败，请重新配对。",
     });
     expect(clientClosed.length).toBeGreaterThanOrEqual(0);
     await server.close();

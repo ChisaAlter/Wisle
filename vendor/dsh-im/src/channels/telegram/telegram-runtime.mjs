@@ -26,8 +26,8 @@ export const TELEGRAM_COMMAND_MENU = Object.freeze([
   { command: 'session', description: '将当前聊天绑定到指定会话' },
   { command: 'models', description: '按序号列出所有可用模型' },
   { command: 'model', description: '查看或切换当前会话模型' },
-  { command: 'presetlist', description: '列出可用 Agent Preset' },
-  { command: 'preset', description: '查看或设置新会话 Agent Preset' },
+  { command: 'presetlist', description: '列出可用智能体预设' },
+  { command: 'preset', description: '查看或设置新会话智能体预设' },
   { command: 'stop', description: '停止当前任务' },
   { command: 'steer', description: '纠偏当前任务' },
   { command: 'batch', description: '开始批量输入（仅私聊）' },
@@ -378,7 +378,7 @@ export class TelegramBotClient {
         const terminalText = fallback.deliveryOutcome === 'sent'
           ? '回复已发送。'
           : fallback.deliveryOutcome === 'unknown'
-            ? '回复发送结果未能确认。'
+            ? '回复发送结果未能确认，请检查聊天中是否已收到。'
             : '消息发送失败，请稍后重试。';
         try {
           await this.#api.editMessageText({
@@ -765,7 +765,7 @@ export class TelegramRuntime {
       }
       const webhook = await api.getWebhookInfo({ signal: controller.signal });
       if (typeof webhook?.url === 'string' && webhook.url) {
-        const error = new Error(t('该 Telegram 机器人已配置 Webhook，请先在原服务中移除 Webhook 后重试。'));
+        const error = new Error(t('此 Telegram 机器人已配置 Webhook，请先在原服务移除后重试。'));
         error.code = 'webhook-configured';
         throw error;
       }

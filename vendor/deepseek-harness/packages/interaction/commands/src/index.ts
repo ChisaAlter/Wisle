@@ -519,11 +519,11 @@ export class CommandRuntime extends TypertRemoteService {
     let attachments: readonly (ImageBlock | FileBlock)[] = NO_ATTACHMENTS
     if (submittedAttachments.length > 0) {
       if (command.definition.input?.attachments !== true) {
-        return settle({ kind: 'error', text: `/${parsed.name} does not accept attachments` })
+        return settle({ kind: 'error', text: `/${parsed.name} 不支持附件，请移除附件后重试。` })
       }
       const store = this.ctx.get('attachments')
       if (store === undefined) {
-        return settle({ kind: 'error', text: `/${parsed.name}: attachments are unavailable because no attachment store is composed` })
+        return settle({ kind: 'error', text: `/${parsed.name} 暂不支持附件，当前环境未启用附件存储。` })
       }
       try {
         attachments = await admitCommandAttachments(

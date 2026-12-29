@@ -10,7 +10,7 @@ test('blocks images when the current model declares modalities without image', (
   assert.equal(r.ok, false);
   assert.equal(r.message, IMAGE_UNSUPPORTED_MESSAGE);
   // Same wording as the desktop composer alert (ui-conversation locales).
-  assert.equal(IMAGE_UNSUPPORTED_MESSAGE, '当前模型不支持图片，请切换支持图片的模型');
+  assert.equal(IMAGE_UNSUPPORTED_MESSAGE, '当前模型不支持图片，请切换支持图片的模型。');
 });
 
 test('allows images when the model declares image input', () => {

@@ -1,7 +1,7 @@
 {
   "name": "dsh-continuous-mode",
   "version": "1.13.2",
-  "description": "First-party persistent quality mode for Wisle / DeepSeek Harness: native model-menu switch, AI-authored goals, multi-round continuation, and an isolated read-only reviewer that verifies real evidence and separates blocking defects from advisory ideas.",
+  "description": "Continuous mode",
   "type": "module",
   "license": "MIT",
   "repository": {

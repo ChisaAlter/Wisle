@@ -59,24 +59,15 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       if (state.bgDesktop && typeof state.bgDesktop.hasActiveSession === 'function' && state.bgDesktop.hasActiveSession()) {
         work.push({ kind: 'bg-desktop', id: 'windows-child-session', count: 1 });
       }
-      const cloudTasks = state.cloudRuntime && typeof state.cloudRuntime.activeShellWork === 'function'
-        ? state.cloudRuntime.activeShellWork()
-        : [];
-      const tunnelState = state.cloudRuntime?.tunnelPool && typeof state.cloudRuntime.tunnelPool.getState === 'function'
-        ? state.cloudRuntime.tunnelPool.getState()
-        : null;
-      const inFlightRpcs = Array.isArray(tunnelState?.partitions)
-        ? tunnelState.partitions.reduce((/** @type {number} */ sum, /** @type {any} */ entry) => sum + (Number(entry?.inFlightRpcs) || 0), 0)
-        : (Number(tunnelState?.inFlightRpcs) || 0);
-      const trackedCloudRpcs = cloudTasks.filter((/** @type {any} */ item) => item?.kind === 'cloud-rpc').length;
-      const untrackedInFlight = Math.max(0, inFlightRpcs - trackedCloudRpcs);
-      if (untrackedInFlight > 0) {
-        work.push({ kind: 'cloud-rpc', id: 'tunnel-in-flight-rpcs', count: untrackedInFlight });
+      const cloudTransferCount = Number(
+        state.cloudV2 && typeof state.cloudV2.getActiveTransferCount === 'function'
+          ? state.cloudV2.getActiveTransferCount()
+          : 0,
+      );
+      if (cloudTransferCount > 0) {
+        work.push({ kind: 'cloud-v2-transfer', id: 'cloud-v2-transfers', count: cloudTransferCount });
       }
-      return [...work, ...cloudTasks];
-    },
-    onAdmissionLockChange: (locked) => {
-      state.cloudRuntime?.setAdmissionPaused?.(locked);
+      return work;
     },
     log: (message) => dsh.log(message, 'app'),
   });
@@ -214,7 +205,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
     const win = getMainWindow();
     const isEn = String(loadConfig()?.locale || '').trim().toLowerCase().startsWith('en');
     const result = await dialog.showOpenDialog(/** @type {any} */ (win || undefined), {
-      title: isEn ? 'Open Workspace' : '选择工作区',
+      title: isEn ? 'Choose workspace' : '选择工作区',
       defaultPath: loadConfig().workspace,
       properties: ['openDirectory'],
     });
@@ -465,7 +456,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
               new Promise(/** @type {(resolve: (value: any) => void, reject: (reason?: any) => void) => void} */ ((_, reject) => {
                 shutdownTimer = setTimeout(() => {
                   /** @type {Error & { code?: string }} */
-                  const error = new Error('后台关停未在 30 秒内完成');
+                  const error = new Error('Wisle 服务未能在 30 秒内关闭。');
                   error.code = 'dshd/shutdown-timeout';
                   reject(error);
                 }, 30000);

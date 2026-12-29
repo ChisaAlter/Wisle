@@ -117,7 +117,7 @@ function removeRuntimeLinks(root) {
  * @returns {void}
  */
 function checkCancelled(signal) {
-  if (signal?.aborted) throw Object.assign(new Error('已取消运行时准备'), { code: 'DSH_CANCELLED' });
+  if (signal?.aborted) throw Object.assign(new Error('已取消启动准备'), { code: 'DSH_CANCELLED' });
 }
 
 /**

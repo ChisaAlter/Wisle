@@ -76,10 +76,10 @@ function createLauncherService(deps) {
   // confirm bridge is wired; the native box is only the dead-window fallback.
   async function confirmUnverifiedInstall(info) {
     const en = configLocale() === 'en';
-    const title = en ? 'Unverified installer' : '安装包无法校验';
+    const title = en ? 'Unverified installer' : '安装包无法验证';
     const message = en
-      ? `Release ${info?.tag || info?.latest || ''} has no checksum file, so the installer cannot be verified. Install anyway?`
-      : `版本 ${info?.tag || info?.latest || ''} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`;
+      ? `Release ${info?.tag || info?.latest || ''} has no checksum file, so integrity can’t be verified and installing carries security risks.`
+      : `版本 ${info?.tag || info?.latest || ''} 缺少验证文件，无法验证完整性，安装存在风险。`;
     if (typeof deps.askLauncherConfirm === 'function') {
       const bridged = await deps.askLauncherConfirm({
         title,
@@ -343,11 +343,11 @@ function createLauncherService(deps) {
     // protects; the two operations must never overlap.
     const blocked = blockedStartError();
     if (blocked) {
-      return Promise.resolve({ ok: false, status: 'error', error: blocked.error, message: '存在未恢复的数据导入任务，已阻止安装', pendingTxns: blocked.pendingTxns });
+      return Promise.resolve({ ok: false, status: 'error', error: blocked.error, message: '存在尚未恢复的数据导入任务，已阻止安装。请先完成数据导入恢复。', pendingTxns: blocked.pendingTxns });
     }
     const guard = acquireMaintenanceSlot('install');
     if (!guard) {
-      return Promise.resolve({ ok: false, error: 'operation-in-progress', status: 'error', message: '已有其他任务进行中' });
+      return Promise.resolve({ ok: false, error: 'operation-in-progress', status: 'error', message: '已有其他任务正在进行，请等待完成后再试。' });
     }
     return Promise.resolve()
       .then(() => installRuntime(options, onProgress, {
@@ -364,7 +364,7 @@ function createLauncherService(deps) {
     }
     if (isLauncherPackage()) {
       if (downloadMode === 'delta') {
-        return { status: 'error', launched: false, message: '启动器管理的桌面端暂不支持此增量方式，请选择完整下载。' };
+        return { status: 'error', launched: false, message: '当前桌面端暂不支持增量更新，请选择完整下载。' };
       }
       return installRuntimeOp({
         tag: options.expectedCheck?.tag, route: options.expectedCheck?.route, downloadMode: 'full',
@@ -372,15 +372,15 @@ function createLauncherService(deps) {
       }, onProgress, options.expectedCheck);
     }
     if (importGuard.isMaintenanceHeld()) {
-      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务进行中' };
+      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务正在进行，请等待完成后再试。' };
     }
     const blocked = blockedStartError();
     if (blocked) {
-      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的数据导入任务，已阻止更新', pendingTxns: blocked.pendingTxns };
+      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在尚未恢复的数据导入任务，已阻止更新。请先完成数据导入恢复。', pendingTxns: blocked.pendingTxns };
     }
     const guard = acquireMaintenanceSlot('install');
     if (!guard) {
-      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务进行中' };
+      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务正在进行，请等待完成后再试。' };
     }
     try {
       return await update.installUpdate(onProgress, {
@@ -414,7 +414,7 @@ function createLauncherService(deps) {
     // while the import slot is held or a blocked journal is unresolved.
     const blocked = blockedStartError();
     if (blocked) {
-      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的数据导入任务，已阻止安装', pendingTxns: blocked.pendingTxns };
+      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在尚未恢复的数据导入任务，已阻止安装。请先完成数据导入恢复。', pendingTxns: blocked.pendingTxns };
     }
     if (isLauncherPackage()) {
       // installRuntimeOp acquires + releases the shared slot itself.
@@ -422,7 +422,7 @@ function createLauncherService(deps) {
     }
     const guard = acquireMaintenanceSlot('install');
     if (!guard) {
-      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务进行中' };
+      return { status: 'error', launched: false, ok: false, error: 'operation-in-progress', message: '已有其他任务正在进行，请等待完成后再试。' };
     }
     try {
       return await update.installRelease(tag, onProgress, {
@@ -726,7 +726,7 @@ function createLauncherService(deps) {
     async pickImportSource() {
       const win = getLauncherWindow();
       const result = await dialog.showOpenDialog(win || undefined, {
-        title: configLocale() === 'en' ? 'Choose official data folder' : '选择官方数据目录',
+        title: configLocale() === 'en' ? 'Choose official data folder' : '选择官方数据文件夹',
         defaultPath: require('node:os').homedir(),
         properties: ['openDirectory'],
       });
@@ -739,7 +739,7 @@ function createLauncherService(deps) {
     async pickSkillDir() {
       const win = getLauncherWindow();
       const result = await dialog.showOpenDialog(win || undefined, {
-        title: configLocale() === 'en' ? 'Choose a skill folder' : '选择技能目录',
+        title: configLocale() === 'en' ? 'Choose a skill folder' : '选择技能文件夹',
         defaultPath: require('node:os').homedir(),
         properties: ['openDirectory'],
       });

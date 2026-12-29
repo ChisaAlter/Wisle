@@ -74,7 +74,7 @@ function payloadFailure(endpoint, payload) {
   }
   if (endpoint === SLACK_ENDPOINTS.setAgentPreset) {
     return validAgentPresetPayload(payload)
-      ? null : '请选择 Agent Preset。';
+      ? null : '请选择智能体预设。';
   }
   return 'Unknown Slack endpoint.';
 }

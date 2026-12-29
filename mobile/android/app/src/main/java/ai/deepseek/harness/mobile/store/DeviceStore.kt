@@ -18,7 +18,13 @@ interface DeviceStore {
     var cloudSessionJson: String
         get() = ""
         set(_) {}
+    var cloudSessionsJson: String
+        get() = ""
+        set(_) {}
     var cloudLinkedServersJson: String
+        get() = ""
+        set(_) {}
+    var pendingOAuthJson: String
         get() = ""
         set(_) {}
     fun warmUp() {}

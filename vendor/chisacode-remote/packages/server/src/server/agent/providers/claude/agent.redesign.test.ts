@@ -185,8 +185,8 @@ test("exposes and applies auto permission mode", async () => {
       expect.arrayContaining([
         {
           id: "auto",
-          label: "Auto mode",
-          description: "Uses a model classifier to review permission prompts automatically",
+          label: "自动模式",
+          description: "使用模型分类器自动审查权限请求",
         },
       ]),
     );
@@ -1038,21 +1038,21 @@ test("plan approval exposes a resume-bypass action and can return to bypassPermi
     expect(requestEvent?.request.actions).toEqual([
       {
         id: "reject",
-        label: "Reject",
+        label: "拒绝",
         behavior: "deny",
         variant: "danger",
         intent: "dismiss",
       },
       {
         id: "implement",
-        label: "Implement",
+        label: "实现",
         behavior: "allow",
         variant: "primary",
         intent: "implement",
       },
       {
         id: "implement_resume",
-        label: "Implement with Bypass",
+        label: "以 跳过权限 实现",
         behavior: "allow",
         variant: "secondary",
         intent: "implement_resume",

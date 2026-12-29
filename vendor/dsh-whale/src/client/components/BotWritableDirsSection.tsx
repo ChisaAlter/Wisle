@@ -6,7 +6,7 @@ import { BOT_LIMITS, normalizeBotWritableDirs } from '../../shared/bot-types.js'
 import { botsStore, useBotsLocale } from '../store/bots-store';
 import { updateBotWritableDirs, type BotRecord } from '../store/rpc';
 import { IconAlertTriangle, IconFolder, IconPlus, IconTrash } from './Icons';
-import { Button } from './Primitives';
+import { Button, InfoTip } from './Primitives';
 import { isImeComposing } from './bot-ui-helpers';
 
 export interface BotWritableDirsSectionProps {
@@ -112,18 +112,15 @@ export function BotWritableDirsSection({ bot }: BotWritableDirsSectionProps) {
       <div className="dsh-bots-row">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
           <IconFolder size={13} />
-          <span>{tr('settings.bots.writableDirs.title', 'Authorized non-Git folders')}</span>
+          <span>{tr('settings.bots.writableDirs.title', 'External writable folders')}</span>
+          <InfoTip
+            subject={tr('settings.bots.writableDirs.title', 'External writable folders')}
+            content={tr('settings.bots.writableDirs.descriptionInfo', 'Allow this teammate to read and write files directly in selected external folders.\n• Non-Git folders only; Git repositories can’t be edited directly and still use isolated worktrees for review before merging.\n• For safety, system, credential, and Wisle internal data folders are blocked.\n• Removing a folder revokes direct write access without deleting existing files.')}
+          />
         </span>
         <span className="dsh-bots-muted">
           {dirs.length} / {BOT_LIMITS.maxWritableDirs}
         </span>
-      </div>
-
-      <div className="dsh-bots-muted">
-        {tr(
-          'settings.bots.writableDirs.description',
-          'Allow this teammate to write files directly inside selected non-Git folders. Git repositories are rejected by the write fence.',
-        )}
       </div>
 
       <div className="dsh-bots-row" style={{ gap: 6 }}>

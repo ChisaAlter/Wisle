@@ -205,7 +205,7 @@ function applyBillingFetchError(form, error) {
     return;
   }
   form.billingDisabled = false;
-  form.billingError = formatCloudUiError(error, '无法获取账户余额与配额');
+  form.billingError = formatCloudUiError(error, '无法获取账号余额与配额，请稍后重试。');
 }
 
 /**
@@ -507,7 +507,7 @@ async function performSubscriptionRedeem(params) {
       accountSeq, getLiveState, onSpacesUpdated, onRefresh, onToast, result, sameAccount, stillOnTargetSpace, currentSpaceId,
     });
   } catch (error) {
-    if (stillOnTargetSpace()) form.redeemError = formatCloudUiError(error, '兑换订阅码失败');
+    if (stillOnTargetSpace()) form.redeemError = formatCloudUiError(error, '兑换订阅码失败，请检查后重试。');
   } finally {
     if (form.redeemSeq === seq) {
       form.redeemBusy = false;
@@ -626,7 +626,7 @@ export async function runSpaceSandboxConfigUpdate({
     onToast?.(`算力规格已切换为 ${specLabel}`, { tone: 'success' });
   } catch (error) {
     if (stillActive()) {
-      form.machineSizeError = formatCloudUiError(error, '更新云端沙箱算力规格失败');
+      form.machineSizeError = formatCloudUiError(error, '更新算力规格失败，请重试。');
     }
   } finally {
     if (form.machineSizeSeq === seq) {
@@ -679,7 +679,7 @@ export async function runCloudBundleExport({
     onDownload?.(exported, sessionId);
     onToast?.('已导出会话备份', { tone: 'success' });
   } catch (error) {
-    form.bundleError = formatCloudUiError(error, '导出会话备份失败');
+    form.bundleError = formatCloudUiError(error, '导出会话备份失败，请重试。');
   } finally {
     form.bundleBusy = false;
     onRefresh?.();
@@ -730,11 +730,11 @@ export async function runCloudBundleImport({
     });
     const count = Number(imported?.importedEventCount || 0);
     form.bundleImportText = '';
-    form.bundleMessage = `已导入会话 ${imported?.sessionId || ''}（共 ${count} 条事件）`;
+    form.bundleMessage = `已导入会话（共 ${count} 条记录）`;
     onToast?.('已导入会话备份到当前空间', { tone: 'success' });
     await onSessionImported?.(imported);
   } catch (error) {
-    form.bundleError = formatCloudUiError(error, '导入会话备份失败');
+    form.bundleError = formatCloudUiError(error, '导入会话备份失败，请重试。');
   } finally {
     form.bundleBusy = false;
     onRefresh?.();

@@ -1716,9 +1716,9 @@ export async function apply(ctx, config, deps) {
           const code = err.code
           const msg = String(stderr || '')
           if (code === 1 && /(?:user canceled|-128)/i.test(msg)) return resolve({ cancelled: true })
-          if (err.signal || err.killed) return reject(new Error('目录选择已超时，请重试或直接在输入框填本地路径'))
-          if (code === 'ENOENT') return reject(Object.assign(new Error('未找到目录选择器程序 ' + bin), { code }))
-          return reject(new Error((msg.trim() || (err && err.message) || '无法打开系统文件夹选择器').split('\n')[0]))
+          if (err.signal || err.killed) return reject(new Error('文件夹选择已超时，请重试或直接填写本地路径。'))
+          if (code === 'ENOENT') return reject(Object.assign(new Error('未找到系统文件夹选择器（' + bin + '），请直接在输入框填写本地路径。'), { code }))
+          return reject(new Error((msg.trim() || (err && err.message) || '无法打开系统文件夹选择器，请直接填写本地路径。').split('\n')[0]))
         }
         const p = String(stdout || '').replace(/[\r\n]+$/, '').trim()
         resolve(p === 'CANCELED' ? { cancelled: true } : (p ? { path: p } : { cancelled: true }))
@@ -1745,7 +1745,7 @@ export async function apply(ctx, config, deps) {
         `if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $f.SelectedPath } else { 'CANCELED' }`
       return runPick('powershell', ['-NoProfile', '-STA', '-Command', script])
     }
-    throw new Error('当前系统不支持自动打开目录选择器，请在输入框直接填本地路径')
+    throw new Error('当前系统不支持打开文件夹选择器，请直接在输入框填写本地路径。')
   }
 
   /** The ctx.directoryPicker capability object, or null when the service is
@@ -1980,7 +1980,7 @@ export async function apply(ctx, config, deps) {
               if (cap && cap.kind === 'browse' && typeof cap.list === 'function') {
                 return sendJson(res, 200, { ok: true, kind: 'browse', via: 'browse' })
               }
-              return sendJson(res, 500, { ok: false, error: String((err && err.message) || err) + ' — 可直接在输入框填本地路径' })
+              return sendJson(res, 500, { ok: false, error: '无法打开文件夹选择器，请直接在输入框填写本地路径。' })
             }
           }
           if (outcome.cancelled) return sendJson(res, 200, { ok: true, cancelled: true, via })
@@ -1997,7 +1997,7 @@ export async function apply(ctx, config, deps) {
         if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'method not allowed' })
         try {
           const cap = await localPickCapability()
-          if (!cap || cap.kind !== 'browse' || typeof cap.list !== 'function') return sendJson(res, 400, { ok: false, error: '当前目录选择器不是浏览后端，无法列出本机目录' })
+          if (!cap || cap.kind !== 'browse' || typeof cap.list !== 'function') return sendJson(res, 400, { ok: false, error: '当前环境不支持浏览本机文件夹，请直接填写路径。' })
           const m = (req.url || '').match(/path=([^&]*)/)
           const raw = m ? decodeURIComponent(m[1]) : ''
           // No path → the browse backend lists the host home directory.
@@ -2019,7 +2019,7 @@ export async function apply(ctx, config, deps) {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method not allowed' })
         try {
           const cap = await localPickCapability()
-          if (!cap || cap.kind !== 'browse' || typeof cap.createDirectory !== 'function') return sendJson(res, 400, { ok: false, error: '当前目录选择器不是浏览后端，无法新建文件夹' })
+          if (!cap || cap.kind !== 'browse' || typeof cap.createDirectory !== 'function') return sendJson(res, 400, { ok: false, error: '当前环境不支持新建文件夹，请手动创建后填写路径。' })
           const payload = JSON.parse((await readBody(req, res)) || '{}')
           const p = String(payload.path || '')
           const name = String(payload.name || '')
@@ -2307,7 +2307,7 @@ export async function apply(ctx, config, deps) {
         try {
           const out = await pool.exec('echo ~', { timeoutMs: Math.min(config.commandTimeoutMs, 5000) })
           const home = String(out.stdout || '').replace(/\s+/g, '').trim()
-          if (!home) return sendJson(res, 200, { ok: true, home: null, hint: 'Windows 远程暂不支持 ~ 解析，请直接输入绝对路径' })
+          if (!home) return sendJson(res, 200, { ok: true, home: null, hint: 'Windows 远程主机暂不支持解析 ~，请直接输入绝对路径。' })
           return sendJson(res, 200, { ok: true, home })
         } catch (err) {
           return sendJson(res, 200, { ok: true, home: null, error: String((err && err.message) || err) })

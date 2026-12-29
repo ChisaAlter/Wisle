@@ -1,7 +1,7 @@
 'use strict';
 
 /** Visible when `dsh web` is not listening / origin not yet known. */
-const HARNESS_DOWN_MESSAGE = '桌面端未启动';
+const HARNESS_DOWN_MESSAGE = '请先启动桌面端';
 
 const {
   HOST_RPC_METHODS, DSH_BOTS_READ_METHODS, DSH_BOTS_MUTATE_METHODS, DSH_BOTS_BLOCKED_METHODS,

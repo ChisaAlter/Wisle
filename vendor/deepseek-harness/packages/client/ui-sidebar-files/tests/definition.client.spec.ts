@@ -36,7 +36,7 @@ describe('filesDefinition', () => {
     expect(entry?.order).toBe(10)
     expect(entry?.kind).toBe(FILES_KIND)
     expect(entry?.title()).toBe(zh['guide.title'])
-    expect(entry?.description?.()).toBe(zh['guide.description'])
+    expect(entry?.description).toBeUndefined()
     if (entry?.icon === undefined) throw new Error('expected the guide icon')
     const icon = render(createElement(entry.icon, { size: 26 }))
     expect(icon.container.querySelector('svg')?.getAttribute('width')).toBe('26')

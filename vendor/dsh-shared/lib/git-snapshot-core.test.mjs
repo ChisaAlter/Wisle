@@ -260,10 +260,10 @@ test('git-snapshot-core enforces fail-closed dirty file limits and rejects symli
   });
 });
 
-test('git-snapshot-core CJS facade and desktop dual-layout loader expose identical hardened API', () => {
+test('git-snapshot-core CJS facade and desktop vendor-module-loader expose identical hardened API', () => {
   const cjsCore = require('./git-snapshot-core.cjs');
-  const { loadGitSnapshotCore } = require('../../../src/shared/git-snapshot-core.js');
-  const desktopCore = loadGitSnapshotCore();
+  const { resolveVendorFile } = require('../../../src/shared/vendor-module-loader.js');
+  const desktopCore = require(resolveVendorFile('dsh-shared', 'lib/git-snapshot-core.cjs'));
   assert.equal(cjsCore.HANDOFF_REF_PREFIX, HANDOFF_REF_PREFIX);
   assert.equal(desktopCore.HANDOFF_REF_PREFIX, HANDOFF_REF_PREFIX);
   assert.equal(typeof desktopCore.captureSnapshotCore, 'function');

@@ -35,7 +35,7 @@ it.each([new Error('Host unavailable'), 'Host unavailable'])('offers recovery re
   const view = render(<TerminalRecovery {...props(restore)} />)
   try {
     const retry = await view.findByRole('button', { name: en.retryRecovery })
-    expect(retry.getAttribute('title')).toBe('Terminal recovery failed: Host unavailable')
+    expect(retry.getAttribute('title')).toBe(en.recoveryFailed)
     fireEvent.click(retry)
     expect(restore).toHaveBeenCalledTimes(2)
     expect(view.container.childElementCount).toBe(0)
@@ -54,9 +54,9 @@ it('keeps the current Session failure when an earlier Session lookup later succe
   try {
     view.rerender(<TerminalRecovery {...props(current)} />)
     const retry = await view.findByRole('button', { name: en.retryRecovery })
-    expect(retry.getAttribute('title')).toContain('Current Session failed')
+    expect(retry.getAttribute('title')).toBe(en.recoveryFailed)
     await act(async () => { pending.resolve(undefined); await pending.promise })
-    expect(view.getByRole('button', { name: en.retryRecovery }).getAttribute('title')).toContain('Current Session failed')
+    expect(view.getByRole('button', { name: en.retryRecovery }).getAttribute('title')).toBe(en.recoveryFailed)
   } finally {
     await act(async () => { pending.resolve(undefined); await pending.promise })
   }

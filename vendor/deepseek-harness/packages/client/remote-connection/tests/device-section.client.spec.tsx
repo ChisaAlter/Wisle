@@ -85,7 +85,7 @@ it('shows a loading indicator, retries failed reads and omits an empty directory
   expect(screen.getByRole('status', { name: 'Loading devices' }).getAttribute('aria-busy')).toBe('true')
   for (const status of ['none', 'failed'] as const) {
     setFrame(status, list)
-    expect(screen.getByRole('alert').textContent).toBe('Could not load devices')
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t load devices. Try again.')
     expect(screen.queryByRole('list')).toBeNull()
   }
   fireEvent.click(screen.getByRole('button', { name: 'Reload' }))

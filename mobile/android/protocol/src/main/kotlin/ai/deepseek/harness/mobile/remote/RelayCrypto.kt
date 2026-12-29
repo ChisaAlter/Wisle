@@ -12,7 +12,7 @@ import javax.crypto.spec.SecretKeySpec
 class RelayCrypto(daemonPublicKeyB64: String) {
     private val keys = TweetNaclFast.Box.keyPair()
     val publicKeyB64: String = Base64.getEncoder().encodeToString(keys.publicKey)
-    private val peer = Base64.getDecoder().decode(daemonPublicKeyB64).also { require(it.size == 32) { "无效的电脑公钥" } }
+    private val peer = Base64.getDecoder().decode(daemonPublicKeyB64).also { require(it.size == 32) { "电脑身份校验失败，请重新扫码配对。" } }
     private val box = TweetNaclFast.Box(peer, keys.secretKey)
     private val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
     private var sendSeq = 0L
@@ -26,10 +26,10 @@ class RelayCrypto(daemonPublicKeyB64: String) {
     @Synchronized fun nextExpectedReceiveSeq(): Long = receivedSeq?.let { it + 1L } ?: 0L
 
     @Synchronized fun encryptBytesToBytesWithSeq(plaintext: ByteArray): Pair<Long, ByteArray> {
-        check(sendSeq != -1L) { "加密序号已耗尽" }
+        check(sendSeq != -1L) { "连接数据异常，请重新连接。" }
         val seq = sendSeq++
         val nonce = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).put(salt).putLong(seq).array()
-        val encrypted = box.box(plaintext, nonce) ?: error("加密失败")
+        val encrypted = box.box(plaintext, nonce) ?: error("连接加密失败，请重新连接。")
         val bundle = ByteArray(nonce.size + encrypted.size)
         System.arraycopy(nonce, 0, bundle, 0, nonce.size)
         System.arraycopy(encrypted, 0, bundle, nonce.size, encrypted.size)
@@ -45,11 +45,11 @@ class RelayCrypto(daemonPublicKeyB64: String) {
         Base64.getEncoder().encodeToString(encryptBytesToBytesWithSeq(plaintext).second)
 
     @Synchronized fun encryptWithPlannedSeq(buildPlaintext: (Long) -> String): Pair<Long, String> {
-        check(sendSeq != -1L) { "加密序号已耗尽" }
+        check(sendSeq != -1L) { "连接数据异常，请重新连接。" }
         val plannedSeq = sendSeq
         val plaintext = buildPlaintext(plannedSeq)
         val (seq, bundle) = encryptToBytesWithSeq(plaintext)
-        check(seq == plannedSeq) { "加密序号不一致" }
+        check(seq == plannedSeq) { "连接数据异常，请重新连接" }
         return seq to Base64.getEncoder().encodeToString(bundle)
     }
 
@@ -57,13 +57,13 @@ class RelayCrypto(daemonPublicKeyB64: String) {
         Base64.getEncoder().encodeToString(encryptToBytes(text))
 
     @Synchronized fun decryptRawFromBytes(bundle: ByteArray): ByteArray {
-        require(bundle.size >= 40) { "无效的加密帧" }
+        require(bundle.size >= 40) { "连接数据异常，请重新连接" }
         val nonce = bundle.copyOfRange(0, 24)
-        val plain = box.open(bundle.copyOfRange(24, bundle.size), nonce) ?: error("消息认证失败")
+        val plain = box.open(bundle.copyOfRange(24, bundle.size), nonce) ?: error("消息校验失败，请重新连接")
         val nextSalt = nonce.copyOfRange(0, 16)
         val seq = ByteBuffer.wrap(nonce, 16, 8).order(ByteOrder.LITTLE_ENDIAN).long
-        require(receivedSalt == null || receivedSalt!!.contentEquals(nextSalt)) { "加密通道 salt 改变" }
-        require(receivedSeq == null || java.lang.Long.compareUnsigned(seq, receivedSeq!!) > 0) { "加密消息重放或乱序" }
+        require(receivedSalt == null || receivedSalt!!.contentEquals(nextSalt)) { "连接数据异常，请重新连接" }
+        require(receivedSeq == null || java.lang.Long.compareUnsigned(seq, receivedSeq!!) > 0) { "连接数据异常，请重新连接" }
         receivedSalt = nextSalt
         receivedSeq = seq
         return plain
@@ -92,7 +92,7 @@ class RelayCrypto(daemonPublicKeyB64: String) {
         const val MIN_BUNDLE_BYTES = 40
 
         fun extractSeqFromBundle(bundle: ByteArray): Long {
-            require(bundle.size >= MIN_BUNDLE_BYTES) { "无效的加密帧" }
+            require(bundle.size >= MIN_BUNDLE_BYTES) { "连接数据异常，请重新连接" }
             return ByteBuffer.wrap(bundle, 16, 8).order(ByteOrder.LITTLE_ENDIAN).long
         }
     }

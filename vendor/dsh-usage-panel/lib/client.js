@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
       "kpi.hitRate.detail": "\u8BFB {read} \xB7 \u5199 {write}",
       "kpi.hitRate.none": "\u6682\u65E0\u7F13\u5B58\u6570\u636E",
       "kpi.cost": "\u4F30\u7B97\u8D39\u7528",
-      "kpi.cost.detail": "\u5CF0\u6BB5 {peak} \xB7 \u8C37\u6BB5 {idle}",
+      "kpi.cost.detail": "\u5CF0\u6BB5 {peak} \xB7 \u4F4E\u8C37\u65F6\u6BB5 {idle}",
       "kpi.cost.none": "\u672A\u5B9A\u4EF7",
       "sessions.cost.none": "\u6A21\u578B\u672A\u5B9A\u4EF7",
       "heat.title": "\u6D3B\u8DC3\u70ED\u529B\u56FE",
@@ -106,7 +106,7 @@ window.__ModuleLoader__.load({
       "sort.tokens": "Token \u6392\u5E8F",
       "sort.cost": "\u8D39\u7528\u6392\u5E8F",
       "projects.title": "\u9879\u76EE\u7528\u91CF\u6392\u884C",
-      "projects.sub": "\u6309\u5DE5\u4F5C\u76EE\u5F55",
+      "projects.sub": "\u6309\u6587\u4EF6\u5939",
       "projects.hProject": "\u9879\u76EE",
       "projects.hCost": "\u8D39\u7528\u5408\u8BA1",
       "projects.hTokens": "Token \u7528\u91CF",
@@ -120,7 +120,7 @@ window.__ModuleLoader__.load({
       "export.file.daily": "dsh-usage-panel-daily.csv",
       "export.file.models": "dsh-usage-panel-models.csv",
       "export.file.json": "dsh-usage-panel-overview.json",
-      "export.failed": "\u5BFC\u51FA\u5931\u8D25\uFF1A{msg}",
+      "export.failed": "\u65E0\u6CD5\u5BFC\u51FA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       "refresh.button": "\u5237\u65B0",
       "refresh.loading": "\u5237\u65B0\u4E2D\u2026",
       "refresh.title": "\u5237\u65B0\u7EDF\u8BA1",
@@ -128,27 +128,27 @@ window.__ModuleLoader__.load({
       "status.loading.hint": "\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u4F1A\u8BDD\u65E5\u5FD7\uFF0C\u5386\u53F2\u8F83\u591A\u65F6\u8BF7\u7A0D\u5019",
       "status.fresh": "\u66F4\u65B0\u4E8E {time} UTC",
       "status.stale": "\u66F4\u65B0\u4E8E {time} \xB7 \u540C\u6B65\u4E2D\u2026",
-      "status.fallback": "\u663E\u793A\u7F13\u5B58\u6570\u636E\uFF08\u66F4\u65B0\u5931\u8D25\u4E8E {time}\uFF09",
-      "status.error": "\u52A0\u8F7D\u5931\u8D25\uFF1A{msg}",
+      "status.fallback": "\u663E\u793A\u7F13\u5B58\u6570\u636E\uFF08\u4E0A\u6B21\u66F4\u65B0\u4E8E {time} \u5931\u8D25\uFF09",
+      "status.error": "\u65E0\u6CD5\u52A0\u8F7D\u7EDF\u8BA1\u6570\u636E\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       "status.repair": "\u4FEE\u590D",
       "status.repairLoading": "\u4FEE\u590D\u4E2D\u2026",
       "status.repairHint": "{count} \u4E2A\u4F1A\u8BDD\u65E5\u5FD7\u8BFB\u53D6\u5931\u8D25",
       "status.repairDone": "\u5DF2\u4FEE\u590D\u5E76\u6062\u590D {count} \u6761\u4E8B\u4EF6\uFF08\u539F\u4EF6\u5DF2\u5907\u4EFD\uFF09",
-      "status.repairRefreshFailed": "\u5DF2\u4FEE\u590D\u5E76\u6062\u590D {count} \u6761\u4E8B\u4EF6\uFF08\u539F\u4EF6\u5DF2\u5907\u4EFD\uFF09\uFF1B\u7EDF\u8BA1\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5",
+      "status.repairRefreshFailed": "\u5DF2\u4FEE\u590D\u5E76\u6062\u590D {count} \u6761\u4E8B\u4EF6\uFF08\u539F\u4EF6\u5DF2\u5907\u4EFD\uFF09\uFF1B\u7EDF\u8BA1\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u5237\u65B0\u3002",
       "status.repairStill": "\u4FEE\u590D\u5DF2\u751F\u6548\uFF08\u6587\u4EF6\u5DF2\u91CD\u5199\uFF09\u3002\u5982\u63D0\u793A\u4ECD\u663E\u793A\uFF0C\u8BF7\u91CD\u542F Wisle\u3002",
-      "status.repairFailed": "\u4FEE\u590D\u5931\u8D25\uFF1A{msg}",
-      "source.magpie": "\u4E91\u7AEF\u7F51\u5173\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u660E\u7EC6\u6765\u81EA\u672C\u5730\u65E5\u5FD7",
-      "source.magpieEmpty": "\u4E91\u7AEF\u7F51\u5173\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u672C\u5730\u65E5\u5FD7 0 \u6761",
+      "status.repairFailed": "\u4FEE\u590D\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+      "source.magpie": "\u4E91\u7AEF\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u660E\u7EC6\u6765\u81EA\u672C\u5730\u65E5\u5FD7",
+      "source.magpieEmpty": "\u4E91\u7AEF\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u672C\u5730\u65E5\u5FD7 0 \u6761",
       "source.logs": "\u6570\u636E\u6765\u6E90\uFF1A\u672C\u5730\u4F1A\u8BDD\u65E5\u5FD7",
       "empty.title": "\u6682\u65E0\u7EDF\u8BA1\u6570\u636E",
-      "empty.hint": "\u5728 Wisle \u4E2D\u5F00\u59CB\u5BF9\u8BDD\u540E\u5C06\u7EDF\u8BA1 Token \u7528\u91CF",
+      "empty.hint": "\u5F00\u59CB\u4F1A\u8BDD\u540E\u5C06\u7EDF\u8BA1 Token \u7528\u91CF\u3002",
       "empty.localTitle": "\u6682\u65E0\u672C\u5730\u4F1A\u8BDD\u7EDF\u8BA1\u6570\u636E",
-      "empty.localHint": "\u4E91\u7AEF\u7F51\u5173\u5DF2\u8BB0\u5F55 {calls} \u6B21\u8C03\u7528\uFF1B\u5728 Wisle \u4E2D\u5F00\u59CB\u5BF9\u8BDD\u540E\u5C06\u663E\u793A\u672C\u5730\u660E\u7EC6\u3002",
-      "error.title": "\u7528\u91CF\u7EDF\u8BA1\u52A0\u8F7D\u5F02\u5E38",
+      "empty.localHint": "\u4E91\u7AEF\u5DF2\u8BB0\u5F55 {calls} \u6B21\u8C03\u7528\uFF1B\u5F00\u59CB\u4F1A\u8BDD\u540E\u5C06\u663E\u793A\u672C\u5730\u660E\u7EC6\u3002",
+      "error.title": "\u65E0\u6CD5\u52A0\u8F7D\u7528\u91CF\u7EDF\u8BA1\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       "error.reset": "\u6E05\u7A7A\u7F13\u5B58\u5E76\u91CD\u8BD5",
-      "error.detail": "\u9519\u8BEF\u4FE1\u606F\uFF1A{msg}",
-      "error.timeout": "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5",
-      "error.unknown": "\u672A\u77E5\u9519\u8BEF",
+      "error.detail": "\u52A0\u8F7D\u65F6\u53D1\u751F\u9519\u8BEF\uFF0C\u8BF7\u6E05\u7A7A\u7F13\u5B58\u5E76\u91CD\u8BD5\u3002",
+      "error.timeout": "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+      "error.unknown": "\u65E0\u6CD5\u5B8C\u6210\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       "unit.tokens": "{n} Tokens",
       "date.today": "\u4ECA\u5929",
       "strip.estimate": "\u4F30\u7B97\u8D39\u7528\uFF0C\u975E\u8D26\u5355",
@@ -158,14 +158,11 @@ window.__ModuleLoader__.load({
       "billing.close": "\u5173\u95ED",
       "billing.save": "\u4FDD\u5B58",
       "billing.saving": "\u4FDD\u5B58\u4E2D\u2026",
-      "billing.idleToggleNote": "\u6309\u5CF0\u6BB5\u4E0E\u8C37\u6BB5\u5206\u522B\u8BA1\u4EF7\uFF0C\u5173\u95ED\u5219\u7EDF\u4E00\u8BA1\u4EF7\u3002",
       // Inserted next to the switch note it describes (peak row + single price row).
       "billing.periodSingle": "\u4EF7\u683C",
       "billing.peakValleyLabel": "\u5CF0\u8C37\u5206\u65F6\u8BA1\u4EF7",
-      "billing.peakHint": "\u5355\u4F4D\uFF1A\u5143 / \u767E\u4E07 Tokens\uFF08\u8C37\u6BB5\u9ED8\u8BA4\u534A\u4EF7\uFF09",
       // With 峰谷计价 OFF the entered price is written into BOTH columns, so the
       // note may state plainly that both periods bill it.
-      "billing.flatHint": "\u7EDF\u4E00\u8BA1\u4EF7\uFF1A\u5CF0\u6BB5\u4E0E\u8C37\u6BB5\u540C\u4EF7",
       "billing.modelsNone": "\u672A\u914D\u7F6E\u6A21\u578B\u63D0\u4F9B\u5546",
       "billing.modelsTitle": "\u6A21\u578B\u9009\u62E9",
       "billing.providerLabel": "\u63D0\u4F9B\u5546",
@@ -177,7 +174,6 @@ window.__ModuleLoader__.load({
       "billing.badgeOfficial": "\u5B98\u65B9",
       "billing.badgeCustom": "\u81EA\u5B9A\u4E49",
       "billing.edit": "\u7F16\u8F91",
-      "billing.remove": "\u5220\u9664",
       "billing.err.pickModel": "\u8BF7\u5148\u9009\u62E9\u6A21\u578B",
       "billing.filterPlaceholder": "\u641C\u7D22\u6A21\u578B\u2026",
       "billing.filterNone": "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B",
@@ -188,21 +184,18 @@ window.__ModuleLoader__.load({
       "billing.hit": "\u7F13\u5B58\u547D\u4E2D",
       "billing.miss": "\u672A\u547D\u4E2D",
       "billing.out": "\u8F93\u51FA",
-      "billing.flat": "\u5173\u95ED\u5CF0\u8C37\u8BA1\u4EF7",
-      "billing.flatShort": "\u5173\u95ED\u5CF0\u8C37",
-      "billing.idle": "\u81EA\u5B9A\u4E49\u8C37\u6BB5\u4EF7",
-      "billing.idleShort": "\u8C37\u6BB5\u4EF7",
-      "billing.idleToggle": "\u5CF0\u8C37\u8BA1\u4EF7",
+      "billing.idleToggle": "\u5CF0\u8C37\u5206\u65F6\u8BA1\u4EF7",
+      "billing.idleToggleInfo": "\u5F00\u542F\u540E\uFF0C\u53EF\u5206\u522B\u4E3A\u5CF0\u6BB5\u4E0E\u4F4E\u8C37\u65F6\u6BB5\u8BBE\u7F6E\u4E0D\u540C\u5355\u4EF7\uFF08\u6253\u5F00\u65F6\u82E5\u5CF0\u6BB5\u4E3A\u7A7A\uFF0C\u9ED8\u8BA4\u6309\u4F4E\u8C37\u65F6\u6BB5\u4EF7\u683C\u7684 2 \u500D\u9884\u586B\uFF09\u3002\u5173\u95ED\u540E\uFF0C\u4EC5\u586B\u5199\u4E00\u7EC4\u7EDF\u4E00\u4EF7\u683C\uFF0C\u5168\u5929\u6309\u8BE5\u4EF7\u683C\u4F30\u7B97\u8D39\u7528\u3002",
       "billing.periodPeak": "\u5CF0\u6BB5\u4EF7\u683C",
-      "billing.periodIdle": "\u8C37\u6BB5\u4EF7\u683C",
+      "billing.periodIdle": "\u4F4E\u8C37\u65F6\u6BB5\u4EF7\u683C",
       "billing.priceUnit": "\u5143 / \u767E\u4E07 Tokens",
       "billing.addModel": "\u6DFB\u52A0",
       "billing.addModelPlaceholder": "\u8F93\u5165\u6A21\u578B ID",
-      "billing.saveError": "\u4FDD\u5B58\u5931\u8D25\uFF1A{msg}",
-      "billing.loadError": "\u8BBE\u7F6E\u52A0\u8F7D\u5931\u8D25\uFF1A{msg}",
+      "billing.saveError": "\u65E0\u6CD5\u4FDD\u5B58\u8BBE\u7F6E\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+      "billing.loadError": "\u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       "billing.retry": "\u91CD\u8BD5",
       "billing.err.invalidPrice": "\u300C{key}\u300D\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
-      "billing.err.invalidIdle": "\u300C{key}\u300D\u8C37\u6BB5\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
+      "billing.err.invalidIdle": "\u300C{key}\u300D\u4F4E\u8C37\u65F6\u6BB5\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
       "billing.err.invalidSingle": "\u300C{key}\u300D\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57"
     };
     var enUS = {
@@ -261,7 +254,7 @@ window.__ModuleLoader__.load({
       "sort.tokens": "Tokens",
       "sort.cost": "Cost",
       "projects.title": "Project usage",
-      "projects.sub": "By directory",
+      "projects.sub": "By folder",
       "projects.hProject": "Project",
       "projects.hCost": "Cost",
       "projects.hTokens": "Tokens",
@@ -275,7 +268,7 @@ window.__ModuleLoader__.load({
       "export.file.daily": "dsh-usage-panel-daily.csv",
       "export.file.models": "dsh-usage-panel-models.csv",
       "export.file.json": "dsh-usage-panel-overview.json",
-      "export.failed": "Export failed: {msg}",
+      "export.failed": "Couldn\u2019t export. Try again.",
       "refresh.button": "Refresh",
       "refresh.loading": "Refreshing\u2026",
       "refresh.title": "Refresh stats",
@@ -284,26 +277,26 @@ window.__ModuleLoader__.load({
       "status.fresh": "Updated at {time}",
       "status.stale": "Updated {time} \xB7 refreshing\u2026",
       "status.fallback": "Showing cached data (last refresh failed at {time})",
-      "status.error": "Failed to load: {msg}",
+      "status.error": "Couldn\u2019t load usage data. Try again.",
       "status.repair": "Repair",
       "status.repairLoading": "Repairing\u2026",
       "status.repairHint": "Could not read {count} session logs",
       "status.repairDone": "Repaired and restored {count} events (original backed up)",
-      "status.repairRefreshFailed": "Repaired and restored {count} events (original backed up); statistics failed to refresh. Please refresh again.",
+      "status.repairRefreshFailed": "Repaired and restored {count} events (original backed up); statistics failed to refresh. Refresh to try again.",
       "status.repairStill": "Repair applied. If this notice persists, restart Wisle.",
-      "status.repairFailed": "Repair failed: {msg}",
-      "source.magpie": "Cloud gateway ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 details from local logs",
-      "source.magpieEmpty": "Cloud gateway ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 0 local logs",
+      "status.repairFailed": "Repair failed. Try again.",
+      "source.magpie": "Cloud ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 details from local logs",
+      "source.magpieEmpty": "Cloud ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 0 local logs",
       "source.logs": "Source: local session logs",
       "empty.title": "No statistics yet",
-      "empty.hint": "Token usage appears here once you start using Wisle",
+      "empty.hint": "Token usage appears here once you start a session.",
       "empty.localTitle": "No local session statistics yet",
-      "empty.localHint": "Cloud gateway recorded {calls} calls; local details appear once you start using Wisle.",
-      "error.title": "Usage panel encountered an error",
+      "empty.localHint": "Cloud recorded {calls} calls; local details appear once you start a session.",
+      "error.title": "Couldn\u2019t load usage statistics. Try again.",
       "error.reset": "Clear cache and retry",
-      "error.detail": "Error: {msg}",
-      "error.timeout": "Request timed out",
-      "error.unknown": "Unknown error",
+      "error.detail": "Something went wrong while loading. Clear cache and retry.",
+      "error.timeout": "Request timed out. Try again.",
+      "error.unknown": "Couldn\u2019t complete the operation. Try again.",
       "unit.tokens": "{n} tokens",
       "date.today": "Today",
       "strip.estimate": "Estimate, not a bill",
@@ -313,14 +306,11 @@ window.__ModuleLoader__.load({
       "billing.close": "Close",
       "billing.save": "Save",
       "billing.saving": "Saving\u2026",
-      "billing.idleToggleNote": "Bill peak and off-peak separately, or use one flat rate.",
       // Inserted next to the switch note it describes (peak row + single price row).
       "billing.periodSingle": "Price",
       "billing.peakValleyLabel": "Peak/off-peak pricing",
-      "billing.peakHint": "CNY / 1M tokens (off-peak defaults to 50%)",
       // With 峰谷计价 OFF the entered price is written into BOTH columns, so the
       // note may state plainly that both periods bill it.
-      "billing.flatHint": "Flat rate: same price for peak and off-peak",
       "billing.modelsNone": "No providers configured",
       "billing.modelsTitle": "Model selection",
       "billing.providerLabel": "Provider",
@@ -332,7 +322,6 @@ window.__ModuleLoader__.load({
       "billing.badgeOfficial": "Official",
       "billing.badgeCustom": "Custom",
       "billing.edit": "Edit",
-      "billing.remove": "Remove",
       "billing.err.pickModel": "Select a model first",
       "billing.filterPlaceholder": "Filter models\u2026",
       "billing.filterNone": "No matching models",
@@ -343,18 +332,15 @@ window.__ModuleLoader__.load({
       "billing.hit": "Cache hit",
       "billing.miss": "Cache miss",
       "billing.out": "Output",
-      "billing.flat": "Flat pricing",
-      "billing.flatShort": "Flat",
-      "billing.idleToggle": "Peak/valley",
+      "billing.idleToggle": "Peak/off-peak pricing",
+      "billing.idleToggleInfo": "When on, lets you set separate prices for peak and off-peak hours (empty peak fields prefill at 2\xD7 off-peak). When off, one flat price is used to estimate costs all day.",
       "billing.periodPeak": "Peak prices",
       "billing.periodIdle": "Off-peak prices",
       "billing.priceUnit": "CNY / 1M tokens",
-      "billing.idle": "Custom off-peak",
-      "billing.idleShort": "Off-peak",
       "billing.addModel": "Add",
       "billing.addModelPlaceholder": "Model ID",
-      "billing.saveError": "Save failed: {msg}",
-      "billing.loadError": "Settings failed to load: {msg}",
+      "billing.saveError": "Couldn\u2019t save settings. Try again.",
+      "billing.loadError": "Couldn\u2019t load. Try again.",
       "billing.retry": "Retry",
       "billing.err.invalidPrice": 'Invalid price for "{key}": all three prices must be non-negative numbers',
       "billing.err.invalidIdle": 'Invalid off-peak price for "{key}": all three prices must be non-negative numbers',
@@ -1987,7 +1973,7 @@ window.__ModuleLoader__.load({
     }
 
     // src/client/BillingSettingsModal.tsx
-    var React11 = __toESM(require("react"), 1);
+    var React12 = __toESM(require("react"), 1);
     var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
 
     // src/client/billing-buffer.ts
@@ -2056,6 +2042,131 @@ window.__ModuleLoader__.load({
       return !samePriceInput(buffer.hit, baseline.hit) || !samePriceInput(buffer.miss, baseline.miss) || !samePriceInput(buffer.out, baseline.out);
     }
 
+    // src/client/info-tip.tsx
+    var React11 = __toESM(require("react"), 1);
+    var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+    var STYLE_ID2 = "dsw-ust-info-tip-style";
+    var CSS2 = `
+    .ust-infoTipTrigger{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:4px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-tertiary,inherit);cursor:help;vertical-align:middle;opacity:.72}
+    .ust-infoTipTrigger:hover,.ust-infoTipTrigger[aria-expanded="true"]{opacity:1;color:var(--dsw-alias-label-secondary,inherit)}
+    .ust-infoTipTrigger:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f6bff);outline-offset:1px}
+    .ust-infoTipPopover{position:fixed;z-index:9999;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 24px rgba(0,0,0,.16);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;text-align:start;white-space:normal;pointer-events:auto}
+    .ust-infoTipBody p{margin:0 0 6px}
+    .ust-infoTipBody p:last-child{margin-bottom:0}
+    .ust-infoTipBody ul{display:flex;flex-direction:column;gap:4px;margin:0;padding-left:14px}
+    `;
+    var styled = false;
+    function ensureStyle() {
+      if (styled || typeof document === "undefined") return;
+      styled = true;
+      if (document.querySelector(`style[data-plugin-css="${STYLE_ID2}"]`)) return;
+      const style = document.createElement("style");
+      style.dataset.plugin = "dsh-usage-panel";
+      style.dataset.pluginCss = STYLE_ID2;
+      style.textContent = CSS2;
+      document.head.appendChild(style);
+    }
+    function isComponent(value) {
+      return typeof value === "function" || typeof value === "object" && value !== null && "$$typeof" in value;
+    }
+    function ariaLabelFor(subject, explicit) {
+      if (explicit) return explicit;
+      const text = (subject || "").trim();
+      if (!text) return "\u8BF4\u660E";
+      return /[\u3400-\u9fff]/.test(text) ? `\u5173\u4E8E\u300C${text}\u300D\u7684\u8BF4\u660E` : `About ${text}`;
+    }
+    function renderContent(content) {
+      const blocks = [];
+      let list = null;
+      for (const raw of content.replace(/⏎/g, "\n").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) {
+          list = null;
+          continue;
+        }
+        const bullet = /^(?:[•·●▪]|-)\s+(.+)$/.exec(line);
+        if (bullet) {
+          if (list === null) {
+            list = [];
+            blocks.push({ kind: "ul", items: list });
+          }
+          list.push(bullet[1]);
+        } else {
+          list = null;
+          blocks.push({ kind: "p", text: line });
+        }
+      }
+      return blocks.map((block, index) => block.kind === "p" ? /* @__PURE__ */ React11.createElement("p", { key: index }, block.text) : /* @__PURE__ */ React11.createElement("ul", { key: index }, block.items.map((item, i) => /* @__PURE__ */ React11.createElement("li", { key: i }, item))));
+    }
+    function InfoTip2(props) {
+      ensureStyle();
+      if (!props.content || !props.content.trim()) return null;
+      const subject = props.subject;
+      const ariaLabel = ariaLabelFor(subject, props.ariaLabel);
+      const runtime = Primitives.InfoTip;
+      if (isComponent(runtime)) {
+        const Comp = runtime;
+        return /* @__PURE__ */ React11.createElement(Comp, { ...props, content: props.content.replace(/⏎/g, "\n"), subject, ariaLabel, className: props.className ? `ust-infoTipTrigger ${props.className}` : "ust-infoTipTrigger" });
+      }
+      return /* @__PURE__ */ React11.createElement(FallbackInfoTip, { ...props, subject, ariaLabel });
+    }
+    function FallbackInfoTip({ content, subject, ariaLabel, className }) {
+      const [open, setOpen] = React11.useState(false);
+      const [pos, setPos] = React11.useState(null);
+      const id = React11.useId();
+      const anchorRef = React11.useRef(null);
+      const show = React11.useCallback(() => {
+        const rect = anchorRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const width = Math.min(320, Math.max(180, window.innerWidth - 24));
+        setPos({ left: Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12)), top: Math.min(rect.bottom + 8, window.innerHeight - 64) });
+        setOpen(true);
+      }, []);
+      React11.useEffect(() => {
+        if (!open) return;
+        const close = (event) => {
+          const target = event.target;
+          if (anchorRef.current?.contains(target)) return;
+          if (event.target?.closest?.(".ust-infoTipPopover")) return;
+          setOpen(false);
+        };
+        const key = (event) => {
+          if (event.key === "Escape" || event.key === "Tab") setOpen(false);
+        };
+        document.addEventListener("pointerdown", close, true);
+        document.addEventListener("keydown", key, true);
+        return () => {
+          document.removeEventListener("pointerdown", close, true);
+          document.removeEventListener("keydown", key, true);
+        };
+      }, [open]);
+      return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(
+        "button",
+        {
+          ref: anchorRef,
+          type: "button",
+          className: className ? `ust-infoTipTrigger ${className}` : "ust-infoTipTrigger",
+          "aria-label": ariaLabel,
+          "aria-expanded": open,
+          "aria-describedby": open ? id : void 0,
+          onPointerEnter: show,
+          onFocus: show,
+          onClick: () => setOpen((value) => !open)
+        },
+        /* @__PURE__ */ React11.createElement("svg", { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" }, /* @__PURE__ */ React11.createElement("circle", { cx: "8", cy: "8", r: "6.25", stroke: "currentColor", strokeWidth: "1.25" }), /* @__PURE__ */ React11.createElement("path", { d: "M8 7.2v3.6M8 5.1h.01", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round" }))
+      ), open && pos !== null && /* @__PURE__ */ React11.createElement(
+        "div",
+        {
+          id,
+          className: "ust-infoTipPopover",
+          role: "tooltip",
+          style: { left: pos.left, top: pos.top, width: "min(320px, calc(100vw - 24px))" },
+          onPointerLeave: () => setOpen(false)
+        },
+        /* @__PURE__ */ React11.createElement("div", { className: "ust-infoTipBody" }, renderContent(content))
+      ));
+    }
+
     // src/client/BillingSettingsModal.tsx
     function rowKey(provider, model) {
       return compositePriceKey(provider, model);
@@ -2088,26 +2199,26 @@ window.__ModuleLoader__.load({
     }
     function BillingSettingsModal({ rpc, i18n, open, onClose }) {
       const t = i18n.t;
-      const [settings, setSettings] = React11.useState(() => currentBilling());
-      const [options, setOptions] = React11.useState({ options: [] });
-      const [providerId, setProviderId] = React11.useState("");
-      const [modelName, setModelName] = React11.useState("");
-      const [buffer, setBuffer] = React11.useState({ ...EMPTY_BUFFER });
-      const [feedback, setFeedback] = React11.useState(null);
-      const [dismissedFeedbackId, setDismissedFeedbackId] = React11.useState(null);
-      const feedbackId = React11.useRef(0);
-      const [validationAttempted, setValidationAttempted] = React11.useState(false);
-      const [loading, setLoading] = React11.useState(false);
-      const [loadError, setLoadError] = React11.useState(null);
-      const [loadNonce, setLoadNonce] = React11.useState(0);
-      const [savingAction, setSavingAction] = React11.useState(null);
-      const userEditedRef = React11.useRef(false);
+      const [settings, setSettings] = React12.useState(() => currentBilling());
+      const [options, setOptions] = React12.useState({ options: [] });
+      const [providerId, setProviderId] = React12.useState("");
+      const [modelName, setModelName] = React12.useState("");
+      const [buffer, setBuffer] = React12.useState({ ...EMPTY_BUFFER });
+      const [feedback, setFeedback] = React12.useState(null);
+      const [dismissedFeedbackId, setDismissedFeedbackId] = React12.useState(null);
+      const feedbackId = React12.useRef(0);
+      const [validationAttempted, setValidationAttempted] = React12.useState(false);
+      const [loading, setLoading] = React12.useState(false);
+      const [loadError, setLoadError] = React12.useState(null);
+      const [loadNonce, setLoadNonce] = React12.useState(0);
+      const [savingAction, setSavingAction] = React12.useState(null);
+      const userEditedRef = React12.useRef(false);
       const saving = savingAction !== null;
       const showFeedback = (text, success = false) => {
         setFeedback({ id: ++feedbackId.current, text, success });
       };
       const bumpLoad = () => setLoadNonce((n) => n + 1);
-      React11.useEffect(() => {
+      React12.useEffect(() => {
         if (!open) return;
         let disposed = false;
         const snapshot2 = currentBilling();
@@ -2147,11 +2258,11 @@ window.__ModuleLoader__.load({
           disposed = true;
         };
       }, [rpc, open, loadNonce]);
-      React11.useEffect(() => {
+      React12.useEffect(() => {
         if (!open || options.options.length === 0) return;
         setProviderId((prev) => prev !== "" ? prev : options.options[0].provider);
       }, [open, options]);
-      const providerOptions = React11.useMemo(() => {
+      const providerOptions = React12.useMemo(() => {
         const map = /* @__PURE__ */ new Map();
         for (const option of options.options) {
           map.set(option.provider, { ...option, models: [...option.models] });
@@ -2165,11 +2276,11 @@ window.__ModuleLoader__.load({
         if (map.size === 0) map.set("(unknown)", { provider: "(unknown)", providerName: "(unknown)", models: [] });
         return [...map.values()];
       }, [options, settings]);
-      const providerModels = React11.useMemo(() => {
+      const providerModels = React12.useMemo(() => {
         const option = providerOptions.find((p) => p.provider === providerId);
         return option ? option.models : [];
       }, [providerOptions, providerId]);
-      const baselineBuffer = React11.useMemo(() => {
+      const baselineBuffer = React12.useMemo(() => {
         if (settings === null || modelName === "") return null;
         const custom = settings.prices[rowKey(providerId, modelName)] ?? settings.prices[modelName];
         return seedPriceBuffer(custom, defaultPrice(providerId, modelName));
@@ -2183,11 +2294,11 @@ window.__ModuleLoader__.load({
         const custom = settings?.prices[rowKey(provider, model)] ?? settings?.prices[model];
         setBuffer(seedPriceBuffer(custom, defaultPrice(provider, model)));
       };
-      React11.useEffect(() => {
+      React12.useEffect(() => {
         if (!open || baselineBuffer === null || userEditedRef.current) return;
         setBuffer(baselineBuffer);
       }, [open, baselineBuffer]);
-      React11.useEffect(() => {
+      React12.useEffect(() => {
         if (!open || settings === null || modelName !== "" || providerId === "") return;
         const first = providerModels[0];
         if (first === void 0) return;
@@ -2280,7 +2391,7 @@ window.__ModuleLoader__.load({
         setFeedback(null);
         setBuffer({ ...buffer, [field]: value });
       };
-      const body = loadError !== null ? /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-loading" }, /* @__PURE__ */ React11.createElement("div", null, t("billing.loadError", { msg: loadError })), /* @__PURE__ */ React11.createElement(import_dsh_client_ui_primitives5.Button, { variant: "outline", size: "sm", onClick: bumpLoad }, t("billing.retry"))) : loading || settings === null ? /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-loading" }, t("billing.loading")) : /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill" }, /* @__PURE__ */ React11.createElement("section", { className: "dsw-ust-bill-section" }, /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-section-head" }, /* @__PURE__ */ React11.createElement("h4", null, t("billing.modelsTitle"))), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-pick" }, /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-select" }, /* @__PURE__ */ React11.createElement("span", null, t("billing.providerLabel")), /* @__PURE__ */ React11.createElement(
+      const body = loadError !== null ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-loading" }, /* @__PURE__ */ React12.createElement("div", null, t("billing.loadError", { msg: loadError })), /* @__PURE__ */ React12.createElement(import_dsh_client_ui_primitives5.Button, { variant: "outline", size: "sm", onClick: bumpLoad }, t("billing.retry"))) : loading || settings === null ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-loading" }, t("billing.loading")) : /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill" }, /* @__PURE__ */ React12.createElement("section", { className: "dsw-ust-bill-section" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-section-head" }, /* @__PURE__ */ React12.createElement("h4", null, t("billing.modelsTitle"))), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-pick" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-select" }, /* @__PURE__ */ React12.createElement("span", null, t("billing.providerLabel")), /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.SettingsSelect,
         {
           variant: "block",
@@ -2294,7 +2405,7 @@ window.__ModuleLoader__.load({
           })),
           onChange: (id) => switchProvider(id)
         }
-      )), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-select" }, /* @__PURE__ */ React11.createElement("span", null, t("billing.modelLabel")), /* @__PURE__ */ React11.createElement(
+      )), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-select" }, /* @__PURE__ */ React12.createElement("span", null, t("billing.modelLabel")), /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.SettingsSelect,
         {
           variant: "block",
@@ -2305,7 +2416,7 @@ window.__ModuleLoader__.load({
           options: providerModels.map((model) => ({ id: model, label: model })),
           onChange: (id) => selectModel(providerId, id)
         }
-      )), peakValley && /* @__PURE__ */ React11.createElement(
+      )), peakValley && /* @__PURE__ */ React12.createElement(
         "div",
         {
           className: "dsw-ust-bill-switch-inline",
@@ -2313,8 +2424,8 @@ window.__ModuleLoader__.load({
             if (!saving) toggleIdle(!buffer.idleChecked);
           }
         },
-        /* @__PURE__ */ React11.createElement("span", null, t("billing.idleToggle")),
-        /* @__PURE__ */ React11.createElement("span", { onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React11.createElement(
+        /* @__PURE__ */ React12.createElement("span", null, t("billing.idleToggle"), /* @__PURE__ */ React12.createElement("span", { onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React12.createElement(InfoTip2, { subject: t("billing.idleToggle"), content: t("billing.idleToggleInfo") }))),
+        /* @__PURE__ */ React12.createElement("span", { onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React12.createElement(
           import_dsh_client_ui_primitives5.Switch,
           {
             label: t("billing.idleToggle"),
@@ -2323,7 +2434,7 @@ window.__ModuleLoader__.load({
             onChange: (checked) => toggleIdle(checked)
           }
         ))
-      )), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-period-block" }, /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-period-head" }, /* @__PURE__ */ React11.createElement("span", { className: buffer.idleChecked ? "dsw-ust-bill-period is-idle" : "dsw-ust-bill-period" }, buffer.idleChecked ? t("billing.periodIdle") : t("billing.periodSingle")), /* @__PURE__ */ React11.createElement("span", { className: "dsw-ust-bill-unit" }, t("billing.priceUnit"))), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-prices", "data-period": "idle" }, /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.hit"), value: buffer.idleHit, onChange: (v) => editPrice("idleHit", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }), /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.miss"), value: buffer.idleMiss, onChange: (v) => editPrice("idleMiss", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }), /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.out"), value: buffer.idleOut, onChange: (v) => editPrice("idleOut", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }))), buffer.idleChecked && /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-period-block is-peak" }, /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-period-head" }, /* @__PURE__ */ React11.createElement("span", { className: "dsw-ust-bill-period is-peak" }, t("billing.periodPeak")), /* @__PURE__ */ React11.createElement("span", { className: "dsw-ust-bill-unit" }, t("billing.priceUnit"))), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-prices", "data-period": "peak" }, /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.hit"), value: buffer.hit, onChange: (v) => editPrice("hit", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }), /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.miss"), value: buffer.miss, onChange: (v) => editPrice("miss", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }), /* @__PURE__ */ React11.createElement(PriceInput, { label: t("billing.out"), value: buffer.out, onChange: (v) => editPrice("out", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }))), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-commit-row" }, /* @__PURE__ */ React11.createElement(
+      )), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-period-block" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-period-head" }, /* @__PURE__ */ React12.createElement("span", { className: buffer.idleChecked ? "dsw-ust-bill-period is-idle" : "dsw-ust-bill-period" }, buffer.idleChecked ? t("billing.periodIdle") : t("billing.periodSingle")), /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-bill-unit" }, t("billing.priceUnit"))), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-prices", "data-period": "idle" }, /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.hit"), value: buffer.idleHit, onChange: (v) => editPrice("idleHit", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }), /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.miss"), value: buffer.idleMiss, onChange: (v) => editPrice("idleMiss", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }), /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.out"), value: buffer.idleOut, onChange: (v) => editPrice("idleOut", v), validationAttempted, invalidReason: idleInvalidReason, disabled: saving }))), buffer.idleChecked && /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-period-block is-peak" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-period-head" }, /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-bill-period is-peak" }, t("billing.periodPeak")), /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-bill-unit" }, t("billing.priceUnit"))), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-prices", "data-period": "peak" }, /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.hit"), value: buffer.hit, onChange: (v) => editPrice("hit", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }), /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.miss"), value: buffer.miss, onChange: (v) => editPrice("miss", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }), /* @__PURE__ */ React12.createElement(PriceInput, { label: t("billing.out"), value: buffer.out, onChange: (v) => editPrice("out", v), validationAttempted, invalidReason: peakInvalidReason, disabled: saving }))), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-commit-row" }, /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.Button,
         {
           variant: "outline",
@@ -2337,7 +2448,7 @@ window.__ModuleLoader__.load({
         },
         t("billing.commit")
       ))));
-      return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(
+      return /* @__PURE__ */ React12.createElement(React12.Fragment, null, /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.Modal,
         {
           open,
@@ -2348,7 +2459,7 @@ window.__ModuleLoader__.load({
           closeLabel: t("billing.close"),
           className: "dsw-ust-modal",
           contentClassName: "dsw-ust-modal-content",
-          footer: /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-footer" }, /* @__PURE__ */ React11.createElement(import_dsh_client_ui_primitives5.Button, { variant: "ghost", size: "sm", shape: "pill", onClick: onClose, disabled: saving }, t("billing.close")), /* @__PURE__ */ React11.createElement(
+          footer: /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-bill-footer" }, /* @__PURE__ */ React12.createElement(import_dsh_client_ui_primitives5.Button, { variant: "ghost", size: "sm", shape: "pill", onClick: onClose, disabled: saving }, t("billing.close")), /* @__PURE__ */ React12.createElement(
             import_dsh_client_ui_primitives5.Button,
             {
               variant: "primary",
@@ -2363,7 +2474,7 @@ window.__ModuleLoader__.load({
           ))
         },
         body
-      ), open && feedback !== null && feedback.id !== dismissedFeedbackId && /* @__PURE__ */ React11.createElement(
+      ), open && feedback !== null && feedback.id !== dismissedFeedbackId && /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.Toast,
         {
           key: feedback.id,
@@ -2377,7 +2488,7 @@ window.__ModuleLoader__.load({
     }
     function PriceInput({ label, value, onChange, validationAttempted, invalidReason, disabled }) {
       const invalid = (validationAttempted || value !== "") && !validPriceInput(value);
-      return /* @__PURE__ */ React11.createElement("label", { className: "dsw-ust-bill-input" }, /* @__PURE__ */ React11.createElement("span", { className: "dsw-ust-bill-input-label" }, label), /* @__PURE__ */ React11.createElement(
+      return /* @__PURE__ */ React12.createElement("label", { className: "dsw-ust-bill-input" }, /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-bill-input-label" }, label), /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives5.Input,
         {
           variant: "form",
@@ -2395,7 +2506,7 @@ window.__ModuleLoader__.load({
 
     // src/client/StatsSection.tsx
     var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
-    var React12 = __toESM(require("react"), 1);
+    var React13 = __toESM(require("react"), 1);
     function formatClientError(err, t) {
       const raw = String(err?.message ?? err ?? "").trim();
       if (!raw || raw.toLowerCase() === "unknown error") return t("error.unknown");
@@ -2420,9 +2531,9 @@ window.__ModuleLoader__.load({
     function StatsSection(props) {
       if (props.indexOnly) {
         const t = props.i18n.t;
-        return /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-root" }, props.settingsRows, ["nav.label", "billing.title", "heat.title", "bar.title", "donut.title", "sessions.title", "projects.title", "providers.title", "refresh.title"].map((key) => /* @__PURE__ */ React12.createElement("div", { key }, /* @__PURE__ */ React12.createElement("h3", null, t(key)), /* @__PURE__ */ React12.createElement("p", null, t("nav.label")))));
+        return /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-root" }, props.settingsRows, ["nav.label", "billing.title", "heat.title", "bar.title", "donut.title", "sessions.title", "projects.title", "providers.title", "refresh.title"].map((key) => /* @__PURE__ */ React13.createElement("div", { key }, /* @__PURE__ */ React13.createElement("h3", null, t(key)), /* @__PURE__ */ React13.createElement("p", null, t("nav.label")))));
       }
-      return /* @__PURE__ */ React12.createElement(StatsContent, { ...props });
+      return /* @__PURE__ */ React13.createElement(StatsContent, { ...props });
     }
     function StatsContent({ rpc, i18n: baseI18n, settingsRows }) {
       const i18n = useI18n(baseI18n);
@@ -2435,7 +2546,7 @@ window.__ModuleLoader__.load({
       const [billingOpen, setBillingOpen] = (0, import_react10.useState)(false);
       const [repairing, setRepairing] = (0, import_react10.useState)(false);
       const [repairFeedback, setRepairFeedback] = (0, import_react10.useState)(null);
-      const repairFeedbackId = React12.useRef(0);
+      const repairFeedbackId = React13.useRef(0);
       const billing = useBillingSettings(rpc);
       const dataRef = useLatest(data);
       const [overviewRequests] = (0, import_react10.useState)(createOverviewRequests);
@@ -2513,15 +2624,15 @@ window.__ModuleLoader__.load({
       const source = data ? sourceNote(data, t, emptyLocalSessions) : null;
       let body;
       if (!data && !error) {
-        body = /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty-title" }, t("status.loading")), /* @__PURE__ */ React12.createElement("div", null, t("status.loading.hint")));
+        body = /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty-title" }, t("status.loading")), /* @__PURE__ */ React13.createElement("div", null, t("status.loading.hint")));
       } else if (error && !data) {
-        body = /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty", role: "alert" }, /* @__PURE__ */ React12.createElement("div", null, t("status.error", { msg: error })), /* @__PURE__ */ React12.createElement(import_dsh_client_ui_primitives6.Button, { size: "sm", variant: "outline", onClick: () => load(true), disabled: loading, loading }, t("billing.retry")));
+        body = /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty", role: "alert" }, /* @__PURE__ */ React13.createElement("div", null, t("status.error", { msg: error })), /* @__PURE__ */ React13.createElement(import_dsh_client_ui_primitives6.Button, { size: "sm", variant: "outline", onClick: () => load(true), disabled: loading, loading }, t("billing.retry")));
       } else if (data && isUsageEmpty(data)) {
         const magpieCalls = data.coverage.source === "magpie" ? data.coverage.magpie?.calls : void 0;
-        body = /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty-title" }, magpieCalls ? t("empty.localTitle") : t("empty.title")), /* @__PURE__ */ React12.createElement("div", null, magpieCalls ? t("empty.localHint", { calls: magpieCalls }) : t("empty.hint")));
+        body = /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty-title" }, magpieCalls ? t("empty.localTitle") : t("empty.title")), /* @__PURE__ */ React13.createElement("div", null, magpieCalls ? t("empty.localHint", { calls: magpieCalls }) : t("empty.hint")));
       } else {
         const overview = data;
-        body = /* @__PURE__ */ React12.createElement(React12.Fragment, null, /* @__PURE__ */ React12.createElement(KpiCards, { overview, i18n, rpc }), /* @__PURE__ */ React12.createElement(
+        body = /* @__PURE__ */ React13.createElement(React13.Fragment, null, /* @__PURE__ */ React13.createElement(KpiCards, { overview, i18n, rpc }), /* @__PURE__ */ React13.createElement(
           Heatmap,
           {
             days,
@@ -2530,9 +2641,9 @@ window.__ModuleLoader__.load({
             peakValley: billing?.peakValleyEnabled !== false,
             modelProviders
           }
-        ), /* @__PURE__ */ React12.createElement(BarChart, { days, byModel: recentByModel, i18n }), /* @__PURE__ */ React12.createElement(SessionsCard, { sessions: overview.topSessions, i18n, rpc }), !loading && freshness === "fresh" && /* @__PURE__ */ React12.createElement(ProjectRankCard, { key: overview.updatedAt, i18n, rpc }), /* @__PURE__ */ React12.createElement(ProvidersCard, { providers: overview.providers, i18n }), /* @__PURE__ */ React12.createElement(ModelDonut, { byModel: allTime.byModel, total: allTimeTotal, i18n }));
+        ), /* @__PURE__ */ React13.createElement(BarChart, { days, byModel: recentByModel, i18n }), /* @__PURE__ */ React13.createElement(SessionsCard, { sessions: overview.topSessions, i18n, rpc }), !loading && freshness === "fresh" && /* @__PURE__ */ React13.createElement(ProjectRankCard, { key: overview.updatedAt, i18n, rpc }), /* @__PURE__ */ React13.createElement(ProvidersCard, { providers: overview.providers, i18n }), /* @__PURE__ */ React13.createElement(ModelDonut, { byModel: allTime.byModel, total: allTimeTotal, i18n }));
       }
-      return /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-root" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head-title" }, /* @__PURE__ */ React12.createElement("div", null, /* @__PURE__ */ React12.createElement("h2", null, t("nav.label")), subText ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-sub" }, subText) : null, source ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-source", title: source.title }, source.text) : null, data && data.coverage.failedSessionIds.length > 0 && /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair-row" }, /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-repair-hint" }, t("status.repairHint", { count: data.coverage.failedSessionIds.length })), /* @__PURE__ */ React12.createElement(
+      return /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-root" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-head" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-head-title" }, /* @__PURE__ */ React13.createElement("div", null, /* @__PURE__ */ React13.createElement("h2", null, t("nav.label")), subText ? /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-sub" }, subText) : null, source ? /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-source", title: source.title }, source.text) : null, data && data.coverage.failedSessionIds.length > 0 && /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-repair" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-repair-row" }, /* @__PURE__ */ React13.createElement("span", { className: "dsw-ust-repair-hint" }, t("status.repairHint", { count: data.coverage.failedSessionIds.length })), /* @__PURE__ */ React13.createElement(
         import_dsh_client_ui_primitives6.Button,
         {
           size: "sm",
@@ -2544,17 +2655,17 @@ window.__ModuleLoader__.load({
           "aria-label": repairing ? t("status.repairLoading") : t("status.repair")
         },
         t("status.repair")
-      ))))), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head-actions" }, data ? /* @__PURE__ */ React12.createElement(ExportMenu, { overview: data, i18n, rpc }) : null, /* @__PURE__ */ React12.createElement(
+      ))))), /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-head-actions" }, data ? /* @__PURE__ */ React13.createElement(ExportMenu, { overview: data, i18n, rpc }) : null, /* @__PURE__ */ React13.createElement(
         import_dsh_client_ui_primitives6.Button,
         {
           variant: "outline",
           size: "sm",
           onClick: () => setBillingOpen(true),
           title: t("billing.title"),
-          icon: /* @__PURE__ */ React12.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ React12.createElement("circle", { cx: "12", cy: "12", r: "3" }), /* @__PURE__ */ React12.createElement("path", { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }))
+          icon: /* @__PURE__ */ React13.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ React13.createElement("circle", { cx: "12", cy: "12", r: "3" }), /* @__PURE__ */ React13.createElement("path", { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }))
         },
         t("billing.button")
-      ), /* @__PURE__ */ React12.createElement(
+      ), /* @__PURE__ */ React13.createElement(
         import_dsh_client_ui_primitives6.Button,
         {
           variant: "outline",
@@ -2565,10 +2676,10 @@ window.__ModuleLoader__.load({
           feedback: loading ? t("refresh.loading") : void 0,
           "aria-label": loading ? t("refresh.loading") : t("refresh.button"),
           title: t("refresh.title"),
-          icon: /* @__PURE__ */ React12.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ React12.createElement("path", { d: "M21 12a9 9 0 1 1-2.64-6.36" }), /* @__PURE__ */ React12.createElement("polyline", { points: "21 3 21 9 15 9" }))
+          icon: /* @__PURE__ */ React13.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ React13.createElement("path", { d: "M21 12a9 9 0 1 1-2.64-6.36" }), /* @__PURE__ */ React13.createElement("polyline", { points: "21 3 21 9 15 9" }))
         },
         t("refresh.button")
-      ))), settingsRows ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-settings" }, settingsRows) : null, body, /* @__PURE__ */ React12.createElement(BillingSettingsModal, { rpc, i18n, open: billingOpen, onClose: () => setBillingOpen(false) }), repairFeedback !== null && /* @__PURE__ */ React12.createElement(
+      ))), settingsRows ? /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-settings" }, settingsRows) : null, body, /* @__PURE__ */ React13.createElement(BillingSettingsModal, { rpc, i18n, open: billingOpen, onClose: () => setBillingOpen(false) }), repairFeedback !== null && /* @__PURE__ */ React13.createElement(
         import_dsh_client_ui_primitives6.Toast,
         {
           key: repairFeedback.id,
@@ -2583,7 +2694,7 @@ window.__ModuleLoader__.load({
 
     // src/client/boundary.tsx
     var import_react11 = require("react");
-    var React13 = __toESM(require("react"), 1);
+    var React14 = __toESM(require("react"), 1);
     var Boundary = class extends import_react11.Component {
       state = { error: null };
       static getDerivedStateFromError(err) {
@@ -2599,7 +2710,7 @@ window.__ModuleLoader__.load({
       render() {
         const t = this.props.i18n.t;
         if (this.state.error !== null) {
-          return /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React13.createElement("div", { className: "dsw-ust-empty-title" }, t("error.title")), /* @__PURE__ */ React13.createElement("div", { style: { margin: "6px 0 12px" } }, t("error.detail", { msg: this.state.error })), /* @__PURE__ */ React13.createElement("button", { className: "dsw-ust-refresh", onClick: this.reset }, t("error.reset")));
+          return /* @__PURE__ */ React14.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React14.createElement("div", { className: "dsw-ust-empty-title" }, t("error.title")), /* @__PURE__ */ React14.createElement("div", { style: { margin: "6px 0 12px" } }, t("error.detail", { msg: this.state.error })), /* @__PURE__ */ React14.createElement("button", { className: "dsw-ust-refresh", onClick: this.reset }, t("error.reset")));
         }
         return this.props.children;
       }

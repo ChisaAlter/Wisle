@@ -370,7 +370,10 @@ test('large utf8 output', () => {
 `,
     'utf8',
   );
-  const res = await runVerifyCommand('node --test big-output.test.mjs', { cwd });
+  // Use --test-isolation=none so node --test writes the child's UTF-8 stream directly to
+  // runVerifyCommand's pipe instead of routing through Node's isolated-runner pipe decoder,
+  // which splits multi-byte chars at 64 KiB Linux pipe boundaries into U+FFFD before capture.
+  const res = await runVerifyCommand('node --test --test-isolation=none big-output.test.mjs', { cwd });
   assert.equal(res.ok, true);
   assert.equal(res.stdout.includes('\uFFFD'), false);
   assert.match(res.stdout, /START_HEADER_LINE/);

@@ -8,7 +8,7 @@ import { botsStore, useBotsLocale, useBotsState } from '../store/bots-store';
 import { BotAvatar } from './BotAvatar';
 import { resolveBotSourceBadge } from './bot-host-display';
 import { IconChevronRight, IconPlus } from './Icons';
-import { Button, SettingsGroup, SettingsRow, SettingsSelect, Switch } from './Primitives';
+import { Button, InfoTip, SettingsGroup, SettingsRow, SettingsSelect, Switch } from './Primitives';
 
 export interface GlobalBotsSettingsProps {
   closeSettings?: () => void;
@@ -59,9 +59,9 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
       <SettingsGroup title={zh ? '队友入口与行为' : 'Teammate behavior'}>
         <SettingsRow
           title={tr('settings.bots.enable', 'Enable bots')}
-          description={zh
-            ? '侧栏显示「大肥鱼队友」分组；关闭仅隐藏入口，保留数据。'
-            : 'Show Whale Bots in sidebar; turning off keeps all data.'}
+          info={zh
+            ? '开启后，在左侧边栏显示「大肥鱼队友」分组，并在会话菜单中提供移交给队友的入口。关闭后仅隐藏入口，不会删除已创建的队友、会话或记忆数据。'
+            : 'When enabled, shows the Whale Bots section in the sidebar and adds the hand-off action to session menus. Turning this off only hides these entry points; your teammates, sessions, and memories are kept.'}
           control={(
             <Switch
               checked={botsEnabled}
@@ -73,9 +73,9 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
 
         <SettingsRow
           title={tr('settings.bots.askNewHomeChat', 'Ask before a new Home Chat')}
-          description={zh
-            ? '重置主对话前弹出确认。'
-            : 'Confirm before starting a fresh Home Chat.'}
+          info={zh
+            ? '开启后，为队友新建或重置主会话前会先弹出确认框，防止误操作；关闭后将直接开启新的空白主会话，不再询问。也可在确认框中勾选不再提示以自动关闭此开关。'
+            : 'When enabled, asks for confirmation before starting or resetting a teammate’s main session. Turning this off opens a fresh main session immediately; you can also disable this from the confirmation dialog.'}
           control={(
             <Switch
               checked={!skipNewHomeChatConfirm}
@@ -86,14 +86,14 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
         />
 
         <SettingsRow
-          title={zh ? '隐藏队友创建的工作区' : 'Hide bot-created workspaces'}
-          description={zh
-            ? '队友工作区仅显示在队友项下，不在工作区列表重复展示。'
-            : 'Keep bot workspaces nested under their teammate.'}
+          title={zh ? '隐藏队友工作区' : 'Hide teammate workspaces'}
+          info={zh
+            ? '开启后，由队友自动创建的工作区不会重复出现在左侧「工作区」列表中，仅保留在对应队友项下。关闭后，这些工作区会同时显示在工作区列表中。'
+            : 'When enabled, workspaces created by teammates are hidden from the main Workspaces list and shown only under their teammate. Turning this off shows them in both places.'}
           control={(
             <Switch
               checked={hideBotCreatedWorkspaces}
-              label={zh ? '隐藏队友创建的工作区' : 'Hide bot-created workspaces'}
+              label={zh ? '隐藏队友工作区' : 'Hide teammate workspaces'}
               onChange={(next) => void botsStore.updateGlobalSettings({ hideBotCreatedWorkspaces: next })}
             />
           )}
@@ -102,20 +102,20 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
 
       <SettingsGroup title={zh ? '桌宠联动' : 'Desktop pet'}>
         <SettingsRow
-          title={zh ? '桌宠绑定队友' : 'Desktop pet bound bot'}
-          description={zh
-            ? '桌宠对话与提醒连接所选队友主对话。'
-            : 'Connect desktop pet chat and alerts to this teammate.'}
+          title={zh ? '桌宠连接队友' : 'Desktop pet teammate'}
+          info={zh
+            ? '选择桌面宠物对话与提醒要连接的队友主会话。设为「默认（首位队友）」时，将自动连接列表中的第一位队友。'
+            : 'Choose which teammate’s main session handles desktop pet chats and alerts. When set to Default (first teammate), the first teammate in your list is used automatically.'}
           control={(
             <SettingsSelect
-              aria-label={zh ? '桌宠绑定队友' : 'Desktop pet bound bot'}
+              aria-label={zh ? '桌宠连接队友' : 'Desktop pet teammate'}
               variant="inline"
               size="sm"
               align="end"
               fallbackClassName="dsh-bots-pselect dsh-bots-global-select"
               value={petBotId ?? ''}
               options={[
-                { id: '', label: zh ? '默认（首位队友）' : 'Default (first bot)' },
+                { id: '', label: zh ? '默认（首位队友）' : 'Default (first teammate)' },
                 ...bots.map((b) => ({ id: b.id, label: b.name })),
               ]}
               onChange={(next) => void botsStore.updateGlobalSettings({ petBotId: next || null })}
@@ -129,13 +129,14 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
             badge={voiceState?.state && voiceState.state !== 'unavailable' ? (
               <span className="dsh-bots-badge">{voiceState.state}</span>
             ) : undefined}
+            info={zh
+              ? '开启后，可通过麦克风与桌面宠物进行低延迟语音对话，并支持随时打断当前回复。需要本机具备可用的麦克风和语音服务；关闭后切换为文字气泡交互。'
+              : 'When enabled, lets you talk with the desktop pet in low-latency voice and interrupt replies anytime. Requires an available microphone and voice service; turning this off uses text bubbles instead.'}
             description={voiceUnavailable
               ? (zh
                 ? '未检测到语音服务或麦克风，当前使用文字气泡。'
                 : 'No voice service or microphone; using text mode.')
-              : (zh
-                ? '低延迟语音对话，支持随时打断当前回复。'
-                : 'Low-latency voice chat with instant interruption.')}
+              : undefined}
             control={(
               <Switch
                 checked={voiceEnabled}
@@ -167,7 +168,7 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
       >
         {bots.length === 0 ? (
           <div className="dsh-bots-ui-empty">
-            {zh ? '还没有创建大肥鱼队友，点击右上角「新建队友」开始。' : 'No bots yet. Create one to get started.'}
+            {zh ? '还没有创建大肥鱼队友，点击右上角「新建队友」开始。' : 'No teammates yet. Create one to get started.'}
           </div>
         ) : (
           bots.map((bot) => {

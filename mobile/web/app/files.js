@@ -5,7 +5,7 @@ import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { copyText, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { options, state } from './context.js?v=20261117-app-split';
+import { options, state, workspaceBody } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
@@ -16,6 +16,7 @@ import { openTerminalTab, resetTerminalPane } from './terminal.js?v=20261209-ter
 const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderWorkspace = () => emit(AppEvents.RENDER_WORKSPACE);
 
 // —— 电脑功能：文件 / 更改 / MCP / 技能 / 插件（已配对 Host 正式服务）—— //
 
@@ -29,12 +30,14 @@ export function resetWorkPanes() {
 
 /** @param {boolean} online */
 export function reconnectWorkPanes(online) {
-  if (!state.settingsOpen) return;
-  const workspace = state.settingsPane === '工作区';
-  const terminal = workspace && state.wsTab === 'terminal';
-  const automation = state.settingsPane === '自动化' || (workspace && state.wsTab === 'automation');
+  const inWorkspace = Boolean(state.workspaceOpen);
+  const inSettings = Boolean(state.settingsOpen);
+  if (!inWorkspace && !inSettings) return;
+  const terminal = inWorkspace && state.wsTab === 'terminal';
+  const automation = (inWorkspace && state.wsTab === 'automation') || (inSettings && state.settingsPane === '自动化');
   if (!online) {
-    if (terminal || automation) renderSettings();
+    if (inWorkspace && (terminal || automation)) renderWorkspace();
+    else if (inSettings && automation) renderSettings();
     return;
   }
   if (terminal) openTerminalTab();
@@ -51,12 +54,21 @@ function ensureFilesPane() {
   return state.filesPane;
 }
 
+function filesInWorkspace() {
+  return Boolean(state.workspaceOpen) && state.wsTab === 'files';
+}
+
 function filesPaneVisible() {
-  return state.settingsOpen && (state.settingsPane === '文件' || (state.settingsPane === '工作区' && state.wsTab === 'files'));
+  return filesInWorkspace() || (Boolean(state.settingsOpen) && state.settingsPane === '文件');
+}
+
+function filesScrollEl() {
+  return filesInWorkspace() && workspaceBody ? workspaceBody : options;
 }
 
 function refreshFilesBody() {
-  if (filesPaneVisible()) renderSettings();
+  if (filesInWorkspace()) renderWorkspace();
+  else if (state.settingsOpen && state.settingsPane === '文件') renderSettings();
 }
 
 function closeFilePreview() {
@@ -74,7 +86,7 @@ async function loadFilesPath(path = ensureFilesPane().path) {
     refreshFilesBody();
     return;
   }
-  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = options.scrollTop;
+  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = filesScrollEl().scrollTop;
   pane.preview = null;
   const seq = ++pane.seq;
   pane.loading = true;
@@ -91,7 +103,7 @@ async function loadFilesPath(path = ensureFilesPane().path) {
     pane.pendingScroll = pane.scrollTops[path] ?? 0;
   } catch (error) {
     if (!owner.owns() || state.filesPane !== pane || pane.seq !== seq) return;
-    pane.error = error?.message || '无法读取目录';
+    pane.error = error?.message || '无法读取文件夹，请刷新后重试。';
   }
   pane.loading = false;
   refreshFilesBody();
@@ -102,7 +114,7 @@ async function openFilePreview(entry, offset = 1) {
   const pane = ensureFilesPane();
   const owner = sessionOwner(state);
   if (!owner.client || !owner.sessionId) return;
-  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = options.scrollTop;
+  if (!pane.preview && filesPaneVisible()) pane.scrollTops[pane.path] = filesScrollEl().scrollTop;
   const image = isImagePath(entry.path);
   const preview = {
     path: entry.path, name: entry.name || entry.path.split('/').pop() || entry.path,
@@ -121,7 +133,7 @@ async function openFilePreview(entry, offset = 1) {
     if (Number.isFinite(preview.data.bytes)) preview.size = preview.data.bytes;
   } catch (error) {
     if (!owner.owns() || state.filesPane !== pane || pane.preview !== preview) return;
-    preview.error = error?.message || '无法读取文件';
+    preview.error = error?.message || '无法读取文件，请重试或换一个文件。';
   }
   preview.loading = false;
   pane.pendingScroll = 0;
@@ -135,8 +147,8 @@ export function openFilesPane() {
 
 function fileIcon() {
   return h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M4 1.75h5.2L13 5.55v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }),
-    h('path', { d: 'M9 1.75V5.5h4', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }));
+    h('path', { d: 'M4 1.75h5.2L13 5.55v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1Z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+    h('path', { d: 'M9 1.75V5.5h4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }));
 }
 
 export function mentionButton(path) {
@@ -185,7 +197,7 @@ function filePreviewNodes(pane) {
   const back = document.createElement('button');
   back.type = 'button';
   back.className = 'preview-back';
-  back.textContent = '‹ 目录';
+  back.textContent = '‹ 文件夹';
   back.addEventListener('click', () => {
     closeFilePreview();
     refreshFilesBody();
@@ -213,7 +225,8 @@ function filePreviewNodes(pane) {
     return nodes;
   }
   if (preview.error) {
-    nodes.push(descNode(`读取失败：${preview.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/files.js] file preview load failed', preview.error);
+    nodes.push(descNode('读取文件失败，请重试。', 'row-desc ext-error'));
     nodes.push(ghostButton('重试', () => { void openFilePreview(preview, preview.offset); }));
     return nodes;
   }
@@ -258,7 +271,7 @@ function fileBrowserNodes(pane) {
   const nodes = [];
   const crumbs = document.createElement('nav');
   crumbs.className = 'crumbs';
-  crumbs.setAttribute('aria-label', '当前目录');
+  crumbs.setAttribute('aria-label', '当前文件夹');
   const segments = pathSegments(pane.path);
   segments.forEach((segment, index) => {
     if (index > 0) {
@@ -277,12 +290,13 @@ function fileBrowserNodes(pane) {
   });
   nodes.push(crumbs);
   if (pane.error) {
-    nodes.push(descNode(`读取目录失败：${pane.error}`, 'row-desc ext-error'));
+    console.warn('[mobile/web/app/files.js] folder load failed', pane.error);
+    nodes.push(descNode('读取文件夹失败，请重试。', 'row-desc ext-error'));
     nodes.push(ghostButton('重试', () => { void loadFilesPath(pane.path); }));
     return nodes;
   }
   if (!pane.loaded) {
-    nodes.push(descNode('正在读取目录…'));
+    nodes.push(descNode('正在读取文件夹…'));
     return nodes;
   }
   const open = (hit) => {
@@ -303,18 +317,18 @@ function fileBrowserNodes(pane) {
       children.at(-1).querySelector('.file-path').textContent = '上一级';
     }
     children.push(...rows.map((entry) => fileEntryRow(entry, { onOpen: open })));
-    if (!rows.length) children.push(descNode(query ? '没有匹配的文件' : '此目录为空', 'row-desc ext-empty'));
+    if (!rows.length) children.push(descNode(query ? '没有匹配的文件' : '此文件夹为空', 'row-desc ext-empty'));
     list.replaceChildren(...children);
   };
   if (pane.entries.length > 12) {
-    const filter = fieldInput(pane.filter, '筛选当前目录', (value) => {
+    const filter = fieldInput(pane.filter, '筛选当前文件夹', (value) => {
       pane.filter = value;
       paint();
-    }, { label: '筛选当前目录', type: 'search' });
+    }, { label: '筛选当前文件夹', type: 'search' });
     filter.classList.add('ext-filter');
     nodes.push(filter);
   }
-  if (pane.truncated) nodes.push(descNode(state.transport === 'cloud' ? '目录项数量达到上限，此处仅显示部分条目。' : '目录项达到电脑端上限，此处仅显示返回的条目。'));
+  if (pane.truncated) nodes.push(descNode(state.transport === 'cloud' ? '文件过多，仅显示部分内容。' : '文件过多，仅显示部分内容。'));
   paint();
   nodes.push(list);
   return nodes;
@@ -323,7 +337,7 @@ function fileBrowserNodes(pane) {
 /** Workspace files of the open session (`workspaceFiles.*`), read-only. */
 export function renderFilesInto(target) {
   if (!state.sessionId) {
-    target.append(noticeNode('先打开一个有工作目录的会话，再浏览它的文件。'));
+    target.append(noticeNode('请先打开关联文件夹的会话，再浏览文件。'));
     return;
   }
   const pane = ensureFilesPane();
@@ -336,6 +350,6 @@ export function renderFilesInto(target) {
   if (pane.pendingScroll !== null) {
     const top = pane.pendingScroll;
     pane.pendingScroll = null;
-    queueMicrotask(() => { options.scrollTop = top; });
+    queueMicrotask(() => { filesScrollEl().scrollTop = top; });
   }
 }

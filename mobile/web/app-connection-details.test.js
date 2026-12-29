@@ -446,7 +446,7 @@ test('renderCustomRelayServersSection handles 恢复默认 for both success and 
     resetBtn.click();
     assert.equal(refreshCount, 1);
     assert.equal(state.toastTone, 'error');
-    assert.equal(state.gitToast, '无法清除自定义网络服务器配置');
+    assert.equal(state.gitToast, '无法清除自定义网络服务器配置，请重试。');
     assert.equal(textarea.value, 'stun:stun.cloudflare.com:3478');
   } finally {
     env.localStorage.removeItem = origRemove;
@@ -462,7 +462,7 @@ test('renderConnectionDetailsPane renders online shared PCs in cloud mode and re
   state.offlinePeerBanner = {
     machineId: mchMac,
     hostName: 'MacBook Pro',
-    message: '设备 MacBook Pro 已离线，上线后自动恢复',
+    message: '设备 MacBook Pro 已离线，重新上线后会自动恢复连接。',
   };
   state.cloud = {
     spaceId: 'sp-hub',
@@ -482,13 +482,13 @@ test('renderConnectionDetailsPane renders online shared PCs in cloud mode and re
   assert.match(textNodes, /同账号在线共享设备（1 台在线）/);
   assert.match(textNodes, /MacBook Pro/);
   assert.doesNotMatch(textNodes, /Offline PC/);
-  assert.match(textNodes, /1 台在线共享/);
+  assert.match(textNodes, /1 台设备在线共享/);
 
   // Non-destructive peer-offline banner renders while cloud gateway itself stays online.
   renderConnBanner();
   assert.equal(connBanner.classList.contains('hidden'), false);
   assert.equal(connBanner.dataset.phase, 'peer-offline');
-  assert.equal(connBanner.children[0]?.textContent, '设备 MacBook Pro 已离线，上线后自动恢复');
+  assert.equal(connBanner.children[0]?.textContent, '设备 MacBook Pro 已离线，重新上线后会自动恢复连接。');
 
   state.offlinePeerBanner = null;
   state.cloud = null;

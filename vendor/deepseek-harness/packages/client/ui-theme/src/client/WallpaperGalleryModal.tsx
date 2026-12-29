@@ -278,7 +278,7 @@ export function WallpaperGalleryModal({
                     active={activeTab === source.id}
                     onClick={() => { setActiveTab(source.id) }}
                   >
-                    {source.name}
+                    {source.kind === 'bing' && (source.name === 'Bing' || source.name === '必应') ? t('wallpaper.sourceKindBing') : source.name}
                   </Pill>
                 ))}
                 <Pill

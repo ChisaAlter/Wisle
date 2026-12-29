@@ -40,8 +40,8 @@ export class CodexPermissionController {
       provider: "codex",
       name: "CodexPlanApproval",
       kind: "plan",
-      title: "Plan",
-      description: "Review the proposed plan before implementation starts.",
+      title: "计划",
+      description: "在开始实现前审阅方案。",
       input: { plan: planText },
       actions: buildPlanPermissionActions(),
       metadata: {
@@ -165,7 +165,7 @@ export class CodexPermissionController {
       provider: "codex",
       name: "CodexBash",
       kind: "tool",
-      title: parsed.command ? `Run command: ${parsed.command}` : "Run command",
+      title: parsed.command ? `运行命令：${parsed.command}` : "运行命令",
       description: parsed.reason ?? undefined,
       input: {
         command: parsed.command ?? undefined,
@@ -205,7 +205,7 @@ export class CodexPermissionController {
       provider: "codex",
       name: "CodexFileChange",
       kind: "tool",
-      title: "Apply file changes",
+      title: "应用文件更改",
       description: parsed.reason ?? undefined,
       detail: {
         type: "unknown",
@@ -239,7 +239,7 @@ export class CodexPermissionController {
       provider: "codex",
       name: "request_user_input",
       kind: "question",
-      title: "Question",
+      title: "问题",
       description: undefined,
       detail: {
         type: "plain_text",

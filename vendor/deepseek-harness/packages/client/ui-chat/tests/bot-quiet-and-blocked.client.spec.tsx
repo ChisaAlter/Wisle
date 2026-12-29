@@ -67,7 +67,7 @@ function makeChatNodeProps(
   return {
     sessionId: SID,
     useSessions: sessionsHook(owner, rightbar),
-    useDisclosure: () => ({ expanded: false, setExpanded: () => {}, toggle: () => {} }),
+    useDisclosure: () => ({ expanded: false, setExpanded: () => {}, toggle: () => {}, deferEnd: () => false }),
     useGroupAction: () => ({ current: null }),
     useTurnData: () => undefined,
     turnProcess,

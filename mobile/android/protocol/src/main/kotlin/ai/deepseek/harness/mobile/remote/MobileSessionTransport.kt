@@ -13,7 +13,11 @@ import kotlinx.serialization.json.JsonPrimitive
 private val EMPTY_BOTS_EVENTS_FLOW: SharedFlow<JsonObject> =
     MutableSharedFlow<JsonObject>().asSharedFlow()
 
-class MobileRpcException(val code: String, message: String) : IllegalStateException(message)
+class MobileRpcException(
+    val code: String,
+    message: String,
+    val details: JsonObject? = null,
+) : IllegalStateException(message)
 
 internal fun CompletableDeferred<JsonElement>.completeRpc(payload: JsonObject) {
     val value = payload["value"] ?: JsonNull
@@ -23,9 +27,11 @@ internal fun CompletableDeferred<JsonElement>.completeRpc(payload: JsonObject) {
         else -> { complete(value); return }
     }
     val error = failure["error"]
-    val code = error.objectValue().string("code").ifBlank { failure.string("code") }
+    val errorObj = error.objectValue()
+    val code = errorObj.string("code").ifBlank { failure.string("code") }
     val message = failure.string("message").ifBlank { errorText(error) }
-    completeExceptionally(MobileRpcException(code, message))
+    val details = (errorObj["details"] ?: failure["details"]) as? JsonObject
+    completeExceptionally(MobileRpcException(code, message, details))
 }
 
 fun Throwable.isMissingHostMethod(method: String): Boolean {
@@ -58,13 +64,13 @@ interface MobileSessionTransport {
         get() = EMPTY_BOTS_EVENTS_FLOW
     fun addBotsEventListener(listener: (JsonObject) -> Unit): () -> Unit = {}
     suspend fun sessionRpc(type: String, payload: JsonObject = obj(), timeoutMs: Long = 15_000L): JsonElement {
-        error("当前连接不支持终端或自动化会话 RPC：$type")
+        throw UnsupportedOperationException("当前连接不支持终端或自动化操作。", IllegalStateException("当前连接不支持终端或自动化会话 RPC：$type"))
     }
     fun sendSessionMessage(message: JsonObject) {
-        error("当前连接不支持发送终端会话消息")
+        error("当前连接不支持终端功能，请重新连接后重试。")
     }
     fun sendBinaryFrame(frame: ByteArray) {
-        error("当前连接不支持二进制终端帧")
+        error("当前连接不支持终端数据传输，请重新连接后重试。")
     }
     fun addTerminalFrameListener(listener: (TerminalStreamFrame) -> Unit): () -> Unit = {}
     fun addSessionEventListener(listener: (JsonObject) -> Unit): () -> Unit = {}

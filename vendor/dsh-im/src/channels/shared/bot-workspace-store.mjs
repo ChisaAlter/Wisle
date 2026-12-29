@@ -536,7 +536,7 @@ function resolveAgentPresetCatalog(catalog) {
 }
 
 function unavailableAgentPreset() {
-  const error = new Error('Agent Preset 不存在或不可用。');
+  const error = new Error('智能体预设不可用，请重新选择。');
   error.code = 'agent-preset-unavailable';
   return error;
 }

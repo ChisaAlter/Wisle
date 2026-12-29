@@ -1459,7 +1459,7 @@ bool ApplyCredentialsFromCredUi(HWND parentHwnd, RdpHostInstance& host, bool& ca
   info.cbSize = sizeof(info);
   info.hwndParent = parentHwnd;
   info.pszCaptionText = L"Wisle 后台桌面凭据验证";
-  info.pszMessageText = L"请输入当前 Windows 账户密码以创建独立后台桌面（PIN 通常无法用于本地子会话，密码仅在本地内存验证）";
+  info.pszMessageText = L"请输入当前 Windows 账号密码（PIN 通常不可用；密码仅在本地内存验证）。";
 
   DWORD authPkg = 0;
   LPVOID outCred = nullptr;

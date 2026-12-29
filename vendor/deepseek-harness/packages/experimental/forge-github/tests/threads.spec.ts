@@ -260,11 +260,11 @@ describe('GitHub provider review threads', () => {
   it('reports a head other than the requested commit as stale, on the first page or on a later one', async () => {
     const moved = review(firstPage(page([threadNode('t1')]), pushed))
     await expect(provider(moved.run).readReview(pull(7), head, signal))
-      .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
+      .resolves.toEqual({ code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` })
 
     const later = review(firstPage(page([threadNode('t1')], 'threads-1')), { 'threads-1': nextPage(page([threadNode('t2')]), pushed) })
     await expect(provider(later.run).readReview(pull(7), head.toUpperCase(), signal))
-      .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head.toUpperCase()} to ${pushed}` })
+      .resolves.toEqual({ code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` })
   })
 
   it('keeps the threads read before a page that passes maxOutputBytes and marks the result truncated', async () => {
@@ -291,17 +291,17 @@ describe('GitHub provider review threads', () => {
 
   it.each([
     ['a thread page without a cursor', firstPage({ pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] }), {}, {},
-      'GitHub review thread pagination did not advance'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['a thread page that repeats its cursor', firstPage(page([], 'threads-1')), { 'threads-1': nextPage(page([], 'threads-1')) }, {},
-      'GitHub review thread pagination did not advance'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['a comment page that repeats its cursor', firstPage(page([threadNode('t1', { comments: page([commentNode('c1')], 'comments-1') })])), {},
-      { 'comments-1': { data: { node: { comments: page([], 'comments-1') } } } }, 'GitHub review comment pagination did not advance'],
+      { 'comments-1': { data: { node: { comments: page([], 'comments-1') } } } }, 'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['a comment page without a cursor', firstPage(page([threadNode('t1', { comments: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } })])),
-      {}, {}, 'GitHub review comment pagination did not advance'],
-    ['an unexpected first page', { data: { repository: { pullRequest: { id: 'pull-7' } } } }, {}, {}, 'unexpected GitHub response to the review thread read'],
-    ['an unexpected thread page', firstPage(page([], 'threads-1')), {}, {}, 'unexpected GitHub response to the review thread read'],
+      {}, {}, 'GitHub 返回了无法识别的内容，请稍后重试。'],
+    ['an unexpected first page', { data: { repository: { pullRequest: { id: 'pull-7' } } } }, {}, {}, 'GitHub 返回了无法识别的内容，请稍后重试。'],
+    ['an unexpected thread page', firstPage(page([], 'threads-1')), {}, {}, 'GitHub 返回了无法识别的内容，请稍后重试。'],
     ['an unexpected comment page', firstPage(page([threadNode('t1', { comments: page([], 'comments-1') })])), {}, {},
-      'unexpected GitHub response to the review thread read'],
+      'GitHub 返回了无法识别的内容，请稍后重试。'],
   ] as const)('reports %s as unavailable', async (_label, first, later, comments, message) => {
     const gh = review(first, later, comments)
 
@@ -313,7 +313,7 @@ describe('GitHub provider review threads', () => {
     ['a repository', { data: { viewer: { login: 'octo' }, repository: null } }],
   ])('reports %s GitHub does not have as not-found, as the commit listing does', async (_label, first) => {
     await expect(provider(review(first).run).readReview(pull(7), head, signal))
-      .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
+      .resolves.toEqual({ code: 'not-found', message: '未找到拉取请求 7' })
   })
 
   it('passes on the failure of any page read and of a response that is not JSON', async () => {
@@ -322,7 +322,7 @@ describe('GitHub provider review threads', () => {
       .resolves.toEqual({ code: 'not-found', message: 'gh: Could not resolve to a PullRequest with the number of 7.' })
 
     const garbled = review({ raw: output('not json') })
-    await expect(provider(garbled.run).readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response' })
+    await expect(provider(garbled.run).readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' })
 
     const refused = review({ raw: output({ data: null, errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }] }) })
     await expect(provider(refused.run).readReview(pull(7), head, signal))
@@ -345,7 +345,7 @@ describe('GitHub provider review threads', () => {
     const elsewhere = { ...demo, host: 'ghe.other.example' }
 
     await expect(provider(gh.run).readReview(pull(7, elsewhere), head, signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "ghe.other.example" is not configured' })
+      .resolves.toEqual({ code: 'unavailable', message: '未配置 GitHub 主机 "ghe.other.example"，请在插件设置中添加。' })
     await expect(provider(gh.run).readReview(pull(7), 'main', signal)).rejects.toThrow('forge-github: invalid head commit "main"')
     expect(gh.calls).toEqual([])
   })

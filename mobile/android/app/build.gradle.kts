@@ -11,8 +11,8 @@ android {
         applicationId = "ai.deepseek.harness.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.17"
+        versionCode = 7
+        versionName = "0.3.19"
         providers.gradleProperty("dshTestApplicationId").orNull?.takeIf { it.isNotBlank() }?.let {
             testApplicationId = it
         }
@@ -88,6 +88,7 @@ tasks.named("preBuild") {
 dependencies {
     implementation(project(":protocol"))
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.webkit:webkit:1.14.0")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

@@ -8,13 +8,15 @@ import { runStackedGit } from '../git/stack.js?v=20260906-interaction';
 import { openPullRequest, operationError, renderToast, setToast, showBanner, toastTimer } from './chrome.js?v=20261117-app-split';
 import { gitPill, phone, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
 const copyGitError = (/** @type {any} */ text = undefined) => emit(AppEvents.DIALOG_COPY_GIT_ERROR, text);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
-const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+function renderGitControls() {
+  if (state.workspaceOpen) emit(AppEvents.RENDER_WORKSPACE);
+  else if (state.settingsOpen) emit(AppEvents.RENDER_SETTINGS);
+}
 
 // —— Git / 工作区（M5）—— //
 
@@ -54,8 +56,18 @@ async function refreshPullRequest(client, cwd, current) {
       state.gitStatus.pr = { state: pr.state || null, number: pr.number ?? null, url: pr.url || null };
     }
   } catch (error) {
-    if (current()) showBanner(`Git 状态已加载；PR 状态不可用：${error instanceof Error ? error.message : (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
+    console.warn('[mobile/web/app/git.js] pull request status load failed', error instanceof Error ? error.message : (state.transport === 'cloud' ? '云端服务无响应' : '桌面端无响应'));
+    if (current()) showBanner('Git 状态已加载，PR 不可用。');
   }
+}
+
+function refreshAfterGitChange() {
+  // Retain the chosen base and expanded paths. Replacing the pane also makes
+  // any diff request started before the mutation stale.
+  if (state.diffPane) {
+    state.diffPane = { ...state.diffPane, loaded: false, loading: false, view: null, error: '' };
+  }
+  return refreshGit();
 }
 
 export async function refreshGit() {
@@ -67,18 +79,18 @@ export async function refreshGit() {
   try {
     const status = await gitCall(client, 'git-status', cwd, {});
     if (!current()) return;
-    if (typeof status?.isRepo !== 'boolean') throw new Error('当前目录的 Git 状态不可用');
+    if (typeof status?.isRepo !== 'boolean') throw new Error('当前文件夹 Git 状态不可用，请确认是 Git 仓库后重试。');
     state.gitAuthError = '';
     state.gitStatus = parseVcsStatus(status);
     if (status.isRepo && status.supportsRemoteActions !== false && status.hasRemote !== false) await refreshPullRequest(client, cwd, current);
   } catch (error) {
     if (!current()) return;
-    state.gitAuthError = error instanceof Error ? error.message : 'Git 状态不可用';
+    state.gitAuthError = error instanceof Error ? error.message : '无法读取 Git 状态，请刷新后重试。';
     state.gitStatus = parseVcsStatus(null);
   }
   if (!current()) return;
   renderHeader();
-  if (state.settingsOpen) renderSettings();
+  renderGitControls();
 }
 
 /** @param {string} name @param {Record<string, any>} [extra] */
@@ -97,7 +109,7 @@ export async function gitAction(name, extra = {}) {
   clearTimeout(toastTimer);
   state.gitError = '';
   renderToast();
-  renderSettings();
+  renderGitControls();
   renderSheet();
   renderDialog();
   let stacked = '';
@@ -112,7 +124,7 @@ export async function gitAction(name, extra = {}) {
     if (stacked && stacked !== 'commit') {
       await runStackedGit(
         (/** @type {string} */ step, /** @type {object} */ body) => {
-          if (!current()) throw new Error('会话或目录已切换，剩余 Git 操作已停止。');
+          if (!current()) throw new Error('会话或文件夹已切换，剩余操作已停止。');
           return gitCall(owner.client, step, cwd,
             step === 'git-commit' ? payload : step === 'git-create-branch' ? { name: payload.name } : body || {});
         },
@@ -142,17 +154,19 @@ export async function gitAction(name, extra = {}) {
     renderSheet();
     renderDialog();
     state.gitBusy = false;
-    setToast('完成', { tone: 'success' });
+    setToast('已完成', { tone: 'success' });
     succeeded = true;
-    await refreshGit();
+    await refreshAfterGitChange();
   } catch (error) {
     if (!current()) return;
-    reportGitFailure(error, name, extra, { action: stacked, payload, cwd, client: owner.client });
+    const partial = reportGitFailure(error, name, extra, { action: stacked, payload, cwd, client: owner.client });
+    // A successful commit still changes the tree if a later push fails.
+    if (partial) await refreshAfterGitChange();
   }
   if (!current()) return;
   renderSheet(); renderDialog();
   renderToast();
-  renderSettings();
+  if (!succeeded) renderGitControls();
   return succeeded;
 }
 
@@ -181,11 +195,13 @@ const GIT_STEP_LABELS = {
 function reportGitFailure(error, name, extra, resume) {
   state.gitBusy = false;
   state.gitProgress = '';
-  state.gitError = error instanceof Error ? error.message : 'Git 操作失败';
+  state.gitError = error instanceof Error ? error.message : 'Git 操作失败，请重试';
   const done = error && typeof error === 'object' && 'completedSteps' in error ? error.completedSteps : null;
-  if (Array.isArray(done) && done.length) {
+  const partial = Array.isArray(done) && done.length > 0;
+  if (partial) {
     state.gitRetry = { ...resume, completed: done };
-    state.gitError = `已完成 ${done.map((step) => GIT_STEP_LABELS[step] || step.replace('git-', '')).join('、')}；${state.gitError}`;
+    console.warn('[mobile/web/app/git.js] git operation failed after partial completion', done.map((step) => GIT_STEP_LABELS[step] || step.replace('git-', '')).join('、'), state.gitError);
+    state.gitError = '已完成部分 Git 步骤，后续操作失败，请重试。';
   }
   const errorText = state.gitError;
   if (name === 'gitCommit' && !state.gitRetry && state.commitFiles) {
@@ -193,6 +209,7 @@ function reportGitFailure(error, name, extra, resume) {
   } else {
     operationError(errorText, () => gitAction(name, state.gitRetry ? { retry: true } : extra), [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
   }
+  return partial;
 }
 
 /** @param {string} name @param {object} [extra] */
@@ -269,7 +286,7 @@ export async function loadBranches() {
   } catch (error) {
     if (!owner.owns() || request !== state.branchRequest || state.gitDialog !== 'branch') return;
     state.branchLoading = false;
-    state.gitError = error instanceof Error ? error.message : '无法列出分支';
+    state.gitError = error instanceof Error ? error.message : '无法列出分支，请刷新后重试。';
     const errorText = state.gitError;
     operationError(errorText, loadBranches, [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
     renderSheet();
@@ -306,7 +323,7 @@ export async function loadCommitFiles() {
     state.commitFiles = gitCommitListing(result, previous?.entries.length ? previous.selected : null);
   } catch (error) {
     if (!current()) return;
-    files.error = error instanceof Error ? error.message : '读取更改失败';
+    files.error = error instanceof Error ? error.message : '读取更改失败，请刷新重试。';
   }
   files.loading = false;
   if (state.gitDialog === 'commit') renderDialog();
@@ -354,15 +371,7 @@ export function gitCapsuleNode() {
 }
 
 gitPill.addEventListener('click', () => {
-  // Desktop title-bar parity: the branch pill opens the Git action sheet
-  // (branch switch + fetch / pull / commit / push / PR) in place.
-  clearExclusiveDialogs();
-  state.pickerSheet = '';
-  state.pickerPage = '';
-  state.attachOpen = false;
-  state.gitDialog = 'menu';
-  renderSheet();
-  refreshGit().then(() => {
-    if (state.gitDialog === 'menu') renderSheet();
-  }).catch((error) => { console.warn('[mobile/web/app.js] background operation failed', error); });
+  // Scheme A two-line topbar center opens the dedicated Workspace overlay
+  // (where the Git capsule, Changes, Files, Terminal & Automation live).
+  emit(AppEvents.WORKSPACE_OPEN);
 });

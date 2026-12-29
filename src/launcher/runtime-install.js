@@ -270,7 +270,7 @@ function cancelRuntimeInstall() {
  */
 async function installRuntime(options = {}, onProgress, deps = {}) {
   if (runtimeAbort) {
-    return { ok: false, status: 'error', error: 'install-in-progress', message: '已有安装任务进行中' };
+    return { ok: false, status: 'error', error: 'install-in-progress', message: '已有安装任务正在进行，请等待完成后再试。' };
   }
   const updateMod = deps.update || update;
   const source = deps.releaseSource || releaseSource;
@@ -305,7 +305,7 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
         ok: false,
         status: 'error',
         route,
-        message: info?.message || '获取版本信息失败',
+        message: info?.message || '获取版本信息失败，请检查网络后重试。',
         htmlUrl: source.ROUTES?.[route]?.page || '',
       };
     }
@@ -329,7 +329,7 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
         ok: false,
         status: 'error',
         route,
-        message: '无法确定目标版本，已取消安装',
+        message: '无法确定目标版本，已取消安装。请重新检查更新。',
         error: 'unbound-target-version',
       };
     }
@@ -391,13 +391,13 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
     if (found === 'installer-failed') {
       return {
         ok: false, route, status: 'error', error: 'installer-failed',
-        message: `安装程序未能完成：${installerChildDone.message || `退出码 ${installerChildDone.code}`}。请检查安装向导或系统安全提示后重试。`,
+        message: '安装程序未能完成，请检查安装向导或系统安全提示后重试。',
       };
     }
     if (found === 'unconfirmed') {
       return {
         ok: false, route, status: 'waiting',
-        message: '已检测到同版本桌面端，但无法确认本次修复是否完成。请完成安装向导（可能需要系统授权），再刷新状态；不要重复启动安装。',
+        message: '无法确认修复是否完成，请完成安装向导后刷新状态，切勿重复安装。',
       };
     }
     if (found === 'aborted') {
@@ -406,7 +406,7 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
         route,
         cancelled: true,
         status: 'waiting',
-        message: '已停止等待安装结果；安装程序仍在运行，完成后会被识别，也可手动刷新。',
+        message: '已停止等待，安装仍在进行；完成后会自动识别，也可手动刷新。',
       };
     }
     if (found === 'timeout' || found === null) {
@@ -414,7 +414,7 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
         ok: false,
         route,
         status: 'waiting',
-        message: '等待安装结果已超时，尚未确认安装完成。请检查安装向导、系统授权或安全提示，完成后刷新状态；不要重复启动安装。',
+        message: '等待安装超时，请检查安装向导或系统授权提示，完成后刷新状态，切勿重复安装。',
       };
     }
     return {
@@ -662,8 +662,8 @@ async function stopExternalDesktop(deps = {}) {
       stopped: false,
       error: 'desktop-still-running',
       message: process.platform === 'darwin'
-        ? '桌面端进程无法结束，请在「活动监视器」中结束后重试'
-        : '桌面端进程无法结束，请在任务管理器中结束后重试',
+        ? '无法关闭桌面端，请在「活动监视器」中退出后重试。'
+        : '无法关闭桌面端，请在任务管理器中结束后重试。',
     };
   }
   return { ok: true, stopped: true };

@@ -478,7 +478,7 @@ function wallhavenItem(entry) {
  */
 function parseCatalogJson(body, sourceUrl) {
   if (!body || typeof body !== 'object') {
-    return { items: [], error: catalogError(sourceUrl, '返回的不是有效的 JSON 对象') };
+    return { items: [], error: catalogError(sourceUrl, '内容格式无效') };
   }
   const record = /** @type {Record<string, unknown>} */ (body);
   if (Array.isArray(record.images)) {
@@ -499,7 +499,7 @@ function parseCatalogJson(body, sourceUrl) {
     }
     return { items };
   }
-  return { items: [], error: catalogError(sourceUrl, '不是壁纸目录') };
+  return { items: [], error: catalogError(sourceUrl, '内容格式无效') };
 }
 
 /**
@@ -510,7 +510,7 @@ function parseCatalogJson(body, sourceUrl) {
  */
 function parseBingArchive(body, sourceUrl) {
   if (!Array.isArray(body)) {
-    return { items: [], error: catalogError(sourceUrl, '内容不是有效的壁纸目录') };
+    return { items: [], error: catalogError(sourceUrl, '壁纸目录格式无效') };
   }
   const items = [];
   for (const entry of body) {
@@ -529,7 +529,7 @@ function parseBingArchive(body, sourceUrl) {
  */
 function parseWallhaven(body, sourceUrl) {
   if (!body || typeof body !== 'object' || !Array.isArray(/** @type {{ data?: unknown }} */ (body).data)) {
-    return { items: [], error: catalogError(sourceUrl, '内容不是有效的壁纸目录') };
+    return { items: [], error: catalogError(sourceUrl, '壁纸目录格式无效') };
   }
   const record = /** @type {{ data: unknown[], meta?: { current_page?: unknown, last_page?: unknown } }} */ (body);
   const items = [];
@@ -611,7 +611,7 @@ async function fetchBuffer(url, { maxBytes, timeoutMs, lookup }, hops = 0) {
     try {
       dispatcher = await pinnedWallpaperDispatcher(records);
     } catch {
-      throw new Error(catalogError(url, '无法校验连接地址'));
+      throw new Error(catalogError(url, '无法验证连接地址'));
     }
   }
   const controller = new AbortController();
@@ -646,7 +646,7 @@ async function fetchBuffer(url, { maxBytes, timeoutMs, lookup }, hops = 0) {
       throw new Error(catalogError(url, '文件体积过大'));
     }
     if (!response.ok) {
-      throw new Error(catalogError(url, `请求失败（${response.status}）`));
+      throw Object.assign(new Error(catalogError(url, '请求失败')), { detail: `HTTP ${response.status}` });
     }
     const buffer = await readLimitedBody(response, maxBytes, url);
     return { buffer, contentType: response.headers.get('content-type') || '', finalUrl: response.url || parsed.href };
@@ -686,7 +686,7 @@ async function loadCatalog(url, parseBody) {
     try {
       body = JSON.parse(buffer.toString('utf8'));
     } catch {
-      return { items: [], warning: catalogError(url, '返回的不是有效的 JSON 格式') };
+      return { items: [], warning: catalogError(url, '内容格式无效') };
     }
     const parsed = parseBody(body, url);
     const result = { items: parsed.items };
@@ -781,7 +781,7 @@ async function listWallpaperCatalog(query = {}) {
  */
 async function downloadWallpaper(url) {
   if (!parseHttpUrl(url)) {
-    return { error: '壁纸地址无效' };
+    return { error: '壁纸地址无效，请检查链接后重试。' };
   }
   try {
     const { buffer, contentType } = await fetchBuffer(url, {
@@ -790,12 +790,12 @@ async function downloadWallpaper(url) {
     });
     const mime = contentType.split(';')[0].trim().toLowerCase();
     if (!ALLOWED_IMAGE_TYPES.has(mime)) {
-      return { error: '壁纸不是可用的图片' };
+      return { error: '该链接不是有效图片，请更换链接。' };
     }
     const type = mime === 'image/jpg' ? 'image/jpeg' : mime;
     return { dataUrl: `data:${type};base64,${buffer.toString('base64')}` };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : '下载壁纸失败' };
+    return { error: error instanceof Error ? error.message : '下载壁纸失败，请检查网络后重试。' };
   }
 }
 

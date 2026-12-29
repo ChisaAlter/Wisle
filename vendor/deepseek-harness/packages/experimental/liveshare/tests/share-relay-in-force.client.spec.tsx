@@ -38,7 +38,7 @@ const translate: LiveshareShareDialogProps['t'] = (key, params) => {
 const RELAY = DOUBLE_RELAY
 const OTHER = 'https://other.example.test'
 const UNSAVED = 'This address is not saved yet; save it to put it in force.'
-const UNREACHABLE = 'Cannot reach the DSH Liveshare share service.'
+const UNREACHABLE = 'Couldn’t connect to the LiveShare service. Check your network or address and try again.'
 
 type MaybeAsync<T> = T | Promise<T>
 

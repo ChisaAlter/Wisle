@@ -68,10 +68,10 @@ export async function sendMutation(gh: GhRunner, host: string, mutation: Graphql
     return { ok: false, code: refused ? 'failed' : 'unknown', message: errors.data.errors.map(error => error.message).join('; ') }
   }
   if (output.exitCode !== 0) {
-    const message = output.stderr.trim() || output.stdout.trim() || `gh exited with ${output.exitCode}`
+    const message = output.stderr.trim() || output.stdout.trim() || 'GitHub CLI 执行失败，请重试。'
     return { ok: false, code: REFUSED.test(output.stderr) ? 'failed' : 'unknown', message }
   }
-  return { ok: false, code: 'unknown', message: `unexpected GitHub response to ${mutation.field}` }
+  return { ok: false, code: 'unknown', message: `GitHub 返回了无法识别的内容，请稍后重试。` }
 }
 
 function parse(text: string): unknown {

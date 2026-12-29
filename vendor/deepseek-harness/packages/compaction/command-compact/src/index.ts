@@ -27,29 +27,29 @@ function expectedFailure(error: ManualCompactionError): CommandResult {
     case 'busy':
       return {
         kind: 'error',
-        text: 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.',
+        text: '当前正在压缩或智能体仍在运行，请等任务结束后重试。',
       }
     case 'cancelled':
-      return { kind: 'error', text: 'Compaction cancelled.' }
+      return { kind: 'error', text: '压缩已取消。' }
     case 'changed':
       return {
         kind: 'error',
-        text: 'The history selected for compaction changed before it could be replaced. The attempt is recorded in the session log.',
+        text: '会话历史在压缩期间已更新，请重新运行 /compact。',
       }
     case 'summary':
       return {
         kind: 'error',
-        text: 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
+        text: '未能生成有效摘要，请稍后重试 /compact。',
       }
     case 'commit':
       return {
         kind: 'error',
-        text: 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.',
+        text: '压缩未正常完成，部分会话历史可能已更改。重试前请检查当前会话状态。',
       }
     case 'persistence':
       return {
         kind: 'error',
-        text: 'Compaction finished, but the session could not be saved.',
+        text: '压缩已完成，但会话保存失败，请检查磁盘空间或权限后重试。',
       }
     /* v8 ignore next 2 -- ManualCompactionErrorCode is closed and every member is handled above */
     default: return assertNever(error.code)
@@ -66,14 +66,14 @@ async function executeCompact(
   }
   try {
     const result = await ctx.compaction.compactNow(invocation.agent, invocation.signal, invocation.commandId)
-    if (result === null) return { kind: 'success', text: 'No compactable history yet.' }
+    if (result === null) return { kind: 'success', text: '暂无可压缩的历史记录。' }
     return {
       kind: 'success',
-      text: `Compacted ${result.shadowedSeqs.length} history items (~${result.shadowedTokenCount} tokens).`,
+      text: `已压缩 ${result.shadowedSeqs.length} 条历史记录（约 ${result.shadowedTokenCount} Token）。`,
       sourceEventSeq: result.summarySeq,
     }
   } catch (error: unknown) {
-    if (invocation.signal.aborted) return { kind: 'error', text: 'Compaction cancelled.' }
+    if (invocation.signal.aborted) return { kind: 'error', text: '压缩已取消。' }
     if (error instanceof ManualCompactionError) return expectedFailure(error)
     throw error
   }
@@ -102,7 +102,7 @@ export function apply(ctx: Context): void {
     yield ctx.commands.register({
       definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
       name: 'compact',
-      description: 'Compact older conversation history',
+      description: '压缩较早的会话历史',
       handler,
     })
   }, 'command-compact lifecycle')

@@ -452,8 +452,15 @@ export async function removeTaskCheckout(repositoryRoot, directory, options = {}
   const realWorktreesRoot = verifyWorktreesRoot(worktreesRoot, { mustExist: true });
   if (!realWorktreesRoot) return false;
 
-  const resolvedDir = path.resolve(directory);
-  if (!isStrictlyInside(realWorktreesRoot, resolvedDir)) return false;
+  // Git reports canonical roots. macOS callers can still have /var/... in
+  // both arguments. Resolve only the repository prefix, never a task link.
+  const requested = path.resolve(directory);
+  const taskId = path.basename(requested);
+  if (!TASK_ID_RE.test(taskId)) return false;
+  const parent = identity(path.dirname(requested));
+  const requestedRoot = path.resolve(repositoryRoot, WORKTREE_DIR);
+  if (parent !== identity(requestedRoot) && parent !== identity(realWorktreesRoot)) return false;
+  const resolvedDir = path.join(realWorktreesRoot, taskId);
 
   const { missing, realDir } = verifyRemovableWorktreeDir(realWorktreesRoot, resolvedDir);
   if (missing) {

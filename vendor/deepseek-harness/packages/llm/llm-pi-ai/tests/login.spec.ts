@@ -162,14 +162,14 @@ describe('pi-ai login flows', () => {
       { message: 'Read this first', url: 'https://help.example' },
       { message: 'Nothing to open' },
       { message: 'Approve in the tab', url: 'https://auth.example/start' },
-      { message: 'Open this page to continue signing in.', url: 'https://auth.example/plain' },
+      { message: '打开此页面以继续登录。', url: 'https://auth.example/plain' },
       {
-        message: 'Enter this code on the verification page to finish signing in.',
+        message: '请在验证页面输入此代码以完成登录。',
         url: 'https://device.example',
         code: 'WXYZ-1234',
       },
       { message: 'Exchanging the code' },
-      { message: 'Signing in…' },
+      { message: '正在登录…' },
     ])
   })
 

@@ -788,19 +788,19 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
   assert.equal(shared.t('zh-CN', 'bots.section.title'), '大肥鱼队友');
   assert.equal(shared.t('en-US', 'bots.section.title'), 'Whale Bots');
   assert.equal(shared.t('zh-CN', 'bots.section.emptyCardTitle'), '你的大肥鱼队友');
-  assert.equal(shared.t('zh-CN', 'bots.section.emptyCardSubtitle'), '常驻协作、自主巡视与多鱼联动');
+  assert.equal(shared.t('zh-CN', 'bots.section.emptyCardSubtitle'), '常驻协作、自主巡视与多队友联动');
   assert.equal(shared.t('zh-CN', 'bots.section.templates'), '模板库');
   assert.equal(shared.t('zh-CN', 'bots.section.newBot'), '新建队友');
-  assert.equal(shared.t('zh-CN', 'bots.section.newGroup'), '新建鱼群协作');
-  assert.equal(shared.t('zh-CN', 'bots.chats.home'), '主对话');
-  assert.equal(shared.t('en-US', 'bots.chats.home'), 'Home Chat');
+  assert.equal(shared.t('zh-CN', 'bots.section.newGroup'), '新建群聊');
+  assert.equal(shared.t('zh-CN', 'bots.chats.home'), '主会话');
+  assert.equal(shared.t('en-US', 'bots.chats.home'), 'Main session');
   assert.equal(shared.t('zh-CN', 'bots.items.tab'), '概览');
   assert.equal(shared.t('zh-CN', 'bots.panel.tabTitle'), '大肥鱼');
   assert.equal(shared.t('zh-CN', 'bots.runtime.local'), 'Wisle 内核');
   assert.equal(shared.t('zh-CN', 'bots.row.delete'), '移除队友');
   assert.equal(shared.t('zh-CN', 'bots.row.settings'), '队友设置…');
   assert.equal(shared.t('zh-CN', 'settings.bots.enable'), '启用大肥鱼队友');
-  assert.equal(shared.t('zh-CN', 'settings.bots.soul'), '灵魂');
+  assert.equal(shared.t('zh-CN', 'settings.bots.soul'), '人设');
   assert.equal(shared.t('zh-CN', 'settings.bots.memory'), '记忆与笔记');
   assert.equal(shared.t('zh-CN', 'settings.bots.lookAround.title'), '巡视');
   assert.equal(shared.t('zh-CN', 'bots.items.needsYou'), '需要你处理');
@@ -819,9 +819,9 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
   assert.equal(shared.t('en-US', 'bots.items.status.waiting'), 'Waiting');
   assert.equal(shared.t('zh-CN', 'bots.items.reassign'), '移交负责人');
   assert.equal(shared.t('zh-CN', 'bots.items.answerAll'), '全部回答');
-  assert.equal(shared.t('zh-CN', 'bots.new.project'), '关联项目');
+  assert.equal(shared.t('zh-CN', 'bots.new.project'), '关联工作区');
   assert.equal(shared.t('zh-CN', 'settings.bots.notifications.muteAll'), '静音通知');
-  assert.equal(shared.t('zh-CN', 'bots.groups.rename'), '重命名鱼群');
+  assert.equal(shared.t('zh-CN', 'bots.groups.rename'), '重命名群聊');
   assert.ok(shared.t('zh-CN', 'bots.chats.handoverNotice').includes('主对话'));
 });
 

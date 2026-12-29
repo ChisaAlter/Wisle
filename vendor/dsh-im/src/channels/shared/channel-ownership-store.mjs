@@ -74,7 +74,7 @@ function assertHandoffPreconditions(params, normChannel, normBotId, targetMode, 
       botId: normBotId,
       ownershipMode: currentRecord?.mode ?? null,
       generation: currentGeneration,
-      message: `原子交接 CAS 版本冲突：期望 generation=${params.expectedGeneration}，实际=${currentGeneration}。`,
+      message: `渠道归属状态已变化，请重试。`,
     }));
   }
   const currentHandoffState = cleanString(currentRecord?.handoffState);
@@ -87,7 +87,7 @@ function assertHandoffPreconditions(params, normChannel, normBotId, targetMode, 
       ownershipMode: currentRecord?.mode ?? null,
       handoffState: currentHandoffState,
       generation: currentGeneration,
-      message: '已有未完成的原子交接在进行中，禁止并发覆盖。',
+      message: '已有渠道切换在进行中，请稍后再试。',
     }));
   }
   if (params.sourceStopped !== true && params.drained !== true) {
@@ -98,7 +98,7 @@ function assertHandoffPreconditions(params, normChannel, normBotId, targetMode, 
       botId: normBotId,
       ownershipMode: currentRecord?.mode ?? CHANNEL_OWNERSHIP_MODES.LOCAL,
       generation: currentGeneration,
-      message: '原子交接前必须确认原端连接已完全停机（sourceStopped=true），防止双活脑裂。',
+      message: '请先停止原设备上的渠道连接，再开始切换。',
     }));
   }
   if (normChannel === 'whatsapp' && targetMode) {
@@ -133,7 +133,7 @@ export function validateAtomicHandoff(params = {}) {
       channel: normChannel,
       botId: normBotId,
       ownershipMode: targetMode,
-      message: '原子交接需要有效的 channel 与目标归属模式（local / hosted-in-cloud）。',
+      message: '渠道切换参数无效，请刷新页面后重试。',
     }));
   }
 
@@ -153,7 +153,7 @@ export function validateAtomicHandoff(params = {}) {
       ownershipMode: targetMode,
       ownerInstanceId: nextInstance,
       generation: currentGeneration,
-      message: '目标端已持有当前渠道归属权，无需重复交接。',
+      message: '当前设备已拥有该渠道，无需重复切换。',
     }));
   }
 
@@ -500,7 +500,7 @@ export class ChannelOwnershipStore {
   #assertPendingCommit(current, params) {
     const pending = current?.pendingHandoff;
     if (!current || !pending || pending.handoffId !== cleanString(params.handoffId)) {
-      throwMissingHandoff(params.channel, params.botId, '未找到匹配的进行中原子交接，拒绝提交。');
+      throwMissingHandoff(params.channel, params.botId, '未找到对应的渠道切换记录，请刷新后重试。');
     }
     const confirmedCurrent = /** @type {ChannelOwnershipEntry} */ (current);
     const confirmedPending = /** @type {PendingHandoffRecord} */ (pending);
@@ -510,7 +510,7 @@ export class ChannelOwnershipStore {
         reason: 'source-still-active',
         channel: confirmedCurrent.channel,
         botId: confirmedCurrent.botId,
-        message: '提交原子交接前必须确认原端已完全停机。',
+        message: '开始渠道切换前，请先停止原设备的连接。',
       }));
     }
     return confirmedPending;
@@ -540,7 +540,7 @@ export class ChannelOwnershipStore {
     const current = this.#state.channels[key];
     const pending = current?.pendingHandoff;
     if (!current || !pending || pending.handoffId !== cleanString(params.handoffId)) {
-      throwMissingHandoff(params.channel, params.botId, '未找到匹配的原子交接记录，无法中止。');
+      throwMissingHandoff(params.channel, params.botId, '未找到对应的渠道切换记录，无法取消。');
     }
     if (current.channel === 'whatsapp' && pending.sourceAuthDir) {
       await writeWhatsappAuthDirFence(pending.sourceAuthDir, {

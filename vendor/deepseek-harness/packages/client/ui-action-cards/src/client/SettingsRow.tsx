@@ -1,6 +1,6 @@
 /** General settings row for the switch that offers action cards. */
 import { useCallback, useState } from 'react'
-import { Button, IconInfoOutlineRegular, Switch, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './SettingsRow.module.css'
@@ -39,14 +39,9 @@ export function SettingsRow({ useCardSettings, setEnabled, t }:
   }, [setEnabled])
   return <div className={css.row}>
     <div>
-      <div className={css.title}>{t('settings.title')}</div>
-      <div className={css.description}>
-        <span>{t('settings.description')}</span>
-        <Tooltip label={t('settings.details')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
-          <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('settings.detailsLabel')}>
-            <IconInfoOutlineRegular size={11} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+      <div className={css.titleRow}>
+        <div className={css.title}>{t('settings.title')}</div>
+        <InfoTip content={t('settings.details')} subject={t('settings.title')} ariaLabel={t('settings.detailsLabel')} />
       </div>
       {failed && <Toast tone="error" text={t('settings.error')} onDone={() => { setFailed(false) }} />}
     </div>

@@ -95,9 +95,9 @@ describe('GitHub descriptions', () => {
   })
 
   it.each([
-    ['a missing pull request', output(descriptionBody(null)), { code: 'not-found', message: 'pull request 3 was not found' }],
-    ['a missing repository', output({ data: { repository: null } }), { code: 'not-found', message: 'pull request 3 was not found' }],
-    ['an unexpected answer', output(descriptionBody({ body: 1 })), { code: 'unavailable', message: 'unexpected GitHub response to the description read' }],
+    ['a missing pull request', output(descriptionBody(null)), { code: 'not-found', message: '未找到拉取请求 3' }],
+    ['a missing repository', output({ data: { repository: null } }), { code: 'not-found', message: '未找到拉取请求 3' }],
+    ['an unexpected answer', output(descriptionBody({ body: 1 })), { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }],
     ['a refusal', output('', 1, 'gh: Something went wrong (HTTP 502)'), { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }],
   ])('reports %s', async (_, answer, failure) => {
     await expect(provider(fakeGh(() => answer).run).readDescription(pull(3), signal)).resolves.toEqual(failure)
@@ -106,7 +106,7 @@ describe('GitHub descriptions', () => {
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(''))
     await expect(provider(gh.run).readDescription(pull(1, { forge: 'github', host: 'other.example', owner: 'o', name: 'n' }), signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "other.example" is not configured' })
+      .resolves.toEqual({ code: 'unavailable', message: '未配置 GitHub 主机 "other.example"，请在插件设置中添加。' })
     expect(gh.calls).toEqual([])
   })
 })

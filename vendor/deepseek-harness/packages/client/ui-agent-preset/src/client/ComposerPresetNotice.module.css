@@ -4,7 +4,7 @@
    subtree on purpose: whatever covers the composer covers the notice too. */
 .notice {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + var(--dsh-composer-notice-lift, 12px));
   left: 50%;
   z-index: 1;
   /* Two columns: the glyph, then the title with the body under it, so both

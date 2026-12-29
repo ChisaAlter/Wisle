@@ -579,9 +579,9 @@ private fun PermissionScreen(
 @Composable
 internal fun ConnectionTargetTitleRow(
     title: String,
+    modifier: Modifier = Modifier,
     connecting: Boolean = false,
     statusHint: String = "",
-    modifier: Modifier = Modifier,
 ) {
     val palette = dsh()
     val connection = palette.connection
@@ -726,7 +726,7 @@ private fun SavedComputerRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "确认移除",
+                        "移除",
                         color = palette.error,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,

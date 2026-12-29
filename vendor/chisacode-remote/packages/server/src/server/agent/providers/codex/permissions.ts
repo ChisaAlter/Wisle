@@ -86,14 +86,14 @@ export function buildPlanPermissionActions(options?: {
   const actions: AgentPermissionAction[] = [
     {
       id: "reject",
-      label: "Reject",
+      label: "拒绝",
       behavior: "deny",
       variant: "danger",
       intent: "dismiss",
     },
     {
       id: "implement",
-      label: "Implement",
+      label: "实现",
       behavior: "allow",
       variant: "primary",
       intent: "implement",

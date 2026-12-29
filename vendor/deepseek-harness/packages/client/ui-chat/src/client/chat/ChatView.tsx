@@ -10,7 +10,7 @@ import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
-  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot, Toast,
+  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownPreviewImage } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -21,6 +21,8 @@ import { markdownLabels } from '../markdown-labels.ts'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { ChatProgressiveMountContext } from './ChatFlow.tsx'
+import { TranscriptCommit } from './TranscriptCommit.tsx'
+import { foldedRowKeys } from './folded-rows.ts'
 import { TranscriptFindBar, TranscriptSelectAllBar } from './TranscriptOverlays.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
@@ -73,12 +75,12 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot, actions,
   sessionId, active = true, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
+  retryHistory, loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, useStore,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: Pick<ChatViewSlotProps,
   | 'useSession' | 'useChat' | 'useConversation' | 'useSessions' | 'renderSlot' | 'actions'
   | 'sessionId' | 'openFile' | 'openExternalLink' | 'resolveFilePath' | 'useContextMenu'
-  | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt'
+  | 'retryHistory' | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt' | 'useStore'
   | 'usePresentation' | 'useProjection' | 'useInteractionIds' | 'dispatchInteraction' | 't' | 'fileDrag'
 > & { readonly active?: boolean }) {
   const frameRef = useRef<HTMLDivElement>(null)
@@ -106,6 +108,8 @@ export function ChatView({
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
   const foldedReplies = usePresentation(policy => policy.foldedReplies)
+  const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
+  const turnProcesses = useStore(state => state.turnProcesses)
   const layoutMode = `${transcriptView}:${foldedReplies}`
   // The rail's items are accumulated in the Chat snapshot, so this selector is
   // both the data and its change signal: the array identity moves only when a
@@ -162,11 +166,8 @@ export function ChatView({
   const openState = useSession(s => s.openState)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
-  const [historyError, setHistoryError] = useState<string | null>(null)
-  useEffect(() => {
-    setHistoryError(openState === 'error' && openError !== null && openError.code !== 'peer/offline'
-      ? t('chat.loadError', { message: openError.message, code: openError.code }) : null)
-  }, [openState, openError, sessionId, t])
+  const historyFailure = openState === 'error' && openError !== null
+    && openError.code !== 'target/offline' && openError.code !== 'peer/offline' ? openError : null
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
   const [fileOpenError, setFileOpenError] = useState<{ path: string; message: string } | null>(null)
@@ -269,14 +270,17 @@ export function ChatView({
     transcriptView,
   })
 
+  const foldedRows = useMemo(() => foldedRowKeys({
+    entries, nodeStore, groupedView, turnProcesses, foldCompleted, keepReplies: foldedReplies === 'all', deferCollapse,
+  }), [entries, nodeStore, groupedView, turnProcesses, foldCompleted, foldedReplies, deferCollapse, running])
   const virtualizer = useTranscriptVirtualizer({
     sessionId,
     entries,
+    foldedRows,
     nodeStore,
     groupedView,
     layoutMode,
-    followingTail: scroll.followingTail,
-    initialAnchorKey: active ? (chatScroll.read()?.anchorKey ?? null) : null,
+    initialPosition: chatScroll.read(),
     viewport: scroll.viewport,
   })
 
@@ -287,9 +291,11 @@ export function ChatView({
   const virtualBridgeRef = useRef<ReturnType<typeof scroll.viewport.bindVirtualizer> | null>(null)
   if (virtualBridgeRef.current === null) {
     virtualBridgeRef.current = scroll.viewport.bindVirtualizer({
-      onScrollTop: (top, fromReader) => { virtualizerRef.current.onScrollTop(top, fromReader) },
-      onViewportResize: (vh, cw) => { virtualizerRef.current.onViewportResize(vh, cw) },
-      onBlocksResize: measurements => { virtualizerRef.current.onBlocksResize(measurements) },
+      onScroll: (fromReader) => { virtualizerRef.current.onScroll(fromReader) },
+      onLayout: (height, width) => { virtualizerRef.current.onLayout(height, width) },
+      onCommit: () => virtualizerRef.current.onCommit(),
+      cover: () => { virtualizerRef.current.cover() },
+      isFolding: () => virtualizerRef.current.isFolding(),
       revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
       revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),
       turnAtOffset: offset => virtualizerRef.current.turnAtOffset(offset),
@@ -323,6 +329,7 @@ export function ChatView({
     frameRef,
     viewport: scroll.viewport,
     virtualizer,
+    onReveal: scroll.leaveTail,
     onRevealTurnProcess: revealTurnProcessForSearch,
   })
 
@@ -365,8 +372,20 @@ export function ChatView({
 
   return (
     <div ref={frameRef} className={css.frame}>
-      {active && openState === 'loading' && <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}><StateDot state="ongoing" size={28} /></div>}
-      {active && historyError !== null && <Toast key={historyError} tone="error" text={historyError} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
+      {active && openState === 'loading' && entries.length === 0 && (
+        <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}>
+          <StateDot state="ongoing" size={28} />
+        </div>
+      )}
+      {active && historyFailure !== null && (
+        <HistoryFailure
+          key={`${sessionId}:${historyFailure.code}:${historyFailure.message}`}
+          detail={`${historyFailure.message} (${historyFailure.code})`}
+          dismissible={entries.length !== 0}
+          retryHistory={retryHistory}
+          t={t}
+        />
+      )}
       {active && (commands.findOpen || commands.selectAllOpen) && (
         <div className={overlayCss.overlayAnchor}>
           <TranscriptFindBar
@@ -440,10 +459,15 @@ export function ChatView({
               fileImages={fileImages}
               renderCode={renderCode}
             >
-              {flowMounted && renderSlot('conversation.chat.flow', {
-                entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
-              }, { hookContext: flowContext })}
+              {/* Tail-first hydration would leave a restored reading anchor out of the first layout. */}
+              <ChatProgressiveMountContext.Provider value={progressiveMount && scroll.followingTail}>
+                <TranscriptCommit viewport={scroll.viewport} sessionId={sessionId} active={active}>
+                  {flowMounted && renderSlot('conversation.chat.flow', {
+                    entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
+                    cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
+                  }, { hookContext: flowContext })}
+                </TranscriptCommit>
+              </ChatProgressiveMountContext.Provider>
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>
@@ -460,7 +484,7 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
-      {active && !scroll.followingTail && (
+      {active && !scroll.followingTail && !scroll.atFloor && (
         <div className={css.toBottomSlot}>
           <button
             type="button"
@@ -485,6 +509,43 @@ export function ChatView({
           t={t}
         />
       )}
+    </div>
+  )
+}
+
+// A failed read must remain actionable even when the transcript consists only of a pending input.
+function HistoryFailure({ detail, dismissible, retryHistory, t }: Pick<ChatViewSlotProps, 'retryHistory' | 't'> & {
+  detail: string
+  dismissible: boolean
+}) {
+  const pending = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const [reason, setReason] = useState(detail)
+  const [expanded, setExpanded] = useState(false)
+  if (dismissed && dismissible) return null
+  const retry = async (): Promise<void> => {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    try {
+      await retryHistory()
+    } catch (error) {
+      setReason(openFailureMessage(error, detail))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={css.openError} role="alert" data-dsh-feedback="error">
+      <span>{t('chat.loadError')}</span>
+      <Button variant="outline" disabled={busy} onClick={() => { void retry() }}>{t('retry')}</Button>
+      <Button variant="outline" aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
+        {t('message.retry.inspect')}
+      </Button>
+      {dismissible && <Button variant="outline" onClick={() => { setDismissed(true) }}>{t('close')}</Button>}
+      {expanded && <div className={css.historyDetail}>{reason}</div>}
     </div>
   )
 }

@@ -575,7 +575,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
     const en = state?.locale === 'en';
     const labels = {
       loading: en ? 'Loading preview…' : '正在加载预览…',
-      failed: en ? 'Could not load this preview.' : '无法加载此预览。',
+      failed: en ? 'Couldn’t load this preview. Try again.' : '无法加载预览，请重试。',
       truncated: en ? 'File is too large; showing the beginning.' : '文件过长，仅显示开头。',
       textRegion: en ? 'File content preview' : '文件内容预览',
       previewPrefix: en ? 'Preview' : '预览',
@@ -774,7 +774,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
 
   if (root) {
     if (!win.filePreview || typeof win.filePreview.getState !== 'function') {
-      status(uiLocale() === 'en' ? 'File preview is unavailable.' : '预览服务暂不可用。');
+      status(uiLocale() === 'en' ? 'File preview is unavailable right now. Try again later.' : '预览服务暂不可用，请稍后重试。');
     } else {
       win.filePreview.onTheme(applyTheme);
       if (typeof win.filePreview.onUpdate === 'function') {

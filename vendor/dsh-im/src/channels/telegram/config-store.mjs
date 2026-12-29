@@ -67,7 +67,7 @@ export function deriveTelegramBotIdentity(platformId) {
 }
 
 export function maskTelegramBotId(platformId) {
-  return maskPlatformId(platformId, t('Telegram机器人'));
+  return maskPlatformId(platformId, t('Telegram 机器人'));
 }
 
 export class TelegramConfigStore extends TokenBotConfigStore {

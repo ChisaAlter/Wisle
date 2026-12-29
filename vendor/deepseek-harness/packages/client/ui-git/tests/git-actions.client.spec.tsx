@@ -339,7 +339,7 @@ describe('GitActionsControl', () => {
     await waitFor(() => { expect(gitFetchForStatus).toHaveBeenCalled() })
     await waitFor(() => { expect(gitReadPullRequest).toHaveBeenCalled() })
     expect(trigger.textContent).toContain('feature/keep')
-    expect(screen.queryByRole('status', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('status', { name: "Git action failed" })).toBeNull()
   })
 
   it('labels the main button Commit & push when the default ref has local changes', async () => {
@@ -411,7 +411,7 @@ describe('GitActionsControl', () => {
     expect(await screen.findByRole('dialog', { name: 'Push to default branch?' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'New branch & continue' })).toBeNull()
     expect(screen.getByText(
-      'This action will push local commits on "main". You can continue on this branch or create a feature branch and run the same action there.',
+      'Local commits will be pushed directly to the default branch "main". Cancel to create a feature branch first.',
     )).toBeTruthy()
     expect(b.gitPush).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Push to main' }))
@@ -488,9 +488,9 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Push' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Push to main' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('origin rejected the push.')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
   })
 
   it('lands a rejected stacked IPC promise on the toast instead of stranding it loading', async () => {
@@ -506,7 +506,7 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Push' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Push to main' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('ipc channel dropped')).toBeTruthy()
   })
 
@@ -514,7 +514,7 @@ describe('GitActionsControl', () => {
     const gitInit = vi.fn(async () => { throw new Error('init ipc dropped') })
     mount({ cwd: '/work', git: status({ isRepo: false }), gitInit })
     fireEvent.click(await screen.findByRole('button', { name: 'Initialize Git' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('init ipc dropped')).toBeTruthy()
   })
 
@@ -522,7 +522,7 @@ describe('GitActionsControl', () => {
     const gitPull = vi.fn(async () => { throw new Error('pull ipc dropped') })
     mount({ cwd: '/work', git: status({ behindCount: 2 }), gitPull })
     fireEvent.click(await screen.findByRole('button', { name: 'Pull' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('pull ipc dropped')).toBeTruthy()
   })
 
@@ -538,7 +538,7 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Publish repository' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Publish' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('publish ipc dropped')).toBeTruthy()
     expect(await screen.findByRole('dialog', { name: 'Publish repository' })).toBeTruthy()
   })
@@ -665,7 +665,7 @@ describe('GitActionsControl', () => {
     expect(screen.queryByRole('dialog', { name: 'Publish repository' })).toBeNull()
     expect(screen.getByRole('status', { name: 'Publishing repository...' })).toBeTruthy()
     finish({ ok: false, message: 'gh is unavailable.' })
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(await screen.findByRole('dialog', { name: 'Publish repository' })).toBeTruthy()
   })
 
@@ -696,7 +696,7 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & create PR' }))
     await confirmStacked()
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('gh is unavailable.')).toBeTruthy()
     expect(gitCreateChangeRequest).toHaveBeenCalledWith('/work', {}, expect.any(Number))
   })
@@ -813,9 +813,9 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Initialize Git' }))
     expect(await screen.findByRole('status', { name: 'Initializing…' })).toBeTruthy()
     finish({ ok: false, message: 'cannot init' })
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('cannot init')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
     expect(onInitBroadcast).not.toHaveBeenCalled()
     window.removeEventListener('dshd-git-init', onInitBroadcast)
   })
@@ -855,7 +855,7 @@ describe('GitActionsControl', () => {
     })
     mount({ cwd: '/work', git: missingUrl })
     fireEvent.click(await screen.findByRole('button', { name: 'View PR' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('No open PR URL.')).toBeTruthy()
   })
 
@@ -1009,7 +1009,7 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
     expect(await screen.findByRole('dialog', { name: 'Commit changes' })).toBeTruthy()
-    expect(screen.getByText('none')).toBeTruthy()
+    expect(screen.getByText('None')).toBeTruthy()
   })
 
   it('commits only the files that remain selected after Edit', async () => {
@@ -1054,7 +1054,7 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Commit on new branch' }))
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('cannot create ref.')).toBeTruthy()
     expect(gitCommit).toHaveBeenCalledWith('/work', '', ['a.ts'], expect.any(Number), { featureBranch: true, review: expect.objectContaining({ head: 'before' }) })
   })
@@ -1084,10 +1084,10 @@ describe('GitActionsControl', () => {
     await confirmStacked()
     expect(await screen.findByRole('status', { name: 'Generating commit message...' })).toBeTruthy()
     expect(screen.getByText('Waiting for Git…')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
     expect(gitCommit).not.toHaveBeenCalled()
     resolveLive(initial)
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
     expect(screen.getByText('lefthook failed')).toBeTruthy()
   })
 
@@ -1230,9 +1230,9 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Switch branch' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'main' }))
-    expect(await screen.findByRole('status', { name: 'Failed to switch branch.' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Couldn’t switch branches." })).toBeTruthy()
     expect(screen.getByText('checkout failed')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
   })
 
   it('shows an open-file failure on the progress toast', async () => {
@@ -1248,9 +1248,9 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
     fireEvent.click(await screen.findByRole('button', { name: 'only.ts' }))
-    expect(await screen.findByRole('status', { name: 'Unable to open file' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Couldn’t open file" })).toBeTruthy()
     expect(screen.getByText('no handler')).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: "Git action failed" })).toBeNull()
   })
 
   it('shows a rejected open-file IPC promise on the progress toast', async () => {
@@ -1266,7 +1266,7 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
     fireEvent.click(await screen.findByRole('button', { name: 'only.ts' }))
-    expect(await screen.findByRole('status', { name: 'Unable to open file' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Couldn’t open file" })).toBeTruthy()
     expect(screen.getByText('open ipc dropped')).toBeTruthy()
   })
 
@@ -1325,7 +1325,7 @@ describe('GitActionsControl', () => {
     expect(screen.queryByRole('button', { name: 'Initialize Git' })).toBeNull()
     expect(screen.getByRole('status', { name: 'Initializing…' })).toBeTruthy()
     finish({ ok: false, message: 'cannot init' })
-    expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: "Git action failed" })).toBeTruthy()
   })
 
   it('keeps the commit dialog after Interface settings hide the cluster', async () => {
@@ -1434,7 +1434,7 @@ describe('GitActionsControl', () => {
     expect(await screen.findByRole('dialog', { name: 'Commit changes' })).toBeTruthy()
     await waitFor(() => { expect(gitCheckLargeFiles).toHaveBeenCalled() })
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('status', { name: 'Action failed' })).toBeNull()
+    expect(screen.queryByRole('status', { name: "Git action failed" })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Commit' }))
     await waitFor(() => { expect(gitCommit).toHaveBeenCalled() })
   })

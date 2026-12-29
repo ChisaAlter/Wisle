@@ -158,9 +158,9 @@ export async function readReviewThreads(
     if (!output.ok) return output.failure
     return { body: output.body, bytes: Buffer.byteLength(JSON.stringify(output.body)) }
   }
-  const unexpected: ForgeFailure = { code: 'unavailable', message: 'unexpected GitHub response to the review thread read' }
+  const unexpected: ForgeFailure = { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
   const stale = (head: string): ForgeFailure | undefined => head.toLowerCase() === headSha.toLowerCase() ? undefined
-    : { code: 'stale', message: `the pull request head moved from ${headSha} to ${head}` }
+    : { code: 'stale', message: `拉取请求有新的提交，请刷新后重试。` }
   const first = await graphql(['-f', `query=${REVIEW_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
     '-F', `number=${ref.number}`, '-F', `first=${Math.min(PAGE_SIZE, limits.maxReviewThreads)}`])
   if ('code' in first) return first
@@ -168,7 +168,7 @@ export async function readReviewThreads(
   if (!parsed.success) return unexpected
   const repository = parsed.data.data.repository
   const pull = repository?.pullRequest
-  if (repository == null || pull == null) return { code: 'not-found', message: `pull request ${ref.number} was not found` }
+  if (repository == null || pull == null) return { code: 'not-found', message: `未找到拉取请求 ${ref.number}` }
   const moved = stale(pull.headRefOid)
   if (moved !== undefined) return moved
   let bytes = first.bytes
@@ -192,7 +192,7 @@ export async function readReviewThreads(
       let more = node.comments.pageInfo
       while (more.hasNextPage) {
         const cursor = more.endCursor
-        if (cursor === null || commentCursors.has(cursor)) return { code: 'unavailable', message: 'GitHub review comment pagination did not advance' }
+        if (cursor === null || commentCursors.has(cursor)) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
         commentCursors.add(cursor)
         const next = await graphql(['-f', `query=${THREAD_COMMENTS_QUERY}`, '-f', `id=${node.id}`, '-f', `cursor=${cursor}`])
         if ('code' in next) return next
@@ -207,7 +207,7 @@ export async function readReviewThreads(
     }
     if (threads.length >= limits.maxReviewThreads || !page.pageInfo.hasNextPage) return result(page.pageInfo.hasNextPage)
     const cursor = page.pageInfo.endCursor
-    if (cursor === null || cursors.has(cursor)) return { code: 'unavailable', message: 'GitHub review thread pagination did not advance' }
+    if (cursor === null || cursors.has(cursor)) return { code: 'unavailable', message: 'GitHub 返回了无法识别的内容，请稍后重试。' }
     cursors.add(cursor)
     const next = await graphql(['-f', `query=${REVIEW_THREADS_QUERY}`, '-f', `id=${pull.id}`, '-f', `cursor=${cursor}`,
       '-F', `first=${Math.min(PAGE_SIZE, limits.maxReviewThreads - threads.length)}`])

@@ -220,9 +220,9 @@
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
   padding-top: 8px;
-  /* Input stroke and floating elevation come from ui-theme --dsh-composer-*
-     tokens, falling back to the frosted inset rim plus hairline stroke when
-     rendered standalone without design-platform.css. */
+  /* Stroke, elevation, and inner light come from ui-theme --dsh-composer-*
+     tokens, with fallbacks for rendering without design-platform.css. The
+     inner light is part of the surface, so the frost above it softens it. */
   border: 0;
   --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
   border-radius: var(--dsw-radius-panel);
@@ -230,7 +230,7 @@
   corner-shape: round;
   background: var(--dsw-specific-input-major);
   font-family: var(--dsw-font-family-composer, var(--dsw-font-family));
-  box-shadow: var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke));
+  box-shadow: var(--dsh-composer-inner-light, inset 0 0 12px 1px rgba(255, 255, 255, 0.25));
   transition: box-shadow var(--ds-duration-panel) var(--ds-ease-spring-smooth);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
@@ -250,17 +250,25 @@
 
 @media (hover: hover) {
   .card:not(.cardWorkspaceTrigger):hover {
-    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke)));
+    box-shadow: var(--dsh-composer-hover-inner-light, var(--dsh-composer-inner-light, inset 0 0 12px 1px rgba(255, 255, 255, 0.25)));
+  }
+
+  .card:not(.cardWorkspaceTrigger):hover::before {
+    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, var(--dsw-elevation-stroke))), var(--dsh-composer-rim-feather);
   }
 }
 
 .card:not(.cardWorkspaceTrigger):focus-within {
   --dsh-composer-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
   --dsh-composer-hover-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
+  --dsh-composer-inner-light: var(--dsh-composer-focus-inner-light);
+  --dsh-composer-hover-inner-light: var(--dsh-composer-focus-inner-light);
 }
 
 /* Keep backdrop-filter on a background pseudo-element so the card itself never
-   creates a containing block/backdrop root for beam overlays or descendant layers. */
+   creates a containing block/backdrop root for beam overlays or descendant layers.
+   The frosted layer draws the stroke and elevation itself: a stroke drawn by the
+   card lies below the blur, which erases its antialiased pixels along the arcs. */
 .card::before {
   content: '';
   position: absolute;
@@ -269,6 +277,9 @@
   border-radius: inherit;
   corner-shape: inherit;
   backdrop-filter: var(--dsh-gradient-composer-blur, var(--dsw-menu-backdrop-filter));
+  /* A theme or state that sets the shadow to `none` drops the feather with it. */
+  box-shadow: var(--dsh-composer-shadow, var(--dsw-elevation-stroke)), var(--dsh-composer-rim-feather);
+  transition: box-shadow var(--ds-duration-panel) var(--ds-ease-spring-smooth);
   pointer-events: none;
 }
 
@@ -296,6 +307,7 @@
   --dsh-composer-shadow: none;
   --dsh-composer-hover-shadow: none;
   --dsh-composer-focus-shadow: none;
+  --dsh-composer-inner-light: none;
   cursor: pointer;
 }
 

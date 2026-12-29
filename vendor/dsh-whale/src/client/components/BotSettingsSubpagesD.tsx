@@ -133,15 +133,15 @@ export function BotInspectorSubpage({ bot }: SubpageProps) {
           onClick={() => void loadInspect()}
         >
           <IconRefresh size={11} />
-          <span>{loading ? (zh ? '刷新中…' : 'Loading…') : (zh ? '刷新' : 'Refresh')}</span>
+          <span>{loading ? (zh ? '刷新中…' : 'Refreshing…') : (zh ? '刷新' : 'Refresh')}</span>
         </Button>
       </div>
 
       {!loading && !latest && !promptText && tools.length === 0 ? (
         <div className="dsh-bots-empty">
           {zh
-            ? '暂无运行记录。向该队友发送消息后，此处将自动记录最近 10 次对话的实际指令与可用工具清单。'
-            : 'No runtime records yet. Send a message to capture recent instructions and available tools.'}
+            ? '暂无记录。发消息后将自动记录最近 10 次会话的指令与工具。'
+            : 'No records yet. Send a message to capture instructions and tools from the last 10 sessions.'}
         </div>
       ) : (
         <>
@@ -182,7 +182,7 @@ export function BotInspectorSubpage({ bot }: SubpageProps) {
             </div>
             {linkedSkills.length > 0 && (
               <div className="dsh-bots-muted">
-                {zh ? '已注入技能：' : 'Injected skills: '}
+                {zh ? '已加载技能：' : 'Loaded skills:'}
                 {linkedSkills.join('、')}
               </div>
             )}
@@ -315,7 +315,7 @@ export function BotInspectorSubpage({ bot }: SubpageProps) {
                         <pre className="dsh-bots-code-pre">{diff.diffText}</pre>
                       )}
                       {diff.changed === false && (
-                        <div className="dsh-bots-muted">{zh ? '两次快照内容一致，无差异。' : 'No differences between snapshots.'}</div>
+                        <div className="dsh-bots-muted">{zh ? '两次记录内容一致，无差异。' : 'No differences between the two records.'}</div>
                       )}
                     </div>
                   )}
@@ -412,7 +412,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
       };
       const saved = await setBotBudget(bot.id, patch);
       if (saved) applyBudgetToForm(saved);
-      botsStore.pushToast({ message: zh ? '已保存预算与峰谷策略' : 'Budget policy saved', tone: 'success' });
+      botsStore.pushToast({ message: zh ? '已保存预算与低峰策略' : 'Budget and off-peak policy saved', tone: 'success' });
       void loadUsage();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
@@ -436,7 +436,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {usage?.isOffPeak !== undefined && (
               <span className={`dsh-bots-badge ${usage.isOffPeak ? 'dsh-bots-badge-success' : 'dsh-bots-badge-warn'}`}>
-                {usage.isOffPeak ? (zh ? '当前谷段' : 'Off-peak') : (zh ? '当前峰段' : 'Peak')}
+                {usage.isOffPeak ? (zh ? '当前低峰时段' : 'Off-peak') : (zh ? '当前高峰时段' : 'Peak')}
               </span>
             )}
             <Button
@@ -458,11 +458,11 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
             <strong className="dsh-bots-num">{budgetCost(usage, zh)}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
-            <span className="dsh-bots-muted">{zh ? '峰段费用' : 'Peak'}</span>
+            <span className="dsh-bots-muted">{zh ? '高峰时段费用' : 'Peak-hour cost'}</span>
             <strong className="dsh-bots-num">{budgetCost(usage, zh, 'peakCostUsd')}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
-            <span className="dsh-bots-muted">{zh ? '谷段费用' : 'Off-peak'}</span>
+            <span className="dsh-bots-muted">{zh ? '低峰时段费用' : 'Off-peak cost'}</span>
             <strong className="dsh-bots-num">{budgetCost(usage, zh, 'offPeakCostUsd')}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
@@ -500,7 +500,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
       <div className="dsh-bots-pcard" style={{ gap: 10 }}>
         <div className="dsh-bots-section-title">
           <IconShield size={13} />
-          <span>{zh ? '预算与峰谷策略' : 'Limits & off-peak'}</span>
+          <span>{zh ? '预算与低峰策略' : 'Budget & off-peak'}</span>
         </div>
 
         <label className="dsh-bots-field">
@@ -547,12 +547,12 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
 
         <SettingsGroup>
           <SettingsRow
-            title={zh ? '超额自动挂起' : 'Pause on exceed'}
+            title={zh ? '超额自动暂停' : 'Pause on limit'}
             description={zh ? '超额后暂停自动执行并提醒确认。' : 'Pause background runs and notify on limit.'}
             control={(
               <Switch
                 checked={pauseOnExceed}
-                label={zh ? '超额自动挂起' : 'Pause on exceed'}
+                label={zh ? '超额后自动暂停' : 'Pause on limit'}
                 disabled={saving}
                 onChange={(next) => {
                   setPauseOnExceed(next);
@@ -561,12 +561,14 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
             )}
           />
           <SettingsRow
-            title={zh ? '仅谷段执行后台任务' : 'Off-peak background runs only'}
-            description={zh ? '工作日峰段自动顺延后台任务至谷段。' : 'Defer background runs during peak hours.'}
+            title={zh ? '低峰运行后台任务' : 'Off-peak background runs only'}
+            info={zh
+              ? '开启后，工作日在高峰时段触发的定期巡视等后台任务会自动顺延到低峰时段再运行，帮助节省费用。\n• 不影响你手动发起的即时对话。\n• 关闭后，后台任务按原定计划立即运行，不受峰谷时段限制。'
+              : 'When turned on, scheduled sweeps and other background tasks triggered during weekday peak hours are deferred to off-peak hours to help save costs.\n• Manual conversations you start are not affected.\n• When turned off, background tasks run on schedule regardless of peak hours.'}
             control={(
               <Switch
                 checked={offPeakOnly}
-                label={zh ? '仅谷段执行后台任务' : 'Off-peak background runs only'}
+                label={zh ? '仅在低峰时段执行后台任务' : 'Off-peak background runs only'}
                 disabled={saving}
                 onChange={(next) => {
                   setOffPeakOnly(next);

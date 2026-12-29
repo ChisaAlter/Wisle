@@ -128,7 +128,7 @@ describe('SettingsLayout primitives', () => {
     view.rerender(<SettingsDirtyBar dirty onDiscard={onDiscard} onSave={onSave} />)
     const region = screen.getByRole('region', { name: '有未保存的更改' })
     expect(region.querySelector('[data-state="warning"]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '放弃' }))
+    fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
     expect(onDiscard).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: '保存更改' }))
     expect(onSave).toHaveBeenCalledOnce()
@@ -156,7 +156,7 @@ describe('SettingsLayout primitives', () => {
         onSave={onSave}
       />,
     )
-    expect(screen.getByRole('button', { name: '放弃' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: '丢弃' })).toHaveProperty('disabled', true)
     const saveButton = screen.getByRole('button', { name: '保存中…' })
     expect(saveButton).toHaveProperty('disabled', true)
     expect(saveButton.getAttribute('aria-busy')).toBe('true')

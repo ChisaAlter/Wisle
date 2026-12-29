@@ -154,7 +154,7 @@ async function runWorkspaceListCommand(match, harness) {
     return commandResult(message, splitWorkspaceCommandMessage(message));
   } catch (error) {
     if (error?.code === 'workspace-bot-not-found') {
-      return commandResult(t('机器人正在移除或已重新接入，无法列出原会话的工作区。'));
+      return commandResult(t('机器人正在移除或已重新连接，无法列出原会话的工作区。'));
     }
     return commandResult(t('暂时无法获取工作区列表，请稍后重试。'));
   }
@@ -163,7 +163,7 @@ async function runWorkspaceListCommand(match, harness) {
 export async function resolveSessionListWorkspace(selector, harness, options = {}) {
   if (!selector) {
     if (typeof harness?.currentWorkspace !== 'function') {
-      return { error: t('当前机器人没有可用的工作区。') };
+      return { error: t('当前机器人没有可用的工作区，请先在 Wisle 桌面端添加工作区。') };
     }
     const selected = await selectedWorkspacePath(harness.currentWorkspace());
     harness.assertWorkspaceScope?.();
@@ -260,7 +260,7 @@ async function runSessionListCommand(match, harness) {
     return commandResult(message, splitWorkspaceCommandMessage(message));
   } catch (error) {
     if (error?.code === 'workspace-bot-not-found') {
-      return commandResult(t('机器人正在移除或已重新接入，无法列出原会话的工作区会话。'));
+      return commandResult(t('机器人正在移除或已重新连接，无法列出原会话的工作区会话。'));
     }
     return commandResult(t('暂时无法获取工作区会话列表，请稍后重试。'));
   }
@@ -275,16 +275,16 @@ function sessionBindErrorMessage(error) {
     return t('未找到该会话，请先执行 /sessionlist 确认 Session ID。');
   }
   if (error?.code === 'session-subagent-unsupported') {
-    return t('子代理会话不能绑定到机器人对话，请选择普通会话。');
+    return t('子智能体会话不能绑定到机器人会话，请选择普通会话。');
   }
   if (error?.code === 'session-workspace-ambiguous') {
-    return t('该会话的工作区归属不明确，暂时无法绑定。');
+    return t('无法确定该会话所属工作区，请用 /sessionlist 查看当前工作区会话。');
   }
   if (error?.code === 'session-summary-unavailable') {
     return t('暂时无法读取该会话的信息，请稍后重试。');
   }
   if (error?.code === 'workspace-bot-not-found') {
-    return t('机器人正在移除或已重新接入，无法绑定原对话的会话。');
+    return t('机器人正在移除或已重新连接，无法绑定原对话的会话。');
   }
   if ([WORKSPACE_SESSION_STALE, 'agent-busy', 'session-conflict', 'workspace-conflict']
     .includes(error?.code)) {
@@ -332,7 +332,7 @@ async function runSessionBindCommand(command, harness, conversationKey) {
     return commandResult(t('当前机器人暂不支持绑定已有会话。'));
   }
   if (typeof conversationKey !== 'string' || !conversationKey) {
-    return commandResult(t('当前消息缺少可绑定的会话上下文。'));
+    return commandResult(t('这条消息无法绑定会话，请重新发送 /session 指令。'));
   }
   try {
     const bound = await harness.bindWorkspaceSession(conversationKey, sessionId);
@@ -387,7 +387,7 @@ export async function runWorkspaceCommand(text, harness, conversationKey) {
 用法：/workspace 工作区绝对路径`, { message: error.message }));
     }
     if (error?.code === 'workspace-bot-not-found') {
-      return commandResult(t('机器人正在移除或已重新接入，无法切换原会话的工作区。'));
+      return commandResult(t('机器人正在移除或已重新连接，无法切换原会话的工作区。'));
     }
     throw error;
   }

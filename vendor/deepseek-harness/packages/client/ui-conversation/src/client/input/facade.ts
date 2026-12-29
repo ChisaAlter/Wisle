@@ -37,6 +37,15 @@ import type {
   ResidentComposerEditor, ResidentEditorSessionDelegate, ResidentSessionSnapshot,
 } from './editor/resident-editor.ts'
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** Popup face the shell needs (dismissal only; typed structurally to avoid a value import). */
 export interface PopupDismissFace {
   dismiss(): void
@@ -1088,7 +1097,9 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
           this.dispatchRun(({
             type: 'submit-settled', attempt, ok: outcome.kind === 'success',
             command: this.projection.command, outcome,
-            ...(outcome.kind === 'error' && outcome.text === undefined ? { message: 'command failed' } : {}),
+            ...(outcome.kind === 'error' && outcome.text === undefined
+              ? { message: isZhCopy() ? '命令执行失败，请重试。' : 'Command failed. Try again.' }
+              : {}),
           }))
         },
         (error: unknown) => {

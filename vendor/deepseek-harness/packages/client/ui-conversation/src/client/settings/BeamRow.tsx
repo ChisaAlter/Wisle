@@ -3,7 +3,7 @@ import { useId, useState, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  IconSettingsOutline16, Switch, Tooltip,
+  IconSettingsOutline16, InfoTip, Switch, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ComposerBeamPresets, ComposerBeamStyle } from '../../submission-settings.ts'
 import type { ConversationKey } from '../locales.ts'
@@ -58,8 +58,10 @@ export function BeamRow({
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t(title)}</div>
-        <div className={css.desc}>{t(description)}</div>
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t(title)}</div>
+          <InfoTip content={t(description)} subject={t(title)} />
+        </div>
       </div>
       <div className={css.actions}>
         <Tooltip label={t('settings.beam.configure')} side="top" delayMs={500}>

@@ -140,7 +140,7 @@ test('public runtime exports survive regrouping and aliases but not comments or 
   const file = 'packages/client/ui-primitives/src/client/index.ts';
   const check = () => checkFixture(root, VERSION, [file]);
   const source = `export { Impl as SettingsSelect } from './select.ts'
-export { ReviewDiff, ResizeSeparator, DEFAULT_PROGRESSIVE_CHUNK_LINES } from './review.ts'
+export { ReviewDiff, ResizeSeparator, DEFAULT_PROGRESSIVE_CHUNK_LINES, InfoTip } from './review.ts'
 export {
   SettingsPage, SettingsPageHeader, SettingsGroup, SettingsRow, SettingsFieldRow, SettingsTextarea, SettingsDirtyBar,
 } from './layout.ts'`;

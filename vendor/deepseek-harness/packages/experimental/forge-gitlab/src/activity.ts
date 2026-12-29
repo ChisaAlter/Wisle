@@ -140,13 +140,13 @@ export async function readActivity(
   ])
   if (!read.ok) return read.failure
   const parsed = activitySchema.safeParse(read.body)
-  if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitLab response to the activity read' }
+  if (!parsed.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const { project } = parsed.data
   const merge = project?.mergeRequest
-  if (project === null || merge == null) return { code: 'not-found', message: `merge request ${ref.number} was not found` }
+  if (project === null || merge == null) return { code: 'not-found', message: `未找到合并请求 ${ref.number}` }
   if (!states.ok) return states.failure
   const events = z.array(stateEventSchema).safeParse(states.body)
-  if (!events.success) return { code: 'unavailable', message: 'unexpected GitLab response to the state change read' }
+  if (!events.success) return { code: 'unavailable', message: 'GitLab 返回了无法识别的内容，请稍后重试。' }
   const notes = merge.notes.nodes.filter(note => note !== null)
   const cut = merge.notes.pageInfo.hasPreviousPage
   const first = cut ? notes.at(0)?.createdAt : undefined

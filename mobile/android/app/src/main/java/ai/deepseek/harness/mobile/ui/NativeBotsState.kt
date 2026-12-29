@@ -125,7 +125,7 @@ internal data class NativeBotGroupThread(
     val createdAtMs: Long = 0L,
 ) {
     fun displayTitle(): String =
-        title.trim().ifBlank { if (id.isEmpty()) "主话题" else "话题 ${id.take(6)}" }
+        title.trim().ifBlank { if (id.isEmpty()) "主话题" else "未命名话题" }
 }
 
 @Immutable

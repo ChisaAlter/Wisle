@@ -155,9 +155,9 @@ function dragLeave(target: HTMLElement, to: Element) {
 }
 
 /** The note shown before an import starts. */
-const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
+const ONE_TIME_NOTE = 'One-time import; later website chats won’t sync.'
 /** The note's second line: the import limit and the duplicate-import warning share it. */
-const LIMIT_NOTE = 'Each import takes the most recently updated conversations, up to a limit of 1000. Importing again can create duplicate sessions.'
+const LIMIT_NOTE = 'Imports up to 1000 recent sessions; re-importing may duplicate.'
 
 /** The level of one result line, read from its class. */
 function summaryLevel(line: Element): 'result' | 'failed' | 'note' {
@@ -186,8 +186,10 @@ describe('ImportSessionsRow', () => {
 
   it('shows the title, the description, and the action that opens the dialog', async () => {
     const { view, readHostLimits } = bench()
-    expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
-    expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.')).toBeTruthy()
+    expect(view.getByText('Import DeepSeek sessions')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'About Import DeepSeek sessions' }))
+    expect(view.getByText('Import chat history from your signed-in DeepSeek account or a website ZIP export to continue in a chosen Wisle workspace.')).toBeTruthy()
+    expect(view.getByText('One-time import; later website chats do not sync automatically')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
     // Rendering the row sends the Host nothing; opening the import asks once.
     expect(readHostLimits).not.toHaveBeenCalled()
@@ -214,7 +216,7 @@ describe('ImportSessionsRow', () => {
     // The sources are settled when the dialog appears: it opens on the account, and names the Host's session limit.
     const dialog = within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
     expect(dialog.getByRole('tab', { name: 'From account' }).getAttribute('aria-selected')).toBe('true')
-    expect(dialog.getByText('Each import takes the most recently updated conversations, up to a limit of 25. Importing again can create duplicate sessions.')).toBeTruthy()
+    expect(dialog.getByText('Imports up to 25 recent sessions; re-importing may duplicate.')).toBeTruthy()
   })
 
   it('leaves the session limit out of the notes when the Host could not be asked', async () => {
@@ -279,8 +281,8 @@ describe('ImportSessionsRow', () => {
     // The result line, then the conversations that failed, then the note on the limit.
     expect(summaryLines(dialog)).toEqual([
       ['Imported 2 sessions into project-two.', 'result'],
-      ['1 conversation could not be imported.', 'failed'],
-      ['1 older conversation exceeded the import limit and was not imported.', 'note'],
+      ['1 session could not be imported.', 'failed'],
+      ['1 older session exceeded the import limit and was not imported.', 'note'],
     ])
     fireEvent.click(dialog.getByRole('button', { name: 'Done' }))
     expect(view.queryByRole('dialog')).toBeNull()
@@ -297,8 +299,8 @@ describe('ImportSessionsRow', () => {
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
     expect(summaryLines(dialog)).toEqual([
       ['Imported 1 session into project-one.', 'result'],
-      ['2 conversations could not be imported.', 'failed'],
-      ['2 older conversations exceeded the import limit and were not imported.', 'note'],
+      ['2 sessions could not be imported.', 'failed'],
+      ['2 older sessions exceeded the import limit and were not imported.', 'note'],
     ])
   })
 
@@ -310,9 +312,9 @@ describe('ImportSessionsRow', () => {
     const dialog = await open(view)
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(view.getByRole('alert').textContent).toBe('Import failed: limits unavailable')
+    expect(view.getByRole('alert').textContent).toBe('Couldn’t import. Try again.')
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(view.getByRole('alert').textContent).toBe('Import failed: offline')
+    expect(view.getByRole('alert').textContent).toBe('Couldn’t import. Try again.')
     const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
     importArchive.mockReturnValueOnce(pending.promise)
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
@@ -475,7 +477,7 @@ describe('ImportSessionsRow', () => {
     const dialog = await open(view)
     choose(view)
     choose(view, archive('notes.txt', 'text/plain'))
-    expect(view.getByRole('alert').textContent).toBe('The file is not a readable ZIP archive.')
+    expect(view.getByRole('alert').textContent).toBe('Not a valid ZIP archive. Choose another file.')
     // The rejected file is not kept, so nothing can be submitted.
     expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
     expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
@@ -486,19 +488,19 @@ describe('ImportSessionsRow', () => {
   })
 
   it.each([
-    [{ reason: 'too-large', limit: 512 * 1024 * 1024 }, 'The file is too large: the limit is 512MB.', true],
+    [{ reason: 'too-large', limit: 512 * 1024 * 1024 }, 'File exceeds the 512MB limit. Choose another file.', true],
     // A Host failure knows its own limit, so its message is shown instead of the pre-check one.
     [{ reason: 'too-large' }, 'gateway closed', true],
-    [{ reason: 'unreadable-archive' }, 'The file is not a readable ZIP archive.', true],
-    [{ reason: 'missing-manifest' }, 'This is not a DeepSeek export: manifest.json is missing.', true],
-    [{ reason: 'missing-index' }, 'This is not a DeepSeek export: chat_session_index.json is missing or unreadable.', true],
-    [{ reason: 'unsupported-version' }, 'This export format version is not supported.', true],
-    [{ reason: 'no-conversations' }, 'The export contains no conversations that can be imported.', true],
+    [{ reason: 'unreadable-archive' }, 'Not a valid ZIP archive. Choose another file.', true],
+    [{ reason: 'missing-manifest' }, 'Not a valid DeepSeek export. Choose another file.', true],
+    [{ reason: 'missing-index' }, 'Invalid or unreadable export file. Export again and try again.', true],
+    [{ reason: 'unsupported-version' }, 'This export format isn’t supported. Update Wisle and try again.', true],
+    [{ reason: 'no-conversations' }, 'The export contains no sessions that can be imported.', true],
     [{ reason: 'workspace-not-found' }, 'The chosen workspace no longer exists. Choose another one.', false],
     [{ reason: 'busy' }, 'Another import is running. Try again later.', false],
     [{ reason: 'staging-failed' }, 'Could not save the export to disk. Check the free disk space and try again.', false],
-    [{ reason: 'upload-failed' }, 'Upload failed: gateway closed', false],
-    [{ reason: 'unknown' }, 'Import failed: gateway closed', false],
+    [{ reason: 'upload-failed' }, 'Couldn’t upload. Try again.', false],
+    [{ reason: 'unknown' }, 'Couldn’t import. Try again.', false],
   ] as const)('reports a %o failure outside the dialog while retaining its file selection', async (failure, text, _marksArchive) => {
     const importArchive = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: false, message: 'gateway closed', ...failure }))
     const { view, picker } = bench({ importArchive })
@@ -576,7 +578,7 @@ describe('ImportSessionsRow', () => {
       const bar = () => dialog.getByRole('progressbar')
       expect(dialog.getByRole('status').textContent).toBe('Requesting your chat export…')
       expect(bar().hasAttribute('aria-valuenow')).toBe(false)
-      const hint = /The export continues after you close this dialog/
+      const hint = /Large histories take a few minutes/
       expect(dialog.queryByText(hint)).toBeNull()
       act(() => { report?.({ phase: 'waiting' }) })
       expect(dialog.getByRole('status').textContent).toBe('DeepSeek is exporting your chats…')
@@ -622,7 +624,7 @@ describe('ImportSessionsRow', () => {
       fireEvent.click(tab(dialog, 'Upload ZIP file'))
       expect(dropZone(dialog)).toBeTruthy()
       fireEvent.click(tab(dialog, 'From account'))
-      expect(dialog.getByText('Sign in to DeepSeek to import your chats directly.')).toBeTruthy()
+      expect(dialog.getByText('Sign in to import your sessions directly.')).toBeTruthy()
       expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', true)
       expect(loadAccount).not.toHaveBeenCalled()
       fireEvent.click(dialog.getByRole('button', { name: 'Sign in' }))
@@ -632,7 +634,7 @@ describe('ImportSessionsRow', () => {
       expect(dialog.queryByRole('button', { name: 'Sign in' })).toBeNull()
       // The sign-in completes elsewhere; the card replaces the prompt.
       setAccount({ signedIn: true })
-      expect(dialog.queryByText('Sign in to DeepSeek to import your chats directly.')).toBeNull()
+      expect(dialog.queryByText('Sign in to import your sessions directly.')).toBeNull()
       expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
       expect(loadAccount).toHaveBeenCalledOnce()
     })
@@ -732,10 +734,10 @@ describe('ImportSessionsRow', () => {
       ['no-chat-account', 'The signed-in DeepSeek account has no chat history.'],
       ['account-request-failed', 'Could not reach DeepSeek. Try again later.'],
       ['export-failed', 'DeepSeek could not export your chats. Try again later.'],
-      ['export-timeout', 'The export is not finished yet. Click Import again later to keep waiting for it.'],
+      ['export-timeout', 'Export still in progress. Click Import again later to resume.'],
       ['download-failed', 'Could not download the export. Try again.'],
       ['staging-failed', 'Could not save the export to disk. Check the free disk space and try again.'],
-      ['request-failed', 'The import request failed: gateway closed'],
+      ['request-failed', 'Couldn’t import. Try again.'],
       // An oversized export is the Host's finding; the account source has no archive box to mark.
       ['too-large', 'gateway closed'],
     ] as const)('explains a %s failure under the account card and clears it when the source changes', async (reason, text) => {

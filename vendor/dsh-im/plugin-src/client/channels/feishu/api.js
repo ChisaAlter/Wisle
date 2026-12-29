@@ -82,10 +82,10 @@ function isTargetedAppUpdate(operation) {
 
 export function unwrapRpcResult(result) {
   if (!isRecord(result) || typeof result.ok !== "boolean") {
-    throw new Error("飞书服务返回了无法识别的响应");
+    throw new Error("飞书服务返回异常响应，请稍后重试。");
   }
   if (!result.ok) {
-    const message = optionalString(result.error?.message) ?? "飞书服务请求失败";
+    const message = optionalString(result.error?.message) ?? "飞书服务请求失败，请重试。";
     const error = new Error(message);
     error.code = optionalString(result.error?.code) ?? "FEISHU_RPC_ERROR";
     throw error;
@@ -95,7 +95,7 @@ export function unwrapRpcResult(result) {
 
 export function normalizeProvisioning(value, now = Date.now()) {
   const source = isRecord(value?.provisioning) ? value.provisioning : value;
-  if (!isRecord(source)) throw new Error("飞书服务没有返回二维码信息");
+  if (!isRecord(source)) throw new Error("飞书未返回二维码信息，请重试。");
 
   const attemptId = optionalString(source.attemptId)
     ?? optionalString(source.provisioningId);
@@ -103,7 +103,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   const qrCodeDataUrl = optionalString(source.qrCodeDataUrl);
   const submitted = source.submitted === true;
   if (!attemptId || (!verificationUrl && !qrCodeDataUrl && !submitted)) {
-    throw new Error("飞书服务返回的二维码信息不完整");
+    throw new Error("飞书返回的二维码信息不完整，请重试。");
   }
 
   const explicitExpiry = optionalTimestamp(source.expiresAt);
@@ -111,7 +111,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   const operation = normalizeRegistrationOperation(source.operation);
   const botId = optionalString(source.botId);
   if (isTargetedAppUpdate(operation) && !botId) {
-    throw new Error("飞书服务返回的应用更新信息缺少机器人标识");
+    throw new Error("飞书返回的应用更新信息不完整，请重试。");
   }
   return {
     attemptId,
@@ -148,7 +148,7 @@ function normalizeHealth(value, connected = false) {
   return {
     status,
     summary: optionalString(source.summary)
-      ?? (connected ? "长连接运行正常" : "机器人尚未连接"),
+      ?? (connected ? "连接运行正常" : "机器人尚未连接"),
     lastCheckedAt: optionalTimestamp(source.lastCheckedAt),
     lastConnectedAt: optionalTimestamp(source.lastConnectedAt),
   };
@@ -173,9 +173,9 @@ function authoritativeState(value, connected) {
 
 /** Normalize one redacted bot connection. `connected` is authoritative. */
 export function normalizeBotConnection(value, fallbackBotId) {
-  if (!isRecord(value)) throw new Error("飞书服务返回了无效的机器人状态");
+  if (!isRecord(value)) throw new Error("飞书返回的机器人状态无效，请刷新后重试。");
   const botId = optionalString(value.botId) ?? optionalString(fallbackBotId);
-  if (!botId) throw new Error("飞书服务返回的机器人信息缺少标识");
+  if (!botId) throw new Error("飞书返回的机器人信息不完整，请重试。");
   const connected = value.connected === true;
   return {
     botId,
@@ -198,7 +198,7 @@ export function normalizeBotConnection(value, fallbackBotId) {
  * browser/Host rolling upgrade does not strand an existing connection.
  */
 export function normalizeBotsSnapshot(value) {
-  if (!isRecord(value)) throw new Error("飞书服务没有返回连接状态");
+  if (!isRecord(value)) throw new Error("飞书未返回连接状态，请刷新后重试。");
 
   let sourceBots = Array.isArray(value.bots) ? value.bots : [];
   if (sourceBots.length === 0 && value.configured === true) {
@@ -248,7 +248,7 @@ export function normalizeBotsSnapshot(value) {
 
 /** Legacy single-bot normalizer retained for the compatibility surface. */
 export function normalizeConnectionSnapshot(value) {
-  if (!isRecord(value)) throw new Error("飞书服务没有返回连接状态");
+  if (!isRecord(value)) throw new Error("飞书未返回连接状态，请刷新后重试。");
   const connected = value.connected === true;
   const reportedState = CONNECTION_STATES.has(value.state)
     ? value.state
@@ -287,7 +287,7 @@ export function screenFromSnapshot(snapshot) {
         configured: snapshot.configured,
         bot: snapshot.bot,
         health: snapshot.health,
-        error: { message: snapshot.errorMessage ?? "飞书连接遇到问题", code: "FEISHU_CONNECTION_ERROR" },
+        error: { message: snapshot.errorMessage ?? "飞书连接失败，请重试。", code: "FEISHU_CONNECTION_ERROR" },
         retry: snapshot.configured ? "test" : "begin",
       };
     default:
@@ -314,13 +314,13 @@ export async function reconnectBot(invoke, botId, signal) {
 }
 
 export function normalizePollResult(value) {
-  if (!isRecord(value)) throw new Error("飞书服务没有返回创建进度");
+  if (!isRecord(value)) throw new Error("飞书未返回创建进度，请重试。");
   const status = POLL_STATES.has(value.status)
     ? value.status
     : POLL_STATES.has(value.state)
       ? value.state
       : undefined;
-  if (!status) throw new Error("飞书服务返回了未知的创建状态");
+  if (!status) throw new Error("飞书返回了未知的创建状态，请重试。");
 
   const normalized = {
     status,

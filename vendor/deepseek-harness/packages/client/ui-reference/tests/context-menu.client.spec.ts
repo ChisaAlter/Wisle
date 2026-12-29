@@ -181,7 +181,7 @@ it('withdraws open menu actions and their icon on plugin disposal', async () => 
   expect(b.runtime.ctx.slots.entries('contextMenu.icon')).toEqual([])
   menu.select(actionId)
   expect(b.focus).not.toHaveBeenCalled()
-  expect(zh['menu.addToChat']).toBe('添加到对话')
+  expect(zh['menu.addToChat']).toBe('添加到会话')
 })
 
 it('refreshes open labels and failure feedback when the locale changes', async () => {

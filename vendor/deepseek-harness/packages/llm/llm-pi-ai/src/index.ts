@@ -275,7 +275,7 @@ export function apply(ctx: Context, config: Config): void {
       // The key never enters the text. The Models page is named as its usual writer; a hand-edited `.env` or a shell
       // export can supply the same value.
       const defect: Record<ApiKeyRejection, string> = {
-        empty: `is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`,
+        empty: `为空；请在「设置 → 模型」填写，或在启动环境中设置 ${ref}。`,
         illegalCharacters: 'contains characters no HTTP header can carry;'
           + ` set ${ref} to the raw key alone (the web Models page writes it)`,
       }

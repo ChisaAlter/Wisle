@@ -2,7 +2,7 @@
 export const zh = {
   'viewer.label': 'Markdown',
   'summary.title': '上下文摘要',
-  'summary.expired': '此预览已失效，重新加载页面后不再保留之前窗口打开的内容',
+  'summary.expired': '此预览已失效；重新加载页面后，之前窗口打开的内容不会保留。',
   'code.copy': '复制',
   'code.copied': '已复制',
   'footnotes': '脚注',

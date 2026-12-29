@@ -15,20 +15,20 @@ private const val MAX_WHALE_EXPORT_FILES = 10
 internal fun openExternalWhaleUiUrl(
     context: Context,
     rawUrl: String,
-    onNotify: ((String) -> Unit)? = null,
+    onNotify: ((String, FeedbackTone) -> Unit)? = null,
 ): Pair<Boolean, String?> {
     val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull()
         ?: return false to "Invalid URL."
     val scheme = uri.scheme?.lowercase() ?: return false to "Invalid URL."
     if (scheme !in setOf("http", "https")) {
-        onNotify?.invoke("链接不是可打开的网页")
+        onNotify?.invoke("链接不是可打开的网页", FeedbackTone.Error)
         return false to "Only HTTP(S) links can be opened."
     }
     return try {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true to null
     } catch (_: Exception) {
-        onNotify?.invoke("未找到可打开链接的应用")
+        onNotify?.invoke("未找到可打开链接的应用，请安装浏览器后重试。", FeedbackTone.Error)
         false to "No application found to open URL."
     }
 }
@@ -39,7 +39,7 @@ internal suspend fun shareWhaleUiDownload(
     mimeType: String,
     content: String,
     encoding: String,
-    onNotify: ((String) -> Unit)? = null,
+    onNotify: ((String, FeedbackTone) -> Unit)? = null,
 ): Pair<Boolean, String?> {
     return try {
         val (safeName, file) = withContext(Dispatchers.IO) {
@@ -75,8 +75,8 @@ internal suspend fun shareWhaleUiDownload(
         true to null
     } catch (error: Exception) {
         if (error is CancellationException) throw error
-        val msg = error.message ?: "导出文件失败"
-        onNotify?.invoke(msg)
+        val msg = error.message ?: "导出文件失败，请重试。"
+        onNotify?.invoke(msg, FeedbackTone.Error)
         false to msg
     }
 }

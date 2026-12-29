@@ -1,12 +1,14 @@
+/** @import {ReleaseAsset, Release, InstallTarget, InstallOptions, TransferResult} from './update-types' */
 const fs = require('fs');
-const https = require('https');
+/** @import {ProgressHandler} from './update-download' */
 const path = require('path');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
 const { downloadLatestViaUpdater, differentialAvailability, setDifferentialBaseHelpers } = require('./update-updater');
+const { createFileDownloader, cleanupPartial, DOWNLOAD_TIMEOUT_MS } = require('./update-download');
+const { errorCode, errorMessage } = require('./download-error');
 const { UpdateJournal } = require('./update-journal');
-const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
-const { checkInstallSpace } = require('./install-space');
+const { systemFetch } = require('./system-proxy');
 const { openExternalHttp } = require('./open-external');
 const { sanitizeDownloadFilename } = require('./download-path');
 const {
@@ -15,18 +17,17 @@ const {
 } = require('../shared/release-routes');
 const { fetchCnbDesktopReleases, fetchRouteReleaseRaw } = require('./update-route-fetch');
 const {
-  CHECK_TIMEOUT_MS, RETRYABLE_HTTP_STATUSES, RETRYABLE_NETWORK_CODES,
+  CHECK_TIMEOUT_MS,
   setChecksumHeadersProvider, cancelledError, isTimeoutError,
-  runDownloadAttempts, parseSha512Sums, sha512HexOfFile, readAssetChecksum, fullInstallerPath,
+  parseSha512Sums, sha512HexOfFile, readAssetChecksum, fullInstallerPath,
 } = require('./update-checksum');
 const { renameWithRetry } = require('../shared/fs-safe');
-const { setTimeout: delay } = require('node:timers/promises');
 const { APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates } = require('../launcher/install-detect');
 const { normalizeVersion, compareVersions, normalizeUpdateChannel, packagedChannelFromVersion, pickLatestPublishedRelease } = require('./update-version');
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_LIST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=30`;
 /** Whole-download budget for one Setup asset (hundreds of MB on slow links). */
-const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
+const downloadFile = createFileDownloader(downloadHeaders);
 /**
  * Release asset with `sha512sum` lines for every installer. Releases that
  * carry it get mandatory post-download verification; older releases without
@@ -39,11 +40,13 @@ const CHECKSUM_ASSET_NAME = 'SHA512SUMS.txt';
  * this module stays loadable outside Electron (unit tests). The token is only
  * ever placed in an Authorization header toward GitHub hosts; it must never
  * be logged or embedded in error messages.
+ * @type {(() => unknown) | null}
  */
 let githubTokenProvider = null;
 
+/** @param {(() => unknown) | null} provider */
 function setGithubTokenProvider(provider) {
-  githubTokenProvider = typeof provider === 'function' ? provider : null;
+  githubTokenProvider = provider;
 }
 
 /**
@@ -104,11 +107,8 @@ function updateChannel() {
 }
 
 function githubToken() {
-  if (!githubTokenProvider) {
-    return '';
-  }
   try {
-    const token = githubTokenProvider();
+    const token = githubTokenProvider?.();
     return typeof token === 'string' ? token.trim() : '';
   } catch {
     return '';
@@ -116,9 +116,10 @@ function githubToken() {
 }
 
 /** Hosts allowed to receive the Authorization header (never signed CDN redirects). */
+/** @param {string | URL} url */
 function isGithubHost(url) {
   try {
-    const host = new URL(String(url || '')).hostname.toLowerCase();
+    const host = new URL(url).hostname;
     return host === 'api.github.com' || host === 'github.com' || host === 'www.github.com';
   } catch {
     return false;
@@ -126,6 +127,7 @@ function isGithubHost(url) {
 }
 
 function githubHeaders(accept = 'application/vnd.github+json') {
+  /** @type {Record<string, string>} */
   const headers = {
     Accept: accept,
     'User-Agent': `Deepseek-Harness-Desktop/${currentVersion()}`,
@@ -138,13 +140,17 @@ function githubHeaders(accept = 'application/vnd.github+json') {
   return headers;
 }
 
+/**
+ * @param {ReleaseAsset[] | undefined} assets
+ * @param {{ platform?: NodeJS.Platform, arch?: string }} [options]
+ */
 function pickInstaller(assets, { platform = process.platform, arch = process.arch } = {}) {
   const list = Array.isArray(assets) ? assets : [];
   if (platform === 'darwin') {
     const dmgs = list.filter((asset) => typeof asset?.name === 'string'
       && /\.dmg$/i.test(asset.name) && typeof asset.browser_download_url === 'string');
-    const matchesArch = (asset) => new RegExp(`(?:^|[-_.])${arch}(?:[-_.]|$)`, 'i').test(asset.name);
-    return dmgs.find(matchesArch)
+    const matchesArch = new RegExp(`(?:^|[-_.])${arch}(?:[-_.]|$)`, 'i');
+    return dmgs.find(asset => matchesArch.test(asset.name))
       || dmgs.find((asset) => /(?:^|[-_.])universal(?:[-_.]|$)/i.test(asset.name))
       || dmgs.find((asset) => !/(?:^|[-_.])(?:arm64|aarch64|x64|x86_64|ia32)(?:[-_.]|$)/i.test(asset.name))
       || null;
@@ -152,11 +158,11 @@ function pickInstaller(assets, { platform = process.platform, arch = process.arc
   if (platform !== 'win32') return null;
   const exes = list.filter((asset) => typeof asset?.name === 'string'
     && /\.exe$/i.test(asset.name)
-    && !/\.blockmap$/i.test(asset.name)
     && typeof asset.browser_download_url === 'string');
   return exes.find((asset) => /setup|nsis|installer/i.test(asset.name)) || null;
 }
 
+/** @param {ReleaseAsset[] | undefined} assets */
 function pickChecksumAsset(assets) {
   const list = Array.isArray(assets) ? assets : [];
   return list.find((asset) => typeof asset?.name === 'string'
@@ -164,8 +170,10 @@ function pickChecksumAsset(assets) {
     && typeof asset.browser_download_url === 'string') || null;
 }
 
+/** @param {ReleaseAsset[] | undefined} assets @param {ReleaseAsset | null} asset */
 function installerMetadata(assets, asset) {
   const list = Array.isArray(assets) ? assets : [];
+  /** @param {string} name */
   const namedUrl = (name) => list.find((row) => row?.name === name)?.browser_download_url || '';
   return {
     assetSize: Number(asset?.size) || 0,
@@ -174,6 +182,7 @@ function installerMetadata(assets, asset) {
   };
 }
 
+/** @param {InstallTarget} info @param {Parameters<typeof differentialAvailability>[1]} [deps] */
 async function updateDownloadMethods(info, deps) {
   let preparing = false;
   try {
@@ -194,6 +203,7 @@ async function updateDownloadMethods(info, deps) {
 }
 
 /** Hash the local bytes against the checksum pinned for this one operation. */
+/** @param {string} dest @param {string} expected @param {{signal?: AbortSignal}} [options] */
 async function verifyFileChecksum(dest, expected, { signal } = {}) {
   if (signal?.aborted) throw cancelledError();
   let actual;
@@ -205,34 +215,48 @@ async function verifyFileChecksum(dest, expected, { signal } = {}) {
   }
   if (signal?.aborted) throw cancelledError();
   if (actual !== expected) {
-    throw Object.assign(new Error('安装包完整性校验失败（SHA-512 不匹配）'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+    throw Object.assign(new Error('安装包完整性验证失败，请重新下载。'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
   }
 }
 
-/** Reject an incomplete or tampered download before the installer can launch. */
+/**
+ * Reject an incomplete or tampered download before the installer can launch.
+ * @param {string} dest
+ * @param {string} assetName
+ * @param {string} checksumUrl
+ * @param {Parameters<typeof readAssetChecksum>[2]} [options]
+ */
 async function verifyAssetChecksum(dest, assetName, checksumUrl, options = {}) {
   const expected = await readAssetChecksum(assetName, checksumUrl, options);
   return verifyFileChecksum(dest, expected, options);
 }
 
-/** Shared by desktop Setup/DMG installs and standalone launcher delta assets. */
+/**
+ * Shared by desktop Setup/DMG installs and standalone launcher delta assets.
+ * @param {InstallTarget} info
+ * @param {string} dest
+ * @param {ProgressHandler} [onProgress]
+ * @param {InstallOptions} [options]
+ */
 async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
-  info = { ...info };
-  const { signal } = options;
+  const { assetUrl, assetName, checksumUrl } = info;
+  const { signal, renameOptions } = options;
+  /** @type {string | undefined} */
   let expected;
   if (signal?.aborted) throw cancelledError();
-  if (info.checksumUrl) {
+  if (checksumUrl) {
     const checksumProgress = (retry = {}) => onProgress?.({ phase: 'resolve', stage: 'checksum', ...retry });
     checksumProgress();
     // Resolve before transferring so success never needs a post-download network fetch.
-    expected = await readAssetChecksum(info.assetName, info.checksumUrl, { signal, onRetry: checksumProgress });
+    expected = await readAssetChecksum(assetName, checksumUrl, { signal, onRetry: checksumProgress });
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const partial = `${dest}.part`;
   let complete = fs.existsSync(partial);
-  const verify = async (file, cached) => {
+  /** @param {string} file @param {string} checksum @param {boolean} cached */
+  const verify = async (file, checksum, cached) => {
     onProgress?.({ phase: 'verify', stage: 'checksum', cached });
-    await verifyFileChecksum(file, expected, { signal });
+    await verifyFileChecksum(file, checksum, { signal });
   };
   try {
     onProgress?.({ phase: 'download', percent: 0 });
@@ -240,30 +264,31 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
       for (const candidate of [dest, partial]) {
         if (!fs.existsSync(candidate)) continue;
         try {
-          await verify(candidate, true);
-          if (candidate === partial) await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
+          await verify(candidate, expected, true);
+          if (candidate === partial) await renameWithRetry(partial, dest, renameOptions);
           return dest;
         } catch (error) {
-          if (error.code !== 'ERR_UPDATER_CHECKSUM_MISMATCH') throw error;
+          if (errorCode(error) !== 'ERR_UPDATER_CHECKSUM_MISMATCH') throw error;
           cleanupPartial(candidate);
         }
       }
     }
     complete = false;
-    await downloadFile(info.assetUrl, partial, onProgress, { signal, resume: Boolean(expected) });
+    await downloadFile(assetUrl, partial, onProgress, { signal, resume: Boolean(expected) });
     complete = true;
-    if (expected) await verify(partial, false);
+    if (expected) await verify(partial, expected, false);
     if (signal?.aborted) throw cancelledError();
-    await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
+    await renameWithRetry(partial, dest, renameOptions);
     return dest;
   } catch (error) {
     // Never append across operations. Retain completed bytes only for a fresh
     // full SHA512 check on the next explicit attempt; they are not installable yet.
-    if (!complete || !expected || error.code === 'ERR_UPDATER_CHECKSUM_MISMATCH') cleanupPartial(partial);
+    if (!complete || !expected || errorCode(error) === 'ERR_UPDATER_CHECKSUM_MISMATCH') cleanupPartial(partial);
     throw error;
   }
 }
 
+/** @param {string} url @param {number} [timeoutMs] @param {{signal?: AbortSignal}} [options] */
 async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
   let response;
   try {
@@ -273,7 +298,7 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
     });
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new Error(`GitHub 请求超时（${Math.round(timeoutMs / 1000)}s）`);
+      throw Object.assign(new Error('GitHub 请求超时，请检查网络后重试。'), { detail: `${Math.round(timeoutMs / 1000)}s` });
     }
     throw error;
   }
@@ -287,12 +312,13 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
       const reset = Number(response.headers?.get('x-ratelimit-reset'));
       const minutes = Math.ceil((reset * 1000 - Date.now()) / 60_000);
       const recovery = Number.isFinite(minutes) && minutes > 0 ? `，预计 ${minutes} 分钟后恢复` : '';
-      throw Object.assign(new Error(`GitHub 请求已限流（HTTP ${response.status}）${recovery}；请稍后重试，或配置 GitHub Token，或手动选择 CNB 线路`), {
+      throw Object.assign(new Error(`GitHub 请求已限流${recovery}，请稍后重试或切换下载线路。`), {
         code: 'GITHUB_RATE_LIMIT',
+        detail: `HTTP ${response.status}`,
       });
     }
     if (response.status === 403) {
-      throw Object.assign(new Error('GitHub 拒绝访问（HTTP 403）；请检查 GitHub Token 权限，或手动选择 CNB 线路'), {
+      throw Object.assign(new Error('GitHub 拒绝访问，请稍后重试或切换下载线路。'), {
         code: 'GITHUB_FORBIDDEN',
       });
     }
@@ -365,12 +391,17 @@ function snapshot(extra = /** @type {T} */ ({}), route = 'github') {
 /**
  * In-flight single-flight for the cold-start gate: the gate no longer waits for
  * this request, so a user opening the launcher while the first check is still
- * running must not start a second one. Settled results are NOT cached here —
- * an explicit refresh always issues a fresh request.
+ * running reuses the same route and channel. A preference change starts a
+ * new request. Only the newest request controls the indicator.
+ * @type {{ route: string, channel: 'stable' | 'nightly', pending: ReturnType<typeof runUpdateCheck> } | null}
  */
 let checkUpdateInFlight = null;
 
-/** The selected route's newest release for the active channel, assets in GitHub shape. */
+/**
+ * Newest release on the selected channel, with GitHub-shaped assets.
+ * @param {string} route
+ * @param {'stable' | 'nightly'} [channel]
+ */
 async function latestRelease(route, channel = updateChannel()) {
   const activeChannel = normalizeUpdateChannel(channel) || 'stable';
   if (route === 'github') {
@@ -379,9 +410,8 @@ async function latestRelease(route, channel = updateChannel()) {
   return normalizeAssets(await routeReleaseRaw(route, null, { channel: activeChannel }));
 }
 
-async function runUpdateCheck() {
-  const route = updateRoute();
-  const channel = updateChannel();
+/** @param {string} route @param {'stable'|'nightly'} channel */
+async function runUpdateCheck(route, channel) {
   const page = snapshot({}, route).releasesUrl;
   try {
     const release = await latestRelease(route, channel);
@@ -416,19 +446,23 @@ async function runUpdateCheck() {
       htmlUrl: page,
       assetName: '',
       assetUrl: '',
-      message: error.message || String(error),
+      message: errorMessage(error),
     }, route);
   }
 }
 
-/** Optional presentation sink (in-app status indicator); unset in tests. */
-let stateSink;
-function setUpdateStateSink(sink) { stateSink = typeof sink === 'function' ? sink : undefined; }
+/** @typedef {Parameters<UpdateJournal['state']>[0] & Parameters<typeof import('./update-presentation').presentUpdate>[0]} UpdateState */
+/** @typedef {(state: UpdateState) => void} UpdateStateSink */
+/** @type {UpdateStateSink | null} */
+let stateSink = null;
+/** @param {UpdateStateSink | null} sink */
+function setUpdateStateSink(sink) { stateSink = sink; }
+/** @param {UpdateState} state */
 function publishState(state) {
   try { stateSink?.(state); } catch { /* presentation only */ }
 }
 
-/** Opt-out-free evidence journal; failures never block the update flow. */
+/** @type {UpdateJournal | null | undefined} */
 let updateJournal;
 function journal() {
   if (updateJournal === undefined) {
@@ -445,29 +479,46 @@ function journal() {
   return updateJournal;
 }
 
+// Journal failures (including a full disk) must not interrupt a transfer.
+/** @param {UpdateState | 'check-requested' | 'download-requested' | 'install-confirmed'} event */
+function recordUpdate(event) {
+  try {
+    if (typeof event === 'string') journal()?.action(event);
+    else journal()?.state(event);
+  } catch { /* evidence only */ }
+}
+
+/** @param {UpdateState} state */
+function reportTransfer(state) {
+  recordUpdate(state);
+  publishState(state);
+}
+
 async function checkUpdate() {
-  if (checkUpdateInFlight) {
-    return checkUpdateInFlight;
+  const route = updateRoute();
+  const channel = updateChannel();
+  if (checkUpdateInFlight?.route === route && checkUpdateInFlight.channel === channel) {
+    return checkUpdateInFlight.pending;
   }
-  try { journal()?.action('check-requested'); } catch { /* evidence only */ }
+  recordUpdate('check-requested');
+  const pending = runUpdateCheck(route, channel);
+  checkUpdateInFlight = { route, channel, pending };
   publishState({ phase: 'checking' });
-  const pending = runUpdateCheck().then((info) => {
+  try {
+    const info = await pending;
+    if (checkUpdateInFlight?.pending !== pending) return info;
     if (info.status === 'available') publishState({ phase: 'available', version: info.latest });
     else if (info.status === 'error') publishState({ phase: 'error', failedOperation: 'check', message: info.message });
     else publishState({ phase: 'idle' });
     return info;
-  });
-  checkUpdateInFlight = pending;
-  try {
-    return await pending;
   } finally {
-    if (checkUpdateInFlight === pending) {
-      checkUpdateInFlight = null;
-    }
+    if (checkUpdateInFlight?.pending === pending) checkUpdateInFlight = null;
   }
 }
 
+/** @param {boolean} firstHop @param {string | URL} url */
 function downloadHeaders(firstHop, url) {
+  /** @type {Record<string, string>} */
   const headers = {
     'User-Agent': `Deepseek-Harness-Desktop/${currentVersion()}`,
   };
@@ -484,245 +535,7 @@ function downloadHeaders(firstHop, url) {
   return headers;
 }
 
-function cleanupPartial(dest) {
-  try {
-    fs.unlinkSync(dest);
-  } catch {
-    // ignore missing partials
-  }
-}
-
-async function downloadFile(url, dest, onProgress, options = {}) {
-  const { timeoutMs = DOWNLOAD_TIMEOUT_MS, signal, maxAttempts = 3 } = options;
-  // Only checksum-backed release downloads may reuse bytes. This state belongs
-  // to this exact operation/URL, never an unverified partial from an earlier
-  // run — unless the caller owns a persisted state for the same checksum
-  // (update center), whose bytes are verified as a whole at the end.
-  const resumeState = options.resumeState || (options.resume ? { offset: 0, total: 0, validator: null } : null);
-  try {
-    // Redirect hops (GitHub -> signed asset host) reuse the first hop's proxy decision.
-    let agent = options.agent === undefined ? await agentFor(url) : options.agent;
-    return await runDownloadAttempts((attempt, remainingMs) => downloadFileOnce(url, dest,
-      (progress) => onProgress?.({ ...progress, attempt, maxAttempts }),
-      { ...options, agent, resumeState, signal, timeoutMs: remainingMs }).catch((error) => {
-      // A dead or refusing system proxy must not block a reachable direct route.
-      // A proxy the user chose is retried like any transient failure but never bypassed.
-      if (agent && error.proxyFailure) {
-        if (!hasUpdateProxy()) agent = null;
-        error.retryable = true;
-      }
-      throw error;
-    }), {
-      ...options, timeoutMs, signal, maxAttempts,
-      onRetry: (retry) => onProgress?.({ phase: 'download', ...retry, percent: null,
-        received: resumeState?.offset || 0, total: resumeState?.total || 0 }),
-    });
-  } catch (error) {
-    // keepPartial: a paused or failed transfer keeps its written bytes for a
-    // later resume; the caller owns cleanup.
-    if (!(options.keepPartial && resumeState?.offset > 0)) cleanupPartial(dest);
-    throw explainUpdateProxyFailure(error);
-  }
-}
-
-function downloadFileOnce(url, dest, onProgress, {
-  timeoutMs = DOWNLOAD_TIMEOUT_MS, signal, idleTimeoutMs = 45_000, connectionTimeoutMs = 20_000, resumeState, agent,
-  keepPartial = false,
-} = {}) {
-  if (signal?.aborted) {
-    return Promise.reject(cancelledError());
-  }
-  return new Promise((resolve, reject) => {
-    const offset = resumeState?.offset || 0;
-    let file;
-    let settled = false;
-    let failureError;
-    // True only while queued writes drain for a resume (file.end()); a stream
-    // destroyed on purpose reports its pending writes as ERR_STREAM_DESTROYED.
-    let draining = false;
-    let activeRequest = null;
-    let activeResponse = null;
-    let inactivityTimer;
-    const started = Date.now();
-    const armInactivity = (ms, message) => {
-      clearTimeout(inactivityTimer);
-      inactivityTimer = setTimeout(() => fail(Object.assign(new Error(message), { retryable: true, code: 'ETIMEDOUT' })), ms);
-    };
-    const onAbort = () => fail(cancelledError());
-    const releaseSignal = () => {
-      if (signal) {
-        signal.removeEventListener('abort', onAbort);
-      }
-    };
-    const fail = (error) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      failureError = error;
-      clearTimeout(deadline);
-      clearTimeout(inactivityTimer);
-      releaseSignal();
-      if (file) activeResponse?.unpipe?.(file);
-      activeResponse?.destroy?.();
-      activeRequest?.destroy();
-      const finish = () => {
-        // Wait until writes close: network data events can be ahead of the
-        // actual file. The next Range starts at bytes safely written to disk.
-        const keepBytes = keepPartial ? failureError.retryable || signal?.aborted : failureError.retryable && !signal?.aborted;
-        if (resumeState && keepBytes && resumeState.total > 0) {
-          try { resumeState.offset = fs.statSync(dest).size; } catch { resumeState.offset = 0; }
-          if (resumeState.offset >= resumeState.total) resumeState.offset = 0;
-        } else if (resumeState) resumeState.offset = 0;
-        if (!resumeState?.offset) cleanupPartial(dest);
-        reject(failureError);
-      };
-      if (file) {
-        file.once('close', finish);
-        if (resumeState && error.retryable && !file.destroyed) {
-          draining = true;
-          file.end();
-        } else file.destroy();
-      } else finish();
-    };
-    if (signal) {
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
-    // One wall-clock budget for the whole download (all redirect hops): a
-    // stalled connection must not park the launcher on "下载 0%" forever.
-    const deadline = setTimeout(() => {
-      fail(new Error(`下载超时（${Math.round(timeoutMs / 60_000)} 分钟）`));
-    }, timeoutMs);
-    const visit = (target, hops) => {
-      if (settled) return;
-      if (hops > 8) {
-        fail(new Error('Too many redirects'));
-        return;
-      }
-      armInactivity(connectionTimeoutMs, '下载连接超时，请检查网络或切换下载线路');
-      let request;
-      const headers = downloadHeaders(hops === 0, target);
-      headers['Accept-Encoding'] = 'identity';
-      if (offset > 0) {
-        headers.Range = `bytes=${offset}-`;
-        if (resumeState.validator) headers['If-Range'] = resumeState.validator;
-      }
-      try { request = https.get(target, {
-        headers,
-        ...(agent && /^https:/i.test(target) ? { agent } : {}),
-      }, (response) => {
-        if (settled) { response.resume(); return; }
-        activeResponse = response;
-        response.on('error', (error) => {
-          fail(Object.assign(new Error(`下载连接中断：${error.message || String(error)}`), { retryable: true }));
-        });
-        response.on('aborted', () => {
-          fail(Object.assign(new Error('下载连接中断（服务器提前断开）'), { retryable: true }));
-        });
-        const location = response.headers.location;
-        if (response.statusCode && response.statusCode >= 300 && response.statusCode < 400 && location) {
-          response.resume();
-          try { visit(new URL(location, target).href, hops + 1); } catch (error) { fail(error); }
-          return;
-        }
-        const resumed = offset > 0 && response.statusCode === 206;
-        if (response.statusCode !== 200 && !resumed) {
-          fail(Object.assign(new Error(`下载失败（HTTP ${response.statusCode}）`), {
-            code: `HTTP_ERROR_${response.statusCode}`, retryable: RETRYABLE_HTTP_STATUSES.has(response.statusCode),
-          }));
-          return;
-        }
-        let total = Number(response.headers['content-length']) || 0;
-        if (resumed) {
-          const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers['content-range'] || '');
-          if (!range || Number(range[1]) !== offset || Number(range[3]) !== resumeState.total
-            || Number(range[2]) !== resumeState.total - 1
-            || (total && total !== resumeState.total - offset)
-            || (resumeState.validator && response.headers[resumeState.validatorHeader]
-              && response.headers[resumeState.validatorHeader] !== resumeState.validator)) {
-            fail(Object.assign(new Error('下载续传响应与原文件不一致'), { code: 'ERR_UPDATER_INVALID_RANGE' }));
-            return;
-          }
-          total = resumeState.total;
-        }
-        if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') {
-          fail(Object.assign(new Error('下载服务器返回了压缩的安装包传输'), { code: 'ERR_UPDATER_INVALID_RANGE' }));
-          return;
-        }
-        // A server ignoring Range (or a changed If-Range validator) returns a
-        // fresh 200. Truncate before writing rather than concatenate two files.
-        const initial = resumed ? offset : 0;
-        if (resumeState) {
-          resumeState.offset = initial;
-          resumeState.total = total;
-          // A 206 may omit validators. Keep the validator for the original
-          // representation across every retry; only a fresh 200 may replace it.
-          if (!resumed) {
-            const etag = response.headers.etag;
-            resumeState.validatorHeader = etag && !etag.startsWith('W/') ? 'etag' : 'last-modified';
-            resumeState.validator = response.headers[resumeState.validatorHeader] || null;
-          }
-        }
-        try { if (total > 0) checkInstallSpace(path.dirname(dest), total - initial); } catch (error) { fail(error); return; }
-        file = fs.createWriteStream(dest, { flags: resumed ? 'a' : 'w' });
-        file.on('error', (error) => {
-          // A network failure may already be draining queued writes for resume.
-          // Disk failure during that drain is terminal and must replace the
-          // retryable transport error before close decides whether to retry.
-          if (!failureError) fail(error);
-          else if (draining) failureError = error;
-        });
-        armInactivity(idleTimeoutMs, '下载连接长时间无数据，请检查网络或切换下载线路');
-        let received = initial;
-        let lastProgressAt = 0;
-        response.on('data', (chunk) => {
-          if (settled) return;
-          armInactivity(idleTimeoutMs, '下载连接长时间无数据，请检查网络或切换下载线路');
-          received += chunk.length;
-          if (total > 0 && received > total) {
-            fail(Object.assign(new Error('下载响应超出声明的文件大小'), { code: 'ERR_UPDATER_INVALID_RANGE' }));
-            return;
-          }
-          const now = Date.now();
-          if (typeof onProgress === 'function' && (now - lastProgressAt >= 250 || received === total)) {
-            lastProgressAt = now;
-            onProgress({
-              phase: 'download',
-              percent: total > 0 ? Math.min(99, Math.round((received / total) * 100)) : null,
-              received,
-              total,
-              bytesPerSecond: (received - initial) / Math.max(1, (Date.now() - started) / 1000),
-              resumed: initial > 0,
-            });
-          }
-        });
-        response.once('end', () => clearTimeout(inactivityTimer));
-        response.pipe(file);
-        file.on('finish', () => {
-          if (settled) {
-            return;
-          }
-          if (total > 0 && received !== total) {
-            fail(Object.assign(new Error(`下载不完整（${received}/${total} 字节），已删除未完成文件`), { retryable: true }));
-            return;
-          }
-          settled = true;
-          clearTimeout(deadline);
-          clearTimeout(inactivityTimer);
-          releaseSignal();
-          file.close(() => resolve(dest));
-        });
-      }); } catch (error) { fail(error); return; }
-      activeRequest = request;
-      request.on('error', (error) => {
-        error.retryable = RETRYABLE_NETWORK_CODES.has(error.code);
-        fail(error);
-      });
-    };
-    visit(url, 0);
-  });
-}
-
+/** @param {string} file @param {Pick<InstallOptions, 'spawn'|'installerArgs'>} [options] */
 function launchInstaller(file, { spawn: spawnFn = spawn, installerArgs = [] } = {}) {
   const child = spawnFn(file, installerArgs, {
     detached: true,
@@ -733,6 +546,7 @@ function launchInstaller(file, { spawn: spawnFn = spawn, installerArgs = [] } = 
   return child;
 }
 
+/** @param {Release | null | undefined} release @param {string} current */
 function summarizeRelease(release, current) {
   if (!release || release.draft) {
     return null;
@@ -793,7 +607,7 @@ async function listReleases() {
         status: 'error',
         releases: [],
         installed: getInstalledAppInfo(),
-        message: error.message || String(error),
+        message: errorMessage(error),
       }, route);
     }
   }
@@ -808,11 +622,16 @@ async function listReleases() {
       status: 'error',
       releases: [],
       installed: getInstalledAppInfo(),
-      message: error.message || String(error),
+      message: errorMessage(error),
     });
   }
 }
 
+/**
+ * @param {InstallTarget} info
+ * @param {ProgressHandler} [onProgress]
+ * @param {InstallOptions} [options]
+ */
 async function installFromAsset(info, onProgress, options = {}) {
   // Keep main's confirmed version, route and asset URLs together throughout
   // asynchronous checksum preparation, transfer and installation.
@@ -821,16 +640,15 @@ async function installFromAsset(info, onProgress, options = {}) {
   if (downloadMode !== 'delta' && downloadMode !== 'full') {
     throw new Error('更新方式无效，请重新选择增量更新或完整下载。');
   }
-  if (!info?.assetUrl) {
-    const openedPage = info?.htmlUrl ? await openExternalHttp(info.htmlUrl) : false;
+  if (!info.assetUrl) {
+    const openedPage = info.htmlUrl ? await openExternalHttp(info.htmlUrl) : false;
     return { ...info, launched: false, openedPage };
   }
   if (!info.checksumUrl && downloadMode === 'full') {
     // No SHA512SUMS.txt on this release: never install unverified silently.
     // The caller must supply a user confirmation; absent or declined, the
     // download does not even start (fail closed).
-    const confirm = options.confirmUnverified;
-    const confirmed = typeof confirm === 'function' ? await confirm(info) : false;
+    const confirmed = await options.confirmUnverified?.(info);
     if (confirmed !== true) {
       return {
         ...info,
@@ -838,14 +656,15 @@ async function installFromAsset(info, onProgress, options = {}) {
         openedPage: false,
         unverified: true,
         declined: true,
-        message: '该版本未提供校验文件，已取消未校验安装',
+        message: '该版本缺少验证文件，已取消安装。',
       };
     }
   }
-  try { journal()?.action('download-requested'); } catch { /* evidence only */ }
+  recordUpdate('download-requested');
   const version = info.latest || info.version;
   const context = { route: info.route || 'github', downloadMode };
   let stage = 'checksum';
+  /** @type {ProgressHandler} */
   const journalProgress = (progress) => {
     let state;
     if (progress?.phase === 'resolve') {
@@ -861,18 +680,18 @@ async function installFromAsset(info, onProgress, options = {}) {
       stage = 'installation';
       state = { phase: 'installing', version };
     }
-    if (state) state = { ...state, ...context, stage };
-    if (state) {
-      try { journal()?.state(state); } catch { /* evidence only */ }
-      publishState(state);
-    }
-    if (typeof onProgress === 'function') onProgress(progress);
+    if (state) reportTransfer({ ...state, ...context, stage });
+    onProgress?.(progress);
   };
   let dest;
   let preparedOptions = options;
+  /** @type {TransferResult} */
   let extra = { downloadMode };
   try {
     if (downloadMode === 'delta') {
+      if (!info.checksumUrl) {
+        throw Object.assign(new Error('缺少增量更新验证清单，请选择完整下载。'), { code: 'ERR_UPDATER_CHECKSUM_ENTRY_MISSING' });
+      }
       journalProgress({ phase: 'resolve', stage: 'checksum' });
       const expected = await readAssetChecksum(info.assetName, info.checksumUrl, {
         signal: options.signal,
@@ -887,6 +706,7 @@ async function installFromAsset(info, onProgress, options = {}) {
         if (outcome.reason === 'cancelled') throw cancelledError();
         throw Object.assign(new Error(outcome.message || '增量更新未完成，请重新选择完整下载。'), {
           code: outcome.reason === 'timeout' ? 'ETIMEDOUT' : outcome.reason,
+          detail: outcome.detail,
         });
       }
       dest = outcome.installer;
@@ -896,7 +716,7 @@ async function installFromAsset(info, onProgress, options = {}) {
       } catch (error) {
         // The pinned updater skips hashing a same-process pending cache hit.
         // Remove rejected bytes so the next explicit attempt can reconstruct.
-        if (error.code === 'ERR_UPDATER_CHECKSUM_MISMATCH') cleanupPartial(dest);
+        if (errorCode(error) === 'ERR_UPDATER_CHECKSUM_MISMATCH') cleanupPartial(dest);
         throw error;
       }
       preparedOptions = { ...options, installerArgs: ['--updated', '/S', '--force-run'] };
@@ -905,59 +725,69 @@ async function installFromAsset(info, onProgress, options = {}) {
       dest = await downloadReleaseAsset(info, fullInstallerPath(info, options), journalProgress, options);
     }
   } catch (error) {
-    const state = { phase: 'error', version, ...context, stage, failedOperation: 'download', message: `${error.code || ''} ${error.message}` };
-    try { journal()?.state(state); } catch { /* evidence only */ }
-    publishState(state);
+    const state = { phase: 'error', version, ...context, stage, failedOperation: 'download', message: `${errorCode(error)} ${errorMessage(error)}` };
+    reportTransfer(state);
     throw error;
   }
   return launchPreparedInstaller(info, dest, journalProgress, preparedOptions, extra);
 }
 
+/**
+ * @param {InstallTarget} info
+ * @param {string} dest
+ * @param {ProgressHandler} [onProgress]
+ * @param {InstallOptions} [options]
+ * @param {TransferResult} [extra]
+ */
 async function launchPreparedInstaller(info, dest, onProgress, options = {}, extra = {}) {
   try {
     const result = await commitPreparedInstaller(info, dest, onProgress, options, extra);
-    if (result.cancelled) {
+    if (!result.launched && 'code' in result) {
       publishState(result.code === 'cancelled'
         ? { phase: 'available', version: info.latest || info.version }
         : { phase: 'error', version: info.latest || info.version, failedOperation: 'install', message: result.code || result.message });
     }
     return result;
   } catch (error) {
-    const state = { phase: 'error', version: info.latest || info.version, failedOperation: 'install', message: error.message || String(error) };
-    try { journal()?.state(state); } catch { /* evidence only */ }
-    publishState(state);
+    const state = { phase: 'error', version: info.latest || info.version, failedOperation: 'install', message: errorMessage(error) };
+    reportTransfer(state);
     throw error;
   }
 }
 
+/**
+ * @param {InstallTarget} info
+ * @param {string} dest
+ * @param {ProgressHandler} [onProgress]
+ * @param {InstallOptions} [options]
+ * @param {TransferResult} [extra]
+ */
 async function commitPreparedInstaller(info, dest, onProgress, options = {}, extra = {}) {
   if (options.signal?.aborted) {
     throw cancelledError();
   }
   if ((options.platform || process.platform) === 'darwin') {
-    if (!/\.dmg$/i.test(info.assetName || dest)) throw new Error('该版本没有适用于 macOS 的安装映像');
+    if (!/\.dmg$/i.test(info.assetName || dest)) throw new Error('该版本没有适用于 macOS 的安装包。');
     const error = await (options.openPath || shell.openPath)(dest);
-    if (error) throw new Error(`无法打开安装映像：${error}`);
+    if (error) throw Object.assign(new Error('无法打开安装包，请重新下载后重试。'), { detail: error });
     onProgress?.({ phase: 'manual-install', percent: 100 });
     publishState({ phase: 'available', version: info.latest || info.version });
     return { ...info, ...extra, launched: false, installer: dest, openedInstaller: true, manualInstall: true,
-      message: '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新' };
+      message: '已打开安装包，请将 Wisle 拖入「应用程序」文件夹完成更新' };
   }
   onProgress?.({ phase: 'install', percent: 100, differential: extra.differential });
   // Caller-side gate (launcher runtime installs stop the managed desktop
   // first) and the task-protection check both run AFTER download + verify —
   // the download itself is not a destructive side effect.
-  if (typeof options.beforeInstall === 'function') {
-    const gate = await options.beforeInstall({ dest });
-    if (gate && gate.ok === false) {
-      return {
-        ...info,
-        launched: false,
-        cancelled: gate.cancelled === true,
-        code: gate.code || 'install-gated',
-        message: gate.message,
-      };
-    }
+  const gate = await options.beforeInstall?.({ dest });
+  if (gate?.ok === false) {
+    return {
+      ...info,
+      launched: false,
+      cancelled: gate.cancelled === true,
+      code: gate.code || 'install-gated',
+      message: gate.message,
+    };
   }
   const protection = options.taskProtection;
   const quitAfterInstall = options.quitAfterInstall !== undefined
@@ -971,10 +801,10 @@ async function commitPreparedInstaller(info, dest, onProgress, options = {}, ext
       try { options.onInstallerLaunch(child); } catch { /* evidence only */ }
     }
     await new Promise((resolve, reject) => {
-      child.once('spawn', resolve);
+      child.once('spawn', () => resolve(undefined));
       child.once('error', reject);
     });
-    try { journal()?.action('install-confirmed'); } catch { /* evidence only */ }
+    recordUpdate('install-confirmed');
   };
   if (protection && typeof protection.coordinate === 'function') {
     // Every entry into this lane is already an explicit user action (update
@@ -1007,6 +837,7 @@ async function commitPreparedInstaller(info, dest, onProgress, options = {}, ext
   return { ...info, ...extra, launched: true, installer: dest };
 }
 
+/** @param {string} tag @param {ProgressHandler} [onProgress] @param {InstallOptions} [options] */
 async function installRelease(tag, onProgress, options = {}) {
   const raw = String(tag || '').trim();
   if (!raw) {
@@ -1033,12 +864,13 @@ async function installRelease(tag, onProgress, options = {}) {
   } catch (error) {
     return snapshot({
       status: 'error',
-      message: error.message || String(error),
+      message: errorMessage(error),
       launched: false,
     }, route);
   }
 }
 
+/** @param {ProgressHandler} [onProgress] @param {InstallOptions} [options] */
 async function installUpdate(onProgress, options = {}) {
   // A confirmation already showed this exact release to the user. Do not
   // query /releases/latest again or let latest.yml move to a newer target.
@@ -1050,13 +882,7 @@ async function installUpdate(onProgress, options = {}) {
   if (confirmedCheck && info.status !== 'available') {
     return { ...info, launched: false, openedPage: false, status: 'error', message: 'confirmed-release-unavailable' };
   }
-  return installFromAsset({
-    ...info,
-    assetUrl: info.assetUrl,
-    assetName: info.assetName,
-    checksumUrl: info.checksumUrl,
-    htmlUrl: info.htmlUrl,
-  }, onProgress, options);
+  return installFromAsset(info, onProgress, options);
 }
 
 module.exports = {
@@ -1108,8 +934,8 @@ module.exports = {
 setChecksumHeadersProvider(downloadHeaders);
 setDifferentialBaseHelpers({
   cancelledError: () => module.exports.cancelledError(),
-  readAssetChecksum: (/** @type {string} */ assetName, /** @type {string} */ checksumUrl, /** @type {any} */ options) => module.exports.readAssetChecksum(assetName, checksumUrl, options),
-  sha512HexOfFile: (/** @type {string} */ file, /** @type {AbortSignal | undefined} */ signal) => module.exports.sha512HexOfFile(file, signal),
-  fullInstallerPath: (/** @type {any} */ info, /** @type {any} */ options) => module.exports.fullInstallerPath(info, options),
-  resolveCurrentRelease: (/** @type {string} */ route, /** @type {string} */ tag, /** @type {any} */ options) => resolveRouteRelease(route, tag, options),
+  readAssetChecksum: (...args) => module.exports.readAssetChecksum(...args),
+  sha512HexOfFile: (...args) => module.exports.sha512HexOfFile(...args),
+  fullInstallerPath: (...args) => module.exports.fullInstallerPath(...args),
+  resolveCurrentRelease: resolveRouteRelease,
 });

@@ -16,7 +16,7 @@ function parseYamlStrict(text, label, options = {}) {
     const detail = options.redact
       ? doc.errors.map((e) => e.code || 'YAML_PARSE_ERROR').join(', ')
       : doc.errors[0].message;
-    throw new Error(`${label} YAML 解析失败：${detail}`);
+    throw Object.assign(new Error(`${label} 格式有误，请检查后重试。`), { detail });
   }
   return doc;
 }
@@ -69,11 +69,11 @@ function ensureVersionedCredentialsLayout(raw) {
     return { text: out, migrated: true };
   }
   if (!isMap(root)) {
-    throw new Error('.credentials.yaml 顶层必须是 YAML 映射');
+    throw new Error('.credentials.yaml 格式无效：顶层必须是映射结构');
   }
   if (root.has('version')) {
     if (root.get('version') !== 1) {
-      throw new Error(`.credentials.yaml version 不受支持：${JSON.stringify(root.get('version'))}`);
+      throw Object.assign(new Error('.credentials.yaml 版本不受支持，请检查文件。'), { detail: String(JSON.stringify(root.get('version'))) });
     }
     return { text: raw, migrated: false };
   }

@@ -25,7 +25,7 @@ function launcherTrayTemplate({ onShow, onQuit, statusLabel, locale }) {
     items.push({ label, enabled: false }, { type: 'separator' });
   }
   items.push(
-    { label: isEn ? 'Show Window' : '显示窗口', click: () => onShow() },
+    { label: isEn ? 'Show window' : '显示窗口', click: () => onShow() },
     { type: 'separator' },
     { label: isEn ? 'Quit' : '退出', click: () => onQuit() },
   );

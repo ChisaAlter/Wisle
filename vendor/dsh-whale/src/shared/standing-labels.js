@@ -4,14 +4,18 @@
 
 import { normalizeLocale } from './locales.js';
 
-export const DEFAULT_LOOK_AROUND_SUMMARY_EN =
-  'Read-only proactive sweep for open items, pending reviews, and workspace updates.';
-export const DEFAULT_LOOK_AROUND_SUMMARY_ZH =
-  '只读主动巡检，关注待处理事项、待审阅改动与工作区动态。';
+export const DEFAULT_LOOK_AROUND_SUMMARY_EN = 'Look around';
+export const DEFAULT_LOOK_AROUND_SUMMARY_ZH = '主动巡视';
+export const DEFAULT_LOOK_AROUND_INFO_EN =
+  'A read-only background sweep that watches open items, pending reviews, and workspace updates, filing suggestions when needed without editing code or interrupting you.';
+export const DEFAULT_LOOK_AROUND_INFO_ZH =
+  '后台只读巡视任务，自动关注待处理事项、待审阅改动与工作区动态，并在有需要时生成巡视建议；不会修改代码或弹窗打扰。';
+const LEGACY_LOOK_AROUND_SUMMARY_EN = 'Read-only proactive sweep for open items, pending reviews, and workspace updates.';
+const LEGACY_LOOK_AROUND_SUMMARY_ZH = '只读主动巡检，关注待处理事项、待审阅改动与工作区动态。';
 export const DEFAULT_LOOK_AROUND_FOCUS_EN =
-  'Inspect open items, pending work, unreviewed workspaces, and actionable updates.';
+  'Tracks open items, pending work, unreviewed workspaces, and actionable updates.';
 export const DEFAULT_LOOK_AROUND_FOCUS_ZH =
-  '关注待处理事项、进行中任务、待审阅工作区改动与可执行动态。';
+  '关注待处理事项、进行中任务、待审阅工作区改动与可处理的更新。';
 
 const WEEKDAY_EN = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
 const WEEKDAY_ZH = Object.freeze(['周日', '周一', '周二', '周三', '周四', '周五', '周六', '周日']);
@@ -180,9 +184,9 @@ function formatStructuredCadence(cadence, fallbackLabel, zh) {
     if (rawPath) {
       const parts = rawPath.replace(/[/\\]+$/u, '').split(/[/\\]/u);
       const base = parts[parts.length - 1] || rawPath;
-      return zh ? `目录监听：${base}` : `Folder watch: ${base}`;
+      return zh ? `文件夹监听：${base}` : `Folder watch: ${base}`;
     }
-    return zh ? '目录监听' : 'Folder watch';
+    return zh ? '文件夹监听' : 'Folder watch';
   }
   return fallbackLabel;
 }
@@ -233,8 +237,8 @@ function translateCadenceLabelFallback(raw, zh) {
   if (/^Scheduled$/iu.test(raw)) return '定时任务';
   if (/^Webhook trigger$/iu.test(raw)) return 'Webhook 触发';
   const folderMatch = /^Folder watch:\s*(.+)$/iu.exec(raw);
-  if (folderMatch) return `目录监听：${folderMatch[1]}`;
-  if (/^Folder watch$/iu.test(raw)) return '目录监听';
+  if (folderMatch) return `文件夹监听：${folderMatch[1]}`;
+  if (/^Folder watch$/iu.test(raw)) return '文件夹监听';
   return raw;
 }
 
@@ -269,15 +273,15 @@ export function formatLocalizedStandingTitle(card, locale = 'zh-CN') {
   const zh = normalizeLocale(locale) === 'zh-CN';
   const rawTitle = cleanStr(card?.title);
   if (card?.kind === 'look-around') {
-    if (!rawTitle || rawTitle === 'Look Around' || rawTitle === '主动巡检') {
-      return zh ? '主动巡检' : 'Look Around';
+    if (!rawTitle || rawTitle === 'Look Around' || rawTitle === '主动巡检' || rawTitle === '主动巡视') {
+      return zh ? '主动巡视' : 'Look around';
     }
     return rawTitle;
   }
   if (zh) {
     if (rawTitle === 'Scheduled task') return '定时任务';
     if (rawTitle === 'Webhook trigger') return 'Webhook 触发';
-    if (rawTitle === 'Folder watch') return '目录监听';
+    if (rawTitle === 'Folder watch') return '文件夹监听';
   }
   return rawTitle || (zh ? '常驻任务' : 'Standing task');
 }
@@ -286,23 +290,44 @@ export function formatLocalizedStandingTitle(card, locale = 'zh-CN') {
  * Resolve a localized card summary (`promptPreview`), localizing built-in Look Around defaults
  * while preserving user-authored focus/prompts verbatim.
  * @param {any} card
- * @param {string} [locale]
+ * @param {string} raw
  */
+function isDefaultLookAroundSummary(card, raw) {
+  return !cleanStr(card?.metadata?.focus) && (
+    !raw
+    || card?.metadata?.hasCustomFocus === false
+    || raw === DEFAULT_LOOK_AROUND_SUMMARY_EN
+    || raw === DEFAULT_LOOK_AROUND_SUMMARY_ZH
+    || raw === LEGACY_LOOK_AROUND_SUMMARY_EN
+    || raw === LEGACY_LOOK_AROUND_SUMMARY_ZH
+  );
+}
+
+/** @param {any} card @param {string} [locale] */
 export function formatLocalizedStandingSummary(card, locale = 'zh-CN') {
   const zh = normalizeLocale(locale) === 'zh-CN';
   const raw = cleanStr(card?.promptPreview);
   if (card?.kind === 'look-around') {
     const customFocus = cleanStr(card?.metadata?.focus);
     if (customFocus) return raw || customFocus;
-    const isDefault = !raw
-      || card?.metadata?.hasCustomFocus === false
-      || raw === DEFAULT_LOOK_AROUND_SUMMARY_EN
-      || raw === DEFAULT_LOOK_AROUND_SUMMARY_ZH;
-    if (isDefault) {
+    if (isDefaultLookAroundSummary(card, raw)) {
       return zh ? DEFAULT_LOOK_AROUND_SUMMARY_ZH : DEFAULT_LOOK_AROUND_SUMMARY_EN;
     }
   }
   return raw;
+}
+
+/**
+ * Detailed info popover copy for the built-in Look Around summary when no user-authored focus exists.
+ * @param {any} card
+ * @param {string} [locale]
+ */
+export function formatLocalizedStandingSummaryInfo(card, locale = 'zh-CN') {
+  const zh = normalizeLocale(locale) === 'zh-CN';
+  if (card?.kind !== 'look-around') return '';
+  const raw = cleanStr(card?.promptPreview);
+  if (!isDefaultLookAroundSummary(card, raw)) return '';
+  return zh ? DEFAULT_LOOK_AROUND_INFO_ZH : DEFAULT_LOOK_AROUND_INFO_EN;
 }
 
 /**
@@ -318,7 +343,7 @@ export function formatLocalizedStandingPrompt(detail, card, locale = 'zh-CN') {
     const customFocus = cleanStr(detail?.lookAround?.config?.focus) || cleanStr(card?.metadata?.focus);
     const focus = customFocus || (zh ? DEFAULT_LOOK_AROUND_FOCUS_ZH : DEFAULT_LOOK_AROUND_FOCUS_EN);
     return zh
-      ? `只读主动巡检（${cadenceText}）。\n关注重点：${focus}`
+      ? `只读主动巡视（${cadenceText}）。\n关注重点：${focus}`
       : `Read-only Look Around sweep (${cadenceText}).\nFocus: ${focus}`;
   }
   return cleanStr(detail?.prompt) || formatLocalizedStandingSummary(card, locale);
@@ -335,16 +360,16 @@ export function formatLocalizedSafetyPolicy(policy, kind = 'schedule', locale = 
   const zh = normalizeLocale(locale) === 'zh-CN';
   if (kind === 'look-around') {
     return {
-      label: zh ? '只读主动巡检 · 免打扰，不弹窗请求审批' : 'Read-only sweep · No approval prompts',
+      label: zh ? '只读免打扰模式' : 'Read-only quiet mode',
       description: zh
-        ? '当前是定时/观察唤醒的无人值守回合，禁止自动执行外部、代码或破坏性操作；主动巡检仅执行只读检查并生成待办建议。'
-        : 'Unattended read-only sweep: external, code-modifying, and destructive actions are disabled. Look Around only inspects context and files Up Next suggestions.',
+        ? '主动巡视在后台无人值守运行时默认开启只读保护：\n• 不会修改代码、调用外部写入操作或执行破坏性动作。\n• 不会弹出审批窗口打扰你。\n• 仅检查当前状态并生成巡视建议，供你有空时决定是否执行。'
+        : 'Read-only protection is active when Look Around runs in the background:\n• Cannot edit code, run external write actions, or perform destructive operations.\n• Does not interrupt you with approval prompts.\n• Only checks current status and creates suggestions for you to review later.',
     };
   }
   return {
-    label: zh ? '无人值守巡检 · 仅只读，不执行破坏性操作' : 'Unattended pulse · Read-only / no destructive actions',
+    label: zh ? '无人值守保护' : 'Unattended protection',
     description: zh
-      ? '当前是定时/观察唤醒的无人值守回合，禁止自动执行外部、代码或破坏性操作；请改用提醒告知用户由用户亲自确认。'
-      : 'Unattended scheduled run: external, code-modifying, and destructive actions are disabled; the teammate will notify you when manual confirmation is required.',
+      ? '定时任务在无人值守时运行，默认开启保护：\n• 需要你确认的操作（例如修改代码、写入外部服务或破坏性操作）不会自动执行，你事先授权过的除外。\n• 遇到这类操作时，会提醒你或转到待处理，由你决定。'
+      : 'Protection is on by default when scheduled tasks run unattended:\n• Actions that need your confirmation, such as editing code, writing to external services, or destructive operations, don’t run automatically unless you authorized them in advance.\n• When one comes up, you’re notified or it moves to Needs You for your decision.',
   };
 }

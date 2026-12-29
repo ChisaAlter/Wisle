@@ -514,3 +514,22 @@ test('bot-tools-readonly-scm enforces fixed read-only argv, rejects -c/write fla
   assert.equal(captured[0].opts.shell, false);
   assert.deepEqual(captured[0].argv, ['pr', 'view', '7', '-R', 'acme/app', '--json', 'number']);
 });
+
+test('bot_file_write applies the NOTES.md lock to an absolute canonical path through a symlinked bot home', async (t) => {
+  const { container, dshHome, runtime, makeExec } = makeFakeBotEnv(t);
+  const aliasedHome = path.join(container, 'dsh-home-alias');
+  fs.symlinkSync(dshHome, aliasedHome, process.platform === 'win32' ? 'junction' : 'dir');
+  runtime.dshHome = aliasedHome;
+  const aliasedBotHome = path.join(aliasedHome, 'data', 'bots', 'captain');
+  const lockPath = path.join(aliasedBotHome, '.whale', 'notes.lock');
+  fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, acquiredAt: Date.now(), nonce: 'held' }), 'utf8');
+  const canonicalNotes = path.join(fs.realpathSync(aliasedBotHome), 'NOTES.md');
+  assert.notEqual(canonicalNotes, path.join(aliasedBotHome, 'NOTES.md'), 'fixture must exercise a symlinked home path');
+
+  const writeTool = createHandleBoundBotFsTools({ getRuntime: () => runtime }).find((tool) => tool.name === 'bot_file_write');
+  await assert.rejects(
+    () => writeTool.execute({ path: canonicalNotes, content: '# changed\n' }, makeExec('sess-home-1', 'bot_file_write', {})),
+    (err) => err?.code === 'notes_lock_timeout',
+  );
+  assert.equal(fs.readFileSync(path.join(aliasedBotHome, 'NOTES.md'), 'utf8'), '# Notes\n');
+});

@@ -1,0 +1,199 @@
+/* Mobile web progressive-disclosure info icon (ⓘ). Tokens only so light and
+   dark themes stay legible without duplicating color values. */
+.info-tip-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-secondary));
+  cursor: pointer;
+  vertical-align: middle;
+  line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.info-tip-trigger:hover,
+.info-tip-trigger[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.info-tip-trigger:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+
+.info-tip-trigger:focus-visible {
+  outline: var(--mobile-focus-ring-width, 2px) solid var(--mobile-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.info-tip-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-family: var(--dsw-font-family, sans-serif);
+}
+
+.info-tip-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--dsw-alias-bg-mask-1);
+}
+
+.info-tip-backdrop[hidden] {
+  display: none;
+}
+
+.info-tip-popover {
+  position: fixed;
+  z-index: 61;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(360px, calc(100vh - 16px));
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-shadow-lv3);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: break-word;
+  pointer-events: auto;
+}
+
+.info-tip-popover[hidden] {
+  display: none;
+}
+
+.info-tip-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.info-tip-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.info-tip-close {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.info-tip-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.info-tip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.info-tip-paragraph {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.info-tip-list {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.info-tip-list li {
+  margin: 0;
+  padding: 0;
+}
+
+/* Narrow phones use a bottom sheet with the full detail text. */
+.info-tip-popover.is-sheet,
+.info-tip-popover[data-mode='sheet'] {
+  inset: auto 0 0 0;
+  left: 0 !important;
+  right: 0;
+  top: auto !important;
+  width: 100%;
+  max-width: none;
+  max-height: min(72dvh, 520px);
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+  border-radius: 16px 16px 0 0;
+  border-bottom: 0;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.info-tip-popover.is-sheet .info-tip-close,
+.info-tip-popover[data-mode='sheet'] .info-tip-close {
+  display: inline-flex;
+}
+
+@media (max-width: 600px) {
+  .info-tip-popover {
+    inset: auto 0 0 0;
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    width: 100%;
+    max-width: none;
+    max-height: min(72dvh, 520px);
+    padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .info-tip-close {
+    display: inline-flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .info-tip-trigger {
+    transition: none;
+  }
+}

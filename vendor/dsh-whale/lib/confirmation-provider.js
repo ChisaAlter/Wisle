@@ -573,9 +573,9 @@ function collectExplicitApprovalFields(rawFields) {
 function parseDetailLinesToFields(normalized) {
   /** @type {Array<{ label: string, value: string }>} */
   const fields = [];
-  if (normalized.action) fields.push({ label: 'Action', value: normalized.action });
-  if (normalized.effect) fields.push({ label: 'Effect', value: normalized.effect });
-  if (normalized.scope) fields.push({ label: 'Scope', value: normalized.scope.slice(0, 200) });
+  if (normalized.action) fields.push({ label: '操作', value: normalized.action });
+  if (normalized.effect) fields.push({ label: '影响', value: normalized.effect });
+  if (normalized.scope) fields.push({ label: '范围', value: normalized.scope.slice(0, 200) });
   for (const rawLine of normalized.details.split(/\r?\n/u)) {
     if (fields.length >= 12) break;
     const line = rawLine.trim();
@@ -583,7 +583,7 @@ function parseDetailLinesToFields(normalized) {
     const sepMatch = /^([^:：]{1,40})[:：]\s*(.+)$/u.exec(line);
     fields.push(sepMatch
       ? { label: sepMatch[1].trim(), value: sepMatch[2].trim().slice(0, 400) }
-      : { label: 'Detail', value: line.slice(0, 400) });
+      : { label: '详情', value: line.slice(0, 400) });
   }
   return fields;
 }

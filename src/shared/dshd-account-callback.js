@@ -10,7 +10,7 @@ const { assertLoopbackHarnessOrigin } = require('./dshd-host-tunnel.js');
 async function completeAccountSignIn({ origin, payload, fetchImpl = globalThis.fetch, signal }) {
   if (!payload || typeof payload.code !== 'string' || !payload.code || payload.code.length > 4096
       || typeof payload.state !== 'string' || !payload.state || payload.state.length > 1024
-      || /[\r\n\0]/.test(payload.code + payload.state)) throw new Error('登录回调无效');
+      || /[\r\n\0]/.test(payload.code + payload.state)) throw new Error('登录未完成，请重新登录。');
   const target = new URL('/oauth/callback', assertLoopbackHarnessOrigin(origin));
   target.searchParams.set('code', payload.code);
   target.searchParams.set('state', payload.state);
@@ -20,11 +20,11 @@ async function completeAccountSignIn({ origin, payload, fetchImpl = globalThis.f
   await response.body?.cancel();
   const rpcId = randomUUID();
   if (response.status !== 302) return { ok: false, rpcId,
-    error: { code: 'account/sign-in-failed', message: '登录未完成或回调已失效，请刷新账户状态后重试' } };
+    error: { code: 'account/sign-in-failed', message: '登录未完成或授权已失效，请刷新账号状态后重试。' } };
   let destination;
-  try { destination = new URL(response.headers.get('location') || ''); } catch { throw new Error('登录完成地址无效'); }
+  try { destination = new URL(response.headers.get('location') || ''); } catch { throw new Error('登录回调地址无效，请重新登录。'); }
   if (destination.protocol !== 'https:' || destination.username || destination.password
-      || destination.pathname !== '/dsh/authorized') throw new Error('登录完成地址无效');
+      || destination.pathname !== '/dsh/authorized') throw new Error('登录回调地址无效，请重新登录。');
   signal?.throwIfAborted();
   return { ok: true, rpcId, value: { completed: true, completionUrl: destination.href } };
 }

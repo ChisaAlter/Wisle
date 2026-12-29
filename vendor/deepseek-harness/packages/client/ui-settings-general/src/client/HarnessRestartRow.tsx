@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { SettingsSelect, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsSelect, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   desktopShell,
@@ -101,8 +101,7 @@ export function HarnessRestartRow({ t }: HarnessRestartRowProps) {
   return (
     <div className={css.row} title={phase === 'error' ? t('harnessRestart.error', { message: error }) : undefined}>
       <div className={css.rowText}>
-        <div className={css.title}>{t('harnessRestart.title')}</div>
-        <div className={css.desc}>{t('harnessRestart.description')}</div>
+        <div className={css.title}>{t('harnessRestart.title')}<InfoTip subject={t('harnessRestart.title')} content={t('harnessRestart.description')} /></div>
       </div>
       <div className={css.controls}>
         <Switch

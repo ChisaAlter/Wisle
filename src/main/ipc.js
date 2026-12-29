@@ -32,8 +32,8 @@ const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
-const { registerCloudIpc } = require('./cloud/cloud-ipc');
 const { registerWorkspaceBundleIpc } = require('./workspace-bundle-ipc');
+const { registerCloudV2Ipc } = require('./cloud-v2/ipc/cloud-v2-ipc');
 const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
@@ -48,9 +48,9 @@ function sendPluginProgress(event, payload) {
   }
 }
 
-const HARNESS_DOWN_AFTER_ADD = '插件已安装，但核心服务未能自动重启。请通过现有入口重启，无需重复安装。';
-const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但核心服务未能自动重启。请通过现有入口重启，无需重复更新。';
-const HARNESS_DOWN_AFTER_REMOVE = '插件已卸载，但核心服务未能自动重启。请通过现有入口重启，无需重复卸载。';
+const HARNESS_DOWN_AFTER_ADD = '插件已安装，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复安装。';
+const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复更新。';
+const HARNESS_DOWN_AFTER_REMOVE = '插件已卸载，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复卸载。';
 const WALLPAPER_CATALOG_KINDS = new Set(['bing', 'wallhaven', 'catalog']);
 
 function finiteNumber(value) {
@@ -95,7 +95,7 @@ async function restartAfterProfileWrite(event, result, startHarness, downError, 
   if (result.ok !== true || typeof startHarness !== 'function') {
     return result;
   }
-  sendPluginProgress(event, { phase: 'restart', line: '正在重启核心服务…' });
+  sendPluginProgress(event, { phase: 'restart', line: '正在重启 Wisle 服务…' });
   let restarted;
   try {
     restarted = clearPluginSkip
@@ -116,9 +116,9 @@ function registerIpc({
   getLive2dPet,
   getBgDesktop = /** @type {(() => any) | any} */ (() => null),
   getStarPrompt = /** @type {(() => any) | any} */ (() => null),
+  getCloudV2 = /** @type {(() => any) | any} */ (() => null),
   updateCenter = null, openUpdateCenter = () => {},
   onConfigChanged = /** @type {((next: Record<string, any>, patch?: Record<string, any>) => void) | undefined} */ (undefined),
-  cloudRuntime = /** @type {ReturnType<typeof import('./cloud/cloud-runtime').createCloudRuntime> | null} */ (null),
   presentNativeMessageBox = /** @type {((options: Record<string, any>) => Promise<{ response?: number }>) | undefined} */ (undefined),
 }) {
   // Every channel mounts through the shared wrapper: the IPC contract
@@ -160,7 +160,8 @@ function registerIpc({
     ? withUpdateCenter(launcherService, updateCenter, () => openUpdateCenter(getLauncherWindow()))
     : launcherService;
 
-  handle('shell:get-state', () => (harness ? harness.snapshot() : dsh.snapshot()));
+  const bootSnapshot = () => (harness ? harness.bootSnapshot() : dsh.snapshot());
+  handle('shell:get-state', bootSnapshot);
 
   handle('shell:save-config', async (_event, patch) => {
     // The desktop-control channel (dsh-whale tools) mutates config through
@@ -171,13 +172,13 @@ function registerIpc({
         const isEn = String(loadConfig().locale || '').toLowerCase().startsWith('en');
         const res = await presentNativeMessageBox({
           type: 'warning',
-          title: isEn ? 'Overwrite unreadable credentials' : '确认覆盖无法解密的凭据文件',
+          title: isEn ? 'Overwrite unreadable credentials?' : '覆盖无法读取的凭据？',
           message: isEn
-            ? 'Existing encrypted credentials do not match the current system keychain key and cannot be read.'
-            : '检测到现有加密凭据与当前系统钥匙串密钥不匹配，无法读取原有凭据',
+            ? 'Existing encrypted credentials don’t match this computer’s keychain key and can’t be read.'
+            : '现有加密凭据与本机钥匙串密钥不匹配，无法读取。',
           detail: isEn
-            ? 'This usually happens after macOS denies legacy keychain access following an upgrade to Wisle. Continuing will save a timestamped encrypted backup of the unreadable credentials file before writing your new credentials.'
-            : '这通常发生在 macOS 升级到 Wisle 后拒绝了旧版钥匙串访问。继续保存将先把无法读取的凭据文件另存为带时间戳的加密备份，再写入你新输入的凭据。',
+            ? 'Continuing creates an encrypted backup of the old file before saving your new credentials (common after macOS denies legacy keychain access on upgrade).'
+            : '继续将先为原文件创建加密备份，再写入新凭据（常见于 macOS 升级后拒绝访问旧钥匙串）。',
           buttons: isEn ? ['Cancel', 'Back up & overwrite'] : ['取消', '备份并覆盖保存'],
           defaultId: 0,
           cancelId: 0,
@@ -289,7 +290,7 @@ function registerIpc({
     if (outcome && outcome.ok === false) {
       return outcome;
     }
-    return harness ? harness.snapshot() : dsh.snapshot();
+    return bootSnapshot();
   });
 
   handle('shell:cancel-restart', () => (
@@ -431,7 +432,7 @@ function registerIpc({
   ));
 
   handle('shell:download-wallpaper', async (_event, url) => {
-    if (typeof url !== 'string') return { error: '壁纸地址无效' };
+    if (typeof url !== 'string') return { error: '壁纸地址无效，请检查链接后重试。' };
     return require('./wallpaper-catalog').downloadWallpaper(url);
   });
 
@@ -549,7 +550,7 @@ function registerIpc({
   });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
-  // which would strand the titlebar progress toast in the loading state.
+  // which would strand the Git progress indicator in the loading state.
   // The webContents id owns the refresh read context: the three sibling reads
   // of one titlebar refresh share it, and no other window can pick it up.
   const git = () => require('./git');
@@ -644,11 +645,12 @@ function registerIpc({
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
-
-  handle('shell:account-remote', async (/** @type {unknown} */ _event, /** @type {Record<string, unknown>} */ input) => {
-    if (!REMOTE_FEATURE_ENABLED || !cloudRuntime?.controlAccountRemote) return null;
-    return cloudRuntime.controlAccountRemote(input);
+  const cloudV2Ipc = registerCloudV2Ipc({
+    getCloudV2: typeof getCloudV2 === 'function' ? getCloudV2 : () => getCloudV2,
+    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
+
+  handle('shell:account-remote', async () => null);
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
       const parked = remote && typeof remote.snapshot === 'function'
@@ -733,7 +735,7 @@ function registerIpc({
       binaryAvailable: false,
       enabled: false,
       supported: false,
-      unsupportedReason: '后台桌面服务尚未初始化。',
+      unsupportedReason: '后台桌面服务尚未启动，请稍后重试。',
       phase: 'unsupported',
       authMode: 'credui',
       windowMode: 'pip',
@@ -776,13 +778,7 @@ function registerIpc({
     onQuitCommit: (fn) => getTaskProtection().onCommitCleanup(fn),
   });
 
-  registerCloudIpc({
-    cloudRuntime,
-    registerChannel,
-    getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
-  });
-
-  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, cloudV2Ipc, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };

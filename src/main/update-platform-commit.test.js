@@ -94,5 +94,9 @@ test('verified macOS DMG opens for manual installation and keeps task protection
 test('macOS reports openPath failure instead of claiming an installer was opened', async (t) => {
   const { dir, info } = verifiedFixture(t, 'Wisle-mac-arm64.dmg');
   await assert.rejects(installFromAsset(info, null, { platform: 'darwin', userDataDir: dir,
-    openPath: async () => 'permission denied' }), /permission denied/);
+    openPath: async () => 'permission denied' }), (error) => {
+    assert.match(error.message, /无法打开安装包，请重新下载后重试/);
+    assert.match(String(error.detail || ''), /permission denied/);
+    return true;
+  });
 });

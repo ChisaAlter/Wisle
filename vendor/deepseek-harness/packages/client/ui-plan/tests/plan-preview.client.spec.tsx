@@ -244,7 +244,7 @@ describe('plan entry points and document', () => {
     first.unmount()
     const second = render(<PlanReviewOpen {...props} />)
     expect(openReview).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Open plan in sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open plan in right sidebar' }))
     expect(openReview).toHaveBeenCalledTimes(2)
     const revised = { plan: '# Revised', ...(logged ? { callId: 'call:2' } : {}) }
     second.rerender(<PlanReviewOpen {...{ ...props, review: revised, requestKey: 'question:2' } as Parameters<typeof PlanReviewOpen>[0]} />)
@@ -268,7 +268,7 @@ describe('plan entry points and document', () => {
     expect(openReview).not.toHaveBeenCalled()
     expect(store.getSnapshot().opened).toEqual({})
     // The manual opener stays available without a Session on screen; the service decides what to do.
-    fireEvent.click(screen.getByRole('button', { name: 'Open plan in sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open plan in right sidebar' }))
     expect(openReview).toHaveBeenCalledTimes(1)
     mounted.set(target.session.sessionId)
     view.rerender(<PlanReviewOpen {...props} />)

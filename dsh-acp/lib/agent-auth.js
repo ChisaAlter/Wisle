@@ -32,27 +32,27 @@ const SECRETISH_FIELD = /key|token|secret|password|passwd|credential/i;
 // that advertise a credentials method without its field metadata.
 const CREDENTIAL_ENV_SPECS = {
   'claude-code': [
-    { key: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', secret: true },
-    { key: 'ANTHROPIC_AUTH_TOKEN', label: 'Anthropic auth token', secret: true },
-    { key: 'ANTHROPIC_BASE_URL', label: 'Custom Anthropic base URL', secret: false },
+    { key: 'ANTHROPIC_API_KEY', label: 'Anthropic API 密钥', secret: true },
+    { key: 'ANTHROPIC_AUTH_TOKEN', label: 'Anthropic 认证令牌', secret: true },
+    { key: 'ANTHROPIC_BASE_URL', label: '自定义 Anthropic API 地址', secret: false },
   ],
   codex: [
-    { key: 'OPENAI_API_KEY', label: 'OpenAI API key', secret: true },
-    { key: 'OPENAI_BASE_URL', label: 'Custom OpenAI base URL', secret: false },
+    { key: 'OPENAI_API_KEY', label: 'OpenAI API 密钥', secret: true },
+    { key: 'OPENAI_BASE_URL', label: '自定义 OpenAI API 地址', secret: false },
   ],
   antigravity: [
-    { key: 'GEMINI_API_KEY', label: 'Gemini API key', secret: true },
-    { key: 'GOOGLE_API_KEY', label: 'Google API key', secret: true },
+    { key: 'GEMINI_API_KEY', label: 'Gemini API 密钥', secret: true },
+    { key: 'GOOGLE_API_KEY', label: 'Google API 密钥', secret: true },
   ],
-  devin: [{ key: 'DEVIN_API_KEY', label: 'Devin API key', secret: true }],
+  devin: [{ key: 'DEVIN_API_KEY', label: 'Devin API 密钥', secret: true }],
 };
 
 const AGY_STATIC_METHODS = [
-  { id: 'oauth-personal', label: 'Sign in with Google', description: '', type: 'browser', fields: [] },
+  { id: 'oauth-personal', label: '使用 Google 登录', description: '', type: 'browser', fields: [] },
   {
     id: 'gemini-api-key',
-    label: 'Gemini API key',
-    description: 'Use a Gemini API key instead of Google sign-in.',
+    label: 'Gemini API 密钥',
+    description: '使用 Gemini API 密钥代替 Google 登录。',
     type: 'api_key',
     fields: CREDENTIAL_ENV_SPECS.antigravity.map((f) => ({ ...f })),
   },

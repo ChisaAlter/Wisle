@@ -70,7 +70,7 @@ function payloadFailure(endpoint, payload) {
   }
   if (endpoint === TOKEN_BOT_ENDPOINTS.setAgentPreset) {
     return validAgentPresetPayload(payload)
-      ? null : '请选择 Agent Preset。';
+      ? null : '请选择智能体预设。';
   }
   return 'Unknown bot endpoint.';
 }
@@ -97,7 +97,7 @@ function operationError(channel, error) {
   if (channel === 'Telegram' && TELEGRAM_NETWORK_ERRORS.has(error?.code)) {
     return {
       code: 'telegram-network-error',
-      message: '无法访问 Telegram Bot API，请检查网络连接或系统代理设置后重启应用重试。',
+      message: '无法连接 Telegram，请检查网络或系统代理设置后重启应用重试。',
     };
   }
   if (error?.code === 'discord-intents') {

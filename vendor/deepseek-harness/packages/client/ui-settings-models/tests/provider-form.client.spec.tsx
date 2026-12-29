@@ -1980,12 +1980,13 @@ describe('hand-declared providers', () => {
     const routeField = screen.getByLabelText(en.customRoute)
     // Same split the key field makes: what the user got wrong reads as a
     // fault, what they have yet to do reads as guidance.
-    expect(screen.getByText(en.customRouteHint).className).toMatch(/advancedHint/)
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.customRoute}` }))
+    expect(screen.getByText(en.customRouteHint.split('\n')[0]!)).toBeTruthy()
 
     fireEvent.change(routeField, { target: { value: '2' } })
     expect(routeField.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(routeField.getAttribute('aria-describedby') ?? '')?.textContent).toBe(en.customRouteInvalid)
-    expect(screen.queryByText(en.customRouteHint)).toBeNull()
+    expect(screen.getByRole('button', { name: `About ${en.customRoute}` })).toBeTruthy()
 
     fireEvent.change(routeField, { target: { value: 'openai' } })
     expect(routeField.getAttribute('aria-invalid')).toBe('true')
@@ -2081,13 +2082,13 @@ describe('hand-declared providers', () => {
     // An untouched card reports nothing and offers the action.
     expect(buttonNamed(en.create).disabled).toBe(false)
     expect(invalidFields()).toEqual([])
-    expect(screen.getByText(en.customRouteHint)).toBeTruthy()
+    expect(screen.getByRole('button', { name: `About ${en.customRoute}` })).toBeTruthy()
 
     fireEvent.click(screen.getByText(en.create))
 
     // A blank id is no valid id, so it is refused in the words of an invalid one.
     expect(routeField.closest('div')?.querySelector('p')?.textContent).toBe(en.customRouteInvalid)
-    expect(screen.queryByText(en.customRouteHint)).toBeNull()
+    expect(screen.getByRole('button', { name: `About ${en.customRoute}` })).toBeTruthy()
     expect(baseUrl.closest('div')?.querySelector('p')?.textContent).toBe(en.customNeedsBaseUrl)
     // The missing model is reported under the Models heading, above the rows.
     const needsModels = within(models).getByText(en.customNeedsModels)
@@ -2105,7 +2106,7 @@ describe('hand-declared providers', () => {
     // Each mark goes when its own requirement is met, and the others stay.
     fireEvent.change(routeField, { target: { value: 'acme' } })
     expect(screen.queryByText(en.customRouteInvalid)).toBeNull()
-    expect(screen.getByText(en.customRouteHint)).toBeTruthy()
+    expect(screen.getByRole('button', { name: `About ${en.customRoute}` })).toBeTruthy()
     expect(invalidFields()).toEqual([en.baseUrl])
     expect(screen.getByText(en.customNeedsModels, { selector: 'p' })).toBeTruthy()
 

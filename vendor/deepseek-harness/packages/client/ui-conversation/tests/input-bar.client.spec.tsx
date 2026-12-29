@@ -345,7 +345,7 @@ it('offers retry and explicit removal for the failed image without sending the d
   act(() => { b.shell.pauseImageRestore({ name: 'demo.png', unavailable: false }, retry) })
   expect(b.button.disabled).toBe(true)
   expect(b.button.getAttribute('aria-busy')).toBe('false')
-  expect(b.view.getByRole('status').textContent).toBe('暂时无法读取“demo.png”')
+  expect(b.view.getByRole('status').textContent).toBe('暂时无法读取“demo.png”，请重试或重新添加。')
   fireEvent.click(b.view.getByRole('button', { name: '重试' }))
   expect(retry).toHaveBeenCalledExactlyOnceWith('retry')
   expect(b.button.getAttribute('aria-busy')).toBe('true')
@@ -418,6 +418,21 @@ describe('built-in next-prompt suggestions', () => {
   }
 
   const suggestion = { turn: 1, seq: 12, text: '请补充一个具体例子' }
+
+  it.each([
+    { name: 'the bar is collapsed', text: '继续补充测试', collapsed: true, suggested: false },
+    { name: 'the bar is expanded', text: '继续补充测试', collapsed: false, suggested: true },
+    { name: 'the expanded bar got an empty suggestion', text: null, collapsed: false, suggested: false },
+  ])('keeps the ordinary placeholder unless a suggestion replaces it: $name', async ({ text, collapsed, suggested }) => {
+    const requestNextPrompt = vi.fn(() => Promise.resolve({ ...suggestion, text }))
+    const { view, props, session } = bench({ requestNextPrompt })
+    readySession(session)
+    await waitFor(() => { expect(requestNextPrompt).toHaveBeenCalledTimes(1) })
+    await act(async () => { await Promise.resolve() })
+    view.rerender(<InputBar {...props} collapsed={collapsed} />)
+    expect(view.container.querySelector('[data-next-prompt]') !== null).toBe(suggested)
+    expect(view.container.querySelector('[data-composer-placeholder]') !== null).toBe(!suggested)
+  })
 
   it('never auto-requests next-prompt when opening a historical idle session', () => {
     vi.useFakeTimers()
@@ -795,7 +810,7 @@ describe('composer placeholder visibility', () => {
 
   it.each([
     {
-      state: 'Workspace picker',
+      state: 'ui-workspace',
       options: { inert: true, onRequestWorkspace: () => {}, placeholder: zh['placeholder.workspace'] },
       text: zh['placeholder.workspace'], name: zh['hero.chooseWorkspace'],
     },
@@ -1065,10 +1080,10 @@ describe('image draft rail', () => {
       error: new RemoteError('session/attachment-invalid', 'raw wire text', { reason }),
     })
     const model = bench({ promptError: attachmentError('MODEL_DOES_NOT_SUPPORT_IMAGES') })
-    expect(model.view.getByRole('alert').textContent).toContain('当前模型不支持图片，请切换支持图片的模型')
+    expect(model.view.getByRole('alert').textContent).toContain("当前模型不支持图片，请切换支持图片的模型。")
     cleanup()
     const unknown = bench({ promptError: attachmentError('ATTACHMENT_NOT_REFERENCED') })
-    expect(unknown.view.getByRole('alert').textContent).toContain('图片发送失败（ATTACHMENT_NOT_REFERENCED）')
+    expect(unknown.view.getByRole('alert').textContent).toContain('图片发送失败，请重新添加后再试。')
     cleanup()
     // A subagent refusal uses the same product copy for the same reason.
     const subagent = bench({
@@ -1079,7 +1094,7 @@ describe('image draft rail', () => {
         }),
       },
     })
-    expect(subagent.view.getByRole('alert').textContent).toContain('当前模型不支持图片，请切换支持图片的模型')
+    expect(subagent.view.getByRole('alert').textContent).toContain("当前模型不支持图片，请切换支持图片的模型。")
     cleanup()
     const other = bench({
       promptError: { op: 'send', error: new RemoteError('gateway/internal', 'boom', {}) },
@@ -1277,7 +1292,7 @@ describe('image draft rail', () => {
       fileUploads: { [file.id]: { status: 'uploading', loaded: 0 } },
     })
     fireEvent.keyDown(pending.textarea, { key: 'Enter' })
-    expect(pending.view.getByRole('alert').textContent).toContain('文件还在上传')
+    expect(pending.view.getByRole('alert').textContent).toContain('文件正在上传')
     expect(pending.sink).not.toHaveBeenCalled()
   })
 })
@@ -1296,9 +1311,9 @@ describe('Enter semantics', () => {
   })
 
   it('keeps the owning placeholder or ordinary guidance when whole-queue steering is unavailable', () => {
-    expect(bench({ running: true }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
-    expect(bench({ queue: [row('q-1')] }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
-    expect(bench({ running: true, queue: [row('q-1')], draft: '消息' }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    expect(bench({ running: true }).placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
+    expect(bench({ queue: [row('q-1')] }).placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
+    expect(bench({ running: true, queue: [row('q-1')], draft: '消息' }).placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
     expect(bench({
       running: true,
       queue: [row('q-1')],
@@ -1310,7 +1325,7 @@ describe('Enter semantics', () => {
       running: true,
       queue: [row('q-1')],
       commandMenuOpen: true,
-    }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    }).placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
     // The steer hint intentionally outranks the plan placeholder: while it
     // shows, the whole-queue gesture is genuinely available in plan mode.
     expect(bench({
@@ -1761,7 +1776,7 @@ describe('running and lock semantics', () => {
       cleanup()
       return text
     }
-    expect(enterWith({ status: 'uploading', loaded: 0 })).toContain('文件还在上传，请等待上传完成后发送')
+    expect(enterWith({ status: 'uploading', loaded: 0 })).toContain("文件正在上传，请完成后再发送。")
     expect(enterWith({ status: 'error', message: 'offline' })).toContain('上传失败，点击重试')
     const refusal = '图片宽高不能超过 2000px，请缩小后重试'
     expect(enterWith({ status: 'error', message: 'too wide', reason: 'IMAGE_DIMENSION_TOO_LARGE' })).toContain(refusal)
@@ -2290,7 +2305,7 @@ describe('running and lock semantics', () => {
   it('disabled state shows the unavailable placeholder; custom placeholder wins', () => {
     expect(bench({ disabled: true }).placeholder).toBe('会话不可用')
     const live = bench()
-    expect(live.placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    expect(live.placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
     const custom = bench({ placeholder: 'Custom placeholder' })
     expect(custom.placeholder).toBe('Custom placeholder')
   })
@@ -2337,7 +2352,7 @@ describe('running and lock semantics', () => {
     expect(entering.placeholder).toBe('描述你的任务以生成计划')
     // Pending exit: target is default again.
     const leaving = bench({ plan: { active: true, pending: true } })
-    expect(leaving.placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    expect(leaving.placeholder).toBe("发消息或创建任务，/ 调用指令，@ 引用文件或会话")
     // Owner placeholder outranks the plan swap.
     const custom = bench({ plan: { active: true, pending: false }, placeholder: 'Custom placeholder' })
     expect(custom.placeholder).toBe('Custom placeholder')

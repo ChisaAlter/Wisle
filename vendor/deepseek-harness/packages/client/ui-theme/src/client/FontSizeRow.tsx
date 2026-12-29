@@ -7,7 +7,7 @@
  * click echo.
  */
 import {
-  IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, InfoTip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { FONT_SIZE_SPECS, type FontRole } from '../theme-settings.ts'
@@ -48,12 +48,14 @@ export interface FontSizeRowExpander {
  */
 export function FontSizeRow({ t, role, setFontSize, useStore, expander }: FontSizeRowComponentProps) {
   const fontSize = useStore(s => s.fontSizes[role])
+  const description = role === 'text'
+    ? t('fontSize.text.description')
+    : role === 'code' ? t('fontSize.code.description') : undefined
   const { min, max } = FONT_SIZE_SPECS[role]
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title}>{t(`fontSize.${role}.title`)}</div>
-        <div className={css.desc}>{t(`fontSize.${role}.description`)}</div>
+        <div className={css.title}>{t(`fontSize.${role}.title`)}{description === undefined ? null : <InfoTip subject={t(`fontSize.${role}.title`)} content={description} />}</div>
       </div>
       <div className={css.control}>
         <div className={css.stepper}>

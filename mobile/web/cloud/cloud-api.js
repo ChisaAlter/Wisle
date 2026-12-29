@@ -126,7 +126,7 @@ export function createCloudId(prefix = 'req') {
 export function authErrorFromClose(code, reason) {
   const cleanReason = String(reason || '').trim();
   if (code === 4003 || cleanReason === 'RBAC_SPACE_ACCESS_DENIED') {
-    return new CloudGatewayError('没有访问该云端空间的权限', {
+    return new CloudGatewayError('没有访问该云端空间的权限，请联系管理员确认。', {
       code: 'RBAC_SPACE_ACCESS_DENIED',
       status: 403,
       retryable: false,
@@ -137,7 +137,7 @@ export function authErrorFromClose(code, reason) {
     : (cleanReason === 'JWT_IN_QUERY_FORBIDDEN'
       ? '当前登录方式无效，请重新登录'
       : (cleanReason && cleanReason !== 'UNAUTHORIZED'
-        ? `云端登录认证失败：${cleanReason}`
+        ? (console.warn('[mobile/web/cloud/cloud-api.js] cloud auth failed', cleanReason), '云端登录认证失败，请重试。')
         : '云端登录凭据无效或已过期，请重新登录'));
   return new CloudGatewayError(
     reasonMessage,
@@ -179,7 +179,7 @@ async function readEnvelope(response) {
     const err = payload?.error;
     const message = (typeof err?.message === 'string' && err.message.trim())
       || (typeof payload?.message === 'string' && payload.message.trim())
-      || `云端请求失败（HTTP ${response.status}）`;
+      || (console.warn('[mobile/web/cloud/cloud-api.js] cloud request failed', response.status), '云端请求失败，请稍后重试。');
     throw new CloudGatewayError(message, {
       code: typeof err?.code === 'string' ? err.code : `HTTP_${response.status}`,
       status: response.status,
@@ -338,7 +338,7 @@ export async function refreshCloudToken(serverUrl, refreshToken, options = {}) {
 export async function fetchCloudDevices(serverUrl, accessToken, options = {}) {
   const token = String(accessToken || '').trim();
   if (!token) {
-    throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+    throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   }
   const params = new URLSearchParams();
   if (options.scope === 'all') params.set('scope', 'all');
@@ -446,7 +446,7 @@ export async function fetchAuthProviders(serverUrl, options = {}) {
     signal: options.signal,
   });
   const list = data?.providers ?? data?.items ?? data;
-  if (!Array.isArray(list)) throw new CloudGatewayError('第三方登录方式列表无效', { code: 'INVALID_RESPONSE' });
+  if (!Array.isArray(list)) throw new CloudGatewayError('第三方登录暂不可用，请使用账号密码登录。', { code: 'INVALID_RESPONSE' });
   /** @type {CloudAuthProvider[]} */
   const out = [];
   for (const item of list) {
@@ -510,7 +510,7 @@ function normalizeExternalAuthResponse(data, cleanProvider) {
 export async function startExternalAuth(serverUrl, provider, params = {}, options = {}) {
   const cleanProvider = nonEmptyString(provider);
   if (!cleanProvider) {
-    throw new CloudGatewayError('缺少第三方登录提供商标识', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('第三方登录配置不完整，请稍后重试。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const query = buildExternalAuthQuery(params);
   const path = `/api/v1/auth/external/${encodeURIComponent(cleanProvider)}/start?${query.toString()}`;
@@ -540,7 +540,7 @@ export async function startExternalAuth(serverUrl, provider, params = {}, option
 export async function fetchBillingSummary(serverUrl, accessToken, options = {}) {
   const token = String(accessToken || '').trim();
   if (!token) {
-    throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+    throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   }
   const spaceId = typeof options.spaceId === 'string' ? options.spaceId.trim() : '';
   const limit = Number.isInteger(options.limit) && Number(options.limit) > 0 ? Number(options.limit) : 10;
@@ -572,7 +572,7 @@ export async function fetchBillingSummary(serverUrl, accessToken, options = {}) 
 
   const [rawAccount, rawLedger] = await Promise.all([accountPromise, ledgerPromise]);
   if (spaceId && [rawAccount?.spaceId, rawLedger?.spaceId].some(id => id && id !== spaceId)) {
-    throw new CloudGatewayError('账单空间与当前空间不一致', { code: 'SPACE_MISMATCH' });
+    throw new CloudGatewayError('当前空间与账单所属空间不一致，请切换空间后重试。', { code: 'SPACE_MISMATCH' });
   }
   return normalizeBillingSummary(rawAccount, rawLedger, limit, offset);
 }
@@ -591,9 +591,9 @@ export async function exportCloudSessionBundle(serverUrl, accessToken, spaceId, 
   const token = String(accessToken || '').trim();
   const cleanSpace = String(spaceId || '').trim();
   const cleanSession = String(sessionId || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanSpace || !cleanSession) {
-    throw new CloudGatewayError('导出会话备份需要有效的空间与会话标识', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('无法导出会话备份：会话信息无效，请重新打开会话后重试。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sessions/${encodeURIComponent(cleanSession)}/export`;
   return apiJson(serverUrl, apiPath, {
@@ -619,15 +619,15 @@ export async function exportCloudSessionBundle(serverUrl, accessToken, spaceId, 
 export async function importCloudSessionBundle(serverUrl, accessToken, spaceId, bundle, options = {}) {
   const token = String(accessToken || '').trim();
   const cleanSpace = String(spaceId || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanSpace) {
-    throw new CloudGatewayError('导入会话备份需要目标空间标识', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('无法导入会话备份：未指定目标空间。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (!bundle || typeof bundle !== 'object' || !bundle.manifest || typeof bundle.manifest !== 'object') {
-    throw new CloudGatewayError('会话备份缺少有效的清单信息', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('会话备份文件不完整，无法导入。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (typeof bundle.eventsGzipBase64 !== 'string' && typeof bundle.eventsBase64 !== 'string') {
-    throw new CloudGatewayError('会话备份缺少有效的事件数据', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('会话备份缺少会话内容，无法导入。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sessions/import`;
   return apiJson(serverUrl, apiPath, {
@@ -686,12 +686,12 @@ function hasValidRedeemRecord(rawRedemption, expectedPlan) {
  */
 function parseRedeemReceipt(data) {
   if (!isPlainObject(data) || !isPlainObject(data.subscription) || !isPlainObject(data.redemption)) {
-    throw new CloudGatewayError('服务器未返回有效的订阅兑换凭据', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器响应异常，请稍后重试。', { code: 'INVALID_RESPONSE', status: 500 });
   }
   const rawSub = data.subscription;
   const subPlan = strictExactString(rawSub.planId);
   if (!hasValidRedeemSubscription(rawSub, subPlan) || !hasValidRedeemRecord(data.redemption, subPlan)) {
-    throw new CloudGatewayError('服务器未返回有效的订阅兑换凭据', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器响应异常，请稍后重试。', { code: 'INVALID_RESPONSE', status: 500 });
   }
   return {
     subscription: normalizeSubscriptionSummary(rawSub),
@@ -711,7 +711,7 @@ export async function redeemSubscriptionCode(serverUrl, accessToken, code, optio
   const token = String(accessToken || '').trim();
   const cleanCode = String(code || '').trim();
   const spaceId = typeof options.spaceId === 'string' ? options.spaceId.trim() : '';
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanCode) {
     throw new CloudGatewayError('请输入订阅兑换码', { code: 'VALIDATION_ERROR', status: 400 });
   }
@@ -749,17 +749,17 @@ function hasValidUpdatedSpaceFields(rawSpace, cleanSpace) {
  */
 function parseUpdatedSpaceSandbox(data, cleanSpace) {
   if (!isPlainObject(data)) {
-    throw new CloudGatewayError('服务器未返回有效的空间算力配置', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器未返回有效的算力信息，请稍后重试。', { code: 'INVALID_RESPONSE', status: 500 });
   }
   if (data.space !== undefined && data.space !== null && !isPlainObject(data.space)) {
-    throw new CloudGatewayError('服务器未返回有效的空间算力配置', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器未返回有效的算力信息，请稍后重试。', { code: 'INVALID_RESPONSE', status: 500 });
   }
   const rawSpace = isPlainObject(data.space) ? data.space : data;
   const normalized = isPlainObject(rawSpace) && hasValidUpdatedSpaceFields(rawSpace, cleanSpace)
     ? normalizeCloudSpaceSummary(rawSpace)
     : null;
   if (!normalized) {
-    throw new CloudGatewayError('服务器未返回有效的空间算力配置', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器未返回有效的算力信息，请稍后重试。', { code: 'INVALID_RESPONSE', status: 500 });
   }
   return normalized;
 }
@@ -777,9 +777,9 @@ export async function updateSpaceSandboxConfig(serverUrl, accessToken, spaceId, 
   const token = String(accessToken || '').trim();
   const cleanSpace = String(spaceId || '').trim();
   const cleanSize = String(machineSize || '').trim();
-  if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  if (!token) throw new CloudGatewayError('请先登录 Wisle 账号。', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanSpace) {
-    throw new CloudGatewayError('更新算力规格需要有效的空间 ID', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('无法更新算力规格：空间信息无效，请刷新后重试。', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (cleanSize !== 's_1c2g' && cleanSize !== 's_2c2g' && cleanSize !== 'm_2c4g') {
     throw new CloudGatewayError('算力规格仅支持 1C/2G、2C/2G 或 2C/4G', { code: 'VALIDATION_ERROR', status: 400 });

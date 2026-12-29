@@ -70,7 +70,7 @@ function classifyChunk(data) {
 
 const TOOL_STATUS_LABELS = {
   running: '运行中',
-  completed: '完成',
+  completed: '已完成',
   failed: '失败',
   canceled: '已取消',
 };
@@ -385,7 +385,7 @@ function foldTimelineItem(item, entry, fallbackId) {
     const status = item.status === 'completed'
       ? '上下文已压缩'
       : item.status === 'failed'
-        ? `上下文压缩失败${item.error ? `：${item.error}` : ''}`
+        ? (item.error && console.warn('[mobile/web/conversation/fold.js] context compaction failed', item.error), '上下文压缩失败，请重试。')
         : '正在压缩上下文…';
     return { id: String(entry.seqStart || fallbackId), role: 'meta', text: status };
   }
@@ -425,14 +425,14 @@ function foldTimelineItem(item, entry, fallbackId) {
     return {
       id: String(entry.seqStart || fallbackId),
       role: 'meta',
-      text: `交互组件「${item.title || item.componentId || '交互界面'}」需要在电脑端查看`,
+      text: `交互组件「${item.title || item.componentId || '交互界面'}」需要在桌面端查看`,
     };
   }
   // Unknown wire item types stay visible instead of silently vanishing.
   return {
     id: String(entry.seqStart || fallbackId),
     role: 'meta',
-    text: `暂不支持的消息类型：${typeof item.type === 'string' ? item.type : '未知'}`,
+    text: (console.warn('[mobile/web/conversation/fold.js] unsupported message type', typeof item.type === 'string' ? item.type : '未知'), '暂不支持此消息。'),
   };
 }
 
@@ -457,7 +457,7 @@ function appendTurnEndRows(rows, data, eventSeq, turn) {
       role: 'error',
       text: String(failure.message || reason.message || '运行失败'),
       code: typeof failure.code === 'string' ? failure.code : '',
-      title: reason.kind === 'aborted' ? '本轮已中止' : '本轮运行失败',
+      title: reason.kind === 'aborted' ? '本轮已停止' : '本轮运行失败',
       turn,
     });
   } else if (reason?.kind === 'max-tokens') {

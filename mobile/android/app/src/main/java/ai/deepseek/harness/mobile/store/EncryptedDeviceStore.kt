@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile.store
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -87,13 +88,15 @@ class EncryptedDeviceStore private constructor(
 
     override var computersJson: String
         get() = prefs.getString("nativeComputers", "[]").orEmpty()
-        set(value) { check(prefs.edit().putString("nativeComputers", value).commit()) { "无法保存配对凭据" } }
+        set(value) { check(prefs.edit().putString("nativeComputers", value).commit()) { "无法保存配对凭据，请重试。" } }
 
     override var draftsJson: String
         get() = prefs.getString("nativeDrafts", "{}").orEmpty()
         set(value) { prefs.edit().putString("nativeDrafts", value).apply() }
 
+    @SuppressLint("ApplySharedPref")
     override fun flushDraftsSync(json: String) {
+        // Synchronous commit is required here because MainActivity invokes this in onStop/onSaveInstanceState before process exit.
         prefs.edit().putString("nativeDrafts", json).commit()
     }
 
@@ -115,11 +118,24 @@ class EncryptedDeviceStore private constructor(
 
     override var cloudSessionJson: String
         get() = prefs.getString("wisleCloudSession", "").orEmpty()
-        set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 云账号凭据" } }
+        set(value) { check(prefs.edit().putString("wisleCloudSession", value).commit()) { "无法保存 Wisle 账号凭据，请重试。" } }
+
+    override var cloudSessionsJson: String
+        get() = prefs.getString("wisleCloudSessions", "").orEmpty()
+        set(value) { check(prefs.edit().putString("wisleCloudSessions", value).commit()) { "无法保存 Wisle 多服务器凭据，请重试。" } }
 
     override var cloudLinkedServersJson: String
         get() = prefs.getString("wisleCloudLinkedServers", "").orEmpty()
-        set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).commit() }
+        set(value) { prefs.edit().putString("wisleCloudLinkedServers", value).apply() }
+
+    override var pendingOAuthJson: String
+        get() = prefs.getString("wislePendingOAuth", "").orEmpty()
+        @SuppressLint("ApplySharedPref")
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isBlank()) editor.remove("wislePendingOAuth") else editor.putString("wislePendingOAuth", value)
+            check(editor.commit()) { "无法保存授权状态，请重试。" }
+        }
 
     override fun clearLegacyHttpCredentials() {
         if (prefs.getBoolean("httpV1CredentialsCleared", false)) return

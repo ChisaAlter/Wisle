@@ -2,6 +2,7 @@ import { GENUI_LIMITS } from './genui-runtime/index.ts'
 import type { GenuiSpec } from './spec.ts'
 import { GENUI_CHECKBOX_VALUE } from './spec.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
+import { t } from './i18n/runtime.ts'
 
 export type SubmissionMember = RadioSubmissionMember | CheckboxSubmissionMember | FieldSubmissionMember
 
@@ -88,7 +89,7 @@ export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups =
     const existing = members.get(member.key)
     if (existing !== undefined) {
       if (existing.kind !== 'checkbox' || member.kind !== 'checkbox') {
-        diagnostics.push(`${keyPath} conflicts with ${paths.get(member.key)}: submission key '${member.key}' is already used`)
+        diagnostics.push(t('submit.conflict', { keyPath, otherPath: paths.get(member.key), key: member.key }))
       } else {
         for (const [value, label] of member.choices) existing.choices.set(value, label)
       }
@@ -102,11 +103,11 @@ export function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups =
     const seen = new Set<string>()
     groups.forEach((key, index) => {
       const at = `${path}.groups[${index}]`
-      if (seen.has(key)) diagnostics.push(`${at}: duplicate submission member '${key}'`)
+      if (seen.has(key)) diagnostics.push(t('submit.duplicate', { key, at }))
       seen.add(key)
       const member = members.get(key)
-      if (member === undefined && !allowExternalGroups) diagnostics.push(`${at}: submit.groups references unknown submission member '${key}'`)
-      else if (member?.kind === 'field' && member.secret) diagnostics.push(`${at}: submit.groups cannot require secret field '${key}'`)
+      if (member === undefined && !allowExternalGroups) diagnostics.push(t('submit.unknownMember', { key, at }))
+      else if (member?.kind === 'field' && member.secret) diagnostics.push(t('submit.secretMember', { key, at }))
     })
   }
   return { registry: { members }, diagnostics }

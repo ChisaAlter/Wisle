@@ -167,8 +167,8 @@ internal fun NativeBotsScreen(
 
             // 4-tab bar when at top level
             if (!inSubView) {
-                val needsLabel = if (state.needsYouItems.isNotEmpty()) "待处理(${state.needsYouItems.size})" else "待处理"
-                val accessLabel = if (state.pendingAccess.isNotEmpty()) "审批(${state.pendingAccess.size})" else "审批"
+                val needsLabel = if (state.needsYouItems.isNotEmpty()) "待处理（${state.needsYouItems.size}）" else "待处理"
+                val accessLabel = if (state.pendingAccess.isNotEmpty()) "审批（${state.pendingAccess.size}）" else "审批"
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     WisleSegmentedControl(
                         options = listOf(
@@ -334,9 +334,9 @@ private fun BotsUnavailableState(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (isCloud) {
-                "请确认当前云端空间或同账号在线共享电脑已启用大肥鱼服务后刷新。"
+                "请确认云端空间或共享电脑已启用大肥鱼后刷新。"
             } else {
-                "请在电脑端启用大肥鱼后刷新重试。"
+                "请在桌面端启用大肥鱼后刷新重试。"
             },
             color = colors.labelSecondary,
             fontSize = 13.sp,
@@ -372,7 +372,7 @@ private fun BotsOverviewTab(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 NativeSectionHeader("今日概览")
                 NativeGroupCard {
-                    val accessSummary = if (state.accessUnavailable) "审批读取失败" else "${state.pendingAccess.size} 条审批"
+                    val accessSummary = if (state.accessUnavailable) "审批读取失败，请刷新。" else "${state.pendingAccess.size} 条审批"
                     NativeChoiceRow(
                         label = "待你处理",
                         detail = "${state.pendingQuestionsCount} 条待确认 · ${state.pendingReviewsCount} 条待验收 · $accessSummary",
@@ -387,7 +387,7 @@ private fun BotsOverviewTab(
                     )
                     NativeGroupDivider()
                     val groupSummary = if (state.groupsUnavailable) {
-                        "群聊读取失败"
+                        "群聊读取失败，请刷新。"
                     } else {
                         "${state.groups.size} 个群聊 · ${state.pendingPlanCount} 个计划待批"
                     }
@@ -412,7 +412,7 @@ private fun BotsOverviewTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "暂无大肥鱼队友，可在电脑端或云端空间创建。",
+                        text = "暂无大肥鱼队友，可在桌面端或云端空间创建。",
                         color = colors.labelSecondary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -581,7 +581,7 @@ private fun BotsNeedsYouTab(
                     if (item.status == "review") {
                         val review = item.activeReview
                         if (review == null) {
-                            Text("暂未收到交付内容，请刷新或在电脑端查看。", color = colors.labelTertiary, fontSize = 12.sp)
+                            Text("暂未收到交付内容，请刷新或在桌面端查看。", color = colors.labelTertiary, fontSize = 12.sp)
                         } else {
                             val isReport = review.kind == "report"
                             val publishing = review.phase == "publishing"
@@ -607,7 +607,7 @@ private fun BotsNeedsYouTab(
                                     if (!isReport) {
                                         val oidHint = review.candidateOid.take(8)
                                         Text(
-                                            text = if (publishing) "正在合入" else "需在电脑端批准合入" + if (oidHint.isNotBlank()) " · $oidHint" else "",
+                                            text = if (publishing) "正在合入" else "需在桌面端批准合并" + if (oidHint.isNotBlank()) " · $oidHint" else "",
                                             color = colors.labelTertiary,
                                             fontSize = 11.5.sp,
                                         )
@@ -812,7 +812,7 @@ private fun BotsAccessTab(
                         if (badge.isNotBlank()) CloudSourceBadge(text = badge, maxWidth = 128.dp)
                     }
                     Text(
-                        text = req.note.ifBlank { "请求接入大肥鱼对话" },
+                        text = req.note.ifBlank { "请求加入大肥鱼会话" },
                         color = colors.labelSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,

@@ -17,7 +17,7 @@ export class ImagePromptError extends Error {
 
 const HOST_ATTACHMENT_USER_MESSAGES = Object.freeze({
   MODEL_DOES_NOT_SUPPORT_IMAGES:
-    '当前模型不支持图片，请用 /models 查看可用模型，再用 /model <序号> 切换后重发。',
+    '当前模型不支持图片，请用 /models 查看并用 /model <序号> 切换后重发。',
   IMAGE_TOO_LARGE: '图片超过允许的大小，请压缩后重试。',
   IMAGE_TOO_MANY_PIXELS: '图片分辨率过高，请压缩后重试。',
   INVALID_IMAGE: '图片内容无效或格式不受支持，请重新发送。',
@@ -69,7 +69,7 @@ export async function fetchImageBuffer(url, {
     throw new ImagePromptError(
       'image-redirect-blocked',
       `Image download redirect was blocked (HTTP ${response.status})`,
-      t('图片下载地址发生了重定向，暂时无法读取。'),
+      t('无法读取图片，请重新发送。'),
     );
   }
   if (!response?.ok) {
@@ -77,7 +77,7 @@ export async function fetchImageBuffer(url, {
     throw new ImagePromptError(
       'image-http-error',
       `Image download failed with HTTP ${response?.status ?? 'unknown'}`,
-      t('图片下载失败（HTTP {status}），请重新发送后再试。', { status: response?.status ?? 'unknown' }),
+      t('图片下载失败（HTTP {status}），请重新发送。', { status: response?.status ?? 'unknown' }),
     );
   }
   const declaredLength = Number(response.headers?.get?.('content-length'));
@@ -194,7 +194,7 @@ export async function promptContentForMessage(message, {
     throw new ImagePromptError(
       'too-many-images',
       `Image message contains ${sources.length} images; the limit is ${maxImages}`,
-      t('一次最多只能处理 {maxImages} 张图片。', { maxImages }),
+      t('一次最多只能处理 {maxImages} 张图片，请减少后重试。', { maxImages }),
     );
   }
 
@@ -232,7 +232,7 @@ export async function promptContentForMessage(message, {
       throw new ImagePromptError(
         'image-download-failed',
         `Unable to download image ${index + 1}: ${error?.message ?? String(error)}`,
-        t('图片下载失败，请重新发送后再试。'),
+        t('图片下载失败，请重新发送。'),
         { cause: error },
       );
     }

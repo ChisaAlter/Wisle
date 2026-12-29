@@ -377,15 +377,21 @@ function formatListRow(cat, rec, compareVersions) {
 
 /** @param {any} child @param {any} proc */
 function earlyChildExitReason(child, proc) {
-  if (proc.spawnError) return { code: 'spawn-failed', message: `启动失败：${proc.spawnError.message || proc.spawnError}` };
+  if (proc.spawnError) {
+    if (proc.log) proc.log(`component spawn failed: ${proc.spawnError.message || proc.spawnError}`);
+    return { code: 'spawn-failed', message: '启动失败，请重试或重新安装 Wisle。' };
+  }
   if (child.exitCode !== null && child.exitCode !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动后立即退出（退出码 ${child.exitCode}）。` };
+    if (proc.log) proc.log(`component exited right after start (code ${child.exitCode})`);
+    return { code: 'early-exit', message: '组件启动后意外退出，请重试或重新安装 Wisle。' };
   }
   if (child.signalCode !== null && child.signalCode !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动后立即退出（信号 ${child.signalCode}）。` };
+    if (proc.log) proc.log(`component exited right after start (signal ${child.signalCode})`);
+    return { code: 'early-exit', message: '组件启动后意外退出，请重试或重新安装 Wisle。' };
   }
   if (proc.earlyExit !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动后立即退出（退出码 ${proc.earlyExit ?? '?'}）。` };
+    if (proc.log) proc.log(`component exited right after start (code ${proc.earlyExit ?? '?'})`);
+    return { code: 'early-exit', message: '组件启动后意外退出，请重试或重新安装 Wisle。' };
   }
   return null;
 }

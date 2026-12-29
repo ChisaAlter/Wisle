@@ -44,7 +44,7 @@ async function callUnary({ fetchImpl, origin, method, payload, signal }) {
     throw new Error(`unexpected response type for ${method}`);
   }
   if (!full.result || full.result.ok !== true) {
-    return { rpcId, ok: false, error: full.result?.error || { code: 'internal', message: 'request failed' } };
+    return { rpcId, ok: false, error: full.result?.error || { code: 'internal', message: '请求失败，请重试。' } };
   }
   return { rpcId, ok: true, value: full.result.value };
 }

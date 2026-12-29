@@ -1,6 +1,6 @@
 {
   "name": "dsh-platform-session",
-  "description": "Desktop-owned Harness plugin: publishes the DeepSeek Platform embedded-session snapshot behind a Bearer-gated loopback route so the Electron shell can open credential-injected Platform documents.",
+  "description": "Platform docs auth",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",

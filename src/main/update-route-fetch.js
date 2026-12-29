@@ -31,7 +31,7 @@ async function cnbJson(url, userAgentVersion, timeoutMs = CHECK_TIMEOUT_MS, { si
     });
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new Error(`CNB 请求超时（${Math.round(timeoutMs / 1000)}s）`);
+      throw new Error('更新线路请求超时，请检查网络后重试。');
     }
     throw error;
   }

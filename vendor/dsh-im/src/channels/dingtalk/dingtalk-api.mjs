@@ -221,18 +221,18 @@ async function requestJson(fetchImpl, url, {
       }
       throw new DingtalkApiError(
         'http-error',
-        `钉钉服务请求失败（HTTP ${response.status}）。`,
+        '钉钉服务请求失败，请稍后重试。',
         { status: response.status, providerCode },
       );
     }
     try {
       return await response.json();
     } catch (error) {
-      throw new DingtalkApiError('invalid-response', '钉钉服务返回了无法解析的响应。', { cause: error });
+      throw new DingtalkApiError('invalid-response', '钉钉服务返回异常响应，请稍后重试。', { cause: error });
     }
   } catch (error) {
     if (signal?.aborted) throw abortError(signal);
-    if (timedOut) throw new DingtalkApiError('timeout', '钉钉服务请求超时。', { cause: error });
+    if (timedOut) throw new DingtalkApiError('timeout', '钉钉服务请求超时，请稍后重试。', { cause: error });
     if (error instanceof DingtalkApiError) throw error;
     throw new DingtalkApiError('network-error', `暂时无法完成钉钉${action}请求。`, { cause: error });
   } finally {
@@ -268,21 +268,21 @@ async function requestMultipart(fetchImpl, url, { body, signal, timeoutMs = 60_0
     if (!response.ok) {
       throw new DingtalkApiError(
         'http-error',
-        `钉钉服务请求失败（HTTP ${response.status}）。`,
+        '钉钉服务请求失败，请稍后重试。',
         { status: response.status, providerCode: safeProviderCode(value?.code ?? value?.errcode) },
       );
     }
     if (parseError) {
       throw new DingtalkApiError(
         'invalid-response',
-        '钉钉服务返回了无法解析的响应。',
+        '钉钉服务返回异常响应，请稍后重试。',
         { cause: parseError },
       );
     }
     return value;
   } catch (error) {
     if (signal?.aborted) throw abortError(signal);
-    if (timedOut) throw new DingtalkApiError('timeout', '钉钉服务请求超时。', { cause: error });
+    if (timedOut) throw new DingtalkApiError('timeout', '钉钉服务请求超时，请稍后重试。', { cause: error });
     if (error instanceof DingtalkApiError) throw error;
     throw new DingtalkApiError('network-error', '暂时无法完成钉钉文件上传请求。', { cause: error });
   } finally {
@@ -431,7 +431,7 @@ export function createDingtalkApi({
       const value = await requestJson(fetchImpl, endpoint(apiBase, 'v1.0/oauth2/accessToken'), {
         body: { appKey, appSecret },
         signal,
-        action: '鉴权',
+        action: '授权',
       });
       const token = nonEmptyString(value?.accessToken);
       if (!token) throw new DingtalkApiError('invalid-access-token', '钉钉服务没有返回访问令牌。');
@@ -596,7 +596,7 @@ export function createDingtalkApi({
         },
         headers,
         signal,
-        action: 'AI Card 失败收口',
+        action: 'AI 卡片失败处理',
       }),
       cardRequest('v1.0/card/instances', {
         method: 'PUT',
@@ -607,7 +607,7 @@ export function createDingtalkApi({
         },
         headers,
         signal,
-        action: 'AI Card 失败状态',
+        action: 'AI 卡片失败状态',
       }),
     ];
     const results = await Promise.allSettled(requests);
@@ -710,7 +710,7 @@ export function createDingtalkApi({
         { body: { source }, signal, action: '初始化' },
       ), '初始化');
       const nonce = nonEmptyString(initialized.nonce);
-      if (!nonce) throw new DingtalkApiError('invalid-registration', '钉钉扫码初始化缺少 nonce。');
+      if (!nonce) throw new DingtalkApiError('invalid-registration', '钉钉扫码初始化失败，请重试。');
 
       const begun = assertRegistrationOk(await requestJson(
         fetchImpl,
@@ -812,7 +812,7 @@ export function createDingtalkApi({
         if (signal?.aborted || error instanceof ImagePromptError) throw error;
         throw new DingtalkApiError(
           'image-content-download-failed',
-          '钉钉图片内容下载失败。',
+          '钉钉图片下载失败，请重新发送。',
           { cause: error },
         );
       }
@@ -846,7 +846,7 @@ export function createDingtalkApi({
           await response?.body?.cancel?.().catch?.(() => undefined);
           throw new DingtalkApiError(
             'file-content-download-failed',
-            `钉钉文件内容下载失败（HTTP ${response?.status ?? 'unknown'}）。`,
+            '钉钉文件下载失败，请稍后重试。',
             { status: response?.status },
           );
         }
@@ -856,7 +856,7 @@ export function createDingtalkApi({
         if (error instanceof DingtalkApiError) throw error;
         throw new DingtalkApiError(
           'file-content-download-failed',
-          '钉钉文件内容下载失败。',
+          '钉钉文件下载失败，请重新发送。',
           { cause: error },
         );
       }
@@ -888,13 +888,13 @@ export function createDingtalkApi({
           },
           headers,
           signal,
-          action: 'AI Card 创建',
+          action: 'AI 卡片创建',
         });
         await cardRequest('v1.0/card/instances/deliver', {
           body: cardDeliverBody(cardInstanceId, normalizedTarget, appKey),
           headers,
           signal,
-          action: 'AI Card 投放',
+          action: 'AI 卡片发送',
         });
         delivered = true;
         await cardRequest('v1.0/card/instances', {
@@ -902,7 +902,7 @@ export function createDingtalkApi({
           body: { outTrackId: cardInstanceId, cardData: cardData(content, '2') },
           headers,
           signal,
-          action: 'AI Card 启动',
+          action: 'AI 卡片启动',
         });
         await cardRequest('v1.0/card/streaming', {
           method: 'PUT',
@@ -917,7 +917,7 @@ export function createDingtalkApi({
           },
           headers,
           signal,
-          action: 'AI Card 启动',
+          action: 'AI 卡片启动',
         });
       } catch (error) {
         if (delivered) {
@@ -954,7 +954,7 @@ export function createDingtalkApi({
         },
         headers: { 'x-acs-dingtalk-access-token': token },
         signal,
-        action: 'AI Card 更新',
+        action: 'AI 卡片更新',
       });
       return true;
     },
@@ -980,7 +980,7 @@ export function createDingtalkApi({
         },
         headers,
         signal,
-        action: 'AI Card 完成',
+        action: 'AI 卡片完成',
       });
       let completed = true;
       const completionRequest = {
@@ -992,7 +992,7 @@ export function createDingtalkApi({
         },
         headers,
         signal,
-        action: 'AI Card 收口',
+        action: 'AI 卡片结束',
       };
       try {
         await cardRequest('v1.0/card/instances', completionRequest);

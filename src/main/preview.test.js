@@ -1868,7 +1868,7 @@ test('captureScreenshot rejects an empty native image without writing an artifac
     const opened = await preview.open({ url: 'http://127.0.0.1:3000' });
     fake.views[0].webContents.capturePage = () => ({ toPNG: () => Buffer.alloc(0) });
     const shot = await preview.captureScreenshot(opened.id);
-    assert.deepEqual(shot, { ok: false, message: 'screenshot capture returned an empty image' });
+    assert.deepEqual(shot, { ok: false, message: 'The screenshot is empty. Try again.' });
     assert.deepEqual(await fs.readdir(dir), []);
   } finally {
     await preview.closeAll();
@@ -2107,7 +2107,7 @@ test('pickElement returns unknown preview id without throwing', async () => {
   const preview = createPreviewController({ attach: fake.attach });
   const result = await preview.pickElement('missing');
   assert.equal(result.ok, false);
-  assert.match(result.message, /unknown preview id/);
+  assert.match(result.message, /Invalid preview request/);
 });
 
 test('fitPictureInPictureContentSize matches the 16/9 and 9/16 fixtures', () => {
@@ -2288,7 +2288,7 @@ test('openPictureInPicture returns unknown preview id without throwing', async (
   const preview = createPreviewController({ attach: fake.attach, createPipWindow: pip.createPipWindow });
   const result = await preview.openPictureInPicture('missing');
   assert.equal(result.ok, false);
-  assert.match(result.message, /unknown preview id/);
+  assert.match(result.message, /Invalid preview request/);
   assert.equal(pip.created.length, 0);
 });
 
@@ -2611,7 +2611,7 @@ test('unknown preview id fails startRecording without throwing', async () => {
   const preview = createPreviewController({ attach: fake.attach });
   const start = await preview.startRecording('missing');
   assert.equal(start.ok, false);
-  assert.equal(start.message, 'unknown preview id');
+  assert.equal(start.message, 'Invalid preview request.');
 });
 
 test('the preview controller exposes no automation surface', async () => {
@@ -2894,7 +2894,7 @@ test('concurrent wake coalesces attach and waits for loadURL before captureScree
   releaseColorScheme();
   await wakeShow;
   const closedShot = await wakeShot;
-  assert.deepEqual(closedShot, { ok: false, message: 'unknown preview id' });
+  assert.deepEqual(closedShot, { ok: false, message: 'Invalid preview request.' });
   assert.equal(visibleCallsAfterAttach, 0, 'closed mid-wake view must not receive setVisible');
   assert.equal(loadCallsAfterAttach, 0, 'closed mid-wake view must not receive loadURL');
   await closePreview.closeAll();
@@ -2988,7 +2988,7 @@ test('live controller actions register synchronously before closeAll and mid-wak
   assert.equal(typeof releaseWake, 'function');
   await wakePreview.close(w1.id);
   releaseWake();
-  assert.deepEqual(await wakePick, { ok: false, message: 'unknown preview id' });
+  assert.deepEqual(await wakePick, { ok: false, message: 'Invalid preview request.' });
   await wakePreview.closeAll();
 });
 

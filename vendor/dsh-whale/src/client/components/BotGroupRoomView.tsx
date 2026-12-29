@@ -769,7 +769,7 @@ function formatHandoffLabel(
   if (handoff.kind === 'stopped' || handoff.kind === 'paused') {
     if (typeof handoff.count === 'number' && handoff.count > 0) {
       return {
-        text: zh ? `已停止后续接力（已完成 ${handoff.count} 轮）` : `Paused after ${handoff.count} hand-offs`,
+        text: zh ? `已停止后续接力（共 ${handoff.count} 轮）` : `Handoffs stopped after ${handoff.count} rounds`,
         tone: 'stopped',
       };
     }
@@ -1172,7 +1172,7 @@ export function BotGroupRoomView() {
       <div className="dsh-bots-group-room" style={{ justifyContent: 'center', alignItems: 'center', gap: 10 }}>
         <IconUsers size={28} style={{ opacity: 0.45 }} />
         <div className="dsh-bots-muted">
-          {zh ? '选择一个鱼群协作开始多鱼群聊。' : 'Select a bot group to start chatting.'}
+          {zh ? '选择一个群聊开始协作。' : 'Select a group chat to start chatting.'}
         </div>
         <button
           type="button"
@@ -1327,8 +1327,8 @@ export function BotGroupRoomView() {
       }),
     })));
     const noticeMsg = targetName
-      ? (zh ? `已中止「${targetName}」的当前回复` : `Stopped ${targetName}`)
-      : (zh ? '已中止本群当前所有运行中的回复与接力' : 'Stopped all running replies');
+      ? (zh ? `已停止「${targetName}」的当前回复` : `Stopped ${targetName}`)
+      : (zh ? '已停止本群所有回复与接力' : 'Stopped all replies and hand-offs');
     setStopNotice(noticeMsg);
 
     try {
@@ -1929,8 +1929,8 @@ export function BotGroupRoomView() {
           ) : visibleMessages.length === 0 ? (
             <div className="dsh-bots-empty" style={{ maxWidth: 460, margin: '40px auto' }}>
               {zh
-                ? '输入消息开始协作，输入 @ 可精准呼叫指定队友或 @everyone，支持直接粘贴或上传图片。'
-                : 'Send a message to start collaborating. Type @ to mention a bot or paste/upload images.'}
+                ? '发消息开始协作，输入 @ 提及队友，或粘贴图片。'
+                : 'Send a message to start. Use @ to mention teammates or paste images.'}
             </div>
           ) : (
             visibleMessages.map((msg) => {
@@ -2021,7 +2021,7 @@ export function BotGroupRoomView() {
                           {planSteps.length > 0 && (
                             <span className="dsh-bots-badge">
                               {zh
-                                ? `${planSteps.length} 步骤 · 隔离工作副本`
+                                ? `${planSteps.length} 步骤 · 隔离工作树`
                                 : `${planSteps.length} ${planSteps.length === 1 ? 'step' : 'steps'} · Isolated worktree`}
                             </span>
                           )}
@@ -2080,14 +2080,14 @@ export function BotGroupRoomView() {
                                     </span>
                                     {verifyOutcome === 'passed' && (
                                       <span className="dsh-bots-badge dsh-bots-badge-success" data-dsh-bots-step-verify="passed">
-                                        {zh ? '校验通过' : 'Verified'}
+                                        {zh ? '验证通过' : 'Verified'}
                                       </span>
                                     )}
                                     {verifyOutcome === 'failed' && (
                                       <span className="dsh-bots-badge dsh-bots-badge-danger" data-dsh-bots-step-verify="failed">
                                         {zh
-                                          ? `校验失败${typeof step.verifyExitCode === 'number' ? `（${step.verifyExitCode}）` : ''}`
-                                          : `Verify failed${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`}
+                                          ? `验证失败${typeof step.verifyExitCode === 'number' ? `（${step.verifyExitCode}）` : ''}`
+                                          : `Verification failed${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`}
                                       </span>
                                     )}
                                   </span>
@@ -2107,9 +2107,6 @@ export function BotGroupRoomView() {
                       )}
                       {awaitingPlan && (
                         <div className="dsh-bots-row">
-                          <span className="dsh-bots-muted">
-                            {zh ? '批准后将按并发限制安全执行。' : 'Runs safely with concurrency guards upon approval.'}
-                          </span>
                           <button
                             type="button"
                             className="dsh-bots-pbtn dsh-bots-pbtn-primary"
@@ -2121,7 +2118,7 @@ export function BotGroupRoomView() {
                             <span>
                               {approvingMsgId === msg.id
                                 ? (zh ? '批准中…' : 'Approving…')
-                                : (zh ? '批准并执行计划' : 'Approve & Run')}
+                                : (zh ? '批准并执行' : 'Approve & Run')}
                             </span>
                           </button>
                         </div>
@@ -2218,11 +2215,11 @@ export function BotGroupRoomView() {
                             ) : turn.reply ? (
                               <SafeMarkdown text={turn.reply} memberNames={memberNames} zh={zh} onClickItemRef={openItemWorkbench} />
                             ) : turn.status === 'queued' ? (
-                              <span className="dsh-bots-muted">{zh ? '已入队，等待轮次开始…' : 'Queued, waiting to start…'}</span>
+                              <span className="dsh-bots-muted">{zh ? '等待开始…' : 'Waiting to start…'}</span>
                             ) : live ? (
-                              <span className="dsh-bots-muted">{zh ? '正在思考并组织回复…' : 'Thinking…'}</span>
+                              <span className="dsh-bots-muted">{zh ? '思考中…' : 'Thinking…'}</span>
                             ) : turn.status === 'stopped' ? (
-                              <span className="dsh-bots-muted">{zh ? '（已中止本次回复）' : '(Stopped)'}</span>
+                              <span className="dsh-bots-muted">{zh ? '（已停止本次回复）' : '(Stopped)'}</span>
                             ) : turn.status === 'quiet' ? (
                               <span className="dsh-bots-muted">{zh ? '（无额外补充）' : '(Nothing to add)'}</span>
                             ) : isRemoved ? (

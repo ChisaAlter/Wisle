@@ -2,7 +2,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConversationKey } from '../locales.ts'
 import css from './BeamRow.module.css'
 
@@ -42,8 +42,10 @@ export function ViewTabsRow({
   return (
     <div className={css.row}>
       <div className={css.rowText}>
-        <div className={css.title} id={titleId}>{t(title)}</div>
-        <div className={css.desc}>{t(description)}</div>
+        <div className={css.titleRow}>
+          <div className={css.title} id={titleId}>{t(title)}</div>
+          <InfoTip content={t(description)} subject={t(title)} />
+        </div>
       </div>
       <Switch
         checked={enabled}

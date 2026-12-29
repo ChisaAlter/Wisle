@@ -1,5 +1,5 @@
-import { memo, useCallback, useState } from 'react'
-import type { ChatNodeViewProps, ChatViewSlotProps } from '../contract/slots.ts'
+import { memo } from 'react'
+import type { ChatNodeViewProps, ChatViewSlotProps, UseDisclosure } from '../contract/slots.ts'
 import { DisclosureRow, IconBrowseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SystemMessageSections } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { OpaqueBody, SystemSectionsBody } from './ContextBody.tsx'
@@ -13,6 +13,8 @@ export interface SystemPromptRowProps {
   update?: boolean
   /** Section-attributed reading of an update; without it the body is the opaque text. */
   message?: SystemMessageSections | undefined
+  /** Open state of the owning Chat row's disclosures. */
+  useDisclosure: UseDisclosure
   /** The owning view's locale seat. */
   t: ChatViewSlotProps['t']
 }
@@ -26,9 +28,8 @@ export interface SystemPromptRowProps {
  * @param props - Prompt text, whether it is an update, its section reading, and the locale seat.
  * @returns The system-prompt disclosure row.
  */
-export function SystemPromptRow({ text, update = false, message, t }: SystemPromptRowProps) {
-  const [open, setOpen] = useState(false)
-  const toggleOpen = useCallback(() => { setOpen(value => !value) }, [])
+export function SystemPromptRow({ text, update = false, message, useDisclosure, t }: SystemPromptRowProps) {
+  const { expanded: open, toggle: toggleOpen } = useDisclosure('system-prompt')
   const names = message?.changes.map(change => change.name) ?? []
   // Up to two sources are named in the row; more are counted.
   const summary = names.length > 2 ? t('message.systemPromptSections', { count: names.length }) : names.join(', ')
@@ -61,7 +62,7 @@ export function SystemPromptRow({ text, update = false, message, t }: SystemProm
 
 /** System-prompt keyed Chat renderer. */
 export const SystemPromptNodeView = memo(function SystemPromptNodeView({
-  node, t,
-}: Pick<ChatNodeViewProps<'system-prompt'>, 'node' | 't'>) {
-  return <SystemPromptRow text={node.data.text} update={node.data.update === true} message={node.data.message} t={t} />
+  node, useDisclosure, t,
+}: Pick<ChatNodeViewProps<'system-prompt'>, 'node' | 'useDisclosure' | 't'>) {
+  return <SystemPromptRow text={node.data.text} update={node.data.update === true} message={node.data.message} useDisclosure={useDisclosure} t={t} />
 })

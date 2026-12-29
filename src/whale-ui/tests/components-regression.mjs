@@ -37,14 +37,14 @@ async function typeInput(input,value) {
   await act(async()=>{Object.getOwnPropertyDescriptor(prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));});
 }
 
-test('registry retains 57 components, 59 data functions, ordered argument schemas and extensibility',()=>{
-  assert.equal(ui.componentDefinitions.length,57);assert.equal(ui.functionDefinitions.length,59);
-  const names=ui.componentDefinitions.map(c=>c.name); assert.equal(new Set(names).size,57);
-  for(const name of ['Table','Chart','Svg','Map','MapMarker','SearchImage','HtmlView','YouTube','Math','Timer','Flashcard','Details','Progress'])assert.ok(names.includes(name));
+test('registry retains 58 components, 59 data functions, ordered argument schemas and extensibility',()=>{
+  assert.equal(ui.componentDefinitions.length,58);assert.equal(ui.functionDefinitions.length,59);
+  const names=ui.componentDefinitions.map(c=>c.name); assert.equal(new Set(names).size,58);
+  for(const name of ['Table','Stepper','Chart','Svg','Map','MapMarker','SearchImage','HtmlView','YouTube','Math','Timer','Flashcard','Details','Progress'])assert.ok(names.includes(name));
   assert.deepEqual(Object.keys(ui.library.components.Input.props.shape),['value','label','type','placeholder']);
   assert.deepEqual(Object.keys(ui.library.components.Chart.props.shape),['type','data','x','series','format','currency','stacked','height']);
   const extra=ui.defineComponent({name:'Extra',props:ui.library.components.Label.props,description:'test',component:()=>null});
-  assert.equal(Object.keys(ui.createWhaleLibrary([extra]).components).length,58);assert.equal(Object.keys(ui.library.components).length,57);
+  assert.equal(Object.keys(ui.createWhaleLibrary([extra]).components).length,59);assert.equal(Object.keys(ui.library.components).length,58);
   const guide=ui.generateWhaleGuide();assert.match(guide,/Whale UI/);assert.match(guide,/HtmlView/);assert.match(guide,/@Allocate/);assert.match(guide,/Progress\(/);assert.match(guide,/never leaving one item alone/);
 });
 
@@ -348,19 +348,20 @@ test('Map switches Carto basemaps on live theme changes in place without remount
  }
 });
 
-test('Map renders streaming placeholder without initializing MapLibre while streaming and mounts once settled',async()=>{
+test('Map renders streaming placeholder without mounting MapLibre while prefetching engine and mounts once settled',async()=>{
  const originalFetch=globalThis.fetch, probe=installMapEngineProbe(), requests=[];
  globalThis.fetch=async(url,init)=>{requests.push({url,signal:init.signal});return {ok:true,json:async()=>({points:[[35,139],[36,140]]})}};
  let app;
  try{
-  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true)])',{isStreaming:true});
+  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true, null, 380)])',{isStreaming:true});
   const placeholder=app.element.querySelector('.whale-streaming-placeholder');
   assert.ok(placeholder,'Map must render streaming placeholder while isStreaming is true');
   assert.equal(placeholder.getAttribute('role'),'status');
   assert.equal(placeholder.getAttribute('aria-busy'),'true');
-  assert.equal(probe.loads.length,0,'MapLibre engine must not load while streaming');
+  assert.equal(placeholder.style.minHeight,'380px');
+  assert.deepEqual(probe.loads,['maplibre'],'MapLibre engine proactively prefetches while streaming');
   assert.equal(probe.maps.length,0,'MapLibre must not mount while streaming');
-  assert.equal(requests.length,0,'Street route must not fetch while streaming');
+  assert.equal(requests.length,0,'Street route waits for marker stabilization before pre-warming');
 
   await app.change({isStreaming:false});
   assert.equal(app.element.querySelector('.whale-streaming-placeholder'),null,'placeholder clears after streaming ends');

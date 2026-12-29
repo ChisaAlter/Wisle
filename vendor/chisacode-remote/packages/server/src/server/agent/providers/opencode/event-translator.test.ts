@@ -5,20 +5,20 @@ import { translateOpenCodeEvent, type OpenCodeEventTranslationState } from "../o
 const openCodePermissionActions = [
   {
     id: "deny",
-    label: "Deny",
+    label: "拒绝",
     behavior: "deny",
     variant: "danger",
     intent: "dismiss",
   },
   {
     id: "allow_always",
-    label: "Allow always",
+    label: "始终允许",
     behavior: "allow",
     variant: "secondary",
   },
   {
     id: "allow_once",
-    label: "Allow once",
+    label: "允许一次",
     behavior: "allow",
     variant: "primary",
   },

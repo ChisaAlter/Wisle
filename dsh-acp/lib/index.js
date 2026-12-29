@@ -157,8 +157,8 @@ export function createAcpAgentsManager(ctx, options = {}) {
     const answer = await askHuman(agent, signal, {
       id: `acp-permission-${crypto.randomUUID()}`,
       question,
-      header: 'Agent permission',
-      options: [{ label: 'Allow once' }, { label: 'Deny' }],
+      header: '智能体权限',
+      options: [{ label: '允许一次' }, { label: '拒绝' }],
       allowOther: false,
     }, 'approval');
     return answer.answers?.[0]?.selected?.includes('Allow once') === true;
@@ -245,8 +245,8 @@ export function createAcpAgentsManager(ctx, options = {}) {
       target.followup({
         id: `acp-wake-${crypto.randomUUID()}`,
         role: 'user',
-        content: [{ type: 'text', text: `${agentConfig.name}: native background output is ready.` }],
-        source: { kind: 'acp-background', form: 'notice', summary: 'Native ACP background output is ready.', agentId: agentConfig.id },
+        content: [{ type: 'text', text: `${agentConfig.name}: 原生后台输出已就绪。` }],
+        source: { kind: 'acp-background', form: 'notice', summary: '后台输出已就绪', agentId: agentConfig.id },
       });
     };
     conn.onActivity = (activity) => tasks.activity(conn.hostAgent?.id, activity);

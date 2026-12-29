@@ -7,6 +7,8 @@ import { runInNewContext } from 'node:vm';
 import { clearButtonBusy } from './ui/button-busy.js';
 import { h } from './ui/dom.js';
 import { preserveFocusAcrossRender } from './ui/surfaces.js';
+import { parseVcsStatus } from './git/vcs-parse.js';
+import { AppEvents } from './app/events.js';
 import { gitTunnelAction, reviewedCommitPayload } from './git/bridge.js';
 
 const webDir = dirname(fileURLToPath(import.meta.url));
@@ -246,17 +248,22 @@ test('Git starts with locked visible controls, advances feedback, and sends each
   let finish;
   const state = {
     cwd: '/fixture', gitBusy: false, gitRetry: null, pendingStacked: 'commit_push',
+    workspaceOpen: true, gitStatusRequest: 0,
     commitMessage: 'fixture', commitOnNewBranch: false, commitFiles: { selected: new Set(['demo.md']) },
   };
   const owner = { client: {}, sessionId: 'fixture', owns: () => true };
   const context = {
     state, gitTunnelAction, reviewedCommitPayload, sessionOwner: () => owner,
     clearTimeout, toastTimer: null,
-    renderToast: () => renders.push('toast'), renderSettings: () => renders.push('settings'),
+    AppEvents, emit: (event) => renders.push(event), parseVcsStatus,
+    renderToast: () => renders.push('toast'), renderHeader: () => renders.push('header'),
     renderSheet: () => renders.push('sheet'), renderDialog: () => renders.push('dialog'),
     refreshGitButtonFeedback: () => calls.push(`feedback:${state.gitProgress}`),
-    setToast: () => {}, refreshGit: async () => {}, operationError: message => { throw new Error(message); },
-    gitCall: async (_client, action) => { calls.push(action); },
+    setToast: () => {}, operationError: message => { throw new Error(message); },
+    gitCall: async (_client, action) => {
+      calls.push(action);
+      if (action === 'git-status') return { isRepo: true, hasRemote: false, refName: 'feature' };
+    },
     runStackedGit: async (run, _stacked, _body, { onProgress }) => {
       onProgress('git-commit');
       await run('git-commit');
@@ -265,15 +272,20 @@ test('Git starts with locked visible controls, advances feedback, and sends each
       await run('git-push');
     },
   };
-  runInNewContext(sliceInFile('async function gitAction(', 'function maybeConfirm('), context);
+  runInNewContext([
+    sliceInFile('function renderGitControls(', 'function refreshGitButtonFeedback('),
+    sliceInFile('function refreshAfterGitChange(', 'function maybeConfirm('),
+  ].join('\n'), context);
   const pending = context.gitAction('gitCommit');
   assert.equal(state.gitBusy, true);
-  assert.deepEqual(renders.slice(0, 4), ['toast', 'settings', 'sheet', 'dialog']);
+  assert.deepEqual(renders.slice(0, 4), ['toast', AppEvents.RENDER_WORKSPACE, 'sheet', 'dialog']);
   assert.equal(await context.gitAction('gitCommit'), false, 'second activation cannot start another request');
   await Promise.resolve();
   finish();
   assert.equal(await pending, true);
-  assert.deepEqual(calls, ['feedback:commit', 'git-commit', 'feedback:push', 'git-push']);
+  assert.deepEqual(calls, ['feedback:commit', 'git-commit', 'feedback:push', 'git-push', 'git-status']);
+  assert.equal(state.gitStatus.refName, 'feature');
+  assert.equal(renders.filter((event) => event === AppEvents.RENDER_WORKSPACE).length, 2);
   assert.equal(state.gitBusy, false);
 });
 
@@ -409,7 +421,7 @@ test('renderLog renders an in-log .timeline-error placeholder with retry when se
   assert.equal(logEl.classList.contains('hidden'), false);
   assert.equal(logEl.children.length, 1);
   assert.equal(logEl.children[0].className, 'timeline-error');
-  assert.equal(logEl.children[0].children[0].textContent, '加载会话失败：timeline exploded');
+  assert.equal(logEl.children[0].children[0].textContent, '加载会话失败，请重试。');
   assert.equal(logEl.children[0].children[1].textContent, '重试');
   await logEl.children[0].children[1].listeners.click();
   assert.deepEqual(retried, ['s-3']);
@@ -458,7 +470,7 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
   Object.assign(state, { transport: 'cloud', cloud: { role: 'viewer' }, sessionsError: '' });
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), true);
-  assert.ok(textOf(drawerDirectory).includes('当前工作空间暂无可查看的会话'));
+  assert.ok(textOf(drawerDirectory).includes('当前工作区暂无可查看的会话'));
   state.cloud.role = 'owner';
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), false);

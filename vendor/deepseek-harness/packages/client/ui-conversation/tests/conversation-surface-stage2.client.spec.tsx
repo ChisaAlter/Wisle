@@ -548,7 +548,7 @@ describe('Stage 2 · Resident ConversationSurface, Resident Lexical Editor, Draf
         name: 'conversation.view.resident',
         id: 'chat',
         order: 0,
-        label: 'Chat',
+        label: "Session",
       }, ResidentChatProbe as never)
 
       const refA = runtime.sessions.retain(SA, { source: 'mainView', facets: { conversation: true } })
@@ -816,7 +816,7 @@ describe('Stage 2 · Resident ConversationSurface, Resident Lexical Editor, Draf
         name: 'conversation.view.resident',
         id: 'chat',
         order: 0,
-        label: 'Chat',
+        label: "Session",
       }, ((props: {
         sessionId: SessionId | undefined
         active: boolean

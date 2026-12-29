@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, InfoTip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteSectionProps } from './RemoteSection.tsx'
 import type { AccountAction, AccountRemoteAccessSummary, AccountSnapshot } from './desktop-shell.ts'
 import css from './AccountComputers.module.css'
@@ -233,7 +233,10 @@ export function AccountComputers({ t, accountRemote, signInRemote }: Pick<Remote
         <>
           <div className={css.row}>
             <div className={css.info}>
-              <span>{t('shareComputer')}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {t('shareComputer')}
+                <InfoTip subject={t('shareComputer')} content={t('shareComputerInfo')} />
+              </span>
               <span className={css.meta}>{snapshot.name && snapshot.name + ' · '}{hostStatus}</span>
             </div>
             <Button size="sm" variant="outline" disabled={busy || (loadFailed && !snapshot.sharing)} loading={pending === sharingAction}
@@ -245,8 +248,10 @@ export function AccountComputers({ t, accountRemote, signInRemote }: Pick<Remote
           </div>
           <div className={css.row}>
             <div className={css.info}>
-              <span>{t('crossAccountToggle')}</span>
-              <span className={css.meta}>{t('crossAccountHint')}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {t('crossAccountToggle')}
+                <InfoTip subject={t('crossAccountToggle')} content={t('crossAccountHintInfo')} />
+              </span>
             </div>
             <Button size="sm" variant="outline" disabled={busy || (loadFailed && !crossAccountEnabled)} loading={pending === 'set-cross-account'}
               onClick={() => { void run({ action: 'set-cross-account', enabled: !crossAccountEnabled }) }}>

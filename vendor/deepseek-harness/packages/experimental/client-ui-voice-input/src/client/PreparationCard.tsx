@@ -1,6 +1,6 @@
 /** Provider-owned preparation steps and persisted recognition preferences. */
-import { useCallback, useEffect, useState } from 'react'
-import { Button, DisclosureRow, IconChevronDownOutlineRegular, StateDot, Toast, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useId, useState } from 'react'
+import { Button, DisclosureRow, IconChevronDownOutlineRegular, InfoTip, StateDot, Toast, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SpeechPreparationState, SpeechProviderId, SpeechProviderView, SpeechSelectionPatch } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import type { VoiceInputInjected } from './VoiceInput.tsx'
@@ -53,6 +53,7 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
   const [expanded, setExpanded] = useState(false), [now, setNow] = useState(Date.now), [error, setError] = useState('')
   const [source, setSource] = useState(''), [submitting, setSubmitting] = useState(false)
   const [dismissedError, setDismissedError] = useState<string>()
+  const sourceChoiceId = useId()
   const sources = provider.downloadSources ?? []
   const [firstSource = ''] = sources
   const selectedSource = sources.includes(source) ? source : sources.length === 1 ? firstSource : ''
@@ -131,15 +132,20 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
     </DisclosureRow>
     {!expanded && <DownloadProgress state={state} t={t} />}
     {canPrepare && sources.length > 0 && <div className={css.sourceChoice}>
-      <label>{t('sourceChoice')}<select aria-label={t('sourceChoice')} value={selectedSource} disabled={!connected || submitting || sources.length === 1}
-        onChange={(event) => { setSource(event.target.value) }}>
-        {sources.length > 1 && <option value="">{t('sourceAuto')}</option>}
-        {sources.map(origin => <option key={origin} value={origin}>
-          {origin === 'https://huggingface.co' ? t('sourceHuggingFace')
-            : origin === 'https://hf-mirror.com' ? t('sourceMirror') : origin}
-        </option>)}
-      </select></label>
-      <small className={css.metric}>{t(selectedSource === '' ? 'sourceAutoHelp' : 'sourceManualHelp')}</small>
+      <div className={css.preferenceRow}>
+        <span className={css.labelCell}>
+          <label htmlFor={sourceChoiceId}>{t('sourceChoice')}</label>
+          <InfoTip subject={t('sourceChoice')} content={t('sourceAutoHelp')} />
+        </span>
+        <select id={sourceChoiceId} value={selectedSource} disabled={!connected || submitting || sources.length === 1}
+          onChange={(event) => { setSource(event.target.value) }}>
+          {sources.length > 1 && <option value="">{t('sourceAuto')}</option>}
+          {sources.map(origin => <option key={origin} value={origin}>
+            {origin === 'https://huggingface.co' ? t('sourceHuggingFace')
+              : origin === 'https://hf-mirror.com' ? t('sourceMirror') : origin}
+          </option>)}
+        </select>
+      </div>
     </div>}
     <div className={css.preparationActions}>
       {state.phase === 'unavailable' && signIn !== undefined
@@ -160,6 +166,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const signInPresent = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
   const [dismissedFeedback, setDismissedFeedback] = useState<string>()
+  const providerSelectId = useId()
   const configure = async (patch: SpeechSelectionPatch): Promise<void> => {
     setSaving(true); setError(''); setDismissedFeedback(undefined)
     try { await props.configure(patch) } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -196,12 +203,18 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
     />}
     {catalog && <div className={css.preferences}>
       <MicrophonePicker {...props} />
-      <label>{props.t('provider')}<select value={catalog.selection.mode === 'auto' ? 'auto' : catalog.selection.providerId}
-        disabled={!readiness.connected || saving}
-        onChange={(event) => { void configure({ providerId: event.target.value === 'auto' ? 'auto' : event.target.value as SpeechProviderId }) }}>
-        <option value="auto">{props.t('providerAuto')}</option>
-        {catalog.providers.map(provider => <option key={provider.id} value={provider.id}>{providerLabel(provider, props.t)}</option>)}
-      </select></label>
+      <div className={css.preferenceRow}>
+        <span className={css.labelCell}>
+          <label htmlFor={providerSelectId}>{props.t('provider')}</label>
+          <InfoTip subject={props.t('provider')} content={props.t('local')} />
+        </span>
+        <select id={providerSelectId} value={catalog.selection.mode === 'auto' ? 'auto' : catalog.selection.providerId}
+          disabled={!readiness.connected || saving}
+          onChange={(event) => { void configure({ providerId: event.target.value === 'auto' ? 'auto' : event.target.value as SpeechProviderId }) }}>
+          <option value="auto">{props.t('providerAuto')}</option>
+          {catalog.providers.map(provider => <option key={provider.id} value={provider.id}>{providerLabel(provider, props.t)}</option>)}
+        </select>
+      </div>
       {selected && <p className={css.selectionHint} role="status">
         <span>{props.t('selection.current', { name: providerLabel(selected, props.t) })}</span>
       </p>}
@@ -216,8 +229,6 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {fallback && <p className={css.metric} role="status">
         {props.t(`languageFallback.${selected.location}`, { language: languageNames[catalog.selection.language] ?? catalog.selection.language })}
       </p>}
-      <p>{props.t(selected?.location === 'cloud' ? 'cloud' : 'local')}</p>
-      {catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
     </div>}
     {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}
       signIn={signInPresent ? signIn : undefined} {...props} />)}

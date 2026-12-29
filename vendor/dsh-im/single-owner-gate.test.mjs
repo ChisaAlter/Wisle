@@ -368,20 +368,20 @@ test('whale-enforced bots block workspace/session/preset slash commands while no
   for (const cmd of ['/workspace C:\\other', '/workspacelist', '/sessionlist', '/session 1']) {
     const res = await runWorkspaceCommand(cmd, whaleHarness, 'dm:1');
     assert.equal(res.handled, true);
-    assert.match(res.message, /单人助理模式下/);
+    assert.match(res.message, /单人模式下/);
   }
   for (const cmd of ['/presetlist', '/preset standard']) {
     const res = await runPresetCommand(cmd, whaleHarness);
     assert.equal(res.handled, true);
-    assert.match(res.message, /单人助理模式下/);
+    assert.match(res.message, /单人模式下/);
   }
 
   const wsList = await runWorkspaceCommand('/workspacelist', stdHarness, 'dm:1');
   assert.equal(wsList.handled, true);
-  assert.doesNotMatch(wsList.message, /单人助理模式下/);
+  assert.doesNotMatch(wsList.message, /单人模式下/);
   const presetList = await runPresetCommand('/presetlist', stdHarness);
   assert.equal(presetList.handled, true);
-  assert.doesNotMatch(presetList.message, /单人助理模式下/);
+  assert.doesNotMatch(presetList.message, /单人模式下/);
 });
 
 test('channel bridges and consolidated Feishu whale-tasks enforce SingleOwnerAccessGate and reject wildcard *', async (t) => {
@@ -430,7 +430,7 @@ test('channel bridges and consolidated Feishu whale-tasks enforce SingleOwnerAcc
   // /new blocked in whale mode for owner
   await tgBridge.accept({ messageId: 'm2', kind: 'direct', conversationId: 'c1', replyTarget: { chatId: 'c1' }, senderId: '90001', content: '/new' });
   assert.equal(tgPrompts.length, 0);
-  assert.match(tgReplies.at(-1), /Wisle 助手使用单一常驻对话/);
+  assert.match(tgReplies.at(-1), /Wisle 机器人使用单一常驻会话/);
 
   // Stranger DM rejected before reaching Harness
   await tgBridge.accept({ messageId: 'm3', kind: 'direct', conversationId: 'c2', replyTarget: { chatId: 'c2' }, senderId: '90002', content: 'hello' });
@@ -720,7 +720,7 @@ test('Wecom, QQ, DingTalk, and Feishu bridges enforce fail-closed P2P, pairing, 
     message: { message_id: 'fsm-3', chat_id: 'oc_p2p', chat_type: 'p2p', message_type: 'text', content: JSON.stringify({ text: '2' }) },
   });
   assert.equal(clearCalls, 0, '/m -> 2 must NOT clear session in Whale mode');
-  assert.ok(fsSent.slice(sentBeforePick).some((body) => body.includes('常驻对话') || body.includes('单人助理模式')));
+  assert.ok(fsSent.slice(sentBeforePick).some((body) => body.includes('常驻会话') || body.includes('单人模式')));
   // Card action preset_default must also be blocked!
   await fsBridge.onCardAction({
     operator: { open_id: 'ou_secret_open' },

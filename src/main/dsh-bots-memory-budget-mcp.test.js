@@ -334,14 +334,24 @@ test('budget-service: Beijing peak/off-peak windows, usage aggregation, cache hi
   assert.equal(summary.today.cacheHitRate, 0.75); // 900 / 1200
   assert.equal(summary.exceeded, true);
 
-  const blocked = budget.checkExecutionAllowed(bot.id, { isBackground: false, at: monLunch });
+  // Explicit foreground user action is allowed; pause-on-exceed only pauses background runs.
+  const foreground = budget.checkExecutionAllowed(bot.id, { isBackground: false, at: monLunch });
+  assert.equal(foreground.allowed, true);
+  assert.equal(foreground.needsYouItem, null);
+
+  const blocked = budget.checkExecutionAllowed(bot.id, { isBackground: true, at: monLunch });
   assert.equal(blocked.allowed, false);
   assert.equal(blocked.reason, 'budget_exceeded');
   assert.ok(blocked.needsYouItem);
   assert.equal(blocked.needsYouItem.status, 'needs_you');
 
+  // Calls omitting isBackground default to governed background semantics.
+  const blockedDefault = budget.checkExecutionAllowed(bot.id, { at: monLunch });
+  assert.equal(blockedDefault.allowed, false);
+  assert.equal(blockedDefault.reason, 'budget_exceeded');
+
   // Calling again deduplicates the needs_you item for the same UTC day
-  const blockedAgain = budget.checkExecutionAllowed(bot.id, { isBackground: false, at: monLunch });
+  const blockedAgain = budget.checkExecutionAllowed(bot.id, { isBackground: true, at: monLunch });
   assert.equal(blockedAgain.needsYouItem.uid, blocked.needsYouItem.uid);
 });
 
@@ -470,17 +480,36 @@ test('session-runtime: resolveBotLaunchRoute, permissionMode passthrough, and bu
     { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'medium' },
   );
 
-  // Exceed budget and verify runSingleTurn & startSideChat are blocked
+  // Exceed budget: foreground user actions stay allowed, while background/automation runs are blocked.
   budgetService.setBudget(bot.id, { dailyLimitUsd: 0.1, pauseOnExceed: true });
   budgetService.recordUsage({ botId: bot.id, costUsd: 0.2 });
 
-  const turnRes = await sr.runSingleTurn(bot.chatSessionId, 'Hello', { botId: bot.id });
-  assert.equal(turnRes.ok, false);
-  assert.equal(turnRes.code, 'budget_exceeded');
+  const foregroundTurn = await sr.runSingleTurn(bot.chatSessionId, 'Hello', { botId: bot.id });
+  assert.equal(foregroundTurn.ok, true, 'manual foreground turn must not be paused on exceed');
+  const backgroundTurn = await sr.runSingleTurn(bot.chatSessionId, 'Hello', { botId: bot.id, isBackground: true });
+  assert.equal(backgroundTurn.ok, false);
+  assert.equal(backgroundTurn.code, 'budget_exceeded');
 
-  const sideRes = await sr.startSideChat(bot.id, { title: 'Blocked Side Chat' });
-  assert.equal(sideRes.ok, false);
-  assert.equal(sideRes.code, 'budget_exceeded');
+  const manualSideRes = await sr.startSideChat(bot.id, { title: 'manual' });
+  assert.equal(manualSideRes.ok, true, 'manual foreground side chat must not be blocked by pauseOnExceed');
+
+  const bgSideRes = await sr.startSideChat(bot.id, { title: 'Blocked BG Side Chat', isBackground: true });
+  assert.equal(bgSideRes.ok, false);
+  assert.equal(bgSideRes.blocked, true);
+  assert.equal(bgSideRes.code, 'budget_exceeded');
+
+  const autoSideRes = await sr.startSideChat(bot.id, { title: 'Blocked Auto Side Chat', owner: h.mods.sessionMod.BOT_OWNER_AUTOMATION });
+  assert.equal(autoSideRes.ok, false);
+  assert.equal(autoSideRes.blocked, true);
+  assert.equal(autoSideRes.code, 'budget_exceeded');
+
+  // Explicit manual run of a scheduled automation (isBackground: false) overrides automation ownership.
+  const manualAutoSideRes = await sr.startSideChat(bot.id, {
+    title: 'Manual Scheduled Run',
+    owner: h.mods.sessionMod.BOT_OWNER_AUTOMATION,
+    isBackground: false,
+  });
+  assert.equal(manualAutoSideRes.ok, true);
 });
 
 test('mail-reconciler: atomic owedMail consumption, idempotency, concurrency guard, and failure retention', async (t) => {

@@ -36,7 +36,6 @@ export function LinkOpeningRow({ useLinkOpening, useBrowserAvailable, setLinkOpe
   return (
     <PreferenceRow
       title={t('settings.links.title')}
-      description={t('settings.links.description')}
       value={destination}
       options={[
         { id: 'sidebar', label: t('settings.links.sidebar') },

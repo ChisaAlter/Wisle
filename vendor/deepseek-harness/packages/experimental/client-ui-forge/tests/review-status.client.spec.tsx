@@ -219,7 +219,7 @@ describe('ReviewStatus checks', () => {
     expect(within(block).getByRole('status').textContent).toBe('Loading more checks')
     await wait()
     expect(readChecks).toHaveBeenCalledWith(partial.url, HEAD, expect.any(AbortSignal))
-    expect(within(block).getByRole('status').textContent).toContain('Could not load more checks: offline')
+    expect(within(block).getByRole('status').textContent).toContain(en['change.checks.loadFailed'])
     fireEvent.click(within(block).getByRole('button', { name: 'Retry loading checks' }))
     await wait()
     expect(within(block).queryByRole('status')).toBeNull()

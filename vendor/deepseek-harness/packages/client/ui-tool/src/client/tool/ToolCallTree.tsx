@@ -1,7 +1,7 @@
 /** Root/subcall Tool composition with one keyed atomic dispatch path. */
 import { memo, useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { ToolCallBlock, UseDisclosure } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { DisclosureRow, IconEllipsisOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallOwnerProps, ToolCallPhaseProps, ToolTreeProps } from '../contract/slots.ts'
 import { ProgramCallRow } from './components/ProgramCallRow.tsx'
@@ -29,6 +29,10 @@ const ToolCall = memo(function ToolCall({
   call: ToolCallPhaseProps
   home?: string | undefined
 }) {
+  // Sub-calls share one Chat row, so each view's disclosure is identified by its call.
+  const useCallDisclosure = useMemo<UseDisclosure>(() => function useCallDisclosure(id) {
+    return useDisclosure(id === undefined ? callId : `${callId}:${id}`)
+  }, [useDisclosure, callId])
   const owner: ToolCallOwnerProps = useMemo(() => ({
     callId,
     toolName,
@@ -38,9 +42,9 @@ const ToolCall = memo(function ToolCall({
     home,
     loadImage,
     renderToolImages: owner => renderSlot('tool.call.images', { ...owner, loadImage }),
-    useDisclosure,
+    useDisclosure: useCallDisclosure,
     inspect: inspectCall === undefined ? undefined : () => { inspectCall(callId) },
-  }), [callId, toolName, call, openFile, cwd, home, loadImage, renderSlot, inspectCall, useDisclosure])
+  }), [callId, toolName, call, openFile, cwd, home, loadImage, renderSlot, inspectCall, useCallDisclosure])
   const autoReviewDenied = useMemo(
     () => call.phase === 'result' && toolRowModel(toolName, call.block).autoReviewDenial !== null,
     [toolName, call],
@@ -132,7 +136,7 @@ const ProgramCallBranch = memo(function ProgramCallBranch({
   toolName, block, useDisclosure, t, programCallsOpen, children,
 }: ProgramCallBranchProps) {
   // The reader's own choice persists underneath, so leaving Verbose restores rows the reader opened.
-  const { expanded: opened, toggle } = useDisclosure()
+  const { expanded: opened, toggle } = useDisclosure(`program:${block.callId}`)
   const expanded = programCallsOpen || opened
   return (
     <ProgramCallRow toolName={toolName} block={block} expanded={expanded} collapsible={!programCallsOpen} onToggle={toggle} t={t}>

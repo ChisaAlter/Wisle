@@ -79,7 +79,7 @@ test('detectScanSupport requires getUserMedia then BarcodeDetector qr_code', asy
 });
 
 test('scanUnavailableHint tells LAN plaintext apart from unsupported browsers', () => {
-  assert.match(scanUnavailableHint('insecure-context'), /当前非加密连接（HTTP）/);
+  assert.match(scanUnavailableHint('insecure-context'), /当前为非加密连接/);
   assert.match(scanUnavailableHint('no-camera'), /不支持应用内扫码/);
   assert.match(scanUnavailableHint('no-detector'), /不支持应用内扫码/);
   assert.equal(scanUnavailableHint(''), '');

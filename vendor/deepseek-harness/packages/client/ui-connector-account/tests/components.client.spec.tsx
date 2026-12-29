@@ -123,7 +123,7 @@ it('disables an open confirmation and the activation prompt\'s Connect while the
 })
 
 it.each<[string, ConnectorAccountDisplay['failure'], string]>([
-  ['the guidance, then its diagnostic items', { text: '失败。', details: ['login', 'exit 3', 'internal'] }, '失败。 排障信息：login · exit 3 · internal'],
+  ['the guidance, then its diagnostic items', { text: '失败。', details: ['login', 'exit 3', 'internal'] }, '失败。 查看详情'],
   ['the guidance alone without diagnostic items', { text: '失败。' }, '失败。'],
   ['the guidance alone for an empty diagnostic list', { text: '失败。', details: [] }, '失败。'],
 ])('reports %s', (_name, failure, expected) => {

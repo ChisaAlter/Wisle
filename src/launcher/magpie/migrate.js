@@ -416,7 +416,7 @@ function migrateDataDirectory({ legacyDataDir, targetConfigDir, externalRunning 
   if (externalRunning) {
     return {
       mode: 'skipped-external-running', dataMergeSkipped: 'external-running',
-      notice: '检测到本机已有 Magpie 正在运行，已跳过自动配置合并以防覆盖运行态文件；旧鲸桥数据已原样保留。',
+      notice: 'Magpie 已在运行，已跳过配置合并，原鲸桥数据已保留。',
     };
   }
   mergeIntoExistingConfigDir(legacyDataDir, targetConfigDir);
@@ -530,14 +530,14 @@ function beginDeferredDataMerge(legacy, existing, targetConfigDir, stateFile, fi
   if (existing.stage === DEFERRED_MERGE_IN_PROGRESS) {
     const { backupDir, targetConfigDir: originalTarget } = existing;
     if (typeof originalTarget !== 'string' || path.relative(originalTarget, target)) {
-      throw new Error(`Magpie 配置目录已变更。请恢复原配置目录后重试：${originalTarget}`);
+      throw new Error(`Magpie 配置文件夹已变更。请恢复原配置文件夹后重试：${originalTarget}`);
     }
     if (typeof backupDir !== 'string' || !isPathInside(tryRealpath(legacy.root), tryRealpath(backupDir))) {
-      throw new Error('Magpie 延迟迁移的备份目录无效');
+      throw new Error('Magpie 迁移备份文件夹无效，请检查备份或重新安装。');
     }
     const snapshot = readJsonOrNull(path.join(backupDir, 'manifest.json'));
     if (!Array.isArray(snapshot?.recorded) || !Array.isArray(snapshot.createdPaths)) {
-      throw new Error(`Magpie 延迟迁移缺少可恢复的备份清单：${backupDir}`);
+      throw new Error('Magpie 迁移备份不完整，无法恢复，请重新配置。');
     }
     restoreSnapshot(snapshot);
     return { backupDir, snapshot };
@@ -570,7 +570,7 @@ function completeDeferredDataMerge(legacy, existing, options, stateFile) {
       migrated: false, reason: 'deferred-external-running',
       dataMode: existing.dataMode || 'skipped-external-running',
       dataMergeSkipped: existing.dataMergeSkipped || 'external-running',
-      notice: existing.notice || '检测到本机已有 Magpie 正在运行，已跳过自动配置合并以防覆盖运行态文件；旧鲸桥数据已原样保留。',
+      notice: existing.notice || 'Magpie 已在运行，已跳过配置合并，原鲸桥数据已保留。',
       ...baseFields,
     };
   }
@@ -597,7 +597,7 @@ function completeDeferredDataMerge(legacy, existing, options, stateFile) {
       restoreSnapshot(snapshot);
       createStageWriter(stateFile, fingerprintLegacyData(legacy.dataDir, legacy.installedFile), '')('deferred_data_merge', fields);
     } catch (restoreError) {
-      throw new AggregateError([error, restoreError], `Magpie 延迟迁移未能回滚，已保留备份：${backupDir}`);
+      throw new AggregateError([error, restoreError], `Magpie 迁移回滚失败，备份已保留在 ${backupDir}，请手动恢复。`);
     }
     safeRemoveSync(backupDir);
     throw error;
@@ -638,7 +638,7 @@ async function migrateWhaleBridgeToMagpie(options) {
     const disconnectRes = await disconnectLegacyBridge({ legacyRoot: legacy.root, legacyInstalled: legacy.installed, legacyDataDir: legacy.dataDir, dshHome: options.dshHome, runTool: options.runTool });
     const externalAgentsNeedCheck = !disconnectRes.ranBinary && externalAgents.length > 0;
     const notices = [dataResult.notice];
-    if (externalAgentsNeedCheck) notices.push('旧版鲸桥二进制缺失，未能自动断开外部 CLI Agent；请在 Magpie 中检查并重新接管外部 Agent 配置。');
+    if (externalAgentsNeedCheck) notices.push('旧版鲸桥缺失，未能断开外部智能体，请在 Magpie 中检查。');
     const sharedFields = {
       dataMode: dataResult.mode, dataMergeSkipped: dataResult.dataMergeSkipped, agentsDisconnected: true,
       notice: notices.filter(Boolean).join(' '), previousDefault, externalAgents, externalAgentsNeedCheck,

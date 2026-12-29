@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import type { ChatNode } from '../src/client/contract/chat-nodes.ts'
 import { SystemPromptNodeView } from '../src/client/chat/SystemPromptRow.tsx'
 import { en } from '../src/client/locale.ts'
@@ -21,7 +22,7 @@ describe('SystemPromptNodeView', () => {
       visibility: 'visible',
       data: { text },
     }
-    const { container } = render(<SystemPromptNodeView
+    const { container } = render(<SystemPromptNodeView useDisclosure={() => useDisclosure()}
       node={node}
       t={makeTranslate(en)}
     />)
@@ -54,7 +55,7 @@ describe('SystemPromptNodeView', () => {
       visibility: 'visible',
       data: { text: '# Updated rules', update: true },
     }
-    const { container } = render(<SystemPromptNodeView node={node} t={makeTranslate(en)} />)
+    const { container } = render(<SystemPromptNodeView useDisclosure={() => useDisclosure()} node={node} t={makeTranslate(en)} />)
 
     const disclosure = screen.getByRole('button', { name: 'System prompt update' })
     fireEvent.click(disclosure)
@@ -69,7 +70,7 @@ describe('SystemPromptNodeView', () => {
         location: { kind: 'unresolved' }, visibility: 'visible',
         data: { text: 'joined', update: true, message: { reset, notices: reset ? ['Earlier guidance is superseded.'] : [], changes } },
       }
-      return render(<SystemPromptNodeView node={node} t={makeTranslate(en)} />)
+      return render(<SystemPromptNodeView useDisclosure={() => useDisclosure()} node={node} t={makeTranslate(en)} />)
     }
     const two = update([
       { name: 'plan:status', change: 'updated', text: 'Plan mode is off.', notices: ['The plan status changed.'] },

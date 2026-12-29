@@ -36,6 +36,7 @@ const BACK_SURFACE_TARGETS = [
   ['pickerSheet', 'picker'],
   ['attachOpen', 'attachment'],
   ['sessionsOpen', 'sessions'],
+  ['workspaceOpen', 'workspace'],
 ];
 
 /**

@@ -164,7 +164,7 @@ describe('GatewaySettingsTab', () => {
       saveRemote,
     })
     const urlInput = await screen.findByLabelText(en.relayUrl) as HTMLInputElement
-    const resetButton = screen.getByRole('button', { name: en.relayUseDefault }) as HTMLButtonElement
+    const resetButton = (screen.getAllByRole('button', { name: en.relayUseDefault }) as HTMLButtonElement[]).find(button => !button.disabled)!
     expect(resetButton.disabled).toBe(false)
     fireEvent.click(resetButton)
     expect(urlInput.value).toBe(SNAP.defaultRelayUrl)
@@ -290,7 +290,11 @@ describe('GatewaySettingsTab', () => {
     const saveRemote = vi.fn(async () => SNAP)
     renderGateway({ saveRemote, getRemote: vi.fn(async () => ({ ...SNAP, lanTls: true })) })
     await screen.findByLabelText(en.bindScope)
-    expect(screen.getByText(en.lanTlsHint)).toBeTruthy()
+    expect(screen.queryByText(en.lanTlsHint)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: `About ${en.lanTransport}` }))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip.textContent).toContain('Session data uses end-to-end encryption in both LAN and Server modes, so relay servers cannot read your messages.')
+    expect(tip.textContent).toContain('LAN mode never contacts external servers.')
     expect(screen.queryByRole('radio', { name: en.transportTls })).toBeNull()
     expect(screen.queryByRole('radio', { name: en.transportPlain })).toBeNull()
     expect(saveRemote).not.toHaveBeenCalled()
@@ -427,7 +431,7 @@ describe('GatewaySettingsTab', () => {
     }))
     renderGateway({ saveRemote })
     const input = await screen.findByLabelText(en.iceServers) as HTMLTextAreaElement
-    const reset = screen.getByRole('button', { name: en.iceServersReset }) as HTMLButtonElement
+    const reset = (screen.getAllByRole('button', { name: en.iceServersReset }) as HTMLButtonElement[]).find(button => button.disabled)!
     expect(reset.disabled).toBe(true)
 
     fireEvent.change(input, { target: { value: 'stun:stun.cloudflare.com:3478' } })

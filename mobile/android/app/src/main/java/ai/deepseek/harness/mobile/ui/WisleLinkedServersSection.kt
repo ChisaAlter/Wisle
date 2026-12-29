@@ -3,11 +3,13 @@ package ai.deepseek.harness.mobile.ui
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.remote.CloudSessionRecord
 import ai.deepseek.harness.mobile.remote.CloudLinkedServer
+import ai.deepseek.harness.mobile.remote.OFFICIAL_WISLE_CLOUD_URL
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -25,6 +27,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private enum class LinkedServerConfirmKind { Rotate, Delete }
+
+private data class LinkedServerConfirmation(
+    val server: CloudLinkedServer,
+    val kind: LinkedServerConfirmKind,
+)
+
+private const val INFO_LINKED_SERVERS = "将自建 Wisle 服务器关联到官方 Wisle 账号后，可用同一账号一键登录和切换。\n• 添加、改策略、重置密钥与移除仅在连接官方云时可用\n• 新建或重置密钥后会生成一次性 .env 配置，仅显示一次，请妥善保存"
+
 @Composable
 internal fun WisleLinkedServersCard(
     vm: DshViewModel,
@@ -39,9 +50,20 @@ internal fun WisleLinkedServersCard(
     var allowAny by rememberSaveable(session.serverOrigin, session.user?.id.orEmpty()) { mutableStateOf(false) }
     var copiedSnippet by remember { mutableStateOf(false) }
     var createSubmitted by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<LinkedServerConfirmation?>(null) }
 
     LaunchedEffect(vm.cloudLinkedServerSecret) {
         copiedSnippet = false
+    }
+
+    LaunchedEffect(session.serverOrigin, session.user?.id.orEmpty()) {
+        pendingConfirm = null
+    }
+
+    LaunchedEffect(vm.cloudLinkedServersBusy, vm.cloudAuthBusy) {
+        if (vm.cloudLinkedServersBusy || vm.cloudAuthBusy) {
+            pendingConfirm = null
+        }
     }
 
     LaunchedEffect(vm.cloudLinkedServersBusy, vm.cloudLinkedServerSecret, vm.cloudLinkedServersError) {
@@ -64,23 +86,36 @@ internal fun WisleLinkedServersCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("关联的自建服务器", color = colors.labelSecondary, fontSize = 13.sp)
-        Text(
-            text = if (isSelfHosted) "当前连接的是自建服务器。关联的服务器由官方云账号管理。" else "可用同一 Wisle 账号登录已关联的服务器。",
-            color = colors.labelPrimary,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("关联的自建服务器", color = colors.labelSecondary, fontSize = 13.sp)
+            WisleInfoTip("关联的自建服务器", INFO_LINKED_SERVERS)
+        }
+        if (isSelfHosted) {
+            Text(
+                text = "当前为自建服务器，关联服务器请在官方账号中管理。",
+                color = colors.labelPrimary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
 
         if (isSelfHosted) {
+            val hasOfficialSaved = vm.savedCloudSessionForOrigin(OFFICIAL_WISLE_CLOUD_URL) != null
             NativeChoiceRow(
-                label = "切回官方云",
-                detail = "管理自建服务器",
+                label = if (hasOfficialSaved) "切回官方云（已保存登录）" else "切回官方云",
+                detail = if (hasOfficialSaved) "" else "管理自建服务器",
+                glyph = NativeGlyph.Cloud,
+                iconTint = colors.buttonInfoFill,
                 enabled = !vm.cloudLinkedServersBusy && !vm.cloudAuthBusy,
                 onClick = {
-                    vm.prepareSwitchToOfficialCloud()
-                    onOpenLogin()
+                    if (!vm.switchToOfficialCloud()) {
+                        onOpenLogin()
+                    }
                 },
             )
             if (vm.cloudLinkedServersCached) {
@@ -158,7 +193,7 @@ internal fun WisleLinkedServersCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "我已复制，关闭",
+                            text = "已复制，关闭",
                             color = colors.labelPrimary,
                             fontSize = 12.sp,
                         )
@@ -170,7 +205,6 @@ internal fun WisleLinkedServersCard(
         if (vm.cloudPendingAuthUrl.isNotBlank() && vm.cloudPendingSwitchOrigin.isNotBlank()) {
             NativeChoiceRow(
                 label = "打开登录窗口（${vm.cloudPendingSwitchOrigin}）",
-                detail = "授权完成后粘贴凭据",
                 onClick = onOpenLogin,
             )
             NativeChoiceRow(
@@ -188,9 +222,11 @@ internal fun WisleLinkedServersCard(
             )
         } else {
             for (srv in vm.cloudLinkedServers) {
+                val hasSaved = vm.savedCloudSessionForOrigin(srv.serverOrigin) != null
                 LinkedServerItemBlock(
                     server = srv,
                     isCurrent = session.serverOrigin == srv.serverOrigin,
+                    hasSavedSession = hasSaved,
                     canManage = !isSelfHosted && vm.cloudLinkedServersEnabled,
                     busy = vm.cloudLinkedServersBusy || vm.cloudAuthBusy,
                     onConnect = { vm.switchToCloudLinkedServer(srv.serverOrigin, srv.oidcProviderId) },
@@ -198,10 +234,15 @@ internal fun WisleLinkedServersCard(
                         vm.updateCloudLinkedServer(id = srv.id, allowAnyWisleUser = !srv.allowAnyWisleUser)
                     },
                     onRotateSecret = {
-                        copiedSnippet = false
-                        vm.rotateCloudLinkedServerSecret(srv.id)
+                        if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                            pendingConfirm = LinkedServerConfirmation(srv, LinkedServerConfirmKind.Rotate)
+                        }
                     },
-                    onDelete = { vm.deleteCloudLinkedServer(srv.id) },
+                    onDelete = {
+                        if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                            pendingConfirm = LinkedServerConfirmation(srv, LinkedServerConfirmKind.Delete)
+                        }
+                    },
                 )
             }
         }
@@ -211,6 +252,35 @@ internal fun WisleLinkedServersCard(
         }
         if (vm.cloudLinkedServersError.isNotBlank()) {
             Text(vm.cloudLinkedServersError, color = colors.error, fontSize = 12.sp, lineHeight = 18.sp)
+        }
+
+        pendingConfirm?.let { confirmation ->
+            if (!vm.cloudLinkedServersBusy && !vm.cloudAuthBusy) {
+                val server = confirmation.server
+                when (confirmation.kind) {
+                    LinkedServerConfirmKind.Rotate -> LinkedServerConfirmDialog(
+                        title = "重置密钥？",
+                        body = "重置「${server.name}」的 OIDC 密钥后，旧密钥将立即失效。你需要将新生成的 .env 配置更新到该自建服务器。",
+                        confirmLabel = "重置密钥",
+                        onDismiss = { pendingConfirm = null },
+                        onConfirm = {
+                            pendingConfirm = null
+                            copiedSnippet = false
+                            vm.rotateCloudLinkedServerSecret(server.id)
+                        },
+                    )
+                    LinkedServerConfirmKind.Delete -> LinkedServerConfirmDialog(
+                        title = "移除自建服务器？",
+                        body = "移除「${server.name}」后，将无法再通过此列表快捷切换登录该服务器。",
+                        confirmLabel = "移除",
+                        onDismiss = { pendingConfirm = null },
+                        onConfirm = {
+                            pendingConfirm = null
+                            vm.deleteCloudLinkedServer(server.id)
+                        },
+                    )
+                }
+            }
         }
 
         if (!isSelfHosted && vm.cloudLinkedServersEnabled) {
@@ -265,9 +335,38 @@ internal fun WisleLinkedServersCard(
 }
 
 @Composable
+private fun LinkedServerConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    NativeDialog(
+        title = title,
+        onDismiss = onDismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { NativeChoiceRow("取消", onClick = onDismiss) }
+                Box(Modifier.weight(1f)) { NativeChoiceRow(confirmLabel, danger = true, onClick = onConfirm) }
+            }
+        },
+    ) {
+        Text(
+            text = body,
+            color = dsh().labelSecondary,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun LinkedServerItemBlock(
     server: CloudLinkedServer,
     isCurrent: Boolean,
+    hasSavedSession: Boolean,
     canManage: Boolean,
     busy: Boolean,
     onConnect: () -> Unit,
@@ -276,6 +375,11 @@ private fun LinkedServerItemBlock(
     onDelete: () -> Unit,
 ) {
     val colors = dsh()
+    val dotColor = when {
+        isCurrent -> colors.buttonInfoFill
+        hasSavedSession -> colors.success
+        else -> colors.labelTertiary
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -285,14 +389,27 @@ private fun LinkedServerItemBlock(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = if (isCurrent) "${server.name}（当前连接）" else server.name,
-            color = colors.labelPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NativeIcon(NativeGlyph.Globe, tint = colors.labelSecondary, size = 14.dp)
+            Text(
+                text = when {
+                    isCurrent -> "${server.name}（当前连接）"
+                    hasSavedSession -> "${server.name}（已登录）"
+                    else -> server.name
+                },
+                modifier = Modifier.weight(1f),
+                color = colors.labelPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        }
         Text(
             text = "${server.serverOrigin} · ${if (server.allowAnyWisleUser) "允许所有 Wisle 用户" else "仅本人账号"}",
             color = colors.labelSecondary,
@@ -303,7 +420,7 @@ private fun LinkedServerItemBlock(
         )
         if (!isCurrent) {
             NativeChoiceRow(
-                label = "直连切换（Wisle OIDC）",
+                label = if (hasSavedSession) "直接切换到此服务器" else "授权并连接此服务器",
                 enabled = !busy,
                 onClick = onConnect,
             )
@@ -329,7 +446,7 @@ private fun CompactActionChip(
     val colors = dsh()
     Box(
         modifier = modifier
-            .heightIn(min = 38.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, if (danger) colors.error.copy(alpha = 0.45f) else colors.borderL2, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

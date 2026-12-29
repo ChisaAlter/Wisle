@@ -143,13 +143,13 @@ object IceServerConfigCodec {
             val element = try {
                 json.parseToJsonElement(trimmed)
             } catch (e: Exception) {
-                throw IllegalArgumentException("ICE 配置 JSON 格式无效：${e.message}")
+                throw IllegalArgumentException("中继服务器配置格式无效，请检查后重试。", e)
             }
             val parsed = when (element) {
                 is JsonArray -> parseJsonArray(element)
                 is JsonObject -> parseJsonObject(element)?.let { listOf(it) }
                 else -> null
-            } ?: throw IllegalArgumentException("ICE 配置项格式无效，需包含有效的 urls 字段")
+            } ?: throw IllegalArgumentException("中继服务器配置项无效，请检查地址格式。")
             validateSchemes(parsed)
             return parsed
         }
@@ -165,15 +165,20 @@ object IceServerConfigCodec {
 
     private fun validateSchemes(servers: List<IceServerConfig>) {
         for (server in servers) {
-            require(server.urls.isNotEmpty()) { "ICE 服务器 urls 不能为空" }
+            require(server.urls.isNotEmpty()) { "中继服务器地址不能为空。" }
             for (url in server.urls) {
                 val lower = url.lowercase()
-                require(
-                    lower.startsWith("stun:") ||
-                        lower.startsWith("stuns:") ||
-                        lower.startsWith("turn:") ||
-                        lower.startsWith("turns:"),
-                ) { "ICE URL 必须以 stun:/stuns:/turn:/turns: 开头：$url" }
+                if (
+                    !lower.startsWith("stun:") &&
+                    !lower.startsWith("stuns:") &&
+                    !lower.startsWith("turn:") &&
+                    !lower.startsWith("turns:")
+                ) {
+                    throw IllegalArgumentException(
+                        "中继服务器地址须以 stun: 或 turn: 开头，请修改后重试。",
+                        IllegalArgumentException("ICE URL 必须以 stun:/stuns:/turn:/turns: 开头：$url"),
+                    )
+                }
             }
         }
     }

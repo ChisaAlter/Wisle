@@ -1,5 +1,14 @@
 /** Desktop git diff the Electron preload exposes on `window.shell`. */
 
+function isZhCopy(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') return injected.toLowerCase().startsWith('zh')
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim() !== '') return document.documentElement.lang.toLowerCase().startsWith('zh')
+  if (typeof navigator === 'object' && navigator.language.trim() !== '') return navigator.language.toLowerCase().startsWith('zh')
+  return true
+}
+
+
 /** One unified-diff line; `eof` is the `\` end-of-file annotation. */
 export interface DiffLine {
   kind: 'context' | 'add' | 'del' | 'eof'
@@ -95,7 +104,7 @@ interface DiffShell {
 }
 
 function missingOp(): Promise<{ ok: boolean; message?: string }> {
-  return Promise.resolve({ ok: false, message: 'Git status is unavailable.' })
+  return Promise.resolve({ ok: false, message: isZhCopy() ? '当前环境无法使用 Git 操作。' : 'Git operations aren’t available in this environment.' })
 }
 
 /**

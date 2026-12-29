@@ -15,6 +15,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ChatNodeViewProps, UserContentInput } from '../src/client/contract/slots.ts'
 import { SteeringMessageNodeView, UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
+import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { zh } from '../src/client/locale.ts'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { unusedImageLoader } from './reasoning-component-fixture.tsx'
@@ -59,7 +60,7 @@ function viewProps(data: UserMessageNode | SteeringMessageNode): ChatNodeViewPro
     data,
   } as ChatConversationViewNode
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
-    node, t, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory, openFile: vi.fn(), useChat: useDetachedChat,
+    node, t, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory, openFile: vi.fn(), useChat: useDetachedChat, useDisclosure: () => useDisclosure(),
   }
   return props as ChatNodeViewProps<'user' | 'steering'>
 }

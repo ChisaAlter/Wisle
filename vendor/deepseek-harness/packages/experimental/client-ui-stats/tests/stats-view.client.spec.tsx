@@ -438,14 +438,14 @@ describe('empty state and footer', () => {
     mount({ turns: [turn({ prompt: 'question' })], stepCount: 0 })
     const row = rowWithPrefix(say('turn.label', { turn: 1 }))
     // The row is its own toggle, so the scope cell no longer repeats a hint word.
-    expect(row.textContent).not.toContain(say('turn.collapse'))
+    expect(row.textContent).not.toContain('折叠')
     expect(row.getAttribute('title')).toBe(say('turn.toggle.title'))
 
     fireEvent.click(row)
     expect(rowWithPrefix(say('turn.label', { turn: 1 })).textContent).not.toContain(say('turn.expand'))
 
     fireEvent.click(screen.getByRole('button', { name: say('expand.all') }))
-    expect(rowWithPrefix(say('turn.label', { turn: 1 })).textContent).not.toContain(say('turn.collapse'))
+    expect(rowWithPrefix(say('turn.label', { turn: 1 })).textContent).not.toContain('折叠')
     expect(screen.getByRole('button', { name: say('collapse.all') })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: say('collapse.all') }))

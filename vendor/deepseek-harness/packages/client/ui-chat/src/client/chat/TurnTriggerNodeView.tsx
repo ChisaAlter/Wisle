@@ -1,5 +1,5 @@
 /** Recorded Turn triggers and compact manual-continuation receipts. */
-import { useId, useState, type ComponentType } from 'react'
+import { useId, type ComponentType } from 'react'
 import {
   IconAgentsOutlineRegular, IconClockOutlineRegular, IconBranchOutlineRegular,
   IconChevronDownOutlineRegular, IconContextInjectionOutlineRegular, IconCordisPluginOutlineRegular,
@@ -27,8 +27,8 @@ const TRIGGER_ICONS: Record<TurnTriggerIcon, ComponentType<IconProps>> = {
 }
 
 /** Render recorded trigger attribution above the whole-Turn disclosure. */
-export function TurnTriggerNodeView({ node, t }: Pick<ChatNodeViewProps<'turn-trigger'>, 'node' | 't'>) {
-  const [open, setOpen] = useState(false)
+export function TurnTriggerNodeView({ node, useDisclosure, t }: Pick<ChatNodeViewProps<'turn-trigger'>, 'node' | 'useDisclosure' | 't'>) {
+  const { expanded: open, toggle } = useDisclosure('trigger')
   const bodyId = useId()
   const details = turnTriggerDetails(node.data)
   const TriggerIcon = TRIGGER_ICONS[details.icon]
@@ -42,7 +42,7 @@ export function TurnTriggerNodeView({ node, t }: Pick<ChatNodeViewProps<'turn-tr
   const time = formatMessageClock(node.data.time, t)
   return (
     <section className={css.root} data-turn-trigger>
-      <button className={css.header} type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => { setOpen(!open) }}>
+      <button className={css.header} type="button" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
         <span className={css.icon} aria-hidden><TriggerIcon size={14} /></span>
         <span className={css.title}>{details.label ?? t(details.title)}</span>
         <time className={css.time} dateTime={date.toISOString()}>{time}</time>

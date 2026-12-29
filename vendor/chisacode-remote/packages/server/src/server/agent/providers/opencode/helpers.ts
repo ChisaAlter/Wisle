@@ -83,9 +83,9 @@ export function buildOpenCodeAutoAcceptFeature(config: AgentSessionConfig): Agen
   return {
     type: "toggle",
     id: OPENCODE_AUTO_ACCEPT_FEATURE_ID,
-    label: "Auto Accept",
-    description: "Automatically approves OpenCode tool permission prompts.",
-    tooltip: "Auto accept permission prompts",
+    label: "自动接受",
+    description: "自动批准 OpenCode 工具权限提示。",
+    tooltip: "自动接受权限提示",
     icon: "shield-check",
     value: isOpenCodeAutoAcceptEnabled(config),
   };
@@ -95,20 +95,20 @@ export function buildOpenCodePermissionActions(): AgentPermissionAction[] {
   return [
     {
       id: "deny",
-      label: "Deny",
+      label: "拒绝",
       behavior: "deny",
       variant: "danger",
       intent: "dismiss",
     },
     {
       id: OPENCODE_PERMISSION_ACTION_ALLOW_ALWAYS,
-      label: "Allow always",
+      label: "始终允许",
       behavior: "allow",
       variant: "secondary",
     },
     {
       id: OPENCODE_PERMISSION_ACTION_ALLOW_ONCE,
-      label: "Allow once",
+      label: "允许一次",
       behavior: "allow",
       variant: "primary",
     },

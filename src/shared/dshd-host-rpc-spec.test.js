@@ -133,7 +133,7 @@ test('validateFileUploadPayload sanitizes upload filenames and rejects traversal
   for (const badName of ['a'.repeat(256), 'dir/file.txt', 'dir\\file.txt', '.', '..', ' .. ']) {
     assert.throws(
       () => validateFileUploadPayload({ agentId: 'a1', data: VALID_B64, name: badName }),
-      /上传文件名不能包含路径分隔符或超过 255 字符/,
+      /上传文件名不能包含路径分隔符或超过 255 个字符/,
     );
   }
 
@@ -141,7 +141,7 @@ test('validateFileUploadPayload sanitizes upload filenames and rejects traversal
   for (const ctrl of ['bad\x00name.txt', 'bad\x07name.txt', 'bad\nname.txt', 'bad\x1fname.txt', 'bad\x7fname.txt']) {
     assert.throws(
       () => validateFileUploadPayload({ agentId: 'a1', data: VALID_B64, name: ctrl }),
-      /上传文件名包含非法控制字符/,
+      /上传文件名包含非法字符/,
     );
   }
 });
