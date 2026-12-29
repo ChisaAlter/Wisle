@@ -101,6 +101,11 @@ const {
   presentUpdateAsk,
 } = require('../main/launcher-gate');
 const { registerSlimIpc } = require('./ipc');
+const {
+  createLauncherEvents,
+  shouldQuitWithoutWindows,
+  needsWindowFallback,
+} = require('./lifecycle');
 const { createLauncherConfirm } = require('../launcher/launcher-confirm');
 
 let quitting = false;
@@ -451,6 +456,7 @@ const { gotLock } = bootstrapSingleInstance({
   app,
   processObj: process,
   isLauncherPackage: () => true,
+  registerEvents: createLauncherEvents({ isQuitting: () => quitting }),
   showForeground: requestOpenLauncher,
   log: (message) => trace(message),
 });
@@ -461,6 +467,17 @@ if (gotLock) {
     if (tray) {
       tray.destroy();
       tray = null;
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    if (shouldQuitWithoutWindows({
+      platform: process.platform,
+      quitting,
+      hasTray: Boolean(tray),
+      hideOnClose: hideOnClose(loadConfig(), quitting),
+    })) {
+      quitApp();
     }
   });
 
@@ -505,8 +522,10 @@ if (gotLock) {
     runStartupDeltaRecovery();
 
     let shouldOpenLauncher = false;
+    /** @type {{ outcome?: string } | null | undefined} */
+    let gateResult;
     try {
-      await runColdStartGate({
+      gateResult = await runColdStartGate({
         config: loadConfig(),
         userDataDir: desktopDir,
         isPackaged: app.isPackaged,
@@ -528,7 +547,13 @@ if (gotLock) {
       shouldOpenLauncher = pendingOpenLauncher;
       pendingOpenLauncher = false;
     }
-    if (shouldOpenLauncher && !quitting) {
+    const fallbackOpen = needsWindowFallback({
+      quitting,
+      hasTray: Boolean(tray),
+      visible: launcherVisible(),
+      outcome: gateResult?.outcome,
+    });
+    if ((shouldOpenLauncher || fallbackOpen) && !quitting) {
       await openLauncher();
     }
   }).catch((error) => {
