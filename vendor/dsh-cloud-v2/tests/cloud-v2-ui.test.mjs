@@ -5,6 +5,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createDataRelay } from '../../../src/main/cloud-v2/ipc/data-relay.js';
+import { buildPeerDeviceTargets } from '../../../src/main/cloud-v2/ipc/peer-ipc-helpers.js';
+import { buildBoundedCatalogSyncFrame } from '../../../src/main/cloud-v2/live-share/cloud-share-streams.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -206,9 +209,6 @@ async function loadCloudV2Module(sandboxOverrides = {}) {
 }
 
 test('two desktops observe the other machine through the account relay and resume on its native peer address', async t => {
-  const { createDataRelay } = require('./src/main/cloud-v2/ipc/data-relay');
-  const { buildPeerDeviceTargets } = require('./src/main/cloud-v2/ipc/peer-ipc-helpers');
-  const { buildBoundedCatalogSyncFrame } = require('./src/main/cloud-v2/live-share/cloud-share-streams');
   const { clientKey } = await import('../src/client/target-addresses.js');
   const machines = [
     { name: 'Windows', path: 'C:\\dev\\repo', machineId: 'mch_' + 'a'.repeat(32) },
