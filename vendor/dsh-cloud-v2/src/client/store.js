@@ -370,7 +370,6 @@ export function createCloudV2Store(options = {}) {
         status: online ? 'online' : 'offline', online, current,
         capabilities: Array.isArray(d.capabilities) ? [...d.capabilities] : [],
         cloudShareEnabled, cloudSharing,
-        sharingKnown: d.sharingKnown ?? (typeof d.cloudShareEnabled === 'boolean' || typeof d.cloudSharing === 'boolean'),
         shareCapabilities: Array.isArray(d.shareCapabilities) ? [...d.shareCapabilities] : [],
         note: d.note || defaultNote,
       };
@@ -453,6 +452,7 @@ export function createCloudV2Store(options = {}) {
       creditsLoading: changed ? false : state.creditsLoading,
       ledgerCursor: changed ? null : state.ledgerCursor,
       heroTarget,
+      cloudShare: signedIn ? snapshot.cloudShare ?? null : null,
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,

@@ -106,7 +106,7 @@ async function signIn(ipc) {
   return login.connection;
 }
 
-function desktopTest(name, run, { whale = false, seed = createConversation, runnerEntryPath, openExternal } = {}) {
+function desktopTest(name, run, { whale = false, seed = createConversation, runnerEntryPath, openExternal, enableDeviceTunnel } = {}) {
   test(name, { skip: !strict && missing, timeout: 180_000 }, async t => {
     assert.ok(!missing, missing);
     const live = await startLiveWisleCloudProcess({ runnerEntryPath });
@@ -117,7 +117,7 @@ function desktopTest(name, run, { whale = false, seed = createConversation, runn
       });
       assert.equal(result.status, 201);
       seedRedemptionCode(live.sqlitePath, { code, amountMilliCredits: 53_500 });
-      desktop = await startDesktop(live, { buildShellApi, whale, openExternal });
+      desktop = await startDesktop(live, { buildShellApi, whale, openExternal, enableDeviceTunnel });
       const originalId = await seed(desktop);
       ui = await openRenderer(desktop, options);
       if (runnerEntryPath) ui.page.setDefaultTimeout(30_000);
@@ -508,6 +508,41 @@ async function cancelAndRetry({ desktop, ui, originalId, t }, method) {
     delayed.resolve();
   }
 }
+
+desktopTest('live sharing exposes the desktop chat by default and the account switch revokes and restores it', async ({
+  desktop, ui, originalId, live, token,
+}) => {
+  const { page } = ui;
+  const { spaceId } = await signIn(desktop.ipc);
+  const sessionId = 'peer~' + desktop.foundation.selfMachineId + '~' + originalId;
+  const read = async (route, args) => (await rawApiJson(live.baseUrl, '/spaces/' + spaceId + '/api/' + route, {
+    method: 'POST', token, headers: { 'x-wisle-space-id': spaceId },
+    body: { type: 'client-request', rpcId: 'share-test', payload: { args } },
+  })).json;
+  async function checkAccess(enabled) {
+    let visible;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const reply = await read('workspace/list', {});
+      visible = (reply.result?.value?.items ?? reply.items ?? []).some(w => w.sessionIds?.includes(sessionId));
+      if (visible === enabled) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(visible, enabled);
+    const history = await read('session/page', { request: { sessionId } });
+    assert.equal(JSON.stringify(history).includes(FIRST_MESSAGE), enabled, JSON.stringify(history).slice(0, 250));
+  }
+  await checkAccess(true);
+  await page.locator('[data-cloud-launcher="signed-in"]').click();
+  await page.getByRole('menu').getByText(/^(账号设置|Account settings)$/).click();
+  const toggle = page.getByRole('switch', { name: '云端共享', exact: true });
+  await toggle.waitFor();
+  for (const enabled of [false, true]) {
+    assert.equal(await toggle.isChecked(), !enabled);
+    await toggle.click();
+    await checkAccess(enabled);
+    assert.equal(await toggle.isChecked(), enabled);
+  }
+}, { enableDeviceTunnel: true });
 
 desktopTest('sidebar account menu opens before settings and repairs a failed account connection', async ({ desktop, ui }) => {
   const { page } = ui;

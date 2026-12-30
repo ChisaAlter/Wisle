@@ -22,7 +22,7 @@ function useSectionTrigger(busy, fallback) {
 }
 
 function Devices({ store }) {
-  const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
+  const { devices, primaryConnectionId, deviceError, modelSyncGrants, cloudShare } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
   const [error, setError] = useState('');
@@ -41,6 +41,16 @@ function Devices({ store }) {
         setFailedSyncDevice(null);
       }
       returnToDevices();
+    });
+  }
+
+  function toggleSharing() {
+    return run(async () => {
+      const res = await store.authenticate({
+        action: 'setCloudShare', connectionId: primaryConnectionId, enabled: !cloudShare.enabled,
+      });
+      setError(res.ok ? '' : '未能更改云端共享，请重试');
+      return res.ok;
     });
   }
 
@@ -68,6 +78,17 @@ function Devices({ store }) {
       <div className="dshc-settings-card-head">
         <div className="dshc-settings-card-title">我的设备</div>
         <button ref={refreshTrigger} type="button" className="dshc-btn-sm ghost" onClick={() => void refresh()} disabled={busy}>刷新设备</button>
+      </div>
+      <div className="dshc-settings-row">
+        <div>
+          <div className="dshc-settings-row-title">云端共享</div>
+          <div className="dshc-credit-footnote">{!cloudShare ? '连接个人空间后可用'
+            : cloudShare.enabled && !cloudShare.online ? '已开启，等待本机服务连接'
+              : '本机在线时，同账号设备可访问本机的会话、文件夹和大肥鱼。'}</div>
+        </div>
+        {cloudShare && <button type="button" className="dshc-btn-sm ghost" role="switch"
+          aria-label="云端共享" aria-checked={cloudShare.enabled} disabled={busy}
+          onClick={() => void toggleSharing()}>{cloudShare.enabled ? '关闭共享' : '开启共享'}</button>}
       </div>
       {error || deviceError ? <span role="alert" className="dshc-form-error">{error || '设备列表未能更新，请重试'}</span> : null}
       {!devices.length && !deviceError ? <div className="dshc-credit-footnote">暂无已登录设备</div> : null}

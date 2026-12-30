@@ -377,14 +377,15 @@ private fun BotsOverviewTab(
                     val accessSummary = if (state.accessUnavailable) t.text("审批读取失败，请刷新。", "Could not load access requests. Refresh.") else t.text("${state.pendingAccess.size} 条审批", "${state.pendingAccess.size} requests")
                     NativeChoiceRow(
                         label = t.text("待你处理", "Needs you"),
-                        detail = t.text("${state.pendingQuestionsCount} 条待确认 · ${state.pendingReviewsCount} 条待验收 · $accessSummary", "${state.pendingQuestionsCount} to answer · ${state.pendingReviewsCount} to review · $accessSummary"),
+                        detail = if (state.itemsUnavailable) accessSummary else t.text("${state.pendingQuestionsCount} 条待确认 · ${state.pendingReviewsCount} 条待验收 · $accessSummary", "${state.pendingQuestionsCount} to answer · ${state.pendingReviewsCount} to review · $accessSummary"),
                         showChevron = true,
                         onClick = { onSelectTab(if (state.needsYouItems.isNotEmpty()) "needs_you" else "access") },
                     )
                     NativeGroupDivider()
                     NativeChoiceRow(
                         label = t.text("工作进展", "Work progress"),
-                        detail = t.text("${state.activeItemCount} 进行中 · ${state.waitingItemCount} 等待中 · ${state.doneItemCount} 已完成", "${state.activeItemCount} active · ${state.waitingItemCount} waiting · ${state.doneItemCount} done"),
+                        detail = if (state.itemsUnavailable) t.text("云端任务暂不可用，请刷新。", "Cloud tasks are unavailable. Tap refresh to retry.")
+                            else t.text("${state.activeItemCount} 进行中 · ${state.waitingItemCount} 等待中 · ${state.doneItemCount} 已完成", "${state.activeItemCount} active · ${state.waitingItemCount} waiting · ${state.doneItemCount} done"),
                         onClick = { onSelectTab("needs_you") },
                     )
                     NativeGroupDivider()
@@ -532,7 +533,10 @@ private fun BotsNeedsYouTab(
     val needs = state.needsYouItems
     if (needs.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(CloudScreenText.current().text("当前没有待确认事项。", "Nothing needs your attention."), color = colors.labelSecondary, fontSize = 14.sp)
+            val copy = CloudScreenText.current()
+            val message = if (state.itemsUnavailable) copy.text("云端任务暂不可用，请刷新。", "Cloud tasks are unavailable. Tap refresh to retry.")
+                else copy.text("当前没有待确认事项。", "Nothing needs your attention.")
+            Text(message, color = colors.labelSecondary, fontSize = 14.sp)
         }
         return
     }

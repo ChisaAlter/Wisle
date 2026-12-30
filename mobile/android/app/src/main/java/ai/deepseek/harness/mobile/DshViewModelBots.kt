@@ -157,10 +157,16 @@ internal fun DshViewModel.refreshBotsOverviewImpl(silent: Boolean = false) {
             val (botsRaw, itemsRaw, accessRaw, groupsRaw) = coroutineScope {
                 val botsDef = async { connection.dshBotsRpc("bots.list") }
                 val itemsDef = async {
-                    connection.dshBotsRpc(
-                        "bots.items.owner.list",
-                        obj("includeClosed" to true, "attentionFirst" to true),
-                    )
+                    try {
+                        connection.dshBotsRpc(
+                            "bots.items.owner.list",
+                            obj("includeClosed" to true, "attentionFirst" to true),
+                        )
+                    } catch (failure: MobileRpcException) {
+                        // The gateway can serve shared bots while the cloud task runtime sleeps.
+                        if (failure.code != "RUNTIME_UNAVAILABLE") throw failure
+                        null
+                    }
                 }
                 val accessDef = async {
                     runCatching { connection.dshBotsRpc("bots.access.list") }.getOrNull()
@@ -190,6 +196,7 @@ internal fun DshViewModel.refreshBotsOverviewImpl(silent: Boolean = false) {
                 items = items,
                 access = access,
                 groups = groups,
+                itemsUnavailable = itemsRaw == null,
                 accessUnavailable = accessRaw == null,
                 groupsUnavailable = groupsRaw == null,
             )

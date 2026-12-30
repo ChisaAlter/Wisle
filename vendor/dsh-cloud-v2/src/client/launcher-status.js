@@ -87,5 +87,5 @@ export function deviceSummary(state) {
   const others = new Set(state.devices.filter(d => d.online && !d.current && d.deviceId
     && d.deviceId !== self?.deviceId && (!self?.machineId || d.machineId !== self.machineId))
     .map(d => d.machineId || d.deviceId));
-  return { sharing: self?.sharingKnown ? self.cloudSharing || self.cloudShareEnabled : undefined, online: others.size };
+  return { sharing: state.cloudShare?.online, online: others.size };
 }
