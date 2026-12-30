@@ -92,6 +92,10 @@ function createModelVaultSync(options) {
       const setting = await api.settings(desired === true ? true : undefined);
       signal.throwIfAborted();
       if (!setting.enabled) {
+        await catalog.clear();
+        signal.throwIfAborted();
+        version = 0;
+        needsCleanup = false;
         if (enabled) update(false);
         return;
       }

@@ -402,3 +402,93 @@ test('preserves user-edited injected profile on cleanup and rejects mismatched s
   await assert.rejects(svc.refresh(true), /session changed/);
   assert.equal(server.requests.length, callsBefore);
 });
+
+test('remote version updates replace injected provider and credentials, and remote disable cleans up and restores on re-enable', async (t) => {
+  const root = tempDir(t);
+  const dshHome = path.join(root, 'dsh');
+  fs.mkdirSync(dshHome, { recursive: true });
+  writeCreds(dshHome, {});
+  const harness = createFakeHarness(dshHome);
+  const server = createMockServer();
+  const s = server.ensure('alice', 'sp-1');
+  s.enabled = true;
+  s.version = 1;
+  s.models.set('up', {
+    id: 'up', version: 1, label: 'Updatable', baseUrl: 'https://v1.example.com/v1', apiFormat: 'openai',
+    enabled: true, models: [{ id: 'm1', label: 'M1' }], apiKey: 'sk-version-one',
+  });
+  const svc = createModelVaultSync({
+    accounts: createAccounts(makeSession()), primaryOrigin: 'https://cloud.example.test', userDataDir: root, dshHome, machineId: 'dev-up',
+    rpc: harness.rpc, transport: server.transport, publicEndpoint: async url => !isLocalOnlyProvider(url), pollIntervalMs: 60_000,
+  });
+  t.after(() => svc.dispose());
+  await svc.setEnabled(true);
+  const route = Object.keys(harness.state.user.providers).find(k => k.startsWith('wisle-vault-'));
+  assert.equal(harness.state.user.providers[route].baseURL, 'https://v1.example.com/v1');
+
+  // Remote update arrives only as incremental delta (version > since) -> must replace, not drop.
+  s.version = 2;
+  s.models.set('up', { ...s.models.get('up'), version: 2, baseUrl: 'https://v2.example.com/v1', apiKey: 'sk-version-two' });
+  await svc.refresh();
+  assert.equal(harness.state.user.providers[route].baseURL, 'https://v2.example.com/v1', 'updated endpoint installed');
+  assert.equal(harness.state.refs[harness.state.user.providers[route].apiKeyEnv], 'sk-version-two', 'rotated credential installed');
+
+  // Another device disables the space setting -> this device removes injected providers and keys and resets cursor.
+  s.enabled = false;
+  await svc.refresh();
+  assert.equal(svc.isEnabled(), false);
+  assert.equal(Object.keys(harness.state.user.providers).some(k => k.startsWith('wisle-vault-')), false);
+  assert.equal(Object.values(harness.state.refs).includes('sk-version-two'), false);
+
+  // Remote re-enable -> full pull restores the model cleanly.
+  s.enabled = true;
+  s.version = 3;
+  await svc.refresh();
+  assert.equal(svc.isEnabled(), true);
+  assert.equal(harness.state.user.providers[route].baseURL, 'https://v2.example.com/v1');
+});
+
+test('publishes default-backed deepseek and inherited pi-ai routes using saved credentials without ambient env keys', async (t) => {
+  const root = tempDir(t);
+  const dshHome = path.join(root, 'dsh');
+  fs.mkdirSync(dshHome, { recursive: true });
+  process.env.AMBIENT_ONLY_SECRET = 'sk-ambient-should-not-publish';
+  t.after(() => { delete process.env.AMBIENT_ONLY_SECRET; });
+  const harness = createFakeHarness(dshHome, {}, { DEEPSEEK_API_KEY: 'sk-saved-deepseek', INHERIT_KEY: 'sk-saved-inherit' });
+  harness.rpc = async (method) => {
+    if (method === 'settings/describe') {
+      return {
+        namespaces: [
+          {
+            ns: 'llm-pi-ai', revision: 1,
+            base: { providers: {} },
+            user: { providers: { inherit: { apiKeyEnv: 'INHERIT_KEY', displayName: 'Inherit', models: [{ id: 'im', name: 'IM' }] } } },
+            value: { providers: {
+              inherit: { apiKeyEnv: 'INHERIT_KEY', displayName: 'Inherit', api: 'openai-completions', baseURL: 'https://inherit.example.com/v1', models: [{ id: 'im', name: 'IM' }] },
+              ambient: { apiKeyEnv: 'AMBIENT_ONLY_SECRET', displayName: 'Ambient', api: 'openai-completions', baseURL: 'https://ambient.example.com/v1', models: [{ id: 'a', name: 'A' }] },
+            } },
+          },
+          {
+            ns: 'llm-deepseek', revision: 1,
+            user: {},
+            value: { apiKeyEnv: 'DEEPSEEK_API_KEY', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] },
+          },
+        ],
+      };
+    }
+    throw new Error(`Unexpected ${method}`);
+  };
+  const server = createMockServer();
+  server.ensure('alice', 'sp-1');
+  const svc = createModelVaultSync({
+    accounts: createAccounts(makeSession()), primaryOrigin: 'https://cloud.example.test', userDataDir: root, dshHome, machineId: 'dev-def',
+    rpc: harness.rpc, transport: server.transport, publicEndpoint: async url => !isLocalOnlyProvider(url), pollIntervalMs: 60_000,
+  });
+  t.after(() => svc.dispose());
+  await svc.setEnabled(true);
+  const bodies = server.requests.filter(r => r.method === 'PUT' && !r.path.endsWith('/models/settings')).map(r => r.body);
+  const urls = bodies.map(b => b.baseUrl).sort();
+  assert.deepEqual(urls, ['https://api.deepseek.com/anthropic', 'https://inherit.example.com/v1']);
+  assert.ok(bodies.some(b => b.label === 'DeepSeek API' && b.apiFormat === 'anthropic-messages' && b.models[0].id === 'deepseek-chat'));
+  assert.ok(!JSON.stringify(bodies).includes('sk-ambient-should-not-publish'));
+});

@@ -55,30 +55,52 @@ function nativeProfile(row, ref) {
   };
 }
 
+/** @param {Record<string, Record<string, any>>} effective @param {Record<string, Record<string, any>>} base @param {Record<string, Record<string, any>>} user */
+function mergeLayers(effective, base, user) {
+  /** @type {Record<string, Record<string, any>>} */
+  const merged = {};
+  for (const key of new Set([...Object.keys(effective), ...Object.keys(base), ...Object.keys(user)])) {
+    merged[key] = { ...(base[key] || {}), ...(effective[key] || {}), ...(user[key] || {}) };
+  }
+  return merged;
+}
+
+/** @param {Array<any>} models */
+function modelSummaries(models) {
+  return models.flatMap(model => {
+    const id = typeof model === 'string' ? model : model?.id;
+    if (typeof id !== 'string' || !id.trim()) return [];
+    const cleanId = id.trim().slice(0, 512);
+    return [{ id: cleanId, label: shortLabel(model?.name, cleanId), ...(model?.contextWindow ? { contextWindow: model.contextWindow } : {}) }];
+  });
+}
+
 /** @param {string} dshHome @param {any[]} namespaces */
 function localSources(dshHome, namespaces) {
   const pi = namespaces.find(ns => ns.ns === 'llm-pi-ai');
   const deepseek = namespaces.find(ns => ns.ns === 'llm-deepseek');
-  const { payload } = extractLocalPortableModels({ dshHome, overrideNamespaces: {
-    piAiProviders: pi?.user?.providers ?? {}, deepseek: deepseek?.user ?? null, defaultModel: null,
+  const dsRaw = deepseek ? {
+    apiKeyEnv: 'DEEPSEEK_API_KEY', baseURL: 'https://api.deepseek.com/anthropic',
+    ...(deepseek.value || {}), ...(deepseek.user || {}),
+  } : null;
+  const { payload } = extractLocalPortableModels({ dshHome, env: {}, overrideNamespaces: {
+    piAiProviders: mergeLayers(pi?.value?.providers || {}, pi?.base?.providers || {}, pi?.user?.providers || {}),
+    deepseek: dsRaw, defaultModel: null,
   } });
-  const providers = Object.entries(payload.piAiProviders);
-  if (deepseek?.user?.apiKeyEnv && payload.deepseek) {
+  /** @type {Array<[string, Record<string, any>, string]>} */
+  const providers = Object.entries(payload.piAiProviders).map(([key, profile]) => [key, profile, String(profile.api || 'openai-completions')]);
+  if (dsRaw && payload.deepseek) {
     providers.push(['deepseek-official', {
-      ...payload.deepseek, displayName: 'DeepSeek API', api: 'anthropic-messages',
+      ...payload.deepseek, displayName: 'DeepSeek API',
       baseURL: payload.deepseek.baseURL || 'https://api.deepseek.com/anthropic',
-      models: payload.deepseek.models ?? deepseek.value.models,
-    }]);
+      models: payload.deepseek.models ?? dsRaw.models ?? [],
+    }, 'anthropic']);
   }
-  return providers.flatMap(([key, profile]) => {
-    if (key.startsWith('wisle-vault-') || typeof profile.baseURL !== 'string' || !Array.isArray(profile.models)) return [];
-    const apiFormat = protocol(String(profile.api || 'openai-completions'));
-    const models = profile.models.flatMap(model => {
-      const id = typeof model === 'string' ? model : model?.id;
-      if (typeof id !== 'string' || !id) return [];
-      return [{ id: id.slice(0, 512), label: shortLabel(model.name, id.slice(0, 512)), ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}) }];
-    });
-    if (!apiFormat || !models.length) return [];
+  return providers.flatMap(([key, profile, format]) => {
+    if (key.startsWith('wisle-vault-') || !Array.isArray(profile.models)) return [];
+    const apiFormat = protocol(String(format));
+    const models = modelSummaries(profile.models);
+    if (!apiFormat || !models.length || typeof profile.baseURL !== 'string') return [];
     return [{ key, value: {
       label: shortLabel(profile.displayName, key.slice(0, 512)), baseUrl: profile.baseURL, apiFormat, models,
       apiKey: payload.credentials[String(profile.apiKeyEnv)], enabled: true,

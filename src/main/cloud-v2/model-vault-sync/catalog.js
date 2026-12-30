@@ -38,11 +38,7 @@ function createCatalog(options) {
     const { pi } = await describe();
     const existing = pi.user?.providers?.[route];
     if (!existing || canonicalJsonSha256(existing) === record.hash) {
-      if (existing) {
-        await rpc('settings/mutate', {
-          ns: pi.ns, expectedRevision: pi.revision, ops: [{ op: 'unset', path: ['providers', route] }],
-        });
-      }
+      if (existing) await mutate(pi.ns, [{ op: 'unset', path: ['providers', route] }], new AbortController().signal);
       await rpc('credentials/unset', { ref: record.ref });
     }
     delete journal.owned[route];
@@ -70,18 +66,34 @@ function createCatalog(options) {
     }
   }
 
+  /** @param {string} ns @param {Array<Record<string, unknown>>} ops @param {AbortSignal} signal */
+  async function mutate(ns, ops, signal) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      signal.throwIfAborted();
+      const { pi } = await describe();
+      try {
+        await rpc('settings/mutate', { ns, expectedRevision: pi.revision, ops });
+        return;
+      } catch (error) {
+        const code = /** @type {any} */ (error)?.code;
+        if (code !== 'settings/conflict' && !/conflict/i.test(String(/** @type {any} */ (error)?.message || ''))) throw error;
+      }
+    }
+    throw new Error('Provider settings changed concurrently');
+  }
+
   /** @param {any} api @param {any} row @param {string} route @param {Set<string>} localIds @param {AbortSignal} signal */
   async function syncRow(api, row, route, localIds, signal) {
     signal.throwIfAborted();
     const prior = journal.owned[route];
     const profile = nativeProfile(row, prior?.ref ?? 'PENDING_REF');
     const { pi } = await describe();
-    const current = pi.user?.providers?.[route];
-    const unchanged = prior && isUnchanged(prior, row.version, profile, current);
+    const unchanged = prior && isUnchanged(prior, row.version, profile, pi.user?.providers?.[route]);
     if (unchanged) return;
     await remove(route);
     if (!profile || localIds.has(row.id) || !(await publicEndpoint(row.baseUrl))) return;
-    if (pi.value?.providers?.[route] || current) return;
+    const fresh = await describe();
+    if (fresh.pi.value?.providers?.[route] || fresh.pi.user?.providers?.[route]) return;
     const ref = `WISLE_VAULT_${randomUUID().replaceAll('-', '').toUpperCase()}`;
     const resolved = nativeProfile(row, ref);
     const credential = await api.getCredential(row.id);
@@ -91,9 +103,7 @@ function createCatalog(options) {
     save();
     await rpc('credentials/set', { ref, value: credential.apiKey });
     signal.throwIfAborted();
-    await rpc('settings/mutate', {
-      ns: pi.ns, expectedRevision: pi.revision, ops: [{ op: 'set', path: ['providers', route], value: resolved }],
-    });
+    await mutate(fresh.pi.ns, [{ op: 'set', path: ['providers', route], value: resolved }], signal);
   }
 
   /** @param {any} api @param {string} scope @param {number} since @param {AbortSignal} signal */
