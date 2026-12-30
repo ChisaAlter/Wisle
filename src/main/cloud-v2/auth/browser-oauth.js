@@ -157,6 +157,7 @@ function resolveSameOriginAuthorizeEndpoint(origin, rawEndpoint) {
  * @property {number} startedAtMs
  * @property {number} expiresAtMs
  * @property {boolean} consumed
+ * @property {boolean} committing
  * @property {boolean} cancelled
  * @property {import('node:http').Server | null} server
  * @property {ReturnType<typeof setTimeout> | null} timer
@@ -270,6 +271,8 @@ function createBrowserOAuthManager(options = {}) {
         clientId: flow.clientId,
       });
       if (flow.cancelled || activeFlow !== flow) return;
+      flow.committing = true;
+      notify();
       await flow.completeLogin(issued);
       if (flow.cancelled || activeFlow !== flow) return;
       activeFlow = null;
@@ -343,6 +346,7 @@ function createBrowserOAuthManager(options = {}) {
       return { ok: false, statusCode: 400, html: ERROR_HTML, error: err, closeTarget: current };
     }
     if (!deferClose) void closeFlowResources(current);
+    notify();
     void finalizeWithCode(current, code);
     return { ok: true, statusCode: 200, html: SUCCESS_HTML, closeTarget: current };
   }
@@ -503,6 +507,7 @@ function createBrowserOAuthManager(options = {}) {
       startedAtMs,
       expiresAtMs,
       consumed: false,
+      committing: false,
       cancelled: false,
       server,
       timer: null,
@@ -558,7 +563,7 @@ function createBrowserOAuthManager(options = {}) {
   /** @param {string} [flowId] */
   async function reopen(flowId) {
     const flow = activeFlow;
-    if (!flow || flow.cancelled || (flowId && flow.flowId !== flowId)) {
+    if (!flow || flow.consumed || flow.cancelled || (flowId && flow.flowId !== flowId)) {
       throw createCloudError('OAUTH_NO_PENDING_FLOW', '当前没有等待中的浏览器授权');
     }
     const opened = await openExternal(flow.authorizeUrl);
@@ -579,6 +584,7 @@ function createBrowserOAuthManager(options = {}) {
   function getSnapshot() {
     return {
       pendingOAuth: activeFlow ? {
+        phase: activeFlow.committing ? 'committing' : activeFlow.consumed ? 'exchanging' : 'waiting',
         flowId: activeFlow.flowId,
         kind: activeFlow.kind,
         origin: activeFlow.origin,

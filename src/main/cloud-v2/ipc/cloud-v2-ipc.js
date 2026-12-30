@@ -66,6 +66,7 @@ const AuthActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('login'), origin: z.string().min(1).max(512).optional(), ...signInFields }).strict(),
   z.object({ action: z.literal('revokeDevice'), connectionId: z.string().min(1).max(128), deviceId: z.string().min(1).max(128) }).strict(),
   z.object({ action: z.literal('setCloudShare'), connectionId: z.string().min(1).max(128), enabled: z.boolean() }).strict(),
+  z.object({ action: z.literal('setModelVault'), connectionId: z.string().min(1).max(128), spaceId: z.string().min(1), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal('refreshDevices'), connectionId: z.string().min(1).max(128).optional() }).strict(),
   z.object({ action: z.literal('reconnect'), connectionId: z.string().min(1).max(128) }).strict(),
   z.object({ action: z.literal('reconnectAll') }).strict(),
@@ -358,6 +359,23 @@ async function executeOAuthAction(cloudV2, input) {
   return await cloudV2.browserOAuth.openAccountCenter(conn?.origin || cloudV2.primaryOrigin);
 }
 
+/** @param {any} cloudV2 @param {any} session @param {Extract<AuthAction, {action: 'setModelVault' | 'setCloudShare'}>} input */
+async function setSharing(cloudV2, session, input) {
+  const vault = input.action === 'setModelVault';
+  const service = vault ? cloudV2.modelVaultSync : cloudV2.liveShare;
+  if (!service || session !== cloudV2.accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD
+    || (vault && session.conn.spaceId !== input.spaceId)) {
+    return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
+  }
+  try {
+    await service.setEnabled(input.enabled);
+    return { ok: true };
+  } catch (error) {
+    if (!vault) throw error;
+    return ipcFailure('MODEL_VAULT_UNAVAILABLE', '未能更新模型云端设置，请重试');
+  }
+}
+
 /** @param {any} cloudV2 @param {AuthAction} input */
 async function executeAuthAction(cloudV2, input) {
   if (isOAuthAction(input)) return await executeOAuthAction(cloudV2, input);
@@ -380,13 +398,7 @@ async function executeAuthAction(cloudV2, input) {
     return { ok: true, connections };
   }
   const session = accounts.requireSession(input.connectionId);
-  if (input.action === 'setCloudShare') {
-    if (!cloudV2.liveShare || session !== accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD) {
-      return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
-    }
-    await cloudV2.liveShare.setEnabled(input.enabled);
-    return { ok: true };
-  }
+  if (input.action === 'setModelVault' || input.action === 'setCloudShare') return setSharing(cloudV2, session, input);
   if (input.action === 'selectAccount') {
     return { ok: true, connection: accounts.view(accounts.selectAccount(session)) };
   }
@@ -484,6 +496,7 @@ function registerCloudV2Ipc(options) {
     const activeTransfers = activeTransfersForUi(transfers);
     return /** @type {Record<string, unknown>} */ (stripSecretFields({
       stateSeq, creditRevision, cloudShare: cloudV2.liveShare?.snapshot() ?? null,
+      modelVaultEnabled: cloudV2.modelVaultSync?.isEnabled() ?? false,
       available: true,
       primaryOrigin: cloudV2.primaryOrigin,
       connections, targets: buildTargetsList(cloudV2),
@@ -564,6 +577,7 @@ function registerCloudV2Ipc(options) {
       }),
       cloudV2.browserOAuth?.subscribe?.(() => pushStateChanged({ trigger: 'oauth:changed' })),
       cloudV2.liveShare?.subscribe(() => pushStateChanged({ trigger: 'cloudShare:changed' })),
+      cloudV2.modelVaultSync?.subscribe(() => pushStateChanged({ trigger: 'modelVault:changed' })),
       cloudV2.modelSync?.subscribe?.(() => pushStateChanged({ trigger: 'modelSync:changed' })),
       cloudV2.transferEngine?.subscribeStateChanged?.((/** @type {unknown} */ _entry, /** @type {Record<string, unknown>} */ event) => {
         if (typeof event.opId === 'string' && typeof event.creditState === 'string') {

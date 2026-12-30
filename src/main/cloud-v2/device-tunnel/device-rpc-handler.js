@@ -449,6 +449,8 @@ function createDeviceRpcHandler(options) {
 }
 
 module.exports = {
+  assertLoopbackBaseUrl,
+  callLocalHarnessRpc,
   canonicalJsonSha256,
   rawJsonSha256,
   createDeviceRpcHandler,

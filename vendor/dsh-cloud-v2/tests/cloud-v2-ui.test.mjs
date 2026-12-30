@@ -2050,6 +2050,47 @@ test('AccountControls external sign-in maps SSRF_LOOPBACK_ORIGIN_DENIED and targ
   assert.ok(mini.collectText(mounted.tree).includes('本地回环地址'));
 });
 
+test('icon-only launcher neutralizes the settings host’s asymmetric status inset', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+  const trigger = css.match(/\.dshc-launcher-trigger\s*\{([^}]+)\}/)?.[1];
+  assert.match(trigger, /--settings-status-inset:\s*0px;/);
+  assert.match(trigger, /place-items:\s*center;/);
+});
+
+test('primary authorization replaces saved identity until cancelled or signed in', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: { authAction: async () => ({ ok: true }) } });
+  const saved = { connectionId: 'saved', kind: 'primary-cloud', displayName: 'Sample', authState: 'restoring' };
+  const pending = { kind: 'primary-cloud', flowId: 'test' };
+  store.applySnapshot({ connections: [saved], targets: [] });
+  const mounted = mini.mount(mod.CloudV2SettingsSection, { store });
+  const action = (id) => mini.findAll(mounted.tree, n => n.props?.['data-dshc-action'] === id).length;
+  function update(snapshot) {
+    store.applySnapshot(snapshot);
+    mounted.rerender({ store });
+    return mini.collectText(mounted.tree);
+  }
+  assert.match(update({}), /恢复中/);
+  assert.doesNotMatch(mini.collectText(mounted.tree), /退出登录/);
+  for (const authState of ['restoring', 'auth_expired']) {
+    assert.doesNotMatch(update({ connections: [{ ...saved, authState }], pendingOAuth: pending }), /Sample|恢复中|重新登录/);
+    assert.equal(action('oauth-reopen'), 1);
+    assert.equal(action('oauth-cancel'), 1);
+    assert.equal(action('oauth-login'), 0);
+    assert.match(update({ pendingOAuth: null }), /Sample/);
+  }
+  assert.match(update({ pendingOAuth: { ...pending, phase: 'exchanging' } }), /正在完成登录/);
+  assert.equal(action('oauth-reopen'), 0);
+  assert.equal(action('oauth-cancel'), 1);
+  const connections = [{ ...saved, authState: 'authenticated', generationId: 1 }];
+  assert.doesNotMatch(update({ connections, pendingOAuth: { ...pending, phase: 'committing' } }), /等待浏览器|正在完成登录/);
+  assert.equal(action('manage-account'), 1);
+  assert.match(update({ pendingOAuth: pending }), /Sample/);
+  assert.equal(action('oauth-cancel'), 1);
+  assert.equal(action('manage-account'), 1);
+  assert.doesNotMatch(update({ pendingOAuth: null }), /等待浏览器/);
+});
+
 test('Phase 1 3-axis state projection retains known targets and entityTargets across restoring, sleeping, warming, reconnecting, 5xx, and generic 403 while rendering restrained UX copy', async () => {
   const { mod, mini } = await loadCloudV2Module();
   const cloudKey = '1'.repeat(64);
@@ -3937,4 +3978,40 @@ test('launcher and notice share live recovery state, respect account changes and
   send({});
   assert.equal(notice.rerender(), null);
   assert.equal(item('connection-action'), undefined);
+});
+
+test('ModelVaultSetting renders restrained switch and toggles scoped model cloud setting', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const authActions = [];
+  let vaultEnabled = false;
+  const bridge = {
+    getState: async () => ({
+      signedIn: true, primaryConnectionId: 'conn-p', modelVaultEnabled: vaultEnabled,
+      connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', spaceId: 'sp-1', authenticated: true }],
+      targets: [],
+    }),
+    authAction: async input => {
+      authActions.push(input);
+      vaultEnabled = input.enabled;
+      return { ok: true };
+    },
+  };
+  const store = mod.createCloudV2Store({ bridge });
+  store.applySnapshot(await bridge.getState());
+  const mounted = mini.mount(mod.CloudV2SettingsSection, { store });
+  let tree = mounted.rerender();
+  const findSwitch = () => mini.findAll(tree, n => n.props?.role === 'switch' && n.props?.['aria-label'] === '模型云端')[0];
+  const sw = findSwitch();
+  assert.ok(sw, 'model cloud switch is rendered');
+  assert.equal(sw.props['aria-checked'], false);
+  const text = mini.collectText(tree);
+  assert.ok(text.includes('模型云端'));
+  assert.ok(text.includes('在同一账号的当前空间内同步模型配置与 API 密钥。'));
+  assert.ok(!/demo|调试|已开启|在线设备/i.test(text));
+
+  findSwitch().props.onClick();
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(JSON.parse(JSON.stringify(authActions.at(-1))), { action: 'setModelVault', connectionId: 'conn-p', spaceId: 'sp-1', enabled: true });
+  tree = mounted.rerender();
+  assert.equal(findSwitch().props['aria-checked'], true);
 });

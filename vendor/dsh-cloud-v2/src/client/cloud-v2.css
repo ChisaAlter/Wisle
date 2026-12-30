@@ -1166,6 +1166,11 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   overflow-wrap: anywhere;
 }
 
+.dshc-settings-card > .dshc-oauth-wait:only-child {
+  padding-inline: 0;
+  background: transparent;
+}
+
 .dshc-oauth-wait-main {
   display: flex;
   align-items: center;
@@ -1859,6 +1864,7 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
 }
 
 .dshc-launcher-trigger {
+  --settings-status-inset: 0px;
   position: relative;
   display: grid;
   place-items: center;
