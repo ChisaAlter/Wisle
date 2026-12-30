@@ -566,6 +566,8 @@ function validateIncomingSyncPayload(raw) {
 }
 
 module.exports = {
+  readLocalModelNamespacesFromDisk,
+  createCredentialRefResolver,
   classifyPortableBaseUrl,
   extractLocalPortableModels,
   validateIncomingSyncPayload,
