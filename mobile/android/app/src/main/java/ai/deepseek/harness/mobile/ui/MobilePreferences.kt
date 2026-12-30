@@ -7,12 +7,17 @@ import kotlin.math.abs
 internal val PROSE_SCALE_STEPS = listOf(0.93f, 1.0f, 1.07f, 1.14f)
 internal val PROSE_SCALE_LABELS = listOf("紧凑", "标准", "舒展", "大字")
 
+internal fun normalizeMobileLanguage(value: String?): String =
+    value?.takeIf { it in setOf("system", "zh", "en") } ?: "system"
+
 internal fun nearestProseScaleIndex(scale: Float): Int =
     PROSE_SCALE_STEPS.indices.minByOrNull { abs(PROSE_SCALE_STEPS[it] - scale) } ?: 1
 
 /** Device-local presentation settings; never writes the paired computer's configuration. */
 internal class MobilePreferences(context: Context) {
     private val prefs = context.getSharedPreferences("native_interface", Context.MODE_PRIVATE)
+    var language by mutableStateOf(normalizeMobileLanguage(prefs.getString("language", "system")))
+        private set
     var messageScale by mutableFloatStateOf(prefs.getFloat("messageScale", 1f).coerceIn(0.85f, 1.3f))
         private set
     var paletteFamily by mutableStateOf(
@@ -45,6 +50,11 @@ internal class MobilePreferences(context: Context) {
         private set
 
     fun updateMessageScale(value: Float) { messageScale = value.coerceIn(0.85f, 1.3f); prefs.edit().putFloat("messageScale", messageScale).apply() }
+    fun updateLanguage(value: String) {
+        val safe = normalizeMobileLanguage(value)
+        language = safe
+        prefs.edit().putString("language", safe).apply()
+    }
     fun updateProseScaleIndex(index: Int) { updateMessageScale(PROSE_SCALE_STEPS[index.coerceIn(PROSE_SCALE_STEPS.indices)]) }
     fun updatePaletteFamily(value: String) {
         val safe = if (value in setOf("wisle", "claude", "slate")) value else "wisle"

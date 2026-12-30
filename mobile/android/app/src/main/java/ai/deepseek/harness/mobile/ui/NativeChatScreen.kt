@@ -179,6 +179,8 @@ internal fun NativeChatScreen(
     onOpenBots: (() -> Unit)? = null,
 ) {
     val colors = dsh()
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf("") }
@@ -363,7 +365,7 @@ internal fun NativeChatScreen(
                 ) {
                     NativeIconButton(
                         glyph = NativeGlyph.Menu,
-                        description = "展开侧栏",
+                        description = copy("展开侧栏", "Open sidebar"),
                         onClick = { keyboard?.hide(); scope.launch { drawer.open() } },
                         tint = colors.labelPrimary,
                         iconSize = 18.dp,
@@ -485,7 +487,7 @@ internal fun NativeChatScreen(
                             modifier = Modifier
                                 .padding(end = 4.dp)
                                 .heightIn(min = 32.dp)
-                                .semantics { contentDescription = "${inbox.title}，${inbox.count} 项" }
+                                .semantics { contentDescription = copy("${inbox.title}，${inbox.count} 项", "${inbox.title}, ${inbox.count} items") }
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(role = Role.Button) {
                                     keyboard?.hide()
@@ -510,14 +512,14 @@ internal fun NativeChatScreen(
                     }
                     if (!state.cloudViewer) NativeIconButton(
                         glyph = NativeGlyph.NewChat,
-                        description = "新会话",
+                        description = copy("新会话", "New session"),
                         onClick = { keyboard?.hide(); onPanel("new") },
                         enabled = !state.offline,
                         iconSize = 18.dp,
                         tint = colors.labelPrimary,
                     )
                     if (sessionId.isNotBlank()) NativeIconButton(
-                        NativeGlyph.Details, "会话详情", ::openDetails, iconSize = 18.dp,
+                        NativeGlyph.Details, copy("会话详情", "Session details"), ::openDetails, iconSize = 18.dp,
                     )
                 }
 
@@ -538,7 +540,7 @@ internal fun NativeChatScreen(
                     ) {
                         NativeIcon(NativeGlyph.Back, tint = colors.accent)
                         Text(
-                            "返回上级会话",
+                            copy("返回上级会话", "Return to parent session"),
                             color = colors.accent,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
@@ -664,8 +666,8 @@ internal fun NativeChatScreen(
         val menuInteractive = !state.busy && !state.offline
         val targetModel = drillModel
         WisleBottomSheet(
-            title = if (targetModel != null) targetModel.label else "选择模型",
-            subtitle = if (targetModel != null) (targetModel.providerLabel.ifBlank { targetModel.provider }) else "点选支持推理等级的模型可调节推理档位",
+            title = if (targetModel != null) targetModel.label else copy("选择模型", "Choose model"),
+            subtitle = if (targetModel != null) (targetModel.providerLabel.ifBlank { targetModel.provider }) else copy("点选支持推理等级的模型可调节推理档位", "Select a model with reasoning levels to adjust its reasoning effort"),
             onDismiss = ::closePicker,
             onBack = if (targetModel != null) { { drillModel = null } } else null,
         ) {
@@ -719,7 +721,7 @@ internal fun NativeChatScreen(
     } else if (picker == "permission") {
         val menuInteractive = !state.busy && !state.offline
         WisleBottomSheet(
-            title = "执行权限与审批范围",
+            title = copy("执行权限与审批范围", "Execution permissions and approval scope"),
             onDismiss = ::closePicker,
         ) {
             NativePermissionPickerContent(
@@ -740,15 +742,15 @@ internal fun NativeChatScreen(
 
     if (riskConfirmOpen) {
         NativeDialog(
-            title = "启用完全权限？",
+            title = copy("启用完全权限？", "Enable full access?"),
             onDismiss = { riskConfirmOpen = false; riskAck = false },
-            feedbackHint = "完全权限将跳过终端命令与工作区外写入审批，仅推荐在受控环境中使用。",
+            feedbackHint = copy("完全权限将跳过终端命令与工作区外写入审批，仅推荐在受控环境中使用。", "Full access skips approvals for terminal commands and writes outside the workspace. Use only in a controlled environment."),
             actions = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
                         modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { riskConfirmOpen = false; riskAck = false },
-                    ) { Text("取消") }
+                    ) { Text(copy("取消", "Cancel")) }
                     TextButton(
                         enabled = riskAck && !state.busy && !state.offline,
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -760,7 +762,7 @@ internal fun NativeChatScreen(
                         },
                     ) {
                         Text(
-                            "启用",
+                            copy("启用", "Enable"),
                             color = if (riskAck) colors.error else colors.labelCaption,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -780,7 +782,7 @@ internal fun NativeChatScreen(
             ) {
                 WisleCheckbox(checked = riskAck, onCheckedChange = { riskAck = it }, minTouchTarget = 32.dp)
                 Text(
-                    "我了解完全权限会直接执行文件改动与终端命令，无需逐次审批。",
+                    copy("我了解完全权限会直接执行文件改动与终端命令，无需逐次审批。", "I understand that full access executes file changes and terminal commands without per-action approval."),
                     color = colors.labelPrimary,
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,

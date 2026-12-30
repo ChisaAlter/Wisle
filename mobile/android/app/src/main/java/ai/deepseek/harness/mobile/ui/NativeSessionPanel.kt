@@ -74,6 +74,8 @@ internal fun NativeSessionPanel(
     onLatest: () -> Unit,
 ) {
     val colors = dsh()
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     var outline by remember { mutableStateOf(false) }
     var historical by remember { mutableStateOf<NativeTurn?>(null) }
     val turns = remember(state.overview, state.rows) { nativeTurnList(state.overview, state.rows) }
@@ -85,9 +87,9 @@ internal fun NativeSessionPanel(
         }
     }
     val heading = when {
-        historical != null -> "历史轮次"
-        outline -> "会话轨迹"
-        else -> "会话详情"
+        historical != null -> copy("历史轮次", "History")
+        outline -> copy("会话轨迹", "Session timeline")
+        else -> copy("会话详情", "Session details")
     }
     val reduced = reduceMotion()
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -101,7 +103,7 @@ internal fun NativeSessionPanel(
         LaunchedEffect(Unit) { reveal.animateTo(1f, tween(if (reduced) 0 else 220)) }
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.fillMaxSize().clickable(
-                interactionSource = null, indication = null, onClickLabel = "关闭会话详情", onClick = onClose,
+                interactionSource = null, indication = null, onClickLabel = copy("关闭会话详情", "Close session details"), onClick = onClose,
             ))
             Surface(
                 color = colors.sidebarFill,
@@ -115,10 +117,10 @@ internal fun NativeSessionPanel(
             ) {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (outline) NativeIconButton(NativeGlyph.Back, "返回", ::back)
+                        if (outline) NativeIconButton(NativeGlyph.Back, copy("返回", "Back"), ::back)
                         else Spacer(Modifier.width(20.dp))
                         Text(heading, Modifier.weight(1f), color = colors.labelPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        NativeIconButton(NativeGlyph.Close, "关闭", onClose)
+                        NativeIconButton(NativeGlyph.Close, copy("关闭", "Close"), onClose)
                     }
                     val target = historical
                     when {
@@ -129,7 +131,7 @@ internal fun NativeSessionPanel(
                             }
                         }
                         outline -> LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                            item { NativeChoiceRow("回到最新", onLatest, glyph = NativeGlyph.Latest) }
+                            item { NativeChoiceRow(copy("回到最新", "Go to latest"), onLatest, glyph = NativeGlyph.Latest) }
                             items(turns.asReversed(), key = { it.seq }) { turn ->
                                 val loaded = state.overview.firstLoadedSeq?.let { it <= turn.seq } != false &&
                                     turn.anchor(state.rows) != null
@@ -161,20 +163,22 @@ private fun SessionSummary(
     onOpen: (String) -> Unit,
 ) {
     val colors = dsh()
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     val session = state.sessions.find { it.id == state.sessionId }
     val ready = !state.offline && !state.loading && !state.busy
     val hasDirectory = !session?.cwd.isNullOrBlank()
     val editable = ready && state.readOnly.isBlank() && state.approval == null && state.question == null
     val tasks = state.overview.todos
     val status = when {
-        state.offline -> "已离线"
-        state.loading -> "正在同步"
-        state.approval != null -> "等待审批"
-        state.question != null -> "等待回答"
-        state.running -> "运行中"
-        state.rows.lastOrNull()?.role == "error" -> "执行失败"
-        state.rows.lastOrNull()?.metaKind == "stopped" -> "已停止"
-        else -> "空闲"
+        state.offline -> copy("已离线", "Offline")
+        state.loading -> copy("正在同步", "Syncing")
+        state.approval != null -> copy("等待审批", "Awaiting approval")
+        state.question != null -> copy("等待回答", "Awaiting answer")
+        state.running -> copy("运行中", "Running")
+        state.rows.lastOrNull()?.role == "error" -> copy("执行失败", "Failed")
+        state.rows.lastOrNull()?.metaKind == "stopped" -> copy("已停止", "Stopped")
+        else -> copy("空闲", "Idle")
     }
     LazyColumn(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 22.dp),
@@ -190,7 +194,7 @@ private fun SessionSummary(
         if (tasks.isNotEmpty()) item {
             val done = tasks.count { it.status == "completed" }
             Column(Modifier.padding(horizontal = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("任务进度  $done / ${tasks.size}", fontSize = 13.sp, color = colors.labelSecondary)
+                Text(copy("任务进度  $done / ${tasks.size}", "Task progress  $done / ${tasks.size}"), fontSize = 13.sp, color = colors.labelSecondary)
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.borderL2)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(done.toFloat() / tasks.size).background(colors.accent))
                 }
@@ -205,37 +209,37 @@ private fun SessionSummary(
         }
         item {
             NativeGroupCard {
-                NativeChoiceRow("会话轨迹", onOutline, glyph = NativeGlyph.Chat, trailingText = "$turnCount 轮",
+                NativeChoiceRow(copy("会话轨迹", "Session timeline"), onOutline, glyph = NativeGlyph.Chat, trailingText = copy("$turnCount 轮", "$turnCount turns"),
                     enabled = turnCount > 0, showChevron = true)
                 val inbox = state.pendingInbox()
                 if (inbox.count > 0) NativeChoiceRow(inbox.title, { onOpen("approvals") }, glyph = NativeGlyph.Shield,
                     trailingText = "${inbox.count}", showChevron = true)
-                if (!state.isSubagentView) NativeChoiceRow("子智能体", { onOpen("subagents") }, glyph = NativeGlyph.Subagent,
+                if (!state.isSubagentView) NativeChoiceRow(copy("子智能体", "Subagents"), { onOpen("subagents") }, glyph = NativeGlyph.Subagent,
                     trailingText = subagentCount.takeIf { it > 0 }?.toString().orEmpty(), enabled = ready, showChevron = true)
-                val used = state.overview.contextPercent?.let { "上下文占用约 $it%" }
+                val used = state.overview.contextPercent?.let { copy("上下文占用约 $it%", "Context used about $it%") }
                 val tokens = state.usage?.let { "${it.input + it.output} tokens" }
                 if (used != null || tokens != null) NativeChoiceRow(
-                    used ?: "会话用量", { onOpen("usage") }, glyph = NativeGlyph.Chart, detail = tokens.orEmpty(), showChevron = true,
+                    used ?: copy("会话用量", "Session usage"), { onOpen("usage") }, glyph = NativeGlyph.Chart, detail = tokens.orEmpty(), showChevron = true,
                 )
             }
         }
         if (hasDirectory) item {
             NativeGroupCard {
-                NativeChoiceRow("文件改动", { onOpen("diff") }, glyph = NativeGlyph.Diff,
-                    trailingText = state.gitChangeCount.takeIf { it > 0 }?.let { "$it 个文件" }.orEmpty(), enabled = ready, showChevron = true)
+                NativeChoiceRow(copy("文件改动", "File changes"), { onOpen("diff") }, glyph = NativeGlyph.Diff,
+                    trailingText = state.gitChangeCount.takeIf { it > 0 }?.let { copy("$it 个文件", "$it files") }.orEmpty(), enabled = ready, showChevron = true)
                 if (!state.cloudViewer) NativeChoiceRow("Git", { onOpen("git") }, glyph = NativeGlyph.GitBranch,
                     detail = state.gitBranchSummary, enabled = ready, showChevron = true)
-                NativeChoiceRow("文件", { onOpen("files") }, glyph = NativeGlyph.File, enabled = ready, showChevron = true)
-                if (!isCloud) NativeChoiceRow("终端", { onOpen("terminal") }, glyph = NativeGlyph.Terminal, enabled = ready, showChevron = true)
+                NativeChoiceRow(copy("文件", "Files"), { onOpen("files") }, glyph = NativeGlyph.File, enabled = ready, showChevron = true)
+                if (!isCloud) NativeChoiceRow(copy("终端", "Terminal"), { onOpen("terminal") }, glyph = NativeGlyph.Terminal, enabled = ready, showChevron = true)
             }
         }
         if (!state.isSubagentView) item {
             NativeGroupCard {
-                NativeChoiceRow("模型", { onOpen("model") }, glyph = NativeGlyph.Cpu, detail = state.model, enabled = editable, showChevron = editable)
-                NativeChoiceRow("权限", { onOpen("permission") }, glyph = NativeGlyph.Shield, detail = state.permission, enabled = editable, showChevron = editable)
+                NativeChoiceRow(copy("模型", "Model"), { onOpen("model") }, glyph = NativeGlyph.Cpu, detail = state.model, enabled = editable, showChevron = editable)
+                NativeChoiceRow(copy("权限", "Permissions"), { onOpen("permission") }, glyph = NativeGlyph.Shield, detail = state.permission, enabled = editable, showChevron = editable)
             }
         }
-        item { NativeChoiceRow("会话与工作区", { onOpen("work") }, glyph = NativeGlyph.More, showChevron = true) }
+        item { NativeChoiceRow(copy("会话与工作区", "Session and workspace"), { onOpen("work") }, glyph = NativeGlyph.More, showChevron = true) }
     }
 }
 
@@ -248,6 +252,8 @@ private fun ColumnScope.HistoricalTurn(
     var items by remember(target) { mutableStateOf<List<DisplayItem>?>(null) }
     var error by remember(target) { mutableStateOf("") }
     var retry by remember(target) { mutableIntStateOf(0) }
+    val language = LocalMobilePreferences.current?.language
+    val copy: (String, String) -> String = { zh, en -> nativeChatText(zh, en, language) }
     val reasoning = LocalMobilePreferences.current?.showReasoning != false
     LaunchedEffect(target, retry) {
         error = ""
@@ -256,11 +262,11 @@ private fun ColumnScope.HistoricalTurn(
         } catch (failure: Exception) {
             ensureActive()
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-            error = failure.message ?: "无法读取本轮记录，请重试。"
+            error = failure.message ?: copy("无法读取本轮记录，请重试。", "Could not load this turn. Please try again.")
         }
     }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (error.isNotBlank()) item { NativeChoiceRow("重试", { retry++ }, detail = error, glyph = NativeGlyph.Refresh) }
+        if (error.isNotBlank()) item { NativeChoiceRow(copy("重试", "Retry"), { retry++ }, detail = error, glyph = NativeGlyph.Refresh) }
         else if (items == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = dsh().accent) }
         items(items.orEmpty(), key = { it.id }) { item ->
             when (item) {
@@ -269,5 +275,5 @@ private fun ColumnScope.HistoricalTurn(
             }
         }
     }
-    NativeChoiceRow("回到最新", onLatest, glyph = NativeGlyph.Latest)
+    NativeChoiceRow(copy("回到最新", "Go to latest"), onLatest, glyph = NativeGlyph.Latest)
 }

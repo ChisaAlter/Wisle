@@ -23,7 +23,7 @@ private suspend fun DshViewModel.fetchAndPublishGitPanel(
             panelRevision == expectedPanelRev
     val status = connection.git("git-status", cwd).objectValue()
     if (!ownsRequest()) return false
-    require(status["isRepo"]?.let { it is JsonPrimitive && it.booleanOrNull != null } == true) { "Git 状态不可用，请确认桌面端的工作区权限" }
+    require(status["isRepo"]?.let { it is JsonPrimitive && it.booleanOrNull != null } == true) { nativeGitText("Git 状态不可用，请确认桌面端的工作区权限", "Git status is unavailable. Check desktop workspace permissions.") }
     val branches = if (status["isRepo"].flag()) connection.git("git-branch-list", cwd) else obj()
     if (!ownsRequest()) return false
     val entries = if (status["isRepo"].flag()) connection.git("git-status-entries", cwd, obj("includeReview" to true)) else obj()
@@ -31,7 +31,7 @@ private suspend fun DshViewModel.fetchAndPublishGitPanel(
     val branch = status.string("refName").ifBlank { status.string("branch") }
     val review = entries.objectValue()["review"] as? JsonObject
     require(review == null || review.string("branch").isBlank() || review.string("branch") == branch) {
-        "读取变更期间分支已切换，请刷新变更。"
+        nativeGitText("读取变更期间分支已切换，请刷新变更。", "The branch changed while reading changes. Refresh the changes.")
     }
     val wtFilesCount = status["workingTree"].objectValue().objects("files").size
     val entryCount = nativeGitEntries(entries).size
@@ -53,7 +53,7 @@ internal fun DshViewModel.openGitImpl() = panelAction { connection, epoch ->
     val owner = chat.sessionId
     val revision = panelRevision
     val opened = sessionRevision
-    val cwd = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error("当前会话没有文件夹")
+    val cwd = currentSession()?.cwd?.takeIf { it.isNotBlank() } ?: error(nativeGitText("当前会话没有文件夹", "The current session has no folder."))
     if (fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, revision)) {
         cancelGitReview(); gitRemaining = emptyList(); gitCompleted = emptyList()
         panel = "git"
@@ -62,17 +62,17 @@ internal fun DshViewModel.openGitImpl() = panelAction { connection, epoch ->
 internal fun DshViewModel.viewPullRequestImpl() = panelAction { connection, epoch ->
     val owner = chat.sessionId
     val revision = panelRevision
-    val cwd = currentSession()?.cwd ?: throw IllegalStateException("当前会话没有文件夹")
+    val cwd = currentSession()?.cwd ?: throw IllegalStateException(nativeGitText("当前会话没有文件夹", "The current session has no folder."))
     val result = connection.git("git-pull-request", cwd).objectValue()
     val pr = (result["pr"] ?: result["value"].objectValue()["pr"]).objectValue()
     val url = pr.string("url")
-    require(url.startsWith("https://") || url.startsWith("http://")) { "当前分支没有可查看的 PR" }
+    require(url.startsWith("https://") || url.startsWith("http://")) { nativeGitText("当前分支没有可查看的 PR", "There is no PR to view for the current branch.") }
     if (epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd && panelRevision == revision) externalUrl = url
 }
 internal fun DshViewModel.gitActionImpl(steps: List<String>, payload: JsonObject = obj(), completed: List<String> = emptyList(), reviewedPR: JsonObject? = null) = panelAction { connection, epoch ->
-    check(!cloudViewer) { "你在这个空间只有查看权限，不能修改 Git 仓库。" }
+    check(!cloudViewer) { nativeGitText("你在这个空间只有查看权限，不能修改 Git 仓库。", "You have view-only access in this space and cannot modify the Git repository.") }
     requireNativeGitSelection(steps, payload)
-    if ("git-commit" in steps) check(!gitNeedsRefresh) { "请刷新变更后重新确认提交内容。" }
+    if ("git-commit" in steps) check(!gitNeedsRefresh) { nativeGitText("请刷新变更后重新确认提交内容。", "Refresh the changes and review the commit contents again.") }
     val revision = panelRevision
     val cwd = currentSession()?.cwd ?: error("当前会话没有文件夹")
     val owner = chat.sessionId
@@ -102,7 +102,7 @@ internal fun DshViewModel.gitActionImpl(steps: List<String>, payload: JsonObject
         if (step == "git-commit") gitNeedsRefresh = true
         val result = connection.git(step, cwd, request).objectValue()
         if (!stillCurrent()) return@panelAction
-        require(result.string("status") != "confirmation_required") { "请先创建并切换工作分支，再执行此操作" }
+        require(result.string("status") != "confirmation_required") { nativeGitText("请先创建并切换工作分支，再执行此操作", "Create and switch to a work branch before continuing.") }
         if (step == "git-create-branch" && "git-commit" in steps) gitPayload = commitOnCreatedBranch(gitPayload, result)
         if (step == "git-commit") {
             requireNativeCommitReceipt(result)
@@ -122,7 +122,7 @@ internal fun DshViewModel.gitActionImpl(steps: List<String>, payload: JsonObject
         if (epoch == generation && sessionRevision == opened && panelRevision == resultPanel && currentSession()?.cwd == cwd) {
             gitNeedsRefresh = true
             update { copy(gitBranchSummary = "", gitChangeCount = 0) }
-            panelError = "Git 操作已完成，但未能重新读取状态。请刷新变更。"
+            panelError = nativeGitText("Git 操作已完成，但未能重新读取状态。请刷新变更。", "The Git operation completed, but status could not be refreshed. Refresh the changes.")
         }
     }
 }
@@ -144,9 +144,9 @@ internal fun DshViewModel.generateGitDraftImpl() = panelAction { connection, epo
         if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
         val unsupported = failure.message?.trim() == "Unsupported git action: git-generate-change-request-draft"
         val msg = if (unsupported) {
-            "当前桌面端不支持仅生成 PR 草稿"
+            nativeGitText("当前桌面端不支持仅生成 PR 草稿", "This desktop version does not support generating a PR draft without creating it.")
         } else {
-            formatRpcError(failure, "无法生成 PR 草稿，请重试。")
+            formatRpcError(failure, nativeGitText("无法生成 PR 草稿，请重试。", "Could not generate the PR draft. Please try again."))
         }
         if (epoch == generation && ownsGitReview() && revision == gitReviewRevision) {
             panelError = msg
