@@ -157,7 +157,7 @@ async function settleTestTurn(call, sessionId, message) {
 }
 
 async function startDesktop(live, {
-  buildShellApi, whale = false, connect = connectDesktop, nodeExecutable = process.execPath, openExternal,
+  buildShellApi, whale = false, enableDeviceTunnel = false, connect = connectDesktop, nodeExecutable = process.execPath, openExternal,
 }) {
   const home = createUniqueDir(live.tmpRoot, 'desktop-');
   const workspace = path.join(home, 'workspace');
@@ -174,7 +174,7 @@ async function startDesktop(live, {
   let ready;
   const foundation = createCloudV2Foundation({
     // This fixture never reads the user's login keychain, including under Electron.
-    userDataDir: home, dshHome: home, primaryOrigin: live.baseUrl, safeStorage: null,
+    enableDeviceTunnel, userDataDir: home, dshHome: home, primaryOrigin: live.baseUrl, safeStorage: null,
     ...(openExternal ? { openExternal } : {}),
     getDaemonCookie: () => ready?.authenticationCookie, getDaemonBaseUrl: () => ready?.baseUrl,
   });

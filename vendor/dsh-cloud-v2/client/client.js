@@ -6946,7 +6946,6 @@ function createCloudV2Store(options = {}) {
         capabilities: Array.isArray(d.capabilities) ? [...d.capabilities] : [],
         cloudShareEnabled,
         cloudSharing,
-        sharingKnown: d.sharingKnown ?? (typeof d.cloudShareEnabled === "boolean" || typeof d.cloudSharing === "boolean"),
         shareCapabilities: Array.isArray(d.shareCapabilities) ? [...d.shareCapabilities] : [],
         note: d.note || defaultNote
       };
@@ -7008,6 +7007,7 @@ function createCloudV2Store(options = {}) {
       creditsLoading: changed ? false : state.creditsLoading,
       ledgerCursor: changed ? null : state.ledgerCursor,
       heroTarget,
+      cloudShare: signedIn ? snapshot.cloudShare ?? null : null,
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
@@ -9806,7 +9806,7 @@ function deviceSummary(state) {
   if (!state.signedIn || state.deviceError) return null;
   const self = state.devices.find((d) => d.current);
   const others = new Set(state.devices.filter((d) => d.online && !d.current && d.deviceId && d.deviceId !== self?.deviceId && (!self?.machineId || d.machineId !== self.machineId)).map((d) => d.machineId || d.deviceId));
-  return { sharing: self?.sharingKnown ? self.cloudSharing || self.cloudShareEnabled : void 0, online: others.size };
+  return { sharing: state.cloudShare?.online, online: others.size };
 }
 
 // vendor/dsh-cloud-v2/src/client/components/ConnectionNotice.jsx
@@ -10560,7 +10560,7 @@ function AccountRow({ store, account, selected, onRemove }) {
 // vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
 var import_jsx_runtime9 = require("react/jsx-runtime");
 var actionSlot = "settings.launcher.action";
-function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSettings, renderSlot }) {
+function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = (0, import_react11.useRef)(null);
   const [open, setOpen] = (0, import_react11.useState)(false);
   const [action, setAction] = (0, import_react11.useState)(null);
@@ -10574,7 +10574,6 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
   const name2 = account ? account.displayName || account.userId || "Wisle" : fallback ? user?.name || user?.contact || "DeepSeek" : null;
   const avatar = fallback && deepseek.avatar?.status === "ready" ? deepseek.avatar.url : account?.avatarUrl;
   const devices = deviceSummary(state);
-  const deviceLabel = devices?.sharing === void 0 ? zh ? "\u6211\u7684\u8BBE\u5907" : "My devices" : devices.sharing ? zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on" : zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5173\u95ED" : "Cloud sharing off";
   const settings = zh ? "\u8BBE\u7F6E" : "Settings";
   const menu = zh ? "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355" : "Account and settings menu";
   (0, import_react11.useEffect)(() => {
@@ -10597,7 +10596,7 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
     trigger.current?.focus();
     if (id === "settings") openSettings();
     else if (id === "connection-action") void recover();
-    else if (id === "account-open" || id === "cloud-share-status") openSettings("account");
+    else if (id === "account-open") openSettings("account");
     else if (id.startsWith("action:")) setAction(id.slice(7));
   }
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
@@ -10639,14 +10638,18 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
           ...name2 ? [{ type: "label", id: "identity-header", text: name2 }] : [],
           ...status ? [{ type: "label", id: "connection-status", text: status }] : [],
           ...failure ? [{ type: "label", id: "connection-failure", text: failure }] : [],
-          ...devices ? [{ id: "cloud-share-status", label: deviceLabel, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) }] : [],
+          ...devices?.sharing ? [{
+            type: "label",
+            id: "cloud-share-status",
+            text: zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on"
+          }] : [],
           ...devices?.sharing && devices.online ? [{
             type: "label",
             id: "cloud-share-other-devices",
             text: zh ? `\u5176\u4ED6\u5728\u7EBF\u8BBE\u5907\uFF1A${devices.online}` : `Other devices online: ${devices.online}`
           }] : [],
           ...label ? [{ id: "connection-action", label, disabled: busy }, { type: "separator", id: "sep-connection" }] : [],
-          { id: "settings", label: settings, shortcut: settingsShortcut, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
+          { id: "settings", label: settings, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
           ...actions,
           { type: "separator", id: "sep-account" },
           { id: "account-open", label: zh ? "\u8D26\u53F7\u8BBE\u7F6E" : "Account settings", icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconUserOutlineRegular, { size: 14 }) }
@@ -10870,7 +10873,7 @@ function useSectionTrigger(busy, fallback) {
   return [trigger, () => setRestore(true)];
 }
 function Devices({ store }) {
-  const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
+  const { devices, primaryConnectionId, deviceError, modelSyncGrants, cloudShare } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
   const [error, setError] = (0, import_react13.useState)("");
@@ -10886,6 +10889,17 @@ function Devices({ store }) {
         setFailedSyncDevice(null);
       }
       returnToDevices();
+    });
+  }
+  function toggleSharing() {
+    return run(async () => {
+      const res = await store.authenticate({
+        action: "setCloudShare",
+        connectionId: primaryConnectionId,
+        enabled: !cloudShare.enabled
+      });
+      setError(res.ok ? "" : "\u672A\u80FD\u66F4\u6539\u4E91\u7AEF\u5171\u4EAB\uFF0C\u8BF7\u91CD\u8BD5");
+      return res.ok;
     });
   }
   function remove(d) {
@@ -10907,6 +10921,25 @@ function Devices({ store }) {
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
       /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u6211\u7684\u8BBE\u5907" }),
       /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { ref: refreshTrigger, type: "button", className: "dshc-btn-sm ghost", onClick: () => void refresh(), disabled: busy, children: "\u5237\u65B0\u8BBE\u5907" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-row-title", children: "\u4E91\u7AEF\u5171\u4EAB" }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: !cloudShare ? "\u8FDE\u63A5\u4E2A\u4EBA\u7A7A\u95F4\u540E\u53EF\u7528" : cloudShare.enabled && !cloudShare.online ? "\u5DF2\u5F00\u542F\uFF0C\u7B49\u5F85\u672C\u673A\u670D\u52A1\u8FDE\u63A5" : "\u672C\u673A\u5728\u7EBF\u65F6\uFF0C\u540C\u8D26\u53F7\u8BBE\u5907\u53EF\u8BBF\u95EE\u672C\u673A\u7684\u4F1A\u8BDD\u3001\u6587\u4EF6\u5939\u548C\u5927\u80A5\u9C7C\u3002" })
+      ] }),
+      cloudShare && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          role: "switch",
+          "aria-label": "\u4E91\u7AEF\u5171\u4EAB",
+          "aria-checked": cloudShare.enabled,
+          disabled: busy,
+          onClick: () => void toggleSharing(),
+          children: cloudShare.enabled ? "\u5173\u95ED\u5171\u4EAB" : "\u5F00\u542F\u5171\u4EAB"
+        }
+      )
     ] }),
     error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
     !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,

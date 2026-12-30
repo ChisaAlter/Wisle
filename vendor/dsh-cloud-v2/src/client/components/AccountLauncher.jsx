@@ -8,7 +8,7 @@ import { AccountAvatar } from './AccountControls.jsx';
 
 const actionSlot = 'settings.launcher.action';
 
-export function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSettings, renderSlot }) {
+export function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = useRef(null);
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState(null);
@@ -23,8 +23,6 @@ export function AccountLauncher({ store, host, settingsOpen, settingsShortcut, o
     : fallback ? user?.name || user?.contact || 'DeepSeek' : null;
   const avatar = fallback && deepseek.avatar?.status === 'ready' ? deepseek.avatar.url : account?.avatarUrl;
   const devices = deviceSummary(state);
-  const deviceLabel = devices?.sharing === undefined ? (zh ? '我的设备' : 'My devices')
-    : devices.sharing ? (zh ? '云端共享已开启' : 'Cloud sharing on') : (zh ? '云端共享已关闭' : 'Cloud sharing off');
   const settings = zh ? '设置' : 'Settings';
   const menu = zh ? '账号与设置菜单' : 'Account and settings menu';
 
@@ -50,7 +48,7 @@ export function AccountLauncher({ store, host, settingsOpen, settingsShortcut, o
     trigger.current?.focus();
     if (id === 'settings') openSettings();
     else if (id === 'connection-action') void recover();
-    else if (id === 'account-open' || id === 'cloud-share-status') openSettings('account');
+    else if (id === 'account-open') openSettings('account');
     else if (id.startsWith('action:')) setAction(id.slice(7));
   }
 
@@ -73,11 +71,12 @@ export function AccountLauncher({ store, host, settingsOpen, settingsShortcut, o
         ...(name ? [{ type: 'label', id: 'identity-header', text: name }] : []),
         ...(status ? [{ type: 'label', id: 'connection-status', text: status }] : []),
         ...(failure ? [{ type: 'label', id: 'connection-failure', text: failure }] : []),
-        ...(devices ? [{ id: 'cloud-share-status', label: deviceLabel, icon: <IconDeviceOutline16 size={16} /> }] : []),
+        ...(devices?.sharing ? [{ type: 'label', id: 'cloud-share-status',
+          text: zh ? '云端共享已开启' : 'Cloud sharing on' }] : []),
         ...(devices?.sharing && devices.online ? [{ type: 'label', id: 'cloud-share-other-devices',
           text: zh ? `其他在线设备：${devices.online}` : `Other devices online: ${devices.online}` }] : []),
         ...(label ? [{ id: 'connection-action', label, disabled: busy }, { type: 'separator', id: 'sep-connection' }] : []),
-        { id: 'settings', label: settings, shortcut: settingsShortcut, icon: <IconSettingsOutlineRegular size={14} /> },
+        { id: 'settings', label: settings, icon: <IconSettingsOutlineRegular size={14} /> },
         ...actions,
         { type: 'separator', id: 'sep-account' },
         { id: 'account-open', label: zh ? '账号设置' : 'Account settings', icon: <IconUserOutlineRegular size={14} /> },

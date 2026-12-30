@@ -83,6 +83,7 @@ const TERMINAL_CLOSE_CODES = new Set([4003, 4009]);
  * @typedef {object} DeviceTunnelClientOptions
  * @property {import('../security/keychain-vault').createKeychainVault extends (...a: any[]) => infer V ? V : any} vault
  * @property {string} machineId
+ * @property {ReturnType<typeof import('../live-share/runtime').createLiveShare>} [liveShare]
  * @property {DeviceRpcHandler} [onRpcRequest]
  * @property {string} [clientVersion]
  * @property {string} [hostname]
@@ -262,6 +263,7 @@ function createDeviceTunnelClient(options) {
   function teardownSocket(sendGoingOffline = false) {
     clearTimers();
     abortActiveRpcs();
+    options.liveShare?.disconnect();
     const ws = socket;
     const agent = pinnedAgent;
     socket = null;
@@ -370,7 +372,9 @@ function createDeviceTunnelClient(options) {
     const method = typeof frame.method === 'string' ? frame.method : '';
     if (!rpcId) return;
 
-    if (!ALLOWED_DEVICE_RPC_METHOD_SET.has(method)) {
+    const shareHandler = options.liveShare?.handlerFor(method, frame.params);
+    const handler = shareHandler ?? options.onRpcRequest;
+    if (!ALLOWED_DEVICE_RPC_METHOD_SET.has(method) && !shareHandler) {
       sendJsonFrame(ws, {
         type: 'rpc.response',
         rpcId,
@@ -383,7 +387,7 @@ function createDeviceTunnelClient(options) {
       return;
     }
 
-    if (typeof options.onRpcRequest !== 'function') {
+    if (typeof handler !== 'function') {
       sendJsonFrame(ws, {
         type: 'rpc.response',
         rpcId,
@@ -396,7 +400,7 @@ function createDeviceTunnelClient(options) {
     const ac = new AbortController();
     activeRpcControllers.set(rpcId, ac);
     try {
-      const result = await options.onRpcRequest({
+      const result = await handler({
         ...buildRpcInvocation(frame, method),
         signal: ac.signal,
       });
@@ -460,7 +464,7 @@ function createDeviceTunnelClient(options) {
    * @param {{ resolveHello: (ack: Record<string, unknown>) => void, rejectHello: (err: Error) => void, isHelloSettled: () => boolean }} helloCtl
    */
   function handleTunnelFrame(ws, frame, helloCtl) {
-    const type = typeof frame.type === 'string' ? frame.type : '';
+    const type = frame.type;
     if (type === 'device.hello_ack') {
       const serverInterval = typeof frame.heartbeatIntervalMs === 'number' && frame.heartbeatIntervalMs > 0
         ? Math.max(1_000, Math.floor(frame.heartbeatIntervalMs * 0.8))
@@ -482,6 +486,10 @@ function createDeviceTunnelClient(options) {
         tsMs: nowFn(),
         activeJobs: activeRpcControllers.size,
       });
+      return;
+    }
+    if (type === 'stream.open' || type === 'stream.cancel') {
+      options.liveShare?.stream(frame);
       return;
     }
     if (type === 'rpc.request') {
@@ -530,6 +538,10 @@ function createDeviceTunnelClient(options) {
     }
     reconnectAttempt = 0;
     setState('connected', null);
+    if (activeTarget && epoch === connectionEpoch && socket === ws) {
+      void options.liveShare?.connect(activeTarget, deviceId,
+        frame => socket === ws && sendJsonFrame(ws, frame), () => ws.bufferedAmount);
+    }
     return { connected: true, deviceId, ack };
   }
 
@@ -602,6 +614,7 @@ function createDeviceTunnelClient(options) {
         ws.on('message', (rawData) => {
           /** @type {unknown} */
           let parsed;
+          if (socket !== ws) return;
           try {
             parsed = JSON.parse(rawDataToString(rawData));
           } catch {
@@ -623,6 +636,7 @@ function createDeviceTunnelClient(options) {
           const reasonText = reasonBuf ? reasonBuf.toString('utf8') : '';
           if (socket === ws) {
             clearTimers();
+            options.liveShare?.disconnect();
             abortActiveRpcs();
             socket = null;
             if (pinnedAgent) {

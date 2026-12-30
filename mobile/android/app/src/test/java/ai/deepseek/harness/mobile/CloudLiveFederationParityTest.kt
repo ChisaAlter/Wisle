@@ -614,6 +614,7 @@ class CloudLiveFederationParityTest {
         vm.cloudApi = FakeFederationCloudApi(devices = listOf(devOnline))
 
         val botRpcCalls = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        var tasksSleeping = false
         var botsListCalls = 0
         var activeTransport: FakeFederationCloudClient? = null
         vm.createCloudClient = { session, mux, ack ->
@@ -630,6 +631,9 @@ class CloudLiveFederationParityTest {
                         val botMethod = payload.string("method")
                         val params = payload["params"].objectValue()
                         botRpcCalls.add(botMethod to params)
+                        if (tasksSleeping && botMethod == "bots.items.owner.list") {
+                            throw MobileRpcException("RUNTIME_UNAVAILABLE", "Cloud runtime sleeping")
+                        }
                         when (botMethod) {
                             "bots.list" -> {
                                 botsListCalls++
@@ -728,6 +732,15 @@ class CloudLiveFederationParityTest {
         assertEquals("云端", sbxBot.cloudSourceBadge(isCloud = true, devices = vm.accountDevices))
         assertEquals("云端 · Office Mac", vm.botsState.groups.first().cloudSourceBadge(isCloud = true, devices = vm.accountDevices))
         assertEquals("云端 · Office Mac", vm.botsState.items.first { it.uid == peerItemUid }.cloudSourceBadge(isCloud = true, devices = vm.accountDevices))
+
+        tasksSleeping = true
+        vm.refreshBotsOverview()
+        waitUntil { vm.botsState.itemsUnavailable }
+        assertTrue(vm.botsState.bots.any { it.id == peerBotId })
+        assertTrue(vm.botsState.error.isEmpty())
+        tasksSleeping = false
+        vm.refreshBotsOverview()
+        waitUntil { !vm.botsState.itemsUnavailable && vm.botsState.needsYouCount == 3 }
 
         // Group chat room: load messages, send message, approve plan
         vm.openBotGroup(peerGroupId)

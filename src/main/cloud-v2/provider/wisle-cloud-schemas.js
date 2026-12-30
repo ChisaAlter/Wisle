@@ -74,6 +74,7 @@ const AvatarPathSchema = z.string().regex(/^\/api\/v1\/auth\/avatars\/[a-z0-9_-]
   .nullish().catch(null);
 
 const AuthStatusFlatSchema = z.object({
+  accountHubSpaceId: z.string().min(1).nullable().optional(),
   userId: z.string().min(1),
   email: z.string().optional(),
   displayName: z.string().optional(),
@@ -83,6 +84,7 @@ const AuthStatusFlatSchema = z.object({
 });
 
 const AuthStatusLiveSchema = z.object({
+  accountHubSpaceId: z.string().min(1).nullable().optional(),
   user: z.object({
     id: z.string().min(1),
     email: z.string().nullable().optional(),
@@ -93,6 +95,7 @@ const AuthStatusLiveSchema = z.object({
   }),
 }).transform((val) => ({
   userId: val.user.id,
+  ...(val.accountHubSpaceId ? { accountHubSpaceId: val.accountHubSpaceId } : {}),
   ...(val.user.avatarUrl ? { avatarUrl: val.user.avatarUrl } : {}),
   ...(val.user.email ? { email: val.user.email } : {}),
   ...(val.user.displayName ? { displayName: val.user.displayName } : {}),

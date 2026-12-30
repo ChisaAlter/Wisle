@@ -64,6 +64,7 @@ const signInFields = {
 const AuthActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('login'), origin: z.string().min(1).max(512).optional(), ...signInFields }).strict(),
   z.object({ action: z.literal('revokeDevice'), connectionId: z.string().min(1).max(128), deviceId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('setCloudShare'), connectionId: z.string().min(1).max(128), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal('refreshDevices'), connectionId: z.string().min(1).max(128).optional() }).strict(),
   z.object({ action: z.literal('reconnect'), connectionId: z.string().min(1).max(128) }).strict(),
   z.object({ action: z.literal('reconnectAll') }).strict(),
@@ -378,6 +379,13 @@ async function executeAuthAction(cloudV2, input) {
     return { ok: true, connections };
   }
   const session = accounts.requireSession(input.connectionId);
+  if (input.action === 'setCloudShare') {
+    if (!cloudV2.liveShare || session !== accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD) {
+      return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
+    }
+    await cloudV2.liveShare.setEnabled(input.enabled);
+    return { ok: true };
+  }
   if (input.action === 'selectAccount') {
     return { ok: true, connection: accounts.view(accounts.selectAccount(session)) };
   }
@@ -474,7 +482,7 @@ function registerCloudV2Ipc(options) {
     const transfers = cloudV2.transferEngine?.listTransfersForUi?.() ?? [];
     const activeTransfers = activeTransfersForUi(transfers);
     return /** @type {Record<string, unknown>} */ (stripSecretFields({
-      stateSeq, creditRevision,
+      stateSeq, creditRevision, cloudShare: cloudV2.liveShare?.snapshot() ?? null,
       available: true,
       primaryOrigin: cloudV2.primaryOrigin,
       connections, targets: buildTargetsList(cloudV2),
@@ -554,6 +562,7 @@ function registerCloudV2Ipc(options) {
         pushStateChanged({ trigger: 'account:changed' });
       }),
       cloudV2.browserOAuth?.subscribe?.(() => pushStateChanged({ trigger: 'oauth:changed' })),
+      cloudV2.liveShare?.subscribe(() => pushStateChanged({ trigger: 'cloudShare:changed' })),
       cloudV2.modelSync?.subscribe?.(() => pushStateChanged({ trigger: 'modelSync:changed' })),
       cloudV2.transferEngine?.subscribeStateChanged?.((/** @type {unknown} */ _entry, /** @type {Record<string, unknown>} */ event) => {
         if (typeof event.opId === 'string' && typeof event.creditState === 'string') {

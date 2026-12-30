@@ -274,6 +274,7 @@ internal data class NativeBotsUiState(
     val items: List<NativeBotItem> = emptyList(),
     val access: List<NativeBotAccessRequest> = emptyList(),
     val groups: List<NativeBotGroup> = emptyList(),
+    val itemsUnavailable: Boolean = false,
     val accessUnavailable: Boolean = false,
     val groupsUnavailable: Boolean = false,
     val selectedItemUid: String = "",

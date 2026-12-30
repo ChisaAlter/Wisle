@@ -20,6 +20,9 @@ import java.util.concurrent.Executors
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DshViewModelCloudTest {
+    @get:org.junit.Rule
+    val chineseCopy = ChineseCopyRule()
+
     private class TestCloudStore(
         initialComputers: List<SavedComputer> = emptyList(),
         initialCloudJson: String = "",
@@ -733,6 +736,7 @@ class DshViewModelCloudTest {
         }
     }
 
+    @ChineseCopy
     @Test
     fun cloudSettingsAndConnectShowNodeManagedComputeInsteadOfAnEmptyAllowance() {
         val node = CloudSubscriptionSummary()
@@ -743,6 +747,7 @@ class DshViewModelCloudTest {
         assertEquals("Pro · 剩余 0 分钟", cloudPlanBadge(metered.copy(remainingComputeMinutes = 0)))
     }
 
+    @ChineseCopy
     @Test
     fun cloudBillingDistinguishesAnOmittedAmountFromAnExplicitZeroAndUnlimitedQuota() {
         val missing = CloudBillingSummary(CloudBillingAccount())
@@ -1105,6 +1110,7 @@ class DshViewModelCloudTest {
         }
     }
 
+    @ChineseCopy
     @Test
     fun subscriptionRedeemAndSpaceSandboxConfigUpdateViewModelStateAndPersist() = runVmTest { dispatcher, await ->
         val store = TestCloudStore()
@@ -2268,6 +2274,7 @@ class DshViewModelCloudTest {
         }
     }
 
+    @ChineseCopy
     @Test
     fun freeBetaSummaryAndMachineSpecFormattingHidesPaidWalletAndShows2C2G() {
         val betaSub = CloudSubscriptionSummary(
