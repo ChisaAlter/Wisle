@@ -68,10 +68,16 @@ const CapabilitiesV2ResponseSchema = z.object({
   message: 'Capabilities response must contain capabilities or features object',
 });
 
+// Uploaded avatars are public files on the account origin. Bad profile data
+// must neither prevent login nor direct the renderer to another host.
+const AvatarPathSchema = z.string().regex(/^\/api\/v1\/auth\/avatars\/[a-z0-9_-]+\.(?:png|jpe?g|webp)$/i)
+  .nullish().catch(null);
+
 const AuthStatusFlatSchema = z.object({
   userId: z.string().min(1),
   email: z.string().optional(),
   displayName: z.string().optional(),
+  avatarUrl: AvatarPathSchema,
   tenantId: z.string().min(1).nullable().optional(),
   authEpoch: z.number().int().nonnegative().optional(),
 });
@@ -81,11 +87,13 @@ const AuthStatusLiveSchema = z.object({
     id: z.string().min(1),
     email: z.string().nullable().optional(),
     displayName: z.string().nullable().optional(),
+    avatarUrl: AvatarPathSchema,
     tenantId: z.string().min(1).nullable().optional(),
     authEpoch: z.number().int().nonnegative().optional(),
   }),
 }).transform((val) => ({
   userId: val.user.id,
+  ...(val.user.avatarUrl ? { avatarUrl: val.user.avatarUrl } : {}),
   ...(val.user.email ? { email: val.user.email } : {}),
   ...(val.user.displayName ? { displayName: val.user.displayName } : {}),
   tenantId: val.user.tenantId ?? null,

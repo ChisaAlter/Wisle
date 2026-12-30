@@ -225,6 +225,17 @@ export function formatModelSyncGrantTitle(grant) {
   return `已授权自动同步本地模型（${names.join('、')}${suffix}）`;
 }
 
+function AccountAvatar({ src, initial }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="dshc-account-avatar" aria-hidden="true">
+      {src && !failed ? (
+        <img src={src} alt="" referrerPolicy="no-referrer" draggable={false} onError={() => setFailed(true)} />
+      ) : initial}
+    </span>
+  );
+}
+
 export function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = useState('');
@@ -330,23 +341,14 @@ export function AccountRow({ store, account, selected, onRemove }) {
   const canRemove = external || (!ready && !isRestoring);
   const showReconnect = (!ready && !isRestoring && !isAuthExpired) || spaceUnavailable || (ready && liveGen === 0);
   return (
-    <div className="dshc-settings-row dshc-account-row">
+    <div className="dshc-settings-row dshc-account-row" data-current={selected || undefined}>
       <div className="dshc-settings-row-left">
-        <span className="dshc-account-avatar" aria-hidden="true">{initial}</span>
+        <AccountAvatar key={account.avatarUrl} src={account.avatarUrl} initial={initial} />
         <div>
           <div className="dshc-settings-row-title">
             {label}
-            {selected ? <span className="dshc-mini-tag ok">当前账号</span> : null}
+            {selected && !external ? <span className="dshc-mini-tag ok">当前账号</span> : null}
             {statusTag}
-            {activeGrant ? (
-              <span
-                className="dshc-mini-tag"
-                title={formatModelSyncGrantTitle(activeGrant)}
-                data-dshc-model-sync-badge={activeGrant.grantKey}
-              >
-                自动同步模型
-              </span>
-            ) : null}
           </div>
           <div className="dshc-settings-row-meta">
             {external ? account.origin : null}
@@ -362,7 +364,7 @@ export function AccountRow({ store, account, selected, onRemove }) {
           </select>
         ) : null}
         {ready && selected && !external ? (
-          <button type="button" className="dshc-btn-sm ghost" data-dshc-action="account-center" disabled={busy}
+          <button type="button" className="dshc-btn-sm neutral" data-dshc-action="account-center" disabled={busy}
             onClick={() => void openCenter()}>账号中心</button>
         ) : null}
         {ready && !selected && !external ? (
@@ -377,25 +379,25 @@ export function AccountRow({ store, account, selected, onRemove }) {
           <button type="button" className="dshc-btn-sm neutral" disabled={busy}
             onClick={() => void change('reconnect')}>重新连接</button>
         ) : null}
-        {activeGrant ? (
-          <button
-            type="button"
-            className="dshc-btn-sm ghost"
-            data-dshc-action="revoke-model-sync"
-            data-dshc-grant-key={activeGrant.grantKey}
-            disabled={busy}
-            onClick={() => void revokeModelSync(activeGrant.grantKey)}
-          >
-            关闭模型同步
-          </button>
-        ) : null}
         <ConfirmAction label={canRemove ? '移除' : '退出登录'} busy={busy}
           confirm={canRemove ? '确认移除' : '确认退出'} target={label}
           data-dshc-action={external ? 'remove-other-cloud' : 'logout'} onCancel={() => setError('')}
           onConfirm={() => change(external ? 'removeOtherCloud' : 'logout')} />
       </div>
-      {otherSpaceGrants.length > 0 ? (
+      {accountGrants.length > 0 ? (
         <div className="dshc-model-sync-sublist">
+          {activeGrant ? (
+            <div className="dshc-model-sync-subrow">
+              <span className="dshc-model-sync-sublabel" title={formatModelSyncGrantTitle(activeGrant)}
+                data-dshc-model-sync-badge={activeGrant.grantKey}>
+                自动同步模型
+                {activeGrant.syncedProviders?.length > 0 ? ` · ${activeGrant.syncedProviders.length} 个供应商` : ''}
+              </span>
+              <button type="button" className="dshc-btn-sm ghost" data-dshc-action="revoke-model-sync"
+                data-dshc-grant-key={activeGrant.grantKey} disabled={busy}
+                onClick={() => void revokeModelSync(activeGrant.grantKey)}>关闭模型同步</button>
+            </div>
+          ) : null}
           {otherSpaceGrants.map((grant) => (
             <div className="dshc-model-sync-subrow" key={grant.grantKey} data-dshc-model-sync-badge={grant.grantKey}>
               <span className="dshc-model-sync-sublabel" title={formatModelSyncGrantTitle(grant)}>

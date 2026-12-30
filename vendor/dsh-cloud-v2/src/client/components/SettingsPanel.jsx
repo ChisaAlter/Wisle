@@ -149,32 +149,34 @@ export function CloudV2SettingsSection({ store }) {
 
   return (
     <div className="dshc-settings" data-dshc-settings="account">
-      <h2 className="dshc-settings-title">账号</h2>
       {state.accountError ? <div className="dshc-form-error" role="alert">{state.accountError}</div> : null}
       {state.connectionError ? <div role="alert" className="dshc-form-error">{state.connectionError}</div> : null}
+      <div className="dshc-settings-card-head">
+        <h2 className="dshc-settings-title">Wisle 账号</h2>
+        {!unavailable && !pendingPrimaryOAuth ? (
+          signedIn ? (
+            <button ref={accountTrigger} type="button" className="dshc-btn-sm neutral" data-dshc-action="add-account"
+              disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
+              {startingPrimary ? '正在打开浏览器…' : '添加账号'}
+            </button>
+          ) : (
+            <button ref={loginRef} type="button" className="dshc-btn-sm primary" data-dshc-action="oauth-login"
+              disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
+              {startingPrimary ? '正在打开浏览器…' : '登录 Wisle 账号'}
+            </button>
+          )
+        ) : null}
+      </div>
       <div className="dshc-settings-card">
-        <div className="dshc-settings-card-head">
+        {!accounts.length ? (
           <div className="dshc-card-identity">
             <span className="dshc-brand-avatar" aria-hidden="true"><WisleBrandGlyph size={18} /></span>
-            <div>
-              <div className="dshc-settings-card-title">Wisle 账号</div>
-              <div className="dshc-settings-card-sub dshc-mono">{state.primaryOrigin || 'https://wisle.net'}</div>
-            </div>
+            <div className="dshc-settings-card-title">登录后可使用云端算力并管理设备</div>
           </div>
-          {!unavailable && !pendingPrimaryOAuth ? (
-            signedIn ? (
-              <button ref={accountTrigger} type="button" className="dshc-btn-sm neutral" data-dshc-action="add-account"
-                disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
-                {startingPrimary ? '正在打开浏览器…' : '添加账号'}
-              </button>
-            ) : (
-              <button ref={loginRef} type="button" className="dshc-btn-sm primary" data-dshc-action="oauth-login"
-                disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
-                {startingPrimary ? '正在打开浏览器…' : '登录 Wisle 账号'}
-              </button>
-            )
-          ) : null}
-        </div>
+        ) : null}
+        {state.primaryOrigin && state.primaryOrigin !== 'https://wisle.net' ? (
+          <div className="dshc-settings-card-sub">{state.primaryOrigin}</div>
+        ) : null}
         {pendingPrimaryOAuth ? <OAuthWaitingBanner pendingOAuth={pendingPrimaryOAuth} store={store} /> : null}
         {primaryOAuthError ? <span role="alert" className="dshc-form-error">{primaryOAuthError}</span> : null}
         {accounts.map((account) => (
@@ -184,8 +186,8 @@ export function CloudV2SettingsSection({ store }) {
         {!signedIn && unavailable ? (
           <div className="dshc-credit-footnote">暂时无法连接云端服务，本机会话仍可使用。</div>
         ) : null}
-        {signedIn ? <CreditDetails key={creditScope} store={store} /> : null}
       </div>
+      {signedIn ? <CreditDetails key={creditScope} store={store} /> : null}
       {signedIn ? <Devices key={primaryConnectionId} store={store} /> : null}
       <div className="dshc-settings-card">
         <div className="dshc-settings-card-head">
