@@ -128,6 +128,36 @@ function Devices({ store }) {
   );
 }
 
+export function ModelVaultSetting({ store, account }) {
+  const enabled = useCloudV2State(store, state => state.modelVaultEnabled === true);
+  const { busy, run } = usePendingAction();
+  const [error, setError] = useState(false);
+
+  function toggle() {
+    return run(async () => {
+      const result = await store.authenticate({
+        action: 'setModelVault', connectionId: account.connectionId, spaceId: account.spaceId, enabled: !enabled,
+      });
+      setError(!result.ok);
+      return result.ok;
+    });
+  }
+
+  return (
+    <div className="dshc-settings-row dshc-service">
+      <IconCloud size={20} />
+      <div>
+        <div className="dshc-settings-row-title">模型云端</div>
+        <div className="dshc-credit-footnote" id="dshc-vault-policy">在同一账号的当前空间内同步模型配置与 API 密钥。</div>
+        {error && <span role="alert" className="dshc-form-error">未能更新设置，请重试</span>}
+      </div>
+      <button type="button" className="dshc-btn-sm dshc-share-switch" role="switch"
+        aria-label="模型云端" aria-describedby="dshc-vault-policy" aria-checked={enabled} disabled={busy}
+        onClick={() => void toggle()}><span>{enabled ? '关闭' : '开启'}</span></button>
+    </div>
+  );
+}
+
 function CloudSharing({ store }) {
   const { primaryConnectionId, cloudShare } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
@@ -224,6 +254,7 @@ export function CloudV2SettingsSection({ store }) {
         <h3>云端服务</h3>
         <div className="dshc-settings-card">
           {signedIn && <CloudSharing key={primaryConnectionId} store={store} />}
+          {signedIn && account?.spaceId && <ModelVaultSetting key={account.spaceId} store={store} account={account} />}
           <div className="dshc-settings-row dshc-service">
             <IconCloud size={20} />
             <div>

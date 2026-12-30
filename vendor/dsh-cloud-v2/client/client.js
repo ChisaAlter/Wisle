@@ -6851,6 +6851,7 @@ function createInitialState() {
     devices: [],
     otherClouds: [],
     modelSyncGrants: [],
+    modelVaultEnabled: false,
     credits: emptyCredits(),
     creditScope: "",
     creditError: null,
@@ -7192,6 +7193,7 @@ function createCloudV2Store(options = {}) {
       ledgerCursor: changed ? null : state.ledgerCursor,
       heroTarget,
       cloudShare: signedIn ? snapshot.cloudShare ?? null : null,
+      modelVaultEnabled: signedIn && snapshot.modelVaultEnabled === true,
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
@@ -11175,6 +11177,45 @@ function Devices({ store }) {
     ] })
   ] });
 }
+function ModelVaultSetting({ store, account }) {
+  const enabled = useCloudV2State(store, (state) => state.modelVaultEnabled === true);
+  const { busy, run } = usePendingAction();
+  const [error, setError] = (0, import_react13.useState)(false);
+  function toggle() {
+    return run(async () => {
+      const result = await store.authenticate({
+        action: "setModelVault",
+        connectionId: account.connectionId,
+        spaceId: account.spaceId,
+        enabled: !enabled
+      });
+      setError(!result.ok);
+      return result.ok;
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row dshc-service", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconCloud, { size: 20 }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-row-title", children: "\u6A21\u578B\u4E91\u7AEF" }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", id: "dshc-vault-policy", children: "\u5728\u540C\u4E00\u8D26\u53F7\u7684\u5F53\u524D\u7A7A\u95F4\u5185\u540C\u6B65\u6A21\u578B\u914D\u7F6E\u4E0E API \u5BC6\u94A5\u3002" }),
+      error && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u66F4\u65B0\u8BBE\u7F6E\uFF0C\u8BF7\u91CD\u8BD5" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dshc-btn-sm dshc-share-switch",
+        role: "switch",
+        "aria-label": "\u6A21\u578B\u4E91\u7AEF",
+        "aria-describedby": "dshc-vault-policy",
+        "aria-checked": enabled,
+        disabled: busy,
+        onClick: () => void toggle(),
+        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: enabled ? "\u5173\u95ED" : "\u5F00\u542F" })
+      }
+    )
+  ] });
+}
 function CloudSharing({ store }) {
   const { primaryConnectionId, cloudShare } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
@@ -11280,6 +11321,7 @@ function CloudV2SettingsSection({ store }) {
       /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "\u4E91\u7AEF\u670D\u52A1" }),
       /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
         signedIn && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CloudSharing, { store }, primaryConnectionId),
+        signedIn && account?.spaceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ModelVaultSetting, { store, account }, account.spaceId),
         /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row dshc-service", children: [
           /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconCloud, { size: 20 }),
           /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
