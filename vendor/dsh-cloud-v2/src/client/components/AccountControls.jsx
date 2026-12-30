@@ -57,6 +57,8 @@ export function OAuthWaitingBanner({ pendingOAuth, store }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = useState('');
   const host = pendingOAuth?.kind === 'other-cloud' ? formatHost(pendingOAuth.origin) : '';
+  const committing = pendingOAuth.phase === 'committing';
+  const waiting = !committing && pendingOAuth.phase !== 'exchanging';
 
   function reopen() {
     setError('');
@@ -79,16 +81,16 @@ export function OAuthWaitingBanner({ pendingOAuth, store }) {
       <div className="dshc-oauth-wait-main">
         <span className="dshc-oauth-dot" aria-hidden="true" />
         <span>
-          正在等待浏览器完成授权…
+          {waiting ? '正在等待浏览器完成授权…' : '正在完成登录…'}
           {host ? <span className="dshc-mono">（{host}）</span> : null}
         </span>
       </div>
-      <div className="dshc-actions">
-        <button type="button" className="dshc-btn-sm neutral" data-dshc-action="oauth-reopen"
-          disabled={busy} onClick={reopen}>重新打开浏览器</button>
+      {!committing && <div className="dshc-actions">
+        {waiting && <button type="button" className="dshc-btn-sm neutral" data-dshc-action="oauth-reopen"
+          disabled={busy} onClick={reopen}>重新打开浏览器</button>}
         <button type="button" className="dshc-btn-sm ghost" data-dshc-action="oauth-cancel"
           disabled={busy} onClick={cancel}>取消</button>
-      </div>
+      </div>}
       {error ? <span role="alert" className="dshc-form-error">{error}</span> : null}
     </div>
   );
@@ -340,7 +342,7 @@ export function AccountRow({ store, account, selected, onRemove }) {
             : liveGen === 0 && ready
               ? <span className="dshc-mini-tag">暂未连接</span>
               : null;
-  const canRemove = external || (!ready && !isRestoring);
+  const canRemove = external || !ready;
   const showReconnect = (!ready && !isRestoring && !isAuthExpired) || spaceUnavailable || (ready && liveGen === 0);
   const managed = ready && selected && !external && !showReconnect;
   const showEmail = selected && email?.includes('@') && email !== label;
