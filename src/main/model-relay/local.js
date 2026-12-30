@@ -76,10 +76,72 @@ function chatBody(payload, model) {
   return { ...Object.fromEntries(Object.entries(payload).filter(([k]) => allowed.has(k))), model };
 }
 
-/** @param {string} data */
-function parseEvent(data) {
-  const trimmed = data.trim();
-  return !trimmed || trimmed === '[DONE]' ? null : trimmed;
+/** @param {string} record @returns {{done:boolean,data:string|null}} */
+function decodeEvent(record) {
+  const data = record.split(/\r?\n/)
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(5).replace(/^ /, ''))
+    .join('\n')
+    .trim();
+  if (!data) return { done: false, data: null };
+  return data === '[DONE]' ? { done: true, data: null } : { done: false, data };
+}
+
+/**
+ * @param {{entry:Record<string,any>,key:string|null}} local
+ * @param {(chunk:object,done:boolean)=>void} emit
+ */
+function createEmitter(local, emit) {
+  let emitted = 0;
+  return {
+    count: () => emitted,
+    /** @param {string} text @param {boolean} done */
+    send(text, done = false) {
+      const chunk = JSON.parse(text);
+      if (!chunk || !Array.isArray(chunk.choices) || chunk.error) throw new Error('Invalid completion');
+      if (local.key && local.key.length >= 8 && text.includes(local.key)) throw new Error('Unsafe completion');
+      emitted += 1;
+      emit({ ...chunk, model: local.entry.modelId }, done);
+    },
+  };
+}
+
+/**
+ * @param {ReadableStream<Uint8Array>} body
+ * @param {ReturnType<typeof createEmitter>} out
+ */
+async function readStream(body, out) {
+  let finished = false;
+  let buffer = '';
+  const decoder = new TextDecoder();
+  const drain = () => {
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = events.pop() || '';
+    if (buffer.length > 4 * 1024 * 1024) throw new Error('Event too large');
+    for (const record of events) {
+      const event = decodeEvent(record);
+      if (event.done) { finished = true; return; }
+      if (event.data) out.send(event.data);
+    }
+  };
+  const reader = body.getReader();
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      drain();
+    }
+    if (!finished) {
+      buffer += decoder.decode();
+      drain();
+      const tail = !finished && decodeEvent(buffer);
+      if (tail && tail.data) out.send(tail.data);
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* stream already completed or cancelled */ }
+    reader.releaseLock();
+  }
 }
 
 /**
@@ -98,38 +160,13 @@ async function infer(local, payload, signal, emit) {
     await response.body?.cancel();
     throw new Error('Provider unavailable');
   }
-  let emitted = 0;
-  /** @param {string} text @param {boolean} done */
-  function send(text, done = false) {
-    const chunk = JSON.parse(text);
-    if (!chunk || !Array.isArray(chunk.choices) || chunk.error) throw new Error('Invalid completion');
-    if (local.key && local.key.length >= 8 && text.includes(local.key)) throw new Error('Unsafe completion');
-    const { id, object, created, choices, usage, system_fingerprint } = chunk;
-    const delta = { id, object, created, model: local.entry.modelId, choices, usage, ...(system_fingerprint ? { system_fingerprint } : {}) };
-    emitted += 1;
-    emit(delta, done);
+  const out = createEmitter(local, emit);
+  if (!payload.stream) {
+    out.send(await response.text(), true);
+    return;
   }
-  if (!payload.stream) return send(await response.text(), true);
-  let buffer = '';
-  const decoder = new TextDecoder();
-  const drain = () => {
-    const events = buffer.split(/\r?\n\r?\n/);
-    buffer = events.pop() || '';
-    if (buffer.length > 4 * 1024 * 1024) throw new Error('Event too large');
-    for (const event of events) {
-      const data = parseEvent(event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n'));
-      if (data) send(data);
-    }
-  };
-  for await (const bytes of response.body) {
-    buffer += decoder.decode(bytes, { stream: true });
-    drain();
-  }
-  buffer += decoder.decode();
-  drain();
-  const tail = parseEvent(buffer);
-  if (tail) send(tail);
-  if (emitted === 0) throw new Error('Empty stream');
+  await readStream(response.body, out);
+  if (out.count() === 0) throw new Error('Empty stream');
 }
 
 module.exports = { discover, infer, chatBody, isLoopbackBase };

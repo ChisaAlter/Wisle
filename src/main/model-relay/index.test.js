@@ -208,3 +208,113 @@ test('resolveHarnessRoute registers an isolated Harness provider backed by a tok
   assert.equal((await post()).status, 403);
   await assert.rejects(client.resolveHarnessRoute(entry), { code: 'MODEL_SOURCE_OFFLINE' });
 });
+
+test('SSE stream settles on [DONE] without waiting for socket close and parses EOF tail without blank line', async t => {
+  let closeTimer;
+  const server = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if (req.url.includes('tail')) {
+      res.end('data: {"choices":[{"delta":{"content":"末尾"}}]}\n');
+      return;
+    }
+    res.write('data: {"choices":[{"delta":{"content":"立即完成"}}]}\n\ndata: [DONE]\n\n');
+    closeTimer = setTimeout(() => res.end(), 8_000);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-sse-done-'));
+  fs.writeFileSync(path.join(dshHome, 'settings.yaml'), JSON.stringify({ 'llm-pi-ai': { providers: {
+    magpie: { api: 'openai-completions', baseURL: `http://127.0.0.1:${server.address().port}`, models: ['m'] },
+  } } }));
+  const source = createModelRelay({ dshHome, primaryOrigin: target.origin });
+  const client = createModelRelay({ dshHome: path.join(dshHome, 'peer'), primaryOrigin: target.origin });
+  const cfg = settings();
+  source.bindSettings(cfg);
+  client.bindSettings(cfg);
+  t.after(() => {
+    clearTimeout(closeTimer);
+    source.dispose(); client.dispose();
+    server.close(); server.closeAllConnections();
+    fs.rmSync(dshHome, { recursive: true, force: true });
+  });
+  cfg.set(true);
+  source.connect(target, 'src', frame => { client.receive(frame); return true; });
+  client.connect(target, 'dst', frame => {
+    source.receive({ ...frame, targetDeviceId: 'src', actorUserId: target.userId, spaceId: target.spaceId });
+    return true;
+  });
+  client.list = async () => [{ relayKey: 'src:magpie:m', sourceDeviceId: 'src', modelId: 'm', execution: 'relay' }];
+  const chunks = [];
+  const started = Date.now();
+  await client.execute((await client.list())[0], { ...prompt, stream: true }, { onDelta: c => chunks.push(c) });
+  assert.ok(Date.now() - started < 2_000, 'resolved before the 8s socket-close timer');
+  assert.equal(chunks[0].choices[0].delta.content, '立即完成');
+
+  // EOF single-line tail event without trailing blank line
+  server.removeAllListeners('request');
+  server.on('request', (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end('data: {"choices":[{"delta":{"content":"尾"}}]}');
+  });
+  const tailChunks = [];
+  await client.execute((await client.list())[0], { ...prompt, stream: true }, { onDelta: c => tailChunks.push(c) });
+  assert.equal(tailChunks.at(-1).choices[0].delta.content, '尾');
+});
+
+test('Harness route mutations are serialized, retry conflicts and reconcile orphaned wisle-relay providers', async (t) => {
+  let revision = 10;
+  let userProviders = { 'wisle-relay-orphan0000000000000001': { api: 'openai-completions' }, keep: {} };
+  const daemon = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    const { method, payload } = JSON.parse(text);
+    res.setHeader('Content-Type', 'application/json');
+    if (method === 'settings/describe') {
+      res.end(JSON.stringify({ result: { ok: true, value: { namespaces: [{ ns: 'llm-pi-ai', revision, user: { providers: userProviders } }] } } }));
+      return;
+    }
+    const args = payload.args;
+    await new Promise(r => setTimeout(r, 15));
+    if (args.expectedRevision !== revision) {
+      res.end(JSON.stringify({ result: { ok: false, error: { code: 'settings/conflict', message: 'revision mismatch' } } }));
+      return;
+    }
+    for (const op of args.ops) {
+      if (op.op === 'set') userProviders[op.path[1]] = op.value;
+      else delete userProviders[op.path[1]];
+    }
+    revision += 1;
+    res.end(JSON.stringify({ result: { ok: true, value: {} } }));
+  });
+  daemon.listen(0, '127.0.0.1');
+  await once(daemon, 'listening');
+  const relay = createModelRelay({
+    dshHome: '/nonexistent', primaryOrigin: target.origin,
+    getDaemonBaseUrl: () => `http://127.0.0.1:${daemon.address().port}`, getDaemonCookie: () => '',
+  });
+  t.after(() => { relay.dispose(); daemon.close(); daemon.closeAllConnections(); });
+  const settingsApi = settings();
+  relay.bindSettings(settingsApi);
+  settingsApi.set(true);
+  relay.connect(target, 'client', frame => {
+    if (frame.type === 'modelRelayList') {
+      relay.receive({
+        ...frame,
+        models: [1, 2, 3].map(i => ({ execution: 'relay', relayKey: `src:m${i}`, sourceDeviceId: 'src', modelId: `m${i}` })),
+      });
+    }
+    return true;
+  });
+  const routes = await Promise.all([1, 2, 3].map(async i =>
+    relay.resolveHarnessRoute({ execution: 'relay', relayKey: `src:m${i}`, sourceDeviceId: 'src', modelId: `m${i}` })));
+  assert.equal(new Set(routes.map(r => r.provider)).size, 3);
+  for (const r of routes) assert.ok(userProviders[r.provider], `provider ${r.provider} registered`);
+  assert.equal(userProviders['wisle-relay-orphan0000000000000001'], undefined, 'orphan removed');
+  assert.ok(userProviders.keep, 'unrelated provider untouched');
+  relay.dispose();
+  await new Promise(r => setTimeout(r, 150));
+  for (const r of routes) assert.equal(userProviders[r.provider], undefined, `provider ${r.provider} removed on dispose`);
+  assert.ok(userProviders.keep);
+});

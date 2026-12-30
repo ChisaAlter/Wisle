@@ -18,19 +18,75 @@ function attachRelayCredential(env) {
  * @typedef {Record<string,any>} Entry
  * @typedef {{getDaemonBaseUrl?:()=>string|null,getDaemonCookie?:()=>string}} Daemon
  * @typedef {(entry:Entry,payload:Entry,opts:import('./index').CallOptions)=>Promise<any>} Execute
- * @param {Daemon} options
- * @param {Array<{op:string,path:string[],value?:any}>} ops
  */
-async function mutateProviders(options, ops) {
-  const { assertLoopbackBaseUrl, callLocalHarnessRpc } = require('../cloud-v2/device-tunnel/device-rpc-handler');
-  const baseUrl = assertLoopbackBaseUrl(options.getDaemonBaseUrl?.());
-  const cookie = options.getDaemonCookie?.() || '';
-  const settings = await callLocalHarnessRpc({ baseUrl, cookie, method: 'settings/describe', args: {} });
+let mutationQueue = Promise.resolve();
+/** @type {Set<string>} */
+const liveProviders = new Set();
+/** @type {Set<string>} */
+const reconciledDaemons = new Set();
+
+/** @param {Daemon} options */
+function daemonUrl(options) {
+  return require('../cloud-v2/device-tunnel/device-rpc-handler').assertLoopbackBaseUrl(options.getDaemonBaseUrl?.());
+}
+
+/** @param {Daemon} options @param {any} ns */
+async function readProvidersNs(options, ns = 'llm-pi-ai') {
+  const { callLocalHarnessRpc } = require('../cloud-v2/device-tunnel/device-rpc-handler');
+  const settings = await callLocalHarnessRpc({
+    baseUrl: daemonUrl(options), cookie: options.getDaemonCookie?.() || '', method: 'settings/describe', args: {},
+  });
   const namespaces = Array.isArray(settings.namespaces) ? settings.namespaces : [];
-  const ns = 'llm-pi-ai';
-  const expectedRevision = namespaces.find(row => row.ns === ns)?.revision;
-  if (!Number.isInteger(expectedRevision)) throw createCloudError('MODEL_UNAVAILABLE', '暂时无法使用此模型');
-  await callLocalHarnessRpc({ baseUrl, cookie, method: 'settings/mutate', args: { ns, expectedRevision, ops } });
+  const row = namespaces.find(item => item.ns === ns);
+  if (!row || !Number.isInteger(row.revision)) throw createCloudError('MODEL_UNAVAILABLE', '暂时无法使用此模型');
+  return row;
+}
+
+/** @param {Daemon} options @param {(ns:any)=>Array<{op:string,path:string[],value?:any}>} buildOps */
+function runMutation(options, buildOps) {
+  const task = mutationQueue.then(async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const ns = await readProvidersNs(options);
+      const ops = buildOps(ns);
+      if (ops.length === 0) return;
+      try {
+        const { callLocalHarnessRpc } = require('../cloud-v2/device-tunnel/device-rpc-handler');
+        await callLocalHarnessRpc({
+          baseUrl: daemonUrl(options), cookie: options.getDaemonCookie?.() || '',
+          method: 'settings/mutate', args: { ns: 'llm-pi-ai', expectedRevision: ns.revision, ops },
+        });
+        return;
+      } catch (err) {
+        if (/** @type {any} */ (err)?.code !== 'settings/conflict' || attempt === 2) throw err;
+      }
+    }
+  });
+  mutationQueue = task.catch(() => { /* keep mutation queue alive after a failed caller operation */ });
+  return task;
+}
+
+/** @param {Daemon} options @param {string} provider */
+async function removeProvider(options, provider) {
+  await runMutation(options, ns => {
+    const present = ns.user?.providers || ns.value?.providers || {};
+    return present[provider] && !liveProviders.has(provider) ? [{ op: 'unset', path: ['providers', provider] }] : [];
+  });
+}
+
+/** @param {Daemon} options @param {string} provider @param {Entry} profile */
+async function upsertProvider(options, provider, profile) {
+  await runMutation(options, ns => {
+    const ops = /** @type {Array<{op:string,path:string[],value?:any}>} */ ([{ op: 'set', path: ['providers', provider], value: profile }]);
+    if (reconciledDaemons.has(daemonUrl(options))) return ops;
+    reconciledDaemons.add(daemonUrl(options));
+    const stored = ns.user?.providers || ns.value?.providers || {};
+    for (const key of Object.keys(stored)) {
+      if (key.startsWith('wisle-relay-') && key !== provider && !liveProviders.has(key)) {
+        ops.push({ op: 'unset', path: ['providers', key] });
+      }
+    }
+    return ops;
+  });
 }
 
 /** @param {http.IncomingMessage} req */
@@ -49,7 +105,7 @@ async function readBody(req) {
 function createHarnessBridge(options, execute) {
   /** @type {Map<string,Entry>} */
   const routes = new Map();
-  const installed = new Set();
+  const owned = new Set();
   /** @type {http.Server | undefined} */
   let server;
   /** @type {Promise<number> | undefined} */
@@ -114,19 +170,34 @@ function createHarnessBridge(options, execute) {
         models: [{ id: model, name: entry.label, contextWindow: 32768, maxTokens: 4096 }],
       };
       if (generation !== epoch) throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
-      await mutateProviders(options, [{ op: 'set', path: ['providers', provider], value: profile }]);
-      if (generation !== epoch) throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
+      owned.add(provider);
+      liveProviders.add(provider);
+      try {
+        await upsertProvider(options, provider, profile);
+      } catch (err) {
+        owned.delete(provider);
+        liveProviders.delete(provider);
+        throw err;
+      }
+      if (generation !== epoch) {
+        owned.delete(provider);
+        liveProviders.delete(provider);
+        void removeProvider(options, provider).catch(() => { /* next startup reconciliation also removes stale routes */ });
+        throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
+      }
       routes.set(`${path}/chat/completions`, entry);
-      installed.add(provider);
       return { provider, model };
     },
     clear() {
       generation++;
       routes.clear();
-      const stale = [...installed];
-      installed.clear();
-      if (stale.length && options.getDaemonBaseUrl?.()) {
-        void mutateProviders(options, stale.map(provider => ({ op: 'unset', path: ['providers', provider] }))).catch(() => { /* best-effort volatile route cleanup after disconnect */ });
+      const stale = [...owned];
+      owned.clear();
+      for (const provider of stale) {
+        liveProviders.delete(provider);
+        if (options.getDaemonBaseUrl?.()) {
+          void removeProvider(options, provider).catch(() => { /* next startup reconciliation also removes stale routes */ });
+        }
       }
     },
     dispose() {
