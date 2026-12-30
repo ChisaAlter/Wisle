@@ -57,7 +57,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 - **严禁状态探针与计数直拼**：禁止把开关状态或在线计数直接拼成说明标签，例如 `云端共享已开启` / `Cloud sharing on`、`其他在线设备：1` / `Other devices online: 1`、以及泛化的「`XX已开启`」状态句或「`标签：${count}`」计数句。开关状态交给开关控件本身表达；在线/同步状态优先融入克制的视觉信号（如头像右下角小尺寸在线状态点、语义色 token `--dsw-alias-state-success-primary` / `-warn-primary` / `-error-primary`）或不占额外行。
 - **严禁英文状态码 / 内部枚举直出**：`auth_expired`、`restoring`、`reconnecting`、`linkState` 等内部枚举值必须经过 `zh` / `en` 成对用户文案映射；未知值回退到通用克制文案（如 `状态暂不可用` / `Status unavailable`），不得把原始 code 拼进可见文本。
 - **信息层级对齐成熟商业产品**（Linear / Raycast / Cursor）：账号菜单等紧凑浮层以「身份（头像 + 名称，必要时真实邮箱副行）→ 分隔线 → 简洁图标操作项（仅异常时追加可操作的重连/登录项）」为主；状态补充说明放 `title` / `aria-label`（同样须简洁、本地化、无探针腔），不在正文堆解释性废话。
-- **窄回归守卫规则规划**：随账号菜单整改同步在现有 `scripts/check-regression-guards.mjs` 设计不变量门禁中增加生产 UI 文案窄扫描（测试与 fixture 文件除外；守卫用例归入 `scripts/check-regression-guards.test.mjs`，不新造框架），按中英文同一规则集拦截：独立短状态标签 `…已开启`、共享探针短语（`云端共享已开启` / `Cloud sharing on` / `Cloud sharing enabled`）、在线设备计数标签（`其他在线设备` / `Other devices online`）、以及直接写入 `text` / `label` 或 JSX 可见文本的 snake_case 内部状态码。组件测试同步断言菜单不再渲染上述条目。为避免在菜单整改合入前误伤主干存量代码，该扫描须与菜单源码清理同 PR 启用。
+- **窄回归守卫规则**：`scripts/check-regression-guards.mjs` 的设计不变量门禁内置生产 UI 文案窄扫描（测试与 fixture 文件除外；守卫用例归入 `scripts/check-regression-guards.test.mjs`），按中英文同一规则集拦截：独立短状态标签 `…已开启`、共享探针短语（`云端共享已开启` / `Cloud sharing on` / `Cloud sharing enabled`）、在线设备计数标签（`其他在线设备` / `Other devices online`）、以及直接写入 `text` / `label` 或 JSX 可见文本的 snake_case 内部状态码。组件测试同步断言菜单不再渲染上述条目。
 
 ---
 

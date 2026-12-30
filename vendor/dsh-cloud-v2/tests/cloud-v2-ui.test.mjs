@@ -232,16 +232,17 @@ test('sidebar launcher opens a menu before routing settings, account and remote 
     renderSlot: (key, props, { only }) => { opened.push([key, only]); return null; },
   });
   const menu = () => mini.findAll(mounted.rerender(), n => n.tag === 'host-menu')[0].props;
+  const button = id => mini.findAll(mounted.rerender(), n => n.props?.['data-launcher-item'] === id)[0];
   for (const id of ['settings', 'account-open', 'action:remote']) {
     assert.equal(menu().open, false);
     const count = opened.length;
     menu().anchor.props.onClick();
     assert.equal(menu().open, true);
     assert.equal(opened.length, count);
-    assert.equal(menu().items.find(item => item.id === id)?.label, {
+    assert.equal(mini.collectText(button(id)), {
       settings: '设置', 'account-open': '账号设置', 'action:remote': '远程连接',
     }[id]);
-    menu().onSelect(id);
+    button(id).props.onClick();
     assert.equal(menu().open, false);
   }
   assert.deepEqual(opened, [undefined, 'account', ['settings.launcher.action', 'remote']]);
@@ -3901,7 +3902,13 @@ test('launcher and notice share live recovery state, respect account changes and
   const launcher = mini.mount(slots.get('settings.launcher'), props);
   const notice = mini.mount(slots.get('sidebar.sections.after'), { wide: true });
   const menu = () => mini.findAll(launcher.rerender(), n => n.tag === 'host-menu')[0].props;
-  const item = id => menu().items.find(i => i.id === id);
+  const findNode = (pred) => mini.findAll(launcher.rerender(), pred)[0];
+  const item = id => {
+    const node = findNode(n => n.props?.['data-launcher-item'] === id);
+    return node ? { ...node.props, label: mini.collectText(node), text: mini.collectText(node) } : undefined;
+  };
+  const headerName = () => mini.collectText(findNode(n => n.props?.className === 'dshc-am-name'));
+  const statusText = () => mini.collectText(findNode(n => n.props?.className === 'dshc-am-status'));
   const button = label => mini.findAll(notice.rerender(), n => n.tag === 'button' && mini.collectText(n) === label)[0];
   const tick = () => new Promise(resolve => setImmediate(resolve));
   await tick();
@@ -3914,7 +3921,7 @@ test('launcher and notice share live recovery state, respect account changes and
     update(snapshot);
   };
   deepseek = { view: { status: 'credential-stored' }, details: { profile: { status: 'ready', value: { name: 'DS' } } } };
-  assert.equal(item('identity-header').text, 'DS');
+  assert.equal(headerName(), 'DS');
   send({}, { devices: [{ current: true, deviceId: 'me', cloudShareEnabled: false }] });
   assert.equal(item('cloud-share-status'), undefined);
   assert.equal(item('settings').shortcut, undefined);
@@ -3927,20 +3934,20 @@ test('launcher and notice share live recovery state, respect account changes and
     { current: true, deviceId: 'me', online: true, cloudShareEnabled: true },
     { deviceId: 'other', online: true }, { deviceId: 'other', online: true }, { deviceId: 'off', online: false },
   ] });
-  assert.equal(item('identity-header').text, '小鱼');
-  assert.equal(item('cloud-share-status').type, 'label');
-  assert.equal(item('cloud-share-status').text, '云端共享已开启');
-  assert.equal(item('cloud-share-other-devices').text, '其他在线设备：1');
-  assert.equal(item('connection-status'), undefined);
+  assert.equal(headerName(), '小鱼');
+  assert.equal(item('cloud-share-status'), undefined);
+  assert.equal(item('cloud-share-other-devices'), undefined);
+  assert.doesNotMatch(mini.collectText(launcher.rerender()), /云端共享已开启|其他在线设备|Cloud sharing on|Other devices online/);
+  assert.equal(statusText(), '云端已连接');
   assert.equal(notice.rerender(), null);
   send({ linkState: 'offline' });
   local = 'disconnected';
-  assert.equal(item('connection-status').text, '本机连接已断开');
+  assert.equal(statusText(), '本机连接已断开');
   menu().onSelect('connection-action');
   await tick();
   assert.deepEqual(calls, ['local']);
   local = 'connected';
-  assert.equal(item('connection-status').text, '云端已离线');
+  assert.equal(statusText(), '云端已离线');
   assert.equal(notice.rerender(), null);
   menu().onSelect('connection-action');
   await tick();
