@@ -196,12 +196,12 @@ export function CloudV2SettingsSection({ store }) {
         {!signedIn && !unavailable && !pendingPrimaryOAuth && account?.authState !== 'auth_expired' ? (
           <button ref={loginRef} type="button" className="dshc-btn-sm primary" data-dshc-action="oauth-login"
             disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
-            {startingPrimary ? '正在打开浏览器…' : '登录 Wisle 账号'}
+            {startingPrimary ? '正在打开浏览器…' : account?.authState === 'restoring' ? '改用浏览器登录' : '登录 Wisle 账号'}
           </button>
         ) : null}
       </div>
       <div className="dshc-settings-card">
-        {!signedIn && !account ? (
+        {!signedIn && !account && !pendingPrimaryOAuth ? (
           <div className="dshc-card-identity">
             <span className="dshc-brand-avatar" aria-hidden="true"><WisleBrandGlyph size={18} /></span>
             <div className="dshc-settings-card-title">登录后可使用云端算力并管理设备</div>
@@ -210,15 +210,17 @@ export function CloudV2SettingsSection({ store }) {
         {state.primaryOrigin && state.primaryOrigin !== 'https://wisle.net' ? (
           <div className="dshc-settings-card-sub">{state.primaryOrigin}</div>
         ) : null}
-        {pendingPrimaryOAuth ? <OAuthWaitingBanner pendingOAuth={pendingPrimaryOAuth} store={store} /> : null}
-        {primaryOAuthError ? <span role="alert" className="dshc-form-error">{primaryOAuthError}</span> : null}
-        {account && <AccountRow key={account.connectionId} store={store} account={account}
+        {pendingPrimaryOAuth && !signedIn && <OAuthWaitingBanner key={pendingPrimaryOAuth.flowId} pendingOAuth={pendingPrimaryOAuth} store={store} />}
+        {!pendingPrimaryOAuth && primaryOAuthError ? <span role="alert" className="dshc-form-error">{primaryOAuthError}</span> : null}
+        {account && (signedIn || !pendingPrimaryOAuth) && <AccountRow key={account.connectionId} store={store} account={account}
           selected={account.connectionId === primaryConnectionId} onRemove={returnToAccounts} />}
         {signedIn && <CreditDetails key={creditScope} store={store} />}
         {!signedIn && unavailable ? (
           <div className="dshc-credit-footnote">暂时无法连接云端服务，本机会话仍可使用。</div>
         ) : null}
       </div>
+      {signedIn && pendingPrimaryOAuth && pendingPrimaryOAuth.phase !== 'committing' &&
+        <OAuthWaitingBanner key={pendingPrimaryOAuth.flowId} pendingOAuth={pendingPrimaryOAuth} store={store} />}
       {signedIn ? <Devices key={primaryConnectionId} store={store} /> : null}
       <div className="dshc-section">
         <h3>云端服务</h3>

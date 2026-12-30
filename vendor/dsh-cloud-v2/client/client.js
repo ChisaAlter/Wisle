@@ -3421,6 +3421,11 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   overflow-wrap: anywhere;
 }
 
+.dshc-settings-card > .dshc-oauth-wait:only-child {
+  padding-inline: 0;
+  background: transparent;
+}
+
 .dshc-oauth-wait-main {
   display: flex;
   align-items: center;
@@ -4114,6 +4119,7 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
 }
 
 .dshc-launcher-trigger {
+  --settings-status-inset: 0px;
   position: relative;
   display: grid;
   place-items: center;
@@ -10292,6 +10298,8 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = (0, import_react10.useState)("");
   const host = pendingOAuth?.kind === "other-cloud" ? formatHost(pendingOAuth.origin) : "";
+  const committing = pendingOAuth.phase === "committing";
+  const waiting = !committing && pendingOAuth.phase !== "exchanging";
   function reopen() {
     setError("");
     void run(async () => {
@@ -10310,7 +10318,7 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
     /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-oauth-wait-main", children: [
       /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-oauth-dot", "aria-hidden": "true" }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
-        "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
+        waiting ? "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026" : "\u6B63\u5728\u5B8C\u6210\u767B\u5F55\u2026",
         host ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "dshc-mono", children: [
           "\uFF08",
           host,
@@ -10318,8 +10326,8 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
         ] }) : null
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+    !committing && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions", children: [
+      waiting && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -10608,7 +10616,7 @@ function AccountRow({ store, account, selected, onRemove }) {
     });
   }
   const statusTag = isRestoring ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6062\u590D\u4E2D" }) : isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: ux.label }) : spaceUnavailable ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: spaceTag }) : ux.label ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: ux.label }) : isSignedOut ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u767B\u5F55" }) : liveGen === 0 && ready ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6682\u672A\u8FDE\u63A5" }) : null;
-  const canRemove = external || !ready && !isRestoring;
+  const canRemove = external || !ready;
   const showReconnect = !ready && !isRestoring && !isAuthExpired || spaceUnavailable || ready && liveGen === 0;
   const managed = ready && selected && !external && !showReconnect;
   const showEmail = selected && email?.includes("@") && email !== label;
@@ -11250,19 +11258,19 @@ function CloudV2SettingsSection({ store }) {
           "data-dshc-action": "oauth-login",
           disabled: startingPrimary,
           onClick: () => void startPrimaryOAuth(),
-          children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : "\u767B\u5F55 Wisle \u8D26\u53F7"
+          children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : account?.authState === "restoring" ? "\u6539\u7528\u6D4F\u89C8\u5668\u767B\u5F55" : "\u767B\u5F55 Wisle \u8D26\u53F7"
         }
       ) : null
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
-      !signedIn && !account ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-card-identity", children: [
+      !signedIn && !account && !pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-card-identity", children: [
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-brand-avatar", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WisleBrandGlyph, { size: 18 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B\u5E76\u7BA1\u7406\u8BBE\u5907" })
       ] }) : null,
       state.primaryOrigin && state.primaryOrigin !== "https://wisle.net" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: state.primaryOrigin }) : null,
-      pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }) : null,
-      primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
-      account && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      pendingPrimaryOAuth && !signedIn && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }, pendingPrimaryOAuth.flowId),
+      !pendingPrimaryOAuth && primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
+      account && (signedIn || !pendingPrimaryOAuth) && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         AccountRow,
         {
           store,
@@ -11275,6 +11283,7 @@ function CloudV2SettingsSection({ store }) {
       signedIn && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CreditDetails, { store }, creditScope2),
       !signedIn && unavailable ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : null
     ] }),
+    signedIn && pendingPrimaryOAuth && pendingPrimaryOAuth.phase !== "committing" && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }, pendingPrimaryOAuth.flowId),
     signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Devices, { store }, primaryConnectionId) : null,
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-section", children: [
       /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "\u4E91\u7AEF\u670D\u52A1" }),
