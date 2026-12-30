@@ -3539,6 +3539,7 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
     backend: 'cloud' as const, spaceId: 'sp1', shareSource: 'cloud-sandbox',
   } as WorkspaceView
   const localEmpty = workspace('ws-local-empty', [], 'EmptyLocal')
+  const sandboxEmpty = { ...workspace('cloud:sp1:sandbox-empty', [], 'EmptySandbox'), backend: 'cloud' as const }
 
   const wsBadgeCalls: Array<Record<string, unknown>> = []
   const sessionBadgeCalls: Array<Record<string, unknown>> = []
@@ -3574,7 +3575,7 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
   wsBadgeCalls.length = 0
   sessionBadgeCalls.length = 0
   rerender(b, {
-    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, remoteEmpty])),
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, remoteEmpty, sandboxEmpty])),
     useSessions: hook(sessionState([
       summary('s-local', 100),
       summary('cloud:sp1:peer~mch_mac~s-mac', 200, { backend: 'cloud' }),
@@ -3618,9 +3619,9 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
     isRemoteOnly: true,
   })
 
-  // 0-session remote folder F-NONGIT is hidden from the sidebar (no Remote folders section),
-  // while still selectable in the workspace picker for creating new sessions.
-  expect(screen.queryByText('F-NONGIT')).toBeNull()
+  expect(screen.queryByText('EmptySandbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '在“F-NONGIT”中新建会话' }))
+  expect(startSession).toHaveBeenLastCalledWith(remoteEmpty.workspaceId)
   expect(screen.queryByText(/远程目录/)).toBeNull()
   expect(screen.queryByText(/Remote folders/i)).toBeNull()
   expect(document.querySelector('[data-row-key="remote-folders-section"]')).toBeNull()
@@ -3629,7 +3630,6 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
   fireEvent.click(screen.getByText('EmptyLocal').closest('[role="treeitem"]') as HTMLElement)
   expect(screen.getAllByText("暂无会话").length).toBeGreaterThanOrEqual(1)
 
-  // As soon as F-NONGIT gains a session, it appears automatically in the main list.
   const promotedRemote = {
     ...remoteEmpty,
     sessionIds: [sid('cloud:sp1:peer~mch_mac~s-new')],

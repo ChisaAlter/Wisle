@@ -110,6 +110,7 @@ export function findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn) {
 }
 
 export function decorateRemoteWorkspace(watch, row, bindingIndex, clientKeyFn) {
+  if (row.target?.kind === 'peer-device') return row;
   const binding = findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn);
   if (!binding) return row;
   const needsTitle = !row.title || PROJECT_SLUG_RE.test(String(row.title).trim());

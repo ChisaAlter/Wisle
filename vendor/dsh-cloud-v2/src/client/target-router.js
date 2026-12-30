@@ -1,6 +1,6 @@
 import { EnvClientError, requestAddress } from '../../../../src/shared/env-client/environment-registry.js';
 import { createTargetSidebar } from './target-sidebar.js';
-import { offlineSessions } from './offline-sessions.js';
+import { offlineSessions, sessionReadMode } from './offline-sessions.js';
 import { clientKey, createTargetAddresses } from './target-addresses.js';
 import {
   asStagingHidden,
@@ -472,7 +472,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
         const classified = sessionLocation(watch, row);
         if (classified !== row) updateSession(watch, row.sessionId, classified);
       }
-      const rows = frame.value.items.map((item) => ids.workspace(client, item));
+      const rows = ids.project(client, 'workspace/list', frame.value).items;
       const keys = new Set(rows.map((row) => row.workspaceId));
       for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
@@ -481,9 +481,10 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       }
       for (const row of rows) publishWorkspace(watch, row);
       syncVirtualWorkspaces(watch);
-      watch.archived = (frame.value.archivedSessionIds ?? []).map((sid) => ids.bind(client, sid));
-      watch.pinned = (frame.value.pinnedSessionIds ?? []).map((sid) => ids.bind(client, sid));
+      watch.archived = sidebarIds(client, frame.value.archivedSessionIds);
+      watch.pinned = sidebarIds(client, frame.value.pinnedSessionIds);
     } else if (frame.type === 'upsert') {
+      if (ids.isSelfPeer(frame.workspace.workspaceId, frame.workspace)) return;
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
     } else if (frame.type === 'remove') {
       const key = ids.bindWorkspace(client, frame.workspaceId);
@@ -491,17 +492,23 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       syncVirtualWorkspaces(watch);
     } else if (frame.type === 'archived' || frame.type === 'pinned') {
-      watch[frame.type] = frame[frame.type + 'SessionIds'].map((id) => ids.bind(client, id));
+      watch[frame.type] = sidebarIds(client, frame[frame.type + 'SessionIds']);
     } else return;
     sidebar.publish();
+  }
+
+  function sidebarIds(client, values) {
+    return (values ?? []).filter(id => !ids.isSelfPeer(id)).map(id => ids.bind(client, id));
   }
 
   function onControl(client, frame) {
     if (frame.type === 'baseline') {
       const projections = {};
-      for (const [id, block] of Object.entries(frame.value.projections)) projections[ids.bind(client, id)] = block;
+      for (const [id, block] of Object.entries(frame.value.projections)) {
+        if (!ids.isSelfPeer(id)) projections[ids.bind(client, id)] = block;
+      }
       host.sessions?.handleControlFrame?.({ type: 'baseline', value: { projections } });
-    } else if (frame.sessionId) {
+    } else if (frame.sessionId && !ids.isSelfPeer(frame.sessionId)) {
       host.sessions?.handleControlFrame?.({ ...frame, sessionId: ids.bind(client, frame.sessionId) });
     }
   }
@@ -538,6 +545,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
   function onEvent(watch, frame) {
     if (frame.type !== 'emit') return;
     const [first, value] = frame.args || [];
+    if (ids.isSelfPeer(typeof first === 'string' ? first : first?.sessionId, first)) return;
     const client = watch.client;
     if (frame.event === 'api-session/added') {
       const row = ids.session(client, first);
@@ -1309,7 +1317,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       getSessionReadMode(sessionId) {
         const key = registry.resolveSessionTarget(sessionId);
         if (key && watches.get(key)?.offline) return 'legacyFollow';
-        if (key) return registry.requireClient(key).getSessionReadMode();
+        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId));
         return previous?.getSessionReadMode?.(sessionId) ?? 'readOpen';
       },
     };

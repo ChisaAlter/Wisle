@@ -4283,6 +4283,10 @@ function createTargetSidebar({ registry, watches, list, hidden }) {
 
 // vendor/dsh-cloud-v2/src/client/offline-sessions.js
 var import_environment_registry = __toESM(require_environment_registry(), 1);
+function sessionReadMode(client, nativeId) {
+  if (nativeId?.startsWith("peer~")) return "legacyFollow";
+  return client.getSessionReadMode?.() ?? "legacyFollow";
+}
 function readAddress(client) {
   const { connectionId, spaceId } = client.targetRef;
   return { connectionId, spaceId, generationId: client.generationId };
@@ -4372,7 +4376,7 @@ function offlineSessions({ bridge, ids, changed, isDormant = () => false }) {
       changed(client, true);
     }
     const { sessions, workspace } = result.value;
-    sync(watch, sessions.map((row) => ids.session(client, row)));
+    sync(watch, ids.project(client, "session/list", { items: sessions }).items);
     update(watch, { type: "baseline", value: workspace });
   }
   function call(watch, endpoint2, id) {
@@ -4420,7 +4424,7 @@ function offlineSessions({ bridge, ids, changed, isDormant = () => false }) {
     }
     if (closed.aborted) return;
     ids.assertLive(client);
-    const readMode = typeof client.getSessionReadMode === "function" ? client.getSessionReadMode() : "legacyFollow";
+    const readMode = sessionReadMode(client, sessionId);
     const liveEndpoint = readMode === "readOpen" ? "session/readOpen" : endpoint2;
     const liveRequest = buildHandoffRequest(request, liveEndpoint, lastCursor);
     for await (const frame of client.rpc.open("/api", liveEndpoint, liveRequest, closed, uplink)) {
@@ -4857,6 +4861,10 @@ function createTargetAddresses(registry, getState) {
     }
     return result;
   }
+  function isSelfPeer(id, row) {
+    const self = getState().selfMachineId;
+    return Boolean(self && (typeof id === "string" && id.startsWith(`peer~${self}~`) || row?.shareSource === "live-peer" && row.originMachineId === self));
+  }
   function metadata(client, nativeId2, row = {}) {
     if (row.spaceId && row.spaceId !== client.targetRef.spaceId) invalidScope();
     const { targetRef: target, targetKey } = client;
@@ -4868,7 +4876,7 @@ function createTargetAddresses(registry, getState) {
         ...peer ? {} : { connectionId: target.connectionId },
         spaceId: target.spaceId,
         origin: target.origin,
-        displayName: target.displayName,
+        displayName: peer ? row.originHostName || "\u5176\u4ED6\u8BBE\u5907" : target.displayName,
         generationId: client.generationId,
         nativeSessionId: nativeId2
       },
@@ -4916,10 +4924,10 @@ function createTargetAddresses(registry, getState) {
       return value.header ? header(client, value, expected) : value;
     }
     if (endpoint2 === "session/list" || endpoint2 === "session/search") {
-      return { ...value, items: value.items.map((row) => session(client, row)) };
+      return { ...value, items: value.items.filter((row) => !isSelfPeer(row.sessionId, row)).map((row) => session(client, row)) };
     }
     if (endpoint2 === "workspace/list") {
-      return { ...value, items: value.items.map((row) => workspace(client, row)) };
+      return { ...value, items: value.items.filter((row) => !isSelfPeer(row.workspaceId, row)).map((row) => workspace(client, row)) };
     }
     const out = { ...value };
     for (const [field, id] of Object.entries(value)) {
@@ -4944,7 +4952,7 @@ function createTargetAddresses(registry, getState) {
     const entry = evidence.get(id);
     return entry && registry.get(entry.targetKey)?.generationId === entry.generationId ? entry : null;
   }
-  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive };
+  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
 }
 
 // vendor/dsh-cloud-v2/src/client/transfer-visibility.js
@@ -5044,6 +5052,7 @@ function findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn) {
   return null;
 }
 function decorateRemoteWorkspace(watch, row, bindingIndex, clientKeyFn) {
+  if (row.target?.kind === "peer-device") return row;
   const binding = findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn);
   if (!binding) return row;
   const needsTitle = !row.title || PROJECT_SLUG_RE.test(String(row.title).trim());
@@ -5499,7 +5508,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
         const classified = sessionLocation(watch, row);
         if (classified !== row) updateSession(watch, row.sessionId, classified);
       }
-      const rows = frame.value.items.map((item) => ids.workspace(client, item));
+      const rows = ids.project(client, "workspace/list", frame.value).items;
       const keys = new Set(rows.map((row) => row.workspaceId));
       for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
@@ -5508,9 +5517,10 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       }
       for (const row of rows) publishWorkspace(watch, row);
       syncVirtualWorkspaces(watch);
-      watch.archived = (frame.value.archivedSessionIds ?? []).map((sid) => ids.bind(client, sid));
-      watch.pinned = (frame.value.pinnedSessionIds ?? []).map((sid) => ids.bind(client, sid));
+      watch.archived = sidebarIds(client, frame.value.archivedSessionIds);
+      watch.pinned = sidebarIds(client, frame.value.pinnedSessionIds);
     } else if (frame.type === "upsert") {
+      if (ids.isSelfPeer(frame.workspace.workspaceId, frame.workspace)) return;
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
     } else if (frame.type === "remove") {
       const key = ids.bindWorkspace(client, frame.workspaceId);
@@ -5518,16 +5528,21 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       syncVirtualWorkspaces(watch);
     } else if (frame.type === "archived" || frame.type === "pinned") {
-      watch[frame.type] = frame[frame.type + "SessionIds"].map((id) => ids.bind(client, id));
+      watch[frame.type] = sidebarIds(client, frame[frame.type + "SessionIds"]);
     } else return;
     sidebar.publish();
+  }
+  function sidebarIds(client, values) {
+    return (values ?? []).filter((id) => !ids.isSelfPeer(id)).map((id) => ids.bind(client, id));
   }
   function onControl(client, frame) {
     if (frame.type === "baseline") {
       const projections = {};
-      for (const [id, block] of Object.entries(frame.value.projections)) projections[ids.bind(client, id)] = block;
+      for (const [id, block] of Object.entries(frame.value.projections)) {
+        if (!ids.isSelfPeer(id)) projections[ids.bind(client, id)] = block;
+      }
       host.sessions?.handleControlFrame?.({ type: "baseline", value: { projections } });
-    } else if (frame.sessionId) {
+    } else if (frame.sessionId && !ids.isSelfPeer(frame.sessionId)) {
       host.sessions?.handleControlFrame?.({ ...frame, sessionId: ids.bind(client, frame.sessionId) });
     }
   }
@@ -5562,6 +5577,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
   function onEvent(watch, frame) {
     if (frame.type !== "emit") return;
     const [first, value] = frame.args || [];
+    if (ids.isSelfPeer(typeof first === "string" ? first : first?.sessionId, first)) return;
     const client = watch.client;
     if (frame.event === "api-session/added") {
       const row = ids.session(client, first);
@@ -6278,7 +6294,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       getSessionReadMode(sessionId) {
         const key = registry.resolveSessionTarget(sessionId);
         if (key && watches.get(key)?.offline) return "legacyFollow";
-        if (key) return registry.requireClient(key).getSessionReadMode();
+        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId));
         return previous?.getSessionReadMode?.(sessionId) ?? "readOpen";
       }
     };
@@ -7026,6 +7042,7 @@ function createCloudV2Store(options = {}) {
     const liveKeys = /* @__PURE__ */ new Set();
     for (const t of snapshot.targets) {
       if (!t?.targetKey || t.kind === "local") continue;
+      if (t.kind === "peer-device" && t.transport === "desktop-ipc" && !t.generationId) continue;
       const conn = t.connectionId ? connById.get(t.connectionId) : null;
       if (!isTargetRetained(t, conn)) continue;
       liveKeys.add(t.targetKey);
@@ -7200,6 +7217,7 @@ function createCloudV2Store(options = {}) {
       heroTarget,
       cloudShare: signedIn ? snapshot.cloudShare ?? null : null,
       modelVaultEnabled: signedIn && snapshot.modelVaultEnabled === true,
+      selfMachineId: snapshot.selfMachineId ?? state.selfMachineId,
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
