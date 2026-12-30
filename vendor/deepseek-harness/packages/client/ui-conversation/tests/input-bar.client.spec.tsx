@@ -2846,6 +2846,27 @@ describe('command launcher chrome and control seats', () => {
     expect(card.querySelector('[data-composer-beam]')).toBe(beam)
   })
 
+  it('stops the beam while echoes from a finished turn still await reconciliation', () => {
+    const { view, session } = bench({ composerBeam: true, running: true })
+    const card = view.container.querySelector('[data-composer-card]')!
+    const echo = {
+      requestId: 'old' as SessionRequestId, placement: 'transcript' as const, time: 1, text: 'old', attachments: [],
+    }
+    expect(card.hasAttribute('data-beam')).toBe(true)
+    act(() => { session.set({
+      ...session.getSnapshot(), running: false, pendingSubmissions: [
+        { ...echo, runEnded: true },
+        { ...echo, requestId: 'queued' as SessionRequestId, placement: 'queued' },
+      ],
+    }) })
+    expect(card.hasAttribute('data-beam')).toBe(false)
+    act(() => { session.set({
+      ...session.getSnapshot(),
+      pendingSubmissions: [...session.getSnapshot().pendingSubmissions, { ...echo, requestId: 'new' as SessionRequestId }],
+    }) })
+    expect(card.hasAttribute('data-beam')).toBe(true)
+  })
+
   it('thinking beam stays in a pointer-inert overlay that does not wrap toolbar chips', () => {
     const toggleCommandMenu = vi.fn()
     const { view } = bench({

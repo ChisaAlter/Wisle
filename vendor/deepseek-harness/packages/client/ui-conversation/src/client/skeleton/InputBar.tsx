@@ -156,11 +156,13 @@ export const InputBar = memo(function InputBar({
   const typingFxTextColor = typingFx ? resolveTypingFxColors(typingFxStyle.colors).text : null
   const managed = useSessions(s => sessionId !== undefined && s.byId[sessionId]?.presentation?.composer === 'managed')
   const {
-    promptError = null, running = false, open = false, submissionPending = false,
+    promptError = null, running = false, open = false, submissionPending = false, awaitingRun = false,
     subagent = null, removed = false, blank = true,
   } = useSession(s => ({
     promptError: s.promptError, running: s.running, open: s.openState === 'open',
-    submissionPending: s.pendingSubmissions.length > 0, subagent: s.subagent, removed: s.removed, blank: s.blank,
+    submissionPending: s.pendingSubmissions.length > 0,
+    awaitingRun: s.pendingSubmissions.some(echo => echo.placement === 'transcript' && !echo.runEnded),
+    subagent: s.subagent, removed: s.removed, blank: s.blank,
   }), shallowEqual) ?? {}
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
   const pendingHumanInput = useProjection('inbox', inbox =>
@@ -334,7 +336,7 @@ export const InputBar = memo(function InputBar({
       setComposerResizeSize,
     )
   // Traveling border beam while a turn is in flight: send, think, and stream.
-  const beamLive = !workspaceTrigger && (machineBusy || submissionPending || running)
+  const beamLive = !workspaceTrigger && (machineBusy || awaitingRun || running)
   const showBeam = beamLive && composerBeam
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
   const canSteerQueue = !locked && !machineBusy && !restoringImages && !commandMenuOpen && empty && running && steeringAvailable

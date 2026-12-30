@@ -296,22 +296,22 @@ body {
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: var(--dsw-alias-border-l1);
   --dsh-composer-bg: var(--dsw-specific-input-major);
-  --dsh-composer-border: rgba(17, 20, 26, 0.15);
-  --dsh-composer-border-hover: rgba(17, 20, 26, 0.20);
+  --dsh-composer-border: rgba(17, 20, 26, 0.055);
+  --dsh-composer-border-hover: rgba(17, 20, 26, 0.095);
   --dsh-composer-shadow:
-    0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.15)),
-    0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.045),
-    0 3px 12px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
+    0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.055)),
+    0 1px 3px -1px rgb(var(--dsh-shadow-rgb) / 0.025),
+    0 4px 20px -4px rgb(var(--dsh-shadow-rgb) / 0.045),
     0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
   --dsh-composer-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-hover-shadow:
-    0 0 0 1px rgba(17, 20, 26, 0.19),
+    0 0 0 1px rgba(17, 20, 26, 0.075),
     0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.055),
     0 7px 18px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
     0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045);
   --dsh-composer-hover-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
   --dsh-composer-focus-shadow:
-    0 0 0 1px rgba(17, 20, 26, 0.22),
+    0 0 0 1px rgba(17, 20, 26, 0.095),
     0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.065),
     0 11px 26px -6px rgb(var(--dsh-shadow-rgb) / 0.095),
     0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085);
@@ -544,10 +544,10 @@ body[data-ds-dark-theme] {
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: var(--dsw-alias-border-l1);
   --dsh-composer-bg: var(--dsw-specific-input-major);
-  --dsh-composer-border: var(--dsw-alias-border-l2);
-  --dsh-composer-border-hover: var(--dsw-alias-border-l3);
+  --dsh-composer-border: var(--dsw-alias-border-l1);
+  --dsh-composer-border-hover: var(--dsw-alias-border-l2);
   --dsh-composer-shadow:
-    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l1)),
     0 1px 3px -1px rgb(0 0 0 / 0.24),
     0 4px 18px -2px rgb(0 0 0 / 0.32),
     0 12px 30px -12px rgb(0 0 0 / 0);
@@ -555,7 +555,7 @@ body[data-ds-dark-theme] {
     inset 0 1px 0 var(--dsh-frame-ring-highlight),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
   --dsh-composer-hover-shadow:
-    0 0 0 0.5px var(--dsw-alias-border-l3),
+    0 0 0 0.5px var(--dsw-alias-border-l2),
     0 3px 7px -2px rgb(0 0 0 / 0.30),
     0 10px 24px -6px rgb(0 0 0 / 0.42),
     0 16px 38px -14px rgb(0 0 0 / 0.22);
@@ -563,7 +563,7 @@ body[data-ds-dark-theme] {
     inset 0 1px 0 rgba(255, 255, 255, 0.09),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-focus-shadow:
-    0 0 0 1px var(--dsw-alias-border-l3),
+    0 0 0 1px var(--dsw-alias-border-l2),
     0 4px 10px -2px rgb(0 0 0 / 0.34),
     0 14px 32px -8px rgb(0 0 0 / 0.50),
     0 22px 48px -14px rgb(0 0 0 / 0.40);
@@ -679,22 +679,22 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     0 0 0 0.5px rgba(0, 0, 0, 0.09),
     0 1px 3px rgba(0, 0, 0, 0.04);
   --dsh-viewpill-active-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.10), 0 1px 2px rgba(0, 0, 0, 0.05);
-  --dsh-composer-border: rgba(0, 0, 0, 0.16);
-  --dsh-composer-border-hover: rgba(0, 0, 0, 0.22);
+  --dsh-composer-border: rgba(0, 0, 0, 0.055);
+  --dsh-composer-border-hover: rgba(0, 0, 0, 0.095);
   --dsh-composer-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.16),
-    0 1px 2px -0.5px rgba(0, 0, 0, 0.05),
-    0 3px 12px -4px rgba(0, 0, 0, 0.065),
+    0 0 0 1px rgba(0, 0, 0, 0.055),
+    0 1px 3px -1px rgba(0, 0, 0, 0.025),
+    0 4px 20px -4px rgba(0, 0, 0, 0.045),
     0 10px 24px -12px rgba(0, 0, 0, 0);
   --dsh-composer-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-hover-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.20),
+    0 0 0 1px rgba(0, 0, 0, 0.075),
     0 2px 5px -1px rgba(0, 0, 0, 0.055),
     0 7px 18px -5px rgba(0, 0, 0, 0.08),
     0 14px 30px -12px rgba(0, 0, 0, 0.045);
   --dsh-composer-hover-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
   --dsh-composer-focus-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.22),
+    0 0 0 1px rgba(0, 0, 0, 0.095),
     0 3px 8px -2px rgba(0, 0, 0, 0.065),
     0 11px 26px -6px rgba(0, 0, 0, 0.095),
     0 20px 44px -12px rgba(0, 0, 0, 0.09);
@@ -715,10 +715,10 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     0 2px 6px rgba(0, 0, 0, 0.36),
     inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --dsh-viewpill-active-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 1px 3px rgba(0, 0, 0, 0.30);
-  --dsh-composer-border: rgba(255, 255, 255, 0.13);
-  --dsh-composer-border-hover: rgba(255, 255, 255, 0.20);
+  --dsh-composer-border: rgba(255, 255, 255, 0.075);
+  --dsh-composer-border-hover: rgba(255, 255, 255, 0.12);
   --dsh-composer-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.13),
+    0 0 0 0.5px rgba(255, 255, 255, 0.075),
     0 2px 5px -1px rgba(0, 0, 0, 0.24),
     0 6px 18px -4px rgba(0, 0, 0, 0.34),
     0 12px 30px -12px rgba(0, 0, 0, 0);
@@ -726,7 +726,7 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.22);
   --dsh-composer-hover-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    0 0 0 0.5px rgba(255, 255, 255, 0.095),
     0 3px 8px -2px rgba(0, 0, 0, 0.30),
     0 10px 26px -6px rgba(0, 0, 0, 0.42),
     0 18px 40px -14px rgba(0, 0, 0, 0.22);
@@ -734,7 +734,7 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
   --dsh-composer-focus-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
     0 4px 10px -2px rgba(0, 0, 0, 0.34),
     0 14px 32px -8px rgba(0, 0, 0, 0.50),
     0 24px 52px -14px rgba(0, 0, 0, 0.40);

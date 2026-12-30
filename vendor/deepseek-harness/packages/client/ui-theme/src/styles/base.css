@@ -66,9 +66,9 @@
   --dsw-radius-lg: 16px;
   --dsw-radius-button: 18px;
   --dsw-radius-xl: 20px;
-  --dsw-radius-composer: 22px;
+  --dsw-radius-composer: 20px;
   --dsw-radius-dialog: 24px;
-  --dsw-radius-composer-frame: 26px;
+  --dsw-radius-composer-frame: 24px;
   --dsw-radius-panel: 28px;
 
   /* Shared interactive target-size tokens (WCAG 2.2 SC 2.5.8 minimum / SC 2.5.5 touch). */
@@ -90,7 +90,7 @@
   --dsh-workspace-inset: 6px;
   --dsh-workspace-radius: 14px;
   --dsh-panel-radius: 14px;
-  --dsh-composer-radius: 20px;
+  --dsh-composer-radius: var(--dsw-radius-composer);
   --dsh-bubble-radius: 18px;
   --dsh-modal-radius: 18px;
   --dsh-popover-radius: 12px;

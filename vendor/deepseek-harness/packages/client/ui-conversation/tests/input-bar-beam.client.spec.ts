@@ -34,7 +34,7 @@ function declarations(source: string, selector: string): Map<string, string> | u
 describe('ComposerBeam.module.css thinking beam hit testing', () => {
   it('keeps the resting rim and every beam layer on matching circular corners', () => {
     expect(declarations(inputCss, '.card')?.get('corner-shape')).toBe('round')
-    expect(declarations(inputCss, '.card')?.get('border-radius')).toBe('22px')
+    expect(declarations(inputCss, '.card')?.get('border-radius')).toBe('20px')
     expect(declarations(inputCss, '.cardWorkspaceTrigger::after')?.get('border-radius')).toBe('inherit')
     expect(declarations(inputCss, '.cardWorkspaceTrigger::after')?.get('corner-shape')).toBe('inherit')
     for (const selector of ['.beamLayer', '.beamInner', '.beamStroke', '.beamBloom::before']) {
@@ -48,12 +48,12 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(layer?.get('position')).toBe('absolute')
     expect(layer?.get('inset')).toBe('-4px')
     expect(layer?.get('overflow')).toBe('hidden')
-    expect(layer?.get('border-radius')).toBe('26px')
+    expect(layer?.get('border-radius')).toBe('24px')
     expect(layer?.get('z-index')).toBe('0')
     expect(declarations(beamCss, '.beamInner')?.get('inset')).toBe('4px')
     expect(declarations(beamCss, '.beamStroke')?.get('inset')).toBe('4px')
-    expect(declarations(beamCss, '.beamInner')?.get('border-radius')).toBe('22px')
-    expect(declarations(beamCss, '.beamStroke')?.get('border-radius')).toBe('22px')
+    expect(declarations(beamCss, '.beamInner')?.get('border-radius')).toBe('20px')
+    expect(declarations(beamCss, '.beamStroke')?.get('border-radius')).toBe('20px')
     expect(declarations(inputCss, '.cardBody')?.get('position')).toBe('relative')
     expect(declarations(inputCss, '.cardBody')?.get('z-index')).toBe('1')
   })
@@ -70,7 +70,7 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(source?.get('padding')).toBe('2px')
     expect(declarations(beamCss, '.beamStroke')?.get('padding'))
       .toBe(`var(--dsh-composer-beam-track-width, ${source?.get('padding')})`)
-    expect(source?.get('border-radius')).toBe('22px')
+    expect(source?.get('border-radius')).toBe('20px')
     expect(source?.get('mask-composite')).toBe('exclude')
     expect(declarations(beamCss, '.beamBloom')?.get('opacity'))
       .toContain('var(--dsh-composer-beam-bloom-opacity, 0.36)')

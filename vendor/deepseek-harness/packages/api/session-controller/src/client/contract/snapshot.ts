@@ -46,6 +46,8 @@ export interface PendingSubmission {
   readonly requestId: SessionRequestId
   /** Surface fixed at submission time; Inbox acceptance does not move a Chat echo into the dock. */
   readonly placement: PendingSubmissionPlacement
+  /** The run ended while this transcript echo was still waiting for Inbox reconciliation. */
+  readonly runEnded?: boolean
   /** Client wall-clock ms when the submission began. */
   readonly time: number
   /** Prompt text exactly as it will be sent (one text block). */

@@ -214,6 +214,25 @@ describe('beginSubmission', () => {
     ])
   })
 
+  for (const signal of ['running', 'turn/end'] as const) {
+    it(`separates retained echoes from new submissions after ${signal}`, async ({ mock, start }) => {
+      const session = await sessionBench(mock, start, SID)
+      await session.open()
+      await submitAccepted(session, { mode: 'queue', text: 'A', attachments: [] })
+      if (signal === 'running') {
+        session.handleRunning(true)
+        session.handleRunning(false)
+      } else {
+        await pushEvent(mock, {
+          type: 'turn/end', seq: SessionSeq(0), time: 6, data: { turn: 1, reason: { kind: 'blocked' } },
+        })
+      }
+      expect(session.getSnapshot().pendingSubmissions[0]?.runEnded).toBe(true)
+      await submitAccepted(session, { mode: 'queue', text: 'B', attachments: [] })
+      expect(session.getSnapshot().pendingSubmissions.map(item => item.runEnded)).toEqual([true, undefined])
+    })
+  }
+
   it('keeps rapid ordinary submissions in Chat until the running update arrives', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     for (const text of ['A', 'B', 'C']) await submitAccepted(session, { mode: 'queue', text, attachments: [] })
