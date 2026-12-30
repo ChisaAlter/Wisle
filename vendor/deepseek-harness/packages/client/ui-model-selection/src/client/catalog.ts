@@ -4,8 +4,19 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelCatalog, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import {
+  fetchPeerSessionCatalog, isCatalogKeyForTarget, type EnvRegistryLike, type SessionModelOrigin,
+} from './model-source.ts'
 
 export const LOCAL_TARGET_KEY = 'local'
+
+type PeerModelOrigin = Extract<SessionModelOrigin, { kind: 'peer' }>
+
+/** Optional origin-specific catalog fetchers and registry override. */
+export interface ModelCatalogDirectoryOptions {
+  readonly envRegistry?: EnvRegistryLike
+  readonly fetchPeerCatalog?: (origin: PeerModelOrigin) => Promise<ModelCatalog>
+}
 
 /** Observable lifecycle of one target-scoped model catalog. */
 export interface ModelCatalogState {
@@ -34,6 +45,8 @@ function isModelCatalogShape(value: unknown): value is ModelCatalog {
 /** Loads and caches isolated model catalogs per execution `targetKey`. */
 export class ModelCatalogDirectory {
   private readonly buckets = new Map<string, TargetCatalogBucket>()
+  private readonly peerOrigins = new Map<string, PeerModelOrigin>()
+  private readonly options: ModelCatalogDirectoryOptions
 
   /** Local Host catalog store (preserved for single-target callers). */
   readonly store: SnapshotStore<ModelCatalogState>
@@ -41,9 +54,21 @@ export class ModelCatalogDirectory {
   /**
    * @param ctx - the providing plugin's context, whose `remote.models`
    * namespace carries target-routed catalog requests.
+   * @param options - optional peer-origin fetcher and EnvironmentRegistry override.
    */
-  constructor(private readonly ctx: ClientContext) {
+  constructor(private readonly ctx: ClientContext, options: ModelCatalogDirectoryOptions = {}) {
+    this.options = options
     this.store = this.bucketFor(LOCAL_TARGET_KEY).store
+  }
+
+  /**
+   * Register (or update) a peer-source origin bucket so `load(catalogKey)`
+   * resolves models from that source machine rather than the space sandbox.
+   * @param origin - peer session model origin.
+   */
+  registerPeerOrigin(origin: PeerModelOrigin): void {
+    this.peerOrigins.set(origin.catalogKey, origin)
+    this.bucketFor(origin.catalogKey)
   }
 
   private bucketFor(targetKey?: string): TargetCatalogBucket {
@@ -104,11 +129,14 @@ export class ModelCatalogDirectory {
   }
 
   private async fetchCatalogForTarget(key: string): Promise<ModelCatalog> {
+    const peerOrigin = this.peerOrigins.get(key)
+    if (peerOrigin !== undefined) {
+      if (this.options.fetchPeerCatalog) return this.options.fetchPeerCatalog(peerOrigin)
+      return fetchPeerSessionCatalog(peerOrigin, this.options.envRegistry)
+    }
     if (key !== LOCAL_TARGET_KEY) {
-      const registry = (globalThis as {
-        readonly __DSH_ENV_REGISTRY__?: {
-          readonly get?: (targetKey: string) => { readonly fetchModelCatalog?: () => Promise<unknown> } | null
-        }
+      const registry: EnvRegistryLike | undefined = this.options.envRegistry ?? (globalThis as {
+        readonly __DSH_ENV_REGISTRY__?: EnvRegistryLike
       }).__DSH_ENV_REGISTRY__
       const envClient = registry?.get?.(key)
       if (envClient !== null && envClient !== undefined && typeof envClient.fetchModelCatalog === 'function') {
@@ -204,7 +232,14 @@ export class ModelCatalogDirectory {
    */
   disconnect(targetKey: string): void {
     const key = normalizeTargetKey(targetKey)
+    for (const scopeKey of [...this.peerOrigins.keys()]) {
+      if (isCatalogKeyForTarget(scopeKey, key) && this.buckets.has(scopeKey)) this.disconnectBucket(scopeKey)
+    }
     if (!this.buckets.has(key)) return
+    this.disconnectBucket(key)
+  }
+
+  private disconnectBucket(key: string): void {
     this.bucketFor(key).reasoning.clear()
     this.invalidateBucket(key, true)
   }

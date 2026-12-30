@@ -341,6 +341,8 @@ function harnessApi(renderer, remoteFeature) {
       modelSyncGrant: invoke(renderer, 'shell:cloud-v2-model-sync-grant'),
       modelSyncRevoke: invoke(renderer, 'shell:cloud-v2-model-sync-revoke'),
       modelSyncListGrants: invoke(renderer, 'shell:cloud-v2-model-sync-list-grants'),
+      modelRelayList: invoke(renderer, 'shell:cloud-v2-model-relay-list'),
+      modelRelayResolveRoute: invoke(renderer, 'shell:cloud-v2-model-relay-resolve-route'),
       onStateChanged: subscribe(renderer, 'shell:cloud-v2-state-changed'),
     },
     ...(remoteFeature ? {

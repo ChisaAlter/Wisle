@@ -395,6 +395,23 @@
   flex: none;
 }
 
+.modelOption:disabled {
+  cursor: default;
+}
+
+.modelOption[data-source-offline] .modelName {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.modelSourceHint {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .check {
   display: grid;
   place-items: center;

@@ -1665,6 +1665,19 @@ test('harness preload exposes privilege-split window.shell.cloudV2 without impor
     ['shell:cloud-v2-model-sync-list-grants'],
   ]);
 
+  calls.length = 0;
+  await cloudV2.modelRelayList();
+  await cloudV2.modelRelayResolveRoute({
+    execution: 'relay', relayKey: 'dev-1:magpie:m1', sourceDeviceId: 'dev-1', modelId: 'm1',
+  });
+  assert.deepEqual(calls, [
+    ['shell:cloud-v2-model-relay-list'],
+    ['shell:cloud-v2-model-relay-resolve-route', {
+      execution: 'relay', relayKey: 'dev-1:magpie:m1', sourceDeviceId: 'dev-1', modelId: 'm1',
+    }],
+  ]);
+  calls.length = 0;
+
   for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
     assert.equal(buildShellApi(role, renderer)?.cloudV2, undefined, `${role} must NOT expose cloudV2`);
   }

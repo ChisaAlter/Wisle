@@ -688,6 +688,10 @@ const IPC_CONTRACT = Object.freeze([
     validate: requiredObject },
   { channel: 'shell:cloud-v2-model-sync-list-grants', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
     validate: noArgs },
+  { channel: 'shell:cloud-v2-model-relay-list', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: noArgs },
+  { channel: 'shell:cloud-v2-model-relay-resolve-route', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: requiredObject },
   { channel: 'shell:cloud-v2-state-changed', kind: 'event', roles: HARNESS_ONLY },
 ]);
 
