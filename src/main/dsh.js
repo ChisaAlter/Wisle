@@ -901,6 +901,7 @@ class DshManager extends EventEmitter {
 
   _prepareStartEnv(/** @type {any} */ config, /** @type {any} */ options, /** @type {any} */ launch) {
     const env = this.spawnEnv({ ...config, defaultPatchFile: options.defaultPatchFile }, launch.nodeBin);
+    require('./model-relay/harness').attachRelayCredential(env);
     this.log(`子进程 DSH_HOME ${env.DSH_HOME}`);
     return env;
   }

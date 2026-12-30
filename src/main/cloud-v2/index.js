@@ -445,6 +445,7 @@ function createCloudV2Foundation(options) {
   });
 
   const enableDeviceTunnel = options.enableDeviceTunnel === true;
+  const modelRelay = require('../model-relay').createModelRelay({ dshHome, primaryOrigin, getDaemonBaseUrl: options.getDaemonBaseUrl, getDaemonCookie: options.getDaemonCookie });
   const liveShare = enableDeviceTunnel && options.getDaemonBaseUrl
     ? require('./live-share/runtime').createLiveShare({
       userDataDir: options.userDataDir, machineId: selfMachineId, primaryOrigin,
@@ -456,6 +457,7 @@ function createCloudV2Foundation(options) {
       vault,
       machineId: selfMachineId,
       liveShare,
+      modelRelay,
       onRpcRequest: options.onDeviceRpcRequest ?? defaultDeviceRpcHandler,
       clientVersion: options.deviceTunnelClientVersion,
       heartbeatIntervalMs: options.deviceTunnelHeartbeatIntervalMs,
@@ -608,7 +610,8 @@ function createCloudV2Foundation(options) {
   function dispose() {
     transferEngine.notifyRendererDisconnected('CLOUD_DISPOSED');
     unsubscribeDeviceTunnel?.();
-    deviceTunnel?.dispose();
+    modelRelay.dispose();
+    deviceTunnel?.dispose(); modelRelay.dispose();
     browserOAuth.dispose();
     accounts.dispose();
     wakeCoordinator.dispose();
@@ -617,9 +620,10 @@ function createCloudV2Foundation(options) {
     vault.zeroizeMemoryCache();
   }
 
-  return {
+  const foundation = {
     primaryOrigin,
     localNodeId,
+    modelRelay,
     selfMachineId,
     dshHome,
     vault,
@@ -784,6 +788,7 @@ function createCloudV2Foundation(options) {
       rotateRefreshToken,
     },
   };
+  modelRelay.bindSettings(/** @type {any} */ (foundation).modelVaultSync); return foundation;
 }
 
 module.exports = {

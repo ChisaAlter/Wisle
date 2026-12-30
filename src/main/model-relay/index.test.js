@@ -1,0 +1,210 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { once } = require('node:events');
+const { createModelRelay } = require('./index');
+
+const target = { origin: 'https://cloud.example', userId: 'owner', spaceId: 'personal' };
+const prompt = { messages: [{ role: 'user', content: 'Hello' }] };
+
+function settings() {
+  let enabled = false;
+  const listeners = new Set();
+  return {
+    isEnabled: () => enabled,
+    isLocalOnlyProvider: () => true,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    set(value) {
+      enabled = value;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+async function pair(t, extra = {}) {
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    const body = JSON.parse(text);
+    calls.push({ body, path: req.url, auth: req.headers.authorization });
+    if (body.model === 'broken') {
+      res.writeHead(403);
+      return res.end(req.headers.authorization);
+    }
+    if (!body.stream) return res.end(JSON.stringify({ choices: [{ message: { content: 'Hello' } }] }));
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const bytes = Buffer.from('data: {"choices":[{"delta":{"content":"欢迎"}}]}\r\n\r\ndata: [DONE]\n\n');
+    const split = bytes.indexOf('欢') + 1;
+    res.write(bytes.subarray(0, split));
+    setImmediate(() => res.end(bytes.subarray(split)));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-relay-'));
+  const baseURL = `http://127.0.0.1:${server.address().port}/v1`;
+  const profile = { api: 'openai-completions', apiKeyEnv: 'LOCAL', baseURL, models: [{ id: 'chat', name: 'Chat' }] };
+  fs.writeFileSync(path.join(dshHome, '.credentials.yaml'), 'refs:\n  LOCAL: private-value\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(dshHome, 'settings.yaml'), JSON.stringify({ 'llm-pi-ai': { providers: {
+    magpie: profile,
+    ccswitch: { ...profile, models: ['broken'] },
+    public: { ...profile, baseURL: 'https://api.example.com' },
+    private: { ...profile, baseURL: 'http://192.168.1.1' },
+    other: { ...profile, api: 'anthropic-messages' },
+  } } }));
+  const source = createModelRelay({ dshHome, primaryOrigin: target.origin, ...extra });
+  const client = createModelRelay({ dshHome: path.join(dshHome, 'peer'), primaryOrigin: target.origin, ...extra });
+  const config = settings();
+  const peerConfig = settings();
+  source.bindSettings(config);
+  client.bindSettings(peerConfig);
+  t.after(() => {
+    source.dispose();
+    client.dispose();
+    server.close();
+    server.closeAllConnections();
+    fs.rmSync(dshHome, { recursive: true, force: true });
+  });
+  const wire = [];
+  let models = [];
+  let now = 0;
+  let expires = 0;
+  source.connect(target, 'source', frame => {
+    wire.push(frame);
+    if (frame.type === 'modelRelayRegister') {
+      models = frame.models.map(entry => ({ ...entry, execution: 'relay' }));
+      expires = now + 180_000;
+    } else client.receive(frame);
+    return true;
+  });
+  peerConfig.set(true);
+  client.connect(target, 'client', frame => {
+    wire.push(frame);
+    if (now >= expires) models = [];
+    if (frame.type === 'modelRelayList') client.receive({ ...frame, models });
+    if (frame.type === 'modelRelayRequest') {
+      if (!models.some(m => m.relayKey === frame.relayKey)) {
+        client.receive({ type: 'modelRelayResponse', requestId: frame.requestId, done: true, error: 'MODEL_SOURCE_OFFLINE' });
+      } else source.receive({ ...frame, actorUserId: target.userId, spaceId: target.spaceId });
+    }
+    return true;
+  });
+  return { source, client, config, wire, calls, advance(ms) { now += ms; } };
+}
+
+test('publishes only loopback chat models and relays ordinary and streaming completions', async t => {
+  const { client, config, wire, calls } = await pair(t);
+  assert.deepEqual(await client.list(), []);
+  config.set(true);
+  const entries = await client.list();
+  assert.deepEqual(entries.map(m => m.relayKey), ['source:magpie:chat', 'source:ccswitch:broken']);
+  const [chat, broken] = entries;
+  const result = await client.execute(chat, { ...prompt, model: 'wrong', headers: { authorization: 'injected' } });
+  assert.equal(result.choices[0].message.content, 'Hello');
+  assert.deepEqual(calls[0], {
+    path: '/v1/chat/completions', body: { ...prompt, model: 'chat' }, auth: 'Bearer private-value',
+  });
+  const chunks = [];
+  await client.execute(chat, { ...prompt, stream: true }, { onDelta: chunk => chunks.push(chunk) });
+  assert.equal(chunks[0].choices[0].delta.content, '欢迎');
+  await assert.rejects(client.execute(broken, prompt), { code: 'MODEL_PROVIDER_ERROR' });
+  await assert.rejects(client.execute({ ...chat, modelId: 'wrong' }, prompt), { code: 'MODEL_UNAVAILABLE' });
+  assert.doesNotMatch(JSON.stringify(wire), /127\.0\.0\.1|private-value|injected|INTERNAL_ERROR/);
+});
+
+test('refreshes every minute; expiry, disabling and disconnect make stale selections unavailable', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, source, config, advance } = await pair(t);
+  config.set(true);
+  const [entry] = await client.list();
+  advance(60_000);
+  t.mock.timers.tick(60_000);
+  advance(120_000);
+  assert.equal((await client.list()).length, 2);
+  advance(60_000);
+  async function offline() {
+    assert.deepEqual(await client.list(), []);
+    await assert.rejects(client.execute(entry, prompt), { code: 'MODEL_SOURCE_OFFLINE', message: '来源设备当前离线' });
+  }
+  await offline();
+  t.mock.timers.tick(60_000);
+  config.set(false);
+  await offline();
+  config.set(true);
+  assert.equal((await client.list()).length, 2);
+  source.disconnect();
+  await offline();
+});
+
+test('rejects mismatched actor, space and device before calling the provider', async t => {
+  const { client, source, config, wire, calls } = await pair(t);
+  config.set(true);
+  const [entry] = await client.list();
+  const before = wire.length;
+  for (const invalid of [{ actorUserId: 'other' }, { spaceId: 'other' }, { targetDeviceId: 'other' }]) {
+    source.receive({
+      ...entry, type: 'modelRelayRequest', requestId: 'unauthorized', targetDeviceId: 'source',
+      actorUserId: target.userId, spaceId: target.spaceId, payload: prompt, ...invalid,
+    });
+  }
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(wire.length, before);
+  assert.deepEqual(calls, []);
+});
+
+test('resolveHarnessRoute registers an isolated Harness provider backed by a token-guarded loopback proxy', async t => {
+  const daemonCalls = [];
+  const daemon = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    daemonCalls.push({ cookie: req.headers.cookie, frame: JSON.parse(text) });
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ result: { ok: true, value: req.url.includes('settings/describe') ? { namespaces: [{ ns: 'llm-pi-ai', revision: 3 }] } : {} } }));
+  });
+  daemon.listen(0, '127.0.0.1');
+  await once(daemon, 'listening');
+  t.after(() => { daemon.close(); daemon.closeAllConnections(); });
+  const daemonUrl = `http://127.0.0.1:${daemon.address().port}`;
+  const { attachRelayCredential } = require('./harness');
+  const credEnv = {};
+  attachRelayCredential(credEnv);
+  const token = Object.values(credEnv)[0];
+
+  const { client, config } = await pair(t, {
+    getDaemonBaseUrl: () => daemonUrl, getDaemonCookie: () => 'dsh_session=local',
+  });
+  config.set(true);
+  const [entry] = await client.list();
+  const route = await client.resolveHarnessRoute(entry);
+  assert.match(route.provider, /^wisle-relay-[0-9a-f]{24}$/);
+  assert.equal(route.model, 'chat');
+  const mutate = daemonCalls.find(c => c.frame.method === 'settings/mutate');
+  const profile = mutate.frame.payload.args.ops[0].value;
+  assert.equal(profile.apiKeyEnv, Object.keys(credEnv)[0]);
+  assert.doesNotMatch(JSON.stringify(profile), new RegExp(token));
+  assert.ok(mutate.frame.payload.args.expectedRevision === 3);
+
+  const url = `${profile.baseURL}/chat/completions`;
+  const post = (headers = {}, stream = false) => fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...headers },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], stream, model: 'chat' }),
+  });
+  const plain = await (await post()).json();
+  assert.equal(plain.choices[0].message.content, 'Hello');
+  const sse = await (await post({}, true)).text();
+  assert.match(sse, /欢迎/);
+  assert.match(sse, /data: \[DONE\]/);
+  assert.equal((await post({ Authorization: 'Bearer wrong' })).status, 403);
+  assert.equal((await post({ Origin: 'http://evil.example' })).status, 403);
+
+  // Source-config entries named like internal adapters are never re-published.
+  client.disconnect();
+  assert.equal((await post()).status, 403);
+  await assert.rejects(client.resolveHarnessRoute(entry), { code: 'MODEL_SOURCE_OFFLINE' });
+});

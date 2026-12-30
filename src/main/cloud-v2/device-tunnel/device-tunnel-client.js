@@ -84,6 +84,7 @@ const TERMINAL_CLOSE_CODES = new Set([4003, 4009]);
  * @property {import('../security/keychain-vault').createKeychainVault extends (...a: any[]) => infer V ? V : any} vault
  * @property {string} machineId
  * @property {ReturnType<typeof import('../live-share/runtime').createLiveShare>} [liveShare]
+ * @property {ReturnType<typeof import('../../model-relay').createModelRelay>} [modelRelay]
  * @property {DeviceRpcHandler} [onRpcRequest]
  * @property {string} [clientVersion]
  * @property {string} [hostname]
@@ -264,6 +265,7 @@ function createDeviceTunnelClient(options) {
     clearTimers();
     abortActiveRpcs();
     options.liveShare?.disconnect();
+    options.modelRelay?.disconnect();
     const ws = socket;
     const agent = pinnedAgent;
     socket = null;
@@ -539,6 +541,7 @@ function createDeviceTunnelClient(options) {
     reconnectAttempt = 0;
     setState('connected', null);
     if (activeTarget && epoch === connectionEpoch && socket === ws) {
+      options.modelRelay?.connect(activeTarget, deviceId, (/** @type {Record<string, unknown>} */ frame) => socket === ws && sendJsonFrame(ws, frame));
       void options.liveShare?.connect(activeTarget, deviceId,
         frame => socket === ws && sendJsonFrame(ws, frame), () => ws.bufferedAmount);
     }
@@ -621,7 +624,12 @@ function createDeviceTunnelClient(options) {
             return;
           }
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-          handleTunnelFrame(ws, /** @type {Record<string, unknown>} */ (parsed), {
+          const frame = /** @type {Record<string, unknown>} */ (parsed);
+          if (frame.type === 'modelRelayRequest' || frame.type === 'modelRelayResponse' || frame.type === 'modelRelayList') {
+            options.modelRelay?.receive(frame);
+            return;
+          }
+          handleTunnelFrame(ws, frame, {
             resolveHello: settleResolve,
             rejectHello: settleReject,
             isHelloSettled: () => settled,
@@ -637,6 +645,7 @@ function createDeviceTunnelClient(options) {
           if (socket === ws) {
             clearTimers();
             options.liveShare?.disconnect();
+            options.modelRelay?.disconnect();
             abortActiveRpcs();
             socket = null;
             if (pinnedAgent) {
