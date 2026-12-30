@@ -62,4 +62,9 @@ describe('AppFrame.module.css', () => {
   it('leaves the open drawer untransformed so fixed descendants escape its clip', () => {
     expect(rule('.frame[data-phone-sidebar] .sidebarCol', 'transform:')).toContain('transform: none;')
   })
+
+  it('reveals the phone drawer without a visibility delay so initial focus lands on open', () => {
+    expect(rule('.frame[data-phone-sidebar] .sidebarCol', 'visibility: visible;')).toContain('visibility 0s linear;')
+    expect(rule('.frame[data-phone] .sidebarCol', 'visibility: hidden;')).toContain('visibility var(--ds-transition-duration-slow);')
+  })
 })
