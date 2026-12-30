@@ -191,12 +191,14 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
     if (!account || signOutBusy) return;
     setSignOutBusy(true);
     setSignOutError('');
+    store.setState?.({ accountError: null });
     try {
       const res = await store.authenticate({ action: 'logout', connectionId: account.connectionId });
       if (res?.ok && res.serverLoggedOut !== false) closeMenu();
       else if (res?.ok) {
         setConfirmingSignOut(false);
         setSignOutError(copy.signOutServerUnconfirmed);
+        store.setState?.({ accountError: copy.signOutServerUnconfirmed });
       } else setSignOutError(copy.signOutFailed);
     } catch {
       setSignOutError(copy.signOutFailed);
@@ -350,9 +352,9 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
               id: 'sign-out', icon: <SignOutIcon />, text: copy.signOut, danger: true, disabled: signOutBusy,
               onClick: () => { setSignOutError(''); setConfirmingSignOut(true); focusSoon(cancelSignOutRef); },
             })}
-            {signOutError && <div className="dshc-am-error" role="alert"
-              data-tone={signOutError === copy.signOutServerUnconfirmed ? 'warn' : undefined}>{signOutError}</div>}
           </>}
+          {signOutError && <div className="dshc-am-error" role="alert"
+            data-tone={signOutError === copy.signOutServerUnconfirmed ? 'warn' : undefined}>{signOutError}</div>}
         </>}
       </div>
     </Menu>

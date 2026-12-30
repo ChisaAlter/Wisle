@@ -180,6 +180,9 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
       if (input.action === 'setCloudShare') {
         snapshot = { ...snapshot, cloudShare: { enabled: input.enabled, online: input.enabled } };
       }
+      if (input.action === 'logout' && authReply?.serverLoggedOut === false) {
+        snapshot = { ...snapshot, signedIn: false, primaryConnectionId: null, connections: [] };
+      }
       return authReply;
     },
   };
@@ -403,7 +406,7 @@ test('sign out requires explicit confirmation, supports cancel, and runs logout 
   assert.ok(fail.mini.collectText(fail.tree()).includes('Could not sign out. Try again'));
   assert.ok(!fail.mini.collectText(fail.tree()).includes('RAW_ERR_CODE'));
 
-  // Local sign-out succeeded but server revocation is unconfirmed: surface localized warning, keep menu open.
+  // Local sign-out succeeded (connection now gone, showSignOut unmounts) but server revocation is unconfirmed.
   const partial = await makeHarness({ language: 'zh-CN' });
   partial.setAuthReply({ ok: true, serverLoggedOut: false });
   partial.openMenu();
@@ -411,8 +414,10 @@ test('sign out requires explicit confirmation, supports cancel, and runs logout 
   partial.findAction('sign-out-confirm').props.onClick();
   await tick();
   assert.equal(partial.menuProps().open, true);
+  assert.equal(partial.findItem('sign-out'), undefined, 'local session revoked so sign-out row unmounts');
   assert.ok(partial.mini.collectText(partial.tree()).includes('已在本机退出，服务端会话注销尚未确认'));
   const alerts = partial.mini.findAll(partial.tree(), n => n.props?.role === 'alert');
+  assert.equal(alerts.length, 1);
   assert.equal(alerts[0]?.props['data-tone'], 'warn');
 });
 

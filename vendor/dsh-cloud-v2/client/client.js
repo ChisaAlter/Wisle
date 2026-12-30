@@ -11001,12 +11001,14 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
     if (!account || signOutBusy) return;
     setSignOutBusy(true);
     setSignOutError("");
+    store.setState?.({ accountError: null });
     try {
       const res = await store.authenticate({ action: "logout", connectionId: account.connectionId });
       if (res?.ok && res.serverLoggedOut !== false) closeMenu();
       else if (res?.ok) {
         setConfirmingSignOut(false);
         setSignOutError(copy2.signOutServerUnconfirmed);
+        store.setState?.({ accountError: copy2.signOutServerUnconfirmed });
       } else setSignOutError(copy2.signOutFailed);
     } catch {
       setSignOutError(copy2.signOutFailed);
@@ -11235,17 +11237,17 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
                 setConfirmingSignOut(true);
                 focusSoon(cancelSignOutRef);
               }
-            }),
-            signOutError && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-              "div",
-              {
-                className: "dshc-am-error",
-                role: "alert",
-                "data-tone": signOutError === copy2.signOutServerUnconfirmed ? "warn" : void 0,
-                children: signOutError
-              }
-            )
-          ] })
+            })
+          ] }),
+          signOutError && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            "div",
+            {
+              className: "dshc-am-error",
+              role: "alert",
+              "data-tone": signOutError === copy2.signOutServerUnconfirmed ? "warn" : void 0,
+              children: signOutError
+            }
+          )
         ] }) })
       }
     ),
