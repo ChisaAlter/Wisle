@@ -177,6 +177,7 @@ const {
 const { createTransferEngine } = require('./transfer/transfer-engine');
 const { createManifestImporter, IMPORT_MARKER_FILENAME, V2_WRITE_WATERMARK_FILENAME, resolveImporterPaths, recordV2WriteWatermark, readV2WriteWatermark } = require('./migration/manifest-importer');
 const { createModelSyncService } = require('./model-sync/model-sync-service');
+const { createModelVaultSync } = require('./model-vault-sync');
 const { STATE_CHANGED_EVENT, stripSecretFields, registerCloudV2Ipc } = require('./ipc/cloud-v2-ipc');
 
 const DEFAULT_PRIMARY_CLOUD_ORIGIN = 'https://wisle.net';
@@ -347,6 +348,10 @@ function createCloudV2Foundation(options) {
   });
   const modelSync = createModelSyncService({
     userDataDir: options.userDataDir, dshHome, vault, multiOriginStore, accounts, envRegistry, now: options.now,
+  });
+  const modelVaultSync = createModelVaultSync({
+    accounts, primaryOrigin, machineId: selfMachineId, dshHome, userDataDir: options.userDataDir,
+    getDaemonBaseUrl: options.getDaemonBaseUrl, getDaemonCookie: options.getDaemonCookie,
   });
   const browserOAuth = createBrowserOAuthManager({
     openExternal: options.openExternal,
@@ -613,6 +618,7 @@ function createCloudV2Foundation(options) {
     modelRelay.dispose();
     deviceTunnel?.dispose(); modelRelay.dispose();
     browserOAuth.dispose();
+    modelVaultSync.dispose();
     accounts.dispose();
     wakeCoordinator.dispose();
     gateway.stop().catch(() => { /* ignore shutdown errors */ });
@@ -642,6 +648,7 @@ function createCloudV2Foundation(options) {
     transferEngine,
     manifestImporter,
     modelSync,
+    modelVaultSync,
     registerOtherCloudProvider,
     setConnectionCapabilities,
     getConnectionCapabilities,

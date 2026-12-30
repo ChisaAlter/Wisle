@@ -364,6 +364,7 @@ function deepseekCredentialRef(ref) {
  */
 function extractDeepseekRoute(dsRaw, resolveRef) {
   const dsRef = deepseekCredentialRef(dsRaw?.apiKeyEnv);
+  if (dsRef.startsWith('WISLE_VAULT_')) return null;
   const dsSecret = resolveRef(dsRef);
   if (!dsSecret) return null;
   const urlCheck = classifyPortableBaseUrl(dsRaw?.baseURL);
@@ -395,6 +396,7 @@ function extractOnePiAiRoute(routeKey, rawProfile, resolveRef) {
   const urlCheck = classifyPortableBaseUrl(rawProfile.baseURL);
   if (!urlCheck.ok) return { skipped: { id: routeKey, name: displayName, reason: urlCheck.reason } };
   const ref = trimmed(rawProfile.apiKeyEnv);
+  if (ref.startsWith('WISLE_VAULT_')) return { skipped: { id: routeKey, name: displayName, reason: /** @type {const} */ ('UNSUPPORTED') } };
   if (!CRED_REF_RE.test(ref)) return { skipped: { id: routeKey, name: displayName, reason: /** @type {const} */ ('OAUTH_ACCOUNT') } };
   const secret = resolveRef(ref);
   if (!secret) return { skipped: { id: routeKey, name: displayName, reason: /** @type {const} */ ('MISSING_CREDENTIAL') } };
