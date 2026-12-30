@@ -318,3 +318,102 @@ test('Harness route mutations are serialized, retry conflicts and reconcile orph
   for (const r of routes) assert.equal(userProviders[r.provider], undefined, `provider ${r.provider} removed on dispose`);
   assert.ok(userProviders.keep);
 });
+
+test('Failed first reconcile still cleans orphans on retry and shared providers survive one failed twin', async (t) => {
+  let revision = 1;
+  let mutateCount = 0;
+  const orphan = 'wisle-relay-orphan99999999999999999';
+  let userProviders = { [orphan]: { api: 'openai-completions' } };
+  const daemon = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    const { method, payload } = JSON.parse(text);
+    res.setHeader('Content-Type', 'application/json');
+    if (method === 'settings/describe') {
+      res.end(JSON.stringify({ result: { ok: true, value: { namespaces: [{ ns: 'llm-pi-ai', revision, user: { providers: userProviders } }] } } }));
+      return;
+    }
+    mutateCount += 1;
+    const seq = mutateCount;
+    if (seq === 1) {
+      await new Promise(r => setTimeout(r, 40));
+      res.end(JSON.stringify({ result: { ok: false, error: { code: 'disk_full', message: 'injected failure' } } }));
+      return;
+    }
+    await new Promise(r => setTimeout(r, 5));
+    for (const op of payload.args.ops) {
+      if (op.op === 'set') userProviders[op.path[1]] = op.value;
+      else delete userProviders[op.path[1]];
+    }
+    revision += 1;
+    res.end(JSON.stringify({ result: { ok: true, value: {} } }));
+  });
+  daemon.listen(0, '127.0.0.1');
+  await once(daemon, 'listening');
+  const relay = createModelRelay({
+    dshHome: '/nonexistent', primaryOrigin: target.origin,
+    getDaemonBaseUrl: () => `http://127.0.0.1:${daemon.address().port}`, getDaemonCookie: () => '',
+  });
+  t.after(() => { relay.dispose(); daemon.close(); daemon.closeAllConnections(); });
+  const cfg = settings();
+  relay.bindSettings(cfg);
+  cfg.set(true);
+  const targetEntry = { execution: 'relay', relayKey: 'src:magpie:shared', sourceDeviceId: 'src', modelId: 'shared' };
+  relay.connect(target, 'client', frame => {
+    if (frame.type === 'modelRelayList') relay.receive({ ...frame, models: [targetEntry] });
+  });
+  await assert.rejects(relay.resolveHarnessRoute(targetEntry), /injected failure/);
+  assert.ok(userProviders[orphan], 'failed reconcile did not remove orphan yet');
+  assert.equal(Object.keys(userProviders).some(k => k.startsWith('wisle-relay-') && k !== orphan), false, 'failed set not persisted');
+
+  await relay.resolveHarnessRoute(targetEntry);
+  assert.equal(userProviders[orphan], undefined, 'retry reconciled the orphan');
+  relay.dispose();
+  await new Promise(r => setTimeout(r, 120));
+
+  // Fresh daemon where twin A fails and twin B succeeds for the same relayKey.
+  let rev2 = 5;
+  let calls2 = 0;
+  const providers2 = {};
+  const daemon2 = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    const { method, payload } = JSON.parse(text);
+    res.setHeader('Content-Type', 'application/json');
+    if (method === 'settings/describe') {
+      res.end(JSON.stringify({ result: { ok: true, value: { namespaces: [{ ns: 'llm-pi-ai', revision: rev2, user: { providers: providers2 } }] } } }));
+      return;
+    }
+    calls2 += 1;
+    if (calls2 === 1) {
+      await new Promise(r => setTimeout(r, 30));
+      res.end(JSON.stringify({ result: { ok: false, error: { code: 'io_error', message: 'twin A fails' } } }));
+      return;
+    }
+    for (const op of payload.args.ops) {
+      if (op.op === 'set') providers2[op.path[1]] = op.value;
+      else delete providers2[op.path[1]];
+    }
+    rev2 += 1;
+    res.end(JSON.stringify({ result: { ok: true, value: {} } }));
+  });
+  daemon2.listen(0, '127.0.0.1');
+  await once(daemon2, 'listening');
+  const relay2 = createModelRelay({
+    dshHome: '/nonexistent', primaryOrigin: target.origin,
+    getDaemonBaseUrl: () => `http://127.0.0.1:${daemon2.address().port}`, getDaemonCookie: () => '',
+  });
+  t.after(() => { relay2.dispose(); daemon2.close(); daemon2.closeAllConnections(); });
+  relay2.bindSettings(cfg);
+  relay2.connect(target, 'client', frame => {
+    if (frame.type === 'modelRelayList') relay2.receive({ ...frame, models: [targetEntry] });
+  });
+  const results = await Promise.allSettled([relay2.resolveHarnessRoute(targetEntry), relay2.resolveHarnessRoute(targetEntry)]);
+  assert.equal(results[0].status, 'rejected');
+  assert.equal(results[1].status, 'fulfilled');
+  const winner = results[1].value.provider;
+  assert.ok(providers2[winner], 'twin B left provider registered');
+  relay2.dispose();
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(providers2[winner], undefined, 'shared provider still owned by surviving twin and cleaned on dispose');
+});

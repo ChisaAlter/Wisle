@@ -20,8 +20,8 @@ function attachRelayCredential(env) {
  * @typedef {(entry:Entry,payload:Entry,opts:import('./index').CallOptions)=>Promise<any>} Execute
  */
 let mutationQueue = Promise.resolve();
-/** @type {Set<string>} */
-const liveProviders = new Set();
+/** @type {Map<string, number>} */
+const liveProviders = new Map();
 /** @type {Set<string>} */
 const reconciledDaemons = new Set();
 
@@ -42,8 +42,8 @@ async function readProvidersNs(options, ns = 'llm-pi-ai') {
   return row;
 }
 
-/** @param {Daemon} options @param {(ns:any)=>Array<{op:string,path:string[],value?:any}>} buildOps */
-function runMutation(options, buildOps) {
+/** @param {Daemon} options @param {(ns:any)=>Array<{op:string,path:string[],value?:any}>} buildOps @param {()=>void} [onSuccess] */
+function runMutation(options, buildOps, onSuccess) {
   const task = mutationQueue.then(async () => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const ns = await readProvidersNs(options);
@@ -55,6 +55,7 @@ function runMutation(options, buildOps) {
           baseUrl: daemonUrl(options), cookie: options.getDaemonCookie?.() || '',
           method: 'settings/mutate', args: { ns: 'llm-pi-ai', expectedRevision: ns.revision, ops },
         });
+        onSuccess?.();
         return;
       } catch (err) {
         if (/** @type {any} */ (err)?.code !== 'settings/conflict' || attempt === 2) throw err;
@@ -75,18 +76,19 @@ async function removeProvider(options, provider) {
 
 /** @param {Daemon} options @param {string} provider @param {Entry} profile */
 async function upsertProvider(options, provider, profile) {
+  const scopeKey = daemonUrl(options);
+  const firstSync = !reconciledDaemons.has(scopeKey);
   await runMutation(options, ns => {
     const ops = /** @type {Array<{op:string,path:string[],value?:any}>} */ ([{ op: 'set', path: ['providers', provider], value: profile }]);
-    if (reconciledDaemons.has(daemonUrl(options))) return ops;
-    reconciledDaemons.add(daemonUrl(options));
+    if (!firstSync) return ops;
     const stored = ns.user?.providers || ns.value?.providers || {};
     for (const key of Object.keys(stored)) {
-      if (key.startsWith('wisle-relay-') && key !== provider && !liveProviders.has(key)) {
+      if (key.startsWith('wisle-relay-') && !liveProviders.has(key)) {
         ops.push({ op: 'unset', path: ['providers', key] });
       }
     }
     return ops;
-  });
+  }, () => { if (firstSync) reconciledDaemons.add(scopeKey); });
 }
 
 /** @param {http.IncomingMessage} req */
@@ -105,7 +107,7 @@ async function readBody(req) {
 function createHarnessBridge(options, execute) {
   /** @type {Map<string,Entry>} */
   const routes = new Map();
-  const owned = new Set();
+  const handles = new Set();
   /** @type {http.Server | undefined} */
   let server;
   /** @type {Promise<number> | undefined} */
@@ -156,6 +158,13 @@ function createHarnessBridge(options, execute) {
     return address.port;
   }
 
+  /** @param {Map<string,number>} map @param {string} key @param {number} delta */
+  function bump(map, key, delta) {
+    const next = (map.get(key) || 0) + delta;
+    if (next > 0) map.set(key, next);
+    else map.delete(key);
+  }
+
   return {
     /** @param {Entry} entry @param {string} scope */
     async resolve(entry, scope) {
@@ -164,25 +173,33 @@ function createHarnessBridge(options, execute) {
       const provider = `wisle-relay-${hash}`;
       const model = entry.modelId;
       const port = await (listening ??= listen());
+      if (generation !== epoch) throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
       const path = `/${provider}/v1`;
       const profile = {
         apiKeyEnv, api: 'openai-completions', displayName: entry.label, baseURL: `http://127.0.0.1:${port}${path}`,
         models: [{ id: model, name: entry.label, contextWindow: 32768, maxTokens: 4096 }],
       };
-      if (generation !== epoch) throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
-      owned.add(provider);
-      liveProviders.add(provider);
+      bump(liveProviders, provider, 1);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        handles.delete(release);
+        bump(liveProviders, provider, -1);
+        if (!liveProviders.has(provider)) {
+          routes.delete(`${path}/chat/completions`);
+          void removeProvider(options, provider).catch(() => { /* next startup reconciliation also removes stale routes */ });
+        }
+      };
+      handles.add(release);
       try {
         await upsertProvider(options, provider, profile);
       } catch (err) {
-        owned.delete(provider);
-        liveProviders.delete(provider);
+        release();
         throw err;
       }
       if (generation !== epoch) {
-        owned.delete(provider);
-        liveProviders.delete(provider);
-        void removeProvider(options, provider).catch(() => { /* next startup reconciliation also removes stale routes */ });
+        release();
         throw createCloudError('MODEL_SOURCE_OFFLINE', '来源设备当前离线');
       }
       routes.set(`${path}/chat/completions`, entry);
@@ -191,14 +208,7 @@ function createHarnessBridge(options, execute) {
     clear() {
       generation++;
       routes.clear();
-      const stale = [...owned];
-      owned.clear();
-      for (const provider of stale) {
-        liveProviders.delete(provider);
-        if (options.getDaemonBaseUrl?.()) {
-          void removeProvider(options, provider).catch(() => { /* next startup reconciliation also removes stale routes */ });
-        }
-      }
+      for (const release of [...handles]) release();
     },
     dispose() {
       this.clear();
