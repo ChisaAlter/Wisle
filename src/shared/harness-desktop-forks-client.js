@@ -324,6 +324,7 @@ const CLIENT_FILES = [
   'packages/client/ui-model-selection/src/client/directory.ts',
   'packages/client/ui-model-selection/src/client/index.ts',
   'packages/client/ui-model-selection/src/client/locales.ts',
+  'packages/client/ui-model-selection/src/client/model-source.ts',
   'packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx',
   'packages/client/ui-open-in-app/src/client/OpenTargetButton.module.css',
   'packages/client/ui-open-in-app/src/client/OpenTargetButton.tsx',

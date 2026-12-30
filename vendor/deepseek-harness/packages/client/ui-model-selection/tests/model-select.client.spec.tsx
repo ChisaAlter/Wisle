@@ -562,7 +562,7 @@ describe('ModelSelect reasoning effort', () => {
     expect(document.activeElement).toBe(trigger)
     expect(toast.textContent).toBe(sessionInUse
       ? zh['error.sessionInUse']
-      : zh['error.action'])
+      : zh['error.modelUnavailable'])
     // The selection failure does not render the in-menu load strip (no Retry).
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
     fireEvent.click(trigger)
@@ -1415,4 +1415,100 @@ it('closes in capture phase when clicking another trigger and handles document-l
   expect(screen.getAllByRole('menuitem')).toHaveLength(2)
   fireEvent.keyDown(plus, { key: 'Escape' })
   expect(screen.queryByRole('menu')).toBeNull()
+})
+
+describe('ModelSelect source and availability presentation', () => {
+  const openModelList = (pattern: RegExp): void => {
+    if (screen.queryAllByRole('menuitemradio').length === 0) fireEvent.click(screen.getByRole('menuitem', { name: pattern }))
+  }
+  const tFor = (dict: Record<string, string>): ComponentProps<typeof ModelSelect>['t'] => (key, params) => {
+    const template = dict[key] ?? key
+    return params === undefined
+      ? template
+      : template.replace(/\{(\w+)\}/g, (match, name: string) => name in params ? String(params[name]) : match)
+  }
+
+  const sourceGroups = () => [
+    { id: 'wisle-vault-0123456789abcdef0123456789abcdef', name: 'Cloud Vault', models: [{ id: 'net-1', name: 'Cloud Net One' }] },
+    {
+      id: 'wisle-model-relay:dev-studio',
+      name: 'Studio PC',
+      models: [
+        { id: 'magpie/qwen', name: 'Qwen Studio' },
+        { id: 'magpie/offline', name: 'Offline Model' },
+      ],
+    },
+  ]
+  const sourceMeta = {
+    'wisle-vault-0123456789abcdef0123456789abcdef\u0000net-1': { kind: 'cloud-vault' as const, available: true },
+    'wisle-model-relay:dev-studio\u0000magpie/qwen': { kind: 'relay' as const, available: true },
+    'wisle-model-relay:dev-studio\u0000magpie/offline': { kind: 'relay' as const, available: false },
+  }
+
+  it('shows restrained cloud/offline captions, disables offline rows and avoids status slogans', async () => {
+    const select = vi.fn().mockResolvedValue({ ok: true as const, value: undefined })
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({ groups: sourceGroups(), sources: sourceMeta }))}
+      load={vi.fn()} resolveText={resolveText} select={select} t={t}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
+    openModelList(/模型/)
+
+    expect(screen.getByText('Studio PC')).toBeTruthy()
+    expect(screen.getByText('云端')).toBeTruthy()
+    const offlineRow = screen.getByRole('menuitemradio', { name: /Offline Model/ }) as HTMLButtonElement
+    expect(offlineRow.disabled).toBe(true)
+    expect(offlineRow.textContent).toBe('Offline Model离线')
+    expect(document.body.textContent).not.toContain('已开启')
+    expect(document.body.textContent).not.toContain('其他在线设备')
+    expect(document.body.textContent).not.toContain('INTERNAL_ERROR')
+
+    fireEvent.click(offlineRow)
+    expect(select).not.toHaveBeenCalled()
+  })
+
+  it('renders English captions without status slogans', () => {
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({ groups: sourceGroups(), sources: sourceMeta }))}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={tFor(en as Record<string, string>)}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /^Select model/ }))
+    openModelList(/^Model/)
+    expect(screen.getByText('Cloud')).toBeTruthy()
+    expect(screen.getByText('Offline')).toBeTruthy()
+  })
+
+  it.each([
+    { error: { code: 'peer/offline', message: 'Target shared device is offline' }, isPeer: true, expected: zh['error.sourceOffline'] },
+    {
+      error: { code: 'INTERNAL_ERROR', message: 'Select an available model before sending a message.', details: { rawCode: 'session/model-unavailable' } },
+      isPeer: true,
+      expected: zh['error.modelUnavailablePeer'],
+    },
+    { error: { code: 'MODEL_SOURCE_OFFLINE', message: 'relay source gone' }, isPeer: false, expected: zh['error.sourceOffline'] },
+  ])('shows clean localized toast without INTERNAL_ERROR or raw code for $expected', async ({ error, isPeer, expected }) => {
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({
+        isPeer,
+        groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: [
+          { id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash', reasoning },
+          { id: 'deepseek-v4-pro', name: 'DeepSeek-V4-Pro' },
+        ] }],
+      }))}
+      load={vi.fn()} resolveText={resolveText}
+      select={vi.fn().mockResolvedValue({ ok: false as const, error })}
+      t={t}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    openModelList(/模型/)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Pro/ }))
+    const toast = await screen.findByRole('alert')
+    expect(toast.textContent).toContain(expected)
+    expect(document.body.textContent).not.toContain('INTERNAL_ERROR')
+    expect(document.body.textContent).not.toContain('peer/offline')
+    expect(document.body.textContent).not.toContain('MODEL_SOURCE_OFFLINE')
+  })
 })

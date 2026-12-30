@@ -65,6 +65,8 @@ composer 菜单中的模型名称和推理等级均使用 400（regular）字重
 
 当会话被其他写句柄占用时，模型选择失败提示用户退出其他正在运行的 DSH 后重试。
 
+来源设备离线、模型在对应执行端不可用以及中继超时，统一映射为简洁的本地化提示（如「来源设备当前离线」），绝不展示原始 `INTERNAL_ERROR` 代码或堆栈。中继模型按来源设备分组，空间云端网络模型（`wisle-vault-` 提供方）在本机执行；行内仅在云端来源或离线状态显示克制细字，离线行不可选择。
+
 会话级列表 slot `conversation.input.model.options` 在模型与推理等级选项下方追加控件。每个可交互的贡献项都应渲染为 `button`，role 取 `menuitem`、`menuitemradio` 或 `switch`；方向键与 Tab 只会到达这些行。贡献项调用 `openPane({ key, title })`，显示注册到会话级 keyed slot `conversation.input.model.pane` 的内容；入口按钮的 `data-model-menu-pane` 必须与注册键一致。一级与二级贡献项均收到 `locked`、`reportFailure(message)` 和 `dismiss()`：锁定包含模型或推理等级保存中状态，失败由菜单宿主的 toast 提示，关闭时同步聚焦触发按钮，供贡献方随后打开其他浮层。设置与确认逻辑由贡献插件负责。一级与二级面板共用 240px 宽度，并保持视口两侧的 12px 边距；模型与推理等级列表仍按内容定宽。菜单把二级面板呈现为以 `title` 命名的分组；面板自行设置初始焦点，未设置时焦点停留在菜单容器上。Escape 将焦点还给入口行；Tab 关闭二级面板而不激活开关。
 
 -----
@@ -80,6 +82,8 @@ composer 菜单中的模型名称和推理等级均使用 400（regular）字重
 composer 的 `ModelSelect` 与 `/model` 选项构建器共用[提供方排序](src/client/provider-order.ts)，两个搜索框均在每个提供方内使用共享的[文本搜索](../../util/text-search/README.zh.md)。命令通过 [popupSelect API](../ui-commands/README.zh.md#use-this-package) 提供可选分组；两个入口均使用 `MenuGroup`，并在渲染分组变化时重建其吸顶观察器。命令弹窗撑满 composer 浮层，按钮则保留紧凑菜单。
 
 两个入口共用一份由 `ModelDirectoryResolver`（`ctx.modelDirectories`）持有的会话级目录：`/model` popupSelect 贡献项（经 `ctx.commandUi` 注册）与 composer 的具名 `conversation.input.model` 位都经 `models.catalog` 加载会话的可用目录、通过同一个 `ModelDirectory` 实例提交，因此任一入口所做的切换正是另一个入口接下来显示的。目录加载与选择共享一个代次计数器，旧响应不会覆盖新结果。目录把最近一次提交的选择发布为 `pending`，直到它完成或被连接重置作废；连接重置丢弃所有常驻投影，并在显示前重新拉取 Host 恢复的选择。目录按会话惰性解析，随会话作用域一并 dispose（资源释放）；普通 Session 调用 `session.selectModel`，本地可继续子代理携带子 Session id 调用 `subagents.selectModelByUser`，并读取子代理自身的 `modelSelection` 投影。每份常驻目录都会直接在转发的 `llm/adapters-updated`、`llm/models-updated`、`settings/document-updated` 与凭据更新事件上重拉。
+
+会话模型来源同时决定目录与选择路由：原生会话地址为 `peer~` 的会话在所属账号空间 target 上通过带该原生会话地址的受鉴权 `session/modelCatalog` 拉取目录，缓存按（targetKey, 来源机器）隔离，并通过同一来源机器的 `session/selectModel` 提交选择。非 peer 会话使用所属 target 目录与常规 `session.selectModel`（或 `subagents.selectModelByUser`）。跨设备中继条目通过可选中继桥（经 preload IPC 调主进程 `modelRelay.list` / `modelRelay.resolveHarnessRoute`）读取，绝不混入 peer 来源目录；展示时隐藏内部 `wisle-relay-` 原生路由组，选中中继行先解析出本机 Harness 路由再执行 `session.selectModel`。空间云端网络模型（`wisle-vault-` 提供方前缀）是本机原生提供方，直接走本机 `session.selectModel`。
 
 两个入口都订阅 Session control 流上的 `modelSelection` 更新。冷态子代理的选择通过短暂恢复的子级 Agent 记录，因此每个已打开的 Client 都能收到，无需再次请求投影。释放或重连会使待完成的选择失效。
 

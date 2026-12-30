@@ -51,6 +51,9 @@ import type { ModelLabelOwner, ModelMenuControls, ModelMenuPaneRef, ModelSelectI
 import css from './ModelSelect.module.css'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { orderModelProviders } from './provider-order.ts'
+import {
+  classifyModelError, isInternalRelayProviderId, modelErrorMessageKey, modelSourceKey, type ModelErrorKind,
+} from './model-source.ts'
 
 /** Which pane the dropdown shows: the root menu, one drilled-in list, or a plugin-owned detail pane. */
 type Pane =
@@ -127,7 +130,12 @@ export function ModelSelect(
   useEffect(() => {
     if (!open || lastActionRef.current !== 'load') return
     const text = [
-      ...state.error === null ? [] : [t('error.action', { message: state.error })],
+      ...state.error === null
+        ? []
+        : [t(modelErrorMessageKey(
+          state.errorKind ?? classifyModelError({ message: state.error }, { operation: 'load' }).kind,
+          { isPeer: state.isPeer === true, operation: 'load' },
+        ))],
       ...state.failures.map(failure => t('warning.groupLoad', {
         name: failure.id === 'deepseek-account' ? t('provider.account') : failure.name,
         message: failure.message,
@@ -508,13 +516,12 @@ export function ModelSelect(
     close()
   }
 
-  const announceSelectionFailure = (error: { code: string; message: string }): void => {
+  const announceSelectionFailure = (error: { code: string; message: string }, kind?: ModelErrorKind | null): void => {
     toastSeq.current += 1
+    const failureKind = kind ?? classifyModelError(error, { operation: 'select' }).kind
     setToast({
       seq: toastSeq.current,
-      text: error.code === 'session/writer-held'
-        ? t('error.sessionInUse')
-        : t('error.action', { message: `${error.code}: ${error.message}` }),
+      text: t(modelErrorMessageKey(failureKind, { isPeer: state.isPeer === true, operation: 'select' })),
     })
   }
 
@@ -528,8 +535,10 @@ export function ModelSelect(
   }
 
   const rejectSelection = (): void => {
-    const message = directory.getSnapshot().error
-    if (message !== null) announceSelectionFailure({ code: 'selection/rejected', message })
+    const snapshot = directory.getSnapshot()
+    if (snapshot.error !== null) {
+      announceSelectionFailure({ code: 'selection/rejected', message: snapshot.error }, snapshot.errorKind ?? null)
+    }
   }
 
   const submit = (selection: ModelSelection): void => {
@@ -548,6 +557,11 @@ export function ModelSelect(
   }
 
   const choose = (selection: ModelSelection): void => {
+    const source = state.sources?.[modelSourceKey(selection.provider, selection.model)]
+    if (source?.available === false) {
+      announceSelectionFailure({ code: 'model/source-offline', message: '' }, 'source-offline')
+      return
+    }
     if (state.current?.provider === selection.provider && state.current.model === selection.model) {
       closeAfterSelection()
       return
@@ -571,7 +585,8 @@ export function ModelSelect(
 
   const waiting = state.current === null && state.status === 'loading'
   const modelLabel = waiting ? t('trigger.loading') : currentChoice?.model.name
-      ?? (state.current === null ? t('trigger.fallback') : `${state.current.provider}/${state.current.model}`)
+      ?? (state.current === null || isInternalRelayProviderId(state.current.provider)
+        ? t('trigger.fallback') : `${state.current.provider}/${state.current.model}`)
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const triggerAria = waiting
     ? t('trigger.loading')
@@ -754,12 +769,18 @@ export function ModelSelect(
                       {group.models.map((model) => {
                         const index = modelIndex++
                         const selected = view.state.current?.provider === group.id && view.state.current.model === model.id
+                        const modelSource = view.state.sources?.[modelSourceKey(group.id, model.id)]
+                        const sourceOffline = modelSource?.available === false
+                        const hint = sourceOffline
+                          ? t('status.offline')
+                          : modelSource?.kind === 'cloud-vault' ? t('source.cloud') : undefined
                         return (
                           <button
                             ref={itemRef()}
                             type="button"
                             role="menuitemradio"
                             aria-checked={selected}
+                            data-source-offline={sourceOffline ? '' : undefined}
                             id={`${id}-model-${index}`}
                             tabIndex={showSearch ? -1 : 0}
                             onFocus={() => { setHighlightedIndex(index) }}
@@ -767,18 +788,19 @@ export function ModelSelect(
                             className={clsx(
                               css.option, css.modelOption, selected && css.selected, index === activeModelIndex && css.optionActive,
                             )}
-                            onMouseMove={busy || index === activeModelIndex ? undefined : () => {
+                            onMouseMove={busy || sourceOffline || index === activeModelIndex ? undefined : () => {
                               if (showSearch) setHighlightedIndex(index)
                               else itemRefs.current[index]?.focus()
                             }}
                             key={model.id}
                             title={model.name}
-                            disabled={viewBusy}
+                            disabled={viewBusy || sourceOffline}
                             onClick={() => { choose({ provider: group.id, model: model.id }) }}
                           >
                             <span className={css.optionCopy}>
                               <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
                             </span>
+                            {hint !== undefined && <span className={css.modelSourceHint}>{hint}</span>}
                             <span className={css.check}>
                               {view.state.pending?.provider === group.id && view.state.pending.model === model.id
                                 ? <StateDot state="ongoing" />

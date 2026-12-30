@@ -13,13 +13,21 @@
  * per-session singleton with no global layer to merge.
  */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 import { LOCAL_TARGET_KEY, ModelCatalogDirectory, normalizeTargetKey } from './catalog.ts'
 import { ModelDirectory } from './directory.ts'
+import {
+  buildRelayCatalogSlice, createDefaultRelayBridge, isCatalogKeyForTarget,
+  resolveSessionModelOrigin, selectPeerSessionModel, type EnvRegistryLike,
+  type ModelSourceInfo, type RelayBridge, type RelayCatalogSlice, type SessionModelOrigin,
+} from './model-source.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -56,12 +64,26 @@ function catalogKey(provider: string, id: string): string {
   return `${provider}\u0000${id}`
 }
 
+const EMPTY_RELAY_SLICE: RelayCatalogSlice = Object.freeze({ groups: [], sources: Object.freeze({}), entries: new Map() })
+
+/** Optional runtime dependencies for tests and non-standard hosts. */
+export interface ModelDirectoryResolverOptions {
+  readonly relayBridge?: RelayBridge | null
+  readonly envRegistry?: EnvRegistryLike
+}
+
 /** The `ctx.modelDirectories` session model-selection service. */
 export class ModelDirectoryResolver extends Service {
   static inject = ['sessions', 'remote', 'remote.session', 'remote.models', 'remote.subagents']
 
   private readonly live: LiveState = { directories: new WeakMapWithValues() }
   private readonly catalog: ModelCatalogDirectory
+  private readonly relayBridge: RelayBridge | null
+  private readonly relayStore: SnapshotStore<RelayCatalogSlice>
+  private readonly relayGroupLabel: string
+  private relayInflight: Promise<void> | undefined
+  private relayLastLoadedAt = 0
+  private readonly envRegistry: EnvRegistryLike | undefined
 
   /**
    * Per-`targetKey` union of advertised `(provider, model id)` pairs (Invariant I3).
@@ -102,7 +124,9 @@ export class ModelDirectoryResolver extends Service {
   disconnectTarget(targetKey: string): void {
     const key = normalizeTargetKey(targetKey)
     if (key === LOCAL_TARGET_KEY) return
-    this.catalogUnionByTarget.delete(key)
+    for (const scopeKey of [...this.catalogUnionByTarget.keys()]) {
+      if (isCatalogKeyForTarget(scopeKey, key)) this.catalogUnionByTarget.delete(scopeKey)
+    }
     this.catalog.disconnect(key)
   }
 
@@ -132,17 +156,29 @@ export class ModelDirectoryResolver extends Service {
 
   /**
    * @param ctx - owning root context (the service registers itself as `models`).
+   * @param options - optional relay bridge, EnvironmentRegistry and test hooks.
    */
-  constructor(ctx: Context) {
+  constructor(ctx: Context, options: ModelDirectoryResolverOptions = {}) {
     super(ctx, 'modelDirectories')
-    this.catalog = new ModelCatalogDirectory(ctx)
+    this.envRegistry = options.envRegistry ?? (globalThis as { readonly __DSH_ENV_REGISTRY__?: EnvRegistryLike }).__DSH_ENV_REGISTRY__
+    this.catalog = new ModelCatalogDirectory(ctx, {
+      ...(options.envRegistry !== undefined ? { envRegistry: options.envRegistry } : {}),
+    })
+    this.relayBridge = options.relayBridge !== undefined ? options.relayBridge : createDefaultRelayBridge()
+    const localeService = (ctx as { locale?: { bind?: (ns: string) => (key: string) => string } }).locale
+    const fallbackLabel = localeService?.bind?.('model')?.('group.relay') || ''
+    this.relayGroupLabel = fallbackLabel
+    this.relayStore = createSnapshotStore<RelayCatalogSlice>(EMPTY_RELAY_SLICE)
     void this.catalog.load().catch(() => { /* selectors expose the shared error */ })
     ctx.on('connection/reset', () => {
       this.catalog.resetGeneration()
+      this.relayLastLoadedAt = 0
       for (const directory of this.live.directories.values) directory.resetConnected()
     })
     const refresh = (): void => {
       this.catalog.refresh()
+      this.relayLastLoadedAt = 0
+      void this.refreshRelayModels(true)
       for (const directory of this.live.directories.values) {
         directory.load().catch(() => undefined)
       }
@@ -154,6 +190,45 @@ export class ModelDirectoryResolver extends Service {
     ctx.remote.$on('credentials/record-updated', refresh)
     ctx.remote.$on('credentials/reference-updated', refresh)
     void this.rememberHostCatalog()
+    void this.refreshRelayModels()
+  }
+
+  /**
+   * Resolve a session's executable model origin (local/cloud target or native peer source).
+   * @param sessionId - owning session.
+   * @returns session model origin with isolated catalog cache key.
+   */
+  resolveModelOriginForSession(sessionId: SessionId): SessionModelOrigin {
+    const targetKey = this.resolveTargetKeyForSession(sessionId)
+    const summary = this.ctx.sessions.list.getSnapshot().byId[sessionId]
+    const rawTarget = summary === undefined ? undefined : summary.target
+    const targetWithNative = rawTarget as { nativeSessionId?: unknown } | undefined
+    return resolveSessionModelOrigin({
+      sessionId: String(sessionId),
+      targetKey,
+      summary: { target: targetWithNative ? { nativeSessionId: targetWithNative.nativeSessionId } : null },
+      registryNativeSessionId: this.envRegistry?.nativeSessionId?.(String(sessionId)) ?? null,
+    })
+  }
+
+  /**
+   * Load online relay model entries from Seam C's bridge into the shared relay slice.
+   * @param force - bypass the short freshness window and refetch.
+   * @returns promise settled once the slice is published (or skipped).
+   */
+  async refreshRelayModels(force = false): Promise<void> {
+    if (this.relayBridge === null) return
+    if (this.relayInflight !== undefined) return this.relayInflight
+    if (!force && this.relayLastLoadedAt > 0 && Date.now() - this.relayLastLoadedAt < 10_000) return
+    const bridge = this.relayBridge
+    const operation = bridge.list().then((entries) => {
+      this.relayLastLoadedAt = Date.now()
+      this.relayStore.set(buildRelayCatalogSlice(entries, this.relayGroupLabel))
+    }).catch(() => { /* native catalog remains available when relay list fails */ }).finally(() => {
+      if (this.relayInflight === operation) this.relayInflight = undefined
+    })
+    this.relayInflight = operation
+    return operation
   }
 
   /**
@@ -205,7 +280,7 @@ export class ModelDirectoryResolver extends Service {
       }
     }
     for (const directory of this.live.directories.values) {
-      if (targetKey !== undefined && directory.targetKey !== targetKey) continue
+      if (targetKey !== undefined && directory.catalogKey !== targetKey) continue
       for (const group of directory.store.getSnapshot().groups) {
         for (const entry of group.models) {
           pushUnique({ provider: group.id, id: entry.id })
@@ -254,8 +329,12 @@ export class ModelDirectoryResolver extends Service {
     const existing = live.directories.get(binding)
     if (existing !== undefined) return existing
     const targetKey = this.resolveTargetKeyForSession(sessionId)
+    const origin = this.resolveModelOriginForSession(sessionId)
+    if (origin.kind === 'peer') this.catalog.registerPeerOrigin(origin)
+    const relaySlice = origin.kind === 'peer' ? undefined : this.relayStore
     const directory = new ModelDirectory(
       (selection) => {
+        if (origin.kind === 'peer') return selectPeerSessionModel(origin, selection, this.envRegistry)
         const address = sessions.subagentAddress(sessionId)
         return address === undefined
           ? this.ctx.remote.session.selectModel({ sessionId, ...selection })
@@ -270,6 +349,15 @@ export class ModelDirectoryResolver extends Service {
       () => binding.session.getSnapshot().blank,
       (name, attributes) => this.ctx.get('productAnalytics')?.track(name, attributes),
       targetKey,
+      {
+        catalogKey: origin.catalogKey,
+        origin,
+        ...(relaySlice !== undefined ? {
+          relaySlice,
+          onLoad: () => { void this.refreshRelayModels() },
+        } : {}),
+        resolveRelayRoute: (selection, source) => this.resolveRelayRoute(selection, source),
+      },
     )
     live.directories.set(binding, directory)
     const conversation = this.ctx.get('conversation')
@@ -279,7 +367,7 @@ export class ModelDirectoryResolver extends Service {
         const snapshot = directory.store.getSnapshot()
         conversation.modelFacts.set(sessionId, { provider: snapshot.current?.provider ?? null })
         conversation.modelCatalog?.set(sessionId, catalogOf(snapshot))
-        this.rememberCatalog(targetKey, snapshot.groups, snapshot.current)
+        this.rememberCatalog(directory.catalogKey, snapshot.groups, snapshot.current)
       }
       publish()
       actx.effect(() => {
@@ -298,5 +386,16 @@ export class ModelDirectoryResolver extends Service {
       live.directories.delete(binding)
     }, 'ui-model-selection: session directory')
     return directory
+  }
+
+  private async resolveRelayRoute(
+    _selection: ModelSelection,
+    source: ModelSourceInfo,
+  ): Promise<{ provider: string; model: string }> {
+    const entry = source.entry
+    if (this.relayBridge === null || entry === undefined) {
+      throw Object.assign(new Error('Relay route unavailable'), { code: 'MODEL_RELAY_UNAVAILABLE' })
+    }
+    return this.relayBridge.resolveHarnessRoute(entry)
   }
 }

@@ -37,6 +37,7 @@ const { createRuntimeWakeCoordinator } = require('../gateway/runtime-wake-coordi
 const { createDataRelay } = require('./data-relay');
 const { CreatePeerSessionSchema, buildPeerDeviceTargets, prepareTransferRequest, executeCreatePeerSession } = require('./peer-ipc-helpers');
 const { registerModelSyncIpc, cascadeModelSyncRevocation, syncCloudModelsForWake, buildAccountSnapshotFields } = require('./model-sync-ipc');
+const { registerModelRelayIpc } = require('./model-relay-ipc');
 
 const STATE_CHANGED_EVENT = 'shell:cloud-v2-state-changed';
 
@@ -755,6 +756,7 @@ function registerCloudV2Ipc(options) {
   mount('shell:cloud-v2-create-peer-session', request(CreatePeerSessionSchema, 'PEER_SESSION_CREATE_FAILED',
     async (cloud, input) => stripSecretFields(await executeCreatePeerSession(cloud, input))));
   registerModelSyncIpc({ mount, request, stripSecretFields });
+  registerModelRelayIpc({ mount, request });
 
   return {
     bindCloudV2,

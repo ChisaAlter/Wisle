@@ -28,6 +28,7 @@ import type { ModelSelectInjected } from './slots.ts'
 import { ModelSelect } from './ModelSelect.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
+import { classifyModelError, modelErrorMessageKey, modelSourceKey } from './model-source.ts'
 
 export { ModelDirectory } from './directory.ts'
 export type { ModelDirectoryState } from './directory.ts'
@@ -53,9 +54,11 @@ function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): Sel
   for (const group of orderModelProviders(directory.groups)) {
     const name = group.id === 'deepseek-account' ? t('provider.account') : group.name
     for (const model of group.models) {
+      const offline = directory.sources?.[modelSourceKey(group.id, model.id)]?.available === false
       rows.push({
         id: rowId(group.id, model.id),
         label: model.name,
+        ...offline ? { detail: t('status.offline') } : {},
         group: { name: group.id, label: name },
         ...(directory.current !== null
           && directory.current.provider === group.id
@@ -159,8 +162,12 @@ export function apply(ctx: ClientContext): void {
           }
           const result = await directory.select(selection)
           if (!result.ok) {
-            if (result.error.code === 'session/writer-held') throw new Error(t('error.sessionInUse'))
-            throw result.error
+            const snapshot = directory.store.getSnapshot()
+            if (result.error.code === 'session/writer-held' || snapshot.errorKind === 'session-in-use') {
+              throw new Error(t('error.sessionInUse'))
+            }
+            const kind = snapshot.errorKind ?? classifyModelError(result.error, { operation: 'select' }).kind
+            throw new Error(t(modelErrorMessageKey(kind, { isPeer: snapshot.isPeer === true, operation: 'select' })))
           }
         },
       },
