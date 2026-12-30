@@ -425,7 +425,8 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
     const fresh = await dir.select({ provider: 'local-p', model: 'local-1' })
     expect(fresh.ok).toBe(true)
     deferred.resolve({ provider: 'wisle-relay-stale', model: 'm-relay' })
-    await stalePromise
+    const staleResult = await stalePromise
+    expect(staleResult.ok).toBe(true)
 
     expect(b.localSessionSelect).toHaveBeenCalledTimes(1)
     expect(b.localSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local-p', model: 'local-1' }))

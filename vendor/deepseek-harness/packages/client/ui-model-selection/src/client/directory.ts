@@ -187,7 +187,7 @@ export class ModelDirectory {
           throw Object.assign(new Error('Relay route unavailable'), { code: 'MODEL_RELAY_UNAVAILABLE' })
         }
         const route = await this.extras.resolveRelayRoute(selection, source)
-        if (this.disposed || generation !== this.generation) return modelFailureResult('generic')
+        if (this.disposed || generation !== this.generation) return { ok: true, value: undefined }
         targetSelection = {
           provider: route.provider,
           model: route.model,
