@@ -168,7 +168,9 @@ export function ModelSelect(
   const menuPos = open ? livePos : exitPos.current
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const menuItems = (): HTMLButtonElement[] => Array.from(
-    menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ?? [],
+    menuRef.current?.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])',
+    ) ?? [],
   )
   const id = useId()
   const anchorStyle: CSSProperties & Record<'--dsh-model-anchor', string> = {

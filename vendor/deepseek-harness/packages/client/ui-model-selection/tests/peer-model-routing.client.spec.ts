@@ -8,7 +8,9 @@ import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
 import { ModelDirectoryResolver } from '../src/client/service.ts'
-import { modelErrorMessageKey } from '../src/client/model-source.ts'
+import {
+  modelErrorMessageKey, type EnvRegistryLike, type RelayBridge, type RelayModelEntry,
+} from '../src/client/model-source.ts'
 import { en, zh } from '../src/client/locales.ts'
 
 const sid = (value: string): SessionId => value as SessionId
@@ -23,13 +25,10 @@ function catalogOf(provider: string, models: readonly string[], defaultModel = m
 }
 
 interface BenchOptions {
-  envRegistry: Record<string, unknown>
+  envRegistry: EnvRegistryLike
   summaries: Record<string, { target: { targetKey: string; kind?: string; nativeSessionId?: string } }>
   nativeSessionIds?: Record<string, string>
-  relayBridge?: {
-    list: () => Promise<unknown[]>
-    resolveHarnessRoute: (entry: unknown) => Promise<{ provider: string; model: string }>
-  } | null
+  relayBridge?: RelayBridge | null
   hostCatalog?: ModelCatalog
   selectSpy?: ReturnType<typeof vi.fn>
 }
@@ -73,13 +72,12 @@ function makeBench(options: BenchOptions) {
   localeRuntime.register('model', { zh, en })
   ctx.provide('locale', localeRuntime)
 
-  const scopeHandles: Array<{ dispose: () => void }> = []
-  const mint = (key: string) => {
+  const mint = (key: string, next: ModelSelection | null = null) => {
     const id = sid(key)
     const handle = createScope(ctx, id)
     scopes.set(id, handle.ctx)
     const projection = new ProjectionValueStore()
-    projection.apply('modelSelection', { lastUsed: null, next: null }, SessionSeq(0))
+    projection.apply('modelSelection', { lastUsed: null, next }, SessionSeq(0))
     projections.set(id, projection)
     const binding = {
       sessionId: id,
@@ -91,19 +89,17 @@ function makeBench(options: BenchOptions) {
       ctx: handle.ctx,
     }
     bindings.set(id, binding)
-    scopeHandles.push(handle)
     return id
   }
 
-  const envRegistryWithNative = {
-    ...(options.envRegistry),
+  const envRegistryWithNative: EnvRegistryLike = {
+    ...options.envRegistry,
     nativeSessionId: (key: string) => options.nativeSessionIds?.[key] ?? null,
   }
   const resolver = new ModelDirectoryResolver(ctx, {
     envRegistry: envRegistryWithNative,
     ...(options.relayBridge !== undefined ? { relayBridge: options.relayBridge } : {}),
   })
-  void resolver.ctx.get('modelDirectories')
 
   return {
     ctx,
@@ -111,7 +107,7 @@ function makeBench(options: BenchOptions) {
     mint,
     localSessionSelect,
     modelsRemote,
-    scopeDisposer: () => { scopeHandles.length = 0 },
+    scopeDisposer: () => {},
   }
 }
 
@@ -177,7 +173,9 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
         fetchModelCatalog: async () => catalogOf('od', ['od/cloud-model']),
       },
     }
-    const registry = { get: (key: string) => (clients as Record<string, unknown>)[key] }
+    const registry: EnvRegistryLike = {
+      get: (key: string) => key === 'space-tk' ? clients['space-tk'] : key === 'cloud-tk' ? clients['cloud-tk'] : undefined,
+    }
     const b = makeBench({
       hostCatalog: catalogOf('local-p', ['local-model']),
       envRegistry: registry,
@@ -223,7 +221,6 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
             return { ok: true, value: { models: catalogOf('src', ['m1']), permissionPresets: {} } }
           }
           const next = selectResponses.shift()!
-          if (next.throw) throw next.error
           return next
         }),
       },
@@ -300,7 +297,7 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
       failures: [],
     }
     const resolveRoute = vi.fn(async () => ({ provider: 'wisle-relay-dev9', model: 'magpie/q' }))
-    const listRelay = vi.fn(async () => [
+    const listRelay = vi.fn(async (): Promise<RelayModelEntry[]> => [
       { execution: 'relay', relayKey: 'dev9:magpie:magpie/q', sourceDeviceId: 'dev9', modelId: 'magpie/q', label: 'Qwen (Relay)', deviceName: 'Studio PC' },
       { execution: 'relay', relayKey: 'dev9:magpie:off', sourceDeviceId: 'dev9', modelId: 'off', label: 'Offline Model', online: false },
     ])
@@ -342,7 +339,7 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
   it('keeps local model-unavailable copy distinct from peer source model-unavailable copy', async () => {
     const localSelect = vi.fn(async () => ({
       ok: false as const,
-      error: new RemoteError('session/model-unavailable', 'Model missing locally', {}),
+      error: new RemoteError('session/model-unavailable', 'Model missing locally', { provider: 'od', model: 'cloud-only' }),
     }))
     const b = makeBench({
       envRegistry: {},
@@ -357,6 +354,82 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
     expect(dir.store.getSnapshot().errorKind).toBe('model-unavailable')
     expect(zh[modelErrorMessageKey(dir.store.getSnapshot().errorKind!, { isPeer: false })]).toBe('该模型在当前设备不可用。')
     b.scopeDisposer()
+  })
+
+  it('does not attach requester-local relay rows to remote cloud session catalogs', async () => {
+    const listRelay = vi.fn(async (): Promise<RelayModelEntry[]> => [
+      { execution: 'relay', relayKey: 'rk-cloud-check', sourceDeviceId: 'dev-local', modelId: 'm-relay', label: 'Local Relay' },
+    ])
+    const b = makeBench({
+      hostCatalog: catalogOf('local-p', ['local-only']),
+      envRegistry: {
+        get: (key: string) => key === 'cloud-tk' ? { fetchModelCatalog: async () => catalogOf('cloud-prov', ['cloud-model']) } : undefined,
+      },
+      relayBridge: {
+        list: listRelay,
+        resolveHarnessRoute: async () => ({ provider: 'wisle-relay-local', model: 'm-relay' }),
+      },
+      summaries: { cloudS: { target: { targetKey: 'cloud-tk', kind: 'primary-cloud' } } },
+    })
+    await b.resolver.refreshRelayModels(true)
+    const id = mintIn(b, 'cloudS')
+    const dir = b.resolver.directoryFor(id)
+    await dir.load()
+    const snap = dir.store.getSnapshot()
+    expect(snap.groups.map(g => g.id)).toEqual(['cloud-prov'])
+    expect(snap.groups.some(g => g.id.startsWith('wisle-model-relay:'))).toBe(false)
+  })
+
+  it('keeps unresolved restored native relay routes without guessing a source device by model id', async () => {
+    const nativeB = { provider: 'wisle-relay-nativeB', model: 'shared-model' }
+    const b = makeBench({
+      hostCatalog: catalogOf('local-p', ['local-m1']),
+      envRegistry: {},
+      relayBridge: {
+        list: async () => [
+          { execution: 'relay', relayKey: 'rk-a', sourceDeviceId: 'devA', modelId: 'shared-model', label: 'A Model', deviceName: 'Device A' },
+          { execution: 'relay', relayKey: 'rk-b', sourceDeviceId: 'devB', modelId: 'shared-model', label: 'B Model', deviceName: 'Device B' },
+        ],
+        resolveHarnessRoute: async () => nativeB,
+      },
+      summaries: { localRestored: { target: { targetKey: 'local' } } },
+    })
+    await b.resolver.refreshRelayModels(true)
+    b.mint('localRestored', nativeB)
+    const dir = b.resolver.directoryFor(sid('localRestored'))
+    await dir.load()
+    expect(dir.store.getSnapshot().current).toEqual(nativeB)
+    expect(dir.store.getSnapshot().current?.provider).not.toBe('wisle-model-relay:devA')
+  })
+
+  it('abandons a relay route resolution superseded by resetConnected before calling selectModel', async () => {
+    const deferred = Promise.withResolvers<{ provider: string; model: string }>()
+    const b = makeBench({
+      hostCatalog: catalogOf('local-p', ['local-1']),
+      envRegistry: {},
+      relayBridge: {
+        list: async () => [
+          { execution: 'relay', relayKey: 'rk-stale', sourceDeviceId: 'dev1', modelId: 'm-relay', label: 'Relay M' },
+        ],
+        resolveHarnessRoute: () => deferred.promise,
+      },
+      summaries: { local1: { target: { targetKey: 'local' } } },
+    })
+    await b.resolver.refreshRelayModels(true)
+    const id = mintIn(b, 'local1')
+    const dir = b.resolver.directoryFor(id)
+    await dir.load()
+
+    const stalePromise = dir.select({ provider: 'wisle-model-relay:dev1', model: 'm-relay' })
+    dir.resetConnected()
+    const fresh = await dir.select({ provider: 'local-p', model: 'local-1' })
+    expect(fresh.ok).toBe(true)
+    deferred.resolve({ provider: 'wisle-relay-stale', model: 'm-relay' })
+    await stalePromise
+
+    expect(b.localSessionSelect).toHaveBeenCalledTimes(1)
+    expect(b.localSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local-p', model: 'local-1' }))
+    expect(dir.store.getSnapshot().current).toMatchObject({ provider: 'local-p', model: 'local-1' })
   })
 })
 

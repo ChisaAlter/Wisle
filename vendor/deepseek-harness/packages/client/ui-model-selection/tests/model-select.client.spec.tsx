@@ -1512,3 +1512,45 @@ describe('ModelSelect source and availability presentation', () => {
     expect(document.body.textContent).not.toContain('MODEL_SOURCE_OFFLINE')
   })
 })
+
+it('Arrow keys skip offline disabled rows in short lists without search', () => {
+  const groups = [{
+    id: 'wisle-model-relay:dev-kb',
+    name: 'Device KB',
+    models: [
+      { id: 'm-online-1', name: 'Online One' },
+      { id: 'm-offline', name: 'Offline Two' },
+      { id: 'm-online-3', name: 'Online Three' },
+    ],
+  }]
+  const sources = {
+    'wisle-model-relay:dev-kb\u0000m-online-1': { kind: 'relay' as const, available: true },
+    'wisle-model-relay:dev-kb\u0000m-offline': { kind: 'relay' as const, available: false },
+    'wisle-model-relay:dev-kb\u0000m-online-3': { kind: 'relay' as const, available: true },
+  }
+  render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+    locked={false} available renderSlot={renderLabel}
+    directory={createSnapshotStore(state({
+      groups, sources,
+      current: { provider: 'wisle-model-relay:dev-kb', model: 'm-online-1' },
+    }))}
+    load={vi.fn()} resolveText={resolveText}
+    select={vi.fn().mockResolvedValue({ ok: true as const, value: undefined })}
+    t={t}
+  />)
+  fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
+  openShortModelPane()
+  const row1 = screen.getByRole('menuitemradio', { name: /Online One/ }) as HTMLButtonElement
+  const row3 = screen.getByRole('menuitemradio', { name: /Online Three/ }) as HTMLButtonElement
+  row1.focus()
+  fireEvent.keyDown(row1, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(row3)
+  fireEvent.keyDown(row3, { key: 'ArrowUp' })
+  expect(document.activeElement).toBe(row1)
+})
+
+function openShortModelPane(): void {
+  if (screen.queryAllByRole('menuitemradio').length === 0) {
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+  }
+}

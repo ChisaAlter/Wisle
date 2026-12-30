@@ -80,7 +80,7 @@ describe('peer session/modelCatalog and session/selectModel transport', () => {
   })
 
   it('requests session/modelCatalog with both sessionId carriers and never calls sandbox models/catalog', async () => {
-    const call = vi.fn(async (_channel: string, endpoint: string) => {
+    const call = vi.fn(async (_channel: string, endpoint: string, _payload?: unknown) => {
       if (endpoint === 'session/modelCatalog') {
         return { ok: true, value: { models: sampleCatalog('source-m'), permissionPresets: {} } }
       }
@@ -98,7 +98,7 @@ describe('peer session/modelCatalog and session/selectModel transport', () => {
   })
 
   it('executes peer selectModel on the owning space target with native session id', async () => {
-    const call = vi.fn(async () => ({ ok: true, value: { selected: { provider: 'p', model: 'm' } } }))
+    const call = vi.fn(async (_channel: string, _endpoint: string, _payload?: unknown) => ({ ok: true, value: { selected: { provider: 'p', model: 'm' } } }))
     const registry = { get: () => ({ rpc: { call } }) }
     const result = await selectPeerSessionModel(peerOrigin('mch_mac'), { provider: 'p', model: 'm', reasoningEffort: 'high' }, registry)
     expect(result.ok).toBe(true)

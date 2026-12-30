@@ -331,7 +331,8 @@ export class ModelDirectoryResolver extends Service {
     const targetKey = this.resolveTargetKeyForSession(sessionId)
     const origin = this.resolveModelOriginForSession(sessionId)
     if (origin.kind === 'peer') this.catalog.registerPeerOrigin(origin)
-    const relaySlice = origin.kind === 'peer' ? undefined : this.relayStore
+    const runsOnLocalHarness = origin.kind === 'target' && origin.targetKey === LOCAL_TARGET_KEY
+    const relaySlice = runsOnLocalHarness ? this.relayStore : undefined
     const directory = new ModelDirectory(
       (selection) => {
         if (origin.kind === 'peer') return selectPeerSessionModel(origin, selection, this.envRegistry)

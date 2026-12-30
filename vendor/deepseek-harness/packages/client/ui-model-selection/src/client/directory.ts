@@ -17,7 +17,7 @@ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LOCAL_TARGET_KEY, type ModelCatalogDirectory } from './catalog.ts'
 import {
-  classifyModelError, isInternalRelayProviderId, modelFailureResult, modelSourceKey, nativeModelSources,
+  classifyModelError, modelFailureResult, modelSourceKey, nativeModelSources,
   withoutInternalRelayGroups, type ModelErrorKind, type ModelSourceInfo,
   type RelayCatalogSlice, type SessionModelOrigin,
 } from './model-source.ts'
@@ -187,6 +187,7 @@ export class ModelDirectory {
           throw Object.assign(new Error('Relay route unavailable'), { code: 'MODEL_RELAY_UNAVAILABLE' })
         }
         const route = await this.extras.resolveRelayRoute(selection, source)
+        if (this.disposed || generation !== this.generation) return modelFailureResult('generic')
         targetSelection = {
           provider: route.provider,
           model: route.model,
@@ -264,23 +265,11 @@ export class ModelDirectory {
     }
   }
 
-  private relayDisplayFor(selection: ModelSelection, relayGroups: readonly ModelProviderGroup[]): ModelSelection | null {
-    const remembered = this.relayDisplayByNative.get(modelSourceKey(selection.provider, selection.model))
-    if (remembered !== undefined) return remembered
-    if (!isInternalRelayProviderId(selection.provider)) return null
-    for (const group of relayGroups) {
-      for (const model of group.models) {
-        if (model.id === selection.model) return { provider: group.id, model: model.id }
-      }
-    }
-    return null
-  }
-
   private syncInputs(): void {
     if (this.disposed || !this.started) return
     const catalog = this.catalog.getStore(this.catalogKey).getSnapshot()
     const isPeer = this.extras.origin?.kind === 'peer'
-    const relaySlice = isPeer ? undefined : this.extras.relaySlice?.getSnapshot()
+    const relaySlice = !isPeer && this.targetKey === LOCAL_TARGET_KEY ? this.extras.relaySlice?.getSnapshot() : undefined
     const relayGroups = relaySlice?.groups ?? []
     const nativeGroups = catalog.value?.groups ?? []
     const displayGroups = [...withoutInternalRelayGroups(nativeGroups), ...relayGroups]
@@ -322,7 +311,7 @@ export class ModelDirectory {
     )
     let selection = projected.next ?? defaultSelection
     if (selection !== undefined && relayGroups.length > 0) {
-      selection = this.relayDisplayFor(selection, relayGroups) ?? selection
+      selection = this.relayDisplayByNative.get(modelSourceKey(selection.provider, selection.model)) ?? selection
     }
     let routable = isRoutableInTarget(selection)
     // Invariant I3: when a session moved across targets and its previous model is
