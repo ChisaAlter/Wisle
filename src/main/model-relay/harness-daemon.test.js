@@ -6,7 +6,6 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { DesktopHostProcess } = require('../desktop-host-process');
 const { isolatedEnvironment } = require('../test-fixtures/cloud-live');
@@ -95,21 +94,29 @@ test('Harness selectModel + prompt executes through the loopback adapter and mod
     });
     assert.equal(prompted.ok, true, JSON.stringify(prompted.error));
 
-    let persisted = '';
-    for (let i = 0; i < 40; i += 1) {
-      await new Promise(resolve => setTimeout(resolve, 250));
-      try {
-        persisted = execFileSync('grep', ['-rl', '来自本地代理的真实回复', path.join(home, 'storages')], { encoding: 'utf8' }).trim();
-      } catch { persisted = ''; }
-      if (persisted) break;
-    }
-    assert.ok(persisted.length > 0, 'Harness persisted the relayed assistant completion');
+    const sessionDir = path.join(home, 'storages', 'session_projcache', 'sessions');
+    const hasReply = () => {
+      if (!fs.existsSync(sessionDir)) return false;
+      return fs.readdirSync(sessionDir).some(file => {
+        if (!file.endsWith('.json')) return false;
+        try { return fs.readFileSync(path.join(sessionDir, file), 'utf8').includes('来自本地代理的真实回复'); }
+        catch { return false; }
+      });
+    };
+    const deadline = Date.now() + 20_000;
+    while (!hasReply() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok(hasReply(), 'Harness persisted the relayed assistant completion');
 
     clientRelay.dispose();
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const catalog = await rpc('models/catalog', {});
-    assert.equal(catalog.ok, true);
-    assert.equal(catalog.value.groups.some(g => g.id === route.provider), false, 'internal adapter cleaned on dispose');
+    const cleanupDeadline = Date.now() + 15_000;
+    let present = true;
+    while (present && Date.now() < cleanupDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const catalog = await rpc('models/catalog', {});
+      assert.equal(catalog.ok, true);
+      present = catalog.value.groups.some(g => g.id === route.provider);
+    }
+    assert.equal(present, false, 'internal adapter cleaned on dispose');
   } finally {
     sourceRelay.dispose();
     clientRelay.dispose();

@@ -28,7 +28,7 @@ function failure(code) {
  * @typedef {{origin:string,userId:string,spaceId:string}} Target
  * @typedef {Record<string,any>} Frame
  * @typedef {{signal?:AbortSignal,onDelta?:(delta:object)=>void}} CallOptions
- * @param {{dshHome:string,primaryOrigin:string,getDaemonBaseUrl?:()=>string|null,getDaemonCookie?:()=>string}} options
+ * @param {{dshHome:string,primaryOrigin:string,getDaemonBaseUrl?:()=>string|null,getDaemonCookie?:()=>string,settings?:Settings}} options
  */
 function createModelRelay(options) {
   /** @type {Settings | undefined} */
@@ -236,6 +236,7 @@ function createModelRelay(options) {
       return bridge.resolve(online, scope);
     },
   };
+  if (options.settings) api.bindSettings(options.settings);
   return api;
 }
 
