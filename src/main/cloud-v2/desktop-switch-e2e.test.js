@@ -509,6 +509,37 @@ async function cancelAndRetry({ desktop, ui, originalId, t }, method) {
   }
 }
 
+desktopTest('sidebar account menu opens before settings and repairs a failed account connection', async ({ desktop, ui }) => {
+  const { page } = ui;
+  const launcher = page.locator('[data-cloud-launcher]:visible');
+  await launcher.click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  assert.equal(await page.locator('[data-dsh-settings-close]:visible').count(), 0);
+  await menu.getByText(/^(账号设置|Account settings)$/).click();
+  await page.locator('[data-dshc-settings="account"]').waitFor();
+  await page.locator('[data-dsh-settings-close]').click();
+  await page.locator('[data-dshc-settings="account"]').waitFor({ state: 'hidden' });
+
+  const { connectionId, generationId } = await signIn(desktop.ipc);
+  const signedIn = page.locator('[data-cloud-launcher="signed-in"]');
+  await signedIn.waitFor();
+  // Drop the live route while retaining the saved credentials for recovery.
+  desktop.foundation.accounts.detach(connectionId, 'AUTH_REQUIRED');
+  const notice = page.locator('[data-cloud-notice="broken"]');
+  await notice.getByRole('button', { name: /一键修复|Repair connection/ }).click();
+  await notice.waitFor({ state: 'hidden' });
+  await signedIn.waitFor();
+  const recovered = (await desktop.ipc.getState()).connections.find(c => c.connectionId === connectionId);
+  assert.ok(recovered.generationId > 0);
+  assert.notEqual(recovered.generationId, generationId);
+  await launcher.click();
+  await menu.waitFor();
+  assert.equal(await launcher.locator('[data-avatar-badge]').count(), 0);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+});
+
 const capturedOAuthUrls = [];
 desktopTest('signed-out local chat, browser OAuth PKCE login, credit redemption and first cloud message stay on their owners', async ({
   desktop, ui, originalId,

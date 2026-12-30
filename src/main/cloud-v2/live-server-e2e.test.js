@@ -62,7 +62,7 @@ async function loadStage5RendererStack() {
     target: ['chrome120', 'es2022'],
     jsx: 'automatic',
     external: ['react', 'react/jsx-runtime'],
-    alias: { '@deepseek-ai/dsh-client-ui-primitives': path.resolve(REPO_ROOT, 'vendor/deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx') },
+    alias: { '@deepseek-ai/dsh-client-ui-primitives': path.resolve(REPO_ROOT, 'src/main/test-fixtures/cloud-host-primitives.mjs') },
     plugins: [
       {
         name: 'ignore-css',

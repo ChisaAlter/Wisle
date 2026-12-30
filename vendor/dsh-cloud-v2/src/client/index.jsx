@@ -5,6 +5,8 @@ import { createSwitchTransactionController } from './switch-transaction.js';
 import { ComposerTargetTrigger, TargetSwitcherPopover } from './components/TargetSwitcher.jsx';
 import { ComposerStatusStrip } from './components/StatusStrips.jsx';
 import { CloudV2ModalHost } from './components/Modals.jsx';
+import { ConnectionNotice } from './components/ConnectionNotice.jsx';
+import { AccountLauncher } from './components/AccountLauncher.jsx';
 import { CloudV2SettingsSection } from './components/SettingsPanel.jsx';
 import {
   SessionTabLocationBadge,
@@ -14,7 +16,7 @@ import {
 
 export const name = 'dsh-cloud-v2';
 
-export const inject = ['slots', 'sessions', 'workspaces', 'uiWorkspace', 'modelDirectories'];
+export const inject = ['slots', 'locale', 'connection', 'sessions', 'workspaces', 'uiWorkspace', 'modelDirectories'];
 
 /**
  * Extract the highest durable event seq from a real Harness `SessionEventSource`.
@@ -292,6 +294,25 @@ export function apply(ctx) {
           <CloudV2ModalHost store={store} controller={controller} onOpenSettings={openCloudSettings} />
         </>
       ),
+    ),
+  );
+
+  // The shell keeps its direct settings trigger for shortcuts and desktop jumps.
+  registerSlot('settings.launcher', () =>
+    ctx.slots.register(
+      {
+        name: 'settings.launcher',
+        children: { 'settings.launcher.action': { kind: 'list', scope: 'root' } },
+      },
+      props => <AccountLauncher {...props} store={store} host={ctx} />,
+    ),
+  );
+
+  // Reserve space above the dock so a blocking issue never covers session rows.
+  registerSlot('sidebar.sections.after', () =>
+    ctx.slots.register(
+      { name: 'sidebar.sections.after', id: 'cloud-v2-connection-notice' },
+      ({ wide }) => wide ? <ConnectionNotice store={store} host={ctx} openSettings={openCloudSettings} /> : null,
     ),
   );
 
