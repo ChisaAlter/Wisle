@@ -8,6 +8,7 @@ import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
 import { checkBundledPluginTestsMapped } from './lib/bundled-plugin-tests-guard.mjs';
+import { checkProductionUiCopy } from './lib/production-copy-guard.mjs';
 import { checkForkMarkers } from './lib/vendor-fork-guards.mjs';
 import {
   stripCssComments,
@@ -761,6 +762,7 @@ export function collectWithSummary(root) {
   checkRetiredDocBloat(root, violations);
   const forkStats = checkForkMarkers(root, violations);
   checkDesignInvariants(root, violations);
+  checkProductionUiCopy(root, violations);
   checkRetiredHttpRemote(root, violations);
   checkAgentContextBudget(root, violations);
   checkNodeVersionPin(root, violations);

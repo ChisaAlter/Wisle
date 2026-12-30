@@ -9992,12 +9992,6 @@ async function recoverConnection(store, connection, issue, openSettings) {
     store.setState({ launcherBusy: false, launcherFailure: ok ? null : issue.key ?? issue.kind });
   }
 }
-function deviceSummary(state) {
-  if (!state.signedIn || state.deviceError) return null;
-  const self = state.devices.find((d) => d.current);
-  const others = new Set(state.devices.filter((d) => d.online && !d.current && d.deviceId && d.deviceId !== self?.deviceId && (!self?.machineId || d.machineId !== self.machineId)).map((d) => d.machineId || d.deviceId));
-  return { sharing: state.cloudShare?.online, online: others.size };
-}
 
 // vendor/dsh-cloud-v2/src/client/components/ConnectionNotice.jsx
 var import_jsx_runtime6 = require("react/jsx-runtime");
@@ -10083,6 +10077,64 @@ function ConnectionNotice(props) {
 // vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
 var import_react11 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// vendor/dsh-cloud-v2/src/client/launcher-menu-copy.js
+var COPY = {
+  zh: {
+    menuLabel: "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
+    settings: "\u8BBE\u7F6E",
+    accountSettings: "\u8D26\u53F7\u8BBE\u7F6E",
+    devicesSharing: "\u8BBE\u5907\u4E0E\u5171\u4EAB",
+    appearance: "\u5916\u89C2",
+    appearanceDark: "\u6DF1\u8272\u5916\u89C2",
+    appearanceLight: "\u6D45\u8272\u5916\u89C2",
+    online: "\u4E91\u7AEF\u5DF2\u8FDE\u63A5",
+    signedOut: "\u672A\u767B\u5F55",
+    signOut: "\u9000\u51FA\u767B\u5F55",
+    signOutConfirmTitle: "\u786E\u8BA4\u9000\u51FA\u5F53\u524D\u8D26\u53F7\uFF1F",
+    signOutCancel: "\u53D6\u6D88",
+    signOutConfirm: "\u786E\u8BA4\u9000\u51FA",
+    signOutFailed: "\u9000\u51FA\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5",
+    cloudShare: "\u4E91\u7AEF\u5171\u4EAB",
+    cloudShareSub: "\u5728\u6388\u6743\u8BBE\u5907\u95F4\u540C\u6B65\u4F1A\u8BDD\u4E0E\u914D\u7F6E",
+    cloudShareFailed: "\u672A\u80FD\u66F4\u6539\u4E91\u7AEF\u5171\u4EAB\uFF0C\u8BF7\u91CD\u8BD5",
+    thisDevice: "\u672C\u673A",
+    onlineDot: "\u5728\u7EBF",
+    offline: "\u79BB\u7EBF",
+    noDevices: "\u6682\u65E0\u8BBE\u5907\u4FE1\u606F"
+  },
+  en: {
+    menuLabel: "Account and settings menu",
+    settings: "Settings",
+    accountSettings: "Account settings",
+    devicesSharing: "Devices & sharing",
+    appearance: "Appearance",
+    appearanceDark: "Dark appearance",
+    appearanceLight: "Light appearance",
+    online: "Cloud connected",
+    signedOut: "Signed out",
+    signOut: "Sign out",
+    signOutConfirmTitle: "Sign out of this account?",
+    signOutCancel: "Cancel",
+    signOutConfirm: "Confirm",
+    signOutFailed: "Could not sign out. Try again",
+    cloudShare: "Cloud sharing",
+    cloudShareSub: "Sync sessions and settings across authorized devices",
+    cloudShareFailed: "Could not update cloud sharing. Try again",
+    thisDevice: "This device",
+    onlineDot: "Online",
+    offline: "Offline",
+    noDevices: "No device details yet"
+  }
+};
+function launcherMenuCopy(language) {
+  return String(language || "").toLowerCase().startsWith("zh") ? COPY.zh : COPY.en;
+}
+function resolveThemeScheme(snapshot) {
+  const preference = snapshot?.preference;
+  if (preference === "light" || preference === "dark") return preference;
+  return snapshot?.active?.colorScheme === "light" ? "light" : "dark";
+}
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
 var import_react10 = __toESM(require("react"), 1);
@@ -10753,13 +10805,119 @@ function AccountRow({ store, account, selected, onRemove }) {
   ] });
 }
 
+// vendor/dsh-cloud-v2/src/client/components/account-launcher.css
+if (typeof document !== "undefined") {
+  __id2 = "src/client/components/account-launcher.css";
+  __head2 = document.head;
+  __existing2 = __head2 && typeof __head2.querySelector === "function" ? __head2.querySelector("style[data-dsh-cloud-v2-style=" + JSON.stringify(__id2) + "]") : null;
+  __style2 = __existing2 || (typeof document.createElement === "function" ? document.createElement("style") : null);
+  if (__style2) {
+    if (typeof __style2.setAttribute === "function") __style2.setAttribute("data-dsh-cloud-v2-style", __id2);
+    __style2.textContent = ".dshc-launcher-root {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  align-self: center;\n  margin: 0;\n  padding: 0;\n  line-height: 0;\n  overflow: visible;\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root {\n  width: 28px;\n  height: 28px;\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  --settings-status-inset: 0px;\n  position: relative;\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  min-width: 36px;\n  min-height: 36px;\n  margin: 0;\n  padding: 0;\n  padding-right: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  box-shadow: none;\n  transform: none;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  overflow: visible;\n  transition: background-color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  width: 28px;\n  height: 28px;\n  min-width: 28px;\n  min-height: 28px;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar {\n  width: 24px;\n  height: 24px;\n  flex: none;\n  margin: 0;\n  font-size: 12px;\n  line-height: 1;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  margin: 0;\n}\n\n.dshc-launcher-trigger:is(:hover, [aria-expanded='true']) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dshc-launcher-trigger:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, currentColor);\n  outline-offset: -2px;\n}\n\n.dshc-am-card {\n  width: 272px;\n  min-width: 272px;\n  max-width: calc(100vw - 24px);\n}\n\n.dshc-am-body {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.dshc-am-header {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n  user-select: none;\n}\n\n.dshc-am-header .dshc-account-avatar {\n  width: 36px;\n  height: 36px;\n  font-size: 14px;\n}\n\n.dshc-am-header .dshc-account-avatar img {\n  display: block;\n}\n\n.dshc-am-header-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-name {\n  font-size: 14px;\n  line-height: 20px;\n  font-weight: 600;\n  letter-spacing: -0.005em;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin-top: 2px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-status-dot[data-tone='warn'] {\n  background: var(--dsw-alias-state-warn-primary);\n}\n\n.dshc-am-status-dot[data-tone='error'] {\n  background: var(--dsw-alias-state-error-primary);\n}\n\n.dshc-am-status-dot[data-tone='neutral'] {\n  background: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-sep {\n  flex: none;\n  height: 0.5px;\n  margin: 4px 6px;\n  background: var(--dsw-alias-border-l2);\n}\n\n.dshc-am-item {\n  appearance: none;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  min-height: 36px;\n  margin: 0;\n  padding: 7px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  font-weight: 400;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-item:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-item[data-highlighted='true'],\n.dshc-am-item:focus-visible {\n  background: var(--dsw-alias-interactive-bg-hover);\n  outline: none;\n}\n\n@media (hover: hover) {\n  .dshc-am-item:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n\n.dshc-am-icon {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dshc-am-icon svg {\n  display: block;\n}\n\n.dshc-am-label {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-chevron {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-back {\n  font-weight: 500;\n}\n\n.dshc-am-danger,\n.dshc-am-danger .dshc-am-icon {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dshc-am-danger:hover:not(:disabled) {\n    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n  }\n}\n\n.dshc-am-danger:focus-visible {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n.dshc-am-appearance {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n  transition: background-color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-appearance[data-highlighted='true'],\n.dshc-am-appearance:focus-within {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dshc-am-appearance-label {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-primary);\n  user-select: none;\n}\n\n.dshc-theme-switch {\n  position: relative;\n  flex: none;\n  width: 48px;\n  height: 26px;\n  margin: 0 2px 0 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  cursor: pointer;\n  -webkit-tap-highlight-color: transparent;\n  overflow: visible;\n  background: #1d1d21;\n  box-shadow:\n    inset 0 1.5px 3px rgba(0, 0, 0, 0.55),\n    inset 0 0 0 1px rgba(255, 255, 255, 0.07),\n    0 1px 0 rgba(255, 255, 255, 0.03);\n  transition:\n    background-color 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    box-shadow 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-theme-switch[data-scheme='light'] {\n  background: #ebe8e0;\n  box-shadow:\n    inset 0 1.5px 3px rgba(15, 23, 42, 0.13),\n    inset 0 0 0 1px rgba(15, 23, 42, 0.06);\n}\n\n.dshc-theme-switch:focus-visible {\n  box-shadow:\n    0 0 0 2px var(--dsw-alias-bg-layer-1),\n    0 0 0 3.5px var(--dsw-alias-border-l3),\n    inset 0 1.5px 3px rgba(0, 0, 0, 0.35);\n}\n\n.dshc-ts-icon {\n  position: absolute;\n  top: 50%;\n  width: 12px;\n  height: 12px;\n  margin-top: -6px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  pointer-events: none;\n  transition:\n    opacity 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    transform 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-ts-icon svg {\n  display: block;\n}\n\n.dshc-ts-moon {\n  left: 7px;\n  color: rgba(238, 232, 216, 0.62);\n  opacity: 1;\n  transform: scale(1);\n}\n\n.dshc-ts-sun {\n  right: 7px;\n  color: rgba(168, 114, 18, 0.82);\n  opacity: 0;\n  transform: scale(0.65);\n}\n\n.dshc-theme-switch[data-scheme='light'] .dshc-ts-moon {\n  opacity: 0;\n  transform: scale(0.65);\n}\n\n.dshc-theme-switch[data-scheme='light'] .dshc-ts-sun {\n  opacity: 1;\n  transform: scale(1);\n}\n\n.dshc-theme-switch-thumb {\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 22px;\n  height: 22px;\n  border-radius: 50%;\n  pointer-events: none;\n  background: #101013;\n  box-shadow:\n    0 0 0 1.5px rgba(248, 242, 226, 0.96),\n    0 0 4px 1px rgba(255, 243, 212, 0.5),\n    0 0 11px 2px rgba(255, 232, 184, 0.22),\n    0 1px 3px rgba(0, 0, 0, 0.45);\n  transform: translateX(22px);\n  scale: 1;\n  transition:\n    transform 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    scale 120ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    background-color 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    box-shadow 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-theme-switch[data-scheme='light'] .dshc-theme-switch-thumb {\n  background: radial-gradient(circle at 38% 35%, #ffffff 0%, #fff8e6 62%, #fdebc0 100%);\n  box-shadow:\n    0 0 0 1.5px rgba(238, 172, 44, 0.95),\n    0 0 5px 1px rgba(248, 190, 70, 0.48),\n    0 0 11px 2px rgba(248, 190, 70, 0.2),\n    0 1px 2px rgba(120, 80, 10, 0.14);\n  transform: translateX(0);\n}\n\n@media (hover: hover) {\n  .dshc-theme-switch[data-scheme='dark']:hover .dshc-theme-switch-thumb {\n    box-shadow:\n      0 0 0 1.5px #fffaf0,\n      0 0 5px 1.5px rgba(255, 243, 212, 0.62),\n      0 0 13px 3px rgba(255, 232, 184, 0.28),\n      0 1px 3px rgba(0, 0, 0, 0.45);\n  }\n\n  .dshc-theme-switch[data-scheme='light']:hover .dshc-theme-switch-thumb {\n    box-shadow:\n      0 0 0 1.5px rgba(232, 160, 30, 1),\n      0 0 6px 1.5px rgba(248, 190, 70, 0.6),\n      0 0 13px 3px rgba(248, 190, 70, 0.26),\n      0 1px 2px rgba(120, 80, 10, 0.16);\n  }\n}\n\n.dshc-theme-switch:active .dshc-theme-switch-thumb {\n  scale: 0.92;\n}\n\n.dshc-am-share-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-share-meta {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-share-title {\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-share-sub {\n  margin-top: 2px;\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-switch {\n  position: relative;\n  flex: none;\n  width: 32px;\n  height: 20px;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--dsw-alias-interactive-bg-active);\n  cursor: pointer;\n  transition: background-color 160ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dshc-am-switch-thumb {\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);\n  transition: transform 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch[aria-checked='true'] {\n  background: var(--dsw-alias-state-business-primary);\n}\n\n.dshc-am-switch[aria-checked='true'] .dshc-am-switch-thumb {\n  transform: translateX(12px);\n}\n\n.dshc-am-switch:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-l3);\n  outline-offset: 2px;\n}\n\n.dshc-am-device {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 38px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-device-name {\n  flex: 1;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-device-tag {\n  flex: none;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-device-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-empty {\n  padding: 8px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-confirm {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin: 2px 4px;\n  padding: 10px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dshc-am-confirm-text {\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-confirm-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 6px;\n}\n\n.dshc-am-btn {\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 12px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.dshc-am-btn:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-active);\n}\n\n.dshc-am-btn-danger {\n  color: var(--dsw-alias-state-error-primary);\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n.dshc-am-btn-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);\n}\n\n.dshc-am-btn:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-btn:focus-visible {\n  outline: 1.5px solid var(--dsw-alias-border-l3);\n  outline-offset: 1px;\n}\n\n.dshc-am-error {\n  margin: 0 8px 4px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dshc-launcher-trigger,\n  .dshc-am-item,\n  .dshc-am-appearance,\n  .dshc-theme-switch,\n  .dshc-theme-switch-thumb,\n  .dshc-ts-icon,\n  .dshc-am-switch,\n  .dshc-am-switch-thumb {\n    transition-duration: 0.01ms !important;\n  }\n}\n";
+    if (!__existing2 && __head2 && typeof __head2.appendChild === "function") __head2.appendChild(__style2);
+  }
+}
+var __id2;
+var __head2;
+var __existing2;
+var __style2;
+
 // vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
 var import_jsx_runtime9 = require("react/jsx-runtime");
 var actionSlot = "settings.launcher.action";
+var focusSoon = (ref) => {
+  if (typeof queueMicrotask === "function") queueMicrotask(() => ref.current?.focus?.());
+};
+function SignOutIcon() {
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("svg", { width: 16, height: 16, viewBox: "-.5 -.5 17 17", fill: "none", "aria-hidden": "true", strokeWidth: 1.25, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    "path",
+    {
+      vectorEffect: "non-scaling-stroke",
+      d: "M5.5 1.5H3C2.17 1.5 1.5 2.17 1.5 3V13C1.5 13.83 2.17 14.5 3 14.5H5.5M5 8H14.5M10.5 4L14.5 8L10.5 12",
+      stroke: "currentColor",
+      strokeLinecap: "round",
+      strokeLinejoin: "round"
+    }
+  ) });
+}
+function AppearanceSwitch({ theme, host, zh, copy: copy2 }) {
+  const [, bump] = (0, import_react11.useState)(0);
+  const readSnapshot = (0, import_react11.useCallback)(() => {
+    try {
+      const snap = theme.getTheme();
+      return `${snap?.preference || ""}|${snap?.active?.colorScheme || ""}`;
+    } catch {
+      return "dark|dark";
+    }
+  }, [theme]);
+  const subscribe = (0, import_react11.useCallback)((onChange) => {
+    if (typeof host?.on !== "function") return () => {
+    };
+    const off = host.on("theme/change", onChange);
+    return typeof off === "function" ? off : () => {
+    };
+  }, [host]);
+  (0, import_react11.useSyncExternalStore)(subscribe, readSnapshot);
+  let scheme = "dark";
+  try {
+    scheme = resolveThemeScheme(theme.getTheme());
+  } catch {
+    scheme = "dark";
+  }
+  const dark = scheme === "dark";
+  const label = dark ? copy2.appearanceDark : copy2.appearanceLight;
+  const apply2 = (next) => {
+    theme.setTheme(next);
+    bump((n) => n + 1);
+  };
+  function toggle(e) {
+    e?.stopPropagation?.();
+    apply2(dark ? "light" : "dark");
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+    "button",
+    {
+      type: "button",
+      className: "dshc-theme-switch",
+      "data-scheme": scheme,
+      role: "switch",
+      "aria-checked": dark,
+      "aria-label": label,
+      title: zh ? `\u5916\u89C2\uFF1A${dark ? "\u6DF1\u8272" : "\u6D45\u8272"}` : `Appearance: ${dark ? "Dark" : "Light"}`,
+      "data-launcher-item": "theme-switch",
+      onClick: toggle,
+      onKeyDown: (e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          const next = e.key === "ArrowLeft" ? "light" : "dark";
+          if (next !== scheme) apply2(next);
+        }
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-ts-icon dshc-ts-moon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("svg", { width: "12", height: "12", viewBox: "0 0 16 16", fill: "none", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M12.9 9.7A5.3 5.3 0 0 1 6.3 3.1a5.3 5.3 0 1 0 6.6 6.6Z", stroke: "currentColor", strokeWidth: 1.35, strokeLinejoin: "round" }) }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-ts-icon dshc-ts-sun", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("svg", { width: "12", height: "12", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("circle", { cx: "8", cy: "8", r: "3.1" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1.05 1.05M11.65 11.65l1.05 1.05M12.7 3.3l-1.05 1.05M4.35 11.65L3.3 12.7" })
+        ] }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-theme-switch-thumb", "aria-hidden": "true" })
+      ]
+    }
+  );
+}
 function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = (0, import_react11.useRef)(null);
+  const bodyRef = (0, import_react11.useRef)(null);
+  const backRef = (0, import_react11.useRef)(null);
+  const cancelSignOutRef = (0, import_react11.useRef)(null);
   const [open, setOpen] = (0, import_react11.useState)(false);
   const [action, setAction] = (0, import_react11.useState)(null);
+  const [view, setView] = (0, import_react11.useState)("main");
+  const [confirmingSignOut, setConfirmingSignOut] = (0, import_react11.useState)(false);
+  const [signOutBusy, setSignOutBusy] = (0, import_react11.useState)(false);
+  const [signOutError, setSignOutError] = (0, import_react11.useState)("");
+  const [shareBusy, setShareBusy] = (0, import_react11.useState)(false);
+  const [shareError, setShareError] = (0, import_react11.useState)("");
   const { slots } = host;
   const { state, issue, zh, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
   const deepseek = (0, import_react11.useSyncExternalStore)((fn) => host.on("account-ui/change", fn), () => host.get?.("accountUi")?.getSnapshot());
@@ -10769,12 +10927,15 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
   const fallback = !state.signedIn && deepseek?.view?.status === "credential-stored";
   const name2 = account ? account.displayName || account.userId || "Wisle" : fallback ? user?.name || user?.contact || "DeepSeek" : null;
   const avatar = fallback && deepseek.avatar?.status === "ready" ? deepseek.avatar.url : account?.avatarUrl;
-  const devices = deviceSummary(state);
-  const settings = zh ? "\u8BBE\u7F6E" : "Settings";
-  const menu = zh ? "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355" : "Account and settings menu";
+  const theme = typeof host.get === "function" ? host.get("theme") : null;
+  const themeSupported = Boolean(theme && typeof theme.getTheme === "function" && typeof theme.setTheme === "function");
+  const copy2 = launcherMenuCopy(language);
+  const menu = copy2.menuLabel;
   (0, import_react11.useEffect)(() => {
     if (settingsOpen) {
       setOpen(false);
+      setView("main");
+      setConfirmingSignOut(false);
       void store.refresh();
     }
   }, [settingsOpen, store]);
@@ -10782,19 +10943,89 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
   const actions = slots.entriesOfSlot(actionSlot).map(({ options: { id, label: label2 } }) => ({
     id: "action:" + id,
     label: (typeof label2 === "function" ? label2(language) : label2) || id,
-    icon: id === "remote" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 })
+    icon: id === "remote" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 16 })
   }));
   (0, import_react11.useEffect)(() => {
     if (action && !actions.some((item) => item.id === "action:" + action)) setAction(null);
   }, [actions, action]);
-  function select(id) {
+  function closeMenu() {
     setOpen(false);
-    trigger.current?.focus();
+    setView("main");
+    setConfirmingSignOut(false);
+    setSignOutError("");
+    setShareError("");
+  }
+  function select(id) {
+    if (id === "connection-action") {
+      closeMenu();
+      trigger.current?.focus?.();
+      void recover();
+      return;
+    }
+    closeMenu();
+    trigger.current?.focus?.();
     if (id === "settings") openSettings();
-    else if (id === "connection-action") void recover();
     else if (id === "account-open") openSettings("account");
     else if (id.startsWith("action:")) setAction(id.slice(7));
   }
+  const healthTone = issue ? issue.blocking ? "error" : "warn" : state.signedIn || fallback ? "ok" : "neutral";
+  const healthText = status || failure || (healthTone === "ok" ? copy2.online : healthTone === "neutral" ? copy2.signedOut : "");
+  const headerStatusText = healthText || copy2.online;
+  const headerDotTone = issue ? issue.blocking ? "error" : "warn" : healthTone;
+  const showSignOut = Boolean(state.signedIn && account);
+  async function confirmSignOut() {
+    if (!account || signOutBusy) return;
+    setSignOutBusy(true);
+    setSignOutError("");
+    try {
+      const res = await store.authenticate({ action: "logout", connectionId: account.connectionId });
+      if (res?.ok) closeMenu();
+      else setSignOutError(copy2.signOutFailed);
+    } catch {
+      setSignOutError(copy2.signOutFailed);
+    } finally {
+      setSignOutBusy(false);
+    }
+  }
+  async function toggleSharing() {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setShareError("");
+    try {
+      const res = await store.authenticate({
+        action: "setCloudShare",
+        connectionId: state.primaryConnectionId,
+        enabled: !cloudShareEnabled
+      });
+      if (!res?.ok) setShareError(copy2.cloudShareFailed);
+    } catch {
+      setShareError(copy2.cloudShareFailed);
+    } finally {
+      setShareBusy(false);
+    }
+  }
+  const cloudShare = state.cloudShare;
+  const cloudShareEnabled = Boolean(cloudShare?.enabled);
+  const deviceList = Array.isArray(state.devices) ? state.devices : [];
+  const renderItem = ({ id, icon, text, danger, chevron, onClick, disabled, hasPopup }) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+    "button",
+    {
+      type: "button",
+      role: "menuitem",
+      className: "dshc-am-item" + (danger ? " dshc-am-danger" : ""),
+      "data-launcher-item": id,
+      "aria-haspopup": hasPopup ? "menu" : void 0,
+      "aria-expanded": hasPopup ? view === "devices" : void 0,
+      disabled,
+      onClick,
+      children: [
+        icon && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: icon }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-label", children: text }),
+        chevron && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-chevron", "aria-hidden": "true", children: chevron })
+      ]
+    },
+    id
+  );
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       import_dsh_client_ui_primitives3.Menu,
@@ -10803,8 +11034,11 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
         side: "top",
         portal: true,
         autoFocus: true,
-        onClose: () => setOpen(false),
+        onClose: closeMenu,
         onSelect: select,
+        className: "dshc-launcher-root",
+        listClassName: "dshc-am-card",
+        items: [],
         anchor: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
           "button",
           {
@@ -10813,7 +11047,7 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
             className: "dshc-launcher-trigger",
             "data-cloud-launcher": name2 ? "signed-in" : "signed-out",
             "aria-label": [menu, name2, status, failure].filter(Boolean).join(" \xB7 "),
-            title: [name2 || settings, status, failure].filter(Boolean).join(" \xB7 "),
+            title: [name2 || copy2.settings, status, failure].filter(Boolean).join(" \xB7 "),
             "aria-haspopup": "menu",
             "aria-expanded": open,
             onClick: () => setOpen((value) => !value),
@@ -10830,26 +11064,164 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
             ]
           }
         ),
-        items: [
-          ...name2 ? [{ type: "label", id: "identity-header", text: name2 }] : [],
-          ...status ? [{ type: "label", id: "connection-status", text: status }] : [],
-          ...failure ? [{ type: "label", id: "connection-failure", text: failure }] : [],
-          ...devices?.sharing ? [{
-            type: "label",
-            id: "cloud-share-status",
-            text: zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on"
-          }] : [],
-          ...devices?.sharing && devices.online ? [{
-            type: "label",
-            id: "cloud-share-other-devices",
-            text: zh ? `\u5176\u4ED6\u5728\u7EBF\u8BBE\u5907\uFF1A${devices.online}` : `Other devices online: ${devices.online}`
-          }] : [],
-          ...label ? [{ id: "connection-action", label, disabled: busy }, { type: "separator", id: "sep-connection" }] : [],
-          { id: "settings", label: settings, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
-          ...actions,
-          { type: "separator", id: "sep-account" },
-          { id: "account-open", label: zh ? "\u8D26\u53F7\u8BBE\u7F6E" : "Account settings", icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconUserOutlineRegular, { size: 14 }) }
-        ]
+        children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { ref: bodyRef, className: "dshc-am-body", onKeyDown: (e) => {
+          if (e.key === "Escape" && (view === "devices" || confirmingSignOut)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (view === "devices") {
+              setView("main");
+              focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
+            } else {
+              setConfirmingSignOut(false);
+              focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="sign-out"]') });
+            }
+          } else if (e.key === "ArrowLeft" && view === "devices" && !e.target.closest('[role="switch"]')) {
+            e.preventDefault();
+            e.stopPropagation();
+            setView("main");
+            focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
+          }
+        }, children: view === "devices" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            "button",
+            {
+              ref: backRef,
+              type: "button",
+              className: "dshc-am-item dshc-am-back",
+              "data-launcher-item": "devices-back",
+              onClick: () => {
+                setView("main");
+                focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconChevronLeftOutlineRegular, { size: 14 }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-label", children: copy2.devicesSharing })
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-share-row", "data-launcher-item": "cloud-share-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconGlobeOutlineRegular, { size: 16 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-share-meta", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-share-title", children: copy2.cloudShare }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-share-sub", children: copy2.cloudShareSub })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dshc-am-switch",
+                role: "switch",
+                "aria-label": copy2.cloudShare,
+                "aria-checked": cloudShareEnabled,
+                disabled: !cloudShare || shareBusy,
+                "data-launcher-item": "cloud-share-switch",
+                onClick: () => void toggleSharing(),
+                children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-switch-thumb" })
+              }
+            )
+          ] }),
+          shareError && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-error", role: "alert", children: shareError }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
+          deviceList.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-empty", children: copy2.noDevices }) : deviceList.map((d) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-device", "data-launcher-device": d.current ? "current" : "other", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-device-name", children: d.name }),
+            d.current ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-device-tag", children: copy2.thisDevice }) : d.online ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-device-dot", role: "img", "aria-label": copy2.onlineDot }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-device-tag", children: copy2.offline })
+          ] }, d.deviceId || d.id))
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-header", "data-launcher-header": "identity", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AccountAvatar, { src: avatar, initial: name2 ? Array.from(name2)[0].toUpperCase() : "W" }, avatar),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-header-text", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-name", children: name2 || "Wisle" }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-status", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-status-dot", "data-tone": headerDotTone, "aria-hidden": "true" }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: headerStatusText })
+              ] })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
+          label && renderItem({
+            id: "connection-action",
+            text: label,
+            disabled: busy,
+            onClick: () => select("connection-action"),
+            icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 16 })
+          }),
+          renderItem({ id: "settings", icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 16 }), text: copy2.settings, onClick: () => select("settings") }),
+          actions.map((item) => renderItem({
+            id: item.id,
+            icon: item.icon,
+            text: item.label,
+            onClick: () => select(item.id)
+          })),
+          renderItem({
+            id: "account-open",
+            icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconUserOutlineRegular, { size: 16 }),
+            text: copy2.accountSettings,
+            onClick: () => select("account-open")
+          }),
+          renderItem({
+            id: "devices",
+            icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconGlobeOutlineRegular, { size: 16 }),
+            text: copy2.devicesSharing,
+            chevron: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconChevronRightOutlineRegular, { size: 14 }),
+            hasPopup: true,
+            onClick: () => {
+              setView("devices");
+              focusSoon(backRef);
+            }
+          }),
+          themeSupported && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-appearance", "data-launcher-item": "appearance-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { className: "dshc-am-appearance-label", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconLightOutline16, {}) }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: copy2.appearance })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AppearanceSwitch, { theme, host, zh, copy: copy2 })
+          ] }),
+          showSignOut && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
+            confirmingSignOut ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-confirm", role: "group", "aria-label": copy2.signOut, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-confirm-text", children: copy2.signOutConfirmTitle }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-confirm-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                  "button",
+                  {
+                    ref: cancelSignOutRef,
+                    type: "button",
+                    className: "dshc-am-btn",
+                    disabled: signOutBusy,
+                    "data-launcher-action": "sign-out-cancel",
+                    onClick: () => setConfirmingSignOut(false),
+                    children: copy2.signOutCancel
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dshc-am-btn dshc-am-btn-danger",
+                    disabled: signOutBusy,
+                    "data-launcher-action": "sign-out-confirm",
+                    onClick: () => void confirmSignOut(),
+                    children: copy2.signOutConfirm
+                  }
+                )
+              ] })
+            ] }) : renderItem({
+              id: "sign-out",
+              icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(SignOutIcon, {}),
+              text: copy2.signOut,
+              danger: true,
+              disabled: signOutBusy,
+              onClick: () => {
+                setSignOutError("");
+                setConfirmingSignOut(true);
+                focusSoon(cancelSignOutRef);
+              }
+            }),
+            signOutError && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-error", role: "alert", children: signOutError })
+          ] })
+        ] }) })
       }
     ),
     action && renderSlot(actionSlot, { close: () => setAction(null) }, { only: action })

@@ -385,6 +385,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
     'scripts/lib/plugin-test-manifest.mjs': readFileSync(join(scriptsDir, 'lib/plugin-test-manifest.mjs'), 'utf8'),
     'scripts/lib/bundled-plugin-tests-guard.mjs': readFileSync(join(scriptsDir, 'lib/bundled-plugin-tests-guard.mjs'), 'utf8'),
+    'scripts/lib/production-copy-guard.mjs': readFileSync(join(scriptsDir, 'lib/production-copy-guard.mjs'), 'utf8'),
     'scripts/lib/vendor-fork-guards.mjs': readFileSync(join(scriptsDir, 'lib/vendor-fork-guards.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
@@ -908,4 +909,45 @@ test('ACP settings token hygiene guard blocks hardcoded hex and rgb()/rgba() lea
     collect(missingStyles).join('\n'),
     /dsh-acp\/client-src\/styles-settings\.js: missing ACP settings styles file/,
   );
+});
+
+test('production UI copy narrow guard blocks zh/en probe phrases, count labels, short 已开启 labels and snake_case codes', (t) => {
+  const clean = makeFixture(t, {
+    'vendor/dsh-cloud-v2/src/client/components/Menu.jsx': [
+      "const zh = language.startsWith('zh');",
+      "const title = zh ? '云端已连接' : 'Cloud connected';",
+      "const share = zh ? '云端共享' : 'Cloud sharing';",
+      "export const view = <div><span>{title}</span><button aria-label={share}>{zh ? '开启共享' : 'Enable sharing'}</button></div>;",
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-example/src/client/locales.ts': "export const locale = { enabled: '已开启' };\n",
+  });
+  assert.deepEqual(collect(clean), []);
+
+  for (const [label, snippet, expected] of [
+    ['zh probe', "export const a = { text: '云端共享已开启' };", /云端共享已开启/],
+    ['en probe on', "export const a = { label: 'Cloud sharing on' };", /Cloud sharing on/],
+    ['en probe enabled', "export const a = { label: 'Cloud sharing enabled' };", /Cloud sharing on/],
+    ['zh count literal', "export const a = { text: '其他在线设备：1' };", /Other devices online|online device count/],
+    ['zh count template', "export const a = { text: `其他在线设备：${n}` };", /online device count/],
+    ['en count', "export const a = { text: `Other devices online: ${n}` };", /online device count/],
+    ['short zh status', "export const a = '模型同步已开启';", /standalone/],
+    ['label bare 已开启', "export const a = { label: '已开启' };", /standalone/],
+    ['text snake code', "export const a = { text: 'auth_expired' };", /snake_case/],
+    ['label snake code', "export const a = { label: 'device_revoked' };", /snake_case/],
+    ['jsx snake code', "export const a = <span>account_mismatch</span>;", /snake_case/],
+  ]) {
+    const root = makeFixture(t, {
+      [`vendor/dsh-cloud-v2/src/client/${label.replace(/\W+/g, '_')}.jsx`]: snippet,
+    });
+    assert.match(collect(root).join('\n'), expected, label);
+  }
+
+  // Comment mentions, test files and fixture directories are ignored.
+  const ignored = makeFixture(t, {
+    'src/renderer/commented.js': '// 云端共享已开启\n/* Other devices online: 2 */\nexport const ok = 1;\n',
+    'src/renderer/menu.test.js': "export const a = { text: '云端共享已开启', label: 'Other devices online' };\n",
+    'vendor/dsh-cloud-v2/tests/menu.spec.mjs': "export const a = { text: '其他在线设备：1' };\n",
+    'vendor/dsh-cloud-v2/src/client/test-fixtures/mock.js': "export const a = { text: '云端共享已开启' };\n",
+  });
+  assert.deepEqual(collect(ignored), []);
 });
