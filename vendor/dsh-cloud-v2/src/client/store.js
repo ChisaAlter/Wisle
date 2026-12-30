@@ -263,6 +263,7 @@ export function createCloudV2Store(options = {}) {
     const liveKeys = new Set();
     for (const t of snapshot.targets) {
       if (!t?.targetKey || t.kind === 'local') continue;
+      if (t.kind === 'peer-device' && t.transport === 'desktop-ipc' && !t.generationId) continue;
       const conn = t.connectionId ? connById.get(t.connectionId) : null;
       if (!isTargetRetained(t, conn)) continue;
       liveKeys.add(t.targetKey);
@@ -456,6 +457,7 @@ export function createCloudV2Store(options = {}) {
       heroTarget,
       cloudShare: signedIn ? snapshot.cloudShare ?? null : null,
       modelVaultEnabled: signedIn && snapshot.modelVaultEnabled === true,
+      selfMachineId: snapshot.selfMachineId ?? state.selfMachineId,
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,

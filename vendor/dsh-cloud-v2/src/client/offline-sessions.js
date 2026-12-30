@@ -1,5 +1,10 @@
 import { EnvClientError, requestAddress } from '../../../../src/shared/env-client/environment-registry.js';
 
+export function sessionReadMode(client, nativeId) {
+  if (nativeId?.startsWith('peer~')) return 'legacyFollow';
+  return client.getSessionReadMode?.() ?? 'legacyFollow';
+}
+
 function readAddress(client) {
   const { connectionId, spaceId } = client.targetRef;
   return { connectionId, spaceId, generationId: client.generationId };
@@ -100,7 +105,7 @@ export function offlineSessions({ bridge, ids, changed, isDormant = () => false 
       changed(client, true);
     }
     const { sessions, workspace } = result.value;
-    sync(watch, sessions.map(row => ids.session(client, row)));
+    sync(watch, ids.project(client, 'session/list', { items: sessions }).items);
     update(watch, { type: 'baseline', value: workspace });
   }
 
@@ -149,7 +154,7 @@ export function offlineSessions({ bridge, ids, changed, isDormant = () => false 
     }
     if (closed.aborted) return;
     ids.assertLive(client);
-    const readMode = typeof client.getSessionReadMode === 'function' ? client.getSessionReadMode() : 'legacyFollow';
+    const readMode = sessionReadMode(client, sessionId);
     const liveEndpoint = readMode === 'readOpen' ? 'session/readOpen' : endpoint;
     const liveRequest = buildHandoffRequest(request, liveEndpoint, lastCursor);
     for await (const frame of client.rpc.open('/api', liveEndpoint, liveRequest, closed, uplink)) {

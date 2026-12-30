@@ -98,6 +98,12 @@ export function createTargetAddresses(registry, getState) {
     return result;
   }
 
+  function isSelfPeer(id, row) {
+    const self = getState().selfMachineId;
+    return Boolean(self && ((typeof id === 'string' && id.startsWith(`peer~${self}~`)) ||
+      (row?.shareSource === 'live-peer' && row.originMachineId === self)));
+  }
+
   function metadata(client, nativeId, row = {}) {
     if (row.spaceId && row.spaceId !== client.targetRef.spaceId) invalidScope();
     const { targetRef: target, targetKey } = client;
@@ -106,7 +112,8 @@ export function createTargetAddresses(registry, getState) {
       target: {
         kind: peer ? 'peer-device' : target.kind, targetKey,
         ...(peer ? {} : { connectionId: target.connectionId }),
-        spaceId: target.spaceId, origin: target.origin, displayName: target.displayName,
+        spaceId: target.spaceId, origin: target.origin,
+        displayName: peer ? row.originHostName || '其他设备' : target.displayName,
         generationId: client.generationId, nativeSessionId: nativeId,
       },
       spaceId: target.spaceId, backend: 'cloud',
@@ -150,10 +157,10 @@ export function createTargetAddresses(registry, getState) {
       return value.header ? header(client, value, expected) : value;
     }
     if (endpoint === 'session/list' || endpoint === 'session/search') {
-      return { ...value, items: value.items.map((row) => session(client, row)) };
+      return { ...value, items: value.items.filter(row => !isSelfPeer(row.sessionId, row)).map(row => session(client, row)) };
     }
     if (endpoint === 'workspace/list') {
-      return { ...value, items: value.items.map((row) => workspace(client, row)) };
+      return { ...value, items: value.items.filter(row => !isSelfPeer(row.workspaceId, row)).map(row => workspace(client, row)) };
     }
     const out = { ...value };
     for (const [field, id] of Object.entries(value)) {
@@ -181,5 +188,5 @@ export function createTargetAddresses(registry, getState) {
     return entry && registry.get(entry.targetKey)?.generationId === entry.generationId ? entry : null;
   }
 
-  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive };
+  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
 }

@@ -5,6 +5,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createDataRelay } from '../../../src/main/cloud-v2/ipc/data-relay.js';
+import { buildPeerDeviceTargets } from '../../../src/main/cloud-v2/ipc/peer-ipc-helpers.js';
+import { buildBoundedCatalogSyncFrame } from '../../../src/main/cloud-v2/live-share/cloud-share-streams.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -204,6 +207,130 @@ async function loadCloudV2Module(sandboxOverrides = {}) {
 
   return { mod: mod.exports, mini, sandbox };
 }
+
+test('two desktops observe the other machine through the account relay and resume on its native peer address', async t => {
+  const { clientKey } = await import('../src/client/target-addresses.js');
+  const machines = [
+    { name: 'Windows', path: 'C:\\dev\\repo', machineId: 'mch_' + 'a'.repeat(32) },
+    { name: 'Mac', path: '/Users/me/repo', machineId: 'mch_' + 'b'.repeat(32) },
+  ];
+  const sessions = [], items = [];
+  for (const machine of machines) {
+    const prefix = `peer~${machine.machineId}~`;
+    const catalog = buildBoundedCatalogSyncFrame({
+      machineId: machine.machineId, hostName: machine.name, platform: machine.name === 'Windows' ? 'win32' : 'darwin',
+      workspaces: [
+        { workspaceId: 'root', path: machine.path, sessionIds: ['chat', 'private'] },
+        { workspaceId: 'empty', path: machine.path + '-empty', sessionIds: [] },
+        { workspaceId: 'excluded', path: machine.path + '-excluded', sessionIds: [] },
+      ],
+      sessions: ['chat', 'private'].map(sessionId => ({ sessionId, cwd: machine.path, workspaceId: 'root' })),
+      bots: [],
+      exclusionsStore: {
+        isWorkspaceExcluded: ws => ws.workspaceId === 'excluded',
+        isSessionExcluded: row => row.sessionId === 'private',
+      },
+    });
+    for (const row of catalog.sessions) {
+      sessions.push({ ...row, sessionId: prefix + row.sessionId, workspaceId: prefix + row.workspaceId });
+    }
+    for (const ws of catalog.workspaces) {
+      items.push({ ...ws, workspaceId: prefix + ws.workspaceId, sessionIds: ws.sessionIds.map(id => prefix + id) });
+    }
+  }
+  for (const [index, self] of machines.entries()) {
+    const other = machines[1 - index];
+    const { mod, sandbox } = await loadCloudV2Module({ AbortSignal, TextEncoder });
+    const relay = createDataRelay();
+    const targetKey = 'c'.repeat(64);
+    const conn = { connectionId: 'owner', userId: 'user', spaceId: 'personal', origin: 'https://wisle.net', kind: 'primary-cloud', authState: 'authenticated' };
+    const devices = [{ ...other, ownerUserId: 'user', deviceId: 'dev_other', online: true, cloudSharing: true }];
+    const [peer] = buildPeerDeviceTargets({ accounts: { current: () => ({ conn, devices }) } });
+    const shown = new Map(), folders = new Map(), prompts = [], probes = [];
+    const snapshot = generationId => ({
+      stateSeq: generationId, signedIn: true, connections: [conn], selfMachineId: self.machineId, devices,
+      workspaceBindings: [{
+        sessionId: 'migrated', targetKey, workspaceId: 'local', verifiedCloudCwdKey: clientKey(targetKey, 'cwd:' + other.path),
+      }],
+      targets: [peer, { ...conn, targetKey, generationId, transport: 'desktop-ipc', available: true, runtimeState: 'active', linkState: 'online' }],
+    });
+    const client = generationId => ({
+      generationId,
+      rpc: {
+        async call(_, method, payload) {
+          if (method === 'session/list') return { ok: true, value: { items: sessions } };
+          assert.equal(method, 'session/prompt');
+          prompts.push(payload.args.request.address.sessionId);
+          return { ok: true, value: { accepted: true } };
+        },
+        async *open(_, method, payload, signal) {
+          if (method === 'session/follow') {
+            const id = payload.args.request.address.sessionId;
+            assert.equal(id, `peer~${other.machineId}~chat`);
+            yield { type: 'snapshot', header: { id }, cursor: 3 };
+            return;
+          }
+          if (method === 'workspace/follow') {
+            yield { type: 'baseline', value: { items } };
+            yield { type: 'upsert', workspace: items.find(ws => ws.originMachineId === self.machineId) };
+          }
+          if (method === '$events') {
+            yield { type: 'emit', event: 'api-session/added', args: [sessions[index]] };
+          }
+          if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+        },
+      },
+    });
+    const registry = new Map([[targetKey, client(4)]]);
+    let update;
+    const store = mod.createCloudV2Store({
+      host: {
+        sessions: { handleSessionAdded: row => shown.set(row.sessionId, row), handleSessionRemoved: id => shown.delete(id) },
+        workspaces: { list: { upsertView: row => folders.set(row.workspaceId, row), removeView: id => folders.delete(id) } },
+      },
+      bridge: {
+        getState: async () => snapshot(4),
+        onStateChanged(fn) { update = fn; return () => {}; },
+        async ensureReady({ connectionId }) {
+          probes.push(connectionId);
+          return { ok: true, probe: { capabilities: { sessionReadMode: 'readOpen' } } };
+        },
+        async dataRequest(msg) { return { ok: true, value: await relay.handle(registry, msg) }; },
+      },
+    });
+    t.after(() => { store.stop(); relay.prune(); });
+    store.start();
+    await store.refresh();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(store.getState().targets.some(row => row.targetKey === peer.targetKey));
+    assert.ok(!store.registry.get(peer.targetKey));
+    assert.deepEqual(probes, ['owner']);
+    assert.equal(shown.size, 1);
+    assert.equal(folders.size, 2);
+    const [row] = shown.values();
+    assert.equal(row.target.displayName, other.name);
+    assert.equal(folders.get(row.workspaceId).path, other.path);
+    assert.equal(folders.get(row.workspaceId).linkedWorkspaceId, undefined);
+    assert.equal(folders.get(row.workspaceId).sessionIds[0], row.sessionId);
+    const transport = sandbox.__DSH_TRANSPORT__;
+    assert.equal(transport.getSessionReadMode(row.sessionId), 'legacyFollow');
+    const stream = transport.routes.open(() => assert.fail('must not read locally'), 'session/follow',
+      { args: { request: { address: { sessionId: row.sessionId } } } }, new AbortController().signal);
+    const frames = await Array.fromAsync(stream);
+    assert.equal(frames[0].header.id, row.sessionId);
+    store.registry.bindSession('sandbox-chat', targetKey, 'sandbox');
+    assert.equal(transport.getSessionReadMode('sandbox-chat'), 'readOpen');
+    registry.set(targetKey, client(5));
+    relay.prune(registry);
+    update(snapshot(5));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(shown.get(row.sessionId).target.generationId, 5);
+    assert.equal(folders.size, 2);
+    await store.router.call({ call: () => assert.fail('must not prompt locally') }, '/api', 'session/prompt',
+      { args: { request: { address: { sessionId: row.sessionId }, content: 'continue' } } });
+    assert.deepEqual(prompts, [`peer~${other.machineId}~chat`]);
+  }
+});
 
 test('sidebar launcher opens a menu before routing settings, account and remote actions', async () => {
   const { mod, mini } = await loadCloudV2Module();

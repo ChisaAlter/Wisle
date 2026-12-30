@@ -1389,6 +1389,24 @@ describe('BUG-06 & Scheme A multi-host repo merging and empty remote folding', (
     expect(groups.some(g => g.key === 'ws-b' && !g.isMergedMultiHost)).toBe(true)
   })
 
+  it('keeps live folders visible before their session list arrives and scopes paths by source machine within a hub', () => {
+    const target = { kind: 'peer-device', targetKey: 'hub', spaceId: 'personal' }
+    const windows = {
+      ...workspace('windows', ['chat'], 'repo'), target, path: 'C:\\dev\\repo', originMachineId: 'windows',
+    }
+    const mac = { ...workspace('mac', [], 'repo'), target, path: '/Users/me/repo', originMachineId: 'mac' }
+    const sandbox = { ...workspace('sandbox', []), target: { ...target, kind: 'primary-cloud' } }
+    const folders = [windows, mac, sandbox]
+    const visible = (state: SessionListState) => partitionRemoteEmptyGroups(
+      deriveGroups(state, folders, noRows, noAttention, view(['windows']), SCRATCH),
+    ).activeGroups
+    expect(visible(list()).map(group => group.key)).toEqual(['windows', 'mac'])
+    expect(visible(list(summary('chat', 10, windows.path)))[0]?.sessions.map(s => s.id)).toEqual(['chat'])
+    expect(sameWorkspaceBackendScope(windows, mac)).toBe(false)
+    expect(sameWorkspaceBackendScope(windows, sandbox)).toBe(false)
+    expect(sameWorkspaceBackendScope(windows, { ...windows, target: { ...target, targetKey: 'another' } })).toBe(false)
+  })
+
   it('partitions 0-session remote-only groups into emptyRemoteGroups while keeping local, active, and current remote groups in activeGroups', () => {
     const localEmpty = workspace('ws-local-empty', [], 'LocalEmpty')
     const remoteEmpty = { ...workspace('cloud:sp1:peer~mch_mac~ws-empty', [], 'F-NONGIT'), backend: 'cloud' as const }

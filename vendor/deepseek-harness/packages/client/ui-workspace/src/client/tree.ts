@@ -21,7 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
-import { isLivePeerSession } from './live-peer.ts'
+import { isLivePeerEntity, isLivePeerSession } from './live-peer.ts'
 import type { NavigationSessionSummary, NavigationWorkspace } from './navigation-projection.ts'
 
 /** Optional multi-host / cloud federation metadata attached to a WorkspaceView at runtime. */
@@ -249,7 +249,9 @@ export const PINNED_SECTION_KEY = '::pinned'
  */
 export function workspaceScopeKey(workspace: WorkspaceView): string {
   if (workspace.target?.targetKey) {
-    return `target:${workspace.target.targetKey}`
+    const target = `target:${workspace.target.targetKey}`
+    if (!isLivePeerEntity(workspace.workspaceId, workspace)) return target
+    return `${target}:peer:${workspace.originMachineId || workspace.originDeviceId || workspace.target.nodeId || workspace.workspaceId}`
   }
   const isRemote = isRemoteWorkspace(workspace)
   if (!isRemote) return 'local::'
@@ -971,14 +973,12 @@ export function deriveGroups(
 export interface PartitionedWorkspaceGroups {
   /** Local workspaces, merged multi-host workspaces, active remote workspaces, and ungrouped tasks. */
   readonly activeGroups: readonly GroupNode[]
-  /** Purely remote/cloud workspace groups with zero active visible sessions, hidden from the sidebar directory list (still selectable in the workspace picker). */
+  /** Empty cloud groups without live peers, still selectable in the workspace picker. */
   readonly emptyRemoteGroups: readonly GroupNode[]
 }
 
 /**
- * Separate purely remote/cloud workspace groups with 0 visible sessions from the main workspace list
- * so empty remote/peer directories stay hidden from the sidebar directory list while remaining
- * selectable in the workspace picker for creating new sessions.
+ * Hide empty sandbox groups in the sidebar while keeping shared device folders visible.
  * @param groups - derived workspace groups.
  * @returns active main-list groups and hidden empty remote groups in original order.
  */
@@ -991,6 +991,7 @@ export function partitionRemoteEmptyGroups(groups: readonly GroupNode[]): Partit
       && group.isRemoteOnly === true
       && group.sessionCount === 0
       && !group.containsCurrent
+      && !group.mergedWorkspaces?.some(ws => isLivePeerEntity(ws.workspaceId, ws))
     if (isEmptyRemote) emptyRemoteGroups.push(group)
     else activeGroups.push(group)
   }
