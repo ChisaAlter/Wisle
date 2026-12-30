@@ -3312,17 +3312,17 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
  * ========================================================================== */
 .dshc-settings {
   min-width: 0;
-  max-width: 720px;
+  max-width: 640px;
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-4);
+  gap: 12px;
   padding-bottom: var(--dsw-space-5);
 }
 
 .dshc-settings-title {
   margin: 0;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 23px;
+  line-height: 32px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
@@ -3332,12 +3332,11 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   container: cloud-settings-card / inline-size;
   background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-base));
   --dshc-row-radius: max(8px, calc(var(--dsw-radius-dialog) - var(--dsw-inset-card)));
-  border-radius: var(--dsw-radius-dialog);
+  border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
-  padding: var(--dsw-inset-card);
+  padding-inline: clamp(12px, 3%, 20px);
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-4);
 }
 
 .dshc-settings-card-head {
@@ -3456,23 +3455,180 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   color: var(--dsw-alias-label-secondary);
 }
 
-.dshc-settings .dshc-settings-row {
-  background: transparent;
-  padding: 0;
+.dshc-settings .dshc-btn-sm.neutral {
+  box-shadow: none;
 }
 
-.dshc-settings-row + .dshc-settings-row {
-  border-top: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 0;
-  padding-block: var(--dsw-space-2);
+.dshc-settings .dshc-settings-row .dshc-btn-sm.neutral {
+  border-radius: 8px;
+}
+
+.dshc-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.dshc-section h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.dshc-count {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A divider straddles the shared edge. No gap or extra inset on first/last rows. */
+.dshc-settings-card > * {
+  position: relative;
+  margin-block: 0;
+  padding-block: 16px;
+}
+
+.dshc-settings-card > * + *::before {
+  content: '';
+  position: absolute;
+  inset: -0.5px 0 auto;
+  height: 1px;
+  background: var(--dsw-alias-border-l1);
+  pointer-events: none;
+}
+
+.dshc-settings-card > .dshc-device {
+  padding-block: 14px;
+}
+
+.dshc-device-line,
+.dshc-device-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dshc-device-line {
+  min-height: 30px;
+}
+
+.dshc-device-line > :not(.dshc-device-name) {
+  flex: none;
+}
+
+.dshc-device-name {
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dshc-device-status {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dshc-device-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.dshc-device-status[data-online="true"]::before {
+  background: var(--dsw-alias-state-success-primary);
+  opacity: 1;
+}
+
+.dshc-device-line .dshc-device-slot {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  margin-right: -5px;
+}
+
+.dshc-device > .dshc-actions,
+.dshc-account-row[data-current] > .dshc-account-actions {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
+.dshc-device > .dshc-actions {
+  margin-top: 8px;
+}
+
+.dshc-settings .dshc-service {
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+
+.dshc-service .dshc-settings-row-title {
+  font-size: 14px;
+}
+
+.dshc-service > div {
+  flex: 1;
+}
+
+.dshc-service > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dshc-service :is(.dshc-settings-card-sub, .dshc-credit-footnote) {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dshc-settings .dshc-service .dshc-share-switch {
+  flex: none;
+  width: 34px;
+  min-height: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 10px;
+  justify-content: flex-start;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 30%, var(--dsh-panel-card-bg));
+}
+
+.dshc-service .dshc-share-switch span {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.dshc-share-switch::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+}
+
+.dshc-settings .dshc-service .dshc-share-switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--dsw-alias-state-business-primary);
 }
 
 .dshc-account-row[data-current] .dshc-account-avatar {
-  width: 44px;
-  height: 44px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 18px;
+  width: 42px;
+  height: 42px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 50%, white);
+  color: #274678;
+  font-size: 20px;
   box-shadow: none;
 }
 
@@ -3516,9 +3672,9 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
 }
 
 .dshc-credit-balance {
-  margin-top: var(--dsw-space-1);
-  font-size: 30px;
-  line-height: 36px;
+  margin-left: auto;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
@@ -3554,12 +3710,12 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
 }
 
 .dshc-ledger-wrap {
-  border-top: 1px solid var(--dsw-alias-border-l1);
   padding-top: var(--dsw-space-3);
 }
 
-.dshc-ledger-toggle {
-  padding-left: var(--dsw-space-1);
+.dshc-settings .dshc-ledger-toggle {
+  color: var(--dsw-alias-state-business-primary);
+  padding-inline: 0;
 }
 
 .dshc-disclosure-chevron {
@@ -3652,14 +3808,7 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
 }
 
 .dshc-settings-row {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--dsw-space-4);
-  padding: var(--dsw-inset-control);
-  border-radius: var(--dshc-row-radius, var(--dsw-radius-md));
-  flex-wrap: wrap;
-  background: var(--dsw-alias-bg-module-platform);
 }
 
 .dshc-settings-row-left {
@@ -3721,7 +3870,7 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   background: var(--dsw-alias-bg-module-platform);
 }
 
-.dshc-settings-card :is(.dshc-inline-form, .dshc-settings-row) :is(.dshc-text-input, .dshc-btn-sm) {
+.dshc-settings-card :is(.dshc-inline-form, .dshc-settings-row) :where(.dshc-text-input, .dshc-btn-sm) {
   border-radius: max(4px, calc(var(--dshc-row-radius) - var(--dsw-inset-control)));
 }
 
@@ -3783,7 +3932,7 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   opacity: 0.55;
 }
 
-.dshc-settings .dshc-settings-row,
+.dshc-settings :where(.dshc-settings-row),
 .dshc-settings .dshc-settings-card-head,
 .dshc-settings .dshc-credit-summary,
 .dshc-actions {
@@ -6675,7 +6824,7 @@ function createInitialState() {
     ledgerEntries: [],
     offlineTargets: {},
     targetStates: {},
-    ledgerExpanded: true,
+    ledgerExpanded: false,
     activeTransfers: [],
     entityTargets: {},
     entityLifecycles: {},
@@ -7001,6 +7150,7 @@ function createCloudV2Store(options = {}) {
       signedIn,
       user: snapshot.user ?? (primaryConn ? { id: primaryConn.userId, email: primaryConn.displayName || primaryConn.userId } : null),
       primaryOrigin: snapshot.primaryOrigin ?? primaryConn?.origin ?? state.primaryOrigin,
+      ...changed ? { ledgerExpanded: false } : {},
       primaryConnectionId: signedIn ? primaryConn?.connectionId ?? null : null,
       creditScope: scope,
       creditError: changed ? null : state.creditError,
@@ -10350,6 +10500,8 @@ function AccountAvatar({ src, initial }) {
 function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = (0, import_react10.useState)("");
+  const [managing, setManaging] = (0, import_react10.useState)(false);
+  const email = useCloudV2State(store, (s) => s.user?.email);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targets = useCloudV2State(store, (s) => s.targets);
@@ -10424,22 +10576,34 @@ function AccountRow({ store, account, selected, onRemove }) {
   const statusTag = isRestoring ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6062\u590D\u4E2D" }) : isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: ux.label }) : spaceUnavailable ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: spaceTag }) : ux.label ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: ux.label }) : isSignedOut ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u767B\u5F55" }) : liveGen === 0 && ready ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6682\u672A\u8FDE\u63A5" }) : null;
   const canRemove = external || !ready && !isRestoring;
   const showReconnect = !ready && !isRestoring && !isAuthExpired || spaceUnavailable || ready && liveGen === 0;
+  const managed = ready && selected && !external && !showReconnect;
+  const showEmail = selected && email?.includes("@") && email !== label;
   return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row dshc-account-row", "data-current": selected || void 0, children: [
     /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-left", children: [
       /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AccountAvatar, { src: account.avatarUrl, initial }, account.avatarUrl),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-title", children: [
           label,
-          selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag ok", children: "\u5F53\u524D\u8D26\u53F7" }) : null,
           statusTag
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-meta", children: [
-          external ? account.origin : null,
-          space && spaces.length === 1 ? (external ? " \xB7 " : "") + space.name : null
+          external ? account.origin : showEmail ? email : null,
+          space && spaces.length === 1 && !showEmail ? (external ? " \xB7 " : "") + space.name : null
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions", children: [
+    managed && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dshc-btn-sm neutral",
+        "data-dshc-action": "manage-account",
+        "aria-expanded": managing,
+        onClick: () => setManaging(!managing),
+        children: "\u7BA1\u7406\u8D26\u53F7"
+      }
+    ),
+    (!managed || managing) && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions dshc-account-actions", children: [
       ready && spaces?.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "select",
         {
@@ -10460,16 +10624,6 @@ function AccountRow({ store, account, selected, onRemove }) {
           disabled: busy,
           onClick: () => void openCenter(),
           children: "\u8D26\u53F7\u4E2D\u5FC3"
-        }
-      ) : null,
-      ready && !selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "dshc-btn-sm neutral",
-          disabled: busy,
-          onClick: () => void change("selectAccount"),
-          children: "\u5207\u6362\u8D26\u53F7"
         }
       ) : null,
       isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
@@ -10752,13 +10906,7 @@ function Balance({ credits, children }) {
   const footnote = [[credits.prepaid, "\u9884\u4ED8\u4F59\u989D"], [credits.held, "\u5DF2\u9884\u7559"], [credits.overrun, "\u5F85\u7ED3\u7B97"]].filter(([value]) => value != null && value !== 0).map(([value, label]) => `${label} ${points2(value)} \u70B9`).join(" \xB7 ");
   return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-tabular", children: [
     /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-credit-label", children: [
-          "\u53EF\u7528\u70B9\u6570",
-          credits.planLabel ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-mini-tag", children: credits.planLabel }) : null
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-balance", children: points2(credits.remaining) })
-      ] }),
+      credits.planLabel && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-mini-tag", children: credits.planLabel }),
       children
     ] }),
     credits.frozen ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u5F53\u524D\u8D26\u53F7\u5DF2\u6682\u505C\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B" }) : null,
@@ -10790,13 +10938,10 @@ function CreditDetails({ store }) {
     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", disabled: creditsLoading, onClick: () => void store.refreshCredits(), children: creditsLoading ? "\u6B63\u5728\u66F4\u65B0\u2026" : "\u5237\u65B0\u70B9\u6570" }),
     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Redeem, { store })
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card", children: [
-    credits.loaded ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Balance, { credits, children: actions }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-settings-card-title", children: "\u53EF\u7528\u70B9\u6570" }),
-      actions
-    ] }),
-    creditError ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-form-error", role: "alert", children: creditError }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-wrap", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-credit-panel", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-label", children: "\u53EF\u7528\u70B9\u6570" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { className: "dshc-credit-balance dshc-tabular", children: credits.loaded ? points2(credits.remaining) : "\u2014" }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
         "button",
         {
@@ -10810,11 +10955,16 @@ function CreditDetails({ store }) {
           },
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-disclosure-chevron", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "\u70B9\u6570\u660E\u7EC6" })
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: ledgerExpanded ? "\u6536\u8D77\u660E\u7EC6" : "\u67E5\u770B\u660E\u7EC6" })
           ]
         }
-      ),
-      ledgerExpanded && entries.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-scroll", children: [
+      )
+    ] }),
+    creditError && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-form-error", role: "alert", children: creditError }),
+    credits.frozen && !ledgerExpanded && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u5F53\u524D\u8D26\u53F7\u5DF2\u6682\u505C\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B" }),
+    ledgerExpanded && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-wrap", children: [
+      credits.loaded ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Balance, { credits, children: actions }) : actions,
+      entries.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-scroll", children: [
         /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("table", { className: "dshc-ledger-table dshc-tabular", children: [
           /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("tr", { children: [
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("th", { children: "\u9879\u76EE" }),
@@ -10852,7 +11002,7 @@ function CreditDetails({ store }) {
           }
         ) : null
       ] }) : null,
-      ledgerExpanded && !creditError && credits.loaded && !ledgerEntries.length ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u70B9\u6570\u53D8\u52A8\u8BB0\u5F55" }) : null
+      !creditError && credits.loaded && !ledgerEntries.length ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u70B9\u6570\u53D8\u52A8\u8BB0\u5F55" }) : null
     ] })
   ] });
 }
@@ -10873,12 +11023,13 @@ function useSectionTrigger(busy, fallback) {
   return [trigger, () => setRestore(true)];
 }
 function Devices({ store }) {
-  const { devices, primaryConnectionId, deviceError, modelSyncGrants, cloudShare } = useCloudV2State(store);
+  const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
   const [error, setError] = (0, import_react13.useState)("");
   const [failedDevice, setFailedDevice] = (0, import_react13.useState)(null);
   const [failedSyncDevice, setFailedSyncDevice] = (0, import_react13.useState)(null);
+  const [expanded, setExpanded] = (0, import_react13.useState)(null);
   const peerGrants = Array.isArray(modelSyncGrants) ? modelSyncGrants.filter((g) => g && g.targetKind === "peer-device") : [];
   function refresh() {
     return run(async () => {
@@ -10891,6 +11042,109 @@ function Devices({ store }) {
       returnToDevices();
     });
   }
+  function remove(d) {
+    return run(async () => {
+      const res = await store.revokeDevice(d.deviceId);
+      setFailedDevice(res.ok ? null : d.deviceId);
+      if (res.ok) {
+        setExpanded(null);
+        returnToDevices();
+      }
+      return res.ok;
+    });
+  }
+  function revokeDeviceModelSync(grantKey, deviceId) {
+    return run(async () => {
+      const res = typeof store.revokeModelSync === "function" ? await store.revokeModelSync(grantKey) : { ok: false };
+      setFailedSyncDevice(res?.ok ? null : deviceId);
+      return res?.ok;
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-section", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("h3", { children: [
+        "\u6211\u7684\u8BBE\u5907 ",
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-count", children: devices.length })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { ref: refreshTrigger, type: "button", className: "dshc-btn-sm ghost", onClick: () => void refresh(), disabled: busy, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives2.IconRefreshOutlineRegular, { size: 15 }),
+        "\u5237\u65B0\u8BBE\u5907"
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
+      error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
+      !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,
+      devices.map((d) => {
+        const deviceGrant = !d.current ? peerGrants.find((g) => g.deviceId === d.deviceId) ?? null : null;
+        return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-device", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-device-line", children: [
+            d.icon === "desktop" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconDesktop, { size: 20 }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconLocal, { size: 20 }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-device-name", title: d.name, children: d.name }),
+            d.current && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-mini-tag", children: "\u672C\u673A" }),
+            deviceGrant && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              "span",
+              {
+                className: "dshc-mini-tag",
+                title: formatModelSyncGrantTitle(deviceGrant),
+                "data-dshc-model-sync-badge": deviceGrant.grantKey,
+                children: "\u81EA\u52A8\u540C\u6B65\u6A21\u578B"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-device-status", "data-online": d.online, title: d.note, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" }),
+            d.current ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-device-slot" }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dshc-btn-sm ghost dshc-device-slot",
+                "aria-label": d.name + " \u7684\u8BBE\u5907\u64CD\u4F5C",
+                "aria-expanded": expanded === d.deviceId,
+                disabled: busy,
+                onClick: () => setExpanded(expanded === d.deviceId ? null : d.deviceId),
+                children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives2.IconEllipsisOutlineRegular, { size: 18 })
+              }
+            )
+          ] }),
+          !d.current && expanded === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-actions", children: [
+            d.note && !["\u5F53\u524D\u79BB\u7EBF", "\u5728\u7EBF"].includes(d.note) && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-credit-footnote", children: d.note }),
+            deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dshc-btn-sm ghost",
+                "data-dshc-action": "revoke-model-sync",
+                "data-dshc-grant-key": deviceGrant.grantKey,
+                disabled: busy,
+                onClick: () => void revokeDeviceModelSync(deviceGrant.grantKey, d.deviceId),
+                children: "\u5173\u95ED\u6A21\u578B\u540C\u6B65"
+              }
+            ) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              ConfirmAction,
+              {
+                target: d.name,
+                label: "\u79FB\u9664\u8BBE\u5907",
+                confirm: "\u786E\u8BA4\u79FB\u9664",
+                variant: "neutral",
+                "data-dshc-revoke-device": d.deviceId,
+                busy,
+                onConfirm: () => remove(d),
+                onCancel: () => {
+                  if (d.deviceId === failedDevice) setFailedDevice(null);
+                }
+              }
+            )
+          ] }),
+          failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" }),
+          failedSyncDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u5173\u95ED\u6B64\u8BBE\u5907\u7684\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5" })
+        ] }, d.deviceId);
+      })
+    ] })
+  ] });
+}
+function CloudSharing({ store }) {
+  const { primaryConnectionId, cloudShare } = useCloudV2State(store);
+  const { busy, run } = usePendingAction();
+  const [error, setError] = (0, import_react13.useState)("");
   function toggleSharing() {
     return run(async () => {
       const res = await store.authenticate({
@@ -10902,27 +11156,9 @@ function Devices({ store }) {
       return res.ok;
     });
   }
-  function remove(d) {
-    return run(async () => {
-      const res = await store.revokeDevice(d.deviceId);
-      setFailedDevice(res.ok ? null : d.deviceId);
-      if (res.ok) returnToDevices();
-      return res.ok;
-    });
-  }
-  function revokeDeviceModelSync(grantKey, deviceId) {
-    return run(async () => {
-      const res = typeof store.revokeModelSync === "function" ? await store.revokeModelSync(grantKey) : { ok: false };
-      setFailedSyncDevice(res?.ok ? null : deviceId);
-      return res?.ok;
-    });
-  }
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u6211\u7684\u8BBE\u5907" }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { ref: refreshTrigger, type: "button", className: "dshc-btn-sm ghost", onClick: () => void refresh(), disabled: busy, children: "\u5237\u65B0\u8BBE\u5907" })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row dshc-service", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives2.IconShareOutlineRegular, { size: 20 }),
       /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-row-title", children: "\u4E91\u7AEF\u5171\u4EAB" }),
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: !cloudShare ? "\u8FDE\u63A5\u4E2A\u4EBA\u7A7A\u95F4\u540E\u53EF\u7528" : cloudShare.enabled && !cloudShare.online ? "\u5DF2\u5F00\u542F\uFF0C\u7B49\u5F85\u672C\u673A\u670D\u52A1\u8FDE\u63A5" : "\u672C\u673A\u5728\u7EBF\u65F6\uFF0C\u540C\u8D26\u53F7\u8BBE\u5907\u53EF\u8BBF\u95EE\u672C\u673A\u7684\u4F1A\u8BDD\u3001\u6587\u4EF6\u5939\u548C\u5927\u80A5\u9C7C\u3002" })
@@ -10931,73 +11167,17 @@ function Devices({ store }) {
         "button",
         {
           type: "button",
-          className: "dshc-btn-sm ghost",
+          className: "dshc-btn-sm dshc-share-switch",
           role: "switch",
           "aria-label": "\u4E91\u7AEF\u5171\u4EAB",
           "aria-checked": cloudShare.enabled,
           disabled: busy,
           onClick: () => void toggleSharing(),
-          children: cloudShare.enabled ? "\u5173\u95ED\u5171\u4EAB" : "\u5F00\u542F\u5171\u4EAB"
+          children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: cloudShare.enabled ? "\u5173\u95ED\u5171\u4EAB" : "\u5F00\u542F\u5171\u4EAB" })
         }
       )
     ] }),
-    error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
-    !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,
-    devices.map((d) => {
-      const deviceGrant = !d.current ? peerGrants.find((g) => g.deviceId === d.deviceId) ?? null : null;
-      return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row-left", children: [
-          d.current ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconLocal, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconPeer, { size: 16 }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row-title", children: [
-              d.name,
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: `dshc-mini-tag ${d.online ? "ok" : ""}`, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" }),
-              deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-                "span",
-                {
-                  className: "dshc-mini-tag",
-                  title: formatModelSyncGrantTitle(deviceGrant),
-                  "data-dshc-model-sync-badge": deviceGrant.grantKey,
-                  children: "\u81EA\u52A8\u540C\u6B65\u6A21\u578B"
-                }
-              ) : null
-            ] }),
-            d.note && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-row-meta", children: d.note })
-          ] })
-        ] }),
-        !d.current && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-actions", children: [
-          deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-            "button",
-            {
-              type: "button",
-              className: "dshc-btn-sm ghost",
-              "data-dshc-action": "revoke-model-sync",
-              "data-dshc-grant-key": deviceGrant.grantKey,
-              disabled: busy,
-              onClick: () => void revokeDeviceModelSync(deviceGrant.grantKey, d.deviceId),
-              children: "\u5173\u95ED\u6A21\u578B\u540C\u6B65"
-            }
-          ) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-            ConfirmAction,
-            {
-              target: d.name,
-              label: "\u79FB\u9664\u8BBE\u5907",
-              confirm: "\u786E\u8BA4\u79FB\u9664",
-              variant: "neutral",
-              "data-dshc-revoke-device": d.deviceId,
-              busy,
-              onConfirm: () => remove(d),
-              onCancel: () => {
-                if (d.deviceId === failedDevice) setFailedDevice(null);
-              }
-            }
-          )
-        ] }),
-        failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" }),
-        failedSyncDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u5173\u95ED\u6B64\u8BBE\u5907\u7684\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5" })
-      ] }, d.deviceId);
-    })
+    error && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: error })
   ] });
 }
 function CloudV2SettingsSection({ store }) {
@@ -11008,9 +11188,8 @@ function CloudV2SettingsSection({ store }) {
   const [startPrimaryError, setStartPrimaryError] = (0, import_react13.useState)("");
   const { busy: startingPrimary, run: runPrimary } = usePendingAction();
   const [cloudTrigger, returnToClouds] = useSectionTrigger(connectingCloud);
-  const loginRef = (0, import_react13.useRef)(null);
-  const [accountTrigger, returnToAccounts] = useSectionTrigger(startingPrimary, loginRef);
-  const accounts = connections.filter((c) => c.kind === "primary-cloud");
+  const [loginRef, returnToAccounts] = useSectionTrigger(startingPrimary);
+  const account = connections.find((c) => c.kind === "primary-cloud" && (!primaryConnectionId || c.connectionId === primaryConnectionId));
   const unavailable = state.available === false || !store.bridge?.authAction;
   const pendingPrimaryOAuth = pendingOAuth?.kind === "primary-cloud" ? pendingOAuth : null;
   const pendingExternalOAuth = pendingOAuth?.kind === "other-cloud" ? pendingOAuth : null;
@@ -11027,19 +11206,8 @@ function CloudV2SettingsSection({ store }) {
     state.accountError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-form-error", role: "alert", children: state.accountError }) : null,
     state.connectionError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { role: "alert", className: "dshc-form-error", children: state.connectionError }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { className: "dshc-settings-title", children: "Wisle \u8D26\u53F7" }),
-      !unavailable && !pendingPrimaryOAuth ? signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-        "button",
-        {
-          ref: accountTrigger,
-          type: "button",
-          className: "dshc-btn-sm neutral",
-          "data-dshc-action": "add-account",
-          disabled: startingPrimary,
-          onClick: () => void startPrimaryOAuth(),
-          children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : "\u6DFB\u52A0\u8D26\u53F7"
-        }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { className: "dshc-settings-title", children: "\u6211\u7684\u8D26\u53F7" }),
+      !signedIn && !unavailable && !pendingPrimaryOAuth && account?.authState !== "auth_expired" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         "button",
         {
           ref: loginRef,
@@ -11053,14 +11221,14 @@ function CloudV2SettingsSection({ store }) {
       ) : null
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
-      !accounts.length ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-card-identity", children: [
+      !signedIn && !account ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-card-identity", children: [
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-brand-avatar", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WisleBrandGlyph, { size: 18 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B\u5E76\u7BA1\u7406\u8BBE\u5907" })
       ] }) : null,
       state.primaryOrigin && state.primaryOrigin !== "https://wisle.net" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: state.primaryOrigin }) : null,
       pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }) : null,
       primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
-      accounts.map((account) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      account && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         AccountRow,
         {
           store,
@@ -11069,62 +11237,67 @@ function CloudV2SettingsSection({ store }) {
           onRemove: returnToAccounts
         },
         account.connectionId
-      )),
+      ),
+      signedIn && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CreditDetails, { store }, creditScope2),
       !signedIn && unavailable ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : null
     ] }),
-    signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CreditDetails, { store }, creditScope2) : null,
     signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Devices, { store }, primaryConnectionId) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u5916\u90E8\u4E91\u7AEF" }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u81EA\u5EFA\u670D\u52A1" })
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-section", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "\u4E91\u7AEF\u670D\u52A1" }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
+        signedIn && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CloudSharing, { store }, primaryConnectionId),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row dshc-service", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconCloud, { size: 20 }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u5916\u90E8\u4E91\u7AEF" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u81EA\u5EFA\u670D\u52A1" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            "button",
+            {
+              ref: cloudTrigger,
+              type: "button",
+              className: "dshc-btn-sm neutral",
+              "data-dshc-action": "toggle-add-cloud",
+              "aria-expanded": addCloud,
+              disabled: unavailable || connectingCloud,
+              onClick: () => toggleCloud(!addCloud),
+              children: addCloud ? "\u53D6\u6D88" : "\u6DFB\u52A0\u4E91\u7AEF"
+            }
+          )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-          "button",
+        pendingExternalOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingExternalOAuth, store }) : null,
+        !addCloud && oauthError?.kind === "other-cloud" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: authFailureMessage(oauthError) }) : null,
+        addCloud ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          ExternalCloudForm,
           {
-            ref: cloudTrigger,
-            type: "button",
-            className: "dshc-btn-sm neutral",
-            "data-dshc-action": "toggle-add-cloud",
-            "aria-expanded": addCloud,
-            disabled: unavailable || connectingCloud,
-            onClick: () => toggleCloud(!addCloud),
-            children: addCloud ? "\u53D6\u6D88" : "\u6DFB\u52A0\u5916\u90E8\u4E91\u7AEF"
+            store,
+            opened: true,
+            onBusyChange: setConnectingCloud,
+            onPending: () => {
+              toggleCloud(false);
+              cloudTrigger.current?.focus();
+            },
+            onCancel: () => {
+              toggleCloud(false);
+              cloudTrigger.current?.focus();
+            },
+            onComplete: () => {
+              toggleCloud(false);
+              returnToClouds();
+            }
           }
-        )
-      ] }),
-      pendingExternalOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingExternalOAuth, store }) : null,
-      !addCloud && oauthError?.kind === "other-cloud" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: authFailureMessage(oauthError) }) : null,
-      addCloud ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-        ExternalCloudForm,
-        {
-          store,
-          opened: true,
-          onBusyChange: setConnectingCloud,
-          onPending: () => {
-            toggleCloud(false);
-            cloudTrigger.current?.focus();
+        ) : null,
+        otherClouds.map((account2) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          AccountRow,
+          {
+            store,
+            account: account2,
+            onRemove: returnToClouds
           },
-          onCancel: () => {
-            toggleCloud(false);
-            cloudTrigger.current?.focus();
-          },
-          onComplete: () => {
-            toggleCloud(false);
-            returnToClouds();
-          }
-        }
-      ) : null,
-      otherClouds.map((account) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-        AccountRow,
-        {
-          store,
-          account,
-          onRemove: returnToClouds
-        },
-        account.connectionId
-      ))
+          account2.connectionId
+        ))
+      ] })
     ] })
   ] });
 }

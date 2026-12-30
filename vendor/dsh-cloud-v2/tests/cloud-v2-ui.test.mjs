@@ -1061,9 +1061,13 @@ test('S8 Settings panel renders credits, collapsible ledger, devices, and extern
 
   const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
   const text = mini.collectText(tree);
-  assert.ok(text.includes('Wisle 账号'));
-  assert.ok(text.includes('1,240 / 2,000 点'));
-  assert.ok(text.includes('Wisle 云端对话'));
+  assert.ok(text.includes('我的账号'));
+  assert.ok(text.includes('查看明细'));
+  assert.ok(!text.includes('Wisle 云端对话'));
+  mini.findAll(tree, n => n.props?.['data-dshc-action'] === 'toggle-ledger')[0].props.onClick();
+  const details = mini.collectText(mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store })));
+  assert.ok(details.includes('1,240 / 2,000 点'));
+  assert.ok(details.includes('Wisle 云端对话'));
   assert.ok(text.includes('MacBook Pro'));
   assert.ok(text.includes('自建云 · 上海'));
 
@@ -3549,7 +3553,11 @@ test('ModelSyncConfirmModal renders restrained target identity, portable summary
     ],
   });
 
-  const populatedSettings = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const settings = mini.mount(mod.CloudV2SettingsSection, { store });
+  const deviceActions = mini.findAll(settings.tree, n => n.props?.['aria-label'] === 'Mac Studio 的设备操作')[0];
+  assert.equal(deviceActions.props['aria-expanded'], false);
+  deviceActions.props.onClick();
+  const populatedSettings = settings.rerender();
   const badges = mini.findAll(populatedSettings, (n) => Boolean(n.props?.['data-dshc-model-sync-badge']));
   const badgeKeys = badges.map((n) => n.props['data-dshc-model-sync-badge']).sort();
   assert.deepEqual(badgeKeys, ['grant-ext', 'grant-ext-old', 'grant-peer', 'grant-primary-sp1', 'grant-primary-sp2'],
@@ -3755,6 +3763,7 @@ test('Account ledger labels service events without exposing hold IDs or changing
       { id: 'older', entryKind: 'redeem', amountSigned: 3000 },
     ] },
   });
+  store.toggleLedgerExpanded();
   const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
   const text = mini.collectText(tree);
   assert.doesNotMatch(text, /Settled hold|chld_|transfer:session|预付余额|兑换码兑换/);
@@ -3795,9 +3804,9 @@ test('account sharing switch sends an explicit preference and follows the refres
   assert.equal(toggle().props['aria-checked'], true);
 });
 
-test('Account settings use each connection’s own avatar or name initial', async () => {
+test('Account settings show only the selected identity and its avatar or name initial', async () => {
   const { mod, mini } = await loadCloudV2Module();
-  const store = mod.createCloudV2Store({ bridge: null });
+  const store = mod.createCloudV2Store({ bridge: { authAction: async () => ({ ok: true }) } });
   const avatarUrl = 'https://wisle.net/api/v1/auth/avatars/usr_alice_123.webp';
   store.applySnapshot({
     signedIn: true,
@@ -3809,9 +3818,15 @@ test('Account settings use each connection’s own avatar or name initial', asyn
   });
   const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
   const avatars = mini.findAll(tree, n => n.props?.className === 'dshc-account-avatar');
-  assert.equal(avatars.length, 2);
+  assert.equal(avatars.length, 1);
+  assert.doesNotMatch(mini.collectText(tree), /添加账号|切换账号|Bob/);
+  assert.match(mini.collectText(tree), /管理账号/);
   assert.equal(mini.findAll(avatars[0], n => n.tag === 'img')[0].props.src, avatarUrl);
-  assert.equal(mini.collectText(avatars[1]), 'B');
+  store.applySnapshot({ primaryConnectionId: 'bob' });
+  const next = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const initials = mini.findAll(next, n => n.props?.className === 'dshc-account-avatar');
+  assert.equal(initials.length, 1);
+  assert.equal(mini.collectText(initials[0]), 'B');
 });
 
 test('launcher and notice share live recovery state, respect account changes and hide healthy status', async t => {

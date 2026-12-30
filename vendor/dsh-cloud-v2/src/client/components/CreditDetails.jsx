@@ -66,13 +66,7 @@ function Balance({ credits, children }) {
   return (
     <div className="dshc-tabular">
       <div className="dshc-settings-card-head">
-        <div>
-          <div className="dshc-credit-label">
-            可用点数
-            {credits.planLabel ? <span className="dshc-mini-tag">{credits.planLabel}</span> : null}
-          </div>
-          <div className="dshc-credit-balance">{points(credits.remaining)}</div>
-        </div>
+        {credits.planLabel && <span className="dshc-mini-tag">{credits.planLabel}</span>}
         {children}
       </div>
       {credits.frozen ? <div className="dshc-credit-footnote">当前账号已暂停使用云端算力</div> : null}
@@ -108,47 +102,49 @@ export function CreditDetails({ store }) {
     </div>
   );
   return (
-    <div className="dshc-settings-card">
-      {credits.loaded ? <Balance credits={credits}>{actions}</Balance> : (
-        <div className="dshc-settings-card-head">
-          <div className="dshc-settings-card-title">可用点数</div>
-          {actions}
-        </div>
-      )}
-      {creditError ? <span className="dshc-form-error" role="alert">{creditError}</span> : null}
-      <div className="dshc-ledger-wrap">
+    <div className="dshc-credit-panel">
+      <div className="dshc-settings-card-head">
+        <div className="dshc-credit-label">可用点数</div>
+        <strong className="dshc-credit-balance dshc-tabular">{credits.loaded ? points(credits.remaining) : '—'}</strong>
         <button className="dshc-btn-sm ghost dshc-ledger-toggle" type="button" aria-expanded={ledgerExpanded ? 'true' : 'false'}
           data-dshc-action="toggle-ledger" onClick={() => { setShowAll(false); store.toggleLedgerExpanded(); }}>
           <span className="dshc-disclosure-chevron" aria-hidden="true"><IconChevronRight size={12} /></span>
-          <span>点数明细</span>
+          <span>{ledgerExpanded ? '收起明细' : '查看明细'}</span>
         </button>
-        {ledgerExpanded && entries.length > 0 ? (
-          <div className="dshc-ledger-scroll">
-            <table className="dshc-ledger-table dshc-tabular">
-              <thead><tr><th>项目</th><th>时间</th><th>状态</th><th>点数变动</th></tr></thead>
-              <tbody>
-                {entries.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>{entry.desc}</td>
-                    <td>{entry.time}</td>
-                    <td>{entry.status}</td>
-                    <td>{entry.delta}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!showAll && ledgerEntries.length > previewSize ? (
-              <button type="button" className="dshc-btn-sm ghost dshc-ledger-more"
-                onClick={() => setShowAll(true)}>查看更多明细</button>
-            ) : ledgerCursor ? (
-              <button type="button" className="dshc-btn-sm ghost dshc-ledger-more" disabled={creditsLoading} data-dshc-action="ledger-next"
-                onClick={() => { setShowAll(true); void store.refreshCredits(ledgerCursor); }}>加载更多</button>
-            ) : null}
-          </div>
-        ) : null}
-        {ledgerExpanded && !creditError && credits.loaded && !ledgerEntries.length
-          ? <div className="dshc-credit-footnote">暂无点数变动记录</div> : null}
       </div>
+      {creditError && <span className="dshc-form-error" role="alert">{creditError}</span>}
+      {credits.frozen && !ledgerExpanded && <div className="dshc-credit-footnote">当前账号已暂停使用云端算力</div>}
+      {ledgerExpanded && (
+        <div className="dshc-ledger-wrap">
+          {credits.loaded ? <Balance credits={credits}>{actions}</Balance> : actions}
+          {entries.length > 0 ? (
+            <div className="dshc-ledger-scroll">
+              <table className="dshc-ledger-table dshc-tabular">
+                <thead><tr><th>项目</th><th>时间</th><th>状态</th><th>点数变动</th></tr></thead>
+                <tbody>
+                  {entries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{entry.desc}</td>
+                      <td>{entry.time}</td>
+                      <td>{entry.status}</td>
+                      <td>{entry.delta}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!showAll && ledgerEntries.length > previewSize ? (
+                <button type="button" className="dshc-btn-sm ghost dshc-ledger-more"
+                  onClick={() => setShowAll(true)}>查看更多明细</button>
+              ) : ledgerCursor ? (
+                <button type="button" className="dshc-btn-sm ghost dshc-ledger-more" disabled={creditsLoading} data-dshc-action="ledger-next"
+                  onClick={() => { setShowAll(true); void store.refreshCredits(ledgerCursor); }}>加载更多</button>
+              ) : null}
+            </div>
+          ) : null}
+          {!creditError && credits.loaded && !ledgerEntries.length
+            ? <div className="dshc-credit-footnote">暂无点数变动记录</div> : null}
+        </div>
+      )}
     </div>
   );
 }

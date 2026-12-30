@@ -3,6 +3,9 @@ import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { cloudPath, laptopPath, smallLaptopPath } from '../../../dsh-shared/lib/execution-icons.mjs';
 
 export {
+  IconEllipsisOutlineRegular as IconMore,
+  IconRefreshOutlineRegular as IconRefresh,
+  IconShareOutlineRegular as IconShare,
   IconBranchOutlineRegular as IconFork,
   IconCheckOutlineRegular as IconCheck,
   IconChevronRightOutlineRegular as IconChevronRight,

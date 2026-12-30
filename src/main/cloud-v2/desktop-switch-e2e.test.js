@@ -577,10 +577,16 @@ desktopTest('sidebar account menu opens before settings and repairs a failed acc
 
 const capturedOAuthUrls = [];
 desktopTest('signed-out local chat, browser OAuth PKCE login, credit redemption and first cloud message stay on their owners', async ({
-  desktop, ui, originalId,
+  desktop, ui, originalId, live, token,
 }) => {
   const { page } = ui;
   capturedOAuthUrls.length = 0;
+  for (const name of ['Mac mini', 'MacBook Pro', 'Ayase']) {
+    const registered = await rawApiJson(live.baseUrl, '/api/v1/devices/register', {
+      method: 'POST', token, body: { name, platform: 'darwin', arch: 'arm64', clientVersion: '0.3.0' },
+    });
+    assert.ok(registered.json.data);
+  }
   assert.equal((await desktop.ipc.getState()).signedIn, false);
   await ui.choose('primary-cloud');
   const settings = page.locator('[data-dshc-settings="account"]');
@@ -621,7 +627,21 @@ desktopTest('signed-out local chat, browser OAuth PKCE login, credit redemption 
   const cbResp = await fetch(callbackUrl);
   assert.equal(cbResp.status, 200);
 
+  await settings.locator('[data-dshc-action=toggle-ledger]').waitFor();
+  await settings.locator('.dshc-device').first().waitFor();
+  const rows = await settings.locator('.dshc-device').evaluateAll(devices => devices.map(device => {
+    const row = device.getBoundingClientRect();
+    const line = device.querySelector('.dshc-device-line').getBoundingClientRect();
+    const card = device.parentElement.getBoundingClientRect();
+    const above = device.previousElementSibling?.getBoundingClientRect().bottom ?? card.top;
+    const below = device.nextElementSibling?.getBoundingClientRect().top ?? card.bottom;
+    return [row.height, line.top - above, below - line.bottom];
+  }));
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.deepEqual(row, [58, 14, 14]);
+  await settings.locator('[data-dshc-action=manage-account]').click();
   await settings.locator('[data-dshc-action=logout]').waitFor();
+  await settings.locator('[data-dshc-action=toggle-ledger]').click();
   await settings.locator('[data-dshc-action=toggle-redeem]').click();
   await settings.locator('input[name=code]').fill(code);
   await settings.locator('[data-dshc-action=confirm-redeem]').click();
