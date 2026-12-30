@@ -649,6 +649,11 @@
 .frame[data-phone-sidebar] .sidebarCol {
   pointer-events: auto;
   visibility: visible;
+  /* No visibility transition on entry: its initial frame is still `hidden`,
+     which rejects focus before the drawer's layout effect runs. */
+  transition:
+    transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    visibility 0s linear;
   /* Even an identity transform would clip fixed popovers to this column. */
   transform: none;
   -webkit-app-region: no-drag;
