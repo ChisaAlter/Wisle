@@ -24,6 +24,7 @@
     "**/*.child.cjs"
   ],
   "include": [
+    "types/pet-i18n.d.ts",
     "src/renderer/pet-live2d*.js"
   ]
 }

@@ -89,6 +89,7 @@ let chatPollTimer = 0;
 let chatPickerOpen = ''; // 'root' | 'model' | 'effort' — portaled menu pane
 let chatPickPending = false;
 
+/** @type {Record<string, string>} */
 const PET_CHAT_FALLBACK = {
     title: '鲸鱼娘', openMain: '在主会话中打开', close: '关闭', empty: '和鲸鱼娘说点什么…',
     model: '选择模型', effort: '选择档位', modelLabel: '模型', thinkingLabel: '思考',
@@ -98,6 +99,7 @@ const PET_CHAT_FALLBACK = {
     effortMedium: '中', effortHigh: '高', effortXhigh: '极高', effortMax: '最大',
     modelPickerCurrent: '选择模型，当前{current}', effortPickerCurrent: '选择模型与思考，当前{current}',
   };
+/** @param {string} key @param {Record<string, unknown>} [vars] */
 const petChatT = (key, vars) => {
   if (window.shellI18n?.getLocale) return window.shellI18n.t(`pet.chat.${key}`, vars);
   return String(PET_CHAT_FALLBACK[key] || key).replace(/\{([A-Za-z0-9_]+)\}/g,

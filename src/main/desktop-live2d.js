@@ -104,7 +104,7 @@ const PET_LIVE2D_MODULE_RE = /^pet-live2d-[a-z0-9-]+\.(?:js|css)$/i;
 /** @param {string} root @param {string} rel */
 function resolvePetAssetTarget(root, rel) {
   if (!rel || rel.includes('\\') || rel.includes('\0') || rel.split('/').some((seg) => !seg || seg === '.' || seg === '..')) return null;
-  if (rel === 'dsh-webui-tokens.css' || rel === 'dom.js') return { base: path.resolve(root, '../shared'), file: path.resolve(root, '../shared', rel), rootOnly: true };
+  if (rel === 'dsh-webui-tokens.css' || rel === 'dom.js' || rel === 'shell-i18n.js') return { base: path.resolve(root, '../shared'), file: path.resolve(root, '../shared', rel), rootOnly: true };
   if (rel === 'pet-head.png') return { base: path.resolve(root, '../../assets'), file: path.resolve(root, '../../assets/whale-head.png'), rootOnly: true };
   if (rel.startsWith('pet-live2d/')) return { base: path.resolve(root, 'pet-live2d'), file: path.resolve(root, rel), rootOnly: false };
   if (rel.startsWith('dialogue/')) return { base: path.resolve(root, 'dialogue'), file: path.resolve(root, rel), rootOnly: false };

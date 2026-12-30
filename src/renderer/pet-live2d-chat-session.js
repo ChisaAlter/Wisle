@@ -9,6 +9,7 @@ let chatCatalogForceQueued = false;
 let chatSelected = null;
 let chatDomBound = false;
 
+/** @type {Record<string, string>} */
 const PET_CHAT_SESSION_FALLBACK = {
     modelSwitchFailed: '无法切换模型，请重试。',
     tooLong: '最多发送 2000 字，请缩短后再发送',
@@ -16,6 +17,7 @@ const PET_CHAT_SESSION_FALLBACK = {
     openMainDetails: '{status}，请点击 ↗ 在主会话查看详情',
     connectionFailed: '无法连接到服务，请稍后重试。',
   };
+/** @param {string} key @param {Record<string, unknown>} [vars] */
 const petChatSessionT = (key, vars) => {
   if (window.shellI18n?.getLocale) return window.shellI18n.t(`pet.chat.${key}`, vars);
   return String(PET_CHAT_SESSION_FALLBACK[key] || key).replace(/\{([A-Za-z0-9_]+)\}/g,

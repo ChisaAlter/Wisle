@@ -137,4 +137,5 @@ let charRectFrames = 0; // rendered frames since last silhouette re-measure
 let exitInteractiveTimer = 0;
 
 const petShell = window.shell || {};
+window.shellI18n?.watchLocale?.(petShell);
 

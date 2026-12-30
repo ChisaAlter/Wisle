@@ -43,6 +43,7 @@
   if (!bridge) return;
 
   const resilience = /** @type {any} */ (window).dshIpcResilience;
+  /** @type {Record<'zh' | 'en', Record<string, string>>} */
   const COPY = {
     zh: {
       title: '后台桌面控制台 - Wisle', heading: 'Windows 后台桌面',
@@ -92,8 +93,11 @@
     },
   };
   const localeMatch = String(window.location.search || '').match(/[?&]locale=([^&]+)/u);
+  /** @type {'zh' | 'en'} */
   let locale = (localeMatch ? decodeURIComponent(localeMatch[1]) : document.documentElement.lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh';
-  const t = (key) => COPY[locale][key] || COPY.zh[key] || key;
+  /** @param {string} [key] */
+  const t = (key = '') => COPY[locale][key] || COPY.zh[key] || key;
+  /** @param {unknown} nextLocale */
   function applyLocale(nextLocale) {
     const next = String(nextLocale || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
     if (next === locale && document.documentElement.lang === next) return;
@@ -104,16 +108,21 @@
     else if (typeof startupError !== 'undefined' && startupError) renderStartupError(startupError);
   }
 
+  /** @param {string} selector */
+  function panelElements(selector) {
+    return /** @type {NodeListOf<HTMLElement> | undefined} */ (document.querySelectorAll?.(selector)) || [];
+  }
+
   function translatePanel() {
-    for (const node of document.querySelectorAll?.('[data-i18n]') || []) {
+    for (const node of panelElements('[data-i18n]')) {
       node.textContent = t(node.dataset.i18n);
     }
-    for (const node of document.querySelectorAll?.('[data-i18n-title]') || []) {
+    for (const node of panelElements('[data-i18n-title]')) {
       node.title = t(node.dataset.i18nTitle);
     }
-    for (const node of document.querySelectorAll?.('[data-info-tip-label]') || []) node.dataset.infoTipLabel = t('aboutLabel');
-    for (const node of document.querySelectorAll?.('[data-info-tip-text]') || []) node.dataset.infoTipText = t('aboutText');
-    for (const node of document.querySelectorAll?.('[aria-label]') || []) {
+    for (const node of panelElements('[data-info-tip-label]')) node.dataset.infoTipLabel = t('aboutLabel');
+    for (const node of panelElements('[data-info-tip-text]')) node.dataset.infoTipText = t('aboutText');
+    for (const node of panelElements('[aria-label]')) {
       if (node.dataset.i18n === 'aboutAria') node.setAttribute('aria-label', t('aboutAria'));
     }
     document.title = t('title');

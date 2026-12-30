@@ -186,8 +186,10 @@ function installerMetadata(assets, asset) {
 /** @param {InstallTarget} info @param {Parameters<typeof differentialAvailability>[1]} [deps] @param {unknown} [locale] */
 async function updateDownloadMethods(info, deps, locale = 'zh') {
   const isEn = normalizeLocale(locale) === 'en';
+  /** @param {import('./update-updater-types').DeltaError} availability */
   const disabledReasonForLocale = (availability) => {
-    if (availability.ok || !isEn) return availability.ok ? undefined : availability.message;
+    if (!isEn) return availability.message;
+    /** @type {Record<string, string>} */
     const englishReasons = {
       'missing-base-release': `No base installer is available for v${info.latest || info.version}; choose the full download.`,
       'missing-cached-installer': 'The current version’s installer cache was not found; choose the full download.',

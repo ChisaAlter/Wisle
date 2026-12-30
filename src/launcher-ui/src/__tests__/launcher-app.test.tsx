@@ -320,7 +320,7 @@ describe('Wisle Launcher UI', () => {
       // The launcher test does not mount this client-owned panel, so assert the
       // catalog entries directly and keep the live integration coverage there.
       const { en: pairingEn, zh: pairingZh } = await import(
-        '../../../vendor/deepseek-harness/packages/client/remote-connection/src/client/pairing-locales'
+        '../../../../vendor/deepseek-harness/packages/client/remote-connection/src/client/pairing-locales'
       );
       expect(pairingEn['pairing.title']).toBe('Pairing requests');
       expect(Object.values(pairingEn).join(' ')).not.toMatch(cjk);

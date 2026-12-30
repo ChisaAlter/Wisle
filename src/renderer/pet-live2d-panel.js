@@ -32,10 +32,12 @@ const PANEL_ACTIONS = [
   { id: 'settings', icon: '⚙', label: '设置' },
   { id: 'hide', icon: '🌙', label: '隐藏' },
 ];
+/** @param {string} key @param {Record<string, unknown>} [values] */
 const panelT = (key, values) => window.shellI18n?.getLocale
   ? window.shellI18n.t(`pet.panel.${key}`, values)
   : PANEL_ACTIONS.find((action) => action.id === key)?.label || key;
 const panelLocale = () => window.shellI18n?.getLocale?.() || 'zh';
+/** @param {string} key @param {string} fallback */
 const panelName = (key, fallback) => (panelLocale() === 'en'
   ? panelT(key) : fallback);
 // Grid rows follow the action list — 6 cells = 3 rows.
@@ -124,6 +126,7 @@ function fmtTokens(n) {
   return v.toLocaleString('en-US');
 }
 
+/** @param {string} key @param {string} fallback */
 function localizedPanelName(key, fallback) {
   if (panelLocale() !== 'en') { return fallback; }
   const value = panelT(key);
@@ -147,14 +150,18 @@ function panelCells() {
     }));
 }
 
-if (window.shellI18n?.subscribe) {
-  window.shellI18n.subscribe(() => {
-    if (panel) {
-      panel.cells = panelCells();
-      requestFrame();
-    }
-  });
+/** @param {{ stats?: Record<string, unknown> }} [snap] */
+function refreshPanelCells(snap) {
+  if (!panel) return;
+  if (snap) {
+    growth = snap;
+    if (snap.stats) { stats = snap.stats; }
+  }
+  panel.cells = panelCells();
+  requestFrame();
 }
+
+window.shellI18n?.subscribe?.(() => refreshPanelCells());
 
 function openPanel() {
   const b = petBodyBounds();
@@ -177,12 +184,7 @@ function openPanel() {
   console.log(`pet: panel open x=${x} y=${y} w=${PANEL_W} h=${h} bounds=${JSON.stringify(b)}`);
   // Fresh snapshot so the feedable count and stats are real, not stale.
   void Promise.resolve(petShell.getGrowth?.()).then((snap) => {
-    if (snap && panel) {
-      growth = snap;
-      if (snap.stats) { stats = snap.stats; }
-      panel.cells = panelCells();
-      requestFrame();
-    }
+    if (snap) refreshPanelCells(snap);
   }).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
   requestFrame();
 }
