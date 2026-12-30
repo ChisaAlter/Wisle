@@ -14,16 +14,28 @@ function points(amount) {
   return Number.isSafeInteger(amount) ? amount / 1000 : null;
 }
 
+function ledgerDescription(kind, reason) {
+  if (reason === 'transfer:session') return '会话迁移';
+  if (/^Settled hold(?:\s|$)/i.test(reason)) return '预留点数结算';
+  if (typeof reason === 'string' && reason.trim() && !/chld_|^[a-z_]+:[a-z_]+$/i.test(reason)) return reason;
+  return ({
+    hold: '点数预留', refund: '点数退还', expire: '预留到期', settle: '预留点数结算',
+    overrun: '超额用量', redeem: '兑换码兑换', cycle_grant: '套餐点数', prepaid_topup: '预付充值',
+  })[kind] || '点数调整';
+}
+
 export function formatLedgerRow(entry) {
   if (!entry || typeof entry !== 'object') return null;
-  if (typeof entry.desc === 'string' && typeof entry.delta === 'string') return entry;
+  if (typeof entry.desc === 'string' && typeof entry.delta === 'string') {
+    return { ...entry, desc: ledgerDescription(entry.entryKind, entry.desc) };
+  }
   const amount = points(entry.amountSigned);
   if (amount == null) return null;
   const kind = entry.entryKind;
   const status = transactionLabels[kind] || entry.status || '已入账';
   return {
     id: entry.id, time: entry.createdAtMs ? new Date(entry.createdAtMs).toLocaleString('zh-CN') : '',
-    desc: entry.reason || status, delta: `${amount > 0 ? '+' : ''}${amount.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}`,
+    desc: ledgerDescription(kind, entry.reason), delta: `${amount > 0 ? '+' : ''}${amount.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}`,
     status, entryKind: kind, amountMilliCredits: entry.amountSigned,
   };
 }

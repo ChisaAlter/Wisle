@@ -14,6 +14,7 @@ const {
   describeTarget,
   selectMemberSpace,
   refreshMetaFor,
+  readAuthStatus,
   verifyAccount,
   context,
   buildAccountView,
@@ -38,6 +39,7 @@ const FSM_RUNTIME_STATE = Object.freeze({ Connected: RUNTIME_STATES.ACTIVE, Warm
  * @property {Connection} conn
  * @property {Provider} provider
  * @property {Spaces} spaces
+ * @property {string|null} avatarUrl
  * @property {Devices} devices
  * @property {string|null} selfMachineId
  * @property {string|null} deviceError
@@ -370,7 +372,7 @@ function createAccountSessions(deps) {
    * Never inserts a `generationId: 0` session into `active` before `gateway.registerTarget()`
    * finishes, and keeps `runtimeState: 'unknown'` until probed (zero-wake).
    * @param {Connection} conn @param {Provider} provider @param {Spaces} spaces
-   * @param {{ fsmGenId?: number, managedByRestore?: boolean }} [opts]
+   * @param {{ fsmGenId?: number, managedByRestore?: boolean, avatarUrl?: string|null }} [opts]
    */
   async function attach(conn, provider, spaces, opts = {}) {
     const id = conn.connectionId;
@@ -384,6 +386,7 @@ function createAccountSessions(deps) {
       : fsm.beginSession({ reason: 'attach' }).generationId;
     /** @type {Session} */
     const session = {
+      avatarUrl: opts.avatarUrl ?? null,
       conn, provider, spaces, target, generationId: 0, fsmGenId, runtimeState: RUNTIME_STATES.UNKNOWN,
       refreshing: null, devices: [], selfMachineId: deps.selfMachineId ?? null, deviceError: null, grants: new Map(), controller: new AbortController(),
     };
@@ -497,7 +500,7 @@ function createAccountSessions(deps) {
         if (!current()) return;
       }
       const refreshingProvider = createRestoreRefreshingProvider(provider, record, current, onUpdated);
-      const { spaces } = await verifyAccount(refreshingProvider, tokens, record.userId, refreshMetaFor(record));
+      const { account, spaces } = await verifyAccount(refreshingProvider, tokens, record.userId, refreshMetaFor(record));
       verifiedIds.add(id);
       const space = selectMemberSpace(spaces, record.spaceId);
       if (record.tenantId && record.tenantId !== space.tenantId) {
@@ -507,7 +510,7 @@ function createAccountSessions(deps) {
       const conn = record.spaceId && record.tenantId ? record
         : store.upsertConnection({ ...record, tenantId: space.tenantId, spaceId: space.id });
       onUpdated(conn.updatedAtMs);
-      await attach(conn, provider, spaces, { fsmGenId, managedByRestore: true });
+      await attach(conn, provider, spaces, { fsmGenId, managedByRestore: true, avatarUrl: account.avatarUrl });
       notify();
     } catch (error) {
       if (current()) handleRestoreError(id, fsm, fsmGenId, error);
@@ -559,16 +562,12 @@ function createAccountSessions(deps) {
     session.fsmGenId = probeGenId;
     try {
       const ctx = await requestContext(session);
-      let account;
-      try {
-        account = await createRefreshingProvider(session).getAuthStatus(ctx);
-      } catch (err) {
-        throw markAuthEndpointError(err);
-      }
+      const account = await readAuthStatus(createRefreshingProvider(session), ctx);
       assertCurrent(session);
       if (account.userId !== session.conn.userId) {
         throw createCloudError('ACCOUNT_MISMATCH', 'Credentials belong to another account');
       }
+      session.avatarUrl = account.avatarUrl ?? null;
       verifiedIds.add(id);
       authExpiredIds.delete(id);
       failures.delete(id);
@@ -655,7 +654,7 @@ function createAccountSessions(deps) {
       ...config, spaceId: space.id, tenantId: space.tenantId, userId: account.userId, tokens,
       displayName: resolveLoginDisplayName(input, account, primary, origin),
     });
-    const result = await attach(conn, provider, spaces);
+    const result = await attach(conn, provider, spaces, { avatarUrl: account.avatarUrl });
     if (primary) { selectedId = conn.connectionId; store.setSelectedConnectionId?.(selectedId); }
     return result;
   }
@@ -665,7 +664,7 @@ function createAccountSessions(deps) {
     const { spaces } = await createRefreshingProvider(session).listSpaces(await requestContext(session));
     assertCurrent(session);
     const space = selectMemberSpace(spaces, spaceId);
-    return attach(store.upsertConnection({ ...session.conn, spaceId, tenantId: space.tenantId }), session.provider, spaces);
+    return attach(store.upsertConnection({ ...session.conn, spaceId, tenantId: space.tenantId }), session.provider, spaces, { avatarUrl: session.avatarUrl });
   }
 
   /** @param {string} id @param {string} reason */

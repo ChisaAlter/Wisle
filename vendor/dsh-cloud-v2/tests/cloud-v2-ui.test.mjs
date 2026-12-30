@@ -3698,3 +3698,47 @@ test('replaced and stopped model sync dialogs cancel pending switches and ignore
   assert.equal(grants, 0);
   assert.equal(store.getState().activeModal, null);
 });
+
+test('Account ledger labels service events without exposing hold IDs or changing signed amounts', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: null });
+  store.applySnapshot({
+    signedIn: true,
+    balance: { totalAvailable: 1000, cycleGranted: 1000, cycleGrantRemaining: 1000, prepaidRemaining: 0, heldMilliCredits: 250 },
+    ledger: { entries: [
+      { id: 's', entryKind: 'settle', reason: 'Settled hold chld_123', amountSigned: 1000 },
+      { id: 'h', entryKind: 'hold', reason: 'transfer:session', amountSigned: -1000 },
+      { id: 'r', entryKind: 'refund', reason: '服务补偿', amountSigned: 125 },
+      { id: 'p', desc: 'Settled hold chld_456', delta: '+2', status: '已结算' },
+      { id: 'older', entryKind: 'redeem', amountSigned: 3000 },
+    ] },
+  });
+  const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const text = mini.collectText(tree);
+  assert.doesNotMatch(text, /Settled hold|chld_|transfer:session|预付余额|兑换码兑换/);
+  assert.match(text, /预留点数结算/);
+  assert.match(text, /会话迁移/);
+  assert.match(text, /服务补偿/);
+  assert.match(text, /已预留 0\.25 点/);
+  assert.match(text, /查看更多明细/);
+  assert.deepEqual(Array.from(store.getState().ledgerEntries, row => row.delta), ['+1', '-1', '+0.125', '+2', '+3']);
+});
+
+test('Account settings use each connection’s own avatar or name initial', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: null });
+  const avatarUrl = 'https://wisle.net/api/v1/auth/avatars/usr_alice_123.webp';
+  store.applySnapshot({
+    signedIn: true,
+    primaryConnectionId: 'alice',
+    connections: [
+      { connectionId: 'alice', kind: 'primary-cloud', displayName: 'Alice', avatarUrl },
+      { connectionId: 'bob', kind: 'primary-cloud', displayName: 'Bob' },
+    ],
+  });
+  const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const avatars = mini.findAll(tree, n => n.props?.className === 'dshc-account-avatar');
+  assert.equal(avatars.length, 2);
+  assert.equal(mini.findAll(avatars[0], n => n.tag === 'img')[0].props.src, avatarUrl);
+  assert.equal(mini.collectText(avatars[1]), 'B');
+});

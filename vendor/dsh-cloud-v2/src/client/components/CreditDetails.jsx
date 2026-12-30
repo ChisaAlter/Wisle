@@ -55,25 +55,31 @@ function Redeem({ store }) {
   );
 }
 
-function Balance({ credits }) {
+function Balance({ credits, children }) {
   const remaining = credits.cycleRemaining ?? (credits.prepaid == null ? credits.remaining : null);
   const quota = credits.quota;
   const track = quota > 0 && remaining != null;
   const footnote = [[credits.prepaid, '预付余额'], [credits.held, '已预留'], [credits.overrun, '待结算']]
-    .filter(([value]) => value != null)
+    .filter(([value]) => value != null && value !== 0)
     .map(([value, label]) => `${label} ${points(value)} 点`)
     .join(' · ');
   return (
     <div className="dshc-tabular">
-      <div className="dshc-credit-summary">
-        <span className="dshc-credit-balance">可用点数 {points(credits.remaining)} 点</span>
-        {credits.planLabel ? <span>{credits.planLabel}</span> : null}
+      <div className="dshc-settings-card-head">
+        <div>
+          <div className="dshc-credit-label">
+            可用点数
+            {credits.planLabel ? <span className="dshc-mini-tag">{credits.planLabel}</span> : null}
+          </div>
+          <div className="dshc-credit-balance">{points(credits.remaining)}</div>
+        </div>
+        {children}
       </div>
       {credits.frozen ? <div className="dshc-credit-footnote">当前账号已暂停使用云端算力</div> : null}
       {track ? (
         <>
           <div className="dshc-credit-summary">
-            <span>周期余量 {points(remaining)} / {points(quota)} 点</span>
+            <span>本周期剩余 {points(remaining)} / {points(quota)} 点</span>
             {credits.cycleResetAtMs ? (
               <span className="dshc-credit-reset">{new Date(credits.cycleResetAtMs).toLocaleDateString('zh-CN')} 重置</span>
             ) : null}
@@ -90,43 +96,59 @@ function Balance({ credits }) {
 
 export function CreditDetails({ store }) {
   const { credits, ledgerEntries, ledgerExpanded, ledgerCursor, creditError, creditsLoading } = useCloudV2State(store);
+  const [showAll, setShowAll] = useState(false);
+  const previewSize = 4;
+  const entries = showAll ? ledgerEntries : ledgerEntries.slice(0, previewSize);
+  const actions = (
+    <div className="dshc-actions dshc-credit-actions">
+      <button className="dshc-btn-sm ghost" type="button" disabled={creditsLoading} onClick={() => void store.refreshCredits()}>
+        {creditsLoading ? '正在更新…' : '刷新点数'}
+      </button>
+      <Redeem store={store} />
+    </div>
+  );
   return (
-    <>
-      {credits.loaded ? <Balance credits={credits} /> : null}
+    <div className="dshc-settings-card">
+      {credits.loaded ? <Balance credits={credits}>{actions}</Balance> : (
+        <div className="dshc-settings-card-head">
+          <div className="dshc-settings-card-title">可用点数</div>
+          {actions}
+        </div>
+      )}
       {creditError ? <span className="dshc-form-error" role="alert">{creditError}</span> : null}
-      <div className="dshc-actions">
-        <Redeem store={store} />
-        <button className="dshc-btn-sm ghost" type="button" disabled={creditsLoading} onClick={() => void store.refreshCredits()}>
-          {creditsLoading ? '正在更新…' : '刷新点数'}
-        </button>
-      </div>
       <div className="dshc-ledger-wrap">
         <button className="dshc-btn-sm ghost dshc-ledger-toggle" type="button" aria-expanded={ledgerExpanded ? 'true' : 'false'}
-          data-dshc-action="toggle-ledger" onClick={store.toggleLedgerExpanded}>
+          data-dshc-action="toggle-ledger" onClick={() => { setShowAll(false); store.toggleLedgerExpanded(); }}>
           <span className="dshc-disclosure-chevron" aria-hidden="true"><IconChevronRight size={12} /></span>
           <span>点数明细</span>
         </button>
-        {ledgerExpanded && ledgerEntries.length > 0 ? (
+        {ledgerExpanded && entries.length > 0 ? (
           <div className="dshc-ledger-scroll">
             <table className="dshc-ledger-table dshc-tabular">
-              <thead><tr><th>时间</th><th>项目</th><th>可用点数变动</th><th>状态</th></tr></thead>
+              <thead><tr><th>项目</th><th>时间</th><th>状态</th><th>点数变动</th></tr></thead>
               <tbody>
-                {ledgerEntries.map((entry) => (
+                {entries.map((entry) => (
                   <tr key={entry.id}>
-                    <td>{entry.time}</td><td>{entry.desc}</td><td>{entry.delta}</td><td>{entry.status}</td>
+                    <td>{entry.desc}</td>
+                    <td>{entry.time}</td>
+                    <td>{entry.status}</td>
+                    <td>{entry.delta}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {ledgerCursor ? (
+            {!showAll && ledgerEntries.length > previewSize ? (
+              <button type="button" className="dshc-btn-sm ghost dshc-ledger-more"
+                onClick={() => setShowAll(true)}>查看更多明细</button>
+            ) : ledgerCursor ? (
               <button type="button" className="dshc-btn-sm ghost dshc-ledger-more" disabled={creditsLoading} data-dshc-action="ledger-next"
-                onClick={() => void store.refreshCredits(ledgerCursor)}>加载更多</button>
+                onClick={() => { setShowAll(true); void store.refreshCredits(ledgerCursor); }}>加载更多</button>
             ) : null}
           </div>
         ) : null}
         {ledgerExpanded && !creditError && credits.loaded && !ledgerEntries.length
           ? <div className="dshc-credit-footnote">暂无点数变动记录</div> : null}
       </div>
-    </>
+    </div>
   );
 }

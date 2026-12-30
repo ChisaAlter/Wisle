@@ -91,7 +91,7 @@ function createMockCloudServer(options = {}) {
       res.end(JSON.stringify(data));
     };
       if (url.pathname === '/api/v1/auth/me' || url.pathname === '/api/v1/auth/status') {
-        return json(200, { ok: true, data: { user: { id: userId, email: `${userId}@example.com`, displayName: userId, tenantId } } });
+        return json(200, { ok: true, data: { user: { id: userId, email: `${userId}@example.com`, displayName: userId, avatarUrl: `/api/v1/auth/avatars/${userId}_123.webp`, tenantId } } });
       }
       const allSpaces = [
         { id: spaceId, name: `${userId} Space`, kind: spaceKind, role: spaceRole, ownerUserId: userId, tenantId },
@@ -508,12 +508,14 @@ test('cloud model sync E2E: prompt -> grant -> empty-catalog unblock -> auto-syn
   const prep2 = await prepareIpc(validEvent, { connectionId: aliceConnId, spaceId: 'spc_alice_personal' });
   assert.equal(prep2.decision, 'auto-sync');
   const snap = await getStateIpc(validEvent);
+  assert.equal(snap.connections.find((c) => c.connectionId === aliceConnId).avatarUrl, `${origin}/api/v1/auth/avatars/usr_alice_123.webp`);
   assert.equal(snap.modelSyncGrants.length, 1);
   assert.equal(JSON.stringify(snap).includes(secretV1), false);
 
   // 6. Same user selects Team Space -> hard-blocked (TEAM_SPACE_BLOCKED)!
   const switchTeam = await authAction(validEvent, { action: 'selectSpace', connectionId: aliceConnId, spaceId: 'spc_team_1' });
   assert.equal(switchTeam.ok, true);
+  assert.equal(switchTeam.connection.avatarUrl, `${origin}/api/v1/auth/avatars/usr_alice_123.webp`);
   const prepTeam = await prepareIpc(validEvent, { connectionId: aliceConnId, spaceId: 'spc_team_1' });
   assert.equal(prepTeam.decision, 'blocked');
   assert.equal(prepTeam.reason, 'TEAM_SPACE_BLOCKED');

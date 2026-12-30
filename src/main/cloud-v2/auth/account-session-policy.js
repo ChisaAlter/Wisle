@@ -171,6 +171,15 @@ function refreshMetaFor(conn, signal) {
   };
 }
 
+/** @param {Provider} provider @param {Parameters<Provider['getAuthStatus']>[0]} ctx */
+async function readAuthStatus(provider, ctx) {
+  try {
+    return await provider.getAuthStatus(ctx);
+  } catch (err) {
+    throw markAuthEndpointError(err);
+  }
+}
+
 /**
  * @param {Provider} provider
  * @param {Credentials} credentials
@@ -186,12 +195,7 @@ async function verifyAccount(provider, credentials, expectedUser, meta = {}) {
     spaceId: meta.spaceId ?? null,
     signal: meta.signal,
   };
-  let account;
-  try {
-    account = await provider.getAuthStatus(ctx);
-  } catch (err) {
-    throw markAuthEndpointError(err);
-  }
+  const account = await readAuthStatus(provider, ctx);
   if (expectedUser && expectedUser !== account.userId) {
     throw createCloudError('ACCOUNT_MISMATCH', 'Credentials belong to another account');
   }
@@ -257,7 +261,7 @@ function resolveViewDisabledReason(info) {
  * @param {object} params
  * @param {Connection} params.conn
  * @param {string} params.primaryOrigin
- * @param {{ generationId: number, runtimeState: RuntimeState, spaces: Spaces } | undefined} params.session
+ * @param {{ generationId: number, runtimeState: RuntimeState, spaces: Spaces, avatarUrl?: string|null } | undefined} params.session
  * @param {ConnectionState | undefined} params.fsmState
  * @param {string | null} params.failCode
  * @param {boolean} params.isAuthExpired
@@ -285,6 +289,7 @@ function buildAccountView({ conn, primaryOrigin, session, fsmState, failCode, is
     updatedAtMs: conn.updatedAtMs,
     allowPrivateNetwork: conn.allowPrivateNetwork,
     spaces: session?.spaces ?? [],
+    ...(session?.avatarUrl ? { avatarUrl: new URL(session.avatarUrl, conn.origin).href } : {}),
     authState,
     runtimeState,
     linkState,
@@ -408,6 +413,7 @@ module.exports = {
   describeTarget,
   selectMemberSpace,
   refreshMetaFor,
+  readAuthStatus,
   verifyAccount,
   context,
   buildAccountView,
