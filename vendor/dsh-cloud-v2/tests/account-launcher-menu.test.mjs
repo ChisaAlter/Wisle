@@ -356,9 +356,9 @@ test('devices & sharing drill-in keeps menu open, exposes cloud share switch and
   assert.equal(h.mini.findAll(h.tree(), n => n.props?.role === 'img' && n.props?.['aria-label'] === '在线').length, 1);
   assert.doesNotMatch(text, /云端共享已开启|其他在线设备|Cloud sharing on|Other devices online|共享中/);
 
-  // Escape returns to main view without closing the menu.
+  // ArrowLeft returns to main view without closing the menu (real-Escape path is verified in browser).
   const body = h.mini.findAll(h.tree(), n => n.props?.className === 'dshc-am-body')[0];
-  body.props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  body.props.onKeyDown({ key: 'ArrowLeft', target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
   assert.equal(h.menuProps().open, true);
   assert.ok(h.findItem('settings'));
   assert.equal(h.findItem('devices-back'), undefined);
@@ -402,6 +402,18 @@ test('sign out requires explicit confirmation, supports cancel, and runs logout 
   assert.equal(fail.menuProps().open, true);
   assert.ok(fail.mini.collectText(fail.tree()).includes('Could not sign out. Try again'));
   assert.ok(!fail.mini.collectText(fail.tree()).includes('RAW_ERR_CODE'));
+
+  // Local sign-out succeeded but server revocation is unconfirmed: surface localized warning, keep menu open.
+  const partial = await makeHarness({ language: 'zh-CN' });
+  partial.setAuthReply({ ok: true, serverLoggedOut: false });
+  partial.openMenu();
+  partial.clickItem('sign-out');
+  partial.findAction('sign-out-confirm').props.onClick();
+  await tick();
+  assert.equal(partial.menuProps().open, true);
+  assert.ok(partial.mini.collectText(partial.tree()).includes('已在本机退出，服务端会话注销尚未确认'));
+  const alerts = partial.mini.findAll(partial.tree(), n => n.props?.role === 'alert');
+  assert.equal(alerts[0]?.props['data-tone'], 'warn');
 });
 
 test('locale and theme scheme helpers resolve preferences and active colorScheme cleanly', () => {

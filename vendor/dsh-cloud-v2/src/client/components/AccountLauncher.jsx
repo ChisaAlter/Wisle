@@ -12,8 +12,13 @@ import './account-launcher.css';
 
 const actionSlot = 'settings.launcher.action';
 
-const focusSoon = (ref) => {
-  if (typeof queueMicrotask === 'function') queueMicrotask(() => ref.current?.focus?.());
+const focusSoon = (target) => {
+  const run = () => {
+    const el = typeof target === 'function' ? target() : target?.current;
+    el?.focus?.();
+  };
+  if (typeof queueMicrotask === 'function') queueMicrotask(run);
+  else setTimeout(run, 0);
 };
 
 function SignOutIcon() {
@@ -135,6 +140,25 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
     if (action && !actions.some(item => item.id === 'action:' + action)) setAction(null);
   }, [actions, action]);
 
+  // Menu listens for Escape on document capture; window capture must intercept subview Escape first.
+  useEffect(() => {
+    if (!open || (view !== 'devices' && !confirmingSignOut)) return;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (view === 'devices') {
+        setView('main');
+        focusSoon(() => bodyRef.current?.querySelector('[data-launcher-item="devices"]'));
+      } else {
+        setConfirmingSignOut(false);
+        focusSoon(() => bodyRef.current?.querySelector('[data-launcher-item="sign-out"]'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, view, confirmingSignOut]);
+
   function closeMenu() {
     setOpen(false);
     setView('main');
@@ -158,7 +182,7 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
   }
 
   const healthTone = issue ? (issue.blocking ? 'error' : 'warn') : (state.signedIn || fallback ? 'ok' : 'neutral');
-  const healthText = status || failure || (healthTone === 'ok' ? copy.online : healthTone === 'neutral' ? copy.signedOut : '');
+  const healthText = failure || status || (healthTone === 'ok' ? copy.online : healthTone === 'neutral' ? copy.signedOut : '');
   const headerStatusText = healthText || copy.online;
   const headerDotTone = issue ? (issue.blocking ? 'error' : 'warn') : healthTone;
   const showSignOut = Boolean(state.signedIn && account);
@@ -169,8 +193,11 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
     setSignOutError('');
     try {
       const res = await store.authenticate({ action: 'logout', connectionId: account.connectionId });
-      if (res?.ok) closeMenu();
-      else setSignOutError(copy.signOutFailed);
+      if (res?.ok && res.serverLoggedOut !== false) closeMenu();
+      else if (res?.ok) {
+        setConfirmingSignOut(false);
+        setSignOutError(copy.signOutServerUnconfirmed);
+      } else setSignOutError(copy.signOutFailed);
     } catch {
       setSignOutError(copy.signOutFailed);
     } finally {
@@ -225,28 +252,18 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
         </button>
       }>
       <div ref={bodyRef} className="dshc-am-body" onKeyDown={(e) => {
-        if (e.key === 'Escape' && (view === 'devices' || confirmingSignOut)) {
-          e.preventDefault();
-          e.stopPropagation();
-          if (view === 'devices') {
-            setView('main');
-            focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
-          } else {
-            setConfirmingSignOut(false);
-            focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="sign-out"]') });
-          }
-        } else if (e.key === 'ArrowLeft' && view === 'devices' && !e.target.closest('[role="switch"]')) {
+        if (e.key === 'ArrowLeft' && view === 'devices' && !e.target.closest('[role="switch"]')) {
           e.preventDefault();
           e.stopPropagation();
           setView('main');
-          focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
+          focusSoon(() => bodyRef.current?.querySelector('[data-launcher-item="devices"]'));
         }
       }}>
         {view === 'devices' ? <>
           <button ref={backRef} type="button" className="dshc-am-item dshc-am-back"
             data-launcher-item="devices-back" onClick={() => {
               setView('main');
-              focusSoon({ current: bodyRef.current?.querySelector('[data-launcher-item="devices"]') });
+              focusSoon(() => bodyRef.current?.querySelector('[data-launcher-item="devices"]'));
             }}>
             <span className="dshc-am-icon" aria-hidden="true"><IconChevronLeftOutlineRegular size={14} /></span>
             <span className="dshc-am-label">{copy.devicesSharing}</span>
@@ -333,7 +350,8 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
               id: 'sign-out', icon: <SignOutIcon />, text: copy.signOut, danger: true, disabled: signOutBusy,
               onClick: () => { setSignOutError(''); setConfirmingSignOut(true); focusSoon(cancelSignOutRef); },
             })}
-            {signOutError && <div className="dshc-am-error" role="alert">{signOutError}</div>}
+            {signOutError && <div className="dshc-am-error" role="alert"
+              data-tone={signOutError === copy.signOutServerUnconfirmed ? 'warn' : undefined}>{signOutError}</div>}
           </>}
         </>}
       </div>
