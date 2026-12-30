@@ -1003,6 +1003,35 @@ describe('auth/browser-oauth', () => {
     assert.equal(focused, 1);
   });
 
+  it('stops offering browser authorization once the callback has been consumed', async (t) => {
+    let openedUrl;
+    const exchange = Promise.withResolvers();
+    const commit = Promise.withResolvers();
+    const mgr = createBrowserOAuthManager({
+      enableLoopback: false,
+      openExternal: async (url) => { openedUrl = url; return true; },
+    });
+    t.after(() => mgr.dispose());
+    const phases = [];
+    mgr.subscribe(() => phases.push(mgr.getSnapshot().pendingOAuth?.phase));
+    const { flowId } = await mgr.start({
+      kind: 'primary-cloud', origin: 'https://wisle.net',
+      provider: {
+        getServerInfo: async () => ({ authMethods: ['pkce'], oauth: { enabled: true } }),
+        exchangeAuthorizationCode: () => exchange.promise,
+      },
+      completeLogin: () => commit.promise,
+    });
+    const state = new URL(openedUrl).searchParams.get('state');
+    assert.equal(mgr.consumeDeepLink(`wisle://auth/callback?code=test&state=${state}`), true);
+    await assert.rejects(mgr.reopen(flowId), { code: 'OAUTH_NO_PENDING_FLOW' });
+    exchange.resolve({});
+    await new Promise(setImmediate);
+    commit.resolve();
+    await new Promise(setImmediate);
+    assert.deepEqual(phases.slice(-4), ['waiting', 'exchanging', 'committing', undefined]);
+  });
+
   it('handles wisle://auth/callback deep-link, rejects replay, wrong state, and bare JWTs', async (t) => {
     let openedUrl = '';
     let completed = null;
