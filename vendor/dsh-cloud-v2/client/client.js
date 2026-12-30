@@ -920,11 +920,11 @@ var require_environment_client = __commonJS({
     }
     function freezeAccessGates(raw) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-      const copy = {};
+      const copy2 = {};
       for (const [k, v] of Object.entries(raw)) {
-        copy[k] = v === true;
+        copy2[k] = v === true;
       }
-      return Object.freeze(copy);
+      return Object.freeze(copy2);
     }
     function mergeTargetRef(current, patch) {
       const next = { ...current };
@@ -1597,7 +1597,7 @@ var require_environment_registry = __commonJS({
 var require_target_state = __commonJS({
   "src/shared/env-contract/target-state.js"(exports, module2) {
     "use strict";
-    var AUTH_STATES4 = Object.freeze({
+    var AUTH_STATES5 = Object.freeze({
       RESTORING: "restoring",
       SIGNED_OUT: "signed_out",
       AUTHENTICATED: "authenticated",
@@ -1611,24 +1611,24 @@ var require_target_state = __commonJS({
       ONLINE: "online",
       OFFLINE: "offline"
     });
-    var LINK_STATES3 = Object.freeze({
+    var LINK_STATES4 = Object.freeze({
       ONLINE: "online",
       RECONNECTING: "reconnecting",
       OFFLINE: "offline"
     });
-    var VALID_AUTH_STATES = new Set(Object.values(AUTH_STATES4));
+    var VALID_AUTH_STATES = new Set(Object.values(AUTH_STATES5));
     var VALID_RUNTIME_STATES = new Set(Object.values(RUNTIME_STATES3));
-    var VALID_LINK_STATES = new Set(Object.values(LINK_STATES3));
+    var VALID_LINK_STATES = new Set(Object.values(LINK_STATES4));
     var AUTH_REVOCATION_ERROR_CODES = Object.freeze(/* @__PURE__ */ new Set([
       "DEVICE_REVOKED",
       "OAUTH_REFRESH_REVOKED",
       "INVALID_GRANT",
       "AUTH_REVOKED"
     ]));
-    function isAuthRevocationErrorCode2(code) {
+    function isAuthRevocationErrorCode3(code) {
       return typeof code === "string" && AUTH_REVOCATION_ERROR_CODES.has(code.trim());
     }
-    function normalizeAuthState2(value, fallback = AUTH_STATES4.SIGNED_OUT) {
+    function normalizeAuthState2(value, fallback = AUTH_STATES5.SIGNED_OUT) {
       if (typeof value === "string") {
         const normalized = value.trim().toLowerCase();
         if (VALID_AUTH_STATES.has(normalized)) {
@@ -1661,7 +1661,7 @@ var require_target_state = __commonJS({
       }
       return fallback;
     }
-    function normalizeLinkState2(value, fallback = LINK_STATES3.ONLINE) {
+    function normalizeLinkState2(value, fallback = LINK_STATES4.ONLINE) {
       if (typeof value === "string") {
         const normalized = value.trim().toLowerCase();
         if (VALID_LINK_STATES.has(normalized)) {
@@ -1671,13 +1671,13 @@ var require_target_state = __commonJS({
           );
         }
         if (normalized === "degraded") {
-          return LINK_STATES3.RECONNECTING;
+          return LINK_STATES4.RECONNECTING;
         }
         if (normalized === "disconnected") {
-          return LINK_STATES3.OFFLINE;
+          return LINK_STATES4.OFFLINE;
         }
         if (normalized === "connected" || normalized === "warming" || normalized === "sleeping" || normalized === "probing" || normalized === "idle") {
-          return LINK_STATES3.ONLINE;
+          return LINK_STATES4.ONLINE;
         }
       }
       return fallback;
@@ -1686,8 +1686,8 @@ var require_target_state = __commonJS({
       const authState = normalizeAuthState2(input?.authState);
       const runtimeState = normalizeRuntimeState2(input?.runtimeState);
       const linkState = normalizeLinkState2(input?.linkState);
-      const known = authState === AUTH_STATES4.AUTHENTICATED || authState === AUTH_STATES4.RESTORING;
-      const canControl = authState === AUTH_STATES4.AUTHENTICATED && linkState !== LINK_STATES3.OFFLINE;
+      const known = authState === AUTH_STATES5.AUTHENTICATED || authState === AUTH_STATES5.RESTORING;
+      const canControl = authState === AUTH_STATES5.AUTHENTICATED && linkState !== LINK_STATES4.OFFLINE;
       const canDispatch = canControl && (runtimeState === RUNTIME_STATES3.ACTIVE || runtimeState === RUNTIME_STATES3.ONLINE) && Boolean(input?.liveGenerationValid);
       return { known, canControl, canDispatch };
     }
@@ -1695,13 +1695,13 @@ var require_target_state = __commonJS({
       const authState = normalizeAuthState2(target?.authState);
       const runtimeState = normalizeRuntimeState2(target?.runtimeState);
       const linkState = normalizeLinkState2(target?.linkState);
-      if (authState === AUTH_STATES4.RESTORING) {
+      if (authState === AUTH_STATES5.RESTORING) {
         return { kind: "restoring", label: "", tone: "neutral", quiet: true };
       }
-      if (authState === AUTH_STATES4.AUTH_EXPIRED) {
+      if (authState === AUTH_STATES5.AUTH_EXPIRED) {
         return { kind: "auth_expired", label: "\u9700\u91CD\u65B0\u767B\u5F55", tone: "warn", quiet: false };
       }
-      if (linkState === LINK_STATES3.RECONNECTING || linkState === LINK_STATES3.OFFLINE) {
+      if (linkState === LINK_STATES4.RECONNECTING || linkState === LINK_STATES4.OFFLINE) {
         return { kind: "reconnecting", label: "\u7F51\u7EDC\u91CD\u8FDE\u4E2D", tone: "neutral", quiet: false };
       }
       if (runtimeState === RUNTIME_STATES3.WARMING) {
@@ -1716,10 +1716,10 @@ var require_target_state = __commonJS({
       return { kind: "unknown", label: "", tone: "neutral", quiet: true };
     }
     module2.exports = {
-      AUTH_STATES: AUTH_STATES4,
+      AUTH_STATES: AUTH_STATES5,
       RUNTIME_STATES: RUNTIME_STATES3,
-      LINK_STATES: LINK_STATES3,
-      isAuthRevocationErrorCode: isAuthRevocationErrorCode2,
+      LINK_STATES: LINK_STATES4,
+      isAuthRevocationErrorCode: isAuthRevocationErrorCode3,
       normalizeAuthState: normalizeAuthState2,
       normalizeRuntimeState: normalizeRuntimeState2,
       normalizeLinkState: normalizeLinkState2,
@@ -2239,7 +2239,7 @@ __export(index_exports, {
   readDurableAppliedSeq: () => readDurableAppliedSeq
 });
 module.exports = __toCommonJS(index_exports);
-var import_react13 = __toESM(require("react"), 1);
+var import_react15 = __toESM(require("react"), 1);
 
 // vendor/dsh-cloud-v2/src/client/cloud-v2.css
 if (typeof document !== "undefined") {
@@ -3958,6 +3958,89 @@ html[data-dsh-minimal] .dshc-diag-body {
 
 html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 36%, transparent);
+}
+
+.dshc-launcher-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+[data-dsh-sidebar-dock='true'] .dshc-launcher-trigger {
+  width: 28px;
+  height: 28px;
+}
+
+.dshc-launcher-trigger .dshc-account-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+
+.dshc-launcher-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dshc-launcher-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.dshc-launcher-dot {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-bg-base);
+}
+
+.dshc-launcher-dot[data-avatar-badge='error'] {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.dshc-connection-notice {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dshc-connection-notice > div:first-child {
+  padding-right: 20px;
+}
+
+.dshc-notice-close {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dshc-notice-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 `;
     if (!__existing && __head && typeof __head.appendChild === "function") __head.appendChild(__style);
@@ -6605,6 +6688,8 @@ function createInitialState() {
     // null | { kind: 'external-confirm' | 'force-takeover', ... }
     issues: {},
     accountError: null,
+    launcherBusy: false,
+    launcherFailure: null,
     pendingOAuth: null,
     oauthError: null
   };
@@ -6861,6 +6946,7 @@ function createCloudV2Store(options = {}) {
         capabilities: Array.isArray(d.capabilities) ? [...d.capabilities] : [],
         cloudShareEnabled,
         cloudSharing,
+        sharingKnown: d.sharingKnown ?? (typeof d.cloudShareEnabled === "boolean" || typeof d.cloudSharing === "boolean"),
         shareCapabilities: Array.isArray(d.shareCapabilities) ? [...d.shareCapabilities] : [],
         note: d.note || defaultNote
       };
@@ -8854,7 +8940,7 @@ function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = import_react6.default.useState(false);
   if (!open || !diagnostics) return null;
   const payload = JSON.stringify(diagnostics, null, 2);
-  const copy = () => {
+  const copy2 = () => {
     const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
     if (typeof clipboard?.writeText !== "function") return;
     void Promise.resolve(clipboard.writeText(payload)).then(() => {
@@ -8873,7 +8959,7 @@ function DiagnosticsDrawer({ open, diagnostics }) {
         type: "button",
         className: "dshc-btn-sm neutral dshc-diag-copy",
         "data-dshc-action": "copy-diagnostics",
-        onClick: copy,
+        onClick: copy2,
         children: copied ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconCheckOutlineRegular, { size: 12 }),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u5DF2\u590D\u5236" })
@@ -9639,16 +9725,182 @@ function CloudV2ModalHost({ store, controller, onOpenSettings }) {
   return null;
 }
 
-// vendor/dsh-cloud-v2/src/client/components/SettingsPanel.jsx
+// vendor/dsh-cloud-v2/src/client/components/ConnectionNotice.jsx
+var import_react8 = __toESM(require("react"), 1);
+
+// vendor/dsh-cloud-v2/src/client/launcher-status.js
+var import_target_state5 = __toESM(require_target_state(), 1);
+function launcherAccount(state) {
+  const primary = state.connections.filter((c) => c.kind === "primary-cloud");
+  return primary.find((c) => c.connectionId === state.primaryConnectionId) ?? (primary.length === 1 ? primary[0] : null);
+}
+function connectionIssue(state, local) {
+  if (local === "disconnected") return { kind: "local", action: "local" };
+  if (local === "connecting") return { kind: "connecting" };
+  if (state.connectionError || state.available === false) return { kind: "unavailable", action: "refresh" };
+  const connection = launcherAccount(state);
+  if (!state.loaded || !connection) return null;
+  const { connectionId, spaceId, targetKey } = connection;
+  const target = state.targets.find((t) => targetKey ? t.targetKey === targetKey : t.kind === connection.kind && t.connectionId === connectionId && (!spaceId || t.spaceId === spaceId));
+  const { authState, linkState } = resolveTargetAxes({ target, connection, targetStates: state.targetStates, offlineTargets: state.offlineTargets });
+  const reason = target?.disabledReason || connection.disabledReason;
+  const issue = (kind, action, blocking = false) => ({
+    kind,
+    action,
+    blocking,
+    key: JSON.stringify([connectionId, spaceId, kind, reason]),
+    connectionId
+  });
+  if (authState === import_target_state5.AUTH_STATES.AUTH_EXPIRED || (0, import_target_state5.isAuthRevocationErrorCode)(reason)) {
+    return issue(reason === "DEVICE_REVOKED" ? "revoked" : "expired", state.pendingOAuth ? "details" : "login", true);
+  }
+  if (["ACCOUNT_MISMATCH", "TENANT_MISMATCH", "PRIMARY_ORIGIN_MISMATCH"].includes(reason)) {
+    return issue("conflict", "details", true);
+  }
+  if (["SPACE_ID_REQUIRED", "SPACE_ACCESS_DENIED", "SPACE_NOT_SELECTED"].includes(reason)) {
+    return issue("space", "details", true);
+  }
+  if (authState === import_target_state5.AUTH_STATES.SIGNED_OUT) return null;
+  if (authState === import_target_state5.AUTH_STATES.RESTORING && !reason) return null;
+  if (authState === import_target_state5.AUTH_STATES.RESTORING && linkState !== import_target_state5.LINK_STATES.ONLINE && !["AUTH_REQUIRED", "INVALID_CREDENTIALS"].includes(reason)) {
+    return issue(linkState === import_target_state5.LINK_STATES.OFFLINE ? "offline" : "reconnecting", "repair");
+  }
+  if (connection.generationId === 0 && reason) return issue("broken", "repair", true);
+  if (linkState === import_target_state5.LINK_STATES.OFFLINE) return issue("offline", "reconnect");
+  if (linkState === import_target_state5.LINK_STATES.RECONNECTING) return issue("reconnecting", "reconnect");
+  return null;
+}
+async function recoverConnection(store, connection, issue, openSettings) {
+  const state = store.getState();
+  const current = connectionIssue(state, connection.state.getSnapshot());
+  if (!issue?.action || !current || current.key !== issue.key || current.action !== issue.action || state.launcherBusy) return;
+  if (issue.action === "details") return openSettings("account");
+  store.setState({ launcherBusy: true, launcherFailure: null });
+  let ok = false;
+  try {
+    switch (issue.action) {
+      case "local":
+        await connection.reconnect();
+        ok = true;
+        break;
+      case "refresh":
+        ok = Boolean(await store.refresh()) && !store.getState().connectionError;
+        break;
+      case "reconnect":
+        ok = (await store.reconnectAll())?.ok === true;
+        break;
+      case "repair":
+        ok = (await store.authenticate({ action: "reconnect", connectionId: issue.connectionId }))?.ok === true;
+        break;
+      case "login":
+        ok = (await store.startOAuth({ kind: "primary-cloud" }))?.ok === true;
+        if (ok) openSettings("account");
+        break;
+    }
+  } catch {
+  } finally {
+    store.setState({ launcherBusy: false, launcherFailure: ok ? null : issue.key ?? issue.kind });
+  }
+}
+function deviceSummary(state) {
+  if (!state.signedIn || state.deviceError) return null;
+  const self = state.devices.find((d) => d.current);
+  const others = new Set(state.devices.filter((d) => d.online && !d.current && d.deviceId && d.deviceId !== self?.deviceId && (!self?.machineId || d.machineId !== self.machineId)).map((d) => d.machineId || d.deviceId));
+  return { sharing: self?.sharingKnown ? self.cloudSharing || self.cloudShareEnabled : void 0, online: others.size };
+}
+
+// vendor/dsh-cloud-v2/src/client/components/ConnectionNotice.jsx
+var import_jsx_runtime6 = require("react/jsx-runtime");
+var copy = {
+  local: ["\u672C\u673A\u8FDE\u63A5\u5DF2\u65AD\u5F00", "Local connection lost"],
+  connecting: ["\u6B63\u5728\u8FDE\u63A5\u672C\u673A", "Connecting locally"],
+  unavailable: ["\u65E0\u6CD5\u52A0\u8F7D\u4E91\u7AEF\u8FDE\u63A5\u72B6\u6001", "Cloud status unavailable"],
+  offline: ["\u4E91\u7AEF\u5DF2\u79BB\u7EBF", "Cloud offline"],
+  reconnecting: ["\u6B63\u5728\u91CD\u65B0\u8FDE\u63A5\u4E91\u7AEF", "Reconnecting to cloud"],
+  broken: ["\u4E91\u7AEF\u8FDE\u63A5\u6062\u590D\u5931\u8D25", "Cloud connection failed"],
+  expired: ["Wisle \u767B\u5F55\u5DF2\u8FC7\u671F", "Wisle sign-in expired"],
+  revoked: ["\u6B64\u8BBE\u5907\u7684\u6388\u6743\u5DF2\u64A4\u9500", "Device authorization revoked"],
+  conflict: ["\u4E91\u7AEF\u8D26\u53F7\u4E0E\u5F53\u524D\u914D\u7F6E\u4E0D\u5339\u914D", "Cloud account mismatch"],
+  space: ["\u8BF7\u68C0\u67E5\u4E91\u7AEF\u7A7A\u95F4\u53CA\u8BBF\u95EE\u6743\u9650", "Check cloud space and permissions"],
+  login: ["\u91CD\u65B0\u767B\u5F55", "Sign in again"],
+  details: ["\u67E5\u770B\u8D26\u53F7\u8BBE\u7F6E", "Account settings"],
+  repair: ["\u4E00\u952E\u4FEE\u590D", "Repair connection"],
+  reconnect: ["\u7ACB\u5373\u91CD\u8FDE", "Reconnect now"],
+  refresh: ["\u91CD\u8BD5", "Retry"],
+  busy: ["\u6B63\u5728\u5904\u7406\u2026", "Working\u2026"],
+  failed: ["\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5", "Action failed. Try again."]
+};
+function useLauncherStatus({ store, host, openSettings }) {
+  const { active: language } = (0, import_react8.useSyncExternalStore)((fn) => host.locale.subscribe(fn), () => host.locale.getSnapshot());
+  const zh = language.startsWith("zh");
+  const local = (0, import_react8.useSyncExternalStore)((fn) => host.connection.state.subscribe(fn), () => host.connection.state.getSnapshot());
+  const state = useCloudV2State(store);
+  const issue = connectionIssue(state, local);
+  const t = (key) => copy[key][zh ? 0 : 1];
+  const busy = state.launcherBusy;
+  (0, import_react8.useEffect)(() => {
+    if (state.launcherFailure && state.launcherFailure !== (issue?.key ?? issue?.kind)) {
+      store.setState({ launcherFailure: null });
+    }
+  }, [store, state.launcherFailure, issue?.key, issue?.kind]);
+  return {
+    state,
+    issue,
+    zh,
+    language,
+    busy,
+    status: issue && t(issue.kind),
+    failure: issue && state.launcherFailure === (issue.key ?? issue.kind) && t("failed"),
+    label: issue?.action && t(busy ? "busy" : issue.action === "local" ? "reconnect" : issue.action),
+    recover: () => recoverConnection(store, host.connection, issue, openSettings)
+  };
+}
+function ConnectionNotice(props) {
+  const { issue, status, failure, label, recover, busy, zh } = useLauncherStatus(props);
+  const [dismissed, setDismissed] = (0, import_react8.useState)(null);
+  (0, import_react8.useEffect)(() => {
+    setDismissed(null);
+  }, [issue?.key]);
+  if (!issue?.blocking || dismissed === issue.key) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { role: "status", className: "dshc-connection-notice", "data-cloud-notice": issue.kind, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { children: status }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dshc-notice-close",
+        "aria-label": zh ? "\u5173\u95ED\u63D0\u793A" : "Dismiss",
+        onClick: () => setDismissed(issue.key),
+        children: "\xD7"
+      }
+    ),
+    failure && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "dshc-form-error", children: failure }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "dshc-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { type: "button", className: "dshc-btn-sm neutral", disabled: busy, onClick: recover, children: label }),
+      issue.action !== "details" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          onClick: () => props.openSettings("account"),
+          children: zh ? "\u8BE6\u60C5" : "Details"
+        }
+      )
+    ] })
+  ] });
+}
+
+// vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
 var import_react11 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
-var import_react9 = __toESM(require("react"), 1);
-var import_target_state5 = __toESM(require_target_state(), 1);
+var import_react10 = __toESM(require("react"), 1);
+var import_target_state6 = __toESM(require_target_state(), 1);
 
 // vendor/dsh-cloud-v2/src/client/components/FormControls.jsx
-var import_react8 = __toESM(require("react"), 1);
-var import_jsx_runtime6 = require("react/jsx-runtime");
+var import_react9 = __toESM(require("react"), 1);
+var import_jsx_runtime7 = require("react/jsx-runtime");
 function dismissOnEscape(event, dismiss) {
   if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
   event.preventDefault();
@@ -9656,8 +9908,8 @@ function dismissOnEscape(event, dismiss) {
   if (!event.repeat) dismiss();
 }
 function usePendingAction(onBusyChange) {
-  const [busy, setBusy] = (0, import_react8.useState)(false);
-  const pending = (0, import_react8.useRef)(false);
+  const [busy, setBusy] = (0, import_react9.useState)(false);
+  const pending = (0, import_react9.useRef)(false);
   async function run(action) {
     if (pending.current) return;
     pending.current = true;
@@ -9674,10 +9926,10 @@ function usePendingAction(onBusyChange) {
   return { busy, run };
 }
 function useFieldError() {
-  const id = (0, import_react8.useId)();
-  const [problem, setProblem] = (0, import_react8.useState)(null);
-  const formRef = (0, import_react8.useRef)(null);
-  (0, import_react8.useLayoutEffect)(() => {
+  const id = (0, import_react9.useId)();
+  const [problem, setProblem] = (0, import_react9.useState)(null);
+  const formRef = (0, import_react9.useRef)(null);
+  (0, import_react9.useLayoutEffect)(() => {
     const form = formRef.current;
     if (!form || !problem?.field) return;
     if (document.activeElement === document.body || form.contains(document.activeElement)) {
@@ -9699,23 +9951,23 @@ function useFieldError() {
     };
   }
   function feedback(name2 = null) {
-    return problem && problem.field === name2 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "dshc-form-error", id, role: "alert", children: problem.message }) : null;
+    return problem && problem.field === name2 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-form-error", id, role: "alert", children: problem.message }) : null;
   }
   return { formRef, field, clear, report: (field2, message) => setProblem({ field: field2, message }), feedback };
 }
 function AccountField({ caption, feedback, inputRef, className = "", ...input }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "dshc-field", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: caption }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("input", { ref: inputRef, className: "dshc-text-input " + className, ...input })
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-field", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: caption }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("input", { ref: inputRef, className: "dshc-text-input " + className, ...input })
     ] }),
     feedback(input.name)
   ] });
 }
 function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, variant = "ghost", ...attributes }) {
-  const [asking, setAsking] = (0, import_react8.useState)(false);
-  const trigger = (0, import_react8.useRef)(null);
-  const confirmButton = (0, import_react8.useRef)(null);
+  const [asking, setAsking] = (0, import_react9.useState)(false);
+  const trigger = (0, import_react9.useRef)(null);
+  const confirmButton = (0, import_react9.useRef)(null);
   function cancel() {
     if (busy) return;
     setAsking(false);
@@ -9730,7 +9982,7 @@ function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, vari
       if (document.activeElement === document.body) confirmButton.current?.focus({ preventScroll: true });
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
     "div",
     {
       className: "dshc-actions dshc-confirm",
@@ -9739,7 +9991,7 @@ function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, vari
       "aria-busy": busy,
       onKeyDown: asking ? (event) => dismissOnEscape(event, cancel) : void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "button",
           {
             ref: trigger,
@@ -9752,7 +10004,7 @@ function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, vari
             children: asking ? "\u53D6\u6D88" : label
           }
         ),
-        asking && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        asking && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "button",
           {
             ref: confirmButton,
@@ -9770,7 +10022,7 @@ function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, vari
 }
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
-var import_jsx_runtime7 = require("react/jsx-runtime");
+var import_jsx_runtime8 = require("react/jsx-runtime");
 function formatHost(origin) {
   if (!origin || typeof origin !== "string") return "";
   try {
@@ -9854,7 +10106,7 @@ function authFailureMessage(result) {
 }
 function OAuthWaitingBanner({ pendingOAuth, store }) {
   const { busy, run } = usePendingAction();
-  const [error, setError] = (0, import_react9.useState)("");
+  const [error, setError] = (0, import_react10.useState)("");
   const host = pendingOAuth?.kind === "other-cloud" ? formatHost(pendingOAuth.origin) : "";
   function reopen() {
     setError("");
@@ -9870,20 +10122,20 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
       if (!res?.ok) setError(authFailureMessage(res));
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-oauth-wait", role: "status", "data-dshc-oauth-wait": pendingOAuth?.kind || "primary-cloud", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-oauth-wait-main", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-oauth-dot", "aria-hidden": "true" }),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-oauth-wait", role: "status", "data-dshc-oauth-wait": pendingOAuth?.kind || "primary-cloud", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-oauth-wait-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-oauth-dot", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
         "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
-        host ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dshc-mono", children: [
+        host ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "dshc-mono", children: [
           "\uFF08",
           host,
           "\uFF09"
         ] }) : null
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -9894,7 +10146,7 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
           children: "\u91CD\u65B0\u6253\u5F00\u6D4F\u89C8\u5668"
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -9906,14 +10158,14 @@ function OAuthWaitingBanner({ pendingOAuth, store }) {
         }
       )
     ] }),
-    error ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { role: "alert", className: "dshc-form-error", children: error }) : null
+    error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { role: "alert", className: "dshc-form-error", children: error }) : null
   ] });
 }
 function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onBusyChange }) {
   const { busy, run } = usePendingAction(onBusyChange);
   const { field, formRef, report, feedback, clear } = useFieldError();
-  const [mode, setMode] = (0, import_react9.useState)("oauth");
-  (0, import_react9.useLayoutEffect)(() => {
+  const [mode, setMode] = (0, import_react10.useState)("oauth");
+  (0, import_react10.useLayoutEffect)(() => {
     if (!opened) return;
     const focusName = mode === "password" ? "username" : "origin";
     formRef.current?.elements.namedItem(focusName)?.focus();
@@ -9995,7 +10247,7 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
     });
   }
   const originField = field("origin");
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
     "form",
     {
       ref: formRef,
@@ -10007,7 +10259,7 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
         if (!busy) onCancel();
       }) : void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           AccountField,
           {
             ...field("displayName"),
@@ -10017,7 +10269,7 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
             maxLength: 128
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           AccountField,
           {
             ...originField,
@@ -10034,9 +10286,9 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
             }
           }
         ),
-        mode === "password" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "dshc-oauth-note", role: "status", children: authFailureMessage({ code: "OAUTH_UNSUPPORTED" }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        mode === "password" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { className: "dshc-oauth-note", role: "status", children: authFailureMessage({ code: "OAUTH_UNSUPPORTED" }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             AccountField,
             {
               ...field("username"),
@@ -10048,7 +10300,7 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
               maxLength: 255
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             AccountField,
             {
               ...field("password"),
@@ -10062,14 +10314,14 @@ function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onB
             }
           )
         ] }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-permission", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dshc-check", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("input", { type: "checkbox", ...field("private"), disabled: busy }),
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-permission", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { className: "dshc-check", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("input", { type: "checkbox", ...field("private"), disabled: busy }),
             "\u6211\u4FE1\u4EFB\u6B64\u5185\u7F51\u670D\u52A1\uFF0C\u5141\u8BB8\u8FDE\u63A5\u79C1\u6709\u5730\u5740"
           ] }),
           feedback("private")
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "button",
           {
             className: "dshc-btn-sm primary",
@@ -10092,12 +10344,12 @@ function formatModelSyncGrantTitle(grant) {
   return `\u5DF2\u6388\u6743\u81EA\u52A8\u540C\u6B65\u672C\u5730\u6A21\u578B\uFF08${names.join("\u3001")}${suffix}\uFF09`;
 }
 function AccountAvatar({ src, initial }) {
-  const [failed, setFailed] = (0, import_react9.useState)(false);
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-account-avatar", "aria-hidden": "true", children: src && !failed ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("img", { src, alt: "", referrerPolicy: "no-referrer", draggable: false, onError: () => setFailed(true) }) : initial });
+  const [failed, setFailed] = (0, import_react10.useState)(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-account-avatar", "aria-hidden": "true", children: src && !failed ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("img", { src, alt: "", referrerPolicy: "no-referrer", draggable: false, onError: () => setFailed(true) }) : initial });
 }
 function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
-  const [error, setError] = (0, import_react9.useState)("");
+  const [error, setError] = (0, import_react10.useState)("");
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targets = useCloudV2State(store, (s) => s.targets);
@@ -10113,11 +10365,11 @@ function AccountRow({ store, account, selected, onRemove }) {
   const otherSpaceGrants = accountGrants.filter((g) => g !== activeGrant);
   const matchingTarget = account.targetKey ? targets.find((t) => t.targetKey === account.targetKey) ?? null : targets.find((t) => t.connectionId === connectionId && t.kind === account.kind && (!spaceId || t.spaceId === spaceId)) ?? null;
   const axes = resolveTargetAxes({ target: matchingTarget, connection: account, targetStates, offlineTargets });
-  const ux = (0, import_target_state5.deriveTargetUxState)(axes);
-  const isRestoring = axes.authState === import_target_state5.AUTH_STATES.RESTORING;
-  const isAuthExpired = axes.authState === import_target_state5.AUTH_STATES.AUTH_EXPIRED;
-  const isSignedOut = axes.authState === import_target_state5.AUTH_STATES.SIGNED_OUT;
-  const ready = axes.authState === import_target_state5.AUTH_STATES.AUTHENTICATED;
+  const ux = (0, import_target_state6.deriveTargetUxState)(axes);
+  const isRestoring = axes.authState === import_target_state6.AUTH_STATES.RESTORING;
+  const isAuthExpired = axes.authState === import_target_state6.AUTH_STATES.AUTH_EXPIRED;
+  const isSignedOut = axes.authState === import_target_state6.AUTH_STATES.SIGNED_OUT;
+  const ready = axes.authState === import_target_state6.AUTH_STATES.AUTHENTICATED;
   const liveGen = matchingTarget?.generationId ?? account.generationId;
   const disabledReason = matchingTarget?.disabledReason || account.disabledReason || null;
   const spaceUnavailable = ready && (liveGen === 0 || matchingTarget?.accessGates?.canControl === false && !ux.label) && Boolean(disabledReason);
@@ -10169,26 +10421,26 @@ function AccountRow({ store, account, selected, onRemove }) {
       return res?.ok;
     });
   }
-  const statusTag = isRestoring ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u6062\u590D\u4E2D" }) : isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag warn", children: ux.label }) : spaceUnavailable ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag warn", children: spaceTag }) : ux.label ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: ux.label }) : isSignedOut ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u767B\u5F55" }) : liveGen === 0 && ready ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u6682\u672A\u8FDE\u63A5" }) : null;
+  const statusTag = isRestoring ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6062\u590D\u4E2D" }) : isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: ux.label }) : spaceUnavailable ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag warn", children: spaceTag }) : ux.label ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: ux.label }) : isSignedOut ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u767B\u5F55" }) : liveGen === 0 && ready ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: "\u6682\u672A\u8FDE\u63A5" }) : null;
   const canRemove = external || !ready && !isRestoring;
   const showReconnect = !ready && !isRestoring && !isAuthExpired || spaceUnavailable || ready && liveGen === 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row dshc-account-row", "data-current": selected || void 0, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-left", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(AccountAvatar, { src: account.avatarUrl, initial }, account.avatarUrl),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-title", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row dshc-account-row", "data-current": selected || void 0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-left", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(AccountAvatar, { src: account.avatarUrl, initial }, account.avatarUrl),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-title", children: [
           label,
-          selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag ok", children: "\u5F53\u524D\u8D26\u53F7" }) : null,
+          selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag ok", children: "\u5F53\u524D\u8D26\u53F7" }) : null,
           statusTag
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-meta", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-row-meta", children: [
           external ? account.origin : null,
           space && spaces.length === 1 ? (external ? " \xB7 " : "") + space.name : null
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-actions", children: [
-      ready && spaces?.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions", children: [
+      ready && spaces?.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "select",
         {
           className: "dshc-text-input dshc-space-select",
@@ -10196,10 +10448,10 @@ function AccountRow({ store, account, selected, onRemove }) {
           value: spaceId || "",
           disabled: busy,
           onChange: (e) => void change("selectSpace", { spaceId: e.target.value }),
-          children: spaces.map((item) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: item.id, children: item.name }, item.id))
+          children: spaces.map((item) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("option", { value: item.id, children: item.name }, item.id))
         }
       ) : null,
-      ready && selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      ready && selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -10210,7 +10462,7 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u8D26\u53F7\u4E2D\u5FC3"
         }
       ) : null,
-      ready && !selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      ready && !selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -10220,7 +10472,7 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u5207\u6362\u8D26\u53F7"
         }
       ) : null,
-      isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -10231,7 +10483,7 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u91CD\u65B0\u767B\u5F55"
         }
       ) : null,
-      showReconnect ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      showReconnect ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -10241,7 +10493,7 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u91CD\u65B0\u8FDE\u63A5"
         }
       ) : null,
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         ConfirmAction,
         {
           label: canRemove ? "\u79FB\u9664" : "\u9000\u51FA\u767B\u5F55",
@@ -10254,9 +10506,9 @@ function AccountRow({ store, account, selected, onRemove }) {
         }
       )
     ] }),
-    accountGrants.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-model-sync-sublist", children: [
-      activeGrant ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-model-sync-subrow", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+    accountGrants.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-model-sync-sublist", children: [
+      activeGrant ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-model-sync-subrow", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
           "span",
           {
             className: "dshc-model-sync-sublabel",
@@ -10268,7 +10520,7 @@ function AccountRow({ store, account, selected, onRemove }) {
             ]
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "button",
           {
             type: "button",
@@ -10281,13 +10533,13 @@ function AccountRow({ store, account, selected, onRemove }) {
           }
         )
       ] }) : null,
-      otherSpaceGrants.map((grant) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-model-sync-subrow", "data-dshc-model-sync-badge": grant.grantKey, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dshc-model-sync-sublabel", title: formatModelSyncGrantTitle(grant), children: [
+      otherSpaceGrants.map((grant) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-model-sync-subrow", "data-dshc-model-sync-badge": grant.grantKey, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "dshc-model-sync-sublabel", title: formatModelSyncGrantTitle(grant), children: [
           grant.spaceName || grant.displayName || "\u4E91\u7AEF\u7A7A\u95F4",
           " \xB7 \u81EA\u52A8\u540C\u6B65\u6A21\u578B",
           grant.syncedProviders?.length > 0 ? `\uFF08${grant.syncedProviders.length} \u4E2A\u4F9B\u5E94\u5546\uFF09` : ""
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "button",
           {
             type: "button",
@@ -10301,29 +10553,132 @@ function AccountRow({ store, account, selected, onRemove }) {
         )
       ] }, grant.grantKey))
     ] }) : null,
-    error ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-form-error", role: "alert", children: error }) : null
+    error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-form-error", role: "alert", children: error }) : null
   ] });
 }
 
+// vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
+var import_jsx_runtime9 = require("react/jsx-runtime");
+var actionSlot = "settings.launcher.action";
+function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSettings, renderSlot }) {
+  const trigger = (0, import_react11.useRef)(null);
+  const [open, setOpen] = (0, import_react11.useState)(false);
+  const [action, setAction] = (0, import_react11.useState)(null);
+  const { slots } = host;
+  const { state, issue, zh, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
+  const deepseek = (0, import_react11.useSyncExternalStore)((fn) => host.on("account-ui/change", fn), () => host.get?.("accountUi")?.getSnapshot());
+  const profile = deepseek?.details?.profile;
+  const user = profile?.status === "ready" ? profile.value : null;
+  const account = state.signedIn ? launcherAccount(state) : null;
+  const fallback = !state.signedIn && deepseek?.view?.status === "credential-stored";
+  const name2 = account ? account.displayName || account.userId || "Wisle" : fallback ? user?.name || user?.contact || "DeepSeek" : null;
+  const avatar = fallback && deepseek.avatar?.status === "ready" ? deepseek.avatar.url : account?.avatarUrl;
+  const devices = deviceSummary(state);
+  const deviceLabel = devices?.sharing === void 0 ? zh ? "\u6211\u7684\u8BBE\u5907" : "My devices" : devices.sharing ? zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on" : zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5173\u95ED" : "Cloud sharing off";
+  const settings = zh ? "\u8BBE\u7F6E" : "Settings";
+  const menu = zh ? "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355" : "Account and settings menu";
+  (0, import_react11.useEffect)(() => {
+    if (settingsOpen) {
+      setOpen(false);
+      void store.refresh();
+    }
+  }, [settingsOpen, store]);
+  (0, import_react11.useSyncExternalStore)((fn) => slots.subscribe(actionSlot, fn), () => slots.getVersion(actionSlot));
+  const actions = slots.entriesOfSlot(actionSlot).map(({ options: { id, label: label2 } }) => ({
+    id: "action:" + id,
+    label: (typeof label2 === "function" ? label2(language) : label2) || id,
+    icon: id === "remote" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 })
+  }));
+  (0, import_react11.useEffect)(() => {
+    if (action && !actions.some((item) => item.id === "action:" + action)) setAction(null);
+  }, [actions, action]);
+  function select(id) {
+    setOpen(false);
+    trigger.current?.focus();
+    if (id === "settings") openSettings();
+    else if (id === "connection-action") void recover();
+    else if (id === "account-open" || id === "cloud-share-status") openSettings("account");
+    else if (id.startsWith("action:")) setAction(id.slice(7));
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      import_dsh_client_ui_primitives3.Menu,
+      {
+        open,
+        side: "top",
+        portal: true,
+        autoFocus: true,
+        onClose: () => setOpen(false),
+        onSelect: select,
+        anchor: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+          "button",
+          {
+            ref: trigger,
+            type: "button",
+            className: "dshc-launcher-trigger",
+            "data-cloud-launcher": name2 ? "signed-in" : "signed-out",
+            "aria-label": [menu, name2, status, failure].filter(Boolean).join(" \xB7 "),
+            title: [name2 || settings, status, failure].filter(Boolean).join(" \xB7 "),
+            "aria-haspopup": "menu",
+            "aria-expanded": open,
+            onClick: () => setOpen((value) => !value),
+            children: [
+              name2 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AccountAvatar, { src: avatar, initial: Array.from(name2)[0].toUpperCase() }, avatar) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 16 }),
+              issue && issue.kind !== "connecting" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                "span",
+                {
+                  "aria-hidden": "true",
+                  className: "dshc-launcher-dot",
+                  "data-avatar-badge": issue.blocking ? "error" : "warn"
+                }
+              )
+            ]
+          }
+        ),
+        items: [
+          ...name2 ? [{ type: "label", id: "identity-header", text: name2 }] : [],
+          ...status ? [{ type: "label", id: "connection-status", text: status }] : [],
+          ...failure ? [{ type: "label", id: "connection-failure", text: failure }] : [],
+          ...devices ? [{ id: "cloud-share-status", label: deviceLabel, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) }] : [],
+          ...devices?.sharing && devices.online ? [{
+            type: "label",
+            id: "cloud-share-other-devices",
+            text: zh ? `\u5176\u4ED6\u5728\u7EBF\u8BBE\u5907\uFF1A${devices.online}` : `Other devices online: ${devices.online}`
+          }] : [],
+          ...label ? [{ id: "connection-action", label, disabled: busy }, { type: "separator", id: "sep-connection" }] : [],
+          { id: "settings", label: settings, shortcut: settingsShortcut, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
+          ...actions,
+          { type: "separator", id: "sep-account" },
+          { id: "account-open", label: zh ? "\u8D26\u53F7\u8BBE\u7F6E" : "Account settings", icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconUserOutlineRegular, { size: 14 }) }
+        ]
+      }
+    ),
+    action && renderSlot(actionSlot, { close: () => setAction(null) }, { only: action })
+  ] });
+}
+
+// vendor/dsh-cloud-v2/src/client/components/SettingsPanel.jsx
+var import_react13 = __toESM(require("react"), 1);
+
 // vendor/dsh-cloud-v2/src/client/components/CreditDetails.jsx
-var import_react10 = __toESM(require("react"), 1);
-var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_react12 = __toESM(require("react"), 1);
+var import_jsx_runtime10 = require("react/jsx-runtime");
 function points2(value) {
   return typeof value === "number" ? value.toLocaleString("zh-CN", { maximumFractionDigits: 3 }) : "\u2014";
 }
 function Redeem({ store }) {
-  const [open, toggle] = (0, import_react10.useState)(false);
-  const [done, setDone] = (0, import_react10.useState)(false);
-  const trigger = (0, import_react10.useRef)(null);
-  const wasOpen = (0, import_react10.useRef)(false);
+  const [open, toggle] = (0, import_react12.useState)(false);
+  const [done, setDone] = (0, import_react12.useState)(false);
+  const trigger = (0, import_react12.useRef)(null);
+  const wasOpen = (0, import_react12.useRef)(false);
   const { busy, run } = usePendingAction();
   const { field, formRef, report, feedback, clear } = useFieldError();
-  (0, import_react10.useLayoutEffect)(() => {
+  (0, import_react12.useLayoutEffect)(() => {
     if (open) formRef.current?.elements.namedItem("code")?.focus();
     else if (wasOpen.current) trigger.current?.focus({ preventScroll: true });
     wasOpen.current = open;
   }, [open, formRef]);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react12.useEffect)(() => {
     if (!done) return;
     const timer = setTimeout(() => setDone(false), 2e3);
     return () => clearTimeout(timer);
@@ -10341,7 +10696,7 @@ function Redeem({ store }) {
       toggle(false);
     });
   }
-  return open ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+  return open ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "form",
     {
       ref: formRef,
@@ -10353,7 +10708,7 @@ function Redeem({ store }) {
         if (!busy) toggle(false);
       }),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           AccountField,
           {
             className: "dshc-mono",
@@ -10366,11 +10721,11 @@ function Redeem({ store }) {
             required: true
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "submit", className: "dshc-btn-sm primary", disabled: busy, "data-dshc-action": "confirm-redeem", children: "\u5151\u6362" }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "dshc-btn-sm ghost", disabled: busy, onClick: () => toggle(false), children: "\u53D6\u6D88" })
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "submit", className: "dshc-btn-sm primary", disabled: busy, "data-dshc-action": "confirm-redeem", children: "\u5151\u6362" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "dshc-btn-sm ghost", disabled: busy, onClick: () => toggle(false), children: "\u53D6\u6D88" })
       ]
     }
-  ) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+  ) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
     "button",
     {
       ref: trigger,
@@ -10392,54 +10747,54 @@ function Balance({ credits, children }) {
   const quota = credits.quota;
   const track = quota > 0 && remaining != null;
   const footnote = [[credits.prepaid, "\u9884\u4ED8\u4F59\u989D"], [credits.held, "\u5DF2\u9884\u7559"], [credits.overrun, "\u5F85\u7ED3\u7B97"]].filter(([value]) => value != null && value !== 0).map(([value, label]) => `${label} ${points2(value)} \u70B9`).join(" \xB7 ");
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-tabular", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-credit-label", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-tabular", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-credit-label", children: [
           "\u53EF\u7528\u70B9\u6570",
-          credits.planLabel ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-mini-tag", children: credits.planLabel }) : null
+          credits.planLabel ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-mini-tag", children: credits.planLabel }) : null
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-balance", children: points2(credits.remaining) })
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-balance", children: points2(credits.remaining) })
       ] }),
       children
     ] }),
-    credits.frozen ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-footnote", children: "\u5F53\u524D\u8D26\u53F7\u5DF2\u6682\u505C\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B" }) : null,
-    track ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-credit-summary", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+    credits.frozen ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u5F53\u524D\u8D26\u53F7\u5DF2\u6682\u505C\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B" }) : null,
+    track ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-credit-summary", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
           "\u672C\u5468\u671F\u5269\u4F59 ",
           points2(remaining),
           " / ",
           points2(quota),
           " \u70B9"
         ] }),
-        credits.cycleResetAtMs ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "dshc-credit-reset", children: [
+        credits.cycleResetAtMs ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "dshc-credit-reset", children: [
           new Date(credits.cycleResetAtMs).toLocaleDateString("zh-CN"),
           " \u91CD\u7F6E"
         ] }) : null
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-track", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-fill", style: { width: Math.min(100, Math.max(0, remaining / quota * 100)) + "%" } }) })
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-track", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-fill", style: { width: Math.min(100, Math.max(0, remaining / quota * 100)) + "%" } }) })
     ] }) : null,
-    footnote ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-footnote", children: footnote }) : null
+    footnote ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: footnote }) : null
   ] });
 }
 function CreditDetails({ store }) {
   const { credits, ledgerEntries, ledgerExpanded, ledgerCursor, creditError, creditsLoading } = useCloudV2State(store);
-  const [showAll, setShowAll] = (0, import_react10.useState)(false);
+  const [showAll, setShowAll] = (0, import_react12.useState)(false);
   const previewSize = 4;
   const entries = showAll ? ledgerEntries : ledgerEntries.slice(0, previewSize);
-  const actions = /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-actions dshc-credit-actions", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", disabled: creditsLoading, onClick: () => void store.refreshCredits(), children: creditsLoading ? "\u6B63\u5728\u66F4\u65B0\u2026" : "\u5237\u65B0\u70B9\u6570" }),
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Redeem, { store })
+  const actions = /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-actions dshc-credit-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", disabled: creditsLoading, onClick: () => void store.refreshCredits(), children: creditsLoading ? "\u6B63\u5728\u66F4\u65B0\u2026" : "\u5237\u65B0\u70B9\u6570" }),
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Redeem, { store })
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-card", children: [
-    credits.loaded ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Balance, { credits, children: actions }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-settings-card-title", children: "\u53EF\u7528\u70B9\u6570" }),
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card", children: [
+    credits.loaded ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Balance, { credits, children: actions }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-settings-card-title", children: "\u53EF\u7528\u70B9\u6570" }),
       actions
     ] }),
-    creditError ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-form-error", role: "alert", children: creditError }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-ledger-wrap", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+    creditError ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-form-error", role: "alert", children: creditError }) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-wrap", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
         "button",
         {
           className: "dshc-btn-sm ghost dshc-ledger-toggle",
@@ -10451,27 +10806,27 @@ function CreditDetails({ store }) {
             store.toggleLedgerExpanded();
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-disclosure-chevron", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "\u70B9\u6570\u660E\u7EC6" })
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dshc-disclosure-chevron", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: "\u70B9\u6570\u660E\u7EC6" })
           ]
         }
       ),
-      ledgerExpanded && entries.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-ledger-scroll", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("table", { className: "dshc-ledger-table dshc-tabular", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("tr", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { children: "\u9879\u76EE" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { children: "\u65F6\u95F4" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { children: "\u72B6\u6001" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { children: "\u70B9\u6570\u53D8\u52A8" })
+      ledgerExpanded && entries.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dshc-ledger-scroll", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("table", { className: "dshc-ledger-table dshc-tabular", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("tr", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("th", { children: "\u9879\u76EE" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("th", { children: "\u65F6\u95F4" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("th", { children: "\u72B6\u6001" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("th", { children: "\u70B9\u6570\u53D8\u52A8" })
           ] }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("tbody", { children: entries.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("tr", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { children: entry.desc }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { children: entry.time }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { children: entry.status }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { children: entry.delta })
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("tbody", { children: entries.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("tr", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("td", { children: entry.desc }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("td", { children: entry.time }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("td", { children: entry.status }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("td", { children: entry.delta })
           ] }, entry.id)) })
         ] }),
-        !showAll && ledgerEntries.length > previewSize ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+        !showAll && ledgerEntries.length > previewSize ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "button",
           {
             type: "button",
@@ -10479,7 +10834,7 @@ function CreditDetails({ store }) {
             onClick: () => setShowAll(true),
             children: "\u67E5\u770B\u66F4\u591A\u660E\u7EC6"
           }
-        ) : ledgerCursor ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+        ) : ledgerCursor ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "button",
           {
             type: "button",
@@ -10494,17 +10849,17 @@ function CreditDetails({ store }) {
           }
         ) : null
       ] }) : null,
-      ledgerExpanded && !creditError && credits.loaded && !ledgerEntries.length ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u70B9\u6570\u53D8\u52A8\u8BB0\u5F55" }) : null
+      ledgerExpanded && !creditError && credits.loaded && !ledgerEntries.length ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u70B9\u6570\u53D8\u52A8\u8BB0\u5F55" }) : null
     ] })
   ] });
 }
 
 // vendor/dsh-cloud-v2/src/client/components/SettingsPanel.jsx
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_jsx_runtime11 = require("react/jsx-runtime");
 function useSectionTrigger(busy, fallback) {
-  const trigger = (0, import_react11.useRef)(null);
-  const [restore, setRestore] = (0, import_react11.useState)(false);
-  (0, import_react11.useLayoutEffect)(() => {
+  const trigger = (0, import_react13.useRef)(null);
+  const [restore, setRestore] = (0, import_react13.useState)(false);
+  (0, import_react13.useLayoutEffect)(() => {
     if (!restore || busy) return;
     if (document.activeElement === document.body) {
       const target = trigger.current ?? fallback?.current;
@@ -10518,9 +10873,9 @@ function Devices({ store }) {
   const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
-  const [error, setError] = (0, import_react11.useState)("");
-  const [failedDevice, setFailedDevice] = (0, import_react11.useState)(null);
-  const [failedSyncDevice, setFailedSyncDevice] = (0, import_react11.useState)(null);
+  const [error, setError] = (0, import_react13.useState)("");
+  const [failedDevice, setFailedDevice] = (0, import_react13.useState)(null);
+  const [failedSyncDevice, setFailedSyncDevice] = (0, import_react13.useState)(null);
   const peerGrants = Array.isArray(modelSyncGrants) ? modelSyncGrants.filter((g) => g && g.targetKind === "peer-device") : [];
   function refresh() {
     return run(async () => {
@@ -10548,23 +10903,23 @@ function Devices({ store }) {
       return res?.ok;
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u6211\u7684\u8BBE\u5907" }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { ref: refreshTrigger, type: "button", className: "dshc-btn-sm ghost", onClick: () => void refresh(), disabled: busy, children: "\u5237\u65B0\u8BBE\u5907" })
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u6211\u7684\u8BBE\u5907" }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { ref: refreshTrigger, type: "button", className: "dshc-btn-sm ghost", onClick: () => void refresh(), disabled: busy, children: "\u5237\u65B0\u8BBE\u5907" })
     ] }),
-    error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
-    !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,
+    error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
+    !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,
     devices.map((d) => {
       const deviceGrant = !d.current ? peerGrants.find((g) => g.deviceId === d.deviceId) ?? null : null;
-      return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-left", children: [
-          d.current ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconLocal, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconPeer, { size: 16 }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-title", children: [
+      return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row-left", children: [
+          d.current ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconLocal, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconPeer, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-row-title", children: [
               d.name,
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: `dshc-mini-tag ${d.online ? "ok" : ""}`, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" }),
-              deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: `dshc-mini-tag ${d.online ? "ok" : ""}`, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" }),
+              deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
                 "span",
                 {
                   className: "dshc-mini-tag",
@@ -10574,11 +10929,11 @@ function Devices({ store }) {
                 }
               ) : null
             ] }),
-            d.note && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-row-meta", children: d.note })
+            d.note && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-row-meta", children: d.note })
           ] })
         ] }),
-        !d.current && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-actions", children: [
-          deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        !d.current && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-actions", children: [
+          deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
             "button",
             {
               type: "button",
@@ -10590,7 +10945,7 @@ function Devices({ store }) {
               children: "\u5173\u95ED\u6A21\u578B\u540C\u6B65"
             }
           ) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
             ConfirmAction,
             {
               target: d.name,
@@ -10606,8 +10961,8 @@ function Devices({ store }) {
             }
           )
         ] }),
-        failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" }),
-        failedSyncDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u5173\u95ED\u6B64\u8BBE\u5907\u7684\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5" })
+        failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" }),
+        failedSyncDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u5173\u95ED\u6B64\u8BBE\u5907\u7684\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5" })
       ] }, d.deviceId);
     })
   ] });
@@ -10615,12 +10970,12 @@ function Devices({ store }) {
 function CloudV2SettingsSection({ store }) {
   const state = useCloudV2State(store);
   const { signedIn, connections, primaryConnectionId, otherClouds, creditScope: creditScope2, pendingOAuth, oauthError } = state;
-  const [addCloud, toggleCloud] = (0, import_react11.useState)(false);
-  const [connectingCloud, setConnectingCloud] = (0, import_react11.useState)(false);
-  const [startPrimaryError, setStartPrimaryError] = (0, import_react11.useState)("");
+  const [addCloud, toggleCloud] = (0, import_react13.useState)(false);
+  const [connectingCloud, setConnectingCloud] = (0, import_react13.useState)(false);
+  const [startPrimaryError, setStartPrimaryError] = (0, import_react13.useState)("");
   const { busy: startingPrimary, run: runPrimary } = usePendingAction();
   const [cloudTrigger, returnToClouds] = useSectionTrigger(connectingCloud);
-  const loginRef = (0, import_react11.useRef)(null);
+  const loginRef = (0, import_react13.useRef)(null);
   const [accountTrigger, returnToAccounts] = useSectionTrigger(startingPrimary, loginRef);
   const accounts = connections.filter((c) => c.kind === "primary-cloud");
   const unavailable = state.available === false || !store.bridge?.authAction;
@@ -10635,12 +10990,12 @@ function CloudV2SettingsSection({ store }) {
       if (!res?.ok) setStartPrimaryError(authFailureMessage(res));
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings", "data-dshc-settings": "account", children: [
-    state.accountError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-form-error", role: "alert", children: state.accountError }) : null,
-    state.connectionError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { role: "alert", className: "dshc-form-error", children: state.connectionError }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { className: "dshc-settings-title", children: "Wisle \u8D26\u53F7" }),
-      !unavailable && !pendingPrimaryOAuth ? signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings", "data-dshc-settings": "account", children: [
+    state.accountError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-form-error", role: "alert", children: state.accountError }) : null,
+    state.connectionError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { role: "alert", className: "dshc-form-error", children: state.connectionError }) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { className: "dshc-settings-title", children: "Wisle \u8D26\u53F7" }),
+      !unavailable && !pendingPrimaryOAuth ? signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         "button",
         {
           ref: accountTrigger,
@@ -10651,7 +11006,7 @@ function CloudV2SettingsSection({ store }) {
           onClick: () => void startPrimaryOAuth(),
           children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : "\u6DFB\u52A0\u8D26\u53F7"
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         "button",
         {
           ref: loginRef,
@@ -10664,15 +11019,15 @@ function CloudV2SettingsSection({ store }) {
         }
       ) : null
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
-      !accounts.length ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-card-identity", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-brand-avatar", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(WisleBrandGlyph, { size: 18 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B\u5E76\u7BA1\u7406\u8BBE\u5907" })
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
+      !accounts.length ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-card-identity", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dshc-brand-avatar", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WisleBrandGlyph, { size: 18 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u7B97\u529B\u5E76\u7BA1\u7406\u8BBE\u5907" })
       ] }) : null,
-      state.primaryOrigin && state.primaryOrigin !== "https://wisle.net" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub", children: state.primaryOrigin }) : null,
-      pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }) : null,
-      primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
-      accounts.map((account) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      state.primaryOrigin && state.primaryOrigin !== "https://wisle.net" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: state.primaryOrigin }) : null,
+      pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }) : null,
+      primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
+      accounts.map((account) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         AccountRow,
         {
           store,
@@ -10682,17 +11037,17 @@ function CloudV2SettingsSection({ store }) {
         },
         account.connectionId
       )),
-      !signedIn && unavailable ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : null
+      !signedIn && unavailable ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : null
     ] }),
-    signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(CreditDetails, { store }, creditScope2) : null,
-    signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Devices, { store }, primaryConnectionId) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u5916\u90E8\u4E91\u7AEF" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u81EA\u5EFA\u670D\u52A1" })
+    signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CreditDetails, { store }, creditScope2) : null,
+    signedIn ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Devices, { store }, primaryConnectionId) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dshc-settings-card-head", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-title", children: "\u5916\u90E8\u4E91\u7AEF" }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u81EA\u5EFA\u670D\u52A1" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
           "button",
           {
             ref: cloudTrigger,
@@ -10706,9 +11061,9 @@ function CloudV2SettingsSection({ store }) {
           }
         )
       ] }),
-      pendingExternalOAuth ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingExternalOAuth, store }) : null,
-      !addCloud && oauthError?.kind === "other-cloud" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: authFailureMessage(oauthError) }) : null,
-      addCloud ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      pendingExternalOAuth ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingExternalOAuth, store }) : null,
+      !addCloud && oauthError?.kind === "other-cloud" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", className: "dshc-form-error", children: authFailureMessage(oauthError) }) : null,
+      addCloud ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         ExternalCloudForm,
         {
           store,
@@ -10728,7 +11083,7 @@ function CloudV2SettingsSection({ store }) {
           }
         }
       ) : null,
-      otherClouds.map((account) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      otherClouds.map((account) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
         AccountRow,
         {
           store,
@@ -10742,8 +11097,8 @@ function CloudV2SettingsSection({ store }) {
 }
 
 // vendor/dsh-cloud-v2/src/client/components/LocationBadges.jsx
-var import_react12 = __toESM(require("react"), 1);
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_react14 = __toESM(require("react"), 1);
+var import_jsx_runtime12 = require("react/jsx-runtime");
 function resolveBadgeClass(kind, { offline = false, warn = false } = {}) {
   if (warn) return "dshc-loc-badge warn";
   if (offline) return "dshc-loc-badge offline";
@@ -10762,7 +11117,7 @@ function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
   if (kind === "local" && !warn) return null;
   const offline = kind === "peer-device" && target?.online === false;
   const title = getTargetDisplayName(target, otherClouds);
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-tab-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(TargetKindIcon, { kind, size: 14 }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-tab-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
 function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
   const entityTarget = useCloudV2State(store, (s) => sessionId ? s.entityTargets[sessionId] ?? null : null);
@@ -10775,20 +11130,20 @@ function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
   if (kind === "local" && !warn) return null;
   const offline = kind === "peer-device" && target?.online === false;
   const title = offline ? `${getTargetDisplayName(target, otherClouds)} \xB7 \u79BB\u7EBF` : getTargetDisplayName(target, otherClouds);
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-session-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(TargetKindIcon, { kind, size: 14 }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-session-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
 function SidebarWorkspaceBadge({ workspaceTarget }) {
   const kind = workspaceTarget?.kind || "local";
   if (kind === "local") return null;
   const offline = kind === "peer-device" && workspaceTarget?.online === false;
   const title = workspaceTarget?.displayName || (kind === "primary-cloud" ? "Wisle \u4E91\u7AEF" : "\u5916\u90E8\u4E91\u7AEF");
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: resolveBadgeClass(kind, { offline }), title, "data-dshc-workspace-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(TargetKindIcon, { kind, size: 14 }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline }), title, "data-dshc-workspace-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
 
 // vendor/dsh-cloud-v2/src/client/index.jsx
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime13 = require("react/jsx-runtime");
 var name = "dsh-cloud-v2";
-var inject = ["slots", "sessions", "workspaces", "uiWorkspace", "modelDirectories"];
+var inject = ["slots", "locale", "connection", "sessions", "workspaces", "uiWorkspace", "modelDirectories"];
 function readDurableAppliedSeq(binding) {
   if (typeof binding?.appliedSeq === "number") return binding.appliedSeq;
   if (typeof binding?.eventSource?.appliedSeq === "number") return binding.eventSource.appliedSeq;
@@ -10999,7 +11354,7 @@ function apply(ctx) {
       (props) => {
         const subject = composerSubject(ctx, store, props?.sessionId ?? null);
         if (!subject) return null;
-        return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           ComposerTargetTrigger,
           {
             store,
@@ -11022,7 +11377,7 @@ function apply(ctx) {
       (props) => {
         const subject = composerSubject(ctx, store, props?.sessionId ?? null);
         if (!subject) return null;
-        return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           ComposerStatusStrip,
           {
             store,
@@ -11043,10 +11398,27 @@ function apply(ctx) {
         id: "cloud-v2-overlay",
         order: 30
       },
-      () => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(TargetSwitcherPopover, { store, controller, onOpenSettings: openCloudSettings }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CloudV2ModalHost, { store, controller, onOpenSettings: openCloudSettings })
+      () => /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(TargetSwitcherPopover, { store, controller, onOpenSettings: openCloudSettings }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(CloudV2ModalHost, { store, controller, onOpenSettings: openCloudSettings })
       ] })
+    )
+  );
+  registerSlot(
+    "settings.launcher",
+    () => ctx.slots.register(
+      {
+        name: "settings.launcher",
+        children: { "settings.launcher.action": { kind: "list", scope: "root" } }
+      },
+      (props) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(AccountLauncher, { ...props, store, host: ctx })
+    )
+  );
+  registerSlot(
+    "sidebar.sections.after",
+    () => ctx.slots.register(
+      { name: "sidebar.sections.after", id: "cloud-v2-connection-notice" },
+      ({ wide }) => wide ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(ConnectionNotice, { store, host: ctx, openSettings: openCloudSettings }) : null
     )
   );
   registerSlot(
@@ -11058,7 +11430,7 @@ function apply(ctx) {
         order: -10,
         label: () => "\u8D26\u53F7"
       },
-      () => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CloudV2SettingsSection, { store })
+      () => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(CloudV2SettingsSection, { store })
     )
   );
   registerSlot(
@@ -11071,7 +11443,7 @@ function apply(ctx) {
       },
       (props) => {
         const meta = resolveSessionMeta(ctx, props?.sessionId);
-        return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           SessionTabLocationBadge,
           {
             store,
@@ -11092,7 +11464,7 @@ function apply(ctx) {
       },
       (props) => {
         const meta = resolveSessionMeta(ctx, props?.sessionId);
-        return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           SidebarSessionBadge,
           {
             store,
@@ -11113,7 +11485,7 @@ function apply(ctx) {
       },
       (props) => {
         const meta = resolveWorkspaceMeta(ctx, props?.workspaceId);
-        return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(SidebarWorkspaceBadge, { workspaceTarget: normalizeStructuredTarget(meta) });
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(SidebarWorkspaceBadge, { workspaceTarget: normalizeStructuredTarget(meta) });
       }
     )
   );

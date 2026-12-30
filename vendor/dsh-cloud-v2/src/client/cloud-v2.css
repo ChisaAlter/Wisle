@@ -1708,3 +1708,86 @@ html[data-dsh-minimal] .dshc-diag-body {
 html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 36%, transparent);
 }
+
+.dshc-launcher-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+[data-dsh-sidebar-dock='true'] .dshc-launcher-trigger {
+  width: 28px;
+  height: 28px;
+}
+
+.dshc-launcher-trigger .dshc-account-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+
+.dshc-launcher-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dshc-launcher-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.dshc-launcher-dot {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-bg-base);
+}
+
+.dshc-launcher-dot[data-avatar-badge='error'] {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.dshc-connection-notice {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dshc-connection-notice > div:first-child {
+  padding-right: 20px;
+}
+
+.dshc-notice-close {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dshc-notice-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}

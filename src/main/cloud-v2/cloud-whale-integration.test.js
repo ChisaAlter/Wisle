@@ -48,7 +48,7 @@ async function getBundles() {
       alias: {
         '@deepseek-ai/dsh-client-ui-primitives': path.resolve(
           REPO_ROOT,
-          'vendor/deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx',
+          'src/main/test-fixtures/cloud-host-primitives.mjs',
         ),
       },
       plugins: [

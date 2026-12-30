@@ -225,7 +225,7 @@ export function formatModelSyncGrantTitle(grant) {
   return `已授权自动同步本地模型（${names.join('、')}${suffix}）`;
 }
 
-function AccountAvatar({ src, initial }) {
+export function AccountAvatar({ src, initial }) {
   const [failed, setFailed] = useState(false);
   return (
     <span className="dshc-account-avatar" aria-hidden="true">

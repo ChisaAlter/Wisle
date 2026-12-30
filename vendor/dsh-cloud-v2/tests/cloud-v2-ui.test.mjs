@@ -26,7 +26,7 @@ async function getTestBundleText() {
       target: ['chrome120', 'es2022'],
       jsx: 'automatic',
       external: ['react', 'react/jsx-runtime'],
-      alias: { '@deepseek-ai/dsh-client-ui-primitives': path.resolve(REPO_ROOT, 'vendor/deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx') },
+      alias: { '@deepseek-ai/dsh-client-ui-primitives': path.resolve(REPO_ROOT, 'src/main/test-fixtures/cloud-host-primitives.mjs') },
       plugins: [
         {
           name: 'ignore-css',
@@ -204,6 +204,48 @@ async function loadCloudV2Module(sandboxOverrides = {}) {
 
   return { mod: mod.exports, mini, sandbox };
 }
+
+test('sidebar launcher opens a menu before routing settings, account and remote actions', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  let launcher;
+  const opened = [];
+  mod.apply({
+    connection: { state: { getSnapshot: () => 'connected' } },
+    locale: { getSnapshot: () => ({ active: 'zh-CN' }) },
+    slots: {
+      inject: (_, fn) => fn(),
+      register(spec, component) {
+        if (spec.name === 'settings.launcher') {
+          assert.equal(spec.children['settings.launcher.action'].kind, 'list');
+          launcher = component;
+        }
+        return () => {};
+      },
+      getVersion: () => 1,
+      entriesOfSlot: key => key === 'settings.launcher.action' ? [{ options: { id: 'remote', label: () => '远程连接' } }] : [],
+    },
+    on() {},
+    sessions: {}, workspaces: {}, uiWorkspace: {}, modelDirectories: {},
+  });
+  const mounted = mini.mount(launcher, {
+    openSettings: id => opened.push(id),
+    renderSlot: (key, props, { only }) => { opened.push([key, only]); return null; },
+  });
+  const menu = () => mini.findAll(mounted.rerender(), n => n.tag === 'host-menu')[0].props;
+  for (const id of ['settings', 'account-open', 'action:remote']) {
+    assert.equal(menu().open, false);
+    const count = opened.length;
+    menu().anchor.props.onClick();
+    assert.equal(menu().open, true);
+    assert.equal(opened.length, count);
+    assert.equal(menu().items.find(item => item.id === id)?.label, {
+      settings: '设置', 'account-open': '账号设置', 'action:remote': '远程连接',
+    }[id]);
+    menu().onSelect(id);
+    assert.equal(menu().open, false);
+  }
+  assert.deepEqual(opened, [undefined, 'account', ['settings.launcher.action', 'remote']]);
+});
 
 for (const outcome of ['asleep', 'unreachable', 'navigate', 'logout', 'dispose']) {
   test('startup waits for the first cloud catalog without waking the runtime: ' + outcome, async t => {
@@ -3741,4 +3783,104 @@ test('Account settings use each connection’s own avatar or name initial', asyn
   assert.equal(avatars.length, 2);
   assert.equal(mini.findAll(avatars[0], n => n.tag === 'img')[0].props.src, avatarUrl);
   assert.equal(mini.collectText(avatars[1]), 'B');
+});
+
+test('launcher and notice share live recovery state, respect account changes and hide healthy status', async t => {
+  const slots = new Map();
+  const calls = [];
+  const opened = [];
+  let local = 'connected';
+  let update;
+  let snapshot = {};
+  let deepseek;
+  let reply = { ok: true };
+  const bridge = {
+    getState: async () => snapshot,
+    onStateChanged(fn) { update = fn; return () => {}; },
+    authAction(input) { calls.push({ ...input }); return reply; },
+  };
+  const { mod, mini } = await loadCloudV2Module({ window: { shell: { cloudV2: bridge } } });
+  mod.apply({
+    connection: { state: { getSnapshot: () => local }, reconnect: () => calls.push('local') },
+    locale: { getSnapshot: () => ({ active: 'zh-CN' }) },
+    slots: {
+      inject: (_, fn) => fn(),
+      register(spec, component) { slots.set(spec.name, component); return () => {}; },
+      getVersion: () => 1, entriesOfSlot: () => [],
+    },
+    on() {}, effect(fn) { t.after(fn()); },
+    get: key => key === 'accountUi' ? { getSnapshot: () => deepseek } : { open: id => opened.push(id) },
+    sessions: {}, workspaces: {}, uiWorkspace: {}, modelDirectories: {},
+  });
+  const props = { openSettings: id => opened.push(id) };
+  const launcher = mini.mount(slots.get('settings.launcher'), props);
+  const notice = mini.mount(slots.get('sidebar.sections.after'), { wide: true });
+  const menu = () => mini.findAll(launcher.rerender(), n => n.tag === 'host-menu')[0].props;
+  const item = id => menu().items.find(i => i.id === id);
+  const button = label => mini.findAll(notice.rerender(), n => n.tag === 'button' && mini.collectText(n) === label)[0];
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  await tick();
+  const send = (fields, extra = {}) => {
+    snapshot = {
+      connections: [{ kind: 'primary-cloud', connectionId: 'a', displayName: '小鱼', generationId: 1,
+        authState: 'authenticated', linkState: 'online', ...fields }],
+      targets: [], ...extra,
+    };
+    update(snapshot);
+  };
+  deepseek = { view: { status: 'credential-stored' }, details: { profile: { status: 'ready', value: { name: 'DS' } } } };
+  assert.equal(item('identity-header').text, 'DS');
+  send({ runtimeState: 'sleeping' }, { devices: [
+    { current: true, deviceId: 'me', online: true, cloudShareEnabled: true },
+    { deviceId: 'other', online: true }, { deviceId: 'other', online: true }, { deviceId: 'off', online: false },
+  ] });
+  assert.equal(item('identity-header').text, '小鱼');
+  assert.equal(item('cloud-share-other-devices').text, '其他在线设备：1');
+  assert.equal(item('connection-status'), undefined);
+  assert.equal(notice.rerender(), null);
+  send({ linkState: 'offline' });
+  local = 'disconnected';
+  assert.equal(item('connection-status').text, '本机连接已断开');
+  menu().onSelect('connection-action');
+  await tick();
+  assert.deepEqual(calls, ['local']);
+  local = 'connected';
+  assert.equal(item('connection-status').text, '云端已离线');
+  assert.equal(notice.rerender(), null);
+  menu().onSelect('connection-action');
+  await tick();
+  assert.deepEqual(calls.pop(), { action: 'reconnectAll' });
+
+  send({ disabledReason: 'NETWORK_UNAVAILABLE', generationId: 0, authState: 'restoring', linkState: 'reconnecting' });
+  assert.equal(item('connection-action').label, '一键修复');
+  assert.equal(notice.rerender(), null);
+  send({ disabledReason: 'CONNECTION_FAILED', generationId: 0 });
+  const repair = button('一键修复').props.onClick;
+  const deferred = Promise.withResolvers();
+  reply = deferred.promise;
+  const pending = repair();
+  await repair();
+  assert.equal(item('connection-action').disabled, true);
+  assert.deepEqual(calls.splice(1), [{ action: 'reconnect', connectionId: 'a' }]);
+  deferred.resolve({ ok: false });
+  await pending;
+  assert.match(mini.collectText(notice.rerender()), /操作失败/);
+  mini.findAll(notice.tree, n => n.props?.['aria-label'] === '关闭提示')[0].props.onClick();
+  assert.equal(notice.rerender(), null);
+  assert.equal(item('connection-action').label, '一键修复');
+  send({ connectionId: 'b', disabledReason: 'CONNECTION_FAILED', generationId: 0 });
+  await repair();
+  assert.deepEqual(calls, ['local']);
+  assert.ok(button('一键修复'));
+  send({ disabledReason: 'ACCOUNT_MISMATCH', generationId: 0 });
+  await button('查看账号设置').props.onClick();
+  assert.deepEqual(opened, ['account']);
+  reply = { ok: true };
+  send({ disabledReason: 'DEVICE_REVOKED', authState: 'auth_expired', generationId: 0 }, { signedIn: false });
+  assert.match(mini.collectText(notice.rerender()), /授权已撤销/);
+  await button('重新登录').props.onClick();
+  assert.deepEqual(calls.pop(), { action: 'startOAuth', kind: 'primary-cloud' });
+  send({});
+  assert.equal(notice.rerender(), null);
+  assert.equal(item('connection-action'), undefined);
 });

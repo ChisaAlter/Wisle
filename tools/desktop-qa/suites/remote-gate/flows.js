@@ -124,7 +124,7 @@ function evalRemoteEntryStep(wc, action) {
       return '';
     }
     const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(dshShown);
-    const remote = menu && dshFind('^remote$|^远程$', menu);
+    const remote = menu && dshFind('^remote connection$|^远程连接$', menu);
     if (!remote) return false;
     if (action === 'find-menu') return true;
     if (remote.disabled) return false;
