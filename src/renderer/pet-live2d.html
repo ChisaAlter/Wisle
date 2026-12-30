@@ -7,6 +7,8 @@
     <title>桌面宠物</title>
     <link rel="stylesheet" href="dsh-webui-tokens.css">
     <link rel="stylesheet" href="feedback.css">
+    <script src="../shared/shell-i18n.js"></script>
+    <script>window.shellI18n.watchLocale(window.shell);</script>
     <style>
       html, body {
         margin: 0;
@@ -286,23 +288,23 @@
     <div id="pet-chat" hidden>
       <div class="pc-head">
         <img class="pc-avatar" src="pet-head.png" alt="" aria-hidden="true" draggable="false">
-        <span class="pc-name">鲸鱼娘</span>
-        <button id="pc-open" class="pc-tool" type="button" hidden title="在主会话中打开" aria-label="在主会话中打开">↗</button>
-        <button id="pc-close" class="pc-x" type="button" aria-label="关闭">✕</button>
+        <span class="pc-name" data-i18n="pet.chat.title">鲸鱼娘</span>
+        <button id="pc-open" class="pc-tool" type="button" hidden title="在主会话中打开" aria-label="在主会话中打开" data-i18n-attr="title:pet.chat.openMain;aria-label:pet.chat.openMain">↗</button>
+        <button id="pc-close" class="pc-x" type="button" aria-label="关闭" data-i18n-attr="aria-label:pet.chat.close">✕</button>
       </div>
-      <div id="pc-thread" class="pc-thread"><div class="pc-empty" id="pc-empty">和鲸鱼娘说点什么…</div></div>
+      <div id="pc-thread" class="pc-thread"><div class="pc-empty" id="pc-empty" data-i18n="pet.chat.empty">和鲸鱼娘说点什么…</div></div>
       <div id="pc-models" class="pc-models" hidden>
-        <button id="pc-model-trigger" class="pc-choice" type="button" aria-haspopup="menu" aria-controls="pc-picker" aria-expanded="false"><span class="pc-choice-value">选择模型</span><span class="pc-choice-effort" hidden></span></button>
+        <button id="pc-model-trigger" class="pc-choice" type="button" aria-haspopup="menu" aria-controls="pc-picker" aria-expanded="false"><span class="pc-choice-value" data-i18n="pet.chat.model">选择模型</span><span class="pc-choice-effort" hidden></span></button>
         <span id="pc-effort-box" hidden></span>
         <select id="pc-model" hidden tabindex="-1" aria-hidden="true"></select>
         <select id="pc-effort" hidden tabindex="-1" aria-hidden="true"></select>
       </div>
       <div class="pc-compose">
-        <textarea id="pc-input" rows="1" maxlength="2000" placeholder="说点什么…（最多 2000 字）" aria-label="给鲸鱼娘发消息" autocomplete="off"></textarea>
-        <button id="pc-send" class="pc-send" type="button" disabled aria-label="发送">↑</button>
+        <textarea id="pc-input" rows="1" maxlength="2000" placeholder="说点什么…（最多 2000 字）" aria-label="给鲸鱼娘发消息" data-i18n-attr="placeholder:pet.chat.composerPlaceholder;aria-label:pet.chat.composerLabel" autocomplete="off"></textarea>
+        <button id="pc-send" class="pc-send" type="button" disabled aria-label="发送" data-i18n-attr="aria-label:pet.chat.send">↑</button>
       </div>
     </div>
-    <div id="pc-picker" role="menu" aria-label="模型与思考" hidden></div>
+    <div id="pc-picker" role="menu" aria-label="模型与思考" data-i18n-attr="aria-label:pet.chat.pickerLabel" hidden></div>
     <div id="pc-feedback" class="shell-feedback-toast" role="alert" hidden>
       <span id="pc-feedback-text" class="shell-feedback-text"></span>
     </div>

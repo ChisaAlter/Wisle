@@ -537,6 +537,8 @@ test('index.js preload channels match the contract for each gated surface', () =
   const map = sectionUsage();
   assert.ok(map.size > 100, `index.js channel extraction too small: ${map.size}`);
   assert.deepEqual(indexViolations(IPC_CONTRACT, map), []);
+  assert.ok(map.get('shell:locale')?.get('event')?.has(IPC_SURFACES.PET_LIVE2D),
+    'Live2D pet locale subscription must remain contract-authorized');
 });
 
 test('window-owned preloads use exactly the channels their surface allows', () => {
@@ -726,4 +728,3 @@ test('shell:start-desktop validator allows omitted options or allowlisted launch
     assert.throws(() => row.validate(bad), TypeError, `expected rejection for ${JSON.stringify(bad)}`);
   }
 });
-

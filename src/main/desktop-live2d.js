@@ -11,6 +11,7 @@ const { createRegisterIpc, ipcFailure } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
 const { createWakeRecovery, bindDisplayResize, bindPowerMonitorEvents } = require('./desktop-live2d-surface');
 const { createReloadBudget } = require('./renderer-recovery');
+const { getActiveDesktopLocale } = require('./desktop-locale-state');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
 try {
@@ -831,6 +832,11 @@ function createLive2dPetManager(options = {}) {
     created.webContents.once?.('did-finish-load', () => {
       if (win !== created || created.isDestroyed?.()) return;
       petRendererReady = true;
+      // The renderer's document starts with a Chinese lang attribute. Unlike
+      // existing lifecycle windows, a newly-created pet window missed earlier
+      // shell:locale broadcasts, so send the authoritative active locale before
+      // it hydrates UI or subscribes to subsequent changes.
+      sendToPet('shell:locale', getActiveDesktopLocale().id === 'en' ? 'en' : 'zh');
       lastSettingsKey = '';
       lastMoveKey = '';
       lastDshState = dshActivityState;

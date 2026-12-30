@@ -106,7 +106,7 @@ function createUpdateFlow({
   async function updateAskOptions(check) {
     const loc = currentLocale();
     const isEn = loc === 'en';
-    const downloadMethods = await updateDownloadMethods(check);
+    const downloadMethods = await updateDownloadMethods(check, undefined, loc);
     if (isLauncherPackage()) {
       downloadMethods[0].disabledReason = isEn
         ? 'Use incremental updates from the installed Desktop app.'

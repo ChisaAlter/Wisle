@@ -40,13 +40,17 @@
    */
   function normalizeError(error, fallback = tr('updateCenter.error.unknownReason', '原因未知，请重试。')) {
     if (resilience && typeof resilience.normalizeIpcError === 'function') {
-      return resilience.normalizeIpcError(error, fallback);
+      const normalized = resilience.normalizeIpcError(error, fallback);
+      const english = i18n?.getLocale?.() === 'en' || new URLSearchParams(location.search).get('locale') === 'en';
+      return english && /[\u3400-\u9fff]/u.test(normalized) ? fallback : normalized;
     }
     const raw = error instanceof Error ? error.message : String(error ?? '');
-    return raw
+    const normalized = raw
       .replace(/^Error invoking remote method '[^']*':\s*/i, '')
       .replace(/^Error:\s*/i, '')
       .trim() || fallback;
+    const english = i18n?.getLocale?.() === 'en' || new URLSearchParams(location.search).get('locale') === 'en';
+    return english && /[\u3400-\u9fff]/u.test(normalized) ? fallback : normalized;
   }
 
   function closeWindow() {
@@ -510,7 +514,7 @@
         startupLoading = loading;
         if (startupError && !view) renderStartupError(startupError);
       },
-      fallbackMessage: tr('updateCenter.startup.fallback', '无法连接到更新服务，请稍后重试。'),
+      fallbackMessage: tr('updateCenter.error.unknownReason', '原因未知，请重试。'),
     })
     : {
       load: () => Promise.resolve(api.state()).then(

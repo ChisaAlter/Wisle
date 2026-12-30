@@ -423,6 +423,7 @@ function petApi(renderer) {
 /** @param {Electron.IpcRenderer} renderer */
 function live2dPetApi(renderer) {
   return {
+    onLocale: subscribe(renderer, 'shell:locale'),
     setInteractive: invoke(renderer, 'shell:live2d-interactive'),
     dragCommit: invoke(renderer, 'shell:live2d-drag-commit'),
     relocate: invoke(renderer, 'shell:live2d-relocate'),

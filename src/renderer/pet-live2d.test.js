@@ -266,7 +266,7 @@ function makeNode(id = '') {
   };
 }
 
-function loadPet() {
+function loadPet(shellI18n = null) {
   let now = 100000;
   let rand = () => 0.5;
   const rafQueue = [];
@@ -296,6 +296,7 @@ function loadPet() {
       ...makeNode('window'),
       matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
       shell: {},
+      shellI18n: shellI18n || undefined,
       whaleDom: require('../shared/dom'),
     },
     performance: { now: () => now },
@@ -1357,7 +1358,9 @@ test('sweeping the status card does not wake her or read as a head pat', () => {
 });
 
 test('status card raster is rebuilt only when its content changes', () => {
-  const pet = loadPet();
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('zh');
+  const pet = loadPet(shellI18n);
   pet.run(`drawPos = { x: 280, y: 200 };
     homeRect = { x: 0, y: 0, width: 800, height: 600 };
     charRect = { x: 0, y: 0, right: 240, bottom: 260 };
@@ -1375,10 +1378,21 @@ test('status card raster is rebuilt only when its content changes', () => {
   pet.run('blitPanel(); blitPanel()');
   assert.equal(pet.run('panelCache.key'), key, 'unchanged content reuses the raster');
   assert.equal(pet.run('__paints'), paints, 'no repaint for unchanged content');
+  pet.context.window.shellI18n.setLocale('en');
+  pet.flushFrames();
+  const englishKey = pet.run('panelCache.key');
+  assert.notEqual(englishKey, key, 'locale change invalidates the raster');
+  assert.equal(pet.run('__paints'), paints + 1, 'locale change repaints exactly once');
+  pet.run('blitPanel()');
+  assert.equal(pet.run('__paints'), paints + 1, 'English raster is reused after repaint');
+  pet.context.window.shellI18n.setLocale('zh');
+  pet.flushFrames();
+  assert.equal(pet.run('__paints'), paints + 2, 'switching back restores Chinese raster');
+  const paintsAfterLocale = pet.run('__paints');
   pet.run('panel.hover = 1');
   pet.run('blitPanel()');
   assert.notEqual(pet.run('panelCache.key'), key, 'hover change invalidates the raster');
-  assert.equal(pet.run('__paints'), paints + 1, 'exactly one rebuild for the hover edge');
+  assert.equal(pet.run('__paints'), paintsAfterLocale + 1, 'exactly one rebuild for the hover edge');
 });
 
 test('chat card anchors above her head and flips below at the top edge', () => {
@@ -1557,10 +1571,13 @@ test('panel action icon and label ink are independently centered', () => {
 
 test('看看 shows a loading bubble at once, blocks re-entry, then lands the reply', async () => {
   const pet = loadPet();
+  pet.context.window.shellI18n = require('../shared/shell-i18n');
+  pet.context.window.shellI18n.setLocale('en');
   pet.run(`drawPos = { x: 280, y: 200 };
     homeRect = { x: 0, y: 0, width: 800, height: 600 };
     charRect = { x: 0, y: 0, right: 240, bottom: 260 };
     bubble = null;
+    LINES.looking = [];
     globalThis.__calls = 0;
     globalThis.__resolveLook = null;
     petShell.lookScreen = () => { __calls += 1; return new Promise((r) => { __resolveLook = r; }); };`);
@@ -1569,7 +1586,8 @@ test('看看 shows a loading bubble at once, blocks re-entry, then lands the rep
   const first = pet.run('submitLook()');
   assert.equal(pet.run('__calls'), 1);
   const loading = pet.run('bubble && bubble.text');
-  assert.ok(loading && pet.run('LINES.looking').some((l) => loading.startsWith(l)),
+  assert.equal(loading, 'Looking at the screen');
+  assert.ok(loading && pet.run('LINES.looking').some((l) => loading.startsWith(l)) === false,
     'loading line is up before the model answers');
   // Re-click while in-flight: re-says the loading line, no second request.
   await pet.run('submitLook()');
@@ -1806,6 +1824,18 @@ test('panel runs are optically centered on real ink boxes; chip icon+label group
     }
   };
   assertChips(); // covers 聊聊 (2 chars) + 摸摸头 (3 chars), look cell missing
+  pet.context.window.shellI18n = require('../shared/shell-i18n');
+  pet.context.window.shellI18n.setLocale('en');
+  texts.length = 0;
+  pet.run('sleeping = false; panel.cells = panelCells(); drawPanel()');
+  assert.equal(pet.run('panel.cells.map((c) => c.label).join(\",\")'), 'Chat,Pet,Sleep,Settings,Hide');
+  for (const forbidden of ['工作中', '成长值', '今日消耗', '已投喂', '暂无可投喂算力', '饱食', '心情', '亲密', '小鲸']) {
+    assert.equal(texts.some((op) => op.t.includes(forbidden)), false, `English panel omits ${forbidden}`);
+  }
+  assert.ok(texts.some((op) => op.t.includes('Growth')));
+  assert.ok(texts.some((op) => op.t.includes('Satiety')));
+  assert.ok(texts.some((op) => op.t.includes('Little Whale')));
+  pet.context.window.shellI18n.setLocale('zh');
   // Every text run the panel paints goes through the measured path.
   for (const op of texts) {
     assert.equal(op.baseline, 'alphabetic', `no raw fillText for ${op.t}`);
@@ -1813,6 +1843,7 @@ test('panel runs are optically centered on real ink boxes; chip icon+label group
   }
   // Waking label + hovered cell re-draw stays centered.
   texts.length = 0;
+  pet.context.window.shellI18n.setLocale('zh');
   pet.run('sleeping = true; panel.cells = panelCells(); panel.hover = 2; drawPanel()');
   assert.equal(pet.run(`panel.cells.some((c) => c.label === '叫醒')`), true, 'waking label');
   assertChips();
@@ -3030,6 +3061,100 @@ test('pet chat model picker toggles on trigger, closes on card non-menu clicks a
   pet.run('petLifetime.dispose()');
   assert.equal(pet.trigger.listenerCount(), 0, 'dispose releases trigger listeners');
   assert.equal(pet.doc.listenerCount(), 0, 'dispose releases document listeners');
+});
+
+test('Live2D quick-chat UI localizes static and generated copy while retaining Chinese', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  for (const locale of ['zh', 'en']) {
+    const pet = loadPetWithChatDom();
+    const activeLocale = shellI18n;
+    pet.context.window.shellI18n = activeLocale;
+    activeLocale.setLocale(locale);
+    pet.run(`
+      chatGroups = [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'DeepSeek Chat', efforts: [{ id: 'medium', name: 'Medium' }], defaultEffort: 'medium' }] }];
+      chatRenderModels({ provider: 'deepseek', model: 'chat', reasoningEffort: 'medium' });
+      chatShowPicker('root');
+    `);
+    assert.equal(pet.run("petChatT('modelLabel')"), locale === 'en' ? 'Model' : '模型');
+    assert.equal(pet.run("petChatSessionT('connectionFailed')"), locale === 'en'
+      ? 'Could not connect to the service. Try again later.' : '无法连接到服务，请稍后重试。');
+    assert.equal(pet.run("petChatSessionT('openMainDetails', { status: petChatSessionT('timeout') })"), locale === 'en'
+      ? 'Timed out waiting for a reply. Click ↗ to view details in the main chat.'
+      : '等待回复超时，请点击 ↗ 在主会话查看详情');
+    assert.equal(pet.run("petChatSessionT('tooLong')"), locale === 'en'
+      ? 'Messages can be up to 2,000 characters. Shorten it and try again.' : '最多发送 2000 字，请缩短后再发送');
+    assert.equal(pet.run("chatEffortName({ id: 'medium' })"), locale === 'en' ? 'Medium' : '中');
+    const localizedStrings = [
+      pet.run("petChatT('openMain')"), pet.run("petChatT('close')"),
+      pet.run("petChatT('composerPlaceholder')"), pet.run("petChatT('composerLabel')"),
+      pet.run("petChatT('send')"), pet.run("petChatT('pickerLabel')"),
+      pet.run("petChatT('modelLabel')"), pet.run("petChatT('thinkingLabel')"),
+    ];
+    for (const text of localizedStrings) {
+      assert.equal(/[\u4e00-\u9fff]/u.test(text), locale !== 'en', `${locale} copy: ${text}`);
+    }
+  }
+  shellI18n.setLocale('zh');
+});
+
+test('Live2D pet Settings action follows locale changes while its panel is open', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('zh');
+  const pet = loadPet(shellI18n);
+  pet.run('openPanel()');
+  assert.equal(pet.run("panel.cells.find((cell) => cell.id === 'settings').label"), '设置');
+  shellI18n.setLocale('en');
+  assert.equal(pet.run("panel.cells.find((cell) => cell.id === 'settings').label"), 'Settings');
+  shellI18n.setLocale('zh');
+});
+
+test('Live2D care labels use localized numeric states instead of Chinese snapshot labels', () => {
+  const shellI18n = require('../shared/shell-i18n');
+  shellI18n.setLocale('en');
+  const pet = loadPet(shellI18n);
+  pet.run(`
+    drawPos = { x: 280, y: 200 };
+    homeRect = { x: 0, y: 0, width: 800, height: 600 };
+    charRect = { x: 0, y: 0, right: 240, bottom: 260 };
+    growth = { points: 100, level: 1, levelName: '幼鲸', nextAt: 500, nextFeed: 10, tokensFed: 0, todayUsed: 0 };
+    stats = { satiety: 90, mood: 90, affectionLevel: 1, hearts: 1,
+      affectionName: '陌生', satietyLabel: '肚肚圆滚滚', moodLabel: '超开心' };
+    openPanel();
+  `);
+  const renderedLabels = () => pet.canvas.ctx.ops
+    .filter((op) => op[0] === 'fillText')
+    .map((op) => String(op[1]));
+
+  for (const [satiety, mood, expected] of [
+    [90, 90, ['Full', 'Very happy']],
+    [60, 60, ['Not hungry', 'In a good mood']],
+    [30, 40, ['A little hungry', 'Feeling low']],
+    [10, 10, ['Very hungry', 'Grumpy']],
+  ]) {
+    pet.canvas.ctx.ops.length = 0;
+    pet.run(`stats = { satiety: ${satiety}, mood: ${mood}, affectionLevel: 1,
+      hearts: 1, affectionName: '陌生', satietyLabel: '来自主进程的中文饱食状态',
+      moodLabel: '来自主进程的中文心情状态' }; drawPanel();`);
+    const text = renderedLabels().join('|');
+    for (const label of expected) assert.ok(text.includes(label), `English panel includes ${label}: ${text}`);
+    assert.doesNotMatch(text, /[\u4e00-\u9fff]/u, 'English panel ignores Chinese snapshot labels');
+  }
+
+  shellI18n.setLocale('zh');
+  for (const [satiety, mood, expected] of [
+    [90, 90, ['肚肚圆滚滚', '超开心']],
+    [60, 60, ['不饿', '心情不错']],
+    [30, 40, ['有点饿', '蔫蔫的']],
+    [10, 10, ['饿扁了', '闹别扭中']],
+  ]) {
+    pet.canvas.ctx.ops.length = 0;
+    pet.run(`stats = { satiety: ${satiety}, mood: ${mood}, affectionLevel: 1,
+      hearts: 1, affectionName: '陌生', satietyLabel: '来自主进程的英文 satiety',
+      moodLabel: '来自主进程的英文 mood' }; drawPanel();`);
+    const text = renderedLabels().join('|');
+    for (const label of expected) assert.ok(text.includes(label), `Chinese panel includes ${label}: ${text}`);
+  }
+  shellI18n.setLocale('zh');
 });
 
 test('WebGPU session caches GPUBindGroup, avoids per-frame pixel readbacks, and skips 2D blur in srFrame', async () => {

@@ -22,7 +22,7 @@ const baseSnapshot = {
   events: [],
 };
 
-function createBgPanelHarness({ getStateImpl, sendCommandImpl }) {
+function createBgPanelHarness({ getStateImpl, sendCommandImpl, locale = 'zh', shellI18n = null }) {
   class FakeElement {
     constructor(tag, id = '') {
       this.tagName = tag.toUpperCase();
@@ -129,7 +129,8 @@ function createBgPanelHarness({ getStateImpl, sendCommandImpl }) {
     documentElement: make('html'),
     body: make('body'),
     getElementById: (id) => elements.get(id) || null,
-    createElement: (tag) => make(tag),
+      createElement: (tag) => make(tag),
+      querySelectorAll: (selector) => selector === '[data-i18n]' ? [] : [],
     createTextNode: (text) => {
       const node = make('#text');
       node.textContent = text;
@@ -138,18 +139,21 @@ function createBgPanelHarness({ getStateImpl, sendCommandImpl }) {
   };
 
   const win = {
+    location: { search: `?locale=${locale}` },
     dshBgDesktopPanel: {
       getState: getStateImpl,
       sendCommand: sendCommandImpl,
       close: () => {},
       onState: () => () => {},
       onTheme: () => () => {},
+      shellI18n,
     },
   };
   const sandbox = {
     window: win,
     document: doc,
     console,
+    URLSearchParams,
     HTMLButtonElement: FakeButtonElement,
     HTMLInputElement: FakeInputElement,
     HTMLSelectElement: FakeSelectElement,
@@ -157,13 +161,13 @@ function createBgPanelHarness({ getStateImpl, sendCommandImpl }) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ipc-resilience.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'bg-desktop-panel.js'), 'utf8'), sandbox);
 
-  return { elements };
+  return { elements, win };
 }
 
 test('bg-desktop-panel #event-list is keyboard-focusable and labeled by its heading', () => {
   const html = fs.readFileSync(path.join(__dirname, 'bg-desktop-panel.html'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, 'bg-desktop-panel.css'), 'utf8');
-  assert.match(html, /<h2 id="event-list-heading">运行日志<\/h2>/);
+  assert.match(html, /<h2 id="event-list-heading"[^>]*>运行日志<\/h2>/);
   assert.match(html, /<ul[^>]*id="event-list"[^>]*tabindex="0"[^>]*aria-labelledby="event-list-heading"/);
   assert.match(css, /\.event-list:focus-visible\s*\{[^}]*--dsw-alias-state-business-primary/s);
 });
@@ -322,6 +326,13 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
   }
 
   const byId = new Map();
+  const htmlText = new Map();
+  const htmlNodes = ['title', 'heading', 'aboutLabel', 'aboutText', 'aboutAria', 'securityTitle', 'securityBody', 'precheckTitle', 'precheck', 'suppressTitle', 'suppressMin', 'allowTsTitle', 'allowTs', 'enable', 'restore', 'controlsTitle', 'disconnected', 'authLabel', 'auth.credui', 'auth.sso', 'auth.rdp', 'start', 'stop', 'mode.pip', 'mode.normal', 'mode.hidden', 'focus', 'log'].map((key) => {
+    const node = new FakeNode('span');
+    node.dataset.i18n = key;
+    htmlText.set(key, node);
+    return node;
+  });
   for (const id of [
     'phase-badge', 'error-banner', 'session-meta', 'auth-select',
     'precheck-facts', 'reason-list', 'event-list',
@@ -332,10 +343,15 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
     byId.set(id, new FakeNode('div', id));
   }
 
+  const documentElement = new FakeNode('html');
+  documentElement.lang = 'zh';
   const doc = {
-    documentElement: new FakeNode('html'),
+    documentElement,
     body: new FakeNode('body'),
     getElementById: (id) => byId.get(id) || null,
+    querySelectorAll: (selector) => selector === '[data-i18n]' ? htmlNodes : [],
+    set title(value) { this._title = value; },
+    get title() { return this._title; },
     createElement: (tag) => new FakeNode(tag),
     createTextNode: (text) => {
       const node = new FakeNode('#text');
@@ -345,6 +361,7 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
   };
 
   let onStateCb = null;
+  let localeListener = null;
   const baseSnap = {
     platform: 'win32',
     binaryAvailable: true,
@@ -369,15 +386,17 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
     close: () => {},
     onState: (cb) => { onStateCb = cb; return () => {}; },
     onTheme: () => () => {},
+    onLocale: (cb) => { localeListener = cb; return () => {}; },
   };
 
   const sandbox = {
     document: doc,
-    window: { dshBgDesktopPanel: bridge },
+    window: { dshBgDesktopPanel: bridge, location: { search: '?locale=zh' } },
     HTMLButtonElement: class {},
     HTMLSelectElement: class {},
     HTMLInputElement: class {},
     console,
+    URLSearchParams,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'bg-desktop-panel.js'), 'utf8'), sandbox);
   await new Promise((r) => setImmediate(r));
@@ -402,5 +421,17 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
   assert.equal(eventList.children[0].textContent, '[10:00:05] 后台桌面已就绪');
   assert.equal(eventList.children[1], firstNode, 'existing event DOM node must be preserved');
   assert.equal(byId.get('phase-badge').textContent, '运行中');
-  assert.equal(byId.get('session-meta').textContent, '后台桌面 2 · 窗口模式：画中画');
+  assert.equal(byId.get('session-meta').textContent, '后台桌面 2 · 窗口模式： 画中画窗口');
+  assert.equal(typeof localeListener, 'function');
+  localeListener('en');
+  assert.equal(documentElement.lang, 'en');
+  assert.equal(doc.title, 'Background Desktop Console - Wisle');
+  assert.equal(htmlText.get('heading').textContent, 'Windows Background Desktop');
+  assert.equal(byId.get('phase-badge').textContent, 'Running');
+  assert.match(byId.get('session-meta').textContent, /Background desktop 2 · Window mode: Picture-in-picture window/);
+  localeListener('zh-CN');
+  assert.equal(documentElement.lang, 'zh');
+  assert.equal(doc.title, '后台桌面控制台 - Wisle');
+  assert.equal(htmlText.get('heading').textContent, 'Windows 后台桌面');
+  assert.equal(byId.get('phase-badge').textContent, '运行中');
 });

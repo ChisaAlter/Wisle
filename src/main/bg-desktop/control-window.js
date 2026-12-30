@@ -25,6 +25,7 @@ const BG_DESKTOP_PANEL_IPC = Object.freeze({
  * @param {string} [deps.preloadPath]
  * @param {string} [deps.htmlPath]
  * @param {() => Record<string, any>} [deps.getTheme]
+ * @param {() => string} [deps.getLocale]
  * @param {(message: string) => void} [deps.log]
  */
 function createBgDesktopPanelController(deps = {}) {
@@ -33,6 +34,7 @@ function createBgDesktopPanelController(deps = {}) {
   const preloadPath = deps.preloadPath || path.join(__dirname, '..', '..', 'preload', 'bg-desktop-panel.js');
   const htmlPath = deps.htmlPath || rendererFile('bg-desktop-panel.html');
   const readTheme = deps.getTheme || currentTheme;
+  const getLocale = deps.getLocale || (() => 'zh');
   const log = typeof deps.log === 'function' ? deps.log : () => {};
 
   /** @type {any} */
@@ -106,7 +108,8 @@ function createBgDesktopPanelController(deps = {}) {
       }
     });
 
-    void created.loadFile(htmlPath).catch((/** @type {unknown} */ err) => {
+    const locale = String(getLocale() || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+    void created.loadFile(htmlPath, { query: { locale } }).catch((/** @type {unknown} */ err) => {
       log(`[bg-desktop] panel loadFile failed: ${err instanceof Error ? err.message : String(err)}`);
     });
     return created;

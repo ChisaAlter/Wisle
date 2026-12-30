@@ -53,12 +53,14 @@ it('shows the code and source IP, then announces the decision after Settings clo
     expect(screen.getByText(en['pairing.sourceIp'])).toBeTruthy()
     expect(screen.getByText('192.0.2.17')).toBeTruthy()
     expect(screen.queryByText('https://host.example')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/[\u3400-\u9fff]/u)
     fireEvent.click(screen.getByRole('button', { name: en['pairing.approve'] }))
     section.unmount()
     await act(async () => { pending.resolve({ ok: true, value: 'approved' }) })
     await screen.findByText(en['pairing.approved'])
     expect(decide).toHaveBeenCalledWith('request-one', 'allow', expect.any(AbortSignal))
     expect(screen.getByText(en['pairing.approved'])).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/[\u3400-\u9fff]/u)
   } finally { pending.resolve({ ok: true, value: 'unavailable' }); approval.dispose() }
 })
 

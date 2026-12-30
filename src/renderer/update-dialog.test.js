@@ -95,6 +95,7 @@ function createDialogHarness({ statusImpl }) {
   ]) {
     makeElement(tag, id);
   }
+  makeElement('legend', 'download-methods-legend');
   const mainEl = elements.get('dialog');
   const docListeners = new Map();
   const doc = {
@@ -103,7 +104,11 @@ function createDialogHarness({ statusImpl }) {
     body: makeElement('body'),
     get activeElement() { return activeElement; },
     getElementById: (id) => elements.get(id) || null,
-    querySelector: (sel) => (sel === 'main' ? mainEl : null),
+    querySelector: (sel) => {
+      if (sel === 'main') return mainEl;
+      if (sel === '#download-methods > legend') return elements.get('download-methods-legend') || null;
+      return null;
+    },
     querySelectorAll: () => [],
     createElement: (tag) => makeElement(tag),
     createElementNS: (_ns, tag) => makeElement(tag),
@@ -115,9 +120,10 @@ function createDialogHarness({ statusImpl }) {
 
   let respondCalls = 0;
   let closeCalls = 0;
+  let stateListener = null;
   const win = {
     dshUpdateDialog: {
-      subscribe: () => () => {},
+      subscribe: (listener) => { stateListener = listener; return () => {}; },
       status: statusImpl,
       respond: async () => { respondCalls += 1; },
       onTheme: () => {},
@@ -141,6 +147,7 @@ function createDialogHarness({ statusImpl }) {
     },
     get respondCalls() { return respondCalls; },
     get closeCalls() { return closeCalls; },
+    updateState(next) { stateListener?.(next); },
   };
 }
 
@@ -215,4 +222,67 @@ test('update-dialog reveals fallback error UI on status() rejection, dismisses v
   assert.equal(h.elements.get('title').textContent, '是否继续？');
   assert.equal(h.elements.get('detail').getAttribute('role'), null);
   assert.deepEqual(h.elements.get('actions').children.map((b) => b.textContent), ['取消', '允许']);
+});
+
+test('update download method choices render English copy and preserve Chinese copy', async () => {
+  const h = createDialogHarness({
+    statusImpl: async () => ({
+      revision: 1,
+      locale: 'en',
+      title: 'New version available',
+      message: 'Update to v1.2.3',
+      kind: 'update',
+      tone: '',
+      context: 'Current version v1.2.2 → v1.2.3',
+      attribution: null,
+      detail: 'Release notes',
+      technicalDetails: '',
+      technicalDetailsLabel: 'Technical details',
+      buttons: ['Download & Update', 'Later'],
+      cancelId: 1,
+      closeLabel: 'Close',
+      dangerIds: [],
+      maximized: false,
+      downloadMethods: [
+        { id: 'delta', label: 'Incremental update', description: 'Download only the changes and use less data' },
+        { id: 'full', label: 'Full download', description: 'Download the full installer; useful for repairing an installation' },
+      ],
+    }),
+  });
+  await new Promise((r) => setImmediate(r));
+  const methodCopy = () => h.elements.get('download-method-options').children.map((label) =>
+    label.children[1].children.map((node) => node.textContent));
+  assert.equal(h.elements.get('download-methods-legend').textContent, 'Download method');
+  assert.deepEqual(methodCopy(), [
+    ['Incremental update', 'Download only the changes and use less data'],
+    ['Full download', 'Download the full installer; useful for repairing an installation'],
+  ]);
+
+  h.updateState({
+    revision: 2,
+    locale: 'zh-CN',
+    title: '发现新版本',
+    message: '更新到 v1.2.3',
+    kind: 'update',
+    tone: '',
+    context: '当前版本 v1.2.2 → v1.2.3',
+    attribution: null,
+    detail: '更新说明',
+    technicalDetails: '',
+    technicalDetailsLabel: '技术细节',
+    buttons: ['下载并更新', '稍后'],
+    cancelId: 1,
+    closeLabel: '关闭',
+    dangerIds: [],
+    maximized: false,
+    downloadMethods: [
+      { id: 'delta', label: '增量更新', description: '仅下载差异，更省流量' },
+      { id: 'full', label: '完整下载', description: '完整安装包，适合修复安装' },
+    ],
+  });
+  assert.equal(h.elements.get('download-methods-legend').textContent, '下载方式');
+  assert.deepEqual(methodCopy(), [
+    ['增量更新', '仅下载差异，更省流量'],
+    ['完整下载', '完整安装包，适合修复安装'],
+  ]);
 });

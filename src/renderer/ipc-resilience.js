@@ -56,6 +56,7 @@ const dshIpcResilience = (() => {
       .replace(/^Error invoking remote method '[^']*':\s*/i, '')
       .replace(/^Error:\s*/i, '')
       .trim();
+    if (cleaned && !/[\u3400-\u9fff]/u.test(fallback) && /[\u3400-\u9fff]/u.test(cleaned)) return fallback;
     return cleaned || fallback;
   }
 

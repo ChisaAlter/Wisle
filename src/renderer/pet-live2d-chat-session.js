@@ -9,6 +9,19 @@ let chatCatalogForceQueued = false;
 let chatSelected = null;
 let chatDomBound = false;
 
+const PET_CHAT_SESSION_FALLBACK = {
+    modelSwitchFailed: '无法切换模型，请重试。',
+    tooLong: '最多发送 2000 字，请缩短后再发送',
+    turnAborted: '本轮会话已停止', timeout: '等待回复超时', turnFailed: '本轮未能完成',
+    openMainDetails: '{status}，请点击 ↗ 在主会话查看详情',
+    connectionFailed: '无法连接到服务，请稍后重试。',
+  };
+const petChatSessionT = (key, vars) => {
+  if (window.shellI18n?.getLocale) return window.shellI18n.t(`pet.chat.${key}`, vars);
+  return String(PET_CHAT_SESSION_FALLBACK[key] || key).replace(/\{([A-Za-z0-9_]+)\}/g,
+    (match, name) => vars?.[name] == null ? match : String(vars[name]));
+};
+
 /**
  * @param {any} container
  * @param {any} target
@@ -133,9 +146,9 @@ function chatSubmitModelChoice() {
   void Promise.resolve(petShell.chatSelectModel?.({
     provider: m.provider, model: m.model, reasoningEffort: effort,
   })).then((result) => {
-    if (result?.ok === false) { chatAppend('err', '无法切换模型，请重试。'); }
+    if (result?.ok === false) { chatAppend('err', petChatSessionT('modelSwitchFailed')); }
   }).catch(() => {
-    chatAppend('err', '无法切换模型，请重试。');
+    chatAppend('err', petChatSessionT('modelSwitchFailed'));
   }).finally(() => {
     chatPickPending = false;
     trigger.disabled = false;
@@ -180,7 +193,7 @@ async function submitChat(text) {
   const t = String(text || '').trim();
   if (!t || chatBusy) { return; }
   if (t.length > 2000) {
-    chatAppend('err', '最多发送 2000 字，请缩短后再发送');
+    chatAppend('err', petChatSessionT('tooLong'));
     return;
   }
   const input = chatPart('#pc-input');
@@ -221,16 +234,16 @@ async function submitChat(text) {
         && row.text.slice(0, 60) === res.reply.slice(0, 60));
       if (res.reply && !replyShown) chatAppend('her', res.reply);
       if (chatLog[chatLog.length - 1]?.role !== 'err') {
-        const status = res.reason === 'turn-aborted' ? '本轮会话已停止'
-          : res.reason === 'timeout' ? '等待回复超时' : '本轮未能完成';
-        chatAppend('err', `${status}，请点击 ↗ 在主会话查看详情`);
+        const status = res.reason === 'turn-aborted' ? petChatSessionT('turnAborted')
+          : res.reason === 'timeout' ? petChatSessionT('timeout') : petChatSessionT('turnFailed');
+        chatAppend('err', petChatSessionT('openMainDetails', { status }));
       }
       return;
     }
-    chatAppend('err', '无法连接到服务，请稍后重试。');
+    chatAppend('err', petChatSessionT('connectionFailed'));
   } catch (_) {
     chatSetBusy(false);
-    chatAppend('err', '无法连接到服务，请稍后重试。');
+    chatAppend('err', petChatSessionT('connectionFailed'));
   }
   say('chatFallback');
 }
@@ -335,4 +348,3 @@ function bindChatDom() {
     petLifetime.keep(() => ro.disconnect());
   }
 }
-

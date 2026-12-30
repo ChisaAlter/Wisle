@@ -1408,6 +1408,10 @@ test('download methods expose exact metadata and disable delta for missing cache
     { id: 'delta', label: '增量更新', description: '仅下载差异，更省流量' },
     { id: 'full', label: '完整下载', description: '完整安装包，适合修复安装' },
   ]);
+  assert.deepEqual(await updateDownloadMethods(checked, deps, 'en-GB'), [
+    { id: 'delta', label: 'Incremental update', description: 'Download only the changes and use less data' },
+    { id: 'full', label: 'Full download', description: 'Download the full installer; useful for repairing an installation' },
+  ]);
   const wrongBlockmap = releaseWithChecksum();
   wrongBlockmap.assets.find((asset) => asset.name.endsWith('.blockmap')).name = 'Other.exe.blockmap';
   const missingMetadata = summarizeRelease(wrongBlockmap, '0.2.5');
@@ -1417,6 +1421,8 @@ test('download methods expose exact metadata and disable delta for missing cache
     prepareDifferentialBase: async () => ({ ok: false, reason: 'missing-cached-installer', message: '未找到安装包缓存' }),
   }))[0].disabledReason, /缓存/);
   assert.match((await updateDownloadMethods(checked, { ...deps, isPackaged: false }))[0].disabledReason, /当前运行方式不支持增量更新/);
+  assert.match((await updateDownloadMethods(checked, { ...deps, isPackaged: false }, 'en'))[0].disabledReason,
+    /Incremental updates are unavailable in this run mode/);
   assert.equal(fake.calls.checkForUpdates, 0, 'capability projection must not create another update check');
 });
 
@@ -1488,4 +1494,3 @@ test('latestRelease selects stable-only on stable channel and includes prereleas
   const fromProvider = await latestRelease('github');
   assert.equal(fromProvider.tag_name, 'v1.2.3-nightly.2');
 });
-

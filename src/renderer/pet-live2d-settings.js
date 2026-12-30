@@ -175,7 +175,9 @@ function sayLooking() {
   // The dialogue store can still be empty at startup — pin SOME loading
   // bubble even without a pool line.
   if (!bubble || !bubble.lookPin) {
-    pushBubble({ text: '正在看屏幕', priority: 1, until: Infinity, lookPin: true });
+    pushBubble({ text: window.shellI18n?.getLocale
+      ? window.shellI18n.t('pet.panel.looking') : '正在看屏幕',
+    priority: 1, until: Infinity, lookPin: true });
   }
   startLookAnim();
 }

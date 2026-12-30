@@ -24,6 +24,7 @@ const {
 const { renameWithRetry } = require('../shared/fs-safe');
 const { APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates } = require('../launcher/install-detect');
 const { normalizeVersion, compareVersions, normalizeUpdateChannel, packagedChannelFromVersion, pickLatestPublishedRelease } = require('./update-version');
+const { normalizeLocale } = require('../shared/shell-i18n');
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_LIST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=30`;
 /** Whole-download budget for one Setup asset (hundreds of MB on slow links). */
@@ -182,8 +183,22 @@ function installerMetadata(assets, asset) {
   };
 }
 
-/** @param {InstallTarget} info @param {Parameters<typeof differentialAvailability>[1]} [deps] */
-async function updateDownloadMethods(info, deps) {
+/** @param {InstallTarget} info @param {Parameters<typeof differentialAvailability>[1]} [deps] @param {unknown} [locale] */
+async function updateDownloadMethods(info, deps, locale = 'zh') {
+  const isEn = normalizeLocale(locale) === 'en';
+  const disabledReasonForLocale = (availability) => {
+    if (availability.ok || !isEn) return availability.ok ? undefined : availability.message;
+    const englishReasons = {
+      'missing-base-release': `No base installer is available for v${info.latest || info.version}; choose the full download.`,
+      'missing-cached-installer': 'The current version’s installer cache was not found; choose the full download.',
+      'base-installer-mismatch': `The cached installer does not match v${info.latest || info.version}; choose the full download.`,
+      'not-packaged': 'Incremental updates are unavailable in this run mode; choose the full download.',
+      'not-windows': 'Only the full download is supported on this platform.',
+      'missing-delta-metadata': 'This release is missing files required for an incremental update; choose the full download.',
+      'updater-config-unavailable': 'Could not prepare the incremental update cache; choose the full download.',
+    };
+    return englishReasons[availability.reason] || availability.message;
+  };
   let preparing = false;
   try {
     const available = await differentialAvailability(info, { ...deps, onBasePreparation: () => {
@@ -192,10 +207,16 @@ async function updateDownloadMethods(info, deps) {
     } });
     return [
       {
-        id: 'delta', label: '增量更新', description: '仅下载差异，更省流量',
-        ...(!available.ok ? { disabledReason: available.message } : {}),
+        id: 'delta',
+        label: isEn ? 'Incremental update' : '增量更新',
+        description: isEn ? 'Download only the changes and use less data' : '仅下载差异，更省流量',
+        ...(!available.ok ? { disabledReason: disabledReasonForLocale(available) } : {}),
       },
-      { id: 'full', label: '完整下载', description: '完整安装包，适合修复安装' },
+      {
+        id: 'full',
+        label: isEn ? 'Full download' : '完整下载',
+        description: isEn ? 'Download the full installer; useful for repairing an installation' : '完整安装包，适合修复安装',
+      },
     ];
   } finally {
     if (preparing) publishState({ phase: 'available', version: info.latest || info.version });

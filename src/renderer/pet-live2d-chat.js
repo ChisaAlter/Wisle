@@ -89,6 +89,31 @@ let chatPollTimer = 0;
 let chatPickerOpen = ''; // 'root' | 'model' | 'effort' — portaled menu pane
 let chatPickPending = false;
 
+const PET_CHAT_FALLBACK = {
+    title: '鲸鱼娘', openMain: '在主会话中打开', close: '关闭', empty: '和鲸鱼娘说点什么…',
+    model: '选择模型', effort: '选择档位', modelLabel: '模型', thinkingLabel: '思考',
+    pickerLabel: '模型与思考', composerPlaceholder: '说点什么…（最多 2000 字）',
+    composerLabel: '给鲸鱼娘发消息', send: '发送', sending: '正在发送…',
+    stickerAlt: '表情包', effortOff: '关闭', effortMinimal: '最低', effortLow: '低',
+    effortMedium: '中', effortHigh: '高', effortXhigh: '极高', effortMax: '最大',
+    modelPickerCurrent: '选择模型，当前{current}', effortPickerCurrent: '选择模型与思考，当前{current}',
+  };
+const petChatT = (key, vars) => {
+  if (window.shellI18n?.getLocale) return window.shellI18n.t(`pet.chat.${key}`, vars);
+  return String(PET_CHAT_FALLBACK[key] || key).replace(/\{([A-Za-z0-9_]+)\}/g,
+    (match, name) => vars?.[name] == null ? match : String(vars[name]));
+};
+
+if (window.shellI18n?.subscribe) {
+  window.shellI18n.subscribe(() => {
+    chatPart('#pc-send')?.setAttribute('aria-label', petChatT(chatBusy ? 'sending' : 'send'));
+    const model = chatPart('#pc-model');
+    if (model) chatSyncPickTitle(model);
+    const effort = chatPart('#pc-effort');
+    if (effort?.value) chatSyncPickTitle(effort);
+  });
+}
+
 function chatPart(sel) {
   return chatDom ? chatDom.querySelector(sel) : null;
 }
@@ -264,7 +289,7 @@ function chatAppend(role, text) {
 // A sticker while the card is open lands inside the thread like any of her
 // replies — the ambient bubble stays the closed-card surface.
 function chatAppendImage(src, alt) {
-  chatLog.push({ role: 'her', text: alt || '[表情包]' });
+  chatLog.push({ role: 'her', text: alt || `[${petChatT('stickerAlt')}]` });
   if (chatLog.length > CHAT_LOG_MAX) { chatLog.shift(); }
   const thread = chatPart('#pc-thread');
   if (thread) {
@@ -272,7 +297,7 @@ function chatAppendImage(src, alt) {
     node.className = 'pc-msg pc-her';
     const img = document.createElement('img');
     img.src = src;
-    img.alt = alt || '表情包';
+    img.alt = alt || petChatT('stickerAlt');
     img.className = 'pc-sticker';
     node.appendChild(img);
     thread.appendChild(node);
@@ -287,7 +312,7 @@ function chatSetBusy(next) {
   if (send) {
     send.disabled = next || !(chatPart('#pc-input')?.value || '').trim();
     send.setAttribute('aria-busy', next ? 'true' : 'false');
-    send.setAttribute('aria-label', next ? '正在发送…' : '发送');
+    send.setAttribute('aria-label', petChatT(next ? 'sending' : 'send'));
   }
   if (!next && chatTypingEl) {
     chatTypingEl.remove?.();
@@ -329,11 +354,12 @@ function chatRenderHistory(list) {
 }
 
 const CHAT_EFFORT_NAMES = {
-  off: '关闭', minimal: '最低', low: '低', medium: '中',
-  high: '高', xhigh: '极高', max: '最大',
+  off: 'effortOff', minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium',
+  high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax',
 };
 function chatEffortName(entry) {
-  return CHAT_EFFORT_NAMES[entry?.id] || entry?.name || entry?.id || '';
+  const key = CHAT_EFFORT_NAMES[entry?.id];
+  return key ? petChatT(key) : entry?.name || entry?.id || '';
 }
 
 // Hidden selects retain the catalog's exact ids. The visible triggers show
@@ -346,21 +372,21 @@ function chatSyncPickTitle(sel) {
     if (!trigger) { return; }
     const m = chatFlatModels.find((x) => `${x.provider}::${x.model}` === sel.value);
     const group = chatGroups.find((g) => g.id === m?.provider);
-    const label = option?.textContent || m?.model || '选择模型';
+    const label = option?.textContent || m?.model || petChatT('model');
     trigger.querySelector('.pc-choice-value').textContent = label;
     trigger.title = group ? `${group.name || group.id} · ${label}` : label;
-    trigger.setAttribute('aria-label', `选择模型，当前${trigger.title}`);
+    trigger.setAttribute('aria-label', petChatT('modelPickerCurrent', { current: trigger.title }));
   } else if (sel.id === 'pc-effort') {
     const trigger = chatPart('#pc-model-trigger');
     if (!trigger) { return; }
     const m = chatFlatModels.find((x) => `${x.provider}::${x.model}` === chatPart('#pc-model')?.value);
     const effort = m?.efforts?.find((e) => e.id === sel.value);
-    const label = chatEffortName(effort) || '选择档位';
+    const label = chatEffortName(effort) || petChatT('effort');
     const caption = trigger.querySelector('.pc-choice-effort');
     caption.textContent = label;
     caption.hidden = false;
-    trigger.title = `${chatPart('#pc-model')?.selectedOptions?.[0]?.textContent || '模型'} · ${label}`;
-    trigger.setAttribute('aria-label', `选择模型与思考，当前${trigger.title}`);
+    trigger.title = `${chatPart('#pc-model')?.selectedOptions?.[0]?.textContent || petChatT('modelLabel')} · ${label}`;
+    trigger.setAttribute('aria-label', petChatT('effortPickerCurrent', { current: trigger.title }));
   }
 }
 
@@ -459,24 +485,24 @@ function chatShowPicker(kind) {
   if (!picker) { return; }
   const selected = chatPart(kind === 'model' ? '#pc-model' : '#pc-effort')?.value;
   if (kind === 'root') {
-    const model = chatPart('#pc-model')?.selectedOptions?.[0]?.textContent || '选择模型';
+    const model = chatPart('#pc-model')?.selectedOptions?.[0]?.textContent || petChatT('model');
     const effort = chatPart('#pc-model-trigger .pc-choice-effort')?.textContent || '';
     mountNodes(picker,
       h('button', { class: 'pc-option', type: 'button', dataset: { pane: 'model' }, role: 'menuitem' },
-        h('span', { class: 'pc-option-name' }, '模型'),
+        h('span', { class: 'pc-option-name' }, petChatT('modelLabel')),
         h('span', { class: 'pc-option-detail' }, model),
         h('span', { 'aria-hidden': 'true' }, '›')),
       chatPart('#pc-effort-box')?.hidden ? null : h('button', {
         class: 'pc-option', type: 'button', dataset: { pane: 'effort' }, role: 'menuitem',
       },
-        h('span', { class: 'pc-option-name' }, '思考'),
+        h('span', { class: 'pc-option-name' }, petChatT('thinkingLabel')),
         h('span', { class: 'pc-option-detail' }, effort),
         h('span', { 'aria-hidden': 'true' }, '›')));
   } else if (kind === 'model') {
     mountNodes(picker,
       h('button', { class: 'pc-option', type: 'button', dataset: { pane: 'root' }, role: 'menuitem' },
         h('span', { 'aria-hidden': 'true' }, '‹'),
-        h('span', { class: 'pc-option-name' }, '模型')),
+        h('span', { class: 'pc-option-name' }, petChatT('modelLabel'))),
       ...chatGroups.flatMap((group) => [
         h('div', { class: 'pc-picker-group' }, group.name || group.id),
         ...(group.models || []).map((m) => {
@@ -495,7 +521,7 @@ function chatShowPicker(kind) {
     mountNodes(picker,
       h('button', { class: 'pc-option', type: 'button', dataset: { pane: 'root' }, role: 'menuitem' },
         h('span', { 'aria-hidden': 'true' }, '‹'),
-        h('span', { class: 'pc-option-name' }, '思考')),
+        h('span', { class: 'pc-option-name' }, petChatT('thinkingLabel'))),
       ...(m?.efforts || []).map((e) => {
         const picked = e.id === selected;
         return h('button', {
