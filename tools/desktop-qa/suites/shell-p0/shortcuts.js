@@ -4,6 +4,7 @@ const {
   sleep,
   waitUntil,
   pageEvalHelpers,
+  primaryShortcut,
 } = require('../../core');
 /** @import { QaRecorder, QaWebContents } from '../../core/page-globals' */
 
@@ -13,7 +14,7 @@ const {
  * @param {{ key: string, code: string, vk: number }} chord
  */
 async function sendAccel(wc, { key, code, vk }) {
-  const modifier = process.platform === 'darwin' ? 'meta' : 'control';
+  const modifier = primaryShortcut.electron;
   if (typeof wc.sendInputEvent === 'function') {
     wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: [modifier] });
     await sleep(30);
@@ -22,10 +23,10 @@ async function sendAccel(wc, { key, code, vk }) {
   }
   if (wc.debugger && wc.debugger.isAttached()) {
     await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-      type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 2,
+      type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: primaryShortcut.cdp,
     });
     await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-      type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 2,
+      type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: primaryShortcut.cdp,
     });
   }
 }

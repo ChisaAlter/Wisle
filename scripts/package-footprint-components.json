@@ -202,6 +202,19 @@
     ]
   },
   {
+    "id": "harness-web-type-output",
+    "owner": "C×A",
+    "forbidden": {
+      "targets": [
+        "all"
+      ]
+    },
+    "match": [
+      "tar/apps/web/lib/types/**",
+      "tar/node_modules/@deepseek-ai/dsh-web-frontend/lib/types/**"
+    ]
+  },
+  {
     "id": "harness-web-frontend",
     "owner": "C×A",
     "match": [

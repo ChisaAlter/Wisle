@@ -45,6 +45,15 @@ function verifyCommit(req) {
     req.ownerNodeId, req.frozenSnapshotDigest, req.state === 'ACTIVE' ? req.rawSessionId : null]));
 }
 
+/** @param {{ workspaceId?: string, title?: string } | null | undefined} project */
+function projectMetaOf(project) {
+  if (!project || typeof project.workspaceId !== 'string' || !project.workspaceId.trim()) return undefined;
+  return {
+    workspaceId: project.workspaceId.trim(),
+    ...(typeof project.title === 'string' && project.title.trim() ? { title: project.title.trim() } : {}),
+  };
+}
+
 /** @param {Host} ctx @param {string} home @param {Store} store */
 export function createPlacementService(ctx, home, store) {
   /** @param {Operation & {targetKey: string}} req */
@@ -53,7 +62,10 @@ export function createPlacementService(ctx, home, store) {
     let op = store.operation(req);
     if (op) {
       check(op.targetKey === req.targetKey && ['FREEZING', 'FROZEN'].includes(op.phase), 'PLACEMENT_CONFLICT');
-      if (op.phase === 'FROZEN') return { ok: true, localGen: op.localGen, snapshot: store.payload(req) };
+      if (op.phase === 'FROZEN') {
+        const projectMeta = projectMetaOf(op.project);
+        return { ok: true, localGen: op.localGen, snapshot: store.payload(req), ...(projectMeta ? { projectMeta } : {}) };
+      }
     }
     const whale = req.entityKind === 'bot' ? botService(ctx) : null;
     if (!whale) {
@@ -69,7 +81,8 @@ export function createPlacementService(ctx, home, store) {
     const { snapshot, project } = await capture(ctx, home, op.sessionId, teammate);
     const snapshotDigest = hash(JSON.stringify(snapshot));
     store.save(req, 'FROZEN', { ...op, snapshotDigest, project }, snapshot);
-    return { ok: true, localGen: op.localGen, snapshot };
+    const projectMeta = projectMetaOf(project);
+    return { ok: true, localGen: op.localGen, snapshot, ...(projectMeta ? { projectMeta } : {}) };
   }
 
   /** @param {Shadow} req */

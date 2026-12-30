@@ -21,8 +21,6 @@ import { LOCAL_TARGET_KEY, type ModelCatalogDirectory } from './catalog.ts'
 export interface ModelDirectoryState {
   /** Saved selection, retained even when its provider or model leaves the catalog. */
   current: ModelSelection | null
-  /** Suppress updates to the Host default for picks in this session. */
-  sessionOnly?: boolean
   /** Saved effort caption retained when the selected model is unavailable. */
   retainedEffort?: string
   /** Whether the current selection is present in the available catalog; null while unresolved. */
@@ -75,7 +73,6 @@ export class ModelDirectory {
   constructor(
     private readonly selectModel: (
       selection: ModelSelection,
-      options?: { saveAsDefault?: boolean },
     ) => Promise<RemoteResult<SessionSelectModelValue>>,
     private readonly sessionId: SessionId,
     private readonly address: () => SubagentAddress | undefined,
@@ -114,13 +111,6 @@ export class ModelDirectory {
     return this.store.getSnapshot()
   }
 
-  /** Keep both the composer picker and /model scoped to this directory.
-   * @param value - whether to leave the default for new conversations alone.
-   */
-  setSessionOnly(value: boolean): void {
-    this.store.update((s) => { s.sessionOnly = value })
-  }
-
   /**
    * Select the complete provider/model/reasoning selection. Projection updates
    * carry the saved choice; failures surface on the store
@@ -136,10 +126,7 @@ export class ModelDirectory {
     const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection, this.targetKey)?.defaultEffort
     const generation = ++this.generation
     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
-    const result = await this.selectModel(
-      selection,
-      this.store.getSnapshot().sessionOnly ? { saveAsDefault: false } : undefined,
-    )
+    const result = await this.selectModel(selection)
     if (this.disposed || generation !== this.generation) {
       return result.ok ? { ok: true, value: undefined } : result
     }
@@ -211,7 +198,6 @@ export class ModelDirectory {
         groups: catalog.value?.groups ?? [],
         failures: catalog.value?.failures ?? [],
         status: catalog.status === 'error' ? 'error' : 'loading',
-        ...this.store.getSnapshot().sessionOnly ? { sessionOnly: true } : {},
         pending: this.store.getSnapshot().pending,
         error: catalog.error,
       })
@@ -244,7 +230,6 @@ export class ModelDirectory {
       status: this.store.getSnapshot().status === 'selecting'
         ? 'selecting'
         : 'ready',
-      ...this.store.getSnapshot().sessionOnly ? { sessionOnly: true } : {},
       pending: this.store.getSnapshot().pending,
       error: null,
     })

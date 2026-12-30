@@ -6,5 +6,5 @@
   - paragraph: Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.
 - checkbox "Remember my choice for this app"
 - text: Remember my choice for this app
-- button "Reject"
+- button "Deny"
 - button "Allow"

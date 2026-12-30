@@ -116,14 +116,6 @@
         white-space: nowrap;
       }
       #pet-chat .pc-choice-effort { color: var(--dsw-alias-label-caption); flex-shrink: 1000; }
-      #pet-chat .pc-choice-chevron {
-        flex: none;
-        width: 5px;
-        height: 5px;
-        border-right: 1.5px solid var(--dsw-alias-label-secondary);
-        border-bottom: 1.5px solid var(--dsw-alias-label-secondary);
-        transform: translateY(-2px) rotate(45deg);
-      }
       #pc-picker {
         position: fixed;
         z-index: 20;
@@ -300,7 +292,7 @@
       </div>
       <div id="pc-thread" class="pc-thread"><div class="pc-empty" id="pc-empty">和鲸鱼娘说点什么…</div></div>
       <div id="pc-models" class="pc-models" hidden>
-        <button id="pc-model-trigger" class="pc-choice" type="button" aria-haspopup="menu" aria-controls="pc-picker" aria-expanded="false"><span class="pc-choice-value">选择模型</span><span class="pc-choice-effort" hidden></span><span class="pc-choice-chevron" aria-hidden="true"></span></button>
+        <button id="pc-model-trigger" class="pc-choice" type="button" aria-haspopup="menu" aria-controls="pc-picker" aria-expanded="false"><span class="pc-choice-value">选择模型</span><span class="pc-choice-effort" hidden></span></button>
         <span id="pc-effort-box" hidden></span>
         <select id="pc-model" hidden tabindex="-1" aria-hidden="true"></select>
         <select id="pc-effort" hidden tabindex="-1" aria-hidden="true"></select>

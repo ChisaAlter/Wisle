@@ -67,7 +67,15 @@ describe('desktop fork: typing keeps the reader position', () => {
     const collapsedCard = seat.locator('[data-composer-card][data-composer-collapsed]')
     const dock = seat.locator('[data-composer-dock]')
     const measure = () => card.evaluate(async (element) => {
-      await Promise.all(element.getAnimations().map(animation => animation.finished))
+      // Reopening can replace an in-flight transition. Wait for its successor
+      // and a frame with no active transitions before reading the bottom gap.
+      const deadline = performance.now() + 5_000
+      for (;;) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+        const active = element.getAnimations().some(animation => animation.pending || animation.playState === 'running')
+        if (!active) break
+        if (performance.now() > deadline) throw new Error('composer card did not settle')
+      }
       const seat = element.closest('[data-composer-seat]')!
       const box = element.getBoundingClientRect()
       return { gap: seat.getBoundingClientRect().bottom - box.bottom, height: box.height }

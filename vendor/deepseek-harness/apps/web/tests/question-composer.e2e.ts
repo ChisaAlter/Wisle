@@ -71,7 +71,7 @@ async function capMetrics(field: Locator): Promise<{ textLines: number; scrolls:
 /** Keep the takeover and both action bands inside the visible conversation. */
 async function expectComposerAnchored(composer: Locator): Promise<void> {
   await expect.poll(() => composer.evaluate((frame) => {
-    const viewport = frame.closest('[data-conversation-scroll]')?.getBoundingClientRect()
+    const viewport = frame.closest('[data-conversation-content]')?.querySelector('[data-conversation-scroll]')?.getBoundingClientRect()
     const seat = frame.closest('[data-composer-seat]')?.getBoundingClientRect()
     const surface = frame.querySelector('section')
     const header = surface?.querySelector('header')?.getBoundingClientRect()
@@ -237,6 +237,9 @@ function resettledFixture(fixture: string, outcome: 'cancelled' | 'queued' | 'la
         || event.type === 'turn/end') lines.push(line)
       continue
     }
+    // The alternate settlements replace the recording's original durable
+    // answer as well as the tool result that returned it to the model.
+    if (event.type === 'user-questions/asked' || event.type === 'user-questions/answered') continue
     if (event.type === 'request/header' && outcome !== 'cancelled') {
       // The recording was made under the blocking legacy tool; the derived
       // timed settlement needs the header that tool's timed sibling records.
@@ -313,7 +316,9 @@ async function openSeededTranscript(fixtureText: string, seedId: string): Promis
   const scaffold = await launchWebScaffold({})
   let browser: Browser | undefined
   try {
-    await seedSession(scaffold, fixtureText, seedId, undefined, { createdAt: WEB_FIXTURE_TIME })
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    const sessionId = await seedSession(scaffold, fixtureText, seedId, undefined, { createdAt: WEB_FIXTURE_TIME })
+    await workspace.attachSession(sessionId)
     browser = await chromium.launch()
     const page = await newEnglishPage(browser)
     await pinBrowserClock(page)
@@ -321,10 +326,7 @@ async function openSeededTranscript(fixtureText: string, seedId: string): Promis
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
 
-    const groupRow = page.locator('[role="treeitem"]').first()
-    await groupRow.waitFor({ timeout: 15_000 })
-    await groupRow.click()
-    const sessionRow = page.locator('[role="treeitem"]').nth(1)
+    const sessionRow = page.locator(`[role="treeitem"][data-row-key="session:${seedId}"]`)
     await sessionRow.waitFor({ timeout: 10_000 })
     await sessionRow.click()
     return { scaffold, browser, page, tripwire }
@@ -347,6 +349,7 @@ describe('web e2e: resident question composer round trip', () => {
     if (MODE !== 'record') hostClock = pinHostClock()
     scaffold = await launchWebScaffold(MODE === 'record' ? {} : { replayFixture: FIXTURE, paceMs: 15, compareReplaySession: true })
     scaffold.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
+    await scaffold.ctx.settings.update('ui-conversation', { nextPrompt: false })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     if (MODE !== 'record') await pinBrowserClock(page)
@@ -388,8 +391,9 @@ describe('web e2e: resident question composer round trip', () => {
 
     const selectedRow = page.locator('[role="treeitem"][aria-selected="true"]')
     await expect.poll(() => selectedRow.locator('[data-state="warning"]').count(), { timeout: 10_000 }).toBe(1)
-    await expect.poll(() => selectedRow.getByText('Waiting for answer', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
-    await expect.poll(() => selectedRow.getByText('Answer', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
+    const waiting = selectedRow.getByText('Awaiting answer', { exact: true })
+    await expect.poll(() => waiting.count(), { timeout: 10_000 }).toBe(2)
+    expect(await waiting.evaluateAll(labels => labels.map(label => label.getAttribute('aria-hidden')))).toEqual([null, 'true'])
     expect(await selectedRow.getByText('now', { exact: true }).count()).toBe(0)
 
     if (MODE !== 'record') {
@@ -527,11 +531,10 @@ describe('web e2e: resident question composer round trip', () => {
       const originalRow = page.locator('[role="treeitem"]')
         .filter({ hasText: 'Use the ask_user_question tool' }).first()
       await page.getByRole('button', { name: 'New session', exact: true }).last().click()
-      // Scope to the tree: the wide sidebar's New Session button carries the
-      // same visible label, and an unscoped match would either settle on the
-      // button before the row exists or trip strict mode once it does.
-      await page.getByRole('tree', { name: 'Sessions' })
-        .getByText('New Session', { exact: true }).waitFor({ timeout: 15_000 })
+      // A new blank Session shows the hero. The previous request must lose selection.
+      await page.locator('[data-dsh-hero-headline]').filter({ visible: true }).waitFor({ timeout: 15_000 })
+      await page.getByRole('tree', { name: 'Sessions' }).getByText('New session', { exact: true }).waitFor({ timeout: 15_000 })
+      await expect.poll(() => originalRow.getAttribute('aria-selected')).not.toBe('true')
       await expect.poll(() => composer.count(), { timeout: 10_000 }).toBe(0)
       await originalRow.click()
       await composer.waitFor({ timeout: 15_000 })
@@ -563,7 +566,7 @@ describe('web e2e: resident question composer round trip', () => {
     await expect.poll(() => page.getByText('DONE', { exact: true }).count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1)
     // Composer gone; regular input restored.
     expect(await page.locator('[data-question-key]').count()).toBe(0)
-    await expect.poll(() => selectedRow.getByText('Waiting for answer', { exact: true }).count()).toBe(0)
+    await expect.poll(() => selectedRow.getByText('Awaiting answer', { exact: true }).count()).toBe(0)
     await expect.poll(() => page.locator('[data-composer-input]').first().isEnabled(), { timeout: 10_000 }).toBe(true)
     const reply = page.locator('[data-question-reply]')
     await reply.waitFor({ state: 'visible', timeout: 15_000 })
@@ -782,6 +785,8 @@ describe('web e2e: resident question composer round trip', () => {
         { width: 390, height: 700 },
       ]) {
         await page.setViewportSize(viewport)
+        const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
+        if (await collapse.isVisible()) await collapse.click()
         await expect.poll(readMetrics).not.toBeNull()
         const metrics = await readMetrics()
         expect(metrics?.footerFits).toBe(true)
@@ -1051,8 +1056,8 @@ describe('web e2e: resident question composer round trip', () => {
       await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
       const withSidebar = await settle()
       expect(withSidebar.card.width).toBeLessThan(wide.card.width)
-      await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
-      expect(await settle()).toEqual(wide)
+      await page.getByRole('button', { name: 'Toggle right sidebar', exact: true }).click()
+      await expect.poll(settle, { timeout: 5_000 }).toEqual(wide)
 
       // A smaller window clamps the dragged width; restoring the window restores it.
       await page.setViewportSize({ width: 900, height: 700 })
@@ -1061,7 +1066,7 @@ describe('web e2e: resident question composer round trip', () => {
       expect(smallWindow.question).toEqual({ lines: 2, clipped: true, overflows: true, toggle: 'expand' })
       expect(smallWindow.staged).toEqual({ lines: 1, clipped: true, overflows: true, toggle: 'expand' })
       await page.setViewportSize({ width: 1680, height: 1000 })
-      expect(await settle()).toEqual(wide)
+      await expect.poll(settle, { timeout: 5_000 }).toEqual(wide)
 
       await explicitToggle.click()
       await expect.poll(() => descriptionOf('Explicit install').evaluate(readCopy))
@@ -1107,7 +1112,7 @@ describe.skipIf(MODE === 'record')('web e2e: cancelled question transcript', () 
     const { page: cancelledPage, scaffold, tripwire } = seeded
     onTestFailed(() => saveFailureShot(cancelledPage, 'web-e2e-question-cancelled-row'))
     await expandTurnProcesses(cancelledPage)
-    const row = cancelledPage.getByRole('button', { name: 'Ask question cancelled', exact: true })
+    const row = cancelledPage.getByRole('button', { name: 'Ask question Cancelled', exact: true })
     await row.waitFor({ timeout: 15_000 })
     await row.click()
 
@@ -1161,6 +1166,8 @@ describe.skipIf(MODE === 'record')('web e2e: queued question reply', () => {
     expect(await page.locator('[data-question-key]').count()).toBe(0)
     await page.getByRole('button', { name: 'View answers', exact: true }).click()
     await page.getByText('Answered after the timeout', { exact: true }).waitFor()
+    expect(await page.locator('[data-queue-dock]').count()).toBe(0)
+    expect(await page.getByText(/answer_to_pending_question/).count()).toBe(0)
 
     const snapshot = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
       .split(QUEUED_SEED_ID).join('{{seededId}}')
@@ -1254,7 +1261,7 @@ describe.skipIf(MODE === 'record')('web e2e: late-answered question transcript',
 })
 
 
-it.each(['another-feature', 'cua-app-access'])('answers %s approval without a specialized composer', async (id) => {
+it.each(['another-feature', 'cua-app-access', 'cua-system-input'])('denies %s approval using the active composer', async (id) => {
   const resources: { scaffold?: WebScaffold; browser?: Browser; waiting?: Promise<unknown> } = {}
   const controller = new AbortController()
   onTestFinished(async () => {
@@ -1279,9 +1286,14 @@ it.each(['another-feature', 'cua-app-access'])('answers %s approval without a sp
     intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
   }] })
   resources.waiting = Promise.allSettled([result])
-  const question = page.locator('[data-question-key]')
-  await question.getByRole('radio', { name: 'Deny', exact: true }).click()
-  await question.getByRole('button', { name: 'Submit', exact: true }).click()
+  const specialized = id !== 'another-feature'
+  const question = page.locator(specialized ? '[data-approval-key]' : '[data-question-key]')
+  if (specialized) {
+    await question.getByRole('button', { name: 'Deny', exact: true }).click()
+  } else {
+    await question.getByRole('radio', { name: 'Deny', exact: true }).click()
+    await question.getByRole('button', { name: 'Submit', exact: true }).click()
+  }
   expect(await result).toEqual({ answers: [{ id, selected: ['Deny'] }] })
   await question.waitFor({ state: 'hidden' })
   expect(tripwire.pageErrors).toEqual([])

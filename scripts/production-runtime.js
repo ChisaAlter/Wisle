@@ -106,15 +106,27 @@ function pruneRuntimeFiles(root, target = {}, includeDependencies = true) {
   return removed;
 }
 
-const PACKAGE_EXCLUDED_TOP_DIRS = new Map([
-  ['@mixmark-io/domino', new Set(['test', '.yarn'])],
-  ['zod', new Set(['src'])],
-  ['@deepseek-ai/dsh-web-frontend', new Set(['public'])],
-  ['@xmanrui/dsh-im', new Set(['assets', 'src', 'plugin-src', 'scripts', 'test', 'tests', '__tests__', '.tmp'])],
-  ['dsh-usage-panel', new Set(['src', 'tests', 'tests-dist', '__tests__', 'docs', 'assets', 'scripts', '.tmp'])],
-  ['dsh-remote', new Set(['plugin-src', 'tests'])],
-  ['ssh2', new Set(['test'])],
+const PACKAGE_EXCLUDED_DIRS = new Map([
+  ['@mixmark-io/domino', ['test', '.yarn']],
+  ['zod', ['src']],
+  // The web frontend serves dist/. TypeScript also emits browser tests into lib/types.
+  ['@deepseek-ai/dsh-web-frontend', ['public', 'lib/types']],
+  ['@xmanrui/dsh-im', ['assets', 'src', 'plugin-src', 'scripts', 'test', 'tests', '__tests__', '.tmp']],
+  ['dsh-usage-panel', ['src', 'tests', 'tests-dist', '__tests__', 'docs', 'assets', 'scripts', '.tmp']],
+  ['dsh-remote', ['plugin-src', 'tests']],
+  ['ssh2', ['test']],
 ]);
+
+/**
+ * @param {string} packageName
+ * @param {string[]} parts Path segments relative to this package's root.
+ */
+function isExcludedPackageDirectory(packageName, parts) {
+  const dirs = PACKAGE_EXCLUDED_DIRS.get(packageName);
+  if (!dirs) return false;
+  const relative = parts.join('/');
+  return dirs.some(dir => relative === dir || relative.startsWith(`${dir}/`));
+}
 
 /** Official desktop omissions: build metadata and explicitly identified non-target native files. */
 function runtimeFileExclusion(packageName, relative, platform = process.platform, arch = process.arch) {
@@ -122,7 +134,7 @@ function runtimeFileExclusion(packageName, relative, platform = process.platform
   const file = parts.at(-1);
   if (parts.some(part => ['.bin', '.build', '.pnpm', '.modules.yaml', '.pnpm-workspace-state-v1.json'].includes(part))) return true;
   if (/\.(?:[cm]?[jt]s|css)\.map$/.test(file) || /\.d\.[cm]?ts$/.test(file) || /\.tsbuildinfo$/.test(file)) return true;
-  if (PACKAGE_EXCLUDED_TOP_DIRS.get(packageName)?.has(parts[0])) return true;
+  if (isExcludedPackageDirectory(packageName, parts)) return true;
   if (packageName === 'node-pty' && parts[0] === 'prebuilds') {
     return parts.length > 1 && (parts[1] !== `${platform}-${arch}` || file.endsWith('.pdb'));
   }
@@ -269,14 +281,16 @@ function assertEngineManifestAndFiles(engineDir, expectedVersion, targetSlug) {
  */
 function pruneStaleOfficeSiblings(harnessDest, nm, kitDir, engineDir, enginePkgName, helpers) {
   if (fs.existsSync(path.join(harnessDest, RUNTIME_LINKS))) return;
+  // Node resolves imports from real directories. The stage can be reached via
+  // an alias such as /var on macOS, so compare identities before any removal.
+  const active = new Set([fs.realpathSync(kitDir), fs.realpathSync(engineDir)]);
   for (const sibling of ['libreoffice-kit', enginePkgName]) {
     const stale = path.join(nm, sibling);
-    if (path.resolve(stale) === path.resolve(kitDir) || path.resolve(stale) === path.resolve(engineDir)) continue;
     const manifestFile = path.join(stale, 'package.json');
-    if (!fs.existsSync(manifestFile)) continue;
+    if (!fs.existsSync(manifestFile) || active.has(fs.realpathSync(stale))) continue;
     const staleVersion = JSON.parse(fs.readFileSync(manifestFile, 'utf8')).version;
     if (helpers.countResolvers(harnessDest, `@deepseek-ai/${sibling}`, stale) > 0) continue;
-    console.log(`Office 孤儿副本清理: @deepseek-ai/${sibling}@${staleVersion}（零解析者，实际解析到 ${path.resolve(stale) === path.resolve(engineDir) ? engineDir : kitDir}）`);
+    console.log(`Office 孤儿副本清理: @deepseek-ai/${sibling}@${staleVersion}（零解析者，实际解析到 ${sibling === enginePkgName ? engineDir : kitDir}）`);
     fs.rmSync(helpers.longPath(stale), { recursive: true, force: true });
   }
 }

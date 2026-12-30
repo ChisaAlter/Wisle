@@ -7,9 +7,8 @@ import css from './ApprovalPanel.module.css'
 import { ApprovalWarning } from './ApprovalWarning.tsx'
 
 /**
- * Minimum card height so the header strip, scrollable details body (>= 56px),
- * and action row remain legible even when the hidden empty composer is shorter
- * (~98px), while still matching a taller user-resized composer rect verbatim.
+ * Base height for the strip, readable details and actions above a short input.
+ * Application consent uses the measured height as a floor within the viewport.
  */
 const MIN_APPROVAL_CARD_HEIGHT_PX = 176
 
@@ -50,8 +49,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
       '[data-composer-resident] [data-composer-card], [data-chain-overlay-fallback="conversation.composer"] [data-composer-card]',
     )
     if (root === null || card == null) return
-    // The hidden composer keeps its layout under the takeover, so its card's
-    // insets inside the composer box place the approval card on the same rect.
+    // Measure the hidden composer so the approval follows input resizes.
     const frame = card.closest<HTMLElement>('[data-composer-resident], [data-chain-overlay-fallback="conversation.composer"]')
     const syncSize = () => {
       const box = card.getBoundingClientRect()
@@ -69,7 +67,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     observer.observe(card)
     if (frame !== null) observer.observe(frame)
     syncSize()
-    return () => observer.disconnect()
+    return () => { observer.disconnect() }
   }, [])
   const waiting = useRef(false)
   const active = useRef(true)

@@ -228,7 +228,8 @@ interface LayoutCacheEntry {
 /** Per-session in-memory cache validated against the raw storage string. */
 const layoutCache = new Map<string, LayoutCacheEntry>()
 
-function isDesktopShell(): boolean {
+/** The bundled desktop shell owns both its guide cards and the initial panel state. */
+export function isDesktopShell(): boolean {
   return typeof window !== 'undefined'
     && typeof (window as Window & { shell?: { listDir?: unknown } }).shell?.listDir === 'function'
 }

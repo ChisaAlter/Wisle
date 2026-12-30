@@ -34,7 +34,7 @@
  */
 // Type-only: the carrier types, the forwarded Host-event face and the ctx.remote merge.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { FiberState, type Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SkillEntry } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the forwarded `plugin-manager/changed` declaration.
@@ -178,6 +178,9 @@ export function apply(ctx: ClientContext): void {
       cache.attachIfWarm(session.sessionId)
     },
     lexicon(session) {
+      // The trigger roster may refresh while this plugin is being removed.
+      // An expired source must not start a new access observation.
+      if (ctx.fiber.uid === null || ctx.fiber.state === FiberState.UNLOADING) return undefined
       if (sessions.subagentAddress(session.sessionId) !== undefined) return undefined
       return cache.settledFor(session.sessionId)?.map(skill => skill.name)
     },

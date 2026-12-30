@@ -137,37 +137,46 @@ async function walkModelsSection(wc, helpers, openSettings, dismiss, rec) {
 }
 
 /**
- * Check both cloud login forms without entering credentials or contacting a provider.
+ * Check the OAuth entry and external cloud form without contacting a provider.
  * @param {Electron.WebContents} wc
  * @param {(section: string) => Promise<unknown>} openSettings
  * @param {QaRecorder} rec
  */
 async function walkCloudAccount(wc, openSettings, rec) {
-  const opened = await openSettings('cloud-v2-account');
-  const probe = (/** @type {boolean} */ external) => pageEvalHelpers(wc, ({ dshShown }, adding) => {
-    const panel = document.querySelector('[data-dshc-settings="account-cloud-devices"]');
-    if (!dshShown(panel?.querySelector('h2'))) return false;
-    const action = adding ? 'confirm-add-cloud' : 'login';
-    const submit = panel?.querySelector(`button[data-dshc-action="${action}"]:enabled`);
-    const form = submit?.closest('form');
-    const toggle = panel?.querySelector('[data-dshc-action="toggle-add-cloud"]:enabled');
-    if (!form || !dshShown(submit) || !(toggle instanceof HTMLButtonElement) || !dshShown(toggle)) return false;
-    const user = form.querySelector('input[name="username"][autocomplete="username"]:required:enabled');
-    const password = form.querySelector('input[type="password"][autocomplete="current-password"]:required:enabled');
-    if (!dshShown(user) || !dshShown(password)) return false;
-    if (adding && (!dshShown(form.querySelector('input[type="url"][name="origin"]:required:enabled'))
-      || !dshShown(form.querySelector('input[type="checkbox"][name="private"]:not(:checked):enabled')))) return false;
-    const { rowGap, columnGap } = getComputedStyle(form);
-    if (!(parseFloat(rowGap) >= 3 && parseFloat(columnGap) >= 3) || form.scrollWidth > form.clientWidth + 1) return false;
-    toggle.click();
+  const opened = await openSettings('account');
+  const probe = (/** @type {'open' | 'external' | 'closed'} */ stage) => pageEvalHelpers(wc, ({ dshShown }, step) => {
+    const panel = document.querySelector('[data-dshc-settings="account"]');
+    if (!panel || !dshShown(panel.querySelector('h2'))) return false;
+    const login = panel.querySelector('button[type="button"][data-dshc-action="oauth-login"]:enabled');
+    const toggle = panel.querySelector('button[data-dshc-action="toggle-add-cloud"]:enabled');
+    /** @param {Element | null} button @returns {button is HTMLButtonElement} */
+    function visibleAction(button) {
+      return button instanceof HTMLButtonElement && dshShown(button) && Boolean(button.textContent?.trim());
+    }
+    if (!visibleAction(login) || !visibleAction(toggle)) return false;
+    // Password fallback must only appear after an external server rejects OAuth.
+    if (panel.querySelector('input[name="username"], input[type="password"]')) return false;
+    const submit = panel.querySelector('button[data-dshc-action="confirm-add-cloud"]');
+    const adding = step === 'external';
+    if (toggle.getAttribute('aria-expanded') !== String(adding)) return false;
+    const layout = adding ? submit?.closest('form') : login.closest('.dshc-settings-card-head');
+    if (!(layout instanceof HTMLElement)) return false;
+    const { rowGap, columnGap } = getComputedStyle(layout);
+    if (!(parseFloat(rowGap) >= 3 && parseFloat(columnGap) >= 3) || layout.scrollWidth > layout.clientWidth + 1) return false;
+    /** @param {HTMLElement} form */
+    function readyToAdd(form) {
+      return submit instanceof HTMLButtonElement && !submit.disabled && dshShown(submit)
+        && dshShown(form.querySelector('input[type="url"][name="origin"]:required:enabled'))
+        && dshShown(form.querySelector('input[type="checkbox"][name="private"]:not(:checked):enabled'));
+    }
+    if (adding ? !readyToAdd(layout) : submit) return false;
+    if (step !== 'closed') toggle.click();
     return true;
-  }, external);
-  const primary = opened && await waitUntil(() => probe(false), 5_000);
-  rec('cloud.signIn', Boolean(primary), primary ? '' : 'cloud sign-in controls missing or clipped');
-  const external = primary && await waitUntil(() => probe(true), 3_000);
-  const closed = external && await waitUntil(() => pageEval(wc, () =>
-    Boolean(document.querySelector('[data-dshc-action="login"]'))
-      && !document.querySelector('[data-dshc-action="confirm-add-cloud"]')), 3_000);
+  }, stage);
+  const primary = opened && await waitUntil(() => probe('open'), 5_000);
+  rec('cloud.signIn', Boolean(primary), primary ? 'OAuth login visible' : 'cloud sign-in controls missing or clipped');
+  const external = primary && await waitUntil(() => probe('external'), 3_000);
+  const closed = external && await waitUntil(() => probe('closed'), 3_000);
   rec('cloud.external', Boolean(closed), closed ? '' : 'external form, private network default or cancel failed');
 }
 

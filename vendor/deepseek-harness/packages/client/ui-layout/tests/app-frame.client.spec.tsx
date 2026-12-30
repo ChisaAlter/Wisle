@@ -232,10 +232,10 @@ beforeEach(() => {
     media: query,
     onchange: null,
     addEventListener: (_type: string, listener: EventListener) => {
-      if (query.includes('landscape')) orientationListeners.add(listener as (ev: MediaQueryListEvent) => void)
+      if (query.includes('landscape')) orientationListeners.add(listener)
     },
     removeEventListener: (_type: string, listener: EventListener) => {
-      orientationListeners.delete(listener as (ev: MediaQueryListEvent) => void)
+      orientationListeners.delete(listener)
     },
     dispatchEvent: () => true,
   })) as unknown as typeof window.matchMedia
@@ -246,7 +246,10 @@ beforeEach(() => {
         right: trailingClusterWidth, bottom: 39, x: 0, y: 12, toJSON: () => ({}),
       }
     }
-    return { width: frameWidth, height: frameHeight, top: 0, left: 0, right: frameWidth, bottom: frameHeight, x: 0, y: 0, toJSON: () => ({}) }
+    return {
+      width: frameWidth, height: frameHeight, top: 0, left: 0,
+      right: frameWidth, bottom: frameHeight, x: 0, y: 0, toJSON: () => ({}),
+    }
   })
   // jsdom has no pointer capture. Each element retains the actual pointer id,
   // and teardown restores absent methods as well as existing descriptors.
@@ -348,9 +351,11 @@ describe('AppFrame', () => {
       expect(sidebarOwner()).toMatchObject({ collapsed: true, width: 0 })
       expect(getByTestId('sidebar-content')).toBeTruthy()
       const column = getByTestId('sidebar-content').closest<HTMLElement>('[data-dsh-frame-region="sidebar"]')!
-      expect(column.inert).toBe(true)
+      expect(column.hasAttribute('inert')).toBe(true)
+      expect(column.getAttribute('aria-hidden')).toBe('true')
       act(() => { instance.actions.toggleSidebar() })
-      expect(column.inert).toBe(false)
+      expect(column.hasAttribute('inert')).toBe(false)
+      expect(column.hasAttribute('aria-hidden')).toBe(false)
       // The caption row keeps the reopen controls; the darwin-only
       // shell.leading seat must not mount a duplicate set.
       expect(queryByTestId('shell.leading-content')).toBeNull()
@@ -366,7 +371,7 @@ describe('AppFrame', () => {
     expect(sidebarOwner()).toEqual({ collapsed: true, width: 56 })
     expect(getByTestId('sidebar-content')).toBeTruthy()
     expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
-    expect(getByTestId('sidebar-content').closest<HTMLElement>('[data-dsh-frame-region="sidebar"]')!.inert).toBe(false)
+    expect(getByTestId('sidebar-content').closest<HTMLElement>('[data-dsh-frame-region="sidebar"]')!.hasAttribute('inert')).toBe(false)
     // The rail keeps the window chrome housed: no shell.leading seat.
     expect(queryByTestId('shell.leading-content')).toBeNull()
     expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
@@ -908,7 +913,7 @@ describe('AppFrame — surfaces column and terminal drawer', () => {
     })
   })
 
-  it.each(['data-panel-toggle', 'data-desktop-header-overflow-btn'])('returns focus to %s without remounting a collapsed terminal', attr => {
+  it.each(['data-panel-toggle', 'data-desktop-header-overflow-btn'])('returns focus to %s without remounting a collapsed terminal', (attr) => {
     const { frame, instance, getByTestId } = mountFrame()
     const trigger = document.createElement('button')
     trigger.setAttribute(attr, attr === 'data-panel-toggle' ? 'terminal' : 'true')
@@ -1125,7 +1130,7 @@ describe('AppFrame — titlebar density and conversation reserve', () => {
     expect(frame.style.getPropertyValue('--dshd-titlebar-conversation-reserve')).toBe('160px')
   })
 
-  it.each([900, 700])('keeps the Windows Git tools and their reserve at %ipx', width => {
+  it.each([900, 700])('keeps the Windows Git tools and their reserve at %ipx', (width) => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
     frameWidth = width
     trailingClusterWidth = 160
@@ -1137,7 +1142,8 @@ describe('AppFrame — titlebar density and conversation reserve', () => {
     expect(frame.style.getPropertyValue('--dshd-titlebar-conversation-reserve')).toBe('160px')
   })
 
-  it('hides the browser phone tools and releases their conversation reserve', () => {
+  it('hides the browser phone tools and releases their reserve without an active Session', () => {
+    selectedSession.current = undefined
     frameWidth = 700
     trailingClusterWidth = 160
     const { frame } = mountFrame()
@@ -1145,6 +1151,16 @@ describe('AppFrame — titlebar density and conversation reserve', () => {
     expect(frame.hasAttribute('data-titlebar-over-conversation')).toBe(false)
     expect(frame.getAttribute('data-titlebar-density')).toBe('full')
     expect(frame.style.getPropertyValue('--dshd-titlebar-conversation-reserve')).toBe('0px')
+  })
+
+  it('keeps only the active Session toggle and reserves its width on a phone', () => {
+    frameWidth = 390
+    trailingClusterWidth = 78
+    const { frame, slotCalls } = mountFrame()
+    expect(frame.hasAttribute('data-titlebar-trailing-hidden')).toBe(true)
+    expect(frame.hasAttribute('data-titlebar-session-only')).toBe(true)
+    expect(slotCalls.findLast(call => call.key === 'shell.titlebar.trailing')?.options).toEqual({ only: 'session-panel' })
+    expect(frame.style.getPropertyValue('--dshd-titlebar-conversation-reserve')).toBe('78px')
   })
 
   it('concedes the announced reveal room once and holds it through every animation frame', () => {
@@ -1306,6 +1322,21 @@ describe('AppFrame — narrow-viewport auto-collapse', () => {
 })
 
 describe('AppFrame — phone overlay shell', () => {
+  it('splits a folded landscape at the midpoint and restores the preferred sidebar width', () => {
+    frameWidth = 951
+    stubScreenAvail(951, 669)
+    const { frame, instance, sidebarOwner } = mountFrame()
+    act(() => { instance.actions.setSidebar(302) })
+    expect(sidebarOwner().width).toBe(302)
+    act(() => { foldedLandscape.set(true) })
+    expect(sidebarOwner().width).toBe(475.5)
+    expect(tracks(frame)[0]).toBe(475.5)
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    act(() => { foldedLandscape.set(false) })
+    expect(sidebarOwner().width).toBe(302)
+    expect(frame.querySelector('[data-side="sidebar"]')).not.toBeNull()
+  })
+
   it('drops every grid track and shows a menu instead of the rail', () => {
     frameWidth = 390
     const { frame, sidebarOwner, getByRole } = mountFrame()
@@ -1313,9 +1344,11 @@ describe('AppFrame — phone overlay shell', () => {
     expect(frame.hasAttribute('data-phone')).toBe(true)
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
     expect(frame.hasAttribute('data-phone-sidebar')).toBe(false)
-    expect(sidebarOwner()).toEqual({ collapsed: true, width: 0 })
+    expect(sidebarOwner()).toEqual({ collapsed: true, width: 0, drawer: true })
     expect(frame.querySelectorAll('[class*="handle"]')).toHaveLength(0)
-    expect(getByRole('button', { name: 'Open sidebar' })).toBeTruthy()
+    const opener = getByRole('button', { name: 'Open sidebar' })
+    expect(opener.hasAttribute('data-sidebar-opener')).toBe(true)
+    expect(opener.getAttribute('aria-haspopup')).toBe('dialog')
     expect(frame.querySelector('#dshd-shell-titlebar-trailing')).toBeTruthy()
     expect(frame.hasAttribute('data-compact-header')).toBe(true)
   })
@@ -1323,16 +1356,20 @@ describe('AppFrame — phone overlay shell', () => {
   it('toggle opens the drawer over the conversation and closes from the backdrop', () => {
     frameWidth = 390
     const { frame, instance, sidebarOwner, getByRole, queryByRole } = mountFrame()
+    const workspace = frame.querySelector('[data-workspace-shell]')!
+    expect(workspace.hasAttribute('inert')).toBe(false)
     act(() => { instance.actions.toggleSidebar() })
+    expect(workspace.hasAttribute('inert')).toBe(true)
     expect(tracks(frame)).toEqual([0, 0, 0])
     expect(frame.hasAttribute('data-phone-sidebar')).toBe(true)
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
-    expect(sidebarOwner()).toEqual({ collapsed: false, width: PHONE_DRAWER })
+    expect(sidebarOwner()).toEqual({ collapsed: false, width: PHONE_DRAWER, drawer: true })
     expect(queryByRole('button', { name: 'Open sidebar' })).toBeNull()
     expect(getByRole('button', { name: 'Close sidebar' })).toBeTruthy()
     expect(frame.querySelectorAll('[class*="handle"]')).toHaveLength(0)
     act(() => { getByRole('button', { name: 'Close sidebar' }).click() })
     expect(frame.hasAttribute('data-phone-sidebar')).toBe(false)
+    expect(workspace.hasAttribute('inert')).toBe(false)
     expect(getByRole('button', { name: 'Open sidebar' })).toBeTruthy()
   })
 

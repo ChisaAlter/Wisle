@@ -3,7 +3,7 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../../../src/shared/fs-safe');
-const { sleep, waitUntil, pageEvalHelpers, pageScript } = require('../../core');
+const { sleep, waitUntil, pageEvalHelpers, pageScript, primaryShortcut } = require('../../core');
 const { connectWorkspaceViaPicker } = require('./workspace-connect');
 /** @import { QaWebContents, QaRecorder } from '../../core/page-globals' */
 
@@ -177,18 +177,17 @@ async function typeIntoDialogTextarea(wc, dialogPattern, value) {
 /** @param {QaWebContents} wc */
 async function selectComposerAll(wc) {
   if (typeof wc.sendInputEvent === 'function') {
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] });
-    wc.sendInputEvent({ type: 'char', keyCode: 'A', modifiers: ['control'] });
-    wc.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] });
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: [primaryShortcut.electron] });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: [primaryShortcut.electron] });
   }
   if (wc.debugger && wc.debugger.isAttached()) {
     try {
       await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-        type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2,
+        type: 'keyDown', key: 'a', code: 'KeyA', modifiers: primaryShortcut.cdp,
         windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65,
       });
       await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-        type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2,
+        type: 'keyUp', key: 'a', code: 'KeyA', modifiers: primaryShortcut.cdp,
         windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65,
       });
     } catch {

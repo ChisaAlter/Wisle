@@ -105,6 +105,24 @@ test('a license carried only in README survives alongside ordinary license and s
   assert.ok(!files.includes('README.en.md'));
 });
 
+test('web frontend packaging leaves typecheck JavaScript behind and keeps the built viewer', t => {
+  const { root, write } = fixture(t);
+  const name = '@deepseek-ai/dsh-web-frontend';
+  write('plugin', { name });
+  writeFile(root, 'lib/types/tests/assembled-boot.client.js');
+  writeFile(root, 'lib/types/src/main.js');
+  writeFile(root, 'dist/index.html');
+  writeFile(root, 'dist/assets/app.js');
+  const files = collectFiles(root, path.join(root, 'dest'))
+    .map(item => path.relative(root, item.src).split(path.sep).join('/'));
+  assert.deepEqual(files.filter(file => file.startsWith('lib/types/')), []);
+  assert.ok(files.includes('dist/index.html') && files.includes('dist/assets/app.js'));
+  assert.equal(runtimeFileExclusion(name, 'lib\\types\\tests\\old.e2e.js', 'win32', 'x64'), true);
+  assert.equal(runtimeFileExclusion(name, 'lib/types-runtime/viewer.js'), false);
+  assert.equal(runtimeFileExclusion(name, 'dist/lib/types/index.js'), false);
+  assert.equal(runtimeFileExclusion('another-package', 'lib/types/index.js'), false);
+});
+
 test('staged package cleanup removes development trees and remote metadata while retaining runtime subpaths', t => {
   const { root, write } = fixture(t);
   write('plugin');
@@ -116,7 +134,7 @@ test('staged package cleanup removes development trees and remote metadata while
     ['@chisacode/protocol', ['dist/messages.d.ts', 'dist/messages.d.mts', 'dist/messages.js.map']],
     ['zod', ['src/v4/index.ts']],
     ['@mixmark-io/domino', ['test/index.js', '.yarn/plugins/plugin-version.cjs', 'yarn.lock']],
-    ['@deepseek-ai/dsh-web-frontend', ['public/whale-isle-head.png']],
+    ['@deepseek-ai/dsh-web-frontend', ['public/whale-isle-head.png', 'lib/types/tests/session.e2e.js']],
   ];
   for (const [name, excluded] of packages) {
     const dir = write(name);

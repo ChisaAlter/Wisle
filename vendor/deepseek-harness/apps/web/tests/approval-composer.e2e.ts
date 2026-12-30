@@ -25,6 +25,8 @@ const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
 // The golden covers the stable waiting panel; direct assertions cover its answer.
 const UI_EXPECTED = join(SNAPSHOT_DIR, 'ui.expected.md')
 const MODE = webSnapshotMode()
+// A short resident input leaves too little room for the strip, readable body and actions.
+const MIN_APPROVAL_CARD_HEIGHT_PX = 176
 
 // Unrelated tokens keep the recorded model from compressing the payload into a
 // short shell loop that would not overflow the card.
@@ -72,9 +74,9 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
     await input.fill('')
 
     await page.locator('[aria-label^="Access mode"]').click()
-    await page.getByRole('menuitem', { name: 'Read Only' }).click()
+    await page.getByRole('menuitem', { name: 'Read only', exact: true }).click()
     await expect.poll(
-      () => page.locator('[aria-label="Access mode, current: Read Only"]').count(),
+      () => page.locator('[aria-label="Access mode, current: Read only"]').count(),
       { timeout: 15_000 },
     ).toBe(1)
 
@@ -140,7 +142,7 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
           const buttons = [...root.querySelectorAll<HTMLElement>('button')]
           const rows = buttons.map(button => button.getBoundingClientRect())
           const inputCard = root.closest('[data-composer-seat]')?.querySelector<HTMLElement>(
-            '[data-chain-overlay-fallback="conversation.composer"] [data-composer-card]',
+            '[data-composer-resident] [data-composer-card], [data-chain-overlay-fallback="conversation.composer"] [data-composer-card]',
           )
           return {
             inputWidth: inputCard?.getBoundingClientRect().width ?? 0,
@@ -160,12 +162,12 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
         })
         expect(geometry.buttons).toBe(2)
         expect(geometry.scrolls).toBe(true)
-        // Match the whole resident input card, including its chrome; long
-        // approval content scrolls inside that same box.
+        // Match the resident input down to the approval card's readable minimum.
         expect(geometry.inputWidth).toBeGreaterThan(0)
         expect(geometry.inputHeight).toBeGreaterThan(0)
         expect(Math.abs(geometry.cardWidth - geometry.inputWidth)).toBeLessThan(1)
-        expect(Math.abs(geometry.cardHeight - geometry.inputHeight)).toBeLessThan(1)
+        expect(Math.abs(geometry.cardHeight - Math.max(geometry.inputHeight, MIN_APPROVAL_CARD_HEIGHT_PX))).toBeLessThan(1)
+        expect(geometry.capped).toBeGreaterThanOrEqual(56)
         expect(geometry.capped).toBeLessThanOrEqual(composerCap)
         expect(geometry.actionsTop).toBeGreaterThan(0)
         expect(geometry.actionsBottom).toBeLessThanOrEqual(geometry.viewport)
@@ -244,12 +246,12 @@ it.each([false, true])('matches approval width and height through viewport chang
     const result = scaffold.ctx.waterfall(scopeTarget(agent, agent), 'approval/request', {
       agent, toolName: 'write', signal: controller.signal,
       reason: 'Approval required: ' + 'Inspect and update the requested workspace file. '.repeat(80),
-    }, () => Promise.resolve('unavailable' as const)).then(value => ({ value }), error => ({ error }))
+    }, () => Promise.resolve('unavailable' as const)).then(value => ({ value }), (error: unknown) => ({ error }))
     const panel = page.locator('[data-approval-key]')
     await panel.waitFor({ timeout: 15_000 })
     for (const width of [1440, 900, 620]) {
       await page.setViewportSize({ width, height: 900 })
-      const measure = () => panel.evaluate(root => {
+      const measure = () => panel.evaluate((root) => {
         const inputCard = root.closest('[data-composer-seat]')!.querySelector<HTMLElement>('[data-composer-card]')!
         const scroll = root.querySelector<HTMLElement>('[data-approval-scroll]')!
         const card = scroll.parentElement!
@@ -258,10 +260,9 @@ it.each([false, true])('matches approval width and height through viewport chang
         return {
           width: box.width, height: box.height,
           inputWidth: inputBox.width, inputHeight: inputBox.height,
-          dw: Math.abs(box.width - inputBox.width), dh: Math.abs(box.height - inputBox.height),
           scrolls: scroll.scrollHeight > scroll.clientHeight,
           bodyHeight: scroll.clientHeight,
-          buttonsInside: [...card.querySelectorAll('button')].every(button => {
+          buttonsInside: [...card.querySelectorAll('button')].every((button) => {
             const b = button.getBoundingClientRect()
             return b.top >= box.top && b.bottom <= box.bottom && b.left >= box.left && b.right <= box.right
           }),
@@ -269,16 +270,18 @@ it.each([false, true])('matches approval width and height through viewport chang
       })
       await expect.poll(async () => {
         const box = await measure()
-        return box.dw < 1 && box.dh < 1 && box.width > 0 && box.height > 0
+        const expectedHeight = Math.max(box.inputHeight, MIN_APPROVAL_CARD_HEIGHT_PX)
+        return box.inputWidth > 0 && box.inputHeight > 0
+          && Math.abs(box.width - box.inputWidth) < 1 && Math.abs(box.height - expectedHeight) < 1
       }).toBe(true)
       const box = await measure()
       expect(box.scrolls).toBe(true)
-      expect(box.bodyHeight).toBeGreaterThan(0)
+      expect(box.bodyHeight).toBeGreaterThanOrEqual(56)
       expect(box.buttonsInside).toBe(true)
       console.log('approval geometry', width, box)
       await page.screenshot({ path: join(output, `approval-${resized ? 'resized' : 'default'}-${width}.png`), animations: 'disabled' })
     }
-    await panel.getByRole('button', { name: 'Reject', exact: true }).click()
+    await panel.getByRole('button', { name: 'Deny', exact: true }).click()
     await expect(result).resolves.toEqual({ value: 'rejected' })
     await expect.poll(() => panel.count()).toBe(0)
     expect(await input.textContent()).toContain('Please inspect the workspace.')

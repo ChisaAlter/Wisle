@@ -470,17 +470,7 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     await workspace.attachSession(atHandle.agent.id)
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    const workspaceItem = page.locator('[role="treeitem"]').first()
-    await workspaceItem.waitFor({ timeout: 15_000 })
-    const expansionDeadline = Date.now() + 5_000
-    while (await workspaceItem.getAttribute('aria-expanded') !== 'true') {
-      if (Date.now() >= expansionDeadline) throw new Error('workspace item did not expand')
-      if (await workspaceItem.getAttribute('aria-expanded') !== 'true') {
-        await workspaceItem.click()
-      }
-      await new Promise<void>(resolve => setTimeout(resolve, 50))
-    }
-    const atSession = page.getByRole('treeitem', { name: /Explicit local-time reminder/ })
+    const atSession = page.locator(`[role="treeitem"][data-row-key="session:${atHandle.agent.id}"]`)
     await atSession.waitFor({ timeout: 15_000 })
     await atSession.click()
     const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
@@ -515,14 +505,14 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     const session = page.getByRole('treeitem', { name: /Scheduled After follow-up/ })
     await session.click()
     if (afterAssistantReply === undefined) throw new Error('After assistant reply was not captured')
-    const selector = `[data-chat-anchor-key="${assistantKey(afterAssistantReply)}"]`
+    const selector = `[data-chat-anchor-key="${assistantKey(afterAssistantReply)}"]:visible`
     const row = page.locator(selector)
-    await row.waitFor({ timeout: 15_000 })
+    await expect.poll(() => row.allTextContents(), { timeout: 15_000 }).toEqual([expect.stringContaining(AFTER_REPLY)])
     expect(await row.getAttribute('data-chat-flow-kind')).toBe('assistant-step')
     expect(await row.textContent()).toContain(AFTER_REPLY)
-    const triggerTitle = '[data-turn-trigger] > button > span:nth-child(2)'
+    const triggerTitle = '[data-turn-trigger]:visible > button > span:nth-child(2)'
     await page.locator(triggerTitle).waitFor()
-    expect(await page.locator(triggerTitle).textContent()).toBe('Automation task')
+    expect(await page.locator(triggerTitle).textContent()).toBe('Scheduled task')
     await compareOrRefreshGolden(
       AFTER_EXPECTED,
       `${await captureStableAria(page, triggerTitle, scaffold.workspaceCwd)}\n\n${await captureStableAria(page, selector, scaffold.workspaceCwd)}`,
@@ -540,34 +530,34 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     // workspace-selection view and unmounts the Tasks page with it, so the
     // linked-Session assertions run with another Session in the main pane.
     await page.getByRole('treeitem', { name: /Explicit local-time reminder/ }).click()
-    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     await manager.getByRole('button', { name: 'Ended', exact: true }).click()
-    await manager.getByRole('list', { name: 'Task catalog' })
+    await manager.getByRole('list', { name: 'Task list' })
       .getByRole('button', { name: AFTER_PROMPT, exact: true }).click()
     const detail = manager.getByRole('complementary', { name: 'Task details' })
     expect(await detail.getByRole('tab', { name: 'Rules', exact: true }).getAttribute('aria-selected')).toBe('true')
-    expect(await detail.getByRole('region', { name: 'Saved delivery record' }).count()).toBe(0)
+    expect(await detail.getByRole('region', { name: 'Saved task run record' }).count()).toBe(0)
     await detail.getByRole('tab', { name: 'Records', exact: true }).click()
     await detail.getByRole('tabpanel', { name: 'Records', exact: true }).waitFor()
-    const receipt = detail.getByRole('region', { name: 'Saved delivery record' })
+    const receipt = detail.getByRole('region', { name: 'Saved task run record' })
     await receipt.waitFor()
-    expect(await detail.getByText('Earlier delivery records have been cleared', { exact: true }).count()).toBe(0)
+    expect(await detail.getByText('Earlier run records have been cleared', { exact: true }).count()).toBe(0)
     // The row identifies its occurrence by the scheduled instant it renders.
     expect(await receipt.locator(`time[datetime="${delivered.lastDelivery.scheduledAt}"]`).count()).toBe(1)
     expect(await receipt.textContent()).toContain(AFTER_PROMPT)
     expect(await detail.getByText('Next scheduled time', { exact: true }).count()).toBe(0)
     // The linked-session row renders on the Rules view only.
     await detail.getByRole('tab', { name: 'Rules', exact: true }).click()
-    const linkedSession = detail.getByRole('button', { name: /^Linked session/ })
+    const linkedSession = detail.getByRole('button', { name: /^Open linked session(?: .+)?$/ })
     await scaffold.ctx.workspaceRegistry.archiveSession(afterHandle.agent.id)
     try {
       await expect.poll(() => linkedSession.isDisabled(), { timeout: 15_000 }).toBe(true)
       expect(await detail.getByText('The linked session is archived.', { exact: true }).count()).toBe(1)
       expect(await detail.getByText('Scheduled After follow-up', { exact: true }).count()).toBe(1)
-      const moreActions = detail.getByRole('button', { name: 'Automation task actions', exact: true })
+      const moreActions = detail.getByRole('button', { name: 'Scheduled task actions', exact: true })
       await moreActions.click()
-      const deleteAction = page.getByRole('menuitem', { name: 'Delete task', exact: true })
+      const deleteAction = page.getByRole('menuitem', { name: 'Delete', exact: true })
       await deleteAction.waitFor({ timeout: 15_000 })
       expect(await deleteAction.isDisabled()).toBe(false)
       await page.keyboard.press('Escape')
@@ -619,9 +609,9 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     const session = page.getByRole('treeitem', { name: /Fixed-rate reminder batch/ })
     await session.click()
     if (everyAssistantReply === undefined) throw new Error('Every assistant reply was not captured')
-    const selector = `[data-chat-anchor-key="${assistantKey(everyAssistantReply)}"]`
+    const selector = `[data-chat-anchor-key="${assistantKey(everyAssistantReply)}"]:visible`
     const row = page.locator(selector)
-    await row.waitFor({ timeout: 15_000 })
+    await expect.poll(() => row.allTextContents(), { timeout: 15_000 }).toEqual([expect.stringContaining(EVERY_REPLY)])
     expect(await row.getAttribute('data-chat-flow-kind')).toBe('assistant-step')
     expect(await row.textContent()).toContain(EVERY_REPLY)
     await compareOrRefreshGolden(
@@ -629,21 +619,21 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
       await captureStableAria(page, selector, scaffold.workspaceCwd),
       MODE,
     )
-    await page.getByRole('button', { name: '2 automation tasks', exact: true }).waitFor({ timeout: 15_000 })
-    expect(await page.getByRole('list', { name: 'Enabled automation tasks' }).count()).toBe(0)
+    await page.getByRole('button', { name: '2 scheduled tasks', exact: true }).waitFor({ timeout: 15_000 })
+    expect(await page.getByRole('list', { name: 'Enabled scheduled tasks' }).count()).toBe(0)
 
     const original = everyRecords[0]
     const first = await scaffold.ctx.schedule.history({ id: original.id, limit: 20 })
     if ('code' in first || first.records.length !== 1) throw new Error('expected one actual recurring receipt')
-    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
-    await manager.getByRole('list', { name: 'Task catalog' }).getByRole('button', { name: original.title, exact: true }).click()
+    await manager.getByRole('list', { name: 'Task list' }).getByRole('button', { name: original.title, exact: true }).click()
     const detail = manager.getByRole('complementary', { name: 'Task details' })
     await detail.getByRole('tab', { name: 'Records', exact: true }).click()
-    const receipts = detail.getByRole('region', { name: 'Saved delivery record' })
+    const receipts = detail.getByRole('region', { name: 'Saved task run record' })
     const recordsPanel = detail.getByRole('tabpanel', { name: 'Records', exact: true })
     await expect.poll(() => receipts.count()).toBe(1)
-    expect(await detail.getByText('Earlier delivery records have been cleared', { exact: true }).count()).toBe(0)
+    expect(await detail.getByText('Earlier run records have been cleared', { exact: true }).count()).toBe(0)
 
     const domain = scaffold.ctx.storageDomain.get('schedule')
     if (domain === undefined) throw new Error('Schedule domain was not opened')
@@ -679,7 +669,7 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     await interval.fill('2')
     // Run-time rows edit a local draft; the save bar is the only commit path.
     await detail.getByText('Unsaved changes', { exact: true }).waitFor({ timeout: 15_000 })
-    await detail.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await detail.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => rruleOf((await scaffold.ctx.schedule.catalog()).find(task => task.id === original.id)),
       { timeout: 15_000 })
       .toContain('FREQ=HOURLY;INTERVAL=2')
@@ -690,8 +680,8 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     await expect.poll(() => receipts.count()).toBe(2)
     // The linked-session row renders on the Rules view only.
     await detail.getByRole('tab', { name: 'Rules', exact: true }).click()
-    await detail.getByRole('button', { name: /^Linked session.*: open linked session$/ }).click()
-    await page.getByRole('button', { name: '2 automation tasks', exact: true }).waitFor({ timeout: 15_000 })
+    await detail.getByRole('button', { name: /^Open linked session(?: .+)?$/ }).click()
+    await page.getByRole('button', { name: '2 scheduled tasks', exact: true }).waitFor({ timeout: 15_000 })
   })
 
   it('uses request-local browser context to create an explicit local At reminder', async () => {
@@ -751,9 +741,9 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     const session = page.getByRole('treeitem', { name: /Explicit local-time reminder/ })
     await session.click()
     if (atAssistantReply === undefined) throw new Error('At assistant reply was not captured')
-    const selector = `[data-chat-anchor-key="${assistantKey(atAssistantReply)}"]`
+    const selector = `[data-chat-anchor-key="${assistantKey(atAssistantReply)}"]:visible`
     const row = page.locator(selector)
-    await row.waitFor({ timeout: 15_000 })
+    await expect.poll(() => row.allTextContents(), { timeout: 15_000 }).toEqual([expect.stringContaining(AT_REPLY)])
     expect(await row.getAttribute('data-chat-flow-kind')).toBe('assistant-step')
     expect(await row.textContent()).toContain(AT_REPLY)
     await compareOrRefreshGolden(
@@ -846,13 +836,13 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     const otherSessionId = brandString<SessionId>('schedule-manager-other-session')
     await seedSession(scaffold, await readFile(CATALOG_FIXTURE, 'utf8'), otherSessionId, 'standard')
     const other = await scaffold.ctx.schedule.create({ prompt: 'Inspect the second workspace deployment', title: 'Second workspace deployment', timing: { kind: 'at', at: '2099-08-25T12:08:00.000Z' }, target: { kind: 'session', sessionId: otherSessionId } }, CATALOG_SESSION_ID)
-    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
-    await manager.getByRole('heading', { name: 'Automation tasks', exact: true }).waitFor()
-    const tasks = manager.getByRole('list', { name: 'Task catalog' })
+    await manager.getByRole('heading', { name: 'Scheduled tasks', exact: true }).waitFor()
+    const tasks = manager.getByRole('list', { name: 'Task list' })
     await expect.poll(() => tasks.getByRole('listitem').count()).toBe(4)
     const creatorMark = page.locator(`[data-row-key="session:${CATALOG_SESSION_ID}"] [data-session-schedule-mark]`)
-    await expect.poll(() => creatorMark.textContent()).toBe('3 automation tasks')
+    await expect.poll(() => creatorMark.textContent()).toBe('3 scheduled tasks')
     expect(scaffold.ctx.agents.get(CATALOG_SESSION_ID)).toBeUndefined()
     expect(scaffold.ctx.agents.get(otherSessionId)).toBeUndefined()
 
@@ -871,8 +861,8 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     expect(await details.textContent()).toContain(otherSessionId)
     expect(scaffold.ctx.agents.get(otherSessionId)).toBeUndefined()
     await details.getByRole('tab', { name: 'Records', exact: true }).click()
-    await details.getByText('No delivery record available', { exact: true }).waitFor()
-    expect(await details.getByRole('region', { name: 'Saved delivery record' }).count()).toBe(0)
+    await details.getByText('No records', { exact: true }).waitFor()
+    expect(await details.getByRole('region', { name: 'Saved task run record' }).count()).toBe(0)
     expect(scaffold.ctx.agents.get(otherSessionId)).toBeUndefined()
     await details.getByRole('tab', { name: 'Rules', exact: true }).click()
 
@@ -880,7 +870,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     // The linked Session is a seat in the detail's tab strip, above the rule's
     // scroll region, so it stays fully visible however far that region scrolls.
     const contextRow = details.locator('[class*="hostSessionFooter"]')
-    const linkedSession = contextRow.getByRole('button', { name: 'Linked session: open linked session', exact: true })
+    const linkedSession = contextRow.getByRole('button', { name: 'Open linked session', exact: true })
     expect(await contextRow.getByRole('button').count()).toBe(1)
     expect(await linkedSession.textContent()).toContain(otherSessionId)
     expect(await contextRow.evaluate(element => element.closest('[class*="detailScroll"]') === null)).toBe(true)
@@ -889,56 +879,54 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     expect(linkedBounds).not.toBeNull()
     expect(linkedBounds!.y).toBeGreaterThanOrEqual(0)
     expect(linkedBounds!.y + linkedBounds!.height).toBeLessThanOrEqual(340)
-    expect(await details.getByRole('button', { name: 'Automation task actions', exact: true }).isVisible()).toBe(true)
+    expect(await details.getByRole('button', { name: 'Scheduled task actions', exact: true }).isVisible()).toBe(true)
     await page.setViewportSize({ width: 900, height: 900 })
 
-    const moreActions = details.getByRole('button', { name: 'Automation task actions', exact: true })
+    const moreActions = details.getByRole('button', { name: 'Scheduled task actions', exact: true })
     await moreActions.click()
-    await page.getByRole('menuitem', { name: 'Delete task', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
     const confirmation = page.getByRole('dialog', { name: 'Delete this task?' })
     await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(await moreActions.evaluate(button => button === document.activeElement)).toBe(true)
     expect((await scaffold.ctx.schedule.catalog()).some(task => task.id === other.id)).toBe(true)
     await moreActions.click()
-    await page.getByRole('menuitem', { name: 'Delete task', exact: true }).click()
-    await confirmation.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(async () => (await scaffold.ctx.schedule.catalog()).some(task => task.id === other.id))
       .toBe(false)
-    // A confirmed deletion closes the surface that asked for it and reports the
-    // outcome through the app-wide toast, so the notice outlives the panel that
-    // raised it. The Host removed the row with its saved records, so neither the
-    // rule view nor the records view can read the task again.
+    // A single deletion removes the task and closes its details without a success toast.
     await expect.poll(() => details.count()).toBe(0)
-    await page.getByText('Task deleted.', { exact: true }).waitFor({ timeout: 15_000 })
+    await expect.poll(() => tasks.getByRole('button', { name: other.title, exact: true }).count()).toBe(0)
+    expect(await page.getByText('Task deleted.', { exact: true }).count()).toBe(0)
     expect(scaffold.ctx.agents.get(otherSessionId)).toBeUndefined()
 
     await manager.getByRole('searchbox', { name: 'Search tasks' }).fill('Check exact cadence')
     await tasks.getByRole('button', { name: 'Check exact cadence', exact: true }).click()
     // This Session's catalog row carries no title before the Session is opened,
     // so its link shows the Session id and is named without one.
-    await manager.getByRole('button', { name: /^Linked session.*: open linked session$/ }).click()
+    await manager.getByRole('button', { name: /^Open linked session(?: .+)?$/ }).click()
     await liveAgent(scaffold, CATALOG_SESSION_ID)
-    await page.getByRole('button', { name: '3 automation tasks', exact: true }).waitFor()
+    await page.getByRole('button', { name: '3 scheduled tasks', exact: true }).waitFor()
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
   it('keeps a wide schedule catalog below its header trigger in a narrow viewport', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-schedule-catalog-anchor'))
     try {
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       await manager.getByRole('button', { name: 'Check exact cadence', exact: true }).click()
-      await manager.getByRole('button', { name: /^Linked session.*: open linked session$/ }).click()
+      await manager.getByRole('button', { name: /^Open linked session(?: .+)?$/ }).click()
       await liveAgent(scaffold, CATALOG_SESSION_ID)
       const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
       if (await collapse.isVisible()) await collapse.click()
       await page.setViewportSize({ width: 360, height: 586 })
       await page.evaluate(() => document.fonts.ready)
-      const trigger = page.getByRole('button', { name: '3 automation tasks', exact: true })
+      const trigger = page.getByRole('button', { name: '3 scheduled tasks', exact: true })
       await trigger.click()
-      const catalog = page.getByRole('list', { name: 'Enabled automation tasks', exact: true })
+      const catalog = page.getByRole('list', { name: 'Enabled scheduled tasks', exact: true })
       await expect.poll(() => catalog.evaluate((node) => {
-        const anchor = document.querySelector('button[aria-label="3 automation tasks"]')!.getBoundingClientRect()
+        const anchor = document.querySelector('button[aria-label="3 scheduled tasks"]')!.getBoundingClientRect()
         const rect = node.getBoundingClientRect()
         return {
           gap: Math.round(rect.top - anchor.bottom),
@@ -998,23 +986,23 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     expect(presetPlugins('preset-minimal').some(row => row.name === '@deepseek-ai/dsh-time-context'
       || row.name === '@deepseek-ai/dsh-tool-schedule')).toBe(false)
 
-    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     await manager.getByRole('button', { name: 'Check exact cadence', exact: true }).click()
-    await manager.getByRole('button', { name: /^Linked session.*: open linked session$/ }).click()
+    await manager.getByRole('button', { name: /^Open linked session(?: .+)?$/ }).click()
     await liveAgent(scaffold, CATALOG_SESSION_ID)
     await page.getByRole('navigation', { name: 'Session hierarchy' })
       .getByText(CATALOG_TITLE, { exact: true }).waitFor({ timeout: 15_000 })
 
-    const trigger = page.getByRole('button', { name: '3 automation tasks' })
+    const trigger = page.getByRole('button', { name: '3 scheduled tasks' })
     await trigger.waitFor({ timeout: 15_000 })
     await trigger.click()
-    const catalog = page.getByRole('list', { name: 'Enabled automation tasks' })
+    const catalog = page.getByRole('list', { name: 'Enabled scheduled tasks' })
     await catalog.waitFor({ timeout: 10_000 })
     expect(await catalog.getByRole('listitem').count()).toBe(3)
     const lightLayout = await page.evaluate(() => {
-      const triggerElement = document.querySelector('button[aria-label="3 automation tasks"]')
-      const catalogElement = document.querySelector('[aria-label="Enabled automation tasks"]')
+      const triggerElement = document.querySelector('button[aria-label="3 scheduled tasks"]')
+      const catalogElement = document.querySelector('[aria-label="Enabled scheduled tasks"]')
       if (!(triggerElement instanceof HTMLElement) || !(catalogElement instanceof HTMLElement)) {
         throw new Error('active reminder trigger or catalog is not mounted')
       }
@@ -1049,7 +1037,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     // pushing the popover past its own width, and a longer stored name wraps
     // through the same `overflow-wrap: anywhere` declaration the stylesheet
     // states for the title.
-    const longPrompt = longRow.getByRole('button', { name: 'Open automation task details: Join release review' })
+    const longPrompt = longRow.getByRole('button', { name: 'Open scheduled task details: Join release review' })
     const promptLayout = await longPrompt.evaluate(element => ({
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
@@ -1112,7 +1100,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     expect(darkBackground).not.toBe(lightLayout.background)
     await compareOrRefreshGolden(
       CATALOG_EXPECTED,
-      await captureStableAria(page, '[aria-label="Enabled automation tasks"]', scaffold.workspaceCwd),
+      await captureStableAria(page, '[aria-label="Enabled scheduled tasks"]', scaffold.workspaceCwd),
       MODE,
     )
 
@@ -1135,12 +1123,12 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     expect(metadataText).toMatch(/\d{1,2}:\d{2}/)
     // The delete glyph is an aria-hidden SVG, so the ARIA golden cannot prove it
     // still renders; the DOM has to.
-    const deleteButton = catalog.getByRole('button', { name: /^Delete automation task:/ }).first()
+    const deleteButton = catalog.getByRole('button', { name: /^Delete scheduled task:/ }).first()
     await expect.poll(() => deleteButton.locator('svg').count(), { timeout: 15_000 }).toBe(1)
 
     for (let remaining = 3; remaining > 0; remaining--) {
-      await catalog.getByRole('button', { name: /^Delete automation task:/ }).first().click()
-      await expect.poll(() => catalog.getByRole('button', { name: /^Delete automation task:/ }).count(), { timeout: 15_000 })
+      await catalog.getByRole('button', { name: /^Delete scheduled task:/ }).first().click()
+      await expect.poll(() => catalog.getByRole('button', { name: /^Delete scheduled task:/ }).count(), { timeout: 15_000 })
         .toBe(remaining - 1)
     }
     await expectNoReminderEntry(page)
@@ -1168,17 +1156,17 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-schedule-retention'))
     const record = await scaffold.ctx.schedule.create({ prompt: 'Review retained records', title: 'History retention review', timing: { kind: 'at', at: '2099-09-01T12:00:00.000Z' }, target: { kind: 'session', sessionId: CATALOG_SESSION_ID } }, CATALOG_SESSION_ID)
     try {
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       await manager.getByRole('button', { name: 'All', exact: true }).click()
       await manager.getByRole('searchbox', { name: 'Search tasks' }).fill(record.title)
-      await manager.getByRole('list', { name: 'Task catalog' }).getByRole('button', { name: record.title, exact: true }).click()
+      await manager.getByRole('list', { name: 'Task list' }).getByRole('button', { name: record.title, exact: true }).click()
       const detail = manager.getByRole('complementary', { name: 'Task details' })
       const recordsTab = detail.getByRole('tab', { name: 'Records', exact: true })
       const rulesTab = detail.getByRole('tab', { name: 'Rules', exact: true })
-      const notice = detail.getByText('Earlier delivery records have been cleared', { exact: true })
+      const notice = detail.getByText('Earlier run records have been cleared', { exact: true })
       await recordsTab.click()
-      await detail.getByText('No delivery record available', { exact: true }).waitFor()
+      await detail.getByText('No records', { exact: true }).waitFor()
       expect(await notice.count()).toBe(0)
       const domain = scaffold.ctx.storageDomain.get('schedule')
       if (domain === undefined) throw new Error('Schedule domain was not opened')
@@ -1190,7 +1178,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
         deliveryHistory: { records: [receipt], earlierRecordsUnavailable: true },
       })
       await recordsTab.click()
-      const saved = detail.getByRole('region', { name: 'Saved delivery record' })
+      const saved = detail.getByRole('region', { name: 'Saved task run record' })
       await expect.poll(() => saved.count()).toBe(1)
       expect(await notice.count()).toBe(0)
       await rulesTab.click()
@@ -1218,15 +1206,15 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       expect(await saved.count()).toBe(22)
       const info = detail.getByRole('button', { name: 'Retention rules', exact: true })
       await info.click()
-      const bounds = detail.getByText('Each task keeps up to 200 delivery records from the last 30 days.', { exact: true })
+      const bounds = detail.getByText('Each task keeps up to 200 run records from the last 30 days.', { exact: true })
       await bounds.waitFor()
       const retentionFooter = detail.locator('[class*="retentionEnd"]')
       expect(await retentionFooter.innerText()).toMatchInlineSnapshot(`
-        "Earlier delivery records have been cleared
+        "Earlier run records have been cleared
 
-        Each task keeps up to 200 delivery records from the last 30 days.
+        Each task keeps up to 200 run records from the last 30 days.
 
-        When a new record is saved, older records outside these limits are cleared automatically. Clearing records does not stop the task."
+        When a new record is saved, records outside these limits are cleared automatically. Clearing records does not stop the task."
       `)
       await info.click()
       expect(await bounds.count()).toBe(0)
@@ -1270,11 +1258,11 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       expect(created).toMatchObject({ rrule, status: 'active' })
       expect(clock.format(new Date(created.scheduledAt))).toBe(time)
       await page.clock.setFixedTime(new Date())
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       await manager.getByRole('button', { name: 'All', exact: true }).click()
       await manager.getByRole('searchbox', { name: 'Search tasks' }).fill(prompt)
-      const tasks = manager.getByRole('list', { name: 'Task catalog' })
+      const tasks = manager.getByRole('list', { name: 'Task list' })
       const row = tasks.getByRole('button', { name: prompt, exact: true })
       await row.waitFor()
       // The frequency line names the stored zone by its localized label: the
@@ -1289,7 +1277,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       expect(await row.textContent()).toContain(frequency)
       await row.click()
       const detail = manager.getByRole('complementary', { name: 'Task details' })
-      expect(await detail.getByRole('button', { name: /^Repeat / }).textContent()).toContain('Every day')
+      expect(await detail.getByRole('button', { name: /^Repeat / }).textContent()).toContain('Daily')
       expect(await detail.getByText('Once', { exact: true }).count()).toBe(0)
       const runTime = detail.getByRole('region', { name: 'Run time', exact: true })
       const timeField = runTime.getByRole('button', { name: 'Time', exact: true })
@@ -1308,7 +1296,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       expect(await timeField.textContent()).toBe('12:34:00')
       await expect.poll(() => detail.getByText('Unsaved changes', { exact: true }).count(), { timeout: 15_000 }).toBe(1)
       // The staged draft reaches the Host only through the save bar's Save action.
-      await detail.getByRole('button', { name: 'Save changes', exact: true }).click()
+      await detail.getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => rruleOf((await scaffold.ctx.schedule.catalog()).find(task => task.id === created.id)),
         { timeout: 15_000 })
         .toContain('DTSTART;TZID=Asia/Shanghai:')
@@ -1341,22 +1329,22 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     const created = await scaffold.ctx.schedule.create({ title: 'Destination recovery', prompt: 'Review the destination',
       timing: { kind: 'at', at: '2099-09-01T12:00:00.000Z' }, target: { kind: 'session', sessionId: before } })
     try {
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       await manager.getByRole('searchbox', { name: 'Search tasks' }).fill('')
       await manager.getByRole('button', { name: 'All', exact: true }).click()
       await manager.getByRole('button', { name: 'Destination recovery', exact: true }).click()
       const detail = manager.getByRole('complementary')
-      await detail.getByRole('textbox', { name: 'Automation task name', exact: true }).fill('Recovered destination')
+      await detail.getByRole('textbox', { name: 'Task name', exact: true }).fill('Recovered destination')
       await detail.getByRole('button', { name: /^Run in / }).click()
-      await page.getByRole('menuitem', { name: /^Create a session and reuse it/ }).click()
+      await page.getByRole('menuitem', { name: /^New & reuse/ }).click()
       const remote = await scaffold.ctx.schedule.edit({ id: created.id, action: 'update', expectedUpdatedAt: created.updatedAt ?? null,
         patch: { target: { kind: 'session', sessionId: after } } })
       expect(remote).toMatchObject({ target: { kind: 'session', sessionId: after } })
       await detail.getByRole('button', { name: 'Review with my edits', exact: true }).click()
       await detail.getByRole('button', { name: /^Run in / }).click()
       await page.getByRole('menuitem', { name: 'Current linked session', exact: true }).click()
-      await detail.getByRole('button', { name: 'Save changes', exact: true }).click()
+      await detail.getByRole('button', { name: 'Save', exact: true }).click()
       await detail.getByRole('heading', { name: 'Recovered destination', exact: true }).waitFor()
       expect(await scaffold.ctx.schedule.view({ id: created.id }))
         .toMatchObject({ title: 'Recovered destination', target: { kind: 'session', sessionId: after } })
@@ -1399,7 +1387,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       timing: { kind: 'at', at: '2099-08-25T12:08:00.000Z' },
     })
     try {
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+      await page.getByRole('button', { name: 'Scheduled tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       // Earlier scenarios leave their own search text and status filter on this
       // shared page; this scenario asserts the complete list.
@@ -1411,14 +1399,14 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       // The confirmation states the Host-side target and removes nothing until it
       // is confirmed.
       await more.click()
-      await page.getByRole('menuitem', { name: 'Clear all ended tasks', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Clear ended tasks', exact: true }).click()
       const confirmation = page.getByRole('dialog', { name: 'Clear ended tasks (2)?' })
       await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
       expect((await scaffold.ctx.schedule.catalog()).filter(task => task.status === 'ended')).toHaveLength(2)
 
       await more.click()
-      await page.getByRole('menuitem', { name: 'Clear all ended tasks', exact: true }).click()
-      await confirmation.getByRole('button', { name: 'Clear tasks', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Clear ended tasks', exact: true }).click()
+      await confirmation.getByRole('button', { name: 'Clear', exact: true }).click()
       await expect.poll(
         async () => (await scaffold.ctx.schedule.catalog()).filter(task => task.status === 'ended'),
         { timeout: 15_000 },
@@ -1437,7 +1425,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       await expect.poll(() => manager.getByRole('button', { name: 'More task actions', exact: true }).count(), { timeout: 15_000 })
         .toBe(0)
       await manager.getByRole('button', { name: 'All', exact: true }).click()
-      await expect.poll(() => manager.getByRole('list', { name: 'Task catalog' })
+      await expect.poll(() => manager.getByRole('list', { name: 'Task list' })
         .getByRole('button', { name: kept.title, exact: true }).count(), { timeout: 15_000 }).toBe(1)
       expect((await scaffold.ctx.schedule.catalog()).filter(task => task.status === 'ended')).toEqual([])
       expect(tripwire.pageErrors).toEqual([])

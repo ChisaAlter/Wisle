@@ -23,44 +23,31 @@ const {
   TARGET_KINDS,
   COMPUTE_BILLING,
   MODEL_BILLING,
-  computeClientSessionKey,
   computeTargetKey,
   createLocalCapabilities,
 } = require('../../../shared/env-contract/target-ref');
-const { createCloudError, errorCodeOf } = require('../../crypto-envelope');
+const { errorCodeOf } = require('../../crypto-envelope');
 const { registerIpc: defaultRegisterIpc, createRegisterIpc, ipcFailure } = require('../../ipc-register');
-const { deriveTrustTier, classifyBilling, transferHoldMilliCredits } = require('../security/target-policy');
+const { deriveTrustTier, transferHoldMilliCredits } = require('../security/target-policy');
 const { isTerminalWalState } = require('../transfer/wal-journal');
 const { transferResult, activeTransfersForUi, retiredSessions } = require('../transfer/transfer-view');
 const { probeEnvironment } = require('../gateway/readiness-probe');
-const { waitForCloudReadiness } = require('../gateway/runtime-readiness');
-const { awaitPreparation } = require('../preparation');
-
+const { inspectTargetCatalogEmpty } = require('../gateway/runtime-readiness');
+const { createRuntimeWakeCoordinator } = require('../gateway/runtime-wake-coordinator');
 const { createDataRelay } = require('./data-relay');
+const { CreatePeerSessionSchema, buildPeerDeviceTargets, prepareTransferRequest, executeCreatePeerSession } = require('./peer-ipc-helpers');
+const { registerModelSyncIpc, cascadeModelSyncRevocation, syncCloudModelsForWake, buildAccountSnapshotFields } = require('./model-sync-ipc');
 
 const STATE_CHANGED_EVENT = 'shell:cloud-v2-state-changed';
 
 const FORBIDDEN_SECRET_KEYS = Object.freeze(new Set([
-  'token',
-  'accesstoken',
-  'refreshtoken',
-  'idtoken',
-  'privatekey',
-  'privatekeypem',
-  'placementtoken',
-  'gatewaytoken',
-  'secret',
-  'password',
-  'authorization',
-  'dpopproof',
-  'devicesecret',
+  'token', 'accesstoken', 'refreshtoken', 'idtoken', 'privatekey', 'privatekeypem',
+  'placementtoken', 'gatewaytoken', 'secret', 'password', 'authorization', 'dpopproof', 'devicesecret',
 ]));
 
 const GetCreditsSchema = z.object({
-  connectionId: z.string().min(1).max(128).optional(),
-  includeLedger: z.boolean().optional(),
-  cursor: z.string().min(1).max(256).optional(),
-  limit: z.number().int().min(1).max(100).optional(),
+  connectionId: z.string().min(1).max(128).optional(), includeLedger: z.boolean().optional(),
+  cursor: z.string().min(1).max(256).optional(), limit: z.number().int().min(1).max(100).optional(),
 }).strict();
 
 const signInFields = {
@@ -75,57 +62,21 @@ const signInFields = {
   expiresAtMs: z.number().int().nonnegative().nullable().optional(),
 };
 const AuthActionSchema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('login'),
-    origin: z.string().min(1).max(512).optional(),
-    ...signInFields,
-  }).strict(),
-  z.object({
-    action: z.literal('revokeDevice'),
-    connectionId: z.string().min(1).max(128),
-    deviceId: z.string().min(1).max(128),
-  }).strict(),
-  z.object({
-    action: z.literal('refreshDevices'),
-    connectionId: z.string().min(1).max(128).optional(),
-  }).strict(),
-  z.object({
-    action: z.literal('reconnect'),
-    connectionId: z.string().min(1).max(128),
-  }).strict(),
-  z.object({
-    action: z.literal('reconnectAll'),
-  }).strict(),
-  z.object({
-    action: z.literal('logout'),
-    connectionId: z.string().min(1).max(128),
-    reason: z.string().min(1).max(128).optional(),
-  }).strict(),
-  z.object({
-    action: z.literal('selectAccount'),
-    connectionId: z.string().min(1).max(128),
-  }).strict(),
-  z.object({
-    action: z.literal('selectSpace'),
-    connectionId: z.string().min(1).max(128),
-    spaceId: z.string().min(1).max(128),
-  }).strict(),
-  z.object({
-    action: z.literal('addOtherCloud'),
-    origin: z.string().min(1).max(512),
-    ...signInFields,
-    allowPrivateNetwork: z.boolean().optional(),
-    allowLoopbackDev: z.boolean().optional(),
-  }).strict(),
-  z.object({
-    action: z.literal('removeOtherCloud'),
-    connectionId: z.string().min(1).max(128),
-  }).strict(),
-  z.object({
-    action: z.literal('redeemCredits'),
-    connectionId: z.string().min(1).max(128).optional(),
-    code: z.string().min(1).max(256),
-  }).strict(),
+  z.object({ action: z.literal('login'), origin: z.string().min(1).max(512).optional(), ...signInFields }).strict(),
+  z.object({ action: z.literal('revokeDevice'), connectionId: z.string().min(1).max(128), deviceId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('refreshDevices'), connectionId: z.string().min(1).max(128).optional() }).strict(),
+  z.object({ action: z.literal('reconnect'), connectionId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('reconnectAll') }).strict(),
+  z.object({ action: z.literal('logout'), connectionId: z.string().min(1).max(128), reason: z.string().min(1).max(128).optional() }).strict(),
+  z.object({ action: z.literal('selectAccount'), connectionId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('selectSpace'), connectionId: z.string().min(1).max(128), spaceId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('addOtherCloud'), origin: z.string().min(1).max(512), ...signInFields, allowPrivateNetwork: z.boolean().optional(), allowLoopbackDev: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal('removeOtherCloud'), connectionId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('redeemCredits'), connectionId: z.string().min(1).max(128).optional(), code: z.string().min(1).max(256) }).strict(),
+  z.object({ action: z.literal('startOAuth'), kind: z.enum(['primary-cloud', 'other-cloud']).optional(), origin: z.string().min(1).max(512).optional(), displayName: z.string().trim().min(1).max(128).optional(), allowPrivateNetwork: z.boolean().optional(), allowLoopbackDev: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal('reopenOAuth'), flowId: z.string().min(1).max(128).optional() }).strict(),
+  z.object({ action: z.literal('cancelOAuth'), flowId: z.string().min(1).max(128).optional() }).strict(),
+  z.object({ action: z.literal('openAccountCenter'), connectionId: z.string().min(1).max(128).optional() }).strict(),
 ]);
 
 const ReadOfflineSchema = z.object({
@@ -207,72 +158,6 @@ function stripSecretFields(value) {
   return out;
 }
 
-/**
- * Authoritatively resolve a renderer endpoint selector (`connectionId` + optional `spaceId`/`modelSource`)
- * into a main-process-derived `TransferEndpointInput` using `classifyBilling` and server-negotiated capabilities.
- * @param {any} cloudV2
- * @param {z.infer<typeof TransferEndpointInputSchema>} selector
- * @returns {import('../transfer/transfer-engine').TransferEndpointInput}
- */
-function resolveAuthoritativeEndpoint(cloudV2, selector) {
-  if (selector.connectionId === 'local') {
-    const billing = classifyBilling({ kind: TARGET_KINDS.LOCAL, modelSource: selector.modelSource || 'byok' });
-    return {
-      connectionId: 'local',
-      kind: TARGET_KINDS.LOCAL,
-      providerId: 'local',
-      endpointId: 'local',
-      nodeId: cloudV2.localNodeId || 'local',
-      spaceId: 'local',
-      origin: 'local',
-      computeBilling: billing.computeBilling,
-      modelBilling: billing.modelBilling,
-      displayName: '本机',
-      capabilities: createLocalCapabilities(),
-    };
-  }
-
-  const { conn, target } = cloudV2.accounts.requireSession(selector.connectionId, selector.spaceId, selector.generationId);
-  return {
-    ...target, userId: conn.userId, tenantId: conn.tenantId,
-    capabilities: cloudV2.getConnectionCapabilities(conn.connectionId),
-  };
-}
-
-/** @param {any} cloudV2 @param {z.infer<typeof TransferStartSchema>} input @param {AbortSignal} signal */
-async function prepareRequest(cloudV2, input, signal) {
-  const srcTarget = resolveAuthoritativeEndpoint(cloudV2, input.srcTarget);
-  const dstTarget = resolveAuthoritativeEndpoint(cloudV2, input.dstTarget);
-  const outgoing = srcTarget.kind === TARGET_KINDS.LOCAL;
-  if (outgoing === (dstTarget.kind === TARGET_KINDS.LOCAL)) {
-    throw createCloudError('INVALID_TRANSFER_TARGETS', 'Select one local and one cloud endpoint');
-  }
-  if (input.entityKind === 'session') {
-    const native = input.sourceNativeSessionId || input.entityId;
-    const source = outgoing ? native : computeClientSessionKey(
-      computeTargetKey(srcTarget), native,
-    );
-    if (input.entityId !== source) {
-      throw createCloudError('SOURCE_SESSION_MISMATCH', 'Source session does not belong to this target');
-    }
-  }
-  const cloud = outgoing ? dstTarget : srcTarget;
-  const session = cloudV2.accounts.requireSession(cloud.connectionId, cloud.spaceId);
-  const ctx = await cloudV2.accounts.requestContext(session);
-  signal.throwIfAborted();
-  const active = ctx.signal ? AbortSignal.any([ctx.signal, signal]) : signal;
-  const negotiation = await awaitPreparation(active, () =>
-    session.provider.negotiateCapabilities({ ...ctx, signal: active }));
-  signal.throwIfAborted();
-  cloudV2.accounts.assertCurrent(session);
-  cloud.capabilities = negotiation.capabilities;
-  cloudV2.setConnectionCapabilities(cloud.connectionId, cloud.capabilities);
-  if (!cloud.capabilities?.executionSwitches) {
-    throw createCloudError('CAPABILITY_UNAVAILABLE', 'This server does not support verified session switches');
-  }
-  return { ...input, srcTarget, dstTarget, accountSignal: ctx.signal };
-}
-
 /** @param {any} cloudV2 */
 function buildTargetsList(cloudV2) {
   const localTargetKey = computeTargetKey({ connectionId: 'local', spaceId: 'local', endpointId: 'local' });
@@ -284,13 +169,18 @@ function buildTargetsList(cloudV2) {
       kind: TARGET_KINDS.LOCAL,
       providerId: 'local',
       endpointId: 'local',
-      nodeId: cloudV2.localNodeId || 'local',
+      nodeId: cloudV2.localNodeId || cloudV2.selfMachineId || 'local',
       spaceId: 'local',
       origin: 'local',
       trustTier: deriveTrustTier({ kind: TARGET_KINDS.LOCAL, origin: 'local' }),
       computeBilling: COMPUTE_BILLING.UNMETERED_USER,
       modelBilling: MODEL_BILLING.BYOK_UNMETERED,
       displayName: '本机',
+      authState: 'authenticated',
+      runtimeState: 'online',
+      linkState: 'online',
+      accessGates: { known: true, canControl: true, canDispatch: true },
+      authenticated: true,
       available: true,
       state: 'Connected',
       connectionState: 'Connected',
@@ -301,18 +191,174 @@ function buildTargetsList(cloudV2) {
   for (const conn of cloudV2.multiOriginStore.listConnections()) {
     const view = cloudV2.accounts.view(conn);
     const capabilities = cloudV2.getConnectionCapabilities(conn.connectionId);
+    const addressable = Boolean(view.accessGates?.canControl && view.generationId > 0);
     targets.push({
       ...view,
       capabilities,
       transferHoldMilliCredits: transferHoldMilliCredits(view.computeBilling, capabilities),
-      transport: view.available ? 'desktop-ipc' : null,
+      transport: addressable ? 'desktop-ipc' : null,
     });
   }
+  targets.push(...buildPeerDeviceTargets(cloudV2));
   return targets;
 }
 
-/** @param {any} cloudV2 @param {z.infer<typeof AuthActionSchema>} input */
+const SLEEPING_CODES = new Set(['RUNTIME_NOT_RUNNING', 'RUNTIME_STOPPED', 'RUNTIME_SLEEPING']);
+const WARMING_CODES = new Set(['RUNTIME_STARTING', 'MODEL_CATALOG_NOT_READY', 'SESSION_NOT_READY']);
+/** @type {Readonly<Record<string, string>>} */
+const READINESS_MESSAGES = Object.freeze({
+  RUNTIME_NOT_RUNNING: '云端已暂停', RUNTIME_STOPPED: '云端已暂停', RUNTIME_SLEEPING: '云端已暂停',
+  RUNTIME_STARTING: '云端正在启动', MODEL_CATALOG_NOT_READY: '云端模型尚未就绪',
+  MODEL_CATALOG_EMPTY: '目标云端暂无可用模型', SESSION_NOT_READY: '会话正在准备', SYNCING_MODELS: '正在同步模型',
+});
+
+/** @param {string} reasonCode @returns {'Sleeping' | 'Warming' | 'Degraded'} */
+function readinessFsmStateOf(reasonCode) {
+  if (SLEEPING_CODES.has(reasonCode)) return 'Sleeping';
+  return WARMING_CODES.has(reasonCode) ? 'Warming' : 'Degraded';
+}
+
+/**
+ * Run either interactive wake or passive probe via `RuntimeWakeCoordinator`.
+ * @param {object} ctx
+ * @param {any} ctx.cloudV2
+ * @param {any} ctx.session
+ * @param {z.infer<typeof EnsureReadySchema>} ctx.data
+ * @param {ReturnType<typeof createRuntimeWakeCoordinator>} ctx.coordinator
+ * @param {string} ctx.targetKey
+ * @param {number} ctx.generationId
+ * @param {any} ctx.provider
+ * @param {any} ctx.reqCtx
+ * @param {string} ctx.spaceId
+ */
+async function runWakeOutcome({ cloudV2, session, data, coordinator, targetKey, generationId, provider, reqCtx, spaceId }) {
+  const { conn } = session;
+  const ssrfPolicy = { allowLoopbackDev: conn.allowLoopbackDev, allowPrivateNetwork: conn.allowPrivateNetwork };
+  const makeProbe = (/** @type {string | undefined} */ sessionId, /** @type {'passive' | 'interactive'} */ intent, /** @type {AbortSignal | undefined} */ signal) => probeEnvironment({
+    provider, requestContext: { ...reqCtx, signal }, origin: conn.origin, spaceId, sessionId, intent, kind: conn.kind, ssrfPolicy,
+  }, signal);
+  if (data.wake !== true) {
+    return coordinator.probe({
+      targetKey, generationId, sessionId: data.sessionId, signal: reqCtx.signal,
+      probe: async (sig) => {
+        const result = await makeProbe(data.sessionId, 'passive', sig);
+        if (result.state === 'waiting' && result.reasonCode === 'MODEL_CATALOG_NOT_READY' && result.runtimeState === 'running') {
+          const empty = await inspectTargetCatalogEmpty(cloudV2.envRegistry, targetKey, sig);
+          if (empty?.empty === true) {
+            return { ...result, state: 'failed', modelCatalogReady: false, reasonCode: empty.reasonCode || 'MODEL_CATALOG_EMPTY' };
+          }
+        }
+        return result;
+      },
+    });
+  }
+  let syncedInWake = false;
+  const outcome = await coordinator.ensureAwake({
+    targetKey, generationId, sessionId: data.sessionId, signal: reqCtx.signal,
+    probe: (sig) => makeProbe(undefined, 'interactive', sig),
+    probeStatus: provider.getRuntimeStatus ? (sig) => provider.getRuntimeStatus({ ...reqCtx, signal: sig }, spaceId) : undefined,
+    inspectEmptyCatalog: (sig) => inspectTargetCatalogEmpty(cloudV2.envRegistry, targetKey, sig),
+    syncEmptyCatalog: async (sig) => {
+      const ok = await syncCloudModelsForWake(cloudV2, conn, spaceId, targetKey, sig);
+      if (ok) syncedInWake = true;
+      return ok;
+    },
+    wake: (sig) => provider.ensureRuntimeAwake({ ...reqCtx, signal: sig }, spaceId),
+    verifySession: data.sessionId ? (sig) => makeProbe(data.sessionId, 'interactive', sig) : undefined,
+    onProgress: ({ reasonCode }) => {
+      cloudV2.accounts.reportReadinessState?.(conn.connectionId, readinessFsmStateOf(reasonCode || '') === 'Sleeping' ? 'Sleeping' : 'Warming', reasonCode || 'readiness_progress');
+    },
+  });
+  if (outcome.spaceResult?.state === 'ready' && !syncedInWake) {
+    await syncCloudModelsForWake(cloudV2, conn, spaceId, targetKey, reqCtx.signal);
+  }
+  return outcome;
+}
+
+/**
+ * Commit space-level capabilities/FSM updates and return IPC readiness payload.
+ * @param {any} cloudV2 @param {any} session @param {z.infer<typeof EnsureReadySchema>} data
+ * @param {ReturnType<typeof createRuntimeWakeCoordinator>} coordinator
+ * @param {string} targetKey @param {number} generationId
+ * @param {{ result: any, spaceResult?: any, seq: number, committed: boolean }} outcome
+ */
+function finalizeEnsureReadyOutcome(cloudV2, session, data, coordinator, targetKey, generationId, outcome) {
+  const { conn } = session;
+  const probe = outcome.result;
+  const spaceProbe = outcome.spaceResult ?? probe;
+  cloudV2.accounts.assertCurrent(session);
+  const canCommit = outcome.committed && coordinator.canCommit(targetKey, generationId, outcome.seq);
+  if (canCommit && spaceProbe.capabilities && spaceProbe.capabilitiesNegotiated !== false) {
+    cloudV2.setConnectionCapabilities?.(conn.connectionId, spaceProbe.capabilities);
+  }
+  if (canCommit) {
+    const spaceRc = spaceProbe.reasonCode || 'RUNTIME_NOT_READY';
+    if (spaceProbe.state === 'ready') cloudV2.accounts.reportReadinessState?.(conn.connectionId, 'Connected', 'readiness_ready');
+    else if (spaceRc === 'MODEL_CATALOG_EMPTY') cloudV2.accounts.reportReadinessState?.(conn.connectionId, 'Probing', spaceRc);
+    else if (!(spaceRc === 'SESSION_NOT_READY' && data.sessionId)) {
+      cloudV2.accounts.reportReadinessState?.(conn.connectionId, readinessFsmStateOf(spaceRc), spaceRc);
+    }
+  }
+  if (probe.state !== 'ready') {
+    const rc = probe.reasonCode || 'RUNTIME_NOT_READY';
+    return stripSecretFields(ipcFailure(rc, READINESS_MESSAGES[rc] || '目标环境尚未就绪', { probe }));
+  }
+  return stripSecretFields({ ok: true, probe });
+}
+
+/**
+ * Execute `shell:cloud-v2-ensure-ready` through `RuntimeWakeCoordinator`.
+ * Respects `wake === true` (interactive) vs `wake !== true` (passive default).
+ * @param {any} cloudV2
+ * @param {z.infer<typeof EnsureReadySchema>} data
+ * @param {ReturnType<typeof createRuntimeWakeCoordinator>} coordinator
+ * @param {(cloudV2: any) => void} syncWakeGens
+ */
+async function executeEnsureReady(cloudV2, data, coordinator, syncWakeGens) {
+  await cloudV2.accounts.restore(data.connectionId);
+  const session = cloudV2.accounts.requireSession(data.connectionId, data.spaceId, data.generationId);
+  syncWakeGens(cloudV2);
+  const { conn } = session;
+  const provider = cloudV2.accounts.getRefreshingProvider?.(session) ?? session.provider;
+  const spaceId = conn.spaceId;
+  const targetKey = session.target?.targetKey || computeTargetKey({ connectionId: conn.connectionId, spaceId, endpointId: spaceId });
+  const generationId = session.generationId;
+  const reqCtx = await cloudV2.accounts.requestContext(session);
+  let outcome;
+  try {
+    outcome = await runWakeOutcome({ cloudV2, session, data, coordinator, targetKey, generationId, provider, reqCtx, spaceId });
+  } catch (err) {
+    cloudV2.accounts.assertCurrent(session);
+    throw err;
+  }
+  return finalizeEnsureReadyOutcome(cloudV2, session, data, coordinator, targetKey, generationId, outcome);
+}
+
+/** @param {any} cloudV2 */
+function oauthSnapshotOf(cloudV2) {
+  return cloudV2.browserOAuth?.getSnapshot?.() ?? { pendingOAuth: null, oauthError: null };
+}
+
+/** @typedef {z.infer<typeof AuthActionSchema>} AuthAction */
+/** @typedef {Extract<AuthAction, { action: 'startOAuth' | 'reopenOAuth' | 'cancelOAuth' | 'openAccountCenter' }>} OAuthAction */
+
+/** @param {AuthAction} input @returns {input is OAuthAction} */
+function isOAuthAction(input) {
+  return input.action === 'startOAuth' || input.action === 'reopenOAuth' || input.action === 'cancelOAuth' || input.action === 'openAccountCenter';
+}
+
+/** @param {any} cloudV2 @param {OAuthAction} input */
+async function executeOAuthAction(cloudV2, input) {
+  if (input.action === 'startOAuth') return await cloudV2.startBrowserOAuth(input);
+  if (input.action === 'reopenOAuth') return await cloudV2.browserOAuth.reopen(input.flowId);
+  if (input.action === 'cancelOAuth') return await cloudV2.browserOAuth.cancel(input.flowId);
+  const conn = input.connectionId ? cloudV2.multiOriginStore.getConnection(input.connectionId) : cloudV2.accounts.current()?.conn;
+  return await cloudV2.browserOAuth.openAccountCenter(conn?.origin || cloudV2.primaryOrigin);
+}
+
+/** @param {any} cloudV2 @param {AuthAction} input */
 async function executeAuthAction(cloudV2, input) {
+  if (isOAuthAction(input)) return await executeOAuthAction(cloudV2, input);
   const accounts = cloudV2.accounts;
   if (input.action === 'login' || input.action === 'addOtherCloud') {
     const conn = await accounts.login(input);
@@ -320,6 +366,7 @@ async function executeAuthAction(cloudV2, input) {
   }
   if (input.action === 'logout' || input.action === 'removeOtherCloud') {
     const reason = input.action === 'logout' ? 'sign_out' : 'remove_other_cloud';
+    cascadeModelSyncRevocation(cloudV2, input);
     return { ok: true, ...await accounts.logout(input.connectionId, reason) };
   }
   if (input.action === 'reconnect') {
@@ -338,12 +385,15 @@ async function executeAuthAction(cloudV2, input) {
     return { ok: true, connection: accounts.view(await accounts.changeSpace(session, input.spaceId)) };
   }
   if (input.action === 'revokeDevice') {
-    return { ok: true, devices: await accounts.revokeDevice(session, input.deviceId) };
+    const devices = await accounts.revokeDevice(session, input.deviceId);
+    cascadeModelSyncRevocation(cloudV2, { action: 'revokeDevice', connectionId: session.conn.connectionId, deviceId: input.deviceId });
+    return { ok: true, devices };
   }
   if (input.action === 'refreshDevices') {
     return { ok: true, devices: await accounts.refreshDevices(session) };
   }
-  const redeemed = await session.provider.redeemCreditCode(await accounts.requestContext(session), input.code);
+  const provider = accounts.getRefreshingProvider?.(session) ?? session.provider;
+  const redeemed = await provider.redeemCreditCode(await accounts.requestContext(session), input.code);
   accounts.assertCurrent(session);
   return { ok: true, ...redeemed };
 }
@@ -374,20 +424,48 @@ function registerCloudV2Ipc(options) {
   /** @type {Map<string, string>} */
   const pendingCredits = new Map();
   const relay = createDataRelay();
-  /** @type {(() => void)|undefined} */
-  let unsubscribeTargets;
+  const defaultWakeCoordinator = createRuntimeWakeCoordinator();
+  /** @type {Map<string, { targetKey: string, generationId: number }>} */
+  const trackedWakeGens = new Map();
+
+  /** @param {any} cloudV2 */
+  function getWakeCoordinator(cloudV2) {
+    return cloudV2?.wakeCoordinator ?? defaultWakeCoordinator;
+  }
+
+  /** @param {any} cloudV2 */
+  function syncWakeGenerations(cloudV2) {
+    if (!cloudV2?.multiOriginStore || !cloudV2?.accounts) return;
+    const coordinator = getWakeCoordinator(cloudV2);
+    /** @type {Set<string>} */
+    const seen = new Set();
+    for (const conn of cloudV2.multiOriginStore.listConnections()) {
+      const view = cloudV2.accounts.view(conn);
+      const id = conn.connectionId;
+      seen.add(id);
+      const prev = trackedWakeGens.get(id);
+      if (prev && (prev.targetKey !== view.targetKey || prev.generationId !== view.generationId)) coordinator.invalidate(prev.targetKey, prev.generationId);
+      if (view.generationId > 0) trackedWakeGens.set(id, { targetKey: view.targetKey, generationId: view.generationId });
+      else trackedWakeGens.delete(id);
+    }
+    for (const [id, prev] of [...trackedWakeGens.entries()]) {
+      if (!seen.has(id)) {
+        coordinator.invalidate(prev.targetKey, prev.generationId);
+        trackedWakeGens.delete(id);
+      }
+    }
+  }
 
   /** @type {any} */
   let boundFoundation = null;
-  /** @type {(() => void) | null} */
-  let unsubscribeTransfer = null;
-  /** @type {(() => void) | null} */
-  let unsubscribeAccounts = null;
+  /** @type {Array<(() => void) | undefined>} */
+  let subscriptions = [];
   /** @type {WeakSet<object>} */
   const boundWebContents = new WeakSet();
 
   /** @param {any} cloudV2 */
   function buildStateSnapshot(cloudV2) {
+    stateSeq += 1;
     if (!cloudV2) {
       return { stateSeq, available: false, primaryOrigin: null, connections: [], activeTransfers: [], migrationStatus: null };
     }
@@ -395,19 +473,14 @@ function registerCloudV2Ipc(options) {
     const account = cloudV2.accounts.current();
     const transfers = cloudV2.transferEngine?.listTransfersForUi?.() ?? [];
     const activeTransfers = activeTransfersForUi(transfers);
-    const migrationStatus = typeof cloudV2.manifestImporter?.getStatus === 'function'
-      ? cloudV2.manifestImporter.getStatus()
-      : null;
     return /** @type {Record<string, unknown>} */ (stripSecretFields({
       stateSeq, creditRevision,
       available: true,
       primaryOrigin: cloudV2.primaryOrigin,
       connections, targets: buildTargetsList(cloudV2),
-      signedIn: account?.conn.kind === TARGET_KINDS.PRIMARY_CLOUD,
-      primaryConnectionId: account?.conn.kind === TARGET_KINDS.PRIMARY_CLOUD ? account.conn.connectionId : null,
-      devices: account?.devices ?? [], deviceError: account?.deviceError ?? null,
+      ...buildAccountSnapshotFields(cloudV2, account, TARGET_KINDS.PRIMARY_CLOUD),
       activeTransfers, ...retiredSessions(transfers),
-      migrationStatus,
+      ...oauthSnapshotOf(cloudV2),
     }));
   }
 
@@ -418,28 +491,34 @@ function registerCloudV2Ipc(options) {
   function transferReply(cloudV2, result) {
     const row = result.transfer ?? result.entry;
     if (row && isTerminalWalState(row.state)) {
-      return { .../** @type {Record<string,unknown>} */ (stripSecretFields(result)), snapshot: buildStateSnapshot(cloudV2) };
+      const snapshot = buildStateSnapshot(cloudV2);
+      return {
+        .../** @type {Record<string,unknown>} */ (stripSecretFields(result)),
+        ...(Object.hasOwn(result, 'stateSeq') ? { stateSeq: snapshot.stateSeq } : {}),
+        snapshot,
+      };
     }
     return stripSecretFields(result);
   }
 
   /** @param {Record<string, unknown>} [extra] */
   function pushStateChanged(extra = {}) {
-    stateSeq += 1;
     const wc = options.getHarnessWebContents?.();
     if (!wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return;
     bindHarnessWebContents(wc);
+    const snapshot = buildStateSnapshot(getCloudV2());
     const payload = stripSecretFields({
-      ...buildStateSnapshot(getCloudV2()),
+      ...snapshot,
       ...extra,
-      stateSeq,
+      stateSeq: snapshot.stateSeq,
     });
     wc.send(STATE_CHANGED_EVENT, payload);
   }
 
   /**
    * Wire live `render-process-gone` / `destroyed` / `did-start-loading` disconnect events
-   * on the harness `webContents` into `transferEngine.notifyRendererDisconnected`.
+   * on the harness `webContents` into `transferEngine.notifyRendererDisconnected`, and
+   * replay a fresh state snapshot on `did-finish-load` when bound.
    * @param {any} wc
    */
   function bindHarnessWebContents(wc) {
@@ -452,6 +531,9 @@ function registerCloudV2Ipc(options) {
     wc.on('render-process-gone', () => onDisconnect('RENDER_PROCESS_GONE'));
     wc.on('destroyed', () => onDisconnect('WEBCONTENTS_DESTROYED'));
     wc.on('did-start-loading', () => onDisconnect('RENDERER_RELOADED'));
+    wc.on('did-finish-load', () => {
+      if (boundFoundation) pushStateChanged({ trigger: 'renderer:did-finish-load' });
+    });
   }
 
   /**
@@ -461,19 +543,19 @@ function registerCloudV2Ipc(options) {
    */
   function bindCloudV2(cloudV2) {
     if (!cloudV2 || cloudV2 === boundFoundation) return;
-    if (unsubscribeTransfer) {
-      unsubscribeTransfer();
-      unsubscribeTransfer = null;
-    }
-    unsubscribeTargets?.();
+    for (const unsubscribe of subscriptions) unsubscribe?.();
     relay.prune();
-    unsubscribeTargets = cloudV2.envRegistry?.subscribe(() => relay.prune(cloudV2.envRegistry));
     pendingCredits.clear();
     boundFoundation = cloudV2;
-    unsubscribeAccounts?.();
-    unsubscribeAccounts = cloudV2.accounts?.subscribe(() => pushStateChanged({ trigger: 'account:changed' }));
-    if (typeof cloudV2.transferEngine?.subscribeStateChanged === 'function') {
-      unsubscribeTransfer = cloudV2.transferEngine.subscribeStateChanged((/** @type {any} */ _entry, /** @type {Record<string, unknown>} */ event) => {
+    subscriptions = [
+      cloudV2.envRegistry?.subscribe(() => relay.prune(cloudV2.envRegistry)),
+      cloudV2.accounts?.subscribe(() => {
+        syncWakeGenerations(cloudV2);
+        pushStateChanged({ trigger: 'account:changed' });
+      }),
+      cloudV2.browserOAuth?.subscribe?.(() => pushStateChanged({ trigger: 'oauth:changed' })),
+      cloudV2.modelSync?.subscribe?.(() => pushStateChanged({ trigger: 'modelSync:changed' })),
+      cloudV2.transferEngine?.subscribeStateChanged?.((/** @type {unknown} */ _entry, /** @type {Record<string, unknown>} */ event) => {
         if (typeof event.opId === 'string' && typeof event.creditState === 'string') {
           if (pendingCredits.get(event.opId) !== event.creditState) creditRevision++;
           if (isTerminalWalState(String(event.state))) pendingCredits.delete(event.opId);
@@ -484,9 +566,10 @@ function registerCloudV2Ipc(options) {
           transferEvent: event,
           ...(event.pendingPrompt ? { pendingPrompt: event.pendingPrompt } : {}),
         });
-      });
-    }
+      }),
+    ];
     bindHarnessWebContents(options.getHarnessWebContents?.());
+    pushStateChanged({ trigger: 'ipc:bound' });
   }
 
   function resolveLiveCloudV2() {
@@ -531,179 +614,138 @@ function registerCloudV2Ipc(options) {
     }
   });
 
-  mount('shell:cloud-v2-get-credits', async (_event, rawInput = {}) => {
-    const parsed = GetCreditsSchema.safeParse(rawInput ?? {});
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 service is unavailable');
-    try {
-      const session = cloudV2.accounts.requireSession(parsed.data.connectionId);
-      const { conn, provider } = session;
-      const reqCtx = await cloudV2.accounts.requestContext(session);
-      await cloudV2.transferEngine?.reconcileCreditReleases?.({ connectionId: conn.connectionId, spaceId: conn.spaceId });
-      cloudV2.accounts.assertCurrent(session);
-      const balance = await provider.getCreditsBalance(reqCtx);
-      const ledger = parsed.data.includeLedger === true
-        ? await provider.getCreditsLedger(reqCtx, { cursor: parsed.data.cursor, limit: parsed.data.limit })
-        : null;
-      cloudV2.accounts.assertCurrent(session);
-      return stripSecretFields({
-        ok: true, connectionId: conn.connectionId, spaceId: conn.spaceId, tenantId: conn.tenantId,
-        generationId: session.generationId, balance, ledger,
-      });
-    } catch (err) {
-      return toSafeIpcFailure(err, 'CREDITS_FETCH_FAILED');
-    }
-  });
+  /**
+   * Validate before looking up accounts. Sender checks stay in registerIpc.
+   * @template T
+   * @param {z.ZodType<T>} schema
+   * @param {string} failure
+   * @param {(cloud: any, input: T) => Promise<unknown>} run
+   * @param {string} [unavailable]
+   */
+  function request(schema, failure, run, unavailable = 'Cloud v2 service is unavailable') {
+    return async (/** @type {unknown} */ _event, /** @type {unknown} */ input = {}) => {
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
+      const cloud = resolveLiveCloudV2();
+      if (!cloud) return ipcFailure('CLOUD_V2_UNAVAILABLE', unavailable);
+      try {
+        return await run(cloud, parsed.data);
+      } catch (error) {
+        return toSafeIpcFailure(error, failure);
+      }
+    };
+  }
 
-  mount('shell:cloud-v2-auth-action', async (_event, rawInput) => {
-    const parsed = AuthActionSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 service is unavailable');
+  mount('shell:cloud-v2-get-credits', request(GetCreditsSchema, 'CREDITS_FETCH_FAILED', async ({ accounts, transferEngine }, input) => {
+    await accounts.restore(input.connectionId);
+    const session = accounts.requireSession(input.connectionId);
+    const { connectionId, spaceId, tenantId } = session.conn;
+    const provider = accounts.getRefreshingProvider?.(session) ?? session.provider;
+    const reqCtx = await accounts.requestContext(session);
+    await transferEngine?.reconcileCreditReleases?.({ connectionId, spaceId });
+    accounts.assertCurrent(session);
+    const balance = await provider.getCreditsBalance(reqCtx);
+    const ledger = input.includeLedger
+      ? await provider.getCreditsLedger(reqCtx, { cursor: input.cursor, limit: input.limit })
+      : null;
+    accounts.assertCurrent(session);
+    return stripSecretFields({ ok: true, connectionId, spaceId, tenantId, generationId: session.generationId, balance, ledger });
+  }));
+
+  mount('shell:cloud-v2-auth-action', request(AuthActionSchema, 'AUTH_ACTION_FAILED', async (cloud, input) => {
     let trigger = 'auth:failed';
     try {
-      const res = await executeAuthAction(cloudV2, parsed.data);
-      if (res?.ok === true) trigger = `auth:${parsed.data.action}`;
-      return stripSecretFields(res);
-    } catch (err) {
-      return toSafeIpcFailure(err, 'AUTH_ACTION_FAILED');
+      const result = await executeAuthAction(cloud, input);
+      if (result?.ok === true) trigger = `auth:${input.action}`;
+      return stripSecretFields(result);
     } finally {
       // A transport failure does not prove the redemption was rolled back.
-      if (parsed.data.action === 'redeemCredits') creditRevision++;
+      if (input.action === 'redeemCredits') creditRevision++;
       pushStateChanged({ trigger });
     }
-  });
+  }));
 
-  mount('shell:cloud-v2-read-offline', async (_event, rawInput) => {
-    const parsed = ReadOfflineSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Connection unavailable');
-    try {
-      const { connectionId, spaceId, generationId, sessionId } = parsed.data;
-      const session = cloudV2.accounts.requireSession(connectionId, spaceId, generationId);
-      const context = await cloudV2.accounts.requestContext(session);
-      const value = await session.provider.readOffline(context, spaceId, sessionId);
-      cloudV2.accounts.assertCurrent(session);
-      return { ok: true, value };
-    } catch (error) {
-      return toSafeIpcFailure(error, 'CLOUD_READ_FAILED');
-    }
-  });
+  mount('shell:cloud-v2-read-offline', request(ReadOfflineSchema, 'CLOUD_READ_FAILED', async ({ accounts }, input) => {
+    const { connectionId, spaceId, generationId, sessionId } = input;
+    await accounts.restore(connectionId);
+    const session = accounts.requireSession(connectionId, spaceId, generationId);
+    const provider = accounts.getRefreshingProvider?.(session) ?? session.provider;
+    const context = await accounts.requestContext(session);
+    const value = await provider.readOffline(context, spaceId, sessionId);
+    accounts.assertCurrent(session);
+    return { ok: true, value };
+  }, 'Connection unavailable'));
 
-  mount('shell:cloud-v2-ensure-ready', async (_event, rawInput) => {
-    const parsed = EnsureReadySchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 service is unavailable');
-    try {
-      const session = cloudV2.accounts.requireSession(parsed.data.connectionId, parsed.data.spaceId, parsed.data.generationId);
-      const { conn, provider } = session;
-      const spaceId = conn.spaceId;
-      const reqCtx = await cloudV2.accounts.requestContext(session);
-      const read = () => probeEnvironment({
-        provider,
-        requestContext: reqCtx,
-        origin: conn.origin,
-        spaceId,
-        sessionId: parsed.data.sessionId,
-        kind: conn.kind,
-        ssrfPolicy: { allowLoopbackDev: conn.allowLoopbackDev, allowPrivateNetwork: conn.allowPrivateNetwork },
-      }, reqCtx.signal);
-      const probe = parsed.data.wake === false ? await read() : await waitForCloudReadiness({
-        signal: reqCtx.signal,
-        probe: read,
-        wake: () => provider.ensureRuntimeAwake(reqCtx, spaceId),
-        onProgress: ({ reasonCode }) => {
-          const next = reasonCode === 'RUNTIME_NOT_RUNNING' || reasonCode === 'RUNTIME_STOPPED'
-            ? 'Sleeping'
-            : 'Warming';
-          cloudV2.accounts.reportReadinessState?.(conn.connectionId, next, reasonCode || 'readiness_progress');
-        },
-      });
-      cloudV2.accounts.assertCurrent(session);
-      if (probe.capabilities && typeof cloudV2.setConnectionCapabilities === 'function') {
-        cloudV2.setConnectionCapabilities(conn.connectionId, probe.capabilities);
-      }
-      if (probe.state !== 'ready') {
-        const mappedState = probe.reasonCode === 'RUNTIME_NOT_RUNNING' || probe.reasonCode === 'RUNTIME_STOPPED'
-          ? 'Sleeping'
-          : (probe.reasonCode === 'RUNTIME_STARTING' || probe.reasonCode === 'MODEL_CATALOG_NOT_READY'
-            ? 'Warming'
-            : 'Degraded');
-        cloudV2.accounts.reportReadinessState?.(conn.connectionId, mappedState, probe.reasonCode || 'readiness_not_ready');
-        const message = probe.reasonCode === 'RUNTIME_NOT_RUNNING' ? '云端已暂停'
-          : probe.reasonCode === 'MODEL_CATALOG_NOT_READY' ? '云端模型尚未就绪' : '目标环境尚未就绪';
-        return stripSecretFields(ipcFailure(probe.reasonCode || 'RUNTIME_NOT_READY', message, { probe }));
-      }
-      cloudV2.accounts.reportReadinessState?.(conn.connectionId, 'Connected', 'readiness_ready');
-      return stripSecretFields({ ok: true, probe });
-    } catch (err) {
-      return toSafeIpcFailure(err, 'ENSURE_READY_FAILED');
-    }
-  });
+  mount('shell:cloud-v2-ensure-ready', request(EnsureReadySchema, 'ENSURE_READY_FAILED',
+    (cloud, input) => executeEnsureReady(cloud, input, getWakeCoordinator(cloud), syncWakeGenerations)));
 
-  mount('shell:cloud-v2-transfer-start', async (_event, rawInput) => {
-    const parsed = TransferStartSchema.safeParse(rawInput);
+  // Keep status, cancel and respond synchronous, including during negotiation.
+  /** @template T @param {z.ZodType<T>} schema @param {unknown} input */
+  function transferRequest(schema, input) {
+    const parsed = schema.safeParse(input);
     if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
+    const cloud = resolveLiveCloudV2();
+    if (!cloud?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
+    return { ok: /** @type {const} */ (true), cloud, data: parsed.data };
+  }
+
+  mount('shell:cloud-v2-transfer-start', async (_event, input) => {
+    const req = transferRequest(TransferStartSchema, input);
+    if (!req.ok) return req;
+    const { cloud, data } = req;
     try {
-      const result = await cloudV2.transferEngine.prepareAndStart(parsed.data,
-        (/** @type {AbortSignal} */ signal) => prepareRequest(cloudV2, parsed.data, signal));
-      return transferReply(cloudV2, transferResult(result));
+      const result = await cloud.transferEngine.prepareAndStart(data,
+        (/** @type {AbortSignal} */ signal) => prepareTransferRequest(cloud, data, signal));
+      return transferReply(cloud, transferResult(result));
     } catch (err) {
       return toSafeIpcFailure(err, 'TRANSFER_START_FAILED');
     }
   });
 
-  mount('shell:cloud-v2-transfer-status', (_event, rawInput) => {
-    const parsed = TransferLookupSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
-    const { opId } = parsed.data;
-    return transferReply(cloudV2, { ok: true, opId, stateSeq, transfer: cloudV2.transferEngine.statusForUi(opId) });
+  mount('shell:cloud-v2-transfer-status', (_event, input) => {
+    const req = transferRequest(TransferLookupSchema, input);
+    if (!req.ok) return req;
+    const { opId } = req.data;
+    return transferReply(req.cloud, { ok: true, opId, stateSeq, transfer: req.cloud.transferEngine.statusForUi(opId) });
   });
 
-  mount('shell:cloud-v2-transfer-cancel', (_event, rawInput) => {
-    const parsed = TransferLookupSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
+  mount('shell:cloud-v2-transfer-cancel', (_event, input) => {
+    const req = transferRequest(TransferLookupSchema, input);
+    if (!req.ok) return req;
+    const { opId } = req.data;
     try {
-      const result = cloudV2.transferEngine.cancelTransfer(parsed.data.opId);
-      pushStateChanged({ trigger: 'transfer:cancel', opId: parsed.data.opId });
+      const result = req.cloud.transferEngine.cancelTransfer(opId);
+      pushStateChanged({ trigger: 'transfer:cancel', opId });
       return stripSecretFields(result);
     } catch (err) {
       return toSafeIpcFailure(err, 'TRANSFER_CANCEL_FAILED');
     }
   });
 
-  mount('shell:cloud-v2-transfer-respond', (_event, rawInput) => {
-    const parsed = TransferRespondSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
+  mount('shell:cloud-v2-transfer-respond', (_event, input) => {
+    const req = transferRequest(TransferRespondSchema, input);
+    if (!req.ok) return req;
     try {
-      return stripSecretFields(cloudV2.transferEngine.respondTransfer(parsed.data));
+      return stripSecretFields(req.cloud.transferEngine.respondTransfer(req.data));
     } catch (err) {
       return toSafeIpcFailure(err, 'TRANSFER_RESPOND_FAILED');
     }
   });
 
-  mount('shell:cloud-v2-transfer-recover', async (_event, rawInput) => {
-    const parsed = TransferRecoverSchema.safeParse(rawInput);
-    if (!parsed.success) return ipcFailure('VALIDATION_ERROR', parsed.error.message);
-    const cloudV2 = resolveLiveCloudV2();
-    if (!cloudV2?.transferEngine) return ipcFailure('CLOUD_V2_UNAVAILABLE', 'Cloud v2 transfer engine is unavailable');
+  mount('shell:cloud-v2-transfer-recover', async (_event, input) => {
+    const req = transferRequest(TransferRecoverSchema, input);
+    if (!req.ok) return req;
     try {
-      return transferReply(cloudV2, transferResult(await cloudV2.transferEngine.recoverTransfer(parsed.data)));
+      const result = await req.cloud.transferEngine.recoverTransfer(req.data);
+      return transferReply(req.cloud, transferResult(result));
     } catch (err) {
       return toSafeIpcFailure(err, 'TRANSFER_RECOVER_FAILED');
     }
   });
+
+  mount('shell:cloud-v2-create-peer-session', request(CreatePeerSessionSchema, 'PEER_SESSION_CREATE_FAILED',
+    async (cloud, input) => stripSecretFields(await executeCreatePeerSession(cloud, input))));
+  registerModelSyncIpc({ mount, request, stripSecretFields });
 
   return {
     bindCloudV2,

@@ -147,8 +147,16 @@ internal class NativeDesktopController(
         } else obj()
         state.copy(data = data, detail = preselected)
     }
-    fun listFiles(path: String) { if (!state.busy) { state = state.copy(path = path, detail = obj(), loaded = false); refresh() } }
-    fun diff(baseRef: String) { if (!state.busy) { state = state.copy(baseRef = baseRef.trim(), path = "", detail = obj(), loaded = false); refresh() } }
+    fun listFiles(path: String) = loadListing(path = path)
+    fun diff(baseRef: String) = loadListing(baseRef = baseRef.trim())
+
+    private fun loadListing(path: String = "", baseRef: String = "") {
+        if (state.busy) return
+        // Rows from the previous folder or comparison cannot be opened in the new scope.
+        state = state.copy(path = path, baseRef = baseRef, data = obj(), detail = obj(), loaded = false)
+        refresh()
+    }
+
     fun readFile(path: String, offset: Int = 1) = run {
         require(sessionId().isNotBlank()) { "先打开含文件夹的会话" }
         val image = path.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
@@ -310,19 +318,6 @@ internal class NativeDesktopController(
         val info = host("credentials.describe", args("refs" to listOf(ref))).objectValue()
         state.copy(detail = JsonObject(state.detail + ("credential" to info)))
     }
-    private fun formatDesktopError(failure: Throwable): String {
-        val raw = failure.message?.trim().orEmpty()
-        if (raw == "Terminal manager not available") return "桌面端的终端服务不可用，请确认桌面端已启动后重试。"
-        if (raw.contains("ENOENT", ignoreCase = true) && raw.contains("official-plugins.md", ignoreCase = true)) {
-            return "桌面端缺少内置技能模板，请升级桌面端或重新安装。"
-        }
-        if (raw.contains("ENOENT", ignoreCase = true)) {
-            wisleLogW("WisleDesktop", "电脑端文件或资源不存在（ENOENT）：$raw")
-            return "桌面端找不到所需文件，请检查后重试。"
-        }
-        return raw.ifBlank { "电脑没有响应，请确认桌面端在线后重试。" }
-    }
-
     private suspend fun readAccount(): JsonObject {
         val view = host("account.getState", args()).objectValue()
         if (view.string("status") != "credential-stored") return obj("view" to view)

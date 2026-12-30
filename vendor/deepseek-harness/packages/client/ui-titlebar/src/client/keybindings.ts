@@ -48,7 +48,8 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
  * @returns true when the surfaces column shortcut fired.
  */
 export function isSurfacesShortcut(event: KeyboardEvent): boolean {
-  if (!event.ctrlKey && !event.metaKey) return false
+  // Primary+Shift+Backslash splits the focused pane through the shortcut registry.
+  if (event.shiftKey || event.altKey || (!event.ctrlKey && !event.metaKey)) return false
   return event.key === '\\' || event.code === 'Backslash'
 }
 

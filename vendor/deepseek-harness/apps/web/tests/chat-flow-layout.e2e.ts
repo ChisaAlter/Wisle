@@ -4,8 +4,22 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
-import { launchWebScaffold, seedSession, selectedSessionFixture, watchConsole } from './scaffold.ts'
+import { launchWebScaffold, seedSession, selectedSessionFixture, watchConsole, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage } from './support.ts'
+
+/** Attach the recording to a workspace so its Session is visible in the default flat sidebar. */
+async function openHistory(scaffold: WebScaffold, text: string, id: string) {
+  const sessionId = await seedSession(scaffold, text, id)
+  const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+  await workspace.attachSession(sessionId)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  const console = watchConsole(page)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.locator(`[data-row-key="session:${sessionId}"]`).click()
+  return { page, console }
+}
 
 it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
   'preserves process and answer spacing in cold %s history', async (scenario) => {
@@ -18,19 +32,33 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
     const fixture = await selectedSessionFixture(fileURLToPath(
       new URL(`../../../snapshots/web/${scenario}/session.v3.jsonl`, import.meta.url),
     ))
-    await seedSession(scaffold, await readFile(fixture, 'utf8'), `flow-layout-${scenario}`)
-    const browser = await chromium.launch()
-    onTestFinished(() => browser.close())
-    const page = await newEnglishPage(browser)
-    const console = watchConsole(page)
-    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.locator('[role="treeitem"]').first().click()
-    await page.locator('[role="treeitem"]').nth(1).click()
+    const { page, console } = await openHistory(scaffold, await readFile(fixture, 'utf8'), `flow-layout-${scenario}`)
+    if (scenario === 'goal-multi-turn-actions') {
+      // The initial virtual window only mounts the tail of this long answer.
+      await page.getByRole('navigation', { name: 'Turn navigation' })
+        .getByRole('button', { name: 'Jump to turn 1', exact: true }).click()
+    }
     const controls = page.locator('[data-turn-process]')
+    await controls.first().waitFor({ state: 'attached' })
     await expect.poll(() => controls.count()).toBe(scenario === 'goal-multi-turn-actions' ? 2 : 1)
     const process = controls.first()
     expect(await process.getAttribute('aria-expanded')).toBe('false')
     expect(await process.evaluate(element => element.closest('[data-slot="conversation.chat.flow"]') !== null)).toBe(true)
+    // Cold history is settled. Enable the live fold scope long enough to check
+    // the cascade on the real slot and its duration row.
+    expect(await process.evaluate((element) => {
+      const row = element.closest('[data-chat-flow-kind="turn-process"]')
+      const column = row?.closest('[data-chat-flow]')
+      if (row === null || !column) throw new Error('duration control is outside the Chat flow')
+      const motion = column.getAttribute('data-chat-motion')
+      try {
+        column.setAttribute('data-chat-motion', '')
+        return getComputedStyle(row).transitionProperty
+      } finally {
+        if (motion === null) column.removeAttribute('data-chat-motion')
+        else column.setAttribute('data-chat-motion', motion)
+      }
+    })).toBe('none')
 
     if (scenario === 'goal-multi-turn-actions') {
       const trigger = page.locator('[data-turn-trigger]').first()
@@ -124,14 +152,7 @@ it.each(['question-composer', 'question-composer-twice', 'minimal-compact'] as c
     new URL(`../../../snapshots/web/${scenario.replace('-twice', '')}/session.v4.jsonl`, import.meta.url),
   ))
   const text = await readFile(fixture, 'utf8')
-  await seedSession(scaffold, scenario === 'question-composer-twice' ? askTwice(text) : text, `bubble-spacing-${scenario}`)
-  const browser = await chromium.launch()
-  onTestFinished(() => browser.close())
-  const page = await newEnglishPage(browser)
-  const console = watchConsole(page)
-  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-  await page.locator('[role="treeitem"]').first().click()
-  await page.locator('[role="treeitem"]').nth(1).click()
+  const { page, console } = await openHistory(scaffold, scenario === 'question-composer-twice' ? askTwice(text) : text, `bubble-spacing-${scenario}`)
   const process = page.locator('[data-turn-process]').first()
   await process.waitFor()
   if (scenario === 'question-composer') {

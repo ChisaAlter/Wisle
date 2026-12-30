@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as plugin from '../lib/index.js';
 import { saveAgentsConfig } from '../lib/presets.js';
+import { listDirectChildren } from '../lib/host-contract.js';
 import { runtimeBundle } from '../lib/agent-runtime.js';
 import { createTaskStore } from '../lib/tasks.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
@@ -51,12 +52,25 @@ saveAgentsConfig([...['alpha', 'beta'].map((id) => ({
 { id: 'unknown-terminal', name: 'Unknown terminal', enabled: true, command: process.execPath, args: [fixture], models: [{ id: 'default' }], env: { ACP_TEST_TERMINAL: '1', ACP_TEST_AUTH_MARKER: path.join(root, 'terminal-auth') } }], storeFile);
 const checks = [];
 function pass(label) { checks.push(label); console.log(`PASS ${label}`); }
+function modelSelection(agent) {
+  if (typeof agent.model?.select === 'function') return agent.model;
+  const selection = { current: { provider: 'acp:alpha', model: 'default' } };
+  installModelSelection(agent.ctx, selection);
+  return {
+    current: () => selection.current,
+    select: (model) => { selection.current = model; },
+  };
+}
 async function prompt(agent, text) {
   agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
   await agent.whenIdle();
 }
 function requests(id) {
   return fs.readFileSync(path.join(root, `${id}.jsonl`), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+}
+function waitForChildren(parent) {
+  const subagents = ctx.subagents;
+  return (subagents.waitForTreeWork ?? subagents.waitForChildren).call(subagents, parent);
 }
 async function noticeFor(parent, childId) {
   let off, timer;
@@ -118,7 +132,7 @@ try {
   pass('unknown Agent terminal login advertises, renders output, resizes and accepts input through the real host PTY');
 
   const native = await ctx.agentLoop.create('native-v2-parent', { provider: 'acp:alpha', model: 'default' }, { cwd: root });
-  installModelSelection(native.ctx, { current: { provider: 'acp:unknown-v2', model: 'default' } });
+  modelSelection(native).select({ provider: 'acp:unknown-v2', model: 'default' });
   await prompt(native, 'Start native background work.');
   const nativeDeadline = Date.now() + 10000;
   while (!JSON.stringify(native.session.snapshotEvents()).includes('V2_NATIVE_BACKGROUND_TWO') && Date.now() < nativeDeadline) await new Promise(resolve => setTimeout(resolve, 50));
@@ -136,13 +150,12 @@ try {
   pass('CLI synchronization returns schema-valid registry models through the installed host RPC contract');
   assert.equal((await ctx.llm.listModels('acp:alpha'))[0].id, 'default');
   const parent = await ctx.agentLoop.create('integration-parent', { provider: 'acp:alpha', model: 'default' }, { cwd: root });
-  const selection = { current: { provider: 'acp:alpha', model: 'default' } };
-  installModelSelection(parent.ctx, selection);
+  const selection = modelSelection(parent);
   await prompt(parent, 'Remember blue skies.');
-  selection.current = { provider: 'acp:beta', model: 'default' };
+  selection.select({ provider: 'acp:beta', model: 'default' });
   await prompt(parent, 'Use the previous color.');
   assert.match(JSON.stringify(requests('beta').filter((row) => row.method === 'session/prompt')), /Remember blue skies/);
-  selection.current = { provider: 'acp:alpha', model: 'default' };
+  selection.select({ provider: 'acp:alpha', model: 'default' });
   await prompt(parent, 'Continue after beta.');
   const alphaTurns = requests('alpha').filter((row) => row.method === 'session/prompt');
   assert.match(JSON.stringify(alphaTurns.at(-1)), /Use the previous color/);
@@ -169,7 +182,7 @@ try {
   const signal = new AbortController().signal;
   const tool = ctx.tools.get('acp_delegate');
   const beforeRejected = parent.session.snapshotEvents().filter(event => event.type === 'acp-delegation/start').length;
-  const childrenBeforeRejected = (await ctx.subagents.listChildren(parent.id, signal)).length;
+  const childrenBeforeRejected = (await listDirectChildren(ctx.subagents, parent.id, signal)).length;
   const promptCountBeforeRejected = requests('beta').filter(row => row.method === 'session/prompt').length;
   await assert.rejects(tool.execute({ agent: 'beta', prompt: 'Must not dispatch', model: 'stale-model', runtime_mode: 'read-only' }, { agent: parent, signal }), error => {
     assert.equal(error.code, 'ACP_PREPARATION_FAILED'); assert.equal(error.stage, 'model');
@@ -183,22 +196,22 @@ try {
   await assert.rejects(tool.execute({ agent: 'beta', prompt: 'Must not dispatch', reasoning_effort: 'medium' }, { agent: parent, signal }), /does not advertise reasoning effort.*No subagent task was dispatched/s);
   await assert.rejects(tool.execute({ agent: 'beta', prompt: 'Must not dispatch', options: [{ id: 'permission_mode', value: 'full' }] }, { agent: parent, signal }), /cannot raise permissions.*No subagent task was dispatched/s);
   assert.equal(parent.session.snapshotEvents().filter(event => event.type === 'acp-delegation/start').length, beforeRejected);
-  assert.equal((await ctx.subagents.listChildren(parent.id, signal)).length, childrenBeforeRejected);
+  assert.equal((await listDirectChildren(ctx.subagents, parent.id, signal)).length, childrenBeforeRejected);
   assert.equal(requests('beta').filter(row => row.method === 'session/prompt').length, promptCountBeforeRejected);
   pass('stale account models and OAuth proxy failures reject before child creation, task rows or prompts');
   const delegated = await tool.execute({ agent: 'beta', prompt: 'Independent child task', description: 'Review' }, { agent: parent, signal });
   assert.equal(delegated.kind, 'activation');
-  await ctx.subagents.waitForChildren(parent);
+  await waitForChildren(parent);
   await noticeFor(parent, delegated.subagentId);
-  assert.equal(selection.current.provider, 'acp:alpha');
-  const children = await ctx.subagents.listChildren(parent.id, signal);
+  assert.equal(selection.current().provider, 'acp:alpha');
+  const children = await listDirectChildren(ctx.subagents, parent.id, signal);
   assert.ok(children.some((child) => child.id === delegated.subagentId));
   const preparedPrompt = requests('beta').find(row => row.method === 'session/prompt' && JSON.stringify(row.params).includes('Independent child task'));
   assert.equal(requests('beta').filter(row => row.pid === preparedPrompt.pid && row.method === 'session/new').length, 1, 'execution must reuse the prepared ACP session');
   assert.throws(() => process.kill(preparedPrompt.pid, 0), /ESRCH|not found/i, 'settled child must release its actual ACP process');
   pass('model-facing delegation creates a host-managed child without changing the parent route');
   await ctx.subagents.sendMessage(parent, delegated.subagentId, [{ type: 'text', text: 'Review follow-up task' }], { signal });
-  await ctx.subagents.waitForChildren(parent);
+  await waitForChildren(parent);
   assert.match(JSON.stringify(requests('beta').filter((row) => row.method === 'session/prompt').at(-1)), /Review follow-up task/);
   pass('configured-agent child resumes on a follow-up instead of repeating its original task');
   const followupRows = parent.session.snapshotEvents().filter(event => event.type === 'acp-delegation/start' && event.data.childId === delegated.subagentId);
@@ -207,7 +220,7 @@ try {
 
   const siblings = await Promise.all(['Parallel one', 'Parallel two'].map((text) => tool.execute({ agent: 'beta', prompt: text }, { agent: parent, signal })));
   assert.notEqual(siblings[0].subagentId, siblings[1].subagentId);
-  await ctx.subagents.waitForChildren(parent);
+  await waitForChildren(parent);
   assert.ok(requests('beta').filter((row) => row.method === 'session/new').length >= 4);
   pass('parallel delegations to the same configured agent keep distinct child sessions');
 
@@ -224,43 +237,64 @@ try {
     return JSON.parse(stdout);
   };
   const discovery = await runBridge('acp_agents', {});
-  assert.deepEqual(discovery.structuredContent.agents.map(agent => agent.id), ['alpha', 'beta', 'unknown-v2', 'unknown-terminal']);
-  const settleDelegate = async (task) => {
-    const accepted = await runBridge('acp_delegate', { agent: 'beta', prompt: task });
-    assert.equal(accepted.structuredContent.status, 'running');
-    assert.match(accepted.structuredContent.next, /end your turn.*not.*poll/i);
-    await ctx.subagents.waitForChildren(parent);
-    await noticeFor(parent, accepted.structuredContent.subagentId);
+  assert.deepEqual(discovery.structuredContent.agents.map(agent => agent.id), ['alpha', 'beta'],
+    'MCP discovery must omit enabled agents without subagent permission');
+  const denied = await runBridge('acp_delegate', { agent: 'unknown-v2', prompt: 'Must not dispatch' });
+  assert.equal(denied.isError, true);
+  assert.match(JSON.stringify(denied.content), /not allowed as a subagent/);
+  assert.equal(requests('unknown-v2').filter(row => row.method === 'session/prompt').length, 1);
+  pass('an enabled agent without subagent permission is absent from MCP discovery and cannot be delegated to');
+  const settleDelegate = async (prompt) => {
+    const { structuredContent: accepted } = await runBridge('acp_delegate', { agent: 'beta', prompt });
+    assert.equal(accepted.status, 'running');
+    assert.match(accepted.next, /end your turn.*not.*poll/i);
+    await waitForChildren(parent);
+    const notice = await noticeFor(parent, accepted.subagentId);
     await parent.whenIdle();
-    return runBridge('acp_result', { agent_id: accepted.structuredContent.subagentId });
+    const result = await runBridge('acp_result', { agent_id: accepted.subagentId });
+    assert.equal(result.structuredContent.subagentId, accepted.subagentId);
+    return { result, notice };
   };
-  const result = await settleDelegate('MCP child task');
+  const { result, notice } = await settleDelegate('MCP child task');
   assert.equal(result.isError, false, JSON.stringify(result));
   assert.equal(result.structuredContent.stopReason, 'completed');
   assert.match(JSON.stringify(result.content), /MCP child task/);
-  assert.equal(selection.current.provider, 'acp:alpha');
-  const notice = parent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source?.kind === 'subagent-settled');
-  assert.ok(notice, 'host must automatically deliver a settlement notice to the external parent');
+  assert.equal(selection.current().provider, 'acp:alpha');
   assert.match(JSON.stringify(notice), /MCP child task/);
   assert.match(JSON.stringify(requests('alpha').filter(row => row.method === 'session/prompt').at(-1)), /MCP child task/);
   pass('MCP delegates asynchronously and the real host wakes the ACP parent with the child result');
-  const failed = await settleDelegate('FAIL_MODEL_SELECTION');
+  const { result: failed, notice: failureNotice } = await settleDelegate('FAIL_MODEL_SELECTION');
   assert.equal(failed.isError, true);
   assert.match(JSON.stringify(failed.content), /unavailable for this account/);
-  assert.match(JSON.stringify(await noticeFor(parent, failed.structuredContent.subagentId)), /unavailable for this account/, 'automatic notification itself must contain the original model failure');
-  assert.equal(parent.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source?.kind === 'subagent-settled' && event.data.source.senderSessionId === failed.structuredContent.subagentId).length, 1);
-  const presentation = parent.session.snapshotEvents().filter((event) => event.type.startsWith('acp-delegation/'));
-  assert.ok(presentation.some((event) => event.type === 'acp-delegation/start' && event.data.agentName === 'beta' && event.data.model === 'default'));
-  assert.ok(presentation.some((event) => event.type === 'acp-delegation/end' && /unavailable for this account/.test(event.data.diagnostic)));
+  assert.match(JSON.stringify(failureNotice), /unavailable for this account/, 'automatic notification itself must contain the original model failure');
+  const events = parent.session.snapshotEvents();
+  const failedId = failed.structuredContent.subagentId;
+  assert.equal(events.filter(event => event.type === 'user/message' && event.data.source?.kind === 'subagent-settled' && event.data.source.senderSessionId === failedId).length, 1);
+  const failedTask = events.filter(event => event.type.startsWith('acp-delegation/') && event.data.childId === failedId);
+  assert.ok(failedTask.some(event => event.type === 'acp-delegation/start' && event.data.agentName === 'beta' && event.data.model === 'default'));
+  const failedEnd = failedTask.filter(event => event.type === 'acp-delegation/end');
+  assert.equal(failedEnd.length, 1);
+  const failure = failedEnd[0].data;
+  assert.equal(failure.stopReason, 'error');
+  // 0.3 supplies a code-only diagnostic. The adapter's redacted message is
+  // persisted in the child output and must remain visible in the preview.
+  if (typeof ctx.subagents.waitForTreeWork === 'function') {
+    assert.equal(failure.diagnostic, 'Subagent failure (code: ACP_EXECUTION_FAILED)');
+    assert.match(failure.preview, /unavailable for this account/);
+  } else {
+    assert.match(failure.diagnostic, /unavailable for this account/);
+  }
   pass('failed model selection returns the actual child error and durable Agent/model presentation');
-  const transportFailure = await settleDelegate('FAIL_OAUTH_TRANSPORT');
-  assert.match(JSON.stringify(await noticeFor(parent, transportFailure.structuredContent.subagentId)), /OAuth refresh failed: ProxyError/);
+  const { notice: transportFailure } = await settleDelegate('FAIL_OAUTH_TRANSPORT');
+  assert.match(JSON.stringify(transportFailure), /OAuth refresh failed: ProxyError/);
   pass('post-acceptance transport failures preserve their detailed cause in the automatic result');
 
   for (const probe of ['TOOL_NO_TERMINAL', 'TOOL_NO_TERMINAL_ERROR']) {
-    const value = await settleDelegate(probe);
-    assert.equal(value.structuredContent.stopReason, probe.endsWith('ERROR') ? 'error' : 'completed');
-    assert.match(JSON.stringify(value.content), probe.endsWith('ERROR') ? /Read backend disconnected/ : /READ_RESULT_READY/);
+    const { result, notice } = await settleDelegate(probe);
+    const failed = probe.endsWith('ERROR');
+    assert.equal(result.structuredContent.stopReason, failed ? 'error' : 'completed');
+    assert.match(JSON.stringify(result.content), failed ? /Read backend disconnected/ : /READ_RESULT_READY/);
+    if (failed) assert.match(JSON.stringify(notice), /Read backend disconnected/);
   }
   pass('missing terminal tool updates release the real host on prompt completion and failure');
 
@@ -286,7 +320,7 @@ try {
   const asyncParent = await ctx.agentLoop.create('async-external-parent', { provider: 'acp:alpha', model: 'default' }, { cwd: root });
   await prompt(asyncParent, 'ASYNC_PARENT_CASE');
   assert.equal(asyncParent.status, 'idle', 'the external parent must yield without holding its HTTP call open');
-  await ctx.subagents.waitForChildren(asyncParent);
+  await waitForChildren(asyncParent);
   await noticeFor(asyncParent, asyncParent.session.snapshotEvents().findLast(event => event.type === 'acp-delegation/start').data.childId);
   await asyncParent.whenIdle();
   const asyncEvents = asyncParent.session.snapshotEvents();
@@ -307,12 +341,12 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   ctx.subagents.interrupt(waiting.subagentId, { kind: 'ancestor', agent: parent });
-  await ctx.subagents.waitForChildren(parent);
+  await waitForChildren(parent);
   assert.ok(requests('beta').some((row) => row.method === 'session/cancel'));
   assert.equal((await runBridge('acp_result', { agent_id: waiting.subagentId })).structuredContent.status, 'cancelled');
   pass('parent can interrupt an asynchronous MCP child through the host lifecycle and read its cancelled state');
   await ctx.subagents.sendMessage(parent, waiting.subagentId, [{ type: 'text', text: 'Continue with a fresh task after cancellation.' }], { signal });
-  await ctx.subagents.waitForChildren(parent);
+  await waitForChildren(parent);
   const continued = await ctx.sessionQuery.observeSession(waiting.subagentId);
   try {
     const end = continued.events.findLast(event => event.type === 'turn/end');
@@ -339,15 +373,18 @@ try {
   ctx.approval.setPolicy(interleavedParent, 'never');
   for (const mode of ['danger-full-access', 'workspace-write']) {
     setSandboxMode(interleavedParent.session, mode);
+    const before = interleavedParent.session.snapshotEvents().length;
     let timer;
     try {
       await Promise.race([prompt(interleavedParent, 'PERMISSION_AFTER_OPEN_READ'), new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Later permission deadlocked behind an unfinished read tool')), 5000);
       })]);
     } finally { clearTimeout(timer); }
-    const events = interleavedParent.session.snapshotEvents();
+    const events = interleavedParent.session.snapshotEvents().slice(before);
     assert.equal(events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
-    assert.match(JSON.stringify(events.filter(event => event.type === 'assistant/message').at(-1)), mode === 'danger-full-access' ? /PERMISSION_ALLOWED/ : /PERMISSION_DENIED/);
+    const replies = events.filter(event => event.type === 'assistant/message')
+      .flatMap(event => event.data.message.content).filter(part => part.type === 'text');
+    assert.deepEqual(replies.map(part => part.text), [mode === 'danger-full-access' ? 'PERMISSION_ALLOWED' : 'PERMISSION_DENIED']);
   }
   pass('later MCP approval bypasses an unfinished read tool without bypassing full-access/restricted policy');
   const approvalRequests = [];
@@ -359,7 +396,7 @@ try {
   ctx.approval.setPolicy(askingParent, 'ask');
   setSandboxMode(askingParent.session, 'workspace-write');
   const asking = await tool.execute({ agent: 'beta', prompt: 'PERMISSION_AFTER_OPEN_READ' }, { agent: askingParent, signal });
-  await ctx.subagents.waitForChildren(askingParent);
+  await waitForChildren(askingParent);
   const answeredNotice = await noticeFor(askingParent, asking.subagentId);
   assert.match(JSON.stringify(answeredNotice), /PERMISSION_ALLOWED/);
   assert.equal(approvalRequests.length, 1);
@@ -368,7 +405,7 @@ try {
   stopQuestions();
   pass('restricted child approvals route to the human root without waiting behind an unfinished read');
   const planTask = await tool.execute({ agent: 'beta', prompt: 'PERMISSION_PROBE', interaction_mode: 'plan' }, { agent: askingParent, signal });
-  await ctx.subagents.waitForChildren(askingParent);
+  await waitForChildren(askingParent);
   assert.match(JSON.stringify(await noticeFor(askingParent, planTask.subagentId)), /PERMISSION_DENIED/);
   assert.equal(approvalRequests.length, 1, 'plan mode must not ask to execute a modifying operation');
 
@@ -409,6 +446,7 @@ try {
   await ctx.sessionPersistence.flush();
   await ctx.fiber.dispose();
   const restoredHost = new Context();
+  let restoredHandle;
   try {
     await mountAgentLoopTestDependencies(restoredHost, { workingDirectory: true });
     await restoredHost.plugin(Approval);
@@ -421,7 +459,12 @@ try {
     restoredHost.provide('connection', { requestRejection: () => undefined });
     restoredHost.provide('webServer', { getOrigin: () => origin, register: () => () => {} });
     await restoredHost.plugin(plugin, { storeFile });
-    await restoredHost.agentLoop.restoreOrCreateConfigured(restoredHost, restoredHost.sessionPersistence, recoveryParent.id, { provider: 'acp:alpha', model: 'default' }, { cwd: root });
+    const agentOptions = { provider: 'acp:alpha', model: 'default' };
+    if (typeof restoredHost.agents.resume === 'function') {
+      restoredHandle = await restoredHost.agents.resume({ resumeSessionId: recoveryParent.id, agentOptions });
+    } else {
+      await restoredHost.agentLoop.restoreOrCreateConfigured(restoredHost, restoredHost.sessionPersistence, recoveryParent.id, agentOptions, { cwd: root });
+    }
     const restoredParent = restoredHost.agents.get(recoveryParent.id);
     await restoredParent.whenIdle();
     const recovered = createTaskStore(restoredHost, storeFile);
@@ -434,7 +477,9 @@ try {
     assert.equal(notices.length, 2, 'one durable delivery per recovered task, even after a second reconciliation');
     assert.match(JSON.stringify(notices), /fresh task|follow-up task/);
     pass('a cold host restores pending results once, reports interrupted startup and never replays child work');
-  } finally { await restoredHost.fiber.dispose(); }
+  } finally {
+    try { await restoredHandle?.dispose(); } finally { await restoredHost.fiber.dispose(); }
+  }
   console.log(JSON.stringify({ checks: checks.length, result: 'PASS', environment: 'real host services, scripted ACP subprocess' }));
 } finally {
   await disposeConfirm?.();

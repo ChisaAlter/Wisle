@@ -30,7 +30,7 @@ const { packBundleV2, unpackBundleV2 } = require('./bundle-stream');
 const { materializeWorktree, materializeNonGitSnapshot } = require('./worktree-landing');
 const { issueHandoffCert } = require('./handoff-cert');
 const { verify } = require('./portable-workspace');
-const { ensureDestination, requestSwitch, stageRemote, loadRemote, prepareReturn } = require('./scoped-switch');
+const { ensureDestination, ensureDestinationReadiness, requestSwitch, stageRemote, loadRemote, prepareReturn } = require('./scoped-switch');
 const { packSession } = require('./portable-session');
 const { requireCloud, reserveCredits, assertAccepted, confirmedAbort } = require('./transfer-effects');
 const { finishCommit, recordCommit } = require('./transfer-commit');
@@ -49,6 +49,13 @@ const { returningWorkspace } = require('./return-workspace');
  * @property {number} consentTimeoutMs
  * @property {number} hydrationTimeoutMs
  * @property {(entry: WalEntry) => Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }> | { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudForEntry
+ * @property {(target: import('./wal-journal').WalTargetSummary) => Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }> | { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} [resolveCloudForTarget]
+ * @property {(target: import('./wal-journal').WalTargetSummary, rpc: { method: string, params: Record<string, unknown>, signal?: AbortSignal }) => Promise<Record<string, unknown>>} [dispatchPeerRpc]
+ * @property {(target: import('./wal-journal').WalTargetSummary) => string | null | undefined} [resolvePeerSignerId]
+ * @property {(entry: WalEntry, body: Omit<import('../../../shared/env-contract/target-ref').HandoffCert, 'signature'>) => Record<string, unknown>} [signHandoffCert]
+ * @property {(target: import('./wal-journal').WalTargetSummary, signal?: AbortSignal) => Promise<{ empty: boolean, reasonCode?: string } | null>} [inspectEmptyCatalog]
+ * @property {(target: import('./wal-journal').WalTargetSummary, signal?: AbortSignal, onProgress?: (reasonCode: string) => void) => Promise<{ synced?: boolean } | null>} [syncTargetModels]
+ * @property {(target: import('./wal-journal').WalTargetSummary, reasonCode: string, meta?: { terminal?: boolean }) => void} [onReadinessProgress]
  * @property {(entry: WalEntry, extra?: Record<string, unknown>) => void} emitUpdate
  * @property {(entry: WalEntry, stage: 'trust_consent' | 'ui_hydrated', cfg: { postCommit: boolean, timeoutMs: number }) => Promise<import('./transfer-engine').TransferRespondInput>} awaitRendererResponse
  * @property {(entry: WalEntry, provider: import('../provider/cloud-provider').CloudProvider, reqCtx: import('../provider/cloud-provider').CloudRequestContext, initialActivation?: Record<string, unknown>) => Promise<{ ready: boolean, activation: Record<string, unknown> | undefined, serverEpoch?: number }>} waitV1Activation
@@ -184,6 +191,13 @@ async function freezeLocal(ctx, entry) {
   const { snapshotPath, digest } = writeFrozenSnapshotFile(ctx.wal.snapshotsDir, entry.opId, snapshot);
   const fromGen = numOr(freezeRes.localGen, entry.localGen);
   const toGen = fromGen + 1;
+  const projectMeta = asObj(freezeRes.projectMeta);
+  const originWorkspaceId = typeof projectMeta.workspaceId === 'string' && projectMeta.workspaceId.trim()
+    ? projectMeta.workspaceId.trim() : undefined;
+  const rawProjectName = typeof asObj(snapshot.workspace).projectName === 'string'
+    ? String(asObj(snapshot.workspace).projectName).trim() : '';
+  const originWorkspaceTitle = (typeof projectMeta.title === 'string' && projectMeta.title.trim()
+    ? projectMeta.title.trim() : rawProjectName) || undefined;
   const frozen = ctx.wal.transition(entry.opId, {
     state: WAL_STATES.FROZEN,
     sourceNativeSessionId: typeof asObj(snapshot.session).sessionId === 'string'
@@ -192,6 +206,8 @@ async function freezeLocal(ctx, entry) {
     nextLocalGen: toGen,
     frozenSnapshotDigest: digest,
     frozenSnapshotPath: snapshotPath,
+    ...(originWorkspaceId ? { originWorkspaceId } : {}),
+    ...(originWorkspaceTitle ? { originWorkspaceTitle } : {}),
   });
   ctx.emitUpdate(frozen);
 
@@ -233,6 +249,20 @@ async function freezeAndPackLocalSource(ctx, entry) {
 }
 
 
+/** @param {WalEntry} entry */
+function isCloudDestination(entry) {
+  return entry.dstTarget.kind === TARGET_KINDS.PRIMARY_CLOUD || entry.dstTarget.kind === TARGET_KINDS.OTHER_CLOUD;
+}
+
+/** @param {TransferPathContext} ctx @param {WalEntry} entry */
+async function ensureCloudDestinationReady(ctx, entry) {
+  if (!isCloudDestination(entry)) return;
+  const probe = await ensureDestinationReadiness(ctx, entry);
+  if (probe && probe.state !== 'ready') {
+    throw createCloudError(String(probe.reasonCode || 'CAPABILITY_UNAVAILABLE'), 'Cloud destination is not ready');
+  }
+}
+
 /** @param {TransferPathContext} ctx @param {WalEntry} entry @param {StartTransferRequest} req */
 async function executeV2Transfer(ctx, entry, req) {
   if (!ctx.uploadBundle || !ctx.stageV2Shadow || !ctx.activateV2Destination) {
@@ -251,6 +281,10 @@ async function executeV2Transfer(ctx, entry, req) {
       || computeClientSessionKey(current.dstTarget.targetKey, current.entityId),
   });
   ctx.emitUpdate(current);
+
+  // Ensure cloud runtime readiness/wake completes BEFORE probing & starting the 30s pre-commit hydration timer.
+  await ensureCloudDestinationReady(ctx, current);
+  ctx.signal?.throwIfAborted();
 
   const probe = await ctx.probeDestinationDataPlane(current);
   if (!probe.ok) {
@@ -297,6 +331,7 @@ async function executeV2Transfer(ctx, entry, req) {
 async function commitSwitch(ctx, entry) {
   ctx.signal?.throwIfAborted();
   const { provider, reqCtx } = await requireCloud(ctx, entry);
+  ctx.signal?.throwIfAborted();
   const committing = ctx.wal.transition(entry.opId, { state: WAL_STATES.COMMITTING });
   ctx.emitUpdate(committing);
   const result = await provider.commitSwitch(reqCtx, entry.opId, {
@@ -313,8 +348,11 @@ async function commitSwitch(ctx, entry) {
 async function executeV1LocalToCloud(ctx, entry, req) {
   const cloudOrPromise = requireCloud(ctx, entry);
   const { provider, reqCtx } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
+  ctx.signal?.throwIfAborted();
   if (!provider.createSwitch) {
     // Original single-call providers receive the complete signed payload at prepare.
+    await ensureCloudDestinationReady(ctx, entry);
+    ctx.signal?.throwIfAborted();
     const packed = await freezeAndPackLocalSource(ctx, await runPreflightGates(ctx, entry, req));
     const result = await provider.prepareSwitch(reqCtx, {
       opId: entry.opId, entityId: entry.entityId, entityKind: entry.entityKind,
@@ -421,6 +459,7 @@ async function landWorkspace(ctx, entry, req, source) {
 /** @param {TransferPathContext} ctx @param {WalEntry} entry @param {StartTransferRequest} req */
 async function executeV1CloudToLocal(ctx, entry, req) {
   const { provider, reqCtx } = await requireCloud(ctx, entry);
+  ctx.signal?.throwIfAborted();
   if (!ctx.daemonBridge.importShadowSnapshot || (provider.createSwitch &&
       (!provider.sealSwitch || !provider.abortSwitch || !(req.coldExport ? provider.requestColdExport : provider.exportSession)))) {
     throw createCloudError('CAPABILITY_UNAVAILABLE', 'Missing import or export transport');

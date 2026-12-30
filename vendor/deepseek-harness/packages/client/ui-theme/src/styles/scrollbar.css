@@ -68,6 +68,9 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
+  /* The visibility property is registered with inherits:false. Only the
+     thumb should follow its scrollport, without invalidating the row tree. */
+  --dsh-scrollbar-vis: inherit;
   border: var(--dsh-scrollbar-thumb-border) solid transparent;
   border-radius: 999px;
   corner-shape: round;

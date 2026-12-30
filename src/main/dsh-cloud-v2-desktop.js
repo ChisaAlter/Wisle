@@ -4,10 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const {
+  applyPreparedPluginOverlays,
   resolveHarnessPeerDirectories,
   stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
+const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { removeLinkOrDir } = require('./desktop-plugin-link');
 const { STAGE_STAMP_FILENAME } = require('./desktop-plugin-stamp');
 const {
@@ -145,6 +147,120 @@ function assertPackagedDshCloudV2({ resources, harnessDest }) {
   );
 }
 
+/**
+ * Inspect `<dshHome>/cloud-v2-placement/leases.sqlite` read-only for any
+ * non-`ACTIVE` (locked, frozen, shadow, handed-off, or remote-owned) rows.
+ * Never throws: read failures are surfaced in `error` so callers can warn
+ * instead of silently dropping write protection.
+ * @param {string | null | undefined} dshHome
+ * @returns {{ exists: boolean, protectedCount: number | null, error: string | null }}
+ */
+function inspectProtectedPlacementRecords(dshHome) {
+  if (!dshHome || typeof dshHome !== 'string') {
+    return { exists: false, protectedCount: 0, error: null };
+  }
+  const dbPath = path.join(dshHome, 'cloud-v2-placement', 'leases.sqlite');
+  if (!fs.existsSync(dbPath)) {
+    return { exists: false, protectedCount: 0, error: null };
+  }
+  /** @type {import('node:sqlite').DatabaseSync | null} */
+  let db = null;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const hasOwners = db.prepare(
+      "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'owners'",
+    ).get();
+    if (!hasOwners) {
+      return { exists: true, protectedCount: 0, error: null };
+    }
+    const row = db.prepare("SELECT COUNT(*) AS count FROM owners WHERE state <> 'ACTIVE'").get();
+    return { exists: true, protectedCount: Number(row?.count || 0), error: null };
+  } catch (error) {
+    return {
+      exists: true,
+      protectedCount: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  } finally {
+    try { db?.close(); } catch { /* ignore close error */ }
+  }
+}
+
+/** @param {string} filePath */
+function overlayMatchKey(filePath) {
+  const resolved = path.resolve(filePath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Reconcile post-extract `prepareCloudV2Plugin` outcome against `options.patchFiles`:
+ * - On success with `overlayFile`, append without duplicates.
+ * - On failure (`ok === false`), prune any invalid `removeOverlayFile` from active
+ *   `patchFiles` so boot cannot crash on a broken overlay, and emit an explicit
+ *   warning log whenever `cloud-v2-placement/leases.sqlite` contains locked or
+ *   transferred rows (or cannot be read).
+ * @param {Record<string, any>} options
+ * @param {Record<string, any> | null | undefined} result
+ * @param {{ dshHome?: string | null, log?: (line: string, source?: string) => void }} [context]
+ * @returns {Record<string, any>}
+ */
+function applyCloudV2OverlayResult(options, result, context = {}) {
+  if (!result) return options;
+  const currentPatches = Array.isArray(options.patchFiles) ? options.patchFiles : [];
+  if (result.ok === false) {
+    let next = options;
+    if (result.removeOverlayFile) {
+      const targetKey = overlayMatchKey(result.removeOverlayFile);
+      const filtered = currentPatches.filter((/** @type {unknown} */ entry) => (
+        typeof entry !== 'string' || overlayMatchKey(entry) !== targetKey
+      ));
+      if (filtered.length !== currentPatches.length) {
+        next = { ...next, patchFiles: filtered };
+      }
+    }
+    const placement = inspectProtectedPlacementRecords(context.dshHome);
+    const prunedNote = result.removeOverlayFile ? '，已从本次启动移除无效 overlay' : '';
+    if (placement.error) {
+      context.log?.(
+        `警告：dsh-cloud-v2 启动阶段准备失败${prunedNote}；检测到 cloud-v2-placement/leases.sqlite 但无法读取（${placement.error}），写入保护状态未知，已降级启动。`,
+        'error',
+      );
+    } else if ((placement.protectedCount || 0) > 0) {
+      context.log?.(
+        `警告：dsh-cloud-v2 启动阶段准备失败${prunedNote}；检测到 ${placement.protectedCount} 条锁定或已迁出云端的 placement 记录，本次启动的写入保护已降级。`,
+        'error',
+      );
+    }
+    return next;
+  }
+  const overlayFile = result.overlayFile;
+  if (overlayFile && !currentPatches.includes(overlayFile)) {
+    return { ...options, patchFiles: [...currentPatches, overlayFile] };
+  }
+  return options;
+}
+
+/**
+ * Run built-in post-extract overlay preparers alongside `prepareCloudV2Plugin`,
+ * pruning any invalid `dsh-cloud-v2` overlay and warning if protected placement
+ * records exist on failure.
+ * @param {Record<string, any>} options
+ * @param {{ harnessRoot: string | undefined, isCurrent: () => boolean, cancelledError: () => Error, log?: (line: string, source?: string) => void }} context
+ * @returns {Promise<Record<string, any>>}
+ */
+async function prepareStartPluginOverlays(options, { harnessRoot, isCurrent, cancelledError, log }) {
+  const [withBuiltins, cloudV2Result] = await Promise.all([
+    applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }),
+    typeof options?.prepareCloudV2Plugin === 'function' ? options.prepareCloudV2Plugin({ harnessRoot }) : null,
+  ]);
+  if (!isCurrent()) throw cancelledError();
+  return applyCloudV2OverlayResult(withBuiltins, cloudV2Result, {
+    dshHome: options?.dshHome || tryGetDesktopDshHome(),
+    log: (line, source) => log?.(line, source || 'app'),
+  });
+}
+
 module.exports = {
   DSH_CLOUD_V2_PACKAGE,
   DSH_CLOUD_V2_INSERT_ID,
@@ -156,4 +272,7 @@ module.exports = {
   ensureDesktopDshCloudV2,
   ensureDesktopDshCloudV2Async,
   assertPackagedDshCloudV2,
+  inspectProtectedPlacementRecords,
+  applyCloudV2OverlayResult,
+  prepareStartPluginOverlays,
 };

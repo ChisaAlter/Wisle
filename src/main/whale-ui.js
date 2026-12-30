@@ -1,5 +1,4 @@
 const fs = require('node:fs');
-const { rendererFile } = require('./paths');
 
 const API_ROUTES = new Map([
   ['/api/wiki', 'wiki.cjs'],
@@ -7,8 +6,13 @@ const API_ROUTES = new Map([
   ['/api/street-route', 'street-route.cjs'],
 ]);
 
+/** Resolve Electron paths only for IPC callers. The mobile server shares the pure bundle allowlist. */
+function whaleUiFile(/** @type {string} */ name) {
+  return require('./paths').rendererFile(`whale-ui/${name}`);
+}
+
 function whaleUiViewer() {
-  return fs.promises.readFile(rendererFile('whale-ui/viewer.html'), 'utf8');
+  return fs.promises.readFile(whaleUiFile('viewer.html'), 'utf8');
 }
 
 /** @param {unknown} value */
@@ -31,23 +35,28 @@ async function whaleUiApi(input) {
   // Fixed routes own validation and caching; the renderer supplies query values.
   const url = new URL(input.path, 'https://whale-ui.local');
   url.search = new URLSearchParams(/** @type {Record<string, string>} */ (input.query)).toString();
-  const { GET } = require(rendererFile(`whale-ui/api/${API_ROUTES.get(input.path)}`));
+  const { GET } = require(whaleUiFile(`api/${API_ROUTES.get(input.path)}`));
   const response = await GET(new Request(url, { method: 'GET' }));
   return { status: response.status, body: await response.json() };
 }
 
 const WHALE_BUNDLES = new Set(['mermaid.js', 'three.js', 'echarts-core.js', 'echarts-full.js', 'icons.js', 'maplibre.js', 'standalone-runtime.js']);
 
+/** @param {unknown} name @returns {name is string} */
+function isWhaleUiBundle(name) {
+  return typeof name === 'string' && WHALE_BUNDLES.has(name);
+}
+
 /**
  * The trusted parent can request only packaged rendering engines, never a filesystem path.
  * @param {{ name?: unknown }} input
  */
 async function whaleUiBundle(input) {
-  if (!input || typeof input !== 'object' || typeof input.name !== 'string' || !WHALE_BUNDLES.has(input.name)) {
+  if (!input || typeof input !== 'object' || !isWhaleUiBundle(input.name)) {
     throw new Error('Invalid Whale UI bundle request');
   }
-  const bytes = await fs.promises.readFile(rendererFile(`whale-ui/assets/${input.name}`));
+  const bytes = await fs.promises.readFile(whaleUiFile(`assets/${input.name}`));
   return bytes.toString('base64');
 }
 
-module.exports = { whaleUiViewer, whaleUiApi, whaleUiBundle };
+module.exports = { whaleUiViewer, whaleUiApi, whaleUiBundle, isWhaleUiBundle };

@@ -483,6 +483,19 @@ test('normalizeDisabledPlugins strips desktop built-in dsh-im, usage-panel, and 
   }
 });
 
+test('normalizeDisabledPlugins strips desktop built-in dsh-cloud-v2 aliases', () => {
+  const before = loadConfig();
+  saveConfig({
+    disabledPlugins: ['dsh-cloud-v2', ' dshcloudv2 ', 'user-pack'],
+  });
+  try {
+    const loaded = loadConfig();
+    assert.deepEqual(loaded.disabledPlugins, ['user-pack']);
+  } finally {
+    saveConfig({ disabledPlugins: before.disabledPlugins });
+  }
+});
+
 test('remote workspace is enabled by default and its boolean setting persists to public config', () => {
   const before = loadConfig();
   try {

@@ -111,6 +111,10 @@ describe('web e2e: the composer model switch is the default for later sessions',
       await trigger.click()
       const cell = page.getByRole('menuitem', { name: /^模型/ })
       expect(await readLabels(cell)).toEqual([current])
+      const root = page.getByRole('menu', { name: '模型与推理等级', exact: true })
+      await root.waitFor()
+      expect(await root.getByRole('menuitemcheckbox').count()).toBe(0)
+      expect(await root.getByText('设为新会话默认').count()).toBe(0)
       await cell.click()
       const menu = page.getByRole('menu', { name: '模型', exact: true })
       await compareOrRefreshGolden(
@@ -186,7 +190,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
         webSnapshotMode(),
       )
       await search.fill('no-model-matches')
-      await page.getByText('没有匹配的模型。', { exact: true }).waitFor()
+      await page.getByText('无匹配模型', { exact: true }).waitFor()
       await search.fill('')
       const borders = await search.evaluate((input) => {
         const body = input.ownerDocument.body
@@ -489,7 +493,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
 
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     await trigger.waitFor({ timeout: 15_000 })
-    expect(await trigger.evaluate(element => getComputedStyle(element).fontWeight)).toBe('400')
+    expect(await trigger.evaluate(element => getComputedStyle(element).fontWeight)).toBe('500')
     await trigger.click()
     const modelMenuBounds = await page.getByRole('menu', { name: '模型与推理等级', exact: true }).boundingBox()
     const composerBounds = await page.locator('[data-composer-card]').first().boundingBox()
@@ -516,13 +520,16 @@ describe('web e2e: the composer model switch is the default for later sessions',
     expect(await search.getAttribute('aria-activedescendant')).toBe(rowIds[initialHighlight])
     const searchStyle = await search.evaluate((input) => {
       const wrapper = input.parentElement!
-      const caption = input.ownerDocument.createElement('span')
-      caption.style.color = 'var(--dsw-alias-label-caption)'
-      wrapper.append(caption)
+      const sample = input.ownerDocument.createElement('span')
+      sample.style.color = 'var(--dsw-alias-label-placeholder)'
+      sample.style.borderRadius = 'var(--dsw-radius-md)'
+      wrapper.append(sample)
       try {
         return {
           placeholderColor: getComputedStyle(input, '::placeholder').color,
-          captionColor: getComputedStyle(caption).color,
+          expectedColor: getComputedStyle(sample).color,
+          expectedRadius: getComputedStyle(sample).borderRadius,
+          leadingIcons: wrapper.previousElementSibling?.querySelectorAll('svg').length,
           iconCount: wrapper.querySelectorAll('svg').length,
           background: getComputedStyle(wrapper).backgroundColor,
           radius: getComputedStyle(wrapper).borderRadius,
@@ -530,14 +537,15 @@ describe('web e2e: the composer model switch is the default for later sessions',
           fontSize: getComputedStyle(input).fontSize,
         }
       } finally {
-        caption.remove()
+        sample.remove()
       }
     })
-    expect(searchStyle.placeholderColor).toBe(searchStyle.captionColor)
+    expect(searchStyle.placeholderColor).toBe(searchStyle.expectedColor)
+    expect(searchStyle.leadingIcons).toBe(1)
     expect(searchStyle.iconCount).toBe(0)
     expect(searchStyle.background).toBe('rgba(0, 0, 0, 0)')
-    expect(searchStyle.radius).toBe('12px')
-    expect(searchStyle.padding).toBe('5px 7px')
+    expect(searchStyle.radius).toBe(searchStyle.expectedRadius)
+    expect(searchStyle.padding).toBe('5px 4px 5px 0px')
     expect(searchStyle.fontSize).toBe('12px')
     const modelWeights = await page.getByRole('menuitemradio').evaluateAll(rows => rows.map(row =>
       getComputedStyle(row.querySelector('span span')!).fontWeight,
@@ -580,7 +588,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
       expect(palette.headingRadii).toEqual([palette.platform === 'darwin' ? '0px' : palette.optionRadius])
     }
     await search.fill('zzzz')
-    await page.getByText('没有匹配的模型。', { exact: true }).waitFor()
+    await page.getByText('无匹配模型', { exact: true }).waitFor()
     await page.getByRole('button', { name: '清除搜索', exact: true }).click()
     expect(await search.inputValue()).toBe('')
     expect(await search.evaluate(input => input === input.ownerDocument.activeElement)).toBe(true)
@@ -655,15 +663,17 @@ describe('web e2e: the composer model switch is the default for later sessions',
         baseURL: 'https://gateway.origin.example/v1', models: [{ id: START_MODEL, name: 'Origin Large' }] },
     } })
 
-    const seat = page.getByRole('button', { name: '请选择模型', exact: true })
+    const seat = page.getByRole('button', { name: `选择模型，当前 ${ROUTE}/${MODEL}`, exact: true })
     await seat.waitFor()
-    expect(await box.isEnabled()).toBe(true)
+    expect(await box.isEditable()).toBe(true)
     expect(scaffold.ctx.agentDefaultModel.currentSelection()).toMatchObject({ provider: ROUTE, model: MODEL })
     const aria = await captureStableAria(page, '[data-composer-card]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(fileURLToPath(new URL('./expected/default-model/unselected.expected.md', import.meta.url)), aria, webSnapshotMode())
     await seat.click()
-    await page.getByRole('menuitemradio').first().click()
-    await expect.poll(async () => box.isEnabled(), { timeout: 15_000 }).toBe(true)
+    await page.getByRole('menuitemradio', { name: 'Origin Large', exact: true }).click()
+    await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection())
+      .toEqual({ provider: START_ROUTE, model: START_MODEL })
+    await expect.poll(async () => box.isEditable(), { timeout: 15_000 }).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 })

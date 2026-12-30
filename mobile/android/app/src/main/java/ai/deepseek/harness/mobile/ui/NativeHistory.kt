@@ -14,6 +14,29 @@ internal fun mergeHistory(older: List<JsonObject>, current: List<JsonObject>): L
     val known = current.mapNotNull(::historySeq).toSet()
     return older.filter { historySeq(it) == null || historySeq(it) !in known } + current
 }
+
+/** Bound raw events, keeping the cursor and stream boundaries that affect [foldNativeHistory]. */
+internal fun boundedHistory(entries: List<JsonObject>, limit: Int, older: Boolean = false): List<JsonObject> {
+    if (entries.size <= limit) return entries
+    val compacted = buildList<JsonObject> {
+        for ((index, entry) in entries.withIndex()) {
+            if (index > 0 && index < entries.lastIndex && entry["item"] == null) {
+                when (historyEvent(entry).string("type")) {
+                    "agent/inbox/spliced" -> continue
+                    // Steps flush pending deltas. Only omit a boundary when the preceding
+                    // event has already flushed or replaced them.
+                    "step/start", "step/end" -> when (historyEvent(last()).string("type")) {
+                        "turn/start", "turn/started", "assistant/message", "step/start", "step/end" -> continue
+                    }
+                }
+            }
+            add(entry)
+        }
+    }
+    if (compacted.size <= limit) return compacted
+    return if (older) compacted.take(limit) else compacted.takeLast(limit)
+}
+
 private fun blocksText(blocks: List<JsonObject>): String = blocks.joinToString("") { it.string("text") }
 private fun images(blocks: List<JsonObject>): List<NativeImage> = blocks.filter { it.string("type") == "image" }
     .map { block ->

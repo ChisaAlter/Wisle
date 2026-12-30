@@ -244,13 +244,14 @@ export function BotGroupItemsPanel({
     if (showSkeleton || cursor) setLoading(true);
     setError(null);
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, memberIds);
       const res = await callBotRpc<{ items?: unknown[]; counts?: StatusCounts; pending?: StatusCounts; nextCursor?: unknown }>(RPC_GROUPS_ITEMS, {
         groupId: group.id,
         scope: 'all', cursor,
         ...(statusFilter === 'all' ? {} : { statuses: [statusFilter] }),
         ...(selectedBotId ? { botId: selectedBotId } : {}),
         ...(onlyNeedsYou ? { onlyNeedsYou: true } : {}),
-      });
+      }, rpcOpts);
       if (version !== loadVersion.current) return;
       const rows = normalizeGroupItems(res?.items ?? []);
       setFetchedAt(Date.now());
@@ -264,14 +265,15 @@ export function BotGroupItemsPanel({
       if (err instanceof BotRpcError && err.code === 'unknown_method') {
         const targetBots = selectedBotId ? [selectedBotId] : memberIds;
         const settled = await Promise.allSettled(
-          targetBots.map((botId) =>
-            callBotRpc<{ items?: unknown[] }>(RPC_METHODS.ITEMS_OWNER_LIST, {
+          targetBots.map((botId) => {
+            const memberRpcOpts = botsStore.resolveGroupRpcOptions(group.id, [botId]);
+            return callBotRpc<{ items?: unknown[] }>(RPC_METHODS.ITEMS_OWNER_LIST, {
               botId, attentionFirst: true, onlyNeedsYou,
               ...(statusFilter === 'all' ? {} : { statuses: [statusFilter] }),
               includeClosed: true,
               limit: 100,
-            }).then((r) => normalizeGroupItems(r?.items ?? r, botId)),
-          ),
+            }, { ...memberRpcOpts, botId }).then((r) => normalizeGroupItems(r?.items ?? r, botId));
+          }),
         );
         const combined: GroupWorkItem[] = [];
         for (const result of settled) {
@@ -331,12 +333,13 @@ export function BotGroupItemsPanel({
 
   const updateItemStatus = async (item: GroupWorkItem, status: WorkItemFull['status']) => {
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, [item.botId]);
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_STATUS, {
         botId: item.botId,
         uid: item.uid,
         uids: [item.uid],
         status,
-      });
+      }, { ...rpcOpts, botId: item.botId });
       void loadItems(false);
       void botsStore.refresh();
     } catch (err) {
@@ -349,6 +352,7 @@ export function BotGroupItemsPanel({
     setCustomSnoozeVal('');
     setCustomSnoozeErr('');
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, [item.botId]);
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_SNOOZE, {
         botId: item.botId,
         items: [{
@@ -356,7 +360,7 @@ export function BotGroupItemsPanel({
           ...(item.othersLastEventId !== undefined ? { othersLastEventId: item.othersLastEventId } : {}),
         }],
         until,
-      });
+      }, { ...rpcOpts, botId: item.botId });
       void loadItems(false);
       void botsStore.refresh();
     } catch (err) {

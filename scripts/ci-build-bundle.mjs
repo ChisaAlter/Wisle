@@ -73,6 +73,7 @@ const INPUT_DIGEST_EXACT_FILES = [
   'scripts/prepare-launcher-ui.mjs',
   'scripts/prepare-preview-guest-preload.cjs',
   'scripts/prepare-dshd-remote.mjs',
+  'scripts/lib/dshd-remote-runtime.mjs',
   'scripts/bundle-chisacode-mobile-client.mjs',
   'scripts/ci-build-bundle.mjs',
 ]

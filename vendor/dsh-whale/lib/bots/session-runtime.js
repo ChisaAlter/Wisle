@@ -58,6 +58,7 @@ function resolveBotPlacementFields(db, bot) {
   const fence = db ? getBotPlacementFence(db, bot.id) : null;
   const base = fence ?? defaultFence(bot.id);
   const src = !fence && bot.placement && typeof bot.placement === 'object' ? { ...base, ...bot.placement } : base;
+  const retired = Boolean(src.retired);
   const placement = {
     activeHostKind: src.activeHostKind,
     activeHostId: src.activeHostId,
@@ -66,6 +67,7 @@ function resolveBotPlacementFields(db, bot) {
     currentRootDigest: src.currentRootDigest ?? null,
     hostState: src.hostState,
     snapshotRevision: positiveIntOr(src.snapshotRevision, base.snapshotRevision),
+    retired,
   };
   return {
     placement,
@@ -76,6 +78,7 @@ function resolveBotPlacementFields(db, bot) {
     activeHostId: placement.activeHostId,
     hostState: placement.hostState,
     currentRootDigest: placement.currentRootDigest,
+    retired,
   };
 }
 

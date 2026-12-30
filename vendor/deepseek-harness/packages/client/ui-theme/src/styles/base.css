@@ -161,9 +161,28 @@ textarea::placeholder {
   outline: none;
 }
 
+/* Keep persistent stars off the caption controls and header text. The eclipse
+ * transition itself still fills the viewport, including the toggle origin. */
+:root[data-dsh-theme] [data-dsh-eclipse-fx='ambient'] {
+  --dsh-starfield-inset: calc(var(--dsh-starfield-frame-offset, 0px) + 44px);
+  mask-image: linear-gradient(to bottom, transparent var(--dsh-starfield-inset),
+    black calc(var(--dsh-starfield-inset) + var(--dsh-desktop-topbar-height)));
+}
+
+:root[data-dsh-theme][data-desktop-tabs='true'] [data-dsh-eclipse-fx='ambient'] {
+  --dsh-starfield-frame-offset: calc(var(--dsh-desktop-topbar-height) + var(--dsh-workspace-inset));
+}
+
 /* Freeze all CSS keyframe animations while the host window is minimized or hidden to tray. */
 html[data-dshd-window-hidden] *,
 html[data-dshd-window-hidden] *::before,
 html[data-dshd-window-hidden] *::after {
   animation-play-state: paused !important;
+}
+
+/* Suppress CSS color/background transitions for the single frame of an eclipse totality flip. */
+:root[data-dsh-theme-flipping] *,
+:root[data-dsh-theme-flipping] *::before,
+:root[data-dsh-theme-flipping] *::after {
+  transition: none !important;
 }

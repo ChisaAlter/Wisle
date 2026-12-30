@@ -1367,7 +1367,7 @@ function samePublishedPackageFiles(source, target, harnessSrc, buildTarget = {})
  * first-wins pass left behind.
  */
 function findResolvers(harnessDest, name, targetDir) {
-  const wanted = path.resolve(targetDir);
+  const wanted = realOf(targetDir);
   const resolvers = [];
   const stack = [path.join(harnessDest, 'node_modules')];
   const seen = new Set();
@@ -1396,7 +1396,7 @@ function findResolvers(harnessDest, name, targetDir) {
       };
       if (!Object.hasOwn(deps, name)) { continue; }
       const resolved = resolvePackageFrom(child, name, harnessDest);
-      if (resolved && path.resolve(resolved) === wanted) { resolvers.push(child); }
+      if (resolved && realOf(resolved) === wanted) { resolvers.push(child); }
     }
   }
   return resolvers;

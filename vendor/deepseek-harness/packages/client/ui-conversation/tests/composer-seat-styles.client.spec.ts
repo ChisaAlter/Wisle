@@ -135,6 +135,13 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(dockLeadingRule).toMatch(/padding-inline-start:\s*20px;/)
     expect(dockLeadingRule).toMatch(/overflow:\s*hidden;/)
 
+    const dockLeadingChildRule = rule(inputBarCss, '.dockLeading > *')
+    expect(dockLeadingChildRule).toMatch(/min-width:\s*0;/)
+    expect(dockLeadingChildRule).toMatch(/max-width:\s*100%;/)
+
+    const dockLeadingFullWidthRule = rule(inputBarCss, '.dock:not([data-has-trailing]) .dockLeading')
+    expect(dockLeadingFullWidthRule).toMatch(/grid-column:\s*1 \/ -1;/)
+
     const dockTrailingRule = rule(inputBarCss, '.dockTrailing')
     expect(dockTrailingRule).toMatch(/grid-column:\s*2;/)
     expect(dockTrailingRule).toMatch(/justify-self:\s*center;/)

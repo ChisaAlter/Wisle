@@ -1,20 +1,11 @@
 import React from 'react';
-import { IconCheck, IconWarn } from '../icons.jsx';
+import { deriveTargetUxState } from '../../../../../src/shared/env-contract/target-state.js';
+import { IconCheck, IconClose, IconWarn } from '../icons.jsx';
 import {
   isCreditsExhausted,
   useCloudV2State,
 } from '../store.js';
-
-const AUTH_EXPIRED_REASONS = new Set([
-  'AUTH_REQUIRED',
-  'AUTH_EXPIRED',
-  'AUTH_REVOKED',
-  'DEVICE_REVOKED',
-  'OAUTH_REFRESH_REVOKED',
-  'INVALID_GRANT',
-  'UNAUTHORIZED',
-  'FORBIDDEN',
-]);
+import { resolveTargetAxes } from '../transfer-records.js';
 
 function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = React.useState(false);
@@ -32,11 +23,11 @@ function DiagnosticsDrawer({ open, diagnostics }) {
   };
   return (
     <div className="dshc-diag-drawer" data-dshc-diagnostics="true">
-      <pre className="dshc-diag-pre dshc-mono">{payload}</pre>
-      <div className="dshc-diag-actions">
+      <div className="dshc-diag-body">
+        <pre className="dshc-diag-pre dshc-mono">{payload}</pre>
         <button
           type="button"
-          className="dshc-btn-sm neutral"
+          className="dshc-btn-sm neutral dshc-diag-copy"
           data-dshc-action="copy-diagnostics"
           onClick={copy}
         >
@@ -88,7 +79,7 @@ function PausedSession({ store, target, onReturnLocal }) {
           <div className="dshc-strip-text">
             {state === 'failed'
               ? <span className="dshc-strip-title" role="alert">未能启动云端，请检查连接和可用点数</span>
-              : <span className="dshc-strip-title">云端已暂停，可查看记录或移回本机</span>}
+              : <span className="dshc-strip-title">休眠中</span>}
           </div>
         </div>
         <div className="dshc-strip-actions">
@@ -132,34 +123,63 @@ export function ComposerStatusStrip({
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
+  const targets = useCloudV2State(store, (s) => s.targets);
   const [diagOpen, setDiagOpen] = React.useState(false);
   const issueId = entityId ?? 'hero_new';
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
-  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === 'ACTIVE')) {
-    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
-    return (
-      <div className="dshc-strip-wrap" data-dshc-issue={issueId}>
-        <div className="dshc-inline-issue">
-          <span role="alert">{issue.text}</span>
-          {issue.retry ? <button className="dshc-btn-sm ghost" type="button" onClick={() => void issue.retry()}>重试</button> : null}
-          <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails={Boolean(issueDiag)} />
-          <button className="dshc-btn-sm ghost" type="button" onClick={() => { setDiagOpen(false); store.setIssue(issueId); }}>关闭</button>
-        </div>
-        <DiagnosticsDrawer open={diagOpen} diagnostics={issueDiag} />
-      </div>
-    );
-  }
-  if (!sessionId) return null;
 
-  const target = entityTarget || sessionTarget || null;
+  const baseTarget = entityTarget || sessionTarget || null;
+  const liveTarget = baseTarget?.targetKey
+    ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null
+    : null;
+  const target = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
   const targetKind = target?.kind || 'local';
   const targetConn = target?.connectionId
     ? connections.find((c) => c.connectionId === target.connectionId) ?? null
     : null;
-  const targetConnState = target?.targetKey ? targetStates?.[target.targetKey] : targetConn?.connectionState ?? null;
+  const axes = targetKind !== 'local'
+    ? resolveTargetAxes({ target, connection: targetConn, targetStates, offlineTargets })
+    : null;
+  const uxState = axes ? deriveTargetUxState(axes) : null;
   const lifecycle = lifecycleInfo?.lifecycle || 'ACTIVE';
   const transfer = lifecycleInfo?.transfer || null;
   const opId = lifecycleInfo?.opId || transfer?.opId || null;
+
+  React.useEffect(() => {
+    setDiagOpen(false);
+  }, [entityId, issueId, lifecycle, uxState?.kind, issue?.text]);
+
+  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === 'ACTIVE')) {
+    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
+    const hasLeadingActions = Boolean(issue.retry || issueDiag);
+    return (
+      <div className="dshc-strip-wrap" data-dshc-issue={issueId}>
+        <div className="dshc-inline-issue dshc-inline-issue--error">
+          <div className="dshc-strip-main">
+            <span className="dshc-strip-icon dshc-strip-icon--danger" aria-hidden="true"><IconWarn size={13} /></span>
+            <span className="dshc-inline-issue-text" role="alert">{issue.text}</span>
+          </div>
+          <div className="dshc-strip-actions">
+            {issue.retry ? <button className="dshc-btn-sm ghost" type="button" onClick={() => void issue.retry()}>重试</button> : null}
+            <DiagnosticsToggle open={diagOpen} onToggle={() => setDiagOpen((v) => !v)} hasDetails={Boolean(issueDiag)} />
+            {hasLeadingActions ? <span className="dshc-strip-divider" aria-hidden="true" /> : null}
+            <button
+              className="dshc-strip-close"
+              type="button"
+              data-dshc-action="dismiss-issue"
+              aria-label="关闭"
+              title="关闭"
+              onClick={() => { setDiagOpen(false); store.setIssue(issueId); }}
+            >
+              <IconClose size={12} />
+            </button>
+          </div>
+          <DiagnosticsDrawer open={diagOpen} diagnostics={issueDiag} />
+        </div>
+      </div>
+    );
+  }
+  if (!sessionId) return null;
 
   // In-progress transfers already own the environment control.
   if (lifecycle === 'SWITCHING') return null;
@@ -170,15 +190,18 @@ export function ComposerStatusStrip({
     ...(target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}),
   });
 
-  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetConn?.authenticated === false &&
-      AUTH_EXPIRED_REASONS.has(targetConn.disabledReason)) {
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetKind !== 'peer-device' && uxState?.kind === 'restoring') {
+    return null;
+  }
+
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && uxState?.kind === 'auth_expired') {
     return (
       <div className="dshc-strip-wrap" data-dshc-strip="auth-expired">
         <div className="dshc-status-strip danger-muted" role="status">
           <div className="dshc-strip-main">
-            <span className="dshc-strip-icon dshc-strip-icon--danger"><IconWarn size={16} /></span>
+            <span className="dshc-strip-icon dshc-strip-icon--danger" aria-hidden="true"><IconWarn size={13} /></span>
             <div className="dshc-strip-text">
-              <div className="dshc-strip-title">登录已过期</div>
+              <div className="dshc-strip-title">{uxState.label}</div>
             </div>
           </div>
           <div className="dshc-strip-actions">
@@ -198,15 +221,14 @@ export function ComposerStatusStrip({
     );
   }
 
-  if (lifecycle === 'ACTIVE' && targetKind !== 'local' &&
-      ['Reconnecting', 'Degraded'].includes(targetConnState)) {
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetKind !== 'peer-device' && uxState?.kind === 'reconnecting') {
     return (
       <div className="dshc-strip-wrap" data-dshc-strip="reconnecting">
-        <div className="dshc-status-strip amber" role="status">
+        <div className="dshc-status-strip" role="status">
           <div className="dshc-strip-main">
-            <span className="dshc-status-dot amber" aria-hidden="true" />
+            <span className="dshc-status-dot muted" aria-hidden="true" />
             <div className="dshc-strip-text">
-              <div className="dshc-strip-title">断网自动重连中 · 已保留登录态</div>
+              <div className="dshc-strip-title">{uxState.label}</div>
             </div>
           </div>
           <div className="dshc-strip-actions">
@@ -226,20 +248,40 @@ export function ComposerStatusStrip({
     );
   }
 
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetKind !== 'peer-device' && uxState?.kind === 'warming') {
+    return (
+      <div className="dshc-strip-wrap" data-dshc-strip="warming">
+        <div className="dshc-status-strip" role="status">
+          <div className="dshc-strip-main">
+            <span className="dshc-status-dot muted" aria-hidden="true" />
+            <div className="dshc-strip-text">
+              <div className="dshc-strip-title">{uxState.label}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (targetKind === 'peer-device' && target?.online === false) {
     const deviceName = target.displayName || '对端设备';
     return (
       <div className="dshc-strip-wrap" data-dshc-strip="target-offline">
         <div className="dshc-inline-issue" role="status">
-          <span>{deviceName} 当前离线 · 仅可查看已缓存的对话记录</span>
-          <button
-            type="button"
-            className="dshc-btn-sm ghost"
-            data-dshc-action="retry-offline"
-            onClick={() => void store.refresh()}
-          >
-            重新连接
-          </button>
+          <div className="dshc-strip-main">
+            <span className="dshc-status-dot muted" aria-hidden="true" />
+            <span className="dshc-inline-issue-text">{deviceName} 当前离线 · 仅可查看已缓存的对话记录</span>
+          </div>
+          <div className="dshc-strip-actions">
+            <button
+              type="button"
+              className="dshc-btn-sm ghost"
+              data-dshc-action="retry-offline"
+              onClick={() => void store.refresh()}
+            >
+              重新连接
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -252,7 +294,7 @@ export function ComposerStatusStrip({
       <div className="dshc-strip-wrap" data-dshc-strip="credits-exhausted">
         <div className="dshc-status-strip amber" role="status">
           <div className="dshc-strip-main">
-            <span className="dshc-strip-icon dshc-strip-icon--warn"><IconWarn size={16} /></span>
+            <span className="dshc-strip-icon dshc-strip-icon--warn" aria-hidden="true"><IconWarn size={13} /></span>
             <div className="dshc-strip-text">
               <div className="dshc-strip-title">云端点数已用完 · 对话与文件已完整保留</div>
               <div className="dshc-strip-sub">
@@ -309,11 +351,10 @@ export function ComposerStatusStrip({
     );
   }
 
-  if (lifecycle === 'ACTIVE' && target?.generationId &&
-      offlineTargets?.[target.targetKey] === target.generationId) {
+  if (lifecycle === 'ACTIVE' && targetKind !== 'local' && targetKind !== 'peer-device' && uxState?.kind === 'sleeping') {
     return (
       <PausedSession
-        key={target.targetKey + target.generationId}
+        key={target.targetKey + (target.generationId ?? '')}
         store={store}
         target={target}
         onReturnLocal={controller ? () => void controller.switchEntity({
@@ -364,7 +405,7 @@ export function ComposerStatusStrip({
       <div className="dshc-strip-wrap" data-dshc-strip="committed-unhealthy">
         <div className="dshc-status-strip danger-muted" role="status">
           <div className="dshc-strip-main">
-            <span className="dshc-strip-icon dshc-strip-icon--danger"><IconWarn size={16} /></span>
+            <span className="dshc-strip-icon dshc-strip-icon--danger" aria-hidden="true"><IconWarn size={13} /></span>
             <div className="dshc-strip-text">
               <div className="dshc-strip-title">已提交切换，正在等待目标环境就绪</div>
               <div className="dshc-strip-sub">{issue?.text ?? '目标环境暂时无法加载记录，请重试加载。'}</div>

@@ -185,10 +185,6 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.workspace[aria-expanded='true'] .chevron {
-  transform: rotate(180deg);
-}
-
 @media (hover: hover) {
   .workspace:not(:disabled):hover {
     background: var(--dsw-alias-interactive-bg-hover);
@@ -211,12 +207,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chevron {
-  flex: none;
-  color: var(--dsw-alias-label-caption);
-  transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 /* Dialog field: 44 tall on the modal's 332 content column, hairline

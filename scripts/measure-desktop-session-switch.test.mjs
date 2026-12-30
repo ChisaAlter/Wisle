@@ -5,13 +5,49 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
+import { WAIT_FOR_PAINT_JS } from './measure-desktop-session-switch-diag.mjs';
 import { buildSessionEvents } from './measure-desktop-session-switch.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JSONL_DIR = path.join(ROOT, 'vendor', 'deepseek-harness', 'packages', 'session', 'session-persistence-jsonl');
 const JSONL_LIB = path.join(JSONL_DIR, 'lib', 'index.js');
 const { requirePrerequisite } = createRequire(import.meta.url)('./lib/test-prerequisites.cjs');
+
+function simulatePaint() {
+  const frames = [];
+  const timers = new Map();
+  const painted = runInNewContext(WAIT_FOR_PAINT_JS, {
+    requestAnimationFrame: callback => frames.push(callback),
+    setTimeout(callback, ms) {
+      timers.set(ms, callback);
+      return ms;
+    },
+    clearTimeout: id => timers.delete(id),
+  });
+  return { painted, frames, timers };
+}
+
+test('paint measurement waits for both animation frames and clears the deadline', async () => {
+  const { painted, frames, timers } = simulatePaint();
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(timers.size, 1);
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  await painted;
+  assert.equal(timers.size, 0);
+});
+
+test('a stalled renderer fails the measurement instead of reporting a paint time', async () => {
+  for (const framesDelivered of [0, 1]) {
+    const { painted, frames, timers } = simulatePaint();
+    if (framesDelivered) frames.shift()();
+    timers.get(12_000)();
+    await assert.rejects(painted, /No two paint frames within 12s/);
+  }
+});
 
 function hasHarnessModules() {
   if (!fs.existsSync(JSONL_LIB)) return false;

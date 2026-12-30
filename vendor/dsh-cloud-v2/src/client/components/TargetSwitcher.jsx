@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { deriveTargetUxState } from '../../../../../src/shared/env-contract/target-state.js';
 import {
   IconCheck,
   IconChevronRight,
-  IconChevronUp,
   IconCloud,
   IconLocal,
   IconPeer,
@@ -16,8 +16,9 @@ import {
 } from '../store.js';
 
 import { TargetDestinations, listCloudDestinations } from './TargetDestinations.jsx';
-import { switchFailureText } from '../switch-feedback.js';
+import { switchFailureText, transferStageLabel } from '../switch-feedback.js';
 import { targetMenuLayout, targetSubmenuLayout } from '../target-menu-layout.js';
+import { resolveTargetAxes } from '../transfer-records.js';
 
 function focusMenuItem(menu, key) {
   const items = [...menu.querySelectorAll('button:enabled')];
@@ -71,19 +72,25 @@ export function ComposerTargetTrigger({
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const targets = useCloudV2State(store, (s) => s.targets);
 
-  const currentTarget = !sessionId
+  const baseTarget = !sessionId
     ? heroTarget
     : (entityTarget || sessionTarget || { kind: 'local', connectionId: 'local', displayName: '本机' });
+  const liveTarget = baseTarget?.targetKey
+    ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null
+    : null;
+  const currentTarget = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const targetConn = currentTarget?.connectionId
+    ? connections.find((c) => c.connectionId === currentTarget.connectionId) ?? null
+    : null;
 
   const kind = currentTarget?.kind || 'local';
-  const targetConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
-  const isTargetPaused = Boolean(
-    currentTarget?.targetKey &&
-    (targetConnState === 'Sleeping' || (currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)),
-  );
-  const isTargetDegraded = ['Reconnecting', 'Degraded', 'Warming'].includes(targetConnState);
-  const isTargetDisconnected = targetConnState === 'Disconnected' || currentTarget?.available === false;
+  const isCloud = kind !== 'local' && kind !== 'peer-device';
+  const uxState = isCloud
+    ? deriveTargetUxState(resolveTargetAxes({ target: currentTarget, connection: targetConn, targetStates, offlineTargets }))
+    : null;
   const lifecycle = lifecycleInfo?.lifecycle || 'ACTIVE';
   const isBusy = lifecycle === 'SWITCHING';
   const isConfirming = lifecycle === 'CONFIRMING';
@@ -93,20 +100,24 @@ export function ComposerTargetTrigger({
   const disabled = creatingBlank || isBusy || isConfirming || isUnhealthy || isRemoteOwned || isOffline;
 
   const targetDisplayName = getTargetDisplayName(currentTarget, otherClouds);
-  const dstDisplayName = lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds);
+  const dstDisplayName = lifecycleInfo?.dstDisplayName
+    || lifecycleInfo?.transfer?.dstDisplayName
+    || getTargetDisplayName(lifecycleInfo?.dstKind ?? lifecycleInfo?.transfer?.dstKind, otherClouds);
   const label = creatingBlank ? '正在创建会话…' : isBusy
-    ? (lifecycleInfo?.dstKind === 'local' ? '正在移回本机…' : `正在移到 ${dstDisplayName}…`)
+    ? transferStageLabel(lifecycleInfo, dstDisplayName)
     : isConfirming
       ? '正在确认切换结果…'
       : isUnhealthy
         ? `${targetDisplayName} · 暂未就绪`
-        : targetDisplayName;
+        : uxState?.label
+          ? `${targetDisplayName} · ${uxState.label}`
+          : targetDisplayName;
 
   const dotClass = isBusy
     ? null
-    : isConfirming || isUnhealthy || isTargetDegraded || isTargetPaused
+    : isConfirming || isUnhealthy || uxState?.tone === 'warn'
       ? 'dshc-machineDot warn'
-      : isOffline || isTargetDisconnected
+      : isOffline || (uxState && uxState.kind !== 'active' && uxState.kind !== 'unknown')
         ? 'dshc-machineDot'
         : kind === 'primary-cloud'
           ? 'dshc-machineDot cloud'
@@ -139,6 +150,7 @@ export function ComposerTargetTrigger({
       aria-expanded={menuOpen ? 'true' : 'false'}
       aria-busy={isBusy || isConfirming ? 'true' : 'false'}
       aria-label={isBusy || isConfirming ? label : '切换运行环境'}
+      title={label}
       disabled={disabled}
       onClick={handleClick}
       aria-description={label}
@@ -162,11 +174,10 @@ export function ComposerTargetTrigger({
       </span>
       <span className="dshc-machineName">{label}</span>
       {dotClass ? <span className={dotClass} aria-hidden="true" /> : null}
-      <IconChevronUp size={12} className="dshc-machineChevron" />
     </button>
   );
   const transfer = lifecycleInfo?.transfer;
-  const canCancel = isBusy && transfer?.canCancel === true && controller;
+  const canCancel = isBusy && transfer?.canCancel === true && transfer?.cancelling !== true && controller;
   if (!canCancel && !heroIssue) return trigger;
   return (
     <span className="dshc-trigger-row">
@@ -177,7 +188,7 @@ export function ComposerTargetTrigger({
       )}
       {heroIssue && (
         <span className="dshc-inline-issue" data-dshc-issue="hero_new">
-          <span role="alert">{heroIssue.text}</span>
+          <span role="alert" title={heroIssue.text}>{heroIssue.text}</span>
           <button className="dshc-btn-sm ghost" type="button" onClick={() => store.setIssue('hero_new')}>关闭</button>
         </span>
       )}
@@ -210,6 +221,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const signedIn = useCloudV2State(store, (s) => s.signedIn);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targets = useCloudV2State(store, (s) => s.targets);
   const reservation = useCloudV2State(store, s => s.targets.find(t =>
     t.connectionId === s.primaryConnectionId && t.kind === 'primary-cloud')?.transferHoldMilliCredits);
 
@@ -255,7 +267,9 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     if (!open) return;
     const menu = popRef.current;
     const submenu = subRef.current;
-    const trigger = document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const trigger = triggerId
+      ? document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`)
+      : null;
     const reposition = () => {
       // Sidebar rows can unmount as soon as their own menu closes.
       const anchor = trigger?.getBoundingClientRect() ?? anchorRect;
@@ -268,7 +282,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
         viewportHeight: window.innerHeight,
         above: Boolean(trigger),
       });
-      const row = menu.querySelector(`[data-dshc-submenu="${activeSubmenu}"]`);
+      const row = activeSubmenu ? menu.querySelector(`[data-dshc-submenu="${activeSubmenu}"]`) : null;
       const secondary = row && submenu
         ? targetSubmenuLayout(next, row.offsetTop - menu.scrollTop, submenu.scrollHeight, window.innerHeight)
         : null;
@@ -312,8 +326,11 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
 
   useEffect(() => {
     if (!open) return;
-    const trigger = document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const findTrigger = () => (triggerId
+      ? document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`)
+      : null);
     const dismissOutside = (event) => {
+      const trigger = findTrigger();
       if (popRef.current?.contains(event.target) || subRef.current?.contains(event.target) || trigger?.contains(event.target)) return;
       store.closeTargetMenu();
     };
@@ -324,7 +341,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       if (store.getState().activeSubmenu) backToPrimary();
       else {
         store.closeTargetMenu();
-        trigger?.focus();
+        findTrigger()?.focus();
       }
     };
     document.addEventListener('pointerdown', dismissOutside, true);
@@ -346,17 +363,22 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     && reservation > 0 && credits.remaining < reservation / 1000;
   const transferBlock = isExhausted ? '点数不足' :
     reservationShortfall ? `需预留 ${reservation / 1000} 点` : null;
-  const headName = getTargetDisplayName(currentTarget, otherClouds);
-  const headSub = getTargetSubtitle(curKind);
-  const curConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
-  const curPaused = Boolean(
-    currentTarget?.targetKey &&
-    (curConnState === 'Sleeping' || (currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)),
-  );
-  const curDegraded = ['Reconnecting', 'Degraded', 'Warming'].includes(curConnState);
-  const dotCls = curDegraded || curPaused
+  const liveCurTarget = currentTarget?.targetKey
+    ? targets.find((t) => t.targetKey === currentTarget.targetKey) ?? null
+    : null;
+  const resolvedCurTarget = liveCurTarget ? { ...currentTarget, ...liveCurTarget } : currentTarget;
+  const curConn = resolvedCurTarget?.connectionId
+    ? connections.find((c) => c.connectionId === resolvedCurTarget.connectionId) ?? null
+    : null;
+  const isCurCloud = curKind !== 'local' && curKind !== 'peer-device';
+  const curUx = isCurCloud
+    ? deriveTargetUxState(resolveTargetAxes({ target: resolvedCurTarget, connection: curConn, targetStates, offlineTargets }))
+    : null;
+  const headName = getTargetDisplayName(resolvedCurTarget, otherClouds);
+  const headSub = curUx?.label ? `${getTargetSubtitle(curKind)} · ${curUx.label}` : getTargetSubtitle(curKind);
+  const dotCls = curUx?.tone === 'warn'
     ? 'dshc-machineDot warn'
-    : curKind === 'peer-device' || curConnState === 'Disconnected'
+    : curKind === 'peer-device' || (curUx && curUx.kind !== 'active' && curUx.kind !== 'unknown')
       ? 'dshc-machineDot'
       : curKind === 'primary-cloud'
         ? 'dshc-machineDot cloud'
@@ -369,7 +391,9 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
 
   const handlePickTarget = async (destKind, extra = {}) => {
     clearSubmenuTimer();
-    const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const trigger = triggerId
+      ? popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`)
+      : null;
     trigger?.focus({ preventScroll: true });
     store.closeTargetMenu();
     if (destKind === 'primary-cloud' && !signedIn) {
@@ -381,7 +405,21 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
     if (sameTarget) return;
     const issueEntityId = entityId || 'hero_new';
-    if (destKind === 'primary-cloud' && extra.connectionId) {
+    if (destKind === 'peer-device' && isHero) {
+      const res = await store.createPeerSession({
+        deviceId: extra.connectionId,
+        ...(extra.spaceId ? { spaceId: extra.spaceId } : {}),
+      });
+      if (res?.ok !== true) {
+        const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+        store.setIssue(issueEntityId, switchFailureText(res, '无法在目标设备新建会话'), undefined, code ? { code } : undefined);
+      } else {
+        store.setIssue(issueEntityId);
+      }
+      return;
+    }
+    const skipAccountSwitch = !isHero && isCurCloud && (destKind === 'primary-cloud' || destKind === 'other-cloud');
+    if (destKind === 'primary-cloud' && extra.connectionId && !skipAccountSwitch) {
       const snap = store.getState();
       const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
       if (extra.connectionId !== snap.primaryConnectionId) {
@@ -406,7 +444,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === 'hero_new' ? null : entityId);
       return;
     }
-    if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
+    if (extra.otherCloudId && !skipAccountSwitch) store.setSelectedOtherCloudId(extra.otherCloudId);
     void controller.switchEntity({
       entityId,
       entityKind,

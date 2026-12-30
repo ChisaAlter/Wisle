@@ -782,6 +782,84 @@ describe('SessionTabBar', () => {
     expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s1'])
   })
 
+  it('replaces a middle tab in place on dsh:session-replaced preserving slotKey and index without clobbering tabIds[0]', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s0', 's1', 's3']))
+    const cloudId = 'cloud:sp1:s2'
+    const h = makeHarness([
+      makeSession('s0', '首标签', false),
+      makeSession('s1', '迁出中会话', true),
+      makeSession('s3', '尾标签', false),
+      makeSession(cloudId, '已迁入云端会话', false),
+    ])
+    expect(h.tabIds()).toEqual(['s0', 's1', 's3'])
+    const middleTabEl = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('dsh:session-replaced', {
+        detail: { fromId: 's1', toId: cloudId, activate: true },
+      }))
+    })
+
+    // Exact in-place swap: index 1 becomes cloudId, s0 at index 0 is untouched, DOM node (slotKey) is preserved.
+    expect(h.tabIds()).toEqual(['s0', cloudId, 's3'])
+    expect(document.querySelector<HTMLDivElement>(`[data-dsh-session-tab="${cloudId}"]`)).toBe(middleTabEl)
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s0', cloudId, 's3'])
+    expect(h.openSession).toHaveBeenCalledWith(sid(cloudId))
+
+    // Follow-up list/selection update removing s1 and activating cloudId must keep ['s0', cloudId, 's3'] intact.
+    h.updateSessions([
+      makeSession('s0', '首标签', false),
+      makeSession(cloudId, '已迁入云端会话', true),
+      makeSession('s3', '尾标签', false),
+    ])
+    expect(h.tabIds()).toEqual(['s0', cloudId, 's3'])
+  })
+
+  it('handles background dsh:session-replaced (activate: false) and 1-tick list lag without switching active tab or overwriting tabIds[0]', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s0', 's1', 's3']))
+    const cloudId = 'cloud:sp1:s2-lag'
+    const h = makeHarness([
+      makeSession('s0', '当前活跃首标签', true),
+      makeSession('s1', '后台迁移会话', false),
+      makeSession('s3', '尾标签', false),
+    ])
+    expect(h.tabIds()).toEqual(['s0', 's1', 's3'])
+
+    // Dispatch before cloudId has landed in sessions.list, with activate: false while user stays on s0.
+    act(() => {
+      window.dispatchEvent(new CustomEvent('dsh:session-replaced', {
+        detail: { fromId: 's1', toId: cloudId, activate: false },
+      }))
+    })
+    expect(h.openSession).not.toHaveBeenCalled()
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s0', cloudId, 's3'])
+
+    // Once cloudId lands in sessions.list, it appears at index 1 while s0 remains active at index 0.
+    h.updateSessions([
+      makeSession('s0', '当前活跃首标签', true),
+      makeSession(cloudId, '后台迁移完成会话', false),
+      makeSession('s3', '尾标签', false),
+    ])
+    expect(h.tabIds()).toEqual(['s0', cloudId, 's3'])
+    expect(document.querySelector('[data-dsh-session-tab="s0"]')?.getAttribute('data-active')).toBe('true')
+  })
+
+  it('opens toId normally on dsh:session-replaced when fromId is absent from tabs and activate is true', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s0']))
+    const cloudId = 'cloud:sp1:s-new'
+    const h = makeHarness([
+      makeSession('s0', '首标签', true),
+      makeSession(cloudId, '云端会话', false),
+    ])
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('dsh:session-replaced', {
+        detail: { fromId: 's-absent', toId: cloudId, activate: true },
+      }))
+    })
+    expect(h.openSession).toHaveBeenCalledWith(sid(cloudId))
+  })
+
   it('accepts drops in 0-tab empty bar, leading edge, inter-tab gaps, and trailing blank lane while toggling data-session-drag-active', async () => {
     const h = makeHarness([
       makeSession('s1', '会话一', true),

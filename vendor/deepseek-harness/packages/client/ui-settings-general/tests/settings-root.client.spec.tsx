@@ -276,6 +276,22 @@ describe('SettingsRoot trigger', () => {
     expect(options().scrollTop).toBe(320)
   })
 
+  it('moves focus from a removed search result to its section in the navigation', () => {
+    mount()
+    openPanel()
+    const search = screen.getByRole('searchbox')
+    search.focus()
+    fireEvent.change(search, { target: { value: 'Models' } })
+    const result = within(screen.getByRole('region')).getByRole('button', { name: /Models/ })
+    result.focus()
+    scrollIntoView.mockClear()
+    fireEvent.click(result)
+    const selected = screen.getByRole('button', { name: 'Models' })
+    expect(document.activeElement).toBe(selected)
+    expect(selected.getAttribute('aria-current')).toBe('true')
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+  })
+
   it.each([true, false])('offers one shell update action without starting another release check when wide is %s', async (wide) => {
     const checkUpdate = vi.fn(async () => ({ status: 'available', latest: '1.0.1' }))
     vi.stubGlobal('shell', { checkUpdate })

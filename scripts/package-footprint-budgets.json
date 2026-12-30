@@ -4,10 +4,6 @@
     "totalBytes": 1279488435,
     "maxUnclassifiedBytes": 8388608,
     "maxDuplicateBytes": 24277889,
-    "pendingSlimmingForbidden": [
-      "mobile-whale-ui-dup",
-      "mobile-head-dup"
-    ],
     "components": {
       "electron-base": {
         "maxBytes": 327285713
@@ -52,15 +48,18 @@
         "maxBytes": 0
       },
       "mobile-whale-ui-dup": {
-        "maxBytes": 17287403
+        "maxBytes": 0
       },
       "mobile-head-dup": {
-        "maxBytes": 2330275
+        "maxBytes": 0
       },
       "whale-ui-renderer": {
         "maxBytes": 19176591
       },
       "harness-apps-web-dist-dup": {
+        "maxBytes": 0
+      },
+      "harness-web-type-output": {
         "maxBytes": 0
       },
       "harness-web-frontend": {

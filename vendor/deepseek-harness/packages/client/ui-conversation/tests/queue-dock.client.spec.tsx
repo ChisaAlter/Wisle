@@ -197,6 +197,28 @@ describe('QueueDock', () => {
     },
   )
 
+  it('leaves submitted question replies in the read-only question row even when other messages linger', () => {
+    vi.useFakeTimers()
+    try {
+      const payload = '{"kind":"answer_to_pending_question"}'
+      const answer: UserMessage = {
+        ...row('reply', payload),
+        source: { kind: 'user-question-reply', callId: 'original', outcome: 'answered' } as never,
+      }
+      const initial = snapshotWith([answer])
+      const source = liveSession(initial)
+      const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
+      act(() => { vi.advanceTimersByTime(1_000) })
+      expect(view.container.querySelector('[data-queue-dock]')).toBeNull()
+      // The ownership marker decides, even if a normal draft contains identical JSON.
+      act(() => { source.push(snapshotWith([answer, row('draft', payload)])) })
+      expect(view.getAllByRole('listitem')).toHaveLength(1)
+      expect(view.getByText(payload)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('opens the card for a goal round only once it lingers, and at once for a row the user queued', () => {
     vi.useFakeTimers()
     try {

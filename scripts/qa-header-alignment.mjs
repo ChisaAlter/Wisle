@@ -66,7 +66,7 @@ export async function verifyClientBundleFreshness(rootDir, runtimeRoot, options 
  * Wait for web fonts, transitions, and two animation frames to settle before capture.
  * @param {any} page
  */
-async function waitForLayoutSettled(page) {
+export async function waitForLayoutSettled(page) {
   await page.evaluate(async () => {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const finiteRunning = document.getAnimations().filter((anim) => {

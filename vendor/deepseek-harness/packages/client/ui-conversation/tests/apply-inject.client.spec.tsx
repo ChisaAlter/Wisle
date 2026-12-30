@@ -554,9 +554,7 @@ describe('Conversation inject API', () => {
 
     actions.setDraft('hello')
     actions.submit()
-    // The draft stays, read-only, until the Host accepts the prompt that
-    // follows the paint-yield inside the send pipeline.
-    expect(state.getSnapshot()).toMatchObject({ phase: 'sending', draft: 'hello' })
+    expect(state.getSnapshot()).toMatchObject({ phase: 'plain', draft: '' })
     await vi.waitFor(() => {
       expect(b.sessionFake.prompt).toHaveBeenCalledWith(
         [{ type: 'text', text: 'hello' }], 'queue', expect.any(AbortSignal), expect.any(String),
@@ -832,7 +830,7 @@ describe('Conversation inject API', () => {
     expect(b.inputApi(lead).state.getSnapshot().draft).toBe('project draft')
   })
 
-  it('leaves a draft whose message is still being sent with its Session', async () => {
+  it('keeps the submitted message out of both drafts during a workspace switch', async () => {
     const b = await bench()
     const pending = Promise.withResolvers<Awaited<ReturnType<ISession['prompt']>>>()
     b.sessionFake.prompt.mockReturnValueOnce(pending.promise)
@@ -840,14 +838,14 @@ describe('Conversation inject API', () => {
     actions.setDraft('in flight')
     actions.submit()
     await vi.waitFor(() => { expect(b.sessionFake.prompt).toHaveBeenCalledOnce() })
-    expect(state.getSnapshot().phase).toBe('sending')
+    expect(state.getSnapshot()).toMatchObject({ phase: 'plain', draft: '' })
     const other = 'sending-target' as SessionId
     await b.runtime.sessions.add({ id: other, session: {} })
     b.connectWorkspace.mockResolvedValueOnce(other)
     await b.selectWorkspace(ROOT, 'workspace-sending' as WorkspaceId)
     expect(b.opened).toHaveBeenCalledWith(other)
     expect(b.inputApi(other).state.getSnapshot().draft).toBe('')
-    expect(state.getSnapshot().draft).toBe('in flight')
+    expect(state.getSnapshot().draft).toBe('')
     pending.resolve({ ok: true, value: { accepted: true } })
     await vi.waitFor(() => { expect(state.getSnapshot()).toMatchObject({ phase: 'plain', draft: '' }) })
     await b.runtime.dispose()

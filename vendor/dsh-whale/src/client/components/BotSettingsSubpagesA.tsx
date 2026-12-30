@@ -21,11 +21,14 @@ import {
   getResolvedBotPermissions,
   listBotProjects,
   listBotWorkerAgents,
+  type BotModelOption,
   type BotProjectOption,
   type BotRecord,
   type BotResolvedPermissions,
+  type BotRpcOptions,
   type BotWorkerAgentOption,
 } from '../store/rpc';
+import { normalizeTargetKind, resolveBotTargetRef } from './bot-host-display';
 import { BotWritableDirsSection } from './BotWritableDirsSection';
 import {
   IconAlertTriangle,
@@ -37,6 +40,19 @@ import {
 import { Button, InfoTip, SettingsDirtyBar, SettingsGroup, SettingsRow, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
 export type BotSettingsLeaveGuard = () => Promise<boolean> | boolean;
+
+export function resolveBotRpcOptions(bot: BotRecord): BotRpcOptions {
+  const ref = resolveBotTargetRef(bot);
+  if (ref.kind === 'local') {
+    return { botId: bot.id, targetKey: 'local', hostKind: 'local', spaceId: null };
+  }
+  return {
+    botId: bot.id,
+    targetKey: ref.targetKey ?? null,
+    hostKind: ref.kind,
+    spaceId: ref.spaceId ?? null,
+  };
+}
 
 export interface SubpageProps {
   bot: BotRecord;
@@ -125,7 +141,8 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
 
   useEffect(() => {
     let active = true;
-    void listBotProjects()
+    const rpcOpts = resolveBotRpcOptions(bot);
+    void listBotProjects(bot.id, rpcOpts)
       .then((list) => {
         if (active) {
           setProjects(list);
@@ -141,7 +158,7 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
     return () => {
       active = false;
     };
-  }, [bot.id]);
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey]);
 
   const currentProjectId = bot.projectId ?? '';
   const options = [
@@ -199,19 +216,37 @@ const PERMISSION_MODES = [
 export function BotAgentSubpage({ bot }: SubpageProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
-  const models = useBotsState((state) => state.models);
+  const localModels = useBotsState((state) => state.models);
+  const isRemoteBot = normalizeTargetKind(bot) !== 'local';
   const ext = bot as ExtendedBot;
+  const [remoteModels, setRemoteModels] = useState<BotModelOption[]>([]);
   const [workerAgents, setWorkerAgents] = useState<BotWorkerAgentOption[]>([]);
-
-  useEffect(() => {
-    if (models.length === 0) {
-      void botsStore.refreshModels();
-    }
-  }, [models.length]);
+  const models = isRemoteBot ? remoteModels : localModels;
 
   useEffect(() => {
     let active = true;
-    void listBotWorkerAgents()
+    const rpcOpts = resolveBotRpcOptions(bot);
+    if (isRemoteBot) {
+      setRemoteModels([]);
+      void botsStore.refreshModels(rpcOpts)
+        .then((list) => {
+          if (active) setRemoteModels(list);
+        })
+        .catch(() => {
+          if (active) setRemoteModels([]);
+        });
+    } else if (localModels.length === 0) {
+      void botsStore.refreshModels(rpcOpts);
+    }
+    return () => {
+      active = false;
+    };
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey, isRemoteBot, localModels.length]);
+
+  useEffect(() => {
+    let active = true;
+    const rpcOpts = resolveBotRpcOptions(bot);
+    void listBotWorkerAgents(bot.id, rpcOpts)
       .then((list) => {
         if (active) setWorkerAgents(list);
       })
@@ -221,7 +256,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     return () => {
       active = false;
     };
-  }, [bot.id]);
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey]);
 
   const currentModelValue = ext.launch?.provider && ext.launch?.model
     ? `${ext.launch.provider}/${ext.launch.model}`
@@ -630,7 +665,7 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
       const res = await callBotRpc<LookNowRpcResult | null>(RPC_METHODS.LOOK_AROUND_NOW, {
         botId: targetBotId,
         background: true,
-      });
+      }, resolveBotRpcOptions(bot));
       if (!mountedRef.current || activeBotIdRef.current !== targetBotId) {
         return;
       }
@@ -662,7 +697,7 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
   };
 
   const patchLook = async (patch: Record<string, unknown>) => {
-    await callBotRpc(RPC_METHODS.LOOK_AROUND_SET, { botId: bot.id, ...patch });
+    await callBotRpc(RPC_METHODS.LOOK_AROUND_SET, { botId: bot.id, ...patch }, resolveBotRpcOptions(bot));
     await botsStore.refresh();
   };
 
@@ -774,6 +809,7 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
   const signatureRef = useRef(signature);
   const conflictRef = useRef(conflict);
   const savingRef = useRef(saving);
+  const rpcOptsRef = useRef<BotRpcOptions>(resolveBotRpcOptions(bot));
   const leaveResolverRef = useRef<((allowLeave: boolean) => void) | null>(null);
 
   draftRef.current = draft;
@@ -781,13 +817,14 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
   signatureRef.current = signature;
   conflictRef.current = conflict;
   savingRef.current = saving;
+  rpcOptsRef.current = resolveBotRpcOptions(bot);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await callBotRpc<{ content?: string; signature?: string }>(RPC_METHODS.SOUL_READ, {
         botId: bot.id,
-      });
+      }, rpcOptsRef.current);
       const text = typeof res?.content === 'string' ? res.content : '';
       setDiskText(text);
       setDraft(text);
@@ -829,7 +866,7 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
         botId: bot.id,
         content: contentToSave,
         ...(forceSignature === null ? {} : { expectedSignature: forceSignature ?? signatureRef.current }),
-      });
+      }, rpcOptsRef.current);
       const persisted = res?.content ?? contentToSave;
       const changedOnDisk = typeof res?.changed === 'boolean' ? res.changed : persisted !== prevDisk;
       setDiskText(persisted);
@@ -903,7 +940,7 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
         botId: bot.id,
         content: draftRef.current,
         ...(signatureRef.current ? { expectedSignature: signatureRef.current } : {}),
-      }).then(() => {
+      }, rpcOptsRef.current).then(() => {
         setUnsavedSoulDraftFlag(bot.id, false);
         void botsStore.refresh();
       }).catch(() => {

@@ -1,40 +1,41 @@
 - banner:
-  - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
-  - button "Session panel"
-  - button "More actions"
-  - button "Open right sidebar"
-  - tablist:
-    - tab "Chat" [selected]
-    - tab "Trajectory"
-  - button "More conversation views"
-- text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
+  - banner:
+    - navigation "Session hierarchy": Reply with a one-sentence description
+    - text: Standard mode
+    - button "More actions"
+    - button "More actions"
+    - button "Open right sidebar"
+- text: Reply with a one-sentence description of event sourcing, then stop.
 - button "Copy"
+- button "Edit"
+- text: {{clock}}
 - status: Stopped
-- button "Stopped" [disabled] [expanded]
+- button "Stopped" [disabled]
 - button "Injected context"
 - paragraph: partial
 - text: Stopped
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
+- button "Branch here"
 - text: {{clock}}
 - button "2 queued messages" [expanded]
 - list:
   - listitem:
+    - button "Reorder queued message 1 of 2"
     - text: Edited queue item
     - button "Edit queued message"
     - button "Remove queued message"
     - button "Steer queued message" [disabled]
   - listitem:
+    - button "Reorder queued message 2 of 2"
     - text: Queue item preserved after stop
     - button "Edit queued message"
     - button "Remove queued message"
     - button "Steer queued message" [disabled]
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Access mode, current: Workspace write"': Workspace write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 1 steps"

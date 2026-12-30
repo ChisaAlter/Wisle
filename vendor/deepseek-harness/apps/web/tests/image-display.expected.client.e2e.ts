@@ -15,17 +15,8 @@ installAssembledBootEnv()
 /** Open the fixture history session (the alpha log carrying the turn-72 image pair) and wait for its gallery. */
 async function openFixtureSession(): Promise<void> {
   const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
-  const group = (await within(tree).findAllByText('fixture'))
-    .map(el => el.closest<HTMLElement>('[role="treeitem"]'))
-    .find(el => el?.getAttribute('aria-expanded') !== null)
-  if (group === null || group === undefined) throw new Error('fixture Workspace group missing')
-  if (group.getAttribute('aria-expanded') === 'false') {
-    fireEvent.click(within(group).getByText('fixture'))
-    await waitFor(() => {
-      expect(group.getAttribute('aria-expanded')).toBe('true')
-    })
-  }
-  const session = await within(tree).findByText('Fixture 历史会话')
+  const session = await within(tree).findByRole('treeitem', { name: /Fixture 历史会话/ })
+  expect(session.getAttribute('data-row-key')).toBe('session:fx-alpha')
   fireEvent.click(session)
   await waitFor(() => {
     expect(document.querySelectorAll('[data-align] img').length).toBeGreaterThan(0)
@@ -157,7 +148,7 @@ it('accepts a whole-page drop under the limits-labeled overlay and refuses an ov
   }
   fireEvent.dragEnter(document.body, { dataTransfer })
   const overlay = await screen.findByRole('status')
-  expect(overlay.textContent).toContain('Drag files or images here to add them')
+  expect(overlay.textContent).toContain('Drop files or images here to add')
   await waitFor(() => {
     expect(overlay.textContent).toContain('Image limit: up to 20 images, 5MB each')
   })

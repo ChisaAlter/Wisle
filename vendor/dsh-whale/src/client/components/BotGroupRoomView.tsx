@@ -29,6 +29,7 @@ import {
 } from '../../shared/bot-groups.js';
 import {
   botsStore,
+  botTargetUxState,
   useBotsLocale,
   useBotsState,
   useGroupById,
@@ -36,6 +37,7 @@ import {
 } from '../store/bots-store';
 import {
   RPC_METHODS,
+  approveGroupPlan,
   callBotRpc,
   type BotGroupRecord,
   type BotRecord,
@@ -823,6 +825,7 @@ export function BotGroupRoomView() {
   const groups = useBotsState((state) => state.groups);
   const bots = useBotsState((state) => state.bots);
   const needsYouMap = useBotsState((state) => state.needsYou);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
   const changeSeq = useBotsState((state) => state.changeSeq);
   const storeGroup = useGroupById(activeGroupId ?? groups[0]?.id ?? null);
@@ -945,6 +948,23 @@ export function BotGroupRoomView() {
       .filter((b): b is BotRecord => Boolean(b));
   }, [bots, group]);
 
+  const groupMemberIdsKey = useMemo(
+    () => [...new Set((group?.members ?? []).map((m) => m.botId).filter(Boolean))].sort().join('\0'),
+    [group?.members],
+  );
+  const groupMemberIds = useMemo(
+    () => (groupMemberIdsKey ? groupMemberIdsKey.split('\0') : []),
+    [groupMemberIdsKey],
+  );
+  const groupMemberIdsRef = useRef<string[]>(groupMemberIds);
+  groupMemberIdsRef.current = groupMemberIds;
+  const resolvedGroupId = storeGroup?.id ?? null;
+
+  const getGroupRpcOptions = useCallback(
+    () => botsStore.resolveGroupRpcOptions(resolvedGroupId, groupMemberIdsRef.current),
+    [resolvedGroupId],
+  );
+
   const replyModeObj = useMemo(
     () => normalizeReplyMode(group?.replyMode, memberBots[0]?.id),
     [group?.replyMode, memberBots],
@@ -974,6 +994,7 @@ export function BotGroupRoomView() {
       setLoadingMessages(true);
     }
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc<{
         group?: BotGroupRecord;
         messages?: GroupMessageRecord[];
@@ -982,7 +1003,7 @@ export function BotGroupRoomView() {
         groupId: storeGroup.id,
         threadId: threadId || undefined,
         limit: PAGE_LIMIT,
-      });
+      }, rpcOpts);
       if (activeRoom.current !== roomKey) return;
       if (res?.group) {
         setGroupDetail(res.group);
@@ -1028,7 +1049,7 @@ export function BotGroupRoomView() {
         setLoadingMessages(false);
       }
     }
-  }, [scrollToBottom, storeGroup?.id, threadId, roomKey]);
+  }, [getGroupRpcOptions, scrollToBottom, storeGroup?.id, threadId, roomKey]);
 
   const loadEarlierMessages = async () => {
     if (!storeGroup?.id || loadingEarlier || !hasMore) {
@@ -1045,6 +1066,7 @@ export function BotGroupRoomView() {
 
     setLoadingEarlier(true);
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc<{
         messages?: GroupMessageRecord[];
         hasMore?: boolean;
@@ -1053,7 +1075,7 @@ export function BotGroupRoomView() {
         threadId: threadId || undefined,
         beforeSequence: oldestSeq,
         limit: PAGE_LIMIT,
-      });
+      }, rpcOpts);
       if (activeRoom.current !== roomKey) return;
       const older = Array.isArray(res?.messages) ? res.messages : [];
       setHasMore(Boolean(res?.hasMore));
@@ -1090,12 +1112,16 @@ export function BotGroupRoomView() {
     lastLatestSeqRef.current = 0;
   }, [roomKey]);
 
-  useEffect(() => {
-    void loadMessages({ reset: true });
-  }, [storeGroup?.id, threadId]);
+  const lastChangeSeqRef = useRef(changeSeq);
 
   useEffect(() => {
-    if (changeSeq > 0) {
+    lastChangeSeqRef.current = changeSeq;
+    void loadMessages({ reset: true });
+  }, [loadMessages, storeGroup?.id, threadId]);
+
+  useEffect(() => {
+    if (changeSeq > 0 && changeSeq !== lastChangeSeqRef.current) {
+      lastChangeSeqRef.current = changeSeq;
       void loadMessages({ reset: false });
     }
   }, [changeSeq, loadMessages]);
@@ -1244,10 +1270,11 @@ export function BotGroupRoomView() {
 
   const handleUpdateReplyMode = async (next: BotGroupReplyModeValue) => {
     try {
+      const rpcOpts = getGroupRpcOptions();
       const updated = await callBotRpc<BotGroupRecord>(RPC_METHODS.GROUPS_UPDATE, {
         groupId: group.id,
         replyMode: next,
-      });
+      }, rpcOpts);
       if (updated?.id) {
         setGroupDetail(updated);
       }
@@ -1265,6 +1292,7 @@ export function BotGroupRoomView() {
     updateDraft((prev) => ({ ...prev, sending: true }));
     setStopNotice(null);
     try {
+      const rpcOpts = getGroupRpcOptions();
       await callBotRpc(RPC_METHODS.GROUPS_SEND, {
         groupId: group.id,
         threadId: threadId || undefined,
@@ -1278,7 +1306,7 @@ export function BotGroupRoomView() {
             })),
           }
           : {}),
-      });
+      }, rpcOpts);
       updateDraft((prev) => ({
         ...prev,
         text: prev.text === draft ? '' : prev.text,
@@ -1302,7 +1330,9 @@ export function BotGroupRoomView() {
     if (approvingMsgId) return;
     setApprovingMsgId(messageId);
     try {
-      await botsStore.approveGroupPlan(group.id, messageId, threadId || undefined);
+      const rpcOpts = getGroupRpcOptions();
+      await approveGroupPlan(group.id, messageId, threadId || undefined, rpcOpts);
+      void botsStore.refresh();
       await loadMessages();
       botsStore.pushToast({ message: zh ? '已批准计划，开始分派执行' : 'Plan approved and dispatched', tone: 'success' });
     } catch (err) {
@@ -1332,11 +1362,12 @@ export function BotGroupRoomView() {
     setStopNotice(noticeMsg);
 
     try {
+      const rpcOpts = getGroupRpcOptions();
       await callBotRpc(RPC_METHODS.GROUPS_STOP, {
         groupId: group.id,
         threadId: threadId || undefined,
         ...(botId ? { botId } : {}),
-      });
+      }, rpcOpts);
       botsStore.pushToast({ message: noticeMsg, tone: 'info' }, 3000);
       await loadMessages({ reset: false });
     } catch (err) {
@@ -1353,9 +1384,11 @@ export function BotGroupRoomView() {
       ? `话题 ${(group.threads?.length ?? 0) + 1}`
       : `Thread ${(group.threads?.length ?? 0) + 1}`;
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc<{ group?: BotGroupRecord; thread?: { id: string } }>(
         RPC_METHODS.GROUPS_NEW_THREAD,
         { groupId: group.id, title },
+        rpcOpts,
       );
       if (activeRoom.current !== roomKey) return;
       if (res?.group) {
@@ -1735,7 +1768,23 @@ export function BotGroupRoomView() {
                     </div>
                     {memberBots.map((member) => {
                       const memberNeedsYou = needsYouMap[member.id] ?? member.needsYouCount ?? 0;
-                      const memberDotState = memberNeedsYou > 0 ? 'attention' : (member.dotState ?? undefined);
+                      const memberUx = botTargetUxState(member, remoteTargetHealth);
+                      const memberUxKind = (
+                        memberUx?.kind === 'sleeping'
+                        || memberUx?.kind === 'warming'
+                        || memberUx?.kind === 'auth_expired'
+                        || memberUx?.kind === 'reconnecting'
+                      )
+                        ? memberUx.kind
+                        : null;
+                      const memberUxLabel = memberUxKind
+                        ? (zh
+                          ? memberUx?.label || (memberUxKind === 'sleeping' ? '休眠中' : memberUxKind === 'warming' ? '启动中' : memberUxKind === 'auth_expired' ? '需重新登录' : '网络重连中')
+                          : (memberUxKind === 'sleeping' ? 'Sleeping' : memberUxKind === 'warming' ? 'Starting' : memberUxKind === 'auth_expired' ? 'Sign in again' : 'Reconnecting'))
+                        : '';
+                      const memberDotState = memberUxKind
+                        ? (memberUxKind === 'sleeping' && memberNeedsYou > 0 ? 'attention' : memberUxKind)
+                        : (memberNeedsYou > 0 ? 'attention' : (member.dotState ?? undefined));
                       return (
                         <button
                           key={member.id}
@@ -1769,17 +1818,19 @@ export function BotGroupRoomView() {
                             <span className="dsh-bots-muted">
                               {member.paused
                                 ? tr('bots.row.paused', 'Paused')
-                                : member.disconnected
-                                  ? tr('bots.avatar.status.disconnected', 'Disconnected')
-                                  : member.usageLimit
-                                    ? tr('bots.avatar.status.usageLimit', 'Usage limit reached')
-                                    : memberDotState === 'working' || memberDotState === 'monitoring'
-                                      ? tr('bots.avatar.status.working', 'Working')
-                                      : memberDotState === 'failed'
-                                        ? tr('bots.avatar.status.failed', 'Action failed')
-                                        : memberDotState === 'attention' || memberDotState === 'permission' || memberDotState === 'unconfirmed'
-                                          ? tr('bots.avatar.status.attention', 'Needs your attention')
-                                          : tr('bots.panel.idle', 'Idle')}
+                                : memberUxKind
+                                  ? memberUxLabel
+                                  : (member.disconnected && member.target?.kind !== 'primary-cloud' && member.activeHostKind !== 'primary-cloud' && member.activeHostKind !== 'cloud-sandbox')
+                                    ? tr('bots.avatar.status.disconnected', 'Disconnected')
+                                    : member.usageLimit
+                                      ? tr('bots.avatar.status.usageLimit', 'Usage limit reached')
+                                      : memberDotState === 'working' || memberDotState === 'monitoring'
+                                        ? tr('bots.avatar.status.working', 'Working')
+                                        : memberDotState === 'failed'
+                                          ? tr('bots.avatar.status.failed', 'Action failed')
+                                          : memberDotState === 'attention' || memberDotState === 'permission' || memberDotState === 'unconfirmed'
+                                            ? tr('bots.avatar.status.attention', 'Needs your attention')
+                                            : tr('bots.panel.idle', 'Idle')}
                             </span>
                           </div>
                         </button>

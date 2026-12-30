@@ -413,7 +413,6 @@ button { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dsw-alias-label-primary);
 }
-.topbar-title-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
 .topbar-row-sub {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   max-width: 100%; min-width: 0;
@@ -965,7 +964,6 @@ button { cursor: pointer; }
 .chip:hover, .chip[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
 .chip:active { background: var(--dsw-alias-interactive-bg-active); }
 .chip > svg { flex: none; }
-.chip-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
 .access-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%;
   background: var(--dsw-alias-state-success-primary);
@@ -1002,7 +1000,6 @@ button { cursor: pointer; }
   .access-label { display: none; }
   .composer-row .plan-chip { padding-inline: 0; gap: 3px; width: var(--mobile-touch-min); justify-content: center; }
   .model-chip { min-width: 44px; padding-inline: 4px; }
-  .model-chip .chip-chevron { display: none; }
 }
 .attach-rail {
   display: flex; gap: 12px; overflow-x: auto; padding: 8px 12px;

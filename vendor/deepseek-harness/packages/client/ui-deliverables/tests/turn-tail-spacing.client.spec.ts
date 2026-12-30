@@ -10,6 +10,10 @@ describe('deliverables layout', () => {
   it('keeps the first file-section offset and removes the second', () => {
     expect(read('ChangedFiles.module.css')).toMatch(/\.card\s*\{[^}]*margin-top:\s*4px/s)
     const deliveries = read('Deliverables.module.css')
+    const border = 'var(--dsh-card-border, var(--dsw-alias-border-l1))'
+    expect(deliveries.match(/\.file\s*\{[^}]*\}/)?.[0]).toContain(`border: 0.5px solid ${border}`)
+    expect(read('ChangedFiles.module.css').match(/\.card\[data-single='true'\]\s*\{[^}]*\}/)?.[0])
+      .toContain(`border-color: ${border}`)
     expect(deliveries).toMatch(/\.root\s*\{[^}]*margin-top:\s*4px/s)
     expect(deliveries).toMatch(/\.root\[data-after-changes='true'\]\s*\{\s*margin-top:\s*0;\s*\}/)
     expect(deliveries).toMatch(/\.file\s*\{[^}]*height:\s*60px;[^}]*padding:\s*8px 10px/s)

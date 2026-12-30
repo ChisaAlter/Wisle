@@ -255,6 +255,9 @@ export class ChatViewport {
         this.settleLayout()
         this.virtualizer?.onLayout?.(nextViewportHeight, nextColumnWidth)
         if (!structural) {
+          // A reply can restore the column's last reported height after a slice shrank. Only its blocks
+          // report a resize, even though the floor moved since the last commit.
+          this.followMeasuredTail()
           this.events?.measured?.()
           this.virtualizer?.cover?.()
           this.recordOnScreen()
@@ -489,6 +492,12 @@ export class ChatViewport {
     // policy learns of it now, or a reader who just left the tail would be taken back to it by this commit.
     if (!this.awaitingFirstSize && this.laidOut) {
       const scroll = this.readScroll()
+      // A resize can clamp the old position before its scroll event arrives.
+      // Move the reference down to that floor before shifting it with the
+      // incoming rows, or a later return to the tail can look like an echo.
+      if (scroll !== null && !scroll.movedByReader && this.observation.top > scroll.metrics.floor) {
+        this.acknowledgeTop(scroll.metrics.top)
+      }
       if (scroll?.movedByReader === true && this.following && scroll.metrics.floor - scroll.metrics.top >= 1) {
         this.events?.scroll(scroll)
       }
@@ -507,21 +516,22 @@ export class ChatViewport {
     const held = this.beforeCommit
     this.beforeCommit = null
     if (!this.active || this.elements === null || this.awaitingFirstSize) return
-    const { scroller } = this.elements
     this.syncVirtualBlockObservation()
     // Shorter content also moves the scroller, by lowering its floor: that is layout, not the reader.
     const moved = held === null ? 0 : this.displacementOf(held)
     this.shiftWithLayout(moved ?? 0)
     if (held !== null && (moved === null || Math.abs(this.displacementOf(held) ?? 0) > 0.5)) this.displaced = held
-    const sliceOnly = this.virtualizer?.onCommit?.() === true
     // A new slice replaces estimated rows with real ones, which moves the floor a following reader rests on.
-    if (sliceOnly && this.following && !this.motion.foldActive()
-      && this.reader?.follow.animating !== true && this.reader?.pending() !== true
-      && this.readScroll()?.movedByReader !== true) {
-      this.shiftWithLayout(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop)
-    }
+    if (this.virtualizer?.onCommit?.() === true) this.followMeasuredTail()
     this.recordOnScreen()
     this.retainFocus()
+  }
+
+  private followMeasuredTail(): void {
+    if (!this.following || this.awaitingFirstSize || this.motion.foldActive() || this.reader?.follow.animating === true) return
+    const scroll = this.readScroll()
+    if (scroll === null || scroll.movedByReader) return
+    this.shiftWithLayout(scroll.metrics.floor - scroll.metrics.top)
   }
 
   private displacementOf(held: readonly HeldElement[]): number | null {

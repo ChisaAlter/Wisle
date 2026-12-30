@@ -19,11 +19,12 @@ import {
   BOT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
   botsStore,
+  botTargetUxState,
   resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
-import type { BotGroupRecord, BotRecord } from '../store/rpc';
+import type { BotGroupRecord, BotRecord, TargetUxState } from '../store/rpc';
 import { normalizeTargetKind } from './bot-host-display';
 import { BotAvatar, BotGroupAvatar } from './BotAvatar';
 import { GroupContextMenu } from './BotGroupSidebarCard';
@@ -76,6 +77,24 @@ export function BotSidebarIconTile({
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
+  const targetUx = useMemo<TargetUxState | null>(
+    () => (normalizeTargetKind(bot) !== 'local' ? botTargetUxState(bot, remoteTargetHealth) : null),
+    [bot, remoteTargetHealth],
+  );
+  const activeUxKind = (
+    targetUx?.kind === 'sleeping'
+    || targetUx?.kind === 'warming'
+    || targetUx?.kind === 'auth_expired'
+    || targetUx?.kind === 'reconnecting'
+  )
+    ? targetUx.kind
+    : null;
+  const activeUxLabel = activeUxKind
+    ? (zh
+      ? targetUx?.label || (activeUxKind === 'sleeping' ? '休眠中' : activeUxKind === 'warming' ? '启动中' : activeUxKind === 'auth_expired' ? '需重新登录' : '网络重连中')
+      : (activeUxKind === 'sleeping' ? 'Sleeping' : activeUxKind === 'warming' ? 'Starting' : activeUxKind === 'auth_expired' ? 'Sign in again' : 'Reconnecting'))
+    : '';
 
   const tileRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -125,8 +144,15 @@ export function BotSidebarIconTile({
     }, 120);
   };
 
+  const targetKind = normalizeTargetKind(bot);
+  const isPrimaryCloud = targetKind === 'primary-cloud';
+  const effectiveDisconnected = Boolean(bot.disconnected) && !isPrimaryCloud;
+
   const lineText = useMemo(() => {
-    if (bot.disconnected && normalizeTargetKind(bot) !== 'local') {
+    if (activeUxKind) {
+      return activeUxLabel;
+    }
+    if (effectiveDisconnected && targetKind !== 'local') {
       return zh ? '离线' : 'Offline';
     }
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
@@ -148,7 +174,7 @@ export function BotSidebarIconTile({
         ? { ...objLine, count: needsYouCount }
         : objLine)
       : resolveBotRowActivityLine({
-        disconnected: bot.disconnected,
+        disconnected: effectiveDisconnected,
         hostName: bot.hostName,
         paused: bot.paused,
         chatSessionId: bot.chatSessionId ?? bot.homeSessionId,
@@ -166,7 +192,7 @@ export function BotSidebarIconTile({
     const waitFormatter = (ts: number) =>
       new Intl.DateTimeFormat(locale, botWaitTimeFormat(ts, now) as Intl.DateTimeFormatOptions).format(new Date(ts));
     return botRowLineText(resolved, tr, waitFormatter) || bot.description || bot.purpose || '';
-  }, [bot, locale, needsYouCount, now, startingSessionIds, tr]);
+  }, [activeUxKind, activeUxLabel, bot, effectiveDisconnected, locale, needsYouCount, now, startingSessionIds, targetKind, tr, zh]);
 
   const commitRename = () => {
     const trimmed = renameText.trim();
@@ -208,7 +234,10 @@ export function BotSidebarIconTile({
     [chatTree?.chats],
   );
   const homeSessionId = bot.chatSessionId ?? bot.homeSessionId ?? homeChat?.sessionId ?? homeChat?.chatId ?? null;
-  const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
+  const baseAvatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
+  const avatarStatus = activeUxKind
+    ? (activeUxKind === 'sleeping' && needsYouCount > 0 ? 'attention' : activeUxKind)
+    : baseAvatarStatus;
   const tooltip = lineText ? `${bot.name} · ${lineText}` : bot.name;
 
   return (
@@ -245,7 +274,7 @@ export function BotSidebarIconTile({
         onDragEnd={onDragEnd}
         data-active={isActive ? 'true' : 'false'}
         data-unread={bot.unread ? 'true' : 'false'}
-        data-dimmed={bot.paused || bot.disconnected ? 'true' : 'false'}
+        data-dimmed={bot.paused || (effectiveDisconnected && !activeUxKind) ? 'true' : 'false'}
         data-menu-open={menuPos ? 'true' : 'false'}
         onContextMenu={handleContextMenu}
         onMouseEnter={scheduleHoverOpen}

@@ -880,7 +880,7 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
     };
     const ev = new doc.defaultView.Event('dragstart', { bubbles: true, cancelable: true });
     Object.defineProperty(ev, 'dataTransfer', { value: dt });
-    el.dispatchEvent(ev);
+    act(() => { el.dispatchEvent(ev); });
     return { written, dt };
   };
   const cardDrag = dispatchDragStart(whaleWrap.querySelector('.dsh-bots-card'));

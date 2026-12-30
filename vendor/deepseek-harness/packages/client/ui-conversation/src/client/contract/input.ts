@@ -365,13 +365,10 @@ export interface InputState {
   readonly draftRev: number
   /**
    * Submit plane: `adjudicating` while a `/` line is checked against the
-   * commands, `submitting` while a claimed command runs, and `sending` while
-   * an ordinary message waits for the Host to accept it. The editor and the
-   * attachments are read-only in all three.
+   * commands, `submitting` while a claimed command runs, and `sending` for
+   * an edit or explicit retry. Ordinary messages leave the editor plain.
    */
   readonly phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
-  /** The pending message was submitted while this Session was blank. */
-  readonly sendingFirstPrompt?: true
   /** Present exactly while claimed/submitting (claim snapshot during flight; submit closure withheld). */
   readonly claim?: { readonly name: string; readonly token: string; readonly hint?: string; readonly attachments?: boolean }
   /** Reference occurrence view of the editor's chips, sorted by offset. */
@@ -385,10 +382,8 @@ export interface InputState {
 /**
  * One in-flight submission attempt: the ONLY id concept in the submit plane.
  * Created on enter; carried by adjudicated/submit-settled/sink-settled
- * events; stale attempts are dropped (anti-backwash). Command and message
- * attempts hold the single frozen in-flight slot, so the draft they carry is
- * the one the user sent. release/session teardown aborts the attempt, keeping
- * every promise bounded.
+ * events. Each ordinary message owns its submitted document independently
+ * of the editable draft. Session teardown aborts outstanding attempts.
  */
 export interface SubmitAttempt {
   readonly seq: number
@@ -422,6 +417,8 @@ export type InputEvent =
     readonly type: 'enter'
     /** Explicit retry may submit an empty draft through the default sink. */
     readonly allowEmpty?: boolean
+    /** Edits keep their document until the replacement succeeds. */
+    readonly editing?: boolean
     readonly mode: InputSubmitMode
     readonly draft: string
     readonly occurrences: readonly Occurrence[]
@@ -440,8 +437,8 @@ export type InputEvent =
     readonly outcome?: SubmitOutcome
     readonly message?: string
   }
-  /** Settlement of the message being sent: the Host accepted it, or refused it or failed. */
-  | { readonly type: 'sink-settled'; readonly attempt: SubmitAttempt; readonly ok: boolean; readonly outcome?: SubmitOutcome; readonly message?: string }
+  /** Success or failure of a particular message. */
+  | { readonly type: 'sink-settled'; readonly attempt: SubmitAttempt; readonly outcome: SubmitOutcome }
   | { readonly type: 'release' }
 
 /**
@@ -451,19 +448,15 @@ export type InputEvent =
 export type InputEffect =
   | { readonly type: 'adjudicate'; readonly attempt: SubmitAttempt; readonly draft: string }
   | { readonly type: 'begin-submit'; readonly attempt: SubmitAttempt; readonly claim: CommandClaim; readonly args: string }
-  /** Send the attempt's frozen draft, references, and attachments as one ordinary message. */
-  | {
-    readonly type: 'default-sink'
-    readonly attempt: SubmitAttempt
-    readonly draft: string
-    readonly mode: InputSubmitMode
-  }
+  /** A detached message releases the editor before serialization and transport. */
+  | { readonly type: 'default-sink'; readonly attempt: SubmitAttempt; readonly detached: boolean }
+  /** Return a rejected message to the composer without disturbing newer input. */
+  | { readonly type: 'restore-draft'; readonly attempt: SubmitAttempt }
   | { readonly type: 'notice'; readonly level: 'info' | 'error'; readonly text: string }
   /**
    * Clear the committed draft in the editor and cut undo history. A string
    * snapshot keeps a pure suffix typed during the Host round-trip (content
    * appended after the sent snapshot survives; interleaved edits cannot be
-   * separated and clear whole); null clears unconditionally (an accepted
-   * message froze the editor, so nothing was typed after it).
+   * separated and clear whole); null clears unconditionally.
    */
   | { readonly type: 'commit-draft'; readonly retainSuffixOf: string | null }

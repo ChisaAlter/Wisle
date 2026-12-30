@@ -1,0 +1,44 @@
+/* Accessible 3D Eclipse toggle button wrapping a DPR-scaled bleed canvas. */
+.toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  flex: none;
+  cursor: pointer;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+.toggle:active {
+  transform: scale(0.975);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 4px;
+}
+
+.canvas {
+  position: absolute;
+  pointer-events: none;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle {
+    transition: none;
+  }
+
+  .toggle:active {
+    transform: none;
+  }
+}

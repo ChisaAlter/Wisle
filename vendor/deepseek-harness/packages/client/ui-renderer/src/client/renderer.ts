@@ -13,6 +13,7 @@ import { DocumentStyles } from './styles/document-styles.ts'
 interface BootSnapshot {
   className: string
   html: string
+  probes: Record<string, string>
 }
 
 /** Hydrate the kernel-owned loading DOM before replacing it with the application. */
@@ -23,6 +24,7 @@ function BootHandoff(props: { app: () => ReactNode; boot: BootSnapshot }): React
   return createElement('div', {
     className: props.boot.className,
     'data-dsh-boot': '',
+    ...props.boot.probes,
     dangerouslySetInnerHTML: { __html: props.boot.html },
   })
 }
@@ -34,9 +36,13 @@ function BootHandoff(props: { app: () => ReactNode; boot: BootSnapshot }): React
 function mountApp(container: HTMLElement, app: () => ReactNode, errors: RootErrorCapture): Root {
   const boot = container.querySelector<HTMLElement>(':scope > [data-dsh-boot]')
   if (boot !== null) {
+    // Keep the desktop loading indicators intact until the first app commit.
+    const probes = Object.fromEntries(Array.from(boot.attributes)
+      .filter(attr => attr.name.startsWith('data-dshd-boot-'))
+      .map(attr => [attr.name, attr.value]))
     return hydrateRoot(container, createElement(BootHandoff, {
       app,
-      boot: { className: boot.className, html: boot.innerHTML },
+      boot: { className: boot.className, html: boot.innerHTML, probes },
     }), errors.options)
   }
   const root = createRoot(container, errors.options)

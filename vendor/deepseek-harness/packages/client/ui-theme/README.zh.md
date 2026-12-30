@@ -97,7 +97,7 @@ Desktop 的固定快捷键 `Cmd`/`Ctrl` + `+`（或 `=`）和 `Cmd`/`Ctrl` + `-`
 
 ### 滚动条重新绑定
 
-`scrollbar.css` 在 `body` 上把 `--dsh-scrollbar-thumb` 与 `--dsh-scrollbar-thumb-hover` 绑定到 l1 基础表面 token；高层级表面（菜单、浮层、对话框）在自己的容器上把它们重新绑定为 l2 token；这组变量的另一个合法目标是 `transparent`（ui-sidebar 在指针不在栏内时就这样重新绑定自己的列）。两者都通过 `@property` 注册为可继承的 `<color>` 属性，初始值为 `transparent`，因此表面可以为重新绑定添加过渡；ui-sidebar 就以这种方式让滑块淡出。WebKit 系浏览器默认使用 5px 的 `--dsh-scrollbar-width`，并读取 `--dsh-scrollbar-thumb-border` 与 `--dsh-scrollbar-track-margin`；滚动表面可重新绑定它们，在较窄的可见滑块外保留较宽的拖动区域，或让轨道避开圆角两端。两条渲染路径在构造上互斥：Firefox 走 `@supports not selector(::-webkit-scrollbar)` 内的标准细滚动条，WebKit 系引擎走伪元素，因此几何与 hover 定制只经由伪元素路径生效。
+`scrollbar.css` 在 `body` 上设置可继承的 `--dsh-scrollbar-thumb` 和 `--dsh-scrollbar-thumb-hover` 颜色。浮层使用 l2 配色。各滚动容器可以单独改变 `--dsh-scrollbar-vis` 百分比。只有 WebKit 滑块显式继承该属性，淡出时无需更新列表的所有后代元素。伪元素路径的 `--dsh-scrollbar-width` 默认为 5px，可通过 `--dsh-scrollbar-thumb-border` 和 `--dsh-scrollbar-track-margin` 调整。无法使用 WebKit 滚动条选择器的浏览器采用标准细滚动条。
 
 ### 偏好持久化
 

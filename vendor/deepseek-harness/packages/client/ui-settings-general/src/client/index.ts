@@ -237,7 +237,7 @@ export function apply(ctx: ClientContext): void {
     resolveSearchEntries: sectionIds => resolveStaticSearchEntries(sectionIds, (ns, key) => {
       const value = ctx.locale.bind(ns)(key)
       return value === key ? undefined : value
-    }),
+    }, channelBridge !== undefined),
     hooks: {
       shortcuts: ctx.shortcuts.catalog,
       desktopUpdate: desktopUpdate.store,

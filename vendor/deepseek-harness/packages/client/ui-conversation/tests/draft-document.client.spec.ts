@@ -685,7 +685,7 @@ describe('draft documents in the input shell', () => {
   })
 
   it.each(['message', 'attachment-only message'] as const)(
-    'refuses draft initialization and attachments while a %s waits for the Host', async (kind) => {
+    'protects the sent %s while allowing attachments in the next draft', async (kind) => {
       const outcome = Promise.withResolvers<SubmitOutcome>()
       const started = Promise.withResolvers<undefined>()
       const sink = vi.fn<SessionInputDeps['defaultSink']>(() => { started.resolve(undefined); return outcome.promise })
@@ -699,9 +699,11 @@ describe('draft documents in the input shell', () => {
         await started.promise
         expect(sink).toHaveBeenCalledOnce()
         expect(sink.mock.calls[0]?.[1]).toEqual(attachmentOnly ? [sentAttachment] : [])
-        expect(shell.snapshot.phase).toBe('sending')
-        expect(shell.addAttachments(['next-image' as DraftAttachmentId])).toBe(false)
+        expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', attachmentIds: [] })
+        const nextImage = 'next-image' as DraftAttachmentId
+        expect(shell.addAttachments([nextImage])).toBe(true)
         expect(shell.removeAttachment(sentAttachment)).toBe(false)
+        expect(shell.removeAttachment(nextImage)).toBe(true)
         expectInitializationBlocked(shell)
         outcome.resolve({ kind: 'error', text: 'flight rejected' })
         await vi.waitFor(() => { expect(shell.notices.getSnapshot()?.text).toBe('flight rejected') })
@@ -731,14 +733,16 @@ describe('draft documents in the input shell', () => {
       shell.setDraft('accepted early')
       shell.submit()
       await vi.waitFor(() => { expect(accept).toBeDefined() })
-      expect(shell.snapshot.phase).toBe('sending')
-      accept?.()
-      // In the same call, so the editor has shrunk before the Session renders the echo.
       expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', attachmentIds: [] })
+      expect(shell.hasPendingMessages).toBe(true)
+      shell.setDraft('next draft')
+      accept?.()
+      expect(shell.hasPendingMessages).toBe(false)
+      expect(shell.snapshot.draft).toBe('next draft')
       outcome.resolve({ kind: 'success' })
       await outcome.promise
       await Promise.resolve()
-      expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', attachmentIds: [] })
+      expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: 'next draft', attachmentIds: [] })
     } finally {
       shell.dispose()
       outcome.resolve({ kind: 'error' })
@@ -787,7 +791,7 @@ describe('draft documents in the input shell', () => {
     expect(chips(shell)).toMatchObject([{ ref: file.ref, appearance: 'file' }])
   })
 
-  it('keeps a structured message and its persisted draft until the Host accepts a retry', async () => {
+  it('clears a structured draft immediately, restores it on refusal and sends it again', async () => {
     const first = Promise.withResolvers<SubmitOutcome>()
     const second = Promise.withResolvers<SubmitOutcome>()
     const provider = triggerProvider(createSnapshotStore<ReadonlyMap<'/' | '@', readonly string[]>>(new Map()))
@@ -801,18 +805,19 @@ describe('draft documents in the input shell', () => {
       shell.setDraft(draft)
       shell.submit()
       await vi.waitFor(() => { expect(sink).toHaveBeenCalledTimes(1) })
-      expect(shell.draftSnapshot).toEqual(draft)
-      expect(write).toHaveBeenLastCalledWith(draft)
+      expect(shell.draftSnapshot).toEqual({ text: '', references: [] })
+      expect(write).toHaveBeenLastCalledWith({ text: '', references: [] })
       first.resolve({ kind: 'error', text: 'first rejected' })
-      await vi.waitFor(() => { expect(shell.snapshot.phase).toBe('plain') })
+      await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
       expect(shell.draftSnapshot).toEqual(draft)
       expect(parseStoredDraft(JSON.parse(JSON.stringify(write.mock.calls.at(-1)?.[0])))).toEqual(draft)
       expect(chips(shell)).toMatchObject([{ ref: file.ref }, { ref: session.ref }])
 
       shell.submit()
       await vi.waitFor(() => { expect(sink).toHaveBeenCalledTimes(2) })
+      expect(shell.draftSnapshot).toEqual({ text: '', references: [] })
       second.resolve({ kind: 'success' })
-      await vi.waitFor(() => { expect(shell.draftSnapshot).toEqual({ text: '', references: [] }) })
+      await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
       expect(write).toHaveBeenLastCalledWith({ text: '', references: [] })
       expect(shell.requestDraftInitialization({ prompt: 'next', clearPreviousDraft: true })).toBe('applied')
     } finally {
@@ -847,7 +852,8 @@ describe('draft documents in the input shell', () => {
         shell.submit()
         const signal = await started.promise
         expect(signal.aborted).toBe(false)
-        expect(shell.snapshot.phase).toBe('sending')
+        expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', attachmentIds: [] })
+        expect(shell.hasPendingMessages).toBe(true)
         expectInitializationBlocked(shell)
         shell.bindDraftPersistence(write)
 

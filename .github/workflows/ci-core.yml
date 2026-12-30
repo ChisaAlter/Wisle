@@ -400,6 +400,8 @@ jobs:
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
       - name: Desktop plugin SDK tests
         run: node --test packages/desktop-sdk/index.test.js
+      - name: Bundled plugin tests
+        run: npm run test:plugins
       - name: Whale UI behavior tests
         run: |
           set -euo pipefail
@@ -466,7 +468,14 @@ jobs:
       - name: Desktop profile defaults and package reload
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/boot/app-boot/tests/desktop-pad.spec.ts packages/boot/hmr/tests/package-reload.spec.ts --maxWorkers 2
       - name: Desktop web composition lanes
-        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.web.config.ts apps/web/tests/caption-drag-dead-zones.e2e.ts apps/web/tests/approval-resize-geometry.e2e.ts apps/web/tests/composer-typing-keeps-reading.e2e.ts apps/web/tests/titlebar-fit.e2e.ts apps/web/tests/theme-surface-cascade.e2e.ts
+        run: >-
+          node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.web.config.ts
+          apps/web/tests/caption-drag-dead-zones.e2e.ts
+          apps/web/tests/approval-resize-geometry.e2e.ts
+          apps/web/tests/composer-typing-keeps-reading.e2e.ts
+          apps/web/tests/phone-navigation.e2e.ts
+          apps/web/tests/titlebar-fit.e2e.ts
+          apps/web/tests/theme-surface-cascade.e2e.ts
 
   android:
     needs: plan

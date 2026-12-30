@@ -11,17 +11,29 @@ import {
 } from '../../shared/bot-sidebar-logic.js';
 import { createTranslator, normalizeLocale } from '../../shared/locales.js';
 import {
+  AUTH_STATES,
+  LINK_STATES,
+  RUNTIME_STATES,
   RPC_METHODS,
+  BotRpcError,
   adoptBotCrew,
   approveGroupPlan,
   bindBotTargetKey,
-  registeredBotTargets,
   callBotRpc,
+  clearBotTargetKeys,
+  deriveTargetUxState,
+  getBotTargetBinding,
   getBotTargetKey,
   getPetVoiceState,
+  getSharedEnvRegistry,
+  isBotTargetActiveForPolling,
   listBotCrew,
+  readClientTargetAxes,
+  registeredActiveBotTargets,
+  registeredBotTargets,
   releaseBotCrew,
   renameBotGroup,
+  replaceBotTargetBindings,
   subscribeBotEvents,
   sweepQuietBotChats,
   togglePetVoice,
@@ -38,14 +50,28 @@ import {
   type BotListPayload,
   type BotModelCatalog,
   type BotModelOption,
+  type BotRecord,
+  type BotRpcOptions,
+  type BotSidebarView,
+  type BotTargetBinding,
   type ExecutionTargetKind,
   type ExecutionTargetRef,
-  modelChoices,
-  type BotRecord,
-  type BotSidebarView,
   type PetVoiceState,
+  type SharedEnvClientLike,
+  type SharedEnvRegistryLike,
+  type TargetAccessGates,
+  type TargetAuthState,
+  type TargetLinkState,
+  type TargetRuntimeState,
+  type TargetUxState,
+  modelChoices,
 } from './rpc';
-import { normalizeTargetKind, resolveBotTargetRef, type CloudDeviceSummary } from '../components/bot-host-display';
+import {
+  isRealTargetKey,
+  normalizeTargetKind,
+  resolveBotTargetRef,
+  type CloudDeviceSummary,
+} from '../components/bot-host-display';
 import type { HandToBotWorkspace } from '../components/HandToBotDialog';
 
 export type { HandToBotWorkspace };
@@ -127,6 +153,7 @@ export interface BotSwitchProgress {
 export interface BotReconcileSummary {
   botId: string;
   hostState?: BotHostState | null;
+  retired?: boolean;
   activeHostKind?: BotHostKind;
   spaceId?: string | null;
   placementEpoch?: number;
@@ -192,6 +219,51 @@ export interface RemoteTargetHealth {
   offline: boolean;
   lastSyncedAt: number | null;
   error: string | null;
+  authState?: TargetAuthState;
+  runtimeState?: TargetRuntimeState;
+  linkState?: TargetLinkState;
+  uxState?: TargetUxState;
+}
+
+export function botTargetUxState(
+  bot: BotRecord | null | undefined,
+  remoteTargetHealth?: Record<string, RemoteTargetHealth>,
+): TargetUxState | null {
+  if (!bot) return null;
+  const ref = resolveBotTargetRef(bot);
+  if (ref.kind === 'local') {
+    return { kind: 'active', label: '', tone: 'neutral', quiet: true };
+  }
+  if (!ref.targetKey) {
+    return { kind: 'unknown', label: '', tone: 'neutral', quiet: true };
+  }
+  const client = getSharedEnvRegistry()?.get(ref.targetKey);
+  if (client) {
+    return deriveTargetUxState(readClientTargetAxes(client)) as TargetUxState;
+  }
+  const healthMap = remoteTargetHealth ?? botsStore.getState().remoteTargetHealth;
+  const health = healthMap[ref.targetKey];
+  if (health?.uxState) return health.uxState;
+  if (health?.authState || health?.runtimeState || health?.linkState) {
+    return deriveTargetUxState(health) as TargetUxState;
+  }
+  if (ref.authState || ref.runtimeState || ref.linkState) {
+    return deriveTargetUxState(ref) as TargetUxState;
+  }
+  return { kind: 'unknown', label: '', tone: 'neutral', quiet: true };
+}
+
+export function remoteTargetUxState(
+  health: RemoteTargetHealth | null | undefined,
+): TargetUxState | null {
+  if (!health) return null;
+  if (health.uxState) return health.uxState;
+  if (health.authState || health.runtimeState || health.linkState) {
+    return deriveTargetUxState(health) as TargetUxState;
+  }
+  return health.offline
+    ? (deriveTargetUxState({ authState: AUTH_STATES.AUTHENTICATED, runtimeState: RUNTIME_STATES.UNKNOWN, linkState: LINK_STATES.RECONNECTING }) as TargetUxState)
+    : (deriveTargetUxState({ authState: AUTH_STATES.AUTHENTICATED, runtimeState: RUNTIME_STATES.ACTIVE, linkState: LINK_STATES.ONLINE }) as TargetUxState);
 }
 
 export interface BotsState extends BotGlobalSettings {
@@ -223,6 +295,7 @@ export interface BotsState extends BotGlobalSettings {
   accountHubSpaceId: string | null;
   activeTeamSpaceId: string | null;
   selfMachineId: string | null;
+  localNodeId: string | null;
   cloudShareEnabled: boolean;
   cloudShareExcludedBotIds: string[];
   cloudDevices: CloudDeviceSummary[];
@@ -441,13 +514,78 @@ function normalizeHostState(value: unknown): BotHostState | null | undefined {
   return undefined;
 }
 
+export function isRetiredBot(
+  bot: Pick<BotRecord, 'retired' | 'hostState' | 'placement'> | null | undefined,
+): boolean {
+  if (!bot) return false;
+  return bot.hostState === 'retired'
+    || bot.retired === true
+    || bot.placement?.retired === true
+    || bot.placement?.hostState === 'retired';
+}
+
+function resolveBotEpoch(
+  bot: Pick<BotRecord, 'placementEpoch' | 'placement'> | null | undefined,
+): number {
+  const raw = bot?.placementEpoch ?? bot?.placement?.leaseEpoch ?? bot?.placement?.placementEpoch;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+
+function resolveBotRevision(
+  bot: Pick<BotRecord, 'snapshotRevision' | 'placement'> | null | undefined,
+): number {
+  const raw = bot?.snapshotRevision ?? bot?.placement?.snapshotRevision;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+
 function hostStateRank(rawBot: BotRecord, normalizedHostState: BotHostState | null | undefined): number {
-  const isRetired = normalizedHostState === 'retired'
-    || rawBot.retired === true
-    || rawBot.placement?.retired === true;
-  if (isRetired) return 0;
+  if (normalizedHostState === 'retired' || rawBot.retired === true || rawBot.placement?.retired === true) {
+    return 0;
+  }
   if (normalizedHostState === 'frozen' || Boolean(rawBot.placement?.frozenOperationId)) return 1;
   return 2;
+}
+
+export function compareBotCandidates(a: BotRecord, b: BotRecord): number {
+  const epochA = resolveBotEpoch(a);
+  const epochB = resolveBotEpoch(b);
+  if (epochA !== epochB) return epochA - epochB;
+
+  const rankA = hostStateRank(a, normalizeHostState(a.hostState ?? a.placement?.hostState));
+  const rankB = hostStateRank(b, normalizeHostState(b.hostState ?? b.placement?.hostState));
+  if (rankA !== rankB) return rankA - rankB;
+
+  const revA = resolveBotRevision(a);
+  const revB = resolveBotRevision(b);
+  if (revA !== revB) return revA - revB;
+
+  const updA = a.lastActiveAt ?? a.updatedAt ?? a.createdAt ?? 0;
+  const updB = b.lastActiveAt ?? b.updatedAt ?? b.createdAt ?? 0;
+  return updA - updB;
+}
+
+/**
+ * Unified tombstone + epoch barrier projector shared by `botsStore` and `SidebarBotsSection`.
+ * Keeps retired tombstones during winner selection so higher-epoch tombstones suppress
+ * stale lower-epoch caches (while same-epoch active beats retired), then hides pure
+ * retired winners from visible lists and executable bindings.
+ */
+export function projectBotSnapshots(bots: readonly BotRecord[]): BotRecord[] {
+  const winners = new Map<string, BotRecord>();
+  for (const bot of bots) {
+    if (!bot?.id) continue;
+    const prev = winners.get(bot.id);
+    if (!prev || compareBotCandidates(bot, prev) > 0) {
+      winners.set(bot.id, bot);
+    }
+  }
+  const visible: BotRecord[] = [];
+  for (const winner of winners.values()) {
+    if (!isRetiredBot(winner)) visible.push(winner);
+  }
+  return visible;
 }
 
 export interface HostBotSnapshot {
@@ -576,12 +714,21 @@ export function mergeHostBotLists(
     for (const group of snap.payload.groups ?? []) {
       if (!group?.id) continue;
       const meta = resolveGroupHostMeta(group, snap);
-      const dedupeKey = `${meta.spaceId ?? ''}\u0000${meta.hostScope}\u0000${group.id}`;
+      const groupTargetKey = meta.hostKind === 'local'
+        ? 'local'
+        : (isRealTargetKey(group.targetKey)
+          ? group.targetKey.trim()
+          : (isRealTargetKey(group.target?.targetKey)
+            ? group.target.targetKey.trim()
+            : (isRealTargetKey(snap.target?.targetKey) ? snap.target.targetKey.trim() : null)));
+      const dedupeKey = `${groupTargetKey ?? meta.spaceId ?? ''}\u0000${meta.hostScope}\u0000${group.id}`;
       if (!groupByKey.has(dedupeKey)) {
         groupByKey.set(dedupeKey, {
           ...group,
           activeHostKind: meta.hostKind,
+          targetKey: groupTargetKey,
           spaceId: meta.spaceId,
+          ...(snap.target && meta.hostKind !== 'local' ? { target: { ...snap.target, targetKey: groupTargetKey } } : {}),
           ...(meta.originMachineId ? { originMachineId: meta.originMachineId } : {}),
         });
       }
@@ -597,6 +744,14 @@ export function mergeHostBotLists(
       const originMachineId = typeof rawBot.originMachineId === 'string' && rawBot.originMachineId.trim()
         ? rawBot.originMachineId.trim()
         : undefined;
+      if (
+        selfMachineId
+        && rawBot.shareSource === 'live-peer'
+        && originMachineId
+        && originMachineId === selfMachineId
+      ) {
+        continue;
+      }
       const originDeviceId = typeof rawBot.originDeviceId === 'string' && rawBot.originDeviceId.trim()
         ? rawBot.originDeviceId.trim()
         : undefined;
@@ -606,10 +761,8 @@ export function mergeHostBotLists(
       const originPlatform = typeof rawBot.originPlatform === 'string' && rawBot.originPlatform.trim()
         ? rawBot.originPlatform.trim()
         : undefined;
-      const rawEpoch = rawBot.placementEpoch ?? rawBot.placement?.leaseEpoch ?? rawBot.placement?.placementEpoch;
-      const epoch = typeof rawEpoch === 'number' && Number.isFinite(rawEpoch) ? rawEpoch : 0;
-      const rawRevision = rawBot.snapshotRevision ?? rawBot.placement?.snapshotRevision;
-      const revision = typeof rawRevision === 'number' && Number.isFinite(rawRevision) ? rawRevision : 0;
+      const epoch = resolveBotEpoch(rawBot);
+      const revision = resolveBotRevision(rawBot);
       const updatedAt = rawBot.lastActiveAt ?? rawBot.updatedAt ?? rawBot.createdAt ?? 0;
 
       const pendingDraftCount = normalizeNonNegativeCount(rawBot.pendingDraftCount);
@@ -624,17 +777,28 @@ export function mergeHostBotLists(
 
       // A host only knows its own native IDs. It cannot assign a desktop
       // connection or override which account delivered this snapshot.
-      const targetRef = snap.target ? {
-        ...snap.target, kind: isPeerBot ? 'peer-device' as const : snap.target.kind,
-      } : resolveBotTargetRef({
-        ...rawBot,
-        activeHostKind: effectiveHostKind,
-        spaceId: effectiveSpaceId,
-      });
+      const provenanceKind: ExecutionTargetKind = isPeerBot
+        ? 'peer-device'
+        : normalizeTargetKind({ ...rawBot, activeHostKind: effectiveHostKind, spaceId: effectiveSpaceId });
+      const targetRef: ExecutionTargetRef = snap.target
+        ? {
+          ...snap.target,
+          kind: isPeerBot ? 'peer-device' : snap.target.kind,
+          provenanceKind,
+          targetKey: snap.target.kind === 'local'
+            ? 'local'
+            : (isRealTargetKey(snap.target.targetKey) ? snap.target.targetKey.trim() : null),
+        }
+        : resolveBotTargetRef({
+          ...rawBot,
+          activeHostKind: effectiveHostKind,
+          spaceId: effectiveSpaceId,
+        });
 
       const projectedBot: BotRecord = {
         ...rawBot,
         target: targetRef,
+        provenanceKind,
         activeHostKind: effectiveHostKind,
         spaceId: effectiveSpaceId,
         placementEpoch: epoch,
@@ -654,18 +818,7 @@ export function mergeHostBotLists(
       const botNeeds = snapNeeds.counts[rawBot.id];
 
       const prev = winnerById.get(rawBot.id);
-      let shouldReplace = !prev;
-      if (prev) {
-        if (epoch !== prev.epoch) {
-          shouldReplace = epoch > prev.epoch;
-        } else if (stateRank !== prev.stateRank) {
-          shouldReplace = stateRank > prev.stateRank;
-        } else if (revision !== prev.revision) {
-          shouldReplace = revision > prev.revision;
-        } else if (updatedAt !== prev.updatedAt) {
-          shouldReplace = updatedAt > prev.updatedAt;
-        }
-      }
+      const shouldReplace = !prev || compareBotCandidates(projectedBot, prev.bot) > 0;
       if (shouldReplace) {
         winnerById.set(rawBot.id, {
           bot: projectedBot,
@@ -685,6 +838,7 @@ export function mergeHostBotLists(
   const mergedBots: BotRecord[] = [];
   const mergedChats: Record<string, BotChatTree> = {};
   for (const [botId, winner] of winnerById.entries()) {
+    if (isRetiredBot(winner.bot)) continue;
     mergedBots.push(winner.bot);
     if (winner.chats) mergedChats[botId] = winner.chats;
     if (typeof winner.needsYou === 'number') needsYouCounts[botId] = winner.needsYou;
@@ -803,6 +957,12 @@ interface CloudV2SwitchControllerLike {
 interface CloudV2BridgeLike {
   getState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
   listTargets?: () => Promise<ExecutionTargetRef[]> | ExecutionTargetRef[];
+  ensureReady?: (payload: {
+    connectionId?: string | null;
+    spaceId?: string | null;
+    generationId?: number;
+    wake?: boolean;
+  }) => Promise<{ ok?: boolean; code?: string; error?: string; message?: string; probe?: Record<string, unknown> }>;
   transferStart?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   transferRespond?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onStateChanged?: (listener: (next: Record<string, unknown>) => void) => (() => void) | void;
@@ -859,6 +1019,7 @@ function buildInitialState(): BotsState {
     accountHubSpaceId: null,
     activeTeamSpaceId: null,
     selfMachineId: null,
+    localNodeId: null,
     cloudShareEnabled: false,
     cloudShareExcludedBotIds: [],
     cloudDevices: [],
@@ -873,8 +1034,14 @@ class BotsStore {
   private listeners = new Set<() => void>();
   private changeListeners = new Set<(scope: BotChangeScope) => void>();
   private host: BotsHostBridge = {};
-  private sseStreamsByKey = new Map<string, { streamKey: string; dispose: () => void }>();
+  private sseStreamsByKey = new Map<string, { client: SharedEnvClientLike | null; streamKey: string; dispose: () => void }>();
   private unsubCloudState: (() => void) | null = null;
+  private unsubRegistry: (() => void) | null = null;
+  private subscribedRegistry: SharedEnvRegistryLike | null = null;
+  private lastRegistryRefreshSig = '';
+  private clientIdentitySeq = 0;
+  private readonly clientIdentityIds = new WeakMap<object, number>();
+  private readonly wakeInFlightByKey = new Map<string, Promise<boolean>>();
   private unsubEpochDrift: (() => void) | null = null;
   private unsubStaleLeaseEpoch: (() => void) | null = null;
   private unsubOutboundPending: (() => void) | null = null;
@@ -897,7 +1064,13 @@ class BotsStore {
   private readonly staleToastAtByBot = new Map<string, number>();
   private readonly offlinePeerMachineIds = new Set<string>();
   private readonly lastRemoteSnapshots = new Map<string, HostBotSnapshot>();
-  private readonly knownCloudTargets = new Map<string, { displayName?: string; connectionState?: string | null }>();
+  private readonly knownCloudTargets = new Map<string, {
+    displayName?: string;
+    connectionState?: string | null;
+    authState?: string | null;
+    runtimeState?: string | null;
+    linkState?: string | null;
+  }>();
   private peerBotHydrateGen = 0;
   private readonly hydratedPeerBotIds = new Set<string>();
   private readonly hydratingPeerBotIds = new Set<string>();
@@ -935,14 +1108,59 @@ class BotsStore {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private buildSseHostTargets(): Array<{ id: string; streamKey: string; target: BotEventsHostTarget }> {
-    const entries: Array<{ id: string; streamKey: string; target: BotEventsHostTarget }> = [
-      { id: 'local', streamKey: 'local', target: { hostKind: 'local', targetKey: 'local', spaceId: null } },
+  private getClientIdentityId(client: SharedEnvClientLike | null): number {
+    if (!client) return 0;
+    let id = this.clientIdentityIds.get(client);
+    if (id === undefined) {
+      this.clientIdentitySeq += 1;
+      id = this.clientIdentitySeq;
+      this.clientIdentityIds.set(client, id);
+    }
+    return id;
+  }
+
+  private computeRegistryRefreshSignature(): string {
+    const rows = registeredBotTargets()
+      .map((t) => {
+        const client = getSharedEnvRegistry()?.get(t.targetKey) ?? null;
+        return `${t.targetKey}|${t.generationId ?? 0}|${this.getClientIdentityId(client)}|${t.authState}|${t.runtimeState}|${t.linkState}`;
+      })
+      .sort();
+    return rows.join(';');
+  }
+
+  private ensureRegistrySubscription(): void {
+    const registry = getSharedEnvRegistry();
+    if (registry === this.subscribedRegistry) return;
+    this.unsubRegistry?.();
+    this.unsubRegistry = null;
+    this.subscribedRegistry = registry;
+    if (registry && typeof registry.subscribe === 'function') {
+      this.lastRegistryRefreshSig = this.computeRegistryRefreshSignature();
+      this.unsubRegistry = registry.subscribe(() => {
+        if (!this.started) return;
+        this.syncSseStreams();
+        const nextSig = this.computeRegistryRefreshSignature();
+        if (nextSig !== this.lastRegistryRefreshSig) {
+          this.lastRegistryRefreshSig = nextSig;
+          this.scheduleRefresh();
+        }
+      });
+    }
+  }
+
+  private buildSseHostTargets(): Array<{ id: string; client: SharedEnvClientLike | null; streamKey: string; target: BotEventsHostTarget }> {
+    const entries: Array<{ id: string; client: SharedEnvClientLike | null; streamKey: string; target: BotEventsHostTarget }> = [
+      { id: 'local', client: null, streamKey: 'local', target: { hostKind: 'local', targetKey: 'local', spaceId: null } },
     ];
-    for (const remote of registeredBotTargets()) {
+    const registry = getSharedEnvRegistry();
+    for (const remote of registeredActiveBotTargets()) {
+      const client = registry?.get(remote.targetKey) ?? null;
+      if (!client) continue;
       entries.push({
         id: remote.targetKey,
-        streamKey: JSON.stringify([remote.targetKey, remote.generationId, remote.spaceId]),
+        client,
+        streamKey: JSON.stringify([remote.targetKey, remote.generationId, remote.spaceId, this.getClientIdentityId(client)]),
         target: { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId },
       });
     }
@@ -959,7 +1177,7 @@ class BotsStore {
 
     for (const [id, active] of [...this.sseStreamsByKey.entries()]) {
       const next = desiredMap.get(id);
-      if (!next || next.streamKey !== active.streamKey) {
+      if (!next || next.streamKey !== active.streamKey || next.client !== active.client) {
         active.dispose();
         this.sseStreamsByKey.delete(id);
       }
@@ -969,10 +1187,11 @@ class BotsStore {
       if (this.sseStreamsByKey.has(entry.id)) continue;
       const dispose = subscribeBotEvents({
         onChanged: (scope) => this.handleSseChange(scope),
+        onReady: () => { this.scheduleRefresh(); },
         onReconnect: () => { void this.refresh(); },
         onError: (err) => { console.warn('[dsh-bots] SSE connection error; will retry', err); },
-      }, { hosts: [entry.target] });
-      this.sseStreamsByKey.set(entry.id, { streamKey: entry.streamKey, dispose });
+      }, { hosts: [entry.target], intent: 'passive' });
+      this.sseStreamsByKey.set(entry.id, { client: entry.client, streamKey: entry.streamKey, dispose });
     }
   }
 
@@ -1017,50 +1236,87 @@ class BotsStore {
     }
     const hasTargetsList = Array.isArray(snapshot.targets);
     const hasConnectionsList = Array.isArray(snapshot.connections);
+    let evictedRemoteSnapshot = false;
     if (hasTargetsList || hasConnectionsList) {
       const savedTargetKeys = new Set<string>();
       const savedConnectionIds = new Set<string>();
-      const nextKnown = new Map<string, { displayName?: string; connectionState?: string | null }>();
+      const revokedTargetKeys = new Set<string>();
+      const revokedConnectionIds = new Set<string>();
+      const nextKnown = new Map<string, {
+        displayName?: string;
+        connectionState?: string | null;
+        authState?: string | null;
+        runtimeState?: string | null;
+        linkState?: string | null;
+      }>();
+      const isRevokedOrSignedOut = (authState: unknown): boolean => (
+        authState === AUTH_STATES.AUTH_EXPIRED || authState === AUTH_STATES.SIGNED_OUT
+      );
       if (hasTargetsList) {
         for (const item of snapshot.targets as Array<Record<string, unknown>>) {
           if (!item || typeof item !== 'object' || item.kind === 'local') continue;
           const tk = typeof item.targetKey === 'string' && item.targetKey ? item.targetKey : null;
           if (!tk) continue;
+          const connId = typeof item.connectionId === 'string' && item.connectionId ? item.connectionId : null;
+          const authState = typeof item.authState === 'string' ? item.authState : null;
+          const runtimeState = typeof item.runtimeState === 'string' ? item.runtimeState : null;
+          const linkState = typeof item.linkState === 'string' ? item.linkState : null;
           savedTargetKeys.add(tk);
-          if (typeof item.connectionId === 'string' && item.connectionId) savedConnectionIds.add(item.connectionId);
+          if (connId) savedConnectionIds.add(connId);
+          if (isRevokedOrSignedOut(authState)) {
+            revokedTargetKeys.add(tk);
+            if (connId) revokedConnectionIds.add(connId);
+          }
           nextKnown.set(tk, {
             displayName: typeof item.displayName === 'string' && item.displayName ? item.displayName : undefined,
             connectionState: typeof item.connectionState === 'string'
               ? item.connectionState
               : (typeof item.state === 'string' ? item.state : null),
+            authState,
+            runtimeState,
+            linkState,
           });
         }
       }
       if (hasConnectionsList) {
         for (const item of snapshot.connections as Array<Record<string, unknown>>) {
           if (!item || typeof item !== 'object' || item.kind === 'local') continue;
-          if (typeof item.connectionId === 'string' && item.connectionId) savedConnectionIds.add(item.connectionId);
+          const connId = typeof item.connectionId === 'string' && item.connectionId ? item.connectionId : null;
+          if (connId) savedConnectionIds.add(connId);
           const tk = typeof item.targetKey === 'string' && item.targetKey ? item.targetKey : null;
+          const authState = typeof item.authState === 'string' ? item.authState : null;
+          const runtimeState = typeof item.runtimeState === 'string' ? item.runtimeState : null;
+          const linkState = typeof item.linkState === 'string' ? item.linkState : null;
+          if (isRevokedOrSignedOut(authState)) {
+            if (tk) revokedTargetKeys.add(tk);
+            if (connId) revokedConnectionIds.add(connId);
+          }
           if (tk) {
             savedTargetKeys.add(tk);
-            if (!nextKnown.has(tk)) {
-              nextKnown.set(tk, {
-                displayName: typeof item.displayName === 'string' && item.displayName ? item.displayName : undefined,
-                connectionState: typeof item.connectionState === 'string' ? item.connectionState : null,
-              });
-            }
+            const existingMeta = nextKnown.get(tk);
+            nextKnown.set(tk, {
+              displayName: existingMeta?.displayName ?? (typeof item.displayName === 'string' && item.displayName ? item.displayName : undefined),
+              connectionState: existingMeta?.connectionState ?? (typeof item.connectionState === 'string' ? item.connectionState : null),
+              authState: existingMeta?.authState ?? authState,
+              runtimeState: existingMeta?.runtimeState ?? runtimeState,
+              linkState: existingMeta?.linkState ?? linkState,
+            });
           }
         }
       }
       this.knownCloudTargets.clear();
       for (const [tk, meta] of nextKnown.entries()) this.knownCloudTargets.set(tk, meta);
       for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        const cachedConnId = cachedSnap.target?.connectionId ?? null;
+        const revoked = revokedTargetKeys.has(cachedKey)
+          || Boolean(cachedConnId && revokedConnectionIds.has(cachedConnId));
         const stillSaved = hasTargetsList
           ? savedTargetKeys.has(cachedKey)
           : (savedTargetKeys.has(cachedKey)
-            || Boolean(cachedSnap.target?.connectionId && savedConnectionIds.has(cachedSnap.target.connectionId)));
-        if (!stillSaved) {
+            || Boolean(cachedConnId && savedConnectionIds.has(cachedConnId)));
+        if (revoked || !stillSaved) {
           this.lastRemoteSnapshots.delete(cachedKey);
+          evictedRemoteSnapshot = true;
         }
       }
     } else if (snapshot.signedIn === false) {
@@ -1068,6 +1324,7 @@ class BotsStore {
         if (cachedSnap.hostKind === 'primary-cloud' || cachedSnap.target?.kind === 'primary-cloud') {
           this.lastRemoteSnapshots.delete(cachedKey);
           this.knownCloudTargets.delete(cachedKey);
+          evictedRemoteSnapshot = true;
         }
       }
     }
@@ -1085,23 +1342,48 @@ class BotsStore {
             }))
             .filter((d) => Boolean(d.deviceId || d.machineId || d.name))
         : undefined;
+    const pickNonSentinelId = (val: unknown): string | null => {
+      if (typeof val !== 'string') return null;
+      const clean = val.trim();
+      return clean && clean !== 'local' ? clean : null;
+    };
+    const currentDevice = Array.isArray(snapshot.devices)
+      ? (snapshot.devices as Array<Record<string, unknown>>)
+        .find((d) => d && typeof d === 'object' && (d.current === true || d.isCurrent === true))
+      : undefined;
+    const nextSelfMachineId = pickNonSentinelId(snapshot.selfMachineId)
+      ?? pickNonSentinelId(currentDevice?.machineId)
+      ?? null;
+    const localTarget = Array.isArray(snapshot.targets)
+      ? (snapshot.targets as Array<Record<string, unknown>>)
+        .find((t) => t && typeof t === 'object' && t.kind === 'local')
+      : undefined;
+    const nextLocalNodeId = pickNonSentinelId(snapshot.localNodeId)
+      ?? pickNonSentinelId(localTarget?.nodeId)
+      ?? null;
     this.setState((prev) => ({
       ...prev,
       switchingBotIds: nextSwitching,
       ...(nextDevices !== undefined ? { cloudDevices: nextDevices } : {}),
+      ...(nextSelfMachineId ? { selfMachineId: nextSelfMachineId } : {}),
+      ...(nextLocalNodeId ? { localNodeId: nextLocalNodeId } : {}),
     }));
     if (this.started) {
+      this.ensureRegistrySubscription();
       // The cloud renderer consumes the same IPC event and updates the
       // registry. Wait for all subscribers before inspecting its generation.
       queueMicrotask(() => {
         if (!this.started) return;
+        this.ensureRegistrySubscription();
         const previous = this.sseStreamsByKey;
         const desired = this.buildSseHostTargets();
-        const changed = desired.some(row => previous.get(row.id)?.streamKey !== row.streamKey)
-          || previous.size !== desired.length;
+        const changed = desired.some((row) => (
+          previous.get(row.id)?.streamKey !== row.streamKey
+          || previous.get(row.id)?.client !== row.client
+        )) || previous.size !== desired.length;
         if (changed) this.syncSseStreams();
         const trigger = typeof snapshot.trigger === 'string' ? snapshot.trigger : '';
-        if (changed || /^(?:account:|auth:|transfer:(?:COMPLETED|FORKED|RETURNED|ROLLED_BACK))/.test(trigger)) {
+        if (evictedRemoteSnapshot || changed || /^(?:account:|auth:|transfer:(?:COMPLETED|FORKED|RETURNED|ROLLED_BACK))/.test(trigger)) {
           void this.refresh();
         }
       });
@@ -1111,6 +1393,9 @@ class BotsStore {
   start(): void {
     if (this.started) return;
     this.started = true;
+    // Subscribe to EnvironmentRegistry BEFORE the initial fetch so late or
+    // concurrent registrations reconcile immediately without a race gap.
+    this.ensureRegistrySubscription();
     const cloudV2 = getCloudV2Bridge();
     if (cloudV2) {
       if (typeof cloudV2.onStateChanged === 'function') {
@@ -1141,8 +1426,13 @@ class BotsStore {
     this.peerBotHydrateAttempts.clear();
     this.scheduleInboxRefresh(null);
     this.closeAllSseStreams();
+    this.unsubRegistry?.();
+    this.unsubRegistry = null;
+    this.subscribedRegistry = null;
+    this.lastRegistryRefreshSig = '';
     this.unsubCloudState?.();
     this.unsubCloudState = null;
+    this.wakeInFlightByKey.clear();
     if (this.refreshTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -1156,6 +1446,7 @@ class BotsStore {
     this.deletedBotTimestamps.clear();
     this.lastRemoteSnapshots.clear();
     this.knownCloudTargets.clear();
+    clearBotTargetKeys();
   }
 
   applyReconcileSummary(summary: BotReconcileSummary): BotRecord | null {
@@ -1179,10 +1470,15 @@ class BotsStore {
     const resolvedHostState = normalizeHostState(summary.hostState)
       ?? ((draftCount > 0 || conflictCount > 0 || outboundCount > 0) ? 'reconcile_pending' : (normalizeHostState(prevBot.hostState) ?? 'active'));
 
+    const summaryEpoch = typeof summary.placementEpoch === 'number' && Number.isFinite(summary.placementEpoch)
+      ? Math.max(0, Math.floor(summary.placementEpoch))
+      : undefined;
     const updatedBot: BotRecord = {
       ...prevBot,
       activeHostKind: nextHostKind,
       spaceId: nextSpaceId,
+      ...(summaryEpoch !== undefined ? { placementEpoch: summaryEpoch } : {}),
+      ...(summary.retired === true ? { retired: true } : {}),
       target: resolveBotTargetRef({ ...prevBot, activeHostKind: nextHostKind, spaceId: nextSpaceId }),
       hostState: resolvedHostState ?? 'active',
       pendingDraftCount: draftCount,
@@ -1191,6 +1487,27 @@ class BotsStore {
       lastConfirmedCheckpointAtMs: checkpointAt,
       ...(summary.activeRawSessionId ? { activeRawSessionId: summary.activeRawSessionId } : {}),
     };
+
+    if (summaryEpoch !== undefined && summaryEpoch < resolveBotEpoch(prevBot)) {
+      return prevBot;
+    }
+
+    if (isRetiredBot(updatedBot)) {
+      bindBotTargetKey(cleanId, null);
+      this.setState((prev) => {
+        const nextChatsByBot = { ...prev.chatsByBot };
+        delete nextChatsByBot[cleanId];
+        const nextNeedsYou = { ...prev.needsYou };
+        delete nextNeedsYou[cleanId];
+        return {
+          ...prev,
+          bots: prev.bots.filter((item) => item.id !== cleanId),
+          chatsByBot: nextChatsByBot,
+          needsYou: nextNeedsYou,
+        };
+      });
+      return null;
+    }
 
     this.setState((prev) => ({
       ...prev,
@@ -1233,15 +1550,44 @@ class BotsStore {
     let needsYouChanged = false;
     this.setState((prev) => {
       let nextBots = prev.bots;
+      let nextNeedsYou = prev.needsYou;
       if (scope.needsYou) {
         const counts = scope.needsYou.counts ?? {};
+        const scopeTargetKey = typeof scope.targetKey === 'string' && scope.targetKey.trim()
+          ? scope.targetKey.trim()
+          : (scope.hostKind === 'local' ? 'local' : null);
+        const isOwnedByScope = (bot: BotRecord): boolean => {
+          if (!scopeTargetKey) return false;
+          const botRef = resolveBotTargetRef(bot);
+          if (scopeTargetKey === 'local') return botRef.kind === 'local';
+          return botRef.targetKey === scopeTargetKey;
+        };
+        const botById = new Map(prev.bots.map((b) => [b.id, b]));
+        if (scopeTargetKey) {
+          nextNeedsYou = { ...prev.needsYou };
+          for (const id of Object.keys(prev.needsYou)) {
+            const existingBot = botById.get(id);
+            if (!existingBot || !isOwnedByScope(existingBot)) continue;
+            if (!scope.botIds?.length || scope.botIds.includes(id)) {
+              delete nextNeedsYou[id];
+            }
+          }
+          for (const [id, count] of Object.entries(counts)) {
+            const existingBot = botById.get(id);
+            if (!existingBot || !isOwnedByScope(existingBot)) continue;
+            nextNeedsYou[id] = count;
+          }
+        } else {
+          nextNeedsYou = prev.needsYou;
+        }
         const prevKeys = Object.keys(prev.needsYou);
-        const nextKeys = Object.keys(counts);
-        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== counts[id])) {
+        const nextKeys = Object.keys(nextNeedsYou);
+        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== nextNeedsYou[id])) {
           needsYouChanged = true;
         }
         let botsChanged = false;
         const mapped = prev.bots.map((bot) => {
+          if (!isOwnedByScope(bot)) return bot;
           const hasBotCount = Object.prototype.hasOwnProperty.call(counts, bot.id);
           const targeted = !scope.botIds?.length || scope.botIds.includes(bot.id);
           if (!hasBotCount && !targeted) return bot;
@@ -1261,7 +1607,7 @@ class BotsStore {
         lastChangeScope: scope,
         ...(nextBots !== prev.bots ? { bots: nextBots } : {}),
         ...(scope.needsYou
-          ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null }
+          ? { needsYou: nextNeedsYou, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null }
           : {}),
       };
     });
@@ -1278,14 +1624,21 @@ class BotsStore {
   }
 
   async refresh(): Promise<void> {
+    this.ensureRegistrySubscription();
     const startVersion = this.editVersion;
     const gen = ++this.refreshGen;
     this.setState({ loading: true, error: null });
     try {
-      const remoteTargets = registeredBotTargets();
-      const activeRemoteKeys = new Set(remoteTargets.map((remote) => remote.targetKey));
+      const allRemoteTargets = registeredBotTargets();
+      const activeRemoteTargets: typeof allRemoteTargets = [];
+      const dormantRemoteTargets: typeof allRemoteTargets = [];
+      for (const remote of allRemoteTargets) {
+        const targets = isBotTargetActiveForPolling(remote) ? activeRemoteTargets : dormantRemoteTargets;
+        targets.push(remote);
+      }
+      const allRemoteKeys = new Set(allRemoteTargets.map((remote) => remote.targetKey));
       const localPromise = callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'local', targetKey: 'local' });
-      const remotePromises = remoteTargets.map((remote) => (
+      const remotePromises = activeRemoteTargets.map((remote) => (
         callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId })
           .then((payload) => ({ remote, payload, error: null as string | null }))
           .catch((err) => ({
@@ -1314,8 +1667,17 @@ class BotsStore {
             offline: false,
             lastSyncedAt: now,
             error: null,
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: remote.linkState,
+            uxState: remote.uxState,
           };
         } else {
+          const reconnectingUx = deriveTargetUxState({
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: LINK_STATES.RECONNECTING,
+          }) as TargetUxState;
           nextRemoteHealth[remote.targetKey] = {
             targetKey: remote.targetKey,
             kind: remote.kind,
@@ -1324,6 +1686,10 @@ class BotsStore {
             offline: true,
             lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
             error: error ?? 'Remote target unavailable',
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: LINK_STATES.RECONNECTING,
+            uxState: reconnectingUx,
           };
           const cached = this.lastRemoteSnapshots.get(remote.targetKey);
           const fallbackBots = cached?.payload.bots
@@ -1346,44 +1712,128 @@ class BotsStore {
           }
         }
       }
+      // Dormant official cloud targets (sleeping/warming/reconnecting) are NOT polled
+      // with bots.list; keep cached bots visible calmly without stamping disconnected.
+      for (const remote of dormantRemoteTargets) {
+        const prevHealth = this.state.remoteTargetHealth[remote.targetKey];
+        const isLinkDown = remote.linkState === LINK_STATES.OFFLINE;
+        nextRemoteHealth[remote.targetKey] = {
+          targetKey: remote.targetKey,
+          kind: remote.kind,
+          displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+          spaceId: remote.spaceId ?? null,
+          offline: isLinkDown,
+          lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+          error: null,
+          authState: remote.authState,
+          runtimeState: remote.runtimeState,
+          linkState: remote.linkState,
+          uxState: remote.uxState,
+        };
+        const cached = this.lastRemoteSnapshots.get(remote.targetKey);
+        const fallbackBots = cached?.payload.bots
+          ?? this.state.bots.filter((bot) => (bot.target?.targetKey ?? getBotTargetKey(bot.id)) === remote.targetKey);
+        if (fallbackBots.length > 0) {
+          const calmBots: BotRecord[] = fallbackBots.map((bot) => ({
+            ...bot,
+            disconnected: false,
+            dotState: bot.dotState === 'disconnected' ? 'idle' : bot.dotState,
+          }));
+          snapshots.push({
+            hostKind: remote.kind,
+            spaceId: remote.spaceId,
+            target: remote,
+            payload: {
+              ...(cached?.payload ?? {}),
+              bots: calmBots,
+            },
+          });
+        }
+      }
       // Preserve cached remote snapshots read-only across full transient disconnects
       // (when a saved target is Reconnecting/Degraded/Disconnected or temporarily unregistered);
-      // snapshots are evicted only on explicit logout or target removal in applyCloudV2State().
-      for (const [cachedKey, cachedSnap] of this.lastRemoteSnapshots.entries()) {
-        if (activeRemoteKeys.has(cachedKey)) continue;
+      // snapshots are evicted on auth_expired, explicit logout, or target removal in applyCloudV2State().
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        if (allRemoteKeys.has(cachedKey)) continue;
         const prevHealth = this.state.remoteTargetHealth[cachedKey];
         const knownMeta = this.knownCloudTargets.get(cachedKey);
+        const liveClient = getSharedEnvRegistry()?.get(cachedKey) ?? null;
+        const liveAxes = liveClient ? readClientTargetAxes(liveClient) : null;
+        if (
+          liveAxes?.authState === AUTH_STATES.AUTH_EXPIRED
+          || liveAxes?.authState === AUTH_STATES.SIGNED_OUT
+          || knownMeta?.authState === AUTH_STATES.AUTH_EXPIRED
+          || knownMeta?.authState === AUTH_STATES.SIGNED_OUT
+        ) {
+          this.lastRemoteSnapshots.delete(cachedKey);
+          this.knownCloudTargets.delete(cachedKey);
+          continue;
+        }
+        const isDormant = knownMeta?.runtimeState === RUNTIME_STATES.SLEEPING
+          || knownMeta?.runtimeState === RUNTIME_STATES.WARMING
+          || knownMeta?.connectionState === 'Sleeping'
+          || knownMeta?.connectionState === 'Warming';
+        const uxAxes = {
+          authState: knownMeta?.authState ?? AUTH_STATES.AUTHENTICATED,
+          runtimeState: knownMeta?.runtimeState ?? (knownMeta?.connectionState === 'Sleeping'
+            ? RUNTIME_STATES.SLEEPING
+            : (knownMeta?.connectionState === 'Warming' ? RUNTIME_STATES.WARMING : RUNTIME_STATES.UNKNOWN)),
+          linkState: knownMeta?.linkState ?? (isDormant ? LINK_STATES.ONLINE : LINK_STATES.RECONNECTING),
+        };
         nextRemoteHealth[cachedKey] = {
           targetKey: cachedKey,
           kind: cachedSnap.hostKind,
           displayName: knownMeta?.displayName ?? cachedSnap.target?.displayName ?? prevHealth?.displayName ?? cachedKey,
           spaceId: cachedSnap.spaceId ?? null,
-          offline: true,
+          offline: !isDormant,
           lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
-          error: knownMeta?.connectionState || prevHealth?.error || 'Remote target disconnected',
+          error: isDormant ? null : (knownMeta?.connectionState || prevHealth?.error || 'Remote target disconnected'),
+          authState: uxAxes.authState as TargetAuthState,
+          runtimeState: uxAxes.runtimeState as TargetRuntimeState,
+          linkState: uxAxes.linkState as TargetLinkState,
+          uxState: deriveTargetUxState(uxAxes) as TargetUxState,
         };
         const fallbackBots = cachedSnap.payload.bots ?? [];
         if (fallbackBots.length > 0) {
-          const offlineBots: BotRecord[] = fallbackBots.map((bot) => ({
-            ...bot,
-            disconnected: true,
-            dotState: 'disconnected',
-          }));
+          const projectedFallbackBots: BotRecord[] = isDormant
+            ? fallbackBots.map((bot) => ({
+              ...bot,
+              disconnected: false,
+              dotState: bot.dotState === 'disconnected' ? 'idle' : bot.dotState,
+            }))
+            : fallbackBots.map((bot) => ({
+              ...bot,
+              disconnected: true,
+              dotState: 'disconnected',
+            }));
           snapshots.push({
             hostKind: cachedSnap.hostKind,
             spaceId: cachedSnap.spaceId ?? null,
             target: cachedSnap.target,
             payload: {
               ...cachedSnap.payload,
-              bots: offlineBots,
+              bots: projectedFallbackBots,
             },
           });
         }
       }
+      const pickNonSentinelId = (val: unknown): string | null => {
+        if (typeof val !== 'string') return null;
+        const clean = val.trim();
+        return clean && clean !== 'local' ? clean : null;
+      };
+      const localMachineId = pickNonSentinelId(localPayload.selfMachineId);
+      const nextLocalNodeId = pickNonSentinelId(localPayload.localNodeId);
+      const effectiveSelfMachineId = localMachineId ?? this.state.selfMachineId;
       const merged = snapshots.length > 1
-        ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId })
+        ? mergeHostBotLists(snapshots, { selfMachineId: effectiveSelfMachineId })
         : localPayload;
-      this.setState({ remoteTargetHealth: nextRemoteHealth });
+      this.setState((prev) => ({
+        ...prev,
+        remoteTargetHealth: nextRemoteHealth,
+        ...(localMachineId ? { selfMachineId: localMachineId } : {}),
+        ...(nextLocalNodeId ? { localNodeId: nextLocalNodeId } : {}),
+      }));
       this.applyListPayload(merged);
     } catch (err) {
       if (gen !== this.refreshGen) return;
@@ -1392,24 +1842,18 @@ class BotsStore {
   }
 
   private applyListPayload(payload: BotListPayload): void {
-    const resolveEpoch = (bot?: BotRecord | null): number | undefined => {
-      const raw = bot?.placementEpoch ?? bot?.placement?.leaseEpoch ?? bot?.placement?.placementEpoch;
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
-      const floored = Math.floor(raw);
-      return floored >= 1 ? floored : undefined;
-    };
     const prevById = new Map(this.state.bots.map((b) => [b.id, b]));
-    const deduped = new Map<string, BotRecord>();
+    const winners = new Map<string, BotRecord>();
     for (const bot of payload.bots ?? []) {
       if (!bot?.id || this.deletingBotIds.has(bot.id)) continue;
-      const botEpoch = resolveEpoch(bot);
-      const normalizedBot: BotRecord = botEpoch !== undefined && bot.placementEpoch !== botEpoch
+      const botEpoch = resolveBotEpoch(bot);
+      const normalizedBot: BotRecord = botEpoch >= 1 && bot.placementEpoch !== botEpoch
         ? { ...bot, placementEpoch: botEpoch }
         : bot;
-      const existing = deduped.get(bot.id);
-      if (!existing || (botEpoch ?? 0) >= (resolveEpoch(existing) ?? 0)) {
+      const existing = winners.get(bot.id);
+      if (!existing || compareBotCandidates(normalizedBot, existing) > 0) {
         const prev = prevById.get(bot.id);
-        const sameEpoch = Boolean(prev && (resolveEpoch(prev) ?? 0) === (botEpoch ?? 0));
+        const sameEpoch = Boolean(prev && resolveBotEpoch(prev) === botEpoch);
         const isPeer = isBotLivePeer(normalizedBot);
         const pickKnown = <K extends keyof BotRecord>(key: K, treatNullAsMissing = false): BotRecord[K] => {
           const nextVal = normalizedBot[key];
@@ -1418,7 +1862,7 @@ class BotsStore {
           if (treatNullAsMissing && (nextVal === null || nextVal === '')) return prev[key];
           return nextVal;
         };
-        const mergedBot: BotRecord = sameEpoch && prev
+        const mergedBot: BotRecord = sameEpoch && prev && !isRetiredBot(normalizedBot)
           ? {
             ...normalizedBot,
             ...(isPeer ? {
@@ -1449,22 +1893,41 @@ class BotsStore {
               : prev.lastConfirmedCheckpointAtMs,
           }
           : normalizedBot;
-        deduped.set(bot.id, mergedBot);
+        winners.set(bot.id, mergedBot);
       }
     }
-    const sortedBots = sortBotsBySidebarOrder([...deduped.values()]) as BotRecord[];
+    const visibleBots = projectBotSnapshots([...winners.values()]);
+    const visibleById = new Map(visibleBots.map((b) => [b.id, b]));
+    const sortedBots = sortBotsBySidebarOrder(visibleBots) as BotRecord[];
+
+    const nextBindings = new Map<string, BotTargetBinding>();
     for (const bot of sortedBots) {
       const targetRef = resolveBotTargetRef(bot);
-      bindBotTargetKey(bot.id, targetRef.kind === 'local' ? null : (targetRef.targetKey ?? null));
+      if (targetRef.kind === 'local') {
+        nextBindings.set(bot.id, 'local');
+      } else if (isRealTargetKey(targetRef.targetKey)) {
+        nextBindings.set(bot.id, { kind: 'remote', targetKey: targetRef.targetKey });
+      } else {
+        nextBindings.set(bot.id, 'unresolved');
+      }
     }
-    const needs = extractNeedsYou(payload);
+    replaceBotTargetBindings(nextBindings);
+
+    const rawNeeds = extractNeedsYou(payload);
+    const filteredNeedsCounts: Record<string, number> = {};
+    for (const [id, count] of Object.entries(rawNeeds.counts)) {
+      if (visibleById.has(id)) filteredNeedsCounts[id] = count;
+    }
+    const needs = { ...rawNeeds, counts: filteredNeedsCounts };
     this.scheduleInboxRefresh(needs.staleInMs);
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
     syncProjectsFirstAttribute(sidebarProjectsFirst);
     const incomingChatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
-    const chatsMap: Record<string, BotChatTree> = { ...incomingChatsMap };
+    const chatsMap: Record<string, BotChatTree> = {};
     for (const bot of sortedBots) {
-      if (isBotLivePeer(bot) && !chatsMap[bot.id] && this.state.chatsByBot[bot.id]) {
+      if (incomingChatsMap[bot.id]) {
+        chatsMap[bot.id] = incomingChatsMap[bot.id];
+      } else if (isBotLivePeer(bot) && this.state.chatsByBot[bot.id]) {
         chatsMap[bot.id] = this.state.chatsByBot[bot.id];
       }
     }
@@ -1483,7 +1946,7 @@ class BotsStore {
       let nextActiveSessionId = prev.activeSessionId;
 
       if (nextBanner) {
-        const restoredBot = deduped.get(nextBanner.botId);
+        const restoredBot = visibleById.get(nextBanner.botId);
         if (restoredBot) {
           const recoveredSessionId = nextBanner.sessionId
             ?? prev.activeSessionId
@@ -1495,7 +1958,7 @@ class BotsStore {
             nextActiveSessionId = recoveredSessionId;
           }
         }
-      } else if (prev.activeBotId && !deduped.has(prev.activeBotId) && !this.deletingBotIds.has(prev.activeBotId)) {
+      } else if (prev.activeBotId && !visibleById.has(prev.activeBotId) && !this.deletingBotIds.has(prev.activeBotId)) {
         const prevActiveBot = prevById.get(prev.activeBotId);
         if (prevActiveBot && isBotLivePeer(prevActiveBot)) {
           nextBanner = {
@@ -1510,7 +1973,7 @@ class BotsStore {
 
       // Also resync any currently open remote/peer bot session if the peer reconnected
       // without waiting for an offlineActiveBotBanner round-trip.
-      const activeBotRecord = (nextActiveBotId ? deduped.get(nextActiveBotId) : undefined)
+      const activeBotRecord = (nextActiveBotId ? visibleById.get(nextActiveBotId) : undefined)
         ?? (nextActiveSessionId ? buildBotSessionIndex(sortedBots, chatsMap).get(nextActiveSessionId) : undefined);
       if (activeBotRecord && isBotLivePeer(activeBotRecord)) {
         const activeSid = nextActiveSessionId
@@ -1518,6 +1981,13 @@ class BotsStore {
         queueResync(activeSid, activeBotRecord);
       }
 
+      const pickNonSentinelId = (val: unknown): string | null => {
+        if (typeof val !== 'string') return null;
+        const clean = val.trim();
+        return clean && clean !== 'local' ? clean : null;
+      };
+      const payloadMachineId = pickNonSentinelId(payload.selfMachineId);
+      const payloadLocalNodeId = pickNonSentinelId(payload.localNodeId);
       return {
         ...prev,
         loaded: true, loading: false, error: null,
@@ -1526,6 +1996,8 @@ class BotsStore {
         chatsByBot: chatsMap,
         models: payload.models ? modelChoices(payload.models) : prev.models,
         needsYou: needs.counts, needsYouAt: needs.at, needsYouStaleInMs: needs.staleInMs,
+        ...(payloadMachineId ? { selfMachineId: payloadMachineId } : {}),
+        ...(payloadLocalNodeId ? { localNodeId: payloadLocalNodeId } : {}),
         botsEnabled: payload.botsEnabled ?? prev.botsEnabled,
         skipNewHomeChatConfirm: payload.skipNewHomeChatConfirm ?? prev.skipNewHomeChatConfirm,
         hideBotCreatedWorkspaces: payload.hideBotCreatedWorkspaces ?? prev.hideBotCreatedWorkspaces,
@@ -1557,9 +2029,22 @@ class BotsStore {
     this.scheduleIncompletePeerBotsHydration(sortedBots);
   }
 
+  private isBotTargetActive(bot: BotRecord): boolean {
+    const ref = resolveBotTargetRef(bot);
+    if (ref.kind === 'local') return true;
+    if (!isRealTargetKey(ref.targetKey)) return false;
+    const client = getSharedEnvRegistry()?.get(ref.targetKey);
+    if (!client) return false;
+    const axes = readClientTargetAxes(client);
+    return isBotTargetActiveForPolling({
+      ...axes,
+      available: client.targetRef?.available,
+    });
+  }
+
   private scheduleIncompletePeerBotsHydration(bots: readonly BotRecord[]): void {
     for (const bot of bots) {
-      if (!isBotLivePeer(bot) || !bot.id) continue;
+      if (!isBotLivePeer(bot) || !bot.id || !this.isBotTargetActive(bot)) continue;
       const missingAvatar = !bot.avatar;
       const missingSessions = !bot.chatSessionId && !bot.homeSessionId;
       if (!missingAvatar && !missingSessions) continue;
@@ -1573,7 +2058,12 @@ class BotsStore {
     const botId = bot.id;
     const gen = this.peerBotHydrateGen;
     try {
-      const res = await callBotRpc<{ bot?: BotRecord } | BotRecord>('bots.get', { botId });
+      const ref = resolveBotTargetRef(bot);
+      const res = await callBotRpc<{ bot?: BotRecord } | BotRecord>(
+        'bots.get',
+        { botId },
+        { botId, hostKind: bot.activeHostKind ?? ref.kind, targetKey: ref.targetKey, spaceId: ref.spaceId },
+      );
       if (!this.started || gen !== this.peerBotHydrateGen) return;
       const raw = (res && typeof res === 'object' && 'bot' in res && res.bot ? res.bot : res) as BotRecord | null;
       if (!raw || typeof raw !== 'object') return;
@@ -1581,6 +2071,7 @@ class BotsStore {
       this.peerBotHydrateAttempts.delete(botId);
       const effectiveSpaceId = bot.spaceId ?? this.state.accountHubSpaceId ?? null;
       const {
+        target: _ignoredTarget,
         placement: _ignoredPlacement,
         hostId: _ignoredHostId,
         activeHostId: _ignoredActiveHostId,
@@ -1591,7 +2082,8 @@ class BotsStore {
       const projectedPatch: Partial<BotRecord> = {
         ...safeRaw,
         id: botId,
-        activeHostKind: bot.activeHostKind ?? 'device-shared',
+        activeHostKind: bot.activeHostKind ?? 'peer-device',
+        ...(bot.target !== undefined ? { target: bot.target } : {}),
         ...(bot.hostId !== undefined ? { hostId: bot.hostId } : {}),
         ...(bot.activeHostId !== undefined ? { activeHostId: bot.activeHostId } : {}),
         ...(bot.placement !== undefined ? { placement: bot.placement } : {}),
@@ -1738,7 +2230,12 @@ class BotsStore {
     }
     if (res && res.ok === true) {
       const opId = typeof res.opId === 'string' ? res.opId : undefined;
-      const newSessionId = typeof res.newSessionId === 'string' ? res.newSessionId : null;
+      const entry = res.entry && typeof res.entry === 'object' ? (res.entry as Record<string, unknown>) : null;
+      const newSessionId = typeof entry?.targetClientSessionKey === 'string' && entry.targetClientSessionKey
+        ? entry.targetClientSessionKey
+        : (typeof entry?.targetSessionId === 'string' && entry.targetSessionId
+          ? entry.targetSessionId
+          : (typeof res.newSessionId === 'string' ? res.newSessionId : null));
       if (newSessionId) {
         await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
       }
@@ -1759,32 +2256,71 @@ class BotsStore {
   // merged list, before publishing the managed presentation to Harness.
   async publishDestination(botId: string, sessionId: string, target: ExecutionTargetRef): Promise<boolean> {
     const local = target.kind === 'local';
+    const targetKey = local ? 'local' : (isRealTargetKey(target.targetKey) ? target.targetKey.trim() : null);
+    if (!local && !targetKey) return false;
+    const liveBefore = local ? null : (getSharedEnvRegistry()?.get(targetKey!) ?? null);
+    if (!local) {
+      if (!liveBefore) return false;
+      if (target.generationId !== undefined && liveBefore.generationId !== target.generationId) {
+        return false;
+      }
+    }
     const payload = await callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, {
-      hostKind: target.kind, targetKey: local ? 'local' : target.targetKey, spaceId: local ? null : target.spaceId,
+      hostKind: target.kind, targetKey, spaceId: local ? null : target.spaceId,
     });
-    const matches = payload.bots?.filter(row => row.id === botId && !row.retired && !row.placement?.retired
-      && resolveKnownBotSession(row) === sessionId) ?? [];
+    if (!local) {
+      const liveAfter = getSharedEnvRegistry()?.get(targetKey!) ?? null;
+      if (
+        !liveAfter
+        || liveAfter !== liveBefore
+        || (target.generationId !== undefined && liveAfter.generationId !== target.generationId)
+      ) {
+        return false;
+      }
+    }
+    const matches = payload.bots?.filter((row) => (
+      row.id === botId
+      && !isRetiredBot(row)
+      && resolveKnownBotSession(row) === sessionId
+    )) ?? [];
     if (matches.length !== 1 || !this.host.ensureSessionRegistered) return false;
-    const bot = { ...matches[0], target, activeHostKind: target.kind, spaceId: local ? null : target.spaceId };
+    const bot = { ...matches[0], target: { ...target, targetKey }, activeHostKind: target.kind, spaceId: local ? null : target.spaceId };
     this.host.ensureSessionRegistered(sessionId, buildOpenSessionOptions(bot, botId));
     return true;
   }
 
-  async refreshModels(): Promise<BotModelOption[]> {
+  private isRemoteModelsRequest(options: BotRpcOptions): boolean {
+    const explicitKey = typeof options.targetKey === 'string' ? options.targetKey.trim() : '';
+    if (explicitKey === 'local' || options.hostKind === 'local') return false;
+    if (explicitKey || (options.hostKind && options.hostKind !== 'local') || options.spaceId) return true;
+    if (options.botId) {
+      const binding = getBotTargetBinding(options.botId);
+      if (binding && binding !== 'local') return true;
+      const bot = this.state.bots.find((b) => b.id === options.botId);
+      if (bot && resolveBotTargetRef(bot).kind !== 'local') return true;
+    }
+    return false;
+  }
+
+  async refreshModels(options: BotRpcOptions = {}): Promise<BotModelOption[]> {
+    const isRemote = this.isRemoteModelsRequest(options);
     try {
-      const res = await callBotRpc<BotModelCatalog | BotModelOption[]>(RPC_METHODS.AGENT_CHOICES);
+      const res = await callBotRpc<BotModelCatalog | BotModelOption[]>(RPC_METHODS.AGENT_CHOICES, {}, options);
       const list = modelChoices(res);
-      this.setState({ models: list });
+      if (!isRemote) {
+        this.setState({ models: list });
+      }
       return list;
     } catch (err) {
       console.warn('[dsh-bots] Failed to load model choices', err);
-      return this.state.models;
+      return isRemote ? [] : this.state.models;
     }
   }
 
-  async refreshBotChatTree(botId: string): Promise<BotChatTree | null> {
+  async refreshBotChatTree(botId: string, options: BotRpcOptions = {}): Promise<BotChatTree | null> {
     try {
-      const tree = await callBotRpc<BotChatTree>(RPC_METHODS.CHAT_TREE, { botId });
+      const rpcOpts: BotRpcOptions = options.botId ? options : { ...options, botId };
+      const tree = await callBotRpc<BotChatTree>(RPC_METHODS.CHAT_TREE, { botId }, rpcOpts);
       if (tree && Array.isArray(tree.chats)) {
         const projected = mapChatTreeForHost({ ...tree, botId }, botId) ?? { ...tree, botId };
         this.setState((prev) => ({ ...prev, chatsByBot: { ...prev.chatsByBot, [botId]: projected } }));
@@ -1850,8 +2386,11 @@ class BotsStore {
       ...prev,
       bots: sortBotsBySidebarOrder(prev.bots.map((b) => (orderMap.has(b.id) ? { ...b, sidebarOrder: orderMap.get(b.id) } : b))) as BotRecord[],
     }));
+    const updatable = orderedIds
+      .map((botId, sidebarOrder) => ({ botId, sidebarOrder, bot: this.state.bots.find((b) => b.id === botId) }))
+      .filter(({ bot }) => Boolean(bot && !isRetiredBot(bot) && this.isBotTargetActive(bot)));
     try {
-      await Promise.all(orderedIds.map((botId, sidebarOrder) => callBotRpc(RPC_METHODS.UPDATE, { botId, sidebarOrder })));
+      await Promise.all(updatable.map(({ botId, sidebarOrder }) => callBotRpc(RPC_METHODS.UPDATE, { botId, sidebarOrder }, { botId })));
     } catch (err) {
       this.setState((prev) => ({
         ...prev,
@@ -1977,34 +2516,213 @@ class BotsStore {
     }
   }
 
-  async openBotHome(botId: string): Promise<void> {
-    const seq = ++this.selectionSeq;
-    const bot = this.state.bots.find((entry) => entry.id === botId);
-    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
-    const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
-    this.setState((prev) => ({
-      ...prev,
-      activeBotId: botId,
-      activeGroupId: null,
-      activeSessionId: known,
-      offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
-    }));
-    if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
-    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
-    if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
-    try {
-      const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId });
-      if (seq !== this.selectionSeq || this.state.activeBotId !== botId) return;
-      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
-      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
-      if (!sid) { this.setState({ activeBotId: null }); return; }
-      this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
-      if (sid !== known) {
-        this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, 'dsh-bots:home'));
-        void this.markChatSeen(botId, sid, true);
+  private async ensureRemoteTargetReadyForOpen(
+    bot: BotRecord,
+    isStale: () => boolean = () => false,
+  ): Promise<
+    | { ok: true; targetKey: string; client: SharedEnvClientLike; wakeConfirmed: boolean }
+    | { ok: false }
+  > {
+    const toastIfCurrent = (message: string) => {
+      if (!isStale()) this.pushToast({ message, tone: 'error' });
+    };
+    const ref = resolveBotTargetRef(bot);
+    if (!isRealTargetKey(ref.targetKey)) {
+      toastIfCurrent('暂未定位到该队友所在环境，请稍候或刷新');
+      return { ok: false };
+    }
+    const targetKey = ref.targetKey.trim();
+    const client = getSharedEnvRegistry()?.get(targetKey);
+    if (!client) {
+      const known = this.knownCloudTargets.get(targetKey);
+      const msg = (known?.authState === AUTH_STATES.AUTH_EXPIRED || known?.authState === AUTH_STATES.SIGNED_OUT)
+        ? '云端登录已过期，请重新登录'
+        : '队友所在环境暂不可用，请检查连接后重试';
+      toastIfCurrent(msg);
+      return { ok: false };
+    }
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === AUTH_STATES.AUTH_EXPIRED || axes.authState === AUTH_STATES.SIGNED_OUT) {
+      toastIfCurrent('云端登录已过期，请重新登录');
+      return { ok: false };
+    }
+    if (axes.accessGates.canControl === false) {
+      toastIfCurrent('队友所在环境暂不可用，请检查连接后重试');
+      return { ok: false };
+    }
+    if (axes.linkState === LINK_STATES.RECONNECTING || axes.linkState === LINK_STATES.OFFLINE) {
+      toastIfCurrent('队友所在环境暂不可用，请检查连接后重试');
+      return { ok: false };
+    }
+    if (
+      axes.runtimeState === RUNTIME_STATES.SLEEPING
+      || axes.runtimeState === RUNTIME_STATES.WARMING
+      || axes.authState === AUTH_STATES.RESTORING
+    ) {
+      const cloudV2 = getCloudV2Bridge();
+      if (typeof cloudV2?.ensureReady !== 'function') {
+        const msg = axes.runtimeState === RUNTIME_STATES.WARMING
+          ? '云端空间启动中，请稍候'
+          : '云端空间休眠中，正在等待唤醒';
+        toastIfCurrent(msg);
+        return { ok: false };
       }
+      let pending = this.wakeInFlightByKey.get(targetKey);
+      if (!pending) {
+        pending = Promise.resolve(cloudV2.ensureReady({
+          connectionId: client.targetRef?.connectionId ?? ref.connectionId ?? null,
+          spaceId: client.targetRef?.spaceId ?? ref.spaceId ?? null,
+          ...(typeof client.generationId === 'number' && client.generationId > 0 ? { generationId: client.generationId } : {}),
+          wake: true,
+        }))
+          .then((res) => Boolean(res?.ok))
+          .catch(() => false)
+          .finally(() => {
+            if (this.wakeInFlightByKey.get(targetKey) === pending) {
+              this.wakeInFlightByKey.delete(targetKey);
+            }
+          });
+        this.wakeInFlightByKey.set(targetKey, pending);
+      }
+      const woke = await pending;
+      if (isStale()) return { ok: false };
+      if (!woke) {
+        toastIfCurrent('云端空间暂未唤醒，请稍后重试');
+        return { ok: false };
+      }
+      const liveAfter = getSharedEnvRegistry()?.get(targetKey);
+      if (!liveAfter || liveAfter !== client || liveAfter.generationId !== client.generationId) {
+        toastIfCurrent('队友连接已更换，请刷新后重试');
+        return { ok: false };
+      }
+      return { ok: true, targetKey, client: liveAfter, wakeConfirmed: true };
+    }
+    return { ok: true, targetKey, client, wakeConfirmed: false };
+  }
+
+  private chatTreeContainsSession(tree: BotChatTree | BotChatRow[] | undefined, sessionId: string): boolean {
+    if (!tree) return false;
+    const rows = Array.isArray(tree) ? tree : (Array.isArray(tree.chats) ? tree.chats : []);
+    for (const chat of rows) {
+      if (chat?.sessionId === sessionId || chat?.chatId === sessionId) return true;
+      const recent = (chat as { recent?: Array<{ sessionId?: string }> }).recent;
+      for (const list of [chat?.running, chat?.finished, recent]) {
+        if (!Array.isArray(list)) continue;
+        for (const worker of list) {
+          if (worker?.sessionId === sessionId) return true;
+        }
+      }
+    }
+    const wsChats = !Array.isArray(tree) ? tree.workspaceChats : undefined;
+    if (Array.isArray(wsChats)) {
+      for (const entry of wsChats) {
+        if (entry?.sessionId === sessionId) return true;
+      }
+    } else if (wsChats && typeof wsChats === 'object') {
+      for (const val of Object.values(wsChats)) {
+        if (val === sessionId) return true;
+      }
+    }
+    return false;
+  }
+
+  async openBotHome(botId: string): Promise<void> {
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    if (!bot || isRetiredBot(bot)) return;
+    const seq = ++this.selectionSeq;
+    const ref = resolveBotTargetRef(bot);
+    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
+
+    if (ref.kind === 'local') {
+      const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
+      this.setState((prev) => ({
+        ...prev,
+        activeBotId: botId,
+        activeGroupId: null,
+        activeSessionId: known,
+        offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
+      }));
+      if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
+      if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
+      try {
+        const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId }, { botId, hostKind: 'local', targetKey: 'local' });
+        if (seq !== this.selectionSeq || this.state.activeBotId !== botId) return;
+        const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
+        const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
+        if (!sid) { this.setState({ activeBotId: null }); return; }
+        this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
+        if (sid !== known) {
+          this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, 'dsh-bots:home'));
+          void this.markChatSeen(botId, sid, true);
+        }
+      } catch (err) {
+        if (seq !== this.selectionSeq) return;
+        if (!known && this.state.activeBotId === botId) this.setState({ activeBotId: null });
+        this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+      }
+      return;
+    }
+
+    // Remote / cloud bot: verify ownership (and transparently wake sleeping official cloud)
+    // BEFORE pushing any session into local Harness.
+    const ready = await this.ensureRemoteTargetReadyForOpen(bot, () => seq !== this.selectionSeq);
+    if (seq !== this.selectionSeq || !ready.ok) return;
+
+    const rpcOpts: BotRpcOptions = {
+      botId,
+      hostKind: bot.activeHostKind ?? ref.kind,
+      targetKey: ready.targetKey,
+      spaceId: ref.spaceId ?? null,
+      wakeConfirmed: ready.wakeConfirmed,
+    };
+    try {
+      let verifiedBot: BotRecord = bot;
+      if (ready.wakeConfirmed) {
+        const listRes = await callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, {
+          hostKind: bot.activeHostKind ?? ref.kind,
+          targetKey: ready.targetKey,
+          spaceId: ref.spaceId ?? null,
+          wakeConfirmed: true,
+        });
+        if (seq !== this.selectionSeq) return;
+        if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+          this.pushToast({ message: '队友连接已更换，请刷新后重试', tone: 'error' });
+          return;
+        }
+        const liveRow = (listRes.bots ?? []).find((row) => row.id === botId);
+        if (!liveRow || isRetiredBot(liveRow)) {
+          this.pushToast({ message: '未找到该队友或已迁移，请刷新后重试', tone: 'error' });
+          return;
+        }
+        verifiedBot = {
+          ...bot,
+          ...liveRow,
+          target: { ...ref, targetKey: ready.targetKey },
+          disconnected: false,
+          dotState: liveRow.dotState === 'disconnected' ? 'idle' : liveRow.dotState,
+        };
+      }
+      const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId }, rpcOpts);
+      if (seq !== this.selectionSeq) return;
+      if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+        this.pushToast({ message: '队友连接已更换，请刷新后重试', tone: 'error' });
+        return;
+      }
+      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? verifiedBot;
+      const verifiedKnown = resolveBotUiSessionId(verifiedBot, resolveKnownBotSession(verifiedBot));
+      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? verifiedKnown;
+      if (!sid) {
+        this.setState((prev) => (prev.activeBotId === botId ? { ...prev, activeBotId: null } : prev));
+        return;
+      }
+      this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
+      this.host.openSession?.(sid, buildOpenSessionOptions(verifiedBot, botId, 'dsh-bots:home'));
+      void this.markChatSeen(botId, sid, true, rpcOpts);
+      if (isBotLivePeer(verifiedBot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId, rpcOpts);
+      if ((verifiedBot.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId, rpcOpts);
+      if (ready.wakeConfirmed) void this.refresh();
     } catch (err) {
-      if (!known && seq === this.selectionSeq && this.state.activeBotId === botId) this.setState({ activeBotId: null });
+      if (seq !== this.selectionSeq) return;
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
   }
@@ -2026,11 +2744,121 @@ class BotsStore {
     return uiSid;
   }
 
-  openBotChat(botId: string, sessionId: string): void {
-    this.selectionSeq += 1;
+  async openBotChat(botId: string, sessionId: string): Promise<void> {
     const bot = this.state.bots.find((entry) => entry.id === botId);
+    if (!bot || isRetiredBot(bot)) return;
+    const seq = ++this.selectionSeq;
+    const ref = resolveBotTargetRef(bot);
     const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
-    const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
+    const isHome = uiSid === resolveBotUiSessionId(bot, bot.homeSessionId ?? bot.chatSessionId);
+
+    if (ref.kind === 'local') {
+      this.setState((prev) => ({
+        ...prev,
+        activeBotId: botId,
+        activeGroupId: null,
+        activeSessionId: uiSid,
+        offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
+      }));
+      this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
+      void this.markChatSeen(botId, uiSid, true);
+      return;
+    }
+
+    const binding = getBotTargetBinding(botId);
+    const expectedTargetKey = binding && typeof binding === 'object'
+      ? binding.targetKey
+      : (isRealTargetKey(ref.targetKey) ? ref.targetKey.trim() : null);
+    if (!expectedTargetKey) {
+      this.pushToast({ message: '暂未定位到该队友所在环境，请稍候或刷新', tone: 'error' });
+      return;
+    }
+    const preWakeOwner = getSharedEnvRegistry()?.resolveSessionTarget?.(uiSid) ?? null;
+    if (preWakeOwner && preWakeOwner !== expectedTargetKey) {
+      this.pushToast({ message: '队友与当前环境不匹配，请刷新后重试', tone: 'error' });
+      return;
+    }
+    if (preWakeOwner !== expectedTargetKey) {
+      this.pushToast({ message: '暂未定位到该会话所在环境，请刷新后重试', tone: 'error' });
+      return;
+    }
+
+    const ready = await this.ensureRemoteTargetReadyForOpen(bot, () => seq !== this.selectionSeq);
+    if (seq !== this.selectionSeq || !ready.ok) return;
+    if (ready.targetKey !== expectedTargetKey) {
+      this.pushToast({ message: '队友与当前环境不匹配，请刷新后重试', tone: 'error' });
+      return;
+    }
+    const rpcOpts: BotRpcOptions = {
+      botId,
+      hostKind: bot.activeHostKind ?? ref.kind,
+      targetKey: ready.targetKey,
+      spaceId: ref.spaceId ?? null,
+      wakeConfirmed: ready.wakeConfirmed,
+    };
+    let verifiedBot: BotRecord = bot;
+    if (ready.wakeConfirmed) {
+      try {
+        const listRes = await callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, {
+          hostKind: bot.activeHostKind ?? ref.kind,
+          targetKey: ready.targetKey,
+          spaceId: ref.spaceId ?? null,
+          wakeConfirmed: true,
+        });
+        if (seq !== this.selectionSeq) return;
+        if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+          this.pushToast({ message: '队友连接已更换，请刷新后重试', tone: 'error' });
+          return;
+        }
+        const liveRow = (listRes.bots ?? []).find((row) => row.id === botId);
+        if (!liveRow || isRetiredBot(liveRow)) {
+          this.pushToast({ message: '未找到该队友或已迁移，请刷新后重试', tone: 'error' });
+          return;
+        }
+        verifiedBot = {
+          ...bot,
+          ...liveRow,
+          target: { ...ref, targetKey: ready.targetKey },
+          disconnected: false,
+          dotState: liveRow.dotState === 'disconnected' ? 'idle' : liveRow.dotState,
+        };
+        const liveTree = mapChatTreeForHost(listRes.chatsByBot?.[botId], botId);
+        let liveHasSession = liveRow.chatSessionId === uiSid
+          || liveRow.homeSessionId === uiSid
+          || liveRow.activeRawSessionId === uiSid
+          || this.chatTreeContainsSession(liveTree, uiSid);
+        let checkedTree = Boolean(liveTree);
+        if (!liveHasSession) {
+          const fetchedTree = await callBotRpc<BotChatTree>(RPC_METHODS.CHAT_TREE, { botId }, rpcOpts).catch(() => null);
+          if (seq !== this.selectionSeq) return;
+          if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+            this.pushToast({ message: '队友连接已更换，请刷新后重试', tone: 'error' });
+            return;
+          }
+          if (fetchedTree && Array.isArray(fetchedTree.chats)) {
+            checkedTree = true;
+            liveHasSession = this.chatTreeContainsSession(fetchedTree, uiSid);
+          }
+        }
+        const ownerAfter = getSharedEnvRegistry()?.resolveSessionTarget?.(uiSid) ?? null;
+        if (ownerAfter !== ready.targetKey) {
+          this.pushToast({ message: '暂未定位到该会话所在环境，请刷新后重试', tone: 'error' });
+          return;
+        }
+        if (checkedTree && !liveHasSession) {
+          this.pushToast({ message: '未找到该会话或已迁移，请刷新后重试', tone: 'error' });
+          return;
+        }
+      } catch (err) {
+        if (seq !== this.selectionSeq) return;
+        this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+        return;
+      }
+    }
+    if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+      this.pushToast({ message: '队友连接已更换，请刷新后重试', tone: 'error' });
+      return;
+    }
     this.setState((prev) => ({
       ...prev,
       activeBotId: botId,
@@ -2038,9 +2866,10 @@ class BotsStore {
       activeSessionId: uiSid,
       offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
     }));
-    this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
-    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
-    void this.markChatSeen(botId, uiSid, true);
+    this.host.openSession?.(uiSid, buildOpenSessionOptions(verifiedBot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
+    if (isBotLivePeer(verifiedBot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId, rpcOpts);
+    void this.markChatSeen(botId, uiSid, true, rpcOpts);
+    if (ready.wakeConfirmed) void this.refresh();
   }
 
   openGroup(groupId: string, threadId?: string): void {
@@ -2081,7 +2910,7 @@ class BotsStore {
     return sessionId;
   }
 
-  async markChatSeen(botId: string, sessionId: string | null, seen: boolean): Promise<void> {
+  async markChatSeen(botId: string, sessionId: string | null, seen: boolean, options: BotRpcOptions = {}): Promise<void> {
     this.setState((prev) => {
       const nextTree = seen ? markTreeChatSeen(prev.chatsByBot[botId], sessionId) : undefined;
       const bots = prev.bots.map((b) => (b.id !== botId ? b : {
@@ -2097,45 +2926,103 @@ class BotsStore {
       return { ...prev, bots, ...(nextTree ? { chatsByBot: { ...prev.chatsByBot, [botId]: nextTree } } : {}) };
     });
     try {
-      await callBotRpc(seen ? RPC_METHODS.CHATS_SEEN : RPC_METHODS.CHATS_UNSEEN, { botId, ...(sessionId ? { sessionId } : {}) });
+      const rpcOpts: BotRpcOptions = options.botId ? options : { ...options, botId };
+      await callBotRpc(seen ? RPC_METHODS.CHATS_SEEN : RPC_METHODS.CHATS_UNSEEN, { botId, ...(sessionId ? { sessionId } : {}) }, rpcOpts);
     } catch (err) { console.warn(`[dsh-bots] Failed to update read status for ${botId}`, err); }
   }
 
-  async markUpNextSeen(botId: string): Promise<void> {
+  async markUpNextSeen(botId: string, options: BotRpcOptions = {}): Promise<void> {
     this.setState((prev) => ({ ...prev, bots: prev.bots.map((b) => (b.id === botId ? { ...b, upNextCount: 0 } : b)) }));
-    try { await callBotRpc(RPC_METHODS.UP_NEXT_SEEN, { botId }); } catch (err) {
+    try {
+      const rpcOpts: BotRpcOptions = options.botId ? options : { ...options, botId };
+      await callBotRpc(RPC_METHODS.UP_NEXT_SEEN, { botId }, rpcOpts);
+    } catch (err) {
       console.warn(`[dsh-bots] Failed to mark up-next seen for ${botId}`, err);
     }
   }
 
-  private resolveGroupRpcOptions(
+  resolveGroupRpcOptions(
     groupId?: string | null,
     botIds?: readonly string[],
-  ): { hostKind?: BotHostKind; targetKey?: string | null; spaceId?: string | null } {
-    const cleanGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+  ): BotRpcOptions {
+    const cleanGroupId = groupId?.trim();
     const existing = cleanGroupId
       ? this.state.groups.find((g) => g.id === cleanGroupId) ?? null
       : null;
-    if (existing?.activeHostKind && existing.activeHostKind !== 'local') {
-      return {
-        hostKind: existing.activeHostKind,
-        spaceId: existing.spaceId ?? null,
-      };
-    }
-    if (Array.isArray(botIds)) {
-      for (const id of botIds) {
-        const targetKey = getBotTargetKey(id);
-        if (targetKey && targetKey !== 'local') {
-          const bot = this.state.bots.find((b) => b.id === id);
-          return {
-            hostKind: bot ? normalizeTargetKind(bot) : 'primary-cloud',
-            targetKey,
-            spaceId: bot?.spaceId ?? null,
-          };
+
+    const effectiveBotIds = botIds?.length
+      ? botIds
+      : (existing?.members?.map((m) => m.botId).filter(Boolean) ?? []);
+
+    const memberTargets = new Map<string, { kind: ExecutionTargetKind; targetKey: string | null; spaceId: string | null }>();
+    for (const rawId of effectiveBotIds) {
+      const id = rawId.trim();
+      if (!id) continue;
+      const bot = this.state.bots.find((b) => b.id === id);
+      const binding = getBotTargetBinding(id);
+      if (binding === 'unresolved') {
+        throw new BotRpcError('TARGET_UNRESOLVED', '暂未定位到该队友所在环境，请稍候或刷新', 'groups');
+      }
+      if (bot) {
+        const ref = resolveBotTargetRef(bot);
+        if (ref.kind === 'local') {
+          memberTargets.set('local', { kind: 'local', targetKey: 'local', spaceId: null });
+        } else {
+          if (!isRealTargetKey(ref.targetKey)) {
+            throw new BotRpcError('TARGET_UNRESOLVED', '暂未定位到该队友所在环境，请稍候或刷新', 'groups');
+          }
+          memberTargets.set(ref.targetKey.trim(), { kind: ref.kind, targetKey: ref.targetKey.trim(), spaceId: ref.spaceId ?? null });
         }
+      } else if (binding === 'local') {
+        memberTargets.set('local', { kind: 'local', targetKey: 'local', spaceId: null });
+      } else if (binding && typeof binding === 'object') {
+        memberTargets.set(binding.targetKey, { kind: 'primary-cloud', targetKey: binding.targetKey, spaceId: null });
       }
     }
-    return {};
+
+    if (memberTargets.size > 1) {
+      throw new BotRpcError('TARGET_MISMATCH', '群聊成员必须位于同一环境，不支持混选本机与云端队友', 'groups');
+    }
+
+    const singleMemberTarget = memberTargets.size === 1 ? [...memberTargets.values()][0] : null;
+    if (existing) {
+      const existingKey = isRealTargetKey(existing.targetKey)
+        ? existing.targetKey.trim()
+        : (isRealTargetKey(existing.target?.targetKey) ? existing.target.targetKey.trim() : null);
+      if (existing.activeHostKind && existing.activeHostKind !== 'local') {
+        if (!existingKey) {
+          if (singleMemberTarget && singleMemberTarget.kind !== 'local' && singleMemberTarget.targetKey) {
+            return {
+              hostKind: existing.activeHostKind,
+              targetKey: singleMemberTarget.targetKey,
+              spaceId: existing.spaceId ?? singleMemberTarget.spaceId,
+            };
+          }
+          throw new BotRpcError('TARGET_UNRESOLVED', '暂未定位到该群聊所在环境，请稍候或刷新', 'groups');
+        }
+        if (singleMemberTarget && singleMemberTarget.targetKey !== existingKey) {
+          throw new BotRpcError('TARGET_MISMATCH', '群聊成员与当前环境不匹配，请刷新后重试', 'groups');
+        }
+        return {
+          hostKind: existing.activeHostKind,
+          targetKey: existingKey,
+          spaceId: existing.spaceId ?? null,
+        };
+      }
+      if (singleMemberTarget && singleMemberTarget.kind !== 'local') {
+        throw new BotRpcError('TARGET_MISMATCH', '群聊成员与当前环境不匹配，请刷新后重试', 'groups');
+      }
+      return { hostKind: 'local', targetKey: 'local', spaceId: null };
+    }
+
+    if (singleMemberTarget) {
+      return {
+        hostKind: singleMemberTarget.kind,
+        targetKey: singleMemberTarget.targetKey,
+        spaceId: singleMemberTarget.spaceId,
+      };
+    }
+    return { hostKind: 'local', targetKey: 'local', spaceId: null };
   }
 
   async createGroup(params: { name: string; botIds: string[]; replyMode?: BotGroupReplyMode }): Promise<BotGroupRecord> {
@@ -2143,7 +3030,12 @@ class BotsStore {
     const res = await callBotRpc<{ group?: BotGroupRecord } | BotGroupRecord>(RPC_METHODS.GROUPS_CREATE, params, rpcOpts);
     const rawGroup = (res && 'group' in res && res.group ? res.group : res) as BotGroupRecord;
     const group: BotGroupRecord = rpcOpts.hostKind
-      ? { ...rawGroup, activeHostKind: rawGroup.activeHostKind ?? rpcOpts.hostKind, spaceId: rawGroup.spaceId ?? rpcOpts.spaceId ?? null }
+      ? {
+        ...rawGroup,
+        activeHostKind: rawGroup.activeHostKind ?? rpcOpts.hostKind,
+        targetKey: rawGroup.targetKey ?? rpcOpts.targetKey ?? null,
+        spaceId: rawGroup.spaceId ?? rpcOpts.spaceId ?? null,
+      }
       : rawGroup;
     this.setState((prev) => ({ ...prev, groups: [group, ...prev.groups.filter((i) => i.id !== group.id)] }));
     this.openGroup(group.id);
@@ -2187,8 +3079,8 @@ class BotsStore {
     return null;
   }
 
-  async sweepQuietChats(openTabSessionIds: string[]): Promise<void> {
-    await sweepQuietBotChats(openTabSessionIds);
+  async sweepQuietChats(openTabSessionIds: string[], options: BotRpcOptions = {}): Promise<void> {
+    await sweepQuietBotChats(openTabSessionIds, options);
   }
 
   async deleteGroup(groupId: string): Promise<void> {
@@ -2432,7 +3324,8 @@ class BotsStore {
   }
 
   async approveGroupPlan(groupId: string, messageId: string, threadId?: string): Promise<void> {
-    await approveGroupPlan(groupId, messageId, threadId);
+    const rpcOpts = this.resolveGroupRpcOptions(groupId);
+    await approveGroupPlan(groupId, messageId, threadId, rpcOpts);
     void this.refresh();
   }
 

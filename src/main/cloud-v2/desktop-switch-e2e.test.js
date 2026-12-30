@@ -106,7 +106,7 @@ async function signIn(ipc) {
   return login.connection;
 }
 
-function desktopTest(name, run, { whale = false, seed = createConversation, runnerEntryPath } = {}) {
+function desktopTest(name, run, { whale = false, seed = createConversation, runnerEntryPath, openExternal } = {}) {
   test(name, { skip: !strict && missing, timeout: 180_000 }, async t => {
     assert.ok(!missing, missing);
     const live = await startLiveWisleCloudProcess({ runnerEntryPath });
@@ -117,7 +117,7 @@ function desktopTest(name, run, { whale = false, seed = createConversation, runn
       });
       assert.equal(result.status, 201);
       seedRedemptionCode(live.sqlitePath, { code, amountMilliCredits: 53_500 });
-      desktop = await startDesktop(live, { buildShellApi, whale });
+      desktop = await startDesktop(live, { buildShellApi, whale, openExternal });
       const originalId = await seed(desktop);
       ui = await openRenderer(desktop, options);
       if (runnerEntryPath) ui.page.setDefaultTimeout(30_000);
@@ -509,25 +509,53 @@ async function cancelAndRetry({ desktop, ui, originalId, t }, method) {
   }
 }
 
-desktopTest('signed-out local chat, inline login failure, credit redemption and first cloud message stay on their owners', async ({
+const capturedOAuthUrls = [];
+desktopTest('signed-out local chat, browser OAuth PKCE login, credit redemption and first cloud message stay on their owners', async ({
   desktop, ui, originalId,
 }) => {
   const { page } = ui;
+  capturedOAuthUrls.length = 0;
   assert.equal((await desktop.ipc.getState()).signedIn, false);
   await ui.choose('primary-cloud');
-  const settings = page.locator('[data-dshc-settings]');
+  const settings = page.locator('[data-dshc-settings="account"]');
   await settings.waitFor();
-  await settings.locator('input[name=username]').fill(username);
-  await settings.locator('input[name=password]').fill('IncorrectPassword1!');
-  await settings.locator('[data-dshc-action=login]').click();
-  const error = settings.getByRole('alert').first();
-  await error.waitFor();
-  assert.ok(await error.textContent());
-  assert.equal(await error.evaluate(node => getComputedStyle(node).position), 'static');
-  await settings.locator('input[name=password]').fill(password);
-  await settings.locator('[data-dshc-action=login]').click();
+  assert.equal(await settings.locator('input[name=username]').count(), 0);
+  assert.equal(await settings.locator('input[name=password]').count(), 0);
+
+  // Start -> waiting banner -> cancel
+  await settings.locator('[data-dshc-action=oauth-login]').click();
+  await settings.locator('[data-dshc-oauth-wait="primary-cloud"]').waitFor();
+  await settings.locator('[data-dshc-action=oauth-cancel]').click();
+  await settings.locator('[data-dshc-action=oauth-login]').waitFor();
+
+  // Start -> complete real PKCE authorize POST -> follow loopback 302 callback
+  await settings.locator('[data-dshc-action=oauth-login]').click();
+  await settings.locator('[data-dshc-oauth-wait="primary-cloud"]').waitFor();
+  const authorizeUrl = new URL(capturedOAuthUrls.at(-1));
+  const form = new URLSearchParams({
+    response_type: 'code',
+    client_id: authorizeUrl.searchParams.get('client_id') || '',
+    redirect_uri: authorizeUrl.searchParams.get('redirect_uri') || '',
+    code_challenge: authorizeUrl.searchParams.get('code_challenge') || '',
+    code_challenge_method: authorizeUrl.searchParams.get('code_challenge_method') || 'S256',
+    state: authorizeUrl.searchParams.get('state') || '',
+    scope: authorizeUrl.searchParams.get('scope') || '',
+    usernameOrEmail: username,
+    password,
+  });
+  const authResp = await fetch(authorizeUrl.origin + authorizeUrl.pathname, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form.toString(),
+    redirect: 'manual',
+  });
+  assert.equal(authResp.status, 302);
+  const callbackUrl = authResp.headers.get('location');
+  assert.ok(callbackUrl?.startsWith('http://127.0.0.1:'));
+  const cbResp = await fetch(callbackUrl);
+  assert.equal(cbResp.status, 200);
+
   await settings.locator('[data-dshc-action=logout]').waitFor();
-  await error.waitFor({ state: 'hidden' });
   await settings.locator('[data-dshc-action=toggle-redeem]').click();
   await settings.locator('input[name=code]').fill(code);
   await settings.locator('[data-dshc-action=confirm-redeem]').click();
@@ -549,7 +577,7 @@ desktopTest('signed-out local chat, inline login failure, credit redemption and 
   const landed = await switchLocation(ui, 'local');
   assert.equal(landed.sourceNativeSessionId, cloudRows[0].sessionId);
   await page.getByText(message, { exact: true }).last().waitFor();
-});
+}, { openExternal: async (url) => { capturedOAuthUrls.push(url); return true; } });
 
 desktopTest('re-login restores the original account placement but never its old transport or another account’s content', async ({
   desktop, ui, live, originalId,

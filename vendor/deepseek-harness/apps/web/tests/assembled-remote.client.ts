@@ -107,6 +107,8 @@ interface CapturedFixture {
 export interface AssembledRemoteOptions {
   /** Override the schema-resolved Host preference for developer-tool scenarios. */
   readonly developerTools?: boolean
+  /** Show the conversation view switcher for scenarios that enter Trajectory. */
+  readonly viewTabs?: boolean
   /** Return the fixture's image-dimension admission error from Session prompt. */
   readonly rejectPrompt?: boolean
   /**
@@ -162,7 +164,13 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
           ns: 'ui-settings',
           schema: { type: 'object', dict: { enabled: { type: 'boolean' } } },
           value: { enabled: options.developerTools ?? true }, autoGenerate: false, applies: 'live', secrets: [], revision: 0,
-        }, ...options.welcomeAcknowledged === true
+        }, ...options.viewTabs === true
+          ? [{
+            ns: 'ui-conversation',
+            schema: { type: 'object', dict: { viewTabs: { type: 'boolean' } } },
+            value: { viewTabs: true }, autoGenerate: false, applies: 'live', secrets: [], revision: 0,
+          }]
+          : [], ...options.welcomeAcknowledged === true
           ? [{
             ns: WELCOME_NOTICE_SETTINGS_NAMESPACE,
             schema: { type: 'object', dict: { [WELCOME_NOTICE_ACK_FIELD]: { type: 'string' } } },
@@ -174,6 +182,7 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       'credentials/describe': structuredClone(fixture.credentialsDescribe),
       'models/catalog': structuredClone(fixture.modelCatalog),
       'agentPresets/list': structuredClone(fixture.agentPresets),
+      'agentPresets/composed': ok(null),
       'commands/list': structuredClone(fixture.commands),
       'settings/openSettingsDocument': ok({ opened: true }),
       'terminal/list': ok([]),
@@ -212,17 +221,12 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       },
     })
   })
-  mock.stream('session/follow', ([args], stream) => {
-    const request = recordValue(args, 'request')
-    const sessionId = followedSessionId(request)
-    if (sessionId === 'fx-alpha') {
-      stream.push(structuredClone(fixture.follow))
-      return
-    }
+  const snapshotFor = (sessionId: string): FollowSnapshot => {
+    if (sessionId === 'fx-alpha') return structuredClone(fixture.follow)
     const summary = sessions.find(candidate => candidate.sessionId === sessionId)
     if (summary === undefined) throw new Error(`assembled fixture: no Session ${sessionId}`)
     const sessionRecords = records.get(sessionId) ?? []
-    stream.push({
+    return {
       type: 'snapshot',
       header: {
         version: 3,
@@ -235,8 +239,34 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       records: structuredClone(sessionRecords),
       hasMore: false,
       projections: structuredClone(blankSessionProjections),
-      ...isAssistantStreamRequested(request) ? { assistantStream: { revision: 0 } } : {},
-    })
+      assistantStream: { revision: 0 },
+    }
+  }
+  const baselineFor = (session: SessionSummary) => {
+    const snapshot = snapshotFor(session.sessionId)
+    return {
+      type: 'baseline',
+      header: snapshot.header,
+      version: { generation: 1, revision: String(snapshot.cursor) },
+      cursor: snapshot.cursor,
+      durableCursor: snapshot.cursor,
+      essential: { blank: session.blank, running: session.running, hasPendingInteraction: false, composerPolicy: 'editable' },
+      projections: snapshot.projections,
+      page: { records: snapshot.records, hasMore: snapshot.hasMore, blocks: [], totalBytes: 0, truncated: false },
+      assistantStream: snapshot.assistantStream ?? { revision: 0 },
+      readModelSource: 'live',
+    }
+  }
+  mock.stream('session/follow', ([args], stream) => {
+    const request = recordValue(args, 'request')
+    const { assistantStream, ...snapshot } = snapshotFor(followedSessionId(request))
+    stream.push(isAssistantStreamRequested(request) ? { ...snapshot, assistantStream } : snapshot)
+  })
+  mock.stream('session/readOpen', ([args], stream) => {
+    const id = followedSessionId(recordValue(args, 'request'))
+    const session = sessions.find(candidate => candidate.sessionId === id)
+    if (session === undefined) throw new Error(`assembled fixture: no Session ${id}`)
+    stream.push(baselineFor(session))
   })
 
   mock.unary('$events/result', (result: unknown) => {
@@ -270,12 +300,10 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
     mock.streams.push('workspace/follow', { type: 'upsert', workspace: structuredClone(workspace) })
     return ok({ workspace: structuredClone(workspace), created: true })
   })
-  mock.unary('session/create', (request: unknown) => {
-    request = recordValue(request, 'request')
-    const requestedId = optionalRecordString(request, 'sessionId')
+  const createSession = (request: unknown, requestedId?: string): SessionSummary => {
     const sessionId = requestedId ?? `fx-${String(nextSession++)}`
     const existing = sessions.find(candidate => candidate.sessionId === sessionId)
-    if (existing !== undefined) return ok({ sessionId })
+    if (existing !== undefined) return existing
     const workspaceId = optionalRecordString(request, 'workspaceId')
     const workspace = workspaces.find(candidate => candidate.workspaceId === workspaceId)
     const cwd = workspace?.path ?? optionalRecordString(request, 'cwd') ?? '/tmp/fixture'
@@ -301,7 +329,24 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       })
     }
     mock.streams.push('$events', { type: 'emit', event: 'api-session/added', args: [structuredClone(summary)] })
-    return ok({ sessionId })
+    return summary
+  }
+  mock.unary('session/create', (args: unknown) => {
+    const request = recordValue(args, 'request')
+    const session = createSession(request, optionalRecordString(request, 'sessionId'))
+    return ok({ sessionId: session.sessionId })
+  })
+  mock.unary('session/ensureBlank', (args: unknown) => {
+    const request = recordValue(args, 'request')
+    const preferred = optionalRecordString(request, 'preferredSessionId')
+    const existing = sessions.find(session => session.sessionId === preferred && session.blank)
+    const session = existing ?? createSession(request)
+    return ok({
+      sessionId: session.sessionId,
+      session: structuredClone(session),
+      reused: existing !== undefined,
+      baseline: baselineFor(session),
+    })
   })
   mock.unary('session/blankReuse', (request: unknown) => {
     const sessionId = recordString(recordValue(request, 'request'), 'sessionId')
@@ -378,8 +423,10 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
     }, 'append')
     sessionRecords.push(turnEvent, userEvent)
     records.set(sessionId, sessionRecords)
-    mock.streams.push('session/follow', turnEvent, follows(sessionId))
-    mock.streams.push('session/follow', userEvent, follows(sessionId))
+    for (const stream of ['session/follow', 'session/readOpen']) {
+      mock.streams.push(stream, turnEvent, follows(sessionId))
+      mock.streams.push(stream, userEvent, follows(sessionId))
+    }
     return ok({ accepted: true })
   })
   mock.unary('commands/execute', (args: unknown) => {

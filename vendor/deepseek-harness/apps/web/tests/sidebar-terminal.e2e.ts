@@ -50,11 +50,10 @@ async function controlTransport(page: Page) {
 async function selectTerminalTheme(page: Page, name: string): Promise<void> {
   await openSettings(page, 'en')
   const dialog = page.getByRole('dialog', { name: 'Settings' })
-  const [response] = await Promise.all([
-    page.waitForResponse(candidate => new URL(candidate.url()).pathname === '/api/settings/mutate' && candidate.request().method() === 'POST'),
-    dialog.getByRole('button', { name, exact: true }).click(),
-  ])
-  expect(response.ok()).toBe(true)
+  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click()
+  const choice = dialog.getByRole('button', { name, exact: true })
+  await choice.click()
+  await expect.poll(() => choice.getAttribute('aria-pressed')).toBe('true')
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
 }
@@ -154,9 +153,9 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
       .toBe('rgb(21, 21, 23)')
     expect(await defaults()).toEqual(applicationDefaults)
     await command(page, "printf '\\033]110\\007\\033]111\\007\\033]112\\007'")
-    await expect.poll(defaults).toEqual({ foreground: 'rgb(249, 250, 251)', background: 'rgb(21, 21, 23)' })
+    await expect.poll(defaults).toEqual({ foreground: 'rgb(249, 250, 251)', background: 'rgba(21, 21, 23, 0)' })
     await selectTerminalTheme(page, 'Light')
-    await expect.poll(defaults).toEqual({ foreground: 'rgb(15, 17, 21)', background: 'rgb(255, 255, 255)' })
+    await expect.poll(defaults).toEqual({ foreground: 'rgb(15, 17, 21)', background: 'rgba(255, 255, 255, 0)' })
 
     const cursorColors = () => screen.locator('.xterm-cursor').evaluate((cursor) => {
       const style = getComputedStyle(cursor)
@@ -220,14 +219,16 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     })
 
     const light = await readColors()
-    expect(light.viewport).toBe(light.surface)
-    expect(light.underlay).toBe(light.surface)
+    expect(light.surface).toBe('rgb(255, 255, 255)')
+    expect(light.viewport).toBe('rgba(255, 255, 255, 0)')
+    expect(light.underlay).toBe('rgba(0, 0, 0, 0)')
     await terminal.screenshot({ path: `${shots}/theme-light.png`, animations: 'disabled' })
     await selectTerminalTheme(page, 'Dark')
     await expect.poll(async () => (await readColors()).viewport).not.toBe(light.viewport)
     const dark = await readColors()
-    expect(dark.viewport).toBe(dark.surface)
-    expect(dark.underlay).toBe(dark.surface)
+    expect(dark.surface).toBe('rgb(21, 21, 23)')
+    expect(dark.viewport).toBe('rgba(21, 21, 23, 0)')
+    expect(dark.underlay).toBe('rgba(0, 0, 0, 0)')
     expect(dark.foreground).not.toBe(light.foreground)
     await terminal.screenshot({ path: `${shots}/theme-dark.png`, animations: 'disabled' })
     await selectTerminalTheme(page, 'Light')
@@ -327,12 +328,13 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     await page.locator('[data-dockkit-tab]').filter({ hasText: 'Development' }).click()
     await expect.poll(async () => await screen.innerText()).toContain('PERSIST:xterm-256color')
     expect(alive(secondProcess)).toBe(true)
-    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await page.locator('[data-panel-toggle="rightbar"]').click()
     expect(alive(firstProcess)).toBe(true)
     await page.locator('[data-sidebar-right-expand]').click()
     const terminals = () => scaffold.ctx.terminalController.list(scaffold.ctx.agents.list()[0]!.id)
     const dockedCols = terminals()[0]!.cols
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+    await page.locator('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]').waitFor()
     await expect.poll(() => terminals()[0]!.cols).toBeGreaterThan(dockedCols)
     await command(page, "printf 'SIZE:'; stty size")
     await expect.poll(async () => await screen.innerText()).toContain(`SIZE:${terminals()[0]!.rows} ${terminals()[0]!.cols}`)
@@ -349,7 +351,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     await expect.poll(async () => await screen.innerText()).toContain('PERSIST:xterm-256color')
     await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).waitFor()
     expect(listRequests).toHaveLength(1)
-    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await page.locator('[data-panel-toggle="rightbar"]').click()
     await page.reload({ waitUntil: 'load' })
     await page.locator('[data-sidebar-right-expand]').waitFor()
     expect(await page.locator('[data-sidebar-terminal]:visible').count()).toBe(0)
@@ -437,7 +439,8 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     }
     await openTerminal(page, false)
     const alert = page.getByRole('alert')
-    await expect.poll(async () => await alert.innerText()).toContain('Exited terminals also count toward the limit.')
+    await alert.getByRole('button', { name: 'Details' }).click()
+    await expect.poll(() => alert.innerText()).toContain('Terminal limit reached. Close unused terminals (including exited ones) and try again.')
     const expectedLimit = fileURLToPath(new URL('./expected/sidebar-terminal/limit.expected.md', import.meta.url))
     await compareOrRefreshGolden(expectedLimit, await alert.ariaSnapshot(), webSnapshotMode())
     const failed = page.locator('[data-dockkit-tab][aria-selected="true"]')
@@ -512,7 +515,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     const sessionId = scaffold.ctx.agents.list()[0]!.id
     // Shell activity is exercised with real PTYs in the provider tests; this scenario isolates window ownership.
     vi.spyOn(handles[0]!, 'inspectActivity').mockResolvedValue({ state: 'idle', revision: 1 })
-    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await page.locator('[data-panel-toggle="rightbar"]').click()
     const second = await page.context().newPage()
     const transport = await controlTransport(second)
     await second.goto(page.url(), { waitUntil: 'load' })
@@ -544,7 +547,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
       await page.reload({ waitUntil: 'load' })
       await page.locator('[data-sidebar-right-expand]').click()
       // The title starts discovery before the lazy body mounts; keep that request pending through mounting.
-      await terminal.getByRole('status').getByText('Reading terminal environment…', { exact: true }).waitFor()
+      await terminal.getByRole('status', { name: 'Reading terminal environment…', exact: true }).waitFor()
     } finally {
       environmentReady.resolve(undefined)
       await page.unrouteAll({ behavior: 'wait' })

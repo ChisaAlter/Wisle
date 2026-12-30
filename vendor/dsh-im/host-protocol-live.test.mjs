@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ import { createModernHarnessTransport } from './plugin-src/host/harness-modern-t
 test('IM health, workspace, session, models and events against the real built Harness', {
   skip: process.env.DSH_IM_LIVE_TEST !== '1', timeout: 120_000,
 }, async (t) => {
-  const home = await mkdtemp(join(tmpdir(), 'dsh-im-protocol-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-im-protocol-')));
   const reservation = createServer().listen(0, '127.0.0.1');
   await once(reservation, 'listening');
   const port = reservation.address().port;

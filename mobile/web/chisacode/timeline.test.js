@@ -96,3 +96,18 @@ test('resolveLogAnchor treats an empty or non-overflowing log as bottom', () => 
   assert.equal(resolveLogAnchor({ scrollTop: 0, scrollHeight: 200, clientHeight: 300 }), 'bottom');
   assert.equal(resolveLogAnchor(), 'bottom');
 });
+
+test('a card can grow before the resize callback or a concurrent message render', () => {
+  const grown = { previousScrollHeight: 13067, scrollHeight: 13347, clientHeight: 657 };
+  assert.equal(resolveLogAnchor({ ...grown, scrollTop: 12362 }), 'bottom');
+  assert.equal(resolveLogAnchor({ ...grown, scrollTop: 12361 }), 'hold');
+  assert.equal(resolveLogAnchor({ ...grown, scrollTop: 12560 }), 'hold');
+});
+
+test('a brief height clamp can restore the old bottom without a user scroll', () => {
+  const restored = { previousScrollHeight: 12865, scrollHeight: 13205, clientHeight: 657, clampedFrom: 12268 };
+  assert.equal(resolveLogAnchor({ ...restored, scrollTop: 12268 }), 'bottom');
+  assert.equal(resolveLogAnchor({ ...restored, scrollTop: 12268, clampedFrom: null }), 'hold');
+  assert.equal(resolveLogAnchor({ ...restored, scrollTop: 12088 }), 'hold');
+  assert.equal(resolveLogAnchor({ ...restored, scrollTop: 12410 }), 'hold');
+});

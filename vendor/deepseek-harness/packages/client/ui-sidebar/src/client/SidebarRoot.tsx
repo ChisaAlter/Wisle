@@ -274,7 +274,7 @@ export function SidebarRoot({
   // && wide): the sliding column then clips it instead of reflowing it. The
   // rail layout (.collapsed styles) only applies once the fade settles.
   const lastWideWidth = useRef(width)
-  if (drawer || !collapsed) lastWideWidth.current = width
+  if (!collapsed) lastWideWidth.current = width
 
   // A closed drawer returns to the static rail; only a live collapse fades it in.
   const animateRail = useRef(!collapsed)
@@ -383,12 +383,18 @@ export function SidebarRoot({
   // fade, so a pointer that returns before the fade starts sees no change.
   const column = useRef<HTMLDivElement>(null)
   const sidebarFocus = useRef<Element | null>(null)
+  const drawerWasOpen = useRef(false)
   useModalLayer(column, drawer && !collapsed, toggleSidebar)
   useLayoutEffect(() => {
+    const closingDrawer = drawerWasOpen.current && collapsed
+    drawerWasOpen.current = drawer && !collapsed
     if (!collapsed) return
     const controlled = sidebarFocus.current?.getAttribute('aria-controls')?.split(/\s+/) ?? []
     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
-    if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
+    // Applying inert can blur the closing drawer before this effect runs.
+    // Its phone opener was unmounted during the modal and now exists again.
+    const droppedFocus = closingDrawer && document.activeElement === document.body
+    if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus && !droppedFocus) return
     if (desktopTabs && sidebarChrome?.focusControl('toggle') === true) return
     const opener = (drawer
       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
@@ -512,7 +518,9 @@ export function SidebarRoot({
         css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
         !drawer && !desktopTabs && collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
-      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
+      // The phone frame slides a full-width drawer off-screen. Its reported
+      // occupied width becomes zero before the slide finishes.
+      style={wide && !drawer ? { width: collapsed ? lastWideWidth.current : width } : undefined}
       data-dsh-sidebar
       data-desktop-tabs-active={desktopTabs || undefined}
       data-sidebar-animating={animating || undefined}

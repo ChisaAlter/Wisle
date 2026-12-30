@@ -80,8 +80,11 @@ export async function rememberProject(ctx, id, workspace, cwd) {
   if (!matches.length) return;
   const [project] = matches;
   check(matches.length === 1 && cwd && await realpath(cwd) === project.path, 'WORKSPACE_ORIGIN_MISMATCH');
+  const title = typeof project.title === 'string' && project.title.trim()
+    ? project.title.trim()
+    : basename(project.path);
   return {
-    workspaceId: project.id, directory: await directoryIdentity(project.path),
+    workspaceId: project.id, title, directory: await directoryIdentity(project.path),
     files: workspace.entries.map(file => ({ path: file.path, hash: fingerprint(file) })),
   };
 }

@@ -13,7 +13,6 @@ import {
   rankByName,
   IconWarningOutlineRegular,
   StateDot,
-  IconChevronDownOutlineRegular,
   FlipText,
   usePresence,
 } from './primitives.js';
@@ -226,13 +225,13 @@ function renderPickerTriggerButton({
           h(FlipText, { className: 'dsh-acp-ms-effort-caption', text: effortLabel }),
         )
       : null,
-    h(
-      'span',
-      { className: 'dsh-acp-ms-trigger-status', 'aria-hidden': true },
-      busy || waiting
-        ? h(StateDot, { state: 'ongoing', size: 16 })
-        : h(IconChevronDownOutlineRegular, { className: `dsh-acp-ms-chevron${open ? ' dsh-acp-ms-chevron-open' : ''}` }),
-    ),
+    busy || waiting
+      ? h(
+          'span',
+          { className: 'dsh-acp-ms-trigger-status', 'aria-hidden': true },
+          h(StateDot, { state: 'ongoing', size: 16 }),
+        )
+      : null,
   );
 }
 

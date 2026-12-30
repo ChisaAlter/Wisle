@@ -680,14 +680,28 @@ it('retains drawer content through close and restores focus without entering an 
     const region = screen.getByTestId('region')
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(h.toggleSidebar).toHaveBeenCalledOnce()
-    h.rerender({ collapsed: true })
+    h.rerender({ collapsed: true, width: 0 })
     expect(dialog.hasAttribute('aria-modal')).toBe(false)
+    // The translating frame determines drawer width throughout the exit.
+    expect(dialog.style.width).toBe('')
     expect(document.activeElement).toBe(opener)
     expect(screen.getByTestId('region')).toBe(region)
     expect(h.regionOwner().wide).toBe(true)
   } finally {
     opener.remove()
   }
+})
+
+it('returns focus to the remounted phone opener when the drawer becomes inert', () => {
+  const h = mountShell({ drawer: true })
+  const close = screen.getByRole('button', { name: 'Collapse sidebar' })
+  expect(document.activeElement).toBe(close)
+  // The phone opener only exists while closed. Inert can drop focus to the
+  // body before the drawer restores it during the layout effect.
+  close.blur()
+  render(<button data-sidebar-opener>Open navigation</button>)
+  h.rerender({ collapsed: true, width: 0 })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open navigation' }))
 })
 
 it('moves focus into the drawer from a focused SVG element', () => {

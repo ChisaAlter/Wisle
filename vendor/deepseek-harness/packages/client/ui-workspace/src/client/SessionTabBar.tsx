@@ -21,10 +21,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { replaceTabId, SESSION_TABS_KEY } from './session-tabs.ts'
+import { isRemoteWorkspace, type WorkspaceRemoteMetadata } from './tree.ts'
 import css from './SessionTabBar.module.css'
 
-const STORAGE_KEY = 'dsh.desktop.sessionTabs.v1'
 const SESSIONS_PURGED_EVENT = 'dsh:sessions-purged'
+const SESSION_REPLACED_EVENT = 'dsh:session-replaced'
 const SESSION_DRAG_TYPE = 'application/x-dsh-session'
 const MAX_TABS = 16
 const TAB_GAP_PX = 4
@@ -52,7 +54,7 @@ const NOOP_MAIN_SESSION_HOOK: SnapshotSelectorHook<SessionId | undefined> = sele
 
 function readStoredTabs(): SessionId[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(SESSION_TABS_KEY)
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -64,7 +66,7 @@ function readStoredTabs(): SessionId[] {
 
 function persistTabs(tabs: readonly SessionId[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs.slice(0, MAX_TABS)))
+    window.localStorage.setItem(SESSION_TABS_KEY, JSON.stringify(tabs.slice(0, MAX_TABS)))
   } catch {
     // Ignore storage quota or sandbox denials.
   }
@@ -522,13 +524,25 @@ export function SessionTabBar({
   const canCreateSession = useRemoteAccess('session/create')
 
   const sessionIdSet = useMemo(() => new Set(sessionIds), [sessionIds])
+  const sessionIdSetRef = useRef(sessionIdSet)
+  sessionIdSetRef.current = sessionIdSet
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds])
 
-  // O(1) sessionId -> workspace display title index.
+  // O(1) sessionId -> workspace display title index (linked remote workspaces inherit their local title).
   const workspaceNameBySession = useMemo(() => {
+    const localTitleById = new Map<string, string>()
+    for (const ws of workspaces) {
+      if (isRemoteWorkspace(ws)) continue
+      const name = ws.title.trim() || workspaceTitleOf(ws.path)
+      if (name) localTitleById.set(ws.workspaceId, name)
+    }
     const map = new Map<SessionId, string>()
     for (const ws of workspaces) {
-      const name = ws.title.trim() || workspaceTitleOf(ws.path)
+      const rawLinked = (ws as WorkspaceRemoteMetadata).linkedWorkspaceId
+      const linkedName = isRemoteWorkspace(ws) && typeof rawLinked === 'string' && rawLinked.trim() !== ''
+        ? localTitleById.get(rawLinked.trim())
+        : undefined
+      const name = linkedName ?? (ws.title.trim() || workspaceTitleOf(ws.path))
       if (!name) continue
       for (const sid of ws.sessionIds) {
         if (!map.has(sid)) map.set(sid, name)
@@ -567,6 +581,9 @@ export function SessionTabBar({
   const activePanelIdRef = useRef(activePanelId)
   activePanelIdRef.current = activePanelId
   const replacedInPlaceRef = useRef(false)
+  // Holds replacement session ids until they land in `sessions.list` so an atomic
+  // `dsh:session-replaced` swap is never pruned by a 1-tick list publication lag.
+  const pendingReplacedIdsRef = useRef<Set<SessionId>>(new Set())
   const slotKeyFor = (id: SessionId): string => {
     let key = slotKeyBySessionRef.current.get(id)
     if (key === undefined) {
@@ -681,6 +698,9 @@ export function SessionTabBar({
       if (pendingNewTabRef.current.fromId !== undefined && match(pendingNewTabRef.current.fromId)) {
         pendingNewTabRef.current = { active: false, fromId: undefined }
       }
+      for (const id of [...pendingReplacedIdsRef.current]) {
+        if (match(id)) pendingReplacedIdsRef.current.delete(id)
+      }
       setFocusedTabId(prev => (prev !== undefined && match(prev) ? undefined : prev))
       setTabIds((prev) => {
         const next = prev.filter(id => !match(id))
@@ -691,6 +711,59 @@ export function SessionTabBar({
     window.addEventListener(SESSIONS_PURGED_EVENT, onSessionsPurged)
     return () => { window.removeEventListener(SESSIONS_PURGED_EVENT, onSessionsPurged) }
   }, [])
+
+  useEffect(() => {
+    const onSessionReplaced = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        fromId?: SessionId
+        toId?: SessionId
+        activate?: boolean
+        handledByWorkspace?: boolean
+      } | undefined>).detail
+      const fromId = typeof detail?.fromId === 'string' && detail.fromId.length > 0 ? detail.fromId : undefined
+      const toId = typeof detail?.toId === 'string' && detail.toId.length > 0 ? detail.toId : undefined
+      if (fromId === undefined || toId === undefined) return
+
+      const wasCurrent = currentIdRef.current === fromId
+      const shouldActivate = detail?.activate === true || wasCurrent
+      if (closingIdRef.current === fromId) closingIdRef.current = null
+      if (emptyDraftRef.current.closedId === fromId) emptyDraftRef.current.closedId = toId
+      if (emptyDraftRef.current.draftId === fromId) emptyDraftRef.current.draftId = toId
+      if (shouldActivate) {
+        emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
+      }
+      if (pendingNewTabRef.current.fromId === fromId) pendingNewTabRef.current.fromId = toId
+      if (lastActiveTabIdRef.current === fromId) lastActiveTabIdRef.current = toId
+      setFocusedTabId(prev => (prev === fromId ? toId : prev))
+
+      if (fromId !== toId) {
+        pendingReplacedIdsRef.current.delete(fromId)
+        if (!sessionIdSetRef.current.has(toId)) {
+          pendingReplacedIdsRef.current.add(toId)
+        }
+        setTabIds((prev) => {
+          const next = replaceTabId(prev, fromId, toId)
+          if (next === undefined) return prev
+          if (!slotKeyBySessionRef.current.has(toId)) {
+            const existingKey = slotKeyBySessionRef.current.get(fromId)
+            if (existingKey !== undefined) {
+              slotKeyBySessionRef.current.set(toId, existingKey)
+            }
+          }
+          slotKeyBySessionRef.current.delete(fromId)
+          replacedInPlaceRef.current = true
+          return next
+        })
+      }
+
+      if (detail?.handledByWorkspace !== true && shouldActivate) {
+        if (detail?.activate === true && activePanelIdRef.current !== null) focusConversation()
+        if (currentIdRef.current !== toId) openSession(toId)
+      }
+    }
+    window.addEventListener(SESSION_REPLACED_EVENT, onSessionReplaced)
+    return () => { window.removeEventListener(SESSION_REPLACED_EVENT, onSessionReplaced) }
+  }, [focusConversation, openSession])
 
   useEffect(() => {
     if (closingIdRef.current !== null && currentId !== closingIdRef.current) {
@@ -731,9 +804,12 @@ export function SessionTabBar({
         }
       }
     }
+    for (const id of [...pendingReplacedIdsRef.current]) {
+      if (sessionIdSet.has(id)) pendingReplacedIdsRef.current.delete(id)
+    }
     setTabIds((prev) => {
       let next = prev.filter((id) => {
-        if (!sessionIdSet.has(id)) return sessionsPhase !== 'ready'
+        if (!sessionIdSet.has(id)) return sessionsPhase !== 'ready' || pendingReplacedIdsRef.current.has(id)
         return !archivedSet.has(id) || id === currentId
       })
       if (currentId !== undefined && closingIdRef.current !== currentId) {
@@ -910,6 +986,7 @@ export function SessionTabBar({
   }, [focusConversation, openSession])
 
   const handleClose = useCallback((id: SessionId) => {
+    pendingReplacedIdsRef.current.delete(id)
     if (pointerDragRef.current !== null) {
       pointerDragRef.current.cleanup()
       setDraggingTabId(null)

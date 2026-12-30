@@ -43,6 +43,16 @@ export function diagEnabledFor(scenario) {
   return DIAG.outDir !== null && (DIAG.scenarios.has('all') || DIAG.scenarios.has(scenario));
 }
 
+// macOS may stop scheduling frames for an occluded window. Fail the
+// measurement so the runner can still release its isolated desktop.
+export const WAIT_FOR_PAINT_JS = `new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('No two paint frames within 12s. Check desktop visibility.')), 12_000);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    clearTimeout(timer);
+    resolve();
+  }));
+})`;
+
 /**
  * In-page diagnostics: React-fiber owner chains + DOM signatures for every
  * childList mutation, class-token / attribute mutation counts, and

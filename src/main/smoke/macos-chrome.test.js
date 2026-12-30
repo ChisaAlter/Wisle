@@ -6,6 +6,7 @@ const {
   botsRpc,
   ensureSmokeBotSession,
   isNonFlatImage,
+  waitForChromiumFrame,
   waitForPaintSurface,
 } = require('./macos-chrome');
 
@@ -193,5 +194,27 @@ test('waitForPaintSurface invalidates flat frames and resolves once Chromium com
   assert.equal(result, painted);
   assert.equal(rafWaited, 1);
   assert.equal(invalidated, 2);
+});
+
+test('a newly revealed macOS view must supply a real frame even if its first capture has no surface', async () => {
+  const painted = makeBitmapImage({ gradient: true });
+  let captures = 0;
+  const wc = {
+    async capturePage() {
+      captures += 1;
+      if (captures === 1) throw new Error('UnknownVizError');
+      return captures === 2 ? makeBitmapImage({ empty: true }) : painted;
+    },
+  };
+  const frame = await waitForChromiumFrame(wc, 'initial paint', Date.now() + 5000);
+  assert.equal(frame, painted);
+  assert.equal(captures, 3);
+});
+
+test('the initial frame check propagates unrelated errors and fails on a missing or unresponsive surface', async () => {
+  const capture = (capturePage) => waitForChromiumFrame({ capturePage }, 'initial paint', Date.now() + 100);
+  await assert.rejects(capture(async () => { throw new Error('view destroyed'); }), /view destroyed/);
+  await assert.rejects(capture(async () => { throw new Error('UnknownVizError'); }), /initial paint did not settle/);
+  await assert.rejects(capture(() => new Promise(() => {})), /initial paint capture did not settle/);
 });
 

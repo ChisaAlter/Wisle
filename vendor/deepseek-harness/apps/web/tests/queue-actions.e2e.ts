@@ -129,13 +129,12 @@ describe('web e2e: queue row actions', () => {
       await input.fill(REMOVE)
       await input.press('Enter')
       await received.promise
-      // The composer keeps the message, read-only, until the Host accepts it; the queue shows nothing yet.
-      const sendingButton = page.getByRole('button', { name: 'Sending message', exact: true })
-      await sendingButton.waitFor()
-      expect(await sendingButton.getAttribute('aria-busy')).toBe('true')
-      expect(await input.textContent()).toBe(REMOVE)
-      expect(await input.getAttribute('contenteditable')).toBe('false')
-      expect(await page.locator('[data-queue-dock] [data-submission-echo]').count()).toBe(0)
+      const echo = page.locator('[data-queue-dock] [data-submission-echo]', { hasText: REMOVE })
+      await echo.waitFor()
+      expect(await input.textContent()).toBe('')
+      expect(await input.getAttribute('contenteditable')).toBe('true')
+      expect(await page.getByRole('button', { name: 'Sending message', exact: true }).count()).toBe(0)
+      expect(await echo.count()).toBe(1)
       const sending = await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd)
       await compareOrRefreshGolden(SENDING_EXPECTED, sending, MODE)
     } finally {
@@ -147,7 +146,6 @@ describe('web e2e: queue row actions', () => {
     expect(await page.locator('[data-queue-dock]').getByRole('status').count()).toBe(0)
     await input.fill(EDIT)
     await input.press('Enter')
-    // The Host queue row can arrive before the prompt reply that clears the composer.
     await expect.poll(() => input.textContent(), { timeout: 10_000 }).toBe('')
     const queueHeader = page.getByRole('button', { name: '2 queued messages' })
     await expect.poll(() => queueHeader.getAttribute('aria-expanded'), { timeout: 10_000 })
@@ -277,7 +275,7 @@ describe('web e2e: queue row actions', () => {
       })
     }, { times: 1 })
     await input.press('Enter')
-    const writerHeld = page.getByRole('alert').filter({ hasText: 'This session is already in use' })
+    const writerHeld = page.getByRole('alert').filter({ hasText: 'This session is open in another Wisle window. Close it and try again.' })
     await writerHeld.waitFor()
     await expect.poll(() => input.textContent()).toBe(FAILED)
     await compareOrRefreshGolden(WRITER_HELD_EXPECTED, [
@@ -384,14 +382,25 @@ describe('web e2e: queue row actions', () => {
           while (layoutParent !== null && getComputedStyle(layoutParent).display === 'contents') {
             layoutParent = layoutParent.parentElement
           }
-          const surface = panel?.querySelector<HTMLElement>('[data-dsh-motion="fade"]')
-          const surfaceStyle = surface === null || surface === undefined ? null : getComputedStyle(surface)
+          // The slide moves independently of its grid track. Measure the visible
+          // card inside the clip, including when Todo releases its track on exit.
+          const slide = panel?.querySelector<HTMLElement>(':scope > * > [data-state]')
+          const surface = slide?.firstElementChild
+          const content = surface?.matches('[data-dsh-motion="fade"]') ? surface : surface?.firstElementChild
+          const slideStyle = slide ? getComputedStyle(slide) : null
+          const fadeStyle = content ? getComputedStyle(content) : null
+          const surfaceBox = surface?.getBoundingClientRect()
+          const clipBox = slide?.parentElement?.getBoundingClientRect()
           return {
-            surfaceTransition: surfaceStyle?.transitionProperty ?? '',
-            surfaceDuration: surfaceStyle?.transitionDuration ?? '',
+            slideTransition: slideStyle?.transitionProperty ?? '',
+            slideDuration: slideStyle?.transitionDuration ?? '',
+            fadeTransition: fadeStyle?.transitionProperty ?? '',
+            fadeDuration: fadeStyle?.transitionDuration ?? '',
+            opacity: Number(fadeStyle?.opacity ?? 0),
             top: box.top, bottom: box.bottom, left: box.left, width: box.width,
             seatTop: seatBox.top, seatHeight: seatBox.height,
-            panelHeight: panel?.getBoundingClientRect().height ?? 0,
+            panelHeight: surfaceBox && clipBox
+              ? Math.max(0, Math.min(surfaceBox.bottom, clipBox.bottom) - Math.max(surfaceBox.top, clipBox.top)) : 0,
             panelGap: layoutParent === null ? 0 : Number.parseFloat(getComputedStyle(layoutParent).rowGap),
             hidden: panel?.getAttribute('aria-hidden') === 'true',
             inert: panel?.hasAttribute('inert') === true,
@@ -424,10 +433,10 @@ describe('web e2e: queue row actions', () => {
         const sample = () => {
           cancelAnimationFrame(frame)
           const panel = seat.querySelector<HTMLElement>(selector)
-          // Sample each real height track at its midpoint as well: busy hosts can
-          // deliver rAF callbacks less frequently than the 200ms transition.
+          // Sample the real transitions at their midpoints even on busy hosts
+          // whose rAF callbacks arrive less frequently than the transition.
           for (const animation of panel?.getAnimations({ subtree: true }) ?? []) {
-            if (!(animation instanceof CSSTransition) || animation.transitionProperty !== 'grid-template-rows'
+            if (!(animation instanceof CSSTransition) || !['grid-template-rows', 'transform', 'opacity'].includes(animation.transitionProperty)
               || sampledTransitions.has(animation)) continue
             sampledTransitions.add(animation)
             const currentTime = animation.currentTime
@@ -457,9 +466,10 @@ describe('web e2e: queue row actions', () => {
         const first = frames[0]!
         const last = frames.at(-1)!
         const visible = frames.find(frame => frame.panelHeight > 1)!
-        expect(visible.surfaceTransition.split(',').map(property => property.trim()), `${label}: keeps the surface movement in the cascade`)
-          .toEqual(['opacity', 'transform'])
-        expect(visible.surfaceDuration.split(',').every(duration => Number.parseFloat(duration) > 0.1), `${label}: fades for the full height transition`).toBe(true)
+        expect(visible.slideTransition, `${label}: moves the card inside its clip`).toBe('transform')
+        expect(visible.fadeTransition, `${label}: fades the card content`).toBe('opacity')
+        expect(Number.parseFloat(visible.slideDuration)).toBeGreaterThan(0.1)
+        expect(visible.fadeDuration).toBe(visible.slideDuration)
         expect(frames.every(frame => frame.sameInput), `${label}: retains the active input DOM`).toBe(true)
         expect(Math.max(...frames.map(frame => Math.abs(frame.top - first.top))), `${label}: input card top`)
           .toBeLessThanOrEqual(1)
@@ -471,6 +481,8 @@ describe('web e2e: queue row actions', () => {
         expect(frames.some(frame => frame.panelHeight > low + 1 && frame.panelHeight < high - 1),
           `${label}: includes an intermediate panel height`).toBe(true)
         if (first.panelHeight === 0 || last.panelHeight === 0) {
+          expect(frames.some(frame => frame.opacity > 0 && frame.opacity < 1),
+            `${label}: includes an intermediate opacity`).toBe(true)
           const stackGap = first.panelHeight === 0 ? last.panelGap : -first.panelGap
           const gap = selector === '[data-queue-dock]' ? (first.panelHeight === 0 ? -3 : 3) : stackGap
           expect(Math.abs(last.seatHeight - first.seatHeight - (last.panelHeight - first.panelHeight + gap)),
@@ -534,10 +546,10 @@ describe('web e2e: queue row actions', () => {
       // Sample one layout: the responsive grid can move between separate browser round trips.
       await vi.waitFor(async () => {
         const [queuePanelBox, todoBox, goalBox] = await page.evaluate(() => [
-          document.querySelector('[data-queue-dock] ul')?.parentElement,
-          document.querySelector('[data-testid="todo-panel"]'),
-          // The action row belongs to the visible card, inside its height clip.
-          document.querySelector('[data-goal-bar] button[aria-label="Clear goal"]')?.parentElement?.parentElement,
+          // Compare each painted card, outside the padded button and list rows.
+          document.querySelector('[data-queue-dock] > * > [data-state] > :first-child:has(ul)'),
+          document.querySelector('[data-testid="todo-panel"] > * > [data-state] > [data-dsh-motion="fade"]'),
+          document.querySelector('[data-goal-bar] > * > [data-state] > :first-child:has(button[aria-label="Clear goal"])'),
         ].map((element) => {
           const box = element?.getBoundingClientRect()
           return box === undefined ? null : { x: box.x, y: box.y, width: box.width }

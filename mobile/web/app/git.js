@@ -339,7 +339,7 @@ export function gitCapsuleNode() {
   branch.disabled = state.gitBusy;
   const branchLabel = document.createElement('span');
   branchLabel.textContent = state.gitStatus.refName ?? '—';
-  branch.append(branchLabel, document.createTextNode(' ▾'));
+  branch.append(branchLabel);
   branch.addEventListener('click', () => loadBranches());
   const primary = document.createElement('button');
   primary.type = 'button';

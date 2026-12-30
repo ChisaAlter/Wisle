@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import { Button, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopChannelSource } from './desktop-channel-source.ts'
+import { currentVersionText } from './current-version.ts'
 import css from './CurrentVersionRow.module.css'
 
 const UNLOCK_CLICKS_REQUIRED = 5
@@ -35,13 +36,9 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
     if (unlock === undefined) return
     void unlock()
   }, [unlock])
-  const version = process.env.DSH_CLIENT_VERSION
-  if (version === undefined) return null
-  const formatted = t('general.currentVersion', { version })
-  const versionIndex = formatted.indexOf(version)
-  const label = versionIndex === -1
-    ? formatted
-    : formatted.slice(0, versionIndex).replace(/[:：\s\u00a0]+$/u, '')
+  const text = currentVersionText(version => t('general.currentVersion', { version }))
+  if (text === undefined) return null
+  const { formatted, label, version } = text
   const state = snapshot.state
   const canUnlock = unlock !== undefined
     && state !== undefined
@@ -66,7 +63,7 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
         } : undefined}
       >
         <span className={css.title}>{label}</span>
-        {versionIndex !== -1 && <Tag className={css.version}>{version}</Tag>}
+        {version !== undefined && <Tag className={css.version}>{version}</Tag>}
       </div>
       {canUnlock && (
         <Modal

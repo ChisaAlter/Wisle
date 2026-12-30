@@ -1,6 +1,6 @@
 'use strict';
 
-const { PAGE_HELPERS, PAGE_HELPERS_OBJECT } = require('./page-helpers');
+const { PAGE_HELPERS, PAGE_HELPERS_OBJECT, primaryShortcut } = require('./page-helpers');
 /** @import { DshPageHelpers, QaWebContents, QaStep, QaRecorder, QaRecorderOptions, RemoteQaSnapshot } from './page-globals' */
 
 /**
@@ -143,6 +143,7 @@ function summarizeRemoteQaDetail(snap) {
 }
 
 module.exports = {
+  primaryShortcut,
   PAGE_HELPERS,
   PAGE_HELPERS_OBJECT,
   sleep,

@@ -849,9 +849,9 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByText('Selected Folder')).toBeTruthy()
   })
 
-  it('keeps a rejected first prompt engaging instead of returning to the Hero', () => {
+  it('returns to the Hero only when no other opening message is pending after a refusal', () => {
     const failed = sessionSnapshotOf({
-      blank: true,
+      blank: false,
       promptAttempted: true,
       awaitingFirstTurn: true,
       promptError: {
@@ -862,8 +862,14 @@ describe('ConversationRoot resident composer', () => {
 
     expect(conversationPhase(failed, EMPTY_CONVERSATION_SNAPSHOT)).toBe('engaging')
     const b = mount(failed, undefined, undefined, { summaryBlank: true })
+    const editor = b.view.getByRole('textbox')
     expect(b.view.container.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe('active')
     expect(b.view.queryByText('探索未至之鲸')).toBeNull()
+
+    act(() => { b.session.set(sessionSnapshotOf({ blank: true, promptError: failed.promptError })) })
+    expect(b.view.container.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe('hero')
+    expect(b.view.getByText('探索未至之鲸')).toBeTruthy()
+    expect(b.view.getByRole('textbox')).toBe(editor)
   })
 
   it('settling phase: a summary that does not prove the session blank hides the composer while it opens', () => {
@@ -999,7 +1005,7 @@ describe('ConversationRoot resident composer', () => {
     expect(resizeObservers.some(observer => observer.targets.includes(stack))).toBe(false)
   })
 
-  it('keeps the draft centered when running arrives before the first send receipt', async () => {
+  it('glides on the local first message before running or the receipt and keeps the new draft', async () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const input = b.view.getByRole('textbox')
     const stack = b.view.container.querySelector<HTMLElement>('[data-hero-chrome]')!.parentElement!
@@ -1011,20 +1017,23 @@ describe('ConversationRoot resident composer', () => {
     b.sink.mockReturnValueOnce(receipt.promise)
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(b.sink).toHaveBeenCalledOnce()
-    act(() => { b.session.set(sessionSnapshotOf({ blank: false, running: true })) })
-    expect(b.frameOwner()).toEqual({ hero: true })
-    expect(b.view.container.querySelector('[data-dshd-caption="title"]')).toBeNull()
-    expect(stack.hasAttribute('data-composer-entering')).toBe(false)
-
-    act(() => { b.session.set(sessionSnapshotOf({ blank: false, running: true, promptAttempted: true })) })
-    expect(b.frameOwner()).toEqual({ hero: true })
+    expect(b.wiring.snapshot.draft).toBe('')
     rect.mockReturnValue(new DOMRect(0, 800, 600, 98))
+    act(() => { b.session.set(sessionSnapshotOf({ blank: false, promptAttempted: true, awaitingFirstTurn: true })) })
+    expect(b.frameOwner()).toEqual({ hero: false })
+    expect(b.view.container.querySelector('[data-dshd-caption="title"]')).not.toBeNull()
+    expect(stack.hasAttribute('data-composer-entering')).toBe(true)
+    expect(stack.style.getPropertyValue('--dsh-composer-enter-offset')).toBe('-440px')
+
+    act(() => { b.wiring.setDraft('next message') })
+    act(() => { b.session.set(sessionSnapshotOf({ blank: false, running: true, promptAttempted: true })) })
+    expect(b.frameOwner()).toEqual({ hero: false })
     await act(async () => {
       receipt.resolve({ kind: 'success' })
       await receipt.promise
     })
     expect(b.frameOwner()).toEqual({ hero: false })
-    expect(b.wiring.snapshot.draft).toBe('')
+    expect(b.wiring.snapshot.draft).toBe('next message')
     expect(b.view.container.querySelector('[data-dshd-caption="title"]')).not.toBeNull()
     expect(b.view.getByRole('textbox')).toBe(input)
     expect(stack.style.getPropertyValue('--dsh-composer-enter-offset')).toBe('-440px')

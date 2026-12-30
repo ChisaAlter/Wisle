@@ -138,7 +138,7 @@
 
 1. Install and open Wisle. If you already use DSH, you can start with **Import** in the full desktop launcher.
 2. Open **Settings → Models** to sign in with ChatGPT or configure your API provider. Model usage is billed by your chosen provider.
-3. Choose a workspace, check the model next to the composer and ask, “Summarize this project’s folder structure without editing any files.” To switch models only for this chat, clear **Use for new chats too** in the built-in picker.
+3. Choose a workspace, check the model next to the composer and ask, “Summarize this project’s folder structure without editing any files.” The model you choose also becomes the default for new chats.
 4. To pair a phone, open **Remote** from the account menu at the bottom left, or go to **Settings → Remote → Pair phone**. Start pairing, then scan with the app to link the device or with your camera to open the web client.
 
 ---
@@ -186,9 +186,13 @@
 - **Where does my work run when I use my phone or the cloud?**
   Local chats run on your computer without a Wisle Cloud account. A paired phone controls the computer you select, including its Whale Bots. A cloud chat runs on the selected space’s node and uses its plugins. Keep your computer online when you mount a local worktree.
 - **How do I connect to a cloud space?**
-  On desktop, sign in to Wisle Cloud or connect through **Settings → Account → Use private server**, then choose a target for a new chat. If your node serves the mobile web client, open its `/mobile/` page on your phone and sign in to a personal or team space. No desktop pairing is required.
+  On desktop, sign in to Wisle Cloud or connect through **Settings → Account → Add external cloud**, then choose a target for a new chat. If your node serves the mobile web client, open its `/mobile/` page on your phone and sign in to a personal or team space. No desktop pairing is required.
 
   A catalog-only node displays chat history. Sending messages and delegating read-only reports each require a runner with the corresponding capability. Copying a session creates an independent copy without syncing later changes or transferring control.
+- **Does switching environments send my model API keys?**
+  When prompted, check the personal space or device and the providers listed. You can skip sharing. If you grant ongoing access, Wisle copies eligible model settings and API keys to that destination and syncs changes on future switches. Verify the server address before sharing with a self-hosted service.
+
+  To stop future syncs, turn off model sync for that space or device under **Settings → Account**. To delete previously copied keys, remove them on the destination device or server.
 - **What should I check before approving an action on my phone?**
   Check the space, chat and target before answering a question or choosing **Allow once** or **Reject**. Viewers can only read requests. Switching spaces leaves requests in the original space.
 

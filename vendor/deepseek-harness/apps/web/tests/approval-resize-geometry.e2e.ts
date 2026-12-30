@@ -18,7 +18,7 @@ const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/approval-composer/
 const TOKENS = Array.from({ length: 220 }, (_, index) => `tok${((index + 1) * 7919 % 99991).toString(36)}`).join(' ')
 const PROMPT = `Write a file named notes.txt in the workspace containing exactly this text on one line: ${TOKENS}. Use one bash command with the literal text inline. Then reply with the single word DONE and stop.`
 
-interface Box { left: number, top: number, width: number, height: number }
+interface Box { left: number; top: number; width: number; height: number }
 
 /** The visible composer card, or the approval card once the takeover is elected. */
 function cardBox(page: Page, which: 'input' | 'approval'): Promise<Box | null> {
@@ -89,11 +89,15 @@ describe('desktop fork: approval takeover covers the resized composer card', () 
       return approval !== null && previous !== null
         && (['left', 'top', 'width', 'height'] as const).every(key => Math.abs(approval![key] - previous[key]) < 0.5)
     }, { timeout: 5_000, interval: 100 }).toBe(true)
+    // The measurable input's stats must not paint over the approval details.
+    const dock = page.locator('[data-composer-seat] [data-composer-dock]')
+    expect(await dock.evaluate(element => getComputedStyle(element).visibility)).toBe('hidden')
 
     // The answered takeover hands the seat back: the input card returns to the
     // rect the approval card covered.
     await panel.getByRole('button', { name: 'Allow once' }).click()
     await panel.waitFor({ state: 'detached', timeout: 10_000 })
+    await dock.waitFor()
     // The returning card settles within a few frames of the takeover's removal.
     await expect.poll(async () => {
       const after = await cardBox(page, 'input')

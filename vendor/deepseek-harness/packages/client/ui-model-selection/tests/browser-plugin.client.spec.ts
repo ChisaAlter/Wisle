@@ -325,21 +325,21 @@ describe('ui-model-selection dual entry', () => {
     }
   })
 
-  it('keeps a session-only choice across catalog refresh without changing other sessions', async () => {
+  it('uses the Host default policy for model and effort changes across sessions', async () => {
     const b = await bench()
-    b.mint('private')
-    b.mint('public')
-    const first = b.seat().inject!(sid('private'))
-    const second = b.seat().inject!(sid('public'))
-    const selection = { provider: 'deepseek-official', model: 'deepseek-v4-pro' }
-    first.setSessionOnly!(true)
-    await first.select(selection)
-    await first.select({ ...selection, reasoningEffort: 'max' })
-    expect(first.directory.getSnapshot().sessionOnly).toBe(true)
-    await second.select(selection)
-    first.setSessionOnly!(false)
-    await first.select(selection)
-    expect(b.writesDefault).toEqual([false, false, true, true])
+    try {
+      b.mint('first')
+      b.mint('second')
+      const first = b.seat().inject!(sid('first'))
+      const second = b.seat().inject!(sid('second'))
+      const selection = { provider: 'deepseek-official', model: 'deepseek-v4-pro' }
+      await first.select(selection)
+      await first.select({ ...selection, reasoningEffort: 'max' })
+      await second.select(selection)
+      expect(b.writesDefault).toEqual([true, true, true])
+    } finally {
+      await b.ctx.fiber.dispose()
+    }
   })
 
   it('a seat selection is the current the popup marks active next — one shared state', async () => {

@@ -22,6 +22,7 @@ const { pinnedFetch } = require('../security/ssrf-guard');
 const { assertNoTokenInUrl, createDpopProof } = require('../auth/oauth-pkce');
 const {
   V1_BUNDLE_LIMITS,
+  ServerInfoSchema,
   CapabilitiesV2ResponseSchema,
   AuthStatusSchema,
   SpacesResponseSchema,
@@ -42,6 +43,19 @@ const {
   unwrapJsonEnvelope,
   extractHttpError,
 } = require('./wisle-cloud-schemas');
+
+const DeviceChallengeSchema = z.object({
+  challengeId: z.string().min(1),
+  deviceId: z.string().min(1),
+  nonce: z.string().min(1),
+  messageToSign: z.string().min(1),
+  expiresAtMs: z.number().int().positive(),
+  keyFingerprint: z.string().min(1),
+});
+
+const DeviceRpcResponseSchema = z.object({
+  result: z.unknown(),
+}).strict();
 
 /**
  * @typedef {import('./cloud-provider').CloudRequestContext} CloudRequestContext
@@ -203,18 +217,23 @@ function createWisleCloudProvider(options) {
       return {
         apiVersion: v2.apiVersion || (v2.protocolVersion >= 2 ? 'v2' : 'v1'),
         tenantId: v2.tenantId ?? null,
-        capabilities: createDefaultCapabilities({
-          protocolVersion: v2.protocolVersion,
-          sessionReadMode,
-          stagedRead: flags.stagedRead === true,
-          bots: flags.bots === true,
-          worktrees: flags.worktrees === true,
-          streamingTransfer: flags.streamingTransfer === true,
-          creditsLedger: flags.creditsLedger === true || flags.creditHold === true,
-          coldExport: flags.coldExport === true || flags.coldSnapshotExport === true,
-          handoffCert: flags.handoffCert === true,
-          executionSwitches: flags.executionSwitches === true,
-        }),
+        capabilities: {
+          ...createDefaultCapabilities({
+            protocolVersion: v2.protocolVersion,
+            sessionReadMode,
+            stagedRead: flags.stagedRead === true,
+            bots: flags.bots === true,
+            worktrees: flags.worktrees === true,
+            streamingTransfer: flags.streamingTransfer === true,
+            creditsLedger: flags.creditsLedger === true || flags.creditHold === true,
+            coldExport: flags.coldExport === true || flags.coldSnapshotExport === true,
+            handoffCert: flags.handoffCert === true,
+            executionSwitches: flags.executionSwitches === true,
+          }),
+          crossCloudSwitches: flags.crossCloudSwitches === true,
+          peerDeviceSwitches: flags.peerDeviceSwitches === true,
+          deviceTunnelRpc: flags.deviceTunnelRpc === true,
+        },
         limits: v2.limits ?? V1_BUNDLE_LIMITS,
       };
     } catch (err) {
@@ -223,17 +242,22 @@ function createWisleCloudProvider(options) {
         return {
           apiVersion: 'v1',
           tenantId: null,
-          capabilities: createDefaultCapabilities({
-            protocolVersion: 1,
-            sessionReadMode: 'legacyFollow',
-            stagedRead: false,
-            bots: true,
-            worktrees: false,
-            streamingTransfer: false,
-            creditsLedger: false,
-            coldExport: false,
-            handoffCert: false,
-          }),
+          capabilities: {
+            ...createDefaultCapabilities({
+              protocolVersion: 1,
+              sessionReadMode: 'legacyFollow',
+              stagedRead: false,
+              bots: true,
+              worktrees: false,
+              streamingTransfer: false,
+              creditsLedger: false,
+              coldExport: false,
+              handoffCert: false,
+            }),
+            crossCloudSwitches: false,
+            peerDeviceSwitches: false,
+            deviceTunnelRpc: false,
+          },
           limits: V1_BUNDLE_LIMITS,
         };
       }
@@ -254,6 +278,18 @@ function createWisleCloudProvider(options) {
     platform: z.string(), online: z.boolean(), state: z.enum(['active', 'tombstone']),
     lastSeenAtMs: z.number().nullable(), status: z.string(),
     capabilities: z.array(z.string()),
+    machineId: z.string().nullable().optional(),
+    hostname: z.string().optional(),
+    arch: z.string().optional(),
+    clientVersion: z.string().optional(),
+    protocolVersion: z.string().optional(),
+    keyFingerprint: z.string().nullable().optional(),
+    ed25519PublicKey: z.string().nullable().optional(),
+    cloudShareEnabled: z.boolean().optional(),
+    cloudSharing: z.boolean().optional(),
+    shareCapabilities: z.array(z.string()).optional(),
+    current: z.boolean().optional(),
+    isCurrent: z.boolean().optional(),
   });
 
   /** @param {CloudRequestContext} ctx */
@@ -295,7 +331,7 @@ function createWisleCloudProvider(options) {
       if (ctx.signal?.aborted || (error instanceof Error && 'status' in error) ||
           !['SSRF_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT'].includes(errorCodeOf(error))) throw error;
       const observed = await getRuntimeStatus(ctx, spaceId);
-      if (observed.state !== 'running') throw error;
+      if (observed.state !== 'running' && observed.state !== 'starting') throw error;
       return observed;
     }
   }
@@ -574,6 +610,18 @@ function createWisleCloudProvider(options) {
     negotiateCapabilities,
     getAuthStatus,
     listSpaces,
+    /** @param {CloudRequestContext} [ctx] */
+    getServerInfo(ctx = { accessToken: '' }) {
+      return requestJson({ method: 'GET', pathname: '/api/v1/server-info', ctx, schema: ServerInfoSchema });
+    },
+    /** @param {{ code: string, codeVerifier: string, redirectUri: string, clientId: string }} params */
+    exchangeAuthorizationCode(params) {
+      return requestJson({
+        method: 'POST', pathname: '/api/v1/auth/oauth/token', ctx: { accessToken: '' },
+        body: { grantType: 'authorization_code', code: params.code, codeVerifier: params.codeVerifier, redirectUri: params.redirectUri, clientId: params.clientId },
+        schema: credentialsSchema,
+      });
+    },
     /** @param {string} usernameOrEmail @param {string} password */
     login(usernameOrEmail, password) {
       return requestJson({
@@ -581,10 +629,18 @@ function createWisleCloudProvider(options) {
         body: { usernameOrEmail, password }, schema: credentialsSchema,
       });
     },
-    /** @param {string} refreshToken */
-    refresh(refreshToken) {
+    /** @param {string} refreshToken @param {Partial<CloudRequestContext>} [meta] */
+    refresh(refreshToken, meta = {}) {
       return requestJson({
-        method: 'POST', pathname: '/api/v1/auth/oauth/token', ctx: { accessToken: '' },
+        method: 'POST', pathname: '/api/v1/auth/oauth/token',
+        ctx: {
+          accessToken: '',
+          connectionId: meta.connectionId,
+          userId: meta.userId,
+          tenantId: meta.tenantId ?? null,
+          spaceId: meta.spaceId ?? null,
+          signal: meta.signal,
+        },
         body: { grantType: 'refresh_token', refreshToken }, schema: credentialsSchema,
       });
     },
@@ -603,6 +659,45 @@ function createWisleCloudProvider(options) {
         schema: z.object({ items: z.array(deviceSchema) }),
       });
       return result.items.filter((d) => d.spaceId === ctx.spaceId && d.ownerUserId === ctx.userId && d.state === 'active');
+    },
+    /** @param {CloudRequestContext} ctx @param {Record<string, unknown>} payload */
+    async registerDevice(ctx, payload) {
+      const spaceId = typeof payload.spaceId === 'string' && payload.spaceId.trim() ? payload.spaceId.trim() : ctx.spaceId;
+      const body = {
+        ...payload,
+        ...(spaceId ? { spaceId } : {}),
+        protocolVersion: typeof payload.protocolVersion === 'string' && payload.protocolVersion.trim()
+          ? payload.protocolVersion.trim()
+          : '1.0',
+      };
+      // `deviceSchema` omits `deviceSecret`, so Zod strips it before returning.
+      return requestJson({
+        method: 'POST', pathname: '/api/v1/devices/register', ctx, spaceId: spaceId ?? undefined,
+        body, schema: deviceSchema,
+      });
+    },
+    /** @param {CloudRequestContext} ctx @param {string} deviceId */
+    async createDeviceChallenge(ctx, deviceId) {
+      const challenge = await requestJson({
+        method: 'POST', pathname: `/api/v1/devices/${encodeURIComponent(deviceId)}/challenge`, ctx,
+        body: {}, schema: DeviceChallengeSchema,
+      });
+      if (challenge.deviceId !== deviceId) {
+        throw createCloudError('DEVICE_MISMATCH', 'Device challenge did not match the requested device');
+      }
+      return challenge;
+    },
+    /** @param {CloudRequestContext} ctx @param {string} deviceId @param {{ rpcId?: string, method: string, params?: unknown, sessionId?: string, timeoutMs?: number, standingGrantId?: string | null }} body */
+    async dispatchDeviceRpc(ctx, deviceId, body) {
+      const httpTimeoutMs = typeof body.timeoutMs === 'number' && body.timeoutMs > 0
+        ? Math.max(15_000, body.timeoutMs + 5_000)
+        : undefined;
+      return requestJson({
+        method: 'POST', pathname: `/api/v1/devices/${encodeURIComponent(deviceId)}/rpc`, ctx,
+        body: { ...body, params: body.params ?? {} },
+        schema: DeviceRpcResponseSchema,
+        ...(httpTimeoutMs ? { timeoutMs: httpTimeoutMs } : {}),
+      });
     },
     /** @param {CloudRequestContext} ctx @param {string} deviceId */
     async revokeDevice(ctx, deviceId) {

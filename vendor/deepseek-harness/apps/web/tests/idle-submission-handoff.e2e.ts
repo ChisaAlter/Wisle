@@ -40,7 +40,8 @@ class HistoryDeliveryGate {
       server.onMessage((message) => {
         const frame = parseRemoteStreamServerMessage(String(message))
         const endpoint = this.streams.get(frame.streamId)
-        if (!this.holding || (endpoint !== 'session/control' && endpoint !== 'session/follow')) {
+        const transcript = endpoint === 'session/readOpen' || endpoint === 'session/follow'
+        if (!this.holding || (endpoint !== 'session/control' && !transcript)) {
           socket.send(message)
           return
         }
@@ -48,7 +49,7 @@ class HistoryDeliveryGate {
           ? frame.value as { type: string; sessionId?: string; changes?: readonly { key: string; val: unknown }[] } : undefined
         const inbox = control?.type === 'projection' && control.sessionId === SESSION_ID
           ? control.changes?.find(change => change.key === 'inbox')?.val as InboxState | undefined : undefined
-        const follow = endpoint === 'session/follow' && frame.type === 'item'
+        const follow = transcript && frame.type === 'item'
           ? frame.value as { type: string; event?: SessionEvent } : undefined
         this.buffered.push({ stream: frame.streamId, send: () => { socket.send(message) },
           ...follow?.event === undefined ? {} : { event: follow.event }, ...inbox === undefined ? {} : { inbox } })
@@ -121,15 +122,16 @@ it.skipIf(webSnapshotMode() === 'record').each(['inbox-first', 'transcript-first
     onTestFinished(() => scaffold.close())
     const gate = new HistoryDeliveryGate()
     try {
-      await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SESSION_ID)
+      const sessionId = await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SESSION_ID)
+      const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+      await workspace.attachSession(sessionId)
       const browser = await chromium.launch()
       onTestFinished(() => browser.close())
       const page = await newEnglishPage(browser)
       const tripwire = watchConsole(page)
       await gate.install(page)
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await page.locator('[role="treeitem"]').first().click()
-      await page.locator('[role="treeitem"]').nth(1).click()
+      await page.locator(`[data-row-key="session:${sessionId}"]`).click()
       await page.locator('[data-chat-flow-kind="user"]').first().waitFor()
       await page.getByRole('button', { name: 'Send message', exact: true }).waitFor()
       const cdp = await page.context().newCDPSession(page)
@@ -140,9 +142,11 @@ it.skipIf(webSnapshotMode() === 'record').each(['inbox-first', 'transcript-first
       const input = page.locator('[data-composer-input]').first()
       await input.fill(TEXT)
       await input.press('Enter')
-      // The prompt receipt is not a stream frame: the accepted echo shows while the gate holds every Host frame.
+      // Chat owns the message even while the gate holds every Host frame.
       await poll(() => placement(page)).toMatchObject({ echo: 1, dock: 0, durable: 0 })
-      trace.push({ phase: 'accepted', ...await placement(page) })
+      expect(await input.textContent()).toBe('')
+      expect(await input.getAttribute('contenteditable')).toBe('true')
+      trace.push({ phase: 'submitted', ...await placement(page) })
 
       if (order === 'transcript-first') {
         await poll(() => gate.turnStartDelivery()).toBeDefined()

@@ -11,6 +11,13 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __commonJS = (cb, mod) => function __require() {
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
+};
 var __export = (target, all) => {
   for (var name2 in all)
     __defProp(target, name2, { get: all[name2], enumerable: true });
@@ -32,6 +39,142 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/shared/env-contract/target-state.js
+var require_target_state = __commonJS({
+  "src/shared/env-contract/target-state.js"(exports, module2) {
+    "use strict";
+    var AUTH_STATES2 = Object.freeze({
+      RESTORING: "restoring",
+      SIGNED_OUT: "signed_out",
+      AUTHENTICATED: "authenticated",
+      AUTH_EXPIRED: "auth_expired"
+    });
+    var RUNTIME_STATES2 = Object.freeze({
+      ACTIVE: "active",
+      WARMING: "warming",
+      SLEEPING: "sleeping",
+      UNKNOWN: "unknown",
+      ONLINE: "online",
+      OFFLINE: "offline"
+    });
+    var LINK_STATES2 = Object.freeze({
+      ONLINE: "online",
+      RECONNECTING: "reconnecting",
+      OFFLINE: "offline"
+    });
+    var VALID_AUTH_STATES = new Set(Object.values(AUTH_STATES2));
+    var VALID_RUNTIME_STATES = new Set(Object.values(RUNTIME_STATES2));
+    var VALID_LINK_STATES = new Set(Object.values(LINK_STATES2));
+    var AUTH_REVOCATION_ERROR_CODES = Object.freeze(/* @__PURE__ */ new Set([
+      "DEVICE_REVOKED",
+      "OAUTH_REFRESH_REVOKED",
+      "INVALID_GRANT",
+      "AUTH_REVOKED"
+    ]));
+    function isAuthRevocationErrorCode(code) {
+      return typeof code === "string" && AUTH_REVOCATION_ERROR_CODES.has(code.trim());
+    }
+    function normalizeAuthState2(value, fallback = AUTH_STATES2.SIGNED_OUT) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_AUTH_STATES.has(normalized)) {
+          return (
+            /** @type {AuthState} */
+            normalized
+          );
+        }
+      }
+      return fallback;
+    }
+    function normalizeRuntimeState2(value, fallback = RUNTIME_STATES2.UNKNOWN) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_RUNTIME_STATES.has(normalized)) {
+          return (
+            /** @type {RuntimeState} */
+            normalized
+          );
+        }
+        if (normalized === "connected" || normalized === "ready" || normalized === "running") {
+          return RUNTIME_STATES2.ACTIVE;
+        }
+        if (normalized === "starting" || normalized === "waking" || normalized === "waiting") {
+          return RUNTIME_STATES2.WARMING;
+        }
+        if (normalized === "stopped" || normalized === "paused" || normalized === "frozen" || normalized === "idle_suspend") {
+          return RUNTIME_STATES2.SLEEPING;
+        }
+      }
+      return fallback;
+    }
+    function normalizeLinkState2(value, fallback = LINK_STATES2.ONLINE) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_LINK_STATES.has(normalized)) {
+          return (
+            /** @type {LinkState} */
+            normalized
+          );
+        }
+        if (normalized === "degraded") {
+          return LINK_STATES2.RECONNECTING;
+        }
+        if (normalized === "disconnected") {
+          return LINK_STATES2.OFFLINE;
+        }
+        if (normalized === "connected" || normalized === "warming" || normalized === "sleeping" || normalized === "probing" || normalized === "idle") {
+          return LINK_STATES2.ONLINE;
+        }
+      }
+      return fallback;
+    }
+    function deriveTargetAccessGates2(input) {
+      const authState = normalizeAuthState2(input?.authState);
+      const runtimeState = normalizeRuntimeState2(input?.runtimeState);
+      const linkState = normalizeLinkState2(input?.linkState);
+      const known = authState === AUTH_STATES2.AUTHENTICATED || authState === AUTH_STATES2.RESTORING;
+      const canControl = authState === AUTH_STATES2.AUTHENTICATED && linkState !== LINK_STATES2.OFFLINE;
+      const canDispatch = canControl && (runtimeState === RUNTIME_STATES2.ACTIVE || runtimeState === RUNTIME_STATES2.ONLINE) && Boolean(input?.liveGenerationValid);
+      return { known, canControl, canDispatch };
+    }
+    function deriveTargetUxState2(target) {
+      const authState = normalizeAuthState2(target?.authState);
+      const runtimeState = normalizeRuntimeState2(target?.runtimeState);
+      const linkState = normalizeLinkState2(target?.linkState);
+      if (authState === AUTH_STATES2.RESTORING) {
+        return { kind: "restoring", label: "", tone: "neutral", quiet: true };
+      }
+      if (authState === AUTH_STATES2.AUTH_EXPIRED) {
+        return { kind: "auth_expired", label: "\u9700\u91CD\u65B0\u767B\u5F55", tone: "warn", quiet: false };
+      }
+      if (linkState === LINK_STATES2.RECONNECTING || linkState === LINK_STATES2.OFFLINE) {
+        return { kind: "reconnecting", label: "\u7F51\u7EDC\u91CD\u8FDE\u4E2D", tone: "neutral", quiet: false };
+      }
+      if (runtimeState === RUNTIME_STATES2.WARMING) {
+        return { kind: "warming", label: "\u542F\u52A8\u4E2D", tone: "neutral", quiet: false };
+      }
+      if (runtimeState === RUNTIME_STATES2.SLEEPING) {
+        return { kind: "sleeping", label: "\u4F11\u7720\u4E2D", tone: "neutral", quiet: true };
+      }
+      if (runtimeState === RUNTIME_STATES2.ACTIVE || runtimeState === RUNTIME_STATES2.ONLINE) {
+        return { kind: "active", label: "", tone: "neutral", quiet: true };
+      }
+      return { kind: "unknown", label: "", tone: "neutral", quiet: true };
+    }
+    module2.exports = {
+      AUTH_STATES: AUTH_STATES2,
+      RUNTIME_STATES: RUNTIME_STATES2,
+      LINK_STATES: LINK_STATES2,
+      isAuthRevocationErrorCode,
+      normalizeAuthState: normalizeAuthState2,
+      normalizeRuntimeState: normalizeRuntimeState2,
+      normalizeLinkState: normalizeLinkState2,
+      deriveTargetAccessGates: deriveTargetAccessGates2,
+      deriveTargetUxState: deriveTargetUxState2
+    };
+  }
+});
 
 // vendor/dsh-whale/src/client/index.tsx
 var index_exports = {};
@@ -1901,6 +2044,9 @@ var import_react_dom3 = require("react-dom");
 // vendor/dsh-whale/src/client/store/bots-store.ts
 var import_react = require("react");
 
+// vendor/dsh-whale/src/client/store/rpc.ts
+var import_target_state = __toESM(require_target_state(), 1);
+
 // vendor/dsh-whale/src/shared/bot-avatar-color.js
 var DEFAULT_BOT_AVATAR_COLOR = "#b3dbf4";
 var TRANSPARENT_BOT_AVATAR_COLOR = "transparent";
@@ -2255,19 +2401,47 @@ function getSharedEnvRegistry() {
   const globalObj = globalThis;
   return globalObj.__DSH_ENV_REGISTRY__ ?? null;
 }
-var botTargetKeys = /* @__PURE__ */ new Map();
-function bindBotTargetKey(botId, targetKey) {
+var botTargetBindings = /* @__PURE__ */ new Map();
+function bindBotTargetBinding(botId, binding) {
   const cleanId = String(botId || "").trim();
   if (!cleanId) return;
-  const cleanTarget = typeof targetKey === "string" && targetKey.trim() ? targetKey.trim() : "";
-  if (!cleanTarget || cleanTarget === "local") {
-    botTargetKeys.delete(cleanId);
+  if (binding === null || binding === void 0) {
+    botTargetBindings.delete(cleanId);
     return;
   }
-  botTargetKeys.set(cleanId, cleanTarget);
+  if (binding === "local" || binding === "unresolved") {
+    botTargetBindings.set(cleanId, binding);
+    return;
+  }
+  const cleanTarget = binding.targetKey.trim();
+  if (!cleanTarget || cleanTarget === "local") {
+    botTargetBindings.set(cleanId, "unresolved");
+    return;
+  }
+  botTargetBindings.set(cleanId, { kind: "remote", targetKey: cleanTarget });
+}
+function getBotTargetBinding(botId) {
+  return botTargetBindings.get(String(botId || "").trim()) ?? null;
+}
+function replaceBotTargetBindings(next) {
+  botTargetBindings.clear();
+  for (const [botId, binding] of next.entries()) {
+    bindBotTargetBinding(botId, binding);
+  }
+}
+function bindBotTargetKey(botId, targetKey) {
+  const key = targetKey?.trim();
+  bindBotTargetBinding(botId, key == null || key === "local" ? key : { kind: "remote", targetKey: key });
 }
 function getBotTargetKey(botId) {
-  return botTargetKeys.get(String(botId || "").trim()) ?? null;
+  const binding = getBotTargetBinding(botId);
+  if (!binding) return null;
+  if (binding === "local") return "local";
+  if (binding === "unresolved") return null;
+  return binding.targetKey;
+}
+function clearBotTargetKeys() {
+  botTargetBindings.clear();
 }
 function getBotsApiBase() {
   if (typeof window === "undefined") {
@@ -2281,24 +2455,66 @@ function executionKind(kind) {
   if (kind === "device-shared" || kind === "cloud-local-target") return "peer-device";
   return kind;
 }
+var TARGET_ERROR_MESSAGES = Object.freeze({
+  TARGET_SLEEPING: "\u4E91\u7AEF\u7A7A\u95F4\u4F11\u7720\u4E2D\uFF0C\u6B63\u5728\u7B49\u5F85\u5524\u9192",
+  TARGET_WARMING: "\u4E91\u7AEF\u7A7A\u95F4\u542F\u52A8\u4E2D\uFF0C\u8BF7\u7A0D\u5019",
+  TARGET_AUTH_EXPIRED: "\u4E91\u7AEF\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  TARGET_UNRESOLVED: "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u961F\u53CB\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0",
+  TARGET_UNAVAILABLE: "\u961F\u53CB\u6240\u5728\u73AF\u5883\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5",
+  TARGET_MISMATCH: "\u961F\u53CB\u4E0E\u5F53\u524D\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5",
+  TARGET_AMBIGUOUS: "\u5B58\u5728\u591A\u4E2A\u5339\u914D\u73AF\u5883\uFF0C\u8BF7\u6307\u5B9A\u76EE\u6807\u8D26\u53F7\u540E\u91CD\u8BD5",
+  TARGET_CHANGED: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5"
+});
+function readClientTargetAxes(client) {
+  const target = client.targetRef;
+  const rawAuth = client.authState ?? target?.authState;
+  const authState = rawAuth != null ? (0, import_target_state.normalizeAuthState)(rawAuth) : target?.authenticated === false ? import_target_state.AUTH_STATES.AUTH_EXPIRED : import_target_state.AUTH_STATES.AUTHENTICATED;
+  const rawRuntime = client.runtimeState ?? target?.runtimeState ?? client.state;
+  const runtimeState = rawRuntime != null ? (0, import_target_state.normalizeRuntimeState)(rawRuntime) : import_target_state.RUNTIME_STATES.ACTIVE;
+  const rawLink = client.linkState ?? target?.linkState ?? client.state;
+  const linkState = rawLink != null ? (0, import_target_state.normalizeLinkState)(rawLink) : target?.available === false ? import_target_state.LINK_STATES.RECONNECTING : import_target_state.LINK_STATES.ONLINE;
+  const rawGates = client.accessGates ?? target?.accessGates ?? null;
+  const derivedGates = (0, import_target_state.deriveTargetAccessGates)({
+    authState,
+    runtimeState,
+    linkState,
+    liveGenerationValid: target?.available !== false
+  });
+  const accessGates = rawGates ? {
+    known: typeof rawGates.known === "boolean" ? rawGates.known : derivedGates.known,
+    canControl: typeof rawGates.canControl === "boolean" ? rawGates.canControl : derivedGates.canControl,
+    canDispatch: typeof rawGates.canDispatch === "boolean" ? rawGates.canDispatch : derivedGates.canDispatch
+  } : derivedGates;
+  return { authState, runtimeState, linkState, accessGates };
+}
+function isBotTargetActiveForPolling(target) {
+  return target.authState === import_target_state.AUTH_STATES.AUTHENTICATED && target.linkState === import_target_state.LINK_STATES.ONLINE && target.runtimeState !== import_target_state.RUNTIME_STATES.SLEEPING && target.runtimeState !== import_target_state.RUNTIME_STATES.WARMING && target.runtimeState !== import_target_state.RUNTIME_STATES.OFFLINE && target.accessGates.canControl && target.accessGates.canDispatch && target.available !== false;
+}
 function registeredBotTargets() {
   return (getSharedEnvRegistry()?.list?.() ?? []).flatMap((client) => {
     const target = client.targetRef;
-    if (!target || !client.targetKey || target.kind === "local" || target.available === false || target.authenticated === false) return [];
+    if (!target || !client.targetKey || client.targetKey === "local" || target.kind === "local") return [];
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === import_target_state.AUTH_STATES.SIGNED_OUT || axes.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED) return [];
     return [{
       ...target,
       targetKey: client.targetKey,
       generationId: client.generationId ?? target.generationId,
-      spaceId: target.spaceId ?? null
+      spaceId: target.spaceId ?? null,
+      ...axes,
+      uxState: (0, import_target_state.deriveTargetUxState)(axes)
     }];
   });
+}
+function registeredActiveBotTargets() {
+  return registeredBotTargets().filter(isBotTargetActiveForPolling);
 }
 function resolveRemoteEnvClient(method, options, params) {
   const kind = executionKind(options.hostKind);
   const explicit = options.targetKey?.trim();
   const spaceId = options.spaceId?.trim();
   const reject = (code) => {
-    throw new BotRpcError(code, "\u65E0\u6CD5\u786E\u8BA4\u961F\u53CB\u6240\u5728\u7684\u73AF\u5883\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5", method);
+    throw new BotRpcError(code, TARGET_ERROR_MESSAGES[code] ?? TARGET_ERROR_MESSAGES.TARGET_UNAVAILABLE, method);
   };
   const registry = getSharedEnvRegistry();
   const sessions = [params.sessionId, params.chatId, params.homeSessionId, params.toChatId];
@@ -2307,7 +2523,7 @@ function resolveRemoteEnvClient(method, options, params) {
     if (typeof session !== "string" || !session) continue;
     const owner = registry?.resolveSessionTarget?.(session);
     if (owner) sessionKeys.add(owner);
-    else if (/^[0-9a-f]{64}$/.test(session)) return reject("TARGET_UNAVAILABLE");
+    else if (/^[0-9a-f]{64}(?::|$)/.test(session)) return reject("TARGET_UNAVAILABLE");
   }
   if (explicit === "local" || kind === "local") {
     if (sessionKeys.size) return reject("TARGET_MISMATCH");
@@ -2315,27 +2531,67 @@ function resolveRemoteEnvClient(method, options, params) {
     return null;
   }
   const botIds = [options.botId, params.botId, params.ownerBotId, ...Array.isArray(params.botIds) ? params.botIds : []];
-  const bindings = new Set(botIds.flatMap((id) => {
-    const key2 = typeof id === "string" && getBotTargetKey(id);
-    return key2 ? [key2] : [];
-  }));
+  const bindings = /* @__PURE__ */ new Set();
+  let sawLocalBinding = false;
+  let sawUnresolvedBinding = false;
+  for (const id of botIds) {
+    if (typeof id !== "string" || !id.trim()) continue;
+    const binding = getBotTargetBinding(id);
+    if (!binding) continue;
+    if (binding === "local") {
+      sawLocalBinding = true;
+    } else if (binding === "unresolved") {
+      sawUnresolvedBinding = true;
+    } else {
+      bindings.add(binding.targetKey);
+    }
+  }
   for (const key2 of sessionKeys) bindings.add(key2);
+  if (sawUnresolvedBinding && !explicit) return reject("TARGET_UNRESOLVED");
+  if (sawLocalBinding && bindings.size > 0) return reject("TARGET_MISMATCH");
   if (bindings.size > 1 || explicit && bindings.size && !bindings.has(explicit)) return reject("TARGET_MISMATCH");
   const key = explicit || [...bindings][0];
   if (!key && !kind && !spaceId) return null;
   if (!registry) return reject("TARGET_UNAVAILABLE");
-  const matches = (client) => {
+  const matchesMeta = (client) => {
     const target = client.targetRef;
-    return client.targetKey !== "local" && target?.kind !== "local" && target?.available !== false && target?.authenticated !== false && (!kind || target?.kind === kind) && (!spaceId || target?.spaceId === spaceId);
+    if (client.targetKey === "local" || target?.kind === "local") return false;
+    const kindMatches = !kind || target?.kind === kind || kind === "peer-device" && target?.kind === "primary-cloud";
+    const spaceMatches = !spaceId || target?.spaceId === spaceId;
+    return kindMatches && spaceMatches;
+  };
+  const assertClientReady = (client) => {
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || axes.authState === import_target_state.AUTH_STATES.SIGNED_OUT) {
+      reject("TARGET_AUTH_EXPIRED");
+    }
+    if (axes.accessGates.canControl === false) {
+      reject("TARGET_UNAVAILABLE");
+    }
+    if (axes.linkState === import_target_state.LINK_STATES.RECONNECTING || axes.linkState === import_target_state.LINK_STATES.OFFLINE) {
+      reject("TARGET_UNAVAILABLE");
+    }
+    if (!options.wakeConfirmed) {
+      if (axes.runtimeState === import_target_state.RUNTIME_STATES.SLEEPING) reject("TARGET_SLEEPING");
+      if (axes.runtimeState === import_target_state.RUNTIME_STATES.WARMING) reject("TARGET_WARMING");
+    }
+    if (axes.authState === import_target_state.AUTH_STATES.RESTORING) {
+      reject("TARGET_WARMING");
+    }
+    if (client.targetRef?.available === false && axes.runtimeState !== import_target_state.RUNTIME_STATES.SLEEPING && axes.runtimeState !== import_target_state.RUNTIME_STATES.WARMING) {
+      reject("TARGET_UNAVAILABLE");
+    }
   };
   if (key) {
     const client = registry.get(key);
     if (!client) return reject("TARGET_UNAVAILABLE");
-    if (client.targetKey !== key || !matches(client)) return reject("TARGET_MISMATCH");
+    if (client.targetKey !== key || !matchesMeta(client)) return reject("TARGET_MISMATCH");
+    assertClientReady(client);
     return client;
   }
-  const candidates = (registry.list?.() ?? []).filter(matches);
+  const candidates = (registry.list?.() ?? []).filter(matchesMeta);
   if (candidates.length !== 1) return reject(candidates.length ? "TARGET_AMBIGUOUS" : "TARGET_UNAVAILABLE");
+  assertClientReady(candidates[0]);
   return candidates[0];
 }
 async function callBotRpc(method, params = {}, options = {}) {
@@ -2391,7 +2647,7 @@ async function callBotRpc(method, params = {}, options = {}) {
 }
 var SSE_MIN_DELAY_MS = 1e3;
 var SSE_MAX_DELAY_MS = 3e4;
-function parseEventData(raw, hostKind, spaceId) {
+function parseEventData(raw, hostKind, spaceId, targetKey = null) {
   try {
     const parsed = JSON.parse(raw);
     const scope = readBotChangeScope(parsed);
@@ -2400,29 +2656,38 @@ function parseEventData(raw, hostKind, spaceId) {
       ...scope ?? {},
       hostKind,
       spaceId,
+      targetKey: targetKey ?? (typeof scope?.targetKey === "string" ? scope.targetKey : null),
       ts
     };
   } catch (err) {
     console.warn("[dsh-bots] Failed to parse SSE bots:changed payload", err);
-    return { hostKind, spaceId, ts: Date.now() };
+    return { hostKind, spaceId, targetKey, ts: Date.now() };
   }
 }
-function subscribeRemoteTargetBotEvents(target, handlers, client) {
+function subscribeRemoteTargetBotEvents(target, handlers, client, intent = "interactive") {
   const spaceId = target.spaceId ?? client.targetRef?.spaceId ?? null;
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   let hasOpened = false;
   let closed = false;
+  const isBlockedForPassive = () => {
+    if (intent !== "passive") return false;
+    const axes = readClientTargetAxes(client);
+    return !isBotTargetActiveForPolling({
+      ...axes,
+      available: client.targetRef?.available
+    });
+  };
   const current = () => !closed && getSharedEnvRegistry()?.get(client.targetKey) === client;
   let timer;
   let sub;
   let backoff = 500;
   const schedule = () => {
-    if (!current()) return;
+    if (!current() || isBlockedForPassive()) return;
     timer = setTimeout(connect, backoff);
     backoff = Math.min(3e4, backoff * 2);
   };
   const connect = () => {
-    if (!current()) return;
+    if (!current() || isBlockedForPassive()) return;
     const lastEventId = sub?.getLastEventId?.();
     try {
       sub = client.botsEvents({
@@ -2440,15 +2705,15 @@ function subscribeRemoteTargetBotEvents(target, handlers, client) {
         onEvent: (ev) => {
           if (!current()) return;
           if (ev.event === "ready") return;
-          handlers.onChanged(parseEventData(ev.data, target.hostKind, spaceId));
+          handlers.onChanged(parseEventData(ev.data, target.hostKind, spaceId, client.targetKey));
         },
         onError: (error) => {
-          if (current()) handlers.onError?.(error);
+          if (current() && !isBlockedForPassive()) handlers.onError?.(error);
         }
       });
       void sub.done?.then(schedule, schedule);
     } catch (error) {
-      handlers.onError?.(error);
+      if (!isBlockedForPassive()) handlers.onError?.(error);
       schedule();
     }
   };
@@ -2510,7 +2775,7 @@ function subscribeLocalHostBotEvents(handlers) {
     const handleChangeEvent = (event) => {
       if (closed || source !== es) return;
       const msg = event;
-      handlers.onChanged(parseEventData(msg.data, "local", null));
+      handlers.onChanged(parseEventData(msg.data, "local", null, "local"));
     };
     es.addEventListener("ready", handleReady);
     es.addEventListener("open", () => {
@@ -2547,6 +2812,7 @@ function subscribeLocalHostBotEvents(handlers) {
   };
 }
 function subscribeBotEvents(handlers, options) {
+  const intent = options?.intent ?? "interactive";
   const hostList = options?.hosts && options.hosts.length > 0 ? options.hosts : [{ hostKind: "local", targetKey: "local", spaceId: null }];
   const seen = /* @__PURE__ */ new Set();
   const disposers = [];
@@ -2556,8 +2822,11 @@ function subscribeBotEvents(handlers, options) {
       const key = client?.targetKey ?? "local";
       if (seen.has(key)) continue;
       seen.add(key);
-      disposers.push(client ? subscribeRemoteTargetBotEvents(host, handlers, client) : subscribeLocalHostBotEvents(handlers));
+      disposers.push(client ? subscribeRemoteTargetBotEvents(host, handlers, client, intent) : subscribeLocalHostBotEvents(handlers));
     } catch (error) {
+      if (intent === "passive" && error instanceof BotRpcError && (error.code === "TARGET_SLEEPING" || error.code === "TARGET_WARMING" || error.code === "TARGET_AUTH_EXPIRED")) {
+        continue;
+      }
       handlers.onError?.(error);
     }
   }
@@ -2711,18 +2980,19 @@ async function searchBotMemory(params) {
   const rows = Array.isArray(res) ? res : Array.isArray(res?.hits) ? res.hits : Array.isArray(res?.results) ? res.results : [];
   return rows.filter((row) => Boolean(row && typeof row.body === "string"));
 }
-async function approveGroupPlan(groupId, messageId, threadId) {
+async function approveGroupPlan(groupId, messageId, threadId, options = {}) {
   return callBotRpc(RPC_METHODS2.GROUPS_APPROVE_PLAN, {
     groupId,
     messageId,
     ...threadId ? { threadId } : {}
-  });
+  }, options);
 }
-async function setConnectorChannelRoute(params) {
-  return callBotRpc(RPC_METHODS2.CONNECTORS_SET_ROUTE, params);
+async function setConnectorChannelRoute(params, options = {}) {
+  const rpcOpts = params.botId && !options.botId ? { ...options, botId: params.botId } : options;
+  return callBotRpc(RPC_METHODS2.CONNECTORS_SET_ROUTE, params, rpcOpts);
 }
-async function setConnectorChannelTaskEnabled(params) {
-  return callBotRpc("bots.connectors.setTaskEnabled", params);
+async function setConnectorChannelTaskEnabled(params, options = {}) {
+  return callBotRpc("bots.connectors.setTaskEnabled", params, options);
 }
 async function recordSkillDraft(botId, params = {}) {
   try {
@@ -2763,11 +3033,13 @@ async function togglePetVoice(enabled) {
     return { ok: false, available: false, enabled: false, state: "unavailable", reason: "voice_unavailable" };
   }
 }
-async function listBotWorkerAgents() {
+async function listBotWorkerAgents(botId, options = {}) {
   try {
+    const rpcOpts = botId && !options.botId ? { ...options, botId } : options;
     const res = await callBotRpc(
       RPC_METHODS2.WORKER_AGENTS,
-      {}
+      botId ? { botId } : {},
+      rpcOpts
     );
     const rows = Array.isArray(res) ? res : Array.isArray(res?.workers) ? res.workers : [];
     return rows.filter((row) => Boolean(row && typeof row.id === "string" && row.id.trim().length > 0));
@@ -2778,11 +3050,13 @@ async function listBotWorkerAgents() {
     return [];
   }
 }
-async function listBotProjects() {
+async function listBotProjects(botId, options = {}) {
   try {
+    const rpcOpts = botId && !options.botId ? { ...options, botId } : options;
     const res = await callBotRpc(
       RPC_METHODS2.PROJECTS_LIST,
-      {}
+      botId ? { botId } : {},
+      rpcOpts
     );
     const rows = Array.isArray(res) ? res : Array.isArray(res?.projects) ? res.projects : Array.isArray(res?.items) ? res.items : [];
     return rows.filter((row) => Boolean(row && typeof row.id === "string" && row.id.trim().length > 0));
@@ -2845,11 +3119,11 @@ async function updateBotWritableDirs(botId, writableDirs) {
   if (!res || typeof res !== "object") return null;
   return "bot" in res && res.bot ? res.bot : res;
 }
-async function sweepQuietBotChats(openTabSessionIds) {
+async function sweepQuietBotChats(openTabSessionIds, options = {}) {
   try {
     return await callBotRpc(RPC_METHODS2.CHATS_SWEEP_QUIET, {
       openTabSessionIds: [...new Set(openTabSessionIds.filter((id) => typeof id === "string" && id.trim().length > 0))]
-    });
+    }, options);
   } catch {
     return null;
   }
@@ -2864,17 +3138,21 @@ function firstNonEmpty(...values) {
 }
 function normalizeTargetKind(bot) {
   if (!bot) return "local";
+  const hostKind = bot.activeHostKind;
+  if (bot.provenanceKind === "peer-device" || bot.shareSource === "live-peer" || hostKind === "peer-device" || hostKind === "device-shared" || hostKind === "cloud-local-target") {
+    return "peer-device";
+  }
   const structuredKind = bot.target?.kind;
   if (structuredKind === "local" || structuredKind === "primary-cloud" || structuredKind === "peer-device" || structuredKind === "other-cloud") {
     return structuredKind;
   }
-  const hostKind = bot.activeHostKind;
   if (hostKind === "primary-cloud" || hostKind === "cloud-sandbox") return "primary-cloud";
   if (hostKind === "other-cloud") return "other-cloud";
-  if (hostKind === "peer-device" || hostKind === "device-shared" || hostKind === "cloud-local-target" || bot.shareSource === "live-peer") {
-    return "peer-device";
-  }
   return "local";
+}
+var REAL_TARGET_KEY_RE = /^[0-9a-f]{64}$/;
+function isRealTargetKey(value) {
+  return typeof value === "string" && REAL_TARGET_KEY_RE.test(value.trim());
 }
 function resolveBotTargetRef(bot) {
   const kind = normalizeTargetKind(bot);
@@ -2882,6 +3160,7 @@ function resolveBotTargetRef(bot) {
     return {
       ...bot?.target,
       kind,
+      provenanceKind: "local",
       targetKey: "local",
       connectionId: "local",
       spaceId: null,
@@ -2889,14 +3168,18 @@ function resolveBotTargetRef(bot) {
     };
   }
   if (bot?.target) {
+    const rawKey = typeof bot.target.targetKey === "string" ? bot.target.targetKey.trim() : "";
     return {
       ...bot.target,
-      kind
+      kind,
+      provenanceKind: kind,
+      targetKey: isRealTargetKey(rawKey) ? rawKey : null
     };
   }
   return {
     kind,
-    targetKey: bot?.spaceId ? `${kind}:${bot.spaceId}` : kind,
+    provenanceKind: kind,
+    targetKey: null,
     connectionId: null,
     spaceId: bot?.spaceId ?? null,
     displayName: firstNonEmpty(bot?.hostName, bot?.originHostName) || null
@@ -3057,6 +3340,38 @@ function buildBotSessionIndex(bots, chatsByBot) {
     }
   }
   return index;
+}
+function botTargetUxState(bot, remoteTargetHealth) {
+  if (!bot) return null;
+  const ref = resolveBotTargetRef(bot);
+  if (ref.kind === "local") {
+    return { kind: "active", label: "", tone: "neutral", quiet: true };
+  }
+  if (!ref.targetKey) {
+    return { kind: "unknown", label: "", tone: "neutral", quiet: true };
+  }
+  const client = getSharedEnvRegistry()?.get(ref.targetKey);
+  if (client) {
+    return (0, import_target_state.deriveTargetUxState)(readClientTargetAxes(client));
+  }
+  const healthMap = remoteTargetHealth ?? botsStore.getState().remoteTargetHealth;
+  const health = healthMap[ref.targetKey];
+  if (health?.uxState) return health.uxState;
+  if (health?.authState || health?.runtimeState || health?.linkState) {
+    return (0, import_target_state.deriveTargetUxState)(health);
+  }
+  if (ref.authState || ref.runtimeState || ref.linkState) {
+    return (0, import_target_state.deriveTargetUxState)(ref);
+  }
+  return { kind: "unknown", label: "", tone: "neutral", quiet: true };
+}
+function remoteTargetUxState(health) {
+  if (!health) return null;
+  if (health.uxState) return health.uxState;
+  if (health.authState || health.runtimeState || health.linkState) {
+    return (0, import_target_state.deriveTargetUxState)(health);
+  }
+  return health.offline ? (0, import_target_state.deriveTargetUxState)({ authState: import_target_state.AUTH_STATES.AUTHENTICATED, runtimeState: import_target_state.RUNTIME_STATES.UNKNOWN, linkState: import_target_state.LINK_STATES.RECONNECTING }) : (0, import_target_state.deriveTargetUxState)({ authState: import_target_state.AUTH_STATES.AUTHENTICATED, runtimeState: import_target_state.RUNTIME_STATES.ACTIVE, linkState: import_target_state.LINK_STATES.ONLINE });
 }
 var STORAGE_KEYS = {
   sectionCollapsed: "dsh-bots.sectionCollapsed",
@@ -3226,11 +3541,55 @@ function normalizeHostState(value) {
   }
   return void 0;
 }
+function isRetiredBot(bot) {
+  if (!bot) return false;
+  return bot.hostState === "retired" || bot.retired === true || bot.placement?.retired === true || bot.placement?.hostState === "retired";
+}
+function resolveBotEpoch(bot) {
+  const raw = bot?.placementEpoch ?? bot?.placement?.leaseEpoch ?? bot?.placement?.placementEpoch;
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+function resolveBotRevision(bot) {
+  const raw = bot?.snapshotRevision ?? bot?.placement?.snapshotRevision;
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
 function hostStateRank(rawBot, normalizedHostState) {
-  const isRetired = normalizedHostState === "retired" || rawBot.retired === true || rawBot.placement?.retired === true;
-  if (isRetired) return 0;
+  if (normalizedHostState === "retired" || rawBot.retired === true || rawBot.placement?.retired === true) {
+    return 0;
+  }
   if (normalizedHostState === "frozen" || Boolean(rawBot.placement?.frozenOperationId)) return 1;
   return 2;
+}
+function compareBotCandidates(a, b) {
+  const epochA = resolveBotEpoch(a);
+  const epochB = resolveBotEpoch(b);
+  if (epochA !== epochB) return epochA - epochB;
+  const rankA = hostStateRank(a, normalizeHostState(a.hostState ?? a.placement?.hostState));
+  const rankB = hostStateRank(b, normalizeHostState(b.hostState ?? b.placement?.hostState));
+  if (rankA !== rankB) return rankA - rankB;
+  const revA = resolveBotRevision(a);
+  const revB = resolveBotRevision(b);
+  if (revA !== revB) return revA - revB;
+  const updA = a.lastActiveAt ?? a.updatedAt ?? a.createdAt ?? 0;
+  const updB = b.lastActiveAt ?? b.updatedAt ?? b.createdAt ?? 0;
+  return updA - updB;
+}
+function projectBotSnapshots(bots) {
+  const winners = /* @__PURE__ */ new Map();
+  for (const bot of bots) {
+    if (!bot?.id) continue;
+    const prev = winners.get(bot.id);
+    if (!prev || compareBotCandidates(bot, prev) > 0) {
+      winners.set(bot.id, bot);
+    }
+  }
+  const visible = [];
+  for (const winner of winners.values()) {
+    if (!isRetiredBot(winner)) visible.push(winner);
+  }
+  return visible;
 }
 function resolveGroupHostMeta(group, snap) {
   const isPeer = group.activeHostKind === "peer-device" || group.activeHostKind === "device-shared" || group.shareSource === "live-peer";
@@ -3301,12 +3660,15 @@ function mergeHostBotLists(snapshots, options = {}) {
     for (const group of snap.payload.groups ?? []) {
       if (!group?.id) continue;
       const meta = resolveGroupHostMeta(group, snap);
-      const dedupeKey = `${meta.spaceId ?? ""}\0${meta.hostScope}\0${group.id}`;
+      const groupTargetKey = meta.hostKind === "local" ? "local" : isRealTargetKey(group.targetKey) ? group.targetKey.trim() : isRealTargetKey(group.target?.targetKey) ? group.target.targetKey.trim() : isRealTargetKey(snap.target?.targetKey) ? snap.target.targetKey.trim() : null;
+      const dedupeKey = `${groupTargetKey ?? meta.spaceId ?? ""}\0${meta.hostScope}\0${group.id}`;
       if (!groupByKey.has(dedupeKey)) {
         groupByKey.set(dedupeKey, {
           ...group,
           activeHostKind: meta.hostKind,
+          targetKey: groupTargetKey,
           spaceId: meta.spaceId,
+          ...snap.target && meta.hostKind !== "local" ? { target: { ...snap.target, targetKey: groupTargetKey } } : {},
           ...meta.originMachineId ? { originMachineId: meta.originMachineId } : {}
         });
       }
@@ -3317,13 +3679,14 @@ function mergeHostBotLists(snapshots, options = {}) {
       const effectiveHostKind = isPeerBot ? "peer-device" : snap.target?.kind ?? rawBot.activeHostKind ?? snap.hostKind;
       const effectiveSpaceId = effectiveHostKind === "local" ? null : snap.target?.spaceId ?? rawBot.spaceId ?? spaceId;
       const originMachineId = typeof rawBot.originMachineId === "string" && rawBot.originMachineId.trim() ? rawBot.originMachineId.trim() : void 0;
+      if (selfMachineId && rawBot.shareSource === "live-peer" && originMachineId && originMachineId === selfMachineId) {
+        continue;
+      }
       const originDeviceId = typeof rawBot.originDeviceId === "string" && rawBot.originDeviceId.trim() ? rawBot.originDeviceId.trim() : void 0;
       const originHostName = typeof rawBot.originHostName === "string" && rawBot.originHostName.trim() ? rawBot.originHostName.trim() : void 0;
       const originPlatform = typeof rawBot.originPlatform === "string" && rawBot.originPlatform.trim() ? rawBot.originPlatform.trim() : void 0;
-      const rawEpoch = rawBot.placementEpoch ?? rawBot.placement?.leaseEpoch ?? rawBot.placement?.placementEpoch;
-      const epoch = typeof rawEpoch === "number" && Number.isFinite(rawEpoch) ? rawEpoch : 0;
-      const rawRevision = rawBot.snapshotRevision ?? rawBot.placement?.snapshotRevision;
-      const revision = typeof rawRevision === "number" && Number.isFinite(rawRevision) ? rawRevision : 0;
+      const epoch = resolveBotEpoch(rawBot);
+      const revision = resolveBotRevision(rawBot);
       const updatedAt = rawBot.lastActiveAt ?? rawBot.updatedAt ?? rawBot.createdAt ?? 0;
       const pendingDraftCount = normalizeNonNegativeCount(rawBot.pendingDraftCount);
       const pendingConflictCount = normalizeNonNegativeCount(rawBot.pendingConflictCount);
@@ -3331,9 +3694,12 @@ function mergeHostBotLists(snapshots, options = {}) {
       const lastConfirmedCheckpointAtMs = typeof rawBot.lastConfirmedCheckpointAtMs === "number" && Number.isFinite(rawBot.lastConfirmedCheckpointAtMs) ? rawBot.lastConfirmedCheckpointAtMs : rawBot.lastConfirmedCheckpointAtMs === null ? null : void 0;
       const normalizedHostState = normalizeHostState(rawBot.hostState ?? rawBot.placement?.hostState);
       const stateRank = hostStateRank(rawBot, normalizedHostState);
+      const provenanceKind = isPeerBot ? "peer-device" : normalizeTargetKind({ ...rawBot, activeHostKind: effectiveHostKind, spaceId: effectiveSpaceId });
       const targetRef = snap.target ? {
         ...snap.target,
-        kind: isPeerBot ? "peer-device" : snap.target.kind
+        kind: isPeerBot ? "peer-device" : snap.target.kind,
+        provenanceKind,
+        targetKey: snap.target.kind === "local" ? "local" : isRealTargetKey(snap.target.targetKey) ? snap.target.targetKey.trim() : null
       } : resolveBotTargetRef({
         ...rawBot,
         activeHostKind: effectiveHostKind,
@@ -3342,6 +3708,7 @@ function mergeHostBotLists(snapshots, options = {}) {
       const projectedBot = {
         ...rawBot,
         target: targetRef,
+        provenanceKind,
         activeHostKind: effectiveHostKind,
         spaceId: effectiveSpaceId,
         placementEpoch: epoch,
@@ -3360,18 +3727,7 @@ function mergeHostBotLists(snapshots, options = {}) {
       const projectedTree = mapChatTreeForHost(chatsMap[rawBot.id], rawBot.id);
       const botNeeds = snapNeeds.counts[rawBot.id];
       const prev = winnerById.get(rawBot.id);
-      let shouldReplace = !prev;
-      if (prev) {
-        if (epoch !== prev.epoch) {
-          shouldReplace = epoch > prev.epoch;
-        } else if (stateRank !== prev.stateRank) {
-          shouldReplace = stateRank > prev.stateRank;
-        } else if (revision !== prev.revision) {
-          shouldReplace = revision > prev.revision;
-        } else if (updatedAt !== prev.updatedAt) {
-          shouldReplace = updatedAt > prev.updatedAt;
-        }
-      }
+      const shouldReplace = !prev || compareBotCandidates(projectedBot, prev.bot) > 0;
       if (shouldReplace) {
         winnerById.set(rawBot.id, {
           bot: projectedBot,
@@ -3390,6 +3746,7 @@ function mergeHostBotLists(snapshots, options = {}) {
   const mergedBots = [];
   const mergedChats = {};
   for (const [botId, winner] of winnerById.entries()) {
+    if (isRetiredBot(winner.bot)) continue;
     mergedBots.push(winner.bot);
     if (winner.chats) mergedChats[botId] = winner.chats;
     if (typeof winner.needsYou === "number") needsYouCounts[botId] = winner.needsYou;
@@ -3535,6 +3892,7 @@ function buildInitialState() {
     accountHubSpaceId: null,
     activeTeamSpaceId: null,
     selfMachineId: null,
+    localNodeId: null,
     cloudShareEnabled: false,
     cloudShareExcludedBotIds: [],
     cloudDevices: [],
@@ -3552,6 +3910,12 @@ var BotsStore = class {
   host = {};
   sseStreamsByKey = /* @__PURE__ */ new Map();
   unsubCloudState = null;
+  unsubRegistry = null;
+  subscribedRegistry = null;
+  lastRegistryRefreshSig = "";
+  clientIdentitySeq = 0;
+  clientIdentityIds = /* @__PURE__ */ new WeakMap();
+  wakeInFlightByKey = /* @__PURE__ */ new Map();
   unsubEpochDrift = null;
   unsubStaleLeaseEpoch = null;
   unsubOutboundPending = null;
@@ -3611,14 +3975,54 @@ var BotsStore = class {
     this.state = next;
     for (const listener of [...this.listeners]) listener();
   }
+  getClientIdentityId(client) {
+    if (!client) return 0;
+    let id = this.clientIdentityIds.get(client);
+    if (id === void 0) {
+      this.clientIdentitySeq += 1;
+      id = this.clientIdentitySeq;
+      this.clientIdentityIds.set(client, id);
+    }
+    return id;
+  }
+  computeRegistryRefreshSignature() {
+    const rows = registeredBotTargets().map((t) => {
+      const client = getSharedEnvRegistry()?.get(t.targetKey) ?? null;
+      return `${t.targetKey}|${t.generationId ?? 0}|${this.getClientIdentityId(client)}|${t.authState}|${t.runtimeState}|${t.linkState}`;
+    }).sort();
+    return rows.join(";");
+  }
+  ensureRegistrySubscription() {
+    const registry = getSharedEnvRegistry();
+    if (registry === this.subscribedRegistry) return;
+    this.unsubRegistry?.();
+    this.unsubRegistry = null;
+    this.subscribedRegistry = registry;
+    if (registry && typeof registry.subscribe === "function") {
+      this.lastRegistryRefreshSig = this.computeRegistryRefreshSignature();
+      this.unsubRegistry = registry.subscribe(() => {
+        if (!this.started) return;
+        this.syncSseStreams();
+        const nextSig = this.computeRegistryRefreshSignature();
+        if (nextSig !== this.lastRegistryRefreshSig) {
+          this.lastRegistryRefreshSig = nextSig;
+          this.scheduleRefresh();
+        }
+      });
+    }
+  }
   buildSseHostTargets() {
     const entries = [
-      { id: "local", streamKey: "local", target: { hostKind: "local", targetKey: "local", spaceId: null } }
+      { id: "local", client: null, streamKey: "local", target: { hostKind: "local", targetKey: "local", spaceId: null } }
     ];
-    for (const remote of registeredBotTargets()) {
+    const registry = getSharedEnvRegistry();
+    for (const remote of registeredActiveBotTargets()) {
+      const client = registry?.get(remote.targetKey) ?? null;
+      if (!client) continue;
       entries.push({
         id: remote.targetKey,
-        streamKey: JSON.stringify([remote.targetKey, remote.generationId, remote.spaceId]),
+        client,
+        streamKey: JSON.stringify([remote.targetKey, remote.generationId, remote.spaceId, this.getClientIdentityId(client)]),
         target: { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId }
       });
     }
@@ -3633,7 +4037,7 @@ var BotsStore = class {
     const desiredMap = new Map(desired.map((entry) => [entry.id, entry]));
     for (const [id, active] of [...this.sseStreamsByKey.entries()]) {
       const next = desiredMap.get(id);
-      if (!next || next.streamKey !== active.streamKey) {
+      if (!next || next.streamKey !== active.streamKey || next.client !== active.client) {
         active.dispose();
         this.sseStreamsByKey.delete(id);
       }
@@ -3642,14 +4046,17 @@ var BotsStore = class {
       if (this.sseStreamsByKey.has(entry.id)) continue;
       const dispose = subscribeBotEvents({
         onChanged: (scope) => this.handleSseChange(scope),
+        onReady: () => {
+          this.scheduleRefresh();
+        },
         onReconnect: () => {
           void this.refresh();
         },
         onError: (err) => {
           console.warn("[dsh-bots] SSE connection error; will retry", err);
         }
-      }, { hosts: [entry.target] });
-      this.sseStreamsByKey.set(entry.id, { streamKey: entry.streamKey, dispose });
+      }, { hosts: [entry.target], intent: "passive" });
+      this.sseStreamsByKey.set(entry.id, { client: entry.client, streamKey: entry.streamKey, dispose });
     }
   }
   closeAllSseStreams() {
@@ -3689,45 +4096,73 @@ var BotsStore = class {
     }
     const hasTargetsList = Array.isArray(snapshot.targets);
     const hasConnectionsList = Array.isArray(snapshot.connections);
+    let evictedRemoteSnapshot = false;
     if (hasTargetsList || hasConnectionsList) {
       const savedTargetKeys = /* @__PURE__ */ new Set();
       const savedConnectionIds = /* @__PURE__ */ new Set();
+      const revokedTargetKeys = /* @__PURE__ */ new Set();
+      const revokedConnectionIds = /* @__PURE__ */ new Set();
       const nextKnown = /* @__PURE__ */ new Map();
+      const isRevokedOrSignedOut = (authState) => authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || authState === import_target_state.AUTH_STATES.SIGNED_OUT;
       if (hasTargetsList) {
         for (const item of snapshot.targets) {
           if (!item || typeof item !== "object" || item.kind === "local") continue;
           const tk = typeof item.targetKey === "string" && item.targetKey ? item.targetKey : null;
           if (!tk) continue;
+          const connId = typeof item.connectionId === "string" && item.connectionId ? item.connectionId : null;
+          const authState = typeof item.authState === "string" ? item.authState : null;
+          const runtimeState = typeof item.runtimeState === "string" ? item.runtimeState : null;
+          const linkState = typeof item.linkState === "string" ? item.linkState : null;
           savedTargetKeys.add(tk);
-          if (typeof item.connectionId === "string" && item.connectionId) savedConnectionIds.add(item.connectionId);
+          if (connId) savedConnectionIds.add(connId);
+          if (isRevokedOrSignedOut(authState)) {
+            revokedTargetKeys.add(tk);
+            if (connId) revokedConnectionIds.add(connId);
+          }
           nextKnown.set(tk, {
             displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : void 0,
-            connectionState: typeof item.connectionState === "string" ? item.connectionState : typeof item.state === "string" ? item.state : null
+            connectionState: typeof item.connectionState === "string" ? item.connectionState : typeof item.state === "string" ? item.state : null,
+            authState,
+            runtimeState,
+            linkState
           });
         }
       }
       if (hasConnectionsList) {
         for (const item of snapshot.connections) {
           if (!item || typeof item !== "object" || item.kind === "local") continue;
-          if (typeof item.connectionId === "string" && item.connectionId) savedConnectionIds.add(item.connectionId);
+          const connId = typeof item.connectionId === "string" && item.connectionId ? item.connectionId : null;
+          if (connId) savedConnectionIds.add(connId);
           const tk = typeof item.targetKey === "string" && item.targetKey ? item.targetKey : null;
+          const authState = typeof item.authState === "string" ? item.authState : null;
+          const runtimeState = typeof item.runtimeState === "string" ? item.runtimeState : null;
+          const linkState = typeof item.linkState === "string" ? item.linkState : null;
+          if (isRevokedOrSignedOut(authState)) {
+            if (tk) revokedTargetKeys.add(tk);
+            if (connId) revokedConnectionIds.add(connId);
+          }
           if (tk) {
             savedTargetKeys.add(tk);
-            if (!nextKnown.has(tk)) {
-              nextKnown.set(tk, {
-                displayName: typeof item.displayName === "string" && item.displayName ? item.displayName : void 0,
-                connectionState: typeof item.connectionState === "string" ? item.connectionState : null
-              });
-            }
+            const existingMeta = nextKnown.get(tk);
+            nextKnown.set(tk, {
+              displayName: existingMeta?.displayName ?? (typeof item.displayName === "string" && item.displayName ? item.displayName : void 0),
+              connectionState: existingMeta?.connectionState ?? (typeof item.connectionState === "string" ? item.connectionState : null),
+              authState: existingMeta?.authState ?? authState,
+              runtimeState: existingMeta?.runtimeState ?? runtimeState,
+              linkState: existingMeta?.linkState ?? linkState
+            });
           }
         }
       }
       this.knownCloudTargets.clear();
       for (const [tk, meta] of nextKnown.entries()) this.knownCloudTargets.set(tk, meta);
       for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
-        const stillSaved = hasTargetsList ? savedTargetKeys.has(cachedKey) : savedTargetKeys.has(cachedKey) || Boolean(cachedSnap.target?.connectionId && savedConnectionIds.has(cachedSnap.target.connectionId));
-        if (!stillSaved) {
+        const cachedConnId = cachedSnap.target?.connectionId ?? null;
+        const revoked = revokedTargetKeys.has(cachedKey) || Boolean(cachedConnId && revokedConnectionIds.has(cachedConnId));
+        const stillSaved = hasTargetsList ? savedTargetKeys.has(cachedKey) : savedTargetKeys.has(cachedKey) || Boolean(cachedConnId && savedConnectionIds.has(cachedConnId));
+        if (revoked || !stillSaved) {
           this.lastRemoteSnapshots.delete(cachedKey);
+          evictedRemoteSnapshot = true;
         }
       }
     } else if (snapshot.signedIn === false) {
@@ -3735,6 +4170,7 @@ var BotsStore = class {
         if (cachedSnap.hostKind === "primary-cloud" || cachedSnap.target?.kind === "primary-cloud") {
           this.lastRemoteSnapshots.delete(cachedKey);
           this.knownCloudTargets.delete(cachedKey);
+          evictedRemoteSnapshot = true;
         }
       }
     }
@@ -3745,20 +4181,33 @@ var BotsStore = class {
       platform: typeof d.platform === "string" ? d.platform : null,
       online: d.online === true || d.status === "online"
     })).filter((d) => Boolean(d.deviceId || d.machineId || d.name)) : void 0;
+    const pickNonSentinelId = (val) => {
+      if (typeof val !== "string") return null;
+      const clean = val.trim();
+      return clean && clean !== "local" ? clean : null;
+    };
+    const currentDevice = Array.isArray(snapshot.devices) ? snapshot.devices.find((d) => d && typeof d === "object" && (d.current === true || d.isCurrent === true)) : void 0;
+    const nextSelfMachineId = pickNonSentinelId(snapshot.selfMachineId) ?? pickNonSentinelId(currentDevice?.machineId) ?? null;
+    const localTarget = Array.isArray(snapshot.targets) ? snapshot.targets.find((t) => t && typeof t === "object" && t.kind === "local") : void 0;
+    const nextLocalNodeId = pickNonSentinelId(snapshot.localNodeId) ?? pickNonSentinelId(localTarget?.nodeId) ?? null;
     this.setState((prev) => ({
       ...prev,
       switchingBotIds: nextSwitching,
-      ...nextDevices !== void 0 ? { cloudDevices: nextDevices } : {}
+      ...nextDevices !== void 0 ? { cloudDevices: nextDevices } : {},
+      ...nextSelfMachineId ? { selfMachineId: nextSelfMachineId } : {},
+      ...nextLocalNodeId ? { localNodeId: nextLocalNodeId } : {}
     }));
     if (this.started) {
+      this.ensureRegistrySubscription();
       queueMicrotask(() => {
         if (!this.started) return;
+        this.ensureRegistrySubscription();
         const previous = this.sseStreamsByKey;
         const desired = this.buildSseHostTargets();
-        const changed = desired.some((row) => previous.get(row.id)?.streamKey !== row.streamKey) || previous.size !== desired.length;
+        const changed = desired.some((row) => previous.get(row.id)?.streamKey !== row.streamKey || previous.get(row.id)?.client !== row.client) || previous.size !== desired.length;
         if (changed) this.syncSseStreams();
         const trigger = typeof snapshot.trigger === "string" ? snapshot.trigger : "";
-        if (changed || /^(?:account:|auth:|transfer:(?:COMPLETED|FORKED|RETURNED|ROLLED_BACK))/.test(trigger)) {
+        if (evictedRemoteSnapshot || changed || /^(?:account:|auth:|transfer:(?:COMPLETED|FORKED|RETURNED|ROLLED_BACK))/.test(trigger)) {
           void this.refresh();
         }
       });
@@ -3767,6 +4216,7 @@ var BotsStore = class {
   start() {
     if (this.started) return;
     this.started = true;
+    this.ensureRegistrySubscription();
     const cloudV2 = getCloudV2Bridge();
     if (cloudV2) {
       if (typeof cloudV2.onStateChanged === "function") {
@@ -3795,8 +4245,13 @@ var BotsStore = class {
     this.peerBotHydrateAttempts.clear();
     this.scheduleInboxRefresh(null);
     this.closeAllSseStreams();
+    this.unsubRegistry?.();
+    this.unsubRegistry = null;
+    this.subscribedRegistry = null;
+    this.lastRegistryRefreshSig = "";
     this.unsubCloudState?.();
     this.unsubCloudState = null;
+    this.wakeInFlightByKey.clear();
     if (this.refreshTimer !== null && typeof window !== "undefined") {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -3810,6 +4265,7 @@ var BotsStore = class {
     this.deletedBotTimestamps.clear();
     this.lastRemoteSnapshots.clear();
     this.knownCloudTargets.clear();
+    clearBotTargetKeys();
   }
   applyReconcileSummary(summary) {
     const cleanId = String(summary?.botId || "").trim();
@@ -3823,10 +4279,13 @@ var BotsStore = class {
     const outboundCount = normalizeNonNegativeCount(summary.pendingReconcileOutboundCount) ?? prevBot.pendingReconcileOutboundCount ?? 0;
     const checkpointAt = summary.lastConfirmedCheckpointAtMs !== void 0 ? summary.lastConfirmedCheckpointAtMs : prevBot.lastConfirmedCheckpointAtMs ?? null;
     const resolvedHostState = normalizeHostState(summary.hostState) ?? (draftCount > 0 || conflictCount > 0 || outboundCount > 0 ? "reconcile_pending" : normalizeHostState(prevBot.hostState) ?? "active");
+    const summaryEpoch = typeof summary.placementEpoch === "number" && Number.isFinite(summary.placementEpoch) ? Math.max(0, Math.floor(summary.placementEpoch)) : void 0;
     const updatedBot = {
       ...prevBot,
       activeHostKind: nextHostKind,
       spaceId: nextSpaceId,
+      ...summaryEpoch !== void 0 ? { placementEpoch: summaryEpoch } : {},
+      ...summary.retired === true ? { retired: true } : {},
       target: resolveBotTargetRef({ ...prevBot, activeHostKind: nextHostKind, spaceId: nextSpaceId }),
       hostState: resolvedHostState ?? "active",
       pendingDraftCount: draftCount,
@@ -3835,6 +4294,25 @@ var BotsStore = class {
       lastConfirmedCheckpointAtMs: checkpointAt,
       ...summary.activeRawSessionId ? { activeRawSessionId: summary.activeRawSessionId } : {}
     };
+    if (summaryEpoch !== void 0 && summaryEpoch < resolveBotEpoch(prevBot)) {
+      return prevBot;
+    }
+    if (isRetiredBot(updatedBot)) {
+      bindBotTargetKey(cleanId, null);
+      this.setState((prev) => {
+        const nextChatsByBot = { ...prev.chatsByBot };
+        delete nextChatsByBot[cleanId];
+        const nextNeedsYou = { ...prev.needsYou };
+        delete nextNeedsYou[cleanId];
+        return {
+          ...prev,
+          bots: prev.bots.filter((item) => item.id !== cleanId),
+          chatsByBot: nextChatsByBot,
+          needsYou: nextNeedsYou
+        };
+      });
+      return null;
+    }
     this.setState((prev) => ({
       ...prev,
       bots: prev.bots.map((item) => item.id === cleanId ? updatedBot : item)
@@ -3874,15 +4352,42 @@ var BotsStore = class {
     let needsYouChanged = false;
     this.setState((prev) => {
       let nextBots = prev.bots;
+      let nextNeedsYou = prev.needsYou;
       if (scope.needsYou) {
         const counts = scope.needsYou.counts ?? {};
+        const scopeTargetKey = typeof scope.targetKey === "string" && scope.targetKey.trim() ? scope.targetKey.trim() : scope.hostKind === "local" ? "local" : null;
+        const isOwnedByScope = (bot) => {
+          if (!scopeTargetKey) return false;
+          const botRef = resolveBotTargetRef(bot);
+          if (scopeTargetKey === "local") return botRef.kind === "local";
+          return botRef.targetKey === scopeTargetKey;
+        };
+        const botById = new Map(prev.bots.map((b) => [b.id, b]));
+        if (scopeTargetKey) {
+          nextNeedsYou = { ...prev.needsYou };
+          for (const id of Object.keys(prev.needsYou)) {
+            const existingBot = botById.get(id);
+            if (!existingBot || !isOwnedByScope(existingBot)) continue;
+            if (!scope.botIds?.length || scope.botIds.includes(id)) {
+              delete nextNeedsYou[id];
+            }
+          }
+          for (const [id, count] of Object.entries(counts)) {
+            const existingBot = botById.get(id);
+            if (!existingBot || !isOwnedByScope(existingBot)) continue;
+            nextNeedsYou[id] = count;
+          }
+        } else {
+          nextNeedsYou = prev.needsYou;
+        }
         const prevKeys = Object.keys(prev.needsYou);
-        const nextKeys = Object.keys(counts);
-        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== counts[id])) {
+        const nextKeys = Object.keys(nextNeedsYou);
+        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== nextNeedsYou[id])) {
           needsYouChanged = true;
         }
         let botsChanged = false;
         const mapped = prev.bots.map((bot) => {
+          if (!isOwnedByScope(bot)) return bot;
           const hasBotCount = Object.prototype.hasOwnProperty.call(counts, bot.id);
           const targeted = !scope.botIds?.length || scope.botIds.includes(bot.id);
           if (!hasBotCount && !targeted) return bot;
@@ -3901,7 +4406,7 @@ var BotsStore = class {
         changeSeq: prev.changeSeq + 1,
         lastChangeScope: scope,
         ...nextBots !== prev.bots ? { bots: nextBots } : {},
-        ...scope.needsYou ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null } : {}
+        ...scope.needsYou ? { needsYou: nextNeedsYou, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null } : {}
       };
     });
     for (const listener of [...this.changeListeners]) {
@@ -3925,14 +4430,21 @@ var BotsStore = class {
     }, 45);
   }
   async refresh() {
+    this.ensureRegistrySubscription();
     const startVersion = this.editVersion;
     const gen = ++this.refreshGen;
     this.setState({ loading: true, error: null });
     try {
-      const remoteTargets = registeredBotTargets();
-      const activeRemoteKeys = new Set(remoteTargets.map((remote) => remote.targetKey));
+      const allRemoteTargets = registeredBotTargets();
+      const activeRemoteTargets = [];
+      const dormantRemoteTargets = [];
+      for (const remote of allRemoteTargets) {
+        const targets = isBotTargetActiveForPolling(remote) ? activeRemoteTargets : dormantRemoteTargets;
+        targets.push(remote);
+      }
+      const allRemoteKeys = new Set(allRemoteTargets.map((remote) => remote.targetKey));
       const localPromise = callBotRpc(RPC_METHODS2.LIST, {}, { hostKind: "local", targetKey: "local" });
-      const remotePromises = remoteTargets.map((remote) => callBotRpc(RPC_METHODS2.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId }).then((payload) => ({ remote, payload, error: null })).catch((err) => ({
+      const remotePromises = activeRemoteTargets.map((remote) => callBotRpc(RPC_METHODS2.LIST, {}, { hostKind: remote.kind, targetKey: remote.targetKey, spaceId: remote.spaceId }).then((payload) => ({ remote, payload, error: null })).catch((err) => ({
         remote,
         payload: null,
         error: err instanceof Error ? err.message : String(err ?? "Remote sync failed")
@@ -3959,9 +4471,18 @@ var BotsStore = class {
             spaceId: remote.spaceId ?? null,
             offline: false,
             lastSyncedAt: now,
-            error: null
+            error: null,
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: remote.linkState,
+            uxState: remote.uxState
           };
         } else {
+          const reconnectingUx = (0, import_target_state.deriveTargetUxState)({
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: import_target_state.LINK_STATES.RECONNECTING
+          });
           nextRemoteHealth[remote.targetKey] = {
             targetKey: remote.targetKey,
             kind: remote.kind,
@@ -3969,7 +4490,11 @@ var BotsStore = class {
             spaceId: remote.spaceId ?? null,
             offline: true,
             lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
-            error: error ?? "Remote target unavailable"
+            error: error ?? "Remote target unavailable",
+            authState: remote.authState,
+            runtimeState: remote.runtimeState,
+            linkState: import_target_state.LINK_STATES.RECONNECTING,
+            uxState: reconnectingUx
           };
           const cached = this.lastRemoteSnapshots.get(remote.targetKey);
           const fallbackBots = cached?.payload.bots ?? this.state.bots.filter((bot) => (bot.target?.targetKey ?? getBotTargetKey(bot.id)) === remote.targetKey);
@@ -3991,22 +4516,78 @@ var BotsStore = class {
           }
         }
       }
-      for (const [cachedKey, cachedSnap] of this.lastRemoteSnapshots.entries()) {
-        if (activeRemoteKeys.has(cachedKey)) continue;
+      for (const remote of dormantRemoteTargets) {
+        const prevHealth = this.state.remoteTargetHealth[remote.targetKey];
+        const isLinkDown = remote.linkState === import_target_state.LINK_STATES.OFFLINE;
+        nextRemoteHealth[remote.targetKey] = {
+          targetKey: remote.targetKey,
+          kind: remote.kind,
+          displayName: remote.displayName ?? prevHealth?.displayName ?? remote.targetKey,
+          spaceId: remote.spaceId ?? null,
+          offline: isLinkDown,
+          lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
+          error: null,
+          authState: remote.authState,
+          runtimeState: remote.runtimeState,
+          linkState: remote.linkState,
+          uxState: remote.uxState
+        };
+        const cached = this.lastRemoteSnapshots.get(remote.targetKey);
+        const fallbackBots = cached?.payload.bots ?? this.state.bots.filter((bot) => (bot.target?.targetKey ?? getBotTargetKey(bot.id)) === remote.targetKey);
+        if (fallbackBots.length > 0) {
+          const calmBots = fallbackBots.map((bot) => ({
+            ...bot,
+            disconnected: false,
+            dotState: bot.dotState === "disconnected" ? "idle" : bot.dotState
+          }));
+          snapshots.push({
+            hostKind: remote.kind,
+            spaceId: remote.spaceId,
+            target: remote,
+            payload: {
+              ...cached?.payload ?? {},
+              bots: calmBots
+            }
+          });
+        }
+      }
+      for (const [cachedKey, cachedSnap] of [...this.lastRemoteSnapshots.entries()]) {
+        if (allRemoteKeys.has(cachedKey)) continue;
         const prevHealth = this.state.remoteTargetHealth[cachedKey];
         const knownMeta = this.knownCloudTargets.get(cachedKey);
+        const liveClient = getSharedEnvRegistry()?.get(cachedKey) ?? null;
+        const liveAxes = liveClient ? readClientTargetAxes(liveClient) : null;
+        if (liveAxes?.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || liveAxes?.authState === import_target_state.AUTH_STATES.SIGNED_OUT || knownMeta?.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || knownMeta?.authState === import_target_state.AUTH_STATES.SIGNED_OUT) {
+          this.lastRemoteSnapshots.delete(cachedKey);
+          this.knownCloudTargets.delete(cachedKey);
+          continue;
+        }
+        const isDormant = knownMeta?.runtimeState === import_target_state.RUNTIME_STATES.SLEEPING || knownMeta?.runtimeState === import_target_state.RUNTIME_STATES.WARMING || knownMeta?.connectionState === "Sleeping" || knownMeta?.connectionState === "Warming";
+        const uxAxes = {
+          authState: knownMeta?.authState ?? import_target_state.AUTH_STATES.AUTHENTICATED,
+          runtimeState: knownMeta?.runtimeState ?? (knownMeta?.connectionState === "Sleeping" ? import_target_state.RUNTIME_STATES.SLEEPING : knownMeta?.connectionState === "Warming" ? import_target_state.RUNTIME_STATES.WARMING : import_target_state.RUNTIME_STATES.UNKNOWN),
+          linkState: knownMeta?.linkState ?? (isDormant ? import_target_state.LINK_STATES.ONLINE : import_target_state.LINK_STATES.RECONNECTING)
+        };
         nextRemoteHealth[cachedKey] = {
           targetKey: cachedKey,
           kind: cachedSnap.hostKind,
           displayName: knownMeta?.displayName ?? cachedSnap.target?.displayName ?? prevHealth?.displayName ?? cachedKey,
           spaceId: cachedSnap.spaceId ?? null,
-          offline: true,
+          offline: !isDormant,
           lastSyncedAt: prevHealth?.lastSyncedAt ?? null,
-          error: knownMeta?.connectionState || prevHealth?.error || "Remote target disconnected"
+          error: isDormant ? null : knownMeta?.connectionState || prevHealth?.error || "Remote target disconnected",
+          authState: uxAxes.authState,
+          runtimeState: uxAxes.runtimeState,
+          linkState: uxAxes.linkState,
+          uxState: (0, import_target_state.deriveTargetUxState)(uxAxes)
         };
         const fallbackBots = cachedSnap.payload.bots ?? [];
         if (fallbackBots.length > 0) {
-          const offlineBots = fallbackBots.map((bot) => ({
+          const projectedFallbackBots = isDormant ? fallbackBots.map((bot) => ({
+            ...bot,
+            disconnected: false,
+            dotState: bot.dotState === "disconnected" ? "idle" : bot.dotState
+          })) : fallbackBots.map((bot) => ({
             ...bot,
             disconnected: true,
             dotState: "disconnected"
@@ -4017,13 +4598,26 @@ var BotsStore = class {
             target: cachedSnap.target,
             payload: {
               ...cachedSnap.payload,
-              bots: offlineBots
+              bots: projectedFallbackBots
             }
           });
         }
       }
-      const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId }) : localPayload;
-      this.setState({ remoteTargetHealth: nextRemoteHealth });
+      const pickNonSentinelId = (val) => {
+        if (typeof val !== "string") return null;
+        const clean = val.trim();
+        return clean && clean !== "local" ? clean : null;
+      };
+      const localMachineId = pickNonSentinelId(localPayload.selfMachineId);
+      const nextLocalNodeId = pickNonSentinelId(localPayload.localNodeId);
+      const effectiveSelfMachineId = localMachineId ?? this.state.selfMachineId;
+      const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots, { selfMachineId: effectiveSelfMachineId }) : localPayload;
+      this.setState((prev) => ({
+        ...prev,
+        remoteTargetHealth: nextRemoteHealth,
+        ...localMachineId ? { selfMachineId: localMachineId } : {},
+        ...nextLocalNodeId ? { localNodeId: nextLocalNodeId } : {}
+      }));
       this.applyListPayload(merged);
     } catch (err) {
       if (gen !== this.refreshGen) return;
@@ -4031,22 +4625,16 @@ var BotsStore = class {
     }
   }
   applyListPayload(payload) {
-    const resolveEpoch = (bot) => {
-      const raw = bot?.placementEpoch ?? bot?.placement?.leaseEpoch ?? bot?.placement?.placementEpoch;
-      if (typeof raw !== "number" || !Number.isFinite(raw)) return void 0;
-      const floored = Math.floor(raw);
-      return floored >= 1 ? floored : void 0;
-    };
     const prevById = new Map(this.state.bots.map((b) => [b.id, b]));
-    const deduped = /* @__PURE__ */ new Map();
+    const winners = /* @__PURE__ */ new Map();
     for (const bot of payload.bots ?? []) {
       if (!bot?.id || this.deletingBotIds.has(bot.id)) continue;
-      const botEpoch = resolveEpoch(bot);
-      const normalizedBot = botEpoch !== void 0 && bot.placementEpoch !== botEpoch ? { ...bot, placementEpoch: botEpoch } : bot;
-      const existing = deduped.get(bot.id);
-      if (!existing || (botEpoch ?? 0) >= (resolveEpoch(existing) ?? 0)) {
+      const botEpoch = resolveBotEpoch(bot);
+      const normalizedBot = botEpoch >= 1 && bot.placementEpoch !== botEpoch ? { ...bot, placementEpoch: botEpoch } : bot;
+      const existing = winners.get(bot.id);
+      if (!existing || compareBotCandidates(normalizedBot, existing) > 0) {
         const prev = prevById.get(bot.id);
-        const sameEpoch = Boolean(prev && (resolveEpoch(prev) ?? 0) === (botEpoch ?? 0));
+        const sameEpoch = Boolean(prev && resolveBotEpoch(prev) === botEpoch);
         const isPeer = isBotLivePeer(normalizedBot);
         const pickKnown = (key, treatNullAsMissing = false) => {
           const nextVal = normalizedBot[key];
@@ -4055,7 +4643,7 @@ var BotsStore = class {
           if (treatNullAsMissing && (nextVal === null || nextVal === "")) return prev[key];
           return nextVal;
         };
-        const mergedBot = sameEpoch && prev ? {
+        const mergedBot = sameEpoch && prev && !isRetiredBot(normalizedBot) ? {
           ...normalizedBot,
           ...isPeer ? {
             avatar: pickKnown("avatar", true),
@@ -4080,22 +4668,39 @@ var BotsStore = class {
           pendingReconcileOutboundCount: normalizedBot.pendingReconcileOutboundCount !== void 0 ? normalizedBot.pendingReconcileOutboundCount : prev.pendingReconcileOutboundCount,
           lastConfirmedCheckpointAtMs: normalizedBot.lastConfirmedCheckpointAtMs !== void 0 ? normalizedBot.lastConfirmedCheckpointAtMs : prev.lastConfirmedCheckpointAtMs
         } : normalizedBot;
-        deduped.set(bot.id, mergedBot);
+        winners.set(bot.id, mergedBot);
       }
     }
-    const sortedBots = sortBotsBySidebarOrder([...deduped.values()]);
+    const visibleBots = projectBotSnapshots([...winners.values()]);
+    const visibleById = new Map(visibleBots.map((b) => [b.id, b]));
+    const sortedBots = sortBotsBySidebarOrder(visibleBots);
+    const nextBindings = /* @__PURE__ */ new Map();
     for (const bot of sortedBots) {
       const targetRef = resolveBotTargetRef(bot);
-      bindBotTargetKey(bot.id, targetRef.kind === "local" ? null : targetRef.targetKey ?? null);
+      if (targetRef.kind === "local") {
+        nextBindings.set(bot.id, "local");
+      } else if (isRealTargetKey(targetRef.targetKey)) {
+        nextBindings.set(bot.id, { kind: "remote", targetKey: targetRef.targetKey });
+      } else {
+        nextBindings.set(bot.id, "unresolved");
+      }
     }
-    const needs = extractNeedsYou(payload);
+    replaceBotTargetBindings(nextBindings);
+    const rawNeeds = extractNeedsYou(payload);
+    const filteredNeedsCounts = {};
+    for (const [id, count] of Object.entries(rawNeeds.counts)) {
+      if (visibleById.has(id)) filteredNeedsCounts[id] = count;
+    }
+    const needs = { ...rawNeeds, counts: filteredNeedsCounts };
     this.scheduleInboxRefresh(needs.staleInMs);
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
     syncProjectsFirstAttribute(sidebarProjectsFirst);
     const incomingChatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
-    const chatsMap = { ...incomingChatsMap };
+    const chatsMap = {};
     for (const bot of sortedBots) {
-      if (isBotLivePeer(bot) && !chatsMap[bot.id] && this.state.chatsByBot[bot.id]) {
+      if (incomingChatsMap[bot.id]) {
+        chatsMap[bot.id] = incomingChatsMap[bot.id];
+      } else if (isBotLivePeer(bot) && this.state.chatsByBot[bot.id]) {
         chatsMap[bot.id] = this.state.chatsByBot[bot.id];
       }
     }
@@ -4112,7 +4717,7 @@ var BotsStore = class {
       let nextActiveBotId = prev.activeBotId;
       let nextActiveSessionId = prev.activeSessionId;
       if (nextBanner) {
-        const restoredBot = deduped.get(nextBanner.botId);
+        const restoredBot = visibleById.get(nextBanner.botId);
         if (restoredBot) {
           const recoveredSessionId = nextBanner.sessionId ?? prev.activeSessionId ?? resolveBotUiSessionId(restoredBot, resolveKnownBotSession(restoredBot));
           queueResync(recoveredSessionId, restoredBot);
@@ -4122,7 +4727,7 @@ var BotsStore = class {
             nextActiveSessionId = recoveredSessionId;
           }
         }
-      } else if (prev.activeBotId && !deduped.has(prev.activeBotId) && !this.deletingBotIds.has(prev.activeBotId)) {
+      } else if (prev.activeBotId && !visibleById.has(prev.activeBotId) && !this.deletingBotIds.has(prev.activeBotId)) {
         const prevActiveBot = prevById.get(prev.activeBotId);
         if (prevActiveBot && isBotLivePeer(prevActiveBot)) {
           nextBanner = {
@@ -4134,11 +4739,18 @@ var BotsStore = class {
           };
         }
       }
-      const activeBotRecord = (nextActiveBotId ? deduped.get(nextActiveBotId) : void 0) ?? (nextActiveSessionId ? buildBotSessionIndex(sortedBots, chatsMap).get(nextActiveSessionId) : void 0);
+      const activeBotRecord = (nextActiveBotId ? visibleById.get(nextActiveBotId) : void 0) ?? (nextActiveSessionId ? buildBotSessionIndex(sortedBots, chatsMap).get(nextActiveSessionId) : void 0);
       if (activeBotRecord && isBotLivePeer(activeBotRecord)) {
         const activeSid = nextActiveSessionId ?? resolveBotUiSessionId(activeBotRecord, resolveKnownBotSession(activeBotRecord));
         queueResync(activeSid, activeBotRecord);
       }
+      const pickNonSentinelId = (val) => {
+        if (typeof val !== "string") return null;
+        const clean = val.trim();
+        return clean && clean !== "local" ? clean : null;
+      };
+      const payloadMachineId = pickNonSentinelId(payload.selfMachineId);
+      const payloadLocalNodeId = pickNonSentinelId(payload.localNodeId);
       return {
         ...prev,
         loaded: true,
@@ -4151,6 +4763,8 @@ var BotsStore = class {
         needsYou: needs.counts,
         needsYouAt: needs.at,
         needsYouStaleInMs: needs.staleInMs,
+        ...payloadMachineId ? { selfMachineId: payloadMachineId } : {},
+        ...payloadLocalNodeId ? { localNodeId: payloadLocalNodeId } : {},
         botsEnabled: payload.botsEnabled ?? prev.botsEnabled,
         skipNewHomeChatConfirm: payload.skipNewHomeChatConfirm ?? prev.skipNewHomeChatConfirm,
         hideBotCreatedWorkspaces: payload.hideBotCreatedWorkspaces ?? prev.hideBotCreatedWorkspaces,
@@ -4181,9 +4795,21 @@ var BotsStore = class {
     }
     this.scheduleIncompletePeerBotsHydration(sortedBots);
   }
+  isBotTargetActive(bot) {
+    const ref = resolveBotTargetRef(bot);
+    if (ref.kind === "local") return true;
+    if (!isRealTargetKey(ref.targetKey)) return false;
+    const client = getSharedEnvRegistry()?.get(ref.targetKey);
+    if (!client) return false;
+    const axes = readClientTargetAxes(client);
+    return isBotTargetActiveForPolling({
+      ...axes,
+      available: client.targetRef?.available
+    });
+  }
   scheduleIncompletePeerBotsHydration(bots) {
     for (const bot of bots) {
-      if (!isBotLivePeer(bot) || !bot.id) continue;
+      if (!isBotLivePeer(bot) || !bot.id || !this.isBotTargetActive(bot)) continue;
       const missingAvatar = !bot.avatar;
       const missingSessions = !bot.chatSessionId && !bot.homeSessionId;
       if (!missingAvatar && !missingSessions) continue;
@@ -4196,7 +4822,12 @@ var BotsStore = class {
     const botId = bot.id;
     const gen = this.peerBotHydrateGen;
     try {
-      const res = await callBotRpc("bots.get", { botId });
+      const ref = resolveBotTargetRef(bot);
+      const res = await callBotRpc(
+        "bots.get",
+        { botId },
+        { botId, hostKind: bot.activeHostKind ?? ref.kind, targetKey: ref.targetKey, spaceId: ref.spaceId }
+      );
       if (!this.started || gen !== this.peerBotHydrateGen) return;
       const raw = res && typeof res === "object" && "bot" in res && res.bot ? res.bot : res;
       if (!raw || typeof raw !== "object") return;
@@ -4204,6 +4835,7 @@ var BotsStore = class {
       this.peerBotHydrateAttempts.delete(botId);
       const effectiveSpaceId = bot.spaceId ?? this.state.accountHubSpaceId ?? null;
       const {
+        target: _ignoredTarget,
         placement: _ignoredPlacement,
         hostId: _ignoredHostId,
         activeHostId: _ignoredActiveHostId,
@@ -4214,7 +4846,8 @@ var BotsStore = class {
       const projectedPatch = {
         ...safeRaw,
         id: botId,
-        activeHostKind: bot.activeHostKind ?? "device-shared",
+        activeHostKind: bot.activeHostKind ?? "peer-device",
+        ...bot.target !== void 0 ? { target: bot.target } : {},
         ...bot.hostId !== void 0 ? { hostId: bot.hostId } : {},
         ...bot.activeHostId !== void 0 ? { activeHostId: bot.activeHostId } : {},
         ...bot.placement !== void 0 ? { placement: bot.placement } : {},
@@ -4348,7 +4981,8 @@ var BotsStore = class {
     }
     if (res && res.ok === true) {
       const opId = typeof res.opId === "string" ? res.opId : void 0;
-      const newSessionId = typeof res.newSessionId === "string" ? res.newSessionId : null;
+      const entry = res.entry && typeof res.entry === "object" ? res.entry : null;
+      const newSessionId = typeof entry?.targetClientSessionKey === "string" && entry.targetClientSessionKey ? entry.targetClientSessionKey : typeof entry?.targetSessionId === "string" && entry.targetSessionId ? entry.targetSessionId : typeof res.newSessionId === "string" ? res.newSessionId : null;
       if (newSessionId) {
         await this.publishDestination(bot.id, newSessionId, destination).catch(() => false);
       }
@@ -4366,31 +5000,62 @@ var BotsStore = class {
   // merged list, before publishing the managed presentation to Harness.
   async publishDestination(botId, sessionId, target) {
     const local = target.kind === "local";
+    const targetKey = local ? "local" : isRealTargetKey(target.targetKey) ? target.targetKey.trim() : null;
+    if (!local && !targetKey) return false;
+    const liveBefore = local ? null : getSharedEnvRegistry()?.get(targetKey) ?? null;
+    if (!local) {
+      if (!liveBefore) return false;
+      if (target.generationId !== void 0 && liveBefore.generationId !== target.generationId) {
+        return false;
+      }
+    }
     const payload = await callBotRpc(RPC_METHODS2.LIST, {}, {
       hostKind: target.kind,
-      targetKey: local ? "local" : target.targetKey,
+      targetKey,
       spaceId: local ? null : target.spaceId
     });
-    const matches = payload.bots?.filter((row) => row.id === botId && !row.retired && !row.placement?.retired && resolveKnownBotSession(row) === sessionId) ?? [];
+    if (!local) {
+      const liveAfter = getSharedEnvRegistry()?.get(targetKey) ?? null;
+      if (!liveAfter || liveAfter !== liveBefore || target.generationId !== void 0 && liveAfter.generationId !== target.generationId) {
+        return false;
+      }
+    }
+    const matches = payload.bots?.filter((row) => row.id === botId && !isRetiredBot(row) && resolveKnownBotSession(row) === sessionId) ?? [];
     if (matches.length !== 1 || !this.host.ensureSessionRegistered) return false;
-    const bot = { ...matches[0], target, activeHostKind: target.kind, spaceId: local ? null : target.spaceId };
+    const bot = { ...matches[0], target: { ...target, targetKey }, activeHostKind: target.kind, spaceId: local ? null : target.spaceId };
     this.host.ensureSessionRegistered(sessionId, buildOpenSessionOptions(bot, botId));
     return true;
   }
-  async refreshModels() {
+  isRemoteModelsRequest(options) {
+    const explicitKey = typeof options.targetKey === "string" ? options.targetKey.trim() : "";
+    if (explicitKey === "local" || options.hostKind === "local") return false;
+    if (explicitKey || options.hostKind && options.hostKind !== "local" || options.spaceId) return true;
+    if (options.botId) {
+      const binding = getBotTargetBinding(options.botId);
+      if (binding && binding !== "local") return true;
+      const bot = this.state.bots.find((b) => b.id === options.botId);
+      if (bot && resolveBotTargetRef(bot).kind !== "local") return true;
+    }
+    return false;
+  }
+  async refreshModels(options = {}) {
+    const isRemote = this.isRemoteModelsRequest(options);
     try {
-      const res = await callBotRpc(RPC_METHODS2.AGENT_CHOICES);
+      const res = await callBotRpc(RPC_METHODS2.AGENT_CHOICES, {}, options);
       const list = modelChoices(res);
-      this.setState({ models: list });
+      if (!isRemote) {
+        this.setState({ models: list });
+      }
       return list;
     } catch (err) {
       console.warn("[dsh-bots] Failed to load model choices", err);
-      return this.state.models;
+      return isRemote ? [] : this.state.models;
     }
   }
-  async refreshBotChatTree(botId) {
+  async refreshBotChatTree(botId, options = {}) {
     try {
-      const tree = await callBotRpc(RPC_METHODS2.CHAT_TREE, { botId });
+      const rpcOpts = options.botId ? options : { ...options, botId };
+      const tree = await callBotRpc(RPC_METHODS2.CHAT_TREE, { botId }, rpcOpts);
       if (tree && Array.isArray(tree.chats)) {
         const projected = mapChatTreeForHost({ ...tree, botId }, botId) ?? { ...tree, botId };
         this.setState((prev) => ({ ...prev, chatsByBot: { ...prev.chatsByBot, [botId]: projected } }));
@@ -4452,8 +5117,9 @@ var BotsStore = class {
       ...prev,
       bots: sortBotsBySidebarOrder(prev.bots.map((b) => orderMap.has(b.id) ? { ...b, sidebarOrder: orderMap.get(b.id) } : b))
     }));
+    const updatable = orderedIds.map((botId, sidebarOrder) => ({ botId, sidebarOrder, bot: this.state.bots.find((b) => b.id === botId) })).filter(({ bot }) => Boolean(bot && !isRetiredBot(bot) && this.isBotTargetActive(bot)));
     try {
-      await Promise.all(orderedIds.map((botId, sidebarOrder) => callBotRpc(RPC_METHODS2.UPDATE, { botId, sidebarOrder })));
+      await Promise.all(updatable.map(({ botId, sidebarOrder }) => callBotRpc(RPC_METHODS2.UPDATE, { botId, sidebarOrder }, { botId })));
     } catch (err) {
       this.setState((prev) => ({
         ...prev,
@@ -4568,40 +5234,195 @@ var BotsStore = class {
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     }
   }
-  async openBotHome(botId) {
-    const seq = ++this.selectionSeq;
-    const bot = this.state.bots.find((entry) => entry.id === botId);
-    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
-    const openOpts = buildOpenSessionOptions(bot, botId, "dsh-bots:home");
-    this.setState((prev) => ({
-      ...prev,
-      activeBotId: botId,
-      activeGroupId: null,
-      activeSessionId: known,
-      offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null
-    }));
-    if (known) {
-      this.host.openSession?.(known, openOpts);
-      void this.markChatSeen(botId, known, true);
+  async ensureRemoteTargetReadyForOpen(bot, isStale = () => false) {
+    const toastIfCurrent = (message) => {
+      if (!isStale()) this.pushToast({ message, tone: "error" });
+    };
+    const ref = resolveBotTargetRef(bot);
+    if (!isRealTargetKey(ref.targetKey)) {
+      toastIfCurrent("\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u961F\u53CB\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0");
+      return { ok: false };
     }
-    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
-    if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
+    const targetKey = ref.targetKey.trim();
+    const client = getSharedEnvRegistry()?.get(targetKey);
+    if (!client) {
+      const known = this.knownCloudTargets.get(targetKey);
+      const msg = known?.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || known?.authState === import_target_state.AUTH_STATES.SIGNED_OUT ? "\u4E91\u7AEF\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55" : "\u961F\u53CB\u6240\u5728\u73AF\u5883\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5";
+      toastIfCurrent(msg);
+      return { ok: false };
+    }
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === import_target_state.AUTH_STATES.AUTH_EXPIRED || axes.authState === import_target_state.AUTH_STATES.SIGNED_OUT) {
+      toastIfCurrent("\u4E91\u7AEF\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
+      return { ok: false };
+    }
+    if (axes.accessGates.canControl === false) {
+      toastIfCurrent("\u961F\u53CB\u6240\u5728\u73AF\u5883\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5");
+      return { ok: false };
+    }
+    if (axes.linkState === import_target_state.LINK_STATES.RECONNECTING || axes.linkState === import_target_state.LINK_STATES.OFFLINE) {
+      toastIfCurrent("\u961F\u53CB\u6240\u5728\u73AF\u5883\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5");
+      return { ok: false };
+    }
+    if (axes.runtimeState === import_target_state.RUNTIME_STATES.SLEEPING || axes.runtimeState === import_target_state.RUNTIME_STATES.WARMING || axes.authState === import_target_state.AUTH_STATES.RESTORING) {
+      const cloudV2 = getCloudV2Bridge();
+      if (typeof cloudV2?.ensureReady !== "function") {
+        const msg = axes.runtimeState === import_target_state.RUNTIME_STATES.WARMING ? "\u4E91\u7AEF\u7A7A\u95F4\u542F\u52A8\u4E2D\uFF0C\u8BF7\u7A0D\u5019" : "\u4E91\u7AEF\u7A7A\u95F4\u4F11\u7720\u4E2D\uFF0C\u6B63\u5728\u7B49\u5F85\u5524\u9192";
+        toastIfCurrent(msg);
+        return { ok: false };
+      }
+      let pending = this.wakeInFlightByKey.get(targetKey);
+      if (!pending) {
+        pending = Promise.resolve(cloudV2.ensureReady({
+          connectionId: client.targetRef?.connectionId ?? ref.connectionId ?? null,
+          spaceId: client.targetRef?.spaceId ?? ref.spaceId ?? null,
+          ...typeof client.generationId === "number" && client.generationId > 0 ? { generationId: client.generationId } : {},
+          wake: true
+        })).then((res) => Boolean(res?.ok)).catch(() => false).finally(() => {
+          if (this.wakeInFlightByKey.get(targetKey) === pending) {
+            this.wakeInFlightByKey.delete(targetKey);
+          }
+        });
+        this.wakeInFlightByKey.set(targetKey, pending);
+      }
+      const woke = await pending;
+      if (isStale()) return { ok: false };
+      if (!woke) {
+        toastIfCurrent("\u4E91\u7AEF\u7A7A\u95F4\u6682\u672A\u5524\u9192\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+        return { ok: false };
+      }
+      const liveAfter = getSharedEnvRegistry()?.get(targetKey);
+      if (!liveAfter || liveAfter !== client || liveAfter.generationId !== client.generationId) {
+        toastIfCurrent("\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+        return { ok: false };
+      }
+      return { ok: true, targetKey, client: liveAfter, wakeConfirmed: true };
+    }
+    return { ok: true, targetKey, client, wakeConfirmed: false };
+  }
+  chatTreeContainsSession(tree, sessionId) {
+    if (!tree) return false;
+    const rows = Array.isArray(tree) ? tree : Array.isArray(tree.chats) ? tree.chats : [];
+    for (const chat of rows) {
+      if (chat?.sessionId === sessionId || chat?.chatId === sessionId) return true;
+      const recent = chat.recent;
+      for (const list of [chat?.running, chat?.finished, recent]) {
+        if (!Array.isArray(list)) continue;
+        for (const worker of list) {
+          if (worker?.sessionId === sessionId) return true;
+        }
+      }
+    }
+    const wsChats = !Array.isArray(tree) ? tree.workspaceChats : void 0;
+    if (Array.isArray(wsChats)) {
+      for (const entry of wsChats) {
+        if (entry?.sessionId === sessionId) return true;
+      }
+    } else if (wsChats && typeof wsChats === "object") {
+      for (const val of Object.values(wsChats)) {
+        if (val === sessionId) return true;
+      }
+    }
+    return false;
+  }
+  async openBotHome(botId) {
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    if (!bot || isRetiredBot(bot)) return;
+    const seq = ++this.selectionSeq;
+    const ref = resolveBotTargetRef(bot);
+    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
+    if (ref.kind === "local") {
+      const openOpts = buildOpenSessionOptions(bot, botId, "dsh-bots:home");
+      this.setState((prev) => ({
+        ...prev,
+        activeBotId: botId,
+        activeGroupId: null,
+        activeSessionId: known,
+        offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null
+      }));
+      if (known) {
+        this.host.openSession?.(known, openOpts);
+        void this.markChatSeen(botId, known, true);
+      }
+      if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
+      try {
+        const res = await callBotRpc(RPC_METHODS2.CHAT_OPEN, { botId }, { botId, hostKind: "local", targetKey: "local" });
+        if (seq !== this.selectionSeq || this.state.activeBotId !== botId) return;
+        const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
+        const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
+        if (!sid) {
+          this.setState({ activeBotId: null });
+          return;
+        }
+        this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
+        if (sid !== known) {
+          this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, "dsh-bots:home"));
+          void this.markChatSeen(botId, sid, true);
+        }
+      } catch (err) {
+        if (seq !== this.selectionSeq) return;
+        if (!known && this.state.activeBotId === botId) this.setState({ activeBotId: null });
+        this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
+      }
+      return;
+    }
+    const ready = await this.ensureRemoteTargetReadyForOpen(bot, () => seq !== this.selectionSeq);
+    if (seq !== this.selectionSeq || !ready.ok) return;
+    const rpcOpts = {
+      botId,
+      hostKind: bot.activeHostKind ?? ref.kind,
+      targetKey: ready.targetKey,
+      spaceId: ref.spaceId ?? null,
+      wakeConfirmed: ready.wakeConfirmed
+    };
     try {
-      const res = await callBotRpc(RPC_METHODS2.CHAT_OPEN, { botId });
-      if (seq !== this.selectionSeq || this.state.activeBotId !== botId) return;
-      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
-      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
+      let verifiedBot = bot;
+      if (ready.wakeConfirmed) {
+        const listRes = await callBotRpc(RPC_METHODS2.LIST, {}, {
+          hostKind: bot.activeHostKind ?? ref.kind,
+          targetKey: ready.targetKey,
+          spaceId: ref.spaceId ?? null,
+          wakeConfirmed: true
+        });
+        if (seq !== this.selectionSeq) return;
+        if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+          this.pushToast({ message: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+        const liveRow = (listRes.bots ?? []).find((row) => row.id === botId);
+        if (!liveRow || isRetiredBot(liveRow)) {
+          this.pushToast({ message: "\u672A\u627E\u5230\u8BE5\u961F\u53CB\u6216\u5DF2\u8FC1\u79FB\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+        verifiedBot = {
+          ...bot,
+          ...liveRow,
+          target: { ...ref, targetKey: ready.targetKey },
+          disconnected: false,
+          dotState: liveRow.dotState === "disconnected" ? "idle" : liveRow.dotState
+        };
+      }
+      const res = await callBotRpc(RPC_METHODS2.CHAT_OPEN, { botId }, rpcOpts);
+      if (seq !== this.selectionSeq) return;
+      if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+        this.pushToast({ message: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+        return;
+      }
+      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? verifiedBot;
+      const verifiedKnown = resolveBotUiSessionId(verifiedBot, resolveKnownBotSession(verifiedBot));
+      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? verifiedKnown;
       if (!sid) {
-        this.setState({ activeBotId: null });
+        this.setState((prev) => prev.activeBotId === botId ? { ...prev, activeBotId: null } : prev);
         return;
       }
       this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
-      if (sid !== known) {
-        this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, "dsh-bots:home"));
-        void this.markChatSeen(botId, sid, true);
-      }
+      this.host.openSession?.(sid, buildOpenSessionOptions(verifiedBot, botId, "dsh-bots:home"));
+      void this.markChatSeen(botId, sid, true, rpcOpts);
+      if (isBotLivePeer(verifiedBot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId, rpcOpts);
+      if ((verifiedBot.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId, rpcOpts);
+      if (ready.wakeConfirmed) void this.refresh();
     } catch (err) {
-      if (!known && seq === this.selectionSeq && this.state.activeBotId === botId) this.setState({ activeBotId: null });
+      if (seq !== this.selectionSeq) return;
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     }
   }
@@ -4616,11 +5437,113 @@ var BotsStore = class {
     this.host.ensureSessionRegistered?.(uiSid, openOpts);
     return uiSid;
   }
-  openBotChat(botId, sessionId) {
-    this.selectionSeq += 1;
+  async openBotChat(botId, sessionId) {
     const bot = this.state.bots.find((entry) => entry.id === botId);
+    if (!bot || isRetiredBot(bot)) return;
+    const seq = ++this.selectionSeq;
+    const ref = resolveBotTargetRef(bot);
     const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
-    const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
+    const isHome = uiSid === resolveBotUiSessionId(bot, bot.homeSessionId ?? bot.chatSessionId);
+    if (ref.kind === "local") {
+      this.setState((prev) => ({
+        ...prev,
+        activeBotId: botId,
+        activeGroupId: null,
+        activeSessionId: uiSid,
+        offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null
+      }));
+      this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? "dsh-bots:home" : "dsh-bots:chat"));
+      void this.markChatSeen(botId, uiSid, true);
+      return;
+    }
+    const binding = getBotTargetBinding(botId);
+    const expectedTargetKey = binding && typeof binding === "object" ? binding.targetKey : isRealTargetKey(ref.targetKey) ? ref.targetKey.trim() : null;
+    if (!expectedTargetKey) {
+      this.pushToast({ message: "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u961F\u53CB\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0", tone: "error" });
+      return;
+    }
+    const preWakeOwner = getSharedEnvRegistry()?.resolveSessionTarget?.(uiSid) ?? null;
+    if (preWakeOwner && preWakeOwner !== expectedTargetKey) {
+      this.pushToast({ message: "\u961F\u53CB\u4E0E\u5F53\u524D\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+      return;
+    }
+    if (preWakeOwner !== expectedTargetKey) {
+      this.pushToast({ message: "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u4F1A\u8BDD\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+      return;
+    }
+    const ready = await this.ensureRemoteTargetReadyForOpen(bot, () => seq !== this.selectionSeq);
+    if (seq !== this.selectionSeq || !ready.ok) return;
+    if (ready.targetKey !== expectedTargetKey) {
+      this.pushToast({ message: "\u961F\u53CB\u4E0E\u5F53\u524D\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+      return;
+    }
+    const rpcOpts = {
+      botId,
+      hostKind: bot.activeHostKind ?? ref.kind,
+      targetKey: ready.targetKey,
+      spaceId: ref.spaceId ?? null,
+      wakeConfirmed: ready.wakeConfirmed
+    };
+    let verifiedBot = bot;
+    if (ready.wakeConfirmed) {
+      try {
+        const listRes = await callBotRpc(RPC_METHODS2.LIST, {}, {
+          hostKind: bot.activeHostKind ?? ref.kind,
+          targetKey: ready.targetKey,
+          spaceId: ref.spaceId ?? null,
+          wakeConfirmed: true
+        });
+        if (seq !== this.selectionSeq) return;
+        if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+          this.pushToast({ message: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+        const liveRow = (listRes.bots ?? []).find((row) => row.id === botId);
+        if (!liveRow || isRetiredBot(liveRow)) {
+          this.pushToast({ message: "\u672A\u627E\u5230\u8BE5\u961F\u53CB\u6216\u5DF2\u8FC1\u79FB\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+        verifiedBot = {
+          ...bot,
+          ...liveRow,
+          target: { ...ref, targetKey: ready.targetKey },
+          disconnected: false,
+          dotState: liveRow.dotState === "disconnected" ? "idle" : liveRow.dotState
+        };
+        const liveTree = mapChatTreeForHost(listRes.chatsByBot?.[botId], botId);
+        let liveHasSession = liveRow.chatSessionId === uiSid || liveRow.homeSessionId === uiSid || liveRow.activeRawSessionId === uiSid || this.chatTreeContainsSession(liveTree, uiSid);
+        let checkedTree = Boolean(liveTree);
+        if (!liveHasSession) {
+          const fetchedTree = await callBotRpc(RPC_METHODS2.CHAT_TREE, { botId }, rpcOpts).catch(() => null);
+          if (seq !== this.selectionSeq) return;
+          if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+            this.pushToast({ message: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+            return;
+          }
+          if (fetchedTree && Array.isArray(fetchedTree.chats)) {
+            checkedTree = true;
+            liveHasSession = this.chatTreeContainsSession(fetchedTree, uiSid);
+          }
+        }
+        const ownerAfter = getSharedEnvRegistry()?.resolveSessionTarget?.(uiSid) ?? null;
+        if (ownerAfter !== ready.targetKey) {
+          this.pushToast({ message: "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u4F1A\u8BDD\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+        if (checkedTree && !liveHasSession) {
+          this.pushToast({ message: "\u672A\u627E\u5230\u8BE5\u4F1A\u8BDD\u6216\u5DF2\u8FC1\u79FB\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+          return;
+        }
+      } catch (err) {
+        if (seq !== this.selectionSeq) return;
+        this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
+        return;
+      }
+    }
+    if (getSharedEnvRegistry()?.get(ready.targetKey) !== ready.client) {
+      this.pushToast({ message: "\u961F\u53CB\u8FDE\u63A5\u5DF2\u66F4\u6362\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", tone: "error" });
+      return;
+    }
     this.setState((prev) => ({
       ...prev,
       activeBotId: botId,
@@ -4628,9 +5551,10 @@ var BotsStore = class {
       activeSessionId: uiSid,
       offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null
     }));
-    this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? "dsh-bots:home" : "dsh-bots:chat"));
-    if (isBotLivePeer(bot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId);
-    void this.markChatSeen(botId, uiSid, true);
+    this.host.openSession?.(uiSid, buildOpenSessionOptions(verifiedBot, botId, isHome ? "dsh-bots:home" : "dsh-bots:chat"));
+    if (isBotLivePeer(verifiedBot) && !this.state.chatsByBot[botId]) void this.refreshBotChatTree(botId, rpcOpts);
+    void this.markChatSeen(botId, uiSid, true, rpcOpts);
+    if (ready.wakeConfirmed) void this.refresh();
   }
   openGroup(groupId, threadId) {
     this.selectionSeq += 1;
@@ -4667,7 +5591,7 @@ var BotsStore = class {
     }
     return sessionId;
   }
-  async markChatSeen(botId, sessionId, seen) {
+  async markChatSeen(botId, sessionId, seen, options = {}) {
     this.setState((prev) => {
       const nextTree = seen ? markTreeChatSeen(prev.chatsByBot[botId], sessionId) : void 0;
       const bots = prev.bots.map((b) => b.id !== botId ? b : {
@@ -4681,48 +5605,100 @@ var BotsStore = class {
       return { ...prev, bots, ...nextTree ? { chatsByBot: { ...prev.chatsByBot, [botId]: nextTree } } : {} };
     });
     try {
-      await callBotRpc(seen ? RPC_METHODS2.CHATS_SEEN : RPC_METHODS2.CHATS_UNSEEN, { botId, ...sessionId ? { sessionId } : {} });
+      const rpcOpts = options.botId ? options : { ...options, botId };
+      await callBotRpc(seen ? RPC_METHODS2.CHATS_SEEN : RPC_METHODS2.CHATS_UNSEEN, { botId, ...sessionId ? { sessionId } : {} }, rpcOpts);
     } catch (err) {
       console.warn(`[dsh-bots] Failed to update read status for ${botId}`, err);
     }
   }
-  async markUpNextSeen(botId) {
+  async markUpNextSeen(botId, options = {}) {
     this.setState((prev) => ({ ...prev, bots: prev.bots.map((b) => b.id === botId ? { ...b, upNextCount: 0 } : b) }));
     try {
-      await callBotRpc(RPC_METHODS2.UP_NEXT_SEEN, { botId });
+      const rpcOpts = options.botId ? options : { ...options, botId };
+      await callBotRpc(RPC_METHODS2.UP_NEXT_SEEN, { botId }, rpcOpts);
     } catch (err) {
       console.warn(`[dsh-bots] Failed to mark up-next seen for ${botId}`, err);
     }
   }
   resolveGroupRpcOptions(groupId, botIds) {
-    const cleanGroupId = typeof groupId === "string" ? groupId.trim() : "";
+    const cleanGroupId = groupId?.trim();
     const existing = cleanGroupId ? this.state.groups.find((g) => g.id === cleanGroupId) ?? null : null;
-    if (existing?.activeHostKind && existing.activeHostKind !== "local") {
-      return {
-        hostKind: existing.activeHostKind,
-        spaceId: existing.spaceId ?? null
-      };
-    }
-    if (Array.isArray(botIds)) {
-      for (const id of botIds) {
-        const targetKey = getBotTargetKey(id);
-        if (targetKey && targetKey !== "local") {
-          const bot = this.state.bots.find((b) => b.id === id);
-          return {
-            hostKind: bot ? normalizeTargetKind(bot) : "primary-cloud",
-            targetKey,
-            spaceId: bot?.spaceId ?? null
-          };
+    const effectiveBotIds = botIds?.length ? botIds : existing?.members?.map((m) => m.botId).filter(Boolean) ?? [];
+    const memberTargets = /* @__PURE__ */ new Map();
+    for (const rawId of effectiveBotIds) {
+      const id = rawId.trim();
+      if (!id) continue;
+      const bot = this.state.bots.find((b) => b.id === id);
+      const binding = getBotTargetBinding(id);
+      if (binding === "unresolved") {
+        throw new BotRpcError("TARGET_UNRESOLVED", "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u961F\u53CB\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0", "groups");
+      }
+      if (bot) {
+        const ref = resolveBotTargetRef(bot);
+        if (ref.kind === "local") {
+          memberTargets.set("local", { kind: "local", targetKey: "local", spaceId: null });
+        } else {
+          if (!isRealTargetKey(ref.targetKey)) {
+            throw new BotRpcError("TARGET_UNRESOLVED", "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u961F\u53CB\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0", "groups");
+          }
+          memberTargets.set(ref.targetKey.trim(), { kind: ref.kind, targetKey: ref.targetKey.trim(), spaceId: ref.spaceId ?? null });
         }
+      } else if (binding === "local") {
+        memberTargets.set("local", { kind: "local", targetKey: "local", spaceId: null });
+      } else if (binding && typeof binding === "object") {
+        memberTargets.set(binding.targetKey, { kind: "primary-cloud", targetKey: binding.targetKey, spaceId: null });
       }
     }
-    return {};
+    if (memberTargets.size > 1) {
+      throw new BotRpcError("TARGET_MISMATCH", "\u7FA4\u804A\u6210\u5458\u5FC5\u987B\u4F4D\u4E8E\u540C\u4E00\u73AF\u5883\uFF0C\u4E0D\u652F\u6301\u6DF7\u9009\u672C\u673A\u4E0E\u4E91\u7AEF\u961F\u53CB", "groups");
+    }
+    const singleMemberTarget = memberTargets.size === 1 ? [...memberTargets.values()][0] : null;
+    if (existing) {
+      const existingKey = isRealTargetKey(existing.targetKey) ? existing.targetKey.trim() : isRealTargetKey(existing.target?.targetKey) ? existing.target.targetKey.trim() : null;
+      if (existing.activeHostKind && existing.activeHostKind !== "local") {
+        if (!existingKey) {
+          if (singleMemberTarget && singleMemberTarget.kind !== "local" && singleMemberTarget.targetKey) {
+            return {
+              hostKind: existing.activeHostKind,
+              targetKey: singleMemberTarget.targetKey,
+              spaceId: existing.spaceId ?? singleMemberTarget.spaceId
+            };
+          }
+          throw new BotRpcError("TARGET_UNRESOLVED", "\u6682\u672A\u5B9A\u4F4D\u5230\u8BE5\u7FA4\u804A\u6240\u5728\u73AF\u5883\uFF0C\u8BF7\u7A0D\u5019\u6216\u5237\u65B0", "groups");
+        }
+        if (singleMemberTarget && singleMemberTarget.targetKey !== existingKey) {
+          throw new BotRpcError("TARGET_MISMATCH", "\u7FA4\u804A\u6210\u5458\u4E0E\u5F53\u524D\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", "groups");
+        }
+        return {
+          hostKind: existing.activeHostKind,
+          targetKey: existingKey,
+          spaceId: existing.spaceId ?? null
+        };
+      }
+      if (singleMemberTarget && singleMemberTarget.kind !== "local") {
+        throw new BotRpcError("TARGET_MISMATCH", "\u7FA4\u804A\u6210\u5458\u4E0E\u5F53\u524D\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5", "groups");
+      }
+      return { hostKind: "local", targetKey: "local", spaceId: null };
+    }
+    if (singleMemberTarget) {
+      return {
+        hostKind: singleMemberTarget.kind,
+        targetKey: singleMemberTarget.targetKey,
+        spaceId: singleMemberTarget.spaceId
+      };
+    }
+    return { hostKind: "local", targetKey: "local", spaceId: null };
   }
   async createGroup(params) {
     const rpcOpts = this.resolveGroupRpcOptions(null, params.botIds);
     const res = await callBotRpc(RPC_METHODS2.GROUPS_CREATE, params, rpcOpts);
     const rawGroup = res && "group" in res && res.group ? res.group : res;
-    const group = rpcOpts.hostKind ? { ...rawGroup, activeHostKind: rawGroup.activeHostKind ?? rpcOpts.hostKind, spaceId: rawGroup.spaceId ?? rpcOpts.spaceId ?? null } : rawGroup;
+    const group = rpcOpts.hostKind ? {
+      ...rawGroup,
+      activeHostKind: rawGroup.activeHostKind ?? rpcOpts.hostKind,
+      targetKey: rawGroup.targetKey ?? rpcOpts.targetKey ?? null,
+      spaceId: rawGroup.spaceId ?? rpcOpts.spaceId ?? null
+    } : rawGroup;
     this.setState((prev) => ({ ...prev, groups: [group, ...prev.groups.filter((i) => i.id !== group.id)] }));
     this.openGroup(group.id);
     return group;
@@ -4756,8 +5732,8 @@ var BotsStore = class {
     }
     return null;
   }
-  async sweepQuietChats(openTabSessionIds) {
-    await sweepQuietBotChats(openTabSessionIds);
+  async sweepQuietChats(openTabSessionIds, options = {}) {
+    await sweepQuietBotChats(openTabSessionIds, options);
   }
   async deleteGroup(groupId) {
     const prevGroup = this.state.groups.find((g) => g.id === groupId) ?? null;
@@ -4966,7 +5942,8 @@ var BotsStore = class {
     if (botId) void this.refreshBotChatTree(botId);
   }
   async approveGroupPlan(groupId, messageId, threadId) {
-    await approveGroupPlan(groupId, messageId, threadId);
+    const rpcOpts = this.resolveGroupRpcOptions(groupId);
+    await approveGroupPlan(groupId, messageId, threadId, rpcOpts);
     void this.refresh();
   }
   async submitCreateOffer(params) {
@@ -5595,6 +6572,7 @@ function IconLaptop(props) {
 var import_jsx_runtime2 = require("react/jsx-runtime");
 var EMPTY_BOTS = [];
 var EMPTY_DEVICES = [];
+var EMPTY_REMOTE_HEALTH = {};
 function defaultRadiusForSize(size) {
   if (size <= 28) {
     return 8;
@@ -5627,6 +6605,9 @@ function resolveAvatarStatus(options) {
   if (options.paused || s === "paused") {
     return "paused";
   }
+  if (s === "auth_expired" || s === "reconnecting" || s === "warming" || s === "sleeping") {
+    return s;
+  }
   if (s === "disconnected") {
     return "disconnected";
   }
@@ -5646,7 +6627,8 @@ function getAvatarMaskStyle(size, hasDot, dotOnLeft = false) {
     maskImage: mask
   };
 }
-function defaultStatusLabel(status, tr) {
+function defaultStatusLabel(status, tr, locale = "zh-CN") {
+  const zh = locale === "zh-CN";
   switch (status) {
     case "attention":
     case "permission":
@@ -5661,6 +6643,14 @@ function defaultStatusLabel(status, tr) {
       return tr("bots.avatar.status.unread", "Unread updates");
     case "paused":
       return tr("bots.avatar.status.paused", "Paused");
+    case "sleeping":
+      return zh ? "\u4F11\u7720\u4E2D" : "Sleeping";
+    case "warming":
+      return zh ? "\u542F\u52A8\u4E2D" : "Starting";
+    case "auth_expired":
+      return zh ? "\u9700\u91CD\u65B0\u767B\u5F55" : "Sign in again";
+    case "reconnecting":
+      return zh ? "\u7F51\u7EDC\u91CD\u8FDE\u4E2D" : "Reconnecting";
     case "disconnected":
       return tr("bots.avatar.status.disconnected", "Disconnected");
     case "usage-limit":
@@ -5709,17 +6699,23 @@ function AvatarCutoutDot({
       }
     );
   }
+  const isPulse = status === "working" || status === "warming" || status === "reconnecting";
+  const dotBg = status === "auth_expired" ? "var(--dsw-alias-state-warn-primary)" : status === "sleeping" || status === "warming" || status === "reconnecting" ? "var(--dsw-alias-state-idle-primary)" : void 0;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
     "span",
     {
-      className: `dsh-bots-avatar-dot ${status === "working" ? "dsh-bots-pulse" : ""}`.trim(),
+      className: `dsh-bots-avatar-dot ${isPulse ? "dsh-bots-pulse" : ""}`.trim(),
       "data-state": status,
       ...a11yProps,
-      style: { width: dotSize, height: dotSize }
+      style: {
+        width: dotSize,
+        height: dotSize,
+        ...dotBg ? { background: dotBg } : void 0
+      }
     }
   );
 }
-function useResolvedAvatarSrc(botId, avatar, dataUrlOverride) {
+function useResolvedAvatarSrc(botId, avatar, dataUrlOverride, skipRemoteRead = false) {
   const parsed = parseBotAvatar(avatar ?? null);
   const parsedKind = parsed?.kind ?? null;
   const parsedMascotId = parsed?.kind === "mascot" && parsed.id ? parsed.id : null;
@@ -5729,6 +6725,9 @@ function useResolvedAvatarSrc(botId, avatar, dataUrlOverride) {
   const [asyncSrc, setAsyncSrc] = (0, import_react2.useState)(null);
   (0, import_react2.useEffect)(() => {
     if (dataUrlOverride || directMascotUrl) {
+      return void 0;
+    }
+    if (skipRemoteRead) {
       return void 0;
     }
     let cancelled = false;
@@ -5744,7 +6743,7 @@ function useResolvedAvatarSrc(botId, avatar, dataUrlOverride) {
     return () => {
       cancelled = true;
     };
-  }, [botId, dataUrlOverride, directMascotUrl, parsedKind, parsedVersion]);
+  }, [botId, dataUrlOverride, directMascotUrl, parsedKind, parsedVersion, skipRemoteRead]);
   if (dataUrlOverride) {
     return { src: dataUrlOverride, mascotId: null, emoji: null };
   }
@@ -5774,13 +6773,19 @@ function BotAvatar({
   style
 }) {
   const { locale, tr } = useBotsLocale();
-  const isDeviceShared = isDeviceSharedBot(host ? { ...host, id: host.id ?? botId ?? void 0 } : null);
+  const hostWithId = host ? { ...host, id: host.id ?? botId ?? void 0 } : null;
+  const hostTargetKind = hostWithId ? normalizeTargetKind(hostWithId) : "local";
+  const isDeviceShared = isDeviceSharedBot(hostWithId);
   const allBots = useBotsState((state) => isDeviceShared ? state.bots : EMPTY_BOTS);
   const cloudDevices = useBotsState((state) => isDeviceShared ? state.cloudDevices : EMPTY_DEVICES);
+  const remoteTargetHealth = useBotsState((state) => hostTargetKind !== "local" ? state.remoteTargetHealth : EMPTY_REMOTE_HEALTH);
   const effectiveStatus = resolveAvatarStatus({ status, unread, usageLimit, paused });
-  const resolvedStatusLabel = statusLabel2 ?? defaultStatusLabel(effectiveStatus, tr);
+  const resolvedStatusLabel = statusLabel2 ?? defaultStatusLabel(effectiveStatus, tr, locale);
   const borderRadius = radius ?? defaultRadiusForSize(size);
-  const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride);
+  const hostTargetRef = hostWithId && hostTargetKind !== "local" ? resolveBotTargetRef(hostWithId) : null;
+  const hostUxKind = hostWithId && hostTargetKind !== "local" ? botTargetUxState(hostWithId, remoteTargetHealth)?.kind ?? null : null;
+  const skipRemoteAvatarRead = effectiveStatus === "sleeping" || effectiveStatus === "warming" || effectiveStatus === "auth_expired" || effectiveStatus === "reconnecting" || Boolean(hostTargetRef && !hostTargetRef.targetKey) || hostUxKind === "sleeping" || hostUxKind === "warming" || hostUxKind === "auth_expired" || hostUxKind === "reconnecting";
+  const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride, skipRemoteAvatarRead);
   const fallbackChar = botFallback({ avatar: avatar ?? null, name: name2 ?? "" });
   const imgRef = (0, import_react2.useRef)(null);
   const [imgState, setImgState] = (0, import_react2.useState)("loading");
@@ -11788,6 +12793,18 @@ function BotWritableDirsSection({ bot }) {
 
 // vendor/dsh-whale/src/client/components/BotSettingsSubpagesA.tsx
 var import_jsx_runtime10 = require("react/jsx-runtime");
+function resolveBotRpcOptions(bot) {
+  const ref = resolveBotTargetRef(bot);
+  if (ref.kind === "local") {
+    return { botId: bot.id, targetKey: "local", hostKind: "local", spaceId: null };
+  }
+  return {
+    botId: bot.id,
+    targetKey: ref.targetKey ?? null,
+    hostKind: ref.kind,
+    spaceId: ref.spaceId ?? null
+  };
+}
 var unsavedSoulBots = /* @__PURE__ */ new Set();
 var SOUL_DRAFT_SESSION_PREFIX = "dsh-bots.unsavedSoul:";
 function hasUnsavedSoulDraft(botId) {
@@ -11853,7 +12870,8 @@ function BotProjectBindingRow({ bot }) {
   const [loaded, setLoaded] = (0, import_react11.useState)(false);
   (0, import_react11.useEffect)(() => {
     let active = true;
-    void listBotProjects().then((list) => {
+    const rpcOpts = resolveBotRpcOptions(bot);
+    void listBotProjects(bot.id, rpcOpts).then((list) => {
       if (active) {
         setProjects(list);
         setLoaded(true);
@@ -11867,7 +12885,7 @@ function BotProjectBindingRow({ bot }) {
     return () => {
       active = false;
     };
-  }, [bot.id]);
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey]);
   const currentProjectId = bot.projectId ?? "";
   const options = [
     { id: "", label: tr("settings.bots.project.none", "None") },
@@ -11921,17 +12939,33 @@ var PERMISSION_MODES = [
 function BotAgentSubpage({ bot }) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === "zh-CN";
-  const models = useBotsState((state) => state.models);
+  const localModels = useBotsState((state) => state.models);
+  const isRemoteBot = normalizeTargetKind(bot) !== "local";
   const ext = bot;
+  const [remoteModels, setRemoteModels] = (0, import_react11.useState)([]);
   const [workerAgents, setWorkerAgents] = (0, import_react11.useState)([]);
-  (0, import_react11.useEffect)(() => {
-    if (models.length === 0) {
-      void botsStore.refreshModels();
-    }
-  }, [models.length]);
+  const models = isRemoteBot ? remoteModels : localModels;
   (0, import_react11.useEffect)(() => {
     let active = true;
-    void listBotWorkerAgents().then((list) => {
+    const rpcOpts = resolveBotRpcOptions(bot);
+    if (isRemoteBot) {
+      setRemoteModels([]);
+      void botsStore.refreshModels(rpcOpts).then((list) => {
+        if (active) setRemoteModels(list);
+      }).catch(() => {
+        if (active) setRemoteModels([]);
+      });
+    } else if (localModels.length === 0) {
+      void botsStore.refreshModels(rpcOpts);
+    }
+    return () => {
+      active = false;
+    };
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey, isRemoteBot, localModels.length]);
+  (0, import_react11.useEffect)(() => {
+    let active = true;
+    const rpcOpts = resolveBotRpcOptions(bot);
+    void listBotWorkerAgents(bot.id, rpcOpts).then((list) => {
       if (active) setWorkerAgents(list);
     }).catch(() => {
       if (active) setWorkerAgents([]);
@@ -11939,7 +12973,7 @@ function BotAgentSubpage({ bot }) {
     return () => {
       active = false;
     };
-  }, [bot.id]);
+  }, [bot.id, bot.activeHostKind, bot.spaceId, bot.target?.targetKey]);
   const currentModelValue = ext.launch?.provider && ext.launch?.model ? `${ext.launch.provider}/${ext.launch.model}` : ext.launch?.model || ext.model || "";
   const currentEffort = ext.launch?.reasoningEffort || ext.reasoningEffort || "";
   const currentWorkerAgent = ext.defaultWorkerAgent || "";
@@ -12291,7 +13325,7 @@ function BotLookAroundSubpage({ bot }) {
       const res = await callBotRpc(RPC_METHODS2.LOOK_AROUND_NOW, {
         botId: targetBotId,
         background: true
-      });
+      }, resolveBotRpcOptions(bot));
       if (!mountedRef.current || activeBotIdRef.current !== targetBotId) {
         return;
       }
@@ -12322,7 +13356,7 @@ function BotLookAroundSubpage({ bot }) {
     }
   };
   const patchLook = async (patch) => {
-    await callBotRpc(RPC_METHODS2.LOOK_AROUND_SET, { botId: bot.id, ...patch });
+    await callBotRpc(RPC_METHODS2.LOOK_AROUND_SET, { botId: bot.id, ...patch }, resolveBotRpcOptions(bot));
     await botsStore.refresh();
   };
   const nextTs = bot.paused ? null : nextLookAroundAt(cfg, Date.now());
@@ -12447,18 +13481,20 @@ function BotSoulSubpage({ bot, onRegisterLeaveGuard }) {
   const signatureRef = (0, import_react11.useRef)(signature);
   const conflictRef = (0, import_react11.useRef)(conflict);
   const savingRef = (0, import_react11.useRef)(saving);
+  const rpcOptsRef = (0, import_react11.useRef)(resolveBotRpcOptions(bot));
   const leaveResolverRef = (0, import_react11.useRef)(null);
   draftRef.current = draft;
   diskTextRef.current = diskText;
   signatureRef.current = signature;
   conflictRef.current = conflict;
   savingRef.current = saving;
+  rpcOptsRef.current = resolveBotRpcOptions(bot);
   const load = (0, import_react11.useCallback)(async () => {
     setLoading(true);
     try {
       const res = await callBotRpc(RPC_METHODS2.SOUL_READ, {
         botId: bot.id
-      });
+      }, rpcOptsRef.current);
       const text = typeof res?.content === "string" ? res.content : "";
       setDiskText(text);
       setDraft(text);
@@ -12495,7 +13531,7 @@ function BotSoulSubpage({ bot, onRegisterLeaveGuard }) {
         botId: bot.id,
         content: contentToSave,
         ...forceSignature === null ? {} : { expectedSignature: forceSignature ?? signatureRef.current }
-      });
+      }, rpcOptsRef.current);
       const persisted = res?.content ?? contentToSave;
       const changedOnDisk = typeof res?.changed === "boolean" ? res.changed : persisted !== prevDisk;
       setDiskText(persisted);
@@ -12565,7 +13601,7 @@ function BotSoulSubpage({ bot, onRegisterLeaveGuard }) {
         botId: bot.id,
         content: draftRef.current,
         ...signatureRef.current ? { expectedSignature: signatureRef.current } : {}
-      }).then(() => {
+      }, rpcOptsRef.current).then(() => {
         setUnsavedSoulDraftFlag(bot.id, false);
         void botsStore.refresh();
       }).catch(() => {
@@ -15548,8 +16584,7 @@ function NewBotDialog({ open, draft, onClose }) {
                     onClick: () => setActiveChipPopover((prev) => prev === "skills" ? null : "skills"),
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconWrench, { size: 11 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${selectedSkills.length} \u9879\u6280\u80FD` : `${selectedSkills.length} skill${selectedSkills.length === 1 ? "" : "s"}` }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconChevronDown, { size: 11 })
+                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${selectedSkills.length} \u9879\u6280\u80FD` : `${selectedSkills.length} skill${selectedSkills.length === 1 ? "" : "s"}` })
                     ]
                   }
                 ),
@@ -15583,8 +16618,7 @@ function NewBotDialog({ open, draft, onClose }) {
                     onClick: () => setActiveChipPopover((prev) => prev === "schedules" ? null : "schedules"),
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconCalendar, { size: 11 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${includeSchedules ? templateSchedules.length : 0} \u9879\u5B9A\u65F6` : `${includeSchedules ? templateSchedules.length : 0} schedule${templateSchedules.length === 1 ? "" : "s"}` }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconChevronDown, { size: 11 })
+                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${includeSchedules ? templateSchedules.length : 0} \u9879\u5B9A\u65F6` : `${includeSchedules ? templateSchedules.length : 0} schedule${templateSchedules.length === 1 ? "" : "s"}` })
                     ]
                   }
                 ),
@@ -15618,8 +16652,7 @@ function NewBotDialog({ open, draft, onClose }) {
                     onClick: () => setActiveChipPopover((prev) => prev === "events" ? null : "events"),
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconZap, { size: 11 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${includeEvents ? templateEvents.length : 0} \u9879\u4E8B\u4EF6` : `${includeEvents ? templateEvents.length : 0} event${templateEvents.length === 1 ? "" : "s"}` }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconChevronDown, { size: 11 })
+                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: zh ? `${includeEvents ? templateEvents.length : 0} \u9879\u4E8B\u4EF6` : `${includeEvents ? templateEvents.length : 0} event${templateEvents.length === 1 ? "" : "s"}` })
                     ]
                   }
                 ),
@@ -15652,8 +16685,7 @@ function NewBotDialog({ open, draft, onClose }) {
                     onClick: () => setActiveChipPopover((prev) => prev === "setup" ? null : "setup"),
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconPlug, { size: 11 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsh-bots-ellipsis", style: { maxWidth: 160 }, children: zh ? `\u9700\u914D\u7F6E ${setupSummary}` : `Needs ${setupSummary}` }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(IconChevronDown, { size: 11 })
+                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsh-bots-ellipsis", style: { maxWidth: 160 }, children: zh ? `\u9700\u914D\u7F6E ${setupSummary}` : `Needs ${setupSummary}` })
                     ]
                   }
                 ),
@@ -16458,6 +17490,7 @@ function BotConversationLeading({ sessionId }) {
   const { locale, tr } = useBotsLocale();
   const chatTree = useBotsState((state) => bot ? state.chatsByBot[bot.id] : void 0);
   const liveNeedsYou = useBotsState((state) => bot ? state.needsYou[bot.id] ?? bot.needsYouCount ?? 0 : 0);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const [menuOpen, setMenuOpen] = (0, import_react16.useState)(false);
   const [pillRevealed, setPillRevealed] = (0, import_react16.useState)(false);
   const pillRef = (0, import_react16.useRef)(null);
@@ -16483,7 +17516,9 @@ function BotConversationLeading({ sessionId }) {
   const activeLabel = activeChat ? chatLabel(activeChat) : tr("bots.chats.home", "Home Chat");
   const pillTooltip = `${bot.name} \xB7 ${activeLabel}`;
   const kickoffStatusLabel = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
-  const headerAvatarStatus = resolveConversationAvatarStatus(bot, liveNeedsYou);
+  const targetUx = bot && normalizeTargetKind(bot) !== "local" ? botTargetUxState(bot, remoteTargetHealth) : null;
+  const activeUxKind = targetUx?.kind === "sleeping" || targetUx?.kind === "warming" || targetUx?.kind === "auth_expired" || targetUx?.kind === "reconnecting" ? targetUx.kind : null;
+  const headerAvatarStatus = activeUxKind ?? resolveConversationAvatarStatus(bot, liveNeedsYou);
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
     "div",
     {
@@ -16726,6 +17761,7 @@ function BotConversationFrame({
   const activeSessionId = useBotsState((state) => state.activeSessionId);
   const bots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const offlineActiveBotBanner = useBotsState((state) => state.offlineActiveBotBanner);
   const effectiveSessionId = sessionId !== void 0 ? sessionId : activeSessionId;
   const bot = useBotsState((state) => {
@@ -16863,11 +17899,12 @@ function BotConversationFrame({
     if (!showOfflinePeerBanner || !offlineActiveBotBanner) {
       return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_jsx_runtime16.Fragment, { children });
     }
+    const offlineBot = bots.find((entry) => entry.id === offlineActiveBotBanner.botId) ?? null;
     const offlineDeviceName = resolvePeerDeviceDisplayName(
       {
         id: offlineActiveBotBanner.botId,
-        activeHostKind: "device-shared",
-        shareSource: "live-peer",
+        activeHostKind: offlineBot ? normalizeTargetKind(offlineBot) : "peer-device",
+        shareSource: offlineBot?.shareSource ?? "live-peer",
         originMachineId: offlineActiveBotBanner.originMachineId,
         originHostName: offlineActiveBotBanner.originHostName
       },
@@ -16904,9 +17941,12 @@ function BotConversationFrame({
     );
   }
   const showPausedBanner = Boolean(bot.paused);
+  const targetUx = normalizeTargetKind(bot) === "primary-cloud" ? botTargetUxState(bot, remoteTargetHealth) : null;
+  const targetStateBarKind = targetUx?.kind === "sleeping" || targetUx?.kind === "warming" || targetUx?.kind === "auth_expired" ? targetUx.kind : null;
+  const targetStateLabel = targetStateBarKind ? zh ? targetUx?.label || (targetStateBarKind === "sleeping" ? "\u4F11\u7720\u4E2D" : targetStateBarKind === "warming" ? "\u542F\u52A8\u4E2D" : "\u9700\u91CD\u65B0\u767B\u5F55") : targetStateBarKind === "sleeping" ? "Sleeping" : targetStateBarKind === "warming" ? "Starting" : "Sign in again" : "";
   const resolvedBotSessionId = effectiveSessionId || bot.chatSessionId || bot.homeSessionId || "";
   const taskDeckNode = renderTaskDeck ? renderTaskDeck(bot, resolvedBotSessionId) : null;
-  if (!showPausedBanner && !showFirstScreen && !taskDeckNode) {
+  if (!showPausedBanner && !targetStateBarKind && !showFirstScreen && !taskDeckNode) {
     return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_jsx_runtime16.Fragment, { children });
   }
   const firstScreenNode = showFirstScreen && renderFirstScreen ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(BotFirstScreenSurfaceContext.Provider, { value: surfaceValue, children: renderFirstScreen(bot, handleDismiss) }) : null;
@@ -16918,6 +17958,32 @@ function BotConversationFrame({
       "data-dsh-bots-conv-frame": bot.id,
       "data-dsh-bot-rightbar": "none",
       children: [
+        targetStateBarKind && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+          "div",
+          {
+            className: "dsh-bots-offline-banner dsh-bots-offline-banner-inline",
+            role: "status",
+            "data-dsh-bots-target-state": targetStateBarKind,
+            style: { padding: "6px 12px" },
+            children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-offline-banner-body", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+                "span",
+                {
+                  "aria-hidden": "true",
+                  className: targetStateBarKind === "warming" ? "dsh-bots-pulse" : void 0,
+                  style: {
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    flexShrink: 0,
+                    background: targetStateBarKind === "auth_expired" ? "var(--dsw-alias-state-warn-primary)" : "var(--dsw-alias-state-idle-primary)"
+                  }
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "dsh-bots-offline-banner-text", children: targetStateLabel })
+            ] })
+          }
+        ),
         showPausedBanner && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-paused-banner", role: "status", children: [
           /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-paused-banner-left", children: [
             /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(IconAlertTriangle, { size: 14 }),
@@ -20292,6 +21358,7 @@ function BotGroupItemsPanel({
     if (showSkeleton || cursor) setLoading(true);
     setError(null);
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, memberIds);
       const res = await callBotRpc(RPC_GROUPS_ITEMS, {
         groupId: group.id,
         scope: "all",
@@ -20299,7 +21366,7 @@ function BotGroupItemsPanel({
         ...statusFilter === "all" ? {} : { statuses: [statusFilter] },
         ...selectedBotId ? { botId: selectedBotId } : {},
         ...onlyNeedsYou ? { onlyNeedsYou: true } : {}
-      });
+      }, rpcOpts);
       if (version !== loadVersion.current) return;
       const rows = normalizeGroupItems(res?.items ?? []);
       setFetchedAt(Date.now());
@@ -20312,16 +21379,17 @@ function BotGroupItemsPanel({
       if (err instanceof BotRpcError && err.code === "unknown_method") {
         const targetBots = selectedBotId ? [selectedBotId] : memberIds;
         const settled = await Promise.allSettled(
-          targetBots.map(
-            (botId) => callBotRpc(RPC_METHODS2.ITEMS_OWNER_LIST, {
+          targetBots.map((botId) => {
+            const memberRpcOpts = botsStore.resolveGroupRpcOptions(group.id, [botId]);
+            return callBotRpc(RPC_METHODS2.ITEMS_OWNER_LIST, {
               botId,
               attentionFirst: true,
               onlyNeedsYou,
               ...statusFilter === "all" ? {} : { statuses: [statusFilter] },
               includeClosed: true,
               limit: 100
-            }).then((r) => normalizeGroupItems(r?.items ?? r, botId))
-          )
+            }, { ...memberRpcOpts, botId }).then((r) => normalizeGroupItems(r?.items ?? r, botId));
+          })
         );
         const combined = [];
         for (const result of settled) {
@@ -20375,12 +21443,13 @@ function BotGroupItemsPanel({
   };
   const updateItemStatus = async (item, status) => {
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, [item.botId]);
       await callBotRpc(RPC_METHODS2.ITEMS_OWNER_STATUS, {
         botId: item.botId,
         uid: item.uid,
         uids: [item.uid],
         status
-      });
+      }, { ...rpcOpts, botId: item.botId });
       void loadItems(false);
       void botsStore.refresh();
     } catch (err) {
@@ -20392,6 +21461,7 @@ function BotGroupItemsPanel({
     setCustomSnoozeVal("");
     setCustomSnoozeErr("");
     try {
+      const rpcOpts = botsStore.resolveGroupRpcOptions(group.id, [item.botId]);
       await callBotRpc(RPC_METHODS2.ITEMS_OWNER_SNOOZE, {
         botId: item.botId,
         items: [{
@@ -20399,7 +21469,7 @@ function BotGroupItemsPanel({
           ...item.othersLastEventId !== void 0 ? { othersLastEventId: item.othersLastEventId } : {}
         }],
         until
-      });
+      }, { ...rpcOpts, botId: item.botId });
       void loadItems(false);
       void botsStore.refresh();
     } catch (err) {
@@ -21501,6 +22571,7 @@ function BotGroupRoomView() {
   const groups = useBotsState((state) => state.groups);
   const bots = useBotsState((state) => state.bots);
   const needsYouMap = useBotsState((state) => state.needsYou);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
   const changeSeq = useBotsState((state) => state.changeSeq);
   const storeGroup = useGroupById(activeGroupId ?? groups[0]?.id ?? null);
@@ -21604,6 +22675,21 @@ function BotGroupRoomView() {
     }
     return (group.members ?? []).map((m) => bots.find((b) => b.id === m.botId)).filter((b) => Boolean(b));
   }, [bots, group]);
+  const groupMemberIdsKey = (0, import_react23.useMemo)(
+    () => [...new Set((group?.members ?? []).map((m) => m.botId).filter(Boolean))].sort().join("\0"),
+    [group?.members]
+  );
+  const groupMemberIds = (0, import_react23.useMemo)(
+    () => groupMemberIdsKey ? groupMemberIdsKey.split("\0") : [],
+    [groupMemberIdsKey]
+  );
+  const groupMemberIdsRef = (0, import_react23.useRef)(groupMemberIds);
+  groupMemberIdsRef.current = groupMemberIds;
+  const resolvedGroupId = storeGroup?.id ?? null;
+  const getGroupRpcOptions = (0, import_react23.useCallback)(
+    () => botsStore.resolveGroupRpcOptions(resolvedGroupId, groupMemberIdsRef.current),
+    [resolvedGroupId]
+  );
   const replyModeObj = (0, import_react23.useMemo)(
     () => normalizeReplyMode(group?.replyMode, memberBots[0]?.id),
     [group?.replyMode, memberBots]
@@ -21630,11 +22716,12 @@ function BotGroupRoomView() {
       setLoadingMessages(true);
     }
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc(RPC_METHODS2.GROUPS_READ, {
         groupId: storeGroup.id,
         threadId: threadId || void 0,
         limit: PAGE_LIMIT
-      });
+      }, rpcOpts);
       if (activeRoom.current !== roomKey) return;
       if (res?.group) {
         setGroupDetail(res.group);
@@ -21675,7 +22762,7 @@ function BotGroupRoomView() {
         setLoadingMessages(false);
       }
     }
-  }, [scrollToBottom, storeGroup?.id, threadId, roomKey]);
+  }, [getGroupRpcOptions, scrollToBottom, storeGroup?.id, threadId, roomKey]);
   const loadEarlierMessages = async () => {
     if (!storeGroup?.id || loadingEarlier || !hasMore) {
       return;
@@ -21690,12 +22777,13 @@ function BotGroupRoomView() {
     const prevScrollTop = feedEl?.scrollTop ?? 0;
     setLoadingEarlier(true);
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc(RPC_METHODS2.GROUPS_READ, {
         groupId: storeGroup.id,
         threadId: threadId || void 0,
         beforeSequence: oldestSeq,
         limit: PAGE_LIMIT
-      });
+      }, rpcOpts);
       if (activeRoom.current !== roomKey) return;
       const older = Array.isArray(res?.messages) ? res.messages : [];
       setHasMore(Boolean(res?.hasMore));
@@ -21730,11 +22818,14 @@ function BotGroupRoomView() {
     setStopNotice(null);
     lastLatestSeqRef.current = 0;
   }, [roomKey]);
+  const lastChangeSeqRef = (0, import_react23.useRef)(changeSeq);
   (0, import_react23.useEffect)(() => {
+    lastChangeSeqRef.current = changeSeq;
     void loadMessages({ reset: true });
-  }, [storeGroup?.id, threadId]);
+  }, [loadMessages, storeGroup?.id, threadId]);
   (0, import_react23.useEffect)(() => {
-    if (changeSeq > 0) {
+    if (changeSeq > 0 && changeSeq !== lastChangeSeqRef.current) {
+      lastChangeSeqRef.current = changeSeq;
       void loadMessages({ reset: false });
     }
   }, [changeSeq, loadMessages]);
@@ -21862,10 +22953,11 @@ function BotGroupRoomView() {
   };
   const handleUpdateReplyMode = async (next) => {
     try {
+      const rpcOpts = getGroupRpcOptions();
       const updated = await callBotRpc(RPC_METHODS2.GROUPS_UPDATE, {
         groupId: group.id,
         replyMode: next
-      });
+      }, rpcOpts);
       if (updated?.id) {
         setGroupDetail(updated);
       }
@@ -21882,6 +22974,7 @@ function BotGroupRoomView() {
     updateDraft((prev) => ({ ...prev, sending: true }));
     setStopNotice(null);
     try {
+      const rpcOpts = getGroupRpcOptions();
       await callBotRpc(RPC_METHODS2.GROUPS_SEND, {
         groupId: group.id,
         threadId: threadId || void 0,
@@ -21893,7 +22986,7 @@ function BotGroupRoomView() {
             dataUrl: img.dataUrl
           }))
         } : {}
-      });
+      }, rpcOpts);
       updateDraft((prev) => ({
         ...prev,
         text: prev.text === draft ? "" : prev.text,
@@ -21916,7 +23009,9 @@ function BotGroupRoomView() {
     if (approvingMsgId) return;
     setApprovingMsgId(messageId);
     try {
-      await botsStore.approveGroupPlan(group.id, messageId, threadId || void 0);
+      const rpcOpts = getGroupRpcOptions();
+      await approveGroupPlan(group.id, messageId, threadId || void 0, rpcOpts);
+      void botsStore.refresh();
       await loadMessages();
       botsStore.pushToast({ message: zh ? "\u5DF2\u6279\u51C6\u8BA1\u5212\uFF0C\u5F00\u59CB\u5206\u6D3E\u6267\u884C" : "Plan approved and dispatched", tone: "success" });
     } catch (err) {
@@ -21940,11 +23035,12 @@ function BotGroupRoomView() {
     const noticeMsg = targetName ? zh ? `\u5DF2\u505C\u6B62\u300C${targetName}\u300D\u7684\u5F53\u524D\u56DE\u590D` : `Stopped ${targetName}` : zh ? "\u5DF2\u505C\u6B62\u672C\u7FA4\u6240\u6709\u56DE\u590D\u4E0E\u63A5\u529B" : "Stopped all replies and hand-offs";
     setStopNotice(noticeMsg);
     try {
+      const rpcOpts = getGroupRpcOptions();
       await callBotRpc(RPC_METHODS2.GROUPS_STOP, {
         groupId: group.id,
         threadId: threadId || void 0,
         ...botId ? { botId } : {}
-      });
+      }, rpcOpts);
       botsStore.pushToast({ message: noticeMsg, tone: "info" }, 3e3);
       await loadMessages({ reset: false });
     } catch (err) {
@@ -21958,9 +23054,11 @@ function BotGroupRoomView() {
   const handleNewThread = async () => {
     const title = zh ? `\u8BDD\u9898 ${(group.threads?.length ?? 0) + 1}` : `Thread ${(group.threads?.length ?? 0) + 1}`;
     try {
+      const rpcOpts = getGroupRpcOptions();
       const res = await callBotRpc(
         RPC_METHODS2.GROUPS_NEW_THREAD,
-        { groupId: group.id, title }
+        { groupId: group.id, title },
+        rpcOpts
       );
       if (activeRoom.current !== roomKey) return;
       if (res?.group) {
@@ -22296,7 +23394,10 @@ function BotGroupRoomView() {
                   ] }),
                   memberBots.map((member) => {
                     const memberNeedsYou = needsYouMap[member.id] ?? member.needsYouCount ?? 0;
-                    const memberDotState = memberNeedsYou > 0 ? "attention" : member.dotState ?? void 0;
+                    const memberUx = botTargetUxState(member, remoteTargetHealth);
+                    const memberUxKind = memberUx?.kind === "sleeping" || memberUx?.kind === "warming" || memberUx?.kind === "auth_expired" || memberUx?.kind === "reconnecting" ? memberUx.kind : null;
+                    const memberUxLabel = memberUxKind ? zh ? memberUx?.label || (memberUxKind === "sleeping" ? "\u4F11\u7720\u4E2D" : memberUxKind === "warming" ? "\u542F\u52A8\u4E2D" : memberUxKind === "auth_expired" ? "\u9700\u91CD\u65B0\u767B\u5F55" : "\u7F51\u7EDC\u91CD\u8FDE\u4E2D") : memberUxKind === "sleeping" ? "Sleeping" : memberUxKind === "warming" ? "Starting" : memberUxKind === "auth_expired" ? "Sign in again" : "Reconnecting" : "";
+                    const memberDotState = memberUxKind ? memberUxKind === "sleeping" && memberNeedsYou > 0 ? "attention" : memberUxKind : memberNeedsYou > 0 ? "attention" : member.dotState ?? void 0;
                     return /* @__PURE__ */ (0, import_jsx_runtime26.jsxs)(
                       "button",
                       {
@@ -22326,7 +23427,7 @@ function BotGroupRoomView() {
                           ] }),
                           /* @__PURE__ */ (0, import_jsx_runtime26.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }, children: [
                             memberNeedsYou > 0 && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-warn", children: zh ? `${memberNeedsYou} \u5F85\u5904\u7406` : `${memberNeedsYou} needs you` }),
-                            /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-muted", children: member.paused ? tr("bots.row.paused", "Paused") : member.disconnected ? tr("bots.avatar.status.disconnected", "Disconnected") : member.usageLimit ? tr("bots.avatar.status.usageLimit", "Usage limit reached") : memberDotState === "working" || memberDotState === "monitoring" ? tr("bots.avatar.status.working", "Working") : memberDotState === "failed" ? tr("bots.avatar.status.failed", "Action failed") : memberDotState === "attention" || memberDotState === "permission" || memberDotState === "unconfirmed" ? tr("bots.avatar.status.attention", "Needs your attention") : tr("bots.panel.idle", "Idle") })
+                            /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-muted", children: member.paused ? tr("bots.row.paused", "Paused") : memberUxKind ? memberUxLabel : member.disconnected && member.target?.kind !== "primary-cloud" && member.activeHostKind !== "primary-cloud" && member.activeHostKind !== "cloud-sandbox" ? tr("bots.avatar.status.disconnected", "Disconnected") : member.usageLimit ? tr("bots.avatar.status.usageLimit", "Usage limit reached") : memberDotState === "working" || memberDotState === "monitoring" ? tr("bots.avatar.status.working", "Working") : memberDotState === "failed" ? tr("bots.avatar.status.failed", "Action failed") : memberDotState === "attention" || memberDotState === "permission" || memberDotState === "unconfirmed" ? tr("bots.avatar.status.attention", "Needs your attention") : tr("bots.panel.idle", "Idle") })
                           ] })
                         ]
                       },
@@ -27818,21 +28919,22 @@ function BotMemorySubpage({ bot }) {
   const loadNotes = (0, import_react31.useCallback)(async () => {
     setLoadingNotes(true);
     try {
+      const rpcOpts = resolveBotRpcOptions(bot);
       let text = "";
       try {
         const fileRes = await callBotRpc(RPC_METHODS2.FILES_READ, {
           botId: bot.id,
           path: "NOTES.md",
           relPath: "NOTES.md"
-        });
+        }, rpcOpts);
         text = typeof fileRes?.content === "string" ? fileRes.content : "";
       } catch {
-        const listRes2 = await callBotRpc("bots.memory.list", { botId: bot.id }).catch(() => null);
+        const listRes2 = await callBotRpc("bots.memory.list", { botId: bot.id }, rpcOpts).catch(() => null);
         text = typeof listRes2?.content === "string" ? listRes2.content : "";
       }
       setDiskNotes(text);
       setNotesDraft(text);
-      const listRes = await callBotRpc("bots.memory.list", { botId: bot.id }).catch(() => null);
+      const listRes = await callBotRpc("bots.memory.list", { botId: bot.id }, rpcOpts).catch(() => null);
       const topics = Array.isArray(listRes?.topicFiles) ? listRes.topicFiles.map((n) => `memory/${n}`) : [];
       const journals = Array.isArray(listRes?.journalFiles) ? listRes.journalFiles.map((n) => `memory/journal/${n}`) : [];
       setExtraFiles([...journals, ...topics]);
@@ -27845,7 +28947,7 @@ function BotMemorySubpage({ bot }) {
     } finally {
       setLoadingNotes(false);
     }
-  }, [bot.id]);
+  }, [bot.activeHostKind, bot.id, bot.spaceId, bot.target?.targetKey]);
   (0, import_react31.useEffect)(() => {
     void loadNotes();
   }, [loadNotes]);
@@ -27880,7 +28982,7 @@ function BotMemorySubpage({ bot }) {
         path: "NOTES.md",
         relPath: "NOTES.md",
         content: notesDraft
-      });
+      }, resolveBotRpcOptions(bot));
       setDiskNotes(notesDraft);
       await loadNotes();
       botsStore.pushToast({ message: `${zh ? "\u957F\u671F\u7B14\u8BB0" : "Notes"} \xB7 ${tr("settings.bots.saved", "Saved")}`, tone: "success" });
@@ -27894,7 +28996,7 @@ function BotMemorySubpage({ bot }) {
     if (slimmingNotes || loadingNotes) return;
     setSlimmingNotes(true);
     try {
-      const res = await callBotRpc("bots.memory.slim", { botId: bot.id });
+      const res = await callBotRpc("bots.memory.slim", { botId: bot.id }, resolveBotRpcOptions(bot));
       if (res?.slimmed) {
         botsStore.pushToast({
           message: zh ? `\u5DF2\u6574\u7406\u5F52\u6863 ${res.archivedCount ?? 0} \u6761\u65E7\u8BB0\u5F55\uFF0C\u9501\u5B9A\u89C4\u5219\u5B8C\u6574\u4FDD\u7559\u3002` : `Archived ${res.archivedCount ?? 0} older entries; locked rules preserved.`,
@@ -27917,7 +29019,7 @@ function BotMemorySubpage({ bot }) {
     if (restoringKey) return;
     setRestoringKey(entry.key);
     try {
-      await callBotRpc("bots.memory.unforget", { botId: bot.id, match: entry.key || entry.body });
+      await callBotRpc("bots.memory.unforget", { botId: bot.id, match: entry.key || entry.body }, resolveBotRpcOptions(bot));
       botsStore.pushToast({
         message: zh ? "\u5DF2\u5141\u8BB8\u91CD\u65B0\u8BB0\u5FC6\u8BE5\u89C4\u5219\u3002" : "Allowed this rule to be learned again.",
         tone: "info"
@@ -28110,7 +29212,7 @@ function BotMemorySubpage({ bot }) {
                 botId: bot.id,
                 path: relPath,
                 relPath
-              });
+              }, resolveBotRpcOptions(bot));
               setFilePreview({ relPath, content: res?.content ?? "" });
             } catch (err) {
               botsStore.pushToast({
@@ -28152,13 +29254,14 @@ function BotWhoCanAskSubpage({ bot }) {
     try {
       const res = await callBotRpc(
         RPC_METHODS2.ACCESS_LIST,
-        { botId: bot.id, status: "pending" }
+        { botId: bot.id, status: "pending" },
+        resolveBotRpcOptions(bot)
       );
       setRequests(Array.isArray(res) ? res.filter((r) => r.status === "pending") : []);
     } catch (err) {
       console.warn("[dsh-bots] access.list failed", err);
     }
-  }, [bot.id]);
+  }, [bot.activeHostKind, bot.id, bot.spaceId, bot.target?.targetKey]);
   (0, import_react31.useEffect)(() => {
     void loadRequests();
   }, [loadRequests]);
@@ -28195,7 +29298,11 @@ function BotWhoCanAskSubpage({ bot }) {
                 if (decidingReq !== null) return;
                 setDecidingReq(`${req.id}:granted`);
                 try {
-                  await callBotRpc(RPC_METHODS2.ACCESS_DECIDE, { id: req.id, decision: "granted" });
+                  await callBotRpc(RPC_METHODS2.ACCESS_DECIDE, {
+                    id: req.id,
+                    botId: bot.id,
+                    decision: "granted"
+                  }, resolveBotRpcOptions(bot));
                   await Promise.all([loadRequests(), botsStore.refresh()]);
                 } catch (err) {
                   botsStore.pushToast({
@@ -28222,7 +29329,11 @@ function BotWhoCanAskSubpage({ bot }) {
                 if (decidingReq !== null) return;
                 setDecidingReq(`${req.id}:declined`);
                 try {
-                  await callBotRpc(RPC_METHODS2.ACCESS_DECIDE, { id: req.id, decision: "declined" });
+                  await callBotRpc(RPC_METHODS2.ACCESS_DECIDE, {
+                    id: req.id,
+                    botId: bot.id,
+                    decision: "declined"
+                  }, resolveBotRpcOptions(bot));
                   await loadRequests();
                 } catch (err) {
                   botsStore.pushToast({
@@ -31905,7 +33016,12 @@ function BotHoverCard({
   const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const allBots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const sourceBadge = resolveBotSourceBadge(bot, allBots, cloudDevices, locale);
+  const targetRef = resolveBotTargetRef(bot);
+  const targetUx = normalizeTargetKind(bot) !== "local" ? botTargetUxState(bot, remoteTargetHealth) : null;
+  const activeUxKind = targetUx?.kind === "sleeping" || targetUx?.kind === "warming" || targetUx?.kind === "auth_expired" || targetUx?.kind === "reconnecting" ? targetUx.kind : null;
+  const skipActivityFetch = targetRef.kind !== "local" && !targetRef.targetKey || Boolean(activeUxKind);
   const cardRef = (0, import_react39.useRef)(null);
   const onCloseRef = (0, import_react39.useRef)(onClose);
   onCloseRef.current = onClose;
@@ -31913,7 +33029,7 @@ function BotHoverCard({
     const cached = activityCache.get(bot.id);
     return cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.data : null;
   });
-  const [loading, setLoading] = (0, import_react39.useState)(() => !activityCache.has(bot.id));
+  const [loading, setLoading] = (0, import_react39.useState)(() => !skipActivityFetch && !activityCache.has(bot.id));
   (0, import_react39.useEffect)(() => {
     const cached = activityCache.get(bot.id);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
@@ -31921,9 +33037,23 @@ function BotHoverCard({
       setLoading(false);
       return void 0;
     }
+    if (skipActivityFetch) {
+      setLoading(false);
+      return void 0;
+    }
     setLoading(true);
     const controller = new AbortController();
-    void callBotRpc(RPC_METHODS2.ACTIVITY, { botId: bot.id }, { signal: controller.signal }).then((data) => {
+    void callBotRpc(
+      RPC_METHODS2.ACTIVITY,
+      { botId: bot.id },
+      {
+        signal: controller.signal,
+        botId: bot.id,
+        targetKey: targetRef.targetKey ?? null,
+        hostKind: targetRef.kind,
+        spaceId: targetRef.spaceId ?? null
+      }
+    ).then((data) => {
       if (!controller.signal.aborted && data) {
         activityCache.set(bot.id, { at: Date.now(), data });
         setSnapshot(data);
@@ -31938,7 +33068,7 @@ function BotHoverCard({
       }
     });
     return () => controller.abort();
-  }, [bot.id]);
+  }, [bot.id, skipActivityFetch, targetRef.kind, targetRef.spaceId, targetRef.targetKey]);
   (0, import_react39.useEffect)(() => {
     if (typeof document === "undefined" || typeof window === "undefined") {
       return void 0;
@@ -32035,7 +33165,7 @@ function BotHoverCard({
                 name: bot.name,
                 size: 56,
                 radius: 12,
-                status: resolveBotAvatarDotState(bot, liveNeedsYou),
+                status: activeUxKind ? activeUxKind === "sleeping" && liveNeedsYou > 0 ? "attention" : activeUxKind : resolveBotAvatarDotState(bot, liveNeedsYou),
                 unread: bot.unread,
                 paused: bot.paused,
                 usageLimit: Boolean(bot.usageLimit)
@@ -33277,7 +34407,14 @@ function BotSidebarCard({
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const switchIssue = useBotSwitchIssue(bot.id);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const hostScope = (0, import_react41.useMemo)(() => botHostScopeOf(bot), [bot]);
+  const targetUx = (0, import_react41.useMemo)(
+    () => normalizeTargetKind(bot) !== "local" ? botTargetUxState(bot, remoteTargetHealth) : null,
+    [bot, remoteTargetHealth]
+  );
+  const activeUxKind = targetUx?.kind === "sleeping" || targetUx?.kind === "warming" || targetUx?.kind === "auth_expired" || targetUx?.kind === "reconnecting" ? targetUx.kind : null;
+  const activeUxLabel = activeUxKind ? zh ? targetUx?.label || (activeUxKind === "sleeping" ? "\u4F11\u7720\u4E2D" : activeUxKind === "warming" ? "\u542F\u52A8\u4E2D" : activeUxKind === "auth_expired" ? "\u9700\u91CD\u65B0\u767B\u5F55" : "\u7F51\u7EDC\u91CD\u8FDE\u4E2D") : activeUxKind === "sleeping" ? "Sleeping" : activeUxKind === "warming" ? "Starting" : activeUxKind === "auth_expired" ? "Sign in again" : "Reconnecting" : "";
   const isSwitching = Boolean(switchProgress) || bot.hostState === "switching" || bot.hostState === "confirming";
   const pendingDraftCount = bot.pendingDraftCount ?? 0;
   const pendingConflictCount = bot.pendingConflictCount ?? 0;
@@ -33376,9 +34513,19 @@ function BotSidebarCard({
     }, 120);
   };
   const kickoffFailedTitle = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
-  const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
+  const baseDotState = resolveBotAvatarDotState(bot, needsYouCount);
+  const effectiveDotState = activeUxKind ? activeUxKind === "sleeping" && needsYouCount > 0 ? "attention" : activeUxKind : baseDotState;
+  const targetKind = normalizeTargetKind(bot);
+  const isPrimaryCloud = targetKind === "primary-cloud";
+  const effectiveDisconnected = Boolean(bot.disconnected) && !isPrimaryCloud;
   const { lineText, lineTone } = (0, import_react41.useMemo)(() => {
-    if (bot.disconnected && normalizeTargetKind(bot) !== "local") {
+    if (activeUxKind) {
+      return {
+        lineText: activeUxLabel,
+        lineTone: targetUx?.tone === "warn" ? "attention" : "default"
+      };
+    }
+    if (effectiveDisconnected && targetKind !== "local") {
       return { lineText: zh ? "\u79BB\u7EBF" : "Offline", lineTone: "default" };
     }
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
@@ -33399,7 +34546,7 @@ function BotSidebarCard({
       needsYouCount > 0 && objLine && !["disconnected", "paused", "usageLimit", "needYouElsewhere"].includes(objLine.kind)
     );
     const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou ? objLine.kind === "needYouElsewhere" && needsYouCount > 0 ? { ...objLine, count: needsYouCount } : objLine : resolveBotRowActivityLine({
-      disconnected: bot.disconnected,
+      disconnected: effectiveDisconnected,
       hostName: bot.hostName,
       paused: bot.paused,
       chatSessionId: bot.chatSessionId ?? bot.homeSessionId,
@@ -33422,7 +34569,7 @@ function BotSidebarCard({
     const kind = resolved?.kind ?? "";
     const tone = kind === "needYouElsewhere" || kind === "usageLimit" || needsYouCount > 0 ? "attention" : kind === "workingElsewhere" || kind === "replying" || kind === "reading" ? "working" : "default";
     return { lineText: text, lineTone: tone };
-  }, [bot, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
+  }, [activeUxKind, activeUxLabel, bot, effectiveDisconnected, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, targetKind, targetUx?.tone, tr, zh]);
   const foldSignal = (0, import_react41.useMemo)(() => {
     if (!collapsed) {
       return null;
@@ -33567,7 +34714,7 @@ function BotSidebarCard({
             "data-active": parentActive ? "true" : "false",
             "data-has-active-child": hasActiveChild ? "true" : "false",
             "data-unread": bot.unread ? "true" : "false",
-            "data-dimmed": bot.paused || bot.disconnected ? "true" : "false",
+            "data-dimmed": bot.paused || effectiveDisconnected && !activeUxKind ? "true" : "false",
             "data-menu-open": menuPos ? "true" : "false",
             primaryRef: primaryBtnRef,
             primaryInteractive: !renaming,
@@ -33796,6 +34943,13 @@ function BotSidebarIconTile({
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
+  const targetUx = (0, import_react42.useMemo)(
+    () => normalizeTargetKind(bot) !== "local" ? botTargetUxState(bot, remoteTargetHealth) : null,
+    [bot, remoteTargetHealth]
+  );
+  const activeUxKind = targetUx?.kind === "sleeping" || targetUx?.kind === "warming" || targetUx?.kind === "auth_expired" || targetUx?.kind === "reconnecting" ? targetUx.kind : null;
+  const activeUxLabel = activeUxKind ? zh ? targetUx?.label || (activeUxKind === "sleeping" ? "\u4F11\u7720\u4E2D" : activeUxKind === "warming" ? "\u542F\u52A8\u4E2D" : activeUxKind === "auth_expired" ? "\u9700\u91CD\u65B0\u767B\u5F55" : "\u7F51\u7EDC\u91CD\u8FDE\u4E2D") : activeUxKind === "sleeping" ? "Sleeping" : activeUxKind === "warming" ? "Starting" : activeUxKind === "auth_expired" ? "Sign in again" : "Reconnecting" : "";
   const tileRef = (0, import_react42.useRef)(null);
   const primaryBtnRef = (0, import_react42.useRef)(null);
   const moreBtnRef = (0, import_react42.useRef)(null);
@@ -33837,8 +34991,14 @@ function BotSidebarIconTile({
       setHoverRect(null);
     }, 120);
   };
+  const targetKind = normalizeTargetKind(bot);
+  const isPrimaryCloud = targetKind === "primary-cloud";
+  const effectiveDisconnected = Boolean(bot.disconnected) && !isPrimaryCloud;
   const lineText = (0, import_react42.useMemo)(() => {
-    if (bot.disconnected && normalizeTargetKind(bot) !== "local") {
+    if (activeUxKind) {
+      return activeUxLabel;
+    }
+    if (effectiveDisconnected && targetKind !== "local") {
       return zh ? "\u79BB\u7EBF" : "Offline";
     }
     if (typeof bot.activityLine === "string" && bot.activityLine.trim()) {
@@ -33852,7 +35012,7 @@ function BotSidebarIconTile({
       needsYouCount > 0 && objLine && !["disconnected", "paused", "usageLimit", "needYouElsewhere"].includes(objLine.kind)
     );
     const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou ? objLine.kind === "needYouElsewhere" && needsYouCount > 0 ? { ...objLine, count: needsYouCount } : objLine : resolveBotRowActivityLine({
-      disconnected: bot.disconnected,
+      disconnected: effectiveDisconnected,
       hostName: bot.hostName,
       paused: bot.paused,
       chatSessionId: bot.chatSessionId ?? bot.homeSessionId,
@@ -33869,7 +35029,7 @@ function BotSidebarIconTile({
     });
     const waitFormatter = (ts) => new Intl.DateTimeFormat(locale, botWaitTimeFormat(ts, now)).format(new Date(ts));
     return botRowLineText(resolved, tr, waitFormatter) || bot.description || bot.purpose || "";
-  }, [bot, locale, needsYouCount, now, startingSessionIds, tr]);
+  }, [activeUxKind, activeUxLabel, bot, effectiveDisconnected, locale, needsYouCount, now, startingSessionIds, targetKind, tr, zh]);
   const commitRename = () => {
     const trimmed = renameText.trim();
     setRenaming(false);
@@ -33907,7 +35067,8 @@ function BotSidebarIconTile({
     [chatTree?.chats]
   );
   const homeSessionId = bot.chatSessionId ?? bot.homeSessionId ?? homeChat?.sessionId ?? homeChat?.chatId ?? null;
-  const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
+  const baseAvatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
+  const avatarStatus = activeUxKind ? activeUxKind === "sleeping" && needsYouCount > 0 ? "attention" : activeUxKind : baseAvatarStatus;
   const tooltip = lineText ? `${bot.name} \xB7 ${lineText}` : bot.name;
   return /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)(
     "div",
@@ -33946,7 +35107,7 @@ function BotSidebarIconTile({
             onDragEnd,
             "data-active": isActive ? "true" : "false",
             "data-unread": bot.unread ? "true" : "false",
-            "data-dimmed": bot.paused || bot.disconnected ? "true" : "false",
+            "data-dimmed": bot.paused || effectiveDisconnected && !activeUxKind ? "true" : "false",
             "data-menu-open": menuPos ? "true" : "false",
             onContextMenu: handleContextMenu,
             onMouseEnter: scheduleHoverOpen,
@@ -34663,7 +35824,8 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   const [reorderAnnouncement, setReorderAnnouncement] = (0, import_react43.useState)("");
   if (optionsAnchor) lastOptionsAnchorRef.current = optionsAnchor;
   if (createAnchor) lastCreateAnchorRef.current = createAnchor;
-  const previewPresence = useBotsPresence(effectiveCollapsed && bots.length > 0, 180);
+  const dedupedBots = (0, import_react43.useMemo)(() => projectBotSnapshots(bots), [bots]);
+  const previewPresence = useBotsPresence(effectiveCollapsed && dedupedBots.length > 0, 180);
   const optionsPresence = useBotsPresence(Boolean(optionsAnchor), 180);
   const createPresence = useBotsPresence(Boolean(createAnchor), 180);
   (0, import_react43.useEffect)(() => {
@@ -34675,17 +35837,6 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
       setOptionsAnchor(null);
     }
   }, [modal]);
-  const dedupedBots = (0, import_react43.useMemo)(() => {
-    const byId = /* @__PURE__ */ new Map();
-    for (const bot of bots) {
-      if (!bot?.id) continue;
-      const existing = byId.get(bot.id);
-      if (!existing || (bot.placementEpoch ?? 0) >= (existing.placementEpoch ?? 0)) {
-        byId.set(bot.id, bot);
-      }
-    }
-    return [...byId.values()];
-  }, [bots]);
   const botsById = (0, import_react43.useMemo)(() => new Map(dedupedBots.map((bot) => [bot.id, bot])), [dedupedBots]);
   const collapsedSet = (0, import_react43.useMemo)(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = dedupedBots.length > 0 && dedupedBots.every((bot) => collapsedSet.has(bot.id));
@@ -34695,10 +35846,37 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = (0, import_react43.useMemo)(() => dedupedBots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [dedupedBots, needsYou]);
-  const hasOfflineRemoteTargets = (0, import_react43.useMemo)(
-    () => Object.values(remoteTargetHealth).some((entry) => entry.offline),
-    [remoteTargetHealth]
-  );
+  const remoteTargetBanner = (0, import_react43.useMemo)(() => {
+    let sawWarming = false;
+    let sawReconnecting = false;
+    for (const entry of Object.values(remoteTargetHealth)) {
+      const ux = remoteTargetUxState(entry);
+      if (ux?.kind === "auth_expired") {
+        return {
+          kind: "auth_expired",
+          text: zh ? ux.label || "\u9700\u91CD\u65B0\u767B\u5F55" : "Sign in again",
+          showRetry: true
+        };
+      }
+      if (ux?.kind === "reconnecting") sawReconnecting = true;
+      else if (ux?.kind === "warming") sawWarming = true;
+    }
+    if (sawReconnecting) {
+      return {
+        kind: "reconnecting",
+        text: zh ? "\u7F51\u7EDC\u91CD\u8FDE\u4E2D" : "Reconnecting",
+        showRetry: true
+      };
+    }
+    if (sawWarming) {
+      return {
+        kind: "warming",
+        text: zh ? "\u542F\u52A8\u4E2D" : "Starting",
+        showRetry: false
+      };
+    }
+    return null;
+  }, [remoteTargetHealth, zh]);
   const allEntries = (0, import_react43.useMemo)(() => [
     ...groups.map((group) => ({ kind: "group", id: group.id, group })),
     ...dedupedBots.map((bot) => ({ kind: "bot", id: bot.id, bot }))
@@ -34784,7 +35962,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   const handleDropBot = (targetId, event) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
-    const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
+    const ids = dedupedBots.map((b) => b.id).filter((id) => id !== draggingBotId);
     const idx = ids.indexOf(targetId);
     if (idx >= 0) {
       ids.splice(dropTarget?.position === "after" ? idx + 1 : idx, 0, draggingBotId);
@@ -34799,7 +35977,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
     const nextVisibleIndex = direction === "up" ? currentVisibleIndex - 1 : currentVisibleIndex + 1;
     if (nextVisibleIndex < 0 || nextVisibleIndex >= visibleBotIds.length) return;
     const neighborId = visibleBotIds[nextVisibleIndex];
-    const ids = bots.map((b) => b.id).filter((id) => id !== botId);
+    const ids = dedupedBots.map((b) => b.id).filter((id) => id !== botId);
     const neighborIndex = ids.indexOf(neighborId);
     if (neighborIndex < 0) return;
     ids.splice(direction === "up" ? neighborIndex : neighborIndex + 1, 0, botId);
@@ -34808,7 +35986,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
     setReorderAnnouncement(
       zh ? `\u5DF2\u5C06\u300C${botName}\u300D\u79FB\u81F3\u7B2C ${nextVisibleIndex + 1} \u4F4D\uFF08\u5171 ${visibleBotIds.length} \u4F4D\uFF09` : `Moved ${botName} to position ${nextVisibleIndex + 1} of ${visibleBotIds.length}`
     );
-  }, [bots, botsById, visibleBotIds, zh]);
+  }, [botsById, dedupedBots, visibleBotIds, zh]);
   if (!botsEnabled) return null;
   if (!wide) {
     return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("button", { type: "button", className: "dsh-bots-rail-btn", title: tr("bots.section.title", "Bots"), onClick: () => expandSidebar?.(), children: [
@@ -34821,7 +35999,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   if (trimmedSearch !== "" && searchResult && visibleRows.length === 0 && searchResult.hiddenPausedMatches === 0) {
     return null;
   }
-  const allHiddenPaused = !searchResult && bots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
+  const allHiddenPaused = !searchResult && dedupedBots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
   const showPaused = () => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hidePausedBots: false } });
   const activeIconBot = (() => {
     if (!isIconsMode || activeGroupId || !activeBotId) return null;
@@ -34829,7 +36007,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
     if (!matched || matched.entry.kind !== "bot") return null;
     return botHasSubChats(chatsByBot[matched.entry.bot.id], view.hideSleepingWorkers) ? matched.entry.bot : null;
   })();
-  const hasResizeHandle = sectionBodyPresent && (bots.length > 0 || groups.length > 0);
+  const hasResizeHandle = sectionBodyPresent && (dedupedBots.length > 0 || groups.length > 0);
   const activeOptionsAnchor = optionsAnchor ?? lastOptionsAnchorRef.current;
   const activeCreateAnchor = createAnchor ?? lastCreateAnchorRef.current;
   return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
@@ -34860,7 +36038,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
               className: "dsh-bots-preview-wrap",
               "data-state": previewPresence.state,
               "aria-hidden": !effectiveCollapsed ? true : void 0,
-              children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(CollapsedPreviewStrip, { bots, needsYou, activeBotId })
+              children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(CollapsedPreviewStrip, { bots: dedupedBots, needsYou, activeBotId })
             }
           ) : null }),
           /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dsh-bots-header-actions", children: [
@@ -34914,11 +36092,19 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
             className: "dsh-bots-section-disclosure",
             onPresenceChange: setSectionBodyPresent,
             children: [
-              hasOfflineRemoteTargets && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dsh-bots-search-banner", "data-dsh-bots-remote-offline": "true", role: "status", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: zh ? "\u4E91\u7AEF\u961F\u53CB\u79BB\u7EBF \xB7 \u5DF2\u4FDD\u7559\u53EA\u8BFB" : "Cloud teammates offline \xB7 Read-only" }),
-                /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("button", { type: "button", className: "dsh-bots-link-btn", onClick: () => void botsStore.refresh(), children: zh ? "\u91CD\u8BD5" : "Retry" })
-              ] }),
-              bots.length === 0 && groups.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(EmptyBotsCard, {}) : /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+              remoteTargetBanner && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+                "div",
+                {
+                  className: "dsh-bots-search-banner",
+                  "data-dsh-bots-remote-state": remoteTargetBanner.kind,
+                  role: "status",
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: remoteTargetBanner.text }),
+                    remoteTargetBanner.showRetry && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("button", { type: "button", className: "dsh-bots-link-btn", onClick: () => void botsStore.refresh(), children: zh ? "\u91CD\u8BD5" : "Retry" })
+                  ]
+                }
+              ),
+              dedupedBots.length === 0 && groups.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(EmptyBotsCard, {}) : /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
                 searchResult && searchResult.hiddenPausedMatches > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dsh-bots-search-banner", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: tr("bots.search.pausedMatches", "{{count}} paused matches", { count: searchResult.hiddenPausedMatches }) }),
                   /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("button", { type: "button", className: "dsh-bots-link-btn", onClick: showPaused, children: tr("bots.search.show", "Show") })
@@ -35083,7 +36269,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
             triggerRef: createBtnRef,
             open: Boolean(createAnchor),
             motionState: createPresence.state,
-            botCount: bots.length,
+            botCount: dedupedBots.length,
             onClose: () => setCreateAnchor(null)
           }
         )

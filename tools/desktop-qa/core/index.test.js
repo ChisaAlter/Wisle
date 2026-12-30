@@ -89,6 +89,76 @@ test('pageEvalHelpers passes DshPageHelpers first followed by variadic args', as
   assert.deepEqual({ ...out }, { label: 'hello', hasShown: true, hasFind: true });
 });
 
+test('composer Select All uses the same primary modifier in the editor, Electron and CDP', async () => {
+  const { primaryShortcut } = require('./index');
+  const events = [];
+  const wc = {
+    async executeJavaScript(code) {
+      return vm.runInNewContext(code, {
+        KeyboardEvent: class {
+          constructor(type, options) { Object.assign(this, { type }, options); }
+        },
+        window: { getSelection: () => null },
+        document: { querySelector: () => ({
+          focus() {},
+          dispatchEvent(event) { events.push(event); },
+        }) },
+      });
+    },
+  };
+  await pageEvalHelpers(wc, ({ dshSelectComposerAll, dshComposerInput }) => dshSelectComposerAll(dshComposerInput()));
+  const mac = process.platform === 'darwin';
+  assert.equal(events.length, 1);
+  assert.equal(events[0].code, 'KeyA');
+  assert.equal(events[0].ctrlKey, !mac);
+  assert.equal(events[0].metaKey, mac);
+  assert.equal(primaryShortcut.electron, mac ? 'meta' : 'control');
+  assert.equal(primaryShortcut.cdp, mac ? 4 : 2);
+});
+
+test('composer waits for editor commits before falling back to replacement input', async () => {
+  for (const command of ['insert', 'unsupported', 'partial']) {
+    let replacements = 0;
+    const composer = {
+      innerText: '',
+      focus() {},
+      closest: () => null,
+      getBoundingClientRect: () => ({ width: 300, height: 66 }),
+      getAttribute: name => name === 'contenteditable' ? 'true' : null,
+      dispatchEvent(event) {
+        if (event.type !== 'beforeinput') return;
+        replacements++;
+        queueMicrotask(() => { composer.innerText += event.data; });
+      },
+    };
+    class TestEvent {
+      constructor(type, options) { Object.assign(this, { type }, options); }
+    }
+    const wc = {
+      async executeJavaScript(code) {
+        return vm.runInNewContext(code, {
+          KeyboardEvent: TestEvent,
+          InputEvent: TestEvent,
+          window: { getSelection: () => null },
+          getComputedStyle: () => ({}),
+          document: {
+            querySelector: () => composer,
+            execCommand(action, showUI, text) {
+              if (command === 'unsupported') return false;
+              queueMicrotask(() => { composer.innerText = command === 'partial' ? text[0] : text; });
+              return true;
+            },
+          },
+        });
+      },
+    };
+    const ok = await pageScript(wc, 'return dshSetComposerText(args.value);', { value: '$fo' });
+    assert.equal(replacements, command === 'unsupported' ? 1 : 0, command);
+    assert.equal(ok, command !== 'partial', command);
+    assert.equal(composer.innerText, command === 'partial' ? '$' : '$fo', command);
+  }
+});
+
 test('pageScript passes serialized args and evaluates body with PAGE_HELPERS', async () => {
   const wc = {
     async executeJavaScript(code) {

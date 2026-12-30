@@ -54,9 +54,26 @@ async function probeRemoteEntry(wc, timeoutMs = 5_000) {
     const account = dshFind('^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单');
     const footer = /** @type {HTMLElement | null} */ (document.querySelector('[data-dsh-remote-trigger], [data-sidebar-action="remote"]'));
     const footerShown = Boolean(footer && dshShown(footer));
+    /** @param {HTMLElement} button */
+    function fitsDock(button) {
+      const dock = button.closest('[data-dsh-sidebar-dock="true"]');
+      if (!dock) return true;
+      const bounds = dock.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector('svg')?.getBoundingClientRect();
+      return Boolean(button.getAttribute('aria-label')?.trim()
+        && box.width === 28 && box.height === 28
+        && box.x >= bounds.x && box.y >= bounds.y
+        && box.x + box.width <= bounds.x + bounds.width && box.y + box.height <= bounds.y + bounds.height
+        && icon && icon.width >= 16 && icon.height >= 16
+        && icon.width <= box.width && icon.height <= box.height
+        && Math.abs(icon.x + icon.width / 2 - box.x - box.width / 2) <= 0.5
+        && Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2) <= 0.5);
+    }
+    const dockFits = !footer || !footerShown || fitsDock(footer);
     if (account) account.click();
     else if (footer && footerShown) footer.click();
-    return { account: Boolean(account), footerShown };
+    return { account: Boolean(account), footerShown, dockFits };
   });
   let menuEntry = false;
   if (entry.account) {
@@ -76,9 +93,9 @@ async function probeRemoteEntry(wc, timeoutMs = 5_000) {
     }), timeoutMs));
   return {
     ok: REMOTE_FEATURE_ENABLED
-      ? popup && (entry.account ? menuEntry && !entry.footerShown : entry.footerShown)
+      ? popup && (entry.account ? menuEntry && !entry.footerShown : entry.footerShown && entry.dockFits)
       : !menuEntry && !entry.footerShown && !popup,
-    detail: `account=${entry.account} footer=${entry.footerShown} menu=${menuEntry} popup=${popup}`,
+    detail: `account=${entry.account} footer=${entry.footerShown} menu=${menuEntry} popup=${popup} dockFits=${entry.dockFits}`,
   };
 }
 

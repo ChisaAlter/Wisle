@@ -2,7 +2,7 @@
 import clsx from 'clsx'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useState, type MouseEvent, type ReactNode } from 'react'
 import { Button } from './Button.tsx'
-import { IconChevronDownOutlineRegular, IconPlusOutlineRegular } from './icons/index.tsx'
+import { IconPlusOutlineRegular } from './icons/index.tsx'
 import { Menu, type MenuEntry } from './Menu.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { DOCUMENT_ZOOM, type DocumentZoomLabels } from './document-zoom.ts'
@@ -84,7 +84,6 @@ export const ZoomControls = forwardRef<ZoomControlsHandle, {
       anchor={<Button size="sm" className={css.percent} aria-label={labels.menu} aria-expanded={open}
         onMouseDown={preventDefault} onClick={toggleOpen}>
         <span>{labels.value(Math.round(displayZoom * 100))}</span>
-        <IconChevronDownOutlineRegular size={12} />
       </Button>}
       items={items} selectedId={selectedId} onClose={closeMenu} onSelect={selectEntry} />
     <Tooltip label={labels.into} side="top">

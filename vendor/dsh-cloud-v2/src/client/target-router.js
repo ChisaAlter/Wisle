@@ -2,11 +2,112 @@ import { EnvClientError, requestAddress } from '../../../../src/shared/env-clien
 import { createTargetSidebar } from './target-sidebar.js';
 import { offlineSessions } from './offline-sessions.js';
 import { clientKey, createTargetAddresses } from './target-addresses.js';
+import {
+  asStagingHidden,
+  buildWorkspaceBindingIndex,
+  decorateRemoteWorkspace,
+  extractAbortedDestinations,
+  extractPendingDestinations,
+  synthesizeLinkedWorkspaces,
+} from './transfer-visibility.js';
 import { wireId } from '../../../../src/shared/env-client/stream-mux.js';
 
 const CREATION = new Set(['session/create', 'session/ensureBlank']);
+const INTERACTIVE_WAKE = new Set([
+  ...CREATION,
+  'session/prompt',
+  'session/send',
+  'session/steer',
+  'session/followUp',
+  'session/resume',
+  'session/fork',
+  'fileUploads/upload',
+]);
+const PASSIVE_STREAMS = new Set(['workspace/follow', 'session/control', '$events']);
+const READ_STREAMS = new Set(['session/follow', 'session/readOpen']);
+const SLEEPING_REASONS = new Set(['RUNTIME_NOT_RUNNING', 'RUNTIME_STOPPED', 'RUNTIME_SLEEPING']);
+const WARMING_REASONS = new Set(['RUNTIME_STARTING', 'MODEL_CATALOG_NOT_READY', 'SESSION_NOT_READY']);
+const LIFECYCLE_PREFIX_RE = /^(RUNTIME_NOT_RUNNING|RUNTIME_STOPPED|RUNTIME_SLEEPING|RUNTIME_STARTING|MODEL_CATALOG_NOT_READY|SESSION_NOT_READY)\b/;
 const baselineEndpoints = ['session/control', 'workspace/follow', '$events'];
 export const CATALOG_TIMEOUT_MS = 12_000;
+
+function reasonCodeOf(result) {
+  return result?.probe?.reasonCode || result?.error?.code || result?.code || result?.reasonCode || null;
+}
+
+function extractLifecycleCode(value) {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (SLEEPING_REASONS.has(trimmed) || WARMING_REASONS.has(trimmed)) return trimmed;
+    const match = trimmed.match(LIFECYCLE_PREFIX_RE);
+    return match ? match[1] : null;
+  }
+  if (typeof value !== 'object') return null;
+  for (const candidate of [
+    value.probe?.reasonCode,
+    value.error?.code,
+    value.code,
+    value.reasonCode,
+    value.closeReason,
+    value.message,
+  ]) {
+    const code = extractLifecycleCode(candidate);
+    if (code) return code;
+  }
+  return null;
+}
+
+function classifyLifecycleError(value) {
+  const code = extractLifecycleCode(value);
+  if (!code) return null;
+  if (SLEEPING_REASONS.has(code)) return { kind: 'sleeping', code };
+  if (WARMING_REASONS.has(code)) return { kind: 'warming', code };
+  return null;
+}
+
+function isTargetDormant(client, watch) {
+  return Boolean(watch?.offline || watch?.dormant)
+    || client.state === 'Sleeping'
+    || client.state === 'Warming'
+    || client.runtimeState === 'sleeping'
+    || client.runtimeState === 'warming';
+}
+
+function hasInteractiveFlag(payload) {
+  const root = payload ?? {};
+  const args = root.args ?? root;
+  const request = args.request ?? args._request ?? args;
+  return [root, args, request].some((obj) => (
+    obj && typeof obj === 'object' && (obj.interactive === true || obj.wake === true || obj.intent === 'interactive')
+  ));
+}
+
+function isInteractiveCatalogCall(endpoint, payload) {
+  return endpoint === 'models/catalog' && hasInteractiveFlag(payload);
+}
+
+function isInteractiveOpen(payload) {
+  const root = payload ?? {};
+  const args = root.args ?? root;
+  const request = args.request ?? args._request ?? args;
+  return hasInteractiveFlag(payload) || [root, args, request].some((obj) => (
+    obj && typeof obj === 'object' && obj.activate === true
+  ));
+}
+
+function awaitWithSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(error); },
+    );
+  });
+}
 
 function requireResult(result) {
   if (result?.ok === true) return result.value;
@@ -31,11 +132,17 @@ async function workspaceSnapshot(client, signal) {
 export function createTargetRouter({ registry, bridge, getState, host = {}, onOffline = () => {}, onCatalog = () => {}, onTargetStateChange = () => {} }) {
   const ids = createTargetAddresses(registry, getState);
   const watches = new Map();
-  const offline = offlineSessions({ bridge, ids, changed: onOffline });
+  const offline = offlineSessions({
+    bridge,
+    ids,
+    changed: onOffline,
+    isDormant: (watch) => isTargetDormant(watch.client, watch),
+  });
   // The Workspace controller delegates follow frames to its list model.
   // Keep remote snapshots and live increments on that same observable.
   const workspaceSink = host.workspaces?.list;
   const pendingCreates = new Map();
+  const inflightWakes = new Map();
   const localReads = new Map();
   const localTarget = () => getState().targets.find((t) => t.kind === 'local');
   function proof(sessionId) {
@@ -51,56 +158,190 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
 
   // A list or follow response dispatched before commit can complete after
   // the source was retired. Apply the same watermark on every input path.
+  // In-flight staging destinations stay quarantined until COMPLETED so the
+  // sidebar swaps atomically with zero duplicate rows or "Untitled" flashes.
   let retired = new Set();
   let retiredLocal = new Set();
+  let pendingDestinations = new Set();
+  let abortedDestinations = new Set();
+  let bindingIndex = { bySession: new Map(), byCwdKey: new Map(), signature: '' };
+  const localStagingHydrated = new Set();
+  const localStagingRows = new Map();
+  const isHiddenFromSidebar = (id) => retired.has(id) || retiredLocal.has(id) || pendingDestinations.has(id);
   const sidebar = createTargetSidebar({
-    registry, watches, list: workspaceSink, hidden: id => retired.has(id) || retiredLocal.has(id),
+    registry, watches, list: workspaceSink, hidden: isHiddenFromSidebar,
   });
-  function visibleWorkspace(row) {
-    const sessionIds = row.sessionIds.filter(id => !retired.has(id));
-    if (sessionIds.length === row.sessionIds.length) return row;
-    return sessionIds.length ? { ...row, sessionIds } : null;
+
+  function visibleWorkspace(watch, row) {
+    const sessionIds = (row.sessionIds || []).filter((id) => !retired.has(id) && !pendingDestinations.has(id));
+    if (!sessionIds.length && (row.sessionIds || []).length > 0) return null;
+    const filtered = sessionIds.length === (row.sessionIds || []).length ? row : { ...row, sessionIds };
+    return decorateRemoteWorkspace(watch, filtered, bindingIndex, clientKey);
+  }
+
+  function syncVirtualWorkspaces(watch) {
+    const realWorkspaces = new Map();
+    for (const [id, row] of watch.workspaces.entries()) {
+      if (!watch.virtualWorkspaceIds.has(id)) realWorkspaces.set(id, row);
+    }
+    const nextVirtual = synthesizeLinkedWorkspaces(watch, realWorkspaces, bindingIndex, clientKey);
+    const nextIds = new Set(nextVirtual.map((row) => row.workspaceId));
+    for (const oldId of watch.virtualWorkspaceIds) {
+      if (nextIds.has(oldId)) continue;
+      if (watch.workspaces.delete(oldId)) workspaceSink?.removeView?.(oldId);
+    }
+    watch.virtualWorkspaceIds = nextIds;
+    for (const row of nextVirtual) {
+      watch.workspaces.set(row.workspaceId, row);
+      workspaceSink?.upsertView?.(row);
+    }
   }
 
   function publishWorkspace(watch, row) {
-    const visible = visibleWorkspace(row);
+    watch.rawWorkspaces.set(row.workspaceId, row);
+    const visible = visibleWorkspace(watch, row);
     if (!visible) {
-      watch.workspaces.delete(row.workspaceId);
-      workspaceSink?.removeView?.(row.workspaceId);
+      if (watch.workspaces.delete(row.workspaceId)) workspaceSink?.removeView?.(row.workspaceId);
     } else {
       watch.workspaces.set(row.workspaceId, visible);
       workspaceSink?.upsertView?.(visible);
     }
+    syncVirtualWorkspaces(watch);
+  }
+
+  function republishWatchWorkspaces(watch) {
+    for (const row of watch.rawWorkspaces.values()) {
+      const visible = visibleWorkspace(watch, row);
+      if (!visible) {
+        if (watch.workspaces.delete(row.workspaceId)) workspaceSink?.removeView?.(row.workspaceId);
+      } else {
+        watch.workspaces.set(row.workspaceId, visible);
+        workspaceSink?.upsertView?.(visible);
+      }
+    }
+    syncVirtualWorkspaces(watch);
   }
 
   function retirementSet(previous, ids) {
-    if (!Array.isArray(ids) || (previous.size === ids.length && ids.every(id => previous.has(id)))) return previous;
+    if (!Array.isArray(ids) || (previous.size === ids.length && ids.every((id) => previous.has(id)))) return previous;
     return new Set(ids);
   }
 
+  function quarantineNewlyPending(newlyPending) {
+    for (const id of newlyPending) {
+      for (const watch of watches.values()) {
+        if (!watch.sessions.has(id)) continue;
+        const row = watch.sessions.get(id);
+        watch.sessions.delete(id);
+        watch.stagedSessions.set(id, row);
+        if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+        else host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+  }
+
+  function releaseQuarantined(releasedIds) {
+    for (const id of releasedIds) {
+      const dropped = abortedDestinations.has(id) || retired.has(id) || retiredLocal.has(id);
+      for (const watch of watches.values()) {
+        const stagedRow = watch.stagedSessions.get(id);
+        const wasHydrated = watch.stagingHydrated.delete(id);
+        watch.stagedSessions.delete(id);
+        if (dropped) {
+          if (wasHydrated || watch.sessions.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+        } else if (stagedRow) {
+          watch.sessions.set(id, stagedRow);
+          // SessionManager.applyMutation preserves existing.presentation when
+          // the next summary omits presentation; remove+add clears the staging
+          // quarantine atomically within the same microtask batch.
+          if (wasHydrated) host.sessions?.handleSessionRemoved?.(id);
+          host.sessions?.handleSessionAdded?.(stagedRow);
+        }
+      }
+      const localHydrated = localStagingHydrated.delete(id);
+      const localRow = localStagingRows.get(id);
+      localStagingRows.delete(id);
+      if (dropped) {
+        if (localHydrated) host.sessions?.handleSessionRemoved?.(id);
+      } else if (localRow) {
+        if (localHydrated) host.sessions?.handleSessionRemoved?.(id);
+        host.sessions?.handleSessionAdded?.(localRow);
+      }
+    }
+  }
+
+  function evictNewlyRetired(prevCloud, prevLocal) {
+    for (const id of retired) {
+      if (prevCloud.has(id)) continue;
+      for (const watch of watches.values()) {
+        watch.sessions.delete(id);
+        watch.stagedSessions.delete(id);
+        watch.stagingHydrated.delete(id);
+      }
+      host.sessions?.handleSessionRemoved?.(id);
+    }
+    for (const id of retiredLocal) {
+      if (prevLocal.has(id)) continue;
+      localStagingHydrated.delete(id);
+      localStagingRows.delete(id);
+      host.sessions?.handleSessionRemoved?.(id);
+    }
+  }
+
   // The two directories change independently. Publish their filters together
-  // so even a local-only move immediately updates the visible pins and archive.
-  function reconcileRetired({ movedCloudIds, movedLocalIds }) {
-    const cloud = retirementSet(retired, movedCloudIds);
-    const local = retirementSet(retiredLocal, movedLocalIds);
-    if (cloud === retired && local === retiredLocal) return;
+  // so even a local-only move immediately updates the visible pins and archive,
+  // and COMPLETED swaps retired source + revealed destination in the same tick.
+  function reconcileRetired(snapshot = {}) {
+    const prevCloud = retired;
+    const prevLocal = retiredLocal;
+    const prevPending = pendingDestinations;
+    const prevBindings = bindingIndex;
+    const cloud = retirementSet(retired, snapshot.movedCloudIds);
+    const local = retirementSet(retiredLocal, snapshot.movedLocalIds);
+    const nextPending = extractPendingDestinations(snapshot, pendingDestinations);
+    const nextAborted = extractAbortedDestinations(snapshot, abortedDestinations);
+    const nextBindings = buildWorkspaceBindingIndex(snapshot.workspaceBindings, bindingIndex);
+    if (cloud === prevCloud && local === prevLocal && nextPending === prevPending
+      && nextAborted === abortedDestinations && nextBindings === prevBindings) return;
     retired = cloud;
     retiredLocal = local;
+    pendingDestinations = nextPending;
+    abortedDestinations = nextAborted;
+    bindingIndex = nextBindings;
+
+    const newlyPending = [...nextPending].filter((id) => !prevPending.has(id));
+    const releasedPending = [...prevPending].filter((id) => !nextPending.has(id));
+    if (newlyPending.length) quarantineNewlyPending(newlyPending);
+    if (releasedPending.length) releaseQuarantined(releasedPending);
+    evictNewlyRetired(prevCloud, prevLocal);
     for (const watch of watches.values()) {
       for (const id of watch.sessions.keys()) {
         if (retired.has(id)) watch.sessions.delete(id);
       }
-      for (const row of watch.workspaces.values()) {
-        if (row.sessionIds.some(id => retired.has(id))) publishWorkspace(watch, row);
-      }
+      republishWatchWorkspaces(watch);
     }
     sidebar.publish();
   }
 
   function mergeList(result) {
     if (!result?.ok || !Array.isArray(result.value?.items)) return result;
-    const items = result.value.items.filter(row => !retiredLocal.has(row.sessionId));
-    for (const watch of watches.values()) items.push(...watch.sessions.values());
+    const items = [];
+    for (const row of result.value.items) {
+      if (retiredLocal.has(row.sessionId)) continue;
+      if (pendingDestinations.has(row.sessionId)) {
+        localStagingRows.set(row.sessionId, row);
+        if (localStagingHydrated.has(row.sessionId)) items.push(asStagingHidden(row));
+        continue;
+      }
+      items.push(row);
+    }
+    for (const watch of watches.values()) {
+      items.push(...watch.sessions.values());
+      for (const id of watch.stagingHydrated) {
+        const stagedRow = watch.stagedSessions.get(id);
+        if (stagedRow && !retired.has(id)) items.push(asStagingHidden(stagedRow));
+      }
+    }
     return { ...result, value: { ...result.value, items } };
   }
 
@@ -110,7 +351,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     if (retired.has(id)) return false;
     let pending = false;
     for (const watch of watches.values()) {
-      if (watch.sessions.has(id)) return false;
+      if (watch.sessions.has(id) || watch.stagedSessions.has(id)) return false;
       if (watch.initial) pending = true;
     }
     return pending;
@@ -128,12 +369,34 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
 
   function syncSessions(watch, rows) {
     ids.assertLive(watch.client);
-    const received = new Map(rows.filter(row => !retired.has(row.sessionId)).map(row => [row.sessionId, sessionLocation(watch, row)]));
+    const received = new Map();
+    const receivedStaged = new Map();
+    for (const raw of rows) {
+      if (retired.has(raw.sessionId)) continue;
+      const located = sessionLocation(watch, raw);
+      if (pendingDestinations.has(located.sessionId)) receivedStaged.set(located.sessionId, located);
+      else received.set(located.sessionId, located);
+    }
     for (const id of watch.sessions.keys()) {
-      if (!received.has(id)) host.sessions?.handleSessionRemoved?.(id);
+      if (!received.has(id) && !(receivedStaged.has(id) && watch.stagingHydrated.has(id))) {
+        host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const id of watch.stagedSessions.keys()) {
+      if (!receivedStaged.has(id) && !received.has(id)) {
+        if (watch.stagingHydrated.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+      }
     }
     watch.sessions = received;
-    for (const row of received.values()) host.sessions?.handleSessionAdded?.(row);
+    watch.stagedSessions = receivedStaged;
+    for (const row of received.values()) {
+      if (watch.stagingHydrated.delete(row.sessionId)) host.sessions?.handleSessionRemoved?.(row.sessionId);
+      host.sessions?.handleSessionAdded?.(row);
+    }
+    for (const [id, row] of receivedStaged.entries()) {
+      if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
+    if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     settleCatalog(watch);
   }
 
@@ -161,7 +424,21 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     return read.promise;
   }
 
+  function isSameLiveBinding(client, accountSubject, generationId) {
+    if (!client || registry.get(client.targetKey) !== client) return false;
+    if (generationId !== undefined && client.generationId !== generationId) return false;
+    if (accountSubject !== undefined && client.targetRef?.connectionId !== accountSubject) return false;
+    return true;
+  }
+
+  function applyClientAxes(client, patch) {
+    if (typeof client.updateTargetRef === 'function') client.updateTargetRef(patch);
+    else if (patch.state) client.setState(patch.state);
+  }
+
   async function loadRows(client, watch, read) {
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     let result;
     try {
       result = await client.rpc.call('/api', 'session/list', { args: { _request: {} } }, read.signal);
@@ -170,6 +447,9 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       throw error;
     }
     ids.assertLive(client);
+    if (!isSameLiveBinding(client, accountSubject, generationId)) {
+      throw new EnvClientError('target/offline', '目标连接已变化，请重试');
+    }
     if (read.successor) return read.successor.promise;
     read.signal.throwIfAborted();
     const projected = ids.project(client, 'session/list', requireResult(result));
@@ -179,33 +459,37 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       else rows.delete(id);
     }
     syncSessions(watch, [...rows.values()]);
-    return watch.sessions;
+    const all = new Map(watch.sessions);
+    for (const [id, row] of watch.stagedSessions) all.set(id, row);
+    return all;
   }
 
   function updateWorkspace(watch, frame) {
-    const { client, workspaces } = watch;
+    const { client, workspaces, rawWorkspaces } = watch;
     if (frame.type === 'baseline' || frame.type === 'replace') {
       watch.scratchCwd = frame.value.scratchCwd;
-      for (const row of watch.sessions.values()) {
+      for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
         const classified = sessionLocation(watch, row);
         if (classified !== row) updateSession(watch, row.sessionId, classified);
       }
       const rows = frame.value.items.map((item) => ids.workspace(client, item));
       const keys = new Set(rows.map((row) => row.workspaceId));
-      for (const key of workspaces.keys()) {
+      for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
-        workspaceSink?.removeView?.(key);
-        workspaces.delete(key);
+        rawWorkspaces.delete(key);
+        if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       }
       for (const row of rows) publishWorkspace(watch, row);
+      syncVirtualWorkspaces(watch);
       watch.archived = (frame.value.archivedSessionIds ?? []).map((sid) => ids.bind(client, sid));
       watch.pinned = (frame.value.pinnedSessionIds ?? []).map((sid) => ids.bind(client, sid));
     } else if (frame.type === 'upsert') {
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
     } else if (frame.type === 'remove') {
       const key = ids.bindWorkspace(client, frame.workspaceId);
-      workspaces.delete(key);
-      workspaceSink?.removeView?.(key);
+      rawWorkspaces.delete(key);
+      if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
+      syncVirtualWorkspaces(watch);
     } else if (frame.type === 'archived' || frame.type === 'pinned') {
       watch[frame.type] = frame[frame.type + 'SessionIds'].map((id) => ids.bind(client, id));
     } else return;
@@ -227,12 +511,27 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     if (row) row = sessionLocation(watch, row);
     watch.refresh?.changes.set(id, row);
     if (row) {
+      if (pendingDestinations.has(id)) {
+        watch.stagedSessions.set(id, row);
+        if (watch.sessions.delete(id) && !watch.stagingHydrated.has(id)) {
+          host.sessions?.handleSessionRemoved?.(id);
+        }
+        if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+        return;
+      }
+      watch.stagedSessions.delete(id);
+      const wasHydrated = watch.stagingHydrated.delete(id);
       watch.sessions.set(id, row);
+      if (wasHydrated) host.sessions?.handleSessionRemoved?.(id);
       host.sessions?.handleSessionAdded?.(row);
+      if (bindingIndex.bySession.has(id)) syncVirtualWorkspaces(watch);
     } else {
       watch.sessions.delete(id);
+      watch.stagedSessions.delete(id);
+      watch.stagingHydrated.delete(id);
       sidebar.remove(watch, id);
       host.sessions?.handleSessionRemoved?.(id);
+      if (watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     }
   }
 
@@ -267,20 +566,140 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     if (!signal.aborted) throw new EnvClientError('target/offline', '云端连接已断开');
   }
 
+  function isMainSleeping(watch) {
+    const key = watch.client.targetKey;
+    const t = getState().targets?.find((item) => item?.targetKey === key);
+    if (t) {
+      if (t.runtimeState === 'sleeping' || t.state === 'Sleeping' || t.connectionState === 'Sleeping') return true;
+      if (t.runtimeState || t.state || t.connectionState) return false;
+    }
+    return watch.client.runtimeState === 'sleeping' || watch.client.state === 'Sleeping';
+  }
+
+  function refreshRemoteCatalog(client) {
+    const refresh = host.modelDirectories?.refreshTargetCatalog;
+    if (typeof refresh !== 'function') return;
+    void Promise.resolve(refresh.call(host.modelDirectories, client.targetKey)).catch(() => {});
+  }
+
+  function loadOfflineDirectory(watch) {
+    const { client, controller } = watch;
+    if (controller.signal.aborted || !bridge?.readOffline) {
+      settleCatalog(watch);
+      return Promise.resolve();
+    }
+    if (watch.offlineAttempt && !watch.offlineAttempt.signal.aborted && watch.offlinePromise) {
+      return watch.offlinePromise;
+    }
+    const offlineAttempt = new AbortController();
+    const signal = AbortSignal.any([offlineAttempt.signal, controller.signal]);
+    watch.offlineAttempt = offlineAttempt;
+    const promise = Promise.resolve().then(async () => {
+      try {
+        await offline.directory(watch, syncSessions, updateWorkspace, signal);
+      } catch {
+        // Keep Sleeping when the offline cache cannot be read; never bounce to Reconnecting.
+      } finally {
+        if (watch.offlineAttempt === offlineAttempt) {
+          watch.offlineAttempt = null;
+          watch.offlinePromise = null;
+          settleCatalog(watch);
+        }
+      }
+    });
+    watch.offlinePromise = promise;
+    return promise;
+  }
+
+  function enterSleeping(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    watch.warmingRetries = 0;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    watch.client.rpc?.resetStreams?.();
+    applyClientAxes(watch.client, { state: 'Sleeping', runtimeState: 'sleeping', linkState: 'online' });
+    if (emitState) onTargetStateChange(watch.client, 'Sleeping');
+    return loadOfflineDirectory(watch);
+  }
+
+  function enterWarming(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    applyClientAxes(watch.client, { state: 'Warming', runtimeState: 'warming', linkState: 'online' });
+    if (emitState) onTargetStateChange(watch.client, 'Warming');
+    settleCatalog(watch);
+    watch.warmingRetries = (watch.warmingRetries ?? 0) + 1;
+    watch.timer = setTimeout(() => {
+      watch.timer = null;
+      void observe(watch);
+    }, Math.min(10000, 1500 + (watch.warmingRetries - 1) * 1000));
+  }
+
+  function enterCatalogUnavailable(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    watch.warmingRetries = 0;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    applyClientAxes(watch.client, { state: 'Probing', runtimeState: 'unknown', linkState: 'online' });
+    if (emitState) onTargetStateChange(watch.client, 'Probing');
+    settleCatalog(watch);
+    watch.timer = setTimeout(() => {
+      watch.timer = null;
+      void observe(watch);
+    }, 30_000);
+  }
+
+  function suspend(key, { emitState = true } = {}) {
+    const watch = watches.get(key);
+    if (!watch) return;
+    void enterSleeping(watch, { emitState });
+  }
+
   // A successful explicit wake takes ownership from a passive probe or
   // offline read immediately. Only one set of live streams owns a target.
   async function observe(watch, confirmed) {
     const { client, controller } = watch;
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     if (controller.signal.aborted) return;
+    let wasDormant = isTargetDormant(client, watch);
     if (confirmed) {
+      watch.offlineAttempt?.abort();
       offline.ready(watch, confirmed);
-      if (watch.observation?.live) return;
+      if (watch.observation?.live) {
+        if (wasDormant) refreshRemoteCatalog(client);
+        return;
+      }
       watch.observation?.attempt.abort();
     } else if (watch.observation) return;
     if (!host.sessions || !bridge?.ensureReady) return;
     clearTimeout(watch.timer);
     watch.timer = null;
-    onTargetStateChange(watch.client, null);
     const attempt = new AbortController();
     const signal = AbortSignal.any([attempt.signal, controller.signal]);
     const observation = { attempt, signal, live: false };
@@ -291,21 +710,52 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
           connectionId: client.targetRef.connectionId, spaceId: client.targetRef.spaceId,
           generationId: client.generationId, wake: false,
         });
-        if (signal.aborted) return;
+        if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
         ids.assertLive(client);
-        if (result?.probe?.reasonCode === 'RUNTIME_NOT_RUNNING' && !result.ok) {
-          if (bridge.readOffline) await offline.directory(watch, syncSessions, updateWorkspace, signal);
+        const lifecycle = !result?.ok ? classifyLifecycleError(result) : null;
+        if (lifecycle?.kind === 'sleeping') {
+          await enterSleeping(watch, { emitState: true });
           return;
         }
-        if (!result?.ok) throw new EnvClientError('target/offline', '目标环境暂时不可用');
+        if (lifecycle?.kind === 'warming') {
+          enterWarming(watch, { emitState: true });
+          return;
+        }
+        if (!result?.ok && reasonCodeOf(result) === 'MODEL_CATALOG_EMPTY') {
+          enterCatalogUnavailable(watch, { emitState: true });
+          return;
+        }
+        if (!result?.ok) throw new EnvClientError(reasonCodeOf(result) || 'target/offline', '目标环境暂时不可用');
+        wasDormant = wasDormant || isTargetDormant(client, watch);
+        watch.offlineAttempt?.abort();
         offline.ready(watch, result.probe?.capabilities || {});
       }
+      if (!isSameLiveBinding(client, accountSubject, generationId)) return;
       observation.live = true;
+      watch.dormant = false;
+      watch.warmingRetries = 0;
+      watch.retries = 0;
+      applyClientAxes(client, { state: 'Connected', runtimeState: 'active', linkState: 'online' });
       onTargetStateChange(client, 'Connected');
-      await Promise.all([refreshTarget(client), ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
-    } catch {
-      if (signal.aborted) return;
-      client.setState('Reconnecting');
+      if (wasDormant) refreshRemoteCatalog(client);
+      // Foreground refreshTarget(client, true) can supersede the initial passive
+      // list read. Isolate its rejection so it never aborts the 3 baseline streams.
+      const initialList = refreshTarget(client).catch(() => {
+        settleCatalog(watch);
+      });
+      await Promise.all([initialList, ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
+    } catch (error) {
+      if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
+      const lifecycle = classifyLifecycleError(error);
+      if (lifecycle?.kind === 'sleeping') {
+        await enterSleeping(watch, { emitState: true });
+        return;
+      }
+      if (lifecycle?.kind === 'warming') {
+        enterWarming(watch, { emitState: true });
+        return;
+      }
+      applyClientAxes(client, { state: 'Reconnecting', linkState: 'reconnecting' });
       onTargetStateChange(client, 'Reconnecting');
       watch.timer = setTimeout(() => {
         watch.timer = null;
@@ -320,46 +770,187 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
   }
 
+  async function fetchModelCatalogForClient(client, signal, opts) {
+    ids.assertLive(client);
+    const watch = watches.get(client.targetKey);
+    const interactive = opts?.interactive === true || opts?.intent === 'interactive' || opts?.wake === true;
+    const passive = !interactive;
+    const dormant = isTargetDormant(client, watch);
+    if (passive && (dormant || Boolean(watch?.observation && !watch.observation.live))) {
+      throw new EnvClientError('RUNTIME_NOT_RUNNING', '云端已暂停，请先启动云端或切回本机');
+    }
+    let woke = false;
+    if (!passive && dormant) {
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      woke = true;
+    }
+    let result;
+    try {
+      result = await client.rpc.call('/api', 'models/catalog', { args: {} }, signal);
+    } catch (error) {
+      const life = classifyLifecycleError(error);
+      if (!signal?.aborted && !passive && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+        if (watch) watch.dormant = true;
+        await awaitWithSignal(ensure(client, true), signal);
+        ids.assertLive(client);
+        result = await client.rpc.call('/api', 'models/catalog', { args: {} }, signal);
+        woke = true;
+      } else {
+        throw error;
+      }
+    }
+    ids.assertLive(client);
+    const life = !result?.ok ? classifyLifecycleError(result) : null;
+    if (!signal?.aborted && !passive && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+      if (watch) watch.dormant = true;
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      result = await client.rpc.call('/api', 'models/catalog', { args: {} }, signal);
+      ids.assertLive(client);
+    }
+    if (!result?.ok) {
+      throw new EnvClientError(result?.error?.code || 'MODEL_CATALOG_FAILED', result?.error?.message || 'Could not load target models');
+    }
+    return result.value;
+  }
+
   function attach(client) {
-    detach(client.targetKey, false);
+    const existing = watches.get(client.targetKey);
+    if (existing && existing.client === client) {
+      if (!existing.observation) void observe(existing);
+      return;
+    }
+    const preservedSessions = existing ? existing.sessions : new Map();
+    const preservedStagedSessions = existing ? existing.stagedSessions : new Map();
+    const preservedStagingHydrated = existing ? existing.stagingHydrated : new Set();
+    const preservedWorkspaces = existing ? existing.workspaces : new Map();
+    const preservedRawWorkspaces = existing ? existing.rawWorkspaces : new Map();
+    const preservedVirtualWorkspaceIds = existing ? existing.virtualWorkspaceIds : new Set();
+    const preservedArchived = existing ? existing.archived : [];
+    const preservedPinned = existing ? existing.pinned : [];
+    cleanupWatch(client.targetKey, { closeTabs: false, clearViews: false });
     const watch = {
-      client, sessions: new Map(), workspaces: new Map(), controller: new AbortController(),
-      archived: [], pinned: [], retries: 0, observation: null, initial: Boolean(host.sessions && bridge?.ensureReady),
+      client, sessions: preservedSessions, stagedSessions: preservedStagedSessions,
+      stagingHydrated: preservedStagingHydrated, workspaces: preservedWorkspaces,
+      rawWorkspaces: preservedRawWorkspaces, virtualWorkspaceIds: preservedVirtualWorkspaceIds,
+      controller: new AbortController(),
+      archived: preservedArchived, pinned: preservedPinned, retries: 0, warmingRetries: 0, dormant: false,
+      observation: null, offlineAttempt: null, offlinePromise: null, readyWaiter: null,
+      initial: existing ? existing.initial : Boolean(host.sessions && bridge?.ensureReady),
     };
     watches.set(client.targetKey, watch);
+    client.setModelCatalogHandler?.((signal, opts) => fetchModelCatalogForClient(client, signal, opts));
     void observe(watch);
   }
 
-  function detach(key, closeTabs = true) {
+  function cleanupWatch(key, { closeTabs, clearViews }) {
     const watch = watches.get(key);
     if (!watch) return;
     watches.delete(key);
-    host.modelDirectories?.disconnectTarget?.(key);
+    inflightWakes.delete(key);
+    watch.offlineAttempt?.abort();
+    watch.offlineAttempt = null;
+    watch.offlinePromise = null;
+    watch.readyWaiter?.abort();
+    watch.readyWaiter = null;
+    watch.client.setModelCatalogHandler?.(null);
     watch.controller.abort();
     offline.disconnect(watch);
     clearTimeout(watch.timer);
     watch.timer = null;
+    if (!closeTabs && !clearViews) {
+      // Transient reconnect, sleep, or same-target transport replacement:
+      // preserve open tabs, session bindings, workspaces, and proof evidence.
+      return;
+    }
+    host.modelDirectories?.disconnectTarget?.(key);
     onTargetStateChange(watch.client, null);
-    if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id));
+    if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id) || watch.stagedSessions.has(id));
     for (const id of watch.sessions.keys()) host.sessions?.handleSessionRemoved?.(id);
+    for (const id of watch.stagingHydrated) host.sessions?.handleSessionRemoved?.(id);
     for (const id of watch.workspaces.keys()) workspaceSink?.removeView?.(id);
     ids.forget(key);
     sidebar.publish();
   }
 
+  function detach(key, closeTabs = true) {
+    cleanupWatch(key, { closeTabs, clearViews: closeTabs });
+  }
+
   async function ensure(client, wake = true) {
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     ids.assertLive(client);
-    if (bridge?.ensureReady) {
-      const res = await bridge.ensureReady({
-        connectionId: client.targetRef.connectionId, spaceId: client.targetRef.spaceId, generationId: client.generationId, wake,
-      });
-      ids.assertLive(client);
-      if (!res?.ok) throw new EnvClientError(res?.probe?.reasonCode || res?.code || 'target/offline', res?.message || '目标环境未就绪');
-      const watch = watches.get(client.targetKey);
-      if (watch) void observe(watch, res.probe?.capabilities || {});
-      else if (res.probe?.capabilities) client.updateCapabilities(res.probe.capabilities);
+    if (!bridge?.ensureReady) return client;
+    if (wake) {
+      const existing = inflightWakes.get(client.targetKey);
+      if (existing && existing.client === client && existing.generationId === generationId) {
+        return existing.promise;
+      }
     }
-    return client;
+    const run = (async () => {
+      const watch = watches.get(client.targetKey);
+      const prevState = client.state;
+      const prevRuntimeState = client.runtimeState;
+      const didSetWarming = Boolean(wake && watch && isTargetDormant(client, watch));
+      if (didSetWarming) {
+        applyClientAxes(client, { state: 'Warming', runtimeState: 'warming', linkState: 'online' });
+        onTargetStateChange(client, 'Warming');
+      }
+      const restoreOptimisticWarming = () => {
+        if (!didSetWarming || !isSameLiveBinding(client, accountSubject, generationId)) return;
+        const fallbackState = prevState && prevState !== 'Warming' ? prevState : 'Sleeping';
+        const fallbackRuntime = prevRuntimeState && prevRuntimeState !== 'warming' ? prevRuntimeState : 'sleeping';
+        if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+        applyClientAxes(client, { state: fallbackState, runtimeState: fallbackRuntime, linkState: 'online' });
+        onTargetStateChange(client, fallbackState);
+      };
+      let res;
+      try {
+        res = await bridge.ensureReady({
+          connectionId: client.targetRef.connectionId, spaceId: client.targetRef.spaceId, generationId: client.generationId, wake,
+        });
+      } catch (err) {
+        restoreOptimisticWarming();
+        throw err;
+      }
+      ids.assertLive(client);
+      if (!isSameLiveBinding(client, accountSubject, generationId)) {
+        throw new EnvClientError('target/offline', '目标连接已变化，请重试');
+      }
+      if (!res?.ok) {
+        const code = reasonCodeOf(res);
+        if (SLEEPING_REASONS.has(code)) {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: 'Sleeping', runtimeState: 'sleeping', linkState: 'online' });
+          onTargetStateChange(client, 'Sleeping');
+        } else if (WARMING_REASONS.has(code)) {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: 'Warming', runtimeState: 'warming', linkState: 'online' });
+          onTargetStateChange(client, 'Warming');
+        } else if (code === 'MODEL_CATALOG_EMPTY') {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: 'Probing', runtimeState: 'unknown', linkState: 'online' });
+          onTargetStateChange(client, 'Probing');
+        } else {
+          restoreOptimisticWarming();
+        }
+        throw new EnvClientError(code || 'target/offline', res?.message || '目标环境未就绪');
+      }
+      const liveWatch = watches.get(client.targetKey);
+      if (liveWatch) void observe(liveWatch, res.probe?.capabilities || {});
+      else if (res.probe?.capabilities) client.updateCapabilities(res.probe.capabilities);
+      return client;
+    })();
+    if (wake) {
+      const entry = { client, generationId, promise: run };
+      inflightWakes.set(client.targetKey, entry);
+      run.finally(() => {
+        if (inflightWakes.get(client.targetKey) === entry) inflightWakes.delete(client.targetKey);
+      }).catch(() => {});
+    }
+    return run;
   }
 
   async function prepareBotDestination(prompt) {
@@ -388,7 +979,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
     const member = w => w.sessionIds.includes(row.sessionId) &&
       (!row.workspaceId || w.workspaceId === row.workspaceId);
-    if ([...watch.workspaces.values()].some(member)) return;
+    if ([...watch.rawWorkspaces.values()].some(member)) return;
 
     // Activation can precede the workspace/follow increment. Resolve the
     // native membership before opening the tab, even on a cold connection.
@@ -396,7 +987,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     const items = await workspaceSnapshot(client, signal);
     ids.assertLive(client);
     signal.throwIfAborted();
-    if ([...watch.workspaces.values()].some(member)) return;
+    if ([...watch.rawWorkspaces.values()].some(member)) return;
     const contains = w => Array.isArray(w.sessionIds) && w.sessionIds.includes(row.target.nativeSessionId);
     let workspace = items.find(contains);
     if (!workspace && !row.workspaceId) {
@@ -421,6 +1012,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       if (prompt.nativeSessionId !== id || registry.resolveSessionTarget(id)) {
         throw new EnvClientError('SESSION_TARGET_MISMATCH', '目标会话与本机标识不一致');
       }
+      if (pendingDestinations.has(id)) localStagingHydrated.add(id);
       await host.sessions.refresh();
       const row = host.sessions.list.getSnapshot().byId[id];
       if (row?.id !== id || row?.backend === 'cloud') {
@@ -432,11 +1024,20 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     if (!client) throw new EnvClientError('target/offline', '无法连接到目标环境');
     await ensure(client, false);
     const rows = await refreshTarget(client, true);
-    const row = rows.get(prompt.clientSessionKey);
+    const watch = watches.get(client.targetKey);
+    const row = rows.get(prompt.clientSessionKey) ?? watch?.stagedSessions?.get(prompt.clientSessionKey);
     if (!row || row.target.nativeSessionId !== prompt.nativeSessionId) {
       throw new EnvClientError('SESSION_TARGET_MISMATCH', '目标环境中没有对应会话');
     }
     if (prompt.verifiedCloudCwdKey) await adoptCloudWorkspace(client, row, prompt.verifiedCloudCwdKey);
+    // Register quarantined staging sessions under the hidden `dsh-cloud-v2:staging`
+    // presentation so `sessions.retain()` and `modelDirectories` hydrate cleanly
+    // while keeping the sidebar 100% free of duplicate rows until COMPLETED.
+    if (watch && pendingDestinations.has(row.sessionId)) {
+      watch.stagedSessions.set(row.sessionId, row);
+      watch.stagingHydrated.add(row.sessionId);
+      host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
     return row;
   }
 
@@ -460,8 +1061,9 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return sessionId;
     }
     const client = registry.requireClient(target.targetKey);
+    await ensure(client, true);
     const sessionId = ids.bind(client, wireId());
-    pendingCreates.set(sessionId, client);
+    pendingCreates.set(sessionId, { client, ensured: true });
     try {
       const created = await host.sessions.create({ sessionId });
       ids.assertLive(client);
@@ -491,12 +1093,12 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
   }
 
-  function requestFor(client, payload, creating = false) {
+  function requestFor(client, payload, creating = false, endpoint = '') {
     const wire = ids.toNative(client, payload, creating);
     // Only a session learned from this account's teammate API may request
-    // owner-scoped access. Ordinary session lists remain unchanged.
+    // owner-scoped access. Ordinary session lists and strict upload payloads remain unchanged.
     const id = requestAddress(payload).sessionId;
-    if (id && !creating && registry.isBotSession?.(id)) {
+    if (id && !creating && endpoint !== 'fileUploads/upload' && registry.isBotSession?.(id)) {
       const request = wire.args?.request ?? wire.args?._request ?? wire.args ?? wire;
       request.includeManagedOwners = true;
     }
@@ -506,7 +1108,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
   async function call(next, channel, endpoint, payload, signal) {
     const reserved = endpoint === 'session/create' && requestAddress(payload).sessionId;
     const creation = reserved && pendingCreates.get(reserved);
-    if (creation) ids.assertLive(creation);
+    if (creation) ids.assertLive(creation.client);
     const key = ids.resolveTargetKey(endpoint, payload);
     const watch = watches.get(key);
     const receipt = endpoint.startsWith('workspace/') || endpoint === 'session/delete' ? sidebar.capture(watch) : null;
@@ -516,11 +1118,41 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
-    if (CREATION.has(endpoint)) await ensure(client);
-    if (watch?.offline) return offline.call(watch, endpoint, requestAddress(payload).sessionId);
-    const request = requestFor(client, payload, CREATION.has(endpoint));
-    const result = await client.rpc.call(channel, endpoint, request, signal);
+    const shouldWake = INTERACTIVE_WAKE.has(endpoint) || isInteractiveCatalogCall(endpoint, payload);
+    let woke = false;
+    if ((CREATION.has(endpoint) && !creation?.ensured) || (shouldWake && isTargetDormant(client, watch))) {
+      await awaitWithSignal(ensure(client, true), signal);
+      woke = true;
+    }
+    if (!shouldWake && watch?.offline) return offline.call(watch, endpoint, requestAddress(payload).sessionId);
+    if (!shouldWake && endpoint === 'models/catalog' && (isTargetDormant(client, watch) || Boolean(watch?.observation && !watch.observation.live))) {
+      return { ok: false, error: { code: 'RUNTIME_NOT_RUNNING', message: '云端已暂停，请先启动云端或切回本机', details: {} } };
+    }
+    const request = requestFor(client, payload, CREATION.has(endpoint), endpoint);
+    let result;
+    try {
+      result = await client.rpc.call(channel, endpoint, request, signal);
+    } catch (error) {
+      const life = classifyLifecycleError(error);
+      if (!signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+        if (watch) watch.dormant = true;
+        await awaitWithSignal(ensure(client, true), signal);
+        ids.assertLive(client);
+        result = await client.rpc.call(channel, endpoint, request, signal);
+        woke = true;
+      } else {
+        throw error;
+      }
+    }
     ids.assertLive(client);
+    const life = !result?.ok ? classifyLifecycleError(result) : null;
+    if (!signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+      if (watch) watch.dormant = true;
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      result = await client.rpc.call(channel, endpoint, request, signal);
+      ids.assertLive(client);
+    }
     if (!result?.ok) return result;
     if (creation && result.value?.sessionId !== registry.nativeSessionId(reserved)) {
       throw new EnvClientError('SESSION_TARGET_MISMATCH', '云端返回的新会话与请求不一致');
@@ -559,6 +1191,12 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
   }
 
+  async function* wakeAndOpen(client, endpoint, request, signal, uplink) {
+    await awaitWithSignal(ensure(client, true), signal);
+    ids.assertLive(client);
+    yield* client.rpc.open('/api', endpoint, request, signal, uplink);
+  }
+
   function open(next, endpoint, payload, signal, uplink) {
     const key = ids.resolveTargetKey(endpoint, payload);
     if (key === 'local') {
@@ -569,26 +1207,51 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return stream;
     }
     const client = registry.requireClient(key);
-    const request = requestFor(client, payload);
+    const request = requestFor(client, payload, false, endpoint);
     const watch = watches.get(key);
-    const stream = watch?.offline ? offline.follow(watch, endpoint, request, signal, uplink)
-      : client.rpc.open('/api', endpoint, request, signal, uplink);
+    const interactive = isInteractiveOpen(payload);
+    let stream;
+    if (READ_STREAMS.has(endpoint) && !interactive && (watch?.offline || (watch && isTargetDormant(client, watch)))) {
+      stream = offline.follow(watch, endpoint, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint) && !interactive && isTargetDormant(client, watch)) {
+      throw new EnvClientError('RUNTIME_NOT_RUNNING', '云端已暂停');
+    } else if (!PASSIVE_STREAMS.has(endpoint) && !READ_STREAMS.has(endpoint) && isTargetDormant(client, watch)) {
+      stream = wakeAndOpen(client, endpoint, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint) && interactive && isTargetDormant(client, watch)) {
+      stream = wakeAndOpen(client, endpoint, request, signal, uplink);
+    } else if (watch?.offline) {
+      stream = offline.follow(watch, endpoint, request, signal, uplink);
+    } else {
+      stream = client.rpc.open('/api', endpoint, request, signal, uplink);
+    }
     return projectStream(client, endpoint, stream, requestAddress(payload).sessionId);
   }
 
-  function selectUpload(path) {
-    const query = new URL(path, 'https://upload.invalid');
+  async function uploadFetch(input, init) {
+    const rawUrl = typeof input === 'string'
+      ? input
+      : (input instanceof URL ? input.href : (typeof input?.url === 'string' ? input.url : String(input ?? '')));
+    const query = new URL(rawUrl, 'https://upload.invalid');
     const sid = query.searchParams.get('sessionId');
     const key = ids.resolveTargetKey('upload', { sessionId: sid });
-    if (key === 'local') return previousUpload?.select?.(path) ?? previousUpload?.fetch;
+    if (key === 'local') {
+      if (typeof previousUpload?.fetch === 'function') return previousUpload.fetch(input, init);
+      return globalThis.fetch(input, init);
+    }
     const client = registry.requireClient(key);
-    if (watches.get(key)?.offline) throw new EnvClientError('RUNTIME_NOT_RUNNING', '云端已暂停');
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     const native = ids.nativeId(client, sid);
-    return (_input, init) => {
-      ids.assertLive(client);
-      query.searchParams.set('sessionId', native);
-      return client.fileUpload.fetch(query.pathname + query.search, init);
-    };
+    const watch = watches.get(key);
+    if (isTargetDormant(client, watch)) {
+      await awaitWithSignal(ensure(client, true), init?.signal);
+    }
+    ids.assertLive(client);
+    if (!isSameLiveBinding(client, accountSubject, generationId)) {
+      throw new EnvClientError('target/offline', '目标连接已变化，请重试');
+    }
+    query.searchParams.set('sessionId', native);
+    return client.fileUpload.fetch(`${query.pathname}${query.search}`, init);
   }
 
   function install() {
@@ -598,7 +1261,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     // reaches the model so it cannot overwrite a newer remote directory.
     removeProjection = host.workspaces?.addFollowProjection?.(sidebar.merge);
     previous = globalThis.__DSH_TRANSPORT__;
-    previousUpload = globalThis.__DSH_FILE_UPLOAD__;
+    previousUpload = globalThis.__DSH_CLOUD_V2_FILE_UPLOAD__;
     previousRegistry = globalThis.__DSH_ENV_REGISTRY__;
     globalThis.__DSH_ENV_REGISTRY__ = registry;
     // Preserve the native RPC, socket, base URL, worker upload and ownsHost.
@@ -614,13 +1277,13 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       },
     };
     globalThis.__DSH_TRANSPORT__ = transport;
-    upload = { select: selectUpload };
-    globalThis.__DSH_FILE_UPLOAD__ = upload;
+    upload = { fetch: uploadFetch };
+    globalThis.__DSH_CLOUD_V2_FILE_UPLOAD__ = upload;
   }
 
   function uninstall() {
     for (const key of [...watches.keys()]) {
-      detach(key, false);
+      cleanupWatch(key, { closeTabs: false, clearViews: true });
       registry.unregister(key);
     }
     if (!installed) return;
@@ -634,13 +1297,17 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       else globalThis[key] = prior;
     };
     restore('__DSH_TRANSPORT__', transport, previous);
-    restore('__DSH_FILE_UPLOAD__', upload, previousUpload);
+    restore('__DSH_CLOUD_V2_FILE_UPLOAD__', upload, previousUpload);
     restore('__DSH_ENV_REGISTRY__', registry, previousRegistry);
   }
 
   return {
-    refreshOffline() {
-      for (const watch of watches.values()) if (watch.offline) void observe(watch);
+    refreshOffline({ force = false } = {}) {
+      for (const watch of watches.values()) {
+        if (!watch.offline) continue;
+        if (!force && isMainSleeping(watch)) continue;
+        void observe(watch);
+      }
     },
     wakeReconnecting() {
       for (const watch of watches.values()) {
@@ -651,7 +1318,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
         void observe(watch);
       }
     },
-    install, uninstall, attach, detach, call, open, selectUpload, reconcileRetired,
+    install, uninstall, attach, detach, suspend, call, open, uploadFetch, reconcileRetired,
     proof, prepareDestination, ensure, refreshTarget, createBlank, awaitingSession,
   };
 }

@@ -392,6 +392,16 @@ test('CLI pack and unpack subcommands succeed end-to-end and fail closed on inva
   assert.match(badRes.stderr, /Usage: node scripts\/ci-build-bundle\.mjs/)
 })
 
+test('changing daemon dependency assembly invalidates the Windows build bundle input digest', (t) => {
+  const rootDir = mkdtempSync(join(tmpdir(), 'wisle-daemon-digest-'))
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }))
+  const script = 'scripts/lib/dshd-remote-runtime.mjs'
+  writeFixture(rootDir, script, 'export const copyNestedModules = true\n')
+  const before = computeBuildInputDigest(rootDir, 'windows')
+  writeFixture(rootDir, script, 'export const copyNestedModules = false\n')
+  assert.notEqual(computeBuildInputDigest(rootDir, 'windows'), before)
+})
+
 test('computeBuildInputDigest is deterministic, flavor-sensitive, ignores excluded dirs, and reacts to build inputs', (t) => {
   const rootDir = mkdtempSync(join(tmpdir(), 'wisle-bundle-digest-'))
   t.after(() => rmSync(rootDir, { recursive: true, force: true }))

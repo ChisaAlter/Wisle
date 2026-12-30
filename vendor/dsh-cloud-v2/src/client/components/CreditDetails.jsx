@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IconChevronRight } from '../icons.jsx';
 import { AccountField, dismissOnEscape, useFieldError, usePendingAction } from './FormControls.jsx';
 import { useCloudV2State } from '../store.js';
 
@@ -58,6 +59,10 @@ function Balance({ credits }) {
   const remaining = credits.cycleRemaining ?? (credits.prepaid == null ? credits.remaining : null);
   const quota = credits.quota;
   const track = quota > 0 && remaining != null;
+  const footnote = [[credits.prepaid, '预付余额'], [credits.held, '已预留'], [credits.overrun, '待结算']]
+    .filter(([value]) => value != null)
+    .map(([value, label]) => `${label} ${points(value)} 点`)
+    .join(' · ');
   return (
     <div className="dshc-tabular">
       <div className="dshc-credit-summary">
@@ -78,10 +83,7 @@ function Balance({ credits }) {
           </div>
         </>
       ) : null}
-      <div className="dshc-credit-footnote">
-        {[[credits.prepaid, '预付余额'], [credits.held, '已预留'], [credits.overrun, '待结算']]
-          .filter(([value]) => value != null).map(([value, label]) => `${label} ${points(value)} 点`).join(' · ')}
-      </div>
+      {footnote ? <div className="dshc-credit-footnote">{footnote}</div> : null}
     </div>
   );
 }
@@ -101,7 +103,8 @@ export function CreditDetails({ store }) {
       <div className="dshc-ledger-wrap">
         <button className="dshc-btn-sm ghost dshc-ledger-toggle" type="button" aria-expanded={ledgerExpanded ? 'true' : 'false'}
           data-dshc-action="toggle-ledger" onClick={store.toggleLedgerExpanded}>
-          {ledgerExpanded ? '▾' : '▸'} 点数明细
+          <span className="dshc-disclosure-chevron" aria-hidden="true"><IconChevronRight size={12} /></span>
+          <span>点数明细</span>
         </button>
         {ledgerExpanded && ledgerEntries.length > 0 ? (
           <div className="dshc-ledger-scroll">
@@ -116,7 +119,7 @@ export function CreditDetails({ store }) {
               </tbody>
             </table>
             {ledgerCursor ? (
-              <button type="button" className="dshc-btn-sm ghost" disabled={creditsLoading} data-dshc-action="ledger-next"
+              <button type="button" className="dshc-btn-sm ghost dshc-ledger-more" disabled={creditsLoading} data-dshc-action="ledger-next"
                 onClick={() => void store.refreshCredits(ledgerCursor)}>加载更多</button>
             ) : null}
           </div>

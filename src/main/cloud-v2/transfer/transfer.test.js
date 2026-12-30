@@ -2004,3 +2004,859 @@ test('commercial backend: async token refresh, zero-modal model fallback, empty-
   assert.deepEqual(blankPrepared.bundle.manifest.modelContext, { provider: 'wisle-cloud', model: 'deepseek-v3' });
   assert.equal(blankPrepared.bundle.manifest.eventsDigest.lastSeq, 1);
 });
+
+test('4C.1: post-requireCloud cancel aborts before entering WAL_STATES.COMMITTING or calling commitSwitch', async () => {
+  const home = makeTempDir('post-auth-cancel-');
+  const wal = createWalJournal({ dshHome: home });
+  const { bridge } = makeMockDaemonBridge();
+  const seenStates = [];
+  let commitCalls = 0;
+  let stagedSeen = false;
+  let commitAuthEntered = false;
+  const gate = Promise.withResolvers();
+  const { provider } = makeMockProvider({
+    commitSwitch: async () => {
+      commitCalls += 1;
+      return assert.fail('commitSwitch must never run after post-auth-fetch cancellation');
+    },
+  });
+  let engine;
+  engine = createTransferEngine({
+    wal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => {
+      if (stagedSeen) {
+        commitAuthEntered = true;
+        await gate.promise;
+      }
+      return { provider, reqCtx: { accessToken: 'tok-fresh', spaceId: 'space-1' } };
+    },
+    onStateChanged: (entry) => {
+      seenStates.push(entry.state);
+      if (entry.state === WAL_STATES.STAGED && !stagedSeen) {
+        stagedSeen = true;
+        setImmediate(() => {
+          assert.equal(commitAuthEntered, true, 'must cancel during commitSwitch requireCloud await');
+          engine.cancelTransfer('op-cancel-post-auth');
+          gate.resolve();
+        });
+      }
+    },
+  });
+
+  const res = await engine.startTransfer({
+    opId: 'op-cancel-post-auth',
+    entityId: 'sess-cancel-post-auth',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint(),
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.state, WAL_STATES.ROLLED_BACK);
+  assert.equal(res.code, 'TRANSFER_CANCELLED');
+  assert.equal(seenStates.includes(WAL_STATES.COMMITTING), false, 'must NOT enter COMMITTING after abort');
+  assert.equal(commitCalls, 0, 'must NOT invoke provider.commitSwitch after abort');
+});
+
+test('4C.2: Local -> Cloud wakes sleeping runtime before AWAITING_HYDRATION_PRE_COMMIT and on explicit retry, never on boot or Cloud -> Local', async () => {
+  const home = makeTempDir('wake-before-hyd-');
+  const wal = createWalJournal({ dshHome: home });
+  const { bridge } = makeMockDaemonBridge();
+  const order = [];
+  let awake = false;
+  const v2Caps = { stagedRead: true, handoffCert: true, creditsLedger: true };
+  const { provider } = makeMockProvider({
+    probeSpace: async () => {
+      order.push(`probe:${awake ? 'ready' : 'sleeping'}`);
+      return awake
+        ? { state: 'ready', compatible: true, modelCatalogReady: true, protocolVersion: 2 }
+        : { state: 'waiting', compatible: true, reasonCode: 'RUNTIME_SLEEPING' };
+    },
+    ensureRuntimeAwake: async () => {
+      order.push('wake');
+      awake = true;
+      return { state: 'running' };
+    },
+  });
+  let engine;
+  engine = createTransferEngine({
+    ...handoffTransport(),
+    wal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    onStateChanged: (entry, ev) => {
+      if (entry.state === WAL_STATES.AWAITING_HYDRATION_PRE_COMMIT) order.push('awaiting_pre_commit');
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        order.push('prompt_ui_hydrated');
+        setImmediate(() => engine.respondTransfer({ opId: prompt.opId, stage: 'ui_hydrated', nonce: prompt.nonce, hydrated: true }));
+      }
+    },
+  });
+
+  // 1. v2 Local -> Cloud wakes BEFORE AWAITING_HYDRATION_PRE_COMMIT / 30s ui_hydrated timer
+  const res = await engine.startTransfer({
+    opId: 'op-v2-wake-order',
+    entityId: 'sess-v2-wake',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(v2Caps),
+    dstTarget: makeCloudEndpoint({ capabilities: v2Caps }),
+  });
+  assert.equal(res.ok, true);
+  const wakeIdx = order.indexOf('wake');
+  const hydIdx = order.indexOf('awaiting_pre_commit');
+  assert.ok(wakeIdx >= 0 && hydIdx > wakeIdx, `wake (${wakeIdx}) must precede AWAITING_HYDRATION_PRE_COMMIT (${hydIdx}): ${order.join(' -> ')}`);
+
+  // 2. Explicit retryActivation wakes sleeping Local -> Cloud before fresh ui_hydrated prompt; boot reconcile does NOT wake
+  const retryWal = createWalJournal({ dshHome: makeTempDir('retry-wake-') });
+  const retryOrder = [];
+  let retryAwake = false;
+  let crashOnce = true;
+  const { provider: retryProvider } = makeMockProvider({
+    probeSpace: async () => {
+      retryOrder.push(`probe:${retryAwake ? 'ready' : 'sleeping'}`);
+      return retryAwake
+        ? { state: 'ready', compatible: true, modelCatalogReady: true, protocolVersion: 2 }
+        : { state: 'waiting', compatible: true, reasonCode: 'RUNTIME_SLEEPING' };
+    },
+    ensureRuntimeAwake: async () => {
+      retryOrder.push('wake');
+      retryAwake = true;
+      return { state: 'running' };
+    },
+  });
+  let retryEngine;
+  retryEngine = createTransferEngine({
+    wal: retryWal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: retryProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        retryOrder.push('prompt_ui_hydrated');
+        if (crashOnce) {
+          crashOnce = false;
+          setImmediate(() => retryEngine.notifyRendererDisconnected('CRASH'));
+        } else {
+          setImmediate(() => retryEngine.respondTransfer({ opId: prompt.opId, stage: 'ui_hydrated', nonce: prompt.nonce, hydrated: true }));
+        }
+      }
+    },
+  });
+  retryAwake = true;
+  const first = await retryEngine.startTransfer({
+    opId: 'op-retry-wake',
+    entityId: 'sess-retry-wake',
+    entityKind: 'session',
+    srcTarget: makeLocalEndpoint(),
+    dstTarget: makeCloudEndpoint(),
+  });
+  assert.equal(first.state, WAL_STATES.COMMITTED_PENDING_HYDRATION);
+
+  // Put cloud back to sleep; boot reconciliation MUST NOT wake.
+  retryAwake = false;
+  retryOrder.length = 0;
+  await retryEngine.reconcileOnBoot();
+  assert.equal(retryOrder.includes('wake'), false, 'boot reconcile must NOT wake cloud runtime');
+
+  // Explicit retryActivation wakes before probe & fresh ui_hydrated prompt.
+  retryOrder.length = 0;
+  const retried = await retryEngine.recoverTransfer({ opId: 'op-retry-wake', action: 'retryActivation' });
+  assert.equal(retried.ok, true);
+  assert.ok(retryOrder.indexOf('wake') >= 0 && retryOrder.indexOf('wake') < retryOrder.indexOf('prompt_ui_hydrated'), retryOrder.join(' -> '));
+
+  // 3. Hard Invariant 1: Cloud -> Local coldExport NEVER wakes runtime.
+  let c2lWakes = 0;
+  const { provider: c2lProvider } = makeMockProvider({
+    ensureRuntimeAwake: async () => { c2lWakes += 1; return { state: 'running' }; },
+    commitSwitch: async (_ctx, opId) => ({ opId, status: 'COMMITTED', serverEpoch: 4, activation: { status: 'not-required' } }),
+  });
+  const c2lEngine = createTransferEngine({
+    wal: createWalJournal({ dshHome: makeTempDir('c2l-no-wake-') }),
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider: c2lProvider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    exportFromCloud: async (entry) => createSessionExport(entry.entityId, entry.srcTarget.spaceId, entry.opId),
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        setImmediate(() => c2lEngine.respondTransfer({ opId: prompt.opId, stage: 'ui_hydrated', nonce: prompt.nonce, hydrated: true }));
+      }
+    },
+  });
+  const c2lRes = await c2lEngine.startTransfer({
+    opId: 'op-c2l-no-wake',
+    entityId: 'sess-c2l-no-wake',
+    entityKind: 'session',
+    srcTarget: makeCloudEndpoint(),
+    dstTarget: makeLocalEndpoint(),
+    coldExport: true,
+  });
+  assert.equal(c2lRes.ok, true);
+  assert.equal(c2lWakes, 0, 'Cloud -> Local coldExport must NEVER wake cloud');
+});
+
+test('R1: boot-deferred v1 local-to-cloud enters CONFIRMING with 0 wakes across repeated boots and completes on explicit retryActivation', async () => {
+  const home = makeTempDir('r1-boot-confirming-');
+  const wal = createWalJournal({ dshHome: home });
+  const { bridge } = makeMockDaemonBridge();
+  let wakes = 0;
+  let commitActivated = false;
+  const { provider } = makeMockProvider({
+    ensureRuntimeAwake: async () => { wakes += 1; return { state: 'running' }; },
+    commitSwitch: async (_ctx, opId) => ({
+      opId,
+      status: 'COMMITTED',
+      serverEpoch: 4,
+      activation: { status: commitActivated ? 'activated' : 'pending' },
+    }),
+  });
+  const now = Date.now();
+  const rootDigest = crypto.createHash('sha256').update('r1-boot-digest').digest('hex');
+  wal.upsertEntry({
+    opId: 'op-r1-deferred',
+    entityId: 'sess-r1-deferred',
+    entityKind: 'session',
+    direction: 'local-to-cloud',
+    protocolMode: 'v1',
+    srcTarget: { ...makeLocalEndpoint(), targetKey: 'local', trustTier: 'T0_LOCAL' },
+    dstTarget: { ...makeCloudEndpoint(), targetKey: 'a'.repeat(64), trustTier: 'T1_MANAGED_CLOUD' },
+    localGen: 2,
+    nextLocalGen: 3,
+    serverEpoch: 3,
+    nextServerEpoch: 4,
+    state: WAL_STATES.COMMITTED,
+    rootDigest,
+    placementConfirmed: true,
+    activationConfirmed: false,
+    v1Receipt: {
+      ...buildV1AuthorityReceipt({
+        origin: 'https://cloud.wisle.ai',
+        spaceId: 'space-1',
+        opId: 'op-r1-deferred',
+        terminalState: 'COMMITTED',
+        serverEpoch: 4,
+        rootDigest,
+        receivedAtMs: now,
+      }),
+      activation: { status: 'pending' },
+    },
+    createdAtMs: now,
+    updatedAtMs: now,
+  });
+
+  let engine;
+  engine = createTransferEngine({
+    wal,
+    daemonBridge: bridge,
+    primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: async () => ({ provider, reqCtx: { accessToken: 'tok', spaceId: 'space-1' } }),
+    onStateChanged: (_entry, ev) => {
+      const prompt = /** @type {{ opId?: string, stage?: string, nonce?: string } | undefined} */ (ev.pendingPrompt);
+      if (prompt?.stage === 'ui_hydrated' && prompt.opId && prompt.nonce) {
+        setImmediate(() => engine.respondTransfer({ opId: prompt.opId, stage: 'ui_hydrated', nonce: prompt.nonce, hydrated: true }));
+      }
+    },
+  });
+
+  const rec1 = await engine.reconcileOnBoot();
+  assert.equal(rec1.outcomes.length, 1);
+  assert.equal(rec1.outcomes[0].action, 'activation_deferred');
+  assert.equal(rec1.outcomes[0].nextState, WAL_STATES.CONFIRMING);
+  assert.equal(wal.getEntry('op-r1-deferred')?.lastErrorCode, 'ACTIVATION_DEFERRED_ON_BOOT');
+  assert.equal(wakes, 0);
+
+  // Repeated boot stays CONFIRMING with 0 wakes and preserves WAL lock.
+  const rec2 = await engine.reconcileOnBoot();
+  assert.equal(rec2.outcomes[0].action, 'activation_deferred');
+  assert.equal(rec2.outcomes[0].nextState, WAL_STATES.CONFIRMING);
+  assert.equal(wakes, 0);
+  assert.ok(wal.findActiveLockForEntity('sess-r1-deferred'));
+
+  // Explicit retryActivation wakes & completes.
+  commitActivated = true;
+  const retried = await engine.recoverTransfer({ opId: 'op-r1-deferred', action: 'retryActivation' });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.entry.state, WAL_STATES.COMPLETED);
+});
+
+test('loadRemote checks abort immediately after requireCloud before calling getBotPlacement', async () => {
+  const { loadRemote } = require('./scoped-switch');
+  const ac = new AbortController();
+  let getBotPlacementCalls = 0;
+  let walTransitions = 0;
+  const entry = /** @type {any} */ ({
+    opId: 'op-abort-before-bot-placement',
+    entityId: 'bot-abort-1',
+    entityKind: 'bot',
+    direction: 'cloud-to-local',
+    srcTarget: { spaceId: 'space-1', connectionId: 'conn-1' },
+    cloudRequested: true,
+  });
+  const ctx = /** @type {any} */ ({
+    signal: ac.signal,
+    resolveCloudForEntry: async () => {
+      ac.abort(new DOMException('aborted after requireCloud', 'AbortError'));
+      return {
+        provider: {
+          getBotPlacement: async () => {
+            getBotPlacementCalls += 1;
+            return { activeRawSessionId: 'sess-should-not-load' };
+          },
+        },
+        reqCtx: { accessToken: 'tok', spaceId: 'space-1', connectionId: 'conn-1' },
+      };
+    },
+    wal: {
+      transition: () => {
+        walTransitions += 1;
+        return entry;
+      },
+    },
+    emitUpdate: () => {},
+  });
+
+  await assert.rejects(() => loadRemote(ctx, entry), { name: 'AbortError' });
+  assert.equal(getBotPlacementCalls, 0, 'abort after requireCloud must skip getBotPlacement');
+  assert.equal(walTransitions, 0, 'abort after requireCloud must not transition WAL');
+});
+
+test('Phase 6B: cloud-to-cloud (awake, cold-export, pre-commit abort, CONFIRMING source retire recovery)', async () => {
+  const { canonicalJsonSha256 } = require('../device-tunnel/device-rpc-handler');
+  const expectedStates = [
+    'PREFLIGHT', 'ROLLING_BACK', 'FREEZING', 'AWAITING_CONSENT', 'FROZEN', 'TRANSFERRING', 'STAGED',
+    'VERIFIED', 'AWAITING_HYDRATION_PRE_COMMIT', 'COMMITTING', 'HANDED_OFF', 'COMMITTED', 'ACTIVATING',
+    'COMMITTED_PENDING_HYDRATION', 'COMMITTED_UNHEALTHY', 'CONFIRMING', 'COMPLETED', 'ROLLED_BACK',
+    'ABORTED', 'FORKED', 'RETURNED',
+  ];
+  assert.deepEqual(Object.keys(WAL_STATES), expectedStates);
+  const c2cCaps = { executionSwitches: true, crossCloudSwitches: true, stagedRead: true, handoffCert: true };
+  const makeFullReceipt = (opId, spaceId, rootDigest) => ({
+    ok: true, verified: true, operationId: opId, rawSessionId: `dst-${spaceId}`,
+    targetMode: 'cloud-sandbox', targetInstanceId: `cloud:inst:${spaceId}`, cwd: '/home/wisle/.dsh/workspace',
+    rootDigest, eventCount: 13, attachmentCount: 0,
+  });
+  const makeC2CCloud = (spaceId, stateRef) => {
+    const switches = new Map();
+    const calls = [];
+    const buildV2Export = (sid, req) => {
+      const exp = createSessionExport(sid, spaceId, req.freezeOperationId);
+      const v2Digest = canonicalJsonSha256({
+        format: 'wisle-portable/2', bundleSha256: exp.wire.bundleSha256, workspaceDigest: null, botDigest: null,
+      });
+      return { wire: { ...exp.wire, rootDigest: v2Digest, frozen: true, freezeOperationId: req.freezeOperationId }, v2Digest };
+    };
+    const provider = {
+      id: `cloud-${spaceId}`,
+      kind: TARGET_KINDS.PRIMARY_CLOUD,
+      origin: 'https://cloud.wisle.ai',
+      getRuntimeStatus: async () => ({ spaceId, state: stateRef.runtimeState }),
+      ensureRuntimeAwake: async () => { calls.push('wake'); stateRef.runtimeState = 'running'; return { spaceId, state: 'running' }; },
+      probeSpace: async () => ({
+        state: stateRef.runtimeState === 'running' ? 'ready' : 'waiting',
+        compatible: true, modelCatalogReady: true, modelIds: ['test/chat'], defaultModelId: 'test/chat',
+        capabilities: c2cCaps, reasonCode: stateRef.runtimeState === 'running' ? null : 'RUNTIME_STOPPED',
+      }),
+      createSwitch: async (_ctx, body) => {
+        calls.push(`create:${body.operationId}`);
+        switches.set(body.operationId, { opId: body.operationId, status: 'REQUESTED', spaceId, sourceEpoch: 2 });
+        return { opId: body.operationId, status: 'REQUESTED', spaceId, sourceEpoch: 2, preallocatedTargetIds: { rawSessionId: `dst-${spaceId}` } };
+      },
+      exportSession: async (_ctx, sid, req) => {
+        calls.push(`export:${sid}`);
+        return buildV2Export(sid, req).wire;
+      },
+      requestColdExport: async (_ctx, _sidSpace, req) => {
+        calls.push(`coldExport:${req.sessionId}`);
+        const built = buildV2Export(req.sessionId, req);
+        return {
+          exportId: 'cold-c2c', snapshotDigest: built.v2Digest, downloadUrl: 'inline://cold', sizeBytes: 128,
+          expiresAtMs: Date.now() + 60_000, fromColdStorage: true, wakeAvoided: true, billedMilliCredits: 0,
+          bundle: built.wire,
+        };
+      },
+      sealSwitch: async (_ctx, opId, body) => {
+        calls.push(`seal:${opId}`);
+        switches.set(opId, { opId, status: 'SEALED', spaceId, sourceEpoch: 2, rootDigest: body.rootDigest });
+        return { opId, status: 'SEALED', spaceId };
+      },
+      prepareSwitch: async (_ctx, body) => {
+        calls.push({ op: 'prepare', opId: body.opId, verifiedReceipt: body.verifiedReceipt });
+        const receipt = body.verifiedReceipt || makeFullReceipt(body.opId, spaceId, body.rootDigest);
+        switches.set(body.opId, { opId: body.opId, status: 'PREPARED', spaceId, sourceEpoch: 2, rootDigest: body.rootDigest, verifiedReceipt: receipt });
+        return { opId: body.opId, status: 'PREPARED', spaceId, verifiedReceipt: receipt };
+      },
+      getSessionReady: async (_ctx, sid, opts) => {
+        calls.push(`ready:${sid}:${opts.stagedRead}`);
+        return { sessionId: sid, spaceId, ready: true, state: 'ready', stagedReadVerified: true, modelSelection: { provider: 'test', model: 'chat' }, appliedSeq: 12 };
+      },
+      commitSwitch: async (_ctx, opId, body) => {
+        calls.push(`commit:${opId}`);
+        if (stateRef.failCommit) throw Object.assign(new Error('transient retire failure'), { code: 'NETWORK_ERROR' });
+        const prev = switches.get(opId);
+        const receipt = prev?.verifiedReceipt || makeFullReceipt(opId, spaceId, body?.rootDigest || prev?.rootDigest);
+        switches.set(opId, { opId, status: 'COMMITTED', spaceId, serverEpoch: 3, rootDigest: body?.rootDigest || prev?.rootDigest, verifiedReceipt: receipt });
+        return { opId, status: 'COMMITTED', spaceId, serverEpoch: 3, verifiedReceipt: receipt };
+      },
+      getSwitchStatus: async (_ctx, opId) => {
+        const rec = switches.get(opId) || { opId, status: 'ABORTED', spaceId };
+        if (stateRef.omitStatusReceipt) {
+          const { verifiedReceipt: _drop, ...withoutReceipt } = rec;
+          return withoutReceipt;
+        }
+        return rec;
+      },
+      abortSwitch: async (_ctx, opId) => {
+        calls.push(`abort:${opId}`);
+        switches.set(opId, { opId, status: 'ABORTED', spaceId });
+        return { opId, status: 'ABORTED', spaceId };
+      },
+    };
+    return { provider, calls };
+  };
+
+  // 1. Stopped-source cold-export cloud -> cloud: 0 wakes on source, wake destination before hydration, full verifiedReceipt forwarded!
+  const srcState = { runtimeState: 'stopped', failCommit: false, omitStatusReceipt: false };
+  const dstState = { runtimeState: 'stopped', failCommit: false, omitStatusReceipt: false };
+  const src = makeC2CCloud('sp-a', srcState);
+  const dst = makeC2CCloud('sp-b', dstState);
+  const srcEp = makeCloudEndpoint({ connectionId: 'conn-a', spaceId: 'sp-a', endpointId: 'cloud-sandbox:sp-a', nodeId: 'cloud:a:sp-a', capabilities: c2cCaps });
+  const dstEp = makeCloudEndpoint({ connectionId: 'conn-b', spaceId: 'sp-b', endpointId: 'cloud-sandbox:sp-b', nodeId: 'cloud:b:sp-b', capabilities: c2cCaps });
+  const wal = createWalJournal({ dshHome: makeTempDir('c2c-cold-') });
+  const { bridge } = makeMockDaemonBridge();
+  let engine;
+  const order = [];
+  engine = createTransferEngine({
+    wal, daemonBridge: bridge, primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: (target) => ({
+      provider: target.spaceId === 'sp-a' ? src.provider : dst.provider,
+      reqCtx: { accessToken: 'tok', spaceId: target.spaceId, connectionId: target.connectionId },
+    }),
+    onStateChanged: (_entry, ev) => {
+      if (ev.state === WAL_STATES.AWAITING_HYDRATION_PRE_COMMIT) order.push('await_hydration');
+      if (ev.pendingPrompt?.stage === 'ui_hydrated') {
+        const p = ev.pendingPrompt;
+        setImmediate(() => engine.respondTransfer({
+          opId: p.opId, stage: 'ui_hydrated', nonce: p.nonce, hydrated: true,
+          targetKey: p.targetKey, clientSessionKey: p.clientSessionKey,
+          appliedSeq: p.targetThroughSeq, resolvedModelId: p.model ? `${p.model.provider}/${p.model.model}` : undefined,
+        }));
+      }
+    },
+  });
+  const okCold = await engine.startTransfer({ opId: 'op-c2c-cold', entityId: 'sess-c2c', entityKind: 'session', srcTarget: srcEp, dstTarget: dstEp });
+  assert.equal(okCold.ok, true, okCold.message);
+  assert.equal(okCold.state, WAL_STATES.COMPLETED);
+  assert.equal(src.calls.includes('wake'), false, 'stopped source MUST NOT be woken');
+  assert.ok(src.calls.some((c) => typeof c === 'string' && c.startsWith('coldExport:')));
+  assert.ok(dst.calls.includes('wake'), 'destination MUST be woken before hydration');
+  const srcPrep = src.calls.find((c) => typeof c === 'object' && c.op === 'prepare' && c.opId === 'op-c2c-cold:src');
+  assert.equal(srcPrep?.verifiedReceipt?.verified, true);
+  assert.equal(srcPrep?.verifiedReceipt?.operationId, 'op-c2c-cold:dst');
+  assert.equal(srcPrep?.verifiedReceipt?.rawSessionId, 'dst-sp-b');
+  assert.equal(srcPrep?.verifiedReceipt?.targetMode, 'cloud-sandbox');
+
+  // 2. Transient source retire failure -> CONFIRMING (dst NOT rolled back); missing dst status receipt stays CONFIRMING (DST_RECEIPT_MISSING); present receipt finishes!
+  srcState.failCommit = true;
+  src.calls.length = 0;
+  const partial = await engine.startTransfer({ opId: 'op-c2c-partial', entityId: 'sess-c2c-2', entityKind: 'session', srcTarget: srcEp, dstTarget: dstEp });
+  assert.equal(partial.ok, false);
+  assert.equal(partial.state, WAL_STATES.CONFIRMING);
+  assert.equal(partial.entry.lastErrorCode, 'SOURCE_RETIRE_PENDING');
+  assert.equal(partial.entry.placementConfirmed, true);
+  assert.equal(src.calls.includes('abort:op-c2c-partial:src'), false, 'must NOT abort after dst committed');
+  srcState.failCommit = false;
+  srcState.runtimeState = 'stopped';
+  dstState.omitStatusReceipt = true;
+  const recMissing = await engine.reconcileOnBoot();
+  assert.equal(recMissing.outcomes[0].nextState, WAL_STATES.CONFIRMING);
+  assert.equal(wal.getEntry('op-c2c-partial')?.lastErrorCode, 'DST_RECEIPT_MISSING');
+  dstState.omitStatusReceipt = false;
+  src.calls.length = 0;
+  const rec = await engine.reconcileOnBoot();
+  assert.equal(rec.outcomes[0].nextState, WAL_STATES.COMPLETED);
+  assert.equal(src.calls.includes('wake'), false, 'boot recovery must NOT wake stopped source');
+
+  // 3. Pre-commit hydration failure aborts BOTH destination and source cleanly!
+  src.calls.length = 0;
+  dst.calls.length = 0;
+  let rejectEngine;
+  rejectEngine = createTransferEngine({
+    wal: createWalJournal({ dshHome: makeTempDir('c2c-abort-') }), daemonBridge: bridge, primaryOrigin: 'https://cloud.wisle.ai',
+    resolveCloudAccess: (target) => ({
+      provider: target.spaceId === 'sp-a' ? src.provider : dst.provider,
+      reqCtx: { accessToken: 'tok', spaceId: target.spaceId, connectionId: target.connectionId },
+    }),
+    onStateChanged: (_entry, ev) => {
+      if (ev.pendingPrompt?.stage === 'ui_hydrated') {
+        setImmediate(() => rejectEngine.respondTransfer({ opId: ev.pendingPrompt.opId, stage: 'ui_hydrated', nonce: ev.pendingPrompt.nonce, hydrated: false, errorCode: 'UI_HYDRATION_FAILED' }));
+      }
+    },
+  });
+  const aborted = await rejectEngine.startTransfer({ opId: 'op-c2c-abort', entityId: 'sess-c2c-3', entityKind: 'session', srcTarget: srcEp, dstTarget: dstEp });
+  assert.equal(aborted.ok, false);
+  assert.equal(aborted.state, WAL_STATES.ROLLED_BACK);
+  assert.ok(dst.calls.includes('abort:op-c2c-abort:dst'));
+  assert.ok(src.calls.includes('abort:op-c2c-abort:src'));
+});
+
+test('Phase 6B: local<->peer-device enforces placement-service contract, recovery replay, and device-rpc-handler fail-closed guards', async () => {
+  const { createDeviceRpcHandler, canonicalJsonSha256, rawJsonSha256 } = require('../device-tunnel/device-rpc-handler');
+  const peerCaps = { protocolVersion: 2, stagedRead: true, handoffCert: true, peerDeviceSwitches: true, deviceTunnelRpc: true, createSession: true };
+  const localEp = makeLocalEndpoint(peerCaps);
+  const peerEp = {
+    connectionId: 'dev-peer-1', kind: TARGET_KINDS.PEER_DEVICE, providerId: 'conn-a', endpointId: 'dev-peer-1',
+    nodeId: 'mch_' + 'b'.repeat(32), spaceId: 'sp-a', origin: 'https://cloud.wisle.ai', verifiedOwnerPeer: true,
+    computeBilling: COMPUTE_BILLING.UNMETERED_USER, modelBilling: MODEL_BILLING.BYOK_UNMETERED, displayName: 'Peer Mac', capabilities: peerCaps,
+  };
+  /** Faithful double enforcing vendor/dsh-cloud-v2/lib/placement-service.js verifyCommit & freezeEntity rules */
+  const makePlacementContractBridge = () => {
+    const ops = new Map();
+    const calls = [];
+    const bridge = createDaemonPlacementBridge({
+      rpcTransport: async (method, params) => {
+        calls.push({ method, params });
+        if (method === 'freezeEntity') {
+          const snapshot = {
+            session: { sessionId: String(params.entityId), throughSeq: 12, jsonl: '{"seq":1}\n{"seq":12}' },
+            attachments: [],
+          };
+          const snapshotDigest = rawJsonSha256(snapshot);
+          ops.set(params.opId, { phase: 'FROZEN', localGen: 2, snapshotDigest, sessionId: String(params.entityId) });
+          return { ok: true, localGen: 2, snapshot };
+        }
+        if (method === 'importShadowSnapshot') {
+          assert.match(String(params.rawSessionId || ''), /^[A-Za-z0-9_-]{1,128}$/);
+          ops.set(params.opId, {
+            phase: 'SHADOW', localGen: 0, rootDigest: params.rootDigest,
+            rawSessionId: String(params.rawSessionId), targetInstanceId: String(params.targetInstanceId),
+          });
+          return { ok: true, nextLocalGen: 1, targetThroughSeq: 12, eventCount: 13, rawSessionId: String(params.rawSessionId) };
+        }
+        if (method === 'commitPlacement') {
+          const op = ops.get(params.opId);
+          assert.ok(op, `missing op ${params.opId}`);
+          assert.equal(params.localGen, op.localGen + 1, 'localGen must increment by exactly 1');
+          if (params.handoffCert) {
+            assert.equal(params.state, 'HANDED_OFF', 'handoffCert is ONLY valid with state HANDED_OFF');
+            assert.equal(op.phase, 'FROZEN', 'HANDED_OFF requires FROZEN phase');
+            assert.equal(params.frozenSnapshotDigest, op.snapshotDigest, 'frozenSnapshotDigest must match raw JSON sha256');
+          } else {
+            assert.equal(params.state, 'ACTIVE', 'v1Receipt activation requires state ACTIVE');
+            assert.equal(op.phase, 'SHADOW', 'ACTIVE requires SHADOW phase');
+            assert.equal(params.localShadowActivate, true);
+            assert.equal(params.v1Receipt?.kind, 'v1-tls-authority');
+            assert.equal(params.v1Receipt?.terminalState, 'COMMITTED');
+            assert.equal(params.v1Receipt?.rootDigest, op.rootDigest);
+            assert.equal(params.rawSessionId, op.rawSessionId);
+            assert.equal(params.ownerNodeId, op.targetInstanceId);
+          }
+          op.phase = 'COMMITTED';
+          return { ok: true, state: params.state, activated: true, rawSessionId: op.rawSessionId || op.sessionId };
+        }
+        if (method === 'retireLease') {
+          const op = ops.get(params.opId);
+          if (!params.abortShadow && !params.unfreeze) assert.equal(op?.phase, 'COMMITTED');
+          else if (op) op.phase = 'ABORTED';
+          return { ok: true };
+        }
+        return { ok: true };
+      },
+    });
+    return { bridge, calls };
+  };
+
+  const { bridge: localBridge, calls: localCalls } = makePlacementContractBridge();
+  const { bridge: peerBridge, calls: peerCalls } = makePlacementContractBridge();
+  const pair = crypto.generateKeyPairSync('ed25519');
+  const peerHandler = createDeviceRpcHandler({
+    daemonBridge: peerBridge,
+    getLocalNodeId: () => peerEp.nodeId,
+    resolveTrustedPublicKey: (id) => (id === localEp.nodeId ? pair.publicKey : null),
+  });
+  let dropNextPeerCommitReply = false;
+  let peerEngine;
+  peerEngine = createTransferEngine({
+    wal: createWalJournal({ dshHome: makeTempDir('peer-rt-') }), daemonBridge: localBridge,
+    primaryOrigin: 'https://cloud.wisle.ai', signingKeyPair: { ...pair, keyId: 'k-local' },
+    resolveCloudAccess: () => ({ provider: null, reqCtx: null }),
+    dispatchPeerRpc: async (_target, rpc) => {
+      const result = await peerHandler({ method: rpc.method, params: rpc.params, rpcId: 'r1', sessionId: null, actorUserId: 'u1', signal: rpc.signal });
+      if (dropNextPeerCommitReply && rpc.method === 'transfer.commitPortable' && rpc.params.role === 'destination') {
+        dropNextPeerCommitReply = false;
+        throw Object.assign(new Error('lost reply after peer commit'), { code: 'NETWORK_ERROR' });
+      }
+      return { result };
+    },
+    onStateChanged: (_entry, ev) => {
+      if (ev.pendingPrompt?.stage === 'ui_hydrated') {
+        const p = ev.pendingPrompt;
+        setImmediate(() => peerEngine.respondTransfer({
+          opId: p.opId, stage: 'ui_hydrated', nonce: p.nonce, hydrated: true,
+          targetKey: p.targetKey, clientSessionKey: p.clientSessionKey,
+          appliedSeq: p.targetThroughSeq, resolvedModelId: p.model ? `${p.model.provider}/${p.model.model}` : undefined,
+        }));
+      }
+    },
+  });
+
+  // 1. Local -> Peer happy path
+  const l2p = await peerEngine.startTransfer({ opId: 'op-l2p', entityId: 'sess-peer-1', entityKind: 'session', srcTarget: localEp, dstTarget: peerEp });
+  assert.equal(l2p.ok, true, l2p.message);
+  assert.equal(l2p.state, WAL_STATES.COMPLETED);
+  assert.ok(peerCalls.some((c) => c.method === 'commitPlacement' && c.params.opId === 'op-l2p' && c.params.state === 'ACTIVE'));
+  assert.ok(localCalls.some((c) => c.method === 'commitPlacement' && c.params.opId === 'op-l2p' && c.params.state === 'HANDED_OFF'));
+
+  // 2. Peer -> Local round-trip (uses native remote sessionId & runs post-commit hydration)
+  const p2l = await peerEngine.startTransfer({ opId: 'op-p2l', entityId: 'sess-peer-1', entityKind: 'session', sourceNativeSessionId: l2p.entry.targetNativeSessionId, srcTarget: peerEp, dstTarget: localEp });
+  assert.equal(p2l.ok, true, p2l.message);
+  assert.equal(p2l.state, WAL_STATES.COMPLETED);
+  assert.ok(localCalls.some((c) => c.method === 'commitPlacement' && c.params.opId === 'op-p2l' && c.params.state === 'ACTIVE'));
+  assert.ok(peerCalls.some((c) => c.method === 'commitPlacement' && c.params.opId === 'op-p2l' && c.params.state === 'HANDED_OFF'));
+  const peerFreezeP2L = peerCalls.find((c) => c.method === 'freezeEntity' && c.params.opId === 'op-p2l');
+  assert.equal(peerFreezeP2L?.params.entityId, l2p.entry.targetNativeSessionId, 'p2l must freeze native remote sessionId');
+
+  // 3. Lost local->peer commit reply enters CONFIRMING, boot recovery replays idempotent commitPortable & retires local source!
+  dropNextPeerCommitReply = true;
+  const lost = await peerEngine.startTransfer({ opId: 'op-l2p-lost', entityId: 'sess-peer-lost', entityKind: 'session', srcTarget: localEp, dstTarget: peerEp });
+  assert.equal(lost.ok, false);
+  assert.equal(lost.state, WAL_STATES.CONFIRMING);
+  assert.notEqual(lost.entry.activationConfirmed, true);
+  const replayed = await peerEngine.reconcileOnBoot();
+  assert.equal(replayed.outcomes[0].nextState, WAL_STATES.COMPLETED);
+  assert.ok(localCalls.some((c) => c.method === 'commitPlacement' && c.params.opId === 'op-l2p-lost' && c.params.state === 'HANDED_OFF'));
+
+  // 4. Negative security tests in createDeviceRpcHandler
+  const sig = new AbortController().signal;
+  // Missing rawSessionId fails closed
+  await assert.rejects(
+    () => peerHandler({ method: 'transfer.stagePortable', rpcId: 'r-noraw', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+      opId: 'op-noraw', entityId: 's', entityKind: 'session', srcNodeId: localEp.nodeId, dstNodeId: peerEp.nodeId,
+      rootDigest: '0'.repeat(64), throughSeq: 0, snapshot: { session: { sessionId: 's', throughSeq: 0, jsonl: '{}' } },
+    } }),
+    { code: 'VALIDATION_ERROR' },
+  );
+  // Tampered snapshot digest fails closed
+  await assert.rejects(
+    () => peerHandler({ method: 'transfer.stagePortable', rpcId: 'r-bad', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+      opId: 'op-tamper', entityId: 's', entityKind: 'session', srcNodeId: localEp.nodeId, dstNodeId: peerEp.nodeId,
+      rootDigest: '0'.repeat(64), throughSeq: 0, rawSessionId: 'raw-tamper', snapshot: { session: { sessionId: 's', throughSeq: 0, jsonl: '{}' } },
+    } }),
+    { code: 'ROOT_DIGEST_MISMATCH' },
+  );
+  // Spoofed cert.srcNodeId fails closed even when spoofed node IS trusted (key pinned strictly to staged.srcNodeId!)
+  const snap = { session: { sessionId: 's', throughSeq: 0, jsonl: '{}' } };
+  const digest = canonicalJsonSha256(snap);
+  await peerHandler({ method: 'transfer.stagePortable', rpcId: 'r-ok', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+    opId: 'op-untrusted', entityId: 's', entityKind: 'session', srcNodeId: 'unknown-node', dstNodeId: peerEp.nodeId,
+    rootDigest: digest, throughSeq: 0, rawSessionId: 'raw-untrusted', snapshot: snap,
+  } });
+  const { issueHandoffCert } = require('./handoff-cert');
+  const spoofedCert = issueHandoffCert({
+    entityId: 's', entityKind: 'session', opId: 'op-untrusted', fromGen: 0, toGen: 1,
+    srcNodeId: localEp.nodeId, dstNodeId: peerEp.nodeId, rootDigest: digest, prevCertHash: null, issuedAtMs: Date.now(),
+  }, pair.privateKey);
+  await assert.rejects(
+    () => peerHandler({ method: 'transfer.commitPortable', rpcId: 'r-spoof', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+      opId: 'op-untrusted', entityId: 's', entityKind: 'session', role: 'destination', rootDigest: digest, handoffCert: spoofedCert,
+    } }),
+    { code: 'HANDOFF_CERT_UNTRUSTED_KEY' },
+  );
+  // Source commit without prior freezeAndExport fails closed with FROZEN_TRANSFER_NOT_FOUND
+  await assert.rejects(
+    () => peerHandler({ method: 'transfer.commitPortable', rpcId: 'r-nofreeze', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+      opId: 'op-never-frozen', entityId: 's', entityKind: 'session', role: 'source', rootDigest: digest, handoffCert: spoofedCert,
+    } }),
+    { code: 'FROZEN_TRANSFER_NOT_FOUND' },
+  );
+  // Empty local node identity fails closed with RUNTIME_UNAVAILABLE
+  const noIdHandler = createDeviceRpcHandler({ daemonBridge: peerBridge, getLocalNodeId: () => '', getLocalDeviceIds: () => [] });
+  await assert.rejects(
+    () => noIdHandler({ method: 'transfer.stagePortable', rpcId: 'r-noid', sessionId: null, actorUserId: 'u1', signal: sig, params: {
+      opId: 'op-noid', entityId: 's', entityKind: 'session', srcNodeId: localEp.nodeId, dstNodeId: peerEp.nodeId,
+      rootDigest: digest, throughSeq: 0, rawSessionId: 'raw-noid', snapshot: snap,
+    } }),
+    { code: 'RUNTIME_UNAVAILABLE' },
+  );
+  // Missing daemonBaseUrl fails closed with RUNTIME_UNAVAILABLE
+  await assert.rejects(
+    () => peerHandler({ method: 'host.session.create', rpcId: 'r-nodaemon', sessionId: null, actorUserId: 'u1', signal: sig, params: {} }),
+    { code: 'RUNTIME_UNAVAILABLE' },
+  );
+});
+
+test('transfer-view exposes pendingDestinationIds/abortedDestinationIds and local-only originWorkspaceId/Title workspaceBindings without leaking to cloud', async () => {
+  const { retiredSessions, transferView } = require('./transfer-view');
+  const tmp = makeTempDir();
+  const wal = createWalJournal({ dshHome: tmp });
+  const dstTarget = {
+    connectionId: 'conn-1', kind: /** @type {const} */ ('primary-cloud'), providerId: 'wisle-cloud',
+    endpointId: 'sp-1', nodeId: 'cloud-node-1', spaceId: 'sp-1', origin: 'https://wisle.net',
+    computeBilling: /** @type {const} */ ('metered-official'), modelBilling: /** @type {const} */ ('metered-official'),
+    displayName: 'Wisle 云端',
+    capabilities: { executionSwitches: true, stagedRead: true, bots: true },
+  };
+  const srcTarget = {
+    connectionId: 'local', kind: /** @type {const} */ ('local'), providerId: 'local',
+    endpointId: 'local', nodeId: 'local-node-1', spaceId: 'local', origin: 'local',
+    computeBilling: /** @type {const} */ ('unmetered-user'), modelBilling: /** @type {const} */ ('byok-unmetered'),
+    displayName: '本机',
+  };
+  const preparePayloads = [];
+  const snapshots = [];
+  const sampleJsonl = `${JSON.stringify({ type: 'model/selection', seq: 0, time: 1000, data: { provider: 'od', model: 'm1' } })}\n`;
+  const daemonBridge = createDaemonPlacementBridge({
+    rpcTransport: async (method) => {
+      if (method === 'freezeEntity') {
+        return {
+          ok: true,
+          localGen: 0,
+          projectMeta: { workspaceId: 'ws-local-wisle', title: 'Wisle' },
+          snapshot: {
+            session: { sessionId: 'sess-wisle-1', throughSeq: 0, jsonl: sampleJsonl, metadata: { title: 'Wisle 讨论', createdAtMs: 1000 } },
+            workspace: { projectName: 'Wisle', excludedRules: [], entries: [] },
+            attachments: [],
+            blobs: {},
+          },
+        };
+      }
+      if (method === 'commitPlacement') return { ok: true, state: 'REMOTE_OWNED', activated: true, rawSessionId: 'sess-wisle-1' };
+      if (method === 'retireLease') return { ok: true, state: 'REMOTE_OWNED' };
+      return { ok: true };
+    },
+  });
+  let currentDigest = '';
+  let currentOpId = '';
+  const provider = {
+    id: 'wisle-cloud', kind: 'primary-cloud', origin: 'https://wisle.net',
+    probeSpace: async () => ({
+      state: 'ready', compatible: true, modelCatalogReady: true,
+      modelIds: ['od/m1'], defaultModelId: 'od/m1',
+      capabilities: { executionSwitches: true, stagedRead: true, bots: true },
+    }),
+    ensureRuntimeAwake: async () => ({ state: 'running', spaceId: 'sp-1' }),
+    createSwitch: async (_ctx, req) => {
+      currentOpId = req.operationId;
+      return {
+        ok: true, opId: req.operationId, status: 'REQUESTED', spaceId: 'sp-1',
+        resourceKind: 'session', resourceId: req.resourceId, sourceEpoch: 1,
+        preallocatedTargetIds: { rawSessionId: 'ses_cloud_wisle' },
+      };
+    },
+    sealSwitch: async (_ctx, opId, body) => {
+      currentDigest = body.rootDigest;
+      return {
+        ok: true, opId, status: 'SEALED', rootDigest: body.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'ses_cloud_wisle' },
+      };
+    },
+    prepareSwitch: async (_ctx, body) => {
+      preparePayloads.push(body);
+      return {
+        ok: true, opId: body.opId, status: 'PREPARED', rootDigest: body.rootDigest,
+        preallocatedTargetIds: { rawSessionId: 'ses_cloud_wisle' },
+        verifiedReceipt: {
+          ok: true, verified: true, operationId: body.opId, rootDigest: body.rootDigest,
+          rawSessionId: 'ses_cloud_wisle', cwd: '/workspace/project-abcdef1234567890abcdef12',
+          targetMode: 'cloud-sandbox', targetInstanceId: 'sbx-1', eventCount: 1, attachmentCount: 0,
+          workspaceSynced: true, workspaceDigest: body.workspaceSnapshot.workspaceDigest, workspaceFileCount: 0, staged: true,
+        },
+      };
+    },
+    getSessionReady: async () => ({
+      ready: true, state: 'ready', rootDigest: currentDigest, appliedSeq: 0, botStateReady: true,
+      modelSelection: { provider: 'od', model: 'm1' },
+    }),
+    commitSwitch: async (_ctx, opId) => ({
+      ok: true, opId, status: 'COMMITTED', spaceId: 'sp-1', rootDigest: currentDigest,
+      resourceId: 'sess-wisle-1', resourceKind: 'session', sourceEpoch: 1, serverEpoch: 2,
+      activation: { status: 'activated' },
+      verifiedReceipt: { verified: true, rawSessionId: 'ses_cloud_wisle', rootDigest: currentDigest },
+    }),
+    abortSwitch: async (_ctx, opId) => ({ ok: true, opId, status: 'ABORTED' }),
+    exportSession: async () => ({}),
+  };
+
+  let engine;
+  engine = createTransferEngine({
+    wal,
+    daemonBridge,
+    primaryOrigin: 'https://wisle.net',
+    resolveCloudAccess: () => ({ provider, reqCtx: { accessToken: 'tok', spaceId: 'sp-1', userId: 'u1' } }),
+    onStateChanged: (_entry, event) => {
+      snapshots.push({ state: event.state, retired: retiredSessions(engine.listTransfersForUi()) });
+      if (event.pendingPrompt?.stage === 'ui_hydrated') {
+        assert.equal(event.pendingPrompt.originWorkspaceId, 'ws-local-wisle');
+        assert.equal(event.pendingPrompt.originWorkspaceTitle, 'Wisle');
+        queueMicrotask(() => {
+          engine.respondTransfer({
+            opId: event.opId, stage: 'ui_hydrated', nonce: event.pendingPrompt.nonce, hydrated: true,
+            targetKey: event.pendingPrompt.targetKey, clientSessionKey: event.pendingPrompt.clientSessionKey,
+            resolvedModelId: 'od/m1', appliedSeq: 0,
+          });
+        });
+      }
+    },
+  });
+
+  const res = await engine.startTransfer({
+    opId: 'op-wisle-ws-1', entityId: 'sess-wisle-1', entityKind: 'session',
+    srcTarget, dstTarget,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(currentOpId, 'op-wisle-ws-1');
+  // Verify local workspaceId was NEVER leaked in cloud prepareSwitch payload!
+  assert.equal(JSON.stringify(preparePayloads).includes('ws-local-wisle'), false);
+
+  const entry = wal.getEntry('op-wisle-ws-1');
+  assert.equal(entry?.originWorkspaceId, 'ws-local-wisle');
+  assert.equal(entry?.originWorkspaceTitle, 'Wisle');
+  const cloudSessionKey = entry?.targetClientSessionKey;
+  assert.ok(cloudSessionKey);
+
+  // During STAGED / ACTIVATING, cloudSessionKey was quarantined in pendingDestinationIds
+  const stagedSnap = snapshots.find((s) => s.state === WAL_STATES.STAGED);
+  assert.ok(stagedSnap?.retired.pendingDestinationIds.includes(cloudSessionKey));
+  assert.equal(stagedSnap?.retired.workspaceBindings.length, 0);
+
+  // After COMPLETED, pendingDestinationIds is empty and workspaceBindings maps cloudSessionKey -> ws-local-wisle ("Wisle")
+  const finalRetired = retiredSessions(engine.listTransfersForUi());
+  assert.deepEqual(finalRetired.pendingDestinationIds, []);
+  assert.ok(finalRetired.movedLocalIds.includes('sess-wisle-1'));
+  assert.equal(finalRetired.workspaceBindings.length, 1);
+  assert.equal(finalRetired.workspaceBindings[0].sessionId, cloudSessionKey);
+  assert.equal(finalRetired.workspaceBindings[0].workspaceId, 'ws-local-wisle');
+  assert.equal(finalRetired.workspaceBindings[0].title, 'Wisle');
+
+  // Returning cloud-to-local removes the cloud binding and retires cloudSessionKey
+  const returnedView = [
+    transferView(entry),
+    {
+      ...transferView(entry),
+      opId: 'op-return-1',
+      direction: 'cloud-to-local',
+      state: 'COMPLETED',
+      sourceSessionId: cloudSessionKey,
+      sourceNativeSessionId: 'ses_cloud_wisle',
+      targetNativeSessionId: 'sess-local-returned',
+      targetClientSessionKey: 'sess-local-returned',
+    },
+  ];
+  const afterReturn = retiredSessions(returnedView);
+  assert.deepEqual(afterReturn.workspaceBindings, []);
+  assert.ok(afterReturn.movedCloudIds.includes(cloudSessionKey));
+
+  // Rolled-back transfer moves destination into abortedDestinationIds
+  const rolledBack = retiredSessions([{
+    ...transferView(entry),
+    opId: 'op-aborted-1',
+    state: 'ROLLED_BACK',
+    targetClientSessionKey: 'aborted-key-1',
+  }]);
+  assert.deepEqual(rolledBack.pendingDestinationIds, []);
+  assert.deepEqual(rolledBack.abortedDestinationIds, ['aborted-key-1']);
+});

@@ -6,9 +6,13 @@ import { describe, expect, it } from 'vitest'
 const read = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`../src/client/chat/${name}`, import.meta.url)), 'utf8')
 
+const flowRow = 'div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering])'
+
 describe('Turn tail slot spacing', () => {
   it('gives a Turn duration control its gap without a transition while rows fold', () => {
     const view = read('ChatView.module.css')
+    // The slot and column must not give the general margin transition higher specificity.
+    expect(view).toContain(':where(.column[data-chat-motion] > :global([data-slot="conversation.chat.flow"])) > div:is([data-chat-flow-key],')
     expect(view).toMatch(new RegExp(String.raw`\.column\[data-chat-motion\] > :global\(\[data-slot="conversation\.chat\.flow"\]\) > \[data-chat-flow-kind="turn-process"\] \{\s*transition: none;`))
   })
 
@@ -38,16 +42,19 @@ describe('Turn tail slot spacing', () => {
     // Only the dock probe and ongoing action look inside their own controls; no row inspects other rows.
     expect(view.match(/:has\([^)]*\)/g)).toEqual([':has([data-session-panel-moving])'])
     expect(read('MessageIconActions.module.css').match(/:has\([^)]*\)/g)).toEqual([':has([data-action-ongoing])'])
-    expect(view).toMatch(/\.flowItem\[data-chat-steering-batch-start\]\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);/)
+    expect(view).toMatch(new RegExp(String.raw`\.flowItem\[data-chat-steering-batch-start\]\s*\{\s*`
+      + String.raw`--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);`))
     expect(view).toMatch(/:not\(\.running\):not\(\[data-chat-steering-batch-start\]\)\s*\{\s*--dsh-chat-flow-gap:\s*12px;/)
-    expect(view).toMatch(/:not\(\.running\):not\(\[data-chat-group-part="response"\]\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(\[data-chat-steering-batch-start\]\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;/)
+    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(\[data-chat-group-part="response"\]\)`
+      + String.raw`:not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(\[data-chat-steering-batch-start\]\)`
+      + String.raw`\s*\{\s*--dsh-chat-flow-gap:\s*16px;`))
   })
 
   it('keeps echoes after a running Turn\'s empty control at the input gap', () => {
     const view = read('ChatView.module.css')
     const header = view.slice(view.indexOf('/* The Turn header has 16px clearance'))
     const rule = header.slice(0, header.indexOf('}') + 1)
-    const followingRow = String.raw`:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden])`
+    const followingRow = `${flowRow}:not([hidden])`
     expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"]:not(:empty):not([data-chat-empty]) + ` + followingRow)
     expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"] + ` + followingRow + String.raw`:not(.flowItem:empty):not([data-chat-empty])`
       + ':not(.running):not([data-chat-group-part="response"]):not([data-submission-echo], [data-pending-steering])')
@@ -57,7 +64,7 @@ describe('Turn tail slot spacing', () => {
     const view = read('ChatView.module.css')
     const reader = view.slice(0, view.indexOf('margin-top: var(--dsh-chat-flow-gap'))
     const selector = reader.slice(reader.lastIndexOf('*/'))
-    expect(selector.match(/:is\(\[data-chat-flow-key\], \[data-chat-running\], \[data-slot\], \[data-submission-echo\], \[data-pending-steering\]\)/g)).toHaveLength(2)
+    expect(selector.split(flowRow).length - 1).toBe(2)
   })
 
   it('hides the trailing running status and preserves response spacing in the flat virtualized flow', () => {

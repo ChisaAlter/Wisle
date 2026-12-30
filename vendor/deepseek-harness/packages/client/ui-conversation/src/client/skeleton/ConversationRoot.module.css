@@ -62,6 +62,10 @@
   padding-left: 56px;
 }
 
+:global(html:not([data-windows-titlebar]):not([data-platform='darwin']) [data-phone][data-titlebar-session-only]) .header {
+  padding-right: max(env(safe-area-inset-right, 0px), calc(var(--dshd-titlebar-conversation-reserve, 0px) + 24px));
+}
+
 .header::after {
   content: '';
   position: absolute;
@@ -190,11 +194,15 @@
 /* When a session's leading slot supplies its own identity title (such as a bot
    home/chat selector), suppress the duplicate single-crumb root title in classic
    mode while keeping multi-segment subagent breadcrumbs visible. */
-.titleRow:has(> .headerLeading [data-conversation-leading-title]) .crumbs:not(:has(.crumbSep)) {
-  display: none;
+.titleRow:has(> .headerLeading [data-conversation-leading-title]) {
+  --single-crumb-display: none;
 }
 
-.header:not([data-desktop-single-header='true']) .titleRow:has(> .headerLeading [data-conversation-leading-title]) > .headerLeading {
+.crumbs:not(:has(.crumbSep)) {
+  display: var(--single-crumb-display, flex);
+}
+
+.header:not([data-desktop-single-header='true']) .titleRow > .headerLeading:has([data-conversation-leading-title]) {
   margin-right: 4px;
 }
 
@@ -1424,8 +1432,8 @@
 
 .root[data-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > *,
 .embeddedBody[data-content-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > *,
-.root[data-phase='active'] .composerSeat > :not(.composerResident):not(:global([data-slot='conversation.composer'])),
-.embeddedBody[data-content-phase='active'] .composerSeat > :not(.composerResident):not(:global([data-slot='conversation.composer'])) {
+.root[data-phase='active'] .composerSeat > *,
+.embeddedBody[data-content-phase='active'] .composerSeat > * {
   pointer-events: auto;
 }
 

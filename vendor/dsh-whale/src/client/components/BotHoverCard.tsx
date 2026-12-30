@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   botsStore,
+  botTargetUxState,
   resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
@@ -15,7 +16,7 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
-import { resolveBotSourceBadge } from './bot-host-display';
+import { normalizeTargetKind, resolveBotSourceBadge, resolveBotTargetRef } from './bot-host-display';
 import { IconArrowRight, IconHome } from './Icons';
 import {
   BOT_CLOSE_POPOVERS_EVENT,
@@ -49,7 +50,23 @@ export function BotHoverCard({
   const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const allBots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const sourceBadge = resolveBotSourceBadge(bot, allBots, cloudDevices, locale);
+  const targetRef = resolveBotTargetRef(bot);
+  const targetUx = normalizeTargetKind(bot) !== 'local'
+    ? botTargetUxState(bot, remoteTargetHealth)
+    : null;
+  const activeUxKind = (
+    targetUx?.kind === 'sleeping'
+    || targetUx?.kind === 'warming'
+    || targetUx?.kind === 'auth_expired'
+    || targetUx?.kind === 'reconnecting'
+  )
+    ? targetUx.kind
+    : null;
+  const skipActivityFetch = (
+    targetRef.kind !== 'local' && !targetRef.targetKey
+  ) || Boolean(activeUxKind);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -58,7 +75,7 @@ export function BotHoverCard({
     const cached = activityCache.get(bot.id);
     return cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.data : null;
   });
-  const [loading, setLoading] = useState<boolean>(() => !activityCache.has(bot.id));
+  const [loading, setLoading] = useState<boolean>(() => !skipActivityFetch && !activityCache.has(bot.id));
 
   useEffect(() => {
     const cached = activityCache.get(bot.id);
@@ -67,9 +84,23 @@ export function BotHoverCard({
       setLoading(false);
       return undefined;
     }
+    if (skipActivityFetch) {
+      setLoading(false);
+      return undefined;
+    }
     setLoading(true);
     const controller = new AbortController();
-    void callBotRpc<BotActivitySnapshot>(RPC_METHODS.ACTIVITY, { botId: bot.id }, { signal: controller.signal })
+    void callBotRpc<BotActivitySnapshot>(
+      RPC_METHODS.ACTIVITY,
+      { botId: bot.id },
+      {
+        signal: controller.signal,
+        botId: bot.id,
+        targetKey: targetRef.targetKey ?? null,
+        hostKind: targetRef.kind,
+        spaceId: targetRef.spaceId ?? null,
+      },
+    )
       .then((data) => {
         if (!controller.signal.aborted && data) {
           activityCache.set(bot.id, { at: Date.now(), data });
@@ -87,7 +118,7 @@ export function BotHoverCard({
         }
       });
     return () => controller.abort();
-  }, [bot.id]);
+  }, [bot.id, skipActivityFetch, targetRef.kind, targetRef.spaceId, targetRef.targetKey]);
 
   // Dismiss immediately on outside clicks, scroll, Escape, window blur, modal open, or global close bus.
   useEffect(() => {
@@ -188,7 +219,7 @@ export function BotHoverCard({
           name={bot.name}
           size={56}
           radius={12}
-          status={resolveBotAvatarDotState(bot, liveNeedsYou)}
+          status={activeUxKind ? (activeUxKind === 'sleeping' && liveNeedsYou > 0 ? 'attention' : activeUxKind) : resolveBotAvatarDotState(bot, liveNeedsYou)}
           unread={bot.unread}
           paused={bot.paused}
           usageLimit={Boolean(bot.usageLimit)}

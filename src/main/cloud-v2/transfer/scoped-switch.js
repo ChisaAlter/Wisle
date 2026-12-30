@@ -33,23 +33,117 @@ function checkStep(entry, result, state) {
   }
 }
 
+const NO_WAKE_DIRECTIONS = new Set(['cloud-to-local', 'peer-to-local', 'local-to-peer']);
+
+/** @param {WalEntry} entry */
+function shouldSkipDestinationWake(entry) {
+  if (NO_WAKE_DIRECTIONS.has(entry.direction)) return true;
+  if (entry.dstTarget.kind === 'local' || entry.dstTarget.kind === 'peer-device') return true;
+  return entry.coldExport === true && entry.direction !== 'cloud-to-cloud';
+}
+
+const SLEEPING_READINESS_CODES = new Set(['RUNTIME_NOT_RUNNING', 'RUNTIME_STOPPED', 'RUNTIME_SLEEPING']);
+
+/**
+ * Sync final readiness state back to account FSM so terminal failures never leave `Warming` stuck.
+ * @param {Context} ctx @param {WalEntry['dstTarget']} target @param {Record<string, unknown> | null | undefined} probe @param {boolean} reportedWarming
+ */
+function reportFinalReadinessState(ctx, target, probe, reportedWarming) {
+  if (probe?.state === 'ready') {
+    ctx.onReadinessProgress?.(target, 'READY', { terminal: true });
+    return;
+  }
+  const finalRc = String(probe?.reasonCode || '');
+  if (SLEEPING_READINESS_CODES.has(finalRc)) {
+    ctx.onReadinessProgress?.(target, finalRc, { terminal: true });
+  } else if (reportedWarming || finalRc) {
+    ctx.onReadinessProgress?.(target, finalRc || 'RESET_WARMING', { terminal: true });
+  }
+}
+
+/**
+ * @param {Context} ctx @param {WalEntry} entry
+ * @param {import('../provider/cloud-provider').CloudProvider} provider
+ * @param {import('../provider/cloud-provider').CloudRequestContext} request
+ * @param {string} spaceId
+ * @param {AbortSignal | undefined} signal @param {number} deadlineMs
+ */
+async function executeReadinessLoop(ctx, entry, provider, request, spaceId, signal, deadlineMs) {
+  let lastReasonCode = '';
+  let reportedWarming = false;
+  let syncedDuringReadiness = false;
+  const emitProgress = (/** @type {string} */ reasonCode) => {
+    if (!reasonCode || reasonCode === lastReasonCode) return;
+    lastReasonCode = reasonCode;
+    if (!SLEEPING_READINESS_CODES.has(reasonCode)) reportedWarming = true;
+    ctx.onReadinessProgress?.(entry.dstTarget, reasonCode);
+    ctx.emitUpdate(ctx.wal.getEntry(entry.opId) || entry, { readinessReasonCode: reasonCode });
+  };
+  const runModelSync = async () => {
+    if (typeof ctx.syncTargetModels !== 'function') return false;
+    const res = await ctx.syncTargetModels(entry.dstTarget, signal, emitProgress);
+    if (res?.synced === true) syncedDuringReadiness = true;
+    return res?.synced === true;
+  };
+  try {
+    let probe = await waitForCloudReadiness({
+      signal,
+      deadlineMs,
+      probe: () => provider.probeSpace(request, spaceId),
+      probeStatus: provider.getRuntimeStatus ? () => provider.getRuntimeStatus(request, spaceId) : undefined,
+      inspectEmptyCatalog: typeof ctx.inspectEmptyCatalog === 'function'
+        ? () => ctx.inspectEmptyCatalog?.(entry.dstTarget, signal) ?? Promise.resolve(null)
+        : undefined,
+      syncEmptyCatalog: typeof ctx.syncTargetModels === 'function' ? runModelSync : undefined,
+      wake: () => provider.ensureRuntimeAwake(request, spaceId),
+      onProgress: ({ reasonCode }) => emitProgress(reasonCode),
+    });
+    if (probe?.state === 'ready' && !syncedDuringReadiness && typeof ctx.syncTargetModels === 'function') {
+      if (await runModelSync().catch(() => false)) probe = await provider.probeSpace(request, spaceId);
+    }
+    return { probe, reportedWarming };
+  } catch (err) {
+    if (reportedWarming) ctx.onReadinessProgress?.(entry.dstTarget, 'RESET_WARMING', { terminal: true });
+    throw err;
+  }
+}
+
+/**
+ * Bounded wake + readiness probe for non-local cloud destinations (`local-to-cloud` / `v2-handoff` / `cloud-to-cloud`).
+ * Strictly refuses to wake on `cloud-to-local`, `peer-to-local`, `local-to-peer`, `coldExport`, or local destinations.
+ * @param {Context} ctx
+ * @param {WalEntry} entry
+ * @param {{ deadlineMs?: number }} [opts]
+ */
+async function ensureDestinationReadiness(ctx, entry, opts = {}) {
+  if (shouldSkipDestinationWake(entry)) return null;
+  const cloudOrPromise = entry.direction === 'cloud-to-cloud' && typeof ctx.resolveCloudForTarget === 'function'
+    ? ctx.resolveCloudForTarget(entry.dstTarget)
+    : requireCloud(ctx, entry);
+  const { provider, reqCtx } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
+  ctx.signal?.throwIfAborted();
+  if (!provider || !reqCtx || typeof provider.probeSpace !== 'function' || typeof provider.ensureRuntimeAwake !== 'function') {
+    return null;
+  }
+  const spaceId = entry.dstTarget.spaceId;
+  const signal = ctx.signal && reqCtx.signal ? AbortSignal.any([ctx.signal, reqCtx.signal]) : ctx.signal ?? reqCtx.signal;
+  const { probe, reportedWarming } = await executeReadinessLoop(
+    ctx, entry, provider, { ...reqCtx, spaceId, signal }, spaceId, signal, opts.deadlineMs ?? 65_000,
+  );
+  reportFinalReadinessState(ctx, entry.dstTarget, probe, reportedWarming);
+  return probe;
+}
+
 /** @param {Context} ctx @param {WalEntry} entry */
 async function ensureDestination(ctx, entry) {
   const cloudOrPromise = requireCloud(ctx, entry);
-  const { provider, reqCtx } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
+  const { provider } = 'then' in cloudOrPromise ? await cloudOrPromise : cloudOrPromise;
+  ctx.signal?.throwIfAborted();
   if (!provider.sealSwitch || !provider.abortSwitch || !provider.getSessionReady || !provider.exportSession) {
     throw createCloudError('CAPABILITY_UNAVAILABLE', 'Incomplete scoped switch transport');
   }
-  const spaceId = entry.dstTarget.spaceId;
-  const signal = ctx.signal && reqCtx.signal
-    ? AbortSignal.any([ctx.signal, reqCtx.signal])
-    : ctx.signal ?? reqCtx.signal;
-  const request = { ...reqCtx, signal };
-  const probe = await waitForCloudReadiness({
-    signal,
-    probe: () => provider.probeSpace(request, spaceId),
-    wake: () => provider.ensureRuntimeAwake(request, spaceId),
-  });
+  const probe = await ensureDestinationReadiness(ctx, entry);
+  if (!probe) throw createCloudError('CAPABILITY_UNAVAILABLE', 'Cloud destination probe unavailable');
   const flags = /** @type {Record<string, unknown>} */ (probe.capabilities);
   if (probe.state !== 'ready' || probe.compatible !== true || probe.modelCatalogReady !== true ||
       flags?.executionSwitches !== true || !flags.stagedRead || (entry.entityKind === 'bot' && !flags.bots)) {
@@ -92,6 +186,7 @@ async function requestSwitch(ctx, entry, packed) {
 /** @param {Context} ctx @param {WalEntry} entry @param {Package} packed */
 async function stageRemote(ctx, entry, packed) {
   const { provider, reqCtx } = await requireCloud(ctx, entry);
+  ctx.signal?.throwIfAborted();
   const { opId } = entry;
   const { bundle, throughSeq, rootDigest, rootManifest, workspaceSnapshot, teammate, selection } = packed;
   const current = ctx.wal.transition(opId, {
@@ -175,6 +270,7 @@ async function exportFrozenSession({ provider, reqCtx }, entry, sessionId) {
 /** @param {Context} ctx @param {WalEntry} entry */
 async function loadRemote(ctx, entry) {
   const { provider, reqCtx } = await requireCloud(ctx, entry);
+  ctx.signal?.throwIfAborted();
   const { spaceId } = entry.srcTarget;
   const sessionId = entry.entityKind === 'bot'
     ? activeBotSession(await provider.getBotPlacement?.(reqCtx, entry.entityId))
@@ -217,6 +313,7 @@ async function loadRemote(ctx, entry) {
 /** @param {Context} ctx @param {WalEntry} entry @param {Record<string,unknown>} shadow */
 async function prepareReturn(ctx, entry, shadow) {
   const { provider, reqCtx } = await requireCloud(ctx, entry);
+  ctx.signal?.throwIfAborted();
   const receipt = Receipt.parse(shadow);
   verify(receipt.operationId === entry.opId && receipt.rootDigest === entry.rootDigest &&
     receipt.rawSessionId === entry.targetNativeSessionId && receipt.targetMode === 'local' &&
@@ -228,4 +325,4 @@ async function prepareReturn(ctx, entry, shadow) {
   checkStep(entry, prepared, 'PREPARED');
 }
 
-module.exports = { ensureDestination, requestSwitch, stageRemote, verifyRemoteSession, loadRemote, prepareReturn };
+module.exports = { ensureDestination, ensureDestinationReadiness, requestSwitch, stageRemote, verifyRemoteSession, loadRemote, prepareReturn };

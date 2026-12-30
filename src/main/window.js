@@ -97,6 +97,7 @@ let harnessRevealed = false;
 let harnessOrigin = '';
 const harnessOriginListeners = createListenerSet();
 const mainWindowListeners = createListenerSet();
+const powerRecoveryListeners = createListenerSet();
 const sessionJump = createSessionJumpQueue();
 let pluginBootWatch = null;
 let pendingMarketplaceJump = false;
@@ -284,6 +285,8 @@ function attachPrivilegedNavigationGuards(contents, options) {
 const onHarnessOriginChange = (listener) => harnessOriginListeners.add(listener);
 /** @param {(win: Electron.BrowserWindow | null) => void} listener @returns {() => void} */
 const onMainWindowChange = (listener) => mainWindowListeners.add(listener);
+/** @param {(eventName: string) => void} listener @returns {() => void} */
+const onPowerRecovery = (listener) => powerRecoveryListeners.add(listener);
 const notifyHarnessOrigin = () => harnessOriginListeners.emit(getHarnessOrigin());
 const isHarnessNavigationUrl = (url) => Boolean(harnessOrigin && isSameOriginLoopbackUrl(url, harnessOrigin));
 const harnessPageContents = (win) => getHarnessWebContents(win) || win?.webContents;
@@ -640,23 +643,23 @@ function bindHarnessWindowLifecycle(win) {
   };
   const unwatchDisplayChanges = watchDisplayChanges(screen, relayoutOnDisplayChange);
   const { powerMonitor } = require('electron');
-  const resumeRendering = powerMonitor && typeof powerMonitor.on === 'function' ? () => {
+  const resumeRendering = powerMonitor && typeof powerMonitor.on === 'function' ? (/** @type {string} */ eventName) => {
     if (harnessView && !harnessView.webContents.isDestroyed()) {
       harnessView.webContents.send('shell:render-resume');
     }
     relayoutOnDisplayChange();
+    try { powerRecoveryListeners.emit(eventName); } catch { /* isolate passive cloud recovery errors */ }
   } : null;
-  if (resumeRendering) {
-    for (const eventName of ['resume', 'unlock-screen']) powerMonitor.on(eventName, resumeRendering);
-  }
+  const powerEvents = resumeRendering
+    ? ['resume', 'unlock-screen'].map((ev) => ({ ev, fn: () => resumeRendering(ev) }))
+    : [];
+  for (const { ev, fn } of powerEvents) powerMonitor.on(ev, fn);
   win.once('closed', () => {
     if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
     cleanupFocusHandoff();
     cleanupTransparency();
     unwatchDisplayChanges();
-    if (resumeRendering) {
-      for (const eventName of ['resume', 'unlock-screen']) powerMonitor.removeListener(eventName, resumeRendering);
-    }
+    for (const { ev, fn } of powerEvents) powerMonitor.removeListener(ev, fn);
   });
 }
 
@@ -851,6 +854,7 @@ function createLauncherWindow() {
       preload: preloadFile(),
       additionalArguments: [
         '--dshd-shell-role=launcher',
+        ...(require('../launcher/product').isLauncherPackage() ? ['--dshd-slim-launcher=1'] : []),
         ...(minimalMode ? ['--dshd-minimal=1'] : []),
       ],
       contextIsolation: true,
@@ -952,7 +956,7 @@ function closeLauncherWindow() {
 
 module.exports = {
   setRenderHintsSource, isLowPowerGpu: () => renderHints.lowPowerGpu, createMainWindow, getMainWindow, getHarnessView, getHarnessWebContents,
-  getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessNavigationUrl, hideHarnessView,
+  getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, onPowerRecovery, isHarnessNavigationUrl, hideHarnessView,
   dismissMainWindow, showBoot, showHarness, showMain, openHarnessSettings, openMarketplace, openHarnessSession,
   sendToBoot, createLauncherWindow, getLauncherWindow, showLauncher, prepareLauncher, sendToLauncher,
   closeLauncherWindow, setBootHarnessCovered, isBootLoaded, isHarnessLoaded, iconImage, dockIconImage, applyDevDockIcon, attachPrivilegedNavigationGuards,

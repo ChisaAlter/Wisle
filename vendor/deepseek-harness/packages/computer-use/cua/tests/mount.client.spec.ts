@@ -326,6 +326,7 @@ it('registers the Computer use activity and serves live application and icon res
     await f.ctx.plugin({ inject: [...resourcesInject], apply: resourcesApply })
     const iconEntry = f.ctx.slots.entries('conversation.session.panel.activity.icon')[0]!
     expect(iconEntry.options.key).toBe('computer-use-apps')
+    expect(iconEntry.residency).toBe('rebind')
     expect((iconEntry.component as () => unknown)()).toBeTruthy()
     expect(registered).toHaveLength(1)
     const activity = registered[0]!

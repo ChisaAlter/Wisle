@@ -1,13 +1,10 @@
 - banner:
-  - navigation "Session hierarchy": Queue item to remove
-  - text: Standard mode
-  - button "Session panel"
-  - button "More actions"
-  - button "Open right sidebar"
-  - tablist:
-    - tab "Chat" [selected]
-    - tab "Trajectory"
-  - button "More conversation views"
+  - banner:
+    - navigation "Session hierarchy": Queue item to remove
+    - text: Standard mode
+    - button "More actions"
+    - button "More actions"
+    - button "Open right sidebar"
 - navigation "Turn navigation":
   - button "Jump to turn 1"
   - button "Jump to turn 2"
@@ -18,16 +15,17 @@
   - text: Continuing goal
   - time: {{clock}}
 - status: Stopped
-- button "Stopped" [disabled] [expanded]
+- button "Stopped" [disabled]
 - button "Injected context"
 - paragraph: partial
 - text: Stopped
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
-- text: {{clock}} Queue item to remove {{clock}}
+- button "Branch here"
+- text: {{clock}} Queue item to remove
 - button "Copy"
+- text: {{clock}}
 - status: Stopped
 - button "Stopped" [disabled]
 - paragraph: partial
@@ -35,25 +33,27 @@
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
-- text: {{clock}} Wake the preserved queue {{clock}}
+- button "Branch here"
+- text: {{clock}} Wake the preserved queue
 - button "Copy"
+- button "Edit"
+- text: {{clock}}
 - status: Completed
 - button "Completed in {{duration}}"
 - paragraph: Event sourcing is a pattern where all changes to an application's state are stored as an immutable, append-only sequence of events, rather than persisting only the current state, enabling full auditability, temporal queries, and event-driven architectures.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
-- text: {{clock}} Inactive Goal Keep working after Stop
+- button "Branch here"
+- text: {{clock}} Inactive goal Keep working after Stop
 - button "Edit goal"
 - button "Clear goal"
 - button "Resume goal"
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Access mode, current: Workspace write"': Workspace write
+- button "6% of context used": 6%
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "3 turns 3 steps · {{throughput}} tok/s": 3 turns 3 steps{{throughput}} tok/s
-- button "7.9K tok · Cache hit 99%": 7.9K tokCache hit 99%
-- button "6% of context used": 6%
+- button "7.9K tokens · Cache hit 99%": 7.9K tokensCache hit 99%

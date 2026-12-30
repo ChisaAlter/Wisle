@@ -137,6 +137,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       scope.slots.inject('conversation.session.panel.activity.icon', () => scope.slots.register({
         name: 'conversation.session.panel.activity.icon',
         key: COMPUTER_USE_ACTIVITY_ID,
+        residency: 'rebind',
       }, CuaActivityIcon))
     })
     let activity: ReturnType<typeof mountActivity> | undefined

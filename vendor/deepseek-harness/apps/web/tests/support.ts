@@ -283,7 +283,7 @@ export async function scrollIntoView(target: Locator): Promise<void> {
  * @param page - Page showing the English Chat history control.
  */
 export async function loadEarlierChatPage(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Load earlier', exact: true }).evaluate((button) => {
+  await page.locator('[data-chat-history]').getByRole('button', { name: 'Load earlier messages', exact: true }).evaluate((button) => {
     button.focus({ preventScroll: true })
   })
   await page.keyboard.press('Enter')
@@ -363,12 +363,12 @@ export function probeFreePort(): Promise<number> {
  * @param locale - current UI language.
  */
 export async function revealNavigationDrawer(page: Page, locale: 'en' | 'zh' | 'ja' | 'de'): Promise<void> {
-  const drawer = await page.evaluate(() => window.innerWidth < 768
-    && !document.documentElement.hasAttribute('data-windows-titlebar'))
-  await page.waitForFunction(expected => Boolean(document.querySelector('[data-sidebar-drawer]')) === expected, drawer)
-  const closed = page.locator('[data-sidebar-drawer][data-sidebar-collapsed]')
+  // The frame owns the hidden column and browser phone overlay. A landscape
+  // window can keep a visible rail at the same width as a phone drawer.
+  await page.locator('[data-dsh-frame]').waitFor()
+  const closed = page.locator('[data-dsh-frame][data-sidebar-collapsed]')
   if (await closed.count() === 0) return
-  await page.locator('[data-shell-leading]').getByRole('button', {
+  await page.getByRole('button', {
     name: { en: 'Open sidebar', zh: '打开侧边栏', ja: 'サイドバーを開く', de: 'Seitenleiste öffnen' }[locale], exact: true,
   }).click()
   await closed.waitFor({ state: 'detached' })
@@ -571,6 +571,16 @@ export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Prom
   }
   await trigger.click()
   await page.getByRole('menuitem', { name: labels[locale][1], exact: true }).click()
+}
+
+/** Open the English conversation settings and wait for the transcript controls to mount. */
+export async function openConversationSettings(page: Page): Promise<Locator> {
+  await openSettings(page, 'en')
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const section = dialog.locator('[data-dsh-settings-section="conversation"]')
+  if (await section.getAttribute('aria-current') !== 'true') await section.click()
+  await dialog.getByText('Work details', { exact: true }).waitFor()
+  return dialog
 }
 
 /** localStorage key of the Session panel's docking preference, which the header toggle flips. */

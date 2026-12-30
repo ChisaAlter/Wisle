@@ -152,7 +152,8 @@
           "vendor/dsh-whale/package.json",
           "vendor/dsh-whale/src",
           "vendor/dsh-shared/package.json",
-          "vendor/dsh-shared/lib"
+          "vendor/dsh-shared/lib",
+          "src/shared/env-contract/target-state.js"
         ],
         "links": [
           "node_modules"
@@ -186,7 +187,8 @@
           "vendor/dsh-cloud-v2/package.json",
           "vendor/dsh-cloud-v2/src",
           "vendor/dsh-shared/lib/execution-icons.mjs",
-          "src/shared/env-client"
+          "src/shared/env-client",
+          "src/shared/env-contract/target-state.js"
         ],
         "links": [
           "node_modules"

@@ -126,7 +126,13 @@ function equalSubagentSources(
   })
 }
 
-export const PeakValleyRow = memo(function PeakValleyRow({
+// The chat plugin can detach while the dock remains mounted. Its selector
+// owns React hooks, so a change in availability needs a fresh hook list.
+export const PeakValleyRow = memo(function PeakValleyRow(props: PeakValleyRowProps) {
+  return <PeakValleyContent key={props.useChat === undefined ? 'no-chat' : 'chat'} {...props} />
+})
+
+function PeakValleyContent({
   usePeakValley, useModelProvider, useChat, useSessionCost, useCostPrices, useProjection,
   sessionId, useSessions, t,
 }: PeakValleyRowProps) {
@@ -344,7 +350,7 @@ export const PeakValleyRow = memo(function PeakValleyRow({
       )}
     </div>
   )
-})
+}
 
 /** The locale seat the cost card renders through. */
 type CostTitleT = ComposerBarProps['t']

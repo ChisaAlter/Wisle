@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   Blocks,
   Check,
-  ChevronDown,
   Download,
   Globe,
   Home,
@@ -244,7 +243,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span id="rail-route" className="min-w-0 truncate font-medium text-[var(--ink-primary)]">
                 {currentRouteLabel}
               </span>
-              <ChevronDown size={13} strokeWidth={1.5} trigger="none" className="ml-auto shrink-0 text-[var(--ink-tertiary)]" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent side="top" align="start" sideOffset={8} className="w-[236px]">
               {routes.map((route) => {

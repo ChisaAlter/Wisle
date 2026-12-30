@@ -103,9 +103,20 @@
   will-change: transform, opacity;
 }
 
-:global([data-rightbar-instant]) .panel :global([data-dockkit-host='dock']),
-:global([data-rightbar-instant]) .panel :global([data-dockkit-empty]),
-:global([data-rightbar-instant]) .panel :global([data-dockkit-divider]) {
+/* The phone drawer slides the whole column. Keep the inert panes painted throughout its exit. */
+:global([data-phone]) .panel :global([data-dockkit-host='dock']),
+:global([data-phone]) .panel :global([data-dockkit-empty]),
+:global([data-phone]) .panel :global([data-dockkit-divider]) {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
+
+/* Resetting the desktop track is instant. A fullscreen overlay still slides over that track. */
+:global([data-rightbar-instant]) .panel[data-sidebar-right-panel='push'] :global([data-dockkit-host='dock']),
+:global([data-rightbar-instant]) .panel[data-sidebar-right-panel='push'] :global([data-dockkit-empty]),
+:global([data-rightbar-instant]) .panel[data-sidebar-right-panel='push'] :global([data-dockkit-divider]) {
   transition: none;
 }
 
@@ -238,9 +249,12 @@
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
-/* DSHD keeps panel management in the titlebar and keyboard commands. */
-.panel .iconButton,
-.panel :global([data-dockkit-split-button]) {
+/* Web profiles without a pane shortcut still need a button. Narrow panels
+   are already fullscreen and own their collapse control. */
+.panel .iconButton[data-sidebar-right-mode][aria-keyshortcuts],
+:global([data-titlebar-trailing-hidden]) .panel .iconButton[data-sidebar-right-mode],
+:global([data-dsh-frame]:not([data-titlebar-trailing-hidden])) .panel .iconButton[data-sidebar-right-toggle],
+.panel :global([data-dockkit-split-button][aria-keyshortcuts]) {
   display: none;
 }
 
@@ -337,7 +351,7 @@
 /* Classic mode: detailsCol starts below the 48px caption row (titlebarBand draws
    the aligned top hairline), so empty guide-only panes collapse the redundant
    blank 48px strip instead of drawing a stepped line 48px lower. */
-:global(html:not([data-desktop-tabs='true'])) .panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) {
+:global(html:not([data-desktop-tabs='true'])) :global([data-dsh-frame]:not([data-titlebar-trailing-hidden])) .panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) {
   height: 0;
   min-height: 0;
   padding: 0;
@@ -345,7 +359,7 @@
   overflow: hidden;
 }
 
-.panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) > * {
+:global([data-dsh-frame]:not([data-titlebar-trailing-hidden])) .panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) > * {
   visibility: hidden;
   pointer-events: none;
 }

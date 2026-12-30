@@ -2,9 +2,18 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-titlebar/README.md
+/:
+  en: f03302585cd1ce9f
+  zh: 5dfdea0d0e2ebe8e
 /deepseek-ai-dsh-client-ui-titlebar:
-  en: bb6510434cc9d031
-  zh: a811cfddece4e43a
+  en: 6ad34b42af4693e9
+  zh: e27f2d34ab0c33d3
+/deepseek-ai-dsh-client-ui-titlebar/summary:
+  en: f6518978f502e0cb
+  zh: 6395b0ae2bc50f52
+/deepseek-ai-dsh-client-ui-titlebar/panel-controls:
+  en: 11012c1e3158fe5b
+  zh: cffe98103f969c3f
 /deepseek-ai-dsh-client-ui-titlebar/model-experience:
   en: 200ea6439340cdf4
   zh: 163758f2c06e8d6b

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { listDirectChildren, safeGetService } from './host-contract.js';
+import { redactSecrets } from './errors.js';
 import { createTaskCheckout, normalizeWorktreeBase, removeTaskCheckout } from './isolation.js';
 import { readJsonStore, writeJsonStore } from './store-file.js';
 
@@ -129,11 +130,12 @@ export function createTaskStore(ctx, storeFile) {
     if (task.parentId !== parentId) throw new Error('Task access requires its direct parent conversation.');
     return task;
   };
-  const observe = async (id) => {
+  const readEvents = async (id, read) => {
     const lease = await service('sessionQuery').observeSession(id);
-    try { return { events: [...lease.events], header: lease.header }; }
+    try { return read(lease.events); }
     finally { lease[Symbol.dispose](); }
   };
+  const lastEvent = (events, task, type) => events.findLast(event => event.type === type && event.seq >= task.startSeq);
   const flush = async () => { if (ctx.get?.('sessionPersistence')) await service('sessionPersistence').flush(); };
   function delivered(parent, task) {
     return parent.session.snapshotEvents().some((event) =>
@@ -169,19 +171,29 @@ export function createTaskStore(ctx, storeFile) {
     operation.finally(() => settling.delete(task.taskId)).catch(() => { /* The original settlement promise is returned to its caller; only remove its tracking entry. */ });
     return operation;
   }
+  async function withFailureDetails(task, outcome) {
+    const diagnostic = redactSecrets(outcome.diagnostic || '');
+    // Only the code-only ACP failure after a tool call loses its cause in the host result.
+    const needsCause = outcome.stopReason === 'error' && diagnostic.includes('ACP_EXECUTION_FAILED')
+      && outcome.output?.some(part => part.type === 'tool-call');
+    if (diagnostic && !needsCause) return { ...outcome, diagnostic };
+
+    const stopped = `${task.agentName} stopped: ${outcome.stopReason}.`;
+    let failure;
+    try {
+      failure = await readEvents(task.childId, events => lastEvent(events, task, 'turn/end')?.data.reason?.error);
+    } catch (error) {
+      return { ...outcome, diagnostic: diagnostic || redactSecrets(`${stopped} Could not read failure details: ${error.message}`) };
+    }
+    if (!diagnostic) return { ...outcome, diagnostic: redactSecrets(failure?.message || stopped) };
+    const detail = failure?.code === 'ACP_EXECUTION_FAILED' && failure.message && redactSecrets(failure.message);
+    if (!detail || diagnostic.includes(detail) || text(outcome.output).includes(detail)) return { ...outcome, diagnostic };
+    return { ...outcome, diagnostic, output: [...outcome.output, { type: 'text', text: detail }] };
+  }
   async function settle(parent, task, outcome) {
     if (terminal(task)) return task;
-    let diagnostic = outcome.diagnostic;
-    if (outcome.stopReason !== 'completed' && !diagnostic) {
-      try {
-        const { events } = await observe(task.childId);
-        diagnostic = events.findLast((event) => event.type === 'turn/end')?.data.reason?.error?.message;
-      } catch (error) {
-        diagnostic = `${task.agentName} stopped: ${outcome.stopReason}. Could not read failure details: ${error.message}`;
-      }
-      diagnostic ||= `${task.agentName} stopped: ${outcome.stopReason}.`;
-    }
-    Object.assign(task, outcome, { endedAt: Date.now(), status: statusOf(outcome.stopReason), quiet: false, activeTools: [], usagePending: false, pendingInteraction: null, ...(diagnostic ? { diagnostic } : {}) });
+    const result = outcome.stopReason === 'completed' ? outcome : await withFailureDetails(task, outcome);
+    Object.assign(task, result, { endedAt: Date.now(), status: statusOf(outcome.stopReason), quiet: false, activeTools: [], usagePending: false, pendingInteraction: null });
     save(); append(parent, 'end', task); await flush();
     if (task.delivery === 'caller') await offer(parent, task);
     else if (delivered(parent, task)) { task.deliveryState = 'delivered'; save(); }
@@ -254,10 +266,9 @@ export function createTaskStore(ctx, storeFile) {
   }
   async function snapshot(parent, id, acknowledge = false) {
     const task = get(parent.id, id);
-    const { events } = terminal(task) ? { events: [] } : await observe(task.childId);
-    const own = events.filter((event) => event.seq >= task.startSeq);
-    const start = own.findLast((event) => event.type === 'turn/start');
-    const tail = own.filter((event) => event.seq > (start?.seq ?? -1));
+    const events = terminal(task) ? [] : await readEvents(task.childId, events => [...events]);
+    const start = lastEvent(events, task, 'turn/start');
+    const tail = events.filter(event => event.seq >= task.startSeq && event.seq > (start?.seq ?? -1));
     const end = tail.findLast((event) => event.type === 'turn/end');
     const inbox = { 'next-turn': [], 'next-step': [] };
     for (const event of events) if (event.type === 'agent/inbox/spliced') {
@@ -308,13 +319,13 @@ export function createTaskStore(ctx, storeFile) {
       for (const task of tasks.values()) {
         if (task.parentId !== parent.id || active.has(task.childId)) continue;
         if (!terminal(task) && !service('agents').get(task.childId)) {
-          const { events } = await observe(task.childId).catch(() => ({ events: [] }));
-          const end = events.findLast((event) => event.type === 'turn/end' && event.seq >= task.startSeq);
-          const reason = end?.data.reason;
-          const output = events.findLast((event) => event.type === 'assistant/message' && event.seq >= task.startSeq)?.data.message.content || [];
+          const { reason, output = [] } = await readEvents(task.childId, events => ({
+            reason: lastEvent(events, task, 'turn/end')?.data.reason,
+            output: lastEvent(events, task, 'assistant/message')?.data.message.content,
+          })).catch(() => ({}));
           await finish(parent, task, { output: output.filter((part) => part.type === 'text'),
             stopReason: reason?.kind === 'completed' ? 'completed' : ['interrupted', 'aborted'].includes(reason?.kind) ? 'aborted' : 'error',
-            diagnostic: reason?.error?.message || (!end ? 'Host restarted before this task settled. Send an explicit follow-up to resume; its prompt was not replayed.' : undefined) });
+            diagnostic: reason?.error?.message || (!reason ? 'Host restarted before this task settled. Send an explicit follow-up to resume; its prompt was not replayed.' : undefined) });
         }
         if (terminal(task) && ['pending', 'delivered'].includes(task.deliveryState) && !delivered(parent, task)) {
           task.deliveryState = 'pending'; save(); await offer(parent, task);

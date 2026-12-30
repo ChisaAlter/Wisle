@@ -100,7 +100,7 @@ test('two accounts on one service isolate devices, session streams, uploads, sta
         assert.equal(idle.ok, false);
         assert.equal(idle.code, 'RUNTIME_NOT_RUNNING');
         assert.equal(idle.probe.reasonCode, idle.code);
-        const ready = await ipc.ensureReady({ connectionId, spaceId });
+        const ready = await ipc.ensureReady({ connectionId, spaceId, wake: true });
         assert.ok(ready.ok, ready.code);
         const registry = createEnvironmentRegistry();
         const client = registry.register({

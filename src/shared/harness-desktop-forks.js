@@ -110,6 +110,8 @@ const FORK_FILE_MARKERS = [
   },
 
   // Public extension slots and the desktop bridge.
+  // Hydration preserves the loading probes supplied by the desktop boot page.
+  { file: 'packages/client/ui-renderer/src/client/renderer.ts', includes: ['data-dshd-boot-'] },
   {
     file: 'packages/client/ui-layout/src/client/index.ts',
     slots: { surfaces: 'single/session-maybe', 'shell.titlebar.trailing': 'list/root', 'shell.terminalDrawer': 'single/session-maybe' },
@@ -120,8 +122,11 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-workspace/src/client/index.ts', slots: { 'sidebar.session.row.badge': 'list/root', 'shell.titlebar.tabs.leading': 'list/root' }, includes: ['workspace.directory', 'session.delete'] },
   { file: 'packages/client/ui-workspace/src/client/contract/slots.ts', includes: ['sidebar.session.row.badge', 'shell.titlebar.tabs.leading'] },
   { file: 'packages/client/ui-workspace/src/client/navigation.ts', includes: ['scratchCwd', 'registerDirectoryAction'] },
+  { file: 'packages/client/ui-workspace/src/client/session-tabs.ts', includes: ['dsh.desktop.sessionTabs.v1'] },
   { file: 'packages/client/ui-workspace/src/client/shortcuts.ts', includes: ['workspace.reveal', 'openWorkspacePath'] },
   { file: 'packages/client/ui-session-panel/src/client/index.ts', includes: ['shell.titlebar.trailing'], excludes: ['conversation.session.header.utilities'] },
+  { file: 'packages/client/ui-jobs/src/client/index.ts', includes: ['conversation.session.panel.activity.icon'] },
+  { file: 'packages/computer-use/cua/src/client/mount.ts', includes: ['conversation.session.panel.activity.icon'] },
   // Mobile result notifications use the same optional exit kind on live and reconnected feeds.
   { file: 'packages/client/ui-session-status/src/index.ts', includes: ['endKind', 'completedTurn'] },
   { file: 'packages/client/ui-session-status/src/types.ts', includes: ['endKind?', 'SessionReadState'] },
@@ -144,7 +149,8 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-conversation/src/client/contract/slots.ts', includes: ['HeroOptionsOwnerProps', 'openWithDraft'] },
   { file: 'packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css', includes: ['data-conversation-leading-title'] },
   { file: 'packages/client/ui-conversation/src/client/input/desktop-draft-images.ts', includes: ['wisle.draft-images.v1.'] },
-  { file: 'packages/client/ui-model-selection/src/client/slots.ts', includes: ['setSessionOnly'] },
+  { file: 'packages/client/ui-model-selection/src/client/ModelSelect.tsx', excludes: ['menu.alsoDefault'] },
+  { file: 'packages/client/ui-model-selection/src/client/slots.ts', includes: ['ModelSelectInjected'], excludes: ['setSessionOnly'] },
   { file: 'packages/client/ui-model-selection/src/client/service.ts', includes: ['llm/models-updated'] },
   { file: 'packages/client/ui-settings/src/client/contract/slots.ts', includes: ['settings.appearance.item', 'SettingsAppearanceItemOwnerProps'] },
   { file: 'packages/client/ui-settings-general/src/client/index.ts', slots: { 'settings.launcher': 'single/root' } },

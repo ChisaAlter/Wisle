@@ -44,6 +44,7 @@ const {
   installPluginQuiesceHandler,
   createDesktopControlExtensions,
   startCloudServices,
+  bindCloudDeepLinks,
 } = require('./app-ready-services');
 
 const YIELD_BUDGET_MS = 8;
@@ -664,6 +665,7 @@ async function runAppReady({
 
   await yieldTurn();
   await startCloudServices(state, dsh, taskProtection, remote);
+  void bindCloudDeepLinks(state, deepLinks, dsh);
   clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
   let shouldActivate = false;

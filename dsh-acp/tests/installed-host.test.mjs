@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
+import { hostServicePackages } from './host-services.mjs';
 
 const hostRoot = process.env.DSH_INSTALLED_HOST_ROOT;
 if (!hostRoot) {
@@ -24,12 +25,7 @@ const { default: Subagents } = await load('@deepseek-ai/dsh-subagent');
 const Persistence = await load('@deepseek-ai/dsh-session-persistence-jsonl');
 const { default: SessionQuery } = await load('@deepseek-ai/dsh-session-query');
 const { createUserMessage } = await load('@deepseek-ai/dsh-llm');
-const interactions = await Promise.all(['@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-user-questions', '@deepseek-ai/dsh-sandbox-policy'].map(load));
-const deps = await Promise.all([
-  '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection',
-  '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-fs-local', '@deepseek-ai/dsh-working-directory',
-  '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-agent',
-].map(load));
+const deps = await Promise.all([...hostServicePackages(hostRoot), '@deepseek-ai/dsh-sandbox-policy'].map(load));
 const pluginRoot = process.env.DSH_TEST_PLUGIN_ROOT || fileURLToPath(new URL('..', import.meta.url));
 const plugin = await import(pathToFileURL(path.join(pluginRoot, 'lib/index.js')).href);
 const { runtimeBundle } = await import(pathToFileURL(path.join(pluginRoot, 'lib/agent-runtime.js')).href);
@@ -70,7 +66,6 @@ test('installed host admits the exact parent, dispatches once and returns a dura
   try {
     // Production plugins only. The installer intentionally omits the development testkit.
     for (const dep of deps) await ctx.plugin(dep.default || dep);
-    for (const dep of interactions) await ctx.plugin(dep.default);
     await ctx.plugin(Persistence, { root: path.join(root, 'sessions') });
     await ctx.plugin(SessionQuery);
     await ctx.plugin(AgentLoop, { agents: [] });

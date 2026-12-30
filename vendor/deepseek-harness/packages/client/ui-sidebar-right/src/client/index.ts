@@ -26,6 +26,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
+import { isDesktopShell } from './persistence.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -301,7 +302,7 @@ export function apply(ctx: ClientContext): void {
     // the registry's entry boxes, which an ordinary type has no reason to do.
     const guidePins = createGuidePins()
     const guideInjected: GuideInjected = {
-      uniformEntries: true,
+      uniformEntries: isDesktopShell(),
       hooks: {
         shortcuts: ctx.shortcuts.catalog,
         guideEntries: { subscribe: listener => tabs.subscribe(listener), getSnapshot: () => tabs.guide() },

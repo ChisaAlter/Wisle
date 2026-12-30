@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import clsx from 'clsx'
 import {
-  FlipText, IconChevronDownOutlineRegular, IconLoadingOutlineRegular, Menu, PermissionIconAutoReviewMedium,
+  FlipText, IconLoadingOutlineRegular, Menu, PermissionIconAutoReviewMedium,
   PermissionIconAutoReviewRegular, PermissionIconFullAccessMedium, PermissionIconFullAccessRegular,
   PermissionIconReadOnlyMedium, PermissionIconReadOnlyRegular, PermissionIconWorkspaceWriteMedium,
   PermissionIconWorkspaceWriteRegular, RiskConfirmation, Toast,
@@ -252,9 +251,11 @@ export function PermissionSelect({
             {currentBadge !== undefined && (
               <sup className={css.badge}>{currentBadge}</sup>
             )}
-            <span className={clsx(css.chevron, open && css.chevronOpen)} aria-hidden>
-              {pick !== null ? <IconLoadingOutlineRegular className={css.spinner} /> : <IconChevronDownOutlineRegular />}
-            </span>
+            {pick !== null && (
+              <span className={css.chevron} aria-hidden>
+                <IconLoadingOutlineRegular className={css.spinner} />
+              </span>
+            )}
           </button>
         }
       />

@@ -11,7 +11,8 @@ import type { Fiber } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { readClientBuildRecord } from '../../../scripts/client-build-environment.ts'
-import { REPO_ROOT } from './support.ts'
+import { pnpmCommand } from '../../../scripts/release/process.ts'
+import { REPO_ROOT, ZH_BROWSER_LOCALE } from './support.ts'
 
 const CLIENT_ARTIFACT_PATTERNS = [
   'apps/web/dist/**/*',
@@ -37,18 +38,6 @@ function spawnSpec(argv: readonly string[], cwd: string, env?: Record<string, st
     graceMs: 5_000,
     ...env === undefined ? {} : { env },
   }
-}
-
-/**
- * Windows pnpm is a .cmd shim that node's spawn cannot resolve without a
- * shell. Prefer the js entrypoint the package manager exported via
- * `npm_execpath`; bare-vitest runs fall back to `cmd /c` on win32.
- */
-function pnpmArgv(args: readonly string[]): string[] {
-  const entry = process.env.npm_execpath
-  if (entry !== undefined && entry !== '') return [process.execPath, entry, ...args]
-  if (process.platform === 'win32') return ['cmd', '/d', '/s', '/c', `pnpm ${args.join(' ')}`]
-  return ['pnpm', ...args]
 }
 
 function waitForOutput(child: SubprocessHandle, pattern: RegExp, label: string): Promise<string> {
@@ -108,12 +97,9 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', {
     .map(async path => [path, await readFile(path)] as const))
   const originalClientArtifactPaths = new Set(originalClientArtifacts.map(([path]) => path))
   const originalSource = await readFile(sourcePath)
-  // Desktop fork: the composed app renders the zh dictionary by default, so
-  // both the awaited text and the HMR-edited source needle target the zh
-  // hero entry (line ~87), not the en one. Do not pin en-US via newEnglishPage:
-  // that locale would render the English hero and miss this needle.
+  // Pin the browser to the same dictionary as the live source edit.
   const oldText = '探索未至之鲸'
-  const sourceNeedle = "'hero.headline': '探索未至之鲸'"
+  const sourceNeedle = `'hero.headline': '${oldText}'`
   const newText = `HMR UPDATED ${'x'.repeat(80)}`
   const updatedSource = originalSource.toString().replace(sourceNeedle, `'hero.headline': '${newText}'`)
   if (updatedSource === originalSource.toString()) throw new Error(`HMR source lacks ${JSON.stringify(sourceNeedle)}`)
@@ -129,7 +115,7 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', {
     // Watchers only: the built `dsh web` below is the server under test, and the
     // built tree is this lane's precondition rather than something to rebuild.
     watcher = subprocessCtx.subprocess.spawn(spawnSpec(
-      pnpmArgv(['run', 'dev:web', '--skip-build', '--no-serve']),
+      [...pnpmCommand(), 'run', 'dev:web', '--skip-build', '--no-serve'],
       REPO_ROOT,
       { ...clientBuildEnvironment },
     ))
@@ -144,7 +130,7 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', {
     ))
     const baseUrl = await waitForOutput(host, /dsh web: (http:\/\/[^\s]+)/, 'built dsh web')
     browser = await chromium.launch()
-    const page = await browser.newPage()
+    const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE })
     const pageErrors: string[] = []
     page.on('pageerror', error => pageErrors.push(String(error)))
     await page.goto(baseUrl, { waitUntil: 'load' })
@@ -160,8 +146,13 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', {
       return identity
     })
 
+    // Error boundaries can leave one dock broken while the new hero renders.
+    page.on('console', (message) => {
+      if (message.type() === 'error') pageErrors.push(message.text())
+    })
     await writeFile(sourcePath, updatedSource)
     await page.getByText(newText, { exact: true }).waitFor({ timeout: 30_000 })
+    await page.locator('[data-composer-input][contenteditable="true"]').first().waitFor({ state: 'visible' })
     expect(await page.evaluate(() => (window as Window & { __dshHmrPageIdentity?: string }).__dshHmrPageIdentity))
       .toBe(pageIdentity)
     expect(pageErrors).toEqual([])

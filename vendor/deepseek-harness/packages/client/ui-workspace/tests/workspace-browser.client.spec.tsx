@@ -3474,6 +3474,7 @@ it('consolidates the wide section header to + and ··· in external unified-sea
   })
   const header = document.querySelector('[data-sidebar-workspace-header]') as HTMLElement
   expect(header.getAttribute('data-compact-header')).toBe('true')
+  expect(header.parentElement!.hasAttribute('data-search-expanded')).toBe(false)
   expect(header.querySelectorAll('button')).toHaveLength(2)
   expect(screen.queryByPlaceholderText('搜索会话名称')).toBeNull()
   expect(screen.queryByRole('button', { name: '多选会话' })).toBeNull()
@@ -3494,6 +3495,8 @@ it('consolidates the wide section header to + and ··· in external unified-sea
   expect(screen.getByTestId('directory-flow')).toBeTruthy()
 
   rerender(b, { searchQuery: 'alpha' })
+  expect(header.parentElement!.getAttribute('data-search-expanded')).toBe('true')
+  expect(header.hasAttribute('data-search-expanded')).toBe(false)
   const matchRow = await screen.findByText('alpha-hit')
   fireEvent.click(matchRow.closest('[role="treeitem"]') as HTMLElement)
   expect(clearSearch).toHaveBeenCalledOnce()

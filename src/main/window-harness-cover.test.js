@@ -231,6 +231,11 @@ test('failed renderer warm releases the hold before covering boot', async () => 
   assert.ok(fixture.events.includes('remove-css'));
 });
 
+function requireLauncherDependency(id) {
+  assert.equal(id, '../launcher/product');
+  return { isLauncherPackage: () => false };
+}
+
 test('prepareLauncher defers launcher.html load and queues sendToLauncher until showLauncher loads it', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   const slice = source.slice(
@@ -268,6 +273,7 @@ ${slice}
 ({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
+      require: requireLauncherDependency,
       shellWindowChrome: o => o,
       iconImage: () => null,
       preloadFile: () => 'preload.js',
@@ -343,6 +349,7 @@ ${slice}
 ({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
+      require: requireLauncherDependency,
       shellWindowChrome: o => o,
       iconImage: () => null,
       preloadFile: () => 'preload.js',

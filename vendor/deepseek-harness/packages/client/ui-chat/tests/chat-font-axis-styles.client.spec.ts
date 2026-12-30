@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { transform } from 'lightningcss'
 import { describe, expect, it } from 'vitest'
 
 const read = (name: string): string =>
@@ -138,6 +139,16 @@ describe('chat flow font-size axis', () => {
     expect(narrow).toMatch(/\.root \+ \.root \{[^}]*margin-left: 0/)
   })
 
+  it('preserves answer footer height when a later reply takes over the visible actions', () => {
+    const css = read('MessageIconActions.module.css')
+    expect(declarationsFrom(css, '.actions')).toContain('height: calc(28px + var(--dsh-content-font-delta, 0px))')
+    const compactUser = [
+      "[data-actions-reveal='hover'] .actions[data-clock='start']",
+      "[data-has-later-user] .actions[data-clock='start']",
+    ].join(',\n')
+    expect(declarationsFrom(css, compactUser)).toContain('height: calc(20px + var(--dsh-content-font-delta-secondary, 0px))')
+  })
+
   it('non-latest turn tails keep their clock visible while hiding action controls until hover or focus', () => {
     const css = read('MessageIconActions.module.css')
     expect(css).toContain("[data-actions-reveal='hover'] .actions .controls,")
@@ -147,7 +158,7 @@ describe('chat flow font-size axis', () => {
     expect(css).toMatch(/\[data-has-later-user\]:focus-within \.actions \.controls \{\s*opacity: 1/)
     expect(css).not.toContain("[data-actions-reveal='always']")
     expect(css.match(/:has\([^)]*\)/g)).toEqual([':has([data-action-ongoing])'])
-    expect(declarationsFrom(css, "[data-actions-reveal='hover'] .actions:has([data-action-ongoing]) .controls"))
+    expect(declarationsFrom(css, "[data-actions-reveal='hover'] .actions .controls:has([data-action-ongoing])"))
       .toEqual(['opacity: 1', 'pointer-events: auto'])
   })
 
@@ -163,6 +174,14 @@ describe('chat flow font-size axis', () => {
     expect(css).toContain('[data-has-later-user]:focus-within .actions .controls')
   })
 
+  it('preserves the registered find highlight name on the active row and inside nested Markdown', () => {
+    const filename = 'ChatView.module.css'
+    const sheet = transform({ filename, code: Buffer.from(read(filename)), cssModules: true, minify: true })
+    const row = `.${sheet.exports?.column?.name} [data-chat-find-active-match=true]`
+    const highlight = '::highlight(dsh-chat-find-active)'
+    expect(sheet.code.toString()).toContain(`${row}${highlight},${row} ${highlight}{background:`)
+  })
+
   it('keeps empty outer Seats in flow without adding height or sibling gaps', () => {
     const css = read('ChatView.module.css')
     expect(css.match(/:has\([^)]*\)/g)).toEqual([':has([data-session-panel-moving])'])
@@ -174,7 +193,7 @@ describe('chat flow font-size axis', () => {
     expect(css).not.toContain('[data-chat-page]')
     // The spaced siblings are named, not featureless: after `~` a featureless
     // right-hand side restyles the whole subtree of every following row.
-    expect(css).toContain(`~ :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer])${emptyNot}`)
+    expect(css).toContain(`~ div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer])${emptyNot}`)
     expect(css).not.toMatch(/~\s*:not\(\[hidden\]\)/)
   })
 

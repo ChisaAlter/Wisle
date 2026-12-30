@@ -196,7 +196,12 @@ test('forbidden match returns exit 1 and lists exact logical paths', (t) => {
   writeSyntheticAsar(path.join(resDir, 'app.asar'), {}, []);
   fs.writeFileSync(
     path.join(resDir, 'vendor', 'deepseek-harness.tar'),
-    buildTarBuffer([{ name: 'node_modules/@deepseek-ai/libreoffice-kit-wasm/soffice.wasm', data: Buffer.alloc(64, 7) }]),
+    buildTarBuffer([
+      { name: 'node_modules/@deepseek-ai/libreoffice-kit-wasm/soffice.wasm', data: Buffer.alloc(64, 7) },
+      { name: 'apps/web/lib/types/tests/assembled-boot.client.js', data: Buffer.alloc(64, 8) },
+      { name: 'node_modules/@deepseek-ai/dsh-web-frontend/lib/types/src/main.js', data: Buffer.alloc(64, 9) },
+      { name: 'apps/web/dist/assets/app.js', data: Buffer.alloc(64, 10) },
+    ]),
   );
 
   const outJson = path.join(root, 'report.json');
@@ -205,7 +210,11 @@ test('forbidden match returns exit 1 and lists exact logical paths', (t) => {
   const report = JSON.parse(fs.readFileSync(outJson, 'utf8'));
   assert.deepEqual(
     report.forbidden.map((f) => f.path),
-    ['tar/node_modules/@deepseek-ai/libreoffice-kit-wasm/soffice.wasm'],
+    [
+      'tar/node_modules/@deepseek-ai/libreoffice-kit-wasm/soffice.wasm',
+      'tar/apps/web/lib/types/tests/assembled-boot.client.js',
+      'tar/node_modules/@deepseek-ai/dsh-web-frontend/lib/types/src/main.js',
+    ],
   );
 });
 

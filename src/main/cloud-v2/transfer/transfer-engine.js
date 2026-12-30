@@ -32,6 +32,13 @@ const {
   executeV1CloudToLocal,
 } = require('./transfer-paths');
 const {
+  isMultiTargetDirection,
+  executeCloudToCloud,
+  executeLocalToPeer,
+  executePeerToLocal,
+  abortMultiTargetPreCommit,
+} = require('./peer-transfer-paths');
+const {
   reconcileAmbiguousV1Entry,
   reconcilePendingTransfers,
   recoverRetryActivation,
@@ -103,6 +110,9 @@ const DEFAULT_ACTIVATION_MAX_ATTEMPTS = 24;
  * @property {ReturnType<import('../daemon-placement-bridge').createDaemonPlacementBridge>} daemonBridge
  * @property {string} primaryOrigin
  * @property {(target: WalTargetSummary) => Promise<{ provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }> | { provider: import('../provider/cloud-provider').CloudProvider | null, reqCtx: import('../provider/cloud-provider').CloudRequestContext | null }} resolveCloudAccess
+ * @property {(target: WalTargetSummary, rpc: { method: string, params: Record<string, unknown>, signal?: AbortSignal }) => Promise<Record<string, unknown>>} [dispatchPeerRpc]
+ * @property {(target: WalTargetSummary) => string | null | undefined} [resolvePeerSignerId]
+ * @property {(entry: WalEntry, body: Omit<import('../../../shared/env-contract/target-ref').HandoffCert, 'signature'>) => Record<string, unknown>} [signHandoffCert]
  * @property {{ privateKey: crypto.KeyObject, publicKey: crypto.KeyObject, keyId: string }} [signingKeyPair]
  * @property {(entry: WalEntry, bundle: Awaited<ReturnType<import('./bundle-stream').packBundleV2>>) => Promise<Record<string, unknown>>} [uploadBundle]
  * @property {(entry: WalEntry, bundle: Awaited<ReturnType<import('./bundle-stream').packBundleV2>>) => Promise<{ targetThroughSeq?: number, targetClientSessionKey?: string }>} [stageV2Shadow]
@@ -110,6 +120,9 @@ const DEFAULT_ACTIVATION_MAX_ATTEMPTS = 24;
  * @property {(entry: WalEntry, cert: Record<string, unknown>) => Promise<Record<string, unknown>>} [activateV2Destination]
  * @property {(entry: WalEntry, req: Record<string, unknown>) => Promise<{ snapshot: Record<string, unknown>, rootDigest: string, throughSeq?: number, bundle?: { dsseEnvelope: unknown, chunks: Buffer[] }, workspaceEntries?: Array<{ path: string, content: Buffer | string }>, baseCommit?: string | null }>} [exportFromCloud]
  * @property {(entry: WalEntry) => Promise<{ok: boolean, opId: string, discarded: boolean}>} [abortRemoteShadow]
+ * @property {(target: WalTargetSummary, signal?: AbortSignal) => Promise<{ empty: boolean, reasonCode?: string } | null>} [inspectEmptyCatalog]
+ * @property {(target: WalTargetSummary, signal?: AbortSignal, onProgress?: (reasonCode: string) => void) => Promise<{ synced?: boolean } | null>} [syncTargetModels]
+ * @property {(target: WalTargetSummary, reasonCode: string, meta?: { terminal?: boolean }) => void} [onReadinessProgress]
  * @property {(entry: WalEntry, event: Record<string, unknown>) => void} [onStateChanged]
  * @property {() => number} [now]
  * @property {number} [consentTimeoutMs]
@@ -174,35 +187,55 @@ function buildAuthoritativeTargetSummary(raw, primaryOrigin) {
   };
 }
 
-/**
- * Determine protocol mode (`v2` vs `v1`) and direction (`local-to-cloud` | `cloud-to-local` | `v2-handoff`).
- * @param {TransferEndpointInput} src
- * @param {TransferEndpointInput} dst
- * @returns {{ protocolMode: 'v1' | 'v2', direction: 'local-to-cloud' | 'cloud-to-local' | 'v2-handoff' }}
- */
-function resolveProtocolAndDirection(src, dst) {
-  const srcCaps = src.capabilities || {};
-  const dstCaps = dst.capabilities || {};
-  if (src.kind === 'local' && dst.kind === 'local' ||
-      src.connectionId === dst.connectionId && src.spaceId === dst.spaceId && src.endpointId === dst.endpointId) {
+/** @param {string} kind */
+function isCloudEndpointKind(kind) {
+  return kind === TARGET_KINDS.PRIMARY_CLOUD || kind === TARGET_KINDS.OTHER_CLOUD;
+}
+
+/** @param {TransferEndpointInput} src @param {TransferEndpointInput} dst */
+function assertDistinctEndpoints(src, dst) {
+  const sameLocal = src.kind === TARGET_KINDS.LOCAL && dst.kind === TARGET_KINDS.LOCAL;
+  const sameTuple = src.connectionId === dst.connectionId && src.spaceId === dst.spaceId && src.endpointId === dst.endpointId;
+  if (sameLocal || sameTuple) {
     throw createCloudError('SAME_TRANSFER_TARGET', 'The session is already on this target');
   }
-  if (src.kind === 'local' && !dstCaps.executionSwitches && dstCaps.stagedRead === true &&
-      dstCaps.handoffCert === true && srcCaps.handoffCert !== false) {
+}
+
+/** @param {Partial<CapabilitySet>} peerCaps @param {'local-to-peer' | 'peer-to-local'} direction */
+function assertPeerPortableEdge(peerCaps, direction) {
+  if (peerCaps.stagedRead !== true || peerCaps.handoffCert !== true) {
+    throw createCloudError('CAPABILITY_UNAVAILABLE', 'Peer device does not support portable migration');
+  }
+  return { protocolMode: /** @type {const} */ ('v2'), direction };
+}
+
+/**
+ * Determine protocol mode (`v2` vs `v1`) and direction across all supported edges.
+ * @param {TransferEndpointInput} src
+ * @param {TransferEndpointInput} dst
+ * @returns {{ protocolMode: 'v1' | 'v2', direction: 'local-to-cloud' | 'cloud-to-local' | 'v2-handoff' | 'cloud-to-cloud' | 'local-to-peer' | 'peer-to-local' }}
+ */
+function resolveProtocolAndDirection(src, dst) {
+  assertDistinctEndpoints(src, dst);
+  const srcCaps = src.capabilities || {};
+  const dstCaps = dst.capabilities || {};
+  const srcCloud = isCloudEndpointKind(src.kind);
+  const dstCloud = isCloudEndpointKind(dst.kind);
+  if (srcCloud && dstCloud) {
+    if (srcCaps.crossCloudSwitches !== true || dstCaps.crossCloudSwitches !== true) {
+      throw createCloudError('CAPABILITY_UNAVAILABLE', 'Both cloud targets must advertise crossCloudSwitches');
+    }
+    return { protocolMode: 'v2', direction: 'cloud-to-cloud' };
+  }
+  if (src.kind === TARGET_KINDS.LOCAL && dst.kind === TARGET_KINDS.PEER_DEVICE) return assertPeerPortableEdge(dstCaps, 'local-to-peer');
+  if (src.kind === TARGET_KINDS.PEER_DEVICE && dst.kind === TARGET_KINDS.LOCAL) return assertPeerPortableEdge(srcCaps, 'peer-to-local');
+  if (src.kind === TARGET_KINDS.LOCAL && !dstCaps.executionSwitches && dstCaps.stagedRead === true
+      && dstCaps.handoffCert === true && srcCaps.handoffCert !== false) {
     return { protocolMode: 'v2', direction: 'v2-handoff' };
   }
-  const srcCloud = src.kind === TARGET_KINDS.PRIMARY_CLOUD || src.kind === TARGET_KINDS.OTHER_CLOUD;
-  const dstCloud = dst.kind === TARGET_KINDS.PRIMARY_CLOUD || dst.kind === TARGET_KINDS.OTHER_CLOUD;
-  if (src.kind === TARGET_KINDS.LOCAL && dstCloud) {
-    return { protocolMode: 'v1', direction: 'local-to-cloud' };
-  }
-  if (srcCloud && dst.kind === TARGET_KINDS.LOCAL) {
-    return { protocolMode: 'v1', direction: 'cloud-to-local' };
-  }
-  throw createCloudError(
-    'CAPABILITY_UNAVAILABLE',
-    `Transfer edge ${src.kind} -> ${dst.kind} requires v2 stagedRead + handoffCert capabilities`,
-  );
+  if (src.kind === TARGET_KINDS.LOCAL && dstCloud) return { protocolMode: 'v1', direction: 'local-to-cloud' };
+  if (srcCloud && dst.kind === TARGET_KINDS.LOCAL) return { protocolMode: 'v1', direction: 'cloud-to-local' };
+  throw createCloudError('CAPABILITY_UNAVAILABLE', `Transfer edge ${src.kind} -> ${dst.kind} requires v2 capabilities`);
 }
 
 /**
@@ -281,6 +314,8 @@ function createTransferEngine(options) {
         targetThroughSeq: entry.targetThroughSeq ?? 0, model: entry.targetModel,
         ...(entry.direction === 'cloud-to-local' ? { allowDefaultFallback: true } : {}),
         ...(waiter.stage === 'ui_hydrated' && entry.verifiedCloudCwdKey ? { verifiedCloudCwdKey: entry.verifiedCloudCwdKey } : {}),
+        ...(waiter.stage === 'ui_hydrated' && entry.originWorkspaceId ? { originWorkspaceId: entry.originWorkspaceId } : {}),
+        ...(waiter.stage === 'ui_hydrated' && entry.originWorkspaceTitle ? { originWorkspaceTitle: entry.originWorkspaceTitle } : {}),
         audit: entry.audit,
       } } : {}),
     };
@@ -518,7 +553,7 @@ function createTransferEngine(options) {
     });
     options.onV2Mutation?.();
     emitUpdate(completed, { destinationVerified: true });
-    return { ok: true, entry: completed, destinationVerified: true };
+    return { ok: true, state: completed.state, entry: completed, destinationVerified: true };
   }
 
   /**
@@ -535,6 +570,13 @@ function createTransferEngine(options) {
       consentTimeoutMs,
       hydrationTimeoutMs,
       resolveCloudForEntry,
+      resolveCloudForTarget: options.resolveCloudAccess,
+      dispatchPeerRpc: options.dispatchPeerRpc,
+      resolvePeerSignerId: options.resolvePeerSignerId,
+      signHandoffCert: options.signHandoffCert,
+      inspectEmptyCatalog: options.inspectEmptyCatalog,
+      syncTargetModels: options.syncTargetModels,
+      onReadinessProgress: options.onReadinessProgress,
       // On a cancellable transition an observer may synchronously stop the
       // transfer. Do not dispatch the next effect after notifying it.
       emitUpdate: (entry, event) => {
@@ -570,6 +612,14 @@ function createTransferEngine(options) {
 
     const opId = req.opId || `op-${crypto.randomUUID()}`;
     const now = nowFn();
+    const inheritedOrigin = direction === 'cloud-to-cloud'
+      ? wal.listEntries().reverse().find((row) => (
+        row.state === WAL_STATES.COMPLETED
+        && row.originWorkspaceId
+        && (row.targetClientSessionKey === req.entityId
+          || (req.sourceNativeSessionId && row.targetNativeSessionId === req.sourceNativeSessionId))
+      ))
+      : undefined;
     return wal.upsertEntry({
       opId,
       entityId: req.entityId,
@@ -578,6 +628,8 @@ function createTransferEngine(options) {
       protocolMode,
       sourceNativeSessionId: req.sourceNativeSessionId ?? (req.entityKind === 'session' ? req.entityId : undefined),
       logicalEntityId: req.entityKind === 'bot' ? req.entityId : (req.sourceNativeSessionId ?? req.entityId),
+      ...(inheritedOrigin?.originWorkspaceId ? { originWorkspaceId: inheritedOrigin.originWorkspaceId } : {}),
+      ...(inheritedOrigin?.originWorkspaceTitle ? { originWorkspaceTitle: inheritedOrigin.originWorkspaceTitle } : {}),
       reverseOf: reverse?.parent.opId, coldExport: req.coldExport === true,
       srcTarget: buildAuthoritativeTargetSummary(req.srcTarget, primaryOrigin),
       dstTarget: buildAuthoritativeTargetSummary(req.dstTarget, primaryOrigin),
@@ -623,6 +675,9 @@ function createTransferEngine(options) {
     }
     try {
       active.signal.throwIfAborted();
+      if (direction === 'cloud-to-cloud') return await executeCloudToCloud(pctx, initialEntry, req);
+      if (direction === 'local-to-peer') return await executeLocalToPeer(pctx, initialEntry);
+      if (direction === 'peer-to-local') return await executePeerToLocal(pctx, initialEntry);
       if (protocolMode === 'v2' && !options.probeDataPlane) {
         throw createCloudError('CAPABILITY_UNAVAILABLE', 'No destination probe for peer handoff');
       }
@@ -646,7 +701,9 @@ function createTransferEngine(options) {
         };
       }
       if (!isCommittedWalState(latest.state) && !isTerminalWalState(latest.state)) {
-        const rolled = await rollbackPreCommit(latest, errCode, errMsg);
+        const rolled = isMultiTargetDirection(latest.direction)
+          ? await abortMultiTargetPreCommit(buildPathContext(), latest, errCode, errMsg)
+          : await rollbackPreCommit(latest, errCode, errMsg);
         return { ok: false, state: rolled.state, code: errCode, message: errMsg, entry: rolled, refundReceiptId: rolled.creditRefundReceiptId, destinationVerified: false };
       }
       throw err;

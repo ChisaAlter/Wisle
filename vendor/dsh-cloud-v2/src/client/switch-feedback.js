@@ -22,12 +22,21 @@ const descriptions = {
   RUNTIME_UNAVAILABLE: '云端暂时无法连接，请稍后重试',
   RUNTIME_NOT_RUNNING: '云端已暂停，请先启动云端或移回本机',
   RUNTIME_STOPPED: '云端已暂停，请先启动云端或移回本机',
+  RUNTIME_SLEEPING: '云端已休眠，请先启动云端或移回本机',
   RUNTIME_STARTING: '云端正在启动，请稍后重试',
   MODEL_CATALOG_NOT_READY: '目标环境的模型列表尚未就绪，请稍后重试',
-  TARGET_MODEL_UNAVAILABLE: '当前模型在目标环境不可用，已尝试自动切换默认模型',
+  MODEL_CATALOG_EMPTY: '目标云端暂无可用模型，请先在云端空间配置模型后重试',
+  TARGET_MODEL_UNAVAILABLE: '目标环境暂无可用模型，请先在目标环境配置模型后重试',
+  MODEL_SYNC_CREDENTIAL_FAILED: '同步本机模型凭据失败，请稍后重试',
+  MODEL_SYNC_SETTINGS_FAILED: '同步本机模型配置失败，请稍后重试',
+  MODEL_SYNC_UNSUPPORTED: '目标环境不支持写入模型配置',
+  TEAM_SPACE_BLOCKED: '团队共享空间不支持自动同步个人本机模型凭据',
   V1_ACTIVATION_TIMEOUT: '云端激活耗时较长，请重试加载',
   UI_HYDRATION_TIMEOUT: '目标会话加载超时，请重试加载',
+  HYDRATION_CATALOG_NOT_READY: '目标环境的模型列表尚未就绪，请重试加载',
   HYDRATION_MODEL_UNAVAILABLE: '目标环境的模型配置尚未就绪，请重试加载',
+  HYDRATION_MODEL_UNRESOLVABLE: '目标环境缺少可用模型配置，请重试加载',
+  HYDRATION_MODEL_MISMATCH: '目标会话模型配置校验未通过，请重试加载',
   HYDRATION_HISTORY_INCOMPLETE: '目标会话历史尚未同步完整，请重试加载',
   SSRF_PRIVATE_IP_BLOCKED: '这是内网地址，请先在设置中确认信任该私有网络服务',
   SSRF_LOOPBACK_BLOCKED: '禁止连接未授权的本地回环地址',
@@ -71,7 +80,65 @@ const descriptions = {
   VERIFICATION_FAILED: '目标内容未能通过校验，请检查原会话和文件',
 };
 
+export function extractErrorCode(result, depth = 0) {
+  if (!result || typeof result !== 'object' || depth > 4) return null;
+  const candidates = [
+    result.lastErrorCode,
+    result.code,
+    result.errorCode,
+    result.error?.code,
+    result.probe?.reasonCode,
+  ].filter((c) => typeof c === 'string' && c.trim().length > 0);
+  const known = candidates.find((c) => Object.hasOwn(descriptions, c));
+  if (known) return known;
+  if (result.cause && typeof result.cause === 'object') {
+    const nested = extractErrorCode(result.cause, depth + 1);
+    if (nested && (Object.hasOwn(descriptions, nested) || !candidates.length)) return nested;
+  }
+  return candidates[0] ?? null;
+}
+
 export function switchFailureText(result, fallback = '目标环境暂时不可用，请检查连接') {
-  const code = result?.lastErrorCode || result?.code || result?.errorCode;
-  return Object.hasOwn(descriptions, code) ? descriptions[code] : fallback;
+  const code = extractErrorCode(result);
+  return code && Object.hasOwn(descriptions, code) ? descriptions[code] : fallback;
+}
+
+const READINESS_STAGE_LABELS = Object.freeze({
+  RUNTIME_NOT_RUNNING: '正在启动云端…',
+  RUNTIME_STOPPED: '正在启动云端…',
+  RUNTIME_SLEEPING: '正在启动云端…',
+  RUNTIME_STARTING: '正在启动云端…',
+  MODEL_CATALOG_NOT_READY: '等待云端模型…',
+  SYNCING_MODELS: '正在同步模型…',
+  SESSION_NOT_READY: '正在准备会话…',
+});
+
+const TRANSFER_STATE_LABELS = Object.freeze({
+  FREEZING: '正在打包会话…',
+  FROZEN: '正在打包会话…',
+  TRANSFERRING: '正在同步会话…',
+  STAGED: '正在同步会话…',
+  VERIFIED: '正在同步会话…',
+  COMMITTING: '正在激活目标…',
+  COMMITTED: '正在激活目标…',
+  ACTIVATING: '正在激活目标…',
+  AWAITING_HYDRATION_PRE_COMMIT: '正在加载会话…',
+  COMMITTED_PENDING_HYDRATION: '正在加载会话…',
+});
+
+export function transferStageLabel(lifecycleInfo, fallbackDstName = '云端') {
+  const transfer = lifecycleInfo?.transfer;
+  if (transfer?.cancelling === true) return '正在取消…';
+  const state = transfer?.state;
+  const reason = transfer?.readinessReasonCode;
+  if (state === 'PREFLIGHT' && typeof reason === 'string' && Object.hasOwn(READINESS_STAGE_LABELS, reason)) {
+    return READINESS_STAGE_LABELS[reason];
+  }
+  if (typeof state === 'string' && Object.hasOwn(TRANSFER_STATE_LABELS, state)) {
+    return TRANSFER_STATE_LABELS[state];
+  }
+  const dstKind = lifecycleInfo?.dstKind ?? transfer?.dstKind;
+  if (dstKind === 'local') return '正在移回本机…';
+  const dstName = lifecycleInfo?.dstDisplayName || fallbackDstName || '云端';
+  return `正在移到 ${dstName}…`;
 }

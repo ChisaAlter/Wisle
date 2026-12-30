@@ -1,7 +1,7 @@
 /** Body of a `create_personalized_page` card: location choice, creation progress, undo and restore. */
 import { useCallback, useId, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
-import { Button, IconChevronDownOutlineRegular, IconWarningTriangleOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconWarningTriangleOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ActionCardBodyProps } from '@deepseek-ai/dsh-client-ui-action-cards/client'
@@ -59,7 +59,7 @@ function LocationPicker({ value, disabled, onChange, t }: {
     anchor={<Button variant="outline" size="sm" disabled={disabled} className={css.locationButton}
       aria-label={`${t('location')}: ${t(value)}`} aria-haspopup="menu" aria-expanded={open && !disabled}
       onClick={toggleMenu}>
-      {t(value)}<IconChevronDownOutlineRegular size={14} />
+      {t(value)}
     </Button>} />
 }
 

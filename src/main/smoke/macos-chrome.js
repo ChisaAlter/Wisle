@@ -105,6 +105,16 @@ async function waitForPaintSurface(targetWc, label, deadline = Date.now() + 12_0
     const timer = setTimeout(() => reject(new Error(${JSON.stringify(`${label} rAF did not settle`)})), ${remaining});
     requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
   })`);
+  return waitForChromiumFrame(targetWc, label, deadline, waitForImpl);
+}
+
+/**
+ * @param {{ capturePage: () => Promise<any>, invalidate?: () => void }} targetWc
+ * @param {string} label
+ * @param {number} deadline
+ * @param {typeof waitFor} [waitForImpl]
+ */
+async function waitForChromiumFrame(targetWc, label, deadline, waitForImpl = waitFor) {
   /** @type {any} */
   let painted = null;
   await waitForImpl(async () => {
@@ -112,7 +122,12 @@ async function waitForPaintSurface(targetWc, label, deadline = Date.now() + 12_0
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const frame = await Promise.race([
-      targetWc.capturePage(),
+      targetWc.capturePage().catch(error => {
+        // A newly revealed WebContentsView may not have a Viz surface yet.
+        // Only a subsequent non-flat frame can pass the check.
+        if (error?.message === 'UnknownVizError') return null;
+        throw error;
+      }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`${label} capture did not settle`)), left);
       }),
@@ -346,6 +361,10 @@ async function runMacosChromeQa(win, wc, helpers) {
     await record('main.1440.workspace-baseline', async () => {
       const deadline = Date.now() + 12_000;
       win.setSize(1440, 780);
+      // When the view was revealed from zero bounds while occluded, Chromium
+      // can defer animation frames and resize acknowledgements until capture.
+      // Request a surface before waiting for layout, within the same deadline.
+      await waitForChromiumFrame(wc, 'main initial paint surface', deadline);
       await waitFor(async () => Math.abs((await mainLayout(wc)).viewport.width - 1440) < 2, 'baseline main width', deadline);
       await setSidebar(wc, false);
       await prepareMainCapture(1440, false, deadline);
@@ -545,5 +564,6 @@ module.exports = {
   botsRpc,
   ensureSmokeBotSession,
   isNonFlatImage,
+  waitForChromiumFrame,
   waitForPaintSurface,
 };

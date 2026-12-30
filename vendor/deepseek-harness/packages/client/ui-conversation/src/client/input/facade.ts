@@ -77,10 +77,8 @@ export interface SessionInputDeps {
    */
   steerQueue?: (() => void) | undefined
   /**
-   * The plain-message sink (send choreography / materialize fork — the hub owns it).
-   * `accept` settles the message as accepted at once; the sink calls it when
-   * the Host's acceptance is known before the returned outcome, so the editor
-   * shrinks before the message's echo renders.
+   * The sink calls `accept` when a matching Inbox row or message confirms
+   * acceptance before the request returns. The new draft stays independent.
    */
   defaultSink(
     text: string,
@@ -210,6 +208,8 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
   }
 
   private readonly core = new SubmitMachine()
+  /** Rejected messages wait here only when the user has already started another draft. */
+  private readonly failedMessages: SubmitAttempt[] = []
   private readonly headlessEditor: DraftEditorRuntime
   private activeResident: ResidentComposerEditor | undefined
   private importingDetached = false
@@ -350,7 +350,7 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
    */
   beginEdit(spec: InputEditSpec): boolean {
     const phase = this.snapshot.phase
-    if (this.disposed || this.restoringImages || this.edit !== undefined || frozen(phase)) {
+    if (this.disposed || this.restoringImages || this.edit !== undefined || frozen(phase) || this.hasPendingMessages) {
       return false
     }
     this.edit = { spec, stash: { draft: this.draftSnapshot, attachmentIds: this.attachmentIds } }
@@ -484,8 +484,13 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
     return 'applied'
   }
 
+  /** Keep this Session alive while the composer owns sent or recoverable drafts. */
+  get hasPendingMessages(): boolean {
+    return this.core.hasPendingMessages || this.failedMessages.length > 0
+  }
+
   private draftInitializationBlocked(): boolean {
-    return this.disposed || this.restoringImages !== undefined || frozen(this.core.state.phase)
+    return this.disposed || this.restoringImages !== undefined || frozen(this.core.state.phase) || this.hasPendingMessages
   }
 
   /** Whether the Session lets features outside the composer insert quotes or references. */
@@ -625,6 +630,7 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
     this.dispatchRun({
       type: 'enter',
       ...allowEmpty ? { allowEmpty: true } : {},
+      editing: this.edit !== undefined,
       mode,
       draft: this.projection.clipboardText,
       occurrences: [...this.projection.occurrences],
@@ -853,6 +859,9 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
   dispose(): readonly DraftAttachmentId[] {
     if (this.disposed) return []
     const retained = [...this.attachmentIds]
+    for (const attempt of this.core.pendingMessages) retained.push(...attempt.attachmentIds)
+    for (const attempt of this.failedMessages) retained.push(...attempt.attachmentIds)
+    this.failedMessages.length = 0
     if (this.activeResident?.currentDelegate === this) {
       this.activeResident.bind(undefined)
     }
@@ -941,7 +950,16 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
         return
       }
       case 'default-sink': {
-        this.sinkSerialized(fx.attempt, fx.draft, fx.mode)
+        if (fx.detached) {
+          this.attachmentIds = []
+          this.commitDraft(null)
+        }
+        void this.sinkSerialized(fx.attempt)
+        return
+      }
+      case 'restore-draft': {
+        this.failedMessages.push(fx.attempt)
+        this.restoreFailedMessage()
         return
       }
       case 'commit-draft': {
@@ -964,42 +982,45 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
       return null
     })
     this.draftEditor.clearHistory()
+    // Enter runs inside a Lexical update. Only its committed projection is empty.
+    if (this.failedMessages.length > 0) this.draftEditor.afterUpdate(() => { this.restoreFailedMessage() })
   }
 
-  /**
-   * Prompt serialization before the sink: expand each chip occurrence of the
-   * sent draft to its owner's model form via the session controller's codec
-   * routing and format each quote as Markdown, then send it with the
-   * attachments captured at Enter. Owner missing or serialization failure
-   * settles the send as failed, which keeps the draft. Chip-free drafts skip
-   * the async detour.
-   */
-  private sinkSerialized(
-    attempt: SubmitAttempt,
-    draft: string,
-    mode: InputSubmitMode,
-  ): void {
+  /** Return one complete message to an empty editor, never merging it with newer input. */
+  private restoreFailedMessage(): void {
+    if (this.projection.clipboardText !== '' || this.attachmentIds.length > 0 || this.core.state.phase !== 'plain') return
+    const attempt = this.failedMessages.shift()
+    if (attempt === undefined) return
+    this.attachmentIds = attempt.attachmentIds
+    this.setDraft(snapshotDraft(attempt.draftSnapshot, attempt.occurrences, undefined, attempt.quotes))
+  }
+
+  /** Send only the captured document. Plain text reaches the sink in this same call. */
+  private async sinkSerialized(attempt: SubmitAttempt): Promise<void> {
     this.notifySubmission(attempt.submission)
-    const { occurrences, quotes, attachmentIds } = attempt
+    const { draftSnapshot: draft, occurrences, quotes, attachmentIds, mode, signal } = attempt
     const inputTriggers = this.deps.inputTriggers?.()
-    const prompt = serializeDraftPrompt(snapshotDraft(draft, occurrences, undefined, quotes), async (source, ref) => {
-      if (inputTriggers === undefined) throw new Error(`no serializer for reference source "${source}"`)
-      return inputTriggers.serializeReference(source, ref, attempt.signal)
-    })
-    const send = (text: string): void => {
-      if (this.dead(attempt)) return
+    let outcome: SubmitOutcome
+    try {
+      const prompt = serializeDraftPrompt(snapshotDraft(draft, occurrences, undefined, quotes), async (source, ref) => {
+        if (inputTriggers === undefined) throw new Error(`no serializer for reference source "${source}"`)
+        return inputTriggers.serializeReference(source, ref, signal)
+      })
+      const text = typeof prompt === 'string' ? prompt : await prompt
+      if (signal.aborted) return
       if (text === '' && draft !== '' && attachmentIds.length === 0) {
-        this.settleSink(attempt, Promise.resolve({ kind: 'success' }))
-        return
+        outcome = { kind: 'success' }
+      } else if (this.edit !== undefined) {
+        outcome = await this.edit.spec.submit(text, attachmentIds, signal)
+      } else {
+        outcome = await this.deps.defaultSink(text, attachmentIds, mode, signal, () => {
+          this.applySinkOutcome(attempt, { kind: 'success' })
+        })
       }
-      // An edit session redirects the send to its own sink; the default sink reports acceptance early.
-      const edit = this.edit
-      this.settleSink(attempt, edit !== undefined
-        ? edit.spec.submit(text, attachmentIds, attempt.signal)
-        : this.deps.defaultSink(text, attachmentIds, mode, attempt.signal, () => { this.acceptSink(attempt) }))
+    } catch (error) {
+      outcome = { kind: 'error', text: errorText(error) }
     }
-    if (!(prompt instanceof Promise)) { send(prompt); return }
-    void prompt.then(send, (error: unknown) => { this.failSink(attempt, error) })
+    this.applySinkOutcome(attempt, outcome)
   }
 
   private notifySubmission(submission: MessageSubmission | undefined): void {
@@ -1007,52 +1028,20 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
     try { this.deps.messageSubmitted?.(submission) } catch (_error) { /* Notification consumers cannot interrupt submission. */ }
   }
 
-  /**
-   * Settle the message being sent. Once the Host accepts it, its attachments
-   * leave the draft before the editor clears; ConversationController releases
-   * them when the message's echo retires. Any other outcome keeps the draft
-   * and its attachments for correction.
-   */
-  private settleSink(
-    attempt: SubmitAttempt,
-    pending: Promise<SubmitOutcome>,
-  ): void {
-    pending.then(
-      (outcome) => { this.applySinkOutcome(attempt, outcome) },
-      (error: unknown) => { this.failSink(attempt, error) },
-    )
-  }
-
-  /** Settle the message being sent as accepted when the sink learns the Host's acceptance before its outcome. */
-  private acceptSink(attempt: SubmitAttempt): void {
-    this.applySinkOutcome(attempt, { kind: 'success' })
-  }
-
+  /** A matching Inbox row or message can confirm acceptance before the receipt. */
   private applySinkOutcome(attempt: SubmitAttempt, outcome: SubmitOutcome): void {
-    // An Inbox acceptance can settle the attempt before its receipt. A late
-    // receipt must not republish the cleared draft or finish a newer edit.
-    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
-    const accepted = outcome.kind === 'success'
-    if (accepted && attempt.attachmentIds.length > 0) {
-      const sent = new Set(attempt.attachmentIds)
-      this.attachmentIds = this.attachmentIds.filter(id => !sent.has(id))
-    }
-    this.dispatchRun(({ type: 'sink-settled', attempt, ok: accepted, outcome }))
-    // A finished edit hands the composer back to the draft it stashed, once the machine has committed the sent text.
-    if (accepted && this.edit !== undefined) this.finishEdit()
-  }
-
-  /** Settle a send that ended without a Host outcome; the draft stays for correction. */
-  private failSink(attempt: SubmitAttempt, error: unknown): void {
-    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
-    this.dispatchRun(({ type: 'sink-settled', attempt, ok: false, message: errorText(error) }))
+    if (!this.core.isSending(attempt)) return
+    const edited = this.edit !== undefined && outcome.kind === 'success'
+    if (edited) this.attachmentIds = []
+    this.dispatchRun({ type: 'sink-settled', attempt, outcome })
+    if (edited) this.finishEdit()
   }
 
   /** Enter adjudication: poll the session controller; failure = notice + draft retained (never a silent downgrade). */
   private adjudicate(attempt: SubmitAttempt, draft: string): void {
     const inputTriggers = this.deps.inputTriggers?.()
-    if (inputTriggers === undefined || this.edit !== undefined) {
-      // No pipeline, or an edit session: the '/' line is an ordinary message.
+    if (inputTriggers === undefined) {
+      // Without a pipeline, the '/' line is an ordinary message.
       this.dispatchRun(({ type: 'adjudicated', attempt, outcome: undefined }))
       return
     }
@@ -1127,7 +1116,6 @@ export class SessionInputShell implements SessionInput, ResidentEditorSessionDel
       ...(typeof this.restoringImages === 'object' ? { imageRestoreError: this.restoringImages.error } : {}),
       draftRev: this.rev,
       phase: core.phase,
-      ...(this.core.sendingAttempt?.submission?.state?.newSession === true ? { sendingFirstPrompt: true } : {}),
       ...(core.claim !== undefined ? { claim: core.claim } : {}),
       occurrences: this.projection.occurrences,
       queue: this.deps.inbox?.getSnapshot()?.['next-turn'] ?? EMPTY_QUEUE,

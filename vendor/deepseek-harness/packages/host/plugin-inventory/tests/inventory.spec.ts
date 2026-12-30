@@ -70,8 +70,11 @@ describe('PluginInventoryGateway', () => {
     const { ctx } = await harness(import.meta.url)
     const compositionInventory = vi.fn(async () => [])
     ctx.provide('agentPresets', { compositionInventory } as Partial<AgentPresetRegistry> as never)
-    await ctx.loader.create({ name: 'first', disabled: true })
-    await ctx.loader.create({ name: 'second', disabled: true })
+    // Generated IDs can be integer keys, which the Loader enumerates first.
+    await ctx.loader.root.update([
+      { id: 'first', name: 'first', disabled: true },
+      { id: 'second', name: 'second', disabled: true },
+    ])
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
     onTestFinished(() => { clock.mockRestore() })
     const events: string[] = []

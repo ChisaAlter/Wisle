@@ -111,7 +111,17 @@
   overflow: hidden;
 }
 
-.card > :is(div, form, section, article, fieldset, label, ul, ol, p, button, a):not(:first-child) {
+.card > div:not(:first-child),
+.card > form:not(:first-child),
+.card > section:not(:first-child),
+.card > article:not(:first-child),
+.card > fieldset:not(:first-child),
+.card > label:not(:first-child),
+.card > ul:not(:first-child),
+.card > ol:not(:first-child),
+.card > p:not(:first-child),
+.card > button:not(:first-child),
+.card > a:not(:first-child) {
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 

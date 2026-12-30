@@ -81,6 +81,7 @@ async function launchHostPhase(controller, { target, startConfig, skipUserPlugin
     defaultPatchFile: prepared.defaultPatchFile,
     prepareWhalePlugin: prepared.prepareWhalePlugin,
     prepareContinuousModePlugin: prepared.prepareContinuousModePlugin,
+    prepareCloudV2Plugin: prepared.prepareCloudV2Plugin,
   };
   checkCurrent();
   const url = await controller.dsh.start(startOptions);

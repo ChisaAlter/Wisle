@@ -141,7 +141,10 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
 }
 
-:global(::highlight(dsh-chat-find-active)) {
+/* Keep the name registered by use-transcript-commands global. WebKit applies
+   the highlight on the text's owner, either the row or nested Markdown. */
+.column [data-chat-find-active-match="true"]:global(::highlight(dsh-chat-find-active)),
+.column [data-chat-find-active-match="true"] :global(::highlight(dsh-chat-find-active)) {
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
   color: inherit;
 }
@@ -163,9 +166,9 @@
    invalidation storms across the transcript. The row right below the top
    virtual spacer takes no margin: the spacer already includes its gap. */
 :is(.column, :global([data-slot="conversation.chat.flow"])) > :not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty])
-  ~ :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]),
+  ~ div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]),
 .column > .older + :global([data-slot="conversation.chat.flow"])
-  > :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer], [data-chat-virtual-spacer] + *):not(.flowItem:empty):not([data-chat-empty]) {
+  > div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer], [data-chat-virtual-spacer] + *):not(.flowItem:empty):not([data-chat-empty]) {
   margin-top: var(--dsh-chat-flow-gap, 4px);
 }
 
@@ -176,7 +179,7 @@
 }
 
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty):not([data-chat-empty])
-  + :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-steering-batch-start]) {
+  + div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-steering-batch-start]) {
   --dsh-chat-flow-gap: 12px;
 }
 
@@ -216,14 +219,15 @@
 /* While a Turn folds, spacing changes share the closing rows' timing. The rows
    are named rather than matched as any child: the column attributes toggle at
    every Turn start and end, and a featureless right-hand side restyled the
-   whole transcript each time. */
-.column[data-chat-motion] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-.column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
+   whole transcript each time. Keep the scope's specificity at zero so the
+   Turn duration control can opt out even inside the flow slot. */
+:where(.column[data-chat-motion]) > div:is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
+:where(.column[data-chat-motion] > :global([data-slot="conversation.chat.flow"])) > div:is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
   transition: margin-top var(--ds-duration-panel-out) var(--ds-ease-spring-smooth);
 }
 
-.column[data-input-fold] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-.column[data-input-fold] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
+.column[data-input-fold] > div:is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
+.column[data-input-fold] > :global([data-slot="conversation.chat.flow"]) > div:is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
   transition: none;
 }
 
@@ -235,8 +239,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .column[data-chat-motion] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-  .column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
+  .column[data-chat-motion] > div:is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
+  .column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > div:is([data-chat-flow-key], [data-chat-running], [data-submission-echo], [data-pending-steering]):not([data-chat-motion]) {
     transition: none;
   }
 }
@@ -248,8 +252,8 @@
    unloaded history page; it already takes the 12px it has once the folded
    work arrives, so loading that page does not move the header. */
 .flowItem[data-chat-flow-kind="turn-process"],
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not(:empty):not([data-chat-empty]) + :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-group-part="response"]):not([data-chat-steering-batch-start]),
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + :is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-group-part="response"]):not([data-submission-echo], [data-pending-steering]):not([data-chat-steering-batch-start]) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not(:empty):not([data-chat-empty]) + div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-group-part="response"]):not([data-chat-steering-batch-start]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + div:is([data-chat-flow-key], [data-chat-running], [data-slot], [data-submission-echo], [data-pending-steering]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-group-part="response"]):not([data-submission-echo], [data-pending-steering]):not([data-chat-steering-batch-start]) {
   --dsh-chat-flow-gap: 16px;
 }
 

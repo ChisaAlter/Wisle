@@ -173,6 +173,7 @@ describe('apply', () => {
     expect(activity.order).toBe(200)
     expect(activity.title()).toBe(en['section.title'])
     const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'subagents')
+    expect(iconEntry?.residency).toBe('rebind')
     const renderIcon = iconEntry?.component as (() => object) | undefined
     expect(renderIcon?.()).toMatchObject({ type: IconAgentsOutlineRegular, props: { size: 16 } })
     const snapshot = activity.observe(sid('parent'))

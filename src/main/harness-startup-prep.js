@@ -1,6 +1,7 @@
 'use strict';
 
 const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
+const { withoutDshCloudV2Aliases } = require('./dsh-cloud-v2-desktop');
 const { continuousModeImplicated } = require('./dsh-continuous-mode-desktop');
 const { dshImImplicated } = require('./dsh-im-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
@@ -440,6 +441,7 @@ function commitCloudV2Builtin(controller, patchFiles, out) {
   if (cloudV2?.ok && !cloudV2.disabled) {
     controller.dsh.log(cloudV2.added ? '已接入桌面内置 dsh-cloud-v2（云端协同）' : '桌面内置 dsh-cloud-v2 已就绪', 'app');
   }
+  return cloudV2;
 }
 
 /** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out */
@@ -453,14 +455,14 @@ function commitFeatureBuiltins(controller, patchFiles, out) {
   if (whale?.ok && whale.disabled) controller.dsh.log('桌面内置 dsh-whale 已按设置关闭', 'app');
   else if (whale?.ok) controller.dsh.log(whale.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
 
-  commitCloudV2Builtin(controller, patchFiles, out);
+  const cloudV2 = commitCloudV2Builtin(controller, patchFiles, out);
 
   const deepseekTools = out.deepseekTools;
   if (deepseekTools?.__fatalError) throw deepseekTools.__fatalError;
   if (deepseekTools?.ok === false) throw Object.assign(new Error('DeepSeek 服务接口暂不可用，请稍后重试。'), { detail: deepseekTools.error });
 
   commitRemoteBuiltin(controller, patchFiles, out);
-  return { whale };
+  return { whale, cloudV2 };
 }
 
 /** @param {any} controller @param {Record<string, any>} out */
@@ -505,6 +507,47 @@ function createContinuousModePreparer(controller, continuousMode, continuousMode
 }
 
 /**
+ * Build post-extract peer relinker for `dsh-cloud-v2` (mirrors `prepareWhalePlugin`
+ * and `createContinuousModePreparer`). Returns `{ ok: false, removeOverlayFile }`
+ * on post-extract staging failure so `dsh.js` prunes any invalid Phase B overlay
+ * and warns if locked/transferred placement rows exist.
+ * @param {any} controller
+ * @param {any} cloudV2
+ * @param {Record<string, any>} out
+ * @param {() => void} checkCurrent
+ */
+function createCloudV2Preparer(controller, cloudV2, out, checkCurrent) {
+  const peerPreExtractFailure = !cloudV2?.ok
+    && /^CloudV2 peers unavailable:/i.test(String(out.cloudV2?.skipped?.reason || ''));
+  /** @param {{ harnessRoot?: string }} [opts] */
+  return async ({ harnessRoot } = {}) => {
+    if (!harnessRoot) return null;
+    if (!cloudV2?.ok && !peerPreExtractFailure) return null;
+    if (cloudV2?.ok && cloudV2.peersHarnessRoot && cloudV2.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) {
+      return cloudV2;
+    }
+    const next = await controller.prepareOptionalBuiltin('云端协同', () => controller.ensureDshCloudV2Plugin({
+      enabled: true,
+      harnessRoot,
+    }), checkCurrent);
+    if (!next?.ok) {
+      return {
+        ok: false,
+        removeOverlayFile: cloudV2?.overlayFile || null,
+        error: next?.error || 'cloud-v2 post-extract staging failed',
+      };
+    }
+    if (peerPreExtractFailure) {
+      controller.skippedBuiltins = controller.skippedBuiltins.filter(
+        /** @param {{ label: string }} row */ (row) => row.label !== '云端协同',
+      );
+      controller.dsh.log(next.added ? '已接入桌面内置 dsh-cloud-v2（云端协同）' : '桌面内置 dsh-cloud-v2 已就绪', 'app');
+    }
+    return next;
+  };
+}
+
+/**
  * Commit Phase B results into `patchFiles`, `skippedBuiltins`, and `dsh.log`
  * in the exact canonical startup order.
  * @param {any} controller
@@ -518,7 +561,7 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
   const patchFiles = [];
   const { continuousMode } = commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip);
   commitServiceBuiltins(controller, patchFiles, out, skipUserPlugins, imRecoverySkip);
-  const { whale } = commitFeatureBuiltins(controller, patchFiles, out);
+  const { whale, cloudV2 } = commitFeatureBuiltins(controller, patchFiles, out);
   const defaultPatchFile = commitPadBuiltin(controller, out);
 
   const whalePeerPreExtractFailure = !whale?.ok
@@ -548,8 +591,9 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
     out,
     checkCurrent,
   );
+  const prepareCloudV2Plugin = createCloudV2Preparer(controller, cloudV2, out, checkCurrent);
 
-  return { patchFiles, defaultPatchFile, prepareWhalePlugin, prepareContinuousModePlugin };
+  return { patchFiles, defaultPatchFile, prepareWhalePlugin, prepareContinuousModePlugin, prepareCloudV2Plugin };
 }
 
 /**
@@ -560,7 +604,8 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
  */
 function runPhaseCSerialPostBarrier(controller, startConfig, checkCurrent) {
   try {
-    const disabled = controller.applyDisabledBundles(startConfig.disabledPlugins);
+    // Built-in dsh-cloud-v2 owns placement write protection and must never be disabled by user lists.
+    const disabled = controller.applyDisabledBundles(withoutDshCloudV2Aliases(startConfig.disabledPlugins));
     if (disabled && disabled.changed) {
       controller.dsh.log('已按启动器禁用名单更新插件 bundles', 'app');
     } else if (disabled && disabled.ok === false && disabled.reason) {

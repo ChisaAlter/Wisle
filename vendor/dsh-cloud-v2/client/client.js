@@ -40,6 +40,150 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// src/shared/env-client/gateway-request.js
+var require_gateway_request = __commonJS({
+  "src/shared/env-client/gateway-request.js"(exports, module2) {
+    "use strict";
+    var FORBIDDEN_URL_QUERY_KEYS = /* @__PURE__ */ new Set([
+      "token",
+      "access_token",
+      "gateway_token",
+      "auth",
+      "auth_token",
+      "authorization",
+      "x-wisle-gateway-token"
+    ]);
+    var EnvClientError4 = class extends Error {
+      /**
+       * @param {string} code
+       * @param {string} message
+       * @param {Record<string, unknown>} [details]
+       */
+      constructor(code, message, details = {}) {
+        super(message);
+        this.name = "EnvClientError";
+        this.code = code;
+        this.details = details;
+      }
+    };
+    function buildRpcSubPath(channel, endpoint2) {
+      if (channel !== "/api" || !/^[\w$.-]+(?:\/[\w$.-]+)*$/.test(endpoint2) || endpoint2.split("/").some((s) => s === ".." || s === ".")) {
+        throw new EnvClientError4("INVALID_ENDPOINT", "Expected an API endpoint within this space");
+      }
+      return `/api/${endpoint2}`;
+    }
+    var EXTRA_SESSION_FIELDS = [
+      "agentId",
+      "sourceSessionId",
+      "preferredSessionId",
+      "beforeSessionId",
+      "afterSessionId",
+      "rootSessionId",
+      "anchorSessionId",
+      "mainSessionId"
+    ];
+    var EXTRA_WORKSPACE_FIELDS = [
+      "beforeWorkspaceId",
+      "afterWorkspaceId",
+      "sourceWorkspaceId"
+    ];
+    function requestAddress4(payload) {
+      const root = (
+        /** @type {any} */
+        payload ?? {}
+      );
+      const args = root.args ?? root;
+      const request = args.request ?? args._request ?? args;
+      const address = request.address ?? request;
+      const rows = [address, request, args, root];
+      function pick(field) {
+        for (const value of rows) {
+          const id = value?.[field];
+          if (typeof id === "string" && id.trim()) return id.trim();
+        }
+        return null;
+      }
+      function collect(fields2, includeSessionIds = false) {
+        const ids = /* @__PURE__ */ new Set();
+        for (const value of rows) {
+          if (!value || typeof value !== "object") continue;
+          for (const field of fields2) {
+            const id = value[field];
+            if (typeof id === "string" && id.trim()) ids.add(id.trim());
+          }
+          if (includeSessionIds && Array.isArray(value.sessionIds)) {
+            for (const item of value.sessionIds) {
+              if (typeof item === "string" && item.trim()) ids.add(item.trim());
+            }
+          }
+        }
+        return [...ids];
+      }
+      return {
+        targetKey: pick("targetKey"),
+        clientSessionKey: pick("clientSessionKey"),
+        sessionId: pick("sessionId") || pick("childSessionId"),
+        parentSessionId: pick("parentSessionId"),
+        workspaceId: pick("workspaceId"),
+        extraSessionIds: collect(EXTRA_SESSION_FIELDS, true),
+        extraWorkspaceIds: collect(EXTRA_WORKSPACE_FIELDS)
+      };
+    }
+    function toWsOrigin(origin) {
+      if (origin.startsWith("https://")) return `wss://${origin.slice("https://".length)}`;
+      if (origin.startsWith("http://")) return `ws://${origin.slice("http://".length)}`;
+      return origin;
+    }
+    function resolveScopedUploadUrl(input, cleanOrigin, targetKey) {
+      if (typeof input !== "string" || !input.trim() || /[\0\r\n\\]/.test(input)) {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", "Upload URL must be a valid non-empty path or gateway URL");
+      }
+      const trimmed = input.trim();
+      const expectedOrigin = new URL(cleanOrigin).origin;
+      const targetPrefix = `/env/${encodeURIComponent(targetKey)}/`;
+      const isAbsolute = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed) || trimmed.startsWith("//");
+      let parsed;
+      try {
+        if (isAbsolute) {
+          parsed = new URL(trimmed);
+        } else {
+          const sub = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+          parsed = new URL(`${cleanOrigin}/env/${encodeURIComponent(targetKey)}${sub}`);
+        }
+      } catch {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Invalid upload URL: ${trimmed}`);
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Unsupported upload protocol: ${parsed.protocol}`);
+      }
+      if (parsed.origin !== expectedOrigin) {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Cross-origin upload URL blocked: ${parsed.origin}`);
+      }
+      let decodedPath;
+      try {
+        decodedPath = decodeURIComponent(parsed.pathname);
+      } catch {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", "Malformed upload URL path encoding");
+      }
+      if (/[\0\r\n\\]/.test(decodedPath) || !parsed.pathname.startsWith(targetPrefix)) {
+        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Upload URL escapes targetKey "${targetKey}" scope`);
+      }
+      for (const key of parsed.searchParams.keys()) {
+        if (FORBIDDEN_URL_QUERY_KEYS.has(key.toLowerCase())) {
+          throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Auth token query param "${key}" is forbidden in upload URL`);
+        }
+      }
+      return parsed.toString();
+    }
+    function mergeGatewayHeaders(initHeaders, gatewayToken) {
+      const headers = new Headers(initHeaders);
+      if (gatewayToken) headers.set("X-Wisle-Gateway-Token", gatewayToken);
+      return headers;
+    }
+    module2.exports = { EnvClientError: EnvClientError4, buildRpcSubPath, requestAddress: requestAddress4, toWsOrigin, resolveScopedUploadUrl, mergeGatewayHeaders };
+  }
+});
+
 // src/shared/env-client/bot-addresses.js
 var require_bot_addresses = __commonJS({
   "src/shared/env-client/bot-addresses.js"(exports, module2) {
@@ -53,21 +197,98 @@ var require_bot_addresses = __commonJS({
       "sourceSessionId",
       "targetSessionId",
       "workerSessionId",
-      "activeRawSessionId"
+      "activeRawSessionId",
+      "originSessionId",
+      "askedInConversation"
     ];
-    var CHILDREN = ["bot", "bots", "tree", "chats", "chat", "links", "workers", "running", "stopped", "items", "item"];
-    function project(value, bind, depth = 0) {
-      if (depth > 8 || !value || typeof value !== "object") return value;
-      if (Array.isArray(value)) return value.map((row) => project(row, bind, depth + 1));
-      const out = { ...value };
+    var CHILDREN = [
+      "bot",
+      "bots",
+      "tree",
+      "chats",
+      "chat",
+      "links",
+      "workers",
+      "running",
+      "stopped",
+      "items",
+      "item",
+      "finished",
+      "recent",
+      "rows",
+      "group",
+      "groups",
+      "members",
+      "threads",
+      "closed",
+      "messages",
+      "turns",
+      "kickoff",
+      "crew",
+      "adoption",
+      "adoptions",
+      "inProgress",
+      "completed",
+      "anchor",
+      "card"
+    ];
+    var SESSION_MAP_KEYS = ["memberSessionIds", "formerSessionIds"];
+    var GROUP_SESSION_META_KEYS = /* @__PURE__ */ new Set(["__replyModeCoordinatorBotId__"]);
+    function mapSessionList(value, mapId) {
+      if (typeof value === "string") return value ? mapId(value) : value;
+      if (Array.isArray(value)) return value.map((item) => typeof item === "string" && item ? mapId(item) : item);
+      return value;
+    }
+    function mapSessionCollection(value, mapId) {
+      if (Array.isArray(value)) return mapSessionList(value, mapId);
+      if (!value || typeof value !== "object") return value;
+      const out = {};
+      for (const [key, entry] of Object.entries(value)) {
+        out[key] = GROUP_SESSION_META_KEYS.has(key) ? entry : mapSessionList(entry, mapId);
+      }
+      return out;
+    }
+    function mapWorkspaceChats(value, mapId, recurse = null) {
+      if (Array.isArray(value)) {
+        return value.map((item) => {
+          if (typeof item === "string") return item ? mapId(item) : item;
+          return recurse && item && typeof item === "object" ? recurse(item) : item;
+        });
+      }
+      if (!value || typeof value !== "object") return value;
+      const out = {};
+      for (const [key, entry] of Object.entries(value)) {
+        if (typeof entry === "string") out[key] = entry ? mapId(entry) : entry;
+        else if (Array.isArray(entry)) out[key] = mapWorkspaceChats(entry, mapId, recurse);
+        else if (recurse && entry && typeof entry === "object") out[key] = recurse(entry);
+        else out[key] = entry;
+      }
+      return out;
+    }
+    function projectSessionRefs(value, out, bind, depth) {
       for (const field of SESSION_KEYS) {
         const id = value[field];
         if (typeof id === "string" && id) out[field] = bind(id);
+      }
+      for (const field of SESSION_MAP_KEYS) {
+        if (value[field] !== void 0) out[field] = mapSessionCollection(value[field], bind);
+      }
+      if (Array.isArray(value.openTabSessionIds)) {
+        out.openTabSessionIds = mapSessionList(value.openTabSessionIds, bind);
+      }
+      if (value.workspaceChats && typeof value.workspaceChats === "object") {
+        out.workspaceChats = mapWorkspaceChats(value.workspaceChats, bind, (row) => project(row, bind, depth + 1));
       }
       if (out.sessionId && value.sessionId === value.chatId) {
         out.chatId = out.sessionId;
         if (value.id === value.sessionId) out.id = out.sessionId;
       }
+    }
+    function project(value, bind, depth = 0) {
+      if (depth > 8 || !value || typeof value !== "object") return value;
+      if (Array.isArray(value)) return value.map((row) => project(row, bind, depth + 1));
+      const out = { ...value };
+      projectSessionRefs(value, out, bind, depth);
       for (const field of CHILDREN) {
         if (value[field] && typeof value[field] === "object") out[field] = project(value[field], bind, depth + 1);
       }
@@ -83,9 +304,19 @@ var require_bot_addresses = __commonJS({
     }
     function botRequest(input, resolve) {
       const params = { ...input };
+      const resolveNative = (id) => resolve(id, false);
       for (const name2 of [...SESSION_KEYS, "chatId", "toChatId", "fromChatId"]) {
         const id = params[name2];
         if (typeof id === "string" && id) params[name2] = resolve(id, !SESSION_KEYS.includes(name2));
+      }
+      for (const name2 of SESSION_MAP_KEYS) {
+        if (params[name2] !== void 0) params[name2] = mapSessionCollection(params[name2], resolveNative);
+      }
+      if (Array.isArray(params.openTabSessionIds)) {
+        params.openTabSessionIds = mapSessionList(params.openTabSessionIds, resolveNative);
+      }
+      if (params.workspaceChats && typeof params.workspaceChats === "object") {
+        params.workspaceChats = mapWorkspaceChats(params.workspaceChats, resolveNative);
       }
       return params;
     }
@@ -425,38 +656,67 @@ var require_fetch_sse = __commonJS({
 var require_stream_mux = __commonJS({
   "src/shared/env-client/stream-mux.js"(exports, module2) {
     "use strict";
-    function createInbox() {
+    var DEFAULT_INBOX_LIMIT = 4096;
+    var DEFAULT_MULTIPLEX_INBOX_LIMIT = 8192;
+    function createInbox(options = {}) {
+      const maxSize = Number.isSafeInteger(options.maxSize) && /** @type {number} */
+      options.maxSize > 0 ? (
+        /** @type {number} */
+        options.maxSize
+      ) : DEFAULT_INBOX_LIMIT;
       const values = [];
+      let head = 0;
       let wake;
       let closed = false;
-      let failure2;
+      let failure;
       return {
         /** @param {unknown} [reason] */
         close(reason) {
           if (closed) return;
-          failure2 = reason;
+          failure = reason;
           closed = true;
-          if (failure2) values.length = 0;
+          if (failure) {
+            values.length = 0;
+            head = 0;
+          }
           wake?.();
         },
         /** @param {unknown} value */
         push(value) {
           if (closed) return;
-          if (values.length >= 1024) {
-            this.close(new Error("Stream reader fell behind"));
+          if (values.length - head >= maxSize) {
+            const err = (
+              /** @type {Error & { code?: string }} */
+              new Error("Stream reader fell behind")
+            );
+            err.code = "STREAM_BACKPRESSURE";
+            this.close(err);
             return;
           }
           values.push(value);
           wake?.();
         },
         async *[Symbol.asyncIterator]() {
-          while (!closed || values.length) {
-            if (values.length) yield values.shift();
-            else await new Promise((done) => {
-              wake = () => done(void 0);
-            });
+          while (!closed || head < values.length) {
+            if (head < values.length) {
+              const item = values[head];
+              values[head] = void 0;
+              head += 1;
+              if (head === values.length) {
+                values.length = 0;
+                head = 0;
+              } else if (head >= 1024 && head * 2 >= values.length) {
+                values.splice(0, head);
+                head = 0;
+              }
+              yield item;
+            } else {
+              await new Promise((done) => {
+                wake = () => done(void 0);
+              });
+            }
           }
-          if (failure2) throw failure2;
+          if (failure) throw failure;
         }
       };
     }
@@ -483,43 +743,83 @@ var require_stream_mux = __commonJS({
         });
       };
     }
-    function createStreamMux(connect) {
+    function makeCloseError(event, sawError) {
+      const raw = (
+        /** @type {{ code?: unknown, reason?: unknown } | null | undefined} */
+        event
+      );
+      const code = typeof raw?.code === "number" ? raw.code : void 0;
+      const reason = typeof raw?.reason === "string" ? raw.reason : "";
+      const message = reason ? `Cloud stream closed: ${reason}` : sawError ? "Cloud socket failed" : "Cloud stream closed";
+      const err = (
+        /** @type {Error & { closeCode?: number, closeReason?: string }} */
+        new Error(message)
+      );
+      if (code !== void 0) err.closeCode = code;
+      if (code !== void 0 || reason) err.closeReason = reason;
+      return err;
+    }
+    function createStreamMux(connect, options = {}) {
+      const inboxLimit = Number.isSafeInteger(options.inboxLimit) && /** @type {number} */
+      options.inboxLimit > 0 ? (
+        /** @type {number} */
+        options.inboxLimit
+      ) : DEFAULT_MULTIPLEX_INBOX_LIMIT;
       const streams = /* @__PURE__ */ new Map();
       let current;
       function reset(error = new Error("Cloud stream closed")) {
         const socket = current;
         current = void 0;
-        for (const inbox of streams.values()) inbox.close(error);
+        for (const entry of streams.values()) entry.inbox.close(error);
         streams.clear();
-        socket?.close();
+        if (socket && socket.readyState !== 2 && socket.readyState !== 3) socket.close();
+      }
+      function closeIfIdle(socket) {
+        if (current !== socket || streams.size > 0) return;
+        current = void 0;
+        if (socket.readyState !== 2 && socket.readyState !== 3) socket.close(1e3, "idle");
       }
       function getSocket() {
         if (current && current.readyState < 2) return current;
         if (current) reset();
         const socket = connect();
+        let sawError = false;
         current = socket;
         socket.addEventListener("message", (event) => {
           if (socket !== current) return;
+          let frame;
           try {
-            const frame = JSON.parse(String(event.data));
-            const inbox = streams.get(frame.streamId);
-            if (!inbox) return;
-            if (frame.type === "item") inbox.push(frame.value);
-            else if (frame.type === "end") inbox.close();
-            else if (frame.type === "error") inbox.close(Object.assign(
+            frame = JSON.parse(String(event.data));
+          } catch (error) {
+            reset(error);
+            return;
+          }
+          if (!frame || typeof frame !== "object") {
+            globalThis.console?.warn?.("[stream-mux] ignoring non-object cloud stream frame");
+            return;
+          }
+          const entry = streams.get(frame.streamId);
+          if (!entry) return;
+          if (frame.type === "item") entry.inbox.push(frame.value);
+          else if (frame.type === "end") {
+            entry.remoteClosed = true;
+            entry.inbox.close();
+          } else if (frame.type === "error") {
+            entry.remoteClosed = true;
+            entry.inbox.close(Object.assign(
               new Error(frame.error?.message || "Cloud stream failed"),
               { code: frame.error?.code ?? "STREAM_FAILED", details: frame.error?.details ?? {} }
             ));
-            else throw new Error("Unrecognized cloud stream message");
-          } catch (error) {
-            reset(error);
+          } else {
+            const label = typeof frame.type === "string" ? frame.type.slice(0, 64) : typeof frame.type;
+            globalThis.console?.warn?.(`[stream-mux] ignoring unknown cloud stream frame type: ${label}`);
           }
         });
         socket.addEventListener("error", () => {
-          if (current === socket) reset(new Error("Cloud socket failed"));
+          if (current === socket) sawError = true;
         });
-        socket.addEventListener("close", () => {
-          if (current === socket) reset();
+        socket.addEventListener("close", (event) => {
+          if (current === socket) reset(makeCloseError(event, sawError));
         });
         return socket;
       }
@@ -527,29 +827,41 @@ var require_stream_mux = __commonJS({
         signal.throwIfAborted();
         const socket = getSocket();
         const streamId = wireId3();
-        const inbox = createInbox();
-        streams.set(streamId, inbox);
-        const send = (frame) => {
-          if (current === socket && socket.readyState === 1) socket.send(JSON.stringify({ ...frame, streamId }));
+        const entry = { inbox: createInbox({ maxSize: inboxLimit }), remoteClosed: false };
+        streams.set(streamId, entry);
+        const sendOrThrow = (frame) => {
+          if (current !== socket || socket.readyState !== 1) {
+            const err = (
+              /** @type {Error & { code?: string }} */
+              new Error(`Cloud stream socket is not open (readyState=${socket.readyState})`)
+            );
+            err.code = "STREAM_SOCKET_NOT_OPEN";
+            throw err;
+          }
+          socket.send(JSON.stringify({ ...frame, streamId }));
         };
         let stop;
         const start = () => {
-          if (signal.aborted || current !== socket) return;
-          send({ type: "open", endpoint: endpoint2, payload });
-          if (uplink) {
-            stop = pump(
-              uplink,
-              (item) => send(item.done ? { type: "end" } : { type: "item", value: item.value }),
-              (err) => inbox.close(err)
-            );
+          if (signal.aborted || current !== socket || !streams.has(streamId)) return;
+          try {
+            sendOrThrow({ type: "open", endpoint: endpoint2, payload });
+            if (uplink) {
+              stop = pump(
+                uplink,
+                (item) => sendOrThrow(item.done ? { type: "end" } : { type: "item", value: item.value }),
+                (err) => entry.inbox.close(err)
+              );
+            }
+          } catch (err) {
+            entry.inbox.close(err);
           }
         };
-        const abort = () => inbox.close(signal.reason);
+        const abort = () => entry.inbox.close(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
         try {
           if (socket.readyState === 1) start();
           else socket.addEventListener("open", start, { once: true });
-          for await (const value of inbox) {
+          for await (const value of entry.inbox) {
             signal.throwIfAborted();
             yield value;
           }
@@ -558,7 +870,10 @@ var require_stream_mux = __commonJS({
           socket.removeEventListener("open", start);
           stop?.();
           streams.delete(streamId);
-          send({ type: "cancel" });
+          if (!entry.remoteClosed && current === socket && socket.readyState === 1) {
+            socket.send(JSON.stringify({ type: "cancel", streamId }));
+          }
+          closeIfIdle(socket);
         }
       }
       return { open, reset };
@@ -567,114 +882,424 @@ var require_stream_mux = __commonJS({
   }
 });
 
-// src/shared/env-client/gateway-request.js
-var require_gateway_request = __commonJS({
-  "src/shared/env-client/gateway-request.js"(exports, module2) {
+// src/shared/env-client/environment-client.js
+var require_environment_client = __commonJS({
+  "src/shared/env-client/environment-client.js"(exports, module2) {
     "use strict";
-    var FORBIDDEN_URL_QUERY_KEYS = /* @__PURE__ */ new Set([
-      "token",
-      "access_token",
-      "gateway_token",
-      "auth",
-      "auth_token",
-      "authorization",
-      "x-wisle-gateway-token"
+    var { botReply, botRequest } = require_bot_addresses();
+    var { openFetchSse, streamFetchSse } = require_fetch_sse();
+    var { createStreamMux, wireId: wireId3 } = require_stream_mux();
+    var {
+      EnvClientError: EnvClientError4,
+      buildRpcSubPath,
+      toWsOrigin,
+      resolveScopedUploadUrl,
+      mergeGatewayHeaders
+    } = require_gateway_request();
+    var WS_PROTOCOL_V2 = "wisle.v2";
+    var WS_AUTH_PREFIX = "wisle-auth.";
+    var PATCH_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
+      "targetRef",
+      "state",
+      "capabilities",
+      "authState",
+      "runtimeState",
+      "linkState",
+      "accessGates"
     ]);
-    var EnvClientError4 = class extends Error {
-      /**
-       * @param {string} code
-       * @param {string} message
-       * @param {Record<string, unknown>} [details]
-       */
-      constructor(code, message, details = {}) {
-        super(message);
-        this.name = "EnvClientError";
-        this.code = code;
-        this.details = details;
+    function shallowEqualRecord(a, b) {
+      if (a === b) return true;
+      if (!a || !b) return false;
+      const keysA = Object.keys(a);
+      const keysB = Object.keys(b);
+      if (keysA.length !== keysB.length) return false;
+      for (const key of keysA) {
+        if (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) return false;
       }
-    };
-    function buildRpcSubPath(channel, endpoint2) {
-      if (channel !== "/api" || !/^[\w$.-]+(?:\/[\w$.-]+)*$/.test(endpoint2) || endpoint2.split("/").some((s) => s === ".." || s === ".")) {
-        throw new EnvClientError4("INVALID_ENDPOINT", "Expected an API endpoint within this space");
-      }
-      return `/api/${endpoint2}`;
+      return true;
     }
-    function requestAddress4(payload) {
-      const root = (
-        /** @type {any} */
-        payload ?? {}
+    function freezeAccessGates(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      const copy = {};
+      for (const [k, v] of Object.entries(raw)) {
+        copy[k] = v === true;
+      }
+      return Object.freeze(copy);
+    }
+    function mergeTargetRef(current, patch) {
+      const next = { ...current };
+      let touched = false;
+      for (const [k, v] of Object.entries(patch.targetRef ?? {})) {
+        if (k === "targetKey" || k === "generationId") continue;
+        next[k] = v;
+        touched = true;
+      }
+      for (const [k, v] of Object.entries(patch)) {
+        if (PATCH_ENVELOPE_KEYS.has(k) || k === "targetKey" || k === "generationId") continue;
+        next[k] = v;
+        touched = true;
+      }
+      return touched ? Object.freeze(
+        /** @type {TargetRefLike} */
+        /** @type {unknown} */
+        next
+      ) : current;
+    }
+    function normalizeCapabilities(raw) {
+      const src = raw ?? {};
+      return Object.freeze({
+        protocolVersion: typeof src.protocolVersion === "number" ? src.protocolVersion : 1,
+        sessionReadMode: src.sessionReadMode === "readOpen" ? "readOpen" : "legacyFollow",
+        stagedRead: src.stagedRead === true,
+        bots: src.bots !== false,
+        worktrees: src.worktrees === true,
+        streamingTransfer: src.streamingTransfer === true,
+        creditsLedger: src.creditsLedger === true,
+        coldExport: src.coldExport === true,
+        handoffCert: src.handoffCert === true
+      });
+    }
+    function buildEnvironmentClient(reg, deps) {
+      const {
+        generationId,
+        fetchFn,
+        createWs,
+        options,
+        resolveSessionTarget,
+        nativeIds,
+        bindSession,
+        botSessions,
+        notify
+      } = deps;
+      const cleanOrigin = reg.gatewayOrigin.replace(/\/+$/, "");
+      const baseUrl = `${cleanOrigin}/env/${encodeURIComponent(reg.targetKey)}`;
+      const wsBaseUrl = `${toWsOrigin(cleanOrigin)}/env/${encodeURIComponent(reg.targetKey)}`;
+      const rawRef = (
+        /** @type {Record<string, unknown>} */
+        /** @type {unknown} */
+        reg.targetRef || {}
       );
-      const args = root.args ?? root;
-      const request = args.request ?? args._request ?? args;
-      const address = request.address ?? request;
-      const rows = [address, request, args, root];
-      function pick(field) {
-        for (const value of rows) {
-          const id = value?.[field];
-          if (typeof id === "string" && id.trim()) return id.trim();
-        }
-        return null;
+      let targetRef = Object.freeze({ ...reg.targetRef });
+      let state = reg.state || "Idle";
+      let authState = reg.authState !== void 0 ? reg.authState : typeof rawRef.authState === "string" ? rawRef.authState : null;
+      let runtimeState = reg.runtimeState !== void 0 ? reg.runtimeState : typeof rawRef.runtimeState === "string" ? rawRef.runtimeState : null;
+      let linkState = reg.linkState !== void 0 ? reg.linkState : typeof rawRef.linkState === "string" ? rawRef.linkState : null;
+      let accessGates = freezeAccessGates(reg.accessGates !== void 0 ? reg.accessGates : rawRef.accessGates);
+      let capabilities = normalizeCapabilities(reg.capabilities);
+      const activeStreamControllers = /* @__PURE__ */ new Set();
+      let modelCatalogHandler = null;
+      const lifetime = new AbortController();
+      const mux = createStreamMux(() => (
+        /** @type {WebSocket} */
+        openWebSocket()
+      ));
+      function scopedSignal(signal) {
+        return signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
       }
-      return {
-        targetKey: pick("targetKey"),
-        clientSessionKey: pick("clientSessionKey"),
-        sessionId: pick("sessionId") || pick("childSessionId"),
-        parentSessionId: pick("parentSessionId"),
-        workspaceId: pick("workspaceId")
+      async function postJson(url, body, signal) {
+        const res = await fetchFn(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-Wisle-Gateway-Token": reg.gatewayToken
+          },
+          body: body === void 0 ? "{}" : JSON.stringify(body),
+          signal,
+          redirect: "error"
+        });
+        const text = await res.text();
+        signal?.throwIfAborted();
+        let parsed = null;
+        if (text) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            parsed = { raw: text };
+          }
+        }
+        if (!res.ok) {
+          const errObj = parsed && typeof parsed === "object" && "error" in parsed ? (
+            /** @type {{ error?: { code?: string, message?: string } }} */
+            parsed.error
+          ) : null;
+          throw new EnvClientError4(
+            errObj?.code || `ENV_RPC_HTTP_${res.status}`,
+            errObj?.message || `Gateway RPC HTTP ${res.status}`,
+            { status: res.status, targetKey: reg.targetKey, url, payload: parsed }
+          );
+        }
+        return parsed;
+      }
+      const rpc = {
+        /**
+         * Call a Harness RPC endpoint routed strictly to this `targetKey`.
+         * @param {string} channel
+         * @param {string} endpoint
+         * @param {unknown} [payload]
+         * @param {AbortSignal} [signal]
+         */
+        async call(channel, endpoint2, payload, signal) {
+          const subPath = buildRpcSubPath(channel, endpoint2);
+          const safePayload = payload ?? { args: {} };
+          const scoped = scopedSignal(signal);
+          scoped.throwIfAborted();
+          if (reg.relay) return await reg.relay.rpc.call(channel, endpoint2, safePayload, scoped);
+          const rpcId = wireId3();
+          const message = { type: "client-request", rpcId, method: endpoint2, payload: safePayload };
+          const reply = (
+            /** @type {any} */
+            await postJson(`${baseUrl}${subPath}`, message, scoped)
+          );
+          if (reply?.type !== "server-response" || reply.rpcId !== rpcId || typeof reply.result?.ok !== "boolean") {
+            throw new EnvClientError4("INVALID_RPC_RESPONSE", "Response did not match this request");
+          }
+          return reply.result;
+        },
+        /**
+         * Open a logical stream against this `targetKey`.
+         * @param {string} channel
+         * @param {string} endpoint
+         * @param {unknown} payload
+         * @param {AbortSignal} signal
+         * @param {AsyncIterable<unknown>} [uplink]
+         */
+        open(channel, endpoint2, payload, signal, uplink) {
+          const subPath = buildRpcSubPath(channel, endpoint2);
+          const scoped = scopedSignal(signal);
+          scoped.throwIfAborted();
+          const impl = reg.relay?.rpc.open ?? reg.openStreamImpl;
+          if (impl) return impl(channel, endpoint2, payload, scoped, uplink);
+          if (options.createWebSocket || !options.fetchImpl) return mux.open(endpoint2, payload, scoped, uplink);
+          if (uplink) throw new EnvClientError4("STREAM_UPLINK_UNAVAILABLE", "Duplex RPC requires WebSocket");
+          const localAc = new AbortController();
+          activeStreamControllers.add(localAc);
+          const onAbort = () => localAc.abort();
+          scoped.addEventListener("abort", onAbort, { once: true });
+          return (async function* streamAdapter() {
+            try {
+              for await (const ev of streamFetchSse({
+                url: `${baseUrl}${subPath}`,
+                gatewayToken: reg.gatewayToken,
+                signal: localAc.signal,
+                fetchImpl: (input, init) => fetchFn(input, {
+                  ...init,
+                  method: "POST",
+                  headers: { ...Object.fromEntries(new Headers(init?.headers)), "Content-Type": "application/json" },
+                  body: JSON.stringify({ type: "client-request", rpcId: wireId3(), method: endpoint2, payload })
+                })
+              })) {
+                try {
+                  yield JSON.parse(ev.data);
+                } catch {
+                  yield ev.data;
+                }
+              }
+            } finally {
+              scoped.removeEventListener("abort", onAbort);
+              activeStreamControllers.delete(localAc);
+            }
+          })();
+        },
+        resetStreams() {
+          for (const ac of [...activeStreamControllers]) {
+            ac.abort();
+          }
+          activeStreamControllers.clear();
+          mux.reset();
+          reg.relay?.rpc.resetStreams();
+          reg.onResetStreams?.();
+        }
       };
-    }
-    function toWsOrigin(origin) {
-      if (origin.startsWith("https://")) return `wss://${origin.slice("https://".length)}`;
-      if (origin.startsWith("http://")) return `ws://${origin.slice("http://".length)}`;
-      return origin;
-    }
-    function resolveScopedUploadUrl(input, cleanOrigin, targetKey) {
-      if (typeof input !== "string" || !input.trim() || /[\0\r\n\\]/.test(input)) {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", "Upload URL must be a valid non-empty path or gateway URL");
-      }
-      const trimmed = input.trim();
-      const expectedOrigin = new URL(cleanOrigin).origin;
-      const targetPrefix = `/env/${encodeURIComponent(targetKey)}/`;
-      const isAbsolute = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed) || trimmed.startsWith("//");
-      let parsed;
-      try {
-        if (isAbsolute) {
-          parsed = new URL(trimmed);
-        } else {
-          const sub = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-          parsed = new URL(`${cleanOrigin}/env/${encodeURIComponent(targetKey)}${sub}`);
+      const fileUpload = {
+        /**
+         * Upload/fetch file payload strictly scoped to this target's authenticated loopback gateway.
+         * @param {string} input
+         * @param {RequestInit} [init]
+         */
+        async fetch(input, init = {}) {
+          const scopedUrl = resolveScopedUploadUrl(input, cleanOrigin, reg.targetKey);
+          const signal = scopedSignal(init.signal);
+          signal.throwIfAborted();
+          if (reg.relay) return reg.relay.fileUpload.fetch(input, { ...init, signal });
+          const headers = mergeGatewayHeaders(init.headers, reg.gatewayToken);
+          return await fetchFn(scopedUrl, { ...init, headers, signal, redirect: "error" });
         }
-      } catch {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Invalid upload URL: ${trimmed}`);
-      }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Unsupported upload protocol: ${parsed.protocol}`);
-      }
-      if (parsed.origin !== expectedOrigin) {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Cross-origin upload URL blocked: ${parsed.origin}`);
-      }
-      let decodedPath;
-      try {
-        decodedPath = decodeURIComponent(parsed.pathname);
-      } catch {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", "Malformed upload URL path encoding");
-      }
-      if (/[\0\r\n\\]/.test(decodedPath) || !parsed.pathname.startsWith(targetPrefix)) {
-        throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Upload URL escapes targetKey "${targetKey}" scope`);
-      }
-      for (const key of parsed.searchParams.keys()) {
-        if (FORBIDDEN_URL_QUERY_KEYS.has(key.toLowerCase())) {
-          throw new EnvClientError4("ENV_CLIENT_FORBIDDEN_URL", `Auth token query param "${key}" is forbidden in upload URL`);
+      };
+      async function botsRpc(method, params = {}, signal) {
+        if (typeof method !== "string" || !method.trim()) {
+          throw new EnvClientError4("VALIDATION_ERROR", "botsRpc requires a non-empty method name");
         }
+        const scoped = scopedSignal(signal);
+        scoped.throwIfAborted();
+        const { sessionKey } = options;
+        const input = sessionKey ? botRequest(params, (id, logical) => {
+          const owner = resolveSessionTarget(id);
+          if (!owner && logical && !/^[a-f0-9]{64}$/.test(id)) return id;
+          const native = nativeIds.get(id);
+          if (!native || owner !== reg.targetKey) throw new EnvClientError4("SESSION_TARGET_CONFLICT", "\u961F\u53CB\u4F1A\u8BDD\u4E0E\u8FDE\u63A5\u4E0D\u5339\u914D");
+          return native;
+        }) : params;
+        const raw = reg.relay ? await reg.relay.botsRpc(method, input, scoped) : await postJson(`${baseUrl}/dsh-bots/rpc`, { method: method.trim(), params: input }, scoped);
+        scoped.throwIfAborted();
+        if (!sessionKey) return raw;
+        return botReply(raw, (native) => {
+          const mapped = sessionKey(reg.targetKey, native);
+          bindSession(mapped, reg.targetKey, native);
+          botSessions.add(mapped);
+          return mapped;
+        });
       }
-      return parsed.toString();
+      function botsEvents(opts = {}) {
+        opts = { ...opts, signal: scopedSignal(opts.signal) };
+        if (reg.relay) return reg.relay.botsEvents(opts);
+        return openFetchSse({
+          url: `${baseUrl}/dsh-bots/events`,
+          gatewayToken: reg.gatewayToken,
+          lastEventId: opts.lastEventId,
+          headers: opts.headers,
+          signal: opts.signal,
+          fetchImpl: fetchFn,
+          onEvent: opts.onEvent,
+          onOpen: opts.onOpen,
+          onError: opts.onError
+        });
+      }
+      function streamBotsEvents(opts = {}) {
+        opts = { ...opts, signal: scopedSignal(opts.signal) };
+        if (reg.relay) return reg.relay.streamBotsEvents(opts);
+        return streamFetchSse({
+          url: `${baseUrl}/dsh-bots/events`,
+          gatewayToken: reg.gatewayToken,
+          lastEventId: opts.lastEventId,
+          headers: opts.headers,
+          signal: opts.signal,
+          fetchImpl: fetchFn
+        });
+      }
+      async function fetchModelCatalog(signal, opts) {
+        if (modelCatalogHandler) return await modelCatalogHandler(signal, opts);
+        const result = (
+          /** @type {any} */
+          await rpc.call("/api", "models/catalog", { args: {} }, signal)
+        );
+        if (!result?.ok) throw new EnvClientError4(result?.error?.code || "MODEL_CATALOG_FAILED", "Could not load target models");
+        return result.value;
+      }
+      function setModelCatalogHandler(handler) {
+        modelCatalogHandler = handler;
+      }
+      function openWebSocket(wsPath = "/api/remote.mux") {
+        lifetime.signal.throwIfAborted();
+        if (reg.relay) throw new EnvClientError4("STREAM_ONLY", "Use a scoped stream through the desktop transport");
+        const normalized = wsPath.startsWith("/") ? wsPath : `/${wsPath}`;
+        return createWs(`${wsBaseUrl}${normalized}`, [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${reg.gatewayToken}`]);
+      }
+      const client = {
+        targetKey: reg.targetKey,
+        get targetRef() {
+          return targetRef;
+        },
+        get state() {
+          return state;
+        },
+        get authState() {
+          return authState;
+        },
+        get runtimeState() {
+          return runtimeState;
+        },
+        get linkState() {
+          return linkState;
+        },
+        get accessGates() {
+          return accessGates;
+        },
+        get capabilities() {
+          return capabilities;
+        },
+        generationId,
+        baseUrl,
+        wsBaseUrl,
+        rpc,
+        fileUpload,
+        botsRpc,
+        botsEvents,
+        streamBotsEvents,
+        fetchModelCatalog,
+        setModelCatalogHandler,
+        openWebSocket,
+        getSessionReadMode: () => capabilities.sessionReadMode,
+        dispose() {
+          modelCatalogHandler = null;
+          lifetime.abort();
+          rpc.resetStreams();
+          state = "Disconnected";
+        },
+        setState(nextState) {
+          if (state === nextState) return;
+          state = nextState;
+          notify();
+        },
+        updateCapabilities(caps) {
+          const nextCaps = normalizeCapabilities({ ...capabilities, ...caps });
+          if (shallowEqualRecord(capabilities, nextCaps)) return;
+          capabilities = nextCaps;
+          notify();
+        },
+        updateTargetRef(patch) {
+          let changed = false;
+          const nextRef = mergeTargetRef(targetRef, patch);
+          if (!shallowEqualRecord(
+            /** @type {Record<string, unknown>} */
+            /** @type {unknown} */
+            targetRef,
+            /** @type {Record<string, unknown>} */
+            /** @type {unknown} */
+            nextRef
+          )) {
+            targetRef = nextRef;
+            changed = true;
+          }
+          if (patch.state !== void 0 && patch.state !== state) {
+            state = patch.state;
+            changed = true;
+          }
+          if (patch.authState !== void 0 && patch.authState !== authState) {
+            authState = patch.authState;
+            changed = true;
+          }
+          if (patch.runtimeState !== void 0 && patch.runtimeState !== runtimeState) {
+            runtimeState = patch.runtimeState;
+            changed = true;
+          }
+          if (patch.linkState !== void 0 && patch.linkState !== linkState) {
+            linkState = patch.linkState;
+            changed = true;
+          }
+          if (patch.accessGates !== void 0) {
+            const nextGates = freezeAccessGates(patch.accessGates);
+            if (!shallowEqualRecord(accessGates, nextGates)) {
+              accessGates = nextGates;
+              changed = true;
+            }
+          }
+          if (patch.capabilities !== void 0) {
+            const nextCaps = normalizeCapabilities({ ...capabilities, ...patch.capabilities });
+            if (!shallowEqualRecord(capabilities, nextCaps)) {
+              capabilities = nextCaps;
+              changed = true;
+            }
+          }
+          if (changed) notify();
+          return changed;
+        }
+      };
+      return client;
     }
-    function mergeGatewayHeaders(initHeaders, gatewayToken) {
-      const headers = new Headers(initHeaders);
-      if (gatewayToken) headers.set("X-Wisle-Gateway-Token", gatewayToken);
-      return headers;
-    }
-    module2.exports = { EnvClientError: EnvClientError4, buildRpcSubPath, requestAddress: requestAddress4, toWsOrigin, resolveScopedUploadUrl, mergeGatewayHeaders };
+    module2.exports = {
+      buildEnvironmentClient
+    };
   }
 });
 
@@ -682,25 +1307,8 @@ var require_gateway_request = __commonJS({
 var require_environment_registry = __commonJS({
   "src/shared/env-client/environment-registry.js"(exports, module2) {
     "use strict";
-    var { botReply, botRequest } = require_bot_addresses();
-    var { openFetchSse, streamFetchSse } = require_fetch_sse();
-    var { createStreamMux, wireId: wireId3 } = require_stream_mux();
-    var { EnvClientError: EnvClientError4, buildRpcSubPath, requestAddress: requestAddress4, toWsOrigin, resolveScopedUploadUrl, mergeGatewayHeaders } = require_gateway_request();
-    var WS_PROTOCOL_V2 = "wisle.v2";
-    var WS_AUTH_PREFIX = "wisle-auth.";
-    function normalizeCapabilities(raw = {}) {
-      return Object.freeze({
-        protocolVersion: typeof raw.protocolVersion === "number" ? raw.protocolVersion : 1,
-        sessionReadMode: raw.sessionReadMode === "readOpen" ? "readOpen" : "legacyFollow",
-        stagedRead: raw.stagedRead === true,
-        bots: raw.bots !== false,
-        worktrees: raw.worktrees === true,
-        streamingTransfer: raw.streamingTransfer === true,
-        creditsLedger: raw.creditsLedger === true,
-        coldExport: raw.coldExport === true,
-        handoffCert: raw.handoffCert === true
-      });
-    }
+    var { EnvClientError: EnvClientError4, requestAddress: requestAddress4 } = require_gateway_request();
+    var { buildEnvironmentClient } = require_environment_client();
     function createEnvironmentRegistry2(options = {}) {
       const fetchFn = options.fetchImpl || ((...args) => globalThis.fetch(...args));
       const createWs = options.createWebSocket || ((url, protocols) => {
@@ -718,6 +1326,18 @@ var require_environment_registry = __commonJS({
       const nativeIds = /* @__PURE__ */ new Map();
       const botSessions = /* @__PURE__ */ new Set();
       const listeners = /* @__PURE__ */ new Set();
+      function knownTarget(client) {
+        return Object.freeze({
+          targetKey: client.targetKey,
+          targetRef: client.targetRef,
+          generationId: client.generationId,
+          state: client.state,
+          authState: client.authState,
+          runtimeState: client.runtimeState,
+          linkState: client.linkState,
+          accessGates: client.accessGates
+        });
+      }
       function notify() {
         for (const listener of [...listeners]) {
           try {
@@ -725,254 +1345,6 @@ var require_environment_registry = __commonJS({
           } catch {
           }
         }
-      }
-      function buildClient(reg) {
-        const cleanOrigin = reg.gatewayOrigin.replace(/\/+$/, "");
-        const baseUrl = `${cleanOrigin}/env/${encodeURIComponent(reg.targetKey)}`;
-        const wsBaseUrl = `${toWsOrigin(cleanOrigin)}/env/${encodeURIComponent(reg.targetKey)}`;
-        const targetRef = Object.freeze({ ...reg.targetRef });
-        const generationId = typeof reg.generationId === "number" ? reg.generationId : 1;
-        let state = reg.state || "Idle";
-        let capabilities = normalizeCapabilities(reg.capabilities);
-        const activeStreamControllers = /* @__PURE__ */ new Set();
-        const lifetime = new AbortController();
-        const mux = createStreamMux(() => (
-          /** @type {WebSocket} */
-          openWebSocket()
-        ));
-        function scopedSignal(signal) {
-          return signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-        }
-        async function postJson(url, body, signal) {
-          const res = await fetchFn(url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              "X-Wisle-Gateway-Token": reg.gatewayToken
-            },
-            body: body === void 0 ? "{}" : JSON.stringify(body),
-            signal,
-            redirect: "error"
-          });
-          const text = await res.text();
-          signal?.throwIfAborted();
-          let parsed = null;
-          if (text) {
-            try {
-              parsed = JSON.parse(text);
-            } catch {
-              parsed = { raw: text };
-            }
-          }
-          if (!res.ok) {
-            const errObj = parsed && typeof parsed === "object" && "error" in parsed ? (
-              /** @type {{ error?: { code?: string, message?: string } }} */
-              parsed.error
-            ) : null;
-            throw new EnvClientError4(
-              errObj?.code || `ENV_RPC_HTTP_${res.status}`,
-              errObj?.message || `Gateway RPC HTTP ${res.status}`,
-              { status: res.status, targetKey: reg.targetKey, url, payload: parsed }
-            );
-          }
-          return parsed;
-        }
-        const rpc = {
-          /**
-           * Call a Harness RPC endpoint routed strictly to this `targetKey`.
-           * @param {string} channel
-           * @param {string} endpoint
-           * @param {unknown} [payload]
-           * @param {AbortSignal} [signal]
-           */
-          async call(channel, endpoint2, payload, signal) {
-            const subPath = buildRpcSubPath(channel, endpoint2);
-            const safePayload = payload ?? { args: {} };
-            const scoped = scopedSignal(signal);
-            scoped.throwIfAborted();
-            if (reg.relay) return await reg.relay.rpc.call(channel, endpoint2, safePayload, scoped);
-            const rpcId = wireId3();
-            const message = { type: "client-request", rpcId, method: endpoint2, payload: safePayload };
-            const reply = (
-              /** @type {any} */
-              await postJson(`${baseUrl}${subPath}`, message, scoped)
-            );
-            if (reply?.type !== "server-response" || reply.rpcId !== rpcId || typeof reply.result?.ok !== "boolean") {
-              throw new EnvClientError4("INVALID_RPC_RESPONSE", "Response did not match this request");
-            }
-            return reply.result;
-          },
-          /**
-           * Open a logical stream against this `targetKey`.
-           * @param {string} channel
-           * @param {string} endpoint
-           * @param {unknown} payload
-           * @param {AbortSignal} signal
-           * @param {AsyncIterable<unknown>} [uplink]
-           */
-          open(channel, endpoint2, payload, signal, uplink) {
-            const subPath = buildRpcSubPath(channel, endpoint2);
-            const scoped = scopedSignal(signal);
-            scoped.throwIfAborted();
-            const impl = reg.relay?.rpc.open ?? reg.openStreamImpl;
-            if (impl) return impl(channel, endpoint2, payload, scoped, uplink);
-            if (options.createWebSocket || !options.fetchImpl) return mux.open(endpoint2, payload, scoped, uplink);
-            if (uplink) throw new EnvClientError4("STREAM_UPLINK_UNAVAILABLE", "Duplex RPC requires WebSocket");
-            const localAc = new AbortController();
-            activeStreamControllers.add(localAc);
-            const onAbort = () => localAc.abort();
-            scoped.addEventListener("abort", onAbort, { once: true });
-            return (async function* streamAdapter() {
-              try {
-                for await (const ev of streamFetchSse({
-                  url: `${baseUrl}${subPath}`,
-                  gatewayToken: reg.gatewayToken,
-                  signal: localAc.signal,
-                  fetchImpl: (input, init) => fetchFn(input, {
-                    ...init,
-                    method: "POST",
-                    headers: { ...Object.fromEntries(new Headers(init?.headers)), "Content-Type": "application/json" },
-                    body: JSON.stringify({ type: "client-request", rpcId: wireId3(), method: endpoint2, payload })
-                  })
-                })) {
-                  try {
-                    yield JSON.parse(ev.data);
-                  } catch {
-                    yield ev.data;
-                  }
-                }
-              } finally {
-                scoped.removeEventListener("abort", onAbort);
-                activeStreamControllers.delete(localAc);
-              }
-            })();
-          },
-          resetStreams() {
-            for (const ac of [...activeStreamControllers]) {
-              ac.abort();
-            }
-            activeStreamControllers.clear();
-            mux.reset();
-            reg.relay?.rpc.resetStreams();
-            reg.onResetStreams?.();
-          }
-        };
-        const fileUpload = {
-          /**
-           * Upload/fetch file payload strictly scoped to this target's authenticated loopback gateway.
-           * @param {string} input
-           * @param {RequestInit} [init]
-           */
-          async fetch(input, init = {}) {
-            const scopedUrl = resolveScopedUploadUrl(input, cleanOrigin, reg.targetKey);
-            const signal = scopedSignal(init.signal);
-            signal.throwIfAborted();
-            if (reg.relay) return reg.relay.fileUpload.fetch(input, { ...init, signal });
-            const headers = mergeGatewayHeaders(init.headers, reg.gatewayToken);
-            return await fetchFn(scopedUrl, { ...init, headers, signal, redirect: "error" });
-          }
-        };
-        async function botsRpc(method, params = {}, signal) {
-          if (typeof method !== "string" || !method.trim()) {
-            throw new EnvClientError4("VALIDATION_ERROR", "botsRpc requires a non-empty method name");
-          }
-          const scoped = scopedSignal(signal);
-          scoped.throwIfAborted();
-          const { sessionKey } = options;
-          const input = sessionKey ? botRequest(params, (id, logical) => {
-            const owner = resolveSessionTarget(id);
-            if (!owner && logical && !/^[a-f0-9]{64}$/.test(id)) return id;
-            const native = nativeIds.get(id);
-            if (!native || owner !== reg.targetKey) throw new EnvClientError4("SESSION_TARGET_CONFLICT", "\u961F\u53CB\u4F1A\u8BDD\u4E0E\u8FDE\u63A5\u4E0D\u5339\u914D");
-            return native;
-          }) : params;
-          const raw = reg.relay ? await reg.relay.botsRpc(method, input, scoped) : await postJson(`${baseUrl}/dsh-bots/rpc`, { method: method.trim(), params: input }, scoped);
-          scoped.throwIfAborted();
-          if (!sessionKey) return raw;
-          return botReply(raw, (native) => {
-            const mapped = sessionKey(reg.targetKey, native);
-            bindSession(mapped, reg.targetKey, native);
-            botSessions.add(mapped);
-            return mapped;
-          });
-        }
-        function botsEvents(opts = {}) {
-          opts = { ...opts, signal: scopedSignal(opts.signal) };
-          if (reg.relay) return reg.relay.botsEvents(opts);
-          return openFetchSse({
-            url: `${baseUrl}/dsh-bots/events`,
-            gatewayToken: reg.gatewayToken,
-            lastEventId: opts.lastEventId,
-            headers: opts.headers,
-            signal: opts.signal,
-            fetchImpl: fetchFn,
-            onEvent: opts.onEvent,
-            onOpen: opts.onOpen,
-            onError: opts.onError
-          });
-        }
-        function streamBotsEvents(opts = {}) {
-          opts = { ...opts, signal: scopedSignal(opts.signal) };
-          if (reg.relay) return reg.relay.streamBotsEvents(opts);
-          return streamFetchSse({
-            url: `${baseUrl}/dsh-bots/events`,
-            gatewayToken: reg.gatewayToken,
-            lastEventId: opts.lastEventId,
-            headers: opts.headers,
-            signal: opts.signal,
-            fetchImpl: fetchFn
-          });
-        }
-        async function fetchModelCatalog(signal) {
-          const result = (
-            /** @type {any} */
-            await rpc.call("/api", "models/catalog", { args: {} }, signal)
-          );
-          if (!result?.ok) throw new EnvClientError4(result?.error?.code || "MODEL_CATALOG_FAILED", "Could not load target models");
-          return result.value;
-        }
-        function openWebSocket(wsPath = "/api/remote.mux") {
-          lifetime.signal.throwIfAborted();
-          if (reg.relay) throw new EnvClientError4("STREAM_ONLY", "Use a scoped stream through the desktop transport");
-          const normalized = wsPath.startsWith("/") ? wsPath : `/${wsPath}`;
-          return createWs(`${wsBaseUrl}${normalized}`, [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${reg.gatewayToken}`]);
-        }
-        const client = {
-          targetKey: reg.targetKey,
-          targetRef,
-          get state() {
-            return state;
-          },
-          get capabilities() {
-            return capabilities;
-          },
-          generationId,
-          baseUrl,
-          wsBaseUrl,
-          rpc,
-          fileUpload,
-          botsRpc,
-          botsEvents,
-          streamBotsEvents,
-          fetchModelCatalog,
-          openWebSocket,
-          getSessionReadMode: () => capabilities.sessionReadMode,
-          dispose() {
-            lifetime.abort();
-            rpc.resetStreams();
-            state = "Disconnected";
-          },
-          setState(nextState) {
-            state = nextState;
-            notify();
-          },
-          updateCapabilities(caps) {
-            capabilities = normalizeCapabilities({ ...capabilities, ...caps });
-            notify();
-          }
-        };
-        return client;
       }
       function register(reg) {
         if (!reg || typeof reg.targetKey !== "string" || !reg.targetKey.trim()) {
@@ -983,18 +1355,56 @@ var require_environment_registry = __commonJS({
         if (existing && incomingGen < existing.generationId) {
           return existing;
         }
-        const client = buildClient(reg);
+        const client = buildEnvironmentClient(reg, {
+          generationId: incomingGen,
+          fetchFn,
+          createWs,
+          options,
+          resolveSessionTarget,
+          nativeIds,
+          bindSession,
+          botSessions,
+          notify
+        });
         existing?.dispose();
         clients.set(reg.targetKey, client);
         notify();
         return client;
       }
-      function unregister(targetKey, generationId) {
+      function updateTargetRef(targetKey, patch) {
         const existing = clients.get(targetKey);
         if (!existing) return false;
-        if (generationId !== void 0 && existing.generationId !== generationId) {
+        existing.updateTargetRef(patch);
+        return true;
+      }
+      function suspend(targetKey, optionsOrGen = {}) {
+        const opts = typeof optionsOrGen === "number" ? { generationId: optionsOrGen } : optionsOrGen;
+        const existing = clients.get(targetKey);
+        if (!existing) return false;
+        if (opts.generationId !== void 0 && existing.generationId !== opts.generationId) {
           return false;
         }
+        existing.rpc.resetStreams();
+        existing.updateTargetRef({
+          state: opts.state ?? "Sleeping",
+          authState: opts.authState,
+          runtimeState: opts.runtimeState,
+          linkState: opts.linkState,
+          accessGates: opts.accessGates
+        });
+        return true;
+      }
+      function markReconnecting(targetKey, optionsOrGen = {}) {
+        const opts = typeof optionsOrGen === "number" ? { generationId: optionsOrGen } : optionsOrGen;
+        return suspend(targetKey, {
+          ...opts,
+          state: "Reconnecting",
+          linkState: opts.linkState !== void 0 ? opts.linkState : "reconnecting"
+        });
+      }
+      function unregister(targetKey, generationId) {
+        const existing = clients.get(targetKey);
+        if (!existing || generationId !== void 0 && existing.generationId !== generationId) return false;
         existing.dispose();
         clients.delete(targetKey);
         for (const [sessKey, boundTarget] of [...sessionToTarget.entries()]) {
@@ -1150,7 +1560,16 @@ var require_environment_registry = __commonJS({
       return {
         register,
         unregister,
+        updateTargetRef,
+        suspend,
+        markReconnecting,
         get,
+        getKnown: (targetKey) => {
+          const client = clients.get(targetKey);
+          return client ? knownTarget(client) : null;
+        },
+        listKnown: () => Array.from(clients.values(), knownTarget),
+        hasKnown: (targetKey) => clients.has(targetKey),
         requireClient,
         list: () => [...clients.values()],
         bindSession,
@@ -1174,11 +1593,198 @@ var require_environment_registry = __commonJS({
   }
 });
 
+// src/shared/env-contract/target-state.js
+var require_target_state = __commonJS({
+  "src/shared/env-contract/target-state.js"(exports, module2) {
+    "use strict";
+    var AUTH_STATES4 = Object.freeze({
+      RESTORING: "restoring",
+      SIGNED_OUT: "signed_out",
+      AUTHENTICATED: "authenticated",
+      AUTH_EXPIRED: "auth_expired"
+    });
+    var RUNTIME_STATES3 = Object.freeze({
+      ACTIVE: "active",
+      WARMING: "warming",
+      SLEEPING: "sleeping",
+      UNKNOWN: "unknown",
+      ONLINE: "online",
+      OFFLINE: "offline"
+    });
+    var LINK_STATES3 = Object.freeze({
+      ONLINE: "online",
+      RECONNECTING: "reconnecting",
+      OFFLINE: "offline"
+    });
+    var VALID_AUTH_STATES = new Set(Object.values(AUTH_STATES4));
+    var VALID_RUNTIME_STATES = new Set(Object.values(RUNTIME_STATES3));
+    var VALID_LINK_STATES = new Set(Object.values(LINK_STATES3));
+    var AUTH_REVOCATION_ERROR_CODES = Object.freeze(/* @__PURE__ */ new Set([
+      "DEVICE_REVOKED",
+      "OAUTH_REFRESH_REVOKED",
+      "INVALID_GRANT",
+      "AUTH_REVOKED"
+    ]));
+    function isAuthRevocationErrorCode2(code) {
+      return typeof code === "string" && AUTH_REVOCATION_ERROR_CODES.has(code.trim());
+    }
+    function normalizeAuthState2(value, fallback = AUTH_STATES4.SIGNED_OUT) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_AUTH_STATES.has(normalized)) {
+          return (
+            /** @type {AuthState} */
+            normalized
+          );
+        }
+      }
+      return fallback;
+    }
+    function normalizeRuntimeState2(value, fallback = RUNTIME_STATES3.UNKNOWN) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_RUNTIME_STATES.has(normalized)) {
+          return (
+            /** @type {RuntimeState} */
+            normalized
+          );
+        }
+        if (normalized === "connected" || normalized === "ready" || normalized === "running") {
+          return RUNTIME_STATES3.ACTIVE;
+        }
+        if (normalized === "starting" || normalized === "waking" || normalized === "waiting") {
+          return RUNTIME_STATES3.WARMING;
+        }
+        if (normalized === "stopped" || normalized === "paused" || normalized === "frozen" || normalized === "idle_suspend") {
+          return RUNTIME_STATES3.SLEEPING;
+        }
+      }
+      return fallback;
+    }
+    function normalizeLinkState2(value, fallback = LINK_STATES3.ONLINE) {
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (VALID_LINK_STATES.has(normalized)) {
+          return (
+            /** @type {LinkState} */
+            normalized
+          );
+        }
+        if (normalized === "degraded") {
+          return LINK_STATES3.RECONNECTING;
+        }
+        if (normalized === "disconnected") {
+          return LINK_STATES3.OFFLINE;
+        }
+        if (normalized === "connected" || normalized === "warming" || normalized === "sleeping" || normalized === "probing" || normalized === "idle") {
+          return LINK_STATES3.ONLINE;
+        }
+      }
+      return fallback;
+    }
+    function deriveTargetAccessGates2(input) {
+      const authState = normalizeAuthState2(input?.authState);
+      const runtimeState = normalizeRuntimeState2(input?.runtimeState);
+      const linkState = normalizeLinkState2(input?.linkState);
+      const known = authState === AUTH_STATES4.AUTHENTICATED || authState === AUTH_STATES4.RESTORING;
+      const canControl = authState === AUTH_STATES4.AUTHENTICATED && linkState !== LINK_STATES3.OFFLINE;
+      const canDispatch = canControl && (runtimeState === RUNTIME_STATES3.ACTIVE || runtimeState === RUNTIME_STATES3.ONLINE) && Boolean(input?.liveGenerationValid);
+      return { known, canControl, canDispatch };
+    }
+    function deriveTargetUxState5(target) {
+      const authState = normalizeAuthState2(target?.authState);
+      const runtimeState = normalizeRuntimeState2(target?.runtimeState);
+      const linkState = normalizeLinkState2(target?.linkState);
+      if (authState === AUTH_STATES4.RESTORING) {
+        return { kind: "restoring", label: "", tone: "neutral", quiet: true };
+      }
+      if (authState === AUTH_STATES4.AUTH_EXPIRED) {
+        return { kind: "auth_expired", label: "\u9700\u91CD\u65B0\u767B\u5F55", tone: "warn", quiet: false };
+      }
+      if (linkState === LINK_STATES3.RECONNECTING || linkState === LINK_STATES3.OFFLINE) {
+        return { kind: "reconnecting", label: "\u7F51\u7EDC\u91CD\u8FDE\u4E2D", tone: "neutral", quiet: false };
+      }
+      if (runtimeState === RUNTIME_STATES3.WARMING) {
+        return { kind: "warming", label: "\u542F\u52A8\u4E2D", tone: "neutral", quiet: false };
+      }
+      if (runtimeState === RUNTIME_STATES3.SLEEPING) {
+        return { kind: "sleeping", label: "\u4F11\u7720\u4E2D", tone: "neutral", quiet: true };
+      }
+      if (runtimeState === RUNTIME_STATES3.ACTIVE || runtimeState === RUNTIME_STATES3.ONLINE) {
+        return { kind: "active", label: "", tone: "neutral", quiet: true };
+      }
+      return { kind: "unknown", label: "", tone: "neutral", quiet: true };
+    }
+    module2.exports = {
+      AUTH_STATES: AUTH_STATES4,
+      RUNTIME_STATES: RUNTIME_STATES3,
+      LINK_STATES: LINK_STATES3,
+      isAuthRevocationErrorCode: isAuthRevocationErrorCode2,
+      normalizeAuthState: normalizeAuthState2,
+      normalizeRuntimeState: normalizeRuntimeState2,
+      normalizeLinkState: normalizeLinkState2,
+      deriveTargetAccessGates: deriveTargetAccessGates2,
+      deriveTargetUxState: deriveTargetUxState5
+    };
+  }
+});
+
 // src/shared/env-client/desktop-relay.js
 var require_desktop_relay = __commonJS({
   "src/shared/env-client/desktop-relay.js"(exports, module2) {
     "use strict";
     var { wireId: wireId3, pump } = require_stream_mux();
+    function raceAbort(promise, signal) {
+      if (signal.aborted) {
+        void promise.catch(() => {
+        });
+        return Promise.reject(signal.reason ?? new Error("Stream aborted"));
+      }
+      return new Promise((resolve, reject) => {
+        const onAbort = () => {
+          void promise.catch(() => {
+          });
+          reject(signal.reason ?? new Error("Stream aborted"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+          (value) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          },
+          (error) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          }
+        );
+      });
+    }
+    function normalizeIntent(intent) {
+      return intent === "passive" || intent === "interactive" ? intent : void 0;
+    }
+    function withIntent(message, intent) {
+      const valid = normalizeIntent(intent);
+      return valid ? { ...message, intent: valid } : message;
+    }
+    var SAFE_UPLOAD_HEADER_NAMES = /* @__PURE__ */ new Set([
+      "content-type",
+      "accept",
+      "x-file-name",
+      "x-upload-id",
+      "x-content-sha256"
+    ]);
+    function extractSafeUploadHeaders(rawHeaders) {
+      if (!rawHeaders) return void 0;
+      const safe = {};
+      const headers = new Headers(rawHeaders);
+      for (const [name2, value] of headers.entries()) {
+        const lower = name2.toLowerCase();
+        if (SAFE_UPLOAD_HEADER_NAMES.has(lower) && value.length <= 512) {
+          safe[lower] = value;
+        }
+      }
+      return Object.keys(safe).length > 0 ? safe : void 0;
+    }
     function createDesktopRelay2(bridge, { targetKey, generationId }) {
       const streams = /* @__PURE__ */ new Set();
       async function invoke(requestId, message) {
@@ -1205,7 +1811,7 @@ var require_desktop_relay = __commonJS({
           signal?.removeEventListener("abort", abort);
         }
       }
-      async function* open(message, signal, uplink) {
+      async function* open(message, signal, uplink, onStart) {
         signal?.throwIfAborted();
         const id = wireId3();
         const controller = new AbortController();
@@ -1215,8 +1821,9 @@ var require_desktop_relay = __commonJS({
         controller.signal.addEventListener("abort", () => cancel(id), { once: true });
         let stop;
         try {
-          await invoke(id, message);
+          await raceAbort(invoke(id, message), controller.signal);
           controller.signal.throwIfAborted();
+          onStart?.();
           if (uplink) {
             stop = pump(
               uplink,
@@ -1225,7 +1832,7 @@ var require_desktop_relay = __commonJS({
             );
           }
           while (!controller.signal.aborted) {
-            const item = await invoke(id, { action: "next" });
+            const item = await raceAbort(invoke(id, { action: "next" }), controller.signal);
             controller.signal.throwIfAborted();
             if (item.done) return;
             yield item.value;
@@ -1239,8 +1846,23 @@ var require_desktop_relay = __commonJS({
       }
       return {
         rpc: {
-          call: (_channel, endpoint2, payload, signal) => call({ action: "rpc", endpoint: endpoint2, payload }, signal),
-          open: (_channel, endpoint2, payload, signal, uplink) => open({ action: "open", endpoint: endpoint2, payload, duplex: Boolean(uplink) }, signal, uplink),
+          /**
+           * @param {string} _channel
+           * @param {string} endpoint
+           * @param {unknown} [payload]
+           * @param {AbortSignal} [signal]
+           * @param {{ intent?: 'passive' | 'interactive' }} [options]
+           */
+          call: (_channel, endpoint2, payload, signal, options) => call(withIntent({ action: "rpc", endpoint: endpoint2, payload }, options?.intent), signal),
+          /**
+           * @param {string} _channel
+           * @param {string} endpoint
+           * @param {unknown} payload
+           * @param {AbortSignal} [signal]
+           * @param {AsyncIterable<unknown>} [uplink]
+           * @param {{ intent?: 'passive' | 'interactive' }} [options]
+           */
+          open: (_channel, endpoint2, payload, signal, uplink, options) => open(withIntent({ action: "open", endpoint: endpoint2, payload, duplex: Boolean(uplink) }, options?.intent), signal, uplink),
           resetStreams() {
             for (const controller of streams) controller.abort();
             streams.clear();
@@ -1249,22 +1871,52 @@ var require_desktop_relay = __commonJS({
         fileUpload: {
           async fetch(path, init = {}) {
             const body = new Uint8Array(await new Response(init.body).arrayBuffer());
-            const result = await call({ action: "upload", path, body }, init.signal);
+            const headers = extractSafeUploadHeaders(init.headers);
+            const result = await call(
+              withIntent(
+                { action: "upload", path, body, ...headers ? { headers } : {} },
+                /** @type {{ intent?: unknown }} */
+                init.intent
+              ),
+              init.signal
+            );
             return new Response(result.body, { status: result.status, headers: { "Content-Type": "application/json" } });
           }
         },
-        botsRpc: (method, params, signal) => call({ action: "bot", method, params }, signal),
-        streamBotsEvents: (options = {}) => open({ action: "events", lastEventId: options.lastEventId ?? null }, options.signal),
+        /**
+         * @param {string} method
+         * @param {Record<string, unknown>} [params]
+         * @param {AbortSignal} [signal]
+         * @param {{ intent?: 'passive' | 'interactive' }} [options]
+         */
+        botsRpc: (method, params, signal, options) => call(withIntent({ action: "bot", method, params }, options?.intent), signal),
+        streamBotsEvents: (options = {}) => open(withIntent(
+          { action: "events", lastEventId: options.lastEventId ?? null },
+          /** @type {{ intent?: unknown }} */
+          options.intent
+        ), options.signal),
         botsEvents(options = {}) {
           const controller = new AbortController();
           const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
           let last = options.lastEventId ?? null;
+          let opened = false;
+          const onStart = () => {
+            if (opened || signal.aborted) return;
+            opened = true;
+            options.onOpen?.({ status: 200, headers: new Headers() });
+          };
           const done = (async () => {
             try {
-              let started = false;
-              for await (const event of open({ action: "events", lastEventId: last }, signal)) {
-                if (!started) options.onOpen?.({ status: 200, headers: new Headers() });
-                started = true;
+              for await (const event of open(
+                withIntent(
+                  { action: "events", lastEventId: last },
+                  /** @type {{ intent?: unknown }} */
+                  options.intent
+                ),
+                signal,
+                void 0,
+                onStart
+              )) {
                 if (event.id != null) last = event.id;
                 options.onEvent?.(event);
               }
@@ -1274,11 +1926,15 @@ var require_desktop_relay = __commonJS({
               throw err;
             }
           })();
+          if (typeof options.onError === "function") {
+            done.catch(() => {
+            });
+          }
           return { close: () => controller.abort(), getLastEventId: () => last, done };
         }
       };
     }
-    module2.exports = { createDesktopRelay: createDesktopRelay2 };
+    module2.exports = { createDesktopRelay: createDesktopRelay2, extractSafeUploadHeaders };
   }
 });
 
@@ -1659,11 +2315,13 @@ if (typeof document !== "undefined") {
   .dshc-popover,
   .dshc-modal-dialog,
   .dshc-machineTrigger,
-  .dshc-machineChevron,
   .dshc-menu-row,
   .dshc-btn-sm,
   .dshc-btn-md,
-  .dshc-credit-fill {
+  .dshc-strip-close,
+  .dshc-credit-fill,
+  .dshc-disclosure-chevron,
+  .dshc-menu-row[data-dshc-action='toggle-offline-peers'] .dshc-menu-trailing > svg {
     animation: none !important;
     transition: none !important;
   }
@@ -1689,6 +2347,8 @@ if (typeof document !== "undefined") {
   outline-offset: 2px;
 }
 
+.dshc-machineTrigger:focus-visible,
+.dshc-trigger-row .dshc-btn-sm:focus-visible,
 .dshc-menu-row:focus-visible,
 .dshc-modal-dialog .dshc-icon-btn:focus-visible {
   outline-offset: -2px;
@@ -1704,10 +2364,13 @@ if (typeof document !== "undefined") {
 .dshc-machineTrigger {
   display: inline-flex;
   align-items: center;
-  gap: var(--dsw-gap-icon);
-  min-height: var(--dsw-control-target);
+  flex: 0 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  gap: 6px;
+  min-height: var(--dsh-dock-row-height, var(--dsw-control-target));
   max-width: min(300px, 100%);
-  padding: 0 var(--dsw-space-3);
+  padding: 0 var(--dsw-space-2);
   border: none;
   border-radius: var(--dsw-radius-compact);
   background: transparent;
@@ -1754,6 +2417,7 @@ if (typeof document !== "undefined") {
   cursor: progress;
   color: var(--dsw-alias-label-secondary);
   opacity: 1;
+  padding-inline: var(--dsw-space-1);
 }
 
 .dshc-machineName {
@@ -1794,16 +2458,6 @@ if (typeof document !== "undefined") {
   animation: dshc-pulse-dot 1.6s ease-in-out infinite;
 }
 
-.dshc-machineChevron {
-  color: var(--dsw-alias-label-caption);
-  flex: none;
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.dshc-machineTrigger[aria-expanded='true'] .dshc-machineChevron {
-  transform: rotate(180deg);
-}
-
 /* ==========================================================================
  * 2. CAPY-Minimal Cascading Popover (232px primary, 196px submenu, 32px rows)
  * ========================================================================== */
@@ -1828,7 +2482,7 @@ if (typeof document !== "undefined") {
   padding: var(--dsw-inset-menu);
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-1);
+  gap: 2px;
   animation: dshc-pop-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1855,7 +2509,7 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-popover .dshc-menu-back {
-  background-color: var(--dsw-alias-bg-overlay);
+  background-color: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay));
 }
 
 @media (hover: hover) {
@@ -1869,10 +2523,10 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-pop-head {
-  padding: var(--dsw-space-3);
+  padding: 6px var(--dsw-space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-1);
+  gap: 2px;
 }
 
 .dshc-pop-head-top {
@@ -1901,7 +2555,7 @@ if (typeof document !== "undefined") {
 .dshc-pop-divider {
   height: 1px;
   background: var(--dsw-alias-border-l1);
-  margin: var(--dsw-space-1) var(--dsw-gap-icon);
+  margin: 2px var(--dsw-gap-icon);
 }
 
 .dshc-menu-row {
@@ -1998,66 +2652,98 @@ if (typeof document !== "undefined") {
   color: var(--dsw-alias-state-business-primary);
 }
 
+.dshc-menu-row[data-dshc-action='toggle-offline-peers'] .dshc-menu-trailing > svg {
+  transition: transform 140ms ease;
+}
+
+.dshc-menu-row[data-dshc-action='toggle-offline-peers'][aria-expanded='true'] .dshc-menu-trailing > svg {
+  transform: rotate(90deg);
+}
+
 /* ==========================================================================
  * 3. Composer status and recovery
  * ========================================================================== */
 .dshc-strip-wrap {
   pointer-events: auto;
-  width: 100%;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance, 16px));
+  max-width: min(
+    calc(100% - 2 * var(--dsh-composer-side-clearance, 16px)),
+    var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width, 752px))
+  );
+  margin-inline: auto;
   overflow-wrap: anywhere;
 }
 
 .dshc-status-strip {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--dsw-space-4);
-  padding: var(--dsw-space-3) var(--dsw-space-4);
+  gap: 6px 10px;
+  padding: 6px 8px 6px 10px;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-module-platform);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+  corner-shape: round;
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-specific-menu, var(--dsw-alias-bg-overlay)));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow:
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.04),
+    0 4px 12px -4px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.06);
   font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 400;
   color: var(--dsw-alias-label-secondary);
 }
 
-.dshc-status-strip.amber {
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-tertiary) 68%, var(--dsh-workspace-surface-bg));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);
-}
-
-.dshc-status-strip.danger-muted {
-  background: color-mix(in srgb, color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent) 72%, var(--dsh-workspace-surface-bg));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error-primary) 22%, transparent);
+body[data-ds-dark-theme] .dshc-status-strip,
+body[data-ds-dark-theme] .dshc-strip-wrap > .dshc-inline-issue {
+  box-shadow:
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent),
+    0 1px 3px -1px rgb(0 0 0 / 0.22),
+    0 4px 14px -4px rgb(0 0 0 / 0.28);
 }
 
 .dshc-strip-main {
   display: flex;
   align-items: center;
-  gap: var(--dsw-gap-row);
+  gap: var(--dsw-space-2);
   min-width: 0;
-  flex: 1;
+  flex: 1 1 200px;
 }
 
 .dshc-strip-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  corner-shape: round;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  flex: none;
+}
+
+.dshc-modal-title .dshc-strip-icon {
+  width: 24px;
+  height: 24px;
 }
 
 .dshc-strip-icon--warn {
-  color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
+  background: var(--dsw-alias-state-warn-tertiary);
 }
 
 .dshc-strip-icon--danger {
   color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
 }
 
 .dshc-strip-text {
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-1);
+  gap: 2px;
   min-width: 0;
 }
 
@@ -2071,32 +2757,95 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-strip-sub {
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 17px;
   color: var(--dsw-alias-label-secondary);
 }
 
 .dshc-strip-actions {
   display: flex;
   align-items: center;
-  gap: var(--dsw-gap-icon);
+  gap: 2px;
   flex-shrink: 0;
   flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.dshc-strip-actions .dshc-btn-sm {
+  min-height: var(--dsw-control-target);
+  padding: 0 var(--dsw-space-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dshc-strip-divider {
+  width: 1px;
+  height: 12px;
+  flex: none;
+  margin-inline: 2px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.dshc-strip-close {
+  flex: none;
+  width: var(--dsw-control-target);
+  height: var(--dsw-control-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-compact);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .dshc-strip-close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.dshc-strip-close:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  opacity: var(--dsw-control-press-opacity);
+}
+
+.dshc-strip-close:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
 }
 
 .dshc-diag-drawer {
+  box-sizing: border-box;
   flex-basis: 100%;
-  margin-top: var(--dsw-space-2);
-  padding: var(--dsw-space-2) var(--dsw-space-3);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-module-platform);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+  max-width: 100%;
+  margin-top: 2px;
+  padding-top: var(--dsw-space-2);
+  border-top: 1px solid var(--dsw-alias-border-l1);
   display: flex;
   flex-direction: column;
-  gap: var(--dsw-space-2);
+}
+
+.dshc-diag-body {
+  position: relative;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 82%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
 }
 
 .dshc-diag-pre {
   margin: 0;
+  padding-right: 56px;
+  max-height: 160px;
+  overflow: auto;
   font-size: 11px;
   line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
@@ -2104,17 +2853,51 @@ if (typeof document !== "undefined") {
   word-break: break-all;
 }
 
-.dshc-diag-actions {
-  display: flex;
-  justify-content: flex-end;
+.dshc-diag-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-height: var(--dsw-control-target);
+  padding: 0 var(--dsw-space-2);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .dshc-trigger-row {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--dsw-gap-icon);
+  flex-wrap: nowrap;
+  gap: var(--dsw-space-1);
   min-width: 0;
+  max-width: 100%;
+  min-height: var(--dsh-dock-row-height, var(--dsw-control-target));
+}
+
+.dshc-trigger-row .dshc-btn-sm {
+  flex: none;
+  min-height: var(--dsh-dock-row-height, var(--dsw-control-target));
+  padding: 0 var(--dsw-space-1);
+  line-height: 18px;
+}
+
+.dshc-trigger-row .dshc-inline-issue {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: var(--dsw-space-1);
+  padding: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dshc-trigger-row .dshc-inline-issue > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dshc-status-dot {
@@ -2194,7 +2977,7 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-btn-sm.danger-subtle {
-  color: color-mix(in srgb, var(--dsw-alias-label-error) 86%, var(--dsw-alias-label-primary));
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 86%, var(--dsw-alias-label-primary));
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, transparent);
 }
 
@@ -2249,9 +3032,29 @@ if (typeof document !== "undefined") {
   }
 }
 
+.dshc-btn-md.ghost {
+  color: var(--dsw-alias-label-secondary);
+}
+
+@media (hover: hover) {
+  .dshc-btn-md.ghost:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.dshc-btn-md:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .dshc-btn-md.warn {
   background: var(--dsw-alias-state-warn-primary);
-  color: light-dark(var(--dsw-alias-label-primary), var(--dsw-alias-label-primary-foreground));
+  color: var(--dsw-alias-label-primary);
+}
+
+body[data-ds-dark-theme] .dshc-btn-md.warn {
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 @media (hover: hover) {
@@ -2284,9 +3087,10 @@ if (typeof document !== "undefined") {
 .dshc-mini-tag {
   display: inline-flex;
   align-items: center;
-  padding: var(--dsw-space-1) var(--dsw-space-2);
+  padding: 2px 6px;
   border-radius: var(--dsw-radius-xs);
   font-size: 10.5px;
+  line-height: 14px;
   font-weight: 500;
   background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-secondary);
@@ -2299,12 +3103,12 @@ if (typeof document !== "undefined") {
 
 .dshc-mini-tag.ok {
   background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-label-success);
+  color: var(--dsw-alias-state-success-primary);
 }
 
 .dshc-mini-tag.warn {
   background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-label-warning);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
 }
 
 /* ==========================================================================
@@ -2366,6 +3170,10 @@ if (typeof document !== "undefined") {
   gap: var(--dsw-space-4);
 }
 
+.dshc-modal-head > div {
+  min-width: 0;
+}
+
 .dshc-modal-title {
   margin: 0;
   font-size: 15.5px;
@@ -2411,6 +3219,8 @@ if (typeof document !== "undefined") {
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
   text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dshc-audit-val--ok {
@@ -2455,16 +3265,41 @@ if (typeof document !== "undefined") {
   gap: var(--dsw-gap-row);
 }
 
+.dshc-modal-action-leading {
+  margin-right: auto;
+}
+
 .dshc-inline-issue {
   pointer-events: auto;
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--dsw-space-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-secondary);
   font-size: 12.5px;
-  padding-block: var(--dsw-space-2);
+  line-height: 18px;
+  font-weight: 400;
+}
+
+.dshc-strip-wrap > .dshc-inline-issue {
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--dsw-radius-md);
+  corner-shape: round;
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-specific-menu, var(--dsw-alias-bg-overlay)));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow:
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.04),
+    0 4px 12px -4px rgb(var(--dsh-shadow-rgb, 17 20 26) / 0.06);
+}
+
+.dshc-inline-issue-text {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 400;
 }
 
 .dshc-inline-issue > span {
@@ -2488,7 +3323,7 @@ if (typeof document !== "undefined") {
   margin: 0;
   font-size: 16px;
   line-height: 24px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
 }
@@ -2522,6 +3357,96 @@ if (typeof document !== "undefined") {
   font-size: 12px;
   color: var(--dsw-alias-label-secondary);
   margin-top: var(--dsw-space-1);
+}
+
+.dshc-card-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--dsw-space-3);
+  min-width: 0;
+}
+
+.dshc-card-identity > div {
+  min-width: 0;
+}
+
+.dshc-brand-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  corner-shape: round;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dshc-account-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  corner-shape: round;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-base));
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dshc-oauth-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dsw-space-3);
+  padding: var(--dsw-inset-control);
+  border-radius: var(--dshc-row-radius, var(--dsw-radius-md));
+  background: var(--dsw-alias-bg-module-platform);
+  overflow-wrap: anywhere;
+}
+
+.dshc-oauth-wait-main {
+  display: flex;
+  align-items: center;
+  gap: var(--dsw-space-2);
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dshc-oauth-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dshc-oauth-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes dshc-oauth-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dshc-oauth-dot {
+    animation: none;
+  }
+}
+
+.dshc-oauth-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .dshc-credit-summary {
@@ -2574,6 +3499,22 @@ if (typeof document !== "undefined") {
   padding-left: var(--dsw-space-1);
 }
 
+.dshc-disclosure-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform 140ms ease;
+}
+
+.dshc-ledger-toggle[aria-expanded='true'] .dshc-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.dshc-ledger-more {
+  margin-top: var(--dsw-space-2);
+}
+
 .dshc-ledger-table {
   width: 100%;
   border-collapse: collapse;
@@ -2617,6 +3558,10 @@ if (typeof document !== "undefined") {
   min-width: 0;
 }
 
+.dshc-settings-row-left > div {
+  min-width: 0;
+}
+
 .dshc-settings-row-title {
   font-size: 13px;
   font-weight: 500;
@@ -2630,6 +3575,29 @@ if (typeof document !== "undefined") {
 .dshc-settings-row-meta {
   font-size: 11.5px;
   color: var(--dsw-alias-label-secondary);
+}
+
+.dshc-model-sync-sublist {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dsw-space-1);
+  padding-top: var(--dsw-space-2);
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dshc-model-sync-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dsw-space-2);
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dshc-model-sync-sublabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dshc-inline-form {
@@ -2739,8 +3707,14 @@ if (typeof document !== "undefined") {
 }
 
 .dshc-settings .dshc-text-input[aria-invalid="true"]:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
+}
+
+.dshc-settings .dshc-space-select {
+  flex: 0 1 160px;
+  min-width: 110px;
+  cursor: pointer;
 }
 
 .dshc-settings .dshc-inline-form {
@@ -2835,7 +3809,7 @@ if (typeof document !== "undefined") {
   overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .dshc-ledger-scroll {
@@ -2849,6 +3823,31 @@ if (typeof document !== "undefined") {
 .dshc-settings .dshc-ledger-table td:nth-last-child(-n+2) {
   white-space: nowrap;
 }
+
+/* ==========================================================================
+ * 9. Minimal-mode single-stroke surface fallbacks (minimal.css strips shadows)
+ * ========================================================================== */
+html[data-dsh-minimal] .dshc-modal-dialog,
+html[data-dsh-minimal] .dshc-status-strip,
+html[data-dsh-minimal] .dshc-strip-wrap > .dshc-inline-issue,
+html[data-dsh-minimal] .dshc-diag-body,
+html[data-dsh-minimal] .dshc-settings-card,
+html[data-dsh-minimal] .dshc-audit-box,
+html[data-dsh-minimal] .dshc-btn-sm.neutral,
+html[data-dsh-minimal] .dshc-btn-md.neutral,
+html[data-dsh-minimal] .dshc-text-input,
+html[data-dsh-minimal] .dshc-account-avatar {
+  outline: 1px solid var(--dsw-alias-border-l2);
+  outline-offset: -1px;
+}
+
+html[data-dsh-minimal] .dshc-diag-body {
+  outline-color: var(--dsw-alias-border-l1);
+}
+
+html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
+  outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 36%, transparent);
+}
 `;
     if (!__existing && __head && typeof __head.appendChild === "function") __head.appendChild(__style);
   }
@@ -2861,6 +3860,7 @@ var __style;
 // vendor/dsh-cloud-v2/src/client/store.js
 var import_react = require("react");
 var import_environment_registry4 = __toESM(require_environment_registry(), 1);
+var import_target_state2 = __toESM(require_target_state(), 1);
 var import_desktop_relay = __toESM(require_desktop_relay(), 1);
 
 // vendor/dsh-cloud-v2/src/client/target-router.js
@@ -2939,16 +3939,72 @@ function untilAborted(signal) {
     signal.addEventListener("abort", () => resolve(), { once: true });
   });
 }
-function offlineSessions({ bridge, ids, changed }) {
+function setClientState(client, state, runtimeState, linkState) {
+  if (typeof client.updateTargetRef === "function") {
+    client.updateTargetRef({ state, runtimeState, linkState });
+  } else {
+    client.setState(state);
+  }
+}
+function buildHandoffRequest(request, liveEndpoint, cursor) {
+  if (liveEndpoint !== "session/readOpen") return request;
+  const hasNested = request?.args?.request && typeof request.args.request === "object";
+  const target = hasNested ? { ...request.args.request } : { ...request };
+  delete target.activate;
+  if (typeof cursor === "number" && target.fromCursor === void 0) target.fromCursor = cursor;
+  return hasNested ? { ...request, args: { ...request.args, request: target } } : target;
+}
+function adaptReadFrame(frame, openedEndpoint, liveEndpoint, lastCursor, lastOfflineSnapshot) {
+  if (openedEndpoint === "session/follow" && liveEndpoint === "session/readOpen" && frame?.type === "baseline") {
+    const { page, version: _v, durableCursor: _d, essential: _e, readModelSource: _r, ...rest } = frame;
+    const pageRecords = Array.isArray(page?.records) ? page.records : [];
+    if (typeof lastCursor === "number" && frame.cursor === lastCursor && pageRecords.length === 0) {
+      if (lastOfflineSnapshot?.records !== void 0) {
+        return {
+          ...rest,
+          type: "snapshot",
+          records: lastOfflineSnapshot.records,
+          hasMore: Boolean(lastOfflineSnapshot.hasMore ?? page?.hasMore)
+        };
+      }
+      return null;
+    }
+    return {
+      ...rest,
+      type: "snapshot",
+      records: pageRecords,
+      hasMore: Boolean(page?.hasMore)
+    };
+  }
+  return frame;
+}
+function captureOfflineSnapshot(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  if (Array.isArray(frame.records)) {
+    return { records: frame.records, hasMore: Boolean(frame.hasMore) };
+  }
+  if (Array.isArray(frame.page?.records)) {
+    return { records: frame.page.records, hasMore: Boolean(frame.page.hasMore) };
+  }
+  return null;
+}
+function offlineSessions({ bridge, ids, changed, isDormant = () => false }) {
+  function releaseWaiter(watch) {
+    if (!watch.readyWaiter) return;
+    watch.readyWaiter.abort();
+    watch.readyWaiter = null;
+  }
   function disconnect(watch) {
+    releaseWaiter(watch);
     if (!watch.offline) return;
     watch.offline.abort();
     watch.offline = null;
     changed(watch.client, false);
   }
   function ready(watch, capabilities) {
+    watch.dormant = false;
     watch.client.updateCapabilities(capabilities);
-    watch.client.setState("Connected");
+    setClientState(watch.client, "Connected", "active", "online");
     disconnect(watch);
   }
   async function directory(watch, sync, update, signal) {
@@ -2959,7 +4015,7 @@ function offlineSessions({ bridge, ids, changed }) {
     if (!result.ok) throw new import_environment_registry.EnvClientError(result.code || "target/offline", "\u672A\u80FD\u8BFB\u53D6\u5DF2\u6682\u505C\u7684\u4E91\u7AEF\u4F1A\u8BDD");
     if (!watch.offline) {
       watch.offline = new AbortController();
-      client.setState("Idle");
+      setClientState(client, "Sleeping", "sleeping", "online");
       changed(client, true);
     }
     const { sessions, workspace } = result.value;
@@ -2975,21 +4031,49 @@ function offlineSessions({ bridge, ids, changed }) {
   async function* follow(watch, endpoint2, request, signal, uplink) {
     const { client, controller } = watch;
     const sessionId = (0, import_environment_registry.requestAddress)(request).sessionId;
-    if (endpoint2 !== "session/follow" || !sessionId) throw new import_environment_registry.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C");
+    if (endpoint2 !== "session/follow" && endpoint2 !== "session/readOpen" || !sessionId) {
+      throw new import_environment_registry.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C");
+    }
     const closed = AbortSignal.any([controller.signal, ...signal ? [signal] : []]);
-    while (watch.offline && !closed.aborted) {
+    let lastCursor;
+    let lastOfflineSnapshot = null;
+    while (!closed.aborted && (watch.offline || isDormant(watch))) {
+      if (!watch.offline) {
+        if (watch.offlinePromise) {
+          await Promise.race([watch.offlinePromise, untilAborted(closed)]);
+          continue;
+        }
+        if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+          watch.readyWaiter = new AbortController();
+        }
+        await untilAborted(AbortSignal.any([closed, watch.readyWaiter.signal]));
+        continue;
+      }
       const stop = AbortSignal.any([closed, watch.offline.signal]);
       const interrupted = untilAborted(stop);
-      const result = await Promise.race([bridge.readOffline({ ...readAddress(client), sessionId }), interrupted]);
+      const readPromise = Promise.resolve().then(() => bridge.readOffline({ ...readAddress(client), sessionId }));
+      readPromise.catch(() => {
+      });
+      const result = await Promise.race([readPromise, interrupted]);
       if (stop.aborted) continue;
       ids.assertLive(client);
       if (!result.ok) throw new import_environment_registry.EnvClientError(result.code || "target/offline", "\u672A\u80FD\u8BFB\u53D6\u5DF2\u6682\u505C\u7684\u4E91\u7AEF\u4F1A\u8BDD");
-      yield result.value.frame;
+      const frame = result.value.frame;
+      if (typeof frame?.cursor === "number") lastCursor = frame.cursor;
+      const captured = captureOfflineSnapshot(frame);
+      if (captured) lastOfflineSnapshot = captured;
+      yield frame;
       await interrupted;
     }
     if (closed.aborted) return;
     ids.assertLive(client);
-    yield* client.rpc.open("/api", endpoint2, request, closed, uplink);
+    const readMode = typeof client.getSessionReadMode === "function" ? client.getSessionReadMode() : "legacyFollow";
+    const liveEndpoint = readMode === "readOpen" ? "session/readOpen" : endpoint2;
+    const liveRequest = buildHandoffRequest(request, liveEndpoint, lastCursor);
+    for await (const frame of client.rpc.open("/api", liveEndpoint, liveRequest, closed, uplink)) {
+      const adapted = adaptReadFrame(frame, endpoint2, liveEndpoint, lastCursor, lastOfflineSnapshot);
+      if (adapted !== null) yield adapted;
+    }
   }
   return { call, directory, disconnect, follow, ready };
 }
@@ -3336,6 +4420,7 @@ function clientKey(targetKey, nativeId) {
 }
 var sessionFields = /* @__PURE__ */ new Set([
   "sessionId",
+  "agentId",
   "childSessionId",
   "parentSessionId",
   "sourceSessionId",
@@ -3389,7 +4474,9 @@ function createTargetAddresses(registry, getState) {
       lookup(addr.sessionId),
       lookup(addr.clientSessionKey),
       lookup(addr.parentSessionId),
-      lookup(addr.workspaceId, true)
+      lookup(addr.workspaceId, true),
+      ...(addr.extraSessionIds ?? []).map((id) => lookup(id)),
+      ...(addr.extraWorkspaceIds ?? []).map((id) => lookup(id, true))
     ].filter(Boolean));
     if (keys.size > 1) invalidScope();
     if (keys.size) return keys.values().next().value;
@@ -3507,11 +4594,236 @@ function createTargetAddresses(registry, getState) {
   return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive };
 }
 
+// vendor/dsh-cloud-v2/src/client/transfer-visibility.js
+var STAGING_PRESENTATION = Object.freeze({ owner: "dsh-cloud-v2:staging", title: "" });
+var TERMINAL_STATES = /* @__PURE__ */ new Set(["COMPLETED", "ROLLED_BACK", "ABORTED", "FORKED", "RETURNED"]);
+var PROJECT_SLUG_RE = /^project-[0-9a-f]{16,}$/i;
+function asStagingHidden(row) {
+  if (!row || typeof row !== "object") return row;
+  if (row.presentation?.owner === STAGING_PRESENTATION.owner) return row;
+  return { ...row, presentation: STAGING_PRESENTATION };
+}
+function transferDestinationId(tr) {
+  if (!tr || typeof tr !== "object" || tr.entityKind === "bot") return null;
+  if (tr.direction === "cloud-to-local" || tr.direction === "peer-to-local") {
+    return tr.targetNativeSessionId || tr.targetClientSessionKey || tr.targetSessionId || null;
+  }
+  return tr.targetClientSessionKey || tr.targetSessionId || null;
+}
+function extractPendingDestinations(snapshot, previous) {
+  const hasExplicit = Array.isArray(snapshot?.pendingDestinationIds);
+  const hasTransfers = Array.isArray(snapshot?.activeTransfers) || Array.isArray(snapshot?.transfers);
+  if (!hasExplicit && !hasTransfers && !snapshot?.transferEvent) return previous;
+  const next = new Set(hasExplicit ? snapshot.pendingDestinationIds.filter((id) => typeof id === "string" && id) : []);
+  if (!hasExplicit && previous && !hasTransfers) {
+    for (const id of previous) next.add(id);
+  }
+  const transfers = Array.isArray(snapshot?.activeTransfers) ? snapshot.activeTransfers : Array.isArray(snapshot?.transfers) ? snapshot.transfers : [];
+  for (const tr of transfers) {
+    if (!tr?.state || TERMINAL_STATES.has(tr.state)) continue;
+    const destId = transferDestinationId(tr);
+    if (destId) next.add(destId);
+  }
+  const top = snapshot?.transferEvent;
+  if (top?.state) {
+    const destId = transferDestinationId(top);
+    if (destId) {
+      if (TERMINAL_STATES.has(top.state)) next.delete(destId);
+      else next.add(destId);
+    }
+  }
+  if (previous && previous.size === next.size && [...next].every((id) => previous.has(id))) return previous;
+  return next;
+}
+function extractAbortedDestinations(snapshot, previous) {
+  const hasExplicit = Array.isArray(snapshot?.abortedDestinationIds);
+  const top = snapshot?.transferEvent;
+  if (!hasExplicit && !top) return previous;
+  const next = new Set(
+    hasExplicit ? snapshot.abortedDestinationIds.filter((id) => typeof id === "string" && id) : previous ?? []
+  );
+  if (top?.state) {
+    const destId = transferDestinationId(top);
+    if (destId) {
+      if (top.state === "ROLLED_BACK" || top.state === "ABORTED") next.add(destId);
+      else if (top.state === "COMPLETED") next.delete(destId);
+    }
+  }
+  if (previous && previous.size === next.size && [...next].every((id) => previous.has(id))) return previous;
+  return next;
+}
+function buildWorkspaceBindingIndex(rawBindings, previous) {
+  if (!Array.isArray(rawBindings)) return previous;
+  const bySession = /* @__PURE__ */ new Map();
+  const byCwdKey = /* @__PURE__ */ new Map();
+  const parts = [];
+  for (const item of rawBindings) {
+    if (!item || typeof item.sessionId !== "string" || typeof item.workspaceId !== "string") continue;
+    const entry = {
+      sessionId: item.sessionId,
+      targetKey: typeof item.targetKey === "string" ? item.targetKey : "",
+      workspaceId: item.workspaceId,
+      ...typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {},
+      ...typeof item.verifiedCloudCwdKey === "string" && item.verifiedCloudCwdKey ? { verifiedCloudCwdKey: item.verifiedCloudCwdKey } : {}
+    };
+    bySession.set(entry.sessionId, entry);
+    if (entry.verifiedCloudCwdKey) byCwdKey.set(entry.verifiedCloudCwdKey, entry);
+    parts.push(`${entry.sessionId}:${entry.workspaceId}:${entry.title || ""}:${entry.verifiedCloudCwdKey || ""}`);
+  }
+  const signature = parts.sort().join("|");
+  if (previous && previous.signature === signature) return previous;
+  return { bySession, byCwdKey, signature };
+}
+function findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn) {
+  if (!bindingIndex || !bindingIndex.bySession.size && !bindingIndex.byCwdKey.size) return null;
+  for (const sid of row.sessionIds || []) {
+    const hit = bindingIndex.bySession.get(sid);
+    if (hit && (!hit.targetKey || hit.targetKey === watch.client.targetKey)) return hit;
+  }
+  if (row.path && watch?.client?.targetKey) {
+    try {
+      const cwdKey = clientKeyFn(watch.client.targetKey, "cwd:" + row.path);
+      const hit = bindingIndex.byCwdKey.get(cwdKey);
+      if (hit && (!hit.targetKey || hit.targetKey === watch.client.targetKey)) return hit;
+    } catch {
+    }
+  }
+  return null;
+}
+function decorateRemoteWorkspace(watch, row, bindingIndex, clientKeyFn) {
+  const binding = findWorkspaceBinding(watch, row, bindingIndex, clientKeyFn);
+  if (!binding) return row;
+  const needsTitle = !row.title || PROJECT_SLUG_RE.test(String(row.title).trim());
+  const nextTitle = needsTitle && binding.title ? binding.title : row.title;
+  if (row.linkedWorkspaceId === binding.workspaceId && nextTitle === row.title) return row;
+  return {
+    ...row,
+    ...nextTitle !== void 0 ? { title: nextTitle } : {},
+    linkedWorkspaceId: binding.workspaceId
+  };
+}
+function synthesizeLinkedWorkspaces(watch, visibleRealWorkspaces, bindingIndex, clientKeyFn) {
+  if (!bindingIndex || !bindingIndex.bySession.size || !watch?.sessions?.size) return [];
+  const accounted = /* @__PURE__ */ new Set();
+  for (const ws of visibleRealWorkspaces.values()) {
+    for (const sid of ws.sessionIds || []) accounted.add(sid);
+  }
+  const grouped = /* @__PURE__ */ new Map();
+  for (const [sid, sessionRow] of watch.sessions.entries()) {
+    if (accounted.has(sid)) continue;
+    const binding = bindingIndex.bySession.get(sid);
+    if (!binding || binding.targetKey && binding.targetKey !== watch.client.targetKey) continue;
+    let bucket = grouped.get(binding.workspaceId);
+    if (!bucket) {
+      bucket = { binding, sessionIds: [], sampleRow: sessionRow };
+      grouped.set(binding.workspaceId, bucket);
+    }
+    bucket.sessionIds.push(sid);
+  }
+  const synthetic = [];
+  for (const [originWorkspaceId, { binding, sessionIds, sampleRow }] of grouped.entries()) {
+    synthetic.push({
+      workspaceId: clientKeyFn(watch.client.targetKey, "linked-workspace:" + originWorkspaceId),
+      path: sampleRow.cwd || "",
+      title: binding.title || "Workspace",
+      sessionIds,
+      linkedWorkspaceId: originWorkspaceId,
+      target: sampleRow.target,
+      spaceId: watch.client.targetRef.spaceId,
+      backend: "cloud"
+    });
+  }
+  return synthetic;
+}
+
 // vendor/dsh-cloud-v2/src/client/target-router.js
 var import_stream_mux = __toESM(require_stream_mux(), 1);
 var CREATION = /* @__PURE__ */ new Set(["session/create", "session/ensureBlank"]);
+var INTERACTIVE_WAKE = /* @__PURE__ */ new Set([
+  ...CREATION,
+  "session/prompt",
+  "session/send",
+  "session/steer",
+  "session/followUp",
+  "session/resume",
+  "session/fork",
+  "fileUploads/upload"
+]);
+var PASSIVE_STREAMS = /* @__PURE__ */ new Set(["workspace/follow", "session/control", "$events"]);
+var READ_STREAMS = /* @__PURE__ */ new Set(["session/follow", "session/readOpen"]);
+var SLEEPING_REASONS = /* @__PURE__ */ new Set(["RUNTIME_NOT_RUNNING", "RUNTIME_STOPPED", "RUNTIME_SLEEPING"]);
+var WARMING_REASONS = /* @__PURE__ */ new Set(["RUNTIME_STARTING", "MODEL_CATALOG_NOT_READY", "SESSION_NOT_READY"]);
+var LIFECYCLE_PREFIX_RE = /^(RUNTIME_NOT_RUNNING|RUNTIME_STOPPED|RUNTIME_SLEEPING|RUNTIME_STARTING|MODEL_CATALOG_NOT_READY|SESSION_NOT_READY)\b/;
 var baselineEndpoints = ["session/control", "workspace/follow", "$events"];
 var CATALOG_TIMEOUT_MS = 12e3;
+function reasonCodeOf(result) {
+  return result?.probe?.reasonCode || result?.error?.code || result?.code || result?.reasonCode || null;
+}
+function extractLifecycleCode(value) {
+  if (!value) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (SLEEPING_REASONS.has(trimmed) || WARMING_REASONS.has(trimmed)) return trimmed;
+    const match = trimmed.match(LIFECYCLE_PREFIX_RE);
+    return match ? match[1] : null;
+  }
+  if (typeof value !== "object") return null;
+  for (const candidate of [
+    value.probe?.reasonCode,
+    value.error?.code,
+    value.code,
+    value.reasonCode,
+    value.closeReason,
+    value.message
+  ]) {
+    const code = extractLifecycleCode(candidate);
+    if (code) return code;
+  }
+  return null;
+}
+function classifyLifecycleError(value) {
+  const code = extractLifecycleCode(value);
+  if (!code) return null;
+  if (SLEEPING_REASONS.has(code)) return { kind: "sleeping", code };
+  if (WARMING_REASONS.has(code)) return { kind: "warming", code };
+  return null;
+}
+function isTargetDormant(client, watch) {
+  return Boolean(watch?.offline || watch?.dormant) || client.state === "Sleeping" || client.state === "Warming" || client.runtimeState === "sleeping" || client.runtimeState === "warming";
+}
+function hasInteractiveFlag(payload) {
+  const root = payload ?? {};
+  const args = root.args ?? root;
+  const request = args.request ?? args._request ?? args;
+  return [root, args, request].some((obj) => obj && typeof obj === "object" && (obj.interactive === true || obj.wake === true || obj.intent === "interactive"));
+}
+function isInteractiveCatalogCall(endpoint2, payload) {
+  return endpoint2 === "models/catalog" && hasInteractiveFlag(payload);
+}
+function isInteractiveOpen(payload) {
+  const root = payload ?? {};
+  const args = root.args ?? root;
+  const request = args.request ?? args._request ?? args;
+  return hasInteractiveFlag(payload) || [root, args, request].some((obj) => obj && typeof obj === "object" && obj.activate === true);
+}
+function awaitWithSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
 function requireResult(result) {
   if (result?.ok === true) return result.value;
   throw new import_environment_registry3.EnvClientError(result?.error?.code || result?.code || "target/offline", result?.error?.message || result?.message || "\u76EE\u6807\u73AF\u5883\u4E0D\u53EF\u7528");
@@ -3531,9 +4843,15 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
 } }) {
   const ids = createTargetAddresses(registry, getState);
   const watches = /* @__PURE__ */ new Map();
-  const offline = offlineSessions({ bridge, ids, changed: onOffline });
+  const offline = offlineSessions({
+    bridge,
+    ids,
+    changed: onOffline,
+    isDormant: (watch) => isTargetDormant(watch.client, watch)
+  });
   const workspaceSink = host.workspaces?.list;
   const pendingCreates = /* @__PURE__ */ new Map();
+  const inflightWakes = /* @__PURE__ */ new Map();
   const localReads = /* @__PURE__ */ new Map();
   const localTarget = () => getState().targets.find((t) => t.kind === "local");
   function proof(sessionId) {
@@ -3548,58 +4866,178 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
   let removeProjection;
   let retired = /* @__PURE__ */ new Set();
   let retiredLocal = /* @__PURE__ */ new Set();
+  let pendingDestinations = /* @__PURE__ */ new Set();
+  let abortedDestinations = /* @__PURE__ */ new Set();
+  let bindingIndex = { bySession: /* @__PURE__ */ new Map(), byCwdKey: /* @__PURE__ */ new Map(), signature: "" };
+  const localStagingHydrated = /* @__PURE__ */ new Set();
+  const localStagingRows = /* @__PURE__ */ new Map();
+  const isHiddenFromSidebar = (id) => retired.has(id) || retiredLocal.has(id) || pendingDestinations.has(id);
   const sidebar = createTargetSidebar({
     registry,
     watches,
     list: workspaceSink,
-    hidden: (id) => retired.has(id) || retiredLocal.has(id)
+    hidden: isHiddenFromSidebar
   });
-  function visibleWorkspace(row) {
-    const sessionIds = row.sessionIds.filter((id) => !retired.has(id));
-    if (sessionIds.length === row.sessionIds.length) return row;
-    return sessionIds.length ? { ...row, sessionIds } : null;
+  function visibleWorkspace(watch, row) {
+    const sessionIds = (row.sessionIds || []).filter((id) => !retired.has(id) && !pendingDestinations.has(id));
+    if (!sessionIds.length && (row.sessionIds || []).length > 0) return null;
+    const filtered = sessionIds.length === (row.sessionIds || []).length ? row : { ...row, sessionIds };
+    return decorateRemoteWorkspace(watch, filtered, bindingIndex, clientKey);
+  }
+  function syncVirtualWorkspaces(watch) {
+    const realWorkspaces = /* @__PURE__ */ new Map();
+    for (const [id, row] of watch.workspaces.entries()) {
+      if (!watch.virtualWorkspaceIds.has(id)) realWorkspaces.set(id, row);
+    }
+    const nextVirtual = synthesizeLinkedWorkspaces(watch, realWorkspaces, bindingIndex, clientKey);
+    const nextIds = new Set(nextVirtual.map((row) => row.workspaceId));
+    for (const oldId of watch.virtualWorkspaceIds) {
+      if (nextIds.has(oldId)) continue;
+      if (watch.workspaces.delete(oldId)) workspaceSink?.removeView?.(oldId);
+    }
+    watch.virtualWorkspaceIds = nextIds;
+    for (const row of nextVirtual) {
+      watch.workspaces.set(row.workspaceId, row);
+      workspaceSink?.upsertView?.(row);
+    }
   }
   function publishWorkspace(watch, row) {
-    const visible = visibleWorkspace(row);
+    watch.rawWorkspaces.set(row.workspaceId, row);
+    const visible = visibleWorkspace(watch, row);
     if (!visible) {
-      watch.workspaces.delete(row.workspaceId);
-      workspaceSink?.removeView?.(row.workspaceId);
+      if (watch.workspaces.delete(row.workspaceId)) workspaceSink?.removeView?.(row.workspaceId);
     } else {
       watch.workspaces.set(row.workspaceId, visible);
       workspaceSink?.upsertView?.(visible);
     }
+    syncVirtualWorkspaces(watch);
+  }
+  function republishWatchWorkspaces(watch) {
+    for (const row of watch.rawWorkspaces.values()) {
+      const visible = visibleWorkspace(watch, row);
+      if (!visible) {
+        if (watch.workspaces.delete(row.workspaceId)) workspaceSink?.removeView?.(row.workspaceId);
+      } else {
+        watch.workspaces.set(row.workspaceId, visible);
+        workspaceSink?.upsertView?.(visible);
+      }
+    }
+    syncVirtualWorkspaces(watch);
   }
   function retirementSet(previous2, ids2) {
     if (!Array.isArray(ids2) || previous2.size === ids2.length && ids2.every((id) => previous2.has(id))) return previous2;
     return new Set(ids2);
   }
-  function reconcileRetired({ movedCloudIds, movedLocalIds }) {
-    const cloud = retirementSet(retired, movedCloudIds);
-    const local = retirementSet(retiredLocal, movedLocalIds);
-    if (cloud === retired && local === retiredLocal) return;
+  function quarantineNewlyPending(newlyPending) {
+    for (const id of newlyPending) {
+      for (const watch of watches.values()) {
+        if (!watch.sessions.has(id)) continue;
+        const row = watch.sessions.get(id);
+        watch.sessions.delete(id);
+        watch.stagedSessions.set(id, row);
+        if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+        else host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+  }
+  function releaseQuarantined(releasedIds) {
+    for (const id of releasedIds) {
+      const dropped = abortedDestinations.has(id) || retired.has(id) || retiredLocal.has(id);
+      for (const watch of watches.values()) {
+        const stagedRow = watch.stagedSessions.get(id);
+        const wasHydrated = watch.stagingHydrated.delete(id);
+        watch.stagedSessions.delete(id);
+        if (dropped) {
+          if (wasHydrated || watch.sessions.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+        } else if (stagedRow) {
+          watch.sessions.set(id, stagedRow);
+          if (wasHydrated) host.sessions?.handleSessionRemoved?.(id);
+          host.sessions?.handleSessionAdded?.(stagedRow);
+        }
+      }
+      const localHydrated = localStagingHydrated.delete(id);
+      const localRow = localStagingRows.get(id);
+      localStagingRows.delete(id);
+      if (dropped) {
+        if (localHydrated) host.sessions?.handleSessionRemoved?.(id);
+      } else if (localRow) {
+        if (localHydrated) host.sessions?.handleSessionRemoved?.(id);
+        host.sessions?.handleSessionAdded?.(localRow);
+      }
+    }
+  }
+  function evictNewlyRetired(prevCloud, prevLocal) {
+    for (const id of retired) {
+      if (prevCloud.has(id)) continue;
+      for (const watch of watches.values()) {
+        watch.sessions.delete(id);
+        watch.stagedSessions.delete(id);
+        watch.stagingHydrated.delete(id);
+      }
+      host.sessions?.handleSessionRemoved?.(id);
+    }
+    for (const id of retiredLocal) {
+      if (prevLocal.has(id)) continue;
+      localStagingHydrated.delete(id);
+      localStagingRows.delete(id);
+      host.sessions?.handleSessionRemoved?.(id);
+    }
+  }
+  function reconcileRetired(snapshot = {}) {
+    const prevCloud = retired;
+    const prevLocal = retiredLocal;
+    const prevPending = pendingDestinations;
+    const prevBindings = bindingIndex;
+    const cloud = retirementSet(retired, snapshot.movedCloudIds);
+    const local = retirementSet(retiredLocal, snapshot.movedLocalIds);
+    const nextPending = extractPendingDestinations(snapshot, pendingDestinations);
+    const nextAborted = extractAbortedDestinations(snapshot, abortedDestinations);
+    const nextBindings = buildWorkspaceBindingIndex(snapshot.workspaceBindings, bindingIndex);
+    if (cloud === prevCloud && local === prevLocal && nextPending === prevPending && nextAborted === abortedDestinations && nextBindings === prevBindings) return;
     retired = cloud;
     retiredLocal = local;
+    pendingDestinations = nextPending;
+    abortedDestinations = nextAborted;
+    bindingIndex = nextBindings;
+    const newlyPending = [...nextPending].filter((id) => !prevPending.has(id));
+    const releasedPending = [...prevPending].filter((id) => !nextPending.has(id));
+    if (newlyPending.length) quarantineNewlyPending(newlyPending);
+    if (releasedPending.length) releaseQuarantined(releasedPending);
+    evictNewlyRetired(prevCloud, prevLocal);
     for (const watch of watches.values()) {
       for (const id of watch.sessions.keys()) {
         if (retired.has(id)) watch.sessions.delete(id);
       }
-      for (const row of watch.workspaces.values()) {
-        if (row.sessionIds.some((id) => retired.has(id))) publishWorkspace(watch, row);
-      }
+      republishWatchWorkspaces(watch);
     }
     sidebar.publish();
   }
   function mergeList(result) {
     if (!result?.ok || !Array.isArray(result.value?.items)) return result;
-    const items = result.value.items.filter((row) => !retiredLocal.has(row.sessionId));
-    for (const watch of watches.values()) items.push(...watch.sessions.values());
+    const items = [];
+    for (const row of result.value.items) {
+      if (retiredLocal.has(row.sessionId)) continue;
+      if (pendingDestinations.has(row.sessionId)) {
+        localStagingRows.set(row.sessionId, row);
+        if (localStagingHydrated.has(row.sessionId)) items.push(asStagingHidden(row));
+        continue;
+      }
+      items.push(row);
+    }
+    for (const watch of watches.values()) {
+      items.push(...watch.sessions.values());
+      for (const id of watch.stagingHydrated) {
+        const stagedRow = watch.stagedSessions.get(id);
+        if (stagedRow && !retired.has(id)) items.push(asStagingHidden(stagedRow));
+      }
+    }
     return { ...result, value: { ...result.value, items } };
   }
   function awaitingSession(id) {
     if (retired.has(id)) return false;
     let pending = false;
     for (const watch of watches.values()) {
-      if (watch.sessions.has(id)) return false;
+      if (watch.sessions.has(id) || watch.stagedSessions.has(id)) return false;
       if (watch.initial) pending = true;
     }
     return pending;
@@ -3614,12 +5052,34 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
   }
   function syncSessions(watch, rows) {
     ids.assertLive(watch.client);
-    const received = new Map(rows.filter((row) => !retired.has(row.sessionId)).map((row) => [row.sessionId, sessionLocation(watch, row)]));
+    const received = /* @__PURE__ */ new Map();
+    const receivedStaged = /* @__PURE__ */ new Map();
+    for (const raw of rows) {
+      if (retired.has(raw.sessionId)) continue;
+      const located = sessionLocation(watch, raw);
+      if (pendingDestinations.has(located.sessionId)) receivedStaged.set(located.sessionId, located);
+      else received.set(located.sessionId, located);
+    }
     for (const id of watch.sessions.keys()) {
-      if (!received.has(id)) host.sessions?.handleSessionRemoved?.(id);
+      if (!received.has(id) && !(receivedStaged.has(id) && watch.stagingHydrated.has(id))) {
+        host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const id of watch.stagedSessions.keys()) {
+      if (!receivedStaged.has(id) && !received.has(id)) {
+        if (watch.stagingHydrated.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+      }
     }
     watch.sessions = received;
-    for (const row of received.values()) host.sessions?.handleSessionAdded?.(row);
+    watch.stagedSessions = receivedStaged;
+    for (const row of received.values()) {
+      if (watch.stagingHydrated.delete(row.sessionId)) host.sessions?.handleSessionRemoved?.(row.sessionId);
+      host.sessions?.handleSessionAdded?.(row);
+    }
+    for (const [id, row] of receivedStaged.entries()) {
+      if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
+    if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     settleCatalog(watch);
   }
   async function refreshTarget(client, requireFresh = false) {
@@ -3641,7 +5101,19 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     }
     return read.promise;
   }
+  function isSameLiveBinding(client, accountSubject, generationId) {
+    if (!client || registry.get(client.targetKey) !== client) return false;
+    if (generationId !== void 0 && client.generationId !== generationId) return false;
+    if (accountSubject !== void 0 && client.targetRef?.connectionId !== accountSubject) return false;
+    return true;
+  }
+  function applyClientAxes(client, patch) {
+    if (typeof client.updateTargetRef === "function") client.updateTargetRef(patch);
+    else if (patch.state) client.setState(patch.state);
+  }
   async function loadRows(client, watch, read) {
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     let result;
     try {
       result = await client.rpc.call("/api", "session/list", { args: { _request: {} } }, read.signal);
@@ -3650,6 +5122,9 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       throw error;
     }
     ids.assertLive(client);
+    if (!isSameLiveBinding(client, accountSubject, generationId)) {
+      throw new import_environment_registry3.EnvClientError("target/offline", "\u76EE\u6807\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5");
+    }
     if (read.successor) return read.successor.promise;
     read.signal.throwIfAborted();
     const projected = ids.project(client, "session/list", requireResult(result));
@@ -3659,32 +5134,36 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       else rows.delete(id);
     }
     syncSessions(watch, [...rows.values()]);
-    return watch.sessions;
+    const all = new Map(watch.sessions);
+    for (const [id, row] of watch.stagedSessions) all.set(id, row);
+    return all;
   }
   function updateWorkspace(watch, frame) {
-    const { client, workspaces } = watch;
+    const { client, workspaces, rawWorkspaces } = watch;
     if (frame.type === "baseline" || frame.type === "replace") {
       watch.scratchCwd = frame.value.scratchCwd;
-      for (const row of watch.sessions.values()) {
+      for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
         const classified = sessionLocation(watch, row);
         if (classified !== row) updateSession(watch, row.sessionId, classified);
       }
       const rows = frame.value.items.map((item) => ids.workspace(client, item));
       const keys = new Set(rows.map((row) => row.workspaceId));
-      for (const key of workspaces.keys()) {
+      for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
-        workspaceSink?.removeView?.(key);
-        workspaces.delete(key);
+        rawWorkspaces.delete(key);
+        if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       }
       for (const row of rows) publishWorkspace(watch, row);
+      syncVirtualWorkspaces(watch);
       watch.archived = (frame.value.archivedSessionIds ?? []).map((sid) => ids.bind(client, sid));
       watch.pinned = (frame.value.pinnedSessionIds ?? []).map((sid) => ids.bind(client, sid));
     } else if (frame.type === "upsert") {
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
     } else if (frame.type === "remove") {
       const key = ids.bindWorkspace(client, frame.workspaceId);
-      workspaces.delete(key);
-      workspaceSink?.removeView?.(key);
+      rawWorkspaces.delete(key);
+      if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
+      syncVirtualWorkspaces(watch);
     } else if (frame.type === "archived" || frame.type === "pinned") {
       watch[frame.type] = frame[frame.type + "SessionIds"].map((id) => ids.bind(client, id));
     } else return;
@@ -3704,12 +5183,27 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     if (row) row = sessionLocation(watch, row);
     watch.refresh?.changes.set(id, row);
     if (row) {
+      if (pendingDestinations.has(id)) {
+        watch.stagedSessions.set(id, row);
+        if (watch.sessions.delete(id) && !watch.stagingHydrated.has(id)) {
+          host.sessions?.handleSessionRemoved?.(id);
+        }
+        if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+        return;
+      }
+      watch.stagedSessions.delete(id);
+      const wasHydrated = watch.stagingHydrated.delete(id);
       watch.sessions.set(id, row);
+      if (wasHydrated) host.sessions?.handleSessionRemoved?.(id);
       host.sessions?.handleSessionAdded?.(row);
+      if (bindingIndex.bySession.has(id)) syncVirtualWorkspaces(watch);
     } else {
       watch.sessions.delete(id);
+      watch.stagedSessions.delete(id);
+      watch.stagingHydrated.delete(id);
       sidebar.remove(watch, id);
       host.sessions?.handleSessionRemoved?.(id);
+      if (watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     }
   }
   function onEvent(watch, frame) {
@@ -3741,18 +5235,131 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     }
     if (!signal.aborted) throw new import_environment_registry3.EnvClientError("target/offline", "\u4E91\u7AEF\u8FDE\u63A5\u5DF2\u65AD\u5F00");
   }
+  function isMainSleeping(watch) {
+    const key = watch.client.targetKey;
+    const t = getState().targets?.find((item) => item?.targetKey === key);
+    if (t) {
+      if (t.runtimeState === "sleeping" || t.state === "Sleeping" || t.connectionState === "Sleeping") return true;
+      if (t.runtimeState || t.state || t.connectionState) return false;
+    }
+    return watch.client.runtimeState === "sleeping" || watch.client.state === "Sleeping";
+  }
+  function refreshRemoteCatalog(client) {
+    const refresh = host.modelDirectories?.refreshTargetCatalog;
+    if (typeof refresh !== "function") return;
+    void Promise.resolve(refresh.call(host.modelDirectories, client.targetKey)).catch(() => {
+    });
+  }
+  function loadOfflineDirectory(watch) {
+    const { client, controller } = watch;
+    if (controller.signal.aborted || !bridge?.readOffline) {
+      settleCatalog(watch);
+      return Promise.resolve();
+    }
+    if (watch.offlineAttempt && !watch.offlineAttempt.signal.aborted && watch.offlinePromise) {
+      return watch.offlinePromise;
+    }
+    const offlineAttempt = new AbortController();
+    const signal = AbortSignal.any([offlineAttempt.signal, controller.signal]);
+    watch.offlineAttempt = offlineAttempt;
+    const promise = Promise.resolve().then(async () => {
+      try {
+        await offline.directory(watch, syncSessions, updateWorkspace, signal);
+      } catch {
+      } finally {
+        if (watch.offlineAttempt === offlineAttempt) {
+          watch.offlineAttempt = null;
+          watch.offlinePromise = null;
+          settleCatalog(watch);
+        }
+      }
+    });
+    watch.offlinePromise = promise;
+    return promise;
+  }
+  function enterSleeping(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    watch.warmingRetries = 0;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    watch.client.rpc?.resetStreams?.();
+    applyClientAxes(watch.client, { state: "Sleeping", runtimeState: "sleeping", linkState: "online" });
+    if (emitState) onTargetStateChange(watch.client, "Sleeping");
+    return loadOfflineDirectory(watch);
+  }
+  function enterWarming(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    applyClientAxes(watch.client, { state: "Warming", runtimeState: "warming", linkState: "online" });
+    if (emitState) onTargetStateChange(watch.client, "Warming");
+    settleCatalog(watch);
+    watch.warmingRetries = (watch.warmingRetries ?? 0) + 1;
+    watch.timer = setTimeout(() => {
+      watch.timer = null;
+      void observe(watch);
+    }, Math.min(1e4, 1500 + (watch.warmingRetries - 1) * 1e3));
+  }
+  function enterCatalogUnavailable(watch, { emitState = true } = {}) {
+    clearTimeout(watch.timer);
+    watch.timer = null;
+    watch.dormant = true;
+    watch.warmingRetries = 0;
+    if (!watch.readyWaiter || watch.readyWaiter.signal.aborted) {
+      watch.readyWaiter = new AbortController();
+    }
+    if (watch.observation) {
+      const obs = watch.observation;
+      watch.observation = null;
+      obs.attempt.abort();
+    }
+    applyClientAxes(watch.client, { state: "Probing", runtimeState: "unknown", linkState: "online" });
+    if (emitState) onTargetStateChange(watch.client, "Probing");
+    settleCatalog(watch);
+    watch.timer = setTimeout(() => {
+      watch.timer = null;
+      void observe(watch);
+    }, 3e4);
+  }
+  function suspend(key, { emitState = true } = {}) {
+    const watch = watches.get(key);
+    if (!watch) return;
+    void enterSleeping(watch, { emitState });
+  }
   async function observe(watch, confirmed) {
     const { client, controller } = watch;
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     if (controller.signal.aborted) return;
+    let wasDormant = isTargetDormant(client, watch);
     if (confirmed) {
+      watch.offlineAttempt?.abort();
       offline.ready(watch, confirmed);
-      if (watch.observation?.live) return;
+      if (watch.observation?.live) {
+        if (wasDormant) refreshRemoteCatalog(client);
+        return;
+      }
       watch.observation?.attempt.abort();
     } else if (watch.observation) return;
     if (!host.sessions || !bridge?.ensureReady) return;
     clearTimeout(watch.timer);
     watch.timer = null;
-    onTargetStateChange(watch.client, null);
     const attempt = new AbortController();
     const signal = AbortSignal.any([attempt.signal, controller.signal]);
     const observation = { attempt, signal, live: false };
@@ -3765,21 +5372,50 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
           generationId: client.generationId,
           wake: false
         });
-        if (signal.aborted) return;
+        if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
         ids.assertLive(client);
-        if (result?.probe?.reasonCode === "RUNTIME_NOT_RUNNING" && !result.ok) {
-          if (bridge.readOffline) await offline.directory(watch, syncSessions, updateWorkspace, signal);
+        const lifecycle = !result?.ok ? classifyLifecycleError(result) : null;
+        if (lifecycle?.kind === "sleeping") {
+          await enterSleeping(watch, { emitState: true });
           return;
         }
-        if (!result?.ok) throw new import_environment_registry3.EnvClientError("target/offline", "\u76EE\u6807\u73AF\u5883\u6682\u65F6\u4E0D\u53EF\u7528");
+        if (lifecycle?.kind === "warming") {
+          enterWarming(watch, { emitState: true });
+          return;
+        }
+        if (!result?.ok && reasonCodeOf(result) === "MODEL_CATALOG_EMPTY") {
+          enterCatalogUnavailable(watch, { emitState: true });
+          return;
+        }
+        if (!result?.ok) throw new import_environment_registry3.EnvClientError(reasonCodeOf(result) || "target/offline", "\u76EE\u6807\u73AF\u5883\u6682\u65F6\u4E0D\u53EF\u7528");
+        wasDormant = wasDormant || isTargetDormant(client, watch);
+        watch.offlineAttempt?.abort();
         offline.ready(watch, result.probe?.capabilities || {});
       }
+      if (!isSameLiveBinding(client, accountSubject, generationId)) return;
       observation.live = true;
+      watch.dormant = false;
+      watch.warmingRetries = 0;
+      watch.retries = 0;
+      applyClientAxes(client, { state: "Connected", runtimeState: "active", linkState: "online" });
       onTargetStateChange(client, "Connected");
-      await Promise.all([refreshTarget(client), ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
-    } catch {
-      if (signal.aborted) return;
-      client.setState("Reconnecting");
+      if (wasDormant) refreshRemoteCatalog(client);
+      const initialList = refreshTarget(client).catch(() => {
+        settleCatalog(watch);
+      });
+      await Promise.all([initialList, ...baselineEndpoints.map((ep) => listen(watch, ep, signal))]);
+    } catch (error) {
+      if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
+      const lifecycle = classifyLifecycleError(error);
+      if (lifecycle?.kind === "sleeping") {
+        await enterSleeping(watch, { emitState: true });
+        return;
+      }
+      if (lifecycle?.kind === "warming") {
+        enterWarming(watch, { emitState: true });
+        return;
+      }
+      applyClientAxes(client, { state: "Reconnecting", linkState: "reconnecting" });
       onTargetStateChange(client, "Reconnecting");
       watch.timer = setTimeout(() => {
         watch.timer = null;
@@ -3793,54 +5429,196 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       }
     }
   }
+  async function fetchModelCatalogForClient(client, signal, opts) {
+    ids.assertLive(client);
+    const watch = watches.get(client.targetKey);
+    const interactive = opts?.interactive === true || opts?.intent === "interactive" || opts?.wake === true;
+    const passive = !interactive;
+    const dormant = isTargetDormant(client, watch);
+    if (passive && (dormant || Boolean(watch?.observation && !watch.observation.live))) {
+      throw new import_environment_registry3.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u5207\u56DE\u672C\u673A");
+    }
+    let woke = false;
+    if (!passive && dormant) {
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      woke = true;
+    }
+    let result;
+    try {
+      result = await client.rpc.call("/api", "models/catalog", { args: {} }, signal);
+    } catch (error) {
+      const life2 = classifyLifecycleError(error);
+      if (!signal?.aborted && !passive && !woke && life2 && (life2.kind === "sleeping" || life2.code === "RUNTIME_STARTING")) {
+        if (watch) watch.dormant = true;
+        await awaitWithSignal(ensure(client, true), signal);
+        ids.assertLive(client);
+        result = await client.rpc.call("/api", "models/catalog", { args: {} }, signal);
+        woke = true;
+      } else {
+        throw error;
+      }
+    }
+    ids.assertLive(client);
+    const life = !result?.ok ? classifyLifecycleError(result) : null;
+    if (!signal?.aborted && !passive && !woke && life && (life.kind === "sleeping" || life.code === "RUNTIME_STARTING")) {
+      if (watch) watch.dormant = true;
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      result = await client.rpc.call("/api", "models/catalog", { args: {} }, signal);
+      ids.assertLive(client);
+    }
+    if (!result?.ok) {
+      throw new import_environment_registry3.EnvClientError(result?.error?.code || "MODEL_CATALOG_FAILED", result?.error?.message || "Could not load target models");
+    }
+    return result.value;
+  }
   function attach(client) {
-    detach(client.targetKey, false);
+    const existing = watches.get(client.targetKey);
+    if (existing && existing.client === client) {
+      if (!existing.observation) void observe(existing);
+      return;
+    }
+    const preservedSessions = existing ? existing.sessions : /* @__PURE__ */ new Map();
+    const preservedStagedSessions = existing ? existing.stagedSessions : /* @__PURE__ */ new Map();
+    const preservedStagingHydrated = existing ? existing.stagingHydrated : /* @__PURE__ */ new Set();
+    const preservedWorkspaces = existing ? existing.workspaces : /* @__PURE__ */ new Map();
+    const preservedRawWorkspaces = existing ? existing.rawWorkspaces : /* @__PURE__ */ new Map();
+    const preservedVirtualWorkspaceIds = existing ? existing.virtualWorkspaceIds : /* @__PURE__ */ new Set();
+    const preservedArchived = existing ? existing.archived : [];
+    const preservedPinned = existing ? existing.pinned : [];
+    cleanupWatch(client.targetKey, { closeTabs: false, clearViews: false });
     const watch = {
       client,
-      sessions: /* @__PURE__ */ new Map(),
-      workspaces: /* @__PURE__ */ new Map(),
+      sessions: preservedSessions,
+      stagedSessions: preservedStagedSessions,
+      stagingHydrated: preservedStagingHydrated,
+      workspaces: preservedWorkspaces,
+      rawWorkspaces: preservedRawWorkspaces,
+      virtualWorkspaceIds: preservedVirtualWorkspaceIds,
       controller: new AbortController(),
-      archived: [],
-      pinned: [],
+      archived: preservedArchived,
+      pinned: preservedPinned,
       retries: 0,
+      warmingRetries: 0,
+      dormant: false,
       observation: null,
-      initial: Boolean(host.sessions && bridge?.ensureReady)
+      offlineAttempt: null,
+      offlinePromise: null,
+      readyWaiter: null,
+      initial: existing ? existing.initial : Boolean(host.sessions && bridge?.ensureReady)
     };
     watches.set(client.targetKey, watch);
+    client.setModelCatalogHandler?.((signal, opts) => fetchModelCatalogForClient(client, signal, opts));
     void observe(watch);
   }
-  function detach(key, closeTabs = true) {
+  function cleanupWatch(key, { closeTabs, clearViews }) {
     const watch = watches.get(key);
     if (!watch) return;
     watches.delete(key);
-    host.modelDirectories?.disconnectTarget?.(key);
+    inflightWakes.delete(key);
+    watch.offlineAttempt?.abort();
+    watch.offlineAttempt = null;
+    watch.offlinePromise = null;
+    watch.readyWaiter?.abort();
+    watch.readyWaiter = null;
+    watch.client.setModelCatalogHandler?.(null);
     watch.controller.abort();
     offline.disconnect(watch);
     clearTimeout(watch.timer);
     watch.timer = null;
+    if (!closeTabs && !clearViews) {
+      return;
+    }
+    host.modelDirectories?.disconnectTarget?.(key);
     onTargetStateChange(watch.client, null);
-    if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id));
+    if (closeTabs) host.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || watch.sessions.has(id) || watch.stagedSessions.has(id));
     for (const id of watch.sessions.keys()) host.sessions?.handleSessionRemoved?.(id);
+    for (const id of watch.stagingHydrated) host.sessions?.handleSessionRemoved?.(id);
     for (const id of watch.workspaces.keys()) workspaceSink?.removeView?.(id);
     ids.forget(key);
     sidebar.publish();
   }
+  function detach(key, closeTabs = true) {
+    cleanupWatch(key, { closeTabs, clearViews: closeTabs });
+  }
   async function ensure(client, wake = true) {
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     ids.assertLive(client);
-    if (bridge?.ensureReady) {
-      const res = await bridge.ensureReady({
-        connectionId: client.targetRef.connectionId,
-        spaceId: client.targetRef.spaceId,
-        generationId: client.generationId,
-        wake
-      });
-      ids.assertLive(client);
-      if (!res?.ok) throw new import_environment_registry3.EnvClientError(res?.probe?.reasonCode || res?.code || "target/offline", res?.message || "\u76EE\u6807\u73AF\u5883\u672A\u5C31\u7EEA");
-      const watch = watches.get(client.targetKey);
-      if (watch) void observe(watch, res.probe?.capabilities || {});
-      else if (res.probe?.capabilities) client.updateCapabilities(res.probe.capabilities);
+    if (!bridge?.ensureReady) return client;
+    if (wake) {
+      const existing = inflightWakes.get(client.targetKey);
+      if (existing && existing.client === client && existing.generationId === generationId) {
+        return existing.promise;
+      }
     }
-    return client;
+    const run = (async () => {
+      const watch = watches.get(client.targetKey);
+      const prevState = client.state;
+      const prevRuntimeState = client.runtimeState;
+      const didSetWarming = Boolean(wake && watch && isTargetDormant(client, watch));
+      if (didSetWarming) {
+        applyClientAxes(client, { state: "Warming", runtimeState: "warming", linkState: "online" });
+        onTargetStateChange(client, "Warming");
+      }
+      const restoreOptimisticWarming = () => {
+        if (!didSetWarming || !isSameLiveBinding(client, accountSubject, generationId)) return;
+        const fallbackState = prevState && prevState !== "Warming" ? prevState : "Sleeping";
+        const fallbackRuntime = prevRuntimeState && prevRuntimeState !== "warming" ? prevRuntimeState : "sleeping";
+        if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+        applyClientAxes(client, { state: fallbackState, runtimeState: fallbackRuntime, linkState: "online" });
+        onTargetStateChange(client, fallbackState);
+      };
+      let res;
+      try {
+        res = await bridge.ensureReady({
+          connectionId: client.targetRef.connectionId,
+          spaceId: client.targetRef.spaceId,
+          generationId: client.generationId,
+          wake
+        });
+      } catch (err) {
+        restoreOptimisticWarming();
+        throw err;
+      }
+      ids.assertLive(client);
+      if (!isSameLiveBinding(client, accountSubject, generationId)) {
+        throw new import_environment_registry3.EnvClientError("target/offline", "\u76EE\u6807\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5");
+      }
+      if (!res?.ok) {
+        const code = reasonCodeOf(res);
+        if (SLEEPING_REASONS.has(code)) {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: "Sleeping", runtimeState: "sleeping", linkState: "online" });
+          onTargetStateChange(client, "Sleeping");
+        } else if (WARMING_REASONS.has(code)) {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: "Warming", runtimeState: "warming", linkState: "online" });
+          onTargetStateChange(client, "Warming");
+        } else if (code === "MODEL_CATALOG_EMPTY") {
+          if (watches.get(client.targetKey)) watches.get(client.targetKey).dormant = true;
+          applyClientAxes(client, { state: "Probing", runtimeState: "unknown", linkState: "online" });
+          onTargetStateChange(client, "Probing");
+        } else {
+          restoreOptimisticWarming();
+        }
+        throw new import_environment_registry3.EnvClientError(code || "target/offline", res?.message || "\u76EE\u6807\u73AF\u5883\u672A\u5C31\u7EEA");
+      }
+      const liveWatch = watches.get(client.targetKey);
+      if (liveWatch) void observe(liveWatch, res.probe?.capabilities || {});
+      else if (res.probe?.capabilities) client.updateCapabilities(res.probe.capabilities);
+      return client;
+    })();
+    if (wake) {
+      const entry = { client, generationId, promise: run };
+      inflightWakes.set(client.targetKey, entry);
+      run.finally(() => {
+        if (inflightWakes.get(client.targetKey) === entry) inflightWakes.delete(client.targetKey);
+      }).catch(() => {
+      });
+    }
+    return run;
   }
   async function prepareBotDestination(prompt) {
     const { entityId, clientSessionKey: id, nativeSessionId, targetKey } = prompt;
@@ -3860,12 +5638,12 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       throw new import_environment_registry3.EnvClientError("SESSION_TARGET_MISMATCH", "\u76EE\u6807\u4F1A\u8BDD\u4E0E\u4E91\u7AEF\u9879\u76EE\u76EE\u5F55\u4E0D\u4E00\u81F4");
     }
     const member = (w) => w.sessionIds.includes(row.sessionId) && (!row.workspaceId || w.workspaceId === row.workspaceId);
-    if ([...watch.workspaces.values()].some(member)) return;
+    if ([...watch.rawWorkspaces.values()].some(member)) return;
     const signal = AbortSignal.any([watch.controller.signal, AbortSignal.timeout(CATALOG_TIMEOUT_MS)]);
     const items = await workspaceSnapshot(client, signal);
     ids.assertLive(client);
     signal.throwIfAborted();
-    if ([...watch.workspaces.values()].some(member)) return;
+    if ([...watch.rawWorkspaces.values()].some(member)) return;
     const contains = (w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(row.target.nativeSessionId);
     let workspace = items.find(contains);
     if (!workspace && !row.workspaceId) {
@@ -3886,6 +5664,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (prompt.nativeSessionId !== id || registry.resolveSessionTarget(id)) {
         throw new import_environment_registry3.EnvClientError("SESSION_TARGET_MISMATCH", "\u76EE\u6807\u4F1A\u8BDD\u4E0E\u672C\u673A\u6807\u8BC6\u4E0D\u4E00\u81F4");
       }
+      if (pendingDestinations.has(id)) localStagingHydrated.add(id);
       await host.sessions.refresh();
       const row2 = host.sessions.list.getSnapshot().byId[id];
       if (row2?.id !== id || row2?.backend === "cloud") {
@@ -3897,11 +5676,17 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     if (!client) throw new import_environment_registry3.EnvClientError("target/offline", "\u65E0\u6CD5\u8FDE\u63A5\u5230\u76EE\u6807\u73AF\u5883");
     await ensure(client, false);
     const rows = await refreshTarget(client, true);
-    const row = rows.get(prompt.clientSessionKey);
+    const watch = watches.get(client.targetKey);
+    const row = rows.get(prompt.clientSessionKey) ?? watch?.stagedSessions?.get(prompt.clientSessionKey);
     if (!row || row.target.nativeSessionId !== prompt.nativeSessionId) {
       throw new import_environment_registry3.EnvClientError("SESSION_TARGET_MISMATCH", "\u76EE\u6807\u73AF\u5883\u4E2D\u6CA1\u6709\u5BF9\u5E94\u4F1A\u8BDD");
     }
     if (prompt.verifiedCloudCwdKey) await adoptCloudWorkspace(client, row, prompt.verifiedCloudCwdKey);
+    if (watch && pendingDestinations.has(row.sessionId)) {
+      watch.stagedSessions.set(row.sessionId, row);
+      watch.stagingHydrated.add(row.sessionId);
+      host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
     return row;
   }
   function observeCreation(client, result) {
@@ -3919,8 +5704,9 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return sessionId2;
     }
     const client = registry.requireClient(target.targetKey);
+    await ensure(client, true);
     const sessionId = ids.bind(client, (0, import_stream_mux.wireId)());
-    pendingCreates.set(sessionId, client);
+    pendingCreates.set(sessionId, { client, ensured: true });
     try {
       const created = await host.sessions.create({ sessionId });
       ids.assertLive(client);
@@ -3945,10 +5731,10 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       pendingCreates.delete(sessionId);
     }
   }
-  function requestFor(client, payload, creating = false) {
+  function requestFor(client, payload, creating = false, endpoint2 = "") {
     const wire = ids.toNative(client, payload, creating);
     const id = (0, import_environment_registry3.requestAddress)(payload).sessionId;
-    if (id && !creating && registry.isBotSession?.(id)) {
+    if (id && !creating && endpoint2 !== "fileUploads/upload" && registry.isBotSession?.(id)) {
       const request = wire.args?.request ?? wire.args?._request ?? wire.args ?? wire;
       request.includeManagedOwners = true;
     }
@@ -3957,7 +5743,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
   async function call(next, channel, endpoint2, payload, signal) {
     const reserved = endpoint2 === "session/create" && (0, import_environment_registry3.requestAddress)(payload).sessionId;
     const creation = reserved && pendingCreates.get(reserved);
-    if (creation) ids.assertLive(creation);
+    if (creation) ids.assertLive(creation.client);
     const key = ids.resolveTargetKey(endpoint2, payload);
     const watch = watches.get(key);
     const receipt = endpoint2.startsWith("workspace/") || endpoint2 === "session/delete" ? sidebar.capture(watch) : null;
@@ -3967,11 +5753,41 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
-    if (CREATION.has(endpoint2)) await ensure(client);
-    if (watch?.offline) return offline.call(watch, endpoint2, (0, import_environment_registry3.requestAddress)(payload).sessionId);
-    const request = requestFor(client, payload, CREATION.has(endpoint2));
-    const result = await client.rpc.call(channel, endpoint2, request, signal);
+    const shouldWake = INTERACTIVE_WAKE.has(endpoint2) || isInteractiveCatalogCall(endpoint2, payload);
+    let woke = false;
+    if (CREATION.has(endpoint2) && !creation?.ensured || shouldWake && isTargetDormant(client, watch)) {
+      await awaitWithSignal(ensure(client, true), signal);
+      woke = true;
+    }
+    if (!shouldWake && watch?.offline) return offline.call(watch, endpoint2, (0, import_environment_registry3.requestAddress)(payload).sessionId);
+    if (!shouldWake && endpoint2 === "models/catalog" && (isTargetDormant(client, watch) || Boolean(watch?.observation && !watch.observation.live))) {
+      return { ok: false, error: { code: "RUNTIME_NOT_RUNNING", message: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u5207\u56DE\u672C\u673A", details: {} } };
+    }
+    const request = requestFor(client, payload, CREATION.has(endpoint2), endpoint2);
+    let result;
+    try {
+      result = await client.rpc.call(channel, endpoint2, request, signal);
+    } catch (error) {
+      const life2 = classifyLifecycleError(error);
+      if (!signal?.aborted && shouldWake && !woke && life2 && (life2.kind === "sleeping" || life2.code === "RUNTIME_STARTING")) {
+        if (watch) watch.dormant = true;
+        await awaitWithSignal(ensure(client, true), signal);
+        ids.assertLive(client);
+        result = await client.rpc.call(channel, endpoint2, request, signal);
+        woke = true;
+      } else {
+        throw error;
+      }
+    }
     ids.assertLive(client);
+    const life = !result?.ok ? classifyLifecycleError(result) : null;
+    if (!signal?.aborted && shouldWake && !woke && life && (life.kind === "sleeping" || life.code === "RUNTIME_STARTING")) {
+      if (watch) watch.dormant = true;
+      await awaitWithSignal(ensure(client, true), signal);
+      ids.assertLive(client);
+      result = await client.rpc.call(channel, endpoint2, request, signal);
+      ids.assertLive(client);
+    }
     if (!result?.ok) return result;
     if (creation && result.value?.sessionId !== registry.nativeSessionId(reserved)) {
       throw new import_environment_registry3.EnvClientError("SESSION_TARGET_MISMATCH", "\u4E91\u7AEF\u8FD4\u56DE\u7684\u65B0\u4F1A\u8BDD\u4E0E\u8BF7\u6C42\u4E0D\u4E00\u81F4");
@@ -4007,6 +5823,11 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (receipt && localReads.get(id) === receipt) localReads.delete(id);
     }
   }
+  async function* wakeAndOpen(client, endpoint2, request, signal, uplink) {
+    await awaitWithSignal(ensure(client, true), signal);
+    ids.assertLive(client);
+    yield* client.rpc.open("/api", endpoint2, request, signal, uplink);
+  }
   function open(next, endpoint2, payload, signal, uplink) {
     const key = ids.resolveTargetKey(endpoint2, payload);
     if (key === "local") {
@@ -4017,31 +5838,55 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return stream2;
     }
     const client = registry.requireClient(key);
-    const request = requestFor(client, payload);
+    const request = requestFor(client, payload, false, endpoint2);
     const watch = watches.get(key);
-    const stream = watch?.offline ? offline.follow(watch, endpoint2, request, signal, uplink) : client.rpc.open("/api", endpoint2, request, signal, uplink);
+    const interactive = isInteractiveOpen(payload);
+    let stream;
+    if (READ_STREAMS.has(endpoint2) && !interactive && (watch?.offline || watch && isTargetDormant(client, watch))) {
+      stream = offline.follow(watch, endpoint2, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint2) && !interactive && isTargetDormant(client, watch)) {
+      throw new import_environment_registry3.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C");
+    } else if (!PASSIVE_STREAMS.has(endpoint2) && !READ_STREAMS.has(endpoint2) && isTargetDormant(client, watch)) {
+      stream = wakeAndOpen(client, endpoint2, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint2) && interactive && isTargetDormant(client, watch)) {
+      stream = wakeAndOpen(client, endpoint2, request, signal, uplink);
+    } else if (watch?.offline) {
+      stream = offline.follow(watch, endpoint2, request, signal, uplink);
+    } else {
+      stream = client.rpc.open("/api", endpoint2, request, signal, uplink);
+    }
     return projectStream(client, endpoint2, stream, (0, import_environment_registry3.requestAddress)(payload).sessionId);
   }
-  function selectUpload(path) {
-    const query = new URL(path, "https://upload.invalid");
+  async function uploadFetch(input, init) {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : typeof input?.url === "string" ? input.url : String(input ?? "");
+    const query = new URL(rawUrl, "https://upload.invalid");
     const sid = query.searchParams.get("sessionId");
     const key = ids.resolveTargetKey("upload", { sessionId: sid });
-    if (key === "local") return previousUpload?.select?.(path) ?? previousUpload?.fetch;
+    if (key === "local") {
+      if (typeof previousUpload?.fetch === "function") return previousUpload.fetch(input, init);
+      return globalThis.fetch(input, init);
+    }
     const client = registry.requireClient(key);
-    if (watches.get(key)?.offline) throw new import_environment_registry3.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C");
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
     const native = ids.nativeId(client, sid);
-    return (_input, init) => {
-      ids.assertLive(client);
-      query.searchParams.set("sessionId", native);
-      return client.fileUpload.fetch(query.pathname + query.search, init);
-    };
+    const watch = watches.get(key);
+    if (isTargetDormant(client, watch)) {
+      await awaitWithSignal(ensure(client, true), init?.signal);
+    }
+    ids.assertLive(client);
+    if (!isSameLiveBinding(client, accountSubject, generationId)) {
+      throw new import_environment_registry3.EnvClientError("target/offline", "\u76EE\u6807\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5");
+    }
+    query.searchParams.set("sessionId", native);
+    return client.fileUpload.fetch(`${query.pathname}${query.search}`, init);
   }
   function install() {
     if (installed) return;
     installed = true;
     removeProjection = host.workspaces?.addFollowProjection?.(sidebar.merge);
     previous = globalThis.__DSH_TRANSPORT__;
-    previousUpload = globalThis.__DSH_FILE_UPLOAD__;
+    previousUpload = globalThis.__DSH_CLOUD_V2_FILE_UPLOAD__;
     previousRegistry = globalThis.__DSH_ENV_REGISTRY__;
     globalThis.__DSH_ENV_REGISTRY__ = registry;
     transport = {
@@ -4055,12 +5900,12 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       }
     };
     globalThis.__DSH_TRANSPORT__ = transport;
-    upload = { select: selectUpload };
-    globalThis.__DSH_FILE_UPLOAD__ = upload;
+    upload = { fetch: uploadFetch };
+    globalThis.__DSH_CLOUD_V2_FILE_UPLOAD__ = upload;
   }
   function uninstall() {
     for (const key of [...watches.keys()]) {
-      detach(key, false);
+      cleanupWatch(key, { closeTabs: false, clearViews: true });
       registry.unregister(key);
     }
     if (!installed) return;
@@ -4074,12 +5919,16 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       else globalThis[key] = prior;
     };
     restore("__DSH_TRANSPORT__", transport, previous);
-    restore("__DSH_FILE_UPLOAD__", upload, previousUpload);
+    restore("__DSH_CLOUD_V2_FILE_UPLOAD__", upload, previousUpload);
     restore("__DSH_ENV_REGISTRY__", registry, previousRegistry);
   }
   return {
-    refreshOffline() {
-      for (const watch of watches.values()) if (watch.offline) void observe(watch);
+    refreshOffline({ force = false } = {}) {
+      for (const watch of watches.values()) {
+        if (!watch.offline) continue;
+        if (!force && isMainSleeping(watch)) continue;
+        void observe(watch);
+      }
     },
     wakeReconnecting() {
       for (const watch of watches.values()) {
@@ -4094,9 +5943,10 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     uninstall,
     attach,
     detach,
+    suspend,
     call,
     open,
-    selectUpload,
+    uploadFetch,
     reconcileRetired,
     proof,
     prepareDestination,
@@ -4108,8 +5958,17 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
 }
 
 // vendor/dsh-cloud-v2/src/client/transfer-records.js
+var import_target_state = __toESM(require_target_state(), 1);
 var RESTORED = /* @__PURE__ */ new Set(["ROLLED_BACK", "ABORTED", "CANCELLED"]);
 var FINISHED = /* @__PURE__ */ new Set(["COMPLETED", "RETURNED", "FORKED", ...RESTORED]);
+function resolveProjectedDst(record, previous) {
+  const dstKind = previous?.dstKind ?? record.dstKind ?? (record.direction === "cloud-to-local" || record.direction === "peer-to-local" ? "local" : record.direction === "local-to-peer" ? "peer-device" : void 0);
+  const dstDisplayName = previous?.dstDisplayName ?? (dstKind === "local" ? "\u672C\u673A" : dstKind === "primary-cloud" ? "Wisle \u4E91\u7AEF" : record.dstDisplayName);
+  return {
+    ...dstKind ? { dstKind } : {},
+    ...dstDisplayName ? { dstDisplayName } : {}
+  };
+}
 function projectTransfer(record, previous) {
   const { state, opId } = record;
   if (!opId || !state) return previous;
@@ -4117,13 +5976,20 @@ function projectTransfer(record, previous) {
   if (same && (previous.transfer?.updatedAtMs > record.updatedAtMs || FINISHED.has(previous.transfer?.state) && !FINISHED.has(state))) return previous;
   const returned = state === "COMPLETED" && record.reverseOf && record.reverseOf === previous?.opId;
   if (!same && previous && FINISHED.has(state) && !returned) return previous;
-  const info = { ...same ? previous : {}, opId, transfer: record };
-  if (RESTORED.has(state) || state === "RETURNED") return { lifecycle: "ACTIVE", opId, transfer: record };
+  const readinessReasonCode = state === "PREFLIGHT" ? record.readinessReasonCode ?? (same ? previous.transfer?.readinessReasonCode : void 0) : void 0;
+  const cancelling = same && previous.transfer?.cancelling === true && !FINISHED.has(state);
+  const transfer = {
+    ...record,
+    ...readinessReasonCode ? { readinessReasonCode } : {},
+    ...cancelling ? { cancelling: true, canCancel: false } : {}
+  };
+  const info = { ...same ? previous : {}, ...resolveProjectedDst(record, same ? previous : null), opId, transfer };
+  if (RESTORED.has(state) || state === "RETURNED") return { lifecycle: "ACTIVE", opId, transfer };
   if (state === "REMOTE_OWNED" || state === "FORKED") return { ...info, lifecycle: "REMOTE_OWNED" };
   if (state === "COMPLETED") {
     return { ...info, lifecycle: record.destinationVerified === true ? "ACTIVE" : "CONFIRMING" };
   }
-  if (state === "CONFIRMING" || state === "ROLLING_BACK" || state === "FAILED") {
+  if (state === "CONFIRMING" || state === "ROLLING_BACK" || state === "FAILED" || state === "ACTIVATING" && record.lastErrorCode === "ACTIVATION_DEFERRED_ON_BOOT") {
     return { ...info, lifecycle: "CONFIRMING" };
   }
   if (state === "COMMITTED_UNHEALTHY" || state === "COMMITTED_PENDING_HYDRATION" && !record.pendingPrompt) {
@@ -4173,6 +6039,14 @@ function resolveTarget(state, selector, source = false) {
     if (id && id !== "local" || input.targetKey && input.targetKey !== local?.targetKey && input.targetKey !== "local") return null;
     return { ...local, kind, connectionId: "local", displayName: "\u672C\u673A" };
   }
+  if (kind === "peer-device") {
+    const candidates2 = state.targets || [];
+    const matches2 = candidates2.filter((t) => t.kind === "peer-device" && (!id || t.connectionId === id) && (!input.targetKey || t.targetKey === input.targetKey) && (!input.spaceId || t.spaceId === input.spaceId));
+    if (matches2.length === 1 && matches2[0].available !== false && matches2[0].authenticated !== false && matches2[0].online !== false) {
+      return matches2[0];
+    }
+    return null;
+  }
   if (kind !== "primary-cloud" && kind !== "other-cloud") return null;
   const candidates = state.targets.length ? state.targets : state.connections;
   const expectedId = id || !source && !input.targetKey && (kind === "other-cloud" ? state.selectedOtherCloudId : state.primaryConnectionId);
@@ -4189,10 +6063,86 @@ function endpoint(target) {
     ...target.displayName ? { displayName: target.displayName } : {}
   };
 }
+function resolveTargetAxes({ target, connection, targetStates, offlineTargets } = {}) {
+  const key = target?.targetKey || connection?.targetKey || null;
+  const rendererState = key ? targetStates?.[key] : null;
+  const isOfflinePaused = Boolean(
+    key && target?.generationId != null && offlineTargets?.[key] === target.generationId
+  );
+  const explicitAuth = target?.authState ?? connection?.authState;
+  const reason = target?.disabledReason ?? connection?.disabledReason;
+  let authState;
+  if (typeof explicitAuth === "string" && explicitAuth.trim()) {
+    authState = (0, import_target_state.normalizeAuthState)(explicitAuth, import_target_state.AUTH_STATES.SIGNED_OUT);
+  } else if (target?.authenticated === false || connection?.authenticated === false) {
+    authState = (0, import_target_state.isAuthRevocationErrorCode)(reason) || (0, import_target_state.normalizeAuthState)(reason, null) === import_target_state.AUTH_STATES.AUTH_EXPIRED ? import_target_state.AUTH_STATES.AUTH_EXPIRED : import_target_state.AUTH_STATES.SIGNED_OUT;
+  } else if (target || connection) {
+    authState = import_target_state.AUTH_STATES.AUTHENTICATED;
+  } else {
+    authState = import_target_state.AUTH_STATES.SIGNED_OUT;
+  }
+  const explicitRuntime = target?.runtimeState ?? connection?.runtimeState;
+  const rawLegacyState = rendererState || target?.connectionState || target?.state || connection?.connectionState || connection?.state;
+  let runtimeState;
+  if (isOfflinePaused) {
+    runtimeState = import_target_state.RUNTIME_STATES.SLEEPING;
+  } else if (typeof explicitRuntime === "string" && explicitRuntime.trim()) {
+    runtimeState = (0, import_target_state.normalizeRuntimeState)(explicitRuntime, import_target_state.RUNTIME_STATES.UNKNOWN);
+  } else {
+    runtimeState = (0, import_target_state.normalizeRuntimeState)(rawLegacyState, import_target_state.RUNTIME_STATES.UNKNOWN);
+  }
+  const explicitLink = target?.linkState ?? connection?.linkState;
+  let linkState;
+  let linkOverridden = false;
+  if (typeof explicitLink === "string" && explicitLink.trim()) {
+    linkState = (0, import_target_state.normalizeLinkState)(explicitLink, import_target_state.LINK_STATES.ONLINE);
+    if (linkState === import_target_state.LINK_STATES.ONLINE && rendererState && ["Reconnecting", "Degraded", "Disconnected"].includes(rendererState)) {
+      linkState = (0, import_target_state.normalizeLinkState)(rendererState, import_target_state.LINK_STATES.RECONNECTING);
+      linkOverridden = true;
+    }
+  } else if (rendererState && ["Reconnecting", "Degraded", "Disconnected"].includes(rendererState)) {
+    linkState = (0, import_target_state.normalizeLinkState)(rendererState, import_target_state.LINK_STATES.RECONNECTING);
+    linkOverridden = true;
+  } else {
+    linkState = (0, import_target_state.normalizeLinkState)(
+      target?.connectionState || target?.state || connection?.connectionState || connection?.state,
+      import_target_state.LINK_STATES.ONLINE
+    );
+  }
+  const accessGates = !linkOverridden && !isOfflinePaused && target?.accessGates && typeof target.accessGates === "object" ? target.accessGates : (0, import_target_state.deriveTargetAccessGates)({
+    authState,
+    runtimeState,
+    linkState,
+    liveGenerationValid: target?.available !== false
+  });
+  return { authState, runtimeState, linkState, accessGates };
+}
+function isTargetRetained(target, connection = null) {
+  if (!target?.targetKey) return false;
+  if (target.kind === "local") return true;
+  const explicitAuth = target.authState ?? connection?.authState;
+  if (typeof explicitAuth === "string" && explicitAuth.trim()) {
+    const authState = (0, import_target_state.normalizeAuthState)(explicitAuth, import_target_state.AUTH_STATES.SIGNED_OUT);
+    return authState === import_target_state.AUTH_STATES.AUTHENTICATED || authState === import_target_state.AUTH_STATES.RESTORING;
+  }
+  if (target.authenticated === false || connection?.authenticated === false) {
+    const reason = target.disabledReason ?? connection?.disabledReason;
+    if ((0, import_target_state.isAuthRevocationErrorCode)(reason) || (0, import_target_state.normalizeAuthState)(reason, null) === import_target_state.AUTH_STATES.AUTH_EXPIRED) {
+      return false;
+    }
+    const { linkState } = resolveTargetAxes({ target, connection });
+    return linkState === import_target_state.LINK_STATES.RECONNECTING;
+  }
+  return true;
+}
 function reconcileBindings(state, snapshot) {
   const targets = snapshot.targets;
   if (!Array.isArray(targets)) return {};
-  const live = new Map(targets.filter((t) => t.available !== false).map((t) => [t.targetKey, t]));
+  const connections = Array.isArray(snapshot.connections) ? snapshot.connections : state.connections || [];
+  const connById = new Map(connections.filter((c) => c?.connectionId).map((c) => [c.connectionId, c]));
+  const live = new Map(
+    targets.filter((t) => isTargetRetained(t, t?.connectionId ? connById.get(t.connectionId) : null)).map((t) => [t.targetKey, t])
+  );
   const moved = /* @__PURE__ */ new Set([...snapshot.movedCloudIds ?? [], ...snapshot.movedLocalIds ?? []]);
   const expired = (target) => {
     if (!target?.targetKey || target.kind === "local") return false;
@@ -4318,6 +6268,145 @@ function matchesCreditAccount(result, conn) {
   return result?.ok === true && conn && ["connectionId", "tenantId", "spaceId", "generationId"].every((field) => result[field] === void 0 || result[field] === conn[field]);
 }
 
+// vendor/dsh-cloud-v2/src/client/switch-feedback.js
+var descriptions = {
+  ENTITY_TRANSFER_IN_PROGRESS: "\u5F53\u524D\u4F1A\u8BDD\u8FD8\u6709\u4E00\u6B21\u5207\u6362\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5",
+  TRANSFER_NOT_FOUND: "\u672A\u627E\u5230\u672C\u6B21\u5207\u6362\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u8BD5",
+  AUTH_REQUIRED: "\u8BF7\u91CD\u65B0\u767B\u5F55\u539F\u8D26\u53F7",
+  AUTH_EXPIRED: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  AUTH_REVOKED: "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  OAUTH_REFRESH_REVOKED: "\u767B\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  INVALID_GRANT: "\u767B\u5F55\u6388\u6743\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  UNAUTHORIZED: "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  FORBIDDEN: "\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\u76EE\u6807\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u6743\u9650",
+  DEVICE_REVOKED: "\u5F53\u524D\u8BBE\u5907\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
+  CONNECTION_CHANGED: "\u8FDE\u63A5\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u5F53\u524D\u4F1A\u8BDD\u91CD\u65B0\u9009\u62E9\u8FD0\u884C\u4F4D\u7F6E",
+  SPACE_CHANGED: "\u5F53\u524D\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u5207\u56DE\u539F\u7A7A\u95F4\u518D\u8BD5",
+  SPACE_ACCESS_DENIED: "\u8BF7\u786E\u8BA4\u4F60\u4ECD\u662F\u8FD9\u4E2A\u7A7A\u95F4\u7684\u6210\u5458",
+  SPACE_ID_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u8981\u4F7F\u7528\u7684\u4E91\u7AEF\u7A7A\u95F4",
+  SWITCH_SCOPE_MISMATCH: "\u8BF7\u5148\u5207\u56DE\u539F\u8D26\u53F7\u548C\u7A7A\u95F4",
+  INSUFFICIENT_CREDITS: "\u4E91\u7AEF\u70B9\u6570\u4E0D\u8DB3\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u8865\u5145\u70B9\u6570",
+  CLOUD_TIMEOUT: "\u4E91\u7AEF\u6C99\u7BB1\u54CD\u5E94\u8D85\u65F6",
+  CLOUD_OFFLINE: "\u4E91\u7AEF\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC",
+  RUNTIME_UNAVAILABLE: "\u4E91\u7AEF\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  RUNTIME_NOT_RUNNING: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
+  RUNTIME_STOPPED: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
+  RUNTIME_SLEEPING: "\u4E91\u7AEF\u5DF2\u4F11\u7720\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
+  RUNTIME_STARTING: "\u4E91\u7AEF\u6B63\u5728\u542F\u52A8\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  MODEL_CATALOG_NOT_READY: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u5217\u8868\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  MODEL_CATALOG_EMPTY: "\u76EE\u6807\u4E91\u7AEF\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728\u4E91\u7AEF\u7A7A\u95F4\u914D\u7F6E\u6A21\u578B\u540E\u91CD\u8BD5",
+  TARGET_MODEL_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728\u76EE\u6807\u73AF\u5883\u914D\u7F6E\u6A21\u578B\u540E\u91CD\u8BD5",
+  MODEL_SYNC_CREDENTIAL_FAILED: "\u540C\u6B65\u672C\u673A\u6A21\u578B\u51ED\u636E\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  MODEL_SYNC_SETTINGS_FAILED: "\u540C\u6B65\u672C\u673A\u6A21\u578B\u914D\u7F6E\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  MODEL_SYNC_UNSUPPORTED: "\u76EE\u6807\u73AF\u5883\u4E0D\u652F\u6301\u5199\u5165\u6A21\u578B\u914D\u7F6E",
+  TEAM_SPACE_BLOCKED: "\u56E2\u961F\u5171\u4EAB\u7A7A\u95F4\u4E0D\u652F\u6301\u81EA\u52A8\u540C\u6B65\u4E2A\u4EBA\u672C\u673A\u6A21\u578B\u51ED\u636E",
+  V1_ACTIVATION_TIMEOUT: "\u4E91\u7AEF\u6FC0\u6D3B\u8017\u65F6\u8F83\u957F\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  UI_HYDRATION_TIMEOUT: "\u76EE\u6807\u4F1A\u8BDD\u52A0\u8F7D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_CATALOG_NOT_READY: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u5217\u8868\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_MODEL_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u914D\u7F6E\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_MODEL_UNRESOLVABLE: "\u76EE\u6807\u73AF\u5883\u7F3A\u5C11\u53EF\u7528\u6A21\u578B\u914D\u7F6E\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_MODEL_MISMATCH: "\u76EE\u6807\u4F1A\u8BDD\u6A21\u578B\u914D\u7F6E\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  HYDRATION_HISTORY_INCOMPLETE: "\u76EE\u6807\u4F1A\u8BDD\u5386\u53F2\u5C1A\u672A\u540C\u6B65\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
+  SSRF_PRIVATE_IP_BLOCKED: "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u786E\u8BA4\u4FE1\u4EFB\u8BE5\u79C1\u6709\u7F51\u7EDC\u670D\u52A1",
+  SSRF_LOOPBACK_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
+  SSRF_LOOPBACK_ORIGIN_DENIED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
+  SSRF_REDIRECT_BLOCKED: "\u76EE\u6807\u4E91\u7AEF\u53D1\u751F\u4E86\u672A\u6388\u6743\u8DF3\u8F6C\uFF0C\u5DF2\u963B\u6B62\u8FDE\u63A5",
+  SSRF_IMDS_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4E91\u5143\u6570\u636E\u670D\u52A1\u5730\u5740",
+  SSRF_RESERVED_IP_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4FDD\u7559\u5730\u5740\u6216\u7EC4\u64AD\u5730\u5740",
+  SSRF_INSECURE_HTTP_BLOCKED: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
+  SSRF_TIMEOUT: "\u8FDE\u63A5\u76EE\u6807\u4E91\u7AEF\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216\u4EE3\u7406\u8BBE\u7F6E",
+  SSRF_DNS_EMPTY: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u4E91\u7AEF\u57DF\u540D\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216 DNS \u8BBE\u7F6E",
+  PROXY_CONNECT_FAILED: "\u4EE3\u7406\u8FDE\u63A5\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4EE3\u7406\u914D\u7F6E\u548C\u7F51\u7EDC",
+  INSECURE_ORIGIN: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
+  CAPABILITY_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u6682\u4E0D\u652F\u6301\u8FD9\u6B21\u5207\u6362\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u7248\u672C",
+  SESSION_BUSY: "\u8BF7\u7B49\u5F85\u5F53\u524D\u56DE\u590D\u7ED3\u675F\uFF0C\u6216\u5148\u505C\u6B62\u751F\u6210",
+  SESSION_EMPTY: "\u8BF7\u5148\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\u53D1\u9001\u4E00\u6761\u6D88\u606F",
+  MANAGED_SESSION: "\u8BF7\u4ECE\u961F\u53CB\u5361\u7247\u5207\u6362\u6574\u4E2A\u961F\u53CB",
+  SESSION_LOG_CONFLICT: "\u5BF9\u8BDD\u5185\u5BB9\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u4F1A\u8BDD",
+  ATTACHMENT_INVALID: "\u6709\u9644\u4EF6\u672A\u80FD\u901A\u8FC7\u6821\u9A8C\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u4EF6",
+  ATTACHMENT_MISSING: "\u7F3A\u5C11\u5BF9\u8BDD\u6240\u9700\u7684\u9644\u4EF6\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u4EF6",
+  ATTACHMENT_LIMIT: "\u9644\u4EF6\u8D85\u8FC7\u8FC1\u79FB\u9650\u5236\uFF0C\u8BF7\u68C0\u67E5\u9644\u4EF6\u5927\u5C0F",
+  WORKSPACE_UNSAFE_PATH: "\u9879\u76EE\u4E2D\u6709\u65E0\u6CD5\u5B89\u5168\u8FC1\u79FB\u7684\u8DEF\u5F84\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u548C\u6587\u4EF6\u6743\u9650",
+  WORKSPACE_CHANGED: "\u9879\u76EE\u6587\u4EF6\u4ECD\u5728\u53D8\u5316\uFF0C\u8BF7\u7B49\u5F85\u5199\u5165\u7ED3\u675F",
+  WORKSPACE_FILE_LIMIT: "\u9879\u76EE\u8D85\u8FC7\u8FC1\u79FB\u9650\u5236\uFF0C\u8BF7\u68C0\u67E5\u6587\u4EF6\u6570\u91CF\u548C\u5927\u5C0F",
+  WORKSPACE_DIGEST_MISMATCH: "\u9879\u76EE\u6587\u4EF6\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u539F\u9879\u76EE",
+  WORKSPACE_SNAPSHOT_MISSING: "\u7F3A\u5C11\u539F\u9879\u76EE\u7684\u6587\u4EF6\u5FEB\u7167\uFF0C\u8BF7\u68C0\u67E5\u539F\u9879\u76EE",
+  WORKSPACE_ORIGIN_MISMATCH: "\u672C\u673A\u9879\u76EE\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6062\u590D\u539F\u76EE\u5F55\u540E\u91CD\u8BD5",
+  WORKSPACE_LOCAL_CHANGES: "\u672C\u673A\u9879\u76EE\u6709\u6539\u52A8\uFF0C\u8BF7\u5148\u5907\u4EFD\u6539\u52A8\u5E76\u6062\u590D\u8FC1\u51FA\u65F6\u7684\u6587\u4EF6\uFF0C\u518D\u91CD\u8BD5",
+  WORKSPACE_SESSION_MISSING: "\u9879\u76EE\u8FD8\u672A\u8F7D\u5165\u76EE\u6807\u4F1A\u8BDD\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D",
+  WORKTREE_CLEANUP_PENDING: "\u4E0A\u4E00\u6B21\u5207\u6362\u7684\u5DE5\u4F5C\u6811\u4ECD\u5728\u6E05\u7406\u4E2D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  WORKTREE_SYMLINK_ESCAPE: "\u9879\u76EE\u5305\u542B\u6307\u5411\u5DE5\u4F5C\u533A\u5916\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
+  WORKTREE_GIT_DIR_FORBIDDEN: "\u9879\u76EE\u53D8\u66F4\u5C1D\u8BD5\u4FEE\u6539 .git \u76EE\u5F55\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
+  WORKTREE_SYMLINK_TARGET: "\u9879\u76EE\u5305\u542B\u4E0D\u53EF\u5B89\u5168\u8986\u76D6\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
+  SECRET_SCAN_BLOCKED: "\u9879\u76EE\u5305\u542B\u654F\u611F\u4FE1\u606F\uFF0C\u8BF7\u79FB\u9664\u540E\u91CD\u8BD5",
+  ACTIVE_AUTOMATION_BLOCKED: "\u8BF7\u5148\u6682\u505C\u961F\u53CB\u7684\u81EA\u52A8\u4EFB\u52A1\u548C\u6D88\u606F\u6E20\u9053",
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: "\u8BF7\u5148\u7ED3\u675F\u961F\u53CB\u6B63\u5728\u53C2\u4E0E\u7684\u7FA4\u804A",
+  BOT_SWITCH_BLOCKED_ACTIVE_WORKER: "\u8BF7\u5148\u7B49\u5F85\u961F\u53CB\u7684\u540E\u53F0\u4EFB\u52A1\u7ED3\u675F",
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: "\u8BF7\u5148\u7ED3\u675F\u961F\u53CB\u7684\u5176\u4ED6\u5BF9\u8BDD",
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: "\u8BF7\u68C0\u67E5\u961F\u53CB\u7684\u6D88\u606F\u6E20\u9053\u914D\u7F6E\uFF0C\u65AD\u5F00\u6B63\u5728\u4F7F\u7528\u7684\u6E20\u9053\u540E\u91CD\u8BD5",
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: "\u961F\u53CB\u6587\u4EF6\u4E2D\u6709\u654F\u611F\u4FE1\u606F\uFF0C\u8BF7\u5148\u79FB\u9664",
+  DAEMON_PLACEMENT_UNAVAILABLE: "\u672C\u673A\u670D\u52A1\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5",
+  VERIFICATION_FAILED: "\u76EE\u6807\u5185\u5BB9\u672A\u80FD\u901A\u8FC7\u6821\u9A8C\uFF0C\u8BF7\u68C0\u67E5\u539F\u4F1A\u8BDD\u548C\u6587\u4EF6"
+};
+function extractErrorCode(result, depth = 0) {
+  if (!result || typeof result !== "object" || depth > 4) return null;
+  const candidates = [
+    result.lastErrorCode,
+    result.code,
+    result.errorCode,
+    result.error?.code,
+    result.probe?.reasonCode
+  ].filter((c) => typeof c === "string" && c.trim().length > 0);
+  const known = candidates.find((c) => Object.hasOwn(descriptions, c));
+  if (known) return known;
+  if (result.cause && typeof result.cause === "object") {
+    const nested = extractErrorCode(result.cause, depth + 1);
+    if (nested && (Object.hasOwn(descriptions, nested) || !candidates.length)) return nested;
+  }
+  return candidates[0] ?? null;
+}
+function switchFailureText(result, fallback = "\u76EE\u6807\u73AF\u5883\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5") {
+  const code = extractErrorCode(result);
+  return code && Object.hasOwn(descriptions, code) ? descriptions[code] : fallback;
+}
+var READINESS_STAGE_LABELS = Object.freeze({
+  RUNTIME_NOT_RUNNING: "\u6B63\u5728\u542F\u52A8\u4E91\u7AEF\u2026",
+  RUNTIME_STOPPED: "\u6B63\u5728\u542F\u52A8\u4E91\u7AEF\u2026",
+  RUNTIME_SLEEPING: "\u6B63\u5728\u542F\u52A8\u4E91\u7AEF\u2026",
+  RUNTIME_STARTING: "\u6B63\u5728\u542F\u52A8\u4E91\u7AEF\u2026",
+  MODEL_CATALOG_NOT_READY: "\u7B49\u5F85\u4E91\u7AEF\u6A21\u578B\u2026",
+  SYNCING_MODELS: "\u6B63\u5728\u540C\u6B65\u6A21\u578B\u2026",
+  SESSION_NOT_READY: "\u6B63\u5728\u51C6\u5907\u4F1A\u8BDD\u2026"
+});
+var TRANSFER_STATE_LABELS = Object.freeze({
+  FREEZING: "\u6B63\u5728\u6253\u5305\u4F1A\u8BDD\u2026",
+  FROZEN: "\u6B63\u5728\u6253\u5305\u4F1A\u8BDD\u2026",
+  TRANSFERRING: "\u6B63\u5728\u540C\u6B65\u4F1A\u8BDD\u2026",
+  STAGED: "\u6B63\u5728\u540C\u6B65\u4F1A\u8BDD\u2026",
+  VERIFIED: "\u6B63\u5728\u540C\u6B65\u4F1A\u8BDD\u2026",
+  COMMITTING: "\u6B63\u5728\u6FC0\u6D3B\u76EE\u6807\u2026",
+  COMMITTED: "\u6B63\u5728\u6FC0\u6D3B\u76EE\u6807\u2026",
+  ACTIVATING: "\u6B63\u5728\u6FC0\u6D3B\u76EE\u6807\u2026",
+  AWAITING_HYDRATION_PRE_COMMIT: "\u6B63\u5728\u52A0\u8F7D\u4F1A\u8BDD\u2026",
+  COMMITTED_PENDING_HYDRATION: "\u6B63\u5728\u52A0\u8F7D\u4F1A\u8BDD\u2026"
+});
+function transferStageLabel(lifecycleInfo, fallbackDstName = "\u4E91\u7AEF") {
+  const transfer = lifecycleInfo?.transfer;
+  if (transfer?.cancelling === true) return "\u6B63\u5728\u53D6\u6D88\u2026";
+  const state = transfer?.state;
+  const reason = transfer?.readinessReasonCode;
+  if (state === "PREFLIGHT" && typeof reason === "string" && Object.hasOwn(READINESS_STAGE_LABELS, reason)) {
+    return READINESS_STAGE_LABELS[reason];
+  }
+  if (typeof state === "string" && Object.hasOwn(TRANSFER_STATE_LABELS, state)) {
+    return TRANSFER_STATE_LABELS[state];
+  }
+  const dstKind = lifecycleInfo?.dstKind ?? transfer?.dstKind;
+  if (dstKind === "local") return "\u6B63\u5728\u79FB\u56DE\u672C\u673A\u2026";
+  const dstName = lifecycleInfo?.dstDisplayName || fallbackDstName || "\u4E91\u7AEF";
+  return `\u6B63\u5728\u79FB\u5230 ${dstName}\u2026`;
+}
+
 // vendor/dsh-cloud-v2/src/client/store.js
 function getTargetDisplayName(target, otherClouds = []) {
   if (!target) return "\u672C\u673A";
@@ -4367,6 +6456,7 @@ function createInitialState() {
     targets: [],
     devices: [],
     otherClouds: [],
+    modelSyncGrants: [],
     credits: emptyCredits(),
     creditScope: "",
     creditError: null,
@@ -4384,9 +6474,11 @@ function createInitialState() {
     ...closedTargetMenu(),
     // Active modal state
     activeModal: null,
-    // null | { kind: 'external-confirm' | 'force-takeover' | 'legacy-recover', ... }
+    // null | { kind: 'external-confirm' | 'force-takeover', ... }
     issues: {},
-    accountError: null
+    accountError: null,
+    pendingOAuth: null,
+    oauthError: null
   };
 }
 function mergeTopLevelTransferEvents(baseTransfers, snapshot) {
@@ -4453,11 +6545,13 @@ function createCloudV2Store(options = {}) {
     }
   });
   const registrations = /* @__PURE__ */ new Map();
+  const suspendedKeys = /* @__PURE__ */ new Set();
   let lastSeq = -1;
   let refreshVersion = 0;
   let creditsVersion = 0;
   let creditRevision = -1;
   let stopped = false;
+  let consentGeneration = 0;
   let blankVersion = 0;
   let reconnectingAll = false;
   function emit() {
@@ -4499,27 +6593,69 @@ function createCloudV2Store(options = {}) {
       signal.addEventListener("abort", check, { once: true });
     });
   }
+  function cleanupSuspendedTarget(key) {
+    const sessionsById = options.host?.sessions?.list?.getSnapshot?.()?.byId ?? {};
+    const removedIds = new Set(Object.keys(sessionsById).filter((id) => registry.resolveSessionTarget(id) === key || sessionsById[id]?.target?.targetKey === key));
+    options.host?.modelDirectories?.disconnectTarget?.(key);
+    options.host?.uiWorkspace?.clearMatchingSessions?.((id) => registry.resolveSessionTarget(id) === key || removedIds.has(id));
+    for (const id of removedIds) options.host?.sessions?.handleSessionRemoved?.(id);
+    const wsItems = options.host?.workspaces?.list?.getSnapshot?.()?.items ?? [];
+    for (const ws of wsItems) {
+      if (ws?.workspaceId && ws?.target?.targetKey === key) options.host?.workspaces?.list?.removeView?.(ws.workspaceId);
+    }
+  }
+  function legacyTargetStateFromAxes(axes, rawTarget) {
+    if (axes.linkState === import_target_state2.LINK_STATES.OFFLINE) return "Disconnected";
+    if (axes.linkState === import_target_state2.LINK_STATES.RECONNECTING) return "Reconnecting";
+    if (axes.runtimeState === import_target_state2.RUNTIME_STATES.SLEEPING) return "Sleeping";
+    if (axes.runtimeState === import_target_state2.RUNTIME_STATES.WARMING) return "Warming";
+    if (axes.authState === import_target_state2.AUTH_STATES.RESTORING) return "Idle";
+    if (axes.runtimeState === import_target_state2.RUNTIME_STATES.ACTIVE || axes.runtimeState === import_target_state2.RUNTIME_STATES.ONLINE) return "Connected";
+    const reported = rawTarget?.connectionState || rawTarget?.state;
+    return typeof reported === "string" && reported ? reported : null;
+  }
   function syncRegistryFromSnapshot(snapshot) {
     const gatewayOrigin = typeof snapshot?.gatewayOrigin === "string" && snapshot.gatewayOrigin ? snapshot.gatewayOrigin : typeof snapshot?.gateway?.origin === "string" ? snapshot.gateway.origin : null;
     const gatewayToken = typeof snapshot?.gatewayToken === "string" ? snapshot.gatewayToken : typeof snapshot?.gateway?.token === "string" ? snapshot.gateway.token : "";
     if (!Array.isArray(snapshot.targets)) return;
+    const conns = Array.isArray(snapshot.connections) ? snapshot.connections : state.connections;
+    const connById = new Map(conns.filter((c) => c?.connectionId).map((c) => [c.connectionId, c]));
     const liveKeys = /* @__PURE__ */ new Set();
     for (const t of snapshot.targets) {
-      if (!t?.targetKey || t.kind === "local" || t.available === false) continue;
+      if (!t?.targetKey || t.kind === "local") continue;
+      const conn = t.connectionId ? connById.get(t.connectionId) : null;
+      if (!isTargetRetained(t, conn)) continue;
+      liveKeys.add(t.targetKey);
+      const axes = resolveTargetAxes({ target: t, connection: conn });
       const origin = t.gatewayOrigin || gatewayOrigin;
       const relayed = t.transport === "desktop-ipc" && typeof bridge?.dataRequest === "function";
-      if (!origin && !relayed) continue;
-      liveKeys.add(t.targetKey);
       const existing = registry.get(t.targetKey);
-      const generationId = t.generationId ?? 1;
+      const generationId = t.generationId ?? existing?.generationId ?? 1;
       const token = t.gatewayToken || gatewayToken;
       const prior = registrations.get(t.targetKey);
-      if (existing && existing.generationId > generationId) continue;
-      if (existing && existing.generationId === generationId && prior?.origin === origin && prior?.token === token) {
-        if (t.capabilities) existing.updateCapabilities(t.capabilities);
-        if (t.state) existing.setState(t.state);
+      const nextState = t.state || legacyTargetStateFromAxes(axes, t) || "Connected";
+      const status = { state: nextState, ...axes };
+      if (existing && generationId === 0 && axes.accessGates.canControl === false) {
+        suspendedKeys.add(t.targetKey);
+        router.detach(t.targetKey, false);
+        registrations.delete(t.targetKey);
+        registry.suspend(t.targetKey, { generationId: existing.generationId, ...status });
         continue;
       }
+      if (existing && existing.generationId > generationId) continue;
+      if (existing && existing.generationId === generationId && (!origin && !relayed || prior?.origin === origin && prior?.token === token)) {
+        const prevLink = existing.linkState;
+        const prevRuntime = existing.runtimeState;
+        existing.updateTargetRef({ targetRef: t, ...status, capabilities: t.capabilities ?? void 0 });
+        if (axes.linkState === import_target_state2.LINK_STATES.RECONNECTING && prevLink !== import_target_state2.LINK_STATES.RECONNECTING) {
+          registry.markReconnecting(t.targetKey, { generationId });
+        } else if (axes.runtimeState === import_target_state2.RUNTIME_STATES.SLEEPING && prevRuntime !== import_target_state2.RUNTIME_STATES.SLEEPING) {
+          router.suspend(t.targetKey, { emitState: false });
+          registry.suspend(t.targetKey, { generationId, state: nextState });
+        }
+        continue;
+      }
+      if (!(generationId > 0) || t.accessGates?.canControl === false || !origin && !relayed) continue;
       const client = registry.register({
         targetKey: t.targetKey,
         targetRef: t,
@@ -4528,14 +6664,16 @@ function createCloudV2Store(options = {}) {
         gatewayToken: token,
         relay: relayed ? (0, import_desktop_relay.createDesktopRelay)(bridge, t) : void 0,
         capabilities: t.capabilities,
-        state: t.state || "Connected"
+        ...status
       });
       registrations.set(t.targetKey, { origin, token });
+      suspendedKeys.delete(t.targetKey);
       router.attach(client);
     }
     for (const client of registry.list()) {
       if (client.targetRef.kind === "local" || liveKeys.has(client.targetKey)) continue;
       router.detach(client.targetKey);
+      if (suspendedKeys.delete(client.targetKey)) cleanupSuspendedTarget(client.targetKey);
       registry.unregister(client.targetKey, client.generationId);
       registrations.delete(client.targetKey);
     }
@@ -4543,7 +6681,7 @@ function createCloudV2Store(options = {}) {
   function applySnapshot(snapshot, { syncCredits = true } = {}) {
     if (stopped || !snapshot || typeof snapshot !== "object") return;
     if (Number.isInteger(snapshot.stateSeq)) {
-      if (snapshot.stateSeq < lastSeq) return;
+      if (snapshot.stateSeq <= lastSeq) return;
       lastSeq = snapshot.stateSeq;
     }
     router.reconcileRetired(snapshot);
@@ -4551,7 +6689,12 @@ function createCloudV2Store(options = {}) {
     const connections = Array.isArray(snapshot.connections) ? snapshot.connections : state.connections;
     const targets = Array.isArray(snapshot.targets) ? snapshot.targets : state.targets;
     const selected = snapshot.primaryConnectionId ?? state.primaryConnectionId;
-    const authorized = connections.filter((c) => c.kind === "primary-cloud" && c.authenticated !== false);
+    const connById = new Map(connections.filter((c) => c?.connectionId).map((c) => [c.connectionId, c]));
+    const authorized = connections.filter((c) => {
+      if (c.kind !== "primary-cloud") return false;
+      if (typeof c.authState === "string" && c.authState.trim()) return c.authState === import_target_state2.AUTH_STATES.AUTHENTICATED;
+      return c.authenticated !== false;
+    });
     const primaryConn = authorized.find((c) => c.connectionId === selected) ?? authorized[0] ?? null;
     const signedIn = snapshot.signedIn ?? (snapshot.connections ? Boolean(primaryConn) : state.signedIn);
     const scope = signedIn ? creditScope(primaryConn) : "";
@@ -4572,17 +6715,28 @@ function createCloudV2Store(options = {}) {
       trust: "\u5916\u90E8\u4E91\u7AEF"
     }));
     const rawDevices = Array.isArray(snapshot.devices) ? snapshot.devices : changed ? [] : state.devices;
-    const devices = rawDevices.map((d) => ({
-      id: d.deviceId || d.id || "",
-      deviceId: d.deviceId || d.id || "",
-      name: d.alias || d.name || d.displayName || d.deviceId || "\u8BBE\u5907",
-      icon: d.platform === "desktop" || /mini|studio|workstation/i.test(String(d.name || "")) ? "desktop" : "local",
-      status: d.online === true || d.status === "online" ? "online" : "offline",
-      online: d.online === true || d.status === "online",
-      current: Boolean(d.current || d.isCurrent),
-      supportsMigration: d.supportsMigration === true,
-      note: d.note || (d.current || d.isCurrent ? "\u5F53\u524D\u8BBE\u5907" : d.online || d.status === "online" ? "\u9700\u5347\u7EA7\u5BA2\u6237\u7AEF\u4EE5\u652F\u6301\u8FC1\u79FB" : "\u5F53\u524D\u79BB\u7EBF")
-    }));
+    const devices = rawDevices.map((d) => {
+      const online = d.online === true || d.status === "online";
+      const current = Boolean(d.current || d.isCurrent);
+      const cloudShareEnabled = d.cloudShareEnabled === true;
+      const cloudSharing = d.cloudSharing === true;
+      const defaultNote = current ? "\u5F53\u524D\u8BBE\u5907" : !online ? "\u5F53\u524D\u79BB\u7EBF" : cloudSharing ? "\u5171\u4EAB\u4E2D" : cloudShareEnabled ? "\u53EF\u67E5\u770B\u534F\u4F5C" : "\u5728\u7EBF";
+      return {
+        id: d.deviceId || d.id || "",
+        deviceId: d.deviceId || d.id || "",
+        machineId: typeof d.machineId === "string" && d.machineId.trim() ? d.machineId.trim() : null,
+        name: d.alias || d.name || d.displayName || d.deviceId || "\u8BBE\u5907",
+        icon: d.platform === "desktop" || /mini|studio|workstation/i.test(String(d.name || "")) ? "desktop" : "local",
+        status: online ? "online" : "offline",
+        online,
+        current,
+        capabilities: Array.isArray(d.capabilities) ? [...d.capabilities] : [],
+        cloudShareEnabled,
+        cloudSharing,
+        shareCapabilities: Array.isArray(d.shareCapabilities) ? [...d.shareCapabilities] : [],
+        note: d.note || defaultNote
+      };
+    });
     const baseTransfers = Array.isArray(snapshot.activeTransfers) ? snapshot.activeTransfers : Array.isArray(snapshot.transfers) ? snapshot.transfers : state.activeTransfers;
     const activeTransfers = mergeTopLevelTransferEvents(baseTransfers, snapshot);
     const nextLifecycles = { ...state.entityLifecycles };
@@ -4596,16 +6750,34 @@ function createCloudV2Store(options = {}) {
       changed ? emptyCredits() : state.credits,
       changed ? [] : state.ledgerEntries
     );
-    const heroTarget = state.heroTarget.kind === "local" ? state.heroTarget : targets.find((t) => t.targetKey === state.heroTarget.targetKey && t.available !== false) ?? state.heroTarget;
+    const heroTarget = state.heroTarget.kind === "local" ? state.heroTarget : Array.isArray(snapshot.targets) ? targets.find((t) => {
+      if (t.targetKey !== state.heroTarget.targetKey) return false;
+      const conn = t.connectionId ? connById.get(t.connectionId) : null;
+      return isTargetRetained(t, conn);
+    }) ?? { kind: "local", connectionId: "local", targetKey: "local", displayName: "\u672C\u673A" } : state.heroTarget;
     const selectedOtherCloudId = state.selectedOtherCloudId && otherClouds.some((c) => c.id === state.selectedOtherCloudId) ? state.selectedOtherCloudId : otherClouds[0]?.id ?? null;
-    const nextTargetStates = { ...state.targetStates };
+    const prevTargetByKey = new Map(state.targets.filter((t) => t?.targetKey).map((t) => [t.targetKey, t]));
+    const prevConnById = new Map(state.connections.filter((c) => c?.connectionId).map((c) => [c.connectionId, c]));
+    const nextTargetStates = Array.isArray(snapshot.targets) ? {} : { ...state.targetStates };
+    const nextOfflineTargets = Array.isArray(snapshot.targets) ? {} : { ...state.offlineTargets };
     for (const t of targets) {
       if (!t?.targetKey || t.kind === "local") continue;
-      const reported = t.connectionState || t.state;
-      if (typeof reported === "string" && reported) {
-        nextTargetStates[t.targetKey] = reported;
-      } else if (t.available === false) {
-        nextTargetStates[t.targetKey] = "Disconnected";
+      const conn = t.connectionId ? connById.get(t.connectionId) : null;
+      const axes = resolveTargetAxes({ target: t, connection: conn });
+      const derived = legacyTargetStateFromAxes(axes, t);
+      const prevTarget = prevTargetByKey.get(t.targetKey);
+      const prevAxes = prevTarget ? resolveTargetAxes({ target: prevTarget, connection: prevTarget.connectionId ? prevConnById.get(prevTarget.connectionId) : null }) : null;
+      const prevRendererState = state.targetStates?.[t.targetKey];
+      const mainLinkChanged = !prevTarget || prevAxes.linkState !== axes.linkState || prevTarget.connectionState !== t.connectionState || prevTarget.state !== t.state;
+      if (!mainLinkChanged && ["Reconnecting", "Degraded"].includes(prevRendererState) && axes.linkState === import_target_state2.LINK_STATES.ONLINE) {
+        nextTargetStates[t.targetKey] = prevRendererState;
+      } else if (derived) {
+        nextTargetStates[t.targetKey] = derived;
+      } else {
+        delete nextTargetStates[t.targetKey];
+      }
+      if (state.offlineTargets?.[t.targetKey] != null && axes.runtimeState !== import_target_state2.RUNTIME_STATES.ACTIVE && axes.runtimeState !== import_target_state2.RUNTIME_STATES.ONLINE) {
+        nextOfflineTargets[t.targetKey] = state.offlineTargets[t.targetKey];
       }
     }
     setState({
@@ -4625,23 +6797,41 @@ function createCloudV2Store(options = {}) {
       deviceError: snapshot.deviceError ?? null,
       connections,
       targets,
+      offlineTargets: nextOfflineTargets,
       targetStates: nextTargetStates,
       devices: signedIn ? devices : [],
       otherClouds,
+      modelSyncGrants: Array.isArray(snapshot.modelSyncGrants) ? snapshot.modelSyncGrants : state.modelSyncGrants,
       credits: nextCredits,
       ledgerEntries,
       activeTransfers,
       entityLifecycles: nextLifecycles,
-      selectedOtherCloudId
+      selectedOtherCloudId,
+      pendingOAuth: snapshot.pendingOAuth !== void 0 ? snapshot.pendingOAuth : state.pendingOAuth,
+      oauthError: snapshot.oauthError !== void 0 ? snapshot.oauthError : state.oauthError
     });
     if (syncCredits && signedIn && (changed || newerBalance)) void refreshCredits();
   }
   async function refreshCredits(cursor) {
     const account = state.connections.find((conn) => conn.connectionId === state.primaryConnectionId);
     if (!account || !state.signedIn || !bridge?.getCredits) return;
+    const accountSubject = creditScope(account);
+    const targetKey = account.targetKey ?? null;
+    const generationId = account.generationId ?? (targetKey ? registry.get(targetKey)?.generationId ?? null : null);
     const version = ++creditsVersion;
     setState({ creditsLoading: true });
-    const current = () => !stopped && creditsVersion === version && creditScope(account) === state.creditScope;
+    const current = () => {
+      if (stopped || creditsVersion !== version) return false;
+      const liveAccount = state.connections.find((conn) => conn.connectionId === state.primaryConnectionId);
+      if (!liveAccount || !state.signedIn) return false;
+      if (creditScope(liveAccount) !== accountSubject || state.creditScope !== accountSubject) return false;
+      if (targetKey && liveAccount.targetKey && liveAccount.targetKey !== targetKey) return false;
+      if (targetKey && generationId != null) {
+        const liveGen = registry.get(targetKey)?.generationId ?? liveAccount.generationId ?? null;
+        if (liveGen !== generationId) return false;
+      }
+      return true;
+    };
     try {
       const result = await bridge.getCredits({
         connectionId: account.connectionId,
@@ -4683,8 +6873,8 @@ function createCloudV2Store(options = {}) {
   }
   async function reconnectAll() {
     if (stopped) return null;
-    router.wakeReconnecting?.();
-    router.refreshOffline();
+    router.wakeReconnecting();
+    router.refreshOffline({ force: true });
     if (reconnectingAll || !bridge?.authAction && !bridge?.reconnectAll) return null;
     reconnectingAll = true;
     try {
@@ -4699,18 +6889,37 @@ function createCloudV2Store(options = {}) {
   }
   function syncAccount() {
     if (stopped) return;
-    router.wakeReconnecting?.();
+    router.wakeReconnecting();
     router.refreshOffline();
-    const hasSavedCloudConnection = state.connections.length > 0 || state.targets.some((t) => t && t.kind !== "local");
-    const hasPrimaryConnection = state.connections.some((c) => c.kind === "primary-cloud");
-    const needsReconnect = hasSavedCloudConnection && (!state.signedIn && hasPrimaryConnection || state.connections.some(
-      (conn) => conn.authenticated === false || conn.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(conn.connectionState) || conn.targetKey && ["Degraded", "Reconnecting", "Disconnected"].includes(state.targetStates?.[conn.targetKey])
-    ) || state.targets.some((t) => t && t.kind !== "local" && (t.available === false || ["Degraded", "Reconnecting", "Disconnected"].includes(t.connectionState || t.state || state.targetStates?.[t.targetKey]))));
+    const emptyInitialState = state.connections.length === 0 && !state.targets.some((t) => t && t.kind !== "local");
+    if (emptyInitialState && (!state.loaded || state.available === false || state.connectionError)) {
+      void refresh();
+      return;
+    }
+    const connById = new Map(state.connections.filter((c) => c?.connectionId).map((c) => [c.connectionId, c]));
+    const needsReconnectFor = (target, conn) => {
+      const axes = resolveTargetAxes({
+        target,
+        connection: conn,
+        targetStates: state.targetStates,
+        offlineTargets: state.offlineTargets
+      });
+      if (axes.authState === import_target_state2.AUTH_STATES.AUTH_EXPIRED || axes.authState === import_target_state2.AUTH_STATES.RESTORING) {
+        return false;
+      }
+      const key = target?.targetKey || conn?.targetKey;
+      const rendererState = key ? state.targetStates?.[key] : null;
+      const linkNeedsReconnect = axes.linkState === import_target_state2.LINK_STATES.RECONNECTING || axes.linkState === import_target_state2.LINK_STATES.OFFLINE;
+      const rendererNeedsReconnect = ["Degraded", "Reconnecting", "Disconnected"].includes(rendererState);
+      return linkNeedsReconnect || rendererNeedsReconnect;
+    };
+    const needsReconnect = state.connections.some((conn) => conn && conn.kind !== "local" && needsReconnectFor(null, conn)) || state.targets.some((t) => t && t.kind !== "local" && needsReconnectFor(t, t.connectionId ? connById.get(t.connectionId) : null));
     if (needsReconnect) void reconnectAll();
     if (state.signedIn && !state.creditsLoading) void refreshCredits();
   }
   function start() {
     stopped = false;
+    lastSeq = -1;
     events?.addEventListener?.("focus", syncAccount);
     events?.addEventListener?.("online", syncAccount);
     router.install();
@@ -4721,6 +6930,9 @@ function createCloudV2Store(options = {}) {
   }
   function stop() {
     stopped = true;
+    consentGeneration++;
+    if (state.activeModal?.kind === "model-sync-confirm") closeModal();
+    lastSeq = -1;
     emit();
     events?.removeEventListener?.("focus", syncAccount);
     events?.removeEventListener?.("online", syncAccount);
@@ -4736,6 +6948,7 @@ function createCloudV2Store(options = {}) {
     }
     router.uninstall();
     registrations.clear();
+    suspendedKeys.clear();
   }
   function setIssue(entityId, text, retry, meta) {
     if (!entityId || stopped) return;
@@ -4773,24 +6986,118 @@ function createCloudV2Store(options = {}) {
     if (state.activeSubmenu === kind) return;
     setState({ activeSubmenu: kind });
   }
+  async function ensureModelSyncConsent(target) {
+    const generation = consentGeneration;
+    const cancelled = { proceed: false, cancelled: true, decision: "cancel" };
+    if (stopped) return cancelled;
+    if (!target || target.kind === "local" || typeof bridge?.modelSyncPrepare !== "function") {
+      return { proceed: true, decision: "skip" };
+    }
+    const selector = target.kind === "peer-device" ? {
+      deviceId: target.deviceId || target.connectionId,
+      ...target.spaceId ? { spaceId: target.spaceId } : {}
+    } : {
+      connectionId: target.connectionId,
+      ...target.spaceId ? { spaceId: target.spaceId } : {}
+    };
+    let prep;
+    try {
+      prep = await bridge.modelSyncPrepare(selector);
+    } catch {
+      prep = null;
+    }
+    if (generation !== consentGeneration) return cancelled;
+    if (!prep || prep.ok !== true) return { proceed: true, decision: "skip" };
+    const skippedLocalOnly = prep.reason === "NO_PORTABLE_MODELS" && Array.isArray(prep.summary?.skippedProviders) && prep.summary.skippedProviders.some((item) => item?.reason === "LOCAL_ENDPOINT");
+    const teamSpaceBlocked = prep.decision === "blocked" && prep.reason === "TEAM_SPACE_BLOCKED";
+    if (prep.decision !== "prompt") {
+      return { proceed: true, decision: prep.decision, reason: prep.reason, skippedLocalOnly, teamSpaceBlocked };
+    }
+    if (state.activeModal) return { proceed: false, cancelled: true, decision: "busy" };
+    return await new Promise((resolve) => {
+      let settled = false;
+      const done = (outcome) => {
+        if (settled) return;
+        settled = true;
+        if (state.activeModal === modal) setState({ activeModal: null });
+        resolve(outcome);
+      };
+      const modal = {
+        kind: "model-sync-confirm",
+        grantKey: prep.grantKey,
+        allowRemember: prep.allowRemember !== false,
+        target: prep.target,
+        summary: prep.summary,
+        onApproveAndRemember: async () => {
+          if (settled || state.activeModal !== modal) return { ok: false };
+          if (typeof bridge?.modelSyncGrant !== "function") {
+            done({ proceed: true, granted: false, decision: "skip-once" });
+            return { ok: true };
+          }
+          try {
+            const res = await bridge.modelSyncGrant({ ...selector, grantKey: prep.grantKey });
+            if (!res || res.ok !== true) {
+              return { ok: false, message: res?.message || "\u4FDD\u5B58\u6A21\u578B\u540C\u6B65\u6388\u6743\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+            }
+            done({ proceed: true, granted: true, decision: "allow" });
+            return { ok: true };
+          } catch {
+            return { ok: false, message: "\u4FDD\u5B58\u6A21\u578B\u540C\u6B65\u6388\u6743\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+          }
+        },
+        onSkipOnce: () => done({ proceed: true, granted: false, decision: "skip-once" }),
+        onCancel: () => done(cancelled)
+      };
+      openModal(modal);
+    });
+  }
   async function chooseHeroTarget(selector, previousId) {
     const target = resolveTarget(state, selector);
     const entityId = previousId ?? "hero_new";
     setIssue(entityId);
     if (!target) return setIssue(entityId, "\u6240\u9009\u73AF\u5883\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5");
+    const consent = await ensureModelSyncConsent(target);
+    if (!consent.proceed) return;
+    const targetKey = target.targetKey ?? null;
+    const generationId = target.generationId ?? (targetKey ? registry.get(targetKey)?.generationId ?? null : null);
+    const conn = target.connectionId ? state.connections.find((c) => c.connectionId === target.connectionId) ?? null : null;
+    const accountSubject = target.kind === "local" ? "local" : creditScope(conn || target);
     const version = ++blankVersion;
     const initial = activeSessionIdResolver();
+    const isCurrent = () => {
+      if (stopped || blankVersion !== version || initial !== activeSessionIdResolver()) return false;
+      if (target.kind === "local") return true;
+      const liveClient = targetKey ? registry.get(targetKey) : null;
+      if (targetKey && generationId != null && liveClient?.generationId !== generationId) return false;
+      const liveConn = target.connectionId ? state.connections.find((c) => c.connectionId === target.connectionId) ?? null : null;
+      if (conn && (!liveConn || creditScope(liveConn) !== accountSubject)) return false;
+      return true;
+    };
     setState({ creatingBlank: true });
     try {
       const sessionId = await router.createBlank(target);
-      if (stopped || blankVersion !== version || initial !== activeSessionIdResolver()) return;
+      if (!isCurrent()) return;
       options.host.uiWorkspace.openSession(sessionId);
       setEntityTarget(sessionId, target);
       if (previousId && previousId !== sessionId && options.host.sessions?.list.getSnapshot().byId[previousId]?.blank) {
         options.host.uiWorkspace.clearMatchingSessions((id) => id === previousId);
       }
-    } catch {
-      if (!stopped && blankVersion === version) setIssue(entityId, "\u65B0\u4F1A\u8BDD\u521B\u5EFA\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4\u6240\u9009\u73AF\u5883\u53EF\u7528");
+    } catch (err) {
+      if (isCurrent()) {
+        const code = extractErrorCode(err);
+        let reason = switchFailureText(err, "");
+        if ((code === "MODEL_CATALOG_EMPTY" || code === "TARGET_MODEL_UNAVAILABLE") && consent?.skippedLocalOnly) {
+          reason = "\u76EE\u6807\u4E91\u7AEF\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF1B\u672C\u673A\u914D\u7F6E\u7684\u6A21\u578B\u4E3A\u672C\u5730\u5730\u5740\uFF0C\u65E0\u6CD5\u76F4\u63A5\u540C\u6B65\u5230\u4E91\u7AEF";
+        } else if ((code === "MODEL_CATALOG_EMPTY" || code === "TARGET_MODEL_UNAVAILABLE") && consent?.teamSpaceBlocked) {
+          reason = "\u76EE\u6807\u56E2\u961F\u7A7A\u95F4\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u56E2\u961F\u5171\u4EAB\u7A7A\u95F4\u4E0D\u652F\u6301\u81EA\u52A8\u540C\u6B65\u4E2A\u4EBA\u672C\u673A\u5BC6\u94A5";
+        }
+        const text = reason ? `\u65B0\u4F1A\u8BDD\u521B\u5EFA\u5931\u8D25\uFF0C${reason}` : "\u65B0\u4F1A\u8BDD\u521B\u5EFA\u5931\u8D25\uFF0C\u8BF7\u786E\u8BA4\u6240\u9009\u73AF\u5883\u53EF\u7528";
+        const meta = {
+          ...code ? { code } : {},
+          ...target.displayName || target.origin ? { target: target.displayName || target.origin } : {}
+        };
+        setIssue(entityId, text, () => chooseHeroTarget(selector, previousId), Object.keys(meta).length ? meta : void 0);
+      }
     } finally {
       if (!stopped && blankVersion === version) setState({ creatingBlank: false });
     }
@@ -4817,11 +7124,13 @@ function createCloudV2Store(options = {}) {
     });
   }
   function openModal(modal) {
-    closeTargetMenu();
+    if (modal) closeTargetMenu();
+    const previous = state.activeModal;
     setState({ activeModal: modal });
+    if (previous !== modal && previous?.kind === "model-sync-confirm") previous.onCancel?.();
   }
   function closeModal() {
-    setState({ activeModal: null });
+    openModal(null);
   }
   function toggleLedgerExpanded() {
     setState({ ledgerExpanded: !state.ledgerExpanded });
@@ -4835,11 +7144,23 @@ function createCloudV2Store(options = {}) {
     if (!bridge?.authAction) return { ok: false, code: "BRIDGE_UNAVAILABLE", message: "\u4E91\u7AEF\u670D\u52A1\u4E0D\u53EF\u7528" };
     try {
       const result = await bridge.authAction(input);
-      if (result?.ok === true) await refresh();
+      if (result?.ok === true && !["reopenOAuth", "openAccountCenter"].includes(input?.action)) await refresh();
       return result ?? { ok: false, code: "AUTH_UNCONFIRMED" };
     } catch {
       return { ok: false, code: "CLOUD_OFFLINE", message: "\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC" };
     }
+  }
+  function startOAuth(input = {}) {
+    return authenticate({ action: "startOAuth", ...input });
+  }
+  function reopenOAuth(flowId) {
+    return authenticate({ action: "reopenOAuth", ...flowId ? { flowId } : {} });
+  }
+  function cancelOAuth(flowId) {
+    return authenticate({ action: "cancelOAuth", ...flowId ? { flowId } : {} });
+  }
+  function openAccountCenter(connectionId) {
+    return authenticate({ action: "openAccountCenter", ...connectionId ? { connectionId } : {} });
   }
   function redeemCredits(code) {
     return authenticate({ action: "redeemCredits", code: String(code || "").trim(), connectionId: state.primaryConnectionId });
@@ -4850,6 +7171,45 @@ function createCloudV2Store(options = {}) {
   function revokeDevice(deviceId) {
     return authenticate({ action: "revokeDevice", deviceId, connectionId: state.primaryConnectionId });
   }
+  async function revokeModelSync(grantKey) {
+    if (!bridge?.modelSyncRevoke) {
+      return { ok: false, code: "BRIDGE_UNAVAILABLE", message: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u64A4\u9500\u6A21\u578B\u540C\u6B65\u6388\u6743" };
+    }
+    try {
+      const res = await bridge.modelSyncRevoke({ grantKey: String(grantKey || "") });
+      if (res?.ok === true) {
+        setState({ modelSyncGrants: state.modelSyncGrants.filter((g) => g.grantKey !== grantKey) });
+      }
+      return res ?? { ok: false, code: "MODEL_SYNC_REVOKE_FAILED", message: "\u64A4\u9500\u6388\u6743\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" };
+    } catch {
+      return { ok: false, code: "MODEL_SYNC_REVOKE_FAILED", message: "\u64A4\u9500\u6388\u6743\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" };
+    }
+  }
+  async function createPeerSession(input) {
+    if (!bridge?.createPeerSession) {
+      return { ok: false, code: "BRIDGE_UNAVAILABLE", message: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5728\u6B64\u8BBE\u5907\u65B0\u5EFA\u4F1A\u8BDD" };
+    }
+    const peerTarget = {
+      kind: "peer-device",
+      connectionId: input.deviceId,
+      deviceId: input.deviceId,
+      ...input.spaceId ? { spaceId: input.spaceId } : {}
+    };
+    const consent = await ensureModelSyncConsent(peerTarget);
+    if (!consent.proceed) return { ok: false, code: "TRANSFER_CANCELLED", cancelled: true };
+    try {
+      const result = await bridge.createPeerSession({
+        deviceId: input.deviceId,
+        ...input.spaceId ? { spaceId: input.spaceId } : {},
+        ...input.title ? { title: input.title } : {},
+        ...input.workspaceId ? { workspaceId: input.workspaceId } : {},
+        ...input.cwd ? { cwd: input.cwd } : {}
+      });
+      return result ?? { ok: false, code: "PEER_SESSION_CREATE_FAILED", message: "\u8FDC\u7AEF\u65B0\u5EFA\u4F1A\u8BDD\u5931\u8D25" };
+    } catch {
+      return { ok: false, code: "CLOUD_OFFLINE", message: "\u65E0\u6CD5\u8FDE\u63A5\u76EE\u6807\u8BBE\u5907\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC" };
+    }
+  }
   return {
     registry,
     router,
@@ -4857,6 +7217,7 @@ function createCloudV2Store(options = {}) {
     reconnectAll,
     refreshCredits,
     resolveSavedSession,
+    createPeerSession,
     bridge,
     getState,
     subscribe,
@@ -4878,9 +7239,16 @@ function createCloudV2Store(options = {}) {
     closeModal,
     toggleLedgerExpanded,
     setActiveSessionIdResolver,
+    getActiveSessionId: () => activeSessionIdResolver(),
     redeemCredits,
     addOtherCloud,
-    revokeDevice
+    revokeDevice,
+    ensureModelSyncConsent,
+    revokeModelSync,
+    startOAuth,
+    reopenOAuth,
+    cancelOAuth,
+    openAccountCenter
   };
 }
 function useCloudV2State(store, selector = (s) => s) {
@@ -4893,86 +7261,33 @@ function useCloudV2State(store, selector = (s) => s) {
 
 // vendor/dsh-cloud-v2/src/client/switch-transaction.js
 var import_react2 = require("react");
-
-// vendor/dsh-cloud-v2/src/client/switch-feedback.js
-var descriptions = {
-  ENTITY_TRANSFER_IN_PROGRESS: "\u5F53\u524D\u4F1A\u8BDD\u8FD8\u6709\u4E00\u6B21\u5207\u6362\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5",
-  TRANSFER_NOT_FOUND: "\u672A\u627E\u5230\u672C\u6B21\u5207\u6362\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u8BD5",
-  AUTH_REQUIRED: "\u8BF7\u91CD\u65B0\u767B\u5F55\u539F\u8D26\u53F7",
-  AUTH_EXPIRED: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  AUTH_REVOKED: "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  OAUTH_REFRESH_REVOKED: "\u767B\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  INVALID_GRANT: "\u767B\u5F55\u6388\u6743\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  UNAUTHORIZED: "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  FORBIDDEN: "\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\u76EE\u6807\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u6743\u9650",
-  DEVICE_REVOKED: "\u5F53\u524D\u8BBE\u5907\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55",
-  CONNECTION_CHANGED: "\u8FDE\u63A5\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u5F53\u524D\u4F1A\u8BDD\u91CD\u65B0\u9009\u62E9\u8FD0\u884C\u4F4D\u7F6E",
-  SPACE_CHANGED: "\u5F53\u524D\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u5207\u56DE\u539F\u7A7A\u95F4\u518D\u8BD5",
-  SPACE_ACCESS_DENIED: "\u8BF7\u786E\u8BA4\u4F60\u4ECD\u662F\u8FD9\u4E2A\u7A7A\u95F4\u7684\u6210\u5458",
-  SPACE_ID_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u8981\u4F7F\u7528\u7684\u4E91\u7AEF\u7A7A\u95F4",
-  SWITCH_SCOPE_MISMATCH: "\u8BF7\u5148\u5207\u56DE\u539F\u8D26\u53F7\u548C\u7A7A\u95F4",
-  INSUFFICIENT_CREDITS: "\u4E91\u7AEF\u70B9\u6570\u4E0D\u8DB3\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u8865\u5145\u70B9\u6570",
-  CLOUD_TIMEOUT: "\u4E91\u7AEF\u6C99\u7BB1\u54CD\u5E94\u8D85\u65F6",
-  CLOUD_OFFLINE: "\u4E91\u7AEF\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC",
-  RUNTIME_UNAVAILABLE: "\u4E91\u7AEF\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  RUNTIME_NOT_RUNNING: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
-  RUNTIME_STOPPED: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u79FB\u56DE\u672C\u673A",
-  RUNTIME_STARTING: "\u4E91\u7AEF\u6B63\u5728\u542F\u52A8\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  MODEL_CATALOG_NOT_READY: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u5217\u8868\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  TARGET_MODEL_UNAVAILABLE: "\u5F53\u524D\u6A21\u578B\u5728\u76EE\u6807\u73AF\u5883\u4E0D\u53EF\u7528\uFF0C\u5DF2\u5C1D\u8BD5\u81EA\u52A8\u5207\u6362\u9ED8\u8BA4\u6A21\u578B",
-  V1_ACTIVATION_TIMEOUT: "\u4E91\u7AEF\u6FC0\u6D3B\u8017\u65F6\u8F83\u957F\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
-  UI_HYDRATION_TIMEOUT: "\u76EE\u6807\u4F1A\u8BDD\u52A0\u8F7D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
-  HYDRATION_MODEL_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u7684\u6A21\u578B\u914D\u7F6E\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
-  HYDRATION_HISTORY_INCOMPLETE: "\u76EE\u6807\u4F1A\u8BDD\u5386\u53F2\u5C1A\u672A\u540C\u6B65\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D",
-  SSRF_PRIVATE_IP_BLOCKED: "\u8FD9\u662F\u5185\u7F51\u5730\u5740\uFF0C\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u786E\u8BA4\u4FE1\u4EFB\u8BE5\u79C1\u6709\u7F51\u7EDC\u670D\u52A1",
-  SSRF_LOOPBACK_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
-  SSRF_LOOPBACK_ORIGIN_DENIED: "\u7981\u6B62\u8FDE\u63A5\u672A\u6388\u6743\u7684\u672C\u5730\u56DE\u73AF\u5730\u5740",
-  SSRF_REDIRECT_BLOCKED: "\u76EE\u6807\u4E91\u7AEF\u53D1\u751F\u4E86\u672A\u6388\u6743\u8DF3\u8F6C\uFF0C\u5DF2\u963B\u6B62\u8FDE\u63A5",
-  SSRF_IMDS_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4E91\u5143\u6570\u636E\u670D\u52A1\u5730\u5740",
-  SSRF_RESERVED_IP_BLOCKED: "\u7981\u6B62\u8FDE\u63A5\u4FDD\u7559\u5730\u5740\u6216\u7EC4\u64AD\u5730\u5740",
-  SSRF_INSECURE_HTTP_BLOCKED: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
-  SSRF_TIMEOUT: "\u8FDE\u63A5\u76EE\u6807\u4E91\u7AEF\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216\u4EE3\u7406\u8BBE\u7F6E",
-  SSRF_DNS_EMPTY: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u4E91\u7AEF\u57DF\u540D\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216 DNS \u8BBE\u7F6E",
-  PROXY_CONNECT_FAILED: "\u4EE3\u7406\u8FDE\u63A5\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4EE3\u7406\u914D\u7F6E\u548C\u7F51\u7EDC",
-  INSECURE_ORIGIN: "\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF",
-  CAPABILITY_UNAVAILABLE: "\u76EE\u6807\u73AF\u5883\u6682\u4E0D\u652F\u6301\u8FD9\u6B21\u5207\u6362\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u7248\u672C",
-  SESSION_BUSY: "\u8BF7\u7B49\u5F85\u5F53\u524D\u56DE\u590D\u7ED3\u675F\uFF0C\u6216\u5148\u505C\u6B62\u751F\u6210",
-  SESSION_EMPTY: "\u8BF7\u5148\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\u53D1\u9001\u4E00\u6761\u6D88\u606F",
-  MANAGED_SESSION: "\u8BF7\u4ECE\u961F\u53CB\u5361\u7247\u5207\u6362\u6574\u4E2A\u961F\u53CB",
-  SESSION_LOG_CONFLICT: "\u5BF9\u8BDD\u5185\u5BB9\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u4F1A\u8BDD",
-  ATTACHMENT_INVALID: "\u6709\u9644\u4EF6\u672A\u80FD\u901A\u8FC7\u6821\u9A8C\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u4EF6",
-  ATTACHMENT_MISSING: "\u7F3A\u5C11\u5BF9\u8BDD\u6240\u9700\u7684\u9644\u4EF6\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u4EF6",
-  ATTACHMENT_LIMIT: "\u9644\u4EF6\u8D85\u8FC7\u8FC1\u79FB\u9650\u5236\uFF0C\u8BF7\u68C0\u67E5\u9644\u4EF6\u5927\u5C0F",
-  WORKSPACE_UNSAFE_PATH: "\u9879\u76EE\u4E2D\u6709\u65E0\u6CD5\u5B89\u5168\u8FC1\u79FB\u7684\u8DEF\u5F84\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u548C\u6587\u4EF6\u6743\u9650",
-  WORKSPACE_CHANGED: "\u9879\u76EE\u6587\u4EF6\u4ECD\u5728\u53D8\u5316\uFF0C\u8BF7\u7B49\u5F85\u5199\u5165\u7ED3\u675F",
-  WORKSPACE_FILE_LIMIT: "\u9879\u76EE\u8D85\u8FC7\u8FC1\u79FB\u9650\u5236\uFF0C\u8BF7\u68C0\u67E5\u6587\u4EF6\u6570\u91CF\u548C\u5927\u5C0F",
-  WORKSPACE_DIGEST_MISMATCH: "\u9879\u76EE\u6587\u4EF6\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u539F\u9879\u76EE",
-  WORKSPACE_SNAPSHOT_MISSING: "\u7F3A\u5C11\u539F\u9879\u76EE\u7684\u6587\u4EF6\u5FEB\u7167\uFF0C\u8BF7\u68C0\u67E5\u539F\u9879\u76EE",
-  WORKSPACE_ORIGIN_MISMATCH: "\u672C\u673A\u9879\u76EE\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6062\u590D\u539F\u76EE\u5F55\u540E\u91CD\u8BD5",
-  WORKSPACE_LOCAL_CHANGES: "\u672C\u673A\u9879\u76EE\u6709\u6539\u52A8\uFF0C\u8BF7\u5148\u5907\u4EFD\u6539\u52A8\u5E76\u6062\u590D\u8FC1\u51FA\u65F6\u7684\u6587\u4EF6\uFF0C\u518D\u91CD\u8BD5",
-  WORKSPACE_SESSION_MISSING: "\u9879\u76EE\u8FD8\u672A\u8F7D\u5165\u76EE\u6807\u4F1A\u8BDD\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D",
-  WORKTREE_CLEANUP_PENDING: "\u4E0A\u4E00\u6B21\u5207\u6362\u7684\u5DE5\u4F5C\u6811\u4ECD\u5728\u6E05\u7406\u4E2D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  WORKTREE_SYMLINK_ESCAPE: "\u9879\u76EE\u5305\u542B\u6307\u5411\u5DE5\u4F5C\u533A\u5916\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
-  WORKTREE_GIT_DIR_FORBIDDEN: "\u9879\u76EE\u53D8\u66F4\u5C1D\u8BD5\u4FEE\u6539 .git \u76EE\u5F55\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
-  WORKTREE_SYMLINK_TARGET: "\u9879\u76EE\u5305\u542B\u4E0D\u53EF\u5B89\u5168\u8986\u76D6\u7684\u7B26\u53F7\u94FE\u63A5\uFF0C\u5DF2\u963B\u6B62\u8FC1\u79FB",
-  SECRET_SCAN_BLOCKED: "\u9879\u76EE\u5305\u542B\u654F\u611F\u4FE1\u606F\uFF0C\u8BF7\u79FB\u9664\u540E\u91CD\u8BD5",
-  ACTIVE_AUTOMATION_BLOCKED: "\u8BF7\u5148\u6682\u505C\u961F\u53CB\u7684\u81EA\u52A8\u4EFB\u52A1\u548C\u6D88\u606F\u6E20\u9053",
-  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: "\u8BF7\u5148\u7ED3\u675F\u961F\u53CB\u6B63\u5728\u53C2\u4E0E\u7684\u7FA4\u804A",
-  BOT_SWITCH_BLOCKED_ACTIVE_WORKER: "\u8BF7\u5148\u7B49\u5F85\u961F\u53CB\u7684\u540E\u53F0\u4EFB\u52A1\u7ED3\u675F",
-  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: "\u8BF7\u5148\u7ED3\u675F\u961F\u53CB\u7684\u5176\u4ED6\u5BF9\u8BDD",
-  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: "\u8BF7\u68C0\u67E5\u961F\u53CB\u7684\u6D88\u606F\u6E20\u9053\u914D\u7F6E\uFF0C\u65AD\u5F00\u6B63\u5728\u4F7F\u7528\u7684\u6E20\u9053\u540E\u91CD\u8BD5",
-  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: "\u961F\u53CB\u6587\u4EF6\u4E2D\u6709\u654F\u611F\u4FE1\u606F\uFF0C\u8BF7\u5148\u79FB\u9664",
-  DAEMON_PLACEMENT_UNAVAILABLE: "\u672C\u673A\u670D\u52A1\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5",
-  VERIFICATION_FAILED: "\u76EE\u6807\u5185\u5BB9\u672A\u80FD\u901A\u8FC7\u6821\u9A8C\uFF0C\u8BF7\u68C0\u67E5\u539F\u4F1A\u8BDD\u548C\u6587\u4EF6"
-};
-function switchFailureText(result, fallback = "\u76EE\u6807\u73AF\u5883\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5") {
-  const code = result?.lastErrorCode || result?.code || result?.errorCode;
-  return Object.hasOwn(descriptions, code) ? descriptions[code] : fallback;
-}
-
-// vendor/dsh-cloud-v2/src/client/switch-transaction.js
 var import_hydration_barrier = __toESM(require_hydration_barrier(), 1);
 var import_stream_mux2 = __toESM(require_stream_mux(), 1);
+function isCloudTargetKind(kind) {
+  return kind === "primary-cloud" || kind === "other-cloud";
+}
+function isValidTransferEdge(src, dst) {
+  if (src.connectionId === dst.connectionId && (!src.spaceId || !dst.spaceId || src.spaceId === dst.spaceId) && (!src.endpointId || !dst.endpointId || src.endpointId === dst.endpointId)) {
+    return { ok: false, state: "SAME_TARGET", message: "\u4F1A\u8BDD\u5DF2\u5728\u76EE\u6807\u73AF\u5883\u4E2D" };
+  }
+  const srcCloud = isCloudTargetKind(src.kind);
+  const dstCloud = isCloudTargetKind(dst.kind);
+  if (src.kind === "local" && dstCloud || srcCloud && dst.kind === "local") return { ok: true };
+  if (srcCloud && dstCloud) {
+    if (src.capabilities?.crossCloudSwitches === true && dst.capabilities?.crossCloudSwitches === true) {
+      return { ok: true };
+    }
+    return { ok: false, state: "INVALID_ROUTE", message: "\u8BF7\u5148\u79FB\u56DE\u672C\u673A" };
+  }
+  if (src.kind === "local" && dst.kind === "peer-device" || src.kind === "peer-device" && dst.kind === "local") {
+    const peer = dst.kind === "peer-device" ? dst : src;
+    if (peer.capabilities?.stagedRead === true && peer.capabilities?.handoffCert === true) {
+      return { ok: true };
+    }
+    return { ok: false, state: "CAPABILITY_UNAVAILABLE", message: "\u6682\u4E0D\u652F\u6301\u8DE8\u8BBE\u5907\u8FC1\u79FB" };
+  }
+  return { ok: false, state: "INVALID_ROUTE", message: "\u8BF7\u5728\u672C\u673A\u548C\u4E00\u4E2A\u4E91\u7AEF\u73AF\u5883\u4E4B\u95F4\u5207\u6362" };
+}
 function automationBlock(state) {
   const active = [];
   if (state?.enabledWebhooks > 0) active.push(`${state.enabledWebhooks} \u9879\u5B9E\u65F6\u5916\u90E8\u901A\u77E5\uFF08\u8FD0\u884C\u4E2D\uFF09`);
@@ -4995,12 +7310,42 @@ function hydrationAnswer(prompt, result) {
 function createSwitchTransactionController(store, host = {}) {
   const bridge = store.bridge;
   const operations = /* @__PURE__ */ new Map();
+  const pendingModelSyncEntities = /* @__PURE__ */ new Set();
   const handled = /* @__PURE__ */ new WeakSet();
   const consentQueue = /* @__PURE__ */ new Map();
   let disposed = false;
+  let trackedNavVersion = 0;
+  const unsubNav = typeof host.subscribeNavigation === "function" ? host.subscribeNavigation(() => {
+    trackedNavVersion += 1;
+  }) : null;
+  function currentActiveSessionId() {
+    if (typeof host.getActiveSessionId === "function") return host.getActiveSessionId() ?? null;
+    if (typeof store.getActiveSessionId === "function") return store.getActiveSessionId() ?? null;
+    return null;
+  }
+  function currentNavVersion() {
+    if (typeof host.getNavigationVersion === "function") return host.getNavigationVersion();
+    return typeof unsubNav === "function" ? trackedNavVersion : null;
+  }
+  function captureFocus(op) {
+    if (op.focusCaptured) return;
+    op.focusCaptured = true;
+    op.initialActiveSessionId = currentActiveSessionId();
+    op.initialNavVersion = currentNavVersion();
+  }
+  function shouldActivateOnComplete(op, source, entityKind, entityId, record) {
+    if (op.initialNavVersion !== null && currentNavVersion() !== op.initialNavVersion) return false;
+    const activeNow = currentActiveSessionId();
+    if (op.initialActiveSessionId === null) return activeNow === null;
+    if (activeNow !== op.initialActiveSessionId) return false;
+    if (entityKind === "bot" || !source || activeNow === source) return true;
+    return Boolean(record?.reverseOf && entityId && activeNow === entityId);
+  }
   function operation(opId, entityId) {
     if (!operations.has(opId)) operations.set(opId, { opId, entityId, nonces: /* @__PURE__ */ new Set() });
-    return operations.get(opId);
+    const op = operations.get(opId);
+    captureFocus(op);
+    return op;
   }
   function owns(op, entityId = op?.entityId) {
     if (!op || disposed || operations.get(op.opId) !== op || op.entityId !== entityId) return false;
@@ -5033,7 +7378,12 @@ function createSwitchTransactionController(store, host = {}) {
     store.setEntityLifecycle(req.entityId, { lifecycle: "ACTIVE" });
     if (cancelled) return store.setIssue(req.entityId);
     const refund = result.refundReceiptId || result.creditRefundReceiptId;
-    const reason = switchFailureText(result);
+    let reason = switchFailureText(result);
+    if ((code === "MODEL_CATALOG_EMPTY" || code === "TARGET_MODEL_UNAVAILABLE") && op.modelSyncContext?.skippedLocalOnly) {
+      reason = "\u76EE\u6807\u4E91\u7AEF\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF1B\u672C\u673A\u914D\u7F6E\u7684\u6A21\u578B\u4E3A\u672C\u5730\u5730\u5740\uFF0C\u65E0\u6CD5\u76F4\u63A5\u540C\u6B65\u5230\u4E91\u7AEF";
+    } else if ((code === "MODEL_CATALOG_EMPTY" || code === "TARGET_MODEL_UNAVAILABLE") && op.modelSyncContext?.teamSpaceBlocked) {
+      reason = "\u76EE\u6807\u56E2\u961F\u7A7A\u95F4\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u56E2\u961F\u5171\u4EAB\u7A7A\u95F4\u4E0D\u652F\u6301\u81EA\u52A8\u540C\u6B65\u4E2A\u4EBA\u672C\u673A\u5BC6\u94A5";
+    }
     const meta = {
       ...code ? { code } : {},
       ...op.opId ? { opId: op.opId } : {},
@@ -5097,7 +7447,9 @@ function createSwitchTransactionController(store, host = {}) {
     store.closeTargetMenu();
     const { entityId, entityKind = "session", botAutomationState } = req;
     const current = store.getState().entityLifecycles[entityId];
-    if (current && current.lifecycle !== "ACTIVE") return { ok: false, state: "BUSY", opId: current.opId };
+    if (current && current.lifecycle !== "ACTIVE" || pendingModelSyncEntities.has(entityId)) {
+      return { ok: false, state: "BUSY", opId: current?.opId };
+    }
     const block = entityKind === "bot" && automationBlock(botAutomationState);
     if (block) return reject(entityId, "BLOCKED_AUTOMATION", block);
     store.setIssue(entityId);
@@ -5106,7 +7458,8 @@ function createSwitchTransactionController(store, host = {}) {
     const dst = resolveTarget(state, req.dstTarget);
     if (!entityId || !src) return reject(entityId, "SOURCE_UNAVAILABLE", "\u65E0\u6CD5\u786E\u8BA4\u539F\u73AF\u5883\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u518D\u5207\u6362");
     if (!dst) return reject(entityId, "TARGET_UNAVAILABLE", "\u76EE\u6807\u73AF\u5883\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u8D26\u53F7\u548C\u7A7A\u95F4");
-    if (src.kind === "local" === (dst.kind === "local")) return reject(entityId, "INVALID_ROUTE", "\u8BF7\u5728\u672C\u673A\u548C\u4E00\u4E2A\u4E91\u7AEF\u73AF\u5883\u4E4B\u95F4\u5207\u6362");
+    const edge = isValidTransferEdge(src, dst);
+    if (!edge.ok) return reject(entityId, edge.state, edge.message);
     if (!bridge?.transferStart) return reject(entityId, "UNAVAILABLE", "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5207\u6362\u8FD0\u884C\u4F4D\u7F6E");
     const bound = store.registry.resolveSessionTarget(entityId);
     if (entityKind === "session" && bound && bound !== src.targetKey) return reject(entityId, "SOURCE_MISMATCH", "\u4F1A\u8BDD\u6240\u5728\u7684\u7A7A\u95F4\u5DF2\u53D8\u5316");
@@ -5114,8 +7467,19 @@ function createSwitchTransactionController(store, host = {}) {
     if (entityKind === "session" && src.transport === "desktop-ipc" && !native) {
       return reject(entityId, "SOURCE_UNAVAILABLE", "\u539F\u4F1A\u8BDD\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u5148\u6253\u5F00\u4F1A\u8BDD");
     }
+    let modelSyncContext = null;
+    if (dst.kind !== "local" && typeof bridge?.modelSyncPrepare === "function" && typeof store.ensureModelSyncConsent === "function") {
+      pendingModelSyncEntities.add(entityId);
+      try {
+        modelSyncContext = await store.ensureModelSyncConsent(dst);
+      } finally {
+        pendingModelSyncEntities.delete(entityId);
+      }
+      if (disposed || !modelSyncContext?.proceed) return { ok: false, state: "ABORTED" };
+    }
     const opId = (0, import_stream_mux2.wireId)();
     const op = operation(opId, entityId);
+    op.modelSyncContext = modelSyncContext;
     op.request = { ...req, entityKind, srcTarget: src, dstTarget: dst };
     store.setEntityLifecycle(entityId, {
       lifecycle: "SWITCHING",
@@ -5268,8 +7632,14 @@ function createSwitchTransactionController(store, host = {}) {
     const current = state.entityLifecycles[entityId];
     if (current?.opId && current.opId !== op.opId) return;
     try {
-      host.activateSessionTab(sessionId, { targetKey });
-      if (source && source !== sessionId && (entityKind !== "bot" || source !== entityId)) host.retireSessionTab?.(source);
+      const shouldActivate = shouldActivateOnComplete(op, source, entityKind, entityId, record);
+      const replacing = Boolean(source && source !== sessionId && (entityKind !== "bot" || source !== entityId));
+      if (replacing && typeof host.replaceSessionTab === "function") {
+        host.replaceSessionTab(source, sessionId, { targetKey, activate: shouldActivate });
+      } else {
+        if (shouldActivate) host.activateSessionTab(sessionId, { targetKey });
+        if (replacing) host.retireSessionTab?.(source);
+      }
       store.setEntityTarget(sessionId, target);
       if (entityKind === "bot") store.setEntityTarget(entityId, target);
       if (entityId) store.setEntityLifecycle(entityId, { lifecycle: "ACTIVE", opId: op.opId, transfer: record });
@@ -5319,6 +7689,15 @@ function createSwitchTransactionController(store, host = {}) {
       const res = await bridge.transferCancel({ opId });
       if (disposed || op && !owns(op, entityId)) return res;
       if (res?.ok && restored(res.state) && op) failed(op, res);
+      else if (res?.ok && !res?.alreadyTerminal) {
+        const cur = store.getState().entityLifecycles[entityId];
+        if (cur?.opId === opId && cur.lifecycle === "SWITCHING") {
+          store.setEntityLifecycle(entityId, {
+            ...cur,
+            transfer: { ...cur.transfer || { opId, entityId }, canCancel: false, cancelling: true }
+          });
+        }
+      }
       if (!res?.ok || res?.alreadyTerminal && !restored(res.state)) {
         if (op) op.cancelled = false;
         store.setIssue(entityId, "\u672A\u80FD\u53D6\u6D88\u5207\u6362\uFF0C\u6B63\u5728\u6838\u5BF9\u5F53\u524D\u72B6\u6001");
@@ -5414,6 +7793,7 @@ function createSwitchTransactionController(store, host = {}) {
   function dispose() {
     disposed = true;
     unsubscribe();
+    unsubNav?.();
     for (const op of operations.values()) release(op);
     operations.clear();
     consentQueue.clear();
@@ -5434,6 +7814,7 @@ function createSwitchTransactionController(store, host = {}) {
 
 // vendor/dsh-cloud-v2/src/client/components/TargetSwitcher.jsx
 var import_react5 = __toESM(require("react"), 1);
+var import_target_state3 = __toESM(require_target_state(), 1);
 
 // vendor/dsh-cloud-v2/src/client/icons.jsx
 var import_react3 = __toESM(require("react"), 1);
@@ -5481,6 +7862,12 @@ function IconPeer({ size }) {
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "4", width: "13", height: "10", rx: "2", vectorEffect: "non-scaling-stroke" }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "13", y: "10", width: "9", height: "10", rx: "2", vectorEffect: "non-scaling-stroke" }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M2 17h8", vectorEffect: "non-scaling-stroke" })
+  ] });
+}
+function WisleBrandGlyph({ size = 18 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3.2 14.3c0-4.4 3.6-7.6 8.3-7.6 3.7 0 6.5 2 7.5 5.1.8-.3 1.8-1 2.2-2.1.2-.5.8-.6 1.2-.3.5.4.7 1.3.4 2.4-.4 1.3-1.4 2.4-2.7 2.9-.7 1.7-2.4 2.8-4.7 2.8H7.1c-2.3 0-3.9-1.2-3.9-3.2Zm4.6-2.1a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 0 0-2.2 0Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5.5 19.3c2-.9 3.6-.9 5.5 0 1.5.7 2.8.7 4.4 0 .6-.3 1.3 0 1.5.6.2.6 0 1.2-.6 1.5-2.1.9-4 .9-6 0-1.4-.6-2.6-.6-4.1 0-.6.3-1.2 0-1.5-.6-.2-.6 0-1.2.8-1.5Z", opacity: "0.72" })
   ] });
 }
 function TargetKindIcon({ kind, size = 16 }) {
@@ -5533,6 +7920,54 @@ function listCloudDestinations(state) {
   const hasMultipleClouds = total > 1 || !state.signedIn && otherClouds.length > 0;
   return { primaryOptions, otherClouds, hasMultipleClouds };
 }
+function isCloudKind(kind) {
+  return kind === "primary-cloud" || kind === "other-cloud";
+}
+function findLiveTarget(state, candidate) {
+  if (!candidate) return null;
+  const targets = Array.isArray(state.targets) ? state.targets : [];
+  if (candidate.targetKey) {
+    const byKey = targets.find((t) => t.targetKey === candidate.targetKey);
+    if (byKey) return byKey;
+  }
+  const byScope = targets.find((t) => t.kind === candidate.kind && (!candidate.connectionId || t.connectionId === candidate.connectionId) && (!candidate.spaceId || t.spaceId === candidate.spaceId));
+  return byScope || candidate;
+}
+function canDirectCrossCloud(state, currentTarget, destKind, destConnId, destSpaceId) {
+  if (!isCloudKind(currentTarget?.kind) || !isCloudKind(destKind)) return false;
+  const srcLive = findLiveTarget(state, currentTarget);
+  const dstLive = findLiveTarget(state, { kind: destKind, connectionId: destConnId, spaceId: destSpaceId });
+  if (!srcLive || !dstLive) return false;
+  const same = srcLive.connectionId === dstLive.connectionId && (!srcLive.spaceId || !dstLive.spaceId || srcLive.spaceId === dstLive.spaceId);
+  if (same) return false;
+  return srcLive.capabilities?.crossCloudSwitches === true && dstLive.capabilities?.crossCloudSwitches === true;
+}
+function hasPeerCreateCapability(peerTarget, device) {
+  if (!peerTarget || peerTarget.available === false) return false;
+  const caps = peerTarget.capabilities;
+  if (caps && typeof caps === "object" && !Array.isArray(caps) && caps.createSession === true) {
+    return true;
+  }
+  return Array.isArray(device.capabilities) && device.capabilities.includes("session:create");
+}
+function hasPeerMigrationCapability(peerTarget, device) {
+  if (!peerTarget || peerTarget.available === false) return false;
+  const caps = peerTarget.capabilities;
+  if (!caps || typeof caps !== "object" || Array.isArray(caps)) return false;
+  if (caps.transferProtocol === "wisle-portable/1" && caps.handoffCert !== true) return false;
+  if (caps.executionSwitches === true && caps.handoffCert !== true) return false;
+  if (Array.isArray(device.capabilities) && device.capabilities.includes("wisle-portable/1") && caps.handoffCert !== true) {
+    return false;
+  }
+  return Number(caps.protocolVersion) >= 2 && caps.stagedRead === true && caps.handoffCert === true;
+}
+function peerRowReason(state, device, isHero) {
+  if (!device.online) return "\u8BBE\u5907\u5F53\u524D\u79BB\u7EBF";
+  const connectionId = device.deviceId || device.id;
+  const peerTarget = resolveTarget(state, { kind: "peer-device", connectionId });
+  if (isHero) return hasPeerCreateCapability(peerTarget, device) ? "" : "\u6682\u4E0D\u652F\u6301\u5728\u6B64\u8BBE\u5907\u65B0\u5EFA\u4F1A\u8BDD";
+  return hasPeerMigrationCapability(peerTarget, device) ? "" : "\u6682\u4E0D\u652F\u6301\u8DE8\u8BBE\u5907\u8FC1\u79FB";
+}
 function DeviceRows({ state, isHero, onPick }) {
   const [showOffline, setShowOffline] = (0, import_react4.useState)(false);
   const peers = state.devices.filter((device) => !device.current);
@@ -5541,17 +7976,19 @@ function DeviceRows({ state, isHero, onPick }) {
   const offlinePeers = peers.filter((d) => !d.online);
   const renderPeer = (device) => {
     const connectionId = device.deviceId || device.id;
-    const selector = { kind: "peer-device", connectionId };
-    let reason = "";
-    if (!device.online) reason = "\u8BBE\u5907\u5F53\u524D\u79BB\u7EBF";
-    else if (!device.supportsMigration) reason = "\u9700\u5347\u7EA7\u5BF9\u7AEF\u5BA2\u6237\u7AEF";
-    else if (!resolveTarget(state, selector)) reason = isHero ? "\u6682\u4E0D\u652F\u6301\u65B0\u5EFA\u4F1A\u8BDD" : "\u6682\u4E0D\u652F\u6301\u8FC1\u79FB";
+    const reason = peerRowReason(state, device, isHero);
+    const hasShare = device.online && (device.cloudSharing === true || device.cloudShareEnabled === true);
+    const shareLabel = hasShare ? device.cloudSharing === true ? "\u5171\u4EAB\u4E2D" : "\u53EF\u67E5\u770B\u534F\u4F5C" : "";
+    const peerShare = hasShare ? device.cloudSharing === true ? "sharing" : "enabled" : void 0;
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       Destination,
       {
         icon: device.icon === "desktop" ? IconDesktop : IconLocal,
         name: device.name,
         reason,
+        trailing: shareLabel,
+        peerShare,
+        dataAttr: connectionId,
         onPick: () => onPick("peer-device", { connectionId, displayName: device.name })
       },
       connectionId
@@ -5590,7 +8027,7 @@ function DeviceRows({ state, isHero, onPick }) {
 function EmptyRow({ label }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dshc-menu-row", role: "menuitem", disabled: true, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-label", children: label }) });
 }
-function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick, dataAttr }) {
+function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick, dataAttr, trailing, peerShare }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
     "button",
     {
@@ -5598,6 +8035,7 @@ function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick, 
       className: "dshc-menu-row dshc-destination",
       role: "menuitem",
       "data-dshc-sub-cloud": cloud?.id || dataAttr,
+      "data-dshc-peer-share": peerShare,
       "aria-current": current || void 0,
       disabled: Boolean(reason),
       title: cloud?.origin || name2,
@@ -5608,7 +8046,7 @@ function Destination({ icon: Icon, name: name2, reason, current, cloud, onPick, 
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-destination-name", children: name2 }),
           reason && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-destination-note", children: reason })
         ] }),
-        current && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-trailing dshc-menu-trailing--accent", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.IconCheckOutlineRegular, { size: 14 }) })
+        current ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-trailing dshc-menu-trailing--accent", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.IconCheckOutlineRegular, { size: 14 }) }) : trailing ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshc-menu-trailing", children: trailing }) : null
       ]
     }
   );
@@ -5637,7 +8075,10 @@ function TargetDestinations({ store, isHero, transferBlock, onPick }) {
       if (opt.authenticated === false) reason = "\u8BF7\u91CD\u65B0\u767B\u5F55";
       else if (opt.available === false) reason = "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5";
       else if (transferBlock) reason = transferBlock;
-      else if (!isHero && target?.kind && target.kind !== "local") reason = current ? "\u5F53\u524D\u8FD0\u884C\u73AF\u5883" : "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      else if (!isHero && target?.kind && target.kind !== "local") {
+        if (current) reason = "\u5F53\u524D\u8FD0\u884C\u73AF\u5883";
+        else if (!canDirectCrossCloud(state, target, "primary-cloud", opt.connectionId, opt.spaceId)) reason = "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      }
       return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
         Destination,
         {
@@ -5658,11 +8099,14 @@ function TargetDestinations({ store, isHero, transferBlock, onPick }) {
     }),
     (primaryOptions.length > 0 || !state.signedIn) && otherClouds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dshc-pop-divider" }),
     otherClouds.map((cloud) => {
-      const current = target?.kind === "other-cloud" && currentId === cloud.connectionId;
+      const current = target?.kind === "other-cloud" && currentId === cloud.connectionId && (!cloud.spaceId || !target?.spaceId || target.spaceId === cloud.spaceId);
       let reason = "";
       if (cloud.authenticated === false) reason = "\u8BF7\u91CD\u65B0\u767B\u5F55";
       else if (cloud.available === false) reason = "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5";
-      else if (!isHero && target?.kind && target.kind !== "local") reason = current ? "\u5F53\u524D\u8FD0\u884C\u73AF\u5883" : "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      else if (!isHero && target?.kind && target.kind !== "local") {
+        if (current) reason = "\u5F53\u524D\u8FD0\u884C\u73AF\u5883";
+        else if (!canDirectCrossCloud(state, target, "other-cloud", cloud.connectionId, cloud.spaceId)) reason = "\u8BF7\u5148\u79FB\u56DE\u672C\u673A";
+      }
       return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
         Destination,
         {
@@ -5673,6 +8117,7 @@ function TargetDestinations({ store, isHero, transferBlock, onPick }) {
           cloud,
           onPick: () => onPick("other-cloud", {
             connectionId: cloud.connectionId,
+            spaceId: cloud.spaceId,
             otherCloudId: cloud.id,
             displayName: cloud.name
           })
@@ -5763,14 +8208,15 @@ function ComposerTargetTrigger({
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
-  const currentTarget = !sessionId ? heroTarget : entityTarget || sessionTarget || { kind: "local", connectionId: "local", displayName: "\u672C\u673A" };
+  const connections = useCloudV2State(store, (s) => s.connections);
+  const targets = useCloudV2State(store, (s) => s.targets);
+  const baseTarget = !sessionId ? heroTarget : entityTarget || sessionTarget || { kind: "local", connectionId: "local", displayName: "\u672C\u673A" };
+  const liveTarget = baseTarget?.targetKey ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null : null;
+  const currentTarget = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const targetConn = currentTarget?.connectionId ? connections.find((c) => c.connectionId === currentTarget.connectionId) ?? null : null;
   const kind = currentTarget?.kind || "local";
-  const targetConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
-  const isTargetPaused = Boolean(
-    currentTarget?.targetKey && (targetConnState === "Sleeping" || currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)
-  );
-  const isTargetDegraded = ["Reconnecting", "Degraded", "Warming"].includes(targetConnState);
-  const isTargetDisconnected = targetConnState === "Disconnected" || currentTarget?.available === false;
+  const isCloud = kind !== "local" && kind !== "peer-device";
+  const uxState = isCloud ? (0, import_target_state3.deriveTargetUxState)(resolveTargetAxes({ target: currentTarget, connection: targetConn, targetStates, offlineTargets })) : null;
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const isBusy = lifecycle === "SWITCHING";
   const isConfirming = lifecycle === "CONFIRMING";
@@ -5779,9 +8225,9 @@ function ComposerTargetTrigger({
   const isOffline = kind === "peer-device" && currentTarget?.online === false;
   const disabled = creatingBlank || isBusy || isConfirming || isUnhealthy || isRemoteOwned || isOffline;
   const targetDisplayName = getTargetDisplayName(currentTarget, otherClouds);
-  const dstDisplayName = lifecycleInfo?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind, otherClouds);
-  const label = creatingBlank ? "\u6B63\u5728\u521B\u5EFA\u4F1A\u8BDD\u2026" : isBusy ? lifecycleInfo?.dstKind === "local" ? "\u6B63\u5728\u79FB\u56DE\u672C\u673A\u2026" : `\u6B63\u5728\u79FB\u5230 ${dstDisplayName}\u2026` : isConfirming ? "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026" : isUnhealthy ? `${targetDisplayName} \xB7 \u6682\u672A\u5C31\u7EEA` : targetDisplayName;
-  const dotClass = isBusy ? null : isConfirming || isUnhealthy || isTargetDegraded || isTargetPaused ? "dshc-machineDot warn" : isOffline || isTargetDisconnected ? "dshc-machineDot" : kind === "primary-cloud" ? "dshc-machineDot cloud" : kind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
+  const dstDisplayName = lifecycleInfo?.dstDisplayName || lifecycleInfo?.transfer?.dstDisplayName || getTargetDisplayName(lifecycleInfo?.dstKind ?? lifecycleInfo?.transfer?.dstKind, otherClouds);
+  const label = creatingBlank ? "\u6B63\u5728\u521B\u5EFA\u4F1A\u8BDD\u2026" : isBusy ? transferStageLabel(lifecycleInfo, dstDisplayName) : isConfirming ? "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026" : isUnhealthy ? `${targetDisplayName} \xB7 \u6682\u672A\u5C31\u7EEA` : uxState?.label ? `${targetDisplayName} \xB7 ${uxState.label}` : targetDisplayName;
+  const dotClass = isBusy ? null : isConfirming || isUnhealthy || uxState?.tone === "warn" ? "dshc-machineDot warn" : isOffline || uxState && uxState.kind !== "active" && uxState.kind !== "unknown" ? "dshc-machineDot" : kind === "primary-cloud" ? "dshc-machineDot cloud" : kind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
   const handleClick = (0, import_react5.useCallback)((e) => {
     e.stopPropagation();
     if (disabled) return;
@@ -5807,6 +8253,7 @@ function ComposerTargetTrigger({
       "aria-expanded": menuOpen ? "true" : "false",
       "aria-busy": isBusy || isConfirming ? "true" : "false",
       "aria-label": isBusy || isConfirming ? label : "\u5207\u6362\u8FD0\u884C\u73AF\u5883",
+      title: label,
       disabled,
       onClick: handleClick,
       "aria-description": label,
@@ -5823,13 +8270,12 @@ function ComposerTargetTrigger({
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineIcon", children: isBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-spinner dshc-spinner--sm" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetKindIcon, { kind, size: 14 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineName", children: label }),
-        dotClass ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotClass, "aria-hidden": "true" }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconChevronUpOutlineRegular, { size: 12, className: "dshc-machineChevron" })
+        dotClass ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotClass, "aria-hidden": "true" }) : null
       ]
     }
   );
   const transfer = lifecycleInfo?.transfer;
-  const canCancel = isBusy && transfer?.canCancel === true && controller;
+  const canCancel = isBusy && transfer?.canCancel === true && transfer?.cancelling !== true && controller;
   if (!canCancel && !heroIssue) return trigger;
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "dshc-trigger-row", children: [
     trigger,
@@ -5844,7 +8290,7 @@ function ComposerTargetTrigger({
       }
     ),
     heroIssue && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "dshc-inline-issue", "data-dshc-issue": "hero_new", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { role: "alert", children: heroIssue.text }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { role: "alert", title: heroIssue.text, children: heroIssue.text }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => store.setIssue("hero_new"), children: "\u5173\u95ED" })
     ] })
   ] });
@@ -5867,6 +8313,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const signedIn = useCloudV2State(store, (s) => s.signedIn);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targets = useCloudV2State(store, (s) => s.targets);
   const reservation = useCloudV2State(store, (s) => s.targets.find((t) => t.connectionId === s.primaryConnectionId && t.kind === "primary-cloud")?.transferHoldMilliCredits);
   const popRef = (0, import_react5.useRef)(null);
   const subRef = (0, import_react5.useRef)(null);
@@ -5904,7 +8351,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     if (!open) return;
     const menu = popRef.current;
     const submenu = subRef.current;
-    const trigger = document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const trigger = triggerId ? document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`) : null;
     const reposition = () => {
       const anchor = trigger?.getBoundingClientRect() ?? anchorRect;
       if (!anchor) return;
@@ -5916,7 +8363,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
         viewportHeight: window.innerHeight,
         above: Boolean(trigger)
       });
-      const row = menu.querySelector(`[data-dshc-submenu="${activeSubmenu}"]`);
+      const row = activeSubmenu ? menu.querySelector(`[data-dshc-submenu="${activeSubmenu}"]`) : null;
       const secondary = row && submenu ? targetSubmenuLayout(next, row.offsetTop - menu.scrollTop, submenu.scrollHeight, window.innerHeight) : null;
       setLayout({ ...next, secondary });
     };
@@ -5953,8 +8400,9 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   }, [layout.primary?.maxHeight, layout.secondary?.maxHeight, stacked]);
   (0, import_react5.useEffect)(() => {
     if (!open) return;
-    const trigger = document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const findTrigger = () => triggerId ? document.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`) : null;
     const dismissOutside = (event) => {
+      const trigger = findTrigger();
       if (popRef.current?.contains(event.target) || subRef.current?.contains(event.target) || trigger?.contains(event.target)) return;
       store.closeTargetMenu();
     };
@@ -5965,7 +8413,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       if (store.getState().activeSubmenu) backToPrimary();
       else {
         store.closeTargetMenu();
-        trigger?.focus();
+        findTrigger()?.focus();
       }
     };
     document.addEventListener("pointerdown", dismissOutside, true);
@@ -5983,19 +8431,19 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const isExhausted = isCreditsExhausted(credits, signedIn);
   const reservationShortfall = signedIn && credits.loaded && Number.isFinite(credits.remaining) && reservation > 0 && credits.remaining < reservation / 1e3;
   const transferBlock = isExhausted ? "\u70B9\u6570\u4E0D\u8DB3" : reservationShortfall ? `\u9700\u9884\u7559 ${reservation / 1e3} \u70B9` : null;
-  const headName = getTargetDisplayName(currentTarget, otherClouds);
-  const headSub = getTargetSubtitle(curKind);
-  const curConnState = currentTarget?.targetKey ? targetStates?.[currentTarget.targetKey] : null;
-  const curPaused = Boolean(
-    currentTarget?.targetKey && (curConnState === "Sleeping" || currentTarget.generationId && offlineTargets?.[currentTarget.targetKey] === currentTarget.generationId)
-  );
-  const curDegraded = ["Reconnecting", "Degraded", "Warming"].includes(curConnState);
-  const dotCls = curDegraded || curPaused ? "dshc-machineDot warn" : curKind === "peer-device" || curConnState === "Disconnected" ? "dshc-machineDot" : curKind === "primary-cloud" ? "dshc-machineDot cloud" : curKind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
+  const liveCurTarget = currentTarget?.targetKey ? targets.find((t) => t.targetKey === currentTarget.targetKey) ?? null : null;
+  const resolvedCurTarget = liveCurTarget ? { ...currentTarget, ...liveCurTarget } : currentTarget;
+  const curConn = resolvedCurTarget?.connectionId ? connections.find((c) => c.connectionId === resolvedCurTarget.connectionId) ?? null : null;
+  const isCurCloud = curKind !== "local" && curKind !== "peer-device";
+  const curUx = isCurCloud ? (0, import_target_state3.deriveTargetUxState)(resolveTargetAxes({ target: resolvedCurTarget, connection: curConn, targetStates, offlineTargets })) : null;
+  const headName = getTargetDisplayName(resolvedCurTarget, otherClouds);
+  const headSub = curUx?.label ? `${getTargetSubtitle(curKind)} \xB7 ${curUx.label}` : getTargetSubtitle(curKind);
+  const dotCls = curUx?.tone === "warn" ? "dshc-machineDot warn" : curKind === "peer-device" || curUx && curUx.kind !== "active" && curUx.kind !== "unknown" ? "dshc-machineDot" : curKind === "primary-cloud" ? "dshc-machineDot cloud" : curKind === "other-cloud" ? "dshc-machineDot external" : "dshc-machineDot online";
   const { hasMultipleClouds } = listCloudDestinations({ connections, otherClouds, signedIn });
   const peerDevices = devices.filter((device) => !device.current);
   const handlePickTarget = async (destKind, extra = {}) => {
     clearSubmenuTimer();
-    const trigger = popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`);
+    const trigger = triggerId ? popRef.current?.ownerDocument.querySelector(`[data-dshc-target-trigger="${CSS.escape(triggerId)}"]`) : null;
     trigger?.focus({ preventScroll: true });
     store.closeTargetMenu();
     if (destKind === "primary-cloud" && !signedIn) {
@@ -6005,7 +8453,21 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
     const sameTarget = destKind === curKind && (!extra.connectionId || extra.connectionId === currentTarget?.connectionId) && (!extra.spaceId || extra.spaceId === currentTarget?.spaceId);
     if (sameTarget) return;
     const issueEntityId = entityId || "hero_new";
-    if (destKind === "primary-cloud" && extra.connectionId) {
+    if (destKind === "peer-device" && isHero) {
+      const res = await store.createPeerSession({
+        deviceId: extra.connectionId,
+        ...extra.spaceId ? { spaceId: extra.spaceId } : {}
+      });
+      if (res?.ok !== true) {
+        const code = res?.lastErrorCode ?? res?.code ?? res?.errorCode;
+        store.setIssue(issueEntityId, switchFailureText(res, "\u65E0\u6CD5\u5728\u76EE\u6807\u8BBE\u5907\u65B0\u5EFA\u4F1A\u8BDD"), void 0, code ? { code } : void 0);
+      } else {
+        store.setIssue(issueEntityId);
+      }
+      return;
+    }
+    const skipAccountSwitch = !isHero && isCurCloud && (destKind === "primary-cloud" || destKind === "other-cloud");
+    if (destKind === "primary-cloud" && extra.connectionId && !skipAccountSwitch) {
       const snap = store.getState();
       const conn = snap.connections.find((c) => c.connectionId === extra.connectionId);
       if (extra.connectionId !== snap.primaryConnectionId) {
@@ -6030,7 +8492,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
       void store.chooseHeroTarget({ kind: destKind, ...extra }, entityId === "hero_new" ? null : entityId);
       return;
     }
-    if (extra.otherCloudId) store.setSelectedOtherCloudId(extra.otherCloudId);
+    if (extra.otherCloudId && !skipAccountSwitch) store.setSelectedOtherCloudId(extra.otherCloudId);
     void controller.switchEntity({
       entityId,
       entityKind,
@@ -6258,17 +8720,8 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
 
 // vendor/dsh-cloud-v2/src/client/components/StatusStrips.jsx
 var import_react6 = __toESM(require("react"), 1);
+var import_target_state4 = __toESM(require_target_state(), 1);
 var import_jsx_runtime4 = require("react/jsx-runtime");
-var AUTH_EXPIRED_REASONS = /* @__PURE__ */ new Set([
-  "AUTH_REQUIRED",
-  "AUTH_EXPIRED",
-  "AUTH_REVOKED",
-  "DEVICE_REVOKED",
-  "OAUTH_REFRESH_REVOKED",
-  "INVALID_GRANT",
-  "UNAUTHORIZED",
-  "FORBIDDEN"
-]);
 function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = import_react6.default.useState(false);
   if (!open || !diagnostics) return null;
@@ -6284,13 +8737,13 @@ function DiagnosticsDrawer({ open, diagnostics }) {
     }).catch(() => {
     });
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-diag-drawer", "data-dshc-diagnostics": "true", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-diag-drawer", "data-dshc-diagnostics": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-diag-body", children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("pre", { className: "dshc-diag-pre dshc-mono", children: payload }),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-diag-actions", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
       "button",
       {
         type: "button",
-        className: "dshc-btn-sm neutral",
+        className: "dshc-btn-sm neutral dshc-diag-copy",
         "data-dshc-action": "copy-diagnostics",
         onClick: copy,
         children: copied ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
@@ -6298,8 +8751,8 @@ function DiagnosticsDrawer({ open, diagnostics }) {
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u5DF2\u590D\u5236" })
         ] }) : "\u590D\u5236"
       }
-    ) })
-  ] });
+    )
+  ] }) });
 }
 function DiagnosticsToggle({ open, onToggle, hasDetails }) {
   if (!hasDetails) return null;
@@ -6335,7 +8788,7 @@ function PausedSession({ store, target, onReturnLocal }) {
     ...target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}
   };
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "runtime-paused", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip", role: "status", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-main", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", role: "alert", children: "\u672A\u80FD\u542F\u52A8\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u53EF\u7528\u70B9\u6570" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", children: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u53EF\u67E5\u770B\u8BB0\u5F55\u6216\u79FB\u56DE\u672C\u673A" }) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-main", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", role: "alert", children: "\u672A\u80FD\u542F\u52A8\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u53EF\u7528\u70B9\u6570" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-title", children: "\u4F11\u7720\u4E2D" }) }) }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "button",
@@ -6384,43 +8837,69 @@ function ComposerStatusStrip({
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
+  const targets = useCloudV2State(store, (s) => s.targets);
   const [diagOpen, setDiagOpen] = import_react6.default.useState(false);
   const issueId = entityId ?? "hero_new";
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
-  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === "ACTIVE")) {
-    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-wrap", "data-dshc-issue": issueId, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "alert", children: issue.text }),
-        issue.retry ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => void issue.retry(), children: "\u91CD\u8BD5" }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: Boolean(issueDiag) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => {
-          setDiagOpen(false);
-          store.setIssue(issueId);
-        }, children: "\u5173\u95ED" })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: issueDiag })
-    ] });
-  }
-  if (!sessionId) return null;
-  const target = entityTarget || sessionTarget || null;
+  const baseTarget = entityTarget || sessionTarget || null;
+  const liveTarget = baseTarget?.targetKey ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null : null;
+  const target = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
   const targetKind = target?.kind || "local";
   const targetConn = target?.connectionId ? connections.find((c) => c.connectionId === target.connectionId) ?? null : null;
-  const targetConnState = target?.targetKey ? targetStates?.[target.targetKey] : targetConn?.connectionState ?? null;
+  const axes = targetKind !== "local" ? resolveTargetAxes({ target, connection: targetConn, targetStates, offlineTargets }) : null;
+  const uxState = axes ? (0, import_target_state4.deriveTargetUxState)(axes) : null;
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const transfer = lifecycleInfo?.transfer || null;
   const opId = lifecycleInfo?.opId || transfer?.opId || null;
+  import_react6.default.useEffect(() => {
+    setDiagOpen(false);
+  }, [entityId, issueId, lifecycle, uxState?.kind, issue?.text]);
+  if (issue && (!lifecycleInfo || lifecycleInfo.lifecycle === "ACTIVE")) {
+    const issueDiag = issue.meta && Object.keys(issue.meta).length > 0 ? issue.meta : null;
+    const hasLeadingActions = Boolean(issue.retry || issueDiag);
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-issue": issueId, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue dshc-inline-issue--error", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 13 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-inline-issue-text", role: "alert", children: issue.text })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
+        issue.retry ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "dshc-btn-sm ghost", type: "button", onClick: () => void issue.retry(), children: "\u91CD\u8BD5" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsToggle, { open: diagOpen, onToggle: () => setDiagOpen((v) => !v), hasDetails: Boolean(issueDiag) }),
+        hasLeadingActions ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-divider", "aria-hidden": "true" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            className: "dshc-strip-close",
+            type: "button",
+            "data-dshc-action": "dismiss-issue",
+            "aria-label": "\u5173\u95ED",
+            title: "\u5173\u95ED",
+            onClick: () => {
+              setDiagOpen(false);
+              store.setIssue(issueId);
+            },
+            children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconCloseOutlineRegular, { size: 12 })
+          }
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: issueDiag })
+    ] }) });
+  }
+  if (!sessionId) return null;
   if (lifecycle === "SWITCHING") return null;
   const buildDiag = (fallbackCode) => ({
     code: transfer?.lastErrorCode || targetConn?.disabledReason || fallbackCode,
     ...opId ? { opId } : {},
     ...target?.origin || target?.displayName ? { target: target.origin || target.displayName } : {}
   });
-  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetConn?.authenticated === false && AUTH_EXPIRED_REASONS.has(targetConn.disabledReason)) {
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetKind !== "peer-device" && uxState?.kind === "restoring") {
+    return null;
+  }
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && uxState?.kind === "auth_expired") {
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "auth-expired", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip danger-muted", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 16 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u767B\u5F55\u5DF2\u8FC7\u671F" }) })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 13 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: uxState.label }) })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
@@ -6438,11 +8917,11 @@ function ComposerStatusStrip({
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("AUTH_EXPIRED") })
     ] }) });
   }
-  if (lifecycle === "ACTIVE" && targetKind !== "local" && ["Reconnecting", "Degraded"].includes(targetConnState)) {
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "reconnecting", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip amber", role: "status", children: [
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetKind !== "peer-device" && uxState?.kind === "reconnecting") {
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "reconnecting", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-status-dot amber", "aria-hidden": "true" }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u65AD\u7F51\u81EA\u52A8\u91CD\u8FDE\u4E2D \xB7 \u5DF2\u4FDD\u7559\u767B\u5F55\u6001" }) })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-status-dot muted", "aria-hidden": "true" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: uxState.label }) })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-actions", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
@@ -6460,14 +8939,23 @@ function ComposerStatusStrip({
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("TRANSPORT_RECONNECTING") })
     ] }) });
   }
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetKind !== "peer-device" && uxState?.kind === "warming") {
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "warming", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-status-strip", role: "status", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-status-dot muted", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-text", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: uxState.label }) })
+    ] }) }) });
+  }
   if (targetKind === "peer-device" && target?.online === false) {
     const deviceName = target.displayName || "\u5BF9\u7AEF\u8BBE\u5907";
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "target-offline", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-inline-issue", role: "status", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
-        deviceName,
-        " \u5F53\u524D\u79BB\u7EBF \xB7 \u4EC5\u53EF\u67E5\u770B\u5DF2\u7F13\u5B58\u7684\u5BF9\u8BDD\u8BB0\u5F55"
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-status-dot muted", "aria-hidden": "true" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "dshc-inline-issue-text", children: [
+          deviceName,
+          " \u5F53\u524D\u79BB\u7EBF \xB7 \u4EC5\u53EF\u67E5\u770B\u5DF2\u7F13\u5B58\u7684\u5BF9\u8BDD\u8BB0\u5F55"
+        ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-actions", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "button",
         {
           type: "button",
@@ -6476,14 +8964,14 @@ function ComposerStatusStrip({
           onClick: () => void store.refresh(),
           children: "\u91CD\u65B0\u8FDE\u63A5"
         }
-      )
+      ) })
     ] }) });
   }
   if (lifecycle === "ACTIVE" && targetKind === "primary-cloud" && isCreditsExhausted(credits, signedIn)) {
     const canColdExport = credits.coldExportSupported !== false;
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "credits-exhausted", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip amber", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--warn", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 16 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--warn", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 13 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-text", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u4E91\u7AEF\u70B9\u6570\u5DF2\u7528\u5B8C \xB7 \u5BF9\u8BDD\u4E0E\u6587\u4EF6\u5DF2\u5B8C\u6574\u4FDD\u7559" }),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: canColdExport ? "\u5B8C\u6574\u8BB0\u5F55\u4ECD\u53EF\u9605\u8BFB\u4E0E\u590D\u5236\uFF0C\u4E00\u952E\u8FC1\u56DE\u672C\u673A\u5373\u53EF\u4F7F\u7528\u672C\u5730\u6A21\u578B\u7EE7\u7EED\u5BF9\u8BDD\u3002" : "\u5F53\u524D\u4E91\u7AEF\u670D\u52A1\u6682\u4E0D\u652F\u6301\u65E0\u70B9\u6570\u65F6\u8FC1\u51FA\uFF0C\u8BF7\u8865\u5145\u70B9\u6570\u6216\u5347\u7EA7\u670D\u52A1\u7AEF\u540E\u518D\u8FC1\u56DE\u672C\u673A\u3002" })
@@ -6535,7 +9023,7 @@ function ComposerStatusStrip({
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(DiagnosticsDrawer, { open: diagOpen, diagnostics: buildDiag("CREDITS_EXHAUSTED") })
     ] }) });
   }
-  if (lifecycle === "ACTIVE" && target?.generationId && offlineTargets?.[target.targetKey] === target.generationId) {
+  if (lifecycle === "ACTIVE" && targetKind !== "local" && targetKind !== "peer-device" && uxState?.kind === "sleeping") {
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
       PausedSession,
       {
@@ -6551,7 +9039,7 @@ function ComposerStatusStrip({
           coldExport: true
         }) : void 0
       },
-      target.targetKey + target.generationId
+      target.targetKey + (target.generationId ?? "")
     );
   }
   if (lifecycle === "CONFIRMING") {
@@ -6582,7 +9070,7 @@ function ComposerStatusStrip({
   if (lifecycle === "COMMITTED_UNHEALTHY") {
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-wrap", "data-dshc-strip": "committed-unhealthy", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-status-strip danger-muted", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-main", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 16 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshc-strip-icon dshc-strip-icon--danger", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.IconWarningTriangleOutlineRegular, { size: 13 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshc-strip-text", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-title", children: "\u5DF2\u63D0\u4EA4\u5207\u6362\uFF0C\u6B63\u5728\u7B49\u5F85\u76EE\u6807\u73AF\u5883\u5C31\u7EEA" }),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshc-strip-sub", children: issue?.text ?? "\u76EE\u6807\u73AF\u5883\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u8BD5\u52A0\u8F7D\u3002" })
@@ -6666,12 +9154,168 @@ function ComposerStatusStrip({
 // vendor/dsh-cloud-v2/src/client/components/Modals.jsx
 var import_react7 = __toESM(require("react"), 1);
 var import_jsx_runtime5 = require("react/jsx-runtime");
+function formatPortableProviders(providers) {
+  if (!Array.isArray(providers) || providers.length === 0) return "\u65E0\u53EF\u8FC1\u79FB\u6A21\u578B";
+  const shown = providers.slice(0, 4).map((p) => {
+    const name2 = p?.name || p?.id || "\u6A21\u578B\u4F9B\u5E94\u5546";
+    const count = Number(p?.modelCount || 0);
+    return count > 0 ? `${name2}\uFF08${count} \u4E2A\u6A21\u578B\uFF09` : name2;
+  });
+  return providers.length > 4 ? `${shown.join("\u3001")} \u7B49\u5171 ${providers.length} \u9879` : shown.join("\u3001");
+}
+function formatTargetIdentity(target) {
+  const segments = [];
+  const pushUnique = (raw) => {
+    const text = typeof raw === "string" ? raw.trim() : "";
+    if (!text) return;
+    for (const part of text.split(/\s*·\s*/)) {
+      const clean2 = part.trim();
+      if (clean2 && !segments.includes(clean2)) segments.push(clean2);
+    }
+  };
+  pushUnique(target?.displayName || "\u76EE\u6807\u73AF\u5883");
+  pushUnique(target?.spaceName);
+  pushUnique(target?.accountLabel);
+  return segments.join(" \xB7 ");
+}
+function ModelSyncConfirmModal({ modal, store }) {
+  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [error, setError] = (0, import_react7.useState)("");
+  const target = modal.target || {};
+  const summary = modal.summary || {};
+  const portableProviders = Array.isArray(summary.portableProviders) ? summary.portableProviders : [];
+  const skippedProviders = Array.isArray(summary.skippedProviders) ? summary.skippedProviders : [];
+  const allowRemember = modal.allowRemember !== false;
+  const isExternal = target.trustTier === "T2_EXTERNAL_UNTRUSTED" || target.kind === "other-cloud";
+  const isPeer = target.trustTier === "T1_OWNER_PEER" || target.kind === "peer-device";
+  const trustLabel = isExternal ? "\u5916\u90E8\u4E91\u7AEF" : isPeer ? "\u672C\u4EBA\u8BBE\u5907" : "\u4E2A\u4EBA\u7A7A\u95F4";
+  const identityText = formatTargetIdentity(target);
+  const handleCancel = () => {
+    if (busy) return;
+    if (typeof modal.onCancel === "function") modal.onCancel();
+    else store.closeModal();
+  };
+  const handleSkip = () => {
+    if (busy) return;
+    if (typeof modal.onSkipOnce === "function") modal.onSkipOnce();
+    else store.closeModal();
+  };
+  const handleApprove = async () => {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const res = typeof modal.onApproveAndRemember === "function" ? await modal.onApproveAndRemember() : { ok: true };
+      if (res?.ok === false) {
+        setError(typeof res.message === "string" && res.message ? res.message : "\u672A\u80FD\u4FDD\u5B58\u6A21\u578B\u540C\u6B65\u6388\u6743\uFF0C\u8BF7\u91CD\u8BD5");
+        setBusy(false);
+        return;
+      }
+      if (typeof modal.onApproveAndRemember !== "function") store.closeModal();
+    } catch {
+      setError("\u672A\u80FD\u4FDD\u5B58\u6A21\u578B\u540C\u6B65\u6388\u6743\uFF0C\u8BF7\u91CD\u8BD5");
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(CloudDialog, { kind: "model-sync-confirm", onDismiss: handleCancel, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-body", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-head", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("h3", { id: "dshc-model-sync-confirm-title", className: "dshc-modal-title", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `dshc-shield${isExternal ? " external" : ""}`, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconShieldOutlineRegular, { size: 16 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\u63D0\u4F9B\u672C\u5730\u6A21\u578B\u7ED9\u6B64\u73AF\u5883" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `dshc-mini-tag${isExternal ? " external" : ""}`, children: trustLabel })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { className: "dshc-modal-desc", children: [
+            "\u5C06\u672C\u673A\u914D\u7F6E\u7684\u6A21\u578B\u4E0E\u8BBF\u95EE\u51ED\u636E\u63D0\u4F9B\u7ED9 ",
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: target.displayName || "\u76EE\u6807\u73AF\u5883" }),
+            isExternal && target.origin ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+              "\uFF08",
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-mono", children: target.origin }),
+              "\uFF09"
+            ] }) : null,
+            "\u3002"
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "dshc-icon-btn", "aria-label": "\u5173\u95ED", disabled: busy, onClick: handleCancel, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconCloseOutlineRegular, { size: 12 }) })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-box dshc-tabular", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u76EE\u6807\u8EAB\u4EFD" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val", children: identityText })
+        ] }),
+        isExternal && target.origin ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u670D\u52A1\u5730\u5740" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val dshc-mono", children: target.origin })
+        ] }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u540C\u6B65\u5185\u5BB9" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val", children: formatPortableProviders(portableProviders) })
+        ] }),
+        summary.defaultModelLabel ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u9ED8\u8BA4\u6A21\u578B" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val", children: summary.defaultModelLabel })
+        ] }) : null
+      ] }),
+      skippedProviders.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-note", children: [
+        "\u5DF2\u81EA\u52A8\u8DF3\u8FC7 ",
+        skippedProviders.length,
+        " \u9879\u4EC5\u9650\u672C\u673A\u7684\u914D\u7F6E\uFF08\u672C\u5730\u5730\u5740\u6216\u672C\u673A\u767B\u5F55\u6001\uFF09\u3002"
+      ] }) : null,
+      isExternal ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-note dshc-modal-note--error", children: [
+        "\u5916\u90E8\u4E91\u7AEF\u7531\u7B2C\u4E09\u65B9\u6258\u7BA1\uFF0C\u8BF7\u786E\u8BA4 ",
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-mono", children: target.origin || target.displayName }),
+        " \u53EF\u4FE1\u540E\u518D\u63D0\u4F9B\u6A21\u578B\u51ED\u636E\u3002",
+        allowRemember ? "\u786E\u5B9A\u540E\uFF0C\u4EE5\u540E\u5207\u6362\u5230\u6B64\u76EE\u6807\u5C06\u81EA\u52A8\u540C\u6B65\u672C\u5730\u6A21\u578B\uFF0C\u53EF\u5728\u300C\u8BBE\u7F6E \u2192 \u8D26\u53F7\u300D\u4E2D\u968F\u65F6\u5173\u95ED\u3002" : ""
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dshc-modal-note", children: allowRemember ? "\u786E\u5B9A\u540E\uFF0C\u4EE5\u540E\u5207\u6362\u5230\u6B64\u76EE\u6807\u5C06\u81EA\u52A8\u540C\u6B65\u672C\u5730\u6A21\u578B\uFF0C\u53EF\u5728\u300C\u8BBE\u7F6E \u2192 \u8D26\u53F7\u300D\u4E2D\u968F\u65F6\u5173\u95ED\u3002" : "\u672C\u6B21\u5C06\u628A\u672C\u5730\u6A21\u578B\u540C\u6B65\u5230\u76EE\u6807\u73AF\u5883\uFF0C\u4E0D\u4F1A\u4FDD\u5B58\u957F\u671F\u6388\u6743\u3002" }),
+      error ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dshc-modal-note dshc-modal-note--error", role: "alert", children: error }) : null
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-md ghost dshc-modal-action-leading",
+          "data-dshc-action": "model-sync-cancel",
+          disabled: busy,
+          onClick: handleCancel,
+          children: "\u53D6\u6D88"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-md neutral",
+          "data-dshc-action": "model-sync-skip",
+          disabled: busy,
+          onClick: handleSkip,
+          children: "\u6682\u4E0D\u63D0\u4F9B"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-md primary",
+          "data-dshc-action": "model-sync-approve",
+          disabled: busy,
+          onClick: () => void handleApprove(),
+          children: busy ? "\u6B63\u5728\u6388\u6743\u2026" : allowRemember ? "\u63D0\u4F9B\u5E76\u8BB0\u4F4F" : "\u4EC5\u672C\u6B21\u63D0\u4F9B"
+        }
+      )
+    ] })
+  ] });
+}
 function CloudDialog({ kind, onDismiss, children }) {
   const ref = (0, import_react7.useRef)(null);
   (0, import_react7.useLayoutEffect)(() => {
     const dialog = ref.current;
-    dialog.showModal();
-    return () => dialog.close();
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
   }, []);
   return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
     "dialog",
@@ -6691,6 +9335,9 @@ function CloudDialog({ kind, onDismiss, children }) {
 function CloudV2ModalHost({ store, controller, onOpenSettings }) {
   const modal = useCloudV2State(store, (s) => s.activeModal);
   if (!modal) return null;
+  if (modal.kind === "model-sync-confirm") {
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ModelSyncConfirmModal, { modal, store }, modal.grantKey || "model-sync");
+  }
   const closeOrReject = () => {
     if (modal.kind === "external-confirm" && modal.opId && modal.nonce) {
       void controller.respondTrustConsent({ opId: modal.opId, nonce: modal.nonce, approved: false });
@@ -6707,7 +9354,7 @@ function CloudV2ModalHost({ store, controller, onOpenSettings }) {
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-shield external", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconShieldOutlineRegular, { size: 16 }) }),
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\u5C1A\u672A\u914D\u7F6E\u5916\u90E8\u4E91\u7AEF" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dshc-modal-desc", children: "\u8BF7\u5148\u5728\u300C\u8D26\u53F7\u3001\u4E91\u7AEF\u4E0E\u8BBE\u5907\u300D\u4E2D\u6DFB\u52A0\u76EE\u6807\u4E91\u7AEF\u670D\u52A1\uFF0C\u518D\u53D1\u8D77\u5207\u6362\u3002" })
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dshc-modal-desc", children: "\u8BF7\u5148\u5728\u300C\u8D26\u53F7\u300D\u4E2D\u6DFB\u52A0\u76EE\u6807\u4E91\u7AEF\u670D\u52A1\uFF0C\u518D\u53D1\u8D77\u5207\u6362\u3002" })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "dshc-icon-btn", "aria-label": "\u5173\u95ED", onClick: closeOrReject, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconCloseOutlineRegular, { size: 12 }) })
         ] }) }),
@@ -6861,50 +9508,6 @@ function CloudV2ModalHost({ store, controller, onOpenSettings }) {
       ] })
     ] });
   }
-  if (modal.kind === "legacy-recover") {
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(CloudDialog, { kind: "legacy-recover", onDismiss: closeOrReject, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-body", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-head", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("h3", { id: "dshc-legacy-recover-title", className: "dshc-modal-title", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-shield", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconShieldOutlineRegular, { size: 16 }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\u53D1\u73B0\u65E9\u671F\u4E91\u7AEF\u5907\u4EFD" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dshc-modal-desc", children: "\u68C0\u6D4B\u5230\u5347\u7EA7\u524D\u5DF2\u8FC1\u81F3\u4E91\u7AEF\u7684\u961F\u53CB\u8BB0\u5F55\uFF0C\u5F53\u524D\u4E91\u7AEF\u6682\u4E0D\u53EF\u8FBE\uFF0C\u672C\u673A\u5DF2\u4E3A\u4F60\u4FDD\u7559\u5B8C\u6574\u7684\u53EA\u8BFB\u5907\u4EFD\u3002" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "dshc-icon-btn", "aria-label": "\u5173\u95ED", onClick: closeOrReject, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives2.IconCloseOutlineRegular, { size: 12 }) })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-box", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u672C\u5730\u5907\u4EFD\u72B6\u6001" }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val", children: "\u5B8C\u6574\u53EF\u7528" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-audit-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-label", children: "\u6062\u590D\u65B9\u5F0F" }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dshc-audit-val", children: "\u5728\u672C\u673A\u521B\u5EFA\u65B0\u5206\u652F\u526F\u672C\u7EE7\u7EED\u5BF9\u8BDD" })
-          ] })
-        ] })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dshc-modal-actions", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "dshc-btn-md neutral", onClick: closeOrReject, children: "\u4FDD\u6301\u53EA\u8BFB" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "dshc-btn-md primary",
-            "data-dshc-action": "restore-legacy-backup",
-            onClick: () => void controller.recoverTransfer({
-              opId: modal.opId || "legacy-recovery",
-              action: "forceTakeoverFork",
-              entityId: modal.entityId,
-              displayName: modal.displayName
-            }),
-            children: "\u6062\u590D\u4E3A\u672C\u5730\u5206\u652F"
-          }
-        )
-      ] })
-    ] });
-  }
   return null;
 }
 
@@ -6913,6 +9516,7 @@ var import_react11 = __toESM(require("react"), 1);
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
 var import_react9 = __toESM(require("react"), 1);
+var import_target_state5 = __toESM(require_target_state(), 1);
 
 // vendor/dsh-cloud-v2/src/client/components/FormControls.jsx
 var import_react8 = __toESM(require("react"), 1);
@@ -7039,8 +9643,38 @@ function ConfirmAction({ label, target, confirm, busy, onConfirm, onCancel, vari
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
 var import_jsx_runtime7 = require("react/jsx-runtime");
-function failure(result) {
+function formatHost(origin) {
+  if (!origin || typeof origin !== "string") return "";
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+}
+function authFailureMessage(result) {
   switch (result?.code) {
+    case "OAUTH_UNSUPPORTED":
+      return "\u8BE5\u670D\u52A1\u672A\u542F\u7528\u6D4F\u89C8\u5668\u6388\u6743\uFF0C\u8BF7\u4F7F\u7528\u8D26\u53F7\u548C\u5BC6\u7801\u767B\u5F55";
+    case "OAUTH_CANCELLED":
+      return "\u5DF2\u53D6\u6D88\u6D4F\u89C8\u5668\u6388\u6743";
+    case "OAUTH_TIMEOUT":
+      return "\u6D4F\u89C8\u5668\u6388\u6743\u5DF2\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55";
+    case "OAUTH_OPEN_BROWSER_FAILED":
+      return "\u65E0\u6CD5\u6253\u5F00\u7CFB\u7EDF\u6D4F\u89C8\u5668\uFF0C\u8BF7\u68C0\u67E5\u9ED8\u8BA4\u6D4F\u89C8\u5668\u8BBE\u7F6E";
+    case "OAUTH_CALLBACK_ERROR":
+      return "\u6D4F\u89C8\u5668\u6388\u6743\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5";
+    case "OAUTH_CODE_MISSING":
+    case "OAUTH_STATE_MISSING":
+    case "OAUTH_STATE_INVALID":
+      return "\u6388\u6743\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55";
+    case "OAUTH_STATE_REPLAYED":
+      return "\u8BE5\u6388\u6743\u94FE\u63A5\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55";
+    case "OAUTH_ORIGIN_MISMATCH":
+      return "\u6388\u6743\u5730\u5740\u4E0E\u76EE\u6807\u670D\u52A1\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u963B\u6B62\u91CD\u5B9A\u5411";
+    case "OAUTH_TOKEN_EXCHANGE_FAILED":
+      return "\u672A\u80FD\u5B8C\u6210\u6388\u6743\u9A8C\u8BC1\uFF0C\u8BF7\u91CD\u8BD5";
+    case "OAUTH_NO_PENDING_FLOW":
+      return "\u5F53\u524D\u6CA1\u6709\u7B49\u5F85\u4E2D\u7684\u6D4F\u89C8\u5668\u6388\u6743";
     case "INVALID_CREDENTIALS":
     case "AUTH_REQUIRED":
     case "UNAUTHORIZED":
@@ -7090,58 +9724,149 @@ function failure(result) {
       return "\u672A\u80FD\u8FDE\u63A5\u4E91\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5730\u5740\u3001\u767B\u5F55\u4FE1\u606F\u548C\u7F51\u7EDC";
   }
 }
-function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyChange, loginRef }) {
+function OAuthWaitingBanner({ pendingOAuth, store }) {
+  const { busy, run } = usePendingAction();
+  const [error, setError] = (0, import_react9.useState)("");
+  const host = pendingOAuth?.kind === "other-cloud" ? formatHost(pendingOAuth.origin) : "";
+  function reopen() {
+    setError("");
+    void run(async () => {
+      const res = await store.reopenOAuth(pendingOAuth.flowId);
+      if (!res?.ok) setError(authFailureMessage(res));
+    });
+  }
+  function cancel() {
+    setError("");
+    void run(async () => {
+      const res = await store.cancelOAuth(pendingOAuth.flowId);
+      if (!res?.ok) setError(authFailureMessage(res));
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-oauth-wait", role: "status", "data-dshc-oauth-wait": pendingOAuth?.kind || "primary-cloud", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-oauth-wait-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-oauth-dot", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+        "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
+        host ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dshc-mono", children: [
+          "\uFF08",
+          host,
+          "\uFF09"
+        ] }) : null
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm neutral",
+          "data-dshc-action": "oauth-reopen",
+          disabled: busy,
+          onClick: reopen,
+          children: "\u91CD\u65B0\u6253\u5F00\u6D4F\u89C8\u5668"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          "data-dshc-action": "oauth-cancel",
+          disabled: busy,
+          onClick: cancel,
+          children: "\u53D6\u6D88"
+        }
+      )
+    ] }),
+    error ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { role: "alert", className: "dshc-form-error", children: error }) : null
+  ] });
+}
+function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onBusyChange }) {
   const { busy, run } = usePendingAction(onBusyChange);
   const { field, formRef, report, feedback, clear } = useFieldError();
+  const [mode, setMode] = (0, import_react9.useState)("oauth");
   (0, import_react9.useLayoutEffect)(() => {
-    if (opened) formRef.current?.elements.namedItem(external ? "origin" : "username")?.focus();
-  }, [external, opened, formRef]);
+    if (!opened) return;
+    const focusName = mode === "password" ? "username" : "origin";
+    formRef.current?.elements.namedItem(focusName)?.focus();
+  }, [opened, mode, formRef]);
+  function mapErrorField(code) {
+    if (["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED", "OAUTH_REFRESH_REVOKED", "INVALID_GRANT", "FORBIDDEN"].includes(code)) {
+      return "password";
+    }
+    if (["SSRF_PRIVATE_IP_BLOCKED", "SSRF_PRIVATE_NETWORK"].includes(code)) return "private";
+    if ([
+      "PRIMARY_ORIGIN_MISMATCH",
+      "OAUTH_ORIGIN_MISMATCH",
+      "SSRF_LOOPBACK_BLOCKED",
+      "SSRF_LOOPBACK_ORIGIN_DENIED",
+      "SSRF_REDIRECT_BLOCKED",
+      "SSRF_IMDS_BLOCKED",
+      "SSRF_RESERVED_IP_BLOCKED",
+      "SSRF_INSECURE_HTTP_BLOCKED",
+      "INSECURE_ORIGIN"
+    ].includes(code)) return "origin";
+    return null;
+  }
   function submit(event) {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
     const origin = data.get("origin")?.trim();
-    if (external) {
-      if (!origin) return report("origin", "\u8BF7\u8F93\u5165\u5916\u90E8\u4E91\u7AEF\u5730\u5740");
-      let url;
-      try {
-        url = new URL(origin);
-      } catch {
-      }
-      if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-        return report("origin", "\u8BF7\u586B\u5199\u4EE5 https:// \u6216 http:// \u5F00\u5934\u3001\u4E0D\u542B\u8D26\u53F7\u548C\u5BC6\u7801\u7684\u670D\u52A1\u5730\u5740");
-      }
+    if (!origin) return report("origin", "\u8BF7\u8F93\u5165\u5916\u90E8\u4E91\u7AEF\u5730\u5740");
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
     }
-    const login = { usernameOrEmail: data.get("username").trim(), password: data.get("password") };
-    if (!login.usernameOrEmail) return report("username", "\u8BF7\u8F93\u5165\u7528\u6237\u540D\u6216\u90AE\u7BB1");
-    if (!login.password) return report("password", "\u8BF7\u8F93\u5165\u5BC6\u7801");
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      return report("origin", "\u8BF7\u586B\u5199\u4EE5 https:// \u6216 http:// \u5F00\u5934\u3001\u4E0D\u542B\u8D26\u53F7\u548C\u5BC6\u7801\u7684\u670D\u52A1\u5730\u5740");
+    }
+    const displayName = data.get("displayName")?.trim();
+    const allowPrivateNetwork = data.has("private");
+    if (mode === "password") {
+      const login = { usernameOrEmail: data.get("username")?.trim() || "", password: data.get("password") || "" };
+      if (!login.usernameOrEmail) return report("username", "\u8BF7\u8F93\u5165\u7528\u6237\u540D\u6216\u90AE\u7BB1");
+      if (!login.password) return report("password", "\u8BF7\u8F93\u5165\u5BC6\u7801");
+      clear();
+      store.setState({ accountError: null });
+      void run(async () => {
+        const result = await store.addOtherCloud({
+          ...login,
+          origin,
+          allowPrivateNetwork,
+          ...displayName ? { displayName } : {}
+        });
+        if (result?.ok && result.connection?.authenticated) {
+          onComplete?.();
+          return;
+        }
+        report(mapErrorField(result?.code), authFailureMessage(result));
+      });
+      return;
+    }
     clear();
     store.setState({ accountError: null });
-    const displayName = data.get("displayName")?.trim();
     void run(async () => {
-      const result = external ? await store.addOtherCloud({
-        ...login,
+      const result = await store.startOAuth({
+        kind: "other-cloud",
         origin,
-        allowPrivateNetwork: data.has("private"),
+        allowPrivateNetwork,
         ...displayName ? { displayName } : {}
-      }) : await store.authenticate({ action: "login", ...login });
-      if (result?.ok && result.connection?.authenticated) {
-        onComplete?.();
+      });
+      if (result?.ok && result.pending) {
+        onPending?.();
         return;
       }
-      const target = ["INVALID_CREDENTIALS", "AUTH_REQUIRED", "UNAUTHORIZED", "OAUTH_REFRESH_REVOKED", "INVALID_GRANT", "FORBIDDEN"].includes(result?.code) ? "password" : external && ["SSRF_PRIVATE_IP_BLOCKED", "SSRF_PRIVATE_NETWORK"].includes(result?.code) ? "private" : external && [
-        "PRIMARY_ORIGIN_MISMATCH",
-        "SSRF_LOOPBACK_BLOCKED",
-        "SSRF_LOOPBACK_ORIGIN_DENIED",
-        "SSRF_REDIRECT_BLOCKED",
-        "SSRF_IMDS_BLOCKED",
-        "SSRF_RESERVED_IP_BLOCKED",
-        "SSRF_INSECURE_HTTP_BLOCKED",
-        "INSECURE_ORIGIN"
-      ].includes(result?.code) ? "origin" : null;
-      report(target, failure(result));
+      if (result?.code === "OAUTH_UNSUPPORTED") {
+        clear();
+        setMode("password");
+        return;
+      }
+      report(mapErrorField(result?.code), authFailureMessage(result));
     });
   }
+  const originField = field("origin");
   return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
     "form",
     {
@@ -7154,72 +9879,76 @@ function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyC
         if (!busy) onCancel();
       }) : void 0,
       children: [
-        external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          AccountField,
+          {
+            ...field("displayName"),
+            caption: "\u663E\u793A\u540D\u79F0\uFF08\u53EF\u9009\uFF09",
+            feedback,
+            readOnly: busy,
+            maxLength: 128
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          AccountField,
+          {
+            ...originField,
+            caption: "\u670D\u52A1\u5730\u5740",
+            feedback,
+            type: "url",
+            readOnly: busy,
+            placeholder: "https://cloud.example.com",
+            required: true,
+            maxLength: 512,
+            onChange: (e) => {
+              originField.onChange?.(e);
+              if (mode === "password") setMode("oauth");
+            }
+          }
+        ),
+        mode === "password" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "dshc-oauth-note", role: "status", children: authFailureMessage({ code: "OAUTH_UNSUPPORTED" }) }),
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
             AccountField,
             {
-              ...field("displayName"),
-              caption: "\u663E\u793A\u540D\u79F0\uFF08\u53EF\u9009\uFF09",
+              ...field("username"),
+              caption: "\u7528\u6237\u540D\u6216\u90AE\u7BB1",
               feedback,
               readOnly: busy,
-              maxLength: 128
+              autoComplete: "username",
+              required: true,
+              maxLength: 255
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
             AccountField,
             {
-              ...field("origin"),
-              caption: "\u5916\u90E8\u4E91\u7AEF\u5730\u5740",
+              ...field("password"),
+              caption: "\u5BC6\u7801",
               feedback,
-              type: "url",
+              type: "password",
               readOnly: busy,
-              placeholder: "https://cloud.example.com",
+              autoComplete: "current-password",
               required: true,
-              maxLength: 512
+              maxLength: 4096
             }
           )
         ] }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
-          AccountField,
-          {
-            ...field("username"),
-            caption: "\u7528\u6237\u540D\u6216\u90AE\u7BB1",
-            feedback,
-            inputRef: loginRef,
-            readOnly: busy,
-            autoComplete: "username",
-            required: true,
-            maxLength: 255
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
-          AccountField,
-          {
-            ...field("password"),
-            caption: "\u5BC6\u7801",
-            feedback,
-            type: "password",
-            readOnly: busy,
-            autoComplete: "current-password",
-            required: true,
-            maxLength: 4096
-          }
-        ),
-        external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-permission", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-permission", children: [
           /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dshc-check", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("input", { type: "checkbox", ...field("private"), disabled: busy }),
             "\u6211\u4FE1\u4EFB\u6B64\u5185\u7F51\u670D\u52A1\uFF0C\u5141\u8BB8\u8FDE\u63A5\u79C1\u6709\u5730\u5740"
           ] }),
           feedback("private")
-        ] }) : null,
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "button",
           {
             className: "dshc-btn-sm primary",
             type: "submit",
             disabled: busy,
-            "data-dshc-action": external ? "confirm-add-cloud" : "login",
-            children: busy ? "\u8FDE\u63A5\u4E2D\u2026" : external ? "\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF" : "\u767B\u5F55"
+            "data-dshc-action": "confirm-add-cloud",
+            children: busy ? "\u8FDE\u63A5\u4E2D\u2026" : mode === "password" ? "\u8FDE\u63A5\u5916\u90E8\u4E91\u7AEF" : "\u5728\u6D4F\u89C8\u5668\u4E2D\u8FDE\u63A5"
           }
         ),
         feedback()
@@ -7227,12 +9956,40 @@ function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyC
     }
   );
 }
+function formatModelSyncGrantTitle(grant) {
+  const providers = Array.isArray(grant?.syncedProviders) ? grant.syncedProviders : [];
+  if (!providers.length) return "\u5207\u6362\u65F6\u5C06\u81EA\u52A8\u540C\u6B65\u672C\u5730\u6A21\u578B";
+  const names = providers.slice(0, 4).map((p) => p?.name || p?.id).filter(Boolean);
+  const suffix = providers.length > 4 ? `\u7B49 ${providers.length} \u4E2A\u4F9B\u5E94\u5546` : "";
+  return `\u5DF2\u6388\u6743\u81EA\u52A8\u540C\u6B65\u672C\u5730\u6A21\u578B\uFF08${names.join("\u3001")}${suffix}\uFF09`;
+}
 function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = (0, import_react9.useState)("");
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targets = useCloudV2State(store, (s) => s.targets);
+  const modelSyncGrants = useCloudV2State(store, (s) => Array.isArray(s.modelSyncGrants) ? s.modelSyncGrants : []);
   const { connectionId, displayName, spaces, spaceId } = account;
   const external = account.kind === "other-cloud";
-  const ready = account.authenticated === true;
+  const label = displayName || account.userId || (external ? formatHost(account.origin) : "Wisle");
+  const initial = String(label).trim().slice(0, 1).toUpperCase() || (external ? "E" : "W");
+  const accountGrants = modelSyncGrants.filter(
+    (g) => g && g.connectionId === connectionId && g.targetKind === account.kind
+  );
+  const activeGrant = accountGrants.find((g) => g.spaceId === spaceId) ?? null;
+  const otherSpaceGrants = accountGrants.filter((g) => g !== activeGrant);
+  const matchingTarget = account.targetKey ? targets.find((t) => t.targetKey === account.targetKey) ?? null : targets.find((t) => t.connectionId === connectionId && t.kind === account.kind && (!spaceId || t.spaceId === spaceId)) ?? null;
+  const axes = resolveTargetAxes({ target: matchingTarget, connection: account, targetStates, offlineTargets });
+  const ux = (0, import_target_state5.deriveTargetUxState)(axes);
+  const isRestoring = axes.authState === import_target_state5.AUTH_STATES.RESTORING;
+  const isAuthExpired = axes.authState === import_target_state5.AUTH_STATES.AUTH_EXPIRED;
+  const isSignedOut = axes.authState === import_target_state5.AUTH_STATES.SIGNED_OUT;
+  const ready = axes.authState === import_target_state5.AUTH_STATES.AUTHENTICATED;
+  const liveGen = matchingTarget?.generationId ?? account.generationId;
+  const disabledReason = matchingTarget?.disabledReason || account.disabledReason || null;
+  const spaceUnavailable = ready && (liveGen === 0 || matchingTarget?.accessGates?.canControl === false && !ux.label) && Boolean(disabledReason);
+  const spaceTag = disabledReason === "SPACE_ACCESS_DENIED" ? "\u65E0\u7A7A\u95F4\u6743\u9650" : disabledReason === "SPACE_ID_REQUIRED" ? "\u9700\u9009\u62E9\u7A7A\u95F4" : "\u6682\u672A\u8FDE\u63A5";
   const space = spaces?.find((item) => item.id === spaceId);
   function change(action, extra) {
     setError("");
@@ -7240,7 +9997,7 @@ function AccountRow({ store, account, selected, onRemove }) {
     return run(async () => {
       const res = await store.authenticate({ action, connectionId, ...extra });
       const removing = action === "logout" || action === "removeOtherCloud";
-      if (!res?.ok) setError(removing ? "\u672A\u80FD\u65AD\u5F00\u6B64\u8D26\u53F7\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5" : failure(res));
+      if (!res?.ok) setError(removing ? "\u672A\u80FD\u65AD\u5F00\u6B64\u8D26\u53F7\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5" : authFailureMessage(res));
       if (res?.serverLoggedOut === false) {
         store.setState({ accountError: "\u672C\u673A\u5DF2\u9000\u51FA\uFF0C\u670D\u52A1\u7AEF\u4F1A\u8BDD\u6CE8\u9500\u5C1A\u672A\u786E\u8BA4" });
       }
@@ -7248,29 +10005,86 @@ function AccountRow({ store, account, selected, onRemove }) {
       return res?.ok;
     });
   }
+  function relogin() {
+    setError("");
+    store.setState({ accountError: null });
+    return run(async () => {
+      const res = await store.startOAuth({
+        kind: account.kind,
+        ...external ? {
+          origin: account.origin,
+          ...displayName ? { displayName } : {},
+          allowPrivateNetwork: account.allowPrivateNetwork === true
+        } : {}
+      });
+      if (!res?.ok) setError(authFailureMessage(res));
+      return res?.ok;
+    });
+  }
+  function openCenter() {
+    setError("");
+    return run(async () => {
+      const res = await store.openAccountCenter(connectionId);
+      if (!res?.ok) setError(authFailureMessage(res));
+      return res?.ok;
+    });
+  }
+  function revokeModelSync(grantKey) {
+    setError("");
+    return run(async () => {
+      const res = typeof store.revokeModelSync === "function" ? await store.revokeModelSync(grantKey) : { ok: false };
+      if (!res?.ok) setError(res?.message || "\u672A\u80FD\u5173\u95ED\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5");
+      return res?.ok;
+    });
+  }
+  const statusTag = isRestoring ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u6062\u590D\u4E2D" }) : isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag warn", children: ux.label }) : spaceUnavailable ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag warn", children: spaceTag }) : ux.label ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: ux.label }) : isSignedOut ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u767B\u5F55" }) : liveGen === 0 && ready ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u6682\u672A\u8FDE\u63A5" }) : null;
+  const canRemove = external || !ready && !isRestoring;
+  const showReconnect = !ready && !isRestoring && !isAuthExpired || spaceUnavailable || ready && liveGen === 0;
   return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row dshc-account-row", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-title", children: [
-        displayName || account.userId,
-        selected ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag ok", children: "\u5F53\u524D\u8D26\u53F7" }) : null,
-        !ready ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag", children: "\u672A\u8FDE\u63A5" }) : null
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-meta", children: [
-        external ? account.origin : null,
-        space && spaces.length === 1 ? (external ? " \xB7 " : "") + space.name : null,
-        !ready ? " \u8BF7\u91CD\u65B0\u767B\u5F55\u6216\u91CD\u8BD5\u8FDE\u63A5" : null
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-left", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-account-avatar", "aria-hidden": "true", children: initial }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-title", children: [
+          label,
+          selected ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-mini-tag ok", children: "\u5F53\u524D\u8D26\u53F7" }) : null,
+          statusTag,
+          activeGrant ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            "span",
+            {
+              className: "dshc-mini-tag",
+              title: formatModelSyncGrantTitle(activeGrant),
+              "data-dshc-model-sync-badge": activeGrant.grantKey,
+              children: "\u81EA\u52A8\u540C\u6B65\u6A21\u578B"
+            }
+          ) : null
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-settings-row-meta", children: [
+          external ? account.origin : null,
+          space && spaces.length === 1 ? (external ? " \xB7 " : "") + space.name : null
+        ] })
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-actions", children: [
       ready && spaces?.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         "select",
         {
-          className: "dshc-text-input",
+          className: "dshc-text-input dshc-space-select",
           "aria-label": "\u5F53\u524D\u7A7A\u95F4",
-          value: spaceId,
+          value: spaceId || "",
           disabled: busy,
           onChange: (e) => void change("selectSpace", { spaceId: e.target.value }),
           children: spaces.map((item) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: item.id, children: item.name }, item.id))
+        }
+      ) : null,
+      ready && selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          "data-dshc-action": "account-center",
+          disabled: busy,
+          onClick: () => void openCenter(),
+          children: "\u8D26\u53F7\u4E2D\u5FC3"
         }
       ) : null,
       ready && !selected && !external ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
@@ -7283,7 +10097,18 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u5207\u6362\u8D26\u53F7"
         }
       ) : null,
-      !ready ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      isAuthExpired ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm primary",
+          "data-dshc-action": "relogin-account",
+          disabled: busy,
+          onClick: () => void relogin(),
+          children: "\u91CD\u65B0\u767B\u5F55"
+        }
+      ) : null,
+      showReconnect ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         "button",
         {
           type: "button",
@@ -7293,19 +10118,50 @@ function AccountRow({ store, account, selected, onRemove }) {
           children: "\u91CD\u65B0\u8FDE\u63A5"
         }
       ) : null,
+      activeGrant ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          "data-dshc-action": "revoke-model-sync",
+          "data-dshc-grant-key": activeGrant.grantKey,
+          disabled: busy,
+          onClick: () => void revokeModelSync(activeGrant.grantKey),
+          children: "\u5173\u95ED\u6A21\u578B\u540C\u6B65"
+        }
+      ) : null,
       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         ConfirmAction,
         {
-          label: external || !ready ? "\u79FB\u9664" : "\u9000\u51FA\u767B\u5F55",
+          label: canRemove ? "\u79FB\u9664" : "\u9000\u51FA\u767B\u5F55",
           busy,
-          confirm: external || !ready ? "\u786E\u8BA4\u79FB\u9664" : "\u786E\u8BA4\u9000\u51FA",
-          target: displayName || account.userId,
+          confirm: canRemove ? "\u786E\u8BA4\u79FB\u9664" : "\u786E\u8BA4\u9000\u51FA",
+          target: label,
           "data-dshc-action": external ? "remove-other-cloud" : "logout",
           onCancel: () => setError(""),
           onConfirm: () => change(external ? "removeOtherCloud" : "logout")
         }
       )
     ] }),
+    otherSpaceGrants.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dshc-model-sync-sublist", children: otherSpaceGrants.map((grant) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshc-model-sync-subrow", "data-dshc-model-sync-badge": grant.grantKey, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dshc-model-sync-sublabel", title: formatModelSyncGrantTitle(grant), children: [
+        grant.spaceName || grant.displayName || "\u4E91\u7AEF\u7A7A\u95F4",
+        " \xB7 \u81EA\u52A8\u540C\u6B65\u6A21\u578B",
+        grant.syncedProviders?.length > 0 ? `\uFF08${grant.syncedProviders.length} \u4E2A\u4F9B\u5E94\u5546\uFF09` : ""
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dshc-btn-sm ghost",
+          "data-dshc-action": "revoke-model-sync",
+          "data-dshc-grant-key": grant.grantKey,
+          disabled: busy,
+          onClick: () => void revokeModelSync(grant.grantKey),
+          children: "\u5173\u95ED"
+        }
+      )
+    ] }, grant.grantKey)) }) : null,
     error ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshc-form-error", role: "alert", children: error }) : null
   ] });
 }
@@ -7396,6 +10252,7 @@ function Balance({ credits }) {
   const remaining = credits.cycleRemaining ?? (credits.prepaid == null ? credits.remaining : null);
   const quota = credits.quota;
   const track = quota > 0 && remaining != null;
+  const footnote = [[credits.prepaid, "\u9884\u4ED8\u4F59\u989D"], [credits.held, "\u5DF2\u9884\u7559"], [credits.overrun, "\u5F85\u7ED3\u7B97"]].filter(([value]) => value != null).map(([value, label]) => `${label} ${points2(value)} \u70B9`).join(" \xB7 ");
   return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-tabular", children: [
     /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dshc-credit-summary", children: [
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { className: "dshc-credit-balance", children: [
@@ -7422,7 +10279,7 @@ function Balance({ credits }) {
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-track", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-fill", style: { width: Math.min(100, Math.max(0, remaining / quota * 100)) + "%" } }) })
     ] }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-footnote", children: [[credits.prepaid, "\u9884\u4ED8\u4F59\u989D"], [credits.held, "\u5DF2\u9884\u7559"], [credits.overrun, "\u5F85\u7ED3\u7B97"]].filter(([value]) => value != null).map(([value, label]) => `${label} ${points2(value)} \u70B9`).join(" \xB7 ") })
+    footnote ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dshc-credit-footnote", children: footnote }) : null
   ] });
 }
 function CreditDetails({ store }) {
@@ -7444,8 +10301,8 @@ function CreditDetails({ store }) {
           "data-dshc-action": "toggle-ledger",
           onClick: store.toggleLedgerExpanded,
           children: [
-            ledgerExpanded ? "\u25BE" : "\u25B8",
-            " \u70B9\u6570\u660E\u7EC6"
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "dshc-disclosure-chevron", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives2.IconChevronRightOutlineRegular, { size: 12 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: "\u70B9\u6570\u660E\u7EC6" })
           ]
         }
       ),
@@ -7468,7 +10325,7 @@ function CreditDetails({ store }) {
           "button",
           {
             type: "button",
-            className: "dshc-btn-sm ghost",
+            className: "dshc-btn-sm ghost dshc-ledger-more",
             disabled: creditsLoading,
             "data-dshc-action": "ledger-next",
             onClick: () => void store.refreshCredits(ledgerCursor),
@@ -7497,16 +10354,21 @@ function useSectionTrigger(busy, fallback) {
   return [trigger, () => setRestore(true)];
 }
 function Devices({ store }) {
-  const { devices, primaryConnectionId, deviceError } = useCloudV2State(store);
+  const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
   const [error, setError] = (0, import_react11.useState)("");
   const [failedDevice, setFailedDevice] = (0, import_react11.useState)(null);
+  const [failedSyncDevice, setFailedSyncDevice] = (0, import_react11.useState)(null);
+  const peerGrants = Array.isArray(modelSyncGrants) ? modelSyncGrants.filter((g) => g && g.targetKind === "peer-device") : [];
   function refresh() {
     return run(async () => {
       const res = await store.authenticate({ action: "refreshDevices", connectionId: primaryConnectionId });
       setError(res.ok ? "" : "\u672A\u80FD\u5237\u65B0\u8BBE\u5907\u5217\u8868\uFF0C\u8BF7\u91CD\u8BD5");
-      if (res.ok) setFailedDevice(null);
+      if (res.ok) {
+        setFailedDevice(null);
+        setFailedSyncDevice(null);
+      }
       returnToDevices();
     });
   }
@@ -7518,6 +10380,13 @@ function Devices({ store }) {
       return res.ok;
     });
   }
+  function revokeDeviceModelSync(grantKey, deviceId) {
+    return run(async () => {
+      const res = typeof store.revokeModelSync === "function" ? await store.revokeModelSync(grantKey) : { ok: false };
+      setFailedSyncDevice(res?.ok ? null : deviceId);
+      return res?.ok;
+    });
+  }
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
       /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u6211\u7684\u8BBE\u5907" }),
@@ -7525,71 +10394,125 @@ function Devices({ store }) {
     ] }),
     error || deviceError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: error || "\u8BBE\u5907\u5217\u8868\u672A\u80FD\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5" }) : null,
     !devices.length && !deviceError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65E0\u5DF2\u767B\u5F55\u8BBE\u5907" }) : null,
-    devices.map((d) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-left", children: [
-        d.current ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconLocal, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconPeer, { size: 16 }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-title", children: [
-            d.name,
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: `dshc-mini-tag ${d.online ? "ok" : ""}`, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" })
-          ] }),
-          d.note && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-row-meta", children: d.note })
-        ] })
-      ] }),
-      !d.current && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-        ConfirmAction,
-        {
-          target: d.name,
-          label: "\u79FB\u9664\u8BBE\u5907",
-          confirm: "\u786E\u8BA4\u79FB\u9664",
-          variant: "neutral",
-          "data-dshc-revoke-device": d.deviceId,
-          busy,
-          onConfirm: () => remove(d),
-          onCancel: () => {
-            if (d.deviceId === failedDevice) setFailedDevice(null);
-          }
-        }
-      ),
-      failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" })
-    ] }, d.deviceId))
+    devices.map((d) => {
+      const deviceGrant = !d.current ? peerGrants.find((g) => g.deviceId === d.deviceId) ?? null : null;
+      return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-left", children: [
+          d.current ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconLocal, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(IconPeer, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-row-title", children: [
+              d.name,
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: `dshc-mini-tag ${d.online ? "ok" : ""}`, children: d.online ? "\u5728\u7EBF" : "\u79BB\u7EBF" }),
+              deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                "span",
+                {
+                  className: "dshc-mini-tag",
+                  title: formatModelSyncGrantTitle(deviceGrant),
+                  "data-dshc-model-sync-badge": deviceGrant.grantKey,
+                  children: "\u81EA\u52A8\u540C\u6B65\u6A21\u578B"
+                }
+              ) : null
+            ] }),
+            d.note && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-row-meta", children: d.note })
+          ] })
+        ] }),
+        !d.current && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-actions", children: [
+          deviceGrant ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "dshc-btn-sm ghost",
+              "data-dshc-action": "revoke-model-sync",
+              "data-dshc-grant-key": deviceGrant.grantKey,
+              disabled: busy,
+              onClick: () => void revokeDeviceModelSync(deviceGrant.grantKey, d.deviceId),
+              children: "\u5173\u95ED\u6A21\u578B\u540C\u6B65"
+            }
+          ) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            ConfirmAction,
+            {
+              target: d.name,
+              label: "\u79FB\u9664\u8BBE\u5907",
+              confirm: "\u786E\u8BA4\u79FB\u9664",
+              variant: "neutral",
+              "data-dshc-revoke-device": d.deviceId,
+              busy,
+              onConfirm: () => remove(d),
+              onCancel: () => {
+                if (d.deviceId === failedDevice) setFailedDevice(null);
+              }
+            }
+          )
+        ] }),
+        failedDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u79FB\u9664\u6B64\u8BBE\u5907\uFF0C\u8BF7\u91CD\u8BD5\u6216\u5237\u65B0\u8BBE\u5907\u5217\u8868" }),
+        failedSyncDevice === d.deviceId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: "\u672A\u80FD\u5173\u95ED\u6B64\u8BBE\u5907\u7684\u6A21\u578B\u540C\u6B65\uFF0C\u8BF7\u91CD\u8BD5" })
+      ] }, d.deviceId);
+    })
   ] });
 }
 function CloudV2SettingsSection({ store }) {
   const state = useCloudV2State(store);
-  const { signedIn, connections, primaryConnectionId, otherClouds, creditScope: creditScope2 } = state;
+  const { signedIn, connections, primaryConnectionId, otherClouds, creditScope: creditScope2, pendingOAuth, oauthError } = state;
   const [addCloud, toggleCloud] = (0, import_react11.useState)(false);
-  const [addAccount, toggleAccount] = (0, import_react11.useState)(false);
   const [connectingCloud, setConnectingCloud] = (0, import_react11.useState)(false);
-  const [connectingAccount, setConnectingAccount] = (0, import_react11.useState)(false);
+  const [startPrimaryError, setStartPrimaryError] = (0, import_react11.useState)("");
+  const { busy: startingPrimary, run: runPrimary } = usePendingAction();
   const [cloudTrigger, returnToClouds] = useSectionTrigger(connectingCloud);
   const loginRef = (0, import_react11.useRef)(null);
-  const [accountTrigger, returnToAccounts] = useSectionTrigger(connectingAccount, loginRef);
+  const [accountTrigger, returnToAccounts] = useSectionTrigger(startingPrimary, loginRef);
   const accounts = connections.filter((c) => c.kind === "primary-cloud");
   const unavailable = state.available === false || !store.bridge?.authAction;
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings", "data-dshc-settings": "account-cloud-devices", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { className: "dshc-settings-title", children: "\u8D26\u53F7\u3001\u4E91\u7AEF\u4E0E\u8BBE\u5907" }),
+  const pendingPrimaryOAuth = pendingOAuth?.kind === "primary-cloud" ? pendingOAuth : null;
+  const pendingExternalOAuth = pendingOAuth?.kind === "other-cloud" ? pendingOAuth : null;
+  const primaryOAuthError = startPrimaryError || (oauthError?.kind === "primary-cloud" ? authFailureMessage(oauthError) : "");
+  function startPrimaryOAuth() {
+    setStartPrimaryError("");
+    store.setState({ accountError: null });
+    return runPrimary(async () => {
+      const res = await store.startOAuth({ kind: "primary-cloud" });
+      if (!res?.ok) setStartPrimaryError(authFailureMessage(res));
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings", "data-dshc-settings": "account", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { className: "dshc-settings-title", children: "\u8D26\u53F7" }),
     state.accountError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-form-error", role: "alert", children: state.accountError }) : null,
     state.connectionError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { role: "alert", className: "dshc-form-error", children: state.connectionError }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u4E3B\u4E91\u7AEF\u4E0E\u8BA2\u9605\u70B9\u6570" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub", children: state.primaryOrigin || "Wisle \u4E91\u7AEF" })
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-card-identity", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-brand-avatar", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(WisleBrandGlyph, { size: 18 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "Wisle \u8D26\u53F7" }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub dshc-mono", children: state.primaryOrigin || "https://wisle.net" })
+          ] })
         ] }),
-        signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        !unavailable && !pendingPrimaryOAuth ? signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "button",
           {
             ref: accountTrigger,
             type: "button",
             className: "dshc-btn-sm neutral",
-            "aria-expanded": addAccount,
-            disabled: unavailable || connectingAccount,
-            onClick: () => toggleAccount(!addAccount),
-            children: addAccount ? "\u53D6\u6D88" : "\u6DFB\u52A0\u8D26\u53F7"
+            "data-dshc-action": "add-account",
+            disabled: startingPrimary,
+            onClick: () => void startPrimaryOAuth(),
+            children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : "\u6DFB\u52A0\u8D26\u53F7"
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          "button",
+          {
+            ref: loginRef,
+            type: "button",
+            className: "dshc-btn-sm primary",
+            "data-dshc-action": "oauth-login",
+            disabled: startingPrimary,
+            onClick: () => void startPrimaryOAuth(),
+            children: startingPrimary ? "\u6B63\u5728\u6253\u5F00\u6D4F\u89C8\u5668\u2026" : "\u767B\u5F55 Wisle \u8D26\u53F7"
           }
         ) : null
       ] }),
+      pendingPrimaryOAuth ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingPrimaryOAuth, store }) : null,
+      primaryOAuthError ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: primaryOAuthError }) : null,
       accounts.map((account) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
         AccountRow,
         {
@@ -7600,31 +10523,15 @@ function CloudV2SettingsSection({ store }) {
         },
         account.connectionId
       )),
-      (!signedIn || addAccount) && (unavailable ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-        SignIn,
-        {
-          store,
-          loginRef,
-          opened: addAccount,
-          onBusyChange: setConnectingAccount,
-          onCancel: signedIn ? () => {
-            toggleAccount(false);
-            accountTrigger.current?.focus();
-          } : void 0,
-          onComplete: () => {
-            toggleAccount(false);
-            returnToAccounts();
-          }
-        }
-      )),
+      !signedIn && unavailable ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-credit-footnote", children: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u4E91\u7AEF\u670D\u52A1\uFF0C\u672C\u673A\u4F1A\u8BDD\u4ECD\u53EF\u4F7F\u7528\u3002" }) : null,
       signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(CreditDetails, { store }, creditScope2) : null
     ] }),
     signedIn ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Devices, { store }, primaryConnectionId) : null,
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card", children: [
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-settings-card-head", children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u5176\u4ED6\u4E91\u7AEF" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u7684\u81EA\u5EFA\u670D\u52A1\uFF0C\u4EC5\u4F7F\u7528\u8BE5\u670D\u52A1\u7684\u8D26\u53F7\u767B\u5F55\u3002" })
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-title", children: "\u5916\u90E8\u4E91\u7AEF" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-settings-card-sub", children: "\u8FDE\u63A5\u56E2\u961F\u81EA\u5EFA\u670D\u52A1" })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "button",
@@ -7640,13 +10547,18 @@ function CloudV2SettingsSection({ store }) {
           }
         )
       ] }),
+      pendingExternalOAuth ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(OAuthWaitingBanner, { pendingOAuth: pendingExternalOAuth, store }) : null,
+      !addCloud && oauthError?.kind === "other-cloud" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", className: "dshc-form-error", children: authFailureMessage(oauthError) }) : null,
       addCloud ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-        SignIn,
+        ExternalCloudForm,
         {
           store,
-          external: true,
           opened: true,
           onBusyChange: setConnectingCloud,
+          onPending: () => {
+            toggleCloud(false);
+            cloudTrigger.current?.focus();
+          },
           onCancel: () => {
             toggleCloud(false);
             cloudTrigger.current?.focus();
@@ -7832,9 +10744,14 @@ function apply(ctx) {
   });
   const openCloudSettings = () => {
     const navigation = ctx.get?.("settingsNavigation");
-    navigation?.open?.("cloud-v2-account");
+    navigation?.open?.("account");
   };
   const controller = createSwitchTransactionController(store, {
+    subscribeNavigation: (listener) => {
+      const unsub = ctx.sessions?.mainSessionId?.subscribe?.(listener);
+      return typeof unsub === "function" ? unsub : () => {
+      };
+    },
     prepareDestination: (prompt) => store.router.prepareDestination(prompt),
     retainSession: (sessionId, meta) => {
       if (typeof ctx.sessions?.retain === "function") {
@@ -7877,6 +10794,22 @@ function apply(ctx) {
     },
     retireSessionTab: (sessionId) => {
       ctx.uiWorkspace.clearMatchingSessions((id) => id === sessionId);
+    },
+    replaceSessionTab: (fromId, toId, { activate } = {}) => {
+      if (typeof ctx.uiWorkspace?.replaceSessionTab === "function") {
+        ctx.uiWorkspace.replaceSessionTab(fromId, toId, { activate: Boolean(activate) });
+        return;
+      }
+      if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+        try {
+          window.dispatchEvent(new CustomEvent("dsh:session-replaced", {
+            detail: { fromId, toId, activate: Boolean(activate) }
+          }));
+        } catch {
+        }
+      }
+      if (activate) ctx.uiWorkspace.openSession(toId);
+      ctx.uiWorkspace.clearMatchingSessions((id) => id === fromId);
     },
     onMoved: ({ source, sessionId, entityId, entityKind }) => {
       if (source && source !== sessionId && (entityKind !== "bot" || source !== entityId)) {
@@ -7962,9 +10895,9 @@ function apply(ctx) {
     () => ctx.slots.register(
       {
         name: "settings.section",
-        id: "cloud-v2-account",
-        order: 20,
-        label: () => "\u8D26\u53F7\u3001\u4E91\u7AEF\u4E0E\u8BBE\u5907"
+        id: "account",
+        order: -10,
+        label: () => "\u8D26\u53F7"
       },
       () => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CloudV2SettingsSection, { store })
     )

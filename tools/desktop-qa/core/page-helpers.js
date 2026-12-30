@@ -1,4 +1,8 @@
 'use strict';
+// Electron uses modifier names. CDP uses mask values 2 for Control and 4 for Meta.
+const primaryShortcut = process.platform === 'darwin'
+  ? Object.freeze({ electron: 'meta', cdp: 4 })
+  : Object.freeze({ electron: 'control', cdp: 2 });
 const PAGE_HELPERS = `
 function dshShown(el) {
   if (!el) return false;
@@ -124,7 +128,8 @@ function dshSelectComposerAll(el) {
     code: 'KeyA',
     keyCode: 65,
     which: 65,
-    ctrlKey: true,
+    ctrlKey: ${primaryShortcut.electron === 'control'},
+    metaKey: ${primaryShortcut.electron === 'meta'},
     bubbles: true,
     cancelable: true,
     composed: true,
@@ -136,17 +141,22 @@ function dshSelectComposerAll(el) {
   sel.removeAllRanges();
   sel.addRange(range);
 }
-function dshSetComposerText(value) {
+async function dshSetComposerText(value) {
   const el = dshComposerInput();
   if (!el || !dshComposerReady()) return false;
   if (typeof el.click === 'function') el.click();
-  if (dshComposerText() === value) return true;
+  const before = dshComposerText();
+  if (before === value) return true;
   dshSelectComposerAll(el);
   if (document.execCommand) {
     if (value) document.execCommand('insertText', false, value);
     else document.execCommand('delete');
+    // Lexical commits the input in a microtask. Replaying a second event
+    // in the same task can append the replacement to the first insertion.
+    await Promise.resolve();
+    const after = dshComposerText();
+    if (after !== before) return after === value;
   }
-  if (dshComposerText() === value) return true;
   el.dispatchEvent(new InputEvent('beforeinput', {
     bubbles: true,
     cancelable: true,
@@ -154,6 +164,7 @@ function dshSetComposerText(value) {
     inputType: value ? 'insertReplacementText' : 'deleteByCut',
     data: value || null,
   }));
+  await Promise.resolve();
   return dshComposerText() === value;
 }
 function dshField(pattern, root) {
@@ -279,4 +290,4 @@ const PAGE_HELPERS_OBJECT = `{
   dshHeading, dshSkillsSnapshot, dshMcpSnapshot, dshModelsDiagnostic, dshSavedCustomProvider,
 }`;
 
-module.exports = { PAGE_HELPERS, PAGE_HELPERS_OBJECT };
+module.exports = { PAGE_HELPERS, PAGE_HELPERS_OBJECT, primaryShortcut };

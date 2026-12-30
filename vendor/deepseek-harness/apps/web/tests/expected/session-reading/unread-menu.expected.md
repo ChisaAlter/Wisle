@@ -4,7 +4,7 @@
   - menuitem "Mark as read"
   - menuitem "Fork session"
   - separator
-  - menuitem "Copy Session ID"
+  - menuitem "Copy session ID"
   - separator
   - menuitem "Archive session"
 Row state: done

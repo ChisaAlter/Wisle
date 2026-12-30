@@ -159,12 +159,14 @@ export async function buildDshCloudV2Client(options = {}) {
     ? path.resolve(realPackageRoot, '..', '..')
     : realPackageRoot;
   const envClientDir = path.join(absWorkingDir, 'src', 'shared', 'env-client');
+  const targetStateFile = path.join(absWorkingDir, 'src', 'shared', 'env-contract', 'target-state.js');
 
   const sourceMtime = Math.max(
     newestMtime(path.join(packageRoot, 'src')),
     newestMtime(entry),
     newestMtime(path.join(packageRoot, 'package.json')),
     newestMtime(envClientDir),
+    newestMtime(targetStateFile),
     newestMtime(path.resolve(packageRoot, '..', 'dsh-shared/lib/execution-icons.mjs')),
     newestMtime(fileURLToPath(import.meta.url)),
   );

@@ -186,7 +186,7 @@ export interface SidebarOwnerProps {
   collapsed: boolean
   /** Rendered column width in px (SIDEBAR_COLLAPSED when collapsed, 0 in a closed phone drawer). */
   width: number
-  /** Present the retained sidebar content as an overlay drawer; the desktop frame leaves it unset and keeps its own phone overlay. */
+  /** Present the retained sidebar as a modal drawer while the frame owns the phone overlay. */
   drawer?: boolean
   /**
    * True while the frame eases its column tracks after a collapse, expand, or fold change, and false during a

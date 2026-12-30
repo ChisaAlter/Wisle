@@ -41,6 +41,7 @@ import {
   writeImRoutes,
 } from '../lib/bots/fs-home.js';
 import { createBotsRuntime } from '../lib/bots/runtime.js';
+import { createWhalePlacement } from '../lib/bots/placement.js';
 import { buildNewBotRecord } from '../lib/bots/service-helpers.js';
 import { normalizeBotRecord } from '../src/shared/bot-types.js';
 
@@ -986,4 +987,174 @@ test('8. hydrateBotDomainState supports Cloud -> Local file-layer whaleDomain re
   assert.equal(fence.frozenOperationId, null);
   assert.equal(fence.leaseEpoch, 3);
   assert.equal(fence.activeHostKind, 'local');
+});
+
+test('Phase 3: resolveBotPlacementFields exposes retired tombstones and placement.js derives retire/activate hosts dynamically without v1Receipt', async (t) => {
+  const dshHome = makeTempDir('whale-p3-placement-');
+  const rt = createBotsRuntime({ dshHome, ctx: { get: () => makeFakeController() } });
+  t.after(() => {
+    rt.close();
+    cleanupTempDir(dshHome);
+  });
+
+  const created = await rt.botsService.createBot({ name: '迁移墓碑鱼', skipKickoff: true });
+  const botId = created.bot.id;
+  const placement = createWhalePlacement({ ensureRuntimeAsync: async () => rt });
+
+  // Active bot exposes retired: false at top-level and inside placement.
+  const activeList = await rt.botsService.listBotsView();
+  const activeBot = activeList.bots.find((b) => b.id === botId);
+  assert.equal(activeBot.retired, false);
+  assert.equal(activeBot.placement.retired, false);
+
+  // Freeze + retire via v2 handoffCert path WITHOUT v1Receipt or spaceId -> must not throw or write 'cloud:undefined'.
+  const domain = await placement.freeze(botId, 'op-v2-no-space', 1, created.bot.chatSessionId);
+  await placement.retire({
+    entityId: botId,
+    opId: 'op-v2-no-space',
+    serverEpoch: 2,
+    ownerNodeId: 'remote-node-2',
+    handoffCert: { opId: 'op-v2-no-space', rootDigest: 'a'.repeat(64) },
+  }, 1);
+
+  const retiredFence = getBotPlacementFence(rt.db, botId);
+  assert.equal(retiredFence.retired, true);
+  assert.equal(retiredFence.activeHostKind, 'primary-cloud');
+  assert.equal(retiredFence.activeHostId, 'primary-cloud');
+  assert.equal(retiredFence.activeHostId.includes('undefined'), false);
+  assert.equal(retiredFence.targetInstanceId, 'remote-node-2');
+  assert.equal(retiredFence.leaseEpoch, 2);
+
+  // listBotsView MUST keep returning the retired tombstone with retired: true both top-level and nested.
+  const ownerPeer = { principal: { kind: 'owner' } };
+  const listRes = makeRpcRes();
+  await rt.http.handler(makeRpcReq({ method: 'bots.list', params: {} }), listRes, ownerPeer);
+  assert.equal(listRes.status, 200);
+  const tomb = listRes.json().result.bots.find((b) => b.id === botId);
+  assert.ok(tomb, 'listBotsView must retain retired tombstones for client epoch barrier');
+  assert.equal(tomb.retired, true);
+  assert.equal(tomb.placement.retired, true);
+  assert.equal(tomb.hostState, 'retired');
+  assert.equal(tomb.activeHostKind, 'primary-cloud');
+  assert.equal(tomb.activeHostId, 'primary-cloud');
+
+  const getRes = makeRpcRes();
+  await rt.http.handler(makeRpcReq({ method: 'bots.get', params: { botId } }), getRes, ownerPeer);
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.json().result.retired, true);
+  assert.equal(getRes.json().result.placement.retired, true);
+  assert.equal(getRes.json().result.hostState, 'retired');
+
+  // Re-retire at higher epoch with dstTarget ({ kind, spaceId }) and no v1Receipt.
+  rt.fencing.activateBotPlacement(botId, {
+    activeHostKind: 'local',
+    activeHostId: 'local',
+    leaseEpoch: 3,
+    retired: false,
+  });
+  await placement.freeze(botId, 'op-v2-dst', 3, created.bot.chatSessionId);
+  await placement.retire({
+    entityId: botId,
+    opId: 'op-v2-dst',
+    serverEpoch: 4,
+    ownerNodeId: 'cloud-node-9',
+    dstTarget: { kind: 'other-cloud', spaceId: 'sp-9' },
+    handoffCert: { opId: 'op-v2-dst', rootDigest: 'b'.repeat(64) },
+  }, 3);
+  const dstFence = getBotPlacementFence(rt.db, botId);
+  assert.equal(dstFence.activeHostKind, 'other-cloud');
+  assert.equal(dstFence.activeHostId, 'cloud:sp-9');
+  assert.equal(dstFence.leaseEpoch, 4);
+
+  // activate() derives remote targetHost from dstTarget when provided (no hardcoded local).
+  await placement.activate({
+    entityId: botId,
+    opId: 'op-act-remote',
+    serverEpoch: 5,
+    ownerNodeId: 'node-r5',
+    rawSessionId: 'ses-remote-5',
+    dstTarget: { kind: 'other-cloud', spaceId: 'sp-5' },
+    handoffCert: { opId: 'op-act-remote', rootDigest: domain.botStateDigest },
+  }, domain);
+  const remoteActivated = getBotPlacementFence(rt.db, botId);
+  assert.equal(remoteActivated.retired, false);
+  assert.equal(remoteActivated.activeHostKind, 'other-cloud');
+  assert.equal(remoteActivated.activeHostId, 'cloud:sp-5');
+  assert.equal(remoteActivated.targetInstanceId, 'node-r5');
+  assert.equal(remoteActivated.leaseEpoch, 5);
+
+  // activate() forces spaceId: null on local even when src.spaceId or v1Receipt.spaceId is present,
+  // and falls back to local when neither targetHost nor dstTarget is provided.
+  const capturedTargetHosts = [];
+  const origHydrate = rt.whaleDomainCodec.hydrateBotDomainState.bind(rt.whaleDomainCodec);
+  rt.whaleDomainCodec.hydrateBotDomainState = async (args) => {
+    capturedTargetHosts.push(args.targetHost);
+    return origHydrate(args);
+  };
+  try {
+    await placement.activate({
+      entityId: botId,
+      opId: 'op-act-local-explicit',
+      serverEpoch: 6,
+      ownerNodeId: 'local-node-6',
+      rawSessionId: 'ses-local-6',
+      targetHost: { kind: 'local', spaceId: 'sp-leak-on-local' },
+      v1Receipt: { opId: 'op-act-local-explicit', spaceId: 'sp-src-cloud', rootDigest: domain.botStateDigest },
+    }, domain);
+    await placement.activate({
+      entityId: botId,
+      opId: 'op-act-local-fallback',
+      serverEpoch: 7,
+      ownerNodeId: 'local-node-7',
+      rawSessionId: 'ses-local-7',
+      v1Receipt: { opId: 'op-act-local-fallback', spaceId: 'sp-src-cloud', rootDigest: domain.botStateDigest },
+    }, domain);
+  } finally {
+    rt.whaleDomainCodec.hydrateBotDomainState = origHydrate;
+  }
+  assert.equal(capturedTargetHosts[0].kind, 'local');
+  assert.equal(capturedTargetHosts[0].spaceId, null);
+  assert.equal(capturedTargetHosts[0].hostId, 'local');
+  assert.equal(capturedTargetHosts[1].kind, 'local');
+  assert.equal(capturedTargetHosts[1].spaceId, null);
+  assert.equal(capturedTargetHosts[1].hostId, 'local');
+  const localActivated = getBotPlacementFence(rt.db, botId);
+  assert.equal(localActivated.retired, false);
+  assert.equal(localActivated.activeHostKind, 'local');
+  assert.equal(localActivated.activeHostId, 'local');
+  assert.equal(localActivated.targetInstanceId, 'local-node-7');
+  assert.equal(localActivated.leaseEpoch, 7);
+});
+
+test('Phase 3 R3: listBotsView exposes localNodeId from bot_host_meta and null when absent', async (t) => {
+  const dshHome = makeTempDir('whale-p3-local-node-');
+  const rt = createBotsRuntime({ dshHome, ctx: { get: () => makeFakeController() } });
+  t.after(() => {
+    rt.close();
+    cleanupTempDir(dshHome);
+  });
+
+  const metaRow = rt.db.prepare("SELECT value FROM bot_host_meta WHERE key = 'local_node_id'").get();
+  assert.ok(metaRow?.value, 'openBotsDatabase should initialize bot_host_meta.local_node_id');
+  const view = await rt.botsService.listBotsView();
+  assert.equal(view.localNodeId, metaRow.value);
+
+  // When bot_host_meta has no local_node_id (using an uncached DB handle), listBotsView returns null.
+  const { createBotsService } = await import('../lib/bots/service.js');
+  const bareDb = new DatabaseSync(':memory:');
+  t.after(() => bareDb.close());
+  bareDb.exec('CREATE TABLE bot_host_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  const nullNodeService = createBotsService({
+    dshHome,
+    db: bareDb,
+    botsStore: rt.botsStore,
+    itemsStore: rt.itemsStore,
+    groupsStore: rt.groupsStore,
+    workStore: rt.workStore,
+    memoryService: rt.memoryService,
+    sessionRuntime: rt.sessionRuntime,
+    eventBus: rt.eventBus,
+  });
+  const nullView = await nullNodeService.listBotsView();
+  assert.equal(nullView.localNodeId, null);
 });

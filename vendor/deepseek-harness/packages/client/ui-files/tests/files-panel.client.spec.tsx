@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Profiler } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from '@testing-library/react'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -2433,7 +2434,12 @@ describe('FilePreview', () => {
     })
   })
 
-  it('scrolls the source textarea to a centered reveal line', async () => {
+  it.each([
+    { inset: 0, wrapped: false },
+    { inset: 12, wrapped: false },
+    { inset: 12, wrapped: true },
+  ])('centers a source line before first paint with inset $inset and wrap $wrapped', async ({ inset, wrapped }) => {
+    if (wrapped) localStorage.setItem('dshd.fileWordWrap', '1')
     const rect = {
       x: 0,
       y: 100,
@@ -2445,8 +2451,15 @@ describe('FilePreview', () => {
       left: 0,
       toJSON: () => ({}),
     }
-    const originalRect = HTMLTextAreaElement.prototype.getBoundingClientRect
-    HTMLTextAreaElement.prototype.getBoundingClientRect = () => rect
+    let firstScrollTop: number | undefined
+    const recordCommit = (): void => {
+      firstScrollTop ??= screen.queryByLabelText<HTMLTextAreaElement>('a.ts')?.scrollTop
+    }
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this instanceof HTMLTextAreaElement) return rect
+      const height = wrapped && this.getAttribute('data-code-line') === '1' ? 60 : 20
+      return { ...rect, height, bottom: rect.top + height }
+    })
     Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', {
       configurable: true,
       get() { return 40 },
@@ -2462,6 +2475,7 @@ describe('FilePreview', () => {
       return new Proxy(style, {
         get(target, prop, receiver) {
           if (prop === 'lineHeight') return '20px'
+          if (prop === 'paddingTop') return `${inset}px`
           return Reflect.get(target, prop, receiver)
         },
       })
@@ -2486,6 +2500,7 @@ describe('FilePreview', () => {
           writeFile={async () => ({ ok: true })}
           t={t}
         />,
+        { wrapper: ({ children }) => <Profiler id="file-reveal" onRender={recordCommit}>{children}</Profiler> },
       )
       const textarea = await screen.findByLabelText('a.ts') as HTMLTextAreaElement
       expect(textarea.value).toBe('one\ntwo\nthree')
@@ -2494,12 +2509,15 @@ describe('FilePreview', () => {
         scrollHeight: 2_000,
         viewportTop: 100,
         viewportHeight: 40,
-        fileTop: 0,
-        estimatedLine: { top: (3 - 1) * 20, height: 20 },
+        fileTop: inset,
+        estimatedLine: { top: (wrapped ? 60 : 20) + 20, height: 20 },
       })
+      expect(firstScrollTop).toBe(expected)
       expect(textarea.scrollTop).toBe(expected)
+      expect(document.querySelector('[data-code-gutter]')?.scrollTop).toBe(expected)
+      expect(document.querySelector('[data-code-highlight]')?.scrollTop).toBe(expected)
     } finally {
-      HTMLTextAreaElement.prototype.getBoundingClientRect = originalRect
+      rectSpy.mockRestore()
       Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
       Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight')
       styleSpy.mockRestore()
@@ -2535,6 +2553,7 @@ describe('FilePreview', () => {
       return new Proxy(style, {
         get(target, prop, receiver) {
           if (prop === 'lineHeight') return '20px'
+          if (prop === 'paddingTop') return '0px'
           return Reflect.get(target, prop, receiver)
         },
       })

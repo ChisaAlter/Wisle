@@ -32,6 +32,7 @@ const HARD_FAIL_REASON_CODES = new Set([
   'SPACE_NOT_FOUND',
   'PROBE_ABORTED',
   'PROTOCOL_UNSUPPORTED',
+  'MODEL_CATALOG_EMPTY',
 ]);
 
 const REPLACE_REASON_CODES = new Set([
@@ -48,10 +49,14 @@ const REPLACE_REASON_CODES = new Set([
  *
  * @typedef {object} ProbeResult
  * @property {ProbeState} state
+ * @property {string} [runtimeState]
  * @property {number} protocolVersion
  * @property {boolean} compatible
  * @property {import('../../../shared/env-contract/target-ref').CapabilitySet} capabilities
+ * @property {boolean} [capabilitiesNegotiated]
  * @property {boolean} modelCatalogReady
+ * @property {boolean} [catalogPending]
+ * @property {string[]} [modelIds]
  * @property {string | null} defaultModelId
  * @property {boolean | null} sessionReady
  * @property {string} reasonCode
@@ -65,6 +70,8 @@ const REPLACE_REASON_CODES = new Set([
  * @property {string} [sessionId]
  * @property {string} [operationId]
  * @property {boolean} [stagedRead]
+ * @property {'passive' | 'interactive'} [intent]
+ * @property {{ ready: boolean, defaultModelId?: string | null }} [cachedModelCatalog]
  * @property {string | null} [tenantId]
  * @property {string} [accessToken]
  * @property {'local' | 'primary-cloud' | 'other-cloud' | 'peer-device'} [kind]
@@ -104,6 +111,7 @@ function buildProbeHeaders(ctx) {
   if (token) headers.Authorization = `Bearer ${token}`;
   if (typeof tenantId === 'string' && tenantId.trim()) headers['X-Wisle-Tenant-Id'] = tenantId.trim();
   if (typeof spaceId === 'string' && spaceId.trim()) headers['X-Wisle-Space-Id'] = spaceId.trim();
+  if (ctx.intent === 'passive') headers['x-wisle-runtime-wake'] = 'never';
   return headers;
 }
 
@@ -300,6 +308,16 @@ function resolveV2ProbeCapabilities(raw, ctx, protocolVersion) {
   });
 }
 
+/** @param {Record<string, unknown>} raw */
+function extractV2ProbeExtras(raw) {
+  const runtimeState = trimOrNull(raw.runtimeState);
+  const modelIds = Array.isArray(raw.modelIds) ? extractModelIds(raw.modelIds) : null;
+  return {
+    ...(runtimeState ? { runtimeState } : {}),
+    ...(modelIds ? { modelIds } : {}),
+  };
+}
+
 /**
  * Normalize a v2 `/runtime/probe` response into a canonical `ProbeResult`.
  * @param {Record<string, unknown>} raw
@@ -316,13 +334,16 @@ async function buildV2ProbeResult(raw, ctx, spaceId, signal) {
   let reasonCode = trimOrNull(raw.reasonCode) || (state === 'ready' ? 'OK' : 'RUNTIME_NOT_READY');
   const modelCatalogReady = raw.modelCatalogReady !== undefined ? raw.modelCatalogReady === true : state === 'ready';
   const defaultModelId = trimOrNull(raw.defaultModelId);
+  const extras = extractV2ProbeExtras(raw);
 
   if (!compatible) {
     return {
       state: 'failed',
+      ...extras,
       protocolVersion,
       compatible: false,
       capabilities,
+      capabilitiesNegotiated: false,
       modelCatalogReady,
       defaultModelId,
       sessionReady: null,
@@ -346,9 +367,11 @@ async function buildV2ProbeResult(raw, ctx, spaceId, signal) {
   }
   return {
     state,
+    ...extras,
     protocolVersion,
     compatible: true,
     capabilities,
+    capabilitiesNegotiated: Boolean(raw.capabilities && typeof raw.capabilities === 'object'),
     modelCatalogReady,
     defaultModelId,
     sessionReady,
@@ -357,8 +380,19 @@ async function buildV2ProbeResult(raw, ctx, spaceId, signal) {
   };
 }
 
+const TRANSIENT_PROBE_ERROR_CODES = new Set([
+  'HTTP_502',
+  'HTTP_503',
+  'HTTP_504',
+  'SSRF_TIMEOUT',
+  'SSRF_CONNECT_TIMEOUT',
+  'ETIMEDOUT',
+  'ECONNRESET',
+]);
+
 /**
  * Build a failure/waiting `ProbeResult` from an uncaught probe error.
+ * Never marks error-probe default capabilities as negotiated.
  * @param {unknown} err
  * @param {ProbeContext} ctx
  * @param {'v2' | 'v1-fallback'} mode
@@ -368,15 +402,20 @@ function buildErrorProbeResult(err, ctx, mode) {
   const status = statusOfError(err);
   const code = errorCodeOf(err);
   const isAuth = status === 401 || status === 403;
+  const isTransientStatus = status >= 500 || status === 429;
+  const isTransientCode = TRANSIENT_PROBE_ERROR_CODES.has(code);
   const reasonCode = isAuth
     ? (code === 'DEVICE_REVOKED' ? 'DEVICE_REVOKED' : 'AUTH_FAILED')
-    : (code || (mode === 'v2' ? `PROBE_HTTP_${status || 'ERROR'}` : 'V1_PROBE_ERROR'));
+    : (code || (status === 502 || status === 503 || status === 504
+      ? `HTTP_${status}`
+      : (mode === 'v2' ? `PROBE_HTTP_${status || 'ERROR'}` : 'V1_PROBE_ERROR')));
   const protocolVersion = mode === 'v1-fallback' ? 1 : (ctx.capabilities?.protocolVersion ?? 2);
   return {
-    state: status >= 500 || status === 429 ? 'waiting' : 'failed',
+    state: isTransientStatus || isTransientCode ? 'waiting' : 'failed',
     protocolVersion,
     compatible: true,
     capabilities: createDefaultCapabilities({ ...ctx.capabilities, protocolVersion }),
+    capabilitiesNegotiated: false,
     modelCatalogReady: false,
     defaultModelId: null,
     sessionReady: null,
@@ -386,7 +425,57 @@ function buildErrorProbeResult(err, ctx, mode) {
 }
 
 /**
+ * Build a non-negotiated v1 fallback `ProbeResult`.
+ * @param {ProbeState} state
+ * @param {import('../../../shared/env-contract/target-ref').CapabilitySet} capabilities
+ * @param {string} reasonCode
+ * @param {{ modelCatalogReady?: boolean, catalogPending?: boolean, defaultModelId?: string | null, sessionReady?: boolean | null }} [extra]
+ * @returns {ProbeResult}
+ */
+function makeV1Result(state, capabilities, reasonCode, extra = {}) {
+  return {
+    state,
+    protocolVersion: 1,
+    compatible: true,
+    capabilities,
+    capabilitiesNegotiated: false,
+    modelCatalogReady: extra.modelCatalogReady ?? false,
+    ...(extra.catalogPending ? { catalogPending: true } : {}),
+    defaultModelId: extra.defaultModelId ?? null,
+    sessionReady: extra.sessionReady ?? null,
+    reasonCode,
+    mode: 'v1-fallback',
+  };
+}
+
+/** @type {Readonly<Record<string, string>>} */
+const V1_WAITING_REASONS = Object.freeze({
+  starting: 'RUNTIME_STARTING',
+  sleeping: 'RUNTIME_SLEEPING',
+  stopped: 'RUNTIME_STOPPED',
+});
+
+/**
+ * Resolve passive v1 fallback catalog readiness without calling the v1
+ * data-plane catalog endpoint (which lacks guaranteed zero-wake semantics).
+ * @param {ProbeContext} ctx
+ * @param {import('../../../shared/env-contract/target-ref').CapabilitySet} capabilities
+ * @returns {ProbeResult}
+ */
+function resolveV1PassiveCatalog(ctx, capabilities) {
+  const defaultModelId = trimOrNull(ctx.cachedModelCatalog?.defaultModelId);
+  if (ctx.cachedModelCatalog?.ready === true) {
+    return makeV1Result('ready', capabilities, 'OK', { modelCatalogReady: true, defaultModelId });
+  }
+  // Running v1 servers omit zero-wake catalog probes: report ready with
+  // `catalogPending: true` so the target enters Connected instead of looping Warming.
+  return makeV1Result('ready', capabilities, 'OK', { modelCatalogReady: false, catalogPending: true, defaultModelId });
+}
+
+/**
  * Map a v1 runtime status + model catalog probe to `ProbeResult`.
+ * Recognizes `sleeping` as `waiting` (`RUNTIME_SLEEPING`), and avoids hitting
+ * the v1 data-plane catalog endpoint during passive probes.
  * @param {ProbeContext} ctx
  * @param {string} spaceId
  * @param {AbortSignal | undefined} signal
@@ -401,72 +490,32 @@ async function probeV1Fallback(ctx, spaceId, signal) {
     stagedRead: false,
     bots: ctx.capabilities?.bots ?? true,
   });
-  if (!ctx.provider) {
-    return {
-      state: 'failed',
-      protocolVersion: 1,
-      compatible: true,
-      capabilities,
-      modelCatalogReady: false,
-      defaultModelId: null,
-      sessionReady: null,
-      reasonCode: 'PROVIDER_MISSING',
-      mode: 'v1-fallback',
-    };
-  }
+  if (!ctx.provider) return makeV1Result('failed', capabilities, 'PROVIDER_MISSING');
   const runtime = await ctx.provider.getRuntimeStatus(reqCtx, spaceId);
   const runtimeState = typeof runtime.state === 'string' ? runtime.state : 'error';
-  if (runtimeState === 'starting' || runtimeState === 'stopped') {
-    return {
-      state: 'waiting',
-      protocolVersion: 1,
-      compatible: true,
-      capabilities,
-      modelCatalogReady: false,
-      defaultModelId: null,
-      sessionReady: null,
-      reasonCode: runtimeState === 'starting' ? 'RUNTIME_STARTING' : 'RUNTIME_STOPPED',
-      mode: 'v1-fallback',
-    };
+  if (V1_WAITING_REASONS[runtimeState]) {
+    return makeV1Result('waiting', capabilities, V1_WAITING_REASONS[runtimeState]);
   }
   if (runtimeState !== 'running') {
-    return {
-      state: 'failed',
-      protocolVersion: 1,
-      compatible: true,
-      capabilities,
-      modelCatalogReady: false,
-      defaultModelId: null,
-      sessionReady: null,
-      reasonCode: runtimeState === 'frozen' ? 'RUNTIME_FROZEN' : 'RUNTIME_ERROR',
-      mode: 'v1-fallback',
-    };
+    return makeV1Result('failed', capabilities, runtimeState === 'frozen' ? 'RUNTIME_FROZEN' : 'RUNTIME_ERROR');
+  }
+  if (ctx.intent === 'passive' && typeof ctx.probeModelCatalog !== 'function') {
+    return resolveV1PassiveCatalog(ctx, capabilities);
   }
   const catalog = await checkModelCatalog(ctx, signal);
   if (!catalog.ready) {
-    return {
-      state: catalog.reasonCode === 'AUTH_FAILED' ? 'failed' : 'waiting',
-      protocolVersion: 1,
-      compatible: true,
+    return makeV1Result(
+      catalog.reasonCode === 'AUTH_FAILED' ? 'failed' : 'waiting',
       capabilities,
-      modelCatalogReady: false,
-      defaultModelId: catalog.defaultModelId,
-      sessionReady: null,
-      reasonCode: catalog.reasonCode,
-      mode: 'v1-fallback',
-    };
+      catalog.reasonCode,
+      { defaultModelId: catalog.defaultModelId },
+    );
   }
-  return {
-    state: 'ready',
-    protocolVersion: 1,
-    compatible: true,
-    capabilities,
+  return makeV1Result('ready', capabilities, 'OK', {
     modelCatalogReady: true,
     defaultModelId: catalog.defaultModelId,
     sessionReady: ctx.sessionId ? true : null,
-    reasonCode: 'OK',
-    mode: 'v1-fallback',
-  };
+  });
 }
 
 /**

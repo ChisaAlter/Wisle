@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
-// Submission echo over the BUILT client graph (keyless RemoteMock transport):
-// a text-plus-image send stays in the read-only composer, with its image rail
-// and a busy send control, until the fixture host accepts the prompt; only then
-// does the composer clear, and the conversation shows the message once. The
-// fixture host echoes the prompt requestId as the durable source's rpcId, so
-// the reconciliation here is the production correlation, not a test hook.
+// A text-plus-image send over the built client graph. The fixture Host echoes
+// the prompt requestId as source.rpcId, exercising the real Chat handoff.
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { createAssembledSessionComposer, installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 
-it('keeps a send in the composer until the Host accepts it and then shows the message once', async () => {
+it('moves a message and image to Chat on Enter and replaces the echo exactly once', async () => {
   const remote = mountAssembledApp()
   const composer = await createAssembledSessionComposer(remote)
   const image = new File([new Uint8Array([137, 80, 78, 71])], 'echoed.png', { type: 'image/png' })
@@ -32,25 +28,15 @@ it('keeps a send in the composer until the Host accepts it and then shows the me
   await waitFor(() => { expect(composer.textContent).toBe('回显这条消息') })
   fireEvent.keyDown(composer, { key: 'Enter' })
 
-  // Synchronously after the keystroke, before the prompt is even serialized
-  // (it starts after a paint yield): the draft and its image stay in the
-  // read-only composer behind a busy send control, and the conversation shows
-  // nothing yet.
-  expect(document.querySelector('[data-submission-echo]')).toBeNull()
-  expect(composer.textContent).toBe('回显这条消息')
-  expect(composer.getAttribute('contenteditable')).toBe('false')
-  expect(document.querySelector('[role="group"][aria-label="Pending attachments"] img')).not.toBeNull()
-  expect(screen.getByRole('button', { name: 'Sending message' }).getAttribute('aria-busy')).toBe('true')
+  // The image encoder yields a paint before the Host sees this submission.
+  const echo = document.querySelector('[data-submission-echo]')
+  expect(echo?.textContent).toContain('回显这条消息')
+  expect(echo?.querySelector('img')).toBeTruthy()
+  expect(composer.textContent).toBe('')
+  expect(composer.getAttribute('contenteditable')).toBe('true')
+  expect(document.querySelector('[role="group"][aria-label="Pending attachments"] img')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Sending message' })).toBeNull()
 
-  // The Host accepts the prompt: the composer clears and becomes editable
-  // again, its rail is gone, and the durable user/message (source.rpcId
-  // echoes the prompt requestId) is the one bubble, its image rendering from
-  // the durable gallery.
-  await waitFor(() => {
-    expect(composer.textContent).toBe('')
-    expect(composer.getAttribute('contenteditable')).toBe('true')
-    expect(document.querySelector('[role="group"][aria-label="Pending attachments"]')).toBeNull()
-  }, { timeout: 10_000 })
   await waitFor(() => {
     if (document.querySelector('[data-submission-echo]') !== null) {
       throw new Error('submission echo still present after the durable node arrived')

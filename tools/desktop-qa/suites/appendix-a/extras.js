@@ -6,6 +6,7 @@ const {
   sleep,
   waitUntil,
   pageEvalHelpers,
+  primaryShortcut,
 } = require('../../core');
 const {
   readChatSnapshot,
@@ -254,7 +255,7 @@ async function pasteClipboardImage(wc) {
       code: 'KeyV',
       windowsVirtualKeyCode: 86,
       nativeVirtualKeyCode: 86,
-      modifiers: 2,
+      modifiers: primaryShortcut.cdp,
     });
     await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
       type: 'keyUp',
@@ -262,7 +263,7 @@ async function pasteClipboardImage(wc) {
       code: 'KeyV',
       windowsVirtualKeyCode: 86,
       nativeVirtualKeyCode: 86,
-      modifiers: 2,
+      modifiers: primaryShortcut.cdp,
     });
   } catch (error) {
     return {

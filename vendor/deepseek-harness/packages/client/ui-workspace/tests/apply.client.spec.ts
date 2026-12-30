@@ -1299,6 +1299,68 @@ it('BUG-D1: clearMatchingSessions dismisses active cloud mainView, evicts recent
   expect(releases.some(fn => fn.mock.calls.length > 0)).toBe(true)
 })
 
+it('replaceSessionTab swaps active or background session atomically without clearing mainReference or clobbering tabIds[0]', async () => {
+  const b = await bench()
+  const tab0 = sid('local-tab-0')
+  const fromSid = sid('local-migrating')
+  const toSid = sid('cloud:sp1:migrated')
+  const tab2 = sid('local-tab-2')
+  b.setSessions(sessionState([
+    summary(tab0, 1),
+    summary(fromSid, 2),
+    summary(toSid, 3),
+    summary(tab2, 4),
+  ]))
+  const storage = new Map<string, string>([
+    ['dsh.desktop.sessionTabs.v1', JSON.stringify([tab0, fromSid, tab2])],
+  ])
+  const dispatched: CustomEvent[] = []
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+    },
+    dispatchEvent: (ev: CustomEvent) => { dispatched.push(ev); return true },
+  })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  b.ctx.uiWorkspace.openSession(tab0)
+  b.ctx.uiWorkspace.openSession(fromSid)
+  const fromRefs = b.retain.mock.results
+    .map((r, idx) => ({ call: b.retain.mock.calls[idx], ref: r.value as { release: ReturnType<typeof vi.fn> } }))
+    .filter(entry => entry.call?.[0] === fromSid)
+  expect(fromRefs.length).toBeGreaterThan(0)
+
+  // Active tab replacement: retains toSid BEFORE releasing fromSid, updates localStorage at index 1, dispatches event.
+  const activated = b.ctx.uiWorkspace.replaceSessionTab(fromSid, toSid, { activate: true })
+  expect(activated).toBe(true)
+  expect(JSON.parse(storage.get('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual([tab0, toSid, tab2])
+  const replaceEvent = dispatched.find(ev => ev.type === 'dsh:session-replaced')
+  expect(replaceEvent?.detail).toMatchObject({ fromId: fromSid, toId: toSid, activate: true, handledByWorkspace: true })
+  expect(b.retain).toHaveBeenCalledWith(toSid, expect.objectContaining({ source: 'mainView' }))
+  for (const { ref } of fromRefs) {
+    expect(ref.release).toHaveBeenCalled()
+  }
+
+  // Background replacement: user is on tab0, replacing tab2 -> sid('cloud:sp1:bg') does not steal mainView.
+  const bgToSid = sid('cloud:sp1:bg')
+  b.setSessions(sessionState([summary(tab0, 1), summary(toSid, 3), summary(tab2, 4), summary(bgToSid, 5)]))
+  b.ctx.uiWorkspace.openSession(tab0)
+  b.retain.mockClear()
+  const bgActivated = b.ctx.uiWorkspace.replaceSessionTab(tab2, bgToSid, { activate: false })
+  expect(bgActivated).toBe(false)
+  expect(JSON.parse(storage.get('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual([tab0, toSid, bgToSid])
+  expect(b.retain).not.toHaveBeenCalledWith(bgToSid, expect.objectContaining({ source: 'mainView' }))
+
+  // An old window can persist duplicates during migration. Keep only the
+  // source slot, even if the destination had already opened elsewhere.
+  storage.set('dsh.desktop.sessionTabs.v1', JSON.stringify([bgToSid, tab0, tab2, toSid, tab2]))
+  b.ctx.uiWorkspace.replaceSessionTab(tab2, bgToSid, { activate: false })
+  expect(JSON.parse(storage.get('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual([tab0, bgToSid, toSid])
+})
+
 it('BUG-D3: remote live-peer workspace & archived session menus disable delete with source-only guidance and never open delete dialog', async () => {
   const b = await bench()
   const peerWsId = 'cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~ws_1' as WorkspaceId

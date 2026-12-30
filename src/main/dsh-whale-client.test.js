@@ -12,9 +12,18 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const { gateTests, harnessDependencies } = require('../../scripts/lib/test-prerequisites.cjs');
+const { computeTargetKey, deriveCloudEndpointId } = require('../shared/env-contract/target-ref');
+
+function realCloudTargetKey(connectionId, spaceId) {
+  return computeTargetKey({
+    connectionId,
+    spaceId,
+    endpointId: deriveCloudEndpointId(spaceId),
+  });
+}
 
 const HARNESS_DEPS = harnessDependencies();
-const domTest = gateTests(nodeTest, HARNESS_DEPS);
+const testWithDom = gateTests(nodeTest, HARNESS_DEPS);
 
 const CLIENT_FILE = path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'client', 'client.js');
 const PACKAGE_FILE = path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'package.json');
@@ -23,10 +32,49 @@ const vendorRequire = createRequire(path.join(__dirname, '..', '..', 'vendor', '
 const clientRequire = createRequire(path.join(__dirname, '..', '..', 'vendor', 'dsh-im', 'package.json'));
 const React = clientRequire('react');
 const ReactJsxRuntime = clientRequire('react/jsx-runtime');
-const ReactDOM = clientRequire('react-dom');
-const { createRoot } = clientRequire('react-dom/client');
 const { JSDOM } = HARNESS_DEPS.ok ? vendorRequire('jsdom') : {};
+// React DOM chooses its input event implementation once, at module load.
+// Loading it before a document exists selects the legacy attachEvent path.
+function loadReactDom() {
+  if (!JSDOM || globalThis.document) return clientRequire('react-dom');
+  const { window } = new JSDOM();
+  const saved = ['window', 'document'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  try {
+    Object.assign(globalThis, { window, document: window.document });
+    return clientRequire('react-dom');
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+    window.close();
+  }
+}
+const ReactDOM = loadReactDom();
+const { createRoot } = clientRequire('react-dom/client');
 const { act, createElement: h } = React;
+
+const previousActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+nodeTest.before(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; });
+nodeTest.after(() => {
+  if (previousActEnvironment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previousActEnvironment);
+  else delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+});
+
+function domTest(name, run) {
+  return testWithDom(name, async (t) => {
+    const errors = [];
+    function createDom(html, options) {
+      const dom = new JSDOM(html, options);
+      // jsdom reports event handler exceptions without rejecting the test's promise.
+      dom.window.addEventListener('error', (event) => errors.push(event.error ?? event.message));
+      return dom;
+    }
+    await run(t, createDom);
+    // Register last so a failed assertion cannot prevent unmount and timer cleanup.
+    t.after(() => assert.deepEqual(errors, [], 'unexpected error in the Bots UI'));
+  });
+}
 
 const ALL_SLOT_SPECS = [
   'sidebar.sections.before',
@@ -525,8 +573,8 @@ nodeTest('window.__dshWhaleOpen opens bound pet bot via uiWorkspace, falls back 
   }
 });
 
-domTest('Orca Bots components render sidebar, conversation header/frame, global settings, legacy redirect, and BotsModalHost in JSDOM', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('Orca Bots components render sidebar, conversation header/frame, global settings, legacy redirect, and BotsModalHost in JSDOM', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -541,7 +589,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
     name: '小樱',
     activeHostKind: 'primary-cloud',
     spaceId: 'space-1',
-    target: { kind: 'primary-cloud', targetKey: 'primary-cloud:space-1', spaceId: 'space-1', displayName: 'Wisle 云端' },
+    target: { kind: 'primary-cloud', targetKey: realCloudTargetKey('conn-primary', 'space-1'), spaceId: 'space-1', displayName: 'Wisle 云端' },
     chatSessionId: 'sess-cloud-bot-1',
   });
   const fetchImpl = makeRpcFetch((method, params) => {
@@ -570,7 +618,6 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -902,8 +949,8 @@ nodeTest('dsh-whale CSS sources enforce zero hardcoded colors, ms literals, them
   }
 });
 
-domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 channels, crew modal, inspector/budget, plan-gate & images, fleet ready card', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 channels, crew modal, inspector/budget, plan-gate & images, fleet ready card', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -1056,7 +1103,6 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
     FileReader: dom.window.FileReader,
     File: dom.window.File,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -1368,6 +1414,8 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   const sendGroupBtn = dom.window.document.querySelector('.dsh-bots-group-send-btn');
   await act(async () => { sendGroupBtn.click(); });
   await flush();
+  // The refreshed room follows the new turn on its next animation frame.
+  await act(async () => { await new Promise((resolve) => dom.window.requestAnimationFrame(resolve)); });
   assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.send' && Array.isArray(c.params?.images) && c.params.images.length === 1));
 
   // 6. BotFirstScreen ready state renders compact collapsible fleet status card with quick teammate builder.
@@ -1403,8 +1451,8 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   assert.ok(rpcCalls.some((c) => c.method === 'bots.createOffer' && c.params?.purpose === '盯 CI 并修复单测'));
 });
 
-domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash events, subchat actions, and Group workbench', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main><div data-dsh-composer="true"><textarea id="host-composer"></textarea></div><div id="mount"></div></main></body></html>', {
+domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash events, subchat actions, and Group workbench', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main><div data-dsh-composer="true"><textarea id="host-composer"></textarea></div><div id="mount"></div></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -1536,7 +1584,6 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
     HTMLInputElement: dom.window.HTMLInputElement,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -1779,15 +1826,15 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.stop' && c.params?.groupId === 'grp-1'));
 
   // 6. Disposing unregisters workspace context menu and global bridges cleanly.
-  for (const dispose of disposers.splice(0).reverse()) {
-    dispose?.();
-  }
+  await act(async () => {
+    for (const dispose of disposers.splice(0).reverse()) dispose?.();
+  });
   assert.equal(host.contextMenuDisposed, host.contextMenuRegistrations.length);
   assert.equal(dom.window.__dshWhaleHandToBot, undefined);
 });
 
-domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create busy states and semantic error toasts', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
+domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create busy states and semantic error toasts', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -1882,7 +1929,6 @@ domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create
     CustomEvent: dom.window.CustomEvent,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -2044,8 +2090,8 @@ domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create
   assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：已达到每日预算上限/.test(toast.text)));
 });
 
-domTest('sidebar active highlight clears when switching to ordinary session, blank new session, or non-bot global panel', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('sidebar active highlight clears when switching to ordinary session, blank new session, or non-bot global panel', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3124/',
     pretendToBeVisual: true,
   });
@@ -2240,8 +2286,8 @@ domTest('sidebar active highlight clears when switching to ordinary session, bla
   assert.equal(whaleCard().getAttribute('data-active'), 'false', 'non-bot panel clears bot active highlight');
 });
 
-domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, pill click, context menu mark-read, and external session switch', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, pill click, context menu mark-read, and external session switch', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3125/',
     pretendToBeVisual: true,
   });
@@ -2258,7 +2304,6 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
     Node: dom.window.Node,
     CustomEvent: dom.window.CustomEvent,
     Event: dom.window.Event,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -2851,8 +2896,8 @@ nodeTest('compiled client.js registers bot session fork actions and forks into t
   assert.equal(disposedCount, 6, 'all 6 bot fork action registrations must clean up on dispose');
 });
 
-domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves settings modal, and Primitives SettingsSelect value normalization', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves settings modal, and Primitives SettingsSelect value normalization', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3126/',
     pretendToBeVisual: true,
   });
@@ -2872,7 +2917,6 @@ domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -3018,8 +3062,8 @@ domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves
   assert.equal(memberSourceProp.options.find((o) => o.id === 'feishu')?.label, '飞书');
 });
 
-domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff toast, project chip, rightbar memory, sweepQuiet tabs, and GroupRoomView enhancements', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff toast, project chip, rightbar memory, sweepQuiet tabs, and GroupRoomView enhancements', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -3161,7 +3205,6 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
     localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
     EventSource: Object.getOwnPropertyDescriptor(globalThis, 'EventSource'),
     fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
-    IS_REACT_ACT_ENVIRONMENT: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT'),
   };
   Object.assign(globalThis, {
     window: dom.window,
@@ -3169,7 +3212,6 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   });
   let spec = null;
   dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
@@ -3416,8 +3458,8 @@ nodeTest('bots.css defines visible :focus-visible styles for cards, sub-rows, wo
   }
 });
 
-domTest('shared accessible primitives: SplitRow, manual sort reorder, AccessibleMenu, ModalDialog, and TabList/TabPanel', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('shared accessible primitives: SplitRow, manual sort reorder, AccessibleMenu, ModalDialog, and TabList/TabPanel', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3456/',
   });
   const eventSources = [];
@@ -3469,7 +3511,6 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -3864,8 +3905,8 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   assert.equal(doc.activeElement, tabs[1], 'ArrowLeft must move focus to wrapped last tab');
 });
 
-domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,discard} review actions, and parked badge', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,discard} review actions, and parked badge', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -4035,7 +4076,6 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -4297,8 +4337,8 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   assert.equal(discardCall.params.branchName, 'bot/exp-discard');
 });
 
-domTest('sidebar display mode toggle (list/icons), visible-list reorder with hidden paused bots, and icon-mode drag/menu/subchats', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+domTest('sidebar display mode toggle (list/icons), visible-list reorder with hidden paused bots, and icon-mode drag/menu/subchats', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3456/',
   });
   const eventSources = [];
@@ -4392,7 +4432,6 @@ domTest('sidebar display mode toggle (list/icons), visible-list reorder with hid
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -4609,8 +4648,8 @@ domTest('sidebar display mode toggle (list/icons), visible-list reorder with hid
   );
 });
 
-domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry, edit & resend, dismiss & sidebar semantics', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main><div data-dsh-composer="true"><textarea id="composer-input"></textarea></div></body></html>', {
+domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry, edit & resend, dismiss & sidebar semantics', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><main></main><div data-dsh-composer="true"><textarea id="composer-input"></textarea></div></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -4700,7 +4739,6 @@ domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
     CustomEvent: dom.window.CustomEvent,
-    IS_REACT_ACT_ENVIRONMENT: true,
   };
   const savedGlobals = Object.fromEntries(
     Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -4980,8 +5018,8 @@ domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry,
   assert.equal(openedSettingsTab, null);
 });
 
-domTest('multi-host deduplication shows one avatar badge per bot in the sidebar and tabs and supports switching hosts', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
+domTest('multi-host deduplication shows one avatar badge per bot in the sidebar and tabs and supports switching hosts', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
   });
@@ -4991,6 +5029,7 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   const switchCalls = [];
   const FakeEventSource = createFakeEventSourceClass(eventSources);
 
+  const cloudTargetKey = realCloudTargetKey('conn_primary', 'spc_cloud_1');
   dom.window.shell = {
     cloudV2: {
       getState: async () => ({
@@ -5000,7 +5039,7 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
       }),
       onStateChanged: () => () => {},
       listTargets: async () => ([
-        { targetKey: 'primary-cloud:spc_cloud_1', connectionId: 'conn_primary', kind: 'primary-cloud', spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
+        { targetKey: cloudTargetKey, connectionId: 'conn_primary', kind: 'primary-cloud', spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
       ]),
       transferStart: async (payload) => {
         switchCalls.push(payload);
@@ -5029,7 +5068,7 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
               purpose: '云端常驻',
               activeHostKind: 'primary-cloud',
               spaceId: 'spc_cloud_1',
-              target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_cloud_1', spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
+              target: { kind: 'primary-cloud', targetKey: cloudTargetKey, spaceId: 'spc_cloud_1', displayName: 'Wisle 云端' },
               chatSessionId: 'ses_cld_duojiao',
               homeSessionId: 'ses_cld_duojiao',
             },
@@ -5162,8 +5201,8 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   assert.equal(switchCalls[0].dstTarget.connectionId, 'conn_primary');
 });
 
-domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status indicators without cluttering clean local cards', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><body><div id="mount"></div></body></html>', {
+domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status indicators without cluttering clean local cards', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><body><div id="mount"></div></body></html>', {
     url: 'http://127.0.0.1:41998/',
     pretendToBeVisual: true,
   });
@@ -5184,6 +5223,7 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
     },
   };
 
+  const cloudP3TargetKey = realCloudTargetKey('conn_p3', 'spc_p3');
   const fetchImpl = async () => ({
     ok: true,
     status: 200,
@@ -5199,7 +5239,7 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
             name: '接管云鱼',
             activeHostKind: 'primary-cloud',
             spaceId: 'spc_p3',
-            target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_p3', spaceId: 'spc_p3', displayName: 'Wisle 云端' },
+            target: { kind: 'primary-cloud', targetKey: cloudP3TargetKey, spaceId: 'spc_p3', displayName: 'Wisle 云端' },
             hostState: 'taken_over',
             chatSessionId: 'ses_cld_to',
           },
@@ -5208,7 +5248,7 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
             name: '对账云鱼',
             activeHostKind: 'primary-cloud',
             spaceId: 'spc_p3',
-            target: { kind: 'primary-cloud', targetKey: 'primary-cloud:spc_p3', spaceId: 'spc_p3', displayName: 'Wisle 云端' },
+            target: { kind: 'primary-cloud', targetKey: cloudP3TargetKey, spaceId: 'spc_p3', displayName: 'Wisle 云端' },
             hostState: 'reconcile_pending',
             pendingDraftCount: 2,
             pendingConflictCount: 1,
@@ -5314,7 +5354,7 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
 });
 
-domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and preserves shell controls from modal inert', async (t) => {
+domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and preserves shell controls from modal inert', async (t, createDom) => {
   const botsCss = fs.readFileSync(
     path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'src', 'client', 'styles', 'bots.css'),
     'utf8',
@@ -5324,7 +5364,7 @@ domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and pr
   assert.match(backdropBlock, /-webkit-app-region:\s*no-drag\s*;/, '.dsh-bots-backdrop must explicitly declare -webkit-app-region: no-drag');
 
   // --- Scenario A: Harness conversation.input draft + attachments + localStorage + modal inert exclusion ---
-  const dom = new JSDOM(
+  const dom = createDom(
       '<!doctype html><html><body>'
       + '<div id="app-root"><div id="mount"></div></div>'
       + '<div id="dshd-shell-controls"><button type="button" data-act="close">Close</button></div>'
@@ -5589,9 +5629,9 @@ domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and pr
     assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Delete confirmation dialog must close after deletion');
 });
 
-domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and focuses composer on Open Home Chat', async (t) => {
+domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and focuses composer on Open Home Chat', async (t, createDom) => {
   // --- Scenario B: DOM fallback composer (without conversation service) ---
-  const dom = new JSDOM(
+  const dom = createDom(
       '<!doctype html><html><body>'
       + '<div id="app-root">'
       + '<div id="mount"></div>'
@@ -5750,8 +5790,8 @@ domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and foc
     assert.equal(confirmBtn?.disabled, false, 'Delete confirm button must unlock after DOM fallback discard');
 });
 
-domTest('BotGroupRoomView survives group deletion without React #300, DeleteGroupConfirmDialog unlocks on second open, and BotGroupDialog preserves edits across SSE refreshes', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+domTest('BotGroupRoomView survives group deletion without React #300, DeleteGroupConfirmDialog unlocks on second open, and BotGroupDialog preserves edits across SSE refreshes', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
     url: 'http://127.0.0.1:41992/',
     pretendToBeVisual: true,
   });
@@ -5939,16 +5979,18 @@ domTest('BotGroupRoomView survives group deletion without React #300, DeleteGrou
   assert.equal(nameInput.value, '我刚改的群名');
 
   // Emit SSE change so botsStore.refresh() runs and replaces group object references.
-  for (const es of eventSources) {
-    es.emit('bots:changed', { data: JSON.stringify({ kinds: ['groups'] }) });
-  }
+  await act(async () => {
+    for (const es of eventSources) {
+      es.emit('bots:changed', { data: JSON.stringify({ kinds: ['groups'] }) });
+    }
+  });
   await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
   await settle();
   assert.equal(nameInput.value, '我刚改的群名', 'SSE refresh must NOT wipe unsaved BotGroupDialog edits');
 });
 
-domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toast dedupe, portals UiToast outside modal inert root, and renders BotAvatar fallback', async (t) => {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toast dedupe, portals UiToast outside modal inert root, and renders BotAvatar fallback', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
     url: 'http://127.0.0.1:41993/',
     pretendToBeVisual: true,
   });
@@ -6145,4 +6187,565 @@ domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toa
   // Error toast rendered inside portaled host outside inert root.
   const renderedToasts = [...toastHost.querySelectorAll('[data-stub-ui-toast]')];
   assert.ok(renderedToasts.length >= 1, '409 failure must surface portaled toast outside modal inert root');
+});
+
+domTest('Phase 3 UI: SidebarBotsSection tombstone/epoch dedupe, calm 休眠中/启动中 states, BotHoverCard skips sleeping activity, and BotConversationFrame indicator', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+    url: 'http://127.0.0.1:41994/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const eventSources = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const sleepingKey = realCloudTargetKey('conn-sleep', 'space-sleep');
+  const warmingKey = realCloudTargetKey('conn-warm', 'space-warm');
+  const remoteRpcCalls = [];
+  const localRpcCalls = [];
+
+  const makeRemoteClient = (targetKey, spaceId, runtimeState) => ({
+    targetKey,
+    generationId: 1,
+    authState: 'authenticated',
+    runtimeState,
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: false },
+    targetRef: {
+      kind: 'primary-cloud',
+      targetKey,
+      connectionId: runtimeState === 'sleeping' ? 'conn-sleep' : 'conn-warm',
+      spaceId,
+      generationId: 1,
+      authenticated: true,
+      available: runtimeState === 'active',
+      displayName: runtimeState === 'sleeping' ? '休眠空间' : '启动空间',
+    },
+    botsRpc: async (method, params) => {
+      remoteRpcCalls.push({ targetKey, method, params });
+      return { ok: true, result: {} };
+    },
+    botsEvents: () => ({ close() {} }),
+  });
+
+  const sleepingClient = makeRemoteClient(sleepingKey, 'space-sleep', 'sleeping');
+  const warmingClient = makeRemoteClient(warmingKey, 'space-warm', 'warming');
+  const registry = {
+    get: (k) => (k === sleepingKey ? sleepingClient : (k === warmingKey ? warmingClient : null)),
+    list: () => [sleepingClient, warmingClient],
+    subscribe: () => () => {},
+  };
+
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    localRpcCalls.push(body);
+    let result = { ok: true };
+    if (body.method === 'bots.list') {
+      result = {
+        botsEnabled: true,
+        bots: [
+          // Higher-epoch retired tombstone must suppress lower-epoch active duplicate.
+          { id: 'bot-retired-win', name: '已删除鱼', activeHostKind: 'local', hostState: 'active', placementEpoch: 1, chatSessionId: 'ses-rw-1' },
+          { id: 'bot-retired-win', name: '已删除鱼', activeHostKind: 'local', hostState: 'retired', retired: true, placementEpoch: 2, chatSessionId: 'ses-rw-2' },
+          // Same-epoch active must beat retired regardless of ordering.
+          { id: 'bot-same-a', name: '同代甲', activeHostKind: 'local', hostState: 'retired', retired: true, placementEpoch: 2, chatSessionId: 'ses-sa' },
+          { id: 'bot-same-a', name: '同代甲', activeHostKind: 'local', hostState: 'active', placementEpoch: 2, chatSessionId: 'ses-sa' },
+          { id: 'bot-same-b', name: '同代乙', activeHostKind: 'local', hostState: 'active', placementEpoch: 3, chatSessionId: 'ses-sb' },
+          { id: 'bot-same-b', name: '同代乙', activeHostKind: 'local', hostState: 'retired', retired: true, placementEpoch: 3, chatSessionId: 'ses-sb' },
+          // Official cloud bots in sleeping and warming states (must stay calm, never 离线/已断开).
+          {
+            id: 'bot-cloud-sleep',
+            name: '休眠鱼',
+            avatar: 'upload:v1',
+            activeHostKind: 'primary-cloud',
+            spaceId: 'space-sleep',
+            target: { kind: 'primary-cloud', targetKey: sleepingKey, spaceId: 'space-sleep', displayName: '休眠空间' },
+            chatSessionId: 'ses-cloud-sleep',
+            homeSessionId: 'ses-cloud-sleep',
+            disconnected: false,
+          },
+          {
+            id: 'bot-cloud-warm',
+            name: '启动鱼',
+            activeHostKind: 'primary-cloud',
+            spaceId: 'space-warm',
+            target: { kind: 'primary-cloud', targetKey: warmingKey, spaceId: 'space-warm', displayName: '启动空间' },
+            chatSessionId: 'ses-cloud-warm',
+            homeSessionId: 'ses-cloud-warm',
+            disconnected: false,
+          },
+        ],
+        groups: [],
+        chatsByBot: {},
+        needsYou: {},
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result }),
+    };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  const prevReg = globalThis.__DSH_ENV_REGISTRY__;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  globalThis.__DSH_ENV_REGISTRY__ = registry;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.__DSH_ENV_REGISTRY__ = registry;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      __DSH_ENV_REGISTRY__: registry,
+      AbortController,
+      Headers,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      MouseEvent: dom.window.MouseEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+  const FrameComp = harness.registrations.find((r) => r.decl.name === 'conversation.hero.frame').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    if (prevReg === undefined) delete globalThis.__DSH_ENV_REGISTRY__;
+    else globalThis.__DSH_ENV_REGISTRY__ = prevReg;
+    dom.window.close();
+  });
+
+  await act(async () => {
+    root.render(h(React.Fragment, null,
+      h(Sidebar, { wide: true }),
+      h('section', { id: 'sleep-frame' },
+        h(FrameComp, { sessionId: 'ses-cloud-sleep' }, h('span', null, 'SleepBody')),
+      ),
+    ));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  await settle();
+
+  const cardNames = [...doc.querySelectorAll('.dsh-bots-card-name')].map((el) => el.textContent);
+  assert.equal(cardNames.includes('已删除鱼'), false, 'higher-epoch retired tombstone must suppress lower-epoch active bot');
+  assert.equal(cardNames.includes('同代甲'), true, 'same-epoch active must win over earlier retired row');
+  assert.equal(cardNames.includes('同代乙'), true, 'same-epoch active must win over later retired row');
+
+  const cards = [...doc.querySelectorAll('.dsh-bots-card')];
+  const sleepCard = cards.find((el) => el.textContent.includes('休眠鱼'));
+  const warmCard = cards.find((el) => el.textContent.includes('启动鱼'));
+  assert.ok(sleepCard, 'sleeping official cloud bot card must remain visible');
+  assert.ok(warmCard, 'warming official cloud bot card must remain visible');
+  assert.equal(sleepCard.getAttribute('data-dimmed'), 'false', 'sleeping official cloud bot must not be dimmed');
+  assert.equal(warmCard.getAttribute('data-dimmed'), 'false', 'warming official cloud bot must not be dimmed');
+  assert.match(sleepCard.querySelector('.dsh-bots-card-line')?.textContent || '', /休眠中/);
+  assert.doesNotMatch(sleepCard.textContent, /离线|已断开/);
+  assert.equal(sleepCard.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'sleeping');
+  assert.match(warmCard.querySelector('.dsh-bots-card-line')?.textContent || '', /启动中/);
+  assert.doesNotMatch(warmCard.textContent, /离线|已断开/);
+  assert.equal(warmCard.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'warming');
+
+  const remoteBanner = doc.querySelector('[data-dsh-bots-remote-state]');
+  assert.equal(remoteBanner?.getAttribute('data-dsh-bots-remote-state'), 'warming');
+  assert.match(remoteBanner?.textContent || '', /启动中/);
+  assert.doesNotMatch(remoteBanner?.textContent || '', /离线|已断开/);
+
+  // BotConversationFrame renders calm one-line state indicator for sleeping official cloud bot.
+  const sleepStateBar = doc.querySelector('#sleep-frame [data-dsh-bots-target-state="sleeping"]');
+  assert.ok(sleepStateBar, 'BotConversationFrame must show calm sleeping indicator for active official cloud bot');
+  assert.match(sleepStateBar.textContent || '', /休眠中/);
+  assert.doesNotMatch(sleepStateBar.textContent || '', /离线|已断开/);
+
+  // BotHoverCard skips uncached bots.activity RPC while target is sleeping.
+  const beforeLocalActivity = localRpcCalls.filter((c) => c.method === 'bots.activity').length;
+  const beforeRemoteActivity = remoteRpcCalls.filter((c) => c.method === 'bots.activity').length;
+  await act(async () => {
+    const propsKey = Object.keys(sleepCard).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey) sleepCard[propsKey]?.onMouseEnter?.();
+    else sleepCard.dispatchEvent(new dom.window.MouseEvent('mouseenter', { bubbles: true }));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 520)); });
+  await settle();
+  const hoverCard = doc.querySelector('.dsh-bots-hovercard');
+  assert.ok(hoverCard, 'hover card should open for sleeping cloud bot');
+  assert.equal(hoverCard.querySelector('[aria-busy="true"]'), null, 'sleeping hover card must not hang in skeleton loading');
+  assert.equal(localRpcCalls.filter((c) => c.method === 'bots.activity').length, beforeLocalActivity, 'hovering sleeping cloud bot must not send local bots.activity');
+  assert.equal(remoteRpcCalls.filter((c) => c.method === 'bots.activity').length, beforeRemoteActivity, 'hovering sleeping cloud bot must not send remote bots.activity');
+  assert.equal(localRpcCalls.filter((c) => c.method === 'bots.avatar.read').length, 0, 'sleeping cloud bot avatar must not send local bots.avatar.read');
+  assert.equal(remoteRpcCalls.filter((c) => c.method === 'bots.avatar.read').length, 0, 'sleeping cloud bot avatar must not send remote bots.avatar.read');
+});
+
+domTest('Phase 3 UI: BotGroupRoomView, BotGroupItemsPanel, and BotSettingsSubpagesA/B route RPCs with explicit cloud targetKey', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+    url: 'http://127.0.0.1:41995/',
+    pretendToBeVisual: true,
+  });
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const doc = dom.window.document;
+  const eventSources = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const cloudKey = realCloudTargetKey('conn-active', 'space-active');
+  const remoteCalls = [];
+  const localCalls = [];
+
+  const cloudBotA = {
+    id: 'bot-cloud-a',
+    name: '云端甲',
+    activeHostKind: 'primary-cloud',
+    spaceId: 'space-active',
+    target: { kind: 'primary-cloud', targetKey: cloudKey, spaceId: 'space-active', displayName: 'Wisle 云端' },
+    chatSessionId: 'ses-ca',
+    homeSessionId: 'ses-ca',
+  };
+  const cloudBotB = {
+    id: 'bot-cloud-b',
+    name: '云端乙',
+    activeHostKind: 'primary-cloud',
+    spaceId: 'space-active',
+    target: { kind: 'primary-cloud', targetKey: cloudKey, spaceId: 'space-active', displayName: 'Wisle 云端' },
+    chatSessionId: 'ses-cb',
+    homeSessionId: 'ses-cb',
+  };
+  const cloudGroup = {
+    id: 'grp-cloud',
+    name: '云端小组',
+    activeHostKind: 'primary-cloud',
+    spaceId: 'space-active',
+    targetKey: cloudKey,
+    target: { kind: 'primary-cloud', targetKey: cloudKey, spaceId: 'space-active', displayName: 'Wisle 云端' },
+    members: [{ botId: 'bot-cloud-a' }, { botId: 'bot-cloud-b' }],
+    threads: [],
+    replyMode: { kind: 'all' },
+  };
+
+  const cloudClient = {
+    targetKey: cloudKey,
+    generationId: 1,
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: true },
+    targetRef: {
+      kind: 'primary-cloud',
+      targetKey: cloudKey,
+      connectionId: 'conn-active',
+      spaceId: 'space-active',
+      generationId: 1,
+      authenticated: true,
+      available: true,
+      displayName: 'Wisle 云端',
+    },
+    botsRpc: async (method, params) => {
+      remoteCalls.push({ method, params });
+      if (method === 'bots.list') {
+        return {
+          ok: true,
+          result: { botsEnabled: true, bots: [cloudBotA, cloudBotB], groups: [cloudGroup], chatsByBot: {}, needsYou: {} },
+        };
+      }
+      if (method === 'bots.groups.read') {
+        return {
+          ok: true,
+          result: {
+            group: {
+              ...cloudGroup,
+              members: cloudGroup.members.map((m) => ({ ...m })),
+            },
+            hasMore: false,
+            messages: [{
+              id: 'msg-plan-1',
+              sequence: 1,
+              text: '请规划执行步骤',
+              plan: { status: 'awaiting_approval', summary: '测试计划', steps: [] },
+              turns: [],
+            }],
+          },
+        };
+      }
+      if (method === 'bots.groups.items') return { ok: true, result: { items: [], counts: {} } };
+      if (method === 'bots.groups.send') return { ok: true, result: { ok: true } };
+      if (method === 'bots.groups.approvePlan') return { ok: true, result: { ok: true } };
+      if (method === 'bots.groups.newThread') return { ok: true, result: { group: cloudGroup, thread: { id: 'th-cloud-1', title: '话题 1' } } };
+      if (method === 'bots.projects.list') return { ok: true, result: { projects: [{ id: 'proj-c', title: '云端项目' }] } };
+      if (method === 'bots.workerAgents') return { ok: true, result: { workers: [{ id: 'acp-cloud', name: 'Cloud Worker', runtime: 'acp' }] } };
+      if (method === 'bots.agentChoices') return { ok: true, result: { models: [{ id: 'cloud-p/m1', label: 'Cloud M1', provider: 'cloud-p' }] } };
+      if (method === 'bots.access.list') {
+        return { ok: true, result: [{ id: 'req-cloud-1', requesterId: 'u-1', requesterName: 'Alice', source: 'feishu', status: 'pending' }] };
+      }
+      if (method === 'bots.access.decide') return { ok: true, result: { id: params.id, status: params.decision } };
+      return { ok: true, result: { ok: true } };
+    },
+    botsEvents: () => ({ close() {} }),
+  };
+
+  const registry = {
+    get: (k) => (k === cloudKey ? cloudClient : null),
+    list: () => [cloudClient],
+    subscribe: () => () => {},
+  };
+
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    localCalls.push(body);
+    let result = { ok: true };
+    if (body.method === 'bots.list') {
+      result = {
+        botsEnabled: true,
+        bots: [{ id: 'bot-local', name: '本机鱼', activeHostKind: 'local', hostState: 'active', chatSessionId: 'ses-local' }],
+        groups: [],
+        chatsByBot: {},
+        needsYou: {},
+      };
+    } else if (body.method === 'bots.agentChoices') {
+      result = { models: [{ id: 'local-p/lm', label: 'Local M', provider: 'local-p' }] };
+    }
+    return { ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ ok: true, result }) };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  const prevReg = globalThis.__DSH_ENV_REGISTRY__;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  globalThis.__DSH_ENV_REGISTRY__ = registry;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.__DSH_ENV_REGISTRY__ = registry;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      __DSH_ENV_REGISTRY__: registry,
+      AbortController,
+      Headers,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      MouseEvent: dom.window.MouseEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+  const GroupRoom = harness.registrations.find((r) => r.decl.name === 'main' && r.decl.key === 'dsh-bots:group').component;
+  const BotSettingsPage = harness.registrations.find((r) => r.decl.name === 'main' && r.decl.key === 'dsh-bots:settings').component;
+  const OverlayComp = harness.registrations.find((r) => r.decl.name === 'shell.overlay' && r.decl.id === 'dsh-bots.modals').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    if (prevReg === undefined) delete globalThis.__DSH_ENV_REGISTRY__;
+    else globalThis.__DSH_ENV_REGISTRY__ = prevReg;
+    dom.window.close();
+  });
+
+  await act(async () => {
+    root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(GroupRoom), h(OverlayComp)));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  await settle();
+
+  // Select cloud group -> verify read, approvePlan, newThread, send, and workbench items hit cloudClient (zero local misrouting).
+  const groupCard = [...doc.querySelectorAll('.dsh-bots-card')].find((el) => el.textContent.includes('云端小组'));
+  assert.ok(groupCard, 'cloud group card must render');
+  await act(async () => { groupCard.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  await settle();
+
+  // Regression guard (Codex IMPORTANT 1): when changeSeq > 0 and every groups.read returns a fresh
+  // members array reference, BotGroupRoomView must issue a bounded read instead of looping forever.
+  const readsBeforeSse = remoteCalls.filter((c) => c.method === 'bots.groups.read').length;
+  await act(async () => {
+    for (const es of eventSources) {
+      es.emit('bots:changed', { data: JSON.stringify({ kinds: ['groups'], targetKey: cloudKey }) });
+    }
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+  await settle();
+  const readsAfterSse = remoteCalls.filter((c) => c.method === 'bots.groups.read').length;
+  assert.ok(
+    readsAfterSse - readsBeforeSse >= 1 && readsAfterSse - readsBeforeSse <= 2,
+    `groups.read must stay bounded when changeSeq > 0 and members array identity changes (before=${readsBeforeSse}, after=${readsAfterSse})`,
+  );
+
+  const approveBtn = doc.querySelector('[data-dsh-bots-approve-plan="msg-plan-1"]');
+  assert.ok(approveBtn, 'cloud group plan approval button must render');
+  await act(async () => { approveBtn.click(); });
+  await settle();
+
+  const newThreadBtn = [...doc.querySelectorAll('button')].find((b) => b.textContent?.includes('新建话题'));
+  assert.ok(newThreadBtn);
+  await act(async () => { newThreadBtn.click(); });
+  await settle();
+
+  const composer = doc.querySelector('.dsh-bots-group-composer-input');
+  assert.ok(composer);
+  const taSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+  await act(async () => {
+    taSetter.call(composer, '你好云端小组');
+    composer.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const pk = Object.keys(composer).find((k) => k.startsWith('__reactProps$'));
+    if (pk) composer[pk]?.onChange?.({ target: composer, currentTarget: composer });
+  });
+  const sendBtn = doc.querySelector('.dsh-bots-group-send-btn');
+  await act(async () => { sendBtn.click(); });
+  await settle();
+
+  const wbToggle = doc.querySelector('[data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(wbToggle);
+  await act(async () => { wbToggle.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  await settle();
+
+  for (const m of ['bots.groups.read', 'bots.groups.approvePlan', 'bots.groups.newThread', 'bots.groups.send', 'bots.groups.items']) {
+    assert.ok(remoteCalls.some((c) => c.method === m), `${m} must route to cloudClient.botsRpc`);
+    assert.equal(localCalls.some((c) => c.method === m), false, `${m} must NEVER misroute to local fetch`);
+  }
+
+  // Close group workbench popover before opening cloud bot context menu.
+  await act(async () => { wbToggle.click(); });
+  await settle();
+
+  // Open cloud bot settings -> verify agentChoices, workerAgents, projects.list, and access.decide hit cloudClient.
+  const cloudCard = [...doc.querySelectorAll('.dsh-bots-card')].find(
+    (el) => el.querySelector('.dsh-bots-card-name')?.textContent?.trim() === '云端甲',
+  );
+  assert.ok(cloudCard);
+  const moreBtn = cloudCard.querySelector('.dsh-bots-card-more-btn');
+  await act(async () => { moreBtn.click(); });
+  await settle();
+  const menuItems = [...doc.querySelectorAll('[role="menuitem"]')];
+  const settingsItem = menuItems.find((el) => /设置|Settings/i.test(el.textContent || ''));
+  assert.ok(settingsItem, `settings menu item must exist, saw: ${menuItems.map((el) => el.textContent).join(', ')}`);
+  await act(async () => { settingsItem.click(); });
+  await act(async () => {
+    root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(BotSettingsPage), h(OverlayComp)));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  await settle();
+
+  const advToggle = doc.querySelector('[data-dsh-bots-advanced-settings-toggle]');
+  if (advToggle && advToggle.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => { advToggle.click(); });
+    await settle();
+  }
+  const clickNav = async (label) => {
+    const backCrumb = doc.querySelector('.dsh-bots-settings-crumb-link');
+    if (!doc.querySelector('.dsh-bots-settings-nav-row') && backCrumb) {
+      await act(async () => { backCrumb.click(); });
+      await settle();
+    }
+    const adv = doc.querySelector('[data-dsh-bots-advanced-settings-toggle]');
+    if (adv && adv.getAttribute('aria-expanded') !== 'true') {
+      await act(async () => { adv.click(); });
+      await settle();
+    }
+    const btn = [...doc.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes(label));
+    assert.ok(btn, `settings nav row "${label}" must exist`);
+    await act(async () => { btn.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await settle();
+  };
+
+  await clickNav('智能体和模型');
+  await clickNav('电脑与文件夹');
+  await clickNav('谁可以提问');
+
+  const approveAccessBtn = [...doc.querySelectorAll('button')].find((b) => b.textContent?.includes('批准加入'));
+  assert.ok(approveAccessBtn, 'pending cloud access request approve button must render');
+  await act(async () => { approveAccessBtn.click(); });
+  await settle();
+
+  assert.ok(remoteCalls.some((c) => c.method === 'bots.agentChoices'), 'bots.agentChoices must route to cloudClient');
+  assert.ok(remoteCalls.some((c) => c.method === 'bots.workerAgents'), 'bots.workerAgents must route to cloudClient');
+  assert.ok(remoteCalls.some((c) => c.method === 'bots.projects.list'), 'bots.projects.list must route to cloudClient');
+  const decideCall = remoteCalls.find((c) => c.method === 'bots.access.decide');
+  assert.ok(decideCall, 'bots.access.decide must route to cloudClient');
+  assert.equal(decideCall.params?.botId, 'bot-cloud-a');
+  assert.equal(decideCall.params?.id, 'req-cloud-1');
+  assert.equal(decideCall.params?.decision, 'granted');
+  for (const m of ['bots.workerAgents', 'bots.projects.list', 'bots.access.decide']) {
+    assert.equal(localCalls.some((c) => c.method === m), false, `${m} for cloud bot must NEVER misroute to local fetch`);
+  }
 });

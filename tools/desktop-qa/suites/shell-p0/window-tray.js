@@ -3,8 +3,8 @@
 const {
   sleep,
   waitUntil,
-  pageEvalHelpers,
 } = require('../../core');
+const { probeWindowControls } = require('../release-ui/window-controls');
 const { settingsOpen, marketNavCurrent } = require('./shortcuts');
 /** @import { QaRecorder, QaWebContents } from '../../core/page-globals' */
 
@@ -15,20 +15,8 @@ const { settingsOpen, marketNavCurrent } = require('./shortcuts');
  * @param {QaRecorder} rec
  */
 async function runWindowControlChecks(win, wc, rec) {
-  const controls = await pageEvalHelpers(wc, () => {
-    const host = document.getElementById('dshd-shell-controls');
-    if (!host) return null;
-    return {
-      min: Boolean(host.querySelector('[data-act="minimize"]')),
-      max: Boolean(host.querySelector('[data-act="maximize"]')),
-      close: Boolean(host.querySelector('[data-act="close"]')),
-    };
-  });
-  rec(
-    'shell.window.controlsClickable',
-    Boolean(controls?.min && controls?.max && controls?.close),
-    controls ? '' : 'window-control plate missing',
-  );
+  const controls = await probeWindowControls(wc);
+  rec('shell.window.controlsClickable', controls.ok, controls.detail);
 
   if (win && !win.isDestroyed() && win.maximizable) {
     const wasMax = win.isMaximized();

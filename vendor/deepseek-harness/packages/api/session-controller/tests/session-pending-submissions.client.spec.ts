@@ -70,7 +70,7 @@ async function settleFrames(): Promise<void> {
 
 type BenchSession = Awaited<ReturnType<typeof sessionBench>>
 
-/** Register an echo and let the Host accept its prompt, which publishes the echo. */
+/** Register an echo and let the Host accept its prompt. */
 async function submitAccepted(
   session: BenchSession,
   input: Parameters<BenchSession['beginSubmission']>[0],
@@ -82,10 +82,12 @@ async function submitAccepted(
 }
 
 describe('beginSubmission', () => {
-  it('publishes the echo and the engaging edge only once the Host accepts the prompt', async ({ mock, start }) => {
+  it('publishes the echo synchronously and keeps acceptance separate', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], promptAttempted: false })
     const onAccept = vi.fn()
+    const changed = vi.fn()
+    session.subscribe(changed)
     const handle = session.beginSubmission({
       mode: 'queue',
       text: '你好',
@@ -94,17 +96,23 @@ describe('beginSubmission', () => {
       }],
       onAccept,
     })
-    expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], promptAttempted: false })
+    expect(changed).toHaveBeenCalledOnce()
+    const submitting = session.getSnapshot()
+    expect(submitting).toMatchObject({
+      pendingSubmissions: [{ requestId: handle.requestId, text: '你好', placement: 'transcript' }],
+      promptAttempted: true, blank: false, awaitingFirstTurn: true,
+    })
     expect(mock.log.requests()).toEqual([])
     const receipt = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
     mock.remote.session.prompt.mockImplementationOnce(() => receipt.promise)
     const inFlight = session.prompt([{ type: 'text', text: '你好' }], 'queue', undefined, handle.requestId)
     await Promise.resolve()
-    expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], promptAttempted: false })
+    expect(session.getSnapshot().pendingSubmissions).toBe(submitting.pendingSubmissions)
     expect(onAccept).not.toHaveBeenCalled()
     receipt.resolve({ ok: true, value: { accepted: true } })
     expect((await inFlight).ok).toBe(true)
     expect(onAccept).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().pendingSubmissions).toBe(submitting.pendingSubmissions)
     expect(session.getSnapshot().promptAttempted).toBe(true)
     expect(session.getSnapshot().pendingSubmissions).toMatchObject([{
       requestId: handle.requestId,
@@ -137,7 +145,11 @@ describe('beginSubmission', () => {
         // Projection faces notify in a microtask.
         session.projections.apply('inbox', { ...empty, [target]: [queuedItem('another-request' as SessionRequestId)] }, -1)
         await Promise.resolve()
-        expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], blank: !running, promptAttempted: false })
+        expect(session.getSnapshot()).toMatchObject({
+          pendingSubmissions: [{ requestId: handle.requestId, placement, text: '先进收件箱' }],
+          blank: false, promptAttempted: true, awaitingFirstTurn: !running,
+        })
+        expect(onEngaged).not.toHaveBeenCalled()
         expect(onAccept).not.toHaveBeenCalled()
         const message = queuedItem(handle.requestId)
         if (path === 'projection') {
@@ -166,8 +178,9 @@ describe('beginSubmission', () => {
     }
   }
 
-  it('never publishes an echo whose message was observed before the Host receipt', async ({ mock, start }) => {
-    const session = await sessionBench(mock, start, SID)
+  it('retires the echo once when the durable message precedes the receipt', async ({ mock, start }) => {
+    const onEngaged = vi.fn()
+    const session = await sessionBench(mock, start, SID, { onEngaged })
     await session.open()
     const retirements: PendingSubmissionRetirement[] = []
     const handle = session.beginSubmission({
@@ -179,9 +192,12 @@ describe('beginSubmission', () => {
     await pushEvent(mock, promptEvent(SessionSeq(0), handle.requestId))
     await settleFrames()
     expect(retirements).toEqual([{ reason: 'observed', attachments: [] }])
-    receipt.resolve({ ok: true, value: { accepted: true } })
+    expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], blank: false, promptAttempted: true })
+    expect(onEngaged).toHaveBeenCalledOnce()
+    receipt.reject(new Error('receipt lost after admission'))
     expect((await inFlight).ok).toBe(true)
-    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(onEngaged).toHaveBeenCalledOnce()
+    expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], promptError: null })
   })
 
   it('derives and captures the echo placement from running state and delivery mode', async ({ mock, start }) => {
@@ -210,6 +226,36 @@ describe('beginSubmission', () => {
       'transcript', 'transcript', 'transcript', 'queued',
     ])
   })
+
+  for (const order of ['rejection first', 'acceptance first'] as const) {
+    it(`keeps waiting for the first turn when only the second message succeeds (${order})`, async ({ mock, start }) => {
+      const session = await sessionBench(mock, start, SID)
+      const first = Promise.withResolvers<Awaited<ReturnType<BenchSession['prompt']>>>()
+      const second = Promise.withResolvers<Awaited<ReturnType<BenchSession['prompt']>>>()
+      mock.remote.session.prompt.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+      const send = (text: string) => {
+        const { requestId } = session.beginSubmission({ mode: 'queue', text, attachments: [] })
+        return session.prompt([{ type: 'text', text }], 'queue', undefined, requestId)
+      }
+      const one = send('第一条')
+      const two = send('第二条')
+      const rejectFirst = async () => {
+        first.resolve(err(new RemoteError('session/agent-busy', '忙', { reason: 'busy' })))
+        expect((await one).ok).toBe(false)
+      }
+      const acceptSecond = async () => {
+        second.resolve({ ok: true, value: { accepted: true } })
+        expect((await two).ok).toBe(true)
+      }
+      for (const settle of order === 'rejection first' ? [rejectFirst, acceptSecond] : [acceptSecond, rejectFirst]) {
+        await settle()
+        expect(session.getSnapshot()).toMatchObject({ blank: false, promptAttempted: true, awaitingFirstTurn: true })
+      }
+      expect(session.getSnapshot().pendingSubmissions.map(item => item.text)).toEqual(['第二条'])
+      session.handleRunning(true)
+      expect(session.getSnapshot().awaitingFirstTurn).toBe(false)
+    })
+  }
 
   it('abandon retires the echo as failed exactly once', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
@@ -240,9 +286,24 @@ describe('prompt-coupled retirement', () => {
     })
     const result = await session.prompt([{ type: 'text', text: '失败的' }], 'queue', undefined, handle.requestId)
     expect(result.ok).toBe(false)
-    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(session.getSnapshot()).toMatchObject({
+      pendingSubmissions: [], blank: true, promptAttempted: false, awaitingFirstTurn: false,
+    })
     expect(session.getSnapshot().promptError).toMatchObject({ op: 'send', error: { code: 'session/agent-busy' } })
     expect(retirements).toEqual([{ reason: 'failed' }])
+  })
+
+  it('withdraws a local message on transport failure and can retry the first turn', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    const handle = session.beginSubmission({ mode: 'queue', text: '再试', attachments: [] })
+    mock.remote.session.prompt.mockRejectedValueOnce(new Error('offline'))
+    await expect(session.prompt([{ type: 'text', text: '再试' }], 'queue', undefined, handle.requestId))
+      .resolves.toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+    expect(session.getSnapshot()).toMatchObject({
+      pendingSubmissions: [], blank: true, promptAttempted: false, awaitingFirstTurn: false,
+    })
+    await submitAccepted(session, { mode: 'queue', text: '再试', attachments: [] })
+    expect(session.getSnapshot()).toMatchObject({ blank: false, awaitingFirstTurn: true })
   })
 
   it('sends the echo identity as the prompt requestId', async ({ mock, start }) => {

@@ -7,7 +7,7 @@ import net from 'node:net';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
-import { auditDesktopTabsHeaderMatrix } from './qa-header-alignment.mjs';
+import { auditDesktopTabsHeaderMatrix, waitForLayoutSettled } from './qa-header-alignment.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { ensureDesktopDshWhale } = createRequire(import.meta.url)(path.join(root, 'src/main/dsh-whale-desktop.js'));
@@ -202,6 +202,38 @@ async function auditFloatingTaskDeckAndSettings(page, outputDir, botName) {
   await assertSupervisorHeaderContract(page, botName);
 }
 
+/** @param {any} page @param {string} outputDir */
+async function assertResponsiveBotLayout(page, outputDir) {
+  // Resizing across the phone breakpoint moves the sidebar off screen and
+  // repositions the floating canvas. Do not record a mid-transition frame.
+  for (const [width, name, phone] of /** @type {const} */ ([
+    [760, 'narrow', true], [390, 'phone', true], [768, 'compact', false],
+  ])) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.locator(phone ? '[data-dsh-frame][data-phone]' : '[data-dsh-frame]:not([data-phone])').waitFor();
+    await waitForLayoutSettled(page);
+    const sidebar = page.locator('[data-dsh-frame-region="sidebar"]');
+    const bounds = await sidebar.boundingBox();
+    assert.ok(bounds, `${name}: sidebar must remain mounted`);
+    if (phone) {
+      assert.ok(bounds.x + bounds.width <= 0, `${name}: closed drawer covers the conversation`);
+      await page.locator('[data-sidebar-opener]').click({ trial: true });
+    } else {
+      assert.ok(bounds.x === 0 && bounds.width > 0, 'compact sidebar must remain onscreen');
+    }
+    await page.locator('[data-dsh-bots-conv-action="task-deck"]').click({ trial: true });
+    const canvas = await page.locator('.dshpad-root iframe').boundingBox();
+    assert.ok(canvas && canvas.x >= 0 && canvas.x + canvas.width <= width, `${name}: canvas clipped`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${name}: horizontal overflow`);
+    await page.screenshot({ path: path.join(outputDir, `bots-${name}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.locator('body[data-ds-dark-theme]').waitFor();
+  await waitForLayoutSettled(page);
+  await page.screenshot({ path: path.join(outputDir, 'bots-dark.png') });
+}
+
 /** @param {any} ctx @param {string} home */
 async function seedQaWorkspace(ctx, home) {
   const qaWorkspaceDir = path.join(home, 'qa-workspace');
@@ -336,11 +368,7 @@ try {
     await frame.getByRole('button', { name: '已点击' }).waitFor();
     await page.screenshot({ path: path.join(output, 'panels-desktop.png') });
 
-    await page.setViewportSize({ width: 760, height: 820 });
-    await page.screenshot({ path: path.join(output, 'bots-narrow.png') });
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.setViewportSize({ width: 1440, height: 960 });
-    await page.screenshot({ path: path.join(output, 'bots-dark.png') });
+    await assertResponsiveBotLayout(page, output);
 
     await page.reload();
     await page.waitForFunction(() => typeof (/** @type {any} */ (window)).__dshWhaleOpen === 'function');
@@ -369,7 +397,7 @@ try {
         'floating Task Deck (<aside>), golden-ratio cards, standing task create/toggle, Task Detail Modal Esc layering, and Teammate Overview',
         'full-page bot settings host=page without fullscreen overlay',
         'dsh-pad dock iframe authorization and interaction',
-        'narrow/dark',
+        '760px and 390px drawer, 768px compact sidebar, floating canvas, Task Deck access and desktop dark mode',
         'reload persistence of supervisor home chat and standing task deck card',
         `desktopTabs header alignment matrix (${headerMatrix.length}/${headerMatrix.length} zh-CN/en-US light/dark)`,
       ],

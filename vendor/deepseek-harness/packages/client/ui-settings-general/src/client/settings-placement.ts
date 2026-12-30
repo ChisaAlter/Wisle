@@ -4,7 +4,7 @@
  */
 
 /** Nav group ids in display order. */
-export type SettingsNavGroup = 'account' | 'general' | 'agent' | 'features' | 'other'
+export type SettingsNavGroup = 'account' | 'general' | 'models' | 'agent' | 'features' | 'other'
 
 /**
  * Sections in display order per group. A section id missing here (a
@@ -12,10 +12,11 @@ export type SettingsNavGroup = 'account' | 'general' | 'agent' | 'features' | 'o
  * its registered order.
  */
 export const NAV_GROUPS: readonly { id: SettingsNavGroup; sections: readonly string[] }[] = [
-  { id: 'account', sections: ['account', 'usage-stats'] },
-  { id: 'general', sections: ['general', 'appearance', 'interface', 'conversation'] },
-  { id: 'agent', sections: ['models', 'deepseek-apis', 'agent-presets', 'acp-agents', 'skills', 'mcp', 'plugins', 'market'] },
-  { id: 'features', sections: ['remote', 'remote-workspace', 'pet', 'features'] },
+  { id: 'account', sections: ['account', 'remote', 'remote-connection', 'remote-workspace'] },
+  { id: 'general', sections: ['general', 'appearance', 'interface', 'conversation', 'pet'] },
+  { id: 'models', sections: ['models', 'deepseek-apis', 'usage-stats'] },
+  { id: 'agent', sections: ['agent-presets', 'acp-agents', 'skills', 'mcp'] },
+  { id: 'features', sections: ['features', 'plugins', 'market'] },
   { id: 'other', sections: ['about'] },
 ]
 

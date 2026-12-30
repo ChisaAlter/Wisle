@@ -203,27 +203,11 @@
 }
 
 .list:has(> .search) {
-  min-width: min(272px, calc(100vw - 24px));
-  padding: 6px;
+  min-width: min(216px, calc(100vw - 24px));
 }
 
-/* Inset the field while keeping its icon and text aligned with the rows. */
-.search[data-search-field] {
-  --dsw-alias-menu-icon: var(--dsw-alias-label-secondary);
-  width: auto;
-  height: calc(var(--dsh-menu-row-height) + var(--dsh-hairline-width, 0.5px));
-  margin: 2px 2px 4px;
-  padding: 0 6px;
-  border-radius: var(--dsw-radius-inset);
-  border-block-end-color: var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.search[data-search-field]:focus-within {
-  border-block-end-color: var(--dsw-alias-border-l1);
-  --dsw-focus-ring-color: var(--dsw-alias-border-l3);
-  outline: 1px solid var(--dsw-focus-ring-color);
-  outline-offset: -1px;
+.search {
+  --dsh-search-field-height: var(--dsh-menu-row-height);
 }
 
 .searchStatus {

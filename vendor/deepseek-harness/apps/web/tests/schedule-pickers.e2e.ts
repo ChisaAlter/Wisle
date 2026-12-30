@@ -12,8 +12,6 @@ let browser: Browser
 
 beforeAll(async () => {
   scaffold = await launchWebScaffold()
-  // Long zone labels use the same font on every host.
-  await scaffold.ctx.settings.update('ui-theme', { textFontFamily: 'monospace' })
   await scaffold.ctx.schedule.create({
     title: TITLE, prompt: 'Inspect the deployment log',
     timing: { kind: 'rrule', rrule: 'DTSTART;TZID=Asia/Shanghai:20990825T200800\nRRULE:FREQ=DAILY;COUNT=1' },
@@ -29,6 +27,20 @@ afterAll(async () => {
     await scaffold?.close()
   }
 })
+
+async function openTaskEditor(page: Page, copy: { locale: string; tasks: string }): Promise<Locator> {
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  // Long zone labels use the same font on every host.
+  await page.addStyleTag({ content: 'body { --dsh-font-family-text: monospace !important }' })
+  // The first Session switch dismisses the drawer.
+  await page.locator('[data-composer-input]').first().waitFor({ state: 'attached' })
+  await revealNavigationDrawer(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
+  await page.getByRole('button', { name: copy.tasks, exact: true }).click()
+  const detail = page.getByTestId('task-manager-page')
+  await detail.getByRole('button', { name: TITLE, exact: true }).click()
+  await page.evaluate(() => document.fonts.ready)
+  return detail
+}
 
 /** Pan the visual viewport to a row, then touch it without locator auto-scroll. */
 async function touchRow(cdp: CDPSession, row: Locator): Promise<void> {
@@ -70,8 +82,8 @@ async function expectEllipsisStyle(labels: Locator): Promise<void> {
 }
 
 describe.each([
-  { locale: 'en-US', tasks: 'Automation tasks', time: 'Time', second: 'Second', zone: 'Time zone', repeat: 'Repeat' },
-  { locale: 'zh-CN', tasks: '自动化任务', time: '时间', second: '秒', zone: '时区', repeat: '重复' },
+  { locale: 'en-US', tasks: 'Scheduled tasks', time: 'Time', second: 'Second', zone: 'Time zone', repeat: 'Repeat' },
+  { locale: 'zh-CN', tasks: '定时任务', time: '时间', second: '秒', zone: '时区', repeat: '重复' },
 ])('automation pickers ($locale)', (copy) => {
   it('keeps the repeat menu inside the short layout viewport before and after zoom', async () => {
     const context = await browser.newContext({
@@ -80,12 +92,7 @@ describe.each([
     })
     const page = await context.newPage()
     try {
-      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await revealNavigationDrawer(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
-      await page.getByRole('button', { name: copy.tasks, exact: true }).click()
-      const detail = page.getByTestId('task-manager-page')
-      await detail.getByRole('button', { name: TITLE, exact: true }).click()
-      await page.evaluate(() => document.fonts.ready)
+      const detail = await openTaskEditor(page, copy)
       await detail.getByRole('button', { name: new RegExp(`^${copy.repeat}`) }).click()
       const menu = page.getByRole('menu')
       await expect.poll(() => menu.evaluate((node) => {
@@ -118,12 +125,7 @@ describe.each([
     const page: Page = await context.newPage()
     try {
       const consoleWatch = watchConsole(page)
-      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await revealNavigationDrawer(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
-      await page.getByRole('button', { name: copy.tasks, exact: true }).click()
-      const detail = page.getByTestId('task-manager-page')
-      await detail.getByRole('button', { name: TITLE, exact: true }).click()
-      await page.evaluate(() => document.fonts.ready)
+      const detail = await openTaskEditor(page, copy)
       const trigger = kind === 'clock'
         ? detail.getByRole('button', { name: copy.time, exact: true })
         : detail.getByRole('button', { name: new RegExp(`^${copy.zone}`) })

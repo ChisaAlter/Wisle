@@ -93,13 +93,27 @@ test('inventory follows paths across refactors, style changes and test renames',
   const draft = 'packages/client/ui-conversation/src/client/input/hub.ts';
   const css = 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css';
   const check = () => checkFixture(root, VERSION, [model, behavior, draft, css]);
-  writeFile(root, model, 'class Directory { setSessionOnly(value : boolean) {} }');
-  writeFile(root, behavior, `it('does not change new conversations', () => {})`);
+  writeFile(root, model, 'class Directory { select(model : string) {} }');
+  writeFile(root, behavior, `it('selects a model', () => {})`);
   writeFile(root, draft, 'export { InputHub } from "./new-hub.ts"');
   writeFile(root, css, '.composer { display: flex }');
   check();
   fs.unlinkSync(path.join(root, draft));
   assert.throws(check, /missing desktop fork file: .*input\/hub\.ts/);
+});
+
+test('model picker contributions cannot reintroduce the default-model switch', (t) => {
+  const root = makeFixture(t);
+  const slot = 'packages/client/ui-model-selection/src/client/slots.ts';
+  const picker = 'packages/client/ui-model-selection/src/client/ModelSelect.tsx';
+  const check = () => checkFixture(root, VERSION, [slot, picker]);
+  writeFile(root, slot, 'interface ModelSelectInjected { select(): void }');
+  writeFile(root, picker, "t('menu.alsoDefault')");
+  assert.throws(check, /menu.alsoDefault/);
+  writeFile(root, picker, "t('menu.model')");
+  check();
+  writeFile(root, slot, 'interface ModelSelectInjected { setSessionOnly(value: boolean): void }');
+  assert.throws(check, /setSessionOnly/);
 });
 
 test('a missing desktop package or a dev-only dependency cannot ship', (t) => {

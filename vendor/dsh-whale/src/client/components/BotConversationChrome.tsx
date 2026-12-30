@@ -6,14 +6,15 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { orderBotChats } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
+  botTargetUxState,
   resolveConversationAvatarStatus,
   useBotBySessionId,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord } from '../store/rpc';
-import { BotAvatar } from './BotAvatar';
-import { resolvePeerDeviceDisplayName } from './bot-host-display';
+import { BotAvatar, type AvatarStatusKind } from './BotAvatar';
+import { normalizeTargetKind, resolvePeerDeviceDisplayName } from './bot-host-display';
 import { AccessibleMenu } from './Primitives';
 import {
   IconAlertTriangle,
@@ -71,6 +72,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   const { locale, tr } = useBotsLocale();
   const chatTree = useBotsState((state) => (bot ? state.chatsByBot[bot.id] : undefined));
   const liveNeedsYou = useBotsState((state) => (bot ? (state.needsYou[bot.id] ?? bot.needsYouCount ?? 0) : 0));
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pillRevealed, setPillRevealed] = useState(false);
   const pillRef = useRef<HTMLButtonElement | null>(null);
@@ -112,7 +114,19 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
         : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
     : undefined;
 
-  const headerAvatarStatus = resolveConversationAvatarStatus(bot, liveNeedsYou);
+  const targetUx = bot && normalizeTargetKind(bot) !== 'local'
+    ? botTargetUxState(bot, remoteTargetHealth)
+    : null;
+  const activeUxKind = (
+    targetUx?.kind === 'sleeping'
+    || targetUx?.kind === 'warming'
+    || targetUx?.kind === 'auth_expired'
+    || targetUx?.kind === 'reconnecting'
+  )
+    ? targetUx.kind
+    : null;
+  const headerAvatarStatus: AvatarStatusKind | undefined = activeUxKind
+    ?? resolveConversationAvatarStatus(bot, liveNeedsYou);
 
   return (
     <div
@@ -360,6 +374,7 @@ export function BotConversationFrame({
   const activeSessionId = useBotsState((state) => state.activeSessionId);
   const bots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const offlineActiveBotBanner = useBotsState((state) => state.offlineActiveBotBanner);
   const effectiveSessionId = sessionId !== undefined ? sessionId : activeSessionId;
   const bot = useBotsState((state) => {
@@ -518,11 +533,12 @@ export function BotConversationFrame({
     if (!showOfflinePeerBanner || !offlineActiveBotBanner) {
       return <>{children}</>;
     }
+    const offlineBot = bots.find((entry) => entry.id === offlineActiveBotBanner.botId) ?? null;
     const offlineDeviceName = resolvePeerDeviceDisplayName(
       {
         id: offlineActiveBotBanner.botId,
-        activeHostKind: 'device-shared',
-        shareSource: 'live-peer',
+        activeHostKind: offlineBot ? normalizeTargetKind(offlineBot) : 'peer-device',
+        shareSource: offlineBot?.shareSource ?? 'live-peer',
         originMachineId: offlineActiveBotBanner.originMachineId,
         originHostName: offlineActiveBotBanner.originHostName,
       },
@@ -558,10 +574,25 @@ export function BotConversationFrame({
   }
 
   const showPausedBanner = Boolean(bot.paused);
+  const targetUx = normalizeTargetKind(bot) === 'primary-cloud'
+    ? botTargetUxState(bot, remoteTargetHealth)
+    : null;
+  const targetStateBarKind = (
+    targetUx?.kind === 'sleeping'
+    || targetUx?.kind === 'warming'
+    || targetUx?.kind === 'auth_expired'
+  )
+    ? targetUx.kind
+    : null;
+  const targetStateLabel = targetStateBarKind
+    ? (zh
+      ? targetUx?.label || (targetStateBarKind === 'sleeping' ? '休眠中' : targetStateBarKind === 'warming' ? '启动中' : '需重新登录')
+      : (targetStateBarKind === 'sleeping' ? 'Sleeping' : targetStateBarKind === 'warming' ? 'Starting' : 'Sign in again'))
+    : '';
   const resolvedBotSessionId = effectiveSessionId || bot.chatSessionId || bot.homeSessionId || '';
   const taskDeckNode = renderTaskDeck ? renderTaskDeck(bot, resolvedBotSessionId) : null;
 
-  if (!showPausedBanner && !showFirstScreen && !taskDeckNode) {
+  if (!showPausedBanner && !targetStateBarKind && !showFirstScreen && !taskDeckNode) {
     return <>{children}</>;
   }
 
@@ -578,6 +609,31 @@ export function BotConversationFrame({
       data-dsh-bots-conv-frame={bot.id}
       data-dsh-bot-rightbar="none"
     >
+      {targetStateBarKind && (
+        <div
+          className="dsh-bots-offline-banner dsh-bots-offline-banner-inline"
+          role="status"
+          data-dsh-bots-target-state={targetStateBarKind}
+          style={{ padding: '6px 12px' }}
+        >
+          <div className="dsh-bots-offline-banner-body">
+            <span
+              aria-hidden="true"
+              className={targetStateBarKind === 'warming' ? 'dsh-bots-pulse' : undefined}
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 999,
+                flexShrink: 0,
+                background: targetStateBarKind === 'auth_expired'
+                  ? 'var(--dsw-alias-state-warn-primary)'
+                  : 'var(--dsw-alias-state-idle-primary)',
+              }}
+            />
+            <span className="dsh-bots-offline-banner-text">{targetStateLabel}</span>
+          </div>
+        </div>
+      )}
       {showPausedBanner && (
         <div className="dsh-bots-paused-banner" role="status">
           <div className="dsh-bots-paused-banner-left">

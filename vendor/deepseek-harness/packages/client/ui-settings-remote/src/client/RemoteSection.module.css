@@ -50,6 +50,15 @@
   white-space: nowrap;
 }
 
+:global([data-dsh-sidebar-dock='true']) .trigger {
+  margin: 0;
+  justify-content: center;
+}
+
+:global([data-dsh-sidebar-dock='true']) .triggerLabel {
+  display: none;
+}
+
 .rail {
   width: 36px;
 }

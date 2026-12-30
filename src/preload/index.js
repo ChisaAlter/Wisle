@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 const SHELL_ROLES = new Set(['boot', 'harness', 'launcher', 'pet', 'pet-live2d']);
 
@@ -154,6 +154,16 @@ function bootApi(renderer) {
   };
 }
 
+/** @param {Electron.IpcRenderer} renderer */
+function updateCenterApi(renderer) {
+  return {
+    state: invoke(renderer, 'shell:update-center-state'),
+    command: invoke(renderer, 'shell:update-center-command'),
+    open: invoke(renderer, 'shell:update-center-open'),
+    onState: subscribe(renderer, 'shell:update-center'),
+  };
+}
+
 /**
  * @param {Electron.IpcRenderer} renderer
  * @param {boolean} remoteFeature
@@ -192,13 +202,7 @@ function harnessApi(renderer, remoteFeature) {
     checkUpdate: invoke(renderer, 'shell:check-update'),
     installUpdate: invoke(renderer, 'shell:install-update'),
     onUpdateProgress: subscribe(renderer, 'shell:update-progress'),
-    // Update center (src/main/update-center/service.js): one shared job and overlay.
-    updateCenter: {
-      state: invoke(renderer, 'shell:update-center-state'),
-      command: invoke(renderer, 'shell:update-center-command'),
-      open: invoke(renderer, 'shell:update-center-open'),
-      onState: subscribe(renderer, 'shell:update-center'),
-    },
+    updateCenter: updateCenterApi(renderer),
     reportChrome: send(renderer, 'shell:chrome-metrics'),
     listMarketplace: invoke(renderer, 'shell:list-marketplace'),
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
@@ -332,6 +336,11 @@ function harnessApi(renderer, remoteFeature) {
       transferCancel: invoke(renderer, 'shell:cloud-v2-transfer-cancel'),
       transferRespond: invoke(renderer, 'shell:cloud-v2-transfer-respond'),
       transferRecover: invoke(renderer, 'shell:cloud-v2-transfer-recover'),
+      createPeerSession: invoke(renderer, 'shell:cloud-v2-create-peer-session'),
+      modelSyncPrepare: invoke(renderer, 'shell:cloud-v2-model-sync-prepare'),
+      modelSyncGrant: invoke(renderer, 'shell:cloud-v2-model-sync-grant'),
+      modelSyncRevoke: invoke(renderer, 'shell:cloud-v2-model-sync-revoke'),
+      modelSyncListGrants: invoke(renderer, 'shell:cloud-v2-model-sync-list-grants'),
       onStateChanged: subscribe(renderer, 'shell:cloud-v2-state-changed'),
     },
     ...(remoteFeature ? {
@@ -356,13 +365,8 @@ function launcherApi(renderer) {
     checkUpdate: invoke(renderer, 'shell:check-update'),
     installUpdate: invoke(renderer, 'shell:install-update'),
     onUpdateProgress: subscribe(renderer, 'shell:update-progress'),
-    // Update center (src/main/update-center/service.js): one shared job and overlay.
-    updateCenter: {
-      state: invoke(renderer, 'shell:update-center-state'),
-      command: invoke(renderer, 'shell:update-center-command'),
-      open: invoke(renderer, 'shell:update-center-open'),
-      onState: subscribe(renderer, 'shell:update-center'),
-    },
+    // The standalone launcher manages a separate desktop via checkUpdate/installUpdate.
+    ...(process.argv.includes('--dshd-slim-launcher=1') ? {} : { updateCenter: updateCenterApi(renderer) }),
     scanImport: invoke(renderer, 'shell:scan-import'),
     runImport: invoke(renderer, 'shell:run-import'),
     cancelImport: invoke(renderer, 'shell:cancel-import'),
@@ -641,6 +645,15 @@ if (role === 'harness' && isMainFrame) {
     read: () => ipcRenderer.invoke('dsh-desktop:locale-bootstrap'),
     onChange: (/** @type {string} */ locale) => { ipcRenderer.send('dsh-desktop:locale-changed', locale); },
   });
+  // Pre-Cordis upload dispatcher: Harness FileUploadRuntime reads __DSH_FILE_UPLOAD__.fetch once.
+  if (webFrame && typeof webFrame.executeJavaScript === 'function') {
+    const script = 'if (!globalThis.__DSH_FILE_UPLOAD__) { globalThis.__DSH_FILE_UPLOAD__ = { fetch(input, init) { const d = globalThis.__DSH_CLOUD_V2_FILE_UPLOAD__; return d && typeof d.fetch === "function" ? d.fetch(input, init) : globalThis.fetch(input, init); } }; }';
+    try {
+      void Promise.resolve(webFrame.executeJavaScript(script)).catch((err) => { console.error('file upload hook failed', err); });
+    } catch (err) {
+      console.error('file upload hook failed', err);
+    }
+  }
   // Unified documentElement attribute observer for native-theme + window-material bridges:
   // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /
   // html[data-dsh-backdrop] back to the main process with a single MutationObserver.

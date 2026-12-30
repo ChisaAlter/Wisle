@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile
 
+import ai.deepseek.harness.mobile.pair.OfferCodec
 import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.store.DeviceStore
 import ai.deepseek.harness.mobile.ui.*
@@ -27,6 +28,7 @@ class AndroidRelayEndToEndTest {
         val pairingUrl = input.string("pairingFile").takeIf { it.isNotBlank() }?.let {
             Json.parseToJsonElement(File(it).readText()).objectValue().string("url")
         } ?: input.string("url")
+        check(OfferCodec.fromPaste(pairingUrl)?.relay?.useTls == true) { "A TLS relay is required for this test" }
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         Dispatchers.setMain(dispatcher)
         val clients = mutableListOf<RelayClient>()
@@ -43,6 +45,7 @@ class AndroidRelayEndToEndTest {
         try {
             state { vm.pair(pairingUrl) }
             await("authenticated catalog and controls") { vm.route == Route.Chat && !vm.chat.loading && !vm.chat.offline }
+            assertEquals(TransportMode.RELAY, withContext(dispatcher) { clients.last().transportMode.value })
             val historyId = input.string("historyId")
             state { vm.openSession(historyId) }
             await("first history page") { vm.chat.sessionId == historyId && !vm.chat.loading && vm.chat.rows.isNotEmpty() }
@@ -57,9 +60,11 @@ class AndroidRelayEndToEndTest {
             val texts = withContext(dispatcher) { vm.chat.rows.map { it.text }.filter { it.startsWith("QA_HISTORY_") } }
             val expected = (1..260).map { "QA_HISTORY_${it.toString().padStart(4, '0')} ${if (it % 2 == 1) "question" else "answer"}" }
             assertEquals(expected, texts)
+            assertFalse(vm.chat.hasOlder)
             state { vm.onBackground(); vm.onForeground() }
             delay(1_000)
-            assertEquals(260, withContext(dispatcher) { vm.chat.rows.count { it.text.startsWith("QA_HISTORY_") } })
+            assertEquals(expected, withContext(dispatcher) { vm.chat.rows.map { it.text }.filter { it.startsWith("QA_HISTORY_") } })
+            assertFalse(vm.chat.hasOlder)
             report += obj("case" to "complete-history", "pageSizes" to pageSizes, "messages" to texts.size, "hasOlderAtEnd" to false, "refreshDuplicates" to false)
 
             val target = input.string("sessionId")
@@ -72,6 +77,7 @@ class AndroidRelayEndToEndTest {
             await("lost reply timeout", 40_000) { !vm.chat.busy }
             assertEquals(marker, withContext(dispatcher) { vm.chat.draft })
             val connection = withContext(dispatcher) { clients.last() }
+            assertEquals(TransportMode.RELAY, connection.transportMode.value)
             suspend fun occurrences(): Int = connection.host("session.history", obj("sessionId" to target, "maxMessages" to 100)).objectValue().objects("events").count {
                 val event = it["event"].objectValue().ifEmpty { it }
                 event.string("type") == "user/message" && event["data"].objectValue().objects("content").any { part -> part.string("text") == marker }
@@ -81,7 +87,7 @@ class AndroidRelayEndToEndTest {
             await("explicit retry accepted") { !vm.chat.busy && vm.chat.draft.isEmpty() }
             assertEquals(1, occurrences())
             report += obj("case" to "actual-dropped-ack", "manualSubmissions" to 2, "durableMessages" to 1, "draftClearedAfterConfirmedRetry" to true)
-            File(input.string("report")).writeText(obj("transport" to "real Kotlin RelayClient over public TLS encrypted relay", "cases" to report).toString())
+            File(input.string("report")).writeText(obj("transport" to "real Kotlin RelayClient over TLS encrypted relay", "cases" to report).toString())
         } finally {
             withContext(dispatcher) { vm.leaveComputer(); vm.viewModelScope.cancel() }
             clients.forEach { it.close() }

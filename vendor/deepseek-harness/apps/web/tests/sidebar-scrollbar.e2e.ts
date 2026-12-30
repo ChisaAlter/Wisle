@@ -36,7 +36,7 @@ interface ListMetrics {
   overflows: boolean
   band: number
   scrollbarEdgeOffset: number
-  rowEdgeInset: number
+  rowOuterInset: number
   rowPaintInset: number
   clientRight: number
   borderRight: number
@@ -94,7 +94,7 @@ function measureList(page: Page): Promise<ListMetrics> {
     const pseudoWidth = getComputedStyle(list, '::-webkit-scrollbar').width
     const barWidth = pseudoWidth === 'auto' ? 15 : Number.parseFloat(pseudoWidth)
     const listRect = list.getBoundingClientRect()
-    const sidebarEdge = list.closest('[class*="sidebarCol"]')?.getBoundingClientRect().right
+    const sidebarEdge = list.closest('[data-dsh-frame-region="sidebar"]')?.getBoundingClientRect().right
     if (sidebarEdge === undefined) throw new Error('sidebar session list has no layout parent')
     return {
       gutter: style.scrollbarGutter,
@@ -108,8 +108,8 @@ function measureList(page: Page): Promise<ListMetrics> {
       overflows: list.scrollHeight > list.clientHeight,
       band: listRect.width - list.clientWidth,
       scrollbarEdgeOffset: sidebarEdge - listRect.right,
-      rowEdgeInset: sidebarEdge - row.getBoundingClientRect().right,
-      rowPaintInset: sidebarEdge - row.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(row).borderRightWidth),
+      rowOuterInset: sidebarEdge - row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).marginInlineEnd),
+      rowPaintInset: sidebarEdge - row.getBoundingClientRect().right,
       clientRight: listRect.left + list.clientWidth,
       borderRight: listRect.right,
       timeRight: time.getBoundingClientRect().right,
@@ -131,18 +131,18 @@ function measureList(page: Page): Promise<ListMetrics> {
  * @param page - the page under test.
  * @returns the list overflow state and first row's trailing inset.
  */
-function measureRowInset(page: Page): Promise<Pick<ListMetrics, 'overflows' | 'rowEdgeInset' | 'rowPaintInset'>> {
+function measureRowInset(page: Page): Promise<Pick<ListMetrics, 'overflows' | 'rowOuterInset' | 'rowPaintInset'>> {
   return page.evaluate(() => {
     const list = document.querySelector<HTMLElement>('[data-sidebar-list-area]')
     if (list === null) throw new Error('sidebar session list not in the DOM')
     const row = list.querySelector<HTMLElement>('[role="treeitem"]')
     if (row === null) throw new Error('no row in the sidebar list')
-    const sidebarEdge = list.closest('[class*="sidebarCol"]')?.getBoundingClientRect().right
+    const sidebarEdge = list.closest('[data-dsh-frame-region="sidebar"]')?.getBoundingClientRect().right
     if (sidebarEdge === undefined) throw new Error('sidebar session list has no layout parent')
     return {
       overflows: list.scrollHeight > list.clientHeight,
-      rowEdgeInset: sidebarEdge - row.getBoundingClientRect().right,
-      rowPaintInset: sidebarEdge - row.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(row).borderRightWidth),
+      rowOuterInset: sidebarEdge - row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).marginInlineEnd),
+      rowPaintInset: sidebarEdge - row.getBoundingClientRect().right,
     }
   })
 }
@@ -157,19 +157,19 @@ interface PaletteMetrics {
  * Read one palette at both pointer positions, ending with the pointer back
  * over the list so a caller measuring further leaves it revealed.
  * @param page - the page under test.
- * @returns the palette's quiet thumb and its hovered metrics.
+ * @returns The thumb visibility and the metrics measured over the sidebar.
  */
 async function measurePalette(page: Page): Promise<PaletteMetrics> {
   await pointAt(page, 'away')
   // Poll rather than sleep out the column's delay and fade: a fixed sleep
   // would either race them or pad every palette.
-  await expect.poll(async () => resolveThumb(page), { timeout: 10_000 }).toBe(NO_THUMB)
-  const quietThumb = await resolveThumb(page)
+  await expect.poll(async () => thumbVisibility(page), { timeout: 10_000 }).toBe(NO_THUMB)
+  const quietThumb = await thumbVisibility(page)
   await pointAt(page, 'list')
   // Poll the reveal too: the reading below is a colour, and taking it in the
   // same tick as the pointer move would race React's flush and land a
   // transparent thumb in the golden.
-  await expect.poll(async () => resolveThumb(page), { timeout: 10_000 }).not.toBe(NO_THUMB)
+  await expect.poll(async () => thumbVisibility(page), { timeout: 10_000 }).toBe('100%')
   return { hovered: await measureList(page), quietThumb }
 }
 
@@ -184,7 +184,7 @@ function renderGeometry(light: PaletteMetrics, dark: PaletteMetrics): string {
   const palette = (name: string, { hovered: metrics, quietThumb }: PaletteMetrics): string[] => [
     `## ${name}`,
     '',
-    `- --dsh-scrollbar-thumb, pointer outside the sidebar: ${quietThumb}`,
+    `- Scrollbar thumb visibility outside the sidebar: ${quietThumb}`,
     `- scrollbar-gutter: ${metrics.gutter}`,
     `- ::-webkit-scrollbar width: ${metrics.width}`,
     `- ::-webkit-scrollbar-track background: ${metrics.track}`,
@@ -196,7 +196,7 @@ function renderGeometry(light: PaletteMetrics, dark: PaletteMetrics): string {
     `- list overflows: ${String(metrics.overflows)}`,
     `- reserved band: ${String(metrics.band)}px`,
     `- scrollbar inset from the sidebar edge: ${String(metrics.scrollbarEdgeOffset)}px`,
-    `- row hitbox inset from the sidebar edge: ${String(metrics.rowEdgeInset)}px`,
+    `- row margin edge inset from the sidebar edge: ${String(metrics.rowOuterInset)}px`,
     `- row background inset from the sidebar edge: ${String(metrics.rowPaintInset)}px`,
     `- relative time covered by the bar: ${String(metrics.timeCoveredBy)}px`,
     `- relative time ends inside the content area: ${String(metrics.timeRight <= metrics.clientRight)}`,
@@ -211,36 +211,25 @@ function renderGeometry(light: PaletteMetrics, dark: PaletteMetrics): string {
   ].join('\n').trimEnd()
 }
 
-/**
- * Resolve `--dsh-scrollbar-thumb` as the list sees it, without the rest of the
- * geometry. Own probe element for the same reason {@link measureList} uses
- * one: `getComputedStyle` returns a live declaration.
- * @param page - the page under test.
- * @returns the resolved thumb colour, serialized as `rgb`/`rgba`.
+/** Read the animated property on the thumb itself. The theme colour stays
+ * constant while only the non-inherited visibility changes.
+ * @param page - Browser page with the sidebar list.
+ * @returns Resolved percentage on the scrollbar thumb.
  */
-function resolveThumb(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>('[data-sidebar-list-area]')
-    if (list === null) throw new Error('sidebar session list not in the DOM')
-    const probe = document.createElement('span')
-    probe.style.color = 'var(--dsh-scrollbar-thumb)'
-    list.append(probe)
-    const value = getComputedStyle(probe).color
-    probe.remove()
-    return value
-  })
+function thumbVisibility(page: Page): Promise<string> {
+  return page.locator('[data-sidebar-list-area]').evaluate(el =>
+    getComputedStyle(el, '::-webkit-scrollbar-thumb').getPropertyValue('--dsh-scrollbar-vis').trim())
 }
 
-/** Fully transparent, which is how the quiet column spells "no thumb". */
-const NO_THUMB = 'rgba(0, 0, 0, 0)'
+const NO_THUMB = '0%'
 
 /** The quiet rule's transition delay, less one frame of sampling slack. */
 const MIN_QUIET_DELAY_MS = 450
 
 /** What {@link leaveAndSampleThumb} observed between the leave and the quiet thumb. */
 interface LeaveSamples {
-  /** Distinct thumb colours seen, in order of first appearance. */
-  colours: string[]
+  /** Distinct thumb samples seen, in order of first appearance. */
+  samples: string[]
   /** Milliseconds from just before the leave until the first transparent frame. */
   elapsedMs: number
 }
@@ -251,27 +240,20 @@ interface LeaveSamples {
  * the elapsed time is a lower bound on the hold whatever the round-trip
  * latency of the harness is.
  * @param page - the page under test.
- * @returns the colours seen and how long the thumb took to go transparent.
+ * @returns the samples seen and how long the thumb took to go transparent.
  */
 async function leaveAndSampleThumb(page: Page): Promise<LeaveSamples> {
   const sampled = page.evaluate(async (none) => {
     const list = document.querySelector<HTMLElement>('[data-sidebar-list-area]')
     if (list === null) throw new Error('sidebar session list not in the DOM')
-    const probe = document.createElement('span')
-    probe.style.color = 'var(--dsh-scrollbar-thumb)'
-    list.append(probe)
     const start = performance.now()
-    const colours: string[] = []
-    try {
-      for (;;) {
-        const value = getComputedStyle(probe).color
-        if (!colours.includes(value)) colours.push(value)
-        if (value === none) return { colours, elapsedMs: performance.now() - start }
-        if (performance.now() - start > 10_000) throw new Error(`thumb never went quiet: ${colours.join(' → ')}`)
-        await new Promise(resolve => requestAnimationFrame(resolve))
-      }
-    } finally {
-      probe.remove()
+    const samples: string[] = []
+    for (;;) {
+      const value = getComputedStyle(list, '::-webkit-scrollbar-thumb').getPropertyValue('--dsh-scrollbar-vis').trim()
+      if (!samples.includes(value)) samples.push(value)
+      if (value === none) return { samples, elapsedMs: performance.now() - start }
+      if (performance.now() - start > 10_000) throw new Error(`thumb never went quiet: ${samples.join(' → ')}`)
+      await new Promise(resolve => requestAnimationFrame(resolve))
     }
   }, NO_THUMB)
   await pointAt(page, 'away')
@@ -298,34 +280,23 @@ async function pointAt(page: Page, where: 'list' | 'away'): Promise<void> {
 }
 
 /**
- * Reveal the seeded rows: every seeded session is unattached, so they all sit
- * in the collapsed Tasks section. Open the section, then use its transient
- * Show-more control because an open group intentionally renders only five
- * rows by default. Hand-rolled polling because
- * `expect.poll` is test-scoped and this runs in `beforeAll`.
+ * Open the seeded Workspace and advance each page until all sessions render.
  * @param page - the page under test.
  */
 async function expandSeededSessions(page: Page): Promise<void> {
-  const bucket = page.getByText('Tasks', { exact: true }).locator('..').locator('..')
-  await bucket.waitFor({ timeout: 15_000 })
-  const rows = page.locator('[role="tree"][aria-label="Sessions"] [role="treeitem"]')
-  const deadline = Date.now() + 30_000
-  for (;;) {
-    if (await bucket.getAttribute('aria-expanded') !== 'true') {
-      await page.getByText('Tasks', { exact: true }).click()
-    }
-    const showMore = page.getByRole('button', { name: /Show \d+ more sessions/ })
-    if (await bucket.getAttribute('aria-expanded') === 'true'
-      && await rows.count() < SEED_COUNT
-      && await showMore.count() > 0) {
-      await showMore.click()
-    }
-    if (await bucket.getAttribute('aria-expanded') === 'true' && await rows.count() >= SEED_COUNT) return
-    if (Date.now() > deadline) {
-      throw new Error(`Tasks section never revealed more than ${SEED_COUNT / 2} rows`)
-    }
-    await page.waitForTimeout(200)
+  const bucket = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Scrolling workspace' })
+  await bucket.waitFor()
+  if (await bucket.getAttribute('aria-expanded') !== 'true') await bucket.getByText('Scrolling workspace').click()
+  const rows = page.locator('[data-row-key^="session:sidebar-scrollbar-web-e2e-"]')
+  const last = rows.nth(SEED_COUNT - 1)
+  const more = page.getByRole('button', { name: /Show \d+ more sessions/ })
+  await last.or(more).first().waitFor()
+  while (await more.isVisible()) {
+    const count = await rows.count()
+    await more.click()
+    await rows.nth(count).waitFor()
   }
+  await last.waitFor()
 }
 
 /**
@@ -337,7 +308,7 @@ function nestedScrollGeometry(page: Page) {
   return page.evaluate(() => {
     const viewport = document.querySelector<HTMLElement>('[data-sidebar-scrollport]')!
     const list = document.querySelector<HTMLElement>('[data-sidebar-list-area]')!
-    const column = viewport.closest('[class*="sidebarCol"]')!
+    const column = viewport.closest('[data-dsh-frame-region="sidebar"]')!
     const edge = (selector: string) => column.querySelector(selector)!.getBoundingClientRect()
     return {
       viewportTop: viewport.getBoundingClientRect().top,
@@ -346,9 +317,9 @@ function nestedScrollGeometry(page: Page) {
       listScroll: list.scrollTop,
       listRange: list.scrollHeight - list.clientHeight,
       headerTop: edge('[data-sidebar-workspace-header]').top,
-      navBottom: edge('[class*="panelList"]').bottom,
-      buttonTop: edge('button[class*="newSession"]').top,
-      footerTop: edge('[class*="footArea"]').top,
+      precedingBottom: edge('[data-sidebar-sections-before]').bottom,
+      buttonTop: edge('[data-dsh-sidebar-search]').top,
+      footerTop: edge('[data-dsh-sidebar-dock]').top,
     }
   })
 }
@@ -382,8 +353,10 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
     const fixture = await readFile(SEED, 'utf8')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd, 'Scrolling workspace')
     for (let index = 0; index < SEED_COUNT; index += 1) {
-      await seedSession(scaffold, fixture, `sidebar-scrollbar-web-e2e-${String(index).padStart(2, '0')}`)
+      const session = await seedSession(scaffold, fixture, `sidebar-scrollbar-web-e2e-${String(index).padStart(2, '0')}`)
+      await workspace.attachSession(session)
     }
     browser = await chromium.launch()
     // Shorter than the other scenarios' 1000px so SEED_COUNT rows overflow
@@ -392,10 +365,14 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await page.locator('[data-row-key^="session:sidebar-scrollbar-web-e2e-"]').first().waitFor()
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
     await expandSeededSessions(page)
     // Every assertion about a thumb colour needs a drawn thumb, and the column
     // only draws one under the pointer; the quiet state is asserted where it is
-    // the subject rather than left as an ambient condition of the whole file.
+    // the subject of the check.
+    await resetNestedScroll(page)
     await pointAt(page, 'list')
   }, 180_000)
 
@@ -420,7 +397,7 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     // Pin presence, not width, because the width is platform-dependent.
     expect(metrics.band).toBeGreaterThan(0)
     expect(metrics.scrollbarEdgeOffset).toBe(2)
-    expect(metrics.rowEdgeInset).toBe(8)
+    expect(metrics.rowOuterInset).toBe(8)
     expect(metrics.rowPaintInset).toBe(11)
     // Measure against the bar because overlay scrollbars do not move the client edge.
     expect(metrics.timeCoveredBy).toBe(0)
@@ -431,12 +408,13 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
 
   it('draws no thumb until the pointer is over the column, and fades it out shortly after the pointer leaves', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-scrollbar-pointer'))
-    const revealed = await resolveThumb(page)
-    expect(revealed).not.toBe(NO_THUMB)
+    await expect.poll(() => thumbVisibility(page)).toBe('100%')
+    const revealed = await thumbVisibility(page)
     // The delay is checked as a lower bound measured in the page: a slow
     // harness only lengthens it, so no upper bound pins a CI wall clock.
     const leave = await leaveAndSampleThumb(page)
-    expect(leave.colours[0]).toBe(revealed)
+    expect(leave.samples[0]).toBe(revealed)
+    expect(leave.samples.length).toBeGreaterThan(2)
     expect(leave.elapsedMs).toBeGreaterThanOrEqual(MIN_QUIET_DELAY_MS)
     // The reservation is unconditional, so nothing moved while the bar was
     // hidden — this is what buys `transparent` over hiding the bar itself.
@@ -448,11 +426,12 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     // leaves the column quiet. This is the one deliberate loss, and
     // it is pinned here rather than only described, so making a scroll
     // re-reveal the bar has to be a decision rather than a side effect.
-    await page.locator('[data-sidebar-list-area]').evaluate((el) => { el.scrollTop += 200 })
-    await page.waitForTimeout(500)
-    expect(await resolveThumb(page)).toBe(NO_THUMB)
+    const scroll = page.locator('[data-sidebar-list-area]')
+    await scroll.evaluate((el) => { el.scrollTop = 200 })
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(200)
+    expect(await thumbVisibility(page)).toBe(NO_THUMB)
     await pointAt(page, 'list')
-    await expect.poll(async () => resolveThumb(page), { timeout: 10_000 }).toBe(revealed)
+    await expect.poll(async () => thumbVisibility(page), { timeout: 10_000 }).toBe(revealed)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -461,18 +440,18 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     await page.emulateMedia({ reducedMotion: 'reduce' })
     try {
       await pointAt(page, 'list')
-      await expect.poll(async () => resolveThumb(page), { timeout: 10_000 }).not.toBe(NO_THUMB)
-      const revealed = await resolveThumb(page)
+      await expect.poll(async () => thumbVisibility(page), { timeout: 10_000 }).toBe('100%')
+      const revealed = await thumbVisibility(page)
       // A zero duration with a non-zero delay still starts a transition, so
       // the thumb holds its colour through the delay and then switches in one
       // frame: no intermediate colour may appear.
       const leave = await leaveAndSampleThumb(page)
-      expect(leave.colours).toEqual([revealed, NO_THUMB])
+      expect(leave.samples).toEqual([revealed, NO_THUMB])
       expect(leave.elapsedMs).toBeGreaterThanOrEqual(MIN_QUIET_DELAY_MS)
     } finally {
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await pointAt(page, 'list')
-      await expect.poll(async () => resolveThumb(page), { timeout: 10_000 }).not.toBe(NO_THUMB)
+      await expect.poll(async () => thumbVisibility(page), { timeout: 10_000 }).toBe('100%')
     }
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -481,13 +460,13 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-scrollbar-stable-inset'))
     const viewport = page.locator('[data-sidebar-list-area]')
     const height = await viewport.evaluate(el => el.scrollHeight)
-    expect(await measureRowInset(page)).toEqual({ overflows: true, rowEdgeInset: 8, rowPaintInset: 11 })
-    const bucket = page.getByText('Tasks', { exact: true }).locator('..').locator('..')
+    expect(await measureRowInset(page)).toEqual({ overflows: true, rowOuterInset: 8, rowPaintInset: 11 })
+    const bucket = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Scrolling workspace' })
     await bucket.click()
     try {
       await expect.poll(async () => viewport.evaluate(el => el.scrollHeight)).toBeLessThan(height)
       await expect.poll(async () => (await measureRowInset(page)).overflows).toBe(false)
-      expect(await measureRowInset(page)).toEqual({ overflows: false, rowEdgeInset: 8, rowPaintInset: 11 })
+      expect(await measureRowInset(page)).toEqual({ overflows: false, rowOuterInset: 8, rowPaintInset: 11 })
       // A section that fits leaves the sidebar viewport nothing to scroll, so the navigation stays.
       expect((await nestedScrollGeometry(page)).viewportRange).toBe(0)
     } finally {
@@ -497,7 +476,7 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('hands one downward wheel event from the navigation to the session list and back', async () => {
+  it('hands one downward wheel event from the outer viewport to the session list and back', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-nested-scroll'))
     const size = page.viewportSize()!
     try {
@@ -513,11 +492,12 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
       const after = await nestedScrollGeometry(page)
       expect(after.viewportScroll).toBe(before.viewportRange)
       expect(after.headerTop).toBe(after.viewportTop)
-      expect(after.navBottom).toBeLessThanOrEqual(after.viewportTop)
+      expect(after.precedingBottom).toBeLessThanOrEqual(after.viewportTop)
       expect(after.buttonTop).toBe(before.buttonTop)
       expect(after.footerTop).toBe(before.footerTop)
-      await page.mouse.wheel(0, -110)
-      await expect.poll(async () => (await nestedScrollGeometry(page)).viewportScroll).toBe(before.viewportRange - 50)
+      const reverse = Math.ceil(before.viewportRange / 2)
+      await page.mouse.wheel(0, -60 - reverse)
+      await expect.poll(async () => (await nestedScrollGeometry(page)).viewportScroll).toBe(before.viewportRange - reverse)
       expect((await nestedScrollGeometry(page)).listScroll).toBe(0)
     } finally {
       await page.setViewportSize(size)
@@ -526,14 +506,14 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('continues a wheel event that starts over the navigation into the session list', async () => {
+  it('continues a wheel event that starts over the toolbar into the session list', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-nested-scroll-navigation'))
     const size = page.viewportSize()!
     try {
       await page.setViewportSize({ width: size.width, height: 500 })
       await resetNestedScroll(page)
       const before = await nestedScrollGeometry(page)
-      await pointInto(page, '[data-sidebar-scrollport] [class*="panelList"]')
+      await pointInto(page, '[data-sidebar-workspace-header]')
       await page.mouse.wheel(0, before.viewportRange + 30)
       await expect.poll(async () => (await nestedScrollGeometry(page)).listScroll).toBe(30)
       expect((await nestedScrollGeometry(page)).viewportScroll).toBe(before.viewportRange)
@@ -547,7 +527,7 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
   it('keeps the toolbar at the top through empty search results', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-nested-scroll-search'))
     const header = page.locator('[data-sidebar-workspace-header]')
-    const input = header.locator('input')
+    const input = page.getByRole('textbox', { name: 'Search teammates and sessions' })
     const size = page.viewportSize()!
     try {
       await page.setViewportSize({ width: size.width, height: 500 })
@@ -559,16 +539,17 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
         const geometry = await nestedScrollGeometry(page)
         return geometry.headerTop === geometry.viewportTop
       }).toBe(true)
-      const searchButton = await page.getByRole('button', { name: 'Search sessions', exact: true }).boundingBox()
-      if (searchButton === null) throw new Error('Search sessions has no layout box')
-      await page.mouse.click(searchButton.x + searchButton.width / 2, searchButton.y + searchButton.height / 2)
-      expect(await input.evaluate(el => el === document.activeElement)).toBe(true)
+      await page.getByRole('button', { name: 'Search teammates and sessions', exact: true }).click()
+      await expect.poll(() => input.evaluate(el => el === document.activeElement)).toBe(true)
       await input.fill('no-sidebar-scroll-matches-9f4c')
-      await page.locator('[class*="searchTree"]').locator('..').locator('[class*="empty"]').waitFor()
+      await page.getByText('No matching sessions', { exact: true }).waitFor()
       const filtered = await nestedScrollGeometry(page)
       expect(filtered.viewportScroll).toBe(range)
       expect(filtered.headerTop).toBe(filtered.viewportTop)
-      expect((await header.boundingBox())?.height).toBe(36)
+      expect((await header.boundingBox())?.height).toBe(30)
+      const searchBar = page.locator('[data-dsh-sidebar-search-bar]')
+      expect((await searchBar.boundingBox())?.height).toBe(44)
+      expect((await searchBar.locator(':scope > div').boundingBox())?.height).toBe(32)
     } finally {
       if (await input.isVisible()) { await input.fill(''); await input.press('Escape') }
       await page.setViewportSize(size)
@@ -593,7 +574,7 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
     expect(light.width).toBe('5px')
     expect(light.track).toBe('rgba(0, 0, 0, 0)')
     // The resting and the hover rule each read the rebindable indirection, and
-    // the two resolve to DIFFERENT colours on this list: the l1 pair arrived
+    // the two resolve to different colours on this list. The l2 pair arrived
     // here intact rather than collapsing to one value or falling back.
     expect(light.hoverRules).toEqual(['var(--dsh-scrollbar-thumb-hover)'])
     expect(light.token).toMatch(/^rgba?\(/)

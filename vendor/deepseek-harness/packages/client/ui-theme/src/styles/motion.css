@@ -157,7 +157,7 @@
   white-space: nowrap;
 }
 
-[data-dsh-motion='flip']:has([data-dsh-motion-part='outgoing']) > [data-dsh-motion-part='current'] {
+[data-dsh-motion='flip'] > [data-dsh-motion-part='outgoing'] + [data-dsh-motion-part='current'] {
   animation: dsh-motion-flip-in var(--ds-motion-duration-flip) var(--ds-ease-spring-smooth) both;
 }
 

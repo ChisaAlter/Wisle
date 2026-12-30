@@ -27,7 +27,7 @@ const { readPin } = require('../shared/harness-upstream');
 const { spawnTreeOptions, killProcessTree, sameProcessStartTime } = require('../shared/process-tree');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { probeHarnessReady, isUnpublishedHarnessNpm } = require('./harness-browser-auth');
-const { applyPreparedPluginOverlays } = require('./desktop-plugin-runtime');
+const { prepareStartPluginOverlays } = require('./dsh-cloud-v2-desktop');
 const {
   resolveKillArgs, pidFileShellContext,
   managedShellStopContext, windowsProcessImageName, windowsProcessStartTime, isSafeWindowsShell,
@@ -878,7 +878,7 @@ class DshManager extends EventEmitter {
       throw new Error(`工作区不存在：${config.workspace || '(空)'}。请重新选择工作区。`);
     }
     const loginEnv = awaitLoginShellEnvironment();
-    const prepOverlays = this._prepareStartRuntime(isCurrent).then((harnessRoot) => applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }));
+    const prepOverlays = this._prepareStartRuntime(isCurrent).then((harnessRoot) => prepareStartPluginOverlays(options, { harnessRoot, isCurrent, cancelledError, log: (l, s) => this.log(l, s) }));
     [options] = await Promise.all([prepOverlays, loginEnv]);
     if (!isCurrent()) throw cancelledError();
 

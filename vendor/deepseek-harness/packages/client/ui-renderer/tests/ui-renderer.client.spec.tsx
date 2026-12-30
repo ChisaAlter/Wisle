@@ -251,14 +251,20 @@ describe('UI renderer plugin', () => {
     expect(subscriptions).toBe(1)
   })
 
-  it('hydrates the boot page before switching to the assembled application', async () => {
+  it.each([false, true])('hydrates the boot page before switching to the application (desktop probes: %s)', async (probes) => {
     const { ctx, slots } = await bench()
     slots.register({ name: 'root' }, () => <div data-testid="root-probe" />)
     const el = container()
     el.innerHTML = '<div class="boot" data-dsh-boot=""><div><div class="spinner" data-dsh-boot-spinner="" style="--dsh-boot-arc: 180deg"></div><div>Loading plugins…</div></div></div>'
-    const boot = el.firstElementChild
+    const boot = el.firstElementChild!
+    if (probes) {
+      boot.setAttribute('data-dshd-boot-status', 'loading')
+      boot.setAttribute('data-dshd-boot-ready', '108')
+      boot.setAttribute('data-dshd-boot-total', '108')
+      boot.setAttribute('data-dshd-boot-error', '')
+    }
     const observer = new MutationObserver(() => {})
-    observer.observe(el, { childList: true, subtree: true })
+    observer.observe(el, { attributes: true, childList: true, subtree: true })
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     act(() => { mounted.push(ctx.get('uiRenderer')!.mount(el)) })

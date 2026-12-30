@@ -31,12 +31,14 @@ export interface Workspace {
 }
 export interface ProjectOrigin {
   workspaceId: string;
+  title?: string;
   directory: string;
   files: {path: string; hash: string}[];
 }
 interface RegisteredProject {
   id: string;
   path: string;
+  title?: string;
   sessionIds: readonly string[];
   attachSession(id: string): Promise<void>;
 }

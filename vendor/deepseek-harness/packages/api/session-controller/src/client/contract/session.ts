@@ -36,10 +36,7 @@ export interface BeginSubmissionInput {
   readonly text: string
   /** Ordered image previews and durable file metadata matching the upcoming prompt attachments. */
   readonly attachments: readonly PendingSubmissionAttachment[]
-  /**
-   * Called once when the Host accepted the prompt, in the same update that
-   * publishes the echo, whether the receipt or an Inbox row showed it first.
-   */
+  /** Called once on Host acceptance, independently of local display. */
   readonly onAccept?: () => void
   /** Settlement callback fired exactly once when the echo retires. */
   readonly onRetire?: (retirement: PendingSubmissionRetirement) => void
@@ -71,11 +68,8 @@ export interface ISession {
   /** Host-computed projection values by key (the useProjection seat). */
   readonly projections: ProjectionsFace
   /**
-   * Register one local submission echo before the caller serializes and sends
-   * the prompt. The echo reconciles against Host events from then on, and
-   * enters `snapshot.pendingSubmissions` once the Host accepted the prompt:
-   * when {@link prompt} reports the receipt or an Inbox row carrying the
-   * request id arrives, whichever comes first. The Chat echoes persist until
+   * Publish a local echo in `snapshot.pendingSubmissions` before serializing
+   * and sending the prompt. Chat echoes persist until
    * durable admission; transcript identities also wait for the Inbox claim
    * watermark so stale queue rows stay suppressed. Queued echoes retire on
    * queue acceptance. Identified failures retire submissions that have not
@@ -85,10 +79,8 @@ export interface ISession {
    */
   beginSubmission(input: BeginSubmissionInput): SubmissionHandle
   /**
-   * Send a prompt into the session. The Host can hold the prompt at its
-   * admission stage, so the call can stay open; acceptance publishes the
-   * prompt's echo and moves a blank Session to engaging, before the call
-   * returns when an Inbox row carrying the request id arrives first.
+   * Send a prompt into the session. A matching Inbox row or durable message
+   * can confirm acceptance before the prompt call returns.
    * @param content - text plus browser-owned temporary image uploads.
    * @param mode - 'queue' appends a turn; 'steer' interrupts the running one.
    * @param signal - optional caller cancellation for the complete admission round-trip.

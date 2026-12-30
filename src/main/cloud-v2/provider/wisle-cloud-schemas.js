@@ -9,6 +9,18 @@
 
 const { z } = require('zod');
 
+const ServerInfoSchema = z.object({
+  name: z.string().optional(),
+  serverName: z.string().optional(),
+  serverMode: z.string().optional(),
+  authMethods: z.array(z.string()).optional(),
+  oauth: z.object({
+    enabled: z.boolean().optional(),
+    authorizationEndpoint: z.string().optional(),
+    tokenEndpoint: z.string().optional(),
+  }).passthrough().optional(),
+}).passthrough();
+
 const V1_BUNDLE_LIMITS = Object.freeze({
   maxBundleBytes: 50 * 1024 * 1024,
   maxUncompressedBytes: 100 * 1024 * 1024,
@@ -33,6 +45,9 @@ const CapabilitiesFeatureFlagsSchema = z.object({
   coldSnapshotExport: z.boolean().optional(),
   handoffCert: z.boolean().optional(),
   executionSwitches: z.boolean().optional(),
+  crossCloudSwitches: z.boolean().optional(),
+  peerDeviceSwitches: z.boolean().optional(),
+  deviceTunnelRpc: z.boolean().optional(),
   scopedDataPlaneToken: z.boolean().optional(),
   tenantIsolation: z.boolean().optional(),
 });
@@ -82,6 +97,7 @@ const AuthStatusSchema = z.union([AuthStatusFlatSchema, AuthStatusLiveSchema]);
 const SpaceSummarySchema = z.object({
   role: z.string().optional(),
   kind: z.string().optional(),
+  ownerUserId: z.string().min(1).optional(),
   id: z.string().min(1),
   name: z.string().min(1),
   status: z.string().min(1).optional(),
@@ -127,6 +143,7 @@ const OfflineSnapshotSchema = OfflineScope.extend({
 
 const ProbeResponseSchema = z.object({
   state: z.enum(['ready', 'waiting', 'failed']),
+  runtimeState: z.enum(['running', 'starting', 'stopped', 'sleeping', 'frozen', 'error']).optional(),
   compatible: z.boolean(),
   protocolVersion: ProtocolVersionSchema,
   sessionReadMode: z.enum(['readOpen', 'legacyFollow']).optional(),
@@ -140,6 +157,7 @@ const ProbeResponseSchema = z.object({
   tenantId: z.string().min(1).nullable().optional(),
 }).transform((val) => ({
   state: val.state,
+  ...(val.runtimeState ? { runtimeState: val.runtimeState } : {}),
   compatible: val.compatible,
   protocolVersion: val.protocolVersion,
   sessionReadMode: val.sessionReadMode ?? val.capabilities?.sessionReadMode,
@@ -504,6 +522,7 @@ function extractHttpError(res) {
 
 module.exports = {
   V1_BUNDLE_LIMITS,
+  ServerInfoSchema,
   CapabilitiesV2ResponseSchema,
   AuthStatusSchema,
   SpacesResponseSchema,

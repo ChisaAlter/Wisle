@@ -1,6 +1,16 @@
 // HTTP JSON-RPC client, SSE event subscription, and mascot/avatar asset loaders for WhaleIsle Bots.
 
 import {
+  AUTH_STATES,
+  LINK_STATES,
+  RUNTIME_STATES,
+  deriveTargetAccessGates,
+  deriveTargetUxState,
+  normalizeAuthState,
+  normalizeLinkState,
+  normalizeRuntimeState,
+} from '../../../../../src/shared/env-contract/target-state.js';
+import {
   DEFAULT_BOT_AVATAR_COLOR,
   normalizeBotAvatarColor,
   tintMascotSvg,
@@ -32,6 +42,14 @@ export const RPC_METHODS = Object.freeze({
 export type BotRpcMethodName = (typeof RPC_METHODS)[keyof typeof RPC_METHODS];
 
 export {
+  AUTH_STATES,
+  LINK_STATES,
+  RUNTIME_STATES,
+  deriveTargetAccessGates,
+  deriveTargetUxState,
+  normalizeAuthState,
+  normalizeLinkState,
+  normalizeRuntimeState,
   BOT_CHANGE_KINDS,
   BOT_VIEW_KINDS,
   BOT_WORK_KINDS,
@@ -180,12 +198,30 @@ export interface BotChatTree {
 
 export type ExecutionTargetKind = 'local' | 'primary-cloud' | 'peer-device' | 'other-cloud';
 
+export type TargetAuthState = 'restoring' | 'signed_out' | 'authenticated' | 'auth_expired';
+export type TargetRuntimeState = 'active' | 'warming' | 'sleeping' | 'unknown' | 'online' | 'offline';
+export type TargetLinkState = 'online' | 'reconnecting' | 'offline';
+
+export interface TargetAccessGates {
+  known: boolean;
+  canControl: boolean;
+  canDispatch: boolean;
+}
+
+export interface TargetUxState {
+  kind: 'restoring' | 'auth_expired' | 'reconnecting' | 'warming' | 'sleeping' | 'active' | 'unknown';
+  label: string;
+  tone: 'neutral' | 'warn';
+  quiet: boolean;
+}
+
 export interface ExecutionTargetRef {
   generationId?: number;
   authenticated?: boolean;
   targetKey?: string | null;
   connectionId?: string | null;
   kind: ExecutionTargetKind;
+  provenanceKind?: ExecutionTargetKind;
   providerId?: string | null;
   endpointId?: string | null;
   nodeId?: string | null;
@@ -195,6 +231,10 @@ export interface ExecutionTargetRef {
   trustTier?: string | null;
   available?: boolean;
   disabledReason?: string | null;
+  authState?: TargetAuthState | string | null;
+  runtimeState?: TargetRuntimeState | string | null;
+  linkState?: TargetLinkState | string | null;
+  accessGates?: Partial<TargetAccessGates> | null;
 }
 
 export type BotHostKind =
@@ -218,6 +258,7 @@ export interface BotRecord {
   id: string;
   name: string;
   target?: ExecutionTargetRef | null;
+  provenanceKind?: ExecutionTargetKind;
   avatar?: string | null;
   avatarColor?: string | null;
   description?: string | null;
@@ -329,6 +370,8 @@ export interface BotGroupRecord {
   formerSessionIds?: string[];
   threads?: BotGroupThread[];
   activeHostKind?: BotHostKind | null;
+  targetKey?: string | null;
+  target?: ExecutionTargetRef | null;
   spaceId?: string | null;
   shareSource?: 'live-peer' | string | null;
   originMachineId?: string | null;
@@ -424,6 +467,7 @@ export interface BotChangeScope {
   kindBots?: Record<string, string[]>;
   needsYou?: BotNeedsYouPayload;
   hostKind?: BotHostKind;
+  targetKey?: string | null;
   spaceId?: string | null;
   placementEpoch?: number;
   snapshotRevision?: number;
@@ -443,6 +487,8 @@ export interface BotGlobalSettings {
 }
 
 export interface BotListPayload extends Partial<BotGlobalSettings> {
+  selfMachineId?: string | null;
+  localNodeId?: string | null;
   bots?: BotRecord[];
   groups?: BotGroupRecord[];
   chatsByBot?: Record<string, BotChatTree | BotChatRow[]>;
@@ -594,6 +640,7 @@ export interface BotRpcOptions {
   targetKey?: string | null;
   hostKind?: BotHostKind;
   spaceId?: string | null;
+  wakeConfirmed?: boolean;
 }
 
 export class BotRpcError extends Error {
@@ -618,10 +665,23 @@ interface RpcEnvelope<T> {
   error?: { code?: string; message?: string; details?: unknown; data?: unknown };
 }
 
-interface SharedEnvClientLike {
+export interface ModelCatalogOptions {
+  passive?: boolean;
+  interactive?: boolean;
+  wake?: boolean;
+  intent?: 'passive' | 'interactive';
+}
+
+export interface SharedEnvClientLike {
   targetKey: string;
   targetRef?: ExecutionTargetRef;
   generationId?: number;
+  state?: string | null;
+  authState?: TargetAuthState | string | null;
+  runtimeState?: TargetRuntimeState | string | null;
+  linkState?: TargetLinkState | string | null;
+  accessGates?: Partial<TargetAccessGates> | null;
+  fetchModelCatalog?: (signal?: AbortSignal, opts?: ModelCatalogOptions) => Promise<unknown>;
   botsRpc: (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
   botsEvents: (options?: {
     signal?: AbortSignal;
@@ -632,37 +692,71 @@ interface SharedEnvClientLike {
   }) => { close: () => void; done?: Promise<void>; getLastEventId?: () => string | null };
 }
 
-interface SharedEnvRegistryLike {
+export interface SharedEnvRegistryLike {
   get: (targetKey: string) => SharedEnvClientLike | null;
   list?: () => SharedEnvClientLike[];
+  subscribe?: (listener: () => void) => () => void;
   resolveSessionTarget?: (sessionId: string) => string | null;
 }
 
-function getSharedEnvRegistry(): SharedEnvRegistryLike | null {
+export function getSharedEnvRegistry(): SharedEnvRegistryLike | null {
   const globalObj = globalThis as unknown as { __DSH_ENV_REGISTRY__?: SharedEnvRegistryLike | null };
   return globalObj.__DSH_ENV_REGISTRY__ ?? null;
 }
 
-/** Optional botId -> targetKey binding map updated from structured `BotRecord.target`. */
-const botTargetKeys = new Map<string, string>();
+export type BotTargetBinding =
+  | 'local'
+  | { kind: 'remote'; targetKey: string }
+  | 'unresolved';
 
-export function bindBotTargetKey(botId: string, targetKey: string | null | undefined): void {
+/** Explicit 3-state botId -> target binding map (local | remote targetKey | unresolved). */
+const botTargetBindings = new Map<string, BotTargetBinding>();
+
+export function bindBotTargetBinding(botId: string, binding: BotTargetBinding | null | undefined): void {
   const cleanId = String(botId || '').trim();
   if (!cleanId) return;
-  const cleanTarget = typeof targetKey === 'string' && targetKey.trim() ? targetKey.trim() : '';
-  if (!cleanTarget || cleanTarget === 'local') {
-    botTargetKeys.delete(cleanId);
+  if (binding === null || binding === undefined) {
+    botTargetBindings.delete(cleanId);
     return;
   }
-  botTargetKeys.set(cleanId, cleanTarget);
+  if (binding === 'local' || binding === 'unresolved') {
+    botTargetBindings.set(cleanId, binding);
+    return;
+  }
+  const cleanTarget = binding.targetKey.trim();
+  if (!cleanTarget || cleanTarget === 'local') {
+    botTargetBindings.set(cleanId, 'unresolved');
+    return;
+  }
+  botTargetBindings.set(cleanId, { kind: 'remote', targetKey: cleanTarget });
+}
+
+export function getBotTargetBinding(botId: string): BotTargetBinding | null {
+  return botTargetBindings.get(String(botId || '').trim()) ?? null;
+}
+
+export function replaceBotTargetBindings(next: ReadonlyMap<string, BotTargetBinding>): void {
+  botTargetBindings.clear();
+  for (const [botId, binding] of next.entries()) {
+    bindBotTargetBinding(botId, binding);
+  }
+}
+
+export function bindBotTargetKey(botId: string, targetKey: string | null | undefined): void {
+  const key = targetKey?.trim();
+  bindBotTargetBinding(botId, key == null || key === 'local' ? key : { kind: 'remote', targetKey: key });
 }
 
 export function getBotTargetKey(botId: string): string | null {
-  return botTargetKeys.get(String(botId || '').trim()) ?? null;
+  const binding = getBotTargetBinding(botId);
+  if (!binding) return null;
+  if (binding === 'local') return 'local';
+  if (binding === 'unresolved') return null;
+  return binding.targetKey;
 }
 
 export function clearBotTargetKeys(): void {
-  botTargetKeys.clear();
+  botTargetBindings.clear();
 }
 
 export function getBotsApiBase(): string {
@@ -679,25 +773,109 @@ function executionKind(kind: BotHostKind | undefined): ExecutionTargetKind | und
   return kind;
 }
 
-export function registeredBotTargets(): Array<ExecutionTargetRef & { targetKey: string; spaceId: string | null }> {
-  return (getSharedEnvRegistry()?.list?.() ?? []).flatMap(client => {
+const TARGET_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  TARGET_SLEEPING: '云端空间休眠中，正在等待唤醒',
+  TARGET_WARMING: '云端空间启动中，请稍候',
+  TARGET_AUTH_EXPIRED: '云端登录已过期，请重新登录',
+  TARGET_UNRESOLVED: '暂未定位到该队友所在环境，请稍候或刷新',
+  TARGET_UNAVAILABLE: '队友所在环境暂不可用，请检查连接后重试',
+  TARGET_MISMATCH: '队友与当前环境不匹配，请刷新后重试',
+  TARGET_AMBIGUOUS: '存在多个匹配环境，请指定目标账号后重试',
+  TARGET_CHANGED: '队友连接已更换，请刷新后重试',
+});
+
+export interface ClientTargetAxes {
+  authState: TargetAuthState;
+  runtimeState: TargetRuntimeState;
+  linkState: TargetLinkState;
+  accessGates: TargetAccessGates;
+}
+
+export function readClientTargetAxes(client: SharedEnvClientLike): ClientTargetAxes {
+  const target = client.targetRef;
+  const rawAuth = client.authState ?? target?.authState;
+  const authState = rawAuth != null
+    ? (normalizeAuthState(rawAuth) as TargetAuthState)
+    : (target?.authenticated === false ? (AUTH_STATES.AUTH_EXPIRED as TargetAuthState) : (AUTH_STATES.AUTHENTICATED as TargetAuthState));
+
+  const rawRuntime = client.runtimeState ?? target?.runtimeState ?? client.state;
+  const runtimeState = rawRuntime != null
+    ? (normalizeRuntimeState(rawRuntime) as TargetRuntimeState)
+    : (RUNTIME_STATES.ACTIVE as TargetRuntimeState);
+
+  const rawLink = client.linkState ?? target?.linkState ?? client.state;
+  const linkState = rawLink != null
+    ? (normalizeLinkState(rawLink) as TargetLinkState)
+    : (target?.available === false ? (LINK_STATES.RECONNECTING as TargetLinkState) : (LINK_STATES.ONLINE as TargetLinkState));
+
+  const rawGates = client.accessGates ?? target?.accessGates ?? null;
+  const derivedGates = deriveTargetAccessGates({
+    authState,
+    runtimeState,
+    linkState,
+    liveGenerationValid: target?.available !== false,
+  }) as TargetAccessGates;
+  const accessGates: TargetAccessGates = rawGates
+    ? {
+      known: typeof rawGates.known === 'boolean' ? rawGates.known : derivedGates.known,
+      canControl: typeof rawGates.canControl === 'boolean' ? rawGates.canControl : derivedGates.canControl,
+      canDispatch: typeof rawGates.canDispatch === 'boolean' ? rawGates.canDispatch : derivedGates.canDispatch,
+    }
+    : derivedGates;
+
+  return { authState, runtimeState, linkState, accessGates };
+}
+
+export function isBotTargetActiveForPolling(target: ClientTargetAxes & { available?: boolean }): boolean {
+  return target.authState === AUTH_STATES.AUTHENTICATED
+    && target.linkState === LINK_STATES.ONLINE
+    && target.runtimeState !== RUNTIME_STATES.SLEEPING
+    && target.runtimeState !== RUNTIME_STATES.WARMING
+    && target.runtimeState !== RUNTIME_STATES.OFFLINE
+    && target.accessGates.canControl
+    && target.accessGates.canDispatch
+    && target.available !== false;
+}
+
+export interface RegisteredBotTarget extends ExecutionTargetRef {
+  targetKey: string;
+  spaceId: string | null;
+  authState: TargetAuthState;
+  runtimeState: TargetRuntimeState;
+  linkState: TargetLinkState;
+  accessGates: TargetAccessGates;
+  uxState: TargetUxState;
+}
+
+export function registeredBotTargets(): RegisteredBotTarget[] {
+  return (getSharedEnvRegistry()?.list?.() ?? []).flatMap((client) => {
     const target = client.targetRef;
-    if (!target || !client.targetKey || target.kind === 'local' || target.available === false || target.authenticated === false) return [];
+    if (!target || !client.targetKey || client.targetKey === 'local' || target.kind === 'local') return [];
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === AUTH_STATES.SIGNED_OUT || axes.authState === AUTH_STATES.AUTH_EXPIRED) return [];
     return [{
-      ...target, targetKey: client.targetKey, generationId: client.generationId ?? target.generationId,
+      ...target,
+      targetKey: client.targetKey,
+      generationId: client.generationId ?? target.generationId,
       spaceId: target.spaceId ?? null,
+      ...axes,
+      uxState: deriveTargetUxState(axes) as TargetUxState,
     }];
   });
 }
 
-// An absent binding means a local bot. A missing client for an existing
-// binding is a disconnected remote, which must never reach local fetch.
+export function registeredActiveBotTargets(): RegisteredBotTarget[] {
+  return registeredBotTargets().filter(isBotTargetActiveForPolling);
+}
+
+// Explicit 3-state binding: absent binding = local bot, `'unresolved'` = reject
+// without touching local fetch, remote binding = route strictly to that client.
 function resolveRemoteEnvClient(method: string, options: BotRpcOptions, params: Record<string, unknown>): SharedEnvClientLike | null {
   const kind = executionKind(options.hostKind);
   const explicit = options.targetKey?.trim();
   const spaceId = options.spaceId?.trim();
   const reject = (code: string): never => {
-    throw new BotRpcError(code, '无法确认队友所在的环境，请重新连接后重试', method);
+    throw new BotRpcError(code, TARGET_ERROR_MESSAGES[code] ?? TARGET_ERROR_MESSAGES.TARGET_UNAVAILABLE, method);
   };
   const registry = getSharedEnvRegistry();
   const sessions = [params.sessionId, params.chatId, params.homeSessionId, params.toChatId];
@@ -706,7 +884,7 @@ function resolveRemoteEnvClient(method: string, options: BotRpcOptions, params: 
     if (typeof session !== 'string' || !session) continue;
     const owner = registry?.resolveSessionTarget?.(session);
     if (owner) sessionKeys.add(owner);
-    else if (/^[0-9a-f]{64}$/.test(session)) return reject('TARGET_UNAVAILABLE');
+    else if (/^[0-9a-f]{64}(?::|$)/.test(session)) return reject('TARGET_UNAVAILABLE');
   }
   if (explicit === 'local' || kind === 'local') {
     if (sessionKeys.size) return reject('TARGET_MISMATCH');
@@ -714,29 +892,74 @@ function resolveRemoteEnvClient(method: string, options: BotRpcOptions, params: 
     return null;
   }
   const botIds = [options.botId, params.botId, params.ownerBotId, ...(Array.isArray(params.botIds) ? params.botIds : [])];
-  const bindings = new Set(botIds.flatMap(id => {
-    const key = typeof id === 'string' && getBotTargetKey(id);
-    return key ? [key] : [];
-  }));
+  const bindings = new Set<string>();
+  let sawLocalBinding = false;
+  let sawUnresolvedBinding = false;
+  for (const id of botIds) {
+    if (typeof id !== 'string' || !id.trim()) continue;
+    const binding = getBotTargetBinding(id);
+    if (!binding) continue;
+    if (binding === 'local') {
+      sawLocalBinding = true;
+    } else if (binding === 'unresolved') {
+      sawUnresolvedBinding = true;
+    } else {
+      bindings.add(binding.targetKey);
+    }
+  }
   for (const key of sessionKeys) bindings.add(key);
+  if (sawUnresolvedBinding && !explicit) return reject('TARGET_UNRESOLVED');
+  if (sawLocalBinding && bindings.size > 0) return reject('TARGET_MISMATCH');
   if (bindings.size > 1 || (explicit && bindings.size && !bindings.has(explicit))) return reject('TARGET_MISMATCH');
   const key = explicit || [...bindings][0];
   if (!key && !kind && !spaceId) return null;
   if (!registry) return reject('TARGET_UNAVAILABLE');
-  const matches = (client: SharedEnvClientLike): boolean => {
+
+  // Decouple transport targetKey from provenanceKind: peer-device bots relayed
+  // through the primary-cloud hub match the hub's real transport client.
+  const matchesMeta = (client: SharedEnvClientLike): boolean => {
     const target = client.targetRef;
-    return client.targetKey !== 'local' && target?.kind !== 'local'
-      && target?.available !== false && target?.authenticated !== false
-      && (!kind || target?.kind === kind) && (!spaceId || target?.spaceId === spaceId);
+    if (client.targetKey === 'local' || target?.kind === 'local') return false;
+    const kindMatches = !kind || target?.kind === kind || (kind === 'peer-device' && target?.kind === 'primary-cloud');
+    const spaceMatches = !spaceId || target?.spaceId === spaceId;
+    return kindMatches && spaceMatches;
+  };
+  const assertClientReady = (client: SharedEnvClientLike): void => {
+    const axes = readClientTargetAxes(client);
+    if (axes.authState === AUTH_STATES.AUTH_EXPIRED || axes.authState === AUTH_STATES.SIGNED_OUT) {
+      reject('TARGET_AUTH_EXPIRED');
+    }
+    if (axes.accessGates.canControl === false) {
+      reject('TARGET_UNAVAILABLE');
+    }
+    if (axes.linkState === LINK_STATES.RECONNECTING || axes.linkState === LINK_STATES.OFFLINE) {
+      reject('TARGET_UNAVAILABLE');
+    }
+    if (!options.wakeConfirmed) {
+      if (axes.runtimeState === RUNTIME_STATES.SLEEPING) reject('TARGET_SLEEPING');
+      if (axes.runtimeState === RUNTIME_STATES.WARMING) reject('TARGET_WARMING');
+    }
+    if (axes.authState === AUTH_STATES.RESTORING) {
+      reject('TARGET_WARMING');
+    }
+    if (
+      client.targetRef?.available === false
+      && axes.runtimeState !== RUNTIME_STATES.SLEEPING
+      && axes.runtimeState !== RUNTIME_STATES.WARMING
+    ) {
+      reject('TARGET_UNAVAILABLE');
+    }
   };
   if (key) {
     const client = registry.get(key);
     if (!client) return reject('TARGET_UNAVAILABLE');
-    if (client.targetKey !== key || !matches(client)) return reject('TARGET_MISMATCH');
+    if (client.targetKey !== key || !matchesMeta(client)) return reject('TARGET_MISMATCH');
+    assertClientReady(client);
     return client;
   }
-  const candidates = (registry.list?.() ?? []).filter(matches);
+  const candidates = (registry.list?.() ?? []).filter(matchesMeta);
   if (candidates.length !== 1) return reject(candidates.length ? 'TARGET_AMBIGUOUS' : 'TARGET_UNAVAILABLE');
+  assertClientReady(candidates[0]);
   return candidates[0];
 }
 
@@ -817,7 +1040,12 @@ export interface BotEventsHandlers {
 const SSE_MIN_DELAY_MS = 1000;
 const SSE_MAX_DELAY_MS = 30_000;
 
-function parseEventData(raw: string, hostKind: BotHostKind, spaceId: string | null): BotChangeScope {
+function parseEventData(
+  raw: string,
+  hostKind: BotHostKind,
+  spaceId: string | null,
+  targetKey: string | null = null,
+): BotChangeScope {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const scope = readBotChangeScope(parsed) as BotChangeScope | undefined;
@@ -826,11 +1054,12 @@ function parseEventData(raw: string, hostKind: BotHostKind, spaceId: string | nu
       ...(scope ?? {}),
       hostKind,
       spaceId,
+      targetKey: targetKey ?? (typeof scope?.targetKey === 'string' ? scope.targetKey : null),
       ts,
     };
   } catch (err) {
     console.warn('[dsh-bots] Failed to parse SSE bots:changed payload', err);
-    return { hostKind, spaceId, ts: Date.now() };
+    return { hostKind, spaceId, targetKey, ts: Date.now() };
   }
 }
 
@@ -838,22 +1067,31 @@ function subscribeRemoteTargetBotEvents(
   target: BotEventsHostTarget,
   handlers: BotEventsHandlers,
   client: SharedEnvClientLike,
+  intent: 'passive' | 'interactive' = 'interactive',
 ): () => void {
   const spaceId = target.spaceId ?? client.targetRef?.spaceId ?? null;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   let hasOpened = false;
   let closed = false;
+  const isBlockedForPassive = () => {
+    if (intent !== 'passive') return false;
+    const axes = readClientTargetAxes(client);
+    return !isBotTargetActiveForPolling({
+      ...axes,
+      available: client.targetRef?.available,
+    });
+  };
   const current = () => !closed && getSharedEnvRegistry()?.get(client.targetKey) === client;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sub: ReturnType<SharedEnvClientLike['botsEvents']> | undefined;
   let backoff = 500;
   const schedule = () => {
-    if (!current()) return;
+    if (!current() || isBlockedForPassive()) return;
     timer = setTimeout(connect, backoff);
     backoff = Math.min(30_000, backoff * 2);
   };
   const connect = () => {
-    if (!current()) return;
+    if (!current() || isBlockedForPassive()) return;
     const lastEventId = sub?.getLastEventId?.();
     try {
       sub = client.botsEvents({
@@ -871,15 +1109,15 @@ function subscribeRemoteTargetBotEvents(
         onEvent: ev => {
           if (!current()) return;
           if (ev.event === 'ready') return;
-          handlers.onChanged(parseEventData(ev.data, target.hostKind, spaceId));
+          handlers.onChanged(parseEventData(ev.data, target.hostKind, spaceId, client.targetKey));
         },
-        onError: error => { if (current()) handlers.onError?.(error); },
+        onError: error => { if (current() && !isBlockedForPassive()) handlers.onError?.(error); },
       });
       // Both authenticated transports report errors to onError and reject
       // done. Observe both graceful EOF and failure without leaking rejections.
       void sub.done?.then(schedule, schedule);
     } catch (error) {
-      handlers.onError?.(error);
+      if (!isBlockedForPassive()) handlers.onError?.(error);
       schedule();
     }
   };
@@ -950,7 +1188,7 @@ function subscribeLocalHostBotEvents(handlers: BotEventsHandlers): () => void {
     const handleChangeEvent = (event: Event) => {
       if (closed || source !== es) return;
       const msg = event as MessageEvent<string>;
-      handlers.onChanged(parseEventData(msg.data, 'local', null));
+      handlers.onChanged(parseEventData(msg.data, 'local', null, 'local'));
     };
 
     es.addEventListener('ready', handleReady);
@@ -993,8 +1231,9 @@ function subscribeLocalHostBotEvents(handlers: BotEventsHandlers): () => void {
 
 export function subscribeBotEvents(
   handlers: BotEventsHandlers,
-  options?: { hosts?: readonly BotEventsHostTarget[] },
+  options?: { hosts?: readonly BotEventsHostTarget[]; intent?: 'passive' | 'interactive' },
 ): () => void {
+  const intent = options?.intent ?? 'interactive';
   const hostList = options?.hosts && options.hosts.length > 0
     ? options.hosts
     : [{ hostKind: 'local' as BotHostKind, targetKey: 'local', spaceId: null }];
@@ -1007,9 +1246,16 @@ export function subscribeBotEvents(
       if (seen.has(key)) continue;
       seen.add(key);
       disposers.push(client
-        ? subscribeRemoteTargetBotEvents(host, handlers, client)
+        ? subscribeRemoteTargetBotEvents(host, handlers, client, intent)
         : subscribeLocalHostBotEvents(handlers));
     } catch (error) {
+      if (
+        intent === 'passive'
+        && error instanceof BotRpcError
+        && (error.code === 'TARGET_SLEEPING' || error.code === 'TARGET_WARMING' || error.code === 'TARGET_AUTH_EXPIRED')
+      ) {
+        continue;
+      }
       handlers.onError?.(error);
     }
   }
@@ -1418,12 +1664,13 @@ export async function approveGroupPlan(
   groupId: string,
   messageId: string,
   threadId?: string,
+  options: BotRpcOptions = {},
 ): Promise<unknown> {
   return callBotRpc(RPC_METHODS.GROUPS_APPROVE_PLAN, {
     groupId,
     messageId,
     ...(threadId ? { threadId } : {}),
-  });
+  }, options);
 }
 
 export async function setConnectorChannelRoute(params: {
@@ -1434,16 +1681,17 @@ export async function setConnectorChannelRoute(params: {
   groupId?: string | null;
   threadId?: string | null;
   tasksEnabled?: boolean;
-}): Promise<unknown> {
-  return callBotRpc(RPC_METHODS.CONNECTORS_SET_ROUTE, params);
+}, options: BotRpcOptions = {}): Promise<unknown> {
+  const rpcOpts: BotRpcOptions = params.botId && !options.botId ? { ...options, botId: params.botId } : options;
+  return callBotRpc(RPC_METHODS.CONNECTORS_SET_ROUTE, params, rpcOpts);
 }
 
 export async function setConnectorChannelTaskEnabled(params: {
   channel: string;
   accountId?: string;
   enabled: boolean;
-}): Promise<unknown> {
-  return callBotRpc('bots.connectors.setTaskEnabled', params);
+}, options: BotRpcOptions = {}): Promise<unknown> {
+  return callBotRpc('bots.connectors.setTaskEnabled', params, options);
 }
 
 export async function recordSkillDraft(
@@ -1520,11 +1768,16 @@ export interface BotWorkerAgentOption {
   models?: Array<{ id: string; name: string }>;
 }
 
-export async function listBotWorkerAgents(): Promise<BotWorkerAgentOption[]> {
+export async function listBotWorkerAgents(
+  botId?: string,
+  options: BotRpcOptions = {},
+): Promise<BotWorkerAgentOption[]> {
   try {
+    const rpcOpts: BotRpcOptions = botId && !options.botId ? { ...options, botId } : options;
     const res = await callBotRpc<{ workers?: BotWorkerAgentOption[] } | BotWorkerAgentOption[] | null>(
       RPC_METHODS.WORKER_AGENTS,
-      {},
+      botId ? { botId } : {},
+      rpcOpts,
     );
     const rows = Array.isArray(res) ? res : (Array.isArray(res?.workers) ? res.workers : []);
     return rows.filter((row): row is BotWorkerAgentOption => Boolean(row && typeof row.id === 'string' && row.id.trim().length > 0));
@@ -1536,11 +1789,16 @@ export async function listBotWorkerAgents(): Promise<BotWorkerAgentOption[]> {
   }
 }
 
-export async function listBotProjects(): Promise<BotProjectOption[]> {
+export async function listBotProjects(
+  botId?: string,
+  options: BotRpcOptions = {},
+): Promise<BotProjectOption[]> {
   try {
+    const rpcOpts: BotRpcOptions = botId && !options.botId ? { ...options, botId } : options;
     const res = await callBotRpc<{ projects?: BotProjectOption[]; items?: BotProjectOption[] } | BotProjectOption[] | null>(
       RPC_METHODS.PROJECTS_LIST,
-      {},
+      botId ? { botId } : {},
+      rpcOpts,
     );
     const rows = Array.isArray(res) ? res : (Array.isArray(res?.projects) ? res.projects : (Array.isArray(res?.items) ? res.items : []));
     return rows.filter((row): row is BotProjectOption => Boolean(row && typeof row.id === 'string' && row.id.trim().length > 0));
@@ -1713,11 +1971,14 @@ export async function updateBotWritableDirs(
   return ('bot' in res && res.bot ? res.bot : res) as BotRecord;
 }
 
-export async function sweepQuietBotChats(openTabSessionIds: string[]): Promise<{ closedCount?: number; ok?: boolean } | null> {
+export async function sweepQuietBotChats(
+  openTabSessionIds: string[],
+  options: BotRpcOptions = {},
+): Promise<{ closedCount?: number; ok?: boolean } | null> {
   try {
     return await callBotRpc<{ closedCount?: number; ok?: boolean } | null>(RPC_METHODS.CHATS_SWEEP_QUIET, {
       openTabSessionIds: [...new Set(openTabSessionIds.filter((id) => typeof id === 'string' && id.trim().length > 0))],
-    });
+    }, options);
   } catch {
     return null;
   }

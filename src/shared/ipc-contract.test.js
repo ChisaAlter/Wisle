@@ -408,15 +408,10 @@ function preloadUsage(file) {
   return { src, usage: parsePreloadSource(src, file) };
 }
 
-// index.js sections: which API builder a channel literal sits in decides the
-// surfaces it is exposed to. windowApi spreads into boot, harness and
-// launcher; configApi only into harnessApi (saveConfig never reaches the
-// boot or launcher API). The tail harness bridges and the shared
-// render-mode block are handled separately below.
+// Check each role's own bindings and the shared builders it actually calls.
+// An optional API still counts as exposure on every role that can receive it.
 function sectionUsage(src = preloadUsage('index.js').src) {
   const sectionRoles = {
-    windowApi: [IPC_ROLES.BOOT, IPC_ROLES.HARNESS, IPC_ROLES.LAUNCHER],
-    configApi: [IPC_ROLES.HARNESS],
     bootApi: [IPC_ROLES.BOOT],
     harnessApi: [IPC_ROLES.HARNESS],
     launcherApi: [IPC_ROLES.LAUNCHER],
@@ -430,10 +425,17 @@ function sectionUsage(src = preloadUsage('index.js').src) {
     if (!kinds.has(kind)) kinds.set(kind, new Set());
     for (const role of roles) kinds.get(kind).add(role);
   };
-  for (const [fn, roles] of Object.entries(sectionRoles)) {
+  function builder(fn) {
     const m = src.match(new RegExp(`function ${fn}\\([\\s\\S]*?\\n\\}`));
     assert.ok(m, `index.js: missing builder ${fn}`);
-    for (const call of m[0].matchAll(/\b(invoke|send|subscribe)\(renderer,\s*'([^']+)'/g)) {
+    return m[0];
+  }
+  const shared = ['windowApi', 'configApi', 'updateCenterApi'];
+  for (const [fn, roles] of Object.entries(sectionRoles)) {
+    const body = builder(fn);
+    const included = shared.filter((name) => new RegExp(`\\b${name}\\s*\\(`).test(body));
+    const bindings = [body, ...included.map(builder)].join('\n');
+    for (const call of bindings.matchAll(/\b(invoke|send|subscribe)\(renderer,\s*'([^']+)'/g)) {
       add(call[2], call[1] === 'subscribe' ? 'event' : call[1], roles);
     }
   }
@@ -595,14 +597,18 @@ function windowApi(renderer) {
 function configApi(renderer) {
   return { saveConfig: invoke(renderer, 'shell:save-config') };
 }
+function updateCenterApi(renderer) {
+  return { state: invoke(renderer, 'shell:update-center-state') };
+}
 function bootApi(renderer) {
   return {
     ...windowApi(renderer),
+    updateCenter: updateCenterApi(renderer),
     saveConfig: invoke(renderer, 'shell:save-config'),
   };
 }
 function harnessApi(renderer) {
-  return { ...windowApi(renderer), ...configApi(renderer) };
+  return { ...windowApi(renderer), ...configApi(renderer), updateCenter: updateCenterApi(renderer) };
 }
 function launcherApi(renderer) {
   return { ...windowApi(renderer) };
@@ -620,6 +626,10 @@ function buildApi(role, renderer) {
 contextBridge.exposeInMainWorld('shell', buildApi(role, ipcRenderer));
 `;
   const violations = indexViolations(IPC_CONTRACT, sectionUsage(fixtureSrc));
+  const centerState = violations.filter((v) => v.includes('shell:update-center-state'));
+  assert.ok(centerState.some((v) => v.includes(`exposes invoke to ${IPC_ROLES.BOOT}`)));
+  assert.ok(centerState.some((v) => v.includes(`opens ${IPC_ROLES.LAUNCHER} but the preload never binds`)));
+  assert.ok(!centerState.some((v) => v.includes(`opens ${IPC_ROLES.HARNESS}`)));
   assert.ok(violations.some((v) => v.includes('shell:save-config')
     && v.includes(`exposes invoke to ${IPC_ROLES.BOOT}`)),
     `over-exposure not reported: ${violations.join('\n')}`);

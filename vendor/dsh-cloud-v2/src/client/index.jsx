@@ -143,10 +143,14 @@ export function apply(ctx) {
 
   const openCloudSettings = () => {
     const navigation = ctx.get?.('settingsNavigation');
-    navigation?.open?.('cloud-v2-account');
+    navigation?.open?.('account');
   };
 
   const controller = createSwitchTransactionController(store, {
+    subscribeNavigation: (listener) => {
+      const unsub = ctx.sessions?.mainSessionId?.subscribe?.(listener);
+      return typeof unsub === 'function' ? unsub : () => {};
+    },
     prepareDestination: (prompt) => store.router.prepareDestination(prompt),
     retainSession: (sessionId, meta) => {
       if (typeof ctx.sessions?.retain === 'function') {
@@ -189,6 +193,23 @@ export function apply(ctx) {
     },
     retireSessionTab: (sessionId) => {
       ctx.uiWorkspace.clearMatchingSessions((id) => id === sessionId);
+    },
+    replaceSessionTab: (fromId, toId, { activate } = {}) => {
+      if (typeof ctx.uiWorkspace?.replaceSessionTab === 'function') {
+        ctx.uiWorkspace.replaceSessionTab(fromId, toId, { activate: Boolean(activate) });
+        return;
+      }
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('dsh:session-replaced', {
+            detail: { fromId, toId, activate: Boolean(activate) },
+          }));
+        } catch {
+          // Ignore environments without CustomEvent.
+        }
+      }
+      if (activate) ctx.uiWorkspace.openSession(toId);
+      ctx.uiWorkspace.clearMatchingSessions((id) => id === fromId);
     },
     onMoved: ({ source, sessionId, entityId, entityKind }) => {
       if (source && source !== sessionId && (entityKind !== 'bot' || source !== entityId)) {
@@ -274,14 +295,14 @@ export function apply(ctx) {
     ),
   );
 
-  // 4. Commercial Settings section: `账号、云端与设备` (`S8`)
+  // 4. Top-level Settings section: `账号`
   registerSlot('settings.section', () =>
     ctx.slots.register(
       {
         name: 'settings.section',
-        id: 'cloud-v2-account',
-        order: 20,
-        label: () => '账号、云端与设备',
+        id: 'account',
+        order: -10,
+        label: () => '账号',
       },
       () => <CloudV2SettingsSection store={store} />,
     ),

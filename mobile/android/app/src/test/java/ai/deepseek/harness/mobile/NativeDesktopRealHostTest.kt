@@ -13,7 +13,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** Explicit opt-in against the dedicated QA Electron desktop through the public encrypted relay. */
+/** Explicit opt-in against the dedicated QA Electron desktop through a TLS encrypted relay. */
 class NativeDesktopRealHostTest {
     @Test fun nativeManagementConsumersUseRealHostServices() = runBlocking {
         val inputPath = System.getenv("DSH_ANDROID_E2E_INPUT")
@@ -25,6 +25,7 @@ class NativeDesktopRealHostTest {
         check(ProcessBuilder("node", refresh, "pair").inheritIO().start().waitFor() == 0) { "Dedicated QA offer refresh failed" }
         val pairing = Json.parseToJsonElement(File(input.string("pairingFile")).readText()).objectValue().string("url")
         val offer = OfferCodec.fromPaste(pairing) ?: error("Invalid dedicated QA offer")
+        check(offer.relay?.useTls == true) { "A TLS relay is required for this test" }
         val relay = RelayClient(offer, null, "Android native management QA", {}, {}, {})
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -71,6 +72,7 @@ class NativeDesktopRealHostTest {
         }
         try {
             relay.connect()
+            assertEquals(TransportMode.RELAY, relay.transportMode.value)
             workspace = rpc("workspace.create", "request" to obj("path" to fixture.path)).objectValue()["workspace"].objectValue().string("workspaceId")
             check(workspace.isNotBlank()) { "Real workspace registration failed" }
             session = rpc("session.create", "request" to obj("workspaceId" to workspace)).objectValue().string("sessionId")
@@ -79,6 +81,12 @@ class NativeDesktopRealHostTest {
             probe("workspace-files-paging-and-image") {
                 val listing = perform("list files") { open("files") }
                 assertTrue(listing.loaded)
+                val missing = perform("missing folder", true) { listFiles("missing-$stamp") }
+                assertEquals("找不到文件或文件夹，请刷新后重试。", missing.error)
+                assertFalse(missing.loaded)
+                assertTrue(missing.data.objects("entries").isEmpty())
+                val restored = perform("return to parent") { listFiles("") }
+                assertTrue(restored.data.objects("entries").any { it.string("name") == "pages.txt" })
                 assertTrue(listing.data.objects("entries").any { it.string("name") == "pages.txt" })
                 val page1 = perform("first page") { readFile("pages.txt") }.detail
                 assertEquals(lines.take(200).joinToString("\n"), page1.string("text"))
@@ -96,8 +104,11 @@ class NativeDesktopRealHostTest {
                 val diff = perform("real diff") { open("diff") }
                 assertTrue(diff.data.objects("files").any { it.string("path") == "change.txt" })
                 val invalid = perform("invalid reference", true) { diff("refs/heads/qa-does-not-exist-$stamp") }
-                assertTrue(invalid.error.contains("无法读取差异"))
-                perform("recover working tree diff") { diff("") }
+                assertEquals("无法读取更改，请确认当前工作区是 Git 仓库且对比基准有效。", invalid.error)
+                assertFalse(invalid.loaded)
+                assertTrue(invalid.data.objects("files").isEmpty())
+                val recovered = perform("recover working tree diff") { diff("") }
+                assertTrue(recovered.data.objects("files").any { it.string("path") == "change.txt" })
             }
             probe("mcp-create-edit-disable-delete") {
                 perform("MCP list") { open("mcp") }
@@ -212,7 +223,7 @@ class NativeDesktopRealHostTest {
                 assertEquals("", controller!!.pendingLoginAttempt())
             }
         } finally {
-            File(inputFile.parentFile, if (selectedCases.isEmpty()) "native-management-report.json" else "native-management-selected-report.json").writeText(obj("transport" to "Kotlin NativeDesktopController -> RelayClient -> public TLS E2EE -> dedicated official Electron Host", "cases" to results, "failures" to failures.size).toString())
+            File(inputFile.parentFile, if (selectedCases.isEmpty()) "native-management-report.json" else "native-management-selected-report.json").writeText(obj("transport" to "Kotlin NativeDesktopController -> RelayClient -> TLS E2EE -> dedicated official Electron Host", "cases" to results, "failures" to failures.size).toString())
             withContext(dispatcher) { controller?.reset() }
             if (session.isNotBlank()) try { rpc("workspace.archiveSession", "request" to obj("sessionId" to session)); rpc("session.delete", "request" to obj("sessionId" to session)) } catch (failure: Exception) { System.err.println("Dedicated QA session cleanup failed: ${failure.javaClass.simpleName}") }
             if (workspace.isNotBlank()) try { rpc("workspace.delete", "request" to obj("workspaceId" to workspace)) } catch (failure: Exception) { System.err.println("Dedicated QA workspace cleanup failed: ${failure.javaClass.simpleName}") }

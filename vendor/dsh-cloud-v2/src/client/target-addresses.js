@@ -10,7 +10,7 @@ export function clientKey(targetKey, nativeId) {
 }
 
 const sessionFields = new Set([
-  'sessionId', 'childSessionId', 'parentSessionId', 'sourceSessionId', 'preferredSessionId', 'beforeSessionId',
+  'sessionId', 'agentId', 'childSessionId', 'parentSessionId', 'sourceSessionId', 'preferredSessionId', 'beforeSessionId',
   'afterSessionId', 'rootSessionId', 'anchorSessionId', 'mainSessionId',
 ]);
 const workspaceFields = new Set(['workspaceId', 'beforeWorkspaceId', 'afterWorkspaceId', 'sourceWorkspaceId']);
@@ -59,8 +59,13 @@ export function createTargetAddresses(registry, getState) {
     const localKey = targets.find((t) => t.kind === 'local')?.targetKey;
     const explicit = addr.targetKey === localKey ? 'local' : addr.targetKey;
     const keys = new Set([
-      explicit, lookup(addr.sessionId), lookup(addr.clientSessionKey),
-      lookup(addr.parentSessionId), lookup(addr.workspaceId, true),
+      explicit,
+      lookup(addr.sessionId),
+      lookup(addr.clientSessionKey),
+      lookup(addr.parentSessionId),
+      lookup(addr.workspaceId, true),
+      ...(addr.extraSessionIds ?? []).map((id) => lookup(id)),
+      ...(addr.extraWorkspaceIds ?? []).map((id) => lookup(id, true)),
     ].filter(Boolean));
     if (keys.size > 1) invalidScope();
     if (keys.size) return keys.values().next().value;

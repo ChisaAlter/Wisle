@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { hasClass, installAssembledBootEnv, mountAssembledApp, REFRESHING_GOLDEN } from './assembled-boot.client.ts'
+import { findAssembledTurn, hasClass, installAssembledBootEnv, mountAssembledApp, REFRESHING_GOLDEN } from './assembled-boot.client.ts'
 
 const EXPECTED = join(process.cwd(), 'apps/web/tests/expected/max-tokens-notice/history-turn.expected.txt')
 
@@ -32,10 +32,11 @@ function noticeShape(row: Element): string {
 
 describe('assembled max-tokens turn-end notice', () => {
   it('renders the localized truncation notice after the cut-off answer instead of ending silently', async () => {
-    mountAssembledApp()
+    mountAssembledApp({ remote: { welcomeAcknowledged: true } })
 
     const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
     fireEvent.click(await within(tree).findByText('Fixture 历史会话'))
+    await findAssembledTurn('问题 72：')
     // The truncated answer itself stays in the flow: the notice supplements the
     // partial output, it never replaces it.
     await screen.findByText(/条目 3：这一条写到一半被/, undefined, { timeout: 10_000 })

@@ -422,13 +422,18 @@ describe('auth/commercial-resilience', () => {
     assert.equal(afterOffline.connectionState, 'Reconnecting');
 
     // Network comes back -> reconnectAll() restores cleanly without forcing re-login!
+    // Control-plane attach MUST NOT falsely claim runtimeState is 'active'/'Connected' before probing.
     networkOnline = true;
     const rec = await f2.accounts.reconnectAll();
     assert.equal(Array.isArray(rec), true);
     assert.equal(rec.length, 1);
     assert.equal(rec[0].authenticated, true);
+    assert.equal(rec[0].authState, 'authenticated');
+    assert.equal(rec[0].linkState, 'online');
+    assert.equal(rec[0].runtimeState, 'unknown');
+    assert.deepEqual(rec[0].accessGates, { known: true, canControl: true, canDispatch: false });
     assert.equal(viewOf().authenticated, true);
-    assert.equal(viewOf().connectionState, 'Connected');
+    assert.equal(viewOf().connectionState, 'Probing');
 
     // 3. Reactive single-flight 401 refresh retry via resolveAccessForTarget
     let refreshCalls = 0;
@@ -549,13 +554,18 @@ describe('auth/commercial-resilience', () => {
       };
     });
 
-    // c2 initially fails with AUTH_REQUIRED
+    // c2 initially fails with 401 AUTH_REQUIRED and refresh confirms INVALID_GRANT
     let c2Allow = false;
     let c2Attempts = 0;
+    let c2Refreshes = 0;
     t.mock.method(pOther, 'getAuthStatus', async () => {
       c2Attempts += 1;
       if (!c2Allow) throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'AUTH_REQUIRED' });
       return { userId: 'u-other' };
+    });
+    t.mock.method(pOther, 'refresh', async () => {
+      c2Refreshes += 1;
+      throw Object.assign(new Error('Invalid grant'), { status: 401, code: 'INVALID_GRANT' });
     });
     t.mock.method(pOther, 'listSpaces', async () => ({ spaces: [{ id: 'spc-2', tenantId: 'ten-2' }] }));
     t.mock.method(pOther, 'listDevices', async () => []);
@@ -569,6 +579,7 @@ describe('auth/commercial-resilience', () => {
     assert.equal(f.accounts.view(c1).connectionState, 'Reconnecting', 'transient attach failure must stay Reconnecting');
     assert.equal(f.accounts.view(c2).connectionState, 'Disconnected', 'auth failure must be Disconnected');
     assert.equal(c2Attempts, 1);
+    assert.equal(c2Refreshes, 1, 'server HTTP 401 + AUTH_REQUIRED must attempt reactive refresh once before auth_expired');
 
     // 2. Concurrent restore(true) while restore(false) is running MUST NOT skip previously auth-failed c2!
     let releaseC1;
@@ -650,6 +661,453 @@ describe('auth/commercial-resilience', () => {
     });
     await assert.rejects(() => f.accounts.requestContext(sess1), { code: 'DEVICE_REVOKED' });
     assert.equal(f.accounts.view(c1).disabledReason, 'DEVICE_REVOKED', 'must preserve DEVICE_REVOKED instead of generic AUTH_REQUIRED');
+    assert.equal(f.accounts.view(c1).authState, 'auth_expired');
     assert.equal(f.accounts.view(c1).connectionState, 'Disconnected');
+  });
+
+  it('Phase 1: narrows auth-terminal errors (never detaches on generic 403), isolates sibling same-origin revocation, supports per-id restore(connectionId) with restoring barrier, and passive notifyPowerRecovery', async (t) => {
+    const { isAuthTerminalError } = require('./account-sessions');
+    assert.equal(isAuthTerminalError(Object.assign(new Error('WAF 403'), { status: 403 })), false);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Forbidden'), { code: 'FORBIDDEN', status: 403 })), false);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Space denied'), { code: 'SPACE_ACCESS_DENIED', status: 403 })), false);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Non-auth 401'), { status: 401 })), false);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Auth 401'), { status: 401 }), { fromAuthoritativeAuth: true }), true);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Revoked'), { code: 'DEVICE_REVOKED' })), true);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Refresh revoked'), { code: 'OAUTH_REFRESH_REVOKED' })), true);
+    assert.equal(isAuthTerminalError(Object.assign(new Error('Invalid grant'), { code: 'INVALID_GRANT' })), true);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-p1-auth-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    const safeStorage = createMockSafeStorage();
+    const f = createCloudV2Foundation({
+      userDataDir: tmpDir,
+      dshHome: tmpDir,
+      safeStorage,
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    t.after(() => f.dispose());
+
+    const pPrimary = f.providerRegistry.get('wisle-cloud');
+    const cAlice = f.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD,
+      origin: f.primaryOrigin,
+      userId: 'u-alice',
+      tenantId: 'ten-a',
+      spaceId: 'spc-a',
+      displayName: 'Alice',
+      tokens: { accessToken: 'at-alice', refreshToken: 'rt-alice', expiresAtMs: Date.now() + 120_000 },
+    });
+    const cBob = f.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD,
+      origin: f.primaryOrigin,
+      userId: 'u-bob',
+      tenantId: 'ten-b',
+      spaceId: 'spc-b',
+      displayName: 'Bob',
+      tokens: { accessToken: 'at-bob', refreshToken: 'rt-bob', expiresAtMs: Date.now() + 120_000 },
+    });
+
+    // Before restore runs, unattached stored accounts report 'restoring' (never 'signed_out' / AUTH_REQUIRED)
+    const preView = f.accounts.view(cAlice);
+    assert.equal(preView.authState, 'restoring');
+    assert.equal(preView.accessGates.known, true);
+    assert.equal(preView.disabledReason, null);
+
+    let wakeCalls = 0;
+    /** @type {Array<any>} */
+    const refreshMetas = [];
+    t.mock.method(pPrimary, 'ensureRuntimeAwake', async () => {
+      wakeCalls += 1;
+      return { state: 'running' };
+    });
+    t.mock.method(pPrimary, 'getAuthStatus', async (ctx) => ({
+      userId: ctx.accessToken.includes('alice') ? 'u-alice' : 'u-bob',
+    }));
+    t.mock.method(pPrimary, 'listSpaces', async (ctx) => ({
+      spaces: [ctx.accessToken.includes('alice') ? { id: 'spc-a', tenantId: 'ten-a' } : { id: 'spc-b', tenantId: 'ten-b' }],
+    }));
+    t.mock.method(pPrimary, 'listDevices', async () => []);
+    t.mock.method(pPrimary, 'negotiateCapabilities', async () => ({ capabilities: { protocolVersion: 1 } }));
+    t.mock.method(pPrimary, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => ({
+      aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+      token: `dp-${ctx.userId}`, expiresAtMs: Date.now() + 60_000,
+    }));
+    t.mock.method(pPrimary, 'refresh', async (_rt, meta) => {
+      refreshMetas.push(meta);
+      throw Object.assign(new Error('WAF blocked'), { status: 403, code: 'FORBIDDEN' });
+    });
+
+    // Per-connectionId restore restores ONLY Alice; Bob remains 'restoring'
+    await f.accounts.restore(cAlice.connectionId);
+    assert.equal(f.accounts.view(cAlice).authState, 'authenticated');
+    assert.equal(f.accounts.view(cBob).authState, 'restoring');
+    await f.accounts.restore(cBob.connectionId);
+    assert.equal(f.accounts.view(cBob).authState, 'authenticated');
+
+    // Generic HTTP 403 during refresh passes scoped meta (connectionId, userId) and MUST NOT detach Alice
+    const sessAlice = f.accounts.requireSession(cAlice.connectionId);
+    f.multiOriginStore.updateTokens(cAlice.connectionId, {
+      accessToken: 'at-alice-exp',
+      refreshToken: 'rt-alice',
+      expiresAtMs: Date.now() - 1000,
+    });
+    await assert.rejects(() => f.accounts.requestContext(sessAlice), { code: 'FORBIDDEN' });
+    assert.equal(refreshMetas.at(-1)?.connectionId, cAlice.connectionId);
+    assert.equal(refreshMetas.at(-1)?.userId, 'u-alice');
+    assert.equal(f.accounts.view(cAlice).authState, 'authenticated');
+    assert.equal(f.accounts.view(cAlice).connectionState, 'Degraded');
+    assert.ok(f.accounts.requireSession(cAlice.connectionId), 'HTTP 403 must never detach active session');
+
+    // notifyPowerRecovery() probes passively without ever waking sleeping sandboxes
+    f.accounts.reportReadinessState(cBob.connectionId, 'Sleeping', 'idle');
+    t.mock.method(pPrimary, 'refresh', async (_rt, meta) => {
+      refreshMetas.push(meta);
+      return {
+        accessToken: 'at-alice-renewed',
+        refreshToken: 'rt-alice-2',
+        expiresAtMs: Date.now() + 300_000,
+        user: { id: 'u-alice' },
+      };
+    });
+    await f.accounts.notifyPowerRecovery();
+    assert.equal(wakeCalls, 0, 'notifyPowerRecovery must never wake sleeping sandboxes');
+    assert.equal(f.accounts.view(cBob).runtimeState, 'sleeping');
+    assert.equal(f.accounts.view(cAlice).authState, 'authenticated');
+
+    // Verify server-confirmed DEVICE_REVOKED on Alice via pinnedFetch/refresh scopes strictly to Alice, never Bob!
+    const fakeServer = http.createServer((_req, res) => {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'DEVICE_REVOKED', message: 'revoked' } }));
+    });
+    await new Promise((r) => fakeServer.listen(0, '127.0.0.1', r));
+    const revPort = /** @type {import('node:net').AddressInfo} */ (fakeServer.address()).port;
+    const revOrigin = `http://127.0.0.1:${revPort}`;
+    const sibDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-sib-'));
+    const fSib = createCloudV2Foundation({
+      userDataDir: sibDir,
+      dshHome: tmpDir,
+      primaryOrigin: revOrigin,
+      safeStorage,
+    });
+    t.after(() => {
+      fSib.dispose();
+      fakeServer.close();
+      fs.rmSync(sibDir, { recursive: true, force: true });
+    });
+    const sibA = fSib.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD, origin: revOrigin, allowLoopbackDev: true,
+      userId: 'sib-a', tenantId: 'ten-sa', spaceId: 'spc-sa',
+      displayName: 'Sib A', tokens: { accessToken: 'at-sa', refreshToken: 'rt-sa', expiresAtMs: Date.now() + 60_000 },
+    });
+    const sibB = fSib.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD, origin: revOrigin, allowLoopbackDev: true,
+      userId: 'sib-b', tenantId: 'ten-sb', spaceId: 'spc-sb',
+      displayName: 'Sib B', tokens: { accessToken: 'at-sb', refreshToken: 'rt-sb', expiresAtMs: Date.now() + 60_000 },
+    });
+    const pSib = fSib.providerRegistry.get('wisle-cloud');
+    await assert.rejects(
+      () => pSib.refresh('rt-sa', { connectionId: sibA.connectionId, userId: 'sib-a', tenantId: 'ten-sa', spaceId: 'spc-sa' }),
+      { code: 'DEVICE_REVOKED' },
+    );
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(fSib.multiOriginStore.getConnection(sibA.connectionId), null, 'revoked sibling A must be removed');
+    assert.ok(fSib.multiOriginStore.getConnection(sibB.connectionId), 'sibling B on same origin must stay intact');
+  });
+
+  it('Phase 1 review fixes: 401+AUTH_REQUIRED refresh recovery, probeAndRecover error marking + retry timer, unlock-screen quietness, and SPACE_ACCESS_DENIED gates', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-p1rev-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    const safeStorage = createMockSafeStorage();
+    const f = createCloudV2Foundation({
+      userDataDir: tmpDir,
+      dshHome: tmpDir,
+      safeStorage,
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    t.after(() => f.dispose());
+
+    const pPrimary = f.providerRegistry.get('wisle-cloud');
+    const c1 = f.multiOriginStore.upsertConnection({
+      kind: TARGET_KINDS.PRIMARY_CLOUD,
+      origin: f.primaryOrigin,
+      userId: 'u-rev',
+      tenantId: 'ten-r',
+      spaceId: 'spc-r',
+      displayName: 'Rev',
+      tokens: { accessToken: 'at-old', refreshToken: 'rt-1', expiresAtMs: Date.now() + 120_000 },
+    });
+
+    // 1. Server HTTP 401 with code AUTH_REQUIRED triggers single-flight refresh + retry and succeeds
+    let authRefreshes = 0;
+    let authChecks = 0;
+    t.mock.method(pPrimary, 'refresh', async () => {
+      authRefreshes += 1;
+      return {
+        accessToken: 'at-renewed',
+        refreshToken: 'rt-2',
+        expiresAtMs: Date.now() + 300_000,
+        user: { id: 'u-rev' },
+      };
+    });
+    t.mock.method(pPrimary, 'getAuthStatus', async (ctx) => {
+      authChecks += 1;
+      if (ctx.accessToken === 'at-old') {
+        throw Object.assign(new Error('Auth required'), { status: 401, code: 'AUTH_REQUIRED' });
+      }
+      return { userId: 'u-rev' };
+    });
+    let denySpace = true;
+    t.mock.method(pPrimary, 'listSpaces', async () => ({
+      spaces: denySpace ? [] : [{ id: 'spc-r', tenantId: 'ten-r' }],
+    }));
+    t.mock.method(pPrimary, 'listDevices', async () => []);
+    t.mock.method(pPrimary, 'negotiateCapabilities', async () => ({ capabilities: { protocolVersion: 1 } }));
+    t.mock.method(pPrimary, 'issueDataPlaneToken', async (ctx, id, { audience, endpoint }) => ({
+      aud: audience, scope: endpoint, spaceId: id, tenantId: ctx.tenantId,
+      token: 'dp-rev', expiresAtMs: Date.now() + 60_000,
+    }));
+
+    // 2. verifyAccount succeeds, selectMemberSpace throws SPACE_ACCESS_DENIED -> verified, generationId 0, linkState 'reconnecting', canControl false, available false
+    await f.accounts.restore(c1.connectionId);
+    assert.equal(authRefreshes, 1, 'HTTP 401 + AUTH_REQUIRED must perform reactive refresh');
+    assert.equal(authChecks, 2);
+    const deniedView = f.accounts.view(c1);
+    assert.equal(deniedView.authState, 'authenticated');
+    assert.equal(deniedView.connectionState, 'Degraded');
+    assert.equal(deniedView.linkState, 'reconnecting');
+    assert.equal(deniedView.generationId, 0);
+    assert.equal(deniedView.available, false);
+    assert.deepEqual(deniedView.accessGates, { known: true, canControl: false, canDispatch: false });
+    assert.equal(deniedView.disabledReason, 'SPACE_ACCESS_DENIED');
+
+    // Now allow space and restore cleanly
+    denySpace = false;
+    await f.accounts.restore(c1.connectionId, true);
+    assert.equal(f.accounts.view(c1).available, true);
+    const sess = f.accounts.requireSession(c1.connectionId);
+
+    // 3. unlock-screen does NOT clear grants or reset streams for healthy sessions with fresh tokens
+    const client = f.envRegistry.get(sess.target.targetKey);
+    let streamResets = 0;
+    const origReset = client.rpc.resetStreams.bind(client.rpc);
+    t.mock.method(client.rpc, 'resetStreams', () => {
+      streamResets += 1;
+      origReset();
+    });
+    const grantsBefore = sess.grants.size;
+    assert.ok(grantsBefore >= 1);
+    await f.accounts.notifyPowerRecovery('unlock-screen');
+    assert.equal(streamResets, 0, 'unlock-screen must NOT reset healthy streams');
+    assert.equal(sess.grants.size, grantsBefore, 'unlock-screen must NOT clear healthy grants');
+    await f.accounts.notifyPowerRecovery('resume');
+    assert.equal(streamResets, 1, 'resume must recycle streams');
+    assert.equal(sess.grants.size, 0, 'resume must clear cached grants');
+
+    // 4. probeAndRecoverActiveSession failing transiently schedules FSM reconnect timer (never strands in Reconnecting)
+    f.accounts.reportReadinessState(c1.connectionId, 'Degraded', 'net_blip');
+    t.mock.method(pPrimary, 'getAuthStatus', async () => {
+      throw Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    });
+    await f.accounts.reconnectAll();
+    assert.equal(f.accounts.view(c1).connectionState, 'Reconnecting');
+    // Confirm a real reconnect retry fires automatically (timer is scheduled, not stranded!)
+    let retried = false;
+    t.mock.method(pPrimary, 'getAuthStatus', async () => {
+      retried = true;
+      return { userId: 'u-rev' };
+    });
+    const startWait = Date.now();
+    while (!retried && Date.now() - startWait < 1200) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(retried, true, 'probeAndRecoverActiveSession must schedule reconnect retry timer');
+
+    // 5. probeAndRecoverActiveSession receiving terminal 401 from getAuthStatus (without refresh token) marks auth_expired and detaches
+    f.multiOriginStore.updateTokens(c1.connectionId, {
+      accessToken: 'at-noref',
+      refreshToken: null,
+      expiresAtMs: Date.now() + 300_000,
+    });
+    f.accounts.reportReadinessState(c1.connectionId, 'Degraded', 'check_auth');
+    t.mock.method(pPrimary, 'getAuthStatus', async () => {
+      throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'AUTH_REQUIRED' });
+    });
+    await f.accounts.reconnectAll();
+    assert.equal(f.accounts.view(c1).authState, 'auth_expired');
+    assert.equal(f.accounts.view(c1).connectionState, 'Disconnected');
+    assert.throws(() => f.accounts.requireSession(c1.connectionId), { code: 'AUTH_REQUIRED' });
+  });
+});
+
+describe('auth/browser-oauth', () => {
+  const { createBrowserOAuthManager } = require('./browser-oauth');
+
+  it('completes loopback OAuth PKCE callback, sends CSP-locked static HTML, focuses window, and cleans up', async (t) => {
+    let openedUrl = '';
+    let focused = 0;
+    let exchanged = null;
+    let completed = null;
+    const provider = {
+      getServerInfo: async () => ({ authMethods: ['password', 'pkce'], oauth: { enabled: true } }),
+      exchangeAuthorizationCode: async (params) => {
+        exchanged = params;
+        return {
+          accessToken: 'at-oauth',
+          refreshToken: 'rt-oauth',
+          expiresAtMs: Date.now() + 3600_000,
+          user: { id: 'u-oauth' },
+          defaultSpace: { id: 'sp-oauth' },
+        };
+      },
+    };
+    const mgr = createBrowserOAuthManager({
+      openExternal: async (url) => { openedUrl = url; return true; },
+      onFocusMainWindow: () => { focused += 1; },
+    });
+    t.after(() => mgr.dispose());
+
+    const started = await mgr.start({
+      kind: 'primary-cloud',
+      origin: 'https://wisle.net',
+      provider,
+      completeLogin: async (issued) => { completed = issued; },
+    });
+    assert.equal(started.ok, true);
+    assert.equal(started.pending, true);
+    assert.equal('authorizeUrl' in started, false);
+    assert.equal(mgr.getSnapshot().pendingOAuth?.flowId, started.flowId);
+    assert.equal('state' in mgr.getSnapshot().pendingOAuth, false);
+    assert.equal('codeVerifier' in mgr.getSnapshot().pendingOAuth, false);
+
+    const authUrl = new URL(openedUrl);
+    const state = authUrl.searchParams.get('state');
+    const redirectUri = authUrl.searchParams.get('redirect_uri');
+    assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+    assert.ok(redirectUri?.startsWith('http://127.0.0.1:'));
+
+    const res = await fetch(`${redirectUri}?code=code-123&state=${encodeURIComponent(state)}&xss=<script>1</script>`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'");
+    assert.equal(res.headers.get('cache-control'), 'no-store, max-age=0');
+    const html = await res.text();
+    assert.equal(html.includes('<script>'), false);
+
+    const deadline = Date.now() + 1000;
+    while (mgr.getSnapshot().pendingOAuth && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(mgr.getSnapshot().pendingOAuth, null);
+    assert.equal(mgr.getSnapshot().oauthError, null);
+    assert.equal(exchanged?.code, 'code-123');
+    assert.equal(completed?.user?.id, 'u-oauth');
+    assert.equal(focused, 1);
+  });
+
+  it('handles wisle://auth/callback deep-link, rejects replay, wrong state, and bare JWTs', async (t) => {
+    let openedUrl = '';
+    let completed = null;
+    const mgr = createBrowserOAuthManager({
+      enableLoopback: false,
+      openExternal: async (url) => { openedUrl = url; return true; },
+    });
+    t.after(() => mgr.dispose());
+
+    await mgr.start({
+      kind: 'primary-cloud',
+      origin: 'https://wisle.net',
+      provider: {
+        getServerInfo: async () => { throw Object.assign(new Error('not found'), { status: 404 }); },
+        exchangeAuthorizationCode: async () => ({
+          accessToken: 'at-dl', refreshToken: 'rt-dl', expiresAtMs: Date.now() + 3600_000,
+          user: { id: 'u-dl' }, defaultSpace: { id: 'sp-dl' },
+        }),
+      },
+      completeLogin: async (issued) => { completed = issued; },
+    });
+    const state = new URL(openedUrl).searchParams.get('state');
+    assert.throws(() => mgr.consumeDeepLink(`wisle://auth/callback?code=c&state=${state}&access_token=bad`), { code: 'JWT_IN_QUERY_FORBIDDEN' });
+    assert.throws(() => mgr.consumeDeepLink('wisle://auth/callback?code=c&state=wrong-state'), { code: 'OAUTH_STATE_INVALID' });
+    assert.equal(mgr.consumeDeepLink(`wisle://auth/callback?code=dl-code&state=${encodeURIComponent(state)}`), true);
+    assert.throws(() => mgr.consumeDeepLink(`wisle://auth/callback?code=dl-code&state=${encodeURIComponent(state)}`), { code: 'OAUTH_STATE_REPLAYED' });
+
+    const deadline = Date.now() + 1000;
+    while (mgr.getSnapshot().pendingOAuth && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(completed?.user?.id, 'u-dl');
+  });
+
+  it('rejects OAUTH_UNSUPPORTED, cross-origin authorizationEndpoint, and supports reopen/cancel', async (t) => {
+    const opened = [];
+    const mgr = createBrowserOAuthManager({
+      enableLoopback: false,
+      openExternal: async (url) => { opened.push(url); return true; },
+    });
+    t.after(() => mgr.dispose());
+
+    await assert.rejects(() => mgr.start({
+      kind: 'other-cloud',
+      origin: 'https://team.example.com',
+      provider: { getServerInfo: async () => ({ authMethods: ['password'], oauth: { enabled: false } }) },
+      completeLogin: async () => {},
+    }), { code: 'OAUTH_UNSUPPORTED' });
+
+    await assert.rejects(() => mgr.start({
+      kind: 'other-cloud',
+      origin: 'https://team.example.com',
+      provider: {
+        getServerInfo: async () => ({ authMethods: ['pkce'], oauth: { enabled: true, authorizationEndpoint: 'https://evil.example.net/auth' } }),
+      },
+      completeLogin: async () => {},
+    }), { code: 'OAUTH_ORIGIN_MISMATCH' });
+
+    const started = await mgr.start({
+      kind: 'primary-cloud',
+      origin: 'https://wisle.net',
+      provider: { getServerInfo: async () => ({ authMethods: ['pkce'], oauth: { enabled: true } }) },
+      completeLogin: async () => {},
+    });
+    assert.equal(opened.length, 1);
+    const reopened = await mgr.reopen(started.flowId);
+    assert.equal(reopened.ok, true);
+    assert.equal(opened.length, 2);
+    const cancelled = await mgr.cancel(started.flowId);
+    assert.equal(cancelled.ok, true);
+    assert.equal(mgr.getSnapshot().pendingOAuth, null);
+    await assert.rejects(() => mgr.reopen(started.flowId), { code: 'OAUTH_NO_PENDING_FLOW' });
+  });
+
+  it('NIT #5: concurrent start() calls supersede older in-flight start without overwriting activeFlow or leaking loopback listeners', async (t) => {
+    const opened = [];
+    const mgr = createBrowserOAuthManager({
+      enableLoopback: true,
+      openExternal: async (url) => { opened.push(url); return true; },
+    });
+    t.after(() => mgr.dispose());
+
+    const slowProbe = Promise.withResolvers();
+    const firstPromise = mgr.start({
+      kind: 'primary-cloud',
+      origin: 'https://slow.example.com',
+      provider: { getServerInfo: async () => slowProbe.promise },
+      completeLogin: async () => {},
+    });
+
+    // Second start() wins immediately while first start() is still awaiting getServerInfo
+    const secondRes = await mgr.start({
+      kind: 'primary-cloud',
+      origin: 'https://fast.example.com',
+      provider: { getServerInfo: async () => ({ authMethods: ['pkce'], oauth: { enabled: true } }) },
+      completeLogin: async () => {},
+    });
+    assert.equal(secondRes.ok, true);
+    assert.equal(mgr.getSnapshot().pendingOAuth?.flowId, secondRes.flowId);
+
+    // Now unblock the older first start() -> must reject with OAUTH_CANCELLED and NOT overwrite second flow!
+    slowProbe.resolve({ authMethods: ['pkce'], oauth: { enabled: true } });
+    await assert.rejects(() => firstPromise, { code: 'OAUTH_CANCELLED' });
+    assert.equal(mgr.getSnapshot().pendingOAuth?.flowId, secondRes.flowId);
+    assert.equal(mgr.getSnapshot().pendingOAuth?.origin, 'https://fast.example.com');
+    assert.equal(opened.length, 1, 'superseded start() must never open browser');
   });
 });

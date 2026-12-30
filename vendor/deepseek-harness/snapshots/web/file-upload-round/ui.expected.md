@@ -1,32 +1,34 @@
 - banner:
-  - navigation "Session hierarchy": Read the attached file with
-  - text: Standard mode
-  - button "Session panel"
-  - button "More actions"
-  - button "Open right sidebar"
-  - tablist:
-    - tab "Chat" [selected]
-    - tab "Trajectory"
-  - button "More conversation views"
+  - banner:
+    - navigation "Session hierarchy": Read the attached file with
+    - button "More actions"
+    - button "More actions"
+    - button "Open right sidebar"
+    - tablist:
+      - tab "Session" [selected]
+      - tab "Trajectory"
+    - button "More session views"
 - text: poem.txt TXT 16B
 - button "reference-1.png, click to view original":
   - img "reference-1.png"
-- text: Read the attached file with the read tool, reply with exactly the single word it contains, and stop. {{clock}}
+- text: Read the attached file with the read tool, reply with exactly the single word it contains, and stop.
 - button "Copy"
+- button "Edit" [disabled]
+- text: Messages with non-text content cannot be edited yet {{clock}}
 - status: Completed
 - button "Completed in {{duration}}"
 - paragraph: UPLOAD_ROUND_OK
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
-- button "Usage 17.3K tok"
+- button "Branch here"
+- button "Usage 17.3K tokens"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Access mode, current: Workspace write"': Workspace write
+- button "1% of context used": 1%
 - button "Select model, current DeepSeek-V4-Flash-Vision-Exp, reasoning effort high": DeepSeek-V4-Flash-Vision-Exp high
 - button "Send message" [disabled]
 - button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
-- button "17.3K tok · Cache hit 51%": 17.3K tokCache hit 51%
-- button "1% of context used": 1%
+- button "17.3K tokens · Cache hit 51%": 17.3K tokensCache hit 51%

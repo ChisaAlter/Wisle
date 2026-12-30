@@ -19,18 +19,78 @@ function page(html: string): HTMLElement {
 
 afterEach(() => { document.body.innerHTML = '' })
 
+describe('settings search availability', () => {
+  const search = (channel = false) => resolveStaticSearchEntries(
+    new Set(['general', 'about']), (_, key) => key, channel,
+  ).map(entry => [entry.sectionId, entry.title].join('/'))
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    ['Core version: {version}', 'Core version'],
+    ['核心引擎版本：{version}', '核心引擎版本'],
+    ['Version actuelle : {version}', 'Version actuelle'],
+  ])('indexes the actual version separately from the label in %s', (template, title) => {
+    const resolve = () => resolveStaticSearchEntries(new Set(['general']),
+      (_, key) => key === 'general.currentVersion' ? template : undefined)
+    vi.stubEnv('DSH_CLIENT_VERSION', undefined)
+    expect(resolve()).toEqual([])
+    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
+    expect(resolve()).toEqual([{ sectionId: 'general', title, desc: '1.2.3-rc.4' }])
+  })
+
+  it('only offers visible About controls and general preferences in a browser', () => {
+    vi.stubGlobal('shell', undefined)
+    const titles = search()
+    expect(titles.filter(title => title.startsWith('about/'))).toEqual(['about/about.releases', 'about/about.harness'])
+    expect(titles).toContain('general/language.title')
+    for (const title of ['closeBehavior.title', 'autoStartDesktop.title', 'approvalPopup.title',
+      'harnessRestart.title', 'desktop.channel.title', 'about.checkUpdate']) {
+      expect(titles).not.toContain('general/' + title)
+    }
+  })
+
+  it('matches the desktop bridge without reading user configuration or checking for updates', () => {
+    const getConfig = vi.fn()
+    const shell = { getConfig, saveConfig: vi.fn(), openDshHome: vi.fn(), checkUpdate: vi.fn() }
+    vi.stubGlobal('shell', shell)
+    const titles = search()
+    expect(titles).toContain('about/about.credTitle')
+    expect(titles).toContain('about/about.homeTitle')
+    expect(titles).toContain('about/about.route')
+    expect(titles).toContain('general/harnessRestart.title')
+    expect(titles).not.toContain('general/desktop.channel.title')
+    expect(titles.filter(title => title.endsWith('/about.checkUpdate'))).toEqual(['about/about.checkUpdate'])
+    vi.stubGlobal('shell', { ...shell, updateCenter: {} })
+    expect(search(true)).toContain('general/desktop.channel.title')
+    expect(search(true)).not.toContain('about/about.route')
+    expect(search(true)).toContain('about/about.checkUpdate')
+    expect(getConfig).not.toHaveBeenCalled()
+    expect(shell.checkUpdate).not.toHaveBeenCalled()
+  })
+})
+
 describe('groupSections', () => {
   it('orders sections by group and places unknown pages under features', () => {
     const rows = [
       { id: 'about', order: 90 }, { id: 'antigravity', order: 50 }, { id: 'models', order: 10 },
-      { id: 'general', order: 0 }, { id: 'conversation', order: 7 }, { id: 'usage-stats', order: 25 },
-      { id: 'pet', order: 40 }, { id: 'features', order: 30 }, { id: 'zeta', order: 45 },
+      { id: 'deepseek-apis', order: 15 }, { id: 'general', order: 0 }, { id: 'conversation', order: 7 },
+      { id: 'usage-stats', order: 25 }, { id: 'pet', order: 40 }, { id: 'features', order: 30 },
+      { id: 'zeta', order: 45 }, { id: 'account', order: -10 }, { id: 'remote', order: 18 },
+      { id: 'remote-connection', order: 25 }, { id: 'remote-workspace', order: 45 },
+      { id: 'agent-presets', order: 20 }, { id: 'acp-agents', order: 12 }, { id: 'skills', order: 16 },
+      { id: 'mcp', order: 17 }, { id: 'plugins', order: 21 }, { id: 'market', order: 22 },
+      { id: 'appearance', order: 5 }, { id: 'interface', order: 6 },
     ]
     expect(groupSections(rows).map(group => [group.id, group.rows.map(row => row.id)])).toEqual([
-      ['account', ['usage-stats']],
-      ['general', ['general', 'conversation']],
-      ['agent', ['models']],
-      ['features', ['pet', 'features', 'zeta', 'antigravity']],
+      ['account', ['account', 'remote', 'remote-connection', 'remote-workspace']],
+      ['general', ['general', 'appearance', 'interface', 'conversation', 'pet']],
+      ['models', ['models', 'deepseek-apis', 'usage-stats']],
+      ['agent', ['agent-presets', 'acp-agents', 'skills', 'mcp']],
+      ['features', ['features', 'plugins', 'market', 'zeta', 'antigravity']],
       ['other', ['about']],
     ])
   })

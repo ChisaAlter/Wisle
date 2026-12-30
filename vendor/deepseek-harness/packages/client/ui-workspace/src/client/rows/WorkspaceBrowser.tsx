@@ -1857,8 +1857,11 @@ export function WorkspaceBrowser({
   }, [closeAddWorkspace, startSession])
   const closePicker = useCallback((): void => { closeAddWorkspace() }, [closeAddWorkspace])
   const inlineSearchExpanded = wide && !externalSearchMode && searchExpanded
+  // Both entry points keep the list viewport stable while results change.
+  // Only inline search takes over the toolbar's controls.
+  const searchActive = inlineSearchExpanded || (wide && externalSearchMode && normalizedQuery !== '')
   return (
-    <div className={clsx(css.root, !wide && css.rail)} data-search-expanded={inlineSearchExpanded ? 'true' : undefined}>
+    <div className={clsx(css.root, !wide && css.rail)} data-search-expanded={searchActive ? 'true' : undefined}>
       <div
         className={clsx(css.sectionHeader, wide && searchSpacingMotionEnabled && css.searchSpacingMotion)}
         data-sidebar-workspace-header=""

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { isWhaleUiBundle } = require('./whale-ui');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -64,6 +65,26 @@ function existingFile(root, file) {
 }
 
 /**
+ * The packaged LAN server reuses the desktop viewer and image. Only public
+ * mobile URLs can cross the SPA root, never the viewer's host or API code.
+ * @param {string} pathname
+ */
+function sharedMobileAsset(pathname) {
+  if (pathname === '/assets/whale-head.png') {
+    const assets = path.join(__dirname, '../../assets');
+    return existingFile(assets, path.join(assets, 'whale-head.png'));
+  }
+  const viewer = path.join(__dirname, '../renderer/whale-ui');
+  if (pathname === '/whale-ui/viewer.html') return existingFile(viewer, path.join(viewer, 'viewer.html'));
+  const prefix = '/whale-ui/assets/';
+  if (!pathname.startsWith(prefix)) return null;
+  const name = pathname.slice(prefix.length);
+  if (!isWhaleUiBundle(name)) return null;
+  const assets = path.join(viewer, 'assets');
+  return existingFile(assets, path.join(assets, name));
+}
+
+/**
  * @param {string} root
  * @param {string} urlPath
  * @returns {{ file: string, type: string } | null}
@@ -73,7 +94,8 @@ function resolveSpaAsset(root, urlPath) {
   const last = pathname.split('/').filter(Boolean).pop() || '';
   const hasExt = /\.[a-z0-9]+$/i.test(last);
   if (hasExt) {
-    const file = existingFile(root, safeJoin(root, pathname));
+    const file = existingFile(root, safeJoin(root, pathname))
+      ?? (root === resolveMobileWebRoot() ? sharedMobileAsset(pathname) : null);
     return file ? { file, type: contentTypeFor(file) } : null;
   }
   const index = existingFile(root, safeJoin(root, '/index.html'));

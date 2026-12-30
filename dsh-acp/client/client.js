@@ -1877,16 +1877,6 @@ var PICKER_CSS = `
   width: 14px;
   height: 14px;
 }
-.dsh-acp-ms-chevron {
-  flex-shrink: 0;
-  width: 13px;
-  height: 13px;
-  color: var(--dsw-alias-label-tertiary);
-  transition: transform var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
-}
-.dsh-acp-ms-chevron-open {
-  transform: rotate(180deg);
-}
 .dsh-acp-ms-initial-label {
   display: inline-grid;
 }
@@ -5656,11 +5646,11 @@ function renderPickerTriggerButton({
       ),
       h(FlipText2, { className: "dsh-acp-ms-effort-caption", text: effortLabel })
     ) : null,
-    h(
+    busy || waiting ? h(
       "span",
       { className: "dsh-acp-ms-trigger-status", "aria-hidden": true },
-      busy || waiting ? h(StateDot, { state: "ongoing", size: 16 }) : h(IconChevronDownOutlineRegular, { className: `dsh-acp-ms-chevron${open ? " dsh-acp-ms-chevron-open" : ""}` })
-    )
+      h(StateDot, { state: "ongoing", size: 16 })
+    ) : null
   );
 }
 function buildToastActions(toast, failedAction, reload, retryFailed) {

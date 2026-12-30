@@ -19,7 +19,7 @@ import clsx from 'clsx'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import { COMMAND_PRIORITY_HIGH, KEY_ESCAPE_COMMAND, KEY_TAB_COMMAND } from 'lexical'
 import {
-  Button, focusWithoutRing, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16,
+  Button, focusWithoutRing, isBehindModal, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16,
   IconRefreshOutline14, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: the `useMobile` standard prop merge.
@@ -218,11 +218,7 @@ export const InputBar = memo(function InputBar({
   const uploadsHeldText = restoringImages ? restoreMessage ?? t('image.loading') : failedUpload?.status !== 'error'
     ? t('file.stillUploading')
     : failedUpload.reason === undefined ? t('file.uploadFailed') : attachmentErrorText(t, failedUpload.reason, imageLimits)
-  // Prompt failures are ordinary failures (no create/attach transaction exists
-  // anymore): the toast announces promptError, the draft stays in the machine,
-  // and the user resubmits. A remount over a session whose machine still holds
-  // an unresolved promptError deliberately re-announces it once — the failure
-  // is still pending, and a transient banner is its only surface. Attachment
+  // Remounting a Session announces its unresolved prompt error. Attachment
   // rejections show product copy keyed by the wire reason — whichever domain
   // refused them. Writer contention has localized recovery guidance; other
   // failures retain the diagnostic message and code.
@@ -314,7 +310,7 @@ export const InputBar = memo(function InputBar({
   // be disabled do lock it — there is no session to choose a model for.
   const modelSeatLocked = removed || inert || !live
   const machineBusy = inputPhase === 'adjudicating' || inputPhase === 'submitting' || inputPhase === 'sending'
-  // The message waits for the Host to accept it; Send shows progress instead of the arrow.
+  // Only edits and explicit retries keep the submit control busy.
   const sending = inputPhase === 'sending'
   // The no-workspace surface remains the resident DOM node but acts as the
   // existing picker trigger. Message controls stay locked until a Session
@@ -338,7 +334,7 @@ export const InputBar = memo(function InputBar({
       setComposerResizeSize,
     )
   // Traveling border beam while a turn is in flight: send, think, and stream.
-  const beamLive = !workspaceTrigger && (machineBusy || running)
+  const beamLive = !workspaceTrigger && (machineBusy || submissionPending || running)
   const showBeam = beamLive && composerBeam
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
   const canSteerQueue = !locked && !machineBusy && !restoringImages && !commandMenuOpen && empty && running && steeringAvailable
@@ -365,9 +361,9 @@ export const InputBar = memo(function InputBar({
   // auto-expands on mount or session settle.
   useEffect(() => {
     if (locked || isCollapsed || editor === null) return
-    if (mobile) return
-    // A delayed session unlock can arrive while the reader is already typing
-    // into an open search. Preserve normal desktop focus on session selection.
+    // A delayed session unlock can arrive after a drawer or a search field
+    // has taken keyboard focus.
+    if (mobile || isBehindModal(cardRef.current)) return
     if (document.activeElement?.matches('[data-dsh-sidebar-search-bar] input, [data-dsh-settings-search]')) return
     focusDraftEditor(editor, revealSelection)
   }, [locked, sessionId, editor, mobile])
@@ -386,7 +382,7 @@ export const InputBar = memo(function InputBar({
     }
     if (!busyPhaseSeen.current) return
     busyPhaseSeen.current = false
-    if (locked || isCollapsed || editor === null) return
+    if (locked || isCollapsed || isBehindModal(cardRef.current)) return
     if (document.activeElement !== null && document.activeElement !== document.body) return
     if (mobile) {
       if (cardRef.current !== null) focusWithoutRing(cardRef.current, { preventScroll: true })
@@ -475,7 +471,7 @@ export const InputBar = memo(function InputBar({
     () => nextPromptModel.state.getSnapshot(),
   )
   const canSuggest = nextPromptEnabled && variant === 'composer' && open && !blank
-    && !running && !locked && !machineBusy && !managed && subagent === null
+    && !running && !submissionPending && !locked && !machineBusy && !managed && subagent === null
     && draftBlank && !restoringImages && attachments.length === 0 && edit === null && inputPhase === 'plain'
 
   useEffect(() => {

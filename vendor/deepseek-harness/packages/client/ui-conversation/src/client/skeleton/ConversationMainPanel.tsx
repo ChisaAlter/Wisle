@@ -22,7 +22,6 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
     useSession: legacyUseSession,
     useSessions,
     useConversation: legacyUseConversation,
-    useInput: legacyUseInput,
     surfaceSession,
     renderSlot,
     renderFactorySlot,
@@ -37,7 +36,6 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
   const resolvedSources = useResolvedSurfaceSources(surfaceSession, sessionId)
   const useSession = useDynamicMaybeHook(resolvedSources?.session, legacyUseSession)
   const useConversation = useDynamicMaybeHook(resolvedSources?.conversation, legacyUseConversation)
-  const useInput = useDynamicMaybeHook(resolvedSources?.input, legacyUseInput)
 
   const sessionSlice = useSession(s => ({
     blank: s.blank,
@@ -47,7 +45,6 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
     openState: s.openState,
   }), shallowEqual)
   const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
-  const sendingFirstPrompt = useInput(s => s.sendingFirstPrompt) === true
   const summaryBlank = useSessions(s => sessionId === undefined ? undefined : s.byId[sessionId]?.blank)
   const presentationOwned = useSessions(
     s => sessionId === undefined ? undefined : s.byId[sessionId]?.presentation,
@@ -56,7 +53,6 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
   const { phase, hero } = deriveConversationPresentation({
     sessionId,
     session: sessionSlice,
-    sendingFirstPrompt,
     hasActiveTargets,
     summaryBlank,
     presentationOwned,

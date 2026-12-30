@@ -1,19 +1,19 @@
-- list "Enabled automation tasks":
+- list "Enabled scheduled tasks":
   - listitem:
-    - 'button "Open automation task details: Review overdue deployment"': Review overdue deployment
+    - 'button "Open scheduled task details: Review overdue deployment"': Review overdue deployment
     - text: Once Next run
     - time: Aug 25, 2099, {{clock}}
     - text: (1 minute overdue)
-    - 'button "Delete automation task: Review overdue deployment"'
+    - 'button "Delete scheduled task: Review overdue deployment"'
   - listitem:
-    - 'button "Open automation task details: Join release review"': Join release review
+    - 'button "Open scheduled task details: Join release review"': Join release review
     - text: Once Next run
     - time: Aug 25, 2099, {{clock}}
     - text: (in 6 minutes)
-    - 'button "Delete automation task: Join release review"'
+    - 'button "Delete scheduled task: Join release review"'
   - listitem:
-    - 'button "Open automation task details: Check exact cadence"': Check exact cadence
+    - 'button "Open scheduled task details: Check exact cadence"': Check exact cadence
     - text: Every 301 seconds Next run
     - time: Aug 25, 2099, {{clock}}
     - text: (in 6 minutes)
-    - 'button "Delete automation task: Check exact cadence"'
+    - 'button "Delete scheduled task: Check exact cadence"'

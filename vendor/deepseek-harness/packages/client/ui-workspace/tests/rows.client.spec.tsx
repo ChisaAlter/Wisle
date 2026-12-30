@@ -1501,6 +1501,22 @@ describe('session row decoration seats', () => {
       renderSlot={renderSlot} t={t} />)
   }
 
+  it.each([false, true])('keeps plugin icons beside the archived timestamp with card layout %s', (cardLayout) => {
+    const renderSlot = seatSpy()
+    const row = (blank: boolean) => (
+      <ArchivedSessionNodeItem node={{ ...idle, archived: true, blank }} now={0} cardLayout={cardLayout}
+        onUnarchive={vi.fn()} onDelete={vi.fn()} renderSlot={renderSlot} t={t} />
+    )
+    const view = render(row(false))
+    const icon = '[data-seat="sidebar.session.row.trailing"]'
+    const entry = view.container.querySelector(icon)
+    expect(entry?.getAttribute('data-owner')).toBe(idle.id)
+    expect(entry?.previousElementSibling?.textContent).toBe('刚刚')
+    expect(entry?.parentElement?.className).toContain('rowResting')
+    view.rerender(row(true))
+    expect(view.container.querySelector(icon)).toBeNull()
+  })
+
   it.each([false, true])('offers trailing icons after the time label on archived=%s rows', (archived) => {
     const renderSlot = seatSpy()
     const view = renderRow({ ...idle, archived, pinned: !archived }, renderSlot)

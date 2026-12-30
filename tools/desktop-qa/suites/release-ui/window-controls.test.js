@@ -115,6 +115,9 @@ test('Windows and Linux require injected plate with minimize, maximize, and clos
     ok: false,
     detail: 'injected window-control plate missing or incomplete',
   });
+  assert.equal((await probe('win32', {
+    actions: ['minimize', 'maximize', 'close'], computedDisplay: 'none',
+  })).ok, false, 'hidden controls cannot be clicked');
   assert.deepEqual({ ...(await probe('linux', null)) }, {
     ok: false,
     detail: 'injected window-control plate missing or incomplete',

@@ -122,6 +122,42 @@ test('automatic failure delivery contains the original error and is not duplicat
   } finally { fs.rmSync(f.dir, { recursive: true }); }
 });
 
+test('a failed ACP step after a tool call preserves the redacted cause in the task and parent notice', async () => {
+  const f = fixture();
+  try {
+    const task = f.store.begin(f.parent, { childId: 'child', agentName: 'Agent', model: 'm', delivery: 'caller' });
+    const error = { code: 'ACP_EXECUTION_FAILED', message: 'Read backend disconnected. Bearer fake-secret' };
+    f.children.set('child', [{ seq: 3, type: 'turn/end', data: { reason: { kind: 'error', error } } }]);
+    const tool = { type: 'tool-call', name: 'acp_read' };
+    const diagnostic = 'Subagent failure (code: ACP_EXECUTION_FAILED)';
+    await f.store.finish(f.parent, task, { output: [tool], stopReason: 'error', diagnostic });
+    assert.equal(task.diagnostic, diagnostic);
+    assert.deepEqual(task.output, [tool, { type: 'text', text: 'Read backend disconnected. Bearer [redacted]' }]);
+    assert.equal(f.parent.inbox.nextTurn.length, 1);
+    assert.match(JSON.stringify(f.parent.inbox.nextTurn), /Read backend disconnected/);
+    const reopened = createTaskStore(f.ctx, f.storeFile);
+    assert.deepEqual(reopened.get(f.parent.id, task.taskId).output, task.output);
+    assert.doesNotMatch(JSON.stringify(f.parent.session.snapshotEvents()), /fake-secret/);
+  } finally { fs.rmSync(f.dir, { recursive: true }); }
+});
+
+test('a code-only failure never forwards a previous activation or a non-ACP error', async () => {
+  const f = fixture();
+  try {
+    const diagnostic = 'Subagent failure (code: ACP_EXECUTION_FAILED)';
+    for (const [seq, code] of [[2, 'ACP_EXECUTION_FAILED'], [4, 'HOST_ERROR']]) {
+      f.agents.set('child', { session: { seq: 3 } });
+      const task = f.store.begin(f.parent, { childId: 'child', agentName: 'Agent', delivery: 'caller' });
+      const error = { code, message: 'must stay private' };
+      f.children.set('child', [{ seq, type: 'turn/end', data: { reason: { kind: 'error', error } } }]);
+      await f.store.finish(f.parent, task, { output: [{ type: 'tool-call', name: 'acp_read' }], stopReason: 'error', diagnostic });
+      assert.equal(task.diagnostic, diagnostic);
+      assert.doesNotMatch(JSON.stringify(task), /must stay private/);
+      assert.doesNotMatch(JSON.stringify(f.parent.inbox.nextTurn), /must stay private/);
+    }
+  } finally { fs.rmSync(f.dir, { recursive: true }); }
+});
+
 test('concurrent settlement paths retain a single terminal record and completion notice', async () => {
   const f = fixture();
   try {

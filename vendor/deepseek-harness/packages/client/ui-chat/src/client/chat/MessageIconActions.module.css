@@ -43,10 +43,11 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Keep the clock visible across every turn and reveal only the action buttons
-   on hover or focus-within, using a compact row height for earlier turns. */
-[data-actions-reveal='hover'] .actions,
-[data-has-later-user] .actions {
+/* Older user clocks can compact as the next message appears. Answer footers
+   keep their height when the next reply finishes so the new message stays put. */
+[data-actions-reveal='hover'] .actions[data-clock='start'],
+[data-has-later-user] .actions[data-clock='start'] {
+  position: relative;
   height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
@@ -60,11 +61,6 @@
 [data-actions-reveal='hover'] .actions :is(.timeStart, .timeEnd),
 [data-has-later-user] .actions :is(.timeStart, .timeEnd) {
   line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
-}
-
-[data-actions-reveal='hover'] .actions[data-clock='start'],
-[data-has-later-user] .actions[data-clock='start'] {
-  position: relative;
 }
 
 [data-actions-reveal='hover'] .actions[data-clock='end'] {
@@ -104,7 +100,7 @@
   /* A slot entry marks an action in progress with data-action-ongoing, such as
      a reply being read aloud. Its row stays revealed so the action can be
      stopped without hovering the row first. */
-  [data-actions-reveal='hover'] .actions:has([data-action-ongoing]) .controls {
+  [data-actions-reveal='hover'] .actions .controls:has([data-action-ongoing]) {
     opacity: 1;
     pointer-events: auto;
   }

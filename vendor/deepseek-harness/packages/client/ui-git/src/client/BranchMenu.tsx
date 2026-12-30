@@ -9,7 +9,6 @@ import clsx from 'clsx'
 import {
   FlipText,
   IconBranchOutlineMedium,
-  IconChevronDownOutlineMedium,
   IconPlusOutline16,
   Menu,
   StateDot,
@@ -296,7 +295,6 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
                 <span className={labelCss.text}><FlipText text={label} className={css.name} /></span>
               </span>
             </span>
-            <IconChevronDownOutlineMedium size={14} className={css.arrow} />
           </button>
         )}
       />

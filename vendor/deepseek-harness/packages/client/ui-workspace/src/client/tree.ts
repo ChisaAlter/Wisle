@@ -28,6 +28,13 @@ import type { NavigationSessionSummary, NavigationWorkspace } from './navigation
 export interface WorkspaceRemoteMetadata {
   /** Canonical normalized Git remote identifier (`host/owner/repo`) used to merge multi-host checkouts. */
   readonly gitRemoteKey?: string | undefined
+  /**
+   * Optional local WorkspaceId linked by a remote/cloud workspace (for example a migrated non-git or
+   * scratch-fallback workspace). When matched against a local non-navigationOnly WorkspaceView in the
+   * same list, the remote workspace merges into that local workspace's multi-host bucket without
+   * polluting `gitRemoteKey`.
+   */
+  readonly linkedWorkspaceId?: WorkspaceId | undefined
   /** Federation provenance (`'live-peer'`, `'cloud-sandbox'`, etc.). */
   readonly shareSource?: string
   /** Human-readable origin machine name for remote peer workspaces. */
@@ -116,8 +123,10 @@ interface WorkspaceBucket {
 }
 
 /**
- * Group Workspaces sharing the same non-empty normalized `gitRemoteKey` across distinct hosts
- * into a single multi-host bucket. Same-host checkouts remain separate; navigation-only rows never merge.
+ * Group Workspaces sharing the same non-empty normalized `gitRemoteKey` across distinct hosts,
+ * or explicitly linked to a local Workspace via `linkedWorkspaceId`, into a single multi-host
+ * bucket. Same-host checkouts remain separate; navigation-only rows never merge; linked remote
+ * workspaces inherit their local target's bucket without polluting `gitRemoteKey`.
  */
 function buildWorkspaceBuckets(workspaces: readonly WorkspaceView[]): {
   readonly buckets: readonly WorkspaceBucket[]
@@ -131,26 +140,63 @@ function buildWorkspaceBuckets(workspaces: readonly WorkspaceView[]): {
   const byRepoSlot = new Map<string, DraftBucket>()
   const hostRepoCounts = new Map<string, number>()
 
+  // Pre-collect local non-navigationOnly WorkspaceIds so remote workspaces declaring
+  // `linkedWorkspaceId` merge into their local owner regardless of list order.
+  const localIds = new Set<WorkspaceId>()
+  for (const workspace of workspaces) {
+    if ((workspace as NavigationWorkspace).navigationOnly === true) continue
+    if (!isRemoteWorkspace(workspace)) localIds.add(workspace.workspaceId)
+  }
+
+  const bucketByLocalId = new Map<WorkspaceId, DraftBucket>()
+  const deferredLinked: { workspace: WorkspaceView; index: number; targetLocalId: WorkspaceId }[] = []
+
   for (let index = 0; index < workspaces.length; index += 1) {
     const workspace = workspaces[index]!
     const navOnly = (workspace as NavigationWorkspace).navigationOnly === true
+    if (!navOnly && isRemoteWorkspace(workspace)) {
+      const rawLinked = (workspace as WorkspaceWithMeta).linkedWorkspaceId
+      const linkedId = typeof rawLinked === 'string' && rawLinked.trim() !== ''
+        ? rawLinked.trim() as WorkspaceId
+        : undefined
+      if (linkedId !== undefined && localIds.has(linkedId)) {
+        deferredLinked.push({ workspace, index, targetLocalId: linkedId })
+        continue
+      }
+    }
     const gitRemoteKey = navOnly ? undefined : normalizeGitRemoteKey((workspace as WorkspaceWithMeta).gitRemoteKey)
+    let bucket: DraftBucket
     if (gitRemoteKey === undefined) {
-      drafts.push({ entries: [{ workspace, index }], gitRemoteKey: undefined })
-      continue
-    }
-    const hostKey = workspaceHostKey(workspace)
-    const hostRepoKey = `${gitRemoteKey}\0${hostKey}`
-    const slot = hostRepoCounts.get(hostRepoKey) ?? 0
-    hostRepoCounts.set(hostRepoKey, slot + 1)
-    const bucketKey = `${gitRemoteKey}\0${slot}`
-    let bucket = byRepoSlot.get(bucketKey)
-    if (bucket === undefined) {
-      bucket = { entries: [], gitRemoteKey }
-      byRepoSlot.set(bucketKey, bucket)
+      bucket = { entries: [{ workspace, index }], gitRemoteKey: undefined }
       drafts.push(bucket)
+    } else {
+      const hostKey = workspaceHostKey(workspace)
+      const hostRepoKey = `${gitRemoteKey}\0${hostKey}`
+      const slot = hostRepoCounts.get(hostRepoKey) ?? 0
+      hostRepoCounts.set(hostRepoKey, slot + 1)
+      const bucketKey = `${gitRemoteKey}\0${slot}`
+      const existing = byRepoSlot.get(bucketKey)
+      if (existing === undefined) {
+        bucket = { entries: [], gitRemoteKey }
+        byRepoSlot.set(bucketKey, bucket)
+        drafts.push(bucket)
+      } else {
+        bucket = existing
+      }
+      bucket.entries.push({ workspace, index })
     }
-    bucket.entries.push({ workspace, index })
+    if (!navOnly && !isRemoteWorkspace(workspace)) {
+      bucketByLocalId.set(workspace.workspaceId, bucket)
+    }
+  }
+
+  for (const linked of deferredLinked) {
+    const targetBucket = bucketByLocalId.get(linked.targetLocalId)
+    if (targetBucket !== undefined) {
+      targetBucket.entries.push({ workspace: linked.workspace, index: linked.index })
+    } else {
+      drafts.push({ entries: [{ workspace: linked.workspace, index: linked.index }], gitRemoteKey: undefined })
+    }
   }
 
   const canonicalByWorkspaceId = new Map<WorkspaceId, WorkspaceId>()
@@ -986,9 +1032,15 @@ export function derivePinned(
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const accounted = accountedIds(workspaces)
+  const { buckets } = buildWorkspaceBuckets(workspaces)
   const owners = new Map<SessionId, string>()
-  for (const workspace of workspaces) {
-    for (const id of workspace.sessionIds) owners.set(id, workspace.title)
+  for (const bucket of buckets) {
+    const title = bucket.primary.title
+    for (const workspace of bucket.workspaces) {
+      for (const id of workspace.sessionIds) {
+        if (!owners.has(id)) owners.set(id, title)
+      }
+    }
   }
   const rows: SessionNode[] = []
   for (const id of rowState.pinnedSessionIds) {
@@ -1063,7 +1115,9 @@ export function deriveFlat(
   const labelOf = workspaces.length > 0 ? workspaceLabels(workspaces) : undefined
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
-    return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter)
+    return session !== undefined
+      && (session.presentation === undefined || navigationOwned(session))
+      && sessionVisible(session, current, archived, rowState.archivedFilter)
       ? [session]
       : []
   })
@@ -1075,12 +1129,16 @@ export function deriveFlat(
     })
 }
 
-/** Display label of each Session's Workspace: its first Workspace's title, else empty for no-directory tasks. */
+/** Display label of each Session's Workspace: its canonical bucket primary title, else empty for no-directory tasks. */
 function workspaceLabels(workspaces: readonly WorkspaceView[]): (summary: SessionSummary) => string {
+  const { buckets } = buildWorkspaceBuckets(workspaces)
   const workspaceBySession = new Map<SessionId, string>()
-  for (const workspace of workspaces) {
-    for (const sessionId of workspace.sessionIds) {
-      if (!workspaceBySession.has(sessionId)) workspaceBySession.set(sessionId, workspace.title)
+  for (const bucket of buckets) {
+    const title = bucket.primary.title
+    for (const workspace of bucket.workspaces) {
+      for (const sessionId of workspace.sessionIds) {
+        if (!workspaceBySession.has(sessionId)) workspaceBySession.set(sessionId, title)
+      }
     }
   }
   // A no-directory task has no folder to name: its workspace column stays

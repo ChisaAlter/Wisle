@@ -20,6 +20,12 @@
   border-radius: 0;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .frame[data-animating] {
+    transition: grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
+}
+
 /* Dragging writes widths at pointer cadence; easing them would detach the
    column from the handle. */
 .frame[data-dragging] {
@@ -310,24 +316,6 @@
   -webkit-app-region: no-drag;
 }
 
-/* The open drawer keeps `transform: none`. Any other value, even an identity
-   translate, makes the column the containing block for fixed-position
-   descendants, and its overflow clip then cuts sidebar content that is fixed
-   to escape that clip, such as footer-action popovers, at the drawer edge.
-   `none` still interpolates with the collapsed translate, so only during the
-   slide do fixed descendants move and clip with the drawer. */
-.frame[data-sidebar-drawer] .sidebarCol {
-  position: absolute;
-  grid-area: auto;
-  inset: 0 auto 0 0;
-  z-index: 71;
-  box-sizing: border-box;
-  border-right: none;
-  transform: none;
-  visibility: visible;
-  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-
 /* Classic rightbar starts in row 2 below the shared header row; keep its
    drag strip below that row so overlay panels cannot intercept header controls. */
 .frame:not([data-desktop-tabs]) .handle[data-side='rightbar'] {
@@ -565,6 +553,15 @@
   display: none;
 }
 
+.frame[data-titlebar-session-only] .titlebarTrailing {
+  display: flex;
+}
+
+.frame[data-titlebar-session-only][data-phone-details] .titlebarTrailing {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Phone overlay shell: conversation owns the grid; sidebar and rightbar leave
    the tracks and paint as drawers. Handles stay unmounted (AppFrame.tsx). */
 .phoneMenu {
@@ -595,7 +592,14 @@
 .phoneBackdrop {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  /* Cover the right panel and its floating tabs (60) while navigation is modal. */
+  z-index: 70;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    visibility var(--ds-transition-duration-slow);
   padding: 0;
   border: none;
   background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
@@ -605,16 +609,27 @@
   -webkit-app-region: no-drag;
 }
 
+.frame[data-phone-sidebar] .phoneBackdrop {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+}
+
 .frame[data-phone] .sidebarCol {
   position: absolute;
+  grid-area: auto;
+  box-sizing: border-box;
   top: 0;
   bottom: 0;
   left: 0;
-  z-index: 11;
+  z-index: 71;
   width: min(320px, calc(100% - 48px));
   pointer-events: none;
+  visibility: hidden;
   transform: translateX(-100%);
-  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  transition:
+    transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    visibility var(--ds-transition-duration-slow);
   padding-top: env(safe-area-inset-top, 0px);
   /* Opaque canvas under sidebar-fill: wallpaper glass must mix with the
      drawer, not with the dimmed conversation showing through. The wallpaper
@@ -633,6 +648,8 @@
    cannot subtract a band segment. */
 .frame[data-phone-sidebar] .sidebarCol {
   pointer-events: auto;
+  visibility: visible;
+  /* Even an identity transform would clip fixed popovers to this column. */
   transform: none;
   -webkit-app-region: no-drag;
 }
@@ -657,6 +674,8 @@
 }
 
 .frame[data-phone] .detailsCol {
+  /* The desktop grid seat is zero pixels wide here. Slide across the full frame. */
+  grid-area: auto;
   position: absolute;
   inset: 0;
   z-index: 13;
@@ -675,6 +694,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .phoneBackdrop,
   .frame[data-phone] .sidebarCol,
   .frame[data-phone] .detailsCol {
     transition: none;

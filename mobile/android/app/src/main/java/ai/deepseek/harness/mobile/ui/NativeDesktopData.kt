@@ -23,6 +23,23 @@ internal data class NativeDesktopState(
     val inlineFeedback: Boolean get() = section == "terminal" || section == "automation"
 }
 
+internal fun formatDesktopError(failure: Throwable): String {
+    when ((failure as? MobileRpcException)?.code) {
+        "workspace-file/not-found" -> return "找不到文件或文件夹，请刷新后重试。"
+        "workspace-file/not-directory" -> return "无法将此路径作为文件夹打开，请刷新后重试。"
+    }
+    val raw = failure.message?.trim().orEmpty()
+    if (raw == "Terminal manager not available") return "桌面端的终端服务不可用，请确认桌面端已启动后重试。"
+    if (raw.contains("ENOENT", ignoreCase = true) && raw.contains("official-plugins.md", ignoreCase = true)) {
+        return "桌面端缺少内置技能模板，请升级桌面端或重新安装。"
+    }
+    if (raw.contains("ENOENT", ignoreCase = true)) {
+        wisleLogW("WisleDesktop", "电脑端文件或资源不存在（ENOENT）：$raw")
+        return "桌面端找不到所需文件，请检查后重试。"
+    }
+    return raw.ifBlank { "电脑没有响应，请确认桌面端在线后重试。" }
+}
+
 internal data class NativeSessionTreeRow(val session: NativeSession, val depth: Int, val hasChildren: Boolean)
 
 /** Forks remain ordinary rows; only subagent origin participates in the child tree. */

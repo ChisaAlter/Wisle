@@ -84,16 +84,6 @@ export const PICKER_CSS = `
   width: 14px;
   height: 14px;
 }
-.dsh-acp-ms-chevron {
-  flex-shrink: 0;
-  width: 13px;
-  height: 13px;
-  color: var(--dsw-alias-label-tertiary);
-  transition: transform var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
-}
-.dsh-acp-ms-chevron-open {
-  transform: rotate(180deg);
-}
 .dsh-acp-ms-initial-label {
   display: inline-grid;
 }

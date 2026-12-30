@@ -119,12 +119,6 @@
   display: contents;
 }
 
-.chevron {
-  flex: 0 0 auto;
-  color: var(--dsw-alias-label-tertiary);
-  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
-}
-
 /* Reserve both unset captions so the first catalog read announces loading
    without changing the selector's width when it settles without a model. */
 .initialLabel {
@@ -144,10 +138,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chevronOpen {
-  transform: rotate(180deg);
 }
 
 /* The body portal escapes overflow ancestors. CSS anchors keep the card above

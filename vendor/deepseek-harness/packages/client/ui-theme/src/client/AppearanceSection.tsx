@@ -40,7 +40,9 @@ import {
   TRANSPARENT_MIN_BLUR,
 } from '../wallpaper.ts'
 import type { createAppearanceRowStore } from './settings-store.ts'
+import { triggerEclipseTransition } from '../eclipse-fx.ts'
 import { ColorSchemeTiles } from './ColorSchemeTiles.tsx'
+import { EclipseToggle, measureEclipseSunOrigin } from './EclipseToggle.tsx'
 import { ThemeLibrary } from './ThemeLibrary.tsx'
 import { BackgroundEffectRow } from './BackgroundEffectRow.tsx'
 import type { BackgroundEffectPreview } from './effect-presets.ts'
@@ -226,6 +228,22 @@ export function AppearanceSection({
     }
   }
 
+  const eclipseBtnRef = useRef<HTMLButtonElement | null>(null)
+  const handleSetTheme = useCallback((id: ThemePreference) => {
+    setTheme(id)
+    const nextScheme: 'light' | 'dark' = id === 'system'
+      ? (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : id
+    if (nextScheme !== resolvedMode) {
+      triggerEclipseTransition({
+        targetMode: nextScheme,
+        origin: measureEclipseSunOrigin(eclipseBtnRef.current),
+        minimalMode,
+        immediateCommit: true,
+      })
+    }
+  }, [setTheme, resolvedMode, minimalMode])
+
   const libraryActionsRef = useRef({ setThemeHalf, setCustomThemes, previewTheme })
   useLayoutEffect(() => {
     libraryActionsRef.current = { setThemeHalf, setCustomThemes, previewTheme }
@@ -261,8 +279,17 @@ export function AppearanceSection({
         {minimalMode && <p role="status" className={css.hint}>{t('minimal.paused')}</p>}
       </section>
       <section className={css.block} aria-labelledby="appearance-scheme-heading">
-        <h2 id="appearance-scheme-heading" className={css.heading}>{t('scheme.title')}</h2>
-        <ColorSchemeTiles preference={preference} t={t} setTheme={setTheme} />
+        <div className={css.rowHead}>
+          <h2 id="appearance-scheme-heading" className={css.heading}>{t('scheme.title')}</h2>
+          <EclipseToggle
+            buttonRef={eclipseBtnRef}
+            resolvedMode={resolvedMode}
+            minimalMode={minimalMode}
+            t={t}
+            onToggle={setTheme}
+          />
+        </div>
+        <ColorSchemeTiles preference={preference} t={t} setTheme={handleSetTheme} />
       </section>
 
       <section className={css.block} aria-labelledby="appearance-library-heading">

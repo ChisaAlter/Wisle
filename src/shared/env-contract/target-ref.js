@@ -111,6 +111,10 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
  * @property {boolean} coldExport
  * @property {boolean} handoffCert
  * @property {boolean} [executionSwitches]
+ * @property {boolean} [crossCloudSwitches]
+ * @property {boolean} [peerDeviceSwitches]
+ * @property {boolean} [deviceTunnelRpc]
+ * @property {boolean} [createSession]
  *
  * @typedef {object} PlacementRecord
  * @property {string} entityId
@@ -301,6 +305,10 @@ function createDefaultCapabilities(overrides = {}) {
     coldExport: overrides.coldExport === true,
     handoffCert: overrides.handoffCert === true,
     executionSwitches: overrides.executionSwitches === true,
+    crossCloudSwitches: overrides.crossCloudSwitches === true,
+    peerDeviceSwitches: overrides.peerDeviceSwitches === true,
+    deviceTunnelRpc: overrides.deviceTunnelRpc === true,
+    createSession: overrides.createSession === true,
   };
 }
 
@@ -319,6 +327,7 @@ function createLocalCapabilities() {
     creditsLedger: false,
     coldExport: false,
     handoffCert: true,
+    createSession: true,
   });
 }
 
@@ -539,6 +548,12 @@ function validateCapabilities(input) {
   const boolFields = ['stagedRead', 'bots', 'worktrees', 'streamingTransfer', 'creditsLedger', 'coldExport', 'handoffCert'];
   for (const field of boolFields) {
     if (typeof input[field] !== 'boolean') errors.push(`${field} must be boolean`);
+  }
+  const optionalBoolFields = ['executionSwitches', 'crossCloudSwitches', 'peerDeviceSwitches', 'deviceTunnelRpc', 'createSession'];
+  for (const field of optionalBoolFields) {
+    if (input[field] !== undefined && typeof input[field] !== 'boolean') {
+      errors.push(`${field} must be boolean when provided`);
+    }
   }
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, value: /** @type {CapabilitySet} */ (/** @type {unknown} */ (input)) };

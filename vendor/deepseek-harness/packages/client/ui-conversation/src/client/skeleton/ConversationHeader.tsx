@@ -21,7 +21,6 @@ export function ConversationHeader({
   sessionId: explicitSessionId,
   useSession: legacyUseSession,
   useConversation: legacyUseConversation,
-  useInput: legacyUseInput,
   useShellMode,
   surfaceSession,
   renderSlot,
@@ -34,7 +33,6 @@ export function ConversationHeader({
   const resolvedSources = useResolvedSurfaceSources(surfaceSession, sessionId)
   const useSession = useDynamicMaybeHook(resolvedSources?.session, legacyUseSession)
   const useConversation = useDynamicMaybeHook(resolvedSources?.conversation, legacyUseConversation)
-  const useInput = useDynamicMaybeHook(resolvedSources?.input, legacyUseInput)
 
   const sessionSlice = useSession(s => ({
     blank: s.blank,
@@ -44,12 +42,10 @@ export function ConversationHeader({
     openState: s.openState,
   }), shallowEqual)
   const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
-  const sendingFirstPrompt = useInput(s => s.sendingFirstPrompt) === true
   const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
   const { blankChrome: blank } = deriveConversationPresentation({
     sessionId,
     session: sessionSlice,
-    sendingFirstPrompt,
     hasActiveTargets,
     summaryBlank: undefined,
     presentationOwned: false,

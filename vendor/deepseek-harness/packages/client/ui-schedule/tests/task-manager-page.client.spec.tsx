@@ -2126,12 +2126,17 @@ describe('Mock detail metrics shared with the task list', () => {
   })
 
   it('steps the detail gutter at the mock breakpoints and drops the retired 18px step', () => {
+    expect(rule('detail')).toMatch(/--detail-gutter:\s*24px;/)
     expect(stylesheet).toMatch(/@media \(max-width: 1100px\)\s*\{\s*\.detail\s*\{[^}]*--detail-gutter:\s*20px;/)
     expect(stylesheet).toMatch(/@media \(max-width: 400px\)\s*\{\s*\.detail\s*\{[^}]*--detail-gutter:\s*16px;/)
     expect(stylesheet).not.toMatch(/--detail-gutter:\s*18px;/)
     // The action bar shares the column with the linked conversation, including dirty records.
     expect(rule('saveFooter')).not.toMatch(/position:\s*(absolute|fixed);/)
-    expect(rule('saveFooter')).toMatch(/margin:\s*0 12px 12px;/)
+    // Split the gutter evenly. The outer and inner insets are both 12px
+    // on desktop, 10px on narrower panes and 8px on phones.
+    expect(rule('saveFooter')).toMatch(/--save-inset:\s*calc\(var\(--detail-gutter\) \/ 2\);/)
+    expect(rule('saveFooter')).toMatch(/margin:\s*0 var\(--save-inset\) 12px;/)
+    expect(rule('saveFooter')).toMatch(/padding:\s*8px var\(--save-inset\);/)
     expect(rule('hostSessionFooter')).toMatch(/flex:\s*none;/)
     expect(rule('saveFailure')).toMatch(/padding:\s*12px 0 0;/)
     // The mock's `.automation-detail .detail-titlebar` narrows the strip's gap

@@ -70,7 +70,9 @@ describe('web e2e: session drag scrolling', () => {
     })
     const source = rows.filter({ hasText: 'Conversation 0' })
     const box = (await source.boundingBox())!
-    const x = box.x + 30
+    // Keep the 1px motion inside the title. Straddling its left edge makes
+    // WebKit alternate dragenter and dragleave without dispatching dragover.
+    const x = box.x + box.width / 3
     await page.mouse.move(x, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.move(x, box.y + box.height / 2 + 10, { steps: 3 })

@@ -1,7 +1,6 @@
 /**
- * Reference-submit transaction coverage: chips serialize through their
- * owner, stay resident through Host rejection, and clear only after an
- * accepted prompt.
+ * Reference chips travel with the submitted document. Their owners serialize
+ * them independently of the next draft and a refusal restores the original chips.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
@@ -71,7 +70,7 @@ describe('reference submission', () => {
     })
   })
 
-  it('retains the chip on Host failure and clears it only after a later accepted retry', async () => {
+  it('restores a chip on Host failure and resubmits the same reference on retry', async () => {
     const serializeReference = vi.fn(() => Promise.resolve(mention))
     const sink = vi.fn<(
       _text: string,
@@ -99,11 +98,8 @@ describe('reference submission', () => {
     })
 
     shell.submit('queue')
-    // The composer keeps the sent draft, read-only, until the Host answers.
-    expect(shell.snapshot).toMatchObject({ phase: 'sending', draft: `${mention} ` })
-    await vi.waitFor(() => {
-      expect(shell.snapshot.phase).toBe('plain')
-    })
+    expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', occurrences: [] })
+    await vi.waitFor(() => { expect(shell.snapshot.draft).toBe(`${mention} `) })
     expect(sink).toHaveBeenNthCalledWith(1, mention, [], 'queue', expect.any(AbortSignal), expect.any(Function))
     expect(shell.snapshot).toMatchObject({
       draft: `${mention} `,
@@ -115,10 +111,8 @@ describe('reference submission', () => {
     })
 
     shell.submit('queue')
-    expect(shell.snapshot).toMatchObject({ phase: 'sending', draft: `${mention} ` })
-    await vi.waitFor(() => {
-      expect(shell.snapshot.draft).toBe('')
-    })
+    expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '', occurrences: [] })
+    await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
     expect(sink).toHaveBeenNthCalledWith(2, mention, [], 'queue', expect.any(AbortSignal), expect.any(Function))
     expect(shell.snapshot.occurrences).toEqual([])
     expect(serializeReference).toHaveBeenCalledTimes(2)
@@ -139,11 +133,8 @@ describe('reference submission', () => {
     })
     chip(shell)
     shell.submit()
-    // The serializer rejection settles the send as failed; the draft never left.
-    await vi.waitFor(() => {
-      expect(shell.snapshot.phase).toBe('plain')
-    })
-    expect(shell.snapshot.draft).toBe(`${mention} `)
+    expect(shell.snapshot.draft).toBe('')
+    await vi.waitFor(() => { expect(shell.snapshot.draft).toBe(`${mention} `) })
     expect(sink).not.toHaveBeenCalled()
     expect(shell.snapshot.occurrences).toHaveLength(1)
     expect(shell.notices.getSnapshot()).toMatchObject({
@@ -168,8 +159,8 @@ describe('reference submission', () => {
     shell.dispose()
     expect(signal?.aborted).toBe(true)
     expect(shell.snapshot.phase).toBe('plain')
-    // The Host never accepted the message, so the composer still holds it.
-    expect(shell.snapshot.draft).toBe('send this')
+    expect(shell.snapshot.draft).toBe('')
+    expect(shell.hasPendingMessages).toBe(false)
   })
 
   it('retains a rejected default message without duplicating its prompt error notice', async () => {
@@ -180,14 +171,12 @@ describe('reference submission', () => {
     })
     shell.setDraft('retry this')
     shell.submit()
-    await vi.waitFor(() => {
-      expect(shell.snapshot.phase).toBe('plain')
-    })
-    expect(shell.snapshot.draft).toBe('retry this')
+    expect(shell.snapshot.draft).toBe('')
+    await vi.waitFor(() => { expect(shell.snapshot.draft).toBe('retry this') })
     expect(shell.notices.getSnapshot()).toBeNull()
   })
 
-  it('sends one message at a time and ignores Enter while the Host decides', async () => {
+  it('ignores double Enter and preserves a newer draft when the first message fails', async () => {
     const settlements: Array<(outcome: SubmitOutcome) => void> = []
     const sink = vi.fn(() => new Promise<SubmitOutcome>((resolve) => { settlements.push(resolve) }))
     const shell = new SessionInputShell({
@@ -199,12 +188,38 @@ describe('reference submission', () => {
     shell.submit()
     shell.submit()
     expect(sink).toHaveBeenCalledTimes(1)
-    expect(shell.snapshot).toMatchObject({ phase: 'sending', draft: 'first' })
+    expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '' })
     expect(shell.requestDraftInitialization({ prompt: 'replacement', clearPreviousDraft: true })).toBe('blocked')
-
-    settlements[0]?.({ kind: 'error' })
-    await vi.waitFor(() => { expect(shell.snapshot.phase).toBe('plain') })
+    shell.setDraft('second')
+    settlements[0]?.({ kind: 'error', text: 'first failed' })
+    await vi.waitFor(() => { expect(shell.notices.getSnapshot()?.text).toBe('first failed') })
+    expect(shell.snapshot.draft).toBe('second')
+    shell.submit()
+    expect(sink).toHaveBeenCalledTimes(2)
     expect(shell.snapshot.draft).toBe('first')
+    settlements[1]?.({ kind: 'success' })
+    await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
+    expect(shell.snapshot.draft).toBe('first')
+  })
+
+  it('settles overlapping messages independently of the current draft', async () => {
+    const first = Promise.withResolvers<SubmitOutcome>()
+    const second = Promise.withResolvers<SubmitOutcome>()
+    const sink = vi.fn<(text: string) => Promise<SubmitOutcome>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    const shell = new SessionInputShell({ actx: {} as Context, defaultSink: sink, commandAttachments })
+    shell.setDraft('one')
+    shell.submit()
+    shell.setDraft('two')
+    shell.submit()
+    expect(sink.mock.calls.map(call => call[0])).toEqual(['one', 'two'])
+    expect(shell.snapshot.draft).toBe('')
+    shell.setDraft('three')
+    second.resolve({ kind: 'success' })
+    first.resolve({ kind: 'success' })
+    await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
+    expect(shell.snapshot.draft).toBe('three')
   })
 })
 

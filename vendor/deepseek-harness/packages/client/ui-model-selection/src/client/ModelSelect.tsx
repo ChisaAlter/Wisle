@@ -40,7 +40,7 @@ import clsx from 'clsx'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
-  IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
+  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconDataOutlineRegular, IconSearchOutlineRegular, IconWarningOutlineRegular, Input, isBehindModal,
   observeComposition, StateDot, Tag, Toast, useAnchoredPosition, usePresence, FlipText,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -84,7 +84,7 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { sessionId, locked, available, directory, load, select, setSessionOnly, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
+  { sessionId, locked, available, directory, load, select, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
   ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'useMobile' | 'useDocumentPortal'>
     & Partial<Pick<PropsRuntime<'conversation.input.model'>, 'sessionId'>> & PropsLocale<'model'>
     & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
@@ -663,7 +663,7 @@ export function ModelSelect(
         {effortLabel !== undefined && <FlipText className={css.triggerEffort} text={effortLabel} />}
         {busy || waiting
           ? <StateDot state="ongoing" size={16} />
-          : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
+          : null}
       </button>
 
       {/* Portaled to the application document's body so the sidebar and
@@ -700,13 +700,6 @@ export function ModelSelect(
                   <span className={css.cellLabel}>{t('menu.effort')}</span>
                   <span className={css.cellValue}>{effortLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
-                </button>
-              )}
-              {setSessionOnly !== undefined && (
-                <button ref={itemRef()} type="button" role="menuitemcheckbox" aria-checked={!state.sessionOnly}
-                  className={css.cell} disabled={viewBusy} onClick={() => { setSessionOnly(!state.sessionOnly) }}>
-                  <span className={css.cellLabel}>{t('menu.alsoDefault')}</span>
-                  <span className={css.cellValue}>{state.sessionOnly ? t('scope.off') : t('scope.on')}</span>
                 </button>
               )}
               {renderSlot('conversation.input.model.options', { ...controls, openPane: (pane) => { drill({ kind: 'detail', pane }) } })}

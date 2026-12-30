@@ -14,7 +14,7 @@
 import { resolve } from 'node:path'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
+import { findAssembledTurn, groupAssembledSessionsByWorkspace, installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 
@@ -57,26 +57,27 @@ function clientBuildValue(name: string): string | undefined {
 }
 
 it('boots the built plugin graph and renders a fixture session end to end', async () => {
-  mountAssembledApp()
+  mountAssembledApp({ remote: { welcomeAcknowledged: true } })
 
-  // The sidebar renders from the boot graph: every inject layer activated.
-  const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
+  // The unified sidebar shows the configured product title. Both build
+  // profiles expose the compiled core version in General settings.
+  const tree = await groupAssembledSessionsByWorkspace()
+  const brand = clientBuildValue('DSH_CLIENT_TITLE')?.trim() || 'Wisle'
   if (clientBuildValue('DSH_CLIENT_BUILD_PROFILE') === 'official') {
-    expect(document.querySelector('svg[viewBox="26 0 156 24"]')).not.toBeNull()
-    expect(screen.queryByText('DSH Local Build')).toBeNull()
-  } else {
-    expect(document.querySelector('svg[viewBox="0 0 23.16 17.04"]')).not.toBeNull()
-    const version = clientBuildValue('DSH_CLIENT_VERSION')
-    if (version === undefined) throw new Error('default client build record must carry DSH_CLIENT_VERSION')
-    const commit = clientBuildValue('DSH_CLIENT_COMMIT_HASH')
-    const buildVersion = version
-      + (commit === undefined ? '' : `-${commit}`)
-      + (clientBuildValue('DSH_CLIENT_GIT_DIRTY') === 'true' ? '-dirty' : '')
-    screen.getByText('DSH Local Build')
-    screen.getByText(buildVersion)
+    expect(clientBuildValue('DSH_CLIENT_TITLE')).toBe('Wisle')
   }
-  // The compact layout dropped group session counts; the fixture workspace
-  // group row renders immediately with its sessions beneath it.
+  expect(document.querySelector('[data-dsh-topbar-brand]')?.textContent).toBe(brand)
+  expect(document.title).toBe(brand)
+  expect(screen.queryByText('DSH Local Build')).toBeNull()
+  const version = clientBuildValue('DSH_CLIENT_VERSION')
+  if (!version) throw new Error('client build record must carry DSH_CLIENT_VERSION')
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  const settings = await screen.findByRole('dialog', { name: 'Settings' })
+  const badge = await within(settings).findByLabelText(`Core version: ${version}`)
+  within(badge).getByText(version)
+  fireEvent.keyDown(settings, { key: 'Escape', code: 'Escape' })
+  await waitFor(() => { expect(settings.isConnected).toBe(false) })
+
   const fixtureGroup = (await within(tree).findAllByText('fixture'))
     .map(el => el.closest<HTMLElement>('[role="treeitem"]'))
     .find(el => el?.getAttribute('aria-expanded') !== null)
@@ -90,13 +91,12 @@ it('boots the built plugin graph and renders a fixture session end to end', asyn
   if (waitingRow === null) throw new Error('fixture Session title must belong to a tree row')
   expect(waitingRow.querySelector('[data-state="warning"]')).not.toBeNull()
   expect(waitingRow.querySelector('[data-state="ongoing"]')).toBeNull()
-  within(waitingRow).getByText('Waiting for answer')
-  within(waitingRow).getByText('Answer')
+  // The accessible status and compact label now have the same wording.
+  expect(within(waitingRow).getAllByText('Awaiting answer')).toHaveLength(2)
 
   // Opening a session reaches chat content through the RemoteMock transport.
   fireEvent.click(waitingTitle)
   await waitFor(() => {
-    expect(document.querySelector('[data-sample="bash"]')).not.toBeNull()
     expect(document.querySelector('[data-chat-running]')?.parentElement?.getAttribute('data-slot'))
       .toBe('conversation.chat.flow')
   }, { timeout: 10_000 })
@@ -108,7 +108,7 @@ it('boots the built plugin graph and renders a fixture session end to end', asyn
   }
   const allowOnce = await screen.findByRole('button', { name: 'Allow once' })
   await waitFor(() => {
-    within(waitingRow).getByText('Waiting for approval')
+    within(waitingRow).getByText('Approval needed')
     within(waitingRow).getByText('Approval')
   })
   fireEvent.click(allowOnce)
@@ -122,10 +122,15 @@ it('boots the built plugin graph and renders a fixture session end to end', asyn
   within(contextPanel).getByText('System prompt')
   within(contextPanel).getByText('Tool definitions')
   within(contextPanel).getByText('Messages')
+  fireEvent.keyDown(contextPanel, { key: 'Escape', code: 'Escape' })
+  await waitFor(() => { expect(contextPanel.isConnected).toBe(false) })
+  await findAssembledTurn('问题 66：')
+  await waitFor(() => { expect(document.querySelector('[data-sample="bash"]')).not.toBeNull() })
 
   // The built ToolRow and DiffBlock share the write fixture's trailing-newline
   // semantics: `hello fixture\n` contributes one addition. Counts belong to the
   // tool row; the diff's line markers are CSS pseudo-elements, absent from textContent.
+  await findAssembledTurn('问题 63：')
   const mutationRows = [...document.querySelectorAll<HTMLElement>('[data-variant="write"],[data-variant="edit"]')]
   expect(mutationRows.length).toBeGreaterThan(0)
   const writeRow = mutationRows.find(row => row.getAttribute('data-variant') === 'write'
@@ -153,6 +158,7 @@ it('boots the built plugin graph and renders a fixture session end to end', asyn
   // path (not just the per-package src benches). WebRow composes ToolRow, so the
   // card is collapsed behind the row; the keyed row is pinned by its `data-tool`
   // (ToolRow sets it from the wire tool name).
+  await findAssembledTurn('问题 70：')
   const webSearchRow = await waitFor(() => {
     const row = document.querySelector('[data-tool="web_search"]')
     expect(row).not.toBeNull()

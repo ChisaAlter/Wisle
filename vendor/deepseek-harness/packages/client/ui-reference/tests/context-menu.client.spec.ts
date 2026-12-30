@@ -148,7 +148,7 @@ it('disables removed and one-shot Sessions but permits continuable Sessions', as
   expect((await b.menu()).source.getSnapshot()[0]?.disabled).toBe(false)
 })
 
-it('disables the action while a submission owns the draft but not while a turn runs', async () => {
+it('inserts into the next draft while a submitted message is pending during a turn', async () => {
   const b = await bench()
   const pending = Promise.withResolvers<{ kind: 'success' }>()
   b.sink.mockImplementation(() => pending.promise)
@@ -156,6 +156,22 @@ it('disables the action while a submission owns the draft but not while a turn r
   expect((await b.menu()).source.getSnapshot()[0]?.disabled).toBe(false)
   b.shell.setDraft('Sending')
   b.shell.submit()
+  const menu = await b.menu()
+  expect(menu.source.getSnapshot()[0]?.disabled).toBe(false)
+  menu.select(actionId)
+  expect(b.shell.snapshot.draft).toBe('@"/workspace/docs/a b.md" ')
+  expect(b.sink).toHaveBeenCalledOnce()
+  pending.resolve({ kind: 'success' })
+  await pending.promise
+  expect(b.shell.snapshot.draft).toBe('@"/workspace/docs/a b.md" ')
+})
+
+it('disables the action while an edit submission owns the draft', async () => {
+  const b = await bench()
+  const pending = Promise.withResolvers<{ kind: 'success' }>()
+  expect(b.shell.beginEdit({ key: 'history:1', label: 'Edit', seed: 'Sending', submit: () => pending.promise })).toBe(true)
+  b.shell.submit()
+  expect(b.shell.snapshot.phase).toBe('sending')
   expect((await b.menu()).source.getSnapshot()[0]?.disabled).toBe(true)
   pending.resolve({ kind: 'success' })
   await vi.waitFor(() => { expect(b.shell.snapshot.phase).toBe('plain') })

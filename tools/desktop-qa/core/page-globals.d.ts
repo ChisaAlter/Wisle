@@ -75,7 +75,7 @@ export interface DshPageHelpers {
   dshComposerIdle(): boolean;
   dshComposerText(): string;
   dshSelectComposerAll(el: HTMLElement): void;
-  dshSetComposerText(value: string): boolean;
+  dshSetComposerText(value: string): Promise<boolean>;
   dshField(pattern: string | RegExp, root?: ParentNode | null): HTMLInputElement | HTMLTextAreaElement | null;
   dshCustomProviderCard(root?: ParentNode | null): HTMLElement | null;
   dshInputInventory(root?: ParentNode | null): DshInputInventoryRow[];

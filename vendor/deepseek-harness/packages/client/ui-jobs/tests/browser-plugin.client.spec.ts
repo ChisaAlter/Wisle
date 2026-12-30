@@ -143,6 +143,7 @@ describe('ui-jobs browser half', () => {
     expect(activity.order).toBe(300)
     expect(activity.title()).toBe(zh['list.aria'])
     const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'background-jobs')
+    expect(iconEntry?.residency).toBe('rebind')
     const renderIcon = iconEntry?.component as (() => object) | undefined
     expect(renderIcon?.()).toMatchObject({ type: IconTerminalOutlineRegular, props: { size: 16 } })
 

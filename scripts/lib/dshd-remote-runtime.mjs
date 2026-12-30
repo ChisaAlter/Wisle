@@ -126,7 +126,14 @@ export function materializeRuntimeCopies(copies, runtimeNodeModules) {
   for (const { source, target } of copies) {
     const dest = path.join(runtimeNodeModules, ...target.split('/'));
     const realSource = fs.realpathSync(source);
+    // The plan places each nested dependency separately. Copying an entire
+    // installation here would also bring dev packages and host-specific .bin links.
+    const installedModules = path.join(realSource, 'node_modules');
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.cpSync(realSource, dest, { recursive: true, dereference: true });
+    fs.cpSync(realSource, dest, {
+      recursive: true,
+      dereference: true,
+      filter: entry => entry !== installedModules,
+    });
   }
 }

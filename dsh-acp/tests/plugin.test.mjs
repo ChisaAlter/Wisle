@@ -318,7 +318,20 @@ test('configured agents share one discovery/delegation catalog and preserve pare
   saveAgentsConfig([{ id: 'reviewer', name: 'Reviewer', command: 'node', enabled: true, allowAsSubagent: true, models: [{ id: 'review-model' }], env: { API_KEY: 'test-secret' } }], storeFile);
   const calls = [];
   const tools = new Map();
-  const subagents = { getProvider: () => ({}), resolveMaxDepth: () => 2, startActivation: async (spec) => { calls.push(spec); return { childId: spec.childId, result: Promise.resolve({ output: [], stopReason: 'completed' }) }; }, registerProvider: (provider) => { assert.equal(provider.name, DELEGATION_PROVIDER); return () => {}; } };
+  const subagents = {
+    getProvider: () => ({}),
+    resolveMaxDepth: () => 2,
+    startActivation: async (spec) => {
+      calls.push(spec);
+      return { childId: spec.childId, result: Promise.resolve({ output: [], stopReason: 'completed' }) };
+    },
+    registerProvider(provider) {
+      assert.equal(provider.name, DELEGATION_PROVIDER);
+      assert.equal(provider.continuable, true, 'DSH 0.3 requires a continuable provider to reserve child IDs');
+      assert.equal(typeof provider.prepareContinuable, 'function', 'DSH 0.2 uses prepareContinuable');
+      return () => {};
+    },
+  };
   const ctx = { agents: new Map(), subagents, effect: (fn) => fn(), tools: { register: (definition) => { tools.set(definition.name, definition); return () => {}; } } };
   const manager = createAcpAgentsManager(ctx, { storeFile });
   try {

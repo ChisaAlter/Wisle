@@ -10,14 +10,11 @@ kind: "package-reference"
 
 ## 概述
 
-本包在浏览器中渲染 Session 对话，显示历史图片和本地化操作，并恢复滚动位置。工作详情模式控制思考预览与过程行的显隐，不隐藏 Assistant 回复。完全展开模式保留已完成轮次的过程行。本地提交的 transcript（文本记录）与 steering（中途引导）立即显示在原区域，收到正式会话记录时同步移除。排队中的消息不进入 Chat。桌面端还注册 Whale UI 指南和 `render_ui` 工具，其他 profile 保持普通 Chat 展示。`render_ui` 调用从准备到返回结果都不参与步骤分组和整轮折叠。因此完成任务或继续输入后，生成的界面仍然可见，iframe 不会移动或重建。其他工具沿用原有分组。
-
-携带 Host 编辑元数据的替换记录显示为修订后的用户消息。Chat 记录被替换的轮次 ID，在实时更新、完整回放和分页时，从显示顺序、轮次导航和旧版摘要中隐藏这些轮次的所有行，包括失败、重试、过程和工具。提交编辑时也会关闭被替换轮次的用量提示，不影响其他轮次或 Session。压缩替换只影响模型上下文，不改写已记录的事件或撤销工具操作。
-
-文件提及、产物文件和工具行路径会相对 Session cwd 解析后调用共享的 `workspaces.openPath`，使桌面组装可将它们送进 Files 与 Browser，而不是绕过 surfaces 直达 Host 打开器。文件引用提供方同时接收当前查看的会话 ID 与收尾轮次的属主信息，因此继承历史中的链接可以指向 fork 自身。
+在 Chat 中可以查看会话消息、打开历史图片，并从上次的位置继续阅读。你可以选择回复旁显示多少思考过程和工具活动。跟随最新回复时，新文字会保持可见。向上滚动阅读历史消息时，界面会保留阅读位置。
 
 ## 目录
 
+- [会话消息与文件](#session-messages-and-files)
 - [引用预览](#reference-previews)
 - [Chat 隐藏的行](#system-prompt-row)
 - [指令与失败行](#command-and-failure-rows)
@@ -33,6 +30,15 @@ kind: "package-reference"
 - [开发备注](#dev-note)
 
 -----
+
+<a id="session-messages-and-files"></a>
+## 会话消息与文件
+
+工作详情模式控制思考预览与过程行的显隐，不隐藏 Assistant 回复。完全展开模式保留已完成轮次的过程行。本地提交的 transcript（文本记录）与 steering（中途引导）立即显示在原区域，收到正式会话记录时同步移除。排队中的消息不进入 Chat。桌面端还注册 Whale UI 指南和 `render_ui` 工具，其他 profile 保持普通 Chat 展示。`render_ui` 调用从准备到返回结果都不参与步骤分组和整轮折叠。因此完成任务或继续输入后，生成的界面仍然可见，iframe 不会移动或重建。其他工具沿用原有分组。
+
+携带 Host 编辑元数据的替换记录显示为修订后的用户消息。Chat 记录被替换的轮次 ID，在实时更新、完整回放和分页时，从显示顺序、轮次导航和旧版摘要中隐藏这些轮次的所有行，包括失败、重试、过程和工具。提交编辑时也会关闭被替换轮次的用量提示，不影响其他轮次或 Session。压缩替换只影响模型上下文，不改写已记录的事件或撤销工具操作。
+
+文件提及、产物文件和工具行路径会相对 Session cwd 解析后调用共享的 `workspaces.openPath`，使桌面组装可将它们送进 Files 与 Browser，而不是绕过 surfaces 直达 Host 打开器。文件引用提供方同时接收当前查看的会话 ID 与收尾轮次的属主信息，因此继承历史中的链接可以指向 fork 自身。
 
 <a id="reference-previews"></a>
 ## 引用预览
@@ -112,7 +118,7 @@ Chat 在 `MarkdownDelegateProvider.getTriggerProps` 接入处适配 Markdown 目
 
 产物扩展可通过 `ChatNodeStore.turnDataSource` 订阅一个 Turn 中指定类型的节点数据。来源包含隐藏节点，并按锚点顺序提供其业务数据。成员关系增量更新；只有被订阅的集合才生成有序数组，其他 Turn 或类型的更新不通知该集合。
 
-已完成轮次的操作页脚位于记录的轮次结束之后。操作行与前方正文或扩展内容相隔 20px。只有最新轮次且最后可见内容为回复时，操作常显；其他结尾及历史轮次在悬停或键盘聚焦时显示操作。不支持悬停的设备始终显示操作。分支操作不可用时，鼠标或触摸点击可查看原因，不会创建分支。
+已完成轮次的操作页脚位于记录的轮次结束之后。操作行与前方正文或扩展内容相隔 20px。最新回复的操作会一直显示到下一次回复结束。此前的操作改为在悬停或键盘聚焦时显示，操作行保持原有高度，后续消息的位置也保持不变。不支持悬停的设备始终显示操作。分支操作不可用时，鼠标或触摸点击可查看原因，不会创建分支。
 
 -----
 
@@ -124,6 +130,8 @@ Chat 在 `MarkdownDelegateProvider.getTriggerProps` 接入处适配 Markdown 目
 正常在线时，本地 transcript 与 steering 回显在 Inbox 接受与领取期间保持挂载，直到持久消息到达，不会重复触发跟随底部。跨客户端的待处理 steering 遵循 Inbox 顺序，在匹配位置使用本地回显。已入档的本地 steering 还会排除匹配的旧 Inbox 行，直到领取投影到达；没有本地提交身份的 steering 仍按 Inbox 投影显示。重连后，Host 消息替代已有接收回执的本地回显；已领取但尚未入档时，气泡可能短暂消失。
 
 Chat 末尾为进行中的 Turn 控制行，且该轮尚无可见输入时，第一条本地 transcript 回显显示在控制行前。其他回显保留在正文末尾。控制行与回显共用一个 keyed 列表，因此控制行到达时不会重新挂载回显。持久输入在同一次渲染中替换匹配的回显。
+
+轮次结束时，耗时标题和上方的 16px 间距在同一帧出现。工作步骤收起期间，这段间距保持不变。
 
 工作步骤展示模式控制过程组显示与推理预览。简洁、标准、详细模式收起符合条件的已完成轮次，保留所有 Assistant 回复可见，选「仅最终回答」时只保留最终答案；完全展开模式保留时长或状态抬头，但不支持收起，历史过程行直接显示。[业务规则明细](src/client/conversation-nodes/README.zh.md#display-modes) 统一说明模式表、组头行为、整轮折叠资格、时钟与开合重置。
 
@@ -166,6 +174,8 @@ Chat 节点 slot 为推理与工具注入绑定重置来源的 `useDisclosure` �
 ## 滚动归属
 
 Chat 等待初始历史就绪后，才允许自动内容、滚动或尺寸更新初始化阅读状态。进行中的 Session 先恢复初始显隐和位置，再允许折叠动画。
+
+跟随流式回复时，Chat 在虚拟列表更新后检查底部位置。即使只有单个内容块报告尺寸变化，也会执行这项检查。这样，回复增长到上一次测得的整列高度、整列没有再次触发通知时，视口仍能跟到底部。读者向上滚动后保留阅读位置，折叠和跟随动画执行期间由动画控制视口。
 
 Chat 会在历史前插与 renderer 重新挂载时恢复语义锚点，并且只在跟随底部时禁用自己滚动区域的浏览器自动锚定。位于 Conversation 滚动区域内时，Chat 通过根元素上的[滚动区域标记](../ui-conversation/README.zh.md#scrollport-marks)请求这一点，并请求关闭该滚动区域的纵向过度滚动。没有读者移动的贴底滚动事件，以及到达底部（容许小于 1px 的取整误差）的读者输入，会立即更新跟随归属，避免后续布局变化使其底部位置失效。其他读者移动即使位于跟随阈值内，也保持待处理直到采样周期或 `scrollend`，防止布局增长抵消小幅滚动操作。采用完成时收起时，提交正文输入或 steering 会立即恢复跟随底部，并清除先前待处理的读者滚动采样。采用下次消息时收起时，没有折叠批次承载的正文输入用一次原生动画落到底部；steering 在两种时机下都立即落到底部，因为运行中的 Turn 仍在其回显上方持续输出。读者跟随底部时，`ResizeObserver` 追随新的底部，并且无需读取行几何就选中最后一个已加载轮次；读者离开底部后，高度变化会保持顶部位置，再由阅读线几何选择活跃轮次。轮次导航预览位于 Markdown 代码块粘性头栏上方，而导航外框始终处于 composer 上方的 transcript 区域内。
 
@@ -236,11 +246,51 @@ Whale UI 不重复显示标题或状态工具栏。源码与预览切换按钮�
 <a id="model-experience"></a>
 ## 模型体验
 
-桌面端会把 Whale UI 指南和工具定义加入模型上下文。`render_ui` 返回简短结果，并把校验后的完整程序保存为展示元数据。发送消息的用户动作通过常规提示词路径记录。其他 profile 不增加面向模型的内容。
+### 桌面端 Whale UI 系统提示词
+
+#### 模型看到的内容
+
+启用 `DSHD_WHALE_UI_ENABLED=1` 后，[Chat 宿主](src/index.ts) 以顺序 79 插入精简指南。[生成的指南](src/whale-ui-guide.generated.ts) 列出可用组件，并说明何时需要查询完整规范。
+
+##### 精简指南
+
+```markdown
+## Whale UI (`whale-ui` fences)
+
+- **When to use**: Emit a `whale-ui` code fence or call `render_ui` when interactive UI, dashboards, forms, charts, diagrams, or guided steps improve clarity over plain prose.
+- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence. Use `render_ui({ targetId, statePatch })` (`"latest"` or surface id) to update `$state` in place without regenerating the page.
+- **Component categories**:
+  - **Layout**: Col, Row, Box, Grid, Card, Carousel, Popover, Details, Divider, Spacer
+  - **Text**: Title, Text, Caption, Label, Badge, Link, List, ListItem, Markdown, Quote, Code, Math, Progress
+  - **Inputs**: Button, IconButton, Pressable, Input, TextArea, Select, SegmentedControl, Slider, Checkbox, RadioGroup, DatePicker, Timer, Form, Stepper
+  - **Media and data**: SearchImage, Image, Icon, Table, Chart, Map, MapMarker, YouTube
+  - **Play**: Flashcard, Celebration
+  - **Drawing**: Svg, G, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, HtmlView
+  - **Other**: Genui, Plot, Mermaid, Scene3D, EChart, Diagram, Blocks, Quiz, FileTree, Timeline, Steps, KeyValue, Diff, Json, Tabs, Accordion
+- **Full specification**: Call `whale_ui_guide` before complex layouts to retrieve exact signatures, built-in functions, actions, and streaming rules.
+```
+
+#### Token 影响
+
+每次请求都会携带固定长度的精简指南。模型需要详细说明时可调用 `whale_ui_guide`。
 
 #### KV Cache 影响
 
-桌面端指南和工具定义会增加固定的提示词内容。发送消息会创建新的提示词；本地操作、查看源码、切换主题和保存状态不会发起模型请求。
+不同轮次使用相同的指南。开关此功能或修改生成指南的组件注册表后，从指南开始的前缀可能无法复用。
+
+### Whale UI 工具与用户操作
+
+#### 模型看到的内容
+
+桌面端随指南注册 `whale_ui_guide` 和 `render_ui`。前者返回完整规范，或按 `section` 和 `query` 返回匹配内容。后者返回简短结果，把校验后的完整程序保存为展示元数据。用户操作发出的消息会作为普通提示词写入记录。
+
+#### Token 影响
+
+工具定义增加固定输入。查询指南会追加所请求的文本。`render_ui` 的参数包含程序，简短的返回结果无需重复程序内容。
+
+#### KV Cache 影响
+
+更改注册的工具可能改变请求前缀。工具结果和用户消息追加在现有对话末尾。滚动、切换源码和预览、切换主题或保存本地状态都不会发起模型请求。
 
 ## 已知限制与暂缓事项
 

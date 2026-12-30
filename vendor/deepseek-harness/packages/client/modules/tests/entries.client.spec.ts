@@ -1063,6 +1063,23 @@ describe('HMR teardown race and bootstrap auto-reload recovery', () => {
     expect(uiEntry?.fiber?.state).toBe(2)
   })
 
+  it.each(['access', 'write'])('preserves the bootstrap failure when session storage %s is blocked', async (step) => {
+    const reloadPage = vi.fn()
+    const b = await bench(graph(row('bootstrap', 'r0')), {}, true, reloadPage)
+    const blocked = () => { throw new DOMException('Storage denied', 'SecurityError') }
+    const spy = step === 'access'
+      ? vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(blocked)
+      : vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
+    try {
+      await expect(b.modules.entries.reload('bootstrap', 'r1')).rejects.toThrow('requires a page reload')
+      expect(spy).toHaveBeenCalled()
+      expect(reloadPage).not.toHaveBeenCalled()
+      expect(b.modules.entries.state.getSnapshot().failures[0]?.message).toContain('requires a page reload')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('triggers a guarded page reload on bootstrap replacement, suppresses destructive teardown, and blocks reload loops', async () => {
     const reloadPage = vi.fn()
     const ui = { mounted: 0, disposed: 0, hits: 0 }

@@ -44,7 +44,6 @@ import {
 import { BotAvatar } from './BotAvatar';
 import {
   IconCalendar,
-  IconChevronDown,
   IconDownload,
   IconPlug,
   IconSparkles,
@@ -685,7 +684,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                             ? `${selectedSkills.length} 项技能`
                             : `${selectedSkills.length} skill${selectedSkills.length === 1 ? '' : 's'}`}
                         </span>
-                        <IconChevronDown size={11} />
                       </button>
                       {activeChipPopover === 'skills' && (
                         <div className="dsh-bots-tpl-popover" role="dialog" aria-label={zh ? '模板技能开关' : 'Template skills'}>
@@ -728,7 +726,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                             ? `${includeSchedules ? templateSchedules.length : 0} 项定时`
                             : `${includeSchedules ? templateSchedules.length : 0} schedule${templateSchedules.length === 1 ? '' : 's'}`}
                         </span>
-                        <IconChevronDown size={11} />
                       </button>
                       {activeChipPopover === 'schedules' && (
                         <div className="dsh-bots-tpl-popover" role="dialog" aria-label={zh ? '模板定时任务' : 'Template schedules'}>
@@ -767,7 +764,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                             ? `${includeEvents ? templateEvents.length : 0} 项事件`
                             : `${includeEvents ? templateEvents.length : 0} event${templateEvents.length === 1 ? '' : 's'}`}
                         </span>
-                        <IconChevronDown size={11} />
                       </button>
                       {activeChipPopover === 'events' && (
                         <div className="dsh-bots-tpl-popover" role="dialog" aria-label={zh ? '模板事件监听' : 'Template events'}>
@@ -803,7 +799,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                         <span className="dsh-bots-ellipsis" style={{ maxWidth: 160 }}>
                           {zh ? `需配置 ${setupSummary}` : `Needs ${setupSummary}`}
                         </span>
-                        <IconChevronDown size={11} />
                       </button>
                       {activeChipPopover === 'setup' && (
                         <div className="dsh-bots-tpl-popover" role="dialog" aria-label={zh ? '需要配置的项目' : 'Setup required'}>

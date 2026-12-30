@@ -148,9 +148,13 @@ export function QueueDock({
   const queue = useMemo(() => {
     const rows = inbox?.['next-turn'] ?? EMPTY_QUEUE
     const inChat = new Set(pendingSubmissions.filter(item => item.placement === 'transcript').map(item => item.requestId))
-    return inChat.size === 0 ? rows : rows.filter(({ source }) => (
-      source.kind !== 'user' || !('rpcId' in source) || !inChat.has(source.rpcId)
-    ))
+    return rows.filter(({ source }) => {
+      // The question row already presents the answer. Its inbox payload is
+      // structured model input, even while the next turn is waiting.
+      const sourceKind: string = source.kind
+      if (sourceKind === 'user-question-reply') return false
+      return source.kind !== 'user' || !('rpcId' in source) || !inChat.has(source.rpcId)
+    })
   }, [inbox, pendingSubmissions])
   const pendingQueue = useMemo(() => {
     const admitted = new Set(queue.flatMap(({ source }) => (

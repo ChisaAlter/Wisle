@@ -137,6 +137,8 @@
       "!src/renderer/fixture-wait.cjs",
       "!src/renderer/**/*.fixture.*",
       "mobile/web/**/*",
+      "!mobile/web/whale-ui/**",
+      "!mobile/web/assets/whale-head.png",
       "!mobile/web/package.json",
       "!mobile/web/**/*.fixture.html",
       "!mobile/web/**/*.test.js",

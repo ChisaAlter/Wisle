@@ -4,7 +4,7 @@
   - menuitem "Mark as unread"
   - menuitem "Fork session"
   - separator
-  - menuitem "Copy Session ID"
+  - menuitem "Copy session ID"
   - separator
   - menuitem "Export session"
   - menuitem "Copy session ID"

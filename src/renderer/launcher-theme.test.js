@@ -111,6 +111,31 @@ function resolveManifestColor(value, scopeName, palette) {
   return `rgba(${color.r}, ${color.g}, ${color.b}, ${String(Number((aByte / 255).toFixed(3)))})`;
 }
 
+test('launcher error text stays readable on tinted cards and highlighted menu items', () => {
+  const launcher = fs.readFileSync(path.join(uiDir, 'styles/tokens.css'), 'utf8');
+  const root = /:root\s*\{([\s\S]*?)\n\}/;
+  const dark = /html\[data-ds-dark-theme\],\s*body\[data-ds-dark-theme\]\s*\{([\s\S]*?)\n\}/;
+  const defaults = parseCssBlockVars(launcher, root);
+  for (const [mode, selector] of [['light', root], ['dark', dark]]) {
+    const palette = parseCssBlockVars(tokensCss, selector);
+    const vars = { ...defaults, ...parseCssBlockVars(launcher, selector) };
+    const color = (key) => parseRgbColor(palette[vars[key].match(/^var\((--[\w-]+)\)$/)[1]]);
+    const danger = color('--danger');
+    const inkMix = vars['--danger-text'].match(/^color-mix\(in srgb, var\(--danger\) (\d+)%, var\(--ink-primary\)\)$/);
+    const text = inkMix
+      ? blendOver({ ...danger, a: Number(inkMix[1]) / 100 }, color('--ink-primary'))
+      : color('--danger-text');
+    const tint = vars['--danger-soft'].match(/^color-mix\(in srgb, var\(--dsw-alias-state-error-primary\) (\d+)%, transparent\)$/);
+    const surface = color('--bg-surface');
+    const card = blendOver({ ...danger, a: Number(tint[1]) / 100 }, surface);
+    const menu = blendOver(color('--bg-hover-danger'), blendOver(parseRgbColor(vars['--bg-popover']), surface));
+    for (const [name, bg] of [['card', card], ['menu', menu]]) {
+      const ratio = wcagContrast(text, bg);
+      assert.ok(ratio >= 4.5, mode + ' ' + name + ' error contrast ' + ratio.toFixed(2));
+    }
+  }
+});
+
 test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 and SC 1.4.11', () => {
   const mobileTokensCss = fs.readFileSync(path.join(rendererDir, '../../mobile/web/tokens.css'), 'utf8');
   const mobileAppCss = fs.readFileSync(path.join(rendererDir, '../../mobile/web/app.css'), 'utf8');

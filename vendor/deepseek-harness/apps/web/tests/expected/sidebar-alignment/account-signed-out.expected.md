@@ -1,20 +1,20 @@
 {
   "wide": {
-    "height": 32,
-    "width": 264,
-    "footerCenterOffset": 0,
-    "leftOffset": -4,
-    "rightOffset": 4,
-    "paintedLeftOffset": -1,
-    "paintedRightOffset": 1
+    "width": 28,
+    "height": 28,
+    "footerHeight": 44,
+    "leftOffset": 4,
+    "rightOffset": -200,
+    "footerCenterOffset": -98,
+    "hit": true
   },
   "rail": {
-    "height": 36,
     "width": 36,
+    "height": 36,
+    "footerHeight": 98,
+    "leftOffset": 0,
+    "rightOffset": 0,
     "footerCenterOffset": 0,
-    "leftOffset": -0.5,
-    "rightOffset": -0.5,
-    "paintedLeftOffset": -0.5,
-    "paintedRightOffset": -0.5
+    "hit": true
   }
 }

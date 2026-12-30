@@ -159,6 +159,14 @@ function SettingsPanel({
   }, [open, active])
 
   const searching = query.trim() !== ''
+  // The chosen result unmounts. Let the nav button's focus handler reveal
+  // the selected section in either the desktop column or the phone strip.
+  const focusSearchDestination = useRef(false)
+  useLayoutEffect(() => {
+    if (searching || !focusSearchDestination.current) return
+    focusSearchDestination.current = false
+    if (open) panel.current?.querySelector<HTMLButtonElement>('[data-dsh-settings-section][aria-current="true"]')?.focus()
+  }, [open, searching])
   const entries = useMemo<readonly SearchEntry[]>(() => {
     // Opening or switching a page needs no translation or ranking of the
     // entire settings catalog. Keep the visited-page index for plugin copy.
@@ -353,6 +361,7 @@ function SettingsPanel({
                   type="button"
                   className={css.result}
                   onClick={() => {
+                    focusSearchDestination.current = true
                     setQuery('')
                     if (hit.title !== labelOf(hit.sectionId)) setPending(hit.title)
                     onSelect(hit.sectionId)

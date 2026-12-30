@@ -217,6 +217,8 @@ Stop the host and back up the current file before repairing a preserved file and
 
 **DSH 0.2.2-rc.3:** the previously reported inability to select models still awaits runtime verification. Its published source contains a switching restriction for unknown context capacity; do not apply the rc.2 server correction to it.
 
+On **DSH 0.3.0-rc.4** bundled with Wisle, managed ACP children accept follow-up messages in the same session. If a child disconnects after a tool call, the parent receives the host error code and a redacted ACP failure message. Only enabled Agents explicitly allowed to act as subagents appear in `acp_agents`.
+
 Managed delegation supports the nested request shape from host subagent 0.2.1 and the flat shape from 0.2.2. It does not retry a delegation that may already have been accepted. Ordinary child listing, status, waiting, and continuation retain direct-parent permissions. MCP ownership follows the current execution's provider route.
 
 ## Development and verification

@@ -34,6 +34,9 @@ function declarations(source: string, selector: string): Map<string, string> | u
 describe('ComposerBeam.module.css thinking beam hit testing', () => {
   it('keeps the resting rim and every beam layer on matching circular corners', () => {
     expect(declarations(inputCss, '.card')?.get('corner-shape')).toBe('round')
+    expect(declarations(inputCss, '.card')?.get('border-radius')).toBe('22px')
+    expect(declarations(inputCss, '.cardWorkspaceTrigger::after')?.get('border-radius')).toBe('inherit')
+    expect(declarations(inputCss, '.cardWorkspaceTrigger::after')?.get('corner-shape')).toBe('inherit')
     for (const selector of ['.beamLayer', '.beamInner', '.beamStroke', '.beamBloom::before']) {
       expect(declarations(beamCss, selector)?.get('corner-shape'), selector).toBe('round')
     }
@@ -64,10 +67,12 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(bloom?.has('mask')).toBe(false)
     expect(source?.get('content')).toBe("''")
     expect(source?.get('inset')).toBe('4px')
-    expect(source?.get('padding')).toBe('1.5px')
+    expect(source?.get('padding')).toBe('2px')
+    expect(declarations(beamCss, '.beamStroke')?.get('padding'))
+      .toBe(`var(--dsh-composer-beam-track-width, ${source?.get('padding')})`)
     expect(source?.get('border-radius')).toBe('22px')
     expect(source?.get('mask-composite')).toBe('exclude')
-    expect(declarations(beamCss, '.cardBeam .beamBloom')?.get('opacity'))
+    expect(declarations(beamCss, '.beamBloom')?.get('opacity'))
       .toContain('var(--dsh-composer-beam-bloom-opacity, 0.36)')
   })
 
@@ -86,7 +91,7 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(stroke?.has('clip-path')).toBe(false)
     expect(stroke?.get('-webkit-mask-composite')).toBe('source-in, xor')
     expect(stroke?.get('mask-composite')).toBe('intersect, exclude')
-    expect(declarations(beamCss, '.cardBeam .beamStroke')?.get('opacity'))
+    expect(declarations(beamCss, '.beamStroke')?.get('opacity'))
       .toContain('var(--dsh-composer-beam-stroke-opacity, 0.6)')
 
     const inner = declarations(beamCss, '.beamInner')
@@ -145,18 +150,30 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(elevationCss).toMatch(/--dsh-composer-rim-feather: 0 0 0 0 transparent;[\s\S]*@media \(max-resolution: 1\.49dppx\) \{\s*body \{\s*--dsh-composer-rim-feather: 0 0 0 1\.5px color-mix\(/)
   })
 
+  it('fades all layers together while the beam continues moving until it is hidden', () => {
+    const [motion, reduced] = beamCss.split('@media (prefers-reduced-motion: reduce)')
+    const layer = declarations(motion ?? '', '.beamLayer')
+    expect(reduced).toContain('transition: none')
+    expect(layer?.get('opacity')).toBe('0')
+    expect(layer?.get('display')).toBe('none')
+    expect(layer?.get('transition')).toContain('opacity var(--ds-duration-beam-out)')
+    expect(layer?.get('transition')).toContain('display var(--ds-duration-beam-out) allow-discrete')
+    expect(declarations(beamCss, '.cardBeam')?.get('transition-duration')).toBe('var(--ds-duration-beam-in)')
+    expect(beamCss).toContain('@starting-style')
+  })
+
   it('keeps customization on variables without changing beam geometry', () => {
-    expect(declarations(beamCss, '.cardBeam')?.get('animation-name')).toBe('dsh-composer-beam-spin')
-    expect(declarations(beamCss, '.cardBeam')?.get('animation-duration'))
+    expect(declarations(beamCss, '.beamMotion')?.get('animation-name')).toBe('dsh-composer-beam-spin')
+    expect(declarations(beamCss, '.beamMotion')?.get('animation-duration'))
       .toBe('var(--dsh-composer-beam-period, 1.96s)')
-    expect(declarations(beamCss, '.cardBeam')?.get('animation-timing-function'))
+    expect(declarations(beamCss, '.beamMotion')?.get('animation-timing-function'))
       .toBe('var(--dsh-composer-beam-easing, linear)')
-    expect(declarations(beamCss, ".cardBeam[data-beam-direction='counterclockwise']")?.get('animation-direction'))
-      .toBe('reverse')
-    expect(declarations(beamCss, ".cardBeam[data-beam-direction='pingPong']")?.get('animation-direction'))
+    expect(declarations(beamCss, ".beamLayer[data-beam-direction='counterclockwise'] .beamMotion")?.get('animation-direction'))
+      .toBe('reverse, alternate')
+    expect(declarations(beamCss, ".beamLayer[data-beam-direction='pingPong'] .beamMotion")?.get('animation-direction'))
       .toBe('alternate')
     expect(beamCss).toContain('var(--dsh-composer-beam-hue-offset, 0deg)')
-    expect(beamCss).toContain('data-beam-breathing')
-    expect(beamCss).toContain('dsh-composer-beam-breathe')
+    expect(declarations(beamCss, ".beamLayer[data-beam-breathing='on'] .beamMotion")?.get('animation-name'))
+      .toBe('dsh-composer-beam-spin, dsh-composer-beam-breathe')
   })
 })

@@ -127,12 +127,8 @@ export class Session implements SessionFace {
   private readonly assistantStream = new ClientAssistantStream()
   private running = false
   private address: SubagentAddress | undefined
-  /**
-   * Sticky send marker, private input of the composerPhase derivation: set
-   * when the Host accepts a prompt, never reset — the blank → engaging edge of
-   * the phase machine (see ComposerPhase).
-   */
-  private promptAttempted = false
+  /** A Host-confirmed prompt permanently engages this Session. */
+  private promptAccepted = false
   /** A first accepted prompt stays in the engaging phase until its turn is observable. */
   private firstPromptPendingTurn = false
   /** New Session display state; unknown bare sessions begin conservatively blank. */
@@ -142,8 +138,6 @@ export class Session implements SessionFace {
   private lastAgentError: string | null = null
   /** Local submission echoes, insertion-ordered, including those the Host has not accepted yet. */
   private pendingSubmissions: readonly PendingSubmission[] = []
-  /** The accepted echoes, published as SessionSnapshot.pendingSubmissions; rebuilt when one is accepted or removed. */
-  private acceptedSubmissions: readonly PendingSubmission[] = []
   /** Per-echo settlement state; `retiring` latches the first observation so a
    *  Inbox projection and its durable event cannot both retire one echo. */
   private readonly submissionSettlements = new Map<SessionRequestId, {
@@ -157,7 +151,7 @@ export class Session implements SessionFace {
     }
     /** Durable admission may precede the Inbox projection acknowledging its claim. */
     admitted?: readonly (ImageAttachmentRef | FileAttachmentRef)[]
-    /** Whether the Host accepted the prompt; the echo is published only from then on. */
+    /** Whether the submitter has been notified of Host acceptance. */
     accepted: boolean
     readonly onAccept?: (() => void) | undefined
     readonly onRetire?: ((retirement: PendingSubmissionRetirement) => void) | undefined
@@ -238,10 +232,8 @@ export class Session implements SessionFace {
   // ---- Operations ----
 
   /**
-   * Register one local submission echo (see the ISession declaration). The
-   * echo reconciles against Host events from now on, but it enters the
-   * snapshot only once the prompt receipt or an Inbox row carrying its
-   * request id shows that the Host accepted it.
+   * Show the message immediately. Its request id reconciles it with Inbox
+   * and Chat while Host acceptance still controls attachment ownership.
    * @param input - echo content and the optional settlement callback.
    * @returns the minted identity for {@link prompt} plus the pre-prompt abandon path.
    */
@@ -258,14 +250,13 @@ export class Session implements SessionFace {
     this.submissionSettlements.set(requestId, {
       placement, accepted: false, onAccept: input.onAccept, onRetire: input.onRetire, retiring: false,
     })
+    this.notifier.notifyNow()
     return { requestId, abandon: () => { this.retireFailedSubmission(requestId) } }
   }
 
   /**
    * Send (queue/steer passed through 1:1); failures land in the snapshot's
-   * promptError. The Host can hold the prompt at its admission stage, so the
-   * call can stay open; the echo appears and the blank → engaging edge flips
-   * only once the Host accepts the prompt.
+   * promptError. A local echo is already visible during Host admission.
    * @param content - text, browser-owned temporary image uploads, and staged-file receipts.
    * @param mode - queue appends after the current turn; steer interrupts it.
    * @param signal - optional caller cancellation for the complete admission round-trip.
@@ -285,8 +276,8 @@ export class Session implements SessionFace {
     // Attach the live incremental event stream before submitting a prompt on a baseline-hydrated Session.
     this.attachHydratedStreamIfNeeded()
     // Before the first await, so a turn observed ahead of the receipt clears it.
-    const firstPrompt = this.blankBit && !this.firstPromptPendingTurn
-    if (firstPrompt) this.firstPromptPendingTurn = true
+    if (this.blankBit) this.firstPromptPendingTurn = true
+    const settlement = requestId === undefined ? undefined : this.submissionSettlements.get(requestId)
     let result: RemoteResult<{ accepted: true }>
     if (this.address === undefined) {
       const clientTimeZone = resolvedClientTimeZone()
@@ -320,10 +311,12 @@ export class Session implements SessionFace {
       }, signal)
       result = routed.ok ? { ok: true, value: { accepted: true } } : routed
     }
+    // The durable message can even retire the echo before this receipt.
+    if (settlement?.accepted) return { ok: true, value: { accepted: true } }
     if (!result.ok) {
-      // Rejection must leave a first prompt blank and eligible for workspace reuse.
-      if (firstPrompt) this.firstPromptPendingTurn = false
       if (requestId !== undefined) this.retireFailedSubmission(requestId)
+      // Opening the conversation belongs to all concurrent sends, regardless of receipt order.
+      if (!this.promptAccepted && this.pendingSubmissions.length === 0) this.firstPromptPendingTurn = false
       this.promptError = { op: 'send', error: result.error }
       this.notifier.markDirty()
       return result
@@ -333,21 +326,15 @@ export class Session implements SessionFace {
   }
 
   /**
-   * Apply the Host's acceptance of one prompt: publish its echo, move a blank
-   * Session to engaging, and tell the submitter. The prompt receipt and an
-   * Inbox row carrying the prompt's request id both prove acceptance.
-   * Whichever arrives first publishes the echo; a later proof for an echo
-   * still pending changes nothing.
+   * A receipt, Inbox row, or durable message confirms acceptance. Notify
+   * the submitter once, even when the receipt follows the durable event.
    * @param requestId - identity from {@link beginSubmission}; absent for a prompt sent without an echo.
    */
   private acceptPrompt(requestId: SessionRequestId | undefined): void {
     const settlement = requestId === undefined ? undefined : this.submissionSettlements.get(requestId)
     if (settlement?.accepted === true) return
-    if (settlement !== undefined) {
-      settlement.accepted = true
-      this.refreshAcceptedSubmissions()
-    }
-    this.promptAttempted = true
+    if (settlement !== undefined) settlement.accepted = true
+    this.promptAccepted = true
     this.blankBit = false
     this.notifier.markDirty()
     this.options.onEngaged?.(this)
@@ -722,7 +709,7 @@ export class Session implements SessionFace {
     blank = blank && this.projections.values().sessionListMetadata?.blank !== false
     if (!blank) this.attachHydratedStreamIfNeeded()
     if (blank === this.blankBit) return
-    if (blank && (this.promptAttempted || this.running)) return
+    if (blank && (this.promptAccepted || this.running)) return
     this.blankBit = blank
     this.notifier.markDirty()
   }
@@ -1050,6 +1037,7 @@ export class Session implements SessionFace {
       return
     }
     settlement.admitted = attachmentRefsIn(message.content)
+    this.acceptPrompt(source.rpcId)
     this.retireAdmittedSubmission(source.rpcId)
   }
 
@@ -1100,11 +1088,6 @@ export class Session implements SessionFace {
     this.finishSubmission(requestId, { reason: 'failed' })
   }
 
-  private refreshAcceptedSubmissions(): void {
-    this.acceptedSubmissions = this.pendingSubmissions
-      .filter(echo => this.submissionSettlements.get(echo.requestId)?.accepted === true)
-  }
-
   /** Single removal point: drop the echo, publish, then notify the owner. */
   private finishSubmission(requestId: SessionRequestId, retirement: PendingSubmissionRetirement): void {
     const settlement = this.submissionSettlements.get(requestId)
@@ -1112,7 +1095,6 @@ export class Session implements SessionFace {
     if (settlement === undefined) return
     this.submissionSettlements.delete(requestId)
     this.pendingSubmissions = this.pendingSubmissions.filter(echo => echo.requestId !== requestId)
-    if (settlement.accepted) this.refreshAcceptedSubmissions()
     this.notifier.markDirty()
     settlement.onRetire?.(retirement)
   }
@@ -1133,9 +1115,12 @@ export class Session implements SessionFace {
 
   private buildSnapshot(): SessionSnapshot {
     const identity = this.projections.values().subagent
+    // A pending message leaves the empty view without committing the Host's
+    // blank bit. Removing a refused first send restores the empty view.
+    const pending = this.pendingSubmissions.length > 0
     return {
       sessionId: this.sessionId,
-      pendingSubmissions: this.acceptedSubmissions,
+      pendingSubmissions: this.pendingSubmissions,
       running: this.running,
       subagent: this.address === undefined
         ? null
@@ -1152,11 +1137,10 @@ export class Session implements SessionFace {
       loadingOlder: this.loadingOlder,
       historyLoadStatus: this.historyLoadStatus,
       promptError: this.promptError,
-      blank: this.blankBit,
+      blank: this.blankBit && !pending,
       lastAgentError: this.lastAgentError,
-      promptAttempted: this.promptAttempted,
-      // The flag is set before the receipt; the Session leaves blank only once the Host accepted the prompt.
-      awaitingFirstTurn: this.firstPromptPendingTurn && !this.blankBit,
+      promptAttempted: this.promptAccepted || pending,
+      awaitingFirstTurn: this.blankBit ? pending : this.firstPromptPendingTurn,
     }
   }
 

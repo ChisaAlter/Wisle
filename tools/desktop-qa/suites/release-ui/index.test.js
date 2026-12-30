@@ -526,6 +526,32 @@ test('remote gate clicks the account menu and requires its actual pairing dialog
   assert.equal(cloudClicks, 1);
 });
 
+test('remote dock gate requires a named button with a full centered icon even if pairing opens', async () => {
+  const dock = pageNode();
+  const icon = pageNode();
+  const label = { 'aria-label': '远程' };
+  const footer = pageNode(label, '', { svg: [icon] });
+  const queries = { '[data-dsh-remote-trigger], [data-sidebar-action="remote"]': [footer] };
+  footer.closest = (selector) => selector === '[data-dsh-sidebar-dock="true"]' ? dock : null;
+  footer.getBoundingClientRect = () => ({ x: 70, y: 1, width: 28, height: 28 });
+  footer.click = () => {
+    queries['[data-dsh-remote-panel]'] = [pageNode({ role: 'dialog', 'aria-label': '远程连接' }, '', { 'h1, h2, h3': [pageNode({}, '远程连接')] })];
+  };
+  const world = pageWorld(queries);
+  const probe = async (x, width) => {
+    icon.getBoundingClientRect = () => ({ x, y: 7, width, height: 16 });
+    return (await probeRemoteEntry(world.wc, 20)).ok;
+  };
+  assert.equal(await probe(82, 4), false, 'the label compressed the phone glyph');
+  assert.equal(await probe(70, 16), false, 'the glyph is off center');
+  assert.equal(await probe(76, 16), true);
+  label['aria-label'] = '';
+  assert.equal(await probe(76, 16), false, 'icon actions need a name');
+  label['aria-label'] = 'Remote';
+  dock.getBoundingClientRect = () => ({ x: 0, y: 0, width: 96, height: 30 });
+  assert.equal(await probe(76, 16), false, 'the action extends outside the dock');
+});
+
 test('assertReleaseQaResult passes when every required step is present and ok', () => {
   const steps = QA_REQUIRED_STEPS.map((name) => ({ name, ok: true, detail: '' }));
   steps.push({ name: 'gallery.items', ok: false, optional: true, detail: 'network' });

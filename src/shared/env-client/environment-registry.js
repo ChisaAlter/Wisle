@@ -1,7 +1,5 @@
 'use strict';
 
-const { botReply, botRequest } = require('./bot-addresses');
-
 /**
  * Thin `EnvironmentRegistry` replacing the legacy 5.7k LOC `cloud-multiplexer`.
  *
@@ -19,14 +17,8 @@ const { botReply, botRequest } = require('./bot-addresses');
  *    (NEVER query-string tokens).
  */
 
-const { openFetchSse, streamFetchSse } = require('./fetch-sse');
-
-const { createStreamMux, wireId } = require('./stream-mux');
-
-const { EnvClientError, buildRpcSubPath, requestAddress, toWsOrigin, resolveScopedUploadUrl, mergeGatewayHeaders } = require('./gateway-request');
-
-const WS_PROTOCOL_V2 = 'wisle.v2';
-const WS_AUTH_PREFIX = 'wisle-auth.';
+const { EnvClientError, requestAddress } = require('./gateway-request');
+const { buildEnvironmentClient } = require('./environment-client');
 /**
  * @typedef {'Idle' | 'Probing' | 'Warming' | 'Sleeping' | 'Connected' | 'Degraded' | 'Reconnecting' | 'Disconnected'} ClientConnectionState
  *
@@ -60,16 +52,49 @@ const WS_AUTH_PREFIX = 'wisle-auth.';
  * @property {string} gatewayOrigin
  * @property {string} gatewayToken
  * @property {ClientConnectionState} [state]
+ * @property {string | null} [authState]
+ * @property {string | null} [runtimeState]
+ * @property {string | null} [linkState]
+ * @property {Record<string, boolean> | null} [accessGates]
  * @property {Partial<TargetCapabilitiesLike>} [capabilities]
  * @property {number} [generationId]
  * @property {(channel: string, endpoint: string, payload: unknown, signal: AbortSignal, uplink?: AsyncIterable<unknown>) => AsyncIterable<unknown>} [openStreamImpl]
  * @property {Pick<EnvironmentClient, 'rpc'|'botsRpc'|'fileUpload'|'botsEvents'|'streamBotsEvents'>} [relay]
  * @property {() => void} [onResetStreams]
  *
+ * @typedef {object} TargetRefPatch
+ * @property {Partial<TargetRefLike>} [targetRef]
+ * @property {ClientConnectionState} [state]
+ * @property {string | null} [authState]
+ * @property {string | null} [runtimeState]
+ * @property {string | null} [linkState]
+ * @property {Record<string, boolean> | null} [accessGates]
+ * @property {Partial<TargetCapabilitiesLike>} [capabilities]
+ *
+ * @typedef {object} KnownTargetRecord
+ * @property {string} targetKey
+ * @property {Readonly<TargetRefLike>} targetRef
+ * @property {number} generationId
+ * @property {ClientConnectionState} state
+ * @property {string | null} authState
+ * @property {string | null} runtimeState
+ * @property {string | null} linkState
+ * @property {Readonly<Record<string, boolean>> | null} accessGates
+ *
+ * @typedef {object} ModelCatalogOptions
+ * @property {boolean} [passive]
+ * @property {boolean} [interactive]
+ * @property {boolean} [wake]
+ * @property {'passive' | 'interactive'} [intent]
+ *
  * @typedef {object} EnvironmentClient
  * @property {string} targetKey
  * @property {Readonly<TargetRefLike>} targetRef
  * @property {ClientConnectionState} state
+ * @property {string | null} authState
+ * @property {string | null} runtimeState
+ * @property {string | null} linkState
+ * @property {Readonly<Record<string, boolean>> | null} accessGates
  * @property {Readonly<TargetCapabilitiesLike>} capabilities
  * @property {number} generationId
  * @property {string} baseUrl
@@ -81,39 +106,22 @@ const WS_AUTH_PREFIX = 'wisle-auth.';
  * }} rpc
  * @property {{ fetch: (input: string, init?: RequestInit) => Promise<Response> }} fileUpload
  * @property {(method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>} botsRpc
- * @property {(options?: { lastEventId?: string | null, signal?: AbortSignal, headers?: Record<string, string>, onEvent?: (ev: import('./fetch-sse').SseEventMessage) => void, onOpen?: (info: { status: number, headers: Headers }) => void, onError?: (err: Error) => void }) => ReturnType<typeof openFetchSse>} botsEvents
+ * @property {(options?: { lastEventId?: string | null, signal?: AbortSignal, headers?: Record<string, string>, onEvent?: (ev: import('./fetch-sse').SseEventMessage) => void, onOpen?: (info: { status: number, headers: Headers }) => void, onError?: (err: Error) => void }) => ReturnType<typeof import('./fetch-sse').openFetchSse>} botsEvents
  * @property {(options?: { lastEventId?: string | null, signal?: AbortSignal, headers?: Record<string, string> }) => AsyncGenerator<import('./fetch-sse').SseEventMessage, void, void>} streamBotsEvents
- * @property {(signal?: AbortSignal) => Promise<unknown>} fetchModelCatalog
+ * @property {(signal?: AbortSignal, opts?: ModelCatalogOptions) => Promise<unknown>} fetchModelCatalog
+ * @property {(handler: ((signal?: AbortSignal, opts?: ModelCatalogOptions) => Promise<unknown>) | null) => void} setModelCatalogHandler
  * @property {(path?: string) => unknown} openWebSocket
  * @property {() => void} dispose
  * @property {() => 'readOpen' | 'legacyFollow'} getSessionReadMode
  * @property {(nextState: ClientConnectionState) => void} setState
  * @property {(caps: Partial<TargetCapabilitiesLike>) => void} updateCapabilities
+ * @property {(patch: TargetRefPatch & Partial<TargetRefLike>) => boolean} updateTargetRef
  *
  * @typedef {object} EnvironmentRegistryOptions
  * @property {(key: string, native: string) => string} [sessionKey]
  * @property {typeof fetch} [fetchImpl]
  * @property {(url: string, protocols: string[]) => unknown} [createWebSocket]
  */
-
-/**
- * Normalize capabilities with conservative v1 defaults.
- * @param {Partial<TargetCapabilitiesLike> | undefined} raw
- * @returns {Readonly<TargetCapabilitiesLike>}
- */
-function normalizeCapabilities(raw = {}) {
-  return Object.freeze({
-    protocolVersion: typeof raw.protocolVersion === 'number' ? raw.protocolVersion : 1,
-    sessionReadMode: raw.sessionReadMode === 'readOpen' ? 'readOpen' : 'legacyFollow',
-    stagedRead: raw.stagedRead === true,
-    bots: raw.bots !== false,
-    worktrees: raw.worktrees === true,
-    streamingTransfer: raw.streamingTransfer === true,
-    creditsLedger: raw.creditsLedger === true,
-    coldExport: raw.coldExport === true,
-    handoffCert: raw.handoffCert === true,
-  });
-}
 
 /**
  * Create a thin `EnvironmentRegistry` managing target-keyed `EnvironmentClient`
@@ -141,6 +149,20 @@ function createEnvironmentRegistry(options = {}) {
   /** @type {Set<() => void>} */
   const listeners = new Set();
 
+  /** @param {EnvironmentClient} client @returns {Readonly<KnownTargetRecord>} */
+  function knownTarget(client) {
+    return Object.freeze({
+      targetKey: client.targetKey,
+      targetRef: client.targetRef,
+      generationId: client.generationId,
+      state: client.state,
+      authState: client.authState,
+      runtimeState: client.runtimeState,
+      linkState: client.linkState,
+      accessGates: client.accessGates,
+    });
+  }
+
   function notify() {
     for (const listener of [...listeners]) {
       try {
@@ -152,294 +174,9 @@ function createEnvironmentRegistry(options = {}) {
   }
 
   /**
-   * Build an `EnvironmentClient` bound strictly to `reg.targetKey`.
-   * @param {EnvironmentClientRegistration} reg
-   * @returns {EnvironmentClient}
-   */
-  function buildClient(reg) {
-    const cleanOrigin = reg.gatewayOrigin.replace(/\/+$/, '');
-    const baseUrl = `${cleanOrigin}/env/${encodeURIComponent(reg.targetKey)}`;
-    const wsBaseUrl = `${toWsOrigin(cleanOrigin)}/env/${encodeURIComponent(reg.targetKey)}`;
-    const targetRef = Object.freeze({ ...reg.targetRef });
-    const generationId = typeof reg.generationId === 'number' ? reg.generationId : 1;
-
-    /** @type {ClientConnectionState} */
-    let state = reg.state || 'Idle';
-    /** @type {Readonly<TargetCapabilitiesLike>} */
-    let capabilities = normalizeCapabilities(reg.capabilities);
-    /** @type {Set<AbortController>} */
-    const activeStreamControllers = new Set();
-    const lifetime = new AbortController();
-    const mux = createStreamMux(() => /** @type {WebSocket} */ (openWebSocket()));
-    /** @param {AbortSignal|null} [signal] */
-    function scopedSignal(signal) {
-      return signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-    }
-
-    /**
-     * Perform an authenticated JSON POST against this target's loopback gateway.
-     * @param {string} url
-     * @param {unknown} body
-     * @param {AbortSignal | undefined} signal
-     * @returns {Promise<unknown>}
-     */
-    async function postJson(url, body, signal) {
-      const res = await fetchFn(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-Wisle-Gateway-Token': reg.gatewayToken,
-        },
-        body: body === undefined ? '{}' : JSON.stringify(body),
-        signal, redirect: 'error',
-      });
-      const text = await res.text();
-      signal?.throwIfAborted();
-      let parsed = null;
-      if (text) {
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          parsed = { raw: text };
-        }
-      }
-      if (!res.ok) {
-        const errObj = parsed && typeof parsed === 'object' && 'error' in parsed
-          ? /** @type {{ error?: { code?: string, message?: string } }} */ (parsed).error
-          : null;
-        throw new EnvClientError(
-          errObj?.code || `ENV_RPC_HTTP_${res.status}`,
-          errObj?.message || `Gateway RPC HTTP ${res.status}`,
-          { status: res.status, targetKey: reg.targetKey, url, payload: parsed },
-        );
-      }
-      return parsed;
-    }
-
-    const rpc = {
-      /**
-       * Call a Harness RPC endpoint routed strictly to this `targetKey`.
-       * @param {string} channel
-       * @param {string} endpoint
-       * @param {unknown} [payload]
-       * @param {AbortSignal} [signal]
-       */
-      async call(channel, endpoint, payload, signal) {
-        const subPath = buildRpcSubPath(channel, endpoint);
-        const safePayload = payload ?? { args: {} };
-        const scoped = scopedSignal(signal);
-        scoped.throwIfAborted();
-        if (reg.relay) return await reg.relay.rpc.call(channel, endpoint, safePayload, scoped);
-        const rpcId = wireId();
-        const message = { type: 'client-request', rpcId, method: endpoint, payload: safePayload };
-        const reply = /** @type {any} */ (await postJson(`${baseUrl}${subPath}`, message, scoped));
-        if (reply?.type !== 'server-response' || reply.rpcId !== rpcId || typeof reply.result?.ok !== 'boolean') {
-          throw new EnvClientError('INVALID_RPC_RESPONSE', 'Response did not match this request');
-        }
-        return reply.result;
-      },
-
-      /**
-       * Open a logical stream against this `targetKey`.
-       * @param {string} channel
-       * @param {string} endpoint
-       * @param {unknown} payload
-       * @param {AbortSignal} signal
-       * @param {AsyncIterable<unknown>} [uplink]
-       */
-      open(channel, endpoint, payload, signal, uplink) {
-        const subPath = buildRpcSubPath(channel, endpoint);
-        const scoped = scopedSignal(signal);
-        scoped.throwIfAborted();
-        const impl = reg.relay?.rpc.open ?? reg.openStreamImpl;
-        if (impl) return impl(channel, endpoint, payload, scoped, uplink);
-        if (options.createWebSocket || !options.fetchImpl) return mux.open(endpoint, payload, scoped, uplink);
-        if (uplink) throw new EnvClientError('STREAM_UPLINK_UNAVAILABLE', 'Duplex RPC requires WebSocket');
-        const localAc = new AbortController();
-        activeStreamControllers.add(localAc);
-        const onAbort = () => localAc.abort();
-        scoped.addEventListener('abort', onAbort, { once: true });
-        return (async function* streamAdapter() {
-          try {
-            for await (const ev of streamFetchSse({
-              url: `${baseUrl}${subPath}`,
-              gatewayToken: reg.gatewayToken,
-              signal: localAc.signal,
-              fetchImpl: (input, init) => fetchFn(input, {
-                ...init, method: 'POST',
-                headers: { ...Object.fromEntries(new Headers(init?.headers)), 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'client-request', rpcId: wireId(), method: endpoint, payload }),
-              }),
-            })) {
-              try {
-                yield JSON.parse(ev.data);
-              } catch {
-                yield ev.data;
-              }
-            }
-          } finally {
-            scoped.removeEventListener('abort', onAbort);
-            activeStreamControllers.delete(localAc);
-          }
-        })();
-      },
-
-      resetStreams() {
-        for (const ac of [...activeStreamControllers]) {
-          ac.abort();
-        }
-        activeStreamControllers.clear();
-        mux.reset();
-        reg.relay?.rpc.resetStreams();
-        reg.onResetStreams?.();
-      },
-    };
-
-    const fileUpload = {
-      /**
-       * Upload/fetch file payload strictly scoped to this target's authenticated loopback gateway.
-       * @param {string} input
-       * @param {RequestInit} [init]
-       */
-      async fetch(input, init = {}) {
-        const scopedUrl = resolveScopedUploadUrl(input, cleanOrigin, reg.targetKey);
-        const signal = scopedSignal(init.signal);
-        signal.throwIfAborted();
-        if (reg.relay) return reg.relay.fileUpload.fetch(input, { ...init, signal });
-        const headers = mergeGatewayHeaders(init.headers, reg.gatewayToken);
-        return await fetchFn(scopedUrl, { ...init, headers, signal, redirect: 'error' });
-      },
-    };
-
-    /**
-     * Call a Teammate (`dsh-whale`) RPC method on this target via `/dsh-bots/rpc`.
-     * @param {string} method
-     * @param {Record<string, unknown>} [params]
-     * @param {AbortSignal} [signal]
-     */
-    async function botsRpc(method, params = {}, signal) {
-      if (typeof method !== 'string' || !method.trim()) {
-        throw new EnvClientError('VALIDATION_ERROR', 'botsRpc requires a non-empty method name');
-      }
-      const scoped = scopedSignal(signal);
-      scoped.throwIfAborted();
-      const { sessionKey } = options;
-      const input = sessionKey ? botRequest(params, (id, logical) => {
-        const owner = resolveSessionTarget(id);
-        if (!owner && logical && !/^[a-f0-9]{64}$/.test(id)) return id;
-        const native = nativeIds.get(id);
-        if (!native || owner !== reg.targetKey) throw new EnvClientError('SESSION_TARGET_CONFLICT', '队友会话与连接不匹配');
-        return native;
-      }) : params;
-      const raw = reg.relay ? await reg.relay.botsRpc(method, input, scoped)
-        : await postJson(`${baseUrl}/dsh-bots/rpc`, { method: method.trim(), params: input }, scoped);
-      scoped.throwIfAborted();
-      if (!sessionKey) return raw;
-      return botReply(raw, native => {
-        const mapped = sessionKey(reg.targetKey, native);
-        bindSession(mapped, reg.targetKey, native);
-        botSessions.add(mapped);
-        return mapped;
-      });
-    }
-
-    /**
-     * Subscribe to Teammate (`dsh-whale`) events over authenticated `fetch` SSE.
-     * @param {{ lastEventId?: string | null, signal?: AbortSignal, headers?: Record<string, string>, onEvent?: (ev: import('./fetch-sse').SseEventMessage) => void, onOpen?: (info: { status: number, headers: Headers }) => void, onError?: (err: Error) => void }} [opts]
-     */
-    function botsEvents(opts = {}) {
-      opts = { ...opts, signal: scopedSignal(opts.signal) };
-      if (reg.relay) return reg.relay.botsEvents(opts);
-      return openFetchSse({
-        url: `${baseUrl}/dsh-bots/events`,
-        gatewayToken: reg.gatewayToken,
-        lastEventId: opts.lastEventId,
-        headers: opts.headers,
-        signal: opts.signal,
-        fetchImpl: fetchFn,
-        onEvent: opts.onEvent,
-        onOpen: opts.onOpen,
-        onError: opts.onError,
-      });
-    }
-
-    /**
-     * Async-iterable Teammate (`dsh-whale`) events over authenticated `fetch` SSE.
-     * @param {{ lastEventId?: string | null, signal?: AbortSignal, headers?: Record<string, string> }} [opts]
-     */
-    function streamBotsEvents(opts = {}) {
-      opts = { ...opts, signal: scopedSignal(opts.signal) };
-      if (reg.relay) return reg.relay.streamBotsEvents(opts);
-      return streamFetchSse({
-        url: `${baseUrl}/dsh-bots/events`,
-        gatewayToken: reg.gatewayToken,
-        lastEventId: opts.lastEventId,
-        headers: opts.headers,
-        signal: opts.signal,
-        fetchImpl: fetchFn,
-      });
-    }
-
-    /**
-     * Fetch the target-scoped model catalog strictly from THIS `targetKey`.
-     * Never falls back to local Host.
-     * @param {AbortSignal} [signal]
-     */
-    async function fetchModelCatalog(signal) {
-      const result = /** @type {any} */ (await rpc.call('/api', 'models/catalog', { args: {} }, signal));
-      if (!result?.ok) throw new EnvClientError(result?.error?.code || 'MODEL_CATALOG_FAILED', 'Could not load target models');
-      return result.value;
-    }
-
-    /**
-     * Open an authenticated WebSocket using `['wisle.v2', 'wisle-auth.<token>']`.
-     * @param {string} [wsPath]
-     */
-    function openWebSocket(wsPath = '/api/remote.mux') {
-      lifetime.signal.throwIfAborted();
-      if (reg.relay) throw new EnvClientError('STREAM_ONLY', 'Use a scoped stream through the desktop transport');
-      const normalized = wsPath.startsWith('/') ? wsPath : `/${wsPath}`;
-      return createWs(`${wsBaseUrl}${normalized}`, [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${reg.gatewayToken}`]);
-    }
-
-    /** @type {EnvironmentClient} */
-    const client = {
-      targetKey: reg.targetKey,
-      targetRef,
-      get state() { return state; },
-      get capabilities() { return capabilities; },
-      generationId,
-      baseUrl,
-      wsBaseUrl,
-      rpc,
-      fileUpload,
-      botsRpc,
-      botsEvents,
-      streamBotsEvents,
-      fetchModelCatalog,
-      openWebSocket,
-      getSessionReadMode: () => capabilities.sessionReadMode,
-      dispose() {
-        lifetime.abort();
-        rpc.resetStreams();
-        state = 'Disconnected';
-      },
-      setState(nextState) {
-        state = nextState;
-        notify();
-      },
-      updateCapabilities(caps) {
-        capabilities = normalizeCapabilities({ ...capabilities, ...caps });
-        notify();
-      },
-    };
-    return client;
-  }
-
-  /**
    * Register or replace an `EnvironmentClient` for `reg.targetKey`.
    * Rejects stale registrations with a lower `generationId` than the live client.
+   * Preserves `sessionToTarget`, `nativeIds`, and `botSessions` on same-target refresh.
    * @param {EnvironmentClientRegistration} reg
    * @returns {EnvironmentClient}
    */
@@ -452,7 +189,17 @@ function createEnvironmentRegistry(options = {}) {
     if (existing && incomingGen < existing.generationId) {
       return existing;
     }
-    const client = buildClient(reg);
+    const client = buildEnvironmentClient(reg, {
+      generationId: incomingGen,
+      fetchFn,
+      createWs,
+      options,
+      resolveSessionTarget,
+      nativeIds,
+      bindSession,
+      botSessions,
+      notify,
+    });
     existing?.dispose();
     clients.set(reg.targetKey, client);
     notify();
@@ -460,17 +207,70 @@ function createEnvironmentRegistry(options = {}) {
   }
 
   /**
+   * Update metadata, connection state, 3-axis state, or access gates for a registered
+   * target without disposing transport or wiping session bindings.
+   * @param {string} targetKey
+   * @param {TargetRefPatch & Partial<TargetRefLike>} patch
+   * @returns {boolean}
+   */
+  function updateTargetRef(targetKey, patch) {
+    const existing = clients.get(targetKey);
+    if (!existing) return false;
+    existing.updateTargetRef(patch);
+    return true;
+  }
+
+  /**
+   * Suspend in-flight streams for a target while preserving logical identity
+   * and all session/bot bindings (`sessionToTarget`, `nativeIds`, `botSessions`).
+   * @param {string} targetKey
+   * @param {number | { generationId?: number, state?: ClientConnectionState, authState?: string | null, runtimeState?: string | null, linkState?: string | null, accessGates?: Record<string, boolean> | null }} [optionsOrGen]
+   * @returns {boolean}
+   */
+  function suspend(targetKey, optionsOrGen = {}) {
+    const opts = typeof optionsOrGen === 'number' ? { generationId: optionsOrGen } : optionsOrGen;
+    const existing = clients.get(targetKey);
+    if (!existing) return false;
+    if (opts.generationId !== undefined && existing.generationId !== opts.generationId) {
+      return false;
+    }
+    existing.rpc.resetStreams();
+    existing.updateTargetRef({
+      state: opts.state ?? 'Sleeping',
+      authState: opts.authState,
+      runtimeState: opts.runtimeState,
+      linkState: opts.linkState,
+      accessGates: opts.accessGates,
+    });
+    return true;
+  }
+
+  /**
+   * Mark a target as transiently reconnecting, resetting in-flight streams without
+   * removing its logical identity or wiping session/bot bindings.
+   * @param {string} targetKey
+   * @param {number | { generationId?: number, authState?: string | null, runtimeState?: string | null, linkState?: string | null, accessGates?: Record<string, boolean> | null }} [optionsOrGen]
+   * @returns {boolean}
+   */
+  function markReconnecting(targetKey, optionsOrGen = {}) {
+    const opts = typeof optionsOrGen === 'number' ? { generationId: optionsOrGen } : optionsOrGen;
+    return suspend(targetKey, {
+      ...opts,
+      state: 'Reconnecting',
+      linkState: opts.linkState !== undefined ? opts.linkState : 'reconnecting',
+    });
+  }
+
+  /**
    * Remove a target client ONLY when `generationId` (if given) matches the live entry.
+   * Reserved for explicit logout, account removal, or confirmed auth revocation.
    * @param {string} targetKey
    * @param {number} [generationId]
    * @returns {boolean}
    */
   function unregister(targetKey, generationId) {
     const existing = clients.get(targetKey);
-    if (!existing) return false;
-    if (generationId !== undefined && existing.generationId !== generationId) {
-      return false;
-    }
+    if (!existing || (generationId !== undefined && existing.generationId !== generationId)) return false;
     existing.dispose();
     clients.delete(targetKey);
     for (const [sessKey, boundTarget] of [...sessionToTarget.entries()]) {
@@ -687,7 +487,16 @@ function createEnvironmentRegistry(options = {}) {
   return {
     register,
     unregister,
+    updateTargetRef,
+    suspend,
+    markReconnecting,
     get,
+    getKnown: (/** @type {string} */ targetKey) => {
+      const client = clients.get(targetKey);
+      return client ? knownTarget(client) : null;
+    },
+    listKnown: () => Array.from(clients.values(), knownTarget),
+    hasKnown: (/** @type {string} */ targetKey) => clients.has(targetKey),
     requireClient,
     list: () => [...clients.values()],
     bindSession,

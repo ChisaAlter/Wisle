@@ -40,6 +40,23 @@ function buildRpcSubPath(channel, endpoint) {
   return `/api/${endpoint}`;
 }
 
+const EXTRA_SESSION_FIELDS = [
+  'agentId',
+  'sourceSessionId',
+  'preferredSessionId',
+  'beforeSessionId',
+  'afterSessionId',
+  'rootSessionId',
+  'anchorSessionId',
+  'mainSessionId',
+];
+
+const EXTRA_WORKSPACE_FIELDS = [
+  'beforeWorkspaceId',
+  'afterWorkspaceId',
+  'sourceWorkspaceId',
+];
+
 /**
  * Inspect only protocol address fields. Prompt text and tool arguments are opaque.
  * @param {unknown} payload
@@ -58,12 +75,32 @@ function requestAddress(payload) {
     }
     return null;
   }
+  /** @param {string[]} fields @param {boolean} [includeSessionIds] */
+  function collect(fields, includeSessionIds = false) {
+    /** @type {Set<string>} */
+    const ids = new Set();
+    for (const value of rows) {
+      if (!value || typeof value !== 'object') continue;
+      for (const field of fields) {
+        const id = value[field];
+        if (typeof id === 'string' && id.trim()) ids.add(id.trim());
+      }
+      if (includeSessionIds && Array.isArray(value.sessionIds)) {
+        for (const item of value.sessionIds) {
+          if (typeof item === 'string' && item.trim()) ids.add(item.trim());
+        }
+      }
+    }
+    return [...ids];
+  }
   return {
     targetKey: pick('targetKey'),
     clientSessionKey: pick('clientSessionKey'),
     sessionId: pick('sessionId') || pick('childSessionId'),
     parentSessionId: pick('parentSessionId'),
     workspaceId: pick('workspaceId'),
+    extraSessionIds: collect(EXTRA_SESSION_FIELDS, true),
+    extraWorkspaceIds: collect(EXTRA_WORKSPACE_FIELDS),
   };
 }
 

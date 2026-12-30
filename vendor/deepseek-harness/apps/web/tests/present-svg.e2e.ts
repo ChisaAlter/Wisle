@@ -90,6 +90,8 @@ describe('web e2e: requested SVG is explicitly delivered', () => {
       // Replay the large SVG incrementally to avoid a zero-delay traffic burst.
       ...(replayOverride === undefined ? {} : { replayFixture: FIXTURE, replayOverride, paceMs: 5 }),
     })
+    // The recorded conversation ends with the SVG. A suggestion would add another model request.
+    await scaffold.ctx.settings.update('ui-conversation', { nextPrompt: false })
     browser = await chromium.launch()
     page = await browser.newPage({
       viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE, timezoneId: 'Asia/Shanghai',

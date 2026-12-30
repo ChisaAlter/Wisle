@@ -269,10 +269,17 @@ function createKeychainVault(options) {
   const nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
   // On macOS the first availability probe can itself prompt for Keychain
   // access. Local boot and empty-account recovery must not perform a probe.
+  // Never permanently memoize `ram-only`: `safeStorage.isEncryptionAvailable()`
+  // can transiently return `false` early at boot before the OS keyring is ready.
   /** @type {ReturnType<typeof evaluateStorageMode> | undefined} */
   let modeInfo;
   function storageMode() {
-    return modeInfo ??= evaluateStorageMode(storage, platform);
+    if (modeInfo?.mode === 'keychain') return modeInfo;
+    const evaluated = evaluateStorageMode(storage, platform);
+    if (evaluated.mode === 'keychain') {
+      modeInfo = evaluated;
+    }
+    return evaluated;
   }
 
   /**

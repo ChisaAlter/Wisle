@@ -134,13 +134,15 @@ const ERROR_LABELS_EN: Record<string, string> = {
   'rollback-payload-missing': 'Previous version was cleaned up and cannot be restored.',
 };
 
+const UNREACHABLE_SERVER = /ENOTFOUND|EAI_AGAIN|getaddrinfo|^(?:TypeError:\s*)?(?:fetch failed|failed to fetch)$/i;
+
 const PATTERNS_ZH: Array<[RegExp, string]> = [
   [/ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)/i, '桌面端运行组件文件缺失，请重新安装 Wisle。'],
   [/startup failed:\s*\d+\s+required plugins?\s+did not activate/i, '桌面端核心插件启动失败，请重新安装 Wisle 或查看日志。'],
   [/Desktop host exited unexpectedly/i, '桌面端服务异常退出，请重试或到「设置 → 维护与插件排查」查看原因。'],
   [/too many redirects/i, '下载跳转次数过多，请检查网络或更换下载线路。'],
   [/404|not found/i, '下载资源不存在（404），请刷新版本列表后重试。'],
-  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, '无法连接下载服务器，请检查网络后重试。'],
+  [UNREACHABLE_SERVER, '无法连接下载服务器，请检查网络后重试。'],
   [/ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|timed? ?out/i, '连接超时或被中断，请检查网络后重试。'],
   [/checksum|sha-?256|hash mismatch/i, '下载文件校验失败，已删除该文件，请重试。'],
   [/EPERM|EBUSY|EACCES/i, '文件被占用或没有权限，请关闭相关程序后重试。'],
@@ -153,7 +155,7 @@ const PATTERNS_EN: Array<[RegExp, string]> = [
   [/Desktop host exited unexpectedly/i, 'Desktop service exited unexpectedly. Retry or inspect Settings → Maintenance & Plugin Diagnostics.'],
   [/too many redirects/i, 'Too many download redirects. Check network or switch route.'],
   [/404|not found/i, 'Download resource not found (404). Refresh releases and retry.'],
-  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, 'Cannot reach download server. Check your network and retry.'],
+  [UNREACHABLE_SERVER, 'Cannot reach download server. Check your network and retry.'],
   [/ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|timed? ?out/i, 'Connection timed out or reset. Check your network and retry.'],
   [/checksum|sha-?256|hash mismatch/i, 'Download checksum mismatch. File removed; please retry.'],
   [/EPERM|EBUSY|EACCES/i, 'File busy or permission denied. Close conflicting apps and retry.'],

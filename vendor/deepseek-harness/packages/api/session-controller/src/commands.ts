@@ -695,6 +695,12 @@ export class SessionCommandController {
       throw new RemoteError('session/queue-item-not-found', 'queued item is no longer pending', { itemId: request.itemId })
     }
     const { target, message } = located
+    // A submitted answer is owned by the question's settlement. Replacing
+    // its structured content would break the link to the original tool call.
+    const sourceKind: string = message.source.kind
+    if (sourceKind === 'user-question-reply') {
+      throw new RemoteError('gateway/bad-request', 'a submitted question reply is read-only', {})
+    }
     if (request.action.kind === 'steer' && (target !== 'next-turn' || agent.status !== 'running')) {
       throw new RemoteError('session/steer-unavailable', 'current turn no longer accepts steering', { itemId: request.itemId })
     }

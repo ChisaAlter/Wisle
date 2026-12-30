@@ -153,6 +153,8 @@ export function registerDelegation(ctx, manager, options = {}) {
     name: DELEGATION_PROVIDER,
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: true },
     inheritsParentContext: false,
+    continuable: true,
+    // DSH 0.2 uses this hook to identify a managed, resumable child.
     prepareContinuable: async () => ({}),
   }));
   const handlers = {

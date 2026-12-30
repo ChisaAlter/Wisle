@@ -864,16 +864,16 @@
   display: none;
 }
 
-.float:has([data-dockkit-float-chrome='content']) > .tabHostHeader {
+.float > .tabHostHeader:has(+ .floatBody [data-dockkit-float-chrome='content']) {
   display: none;
 }
 
-.float:has([data-dockkit-float-chrome='content']) > .floatBody {
+.float > .floatBody:has([data-dockkit-float-chrome='content']) {
   overflow: visible;
   border-radius: 0;
 }
 
-.float:has([data-dockkit-float-motion='morph']) [data-dockkit-float-motion-part] {
+.float [data-dockkit-float-motion='morph'] [data-dockkit-float-motion-part] {
   transform-origin: top right;
 }
 
@@ -885,7 +885,7 @@
   pointer-events: none;
 }
 
-.float:has([data-dockkit-float-chrome='content']) [data-dockkit-float-drag-handle] {
+.float [data-dockkit-float-chrome='content'] [data-dockkit-float-drag-handle] {
   cursor: move;
   touch-action: none;
   user-select: none;
@@ -907,46 +907,44 @@
   cursor: inherit;
 }
 
-/* File titles share the Browser preview's filename and control row. */
-.float:has([data-file-preview], [data-textpreview-state]) .floatHeader {
-  box-sizing: border-box;
-  height: 48px;
-  padding: 10px 10px 10px 16px;
-}
-
-.float:has([data-file-preview], [data-textpreview-state]) .floatTitle {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: none;
-  padding: 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-}
-
-.float:has([data-file-preview], [data-textpreview-state]) .stripFill {
-  display: none;
-}
-
-/* Sized through the button, not `.iconButton svg`: Chromium merges every :has()
-   rule's invalidation set, and an `svg` right-hand side restyled every icon in
-   the transcript on each composer keystroke. */
-.float:has([data-file-preview], [data-textpreview-state]) .floatHeader .iconButton {
-  --dsh-dock-icon-size: 16px;
-}
-
 /* File previews use the same inset viewport as the native Browser guest.
    Other floating tools and content-owned Project surfaces keep their layout. */
 .float:has([data-file-preview], [data-textpreview-state]) {
+  --dsh-dockkit-file-preview: true;
   corner-shape: round;
+}
+
+/* Both float layouts share the same filename and control row, including when
+   the retained tab host wraps the header. */
+@container style(--dsh-dockkit-file-preview: true) {
+  .floatHeader {
+    box-sizing: border-box;
+    height: 48px;
+    padding: 10px 10px 10px 16px;
+    --dsh-dock-icon-size: 16px;
+  }
+
+  .floatTitle {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    color: var(--dsw-alias-label-primary);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .floatHeader > .stripFill {
+    display: none;
+  }
 }
 
 .float:has([data-file-preview], [data-textpreview-state])::before {
   corner-shape: round;
 }
 
-.float:has([data-file-preview], [data-textpreview-state]) > .floatBody {
+.float > .floatBody:has([data-file-preview], [data-textpreview-state]) {
   margin: 0 6px 6px;
   overflow: hidden;
   border-radius: calc(var(--dsw-radius-panel) - 6px);

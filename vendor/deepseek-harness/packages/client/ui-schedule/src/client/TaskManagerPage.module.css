@@ -267,6 +267,11 @@
   height: 14px;
 }
 
+.searchField input,
+.editorField input {
+  font-size: var(--dsw-input-font-size, 14px);
+}
+
 .searchField input::placeholder {
   color: var(--dsw-alias-label-placeholder);
 }
@@ -1303,14 +1308,16 @@
 
 /* Both footers own their height; save actions must not cover the session link. */
 .saveFooter {
-  margin: 0 12px 12px;
+  /* The notice and final action align with the editor at every pane width. */
+  --save-inset: calc(var(--detail-gutter) / 2);
+  margin: 0 var(--save-inset) 12px;
   display: flex;
   flex-wrap: wrap;
   flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 8px var(--save-inset);
   border: 0;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-specific-menu);

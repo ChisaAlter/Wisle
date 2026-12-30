@@ -98,7 +98,7 @@
   --warning-border: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, transparent);
 
   --danger: var(--dsw-alias-state-error-primary);
-  --danger-text: var(--dsw-alias-state-error-primary);
+  --danger-text: color-mix(in srgb, var(--danger) 90%, var(--ink-primary));
   --danger-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
   --danger-border: color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, transparent);
 
@@ -196,6 +196,7 @@ body[data-ds-dark-theme] {
   --warning-soft: var(--dsw-alias-state-warn-tertiary);
   --warning-border: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, transparent);
 
+  --danger-text: color-mix(in srgb, var(--danger) 70%, var(--ink-primary));
   --danger-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
   --danger-border: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
 

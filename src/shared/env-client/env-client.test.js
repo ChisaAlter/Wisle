@@ -15,6 +15,9 @@ const {
   EnvClientError,
   createEnvironmentRegistry,
 } = require('./index');
+const { createInbox, createStreamMux } = require('./stream-mux');
+const { createDesktopRelay, extractSafeUploadHeaders } = require('./desktop-relay');
+const { requestAddress } = require('./gateway-request');
 
 /**
  * Create a mock `Response` whose body streams arbitrary UTF-8 string chunks.
@@ -619,4 +622,682 @@ test('awaitHydrated allows default fallback on cloud-to-local return when cloud 
     }),
     (err) => err instanceof HydrationError && err.code === 'HYDRATION_MODEL_MISMATCH',
   );
+});
+
+test('EnvironmentRegistry retains known identity and session bindings across updateTargetRef, suspend, markReconnecting, and wipes only on explicit unregister', async () => {
+  const registry = createEnvironmentRegistry({
+    sessionKey: (targetKey, nativeId) => `${targetKey}:${nativeId}`,
+  });
+  let notifications = 0;
+  const unsub = registry.subscribe(() => { notifications += 1; });
+
+  const cloudKey = 'a'.repeat(64);
+  const siblingKey = 'b'.repeat(64);
+  const baseRef = {
+    connectionId: 'conn-1',
+    kind: 'primary-cloud',
+    providerId: 'wisle-cloud',
+    endpointId: 'cloud-sandbox:sp-1',
+    nodeId: 'cloud:hash:sp-1',
+    spaceId: 'sp-1',
+    partition: { origin: 'https://wisle.net', userId: 'u1', tenantId: 't1' },
+    trustTier: 'T1_MANAGED_CLOUD',
+    computeBilling: 'metered-official',
+    modelBilling: 'metered-official',
+    displayName: 'Wisle 云端',
+  };
+
+  let resetCalls = 0;
+  const client = registry.register({
+    targetKey: cloudKey,
+    targetRef: baseRef,
+    generationId: 2,
+    gatewayOrigin: 'http://127.0.0.1:4999',
+    gatewayToken: 'gw_tok_1',
+    state: 'Connected',
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: true },
+    onResetStreams: () => { resetCalls += 1; },
+    relay: {
+      rpc: { call: async () => ({ ok: true, value: {} }), open: async function* () {}, resetStreams: () => {} },
+      fileUpload: { fetch: async () => new Response('ok') },
+      botsRpc: async () => ({ ok: true, result: { bots: [{ id: 'bot-1', chatSessionId: 'sess-native-1' }] } }),
+      botsEvents: () => ({ close() {} }),
+      streamBotsEvents: async function* () {},
+    },
+  });
+  registry.register({
+    targetKey: siblingKey,
+    targetRef: { ...baseRef, connectionId: 'conn-2', spaceId: 'sp-2', endpointId: 'cloud-sandbox:sp-2' },
+    generationId: 1,
+    gatewayOrigin: 'http://127.0.0.1:4999',
+    gatewayToken: 'gw_tok_2',
+    state: 'Connected',
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: true },
+  });
+
+  // Bind both a direct session and a bot session on cloudKey, plus one on siblingKey
+  registry.bindSession('csk-cloud-direct', cloudKey, 'native-direct');
+  await client.botsRpc('bots.list');
+  const mappedBotSession = `${cloudKey}:sess-native-1`;
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), cloudKey);
+  assert.equal(registry.nativeSessionId(mappedBotSession), 'sess-native-1');
+  registry.bindSession('csk-sibling', siblingKey, 'native-sibling');
+
+  // 1. updateTargetRef updates targetRef & 3-axis state in-place without disposing or wiping bindings
+  const notesBeforePatch = notifications;
+  assert.equal(registry.updateTargetRef(cloudKey, {
+    targetRef: { displayName: 'Wisle 主云端' },
+    runtimeState: 'warming',
+    accessGates: { known: true, canControl: true, canDispatch: false },
+  }), true);
+  assert.equal(notifications, notesBeforePatch + 1);
+  assert.equal(client.targetRef.displayName, 'Wisle 主云端');
+  assert.equal(client.authState, 'authenticated');
+  assert.equal(client.runtimeState, 'warming');
+  assert.equal(client.linkState, 'online');
+  assert.deepEqual(client.accessGates, { known: true, canControl: true, canDispatch: false });
+  assert.equal(registry.getKnown(cloudKey)?.runtimeState, 'warming');
+  assert.equal(registry.resolveSessionTarget('csk-cloud-direct'), cloudKey);
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), cloudKey);
+  assert.equal(registry.nativeSessionId(mappedBotSession), 'sess-native-1');
+  assert.equal(resetCalls, 0);
+
+  // Repeating identical updateTargetRef is a no-op notification
+  const notesAfterPatch = notifications;
+  registry.updateTargetRef(cloudKey, {
+    targetRef: { displayName: 'Wisle 主云端' },
+    runtimeState: 'warming',
+    accessGates: { known: true, canControl: true, canDispatch: false },
+  });
+  assert.equal(notifications, notesAfterPatch);
+
+  // 2. suspend (sleeping) resets streams without removing known identity or session/bot bindings
+  assert.equal(registry.suspend(cloudKey, {
+    generationId: 2,
+    runtimeState: 'sleeping',
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: false },
+  }), true);
+  assert.equal(resetCalls, 1);
+  assert.equal(client.state, 'Sleeping');
+  assert.equal(client.runtimeState, 'sleeping');
+  assert.equal(registry.hasKnown(cloudKey), true);
+  assert.equal(registry.getKnown(cloudKey)?.runtimeState, 'sleeping');
+  assert.equal(registry.resolveSessionTarget('csk-cloud-direct'), cloudKey);
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), cloudKey);
+
+  // Stale generation suspend/markReconnecting are ignored
+  assert.equal(registry.suspend(cloudKey, 1), false);
+  assert.equal(registry.markReconnecting(cloudKey, 1), false);
+
+  // 3. markReconnecting resets streams without removing known identity or session/bot bindings
+  assert.equal(registry.markReconnecting(cloudKey, {
+    generationId: 2,
+    accessGates: { known: true, canControl: true, canDispatch: false },
+  }), true);
+  assert.equal(resetCalls, 2);
+  assert.equal(client.state, 'Reconnecting');
+  assert.equal(client.linkState, 'reconnecting');
+  assert.equal(registry.hasKnown(cloudKey), true);
+  assert.equal(registry.getKnown(cloudKey)?.linkState, 'reconnecting');
+  assert.equal(registry.resolveSessionTarget('csk-cloud-direct'), cloudKey);
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), cloudKey);
+
+  // 4. Same-target refresh via register() with higher generation preserves bindings
+  const refreshed = registry.register({
+    targetKey: cloudKey,
+    targetRef: { ...baseRef, displayName: 'Wisle 主云端' },
+    generationId: 3,
+    gatewayOrigin: 'http://127.0.0.1:4999',
+    gatewayToken: 'gw_tok_1_v2',
+    state: 'Connected',
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    accessGates: { known: true, canControl: true, canDispatch: true },
+  });
+  assert.equal(refreshed.generationId, 3);
+  assert.equal(registry.resolveSessionTarget('csk-cloud-direct'), cloudKey);
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), cloudKey);
+  assert.equal(registry.nativeSessionId(mappedBotSession), 'sess-native-1');
+
+  // 5. Explicit unregister(staleGen) is ignored; matching gen removes client, known, and ONLY that target's bindings
+  assert.equal(registry.unregister(cloudKey, 2), false);
+  assert.equal(registry.hasKnown(cloudKey), true);
+  assert.equal(registry.unregister(cloudKey, 3), true);
+  assert.equal(registry.get(cloudKey), null);
+  assert.equal(registry.hasKnown(cloudKey), false);
+  assert.equal(registry.resolveSessionTarget('csk-cloud-direct'), null);
+  assert.equal(registry.resolveSessionTarget(mappedBotSession), null);
+  assert.equal(registry.nativeSessionId(mappedBotSession), null);
+
+  // Sibling same-origin target remains untouched
+  assert.ok(registry.get(siblingKey));
+  assert.equal(registry.hasKnown(siblingKey), true);
+  assert.equal(registry.resolveSessionTarget('csk-sibling'), siblingKey);
+  assert.ok(registry.listKnown().some((entry) => entry.targetKey === siblingKey));
+
+  unsub();
+});
+
+class FakeMuxSocket extends EventTarget {
+  constructor() {
+    super();
+    this.readyState = 0;
+    /** @type {Array<Record<string, unknown>>} */
+    this.sent = [];
+    /** @type {{ code?: number, reason?: string } | null} */
+    this.closedWith = null;
+  }
+  /** @param {string} data */
+  send(data) { this.sent.push(JSON.parse(data)); }
+  /** @param {number} [code] @param {string} [reason] */
+  close(code, reason) {
+    if (this.readyState >= 2) return;
+    this.closedWith = { code, reason };
+    this.readyState = 3;
+  }
+  emitOpen() {
+    this.readyState = 1;
+    this.dispatchEvent(new Event('open'));
+  }
+  /** @param {unknown} frame */
+  emitMessage(frame) {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
+  }
+  emitError() {
+    this.dispatchEvent(new Event('error'));
+  }
+  /** @param {number} code @param {string} reason */
+  emitClose(code, reason) {
+    this.readyState = 3;
+    const ev = new Event('close');
+    Object.assign(ev, { code, reason });
+    this.dispatchEvent(ev);
+  }
+}
+
+test('stream-mux closes idle WS on last stream exit, re-opens lazily, preserves close code/reason, and ignores unknown frames', async () => {
+  /** @type {FakeMuxSocket[]} */
+  const sockets = [];
+  const mux = createStreamMux(() => {
+    const s = new FakeMuxSocket();
+    sockets.push(s);
+    return /** @type {any} */ (s);
+  });
+
+  // 1. Two streams share one socket; unknown frame does NOT reset healthy streams.
+  const ac1 = new AbortController();
+  const ac2 = new AbortController();
+  const it1 = mux.open('session/control', { args: {} }, ac1.signal)[Symbol.asyncIterator]();
+  const it2 = mux.open('workspace/follow', { args: {} }, ac2.signal)[Symbol.asyncIterator]();
+  const p1 = it1.next();
+  const p2 = it2.next();
+  assert.equal(sockets.length, 1);
+  sockets[0].emitOpen();
+  const [open1, open2] = sockets[0].sent;
+  const id1 = String(open1.streamId);
+  const id2 = String(open2.streamId);
+
+  sockets[0].emitMessage({ streamId: id1, type: 'keepalive', extra: 1 });
+  sockets[0].emitMessage(null);
+  sockets[0].emitMessage({ streamId: id1, type: 'item', value: { seq: 1 } });
+  sockets[0].emitMessage({ streamId: id2, type: 'item', value: { seq: 2 } });
+  assert.deepEqual(await p1, { done: false, value: { seq: 1 } });
+  assert.deepEqual(await p2, { done: false, value: { seq: 2 } });
+
+  // Closing first stream leaves socket open while second is active.
+  ac1.abort();
+  await assert.rejects(() => it1.next());
+  assert.equal(sockets[0].closedWith, null);
+
+  // Server end on second stream exits last stream -> WS closes cleanly (1000, 'idle').
+  const end2 = it2.next();
+  sockets[0].emitMessage({ streamId: id2, type: 'end' });
+  assert.deepEqual(await end2, { done: true, value: undefined });
+  assert.deepEqual(sockets[0].closedWith, { code: 1000, reason: 'idle' });
+  // Server-ended stream does not send redundant cancel frame.
+  assert.equal(sockets[0].sent.some((f) => f.type === 'cancel' && f.streamId === id2), false);
+
+  // 2. Next open() re-opens lazily; error before close preserves closeCode & closeReason.
+  const ac3 = new AbortController();
+  const it3 = mux.open('$events', { args: {} }, ac3.signal)[Symbol.asyncIterator]();
+  const p3 = it3.next();
+  assert.equal(sockets.length, 2);
+  sockets[1].emitOpen();
+  sockets[1].emitError();
+  sockets[1].emitClose(4401, 'auth expired');
+  await assert.rejects(
+    () => p3,
+    (err) => err && /** @type {any} */ (err).closeCode === 4401 && /** @type {any} */ (err).closeReason === 'auth expired',
+  );
+
+  // 3. Duplex uplink send() when socket is no longer OPEN surfaces STREAM_SOCKET_NOT_OPEN instead of dropping.
+  const ac4 = new AbortController();
+  /** @type {() => void} */
+  let releaseUplink = () => {};
+  const uplinkGate = new Promise((r) => { releaseUplink = () => r(undefined); });
+  const uplink = (async function* () {
+    await uplinkGate;
+    yield { chunk: 'lost-check' };
+  })();
+  const it4 = mux.open('duplex/test', { args: {} }, ac4.signal, uplink)[Symbol.asyncIterator]();
+  const p4 = it4.next();
+  assert.equal(sockets.length, 3);
+  sockets[2].emitOpen();
+  sockets[2].readyState = 3; // Simulate abrupt drop before close event fires.
+  releaseUplink();
+  await assert.rejects(
+    () => p4,
+    (err) => err && /** @type {any} */ (err).code === 'STREAM_SOCKET_NOT_OPEN',
+  );
+});
+
+test('createInbox handles bursts past legacy 1024 cap and enforces bounded STREAM_BACKPRESSURE', async () => {
+  const inbox = createInbox();
+  for (let i = 0; i < 2048; i += 1) inbox.push(i);
+  inbox.close();
+  const received = [];
+  for await (const item of inbox) received.push(item);
+  assert.equal(received.length, 2048);
+  assert.equal(received[0], 0);
+  assert.equal(received[2047], 2047);
+
+  const tiny = createInbox({ maxSize: 3 });
+  tiny.push('a');
+  tiny.push('b');
+  tiny.push('c');
+  tiny.push('d');
+  await assert.rejects(
+    async () => {
+      for await (const _item of tiny) { /* drain */ }
+    },
+    (err) => err && /** @type {any} */ (err).code === 'STREAM_BACKPRESSURE',
+  );
+});
+
+test('desktop-relay races unsettled next() against abort, fires botsEvents.onOpen on start, and guards callback-only rejections', async () => {
+  const targetKey = 'a'.repeat(64);
+  /** @type {Array<Record<string, unknown>>} */
+  const calls = [];
+  /** @type {((v: unknown) => void) | null} */
+  let resolveNext = null;
+  let mode = 'hang-next';
+  const relay = createDesktopRelay({
+    dataRequest: async (msg) => {
+      calls.push(msg);
+      if (msg.action === 'cancel') return { ok: true, value: null };
+      if (msg.action === 'open' || msg.action === 'events') {
+        if (mode === 'fail-open') return { ok: false, code: 'UNAUTHORIZED', message: 'denied' };
+        return { ok: true, value: null };
+      }
+      if (msg.action === 'next') {
+        if (mode === 'fail-next') return { ok: false, code: 'STREAM_BROKEN', message: 'broken' };
+        return new Promise((resolve) => { resolveNext = resolve; });
+      }
+      if (msg.action === 'upload') return { ok: true, value: { status: 200, body: '{"ok":true}' } };
+      return { ok: true, value: {} };
+    },
+  }, { targetKey, generationId: 1 });
+
+  // 1. Aborting while invoke('next') hangs settles immediately and sends cancel.
+  const ac = new AbortController();
+  const it = relay.rpc.open('/api', 'session/follow', { args: {} }, ac.signal)[Symbol.asyncIterator]();
+  const pendingNext = it.next();
+  await new Promise((r) => setImmediate(r));
+  ac.abort(new Error('user cancelled'));
+  await assert.rejects(() => pendingNext, /user cancelled/);
+  assert.equal(calls.some((c) => c.action === 'cancel'), true);
+  // Late settlement of abandoned next() does not throw.
+  resolveNext?.({ ok: true, value: { done: false, value: 'late' } });
+
+  // 2. botsEvents.onOpen fires on stream start BEFORE any SSE event arrives.
+  calls.length = 0;
+  let openedCount = 0;
+  const sub = relay.botsEvents({
+    onOpen: () => { openedCount += 1; },
+    onEvent: () => { assert.fail('no event should arrive'); },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(openedCount, 1);
+  sub.close();
+  await sub.done;
+
+  // 3. Callback-only consumer with onError does not leak unhandledRejection while awaiting done still rejects.
+  mode = 'fail-next';
+  /** @type {Error[]} */
+  const errors = [];
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const failing = relay.botsEvents({
+      onError: (err) => errors.push(err),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(errors.length, 1);
+    assert.equal(unhandled.length, 0, 'callback-only consumer must not emit unhandledRejection');
+    await assert.rejects(() => failing.done, /broken/);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+
+  // 4. upload forwards only data-relay's allowlisted safe headers and keeps .strict() compatibility.
+  calls.length = 0;
+  await relay.fileUpload.fetch('api/session/uploadFileBinary?sessionId=s1&name=a.txt', {
+    method: 'POST',
+    body: new Uint8Array([1, 2, 3]),
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      Accept: 'application/json',
+      'X-File-Name': 'a.txt',
+      'X-Upload-Id': 'up-1',
+      'X-Content-Sha256': 'deadbeef',
+      Authorization: 'Bearer secret',
+      Cookie: 'sid=1',
+      'X-Wisle-Gateway-Token': 'gw',
+      'X-Wisle-Runtime-Wake': 'allow',
+      'X-Unknown': 'drop',
+      'Content-Disposition': 'attachment',
+    },
+  });
+  const uploadMsg = calls.find((c) => c.action === 'upload');
+  assert.deepEqual(Object.keys(uploadMsg).sort(), ['action', 'body', 'generationId', 'headers', 'path', 'requestId', 'targetKey']);
+  assert.deepEqual(uploadMsg.headers, {
+    'content-type': 'application/octet-stream',
+    accept: 'application/json',
+    'x-file-name': 'a.txt',
+    'x-upload-id': 'up-1',
+    'x-content-sha256': 'deadbeef',
+  });
+  assert.equal(extractSafeUploadHeaders({ 'X-File-Name': 'x'.repeat(513), Authorization: 'Bearer secret' }), undefined);
+
+  calls.length = 0;
+  await relay.fileUpload.fetch('api/session/uploadFileBinary?sessionId=s1&name=b.txt', {
+    method: 'POST',
+    body: new Uint8Array([4]),
+  });
+  assert.equal(Object.hasOwn(calls.find((c) => c.action === 'upload'), 'headers'), false);
+
+  // 5. Optional intent forwards only when explicitly 'passive' | 'interactive'.
+  calls.length = 0;
+  await /** @type {any} */ (relay.rpc.call)('/api', 'session/list', { args: {} }, undefined, { intent: 'passive' });
+  await /** @type {any} */ (relay.rpc.call)('/api', 'session/prompt', { args: {} }, undefined, { intent: 'interactive' });
+  await /** @type {any} */ (relay.rpc.call)('/api', 'session/list', { args: {} });
+  await relay.fileUpload.fetch('api/session/uploadFileBinary?sessionId=s1&name=c.txt', /** @type {any} */ ({
+    method: 'POST',
+    body: new Uint8Array([5]),
+    intent: 'interactive',
+  }));
+  assert.equal(calls[0].intent, 'passive');
+  assert.equal(calls[1].intent, 'interactive');
+  assert.equal(Object.hasOwn(calls[2], 'intent'), false);
+  assert.equal(calls[3].intent, 'interactive');
+});
+
+test('requestAddress inspects extra session and workspace ID fields without changing primary address semantics', () => {
+  const full = requestAddress({
+    args: {
+      request: {
+        address: { childSessionId: 'child-1' },
+        agentId: 'agent-1',
+        sessionIds: ['s-arr-1', ' s-arr-2 ', 's-arr-1', ''],
+        sourceSessionId: 'src-1',
+        preferredSessionId: 'pref-1',
+        beforeSessionId: 'before-s',
+        afterSessionId: 'after-s',
+        rootSessionId: 'root-s',
+        anchorSessionId: 'anchor-s',
+        mainSessionId: 'main-s',
+        beforeWorkspaceId: 'ws-before',
+        afterWorkspaceId: 'ws-after',
+        sourceWorkspaceId: 'ws-source',
+      },
+    },
+  });
+  assert.deepEqual(full, {
+    targetKey: null,
+    clientSessionKey: null,
+    sessionId: 'child-1',
+    parentSessionId: null,
+    workspaceId: null,
+    extraSessionIds: ['agent-1', 'src-1', 'pref-1', 'before-s', 'after-s', 'root-s', 'anchor-s', 'main-s', 's-arr-1', 's-arr-2'],
+    extraWorkspaceIds: ['ws-before', 'ws-after', 'ws-source'],
+  });
+
+  // Only beforeWorkspaceId present -> primary fields remain null, extraWorkspaceIds captures it.
+  const reorder = requestAddress({ beforeWorkspaceId: 'a'.repeat(64) });
+  assert.equal(reorder.sessionId, null);
+  assert.equal(reorder.workspaceId, null);
+  assert.deepEqual(reorder.extraSessionIds, []);
+  assert.deepEqual(reorder.extraWorkspaceIds, ['a'.repeat(64)]);
+});
+
+test('bot-addresses maps all nested containers, memberSessionIds/formerSessionIds, and openTabSessionIds while leaving bodies and logical ids intact', async () => {
+  const { botReply, botRequest } = require('./bot-addresses');
+  const bind = (id) => `tgt:${id}`;
+  const resolve = (id, logical) => {
+    if (id.startsWith('tgt:')) return id.slice(4);
+    if (logical) return id;
+    throw new Error(`unexpected unbound session id: ${id}`);
+  };
+
+  // 1. All 19 newly added CHILDREN containers in botReply.
+  const nestedContainers = [
+    'finished', 'recent', 'workspaceChats', 'rows', 'group', 'groups', 'members', 'threads',
+    'closed', 'messages', 'turns', 'kickoff', 'crew', 'adoption', 'adoptions', 'inProgress', 'completed', 'anchor', 'card',
+  ];
+  /** @type {Record<string, any>} */
+  const replyPayload = {};
+  for (const key of nestedContainers) {
+    replyPayload[key] = key === 'group' || key === 'kickoff' || key === 'crew' || key === 'adoption' || key === 'anchor' || key === 'card'
+      ? { sessionId: `s-${key}`, chatId: `logical-${key}`, text: `raw-${key}`, output: { sessionId: `untouched-${key}` } }
+      : [{ sessionId: `s-${key}`, chatId: `logical-${key}`, body: { sessionId: `untouched-${key}` } }];
+  }
+  const projected = botReply({ ok: true, result: replyPayload }, bind).result;
+  for (const key of nestedContainers) {
+    const entry = Array.isArray(projected[key]) ? projected[key][0] : projected[key];
+    assert.equal(entry.sessionId, `tgt:s-${key}`, `${key}.sessionId must map`);
+    assert.equal(entry.chatId, `logical-${key}`, `${key}.chatId logical id must stay intact`);
+    const untouched = entry.output ?? entry.body;
+    assert.equal(untouched.sessionId, `untouched-${key}`, `${key} body/output must stay untouched`);
+  }
+
+  // 1b. sweepQuiet reply (openTabSessionIds + closed), groups.read reply (messages[].turns[]), and string-map workspaceChats.
+  const extraReply = botReply({
+    ok: true,
+    result: {
+      openTabSessionIds: ['s-open-1', 's-open-2', ''],
+      closed: [{ botId: 'botA', sessionId: 's-closed-1', reason: 'quiet' }],
+      messages: [{
+        id: 'msg-1',
+        content: { sessionId: 'msg-body-stay' },
+        turns: [{ operationId: 'op-1', sessionId: 's-turn-1', reply: 'turn-reply-stay' }],
+      }],
+      workspaceChats: {
+        '/ws/alpha': 's-ws-a',
+        '/ws/beta': ['s-ws-b1', 's-ws-b2', ''],
+        '/ws/gamma': { sessionId: 's-ws-g', body: { sessionId: 'ws-body-stay' } },
+      },
+    },
+  }, bind).result;
+  assert.deepEqual(extraReply.openTabSessionIds, ['tgt:s-open-1', 'tgt:s-open-2', '']);
+  assert.deepEqual(extraReply.closed, [{ botId: 'botA', sessionId: 'tgt:s-closed-1', reason: 'quiet' }]);
+  assert.deepEqual(extraReply.messages, [{
+    id: 'msg-1',
+    content: { sessionId: 'msg-body-stay' },
+    turns: [{ operationId: 'op-1', sessionId: 'tgt:s-turn-1', reply: 'turn-reply-stay' }],
+  }]);
+  assert.deepEqual(extraReply.workspaceChats, {
+    '/ws/alpha': 'tgt:s-ws-a',
+    '/ws/beta': ['tgt:s-ws-b1', 'tgt:s-ws-b2', ''],
+    '/ws/gamma': { sessionId: 'tgt:s-ws-g', body: { sessionId: 'ws-body-stay' } },
+  });
+  assert.deepEqual(botRequest({
+    workspaceChats: {
+      '/ws/alpha': 'tgt:s-ws-a',
+      '/ws/beta': ['tgt:s-ws-b1', 'tgt:s-ws-b2', ''],
+      '/ws/gamma': { sessionId: 'tgt:nested-stay' },
+    },
+  }, resolve), {
+    workspaceChats: {
+      '/ws/alpha': 's-ws-a',
+      '/ws/beta': ['s-ws-b1', 's-ws-b2', ''],
+      '/ws/gamma': { sessionId: 'tgt:nested-stay' },
+    },
+  });
+
+  // 2. Deep group payloads + memberSessionIds/formerSessionIds (both map and array forms) + metadata preservation.
+  const groupReply = botReply({
+    ok: true,
+    result: {
+      groups: [{
+        id: 'grp-1',
+        memberSessionIds: {
+          botA: 's-a-main',
+          'botA:thread-1': ['s-a-t1', 's-a-t2'],
+          __replyModeCoordinatorBotId__: 'botA',
+        },
+        formerSessionIds: {
+          botA: ['s-a-old-1', 's-a-old-2'],
+          botB: 's-b-old-1',
+        },
+        members: [{ sessionId: 's-mem-1' }],
+        threads: [{ id: 'thread-1', anchor: { sessionId: 's-anchor-1' } }],
+      }],
+      memberSessionIds: ['s-arr-m1', 's-arr-m2', ''],
+      formerSessionIds: ['s-arr-f1'],
+      files: [{ path: 'a.txt', sessionId: 'file-stay', memberSessionIds: ['stay'] }],
+      text: 'message body untouched',
+      content: { sessionId: 'body-stay', openTabSessionIds: ['stay'] },
+      modelOutput: { sessionId: 'output-stay' },
+      toolCall: { args: { sessionId: 'tool-stay' } },
+    },
+  }, bind).result;
+
+  assert.deepEqual(groupReply.groups[0].memberSessionIds, {
+    botA: 'tgt:s-a-main',
+    'botA:thread-1': ['tgt:s-a-t1', 'tgt:s-a-t2'],
+    __replyModeCoordinatorBotId__: 'botA',
+  });
+  assert.deepEqual(groupReply.groups[0].formerSessionIds, {
+    botA: ['tgt:s-a-old-1', 'tgt:s-a-old-2'],
+    botB: 'tgt:s-b-old-1',
+  });
+  assert.equal(groupReply.groups[0].members[0].sessionId, 'tgt:s-mem-1');
+  assert.equal(groupReply.groups[0].threads[0].anchor.sessionId, 'tgt:s-anchor-1');
+  assert.deepEqual(groupReply.memberSessionIds, ['tgt:s-arr-m1', 'tgt:s-arr-m2', '']);
+  assert.deepEqual(groupReply.formerSessionIds, ['tgt:s-arr-f1']);
+  assert.deepEqual(groupReply.files, [{ path: 'a.txt', sessionId: 'file-stay', memberSessionIds: ['stay'] }]);
+  assert.equal(groupReply.text, 'message body untouched');
+  assert.deepEqual(groupReply.content, { sessionId: 'body-stay', openTabSessionIds: ['stay'] });
+  assert.deepEqual(groupReply.modelOutput, { sessionId: 'output-stay' });
+  assert.deepEqual(groupReply.toolCall, { args: { sessionId: 'tool-stay' } });
+
+  // 3. botRequest reverse maps memberSessionIds, formerSessionIds (map & array), and openTabSessionIds.
+  assert.deepEqual(botRequest({
+    memberSessionIds: groupReply.groups[0].memberSessionIds,
+    formerSessionIds: groupReply.groups[0].formerSessionIds,
+    openTabSessionIds: ['tgt:tab-1', 'tgt:tab-2', ''],
+    chatId: 'logical-home',
+    content: { sessionId: 'tgt:leave-body-alone', openTabSessionIds: ['tgt:leave-alone'] },
+  }, resolve), {
+    memberSessionIds: {
+      botA: 's-a-main',
+      'botA:thread-1': ['s-a-t1', 's-a-t2'],
+      __replyModeCoordinatorBotId__: 'botA',
+    },
+    formerSessionIds: {
+      botA: ['s-a-old-1', 's-a-old-2'],
+      botB: 's-b-old-1',
+    },
+    openTabSessionIds: ['tab-1', 'tab-2', ''],
+    chatId: 'logical-home',
+    content: { sessionId: 'tgt:leave-body-alone', openTabSessionIds: ['tgt:leave-alone'] },
+  });
+  assert.deepEqual(botRequest({
+    memberSessionIds: ['tgt:s-arr-m1', 'tgt:s-arr-m2'],
+    formerSessionIds: ['tgt:s-arr-f1'],
+  }, resolve), {
+    memberSessionIds: ['s-arr-m1', 's-arr-m2'],
+    formerSessionIds: ['s-arr-f1'],
+  });
+
+  // 4. End-to-end registry round-trip enforces per-target binding for mapped collections.
+  const sent = [];
+  const registry = createEnvironmentRegistry({ sessionKey: (key, id) => `${key}:${id}` });
+  const a = registry.register({
+    targetKey: 'acctA', targetRef: { kind: 'primary-cloud', targetKey: 'acctA' },
+    gatewayOrigin: 'http://127.0.0.1:8081', gatewayToken: 'tok-a',
+    relay: {
+      async botsRpc(method, params) {
+        sent.push([method, params]);
+        if (method === 'bots.groups.list') {
+          return { ok: true, result: { groups: [{ id: 'g1', memberSessionIds: { botA: 'native-m1' }, formerSessionIds: { botA: ['native-f1'] } }] } };
+        }
+        return { ok: true, result: { ok: true } };
+      },
+    },
+  });
+  const b = registry.register({
+    targetKey: 'acctB', targetRef: { kind: 'other-cloud', targetKey: 'acctB' },
+    gatewayOrigin: 'http://127.0.0.1:8081', gatewayToken: 'tok-b',
+    relay: { async botsRpc() { return { ok: true, result: { ok: true } }; } },
+  });
+  const listOut = (await a.botsRpc('bots.groups.list')).result;
+  assert.equal(listOut.groups[0].memberSessionIds.botA, 'acctA:native-m1');
+  assert.deepEqual(listOut.groups[0].formerSessionIds.botA, ['acctA:native-f1']);
+  await a.botsRpc('bots.chats.sweepQuiet', { openTabSessionIds: ['acctA:native-m1', 'acctA:native-f1'] });
+  assert.deepEqual(sent.at(-1), ['bots.chats.sweepQuiet', { openTabSessionIds: ['native-m1', 'native-f1'] }]);
+  await assert.rejects(
+    b.botsRpc('bots.chats.sweepQuiet', { openTabSessionIds: ['acctA:native-m1'] }),
+    { code: 'SESSION_TARGET_CONFLICT' },
+  );
+  await assert.rejects(
+    b.botsRpc('bots.groups.update', { memberSessionIds: { botA: 'acctA:native-m1' } }),
+    { code: 'SESSION_TARGET_CONFLICT' },
+  );
+  await assert.rejects(
+    b.botsRpc('bots.groups.update', { formerSessionIds: ['acctA:native-f1'] }),
+    { code: 'SESSION_TARGET_CONFLICT' },
+  );
+
+  // 5. Work-item originSessionId and askedInConversation round-trip without mutating logical chatId or prose/content fields.
+  const itemReply = botReply({
+    ok: true,
+    result: {
+      item: {
+        uid: 'item-1',
+        chatId: 'logical-item-chat',
+        originSessionId: 's-origin-1',
+        askedInConversation: 's-asked-1',
+        description: 'originSessionId: s-origin-1',
+        content: { originSessionId: 'stay-in-body', askedInConversation: 'stay-in-body' },
+      },
+    },
+  }, bind).result;
+  assert.equal(itemReply.item.originSessionId, 'tgt:s-origin-1');
+  assert.equal(itemReply.item.askedInConversation, 'tgt:s-asked-1');
+  assert.equal(itemReply.item.chatId, 'logical-item-chat');
+  assert.equal(itemReply.item.description, 'originSessionId: s-origin-1');
+  assert.deepEqual(itemReply.item.content, { originSessionId: 'stay-in-body', askedInConversation: 'stay-in-body' });
+  assert.deepEqual(botRequest({
+    chatId: 'logical-item-chat',
+    originSessionId: 'tgt:s-origin-1',
+    askedInConversation: 'tgt:s-asked-1',
+    description: 'askedInConversation: tgt:s-asked-1',
+    content: { originSessionId: 'tgt:stay-in-body', askedInConversation: 'tgt:stay-in-body' },
+  }, resolve), {
+    chatId: 'logical-item-chat',
+    originSessionId: 's-origin-1',
+    askedInConversation: 's-asked-1',
+    description: 'askedInConversation: tgt:s-asked-1',
+    content: { originSessionId: 'tgt:stay-in-body', askedInConversation: 'tgt:stay-in-body' },
+  });
 });

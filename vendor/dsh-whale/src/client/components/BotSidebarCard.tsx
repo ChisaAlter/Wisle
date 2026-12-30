@@ -27,6 +27,7 @@ import {
   SESSION_DRAG_TYPE,
   botsStore,
   botAutomationState,
+  botTargetUxState,
   getSharedCloudV2SwitchController,
   useBotSwitchIssue,
   isBotHostSwitchAvailable,
@@ -34,7 +35,7 @@ import {
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
-import type { BotChatRow, BotRecord } from '../store/rpc';
+import type { BotChatRow, BotRecord, TargetUxState } from '../store/rpc';
 import {
   botHostScopeOf,
   formatPlatformLabel,
@@ -412,7 +413,25 @@ export function BotSidebarCard({
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const switchIssue = useBotSwitchIssue(bot.id);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
+  const remoteTargetHealth = useBotsState((state) => state.remoteTargetHealth);
   const hostScope = useMemo(() => botHostScopeOf(bot), [bot]);
+  const targetUx = useMemo<TargetUxState | null>(
+    () => (normalizeTargetKind(bot) !== 'local' ? botTargetUxState(bot, remoteTargetHealth) : null),
+    [bot, remoteTargetHealth],
+  );
+  const activeUxKind = (
+    targetUx?.kind === 'sleeping'
+    || targetUx?.kind === 'warming'
+    || targetUx?.kind === 'auth_expired'
+    || targetUx?.kind === 'reconnecting'
+  )
+    ? targetUx.kind
+    : null;
+  const activeUxLabel = activeUxKind
+    ? (zh
+      ? targetUx?.label || (activeUxKind === 'sleeping' ? '休眠中' : activeUxKind === 'warming' ? '启动中' : activeUxKind === 'auth_expired' ? '需重新登录' : '网络重连中')
+      : (activeUxKind === 'sleeping' ? 'Sleeping' : activeUxKind === 'warming' ? 'Starting' : activeUxKind === 'auth_expired' ? 'Sign in again' : 'Reconnecting'))
+    : '';
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
   const pendingDraftCount = bot.pendingDraftCount ?? 0;
   const pendingConflictCount = bot.pendingConflictCount ?? 0;
@@ -539,10 +558,23 @@ export function BotSidebarCard({
         : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
     : undefined;
 
-  const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
+  const baseDotState = resolveBotAvatarDotState(bot, needsYouCount);
+  const effectiveDotState = activeUxKind
+    ? (activeUxKind === 'sleeping' && needsYouCount > 0 ? 'attention' : activeUxKind)
+    : baseDotState;
+
+  const targetKind = normalizeTargetKind(bot);
+  const isPrimaryCloud = targetKind === 'primary-cloud';
+  const effectiveDisconnected = Boolean(bot.disconnected) && !isPrimaryCloud;
 
   const { lineText, lineTone } = useMemo(() => {
-    if (bot.disconnected && normalizeTargetKind(bot) !== 'local') {
+    if (activeUxKind) {
+      return {
+        lineText: activeUxLabel,
+        lineTone: targetUx?.tone === 'warn' ? 'attention' as const : 'default' as const,
+      };
+    }
+    if (effectiveDisconnected && targetKind !== 'local') {
       // Bot avatar already carries the bottom-right cloud/origin badge; keep line 2 concise.
       return { lineText: zh ? '离线' : 'Offline', lineTone: 'default' as const };
     }
@@ -588,7 +620,7 @@ export function BotSidebarCard({
         ? { ...objLine, count: needsYouCount }
         : objLine)
       : resolveBotRowActivityLine({
-        disconnected: bot.disconnected,
+        disconnected: effectiveDisconnected,
         hostName: bot.hostName,
         paused: bot.paused,
         chatSessionId: bot.chatSessionId ?? bot.homeSessionId,
@@ -616,7 +648,7 @@ export function BotSidebarCard({
         ? 'working'
         : 'default';
     return { lineText: text, lineTone: tone };
-  }, [bot, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
+  }, [activeUxKind, activeUxLabel, bot, effectiveDisconnected, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, targetKind, targetUx?.tone, tr, zh]);
 
   const foldSignal = useMemo(() => {
     if (!collapsed) {
@@ -765,7 +797,7 @@ export function BotSidebarCard({
         data-active={parentActive ? 'true' : 'false'}
         data-has-active-child={hasActiveChild ? 'true' : 'false'}
         data-unread={bot.unread ? 'true' : 'false'}
-        data-dimmed={bot.paused || bot.disconnected ? 'true' : 'false'}
+        data-dimmed={bot.paused || (effectiveDisconnected && !activeUxKind) ? 'true' : 'false'}
         data-menu-open={menuPos ? 'true' : 'false'}
         primaryRef={primaryBtnRef}
         primaryInteractive={!renaming}

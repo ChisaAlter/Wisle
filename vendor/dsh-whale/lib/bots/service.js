@@ -10,6 +10,7 @@ import {
   soulDescription,
   validateBotName,
 } from '../../src/shared/index.js';
+import { getDatabaseBootMeta } from './db.js';
 import {
   appendDecisionTsv,
   botMetaDir,
@@ -181,9 +182,11 @@ export function createBotsService(deps) {
     });
 
     const groups = typeof deps.getGroupsList === 'function' ? deps.getGroupsList() : [];
+    const localNodeId = db ? (getDatabaseBootMeta(db)?.localNodeId ?? null) : null;
     return {
       bots,
       groups,
+      localNodeId,
       ...settings,
       needsYou: needs.counts,
       needsYouAt: needs.at,

@@ -27,6 +27,7 @@ import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conv
 import type { RowToast } from './contract/slots.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
+import { replaceTabId, SESSION_TABS_KEY } from './session-tabs.ts'
 import type { SessionGroupBy, WorkspaceViewStoreActions } from './stores.ts'
 
 interface MainSelection {
@@ -147,6 +148,20 @@ export interface UiWorkspace {
    * @returns true if the active main-view selection was cleared.
    */
   clearMatchingSessions(predicate: (sessionId: SessionId) => boolean): boolean
+  /**
+   * Atomically replace one Session with another across open top tabs, recent views, persisted
+   * selection, and active main view without clearing `mainReference` or clobbering unrelated tabs.
+   * @param fromId - retiring Session id to replace in place.
+   * @param toId - replacement Session id.
+   * @param options - when `activate` is true (or `fromId` is currently the active main view),
+   *   smoothly transitions the main view to `toId`.
+   * @returns true if `toId` is activated as the main view.
+   */
+  replaceSessionTab(
+    fromId: SessionId,
+    toId: SessionId,
+    options?: { readonly activate?: boolean },
+  ): boolean
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
@@ -1073,7 +1088,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     this.recentViews.evict(predicate)
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem('dsh.desktop.sessionTabs.v1')
+        const raw = window.localStorage.getItem(SESSION_TABS_KEY)
         if (raw) {
           const parsed: unknown = JSON.parse(raw)
           if (Array.isArray(parsed)) {
@@ -1081,7 +1096,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
               (value): value is SessionId => typeof value === 'string' && value.length > 0 && !predicate(value as SessionId),
             )
             if (filtered.length !== parsed.length) {
-              window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(filtered))
+              window.localStorage.setItem(SESSION_TABS_KEY, JSON.stringify(filtered))
             }
           }
         }
@@ -1109,6 +1124,56 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       previous?.release()
     }
     return currentMatches
+  }
+
+  replaceSessionTab(
+    fromId: SessionId,
+    toId: SessionId,
+    options: { readonly activate?: boolean } = {},
+  ): boolean {
+    if (!fromId || !toId) return false
+    const wasCurrent = this.mainReference?.sessionId === fromId
+    const shouldActivate = options.activate === true || wasCurrent
+    if (this.blankPrewarmRef !== undefined && this.blankPrewarmRef.sessionId === fromId) {
+      this.releaseBlankPrewarm()
+    }
+    if (typeof window !== 'undefined') {
+      if (fromId !== toId) {
+        try {
+          const raw = window.localStorage.getItem(SESSION_TABS_KEY)
+          if (raw) {
+            const parsed: unknown = JSON.parse(raw)
+            if (Array.isArray(parsed)) {
+              const ids = parsed.filter((value): value is SessionId => typeof value === 'string' && value.length > 0)
+              const next = replaceTabId(ids, fromId, toId)
+              if (next !== undefined) window.localStorage.setItem(SESSION_TABS_KEY, JSON.stringify(next))
+            }
+          }
+        } catch {
+          // Ignore storage quota or sandbox errors.
+        }
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('dsh:session-replaced', {
+          detail: { fromId, toId, activate: shouldActivate, handledByWorkspace: true },
+        }))
+      } catch {
+        // Ignore environments without CustomEvent.
+      }
+    }
+    if (shouldActivate) {
+      if (this.mainReference?.sessionId !== toId) {
+        this.replaceMain(toId, this.lifetime.signal, options.activate === true ? 'reveal' : 'preserve')
+      } else if (options.activate === true) {
+        this.ctx.layout.selectPanel(null)
+      }
+    } else if (fromId !== toId && this.selection.getSnapshot().sessionId === fromId) {
+      this.selection.set({ sessionId: toId })
+    }
+    if (fromId !== toId) {
+      this.recentViews.evict(id => id === fromId)
+    }
+    return shouldActivate
   }
 
   private runRetentionTransaction(fn: () => void): void {

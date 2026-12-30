@@ -128,8 +128,8 @@ export interface CodeEditorSurfaceHandle {
   openReplace(): void
   /** Close the in-file find bar and return focus to the editor textarea. */
   closeFind(): void
-  /** Sync line gutter and highlight layer scroll offsets to the textarea. */
-  syncScroll(): void
+  /** Center a one-based line without changing the selection. */
+  revealLine(line: number): void
 }
 
 /** Props for {@link CodeEditorSurface}. */
@@ -752,13 +752,9 @@ export function CodeEditorSurface({
     input.select()
   }, [findOpen, replaceOpen, findFocusNonce, findFocusTarget])
 
-  const revealMatch = useCallback((match: TextMatchRange): void => {
+  const revealLine = useCallback((targetLine: number): void => {
     const textarea = localTextareaRef.current
     if (textarea === null) return
-    textarea.setSelectionRange(match.start, match.end)
-    const targetLine = lineNumberAtOffset(value, match.start)
-    applyActiveGutterLine(targetLine)
-
     const targetIndex = targetLine - 1
     if (wordWrap) {
       measureWrapLines(false, targetIndex)
@@ -769,7 +765,7 @@ export function CodeEditorSurface({
     const parsedLineHeight = Number.parseFloat(computed.lineHeight)
     const lineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : DEFAULT_WRAP_LINE_HEIGHT_PX
     const parsedPaddingTop = Number.parseFloat(computed.paddingTop)
-    const topInset = Number.isFinite(parsedPaddingTop) ? parsedPaddingTop : 12
+    const topInset = Number.isFinite(parsedPaddingTop) ? parsedPaddingTop : 0
     const index = lineHeightIndexRef.current
     const hasIndex = wordWrap && index.getCount() === lines.length
     const rectHeight = hasIndex ? index.getHeight(targetIndex) : (lineEl?.getBoundingClientRect().height ?? 0)
@@ -786,11 +782,20 @@ export function CodeEditorSurface({
       scrollHeight: textarea.scrollHeight,
       viewportTop: rect.top,
       viewportHeight: textarea.clientHeight,
-      fileTop: 0,
+      fileTop: topInset,
       estimatedLine: { top: measuredTop, height: measuredHeight },
     })
     syncScroll()
-  }, [applyActiveGutterLine, lines.length, measureWrapLines, syncScroll, value, wordWrap])
+  }, [lines.length, measureWrapLines, syncScroll, wordWrap])
+
+  const revealMatch = useCallback((match: TextMatchRange): void => {
+    const textarea = localTextareaRef.current
+    if (textarea === null) return
+    textarea.setSelectionRange(match.start, match.end)
+    const targetLine = lineNumberAtOffset(value, match.start)
+    applyActiveGutterLine(targetLine)
+    revealLine(targetLine)
+  }, [applyActiveGutterLine, revealLine, value])
 
   useLayoutEffect(() => {
     if (!pendingRevealFirstMatchRef.current) return
@@ -843,8 +848,8 @@ export function CodeEditorSurface({
     openFind,
     openReplace,
     closeFind,
-    syncScroll,
-  }), [openFind, openReplace, closeFind, syncScroll])
+    revealLine,
+  }), [openFind, openReplace, closeFind, revealLine])
 
   const stepMatch = useCallback((delta: 1 | -1): void => {
     if (matches.length === 0) return

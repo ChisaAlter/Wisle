@@ -330,23 +330,16 @@ export class ConversationController extends Service implements IConversation {
   }
 
   /**
-   * Submit ordered draft attachments with text through one host admission. A
-   * local submission echo is registered first and enters the session snapshot
-   * once the Host accepts the prompt. Text and staged receipts need no
-   * encoding and can go to the Host without waiting for a frame. The
-   * outcome is success as soon as the Host accepts the prompt, which an Inbox
-   * row carrying the request id can show before the receipt. The echo's
-   * observed retirement seeds admitted image previews into the durable cache
-   * and removes every attachment from the draft registry; an accepted prompt
-   * whose echo retires unobserved also releases them. Until the Host accepts
-   * the prompt, every attachment remains registered for the composer.
+   * Publish the local message before preparing attachments. Host acceptance
+   * transfers attachment ownership from the attempt to the submitted message.
+   * Observed retirement seeds the durable image cache and releases the drafts.
    * @param session - target session.
    * @param text - serialized prompt text.
    * @param attachmentIds - ordered draft-local attachment ids.
    * @param mode - queue or steer delivery selected by composer policy.
    * @param signal - optional cancellation for the complete Host admission.
    * @param editMessageSeq - latest user message to replace within this Session.
-   * @param accept - called inside the Session's acceptance, before the echo renders, so the composer settles with it.
+   * @param accept - called as soon as the Host confirms acceptance.
    * @returns the Host admission outcome; local attachment preparation failures reject.
    */
   async sendSession(
@@ -442,14 +435,10 @@ export class ConversationController extends Service implements IConversation {
       submission.abandon()
       throw error
     }
-    // An Inbox row can show the acceptance before the receipt; a receipt that fails afterwards changes
-    // nothing here because the Host already holds the message.
+    // A matching Inbox row or transcript message can confirm acceptance before the receipt.
     const sent = editMessageSeq === undefined
       ? session.prompt(content, mode, signal, submission.requestId)
       : session.prompt(content, mode, signal, submission.requestId, editMessageSeq)
-    // An Inbox acceptance can settle the race before the receipt; prevent a
-    // late transport rejection from becoming an unhandled rejection.
-    void sent.catch(() => {})
     const result = await Promise.race([sent, acceptance.promise])
     if (result !== undefined && !result.ok) return { kind: 'error' }
     ownership.accepted = true

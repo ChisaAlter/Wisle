@@ -703,7 +703,6 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
             <Button variant="ghost" size="sm" className={css.marketButton} aria-haspopup="menu" aria-expanded={menu === 'market'}
               aria-label={t('marketMenu', { market })} title={market} onClick={openMarketMenu}>
               <span className={css.marketName}>{market}</span>
-              <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
             </Button>
           )} />
         <Input className={css.search as string} type="search" icon={<IconSearchOutlineRegular size={14} />} value={text}
@@ -728,7 +727,6 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
           anchor={(
             <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={menu === 'sort'} onClick={openSortMenu}>
               {t('sortBy', { sort: sortName })}
-              <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
             </Button>
           )} />
         <Tooltip label={t('refresh')} side="bottom" portal delayMs={500} focusDelayMs={500}>

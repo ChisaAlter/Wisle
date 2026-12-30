@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { $createRangeSelection, $getRoot, $isTextNode, $setSelection, type ParagraphNode, type TextNode } from 'lexical'
 import {
@@ -25,6 +26,7 @@ import {
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState, SessionSnapshot, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -741,22 +743,37 @@ describe('composer focus handoff', () => {
     ['desktop failure', { kind: 'error', text: 'send failed' }, false],
     ['mobile acceptance', { kind: 'success' }, true],
     ['mobile failure', { kind: 'error', text: 'send failed' }, true],
-  ])('returns focus within the composer after %s', async (_label, outcome, mobile) => {
-    const { view, shell, textarea, sink } = bench({ mobile })
+  ])('keeps the editor focused through %s', async (_label, outcome, mobile) => {
+    const { shell, textarea, sink } = bench({ mobile })
     writeDraft(shell, 'draft text')
     act(() => { shell.focus() })
     let settle!: (outcome: SubmitOutcome) => void
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { settle = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
-    expect(textarea.getAttribute('contenteditable')).toBe('false')
-    // A browser moves the keyboard to the body once the focused box stops being editable; jsdom does not.
-    act(() => { textarea.blur() })
-    expect(document.activeElement).toBe(document.body)
+    expect(textarea.getAttribute('contenteditable')).toBe('true')
+    expect(textarea.textContent).toBe('')
+    expect(document.activeElement).toBe(textarea)
 
     await act(async () => { settle(outcome) })
 
     expect(textarea.getAttribute('contenteditable')).toBe('true')
-    expect(document.activeElement).toBe(mobile ? view.container.querySelector('[data-composer-card]') : textarea)
+    expect(textarea.textContent).toBe(outcome.kind === 'success' ? '' : 'draft text')
+    expect(document.activeElement).toBe(textarea)
+  })
+
+  it('recovers a refused message after Enter submits the newer draft', async () => {
+    const { shell, textarea, sink } = bench({ draft: 'first' })
+    const first = Promise.withResolvers<SubmitOutcome>()
+    sink.mockReturnValueOnce(first.promise)
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    writeDraft(shell, 'second')
+    await act(async () => { first.resolve({ kind: 'error', text: 'send failed' }) })
+    expect(textarea.textContent).toBe('second')
+
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(sink).toHaveBeenLastCalledWith('second', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+    await vi.waitFor(() => { expect(textarea.textContent).toBe('first') })
+    expect(shell.snapshot.draft).toBe('first')
   })
 
   it('leaves the keyboard with a control the user moved to while a message was sending', async () => {
@@ -1124,18 +1141,18 @@ describe('image draft rail', () => {
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { settle = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(sink).toHaveBeenCalledWith('', ['draft-1'], 'queue', expect.any(AbortSignal), expect.any(Function))
-    // The rail keeps the sent image, and Send shows progress, until the Host accepts the message.
-    expect(attachmentOwner(result.slotCalls).attachments).toEqual([attachments[0]])
-    const sending = view.getByRole('button', { name: '正在发送消息' }) as HTMLButtonElement
-    expect(sending.disabled).toBe(true)
-    expect(sending.getAttribute('aria-busy')).toBe('true')
-    expect(sending.hasAttribute('data-sending')).toBe(true)
+    expect(attachmentOwner(result.slotCalls).attachments).toEqual([])
+    expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
+    const send = view.getByRole('button', { name: '发送消息' }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    expect(send.getAttribute('aria-busy')).toBe('false')
+    expect(send.hasAttribute('data-sending')).toBe(false)
     await act(async () => { settle({ kind: 'success' }) })
     expect(attachmentOwner(result.slotCalls).attachments).toEqual([])
     expect(view.getByRole('button', { name: '发送消息' }).getAttribute('aria-busy')).toBe('false')
   })
 
-  it('keeps an image-only draft in the rail when its admission fails', async () => {
+  it('restores an image-only draft to the rail when its admission fails', async () => {
     const file = new File([Uint8Array.of(1)], 'pixel.png', { type: 'image/png' })
     const attachments = [
       { kind: 'image' as const, id: 'draft-1' as DraftAttachmentId, file, previewUrl: 'blob:draft-1' },
@@ -1145,7 +1162,7 @@ describe('image draft rail', () => {
     let fail!: (outcome: SubmitOutcome) => void
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { fail = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
-    expect(attachmentOwner(result.slotCalls).attachments).toEqual([attachments[0]])
+    expect(attachmentOwner(result.slotCalls).attachments).toEqual([])
     await act(async () => { fail({ kind: 'error', text: '图片发送失败' }) })
     await vi.waitFor(() => {
       expect(attachmentOwner(result.slotCalls).attachments).toEqual([attachments[0]])
@@ -1352,8 +1369,7 @@ describe('Enter semantics', () => {
     const { textarea, sink } = bench({ draft: 'hello' })
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(sink).toHaveBeenCalledWith('hello', [], 'queue', expect.any(AbortSignal), expect.any(Function))
-    // The submitting-phase lock, not draft emptiness, suppresses the repeat:
-    // the draft is still uncleared while the sink round-trip is in flight.
+    expect(textarea.textContent).toBe('')
     fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(sink).toHaveBeenCalledTimes(1)
@@ -1640,13 +1656,13 @@ describe('running and lock semantics', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
-  it('running keeps Stop beside the sending control until the Host accepts the message', async () => {
+  it('returns to Stop as soon as a running turn receives a queued draft', async () => {
     const { view, textarea, stop, sink } = bench({ running: true, draft: '排队消息' })
     let settle!: (outcome: SubmitOutcome) => void
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { settle = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
-    const sending = view.getByRole('button', { name: '正在发送消息' }) as HTMLButtonElement
-    expect(sending.disabled).toBe(true)
+    expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
+    expect(textarea.getAttribute('contenteditable')).toBe('true')
     fireEvent.click(view.getByRole('button', { name: '停止生成' }))
     expect(stop).toHaveBeenCalledTimes(1)
 
@@ -1656,13 +1672,13 @@ describe('running and lock semantics', () => {
     expect(view.getAllByRole('button', { name: '停止生成' })).toHaveLength(1)
   })
 
-  it('running continuable subagent keeps Stop beside the sending control until the Host accepts', async () => {
+  it('returns to Stop as soon as a continuable subagent receives a queued draft', async () => {
     const { view, textarea, stop, sink } = bench({ running: true, draft: '排队消息', subagent: CONTINUABLE_CHILD })
     let settle!: (outcome: SubmitOutcome) => void
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { settle = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
-    const sending = view.getByRole('button', { name: '正在发送消息' }) as HTMLButtonElement
-    expect(sending.disabled).toBe(true)
+    expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
+    expect(textarea.getAttribute('contenteditable')).toBe('true')
     fireEvent.click(view.getByRole('button', { name: '停止生成' }))
     expect(stop).toHaveBeenCalledTimes(1)
 
@@ -2038,6 +2054,20 @@ describe('running and lock semantics', () => {
     expect(sink).toHaveBeenCalledWith('go', [], 'queue', expect.any(AbortSignal), expect.any(Function))
     const empty = bench()
     expect(empty.button.disabled).toBe(true)
+  })
+
+  it('leaves focus inside an open navigation drawer when the session unlocks', () => {
+    function Drawer() {
+      const dialog = useRef<HTMLDivElement>(null)
+      uiPrimitives.useModalLayer(dialog, true, () => {})
+      return <div ref={dialog} role="dialog" aria-modal="true"><button data-modal-autofocus>Close</button></div>
+    }
+    const first = bench({ disabled: true })
+    const drawer = render(<Drawer />)
+    const close = drawer.getByText('Close')
+    expect(document.activeElement).toBe(close)
+    act(() => { first.session.set(snapshotOf({ removed: false })) })
+    expect(document.activeElement).toBe(close)
   })
 
   it('does not steal keystrokes from an active search while the composer unlocks', () => {
@@ -2789,6 +2819,31 @@ describe('command launcher chrome and control seats', () => {
     cleanup()
     const live = bench({ running: true })
     expect((live.view.getByLabelText('添加文件或调用指令') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('keeps one thinking beam from local submission through streaming with the editor available', () => {
+    const { view, session, textarea } = bench({ composerBeam: true })
+    const card = view.container.querySelector('[data-composer-card]')!
+    const beam = card.querySelector('[data-composer-beam]')
+    expect(card.hasAttribute('data-beam')).toBe(false)
+    act(() => {
+      session.set({
+        ...session.getSnapshot(),
+        blank: false, promptAttempted: true, awaitingFirstTurn: true,
+        pendingSubmissions: [{
+          requestId: 'message' as SessionRequestId, placement: 'transcript', time: 1, text: 'sent', attachments: [],
+        }],
+      })
+    })
+    expect(card.hasAttribute('data-beam')).toBe(true)
+    expect(textarea.getAttribute('contenteditable')).toBe('true')
+    expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
+    act(() => { session.set({ ...session.getSnapshot(), running: true, awaitingFirstTurn: false, pendingSubmissions: [] }) })
+    expect(card.hasAttribute('data-beam')).toBe(true)
+    expect(card.querySelector('[data-composer-beam]')).toBe(beam)
+    act(() => { session.set({ ...session.getSnapshot(), running: false }) })
+    expect(card.hasAttribute('data-beam')).toBe(false)
+    expect(card.querySelector('[data-composer-beam]')).toBe(beam)
   })
 
   it('thinking beam stays in a pointer-inert overlay that does not wrap toolbar chips', () => {

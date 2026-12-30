@@ -14,6 +14,7 @@ const {
   getHarnessOrigin,
   onHarnessOriginChange,
   onMainWindowChange,
+  onPowerRecovery,
   isHarnessLoaded,
   openHarnessSession,
 } = require('./window');
@@ -156,6 +157,63 @@ function createDesktopControlExtensions(state, taskProtection) {
 }
 
 /**
+ * Select a single scoped connection matching the legacy operation's origin/space/user.
+ * @param {import('./cloud-v2/auth/multi-origin-store').OriginConnectionRecord[]} connections
+ * @param {string | null} selectedId
+ * @param {Record<string, unknown>} op
+ */
+function matchScopedConnection(connections, selectedId, op) {
+  const opSpaceId = typeof op.spaceId === 'string' ? op.spaceId.trim() : '';
+  const opOrigin = typeof op.serverOrigin === 'string' ? op.serverOrigin.trim().replace(/\/+$/, '') : '';
+  const opUserId = typeof op.userId === 'string' ? op.userId.trim() : '';
+  const matches = connections.filter((conn) => {
+    if (opOrigin && conn.origin !== opOrigin) return false;
+    if (opSpaceId && conn.spaceId && conn.spaceId !== opSpaceId) return false;
+    if (opUserId && conn.userId !== opUserId) return false;
+    return true;
+  });
+  return matches.find((c) => c.connectionId === selectedId) || (matches.length === 1 ? matches[0] : null);
+}
+
+/**
+ * Lazy read-only auth provider for pre-v2 reconciliation. Reads stored tokens
+ * strictly scoped to each operation without network refreshes or disk writes,
+ * keeping startup inert on boot.
+ * @param {string | null | undefined} userDataDir
+ * @param {any} safeStorageImpl
+ */
+function createScopedMigrationAuthProvider(userDataDir, safeStorageImpl) {
+  /** @type {ReturnType<typeof import('./cloud-v2/security/keychain-vault').createKeychainVault> | null} */
+  let vault = null;
+  /** @type {ReturnType<typeof import('./cloud-v2/auth/multi-origin-store').createMultiOriginStore> | null} */
+  let store = null;
+  /** @param {Record<string, unknown>} op */
+  const authProvider = (op) => {
+    try {
+      if (!userDataDir) return null;
+      if (!store) {
+        const { createKeychainVault } = require('./cloud-v2/security/keychain-vault');
+        const { createMultiOriginStore } = require('./cloud-v2/auth/multi-origin-store');
+        vault = createKeychainVault({ userDataDir, safeStorage: safeStorageImpl });
+        store = createMultiOriginStore({ userDataDir, vault });
+      }
+      const candidate = matchScopedConnection(store.listConnections(), store.getSelectedConnectionId(), op);
+      if (!candidate) return null;
+      const creds = store.getCredentials(candidate.connectionId);
+      if (!creds?.accessToken) return null;
+      if (typeof creds.expiresAtMs === 'number' && creds.expiresAtMs <= Date.now()) return null;
+      return { serverOrigin: candidate.origin, accessToken: creds.accessToken, userId: candidate.userId };
+    } catch {
+      return null;
+    }
+  };
+  return {
+    authProvider,
+    dispose: () => { vault?.zeroizeMemoryCache(); },
+  };
+}
+
+/**
  * Inventory existing cloud installations automatically. On clean installs
  * the environment flag can request a manifest. Legacy files are read-only.
  * @param {import('./dsh').DshManager | null | undefined} dsh
@@ -171,11 +229,17 @@ async function runPreV2MigrationInventoryIfNeeded(dsh, options = {}) {
   const found = files.some((rel) => fs.existsSync(path.join(home, rel)) ||
     Boolean(userDataDir && fs.existsSync(path.join(userDataDir, rel))));
   if (!found && !isPreV2MigrationEnabled(options.env)) return { skipped: true, reason: 'clean_install' };
-  return await runPreV2MigrationPreflight({
-    ...options,
-    userDataDir,
-    log: options.log || ((line, category) => dsh?.log?.(line, category || 'app')),
-  });
+  const scopedAuth = options.authProvider ? null : createScopedMigrationAuthProvider(userDataDir, safeStorage);
+  try {
+    return await runPreV2MigrationPreflight({
+      ...options,
+      userDataDir,
+      authProvider: options.authProvider || scopedAuth?.authProvider,
+      log: options.log || ((line, category) => dsh?.log?.(line, category || 'app')),
+    });
+  } finally {
+    scopedAuth?.dispose();
+  }
 }
 
 /**
@@ -192,11 +256,19 @@ function installCloudV2Foundation(state, dsh, taskProtection, remote) {
     userDataDir: app.getPath('userData'),
     dshHome: tryGetDesktopDshHome() || undefined,
     safeStorage,
+    enableDeviceTunnel: true,
     getDaemonBaseUrl: () => dsh.state === 'ready' && !dsh.attached ? dsh.baseUrl : null,
     getDaemonCookie: () => dsh.sessionCookie || '',
     getTrustedOrigins: () => {
       const origin = getHarnessOrigin();
       return origin ? [origin] : [];
+    },
+    onFocusMainWindow: () => {
+      const win = getMainWindow();
+      if (!win || win.isDestroyed?.()) return;
+      if (win.isMinimized?.()) win.restore?.();
+      win.show?.();
+      win.focus?.();
     },
     log: (line, category) => dsh.log(line, category || 'app'),
   });
@@ -221,7 +293,15 @@ function installCloudV2Foundation(state, dsh, taskProtection, remote) {
   };
   dsh.on('state', onReady);
   onReady();
+  const stopPowerRecovery = typeof onPowerRecovery === 'function'
+    ? onPowerRecovery((eventName) => {
+      void foundation.accounts.notifyPowerRecovery?.(eventName)?.catch?.((error) => {
+        dsh.log('云端唤醒恢复失败：' + (error instanceof Error ? error.message : String(error)), 'app');
+      });
+    })
+    : null;
   taskProtection?.onCommitCleanup?.(() => {
+    stopPowerRecovery?.();
     stopReturns?.();
     dsh.off('state', onReady);
     dsh.placementHandshake = null;
@@ -235,7 +315,15 @@ function installCloudV2Foundation(state, dsh, taskProtection, remote) {
 async function startCloudServices(state, dsh, taskProtection, remote) {
   try {
     const inventory = await runPreV2MigrationInventoryIfNeeded(dsh);
-    if ('ok' in inventory && !inventory.ok) throw new Error('云端迁移清单校验失败');
+    if ('ok' in inventory && !inventory.ok) {
+      const code = 'errorCode' in inventory ? inventory.errorCode : inventory.status;
+      dsh.log(`云端迁移预检未完成（${code || 'unknown'}），已保留原文件并继续初始化云端基础服务。`, 'app');
+    }
+  } catch (error) {
+    dsh.log('云端迁移预检异常，已保留原文件并继续初始化云端基础服务：' +
+      (error instanceof Error ? error.name : ''), 'error');
+  }
+  try {
     installCloudV2Foundation(state, dsh, taskProtection, remote);
   } catch (error) {
     // Leave the journal and connection table intact. The Host keeps enforcing
@@ -245,8 +333,27 @@ async function startCloudServices(state, dsh, taskProtection, remote) {
   }
 }
 
+/**
+ * Flush queued `wisle://` deep links into Cloud V2 OAuth callback handling.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {{ flush: (handler: (link: import('./deep-link').ParsedWisleDeepLink) => unknown) => Promise<unknown> } | null | undefined} deepLinks
+ * @param {import('./dsh').DshManager | null | undefined} [dsh]
+ */
+function bindCloudDeepLinks(state, deepLinks, dsh) {
+  if (!deepLinks) return Promise.resolve([]);
+  return deepLinks.flush((link) => {
+    if (link.route !== 'auth/callback' || !state.cloudV2?.browserOAuth) return;
+    try {
+      state.cloudV2.browserOAuth.consumeDeepLink(link.rawUrl);
+    } catch (err) {
+      dsh?.log?.('云端授权回调无效：' + (err && typeof err === 'object' && 'code' in err ? String(err.code) : ''), 'app');
+    }
+  });
+}
+
 module.exports = {
   startCloudServices,
+  bindCloudDeepLinks,
   installApprovalMonitor,
   installStarPrompt,
   installBackgroundDesktop,

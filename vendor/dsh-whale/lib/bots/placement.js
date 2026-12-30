@@ -1,6 +1,78 @@
 import path from 'node:path';
+import { normalizeBotHostId } from '../../src/shared/bot-types.js';
 import { assertFolderOwnedByBot, botsRootDir, sha256Hex } from './fs-home.js';
 import { computeBotStateDigest, verifyBotDomainState, WhaleDomainCodecError } from './whale-domain-codec.js';
+
+/** @param {unknown} value */
+function cleanStr(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+/** @param {unknown} value @returns {Record<string, any> | null} */
+function asRecord(value) {
+  return value && typeof value === 'object' ? /** @type {Record<string, any>} */ (value) : null;
+}
+
+/** @param {...unknown} values */
+function firstClean(...values) {
+  for (const value of values) {
+    const cleaned = cleanStr(value);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+/** @param {Record<string, any> | null} dst @param {Record<string, any> | null} target @param {Record<string, any>} r */
+function pickRetireHostKind(dst, target, r) {
+  return firstClean(dst?.kind, r.targetHostKind, target?.kind) || 'primary-cloud';
+}
+
+/** @param {Record<string, any> | null} dst @param {Record<string, any> | null} target @param {Record<string, any>} r */
+function pickRetireSpaceId(dst, target, r) {
+  return firstClean(r.v1Receipt?.spaceId, dst?.spaceId, target?.spaceId, r.spaceId);
+}
+
+/** @param {any} req */
+function resolveRetireDestination(req) {
+  const r = asRecord(req) ?? {};
+  const dst = asRecord(r.dstTarget);
+  const target = asRecord(r.targetHost);
+  const activeHostKind = pickRetireHostKind(dst, target, r);
+  const spaceId = pickRetireSpaceId(dst, target, r);
+  const explicitHostId = firstClean(dst?.hostId, target?.hostId, r.targetHostId);
+  const defaultHostId = spaceId ? `cloud:${spaceId}` : activeHostKind;
+  return {
+    activeHostKind,
+    activeHostId: normalizeBotHostId(explicitHostId || defaultHostId),
+    targetInstanceId: firstClean(r.ownerNodeId, dst?.nodeId, target?.instanceId) || null,
+  };
+}
+
+/** @param {Record<string, any>} src @param {Record<string, any>} r @param {boolean} isLocal @param {string | null} spaceId */
+function formatActivatedHost(src, r, isLocal, spaceId) {
+  const kind = firstClean(src.kind, r.targetHostKind) || 'local';
+  const explicitHostId = firstClean(src.hostId, r.targetHostId);
+  const defaultHostId = isLocal ? 'local' : (spaceId ? `cloud:${spaceId}` : kind);
+  const host = {
+    kind,
+    instanceId: firstClean(r.ownerNodeId, src.instanceId, src.nodeId) || undefined,
+    hostId: normalizeBotHostId(explicitHostId || defaultHostId),
+    leaseEpoch: r.serverEpoch,
+  };
+  if (isLocal) return { ...host, spaceId: null };
+  const withSpace = spaceId ? { ...host, spaceId } : host;
+  return src.snapshotRevision !== undefined ? { ...withSpace, snapshotRevision: src.snapshotRevision } : withSpace;
+}
+
+/** @param {any} req */
+function resolveActivateTargetHost(req) {
+  const r = asRecord(req) ?? {};
+  const src = asRecord(r.targetHost) ?? asRecord(r.dstTarget) ?? {};
+  const kind = firstClean(src.kind, r.targetHostKind) || 'local';
+  const isLocal = kind === 'local';
+  const spaceId = isLocal ? null : (firstClean(src.spaceId, r.spaceId) || null);
+  return formatActivatedHost(src, r, isLocal, spaceId);
+}
 
 /** @param {unknown} condition @param {string} [code] */
 function requireState(condition, code = 'BOT_STATE_INVALID') {
@@ -58,8 +130,8 @@ export function createWhalePlacement(lazy) {
       requireState(old?.frozenOperationId === opId && serverEpoch > epoch, 'PLACEMENT_STALE');
       if (old.retired && old.leaseEpoch === serverEpoch) return;
       rt.fencing.retireBotAfterSwitch(id, opId, serverEpoch, {
-        activeHostKind: 'cloud-sandbox', activeHostId: 'cloud:' + req.v1Receipt.spaceId,
-        targetInstanceId: req.ownerNodeId, now: Date.now(),
+        ...resolveRetireDestination(req),
+        now: Date.now(),
       });
       rt.eventBus.emit({ botIds: [id], kinds: ['bot', 'chats', 'status'] });
     },
@@ -77,8 +149,8 @@ export function createWhalePlacement(lazy) {
       const rt = await getRuntime();
       const result = await rt.whaleDomainCodec.hydrateBotDomainState({
         botId: req.entityId, whaleDomain: domain, preallocatedHomeSessionId: req.rawSessionId,
-        targetHost: { kind: 'local', instanceId: req.ownerNodeId, hostId: 'local', leaseEpoch: req.serverEpoch },
-        rootDigest: req.v1Receipt?.rootDigest,
+        targetHost: resolveActivateTargetHost(req),
+        rootDigest: req.v1Receipt?.rootDigest ?? req.handoffCert?.rootDigest,
       });
       requireState(result.ok && result.homeSessionId === req.rawSessionId &&
         result.filesHydrated === domain.files.length && result.workItemsHydrated === domain.workItems.length);

@@ -252,6 +252,7 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.ok(cornerIdx >= 0 && firstPwIdx > cornerIdx, 'web must run corner-shape stylesheet contract before Playwright install')
   const webE2eStep = webJob.steps.find(s => String(s.run || '').includes('vitest.web.config.ts'))
   assertActiveStep(webE2eStep)
+  assert.match(webE2eStep.run, /apps\/web\/tests\/phone-navigation\.e2e\.ts/)
   assert.match(webE2eStep.run, /apps\/web\/tests\/titlebar-fit\.e2e\.ts/)
   assert.match(webE2eStep.run, /apps\/web\/tests\/theme-surface-cascade\.e2e\.ts/)
 

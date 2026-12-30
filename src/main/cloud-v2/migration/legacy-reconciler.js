@@ -44,14 +44,15 @@ function trimStr(value) {
 /** @param {unknown} raw @returns {Record<string, unknown>} */
 function unwrapV1SwitchEnvelope(raw) {
   if (!isRecord(raw)) return {};
-  if (isRecord(raw.switch)) {
+  const body = isRecord(raw.data) && !isRecord(raw.switch) ? raw.data : raw;
+  if (isRecord(body.switch)) {
     return {
-      ...raw.switch,
-      ...(isRecord(raw.placement) && !isRecord(raw.switch.placement) ? { placement: raw.placement } : {}),
-      ...(isRecord(raw.activation) && !isRecord(raw.switch.activation) ? { activation: raw.activation } : {}),
+      ...body.switch,
+      ...(isRecord(body.placement) && !isRecord(body.switch.placement) ? { placement: body.placement } : {}),
+      ...(isRecord(body.activation) && !isRecord(body.switch.activation) ? { activation: body.activation } : {}),
     };
   }
-  return raw;
+  return body;
 }
 
 /**

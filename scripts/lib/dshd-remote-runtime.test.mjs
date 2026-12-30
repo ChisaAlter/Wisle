@@ -144,6 +144,29 @@ test('scoped packages produce scoped runtime targets', t => {
   assert.equal(scoped.source, path.join(nodeModules, '@scope', 'dep'));
 });
 
+test('only planned nested packages travel with a runtime, without install-time command shims', t => {
+  const { root, nodeModules } = workspace(t);
+  const nested = path.join(nodeModules, 'dep-a', 'node_modules');
+  const tools = path.join(nested, '.bin');
+  const entry = path.join(nested, 'shared', 'bin', 'example.js');
+  fs.mkdirSync(tools, { recursive: true });
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, 'console.log("nested executable")');
+  fs.writeFileSync(path.join(tools, 'example.cmd'), 'node "%~dp0..\\shared\\bin\\example.js"');
+  if (process.platform !== 'win32') {
+    fs.symlinkSync('../shared/bin/example.js', path.join(tools, 'example'));
+  }
+  writePackage(path.join(nested, 'dev-only'), { name: 'dev-only', version: '1.0.0' });
+
+  const plan = planRuntimeClosure({ workspaceRoot: root, seeds: ['server'] });
+  const out = path.join(root, 'runtime', 'node_modules');
+  materializeRuntimeCopies(plan.copies, out);
+  const installed = path.join(out, 'dep-a', 'node_modules');
+  assert.deepEqual(fs.readdirSync(installed), ['shared']);
+  assert.equal(fs.readFileSync(path.join(installed, 'shared', 'bin', 'example.js'), 'utf8'), 'console.log("nested executable")');
+  assert.equal(readManifest(path.join(installed, 'shared')).version, '2.0.0');
+});
+
 test('materializeRuntimeCopies lands scoped and nested targets in the runtime tree', t => {
   const { root, nodeModules } = workspace(t);
   const plan = planRuntimeClosure({ workspaceRoot: root, seeds: ['server'], forcedDependencies: ['better-sqlite3'] });

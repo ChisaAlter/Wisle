@@ -88,18 +88,30 @@ function mergeOlderEntries(older, current) {
  * @param {'auto'|'bottom'|'preserve'|'hold'} [options.anchor]
  * @param {number} [options.scrollTop] pre-render scrollTop
  * @param {number} [options.scrollHeight] pre-render scrollHeight
+ * @param {number} [options.previousScrollHeight] last measured height before an asynchronous row resize
+ * @param {number | null} [options.clampedFrom] former bottom when the viewport temporarily shrank the scroll range
  * @param {number} [options.clientHeight] viewport height
  * @param {number} [options.threshold] px slack still counted as "at bottom"
  * @returns {'bottom'|'preserve'|'hold'}
  */
 function resolveLogAnchor({
-  anchor = 'auto', scrollTop = 0, scrollHeight = 0, clientHeight = 0, threshold = 48,
+  anchor = 'auto', scrollTop = 0, scrollHeight = 0, previousScrollHeight = 0,
+  clampedFrom = null, clientHeight = 0, threshold = 48,
 } = {}) {
   if (anchor === 'bottom' || anchor === 'preserve' || anchor === 'hold') {
     return anchor;
   }
   const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
-  return distanceFromBottom <= threshold ? 'bottom' : 'hold';
+  if (distanceFromBottom <= threshold) return 'bottom';
+  // An image or card can grow before either a render or ResizeObserver runs.
+  // Check both sides of the old bottom so someone already reading further
+  // down the expanded row also keeps their position.
+  if (previousScrollHeight > 0 && previousScrollHeight < scrollHeight) {
+    const previousEnd = Math.max(0, previousScrollHeight - clientHeight);
+    if (Math.abs(previousEnd - scrollTop) <= threshold) return 'bottom';
+    if (clampedFrom !== null && Math.abs(clampedFrom - scrollTop) <= 1) return 'bottom';
+  }
+  return 'hold';
 }
 
 export {

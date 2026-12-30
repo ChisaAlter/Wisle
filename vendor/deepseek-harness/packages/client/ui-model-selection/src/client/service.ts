@@ -255,10 +255,10 @@ export class ModelDirectoryResolver extends Service {
     if (existing !== undefined) return existing
     const targetKey = this.resolveTargetKeyForSession(sessionId)
     const directory = new ModelDirectory(
-      (selection, options) => {
+      (selection) => {
         const address = sessions.subagentAddress(sessionId)
         return address === undefined
-          ? this.ctx.remote.session.selectModel({ sessionId, ...options, ...selection })
+          ? this.ctx.remote.session.selectModel({ sessionId, ...selection })
           : this.ctx.remote.subagents.selectModelByUser({
             childSessionId: sessionId, ...selection,
           })

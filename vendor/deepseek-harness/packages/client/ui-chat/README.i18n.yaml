@@ -9,14 +9,17 @@
   en: 02bd72c12ada3218
   zh: 331b3a38b3ddfc6e
 /deepseek-ai-dsh-client-ui-chat/summary:
-  en: 4f2d50107db6c4f8
-  zh: ea7ccfcce8f1849e
+  en: 966d8d78b87b4211
+  zh: 87f6fc78fb46e620
 /deepseek-ai-dsh-client-ui-chat/table-of-contents:
-  en: 5ee429751fcbeb4f
-  zh: 981a37018b6cae3a
+  en: e1a4c29d9b7bec4f
+  zh: a5a211ee974186e4
+/deepseek-ai-dsh-client-ui-chat/session-messages-and-files:
+  en: f23761faab4469af
+  zh: 4914326abb9500a2
 /deepseek-ai-dsh-client-ui-chat/reference-previews:
-  en: ee4f75a34f524c1c
-  zh: 8162bc6665dd0d3a
+  en: f73d8f79acb16a7c
+  zh: 5347a359ef543347
 /deepseek-ai-dsh-client-ui-chat/hidden-chat-rows:
   en: 9f31cb0c3cf9ab1e
   zh: d2379babf8db788e
@@ -27,29 +30,56 @@
   en: c26cf0015dd2c10f
   zh: 8a0d8662c89a3fa8
 /deepseek-ai-dsh-client-ui-chat/turn-token-usage:
-  en: b36906686f3aefa7
-  zh: 087741aa57c8988a
+  en: fe5ad52d11fd2560
+  zh: c93837a598538152
 /deepseek-ai-dsh-client-ui-chat/completed-turn-footer:
-  en: 382821ca3ffa60dd
-  zh: 9840ffa07c13082a
+  en: 3e4093c175924ce2
+  zh: 0e9ca13832f77c58
 /deepseek-ai-dsh-client-ui-chat/turn-process-folding:
-  en: 7cc6692b879aa500
-  zh: e924733c88b526c9
+  en: f9e940f75a66d234
+  zh: ea3bae20525c7133
 /deepseek-ai-dsh-client-ui-chat/grouped-rendering:
-  en: 69dbaf34ddfaaee7
-  zh: cfe4e13d84d71f9b
+  en: e7588a77751e49bb
+  zh: 3593a02a55924702
 /deepseek-ai-dsh-client-ui-chat/scroll-ownership:
-  en: 0129899b2a7cd88d
-  zh: 1be5278d30479042
+  en: bb0c786f3d665e5b
+  zh: a300cfc7c5de1729
+/deepseek-ai-dsh-client-ui-chat/whale-ui:
+  en: 49c22cc862ec8485
+  zh: e1c8036a52560be5
 /deepseek-ai-dsh-client-ui-chat/model-experience:
-  en: c17b4dd43a61c569
-  zh: f7414309810c3a08
-/deepseek-ai-dsh-client-ui-chat/model-experience/kv-cache-effect:
-  en: 15a7151ff9268f15
-  zh: 6eae68c718be579b
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-chat/model-experience/desktop-whale-ui-system-prompt:
+  en: ad1e1a6ab13a607c
+  zh: fb56d2718e3af9cc
+/deepseek-ai-dsh-client-ui-chat/model-experience/desktop-whale-ui-system-prompt/what-the-model-sees:
+  en: 5b0353bc4dab5795
+  zh: 33173d4d7347451e
+/deepseek-ai-dsh-client-ui-chat/model-experience/desktop-whale-ui-system-prompt/what-the-model-sees/compact-guide:
+  en: 498f2340adc64826
+  zh: 0cfff6b33e3064b5
+/deepseek-ai-dsh-client-ui-chat/model-experience/desktop-whale-ui-system-prompt/token-effect:
+  en: 1a48fca610e39081
+  zh: 8557cb1a3ec09039
+/deepseek-ai-dsh-client-ui-chat/model-experience/desktop-whale-ui-system-prompt/kv-cache-effect:
+  en: 62752c9380aee31e
+  zh: 5ba9fa8b69f2cc57
+/deepseek-ai-dsh-client-ui-chat/model-experience/whale-ui-tools-and-user-actions:
+  en: 60a2cf52575ec9cb
+  zh: a96e9f1cdaf45990
+/deepseek-ai-dsh-client-ui-chat/model-experience/whale-ui-tools-and-user-actions/what-the-model-sees:
+  en: 35d6190ce3e5a8ba
+  zh: 99755d835a0e5f0e
+/deepseek-ai-dsh-client-ui-chat/model-experience/whale-ui-tools-and-user-actions/token-effect:
+  en: 9f8e04a74adde498
+  zh: 9451dd4c90086605
+/deepseek-ai-dsh-client-ui-chat/model-experience/whale-ui-tools-and-user-actions/kv-cache-effect:
+  en: cea1a7245034e77b
+  zh: 7b03e3593a0d19cb
 /deepseek-ai-dsh-client-ui-chat/known-limitations-and-deferred-work:
-  en: b3b03e8e2fe371a1
-  zh: c5eb8b7205e0e880
+  en: 7b9e77c0a45a1a52
+  zh: 0b3766a2deb8d7ae
 /deepseek-ai-dsh-client-ui-chat/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

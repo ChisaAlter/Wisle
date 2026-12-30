@@ -10,7 +10,7 @@ import { atomicWriteFileSync } from '../src/shared/fs-safe.js';
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js';
 import { createWritableSmokeDirs, electronSpawnEnv, initGitWorkspace, reservePort, writeSmokeConfig } from './smoke-workspace.mjs';
 import {
-  DIAG, DIAG_PAGE_JS, configureDiag, diagEnabledFor, evaluateBudgets, formatMarkdownSummary,
+  DIAG, DIAG_PAGE_JS, WAIT_FOR_PAINT_JS, configureDiag, diagEnabledFor, evaluateBudgets, formatMarkdownSummary,
   resolveDiagFunctionLocations, startDiagTrace, summarizeDiagTrace,
 } from './measure-desktop-session-switch-diag.mjs';
 
@@ -555,7 +555,7 @@ async function measureAction(cdp, net, scenario, label, actionJs, checkFnJs, set
     const curSession = await done;
     const contentReadyMs = Number((performance.now() - t0).toFixed(1));
     diagMark('diag:content-ready');
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await ${WAIT_FOR_PAINT_JS};
     const paintedMs = Number((performance.now() - t0).toFixed(1));
     diagMark('diag:painted');
     await new Promise(r => setTimeout(r, ${settleMs}));

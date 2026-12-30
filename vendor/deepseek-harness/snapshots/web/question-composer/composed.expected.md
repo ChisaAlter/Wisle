@@ -10,6 +10,5 @@
   - button "Previous question" [disabled]
   - text: 1 / 1
   - button "Next question" [disabled]
-  - status
   - button "Skip"
   - button "Submit"

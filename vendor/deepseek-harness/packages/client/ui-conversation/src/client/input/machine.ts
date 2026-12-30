@@ -3,15 +3,11 @@
  * Events in, effects out; zero React / DOM / cordis. Package-private; the
  * SessionInput shell owns editor state and executes the returned effects.
  *
- * Claimed commands and ordinary messages occupy the one frozen in-flight
- * slot. A message stays in the read-only editor until the Host accepts it;
- * only then does the editor clear, and a refusal or failure returns it to
- * editing unchanged.
+ * Commands, edits, and explicit retries own the editor until settlement.
+ * Ordinary messages keep their own snapshot and release the editor on send.
  */
-import type { InputSubmitMode, MessageSubmission } from '../contract/composer-submission.ts'
-import type { DraftQuote, Occurrence } from '../contract/draft-editor.ts'
 import type {
-  CommandClaim, DraftAttachmentId, InputEffect, InputEvent, InputState, SubmitAttempt,
+  CommandClaim, InputEffect, InputEvent, InputState, SubmitAttempt,
 } from '../contract/input.ts'
 
 /** Exhaustiveness backstop for the closed InputEvent union. */
@@ -42,6 +38,7 @@ export class SubmitMachine {
   private phase: InputState['phase'] = 'plain'
   private claim: CommandClaim | undefined
   private seq = 0
+  private readonly messages = new Map<SubmitAttempt, AbortController>()
   private inflight: {
     readonly attempt: SubmitAttempt
     readonly controller: AbortController
@@ -65,9 +62,19 @@ export class SubmitMachine {
     }
   }
 
-  /** The attempt of the message being sent; undefined outside the sending phase. */
-  get sendingAttempt(): SubmitAttempt | undefined {
-    return this.phase === 'sending' ? this.inflight?.attempt : undefined
+  /** Ordinary messages that still own their attachments until Host acceptance. */
+  get pendingMessages(): IterableIterator<SubmitAttempt> {
+    return this.messages.keys()
+  }
+
+  /** Whether a send is still awaiting a result. */
+  get hasPendingMessages(): boolean {
+    return this.messages.size > 0
+  }
+
+  /** A matching Inbox row can settle the send ahead of its receipt. */
+  isSending(attempt: SubmitAttempt): boolean {
+    return this.messages.has(attempt) || (this.phase === 'sending' && this.inflight?.attempt === attempt)
   }
 
   /**
@@ -103,54 +110,45 @@ export class SubmitMachine {
     return []
   }
 
-  /** Occupy the frozen slot with the draft, references, quotes, and attachments the user sent. */
-  private beginAttempt(
-    mode: InputSubmitMode,
-    draft: string,
-    occurrences: readonly Occurrence[],
-    quotes: readonly DraftQuote[],
-    attachmentIds: readonly DraftAttachmentId[],
-    submission?: MessageSubmission,
-  ): SubmitAttempt {
+  /** Capture the immutable input once, including across slash adjudication. */
+  private onEnter(ev: Extract<InputEvent, { type: 'enter' }>): readonly InputEffect[] {
+    if (this.phase !== 'plain' && this.phase !== 'claimed') return []
+    const { mode, draft, occurrences, quotes, attachmentIds, submission } = ev
+    const trimmed = draft.trim()
+    const empty = trimmed === '' && attachmentIds.length === 0
+    if (empty && !ev.allowEmpty && this.claim === undefined) return []
     const controller = new AbortController()
     this.seq += 1
     const attempt: SubmitAttempt = {
       seq: this.seq,
       signal: controller.signal,
       draftSnapshot: draft,
-      occurrences,
-      quotes,
-      attachmentIds,
-      mode,
+      occurrences, quotes, attachmentIds, mode,
       ...submission === undefined ? {} : { submission },
     }
-    this.inflight = { attempt, controller }
-    return attempt
-  }
-
-  /** Send the frozen message; the editor stays read-only until the Host accepts it. */
-  private send(attempt: SubmitAttempt): readonly InputEffect[] {
-    this.claim = undefined
-    this.phase = 'sending'
-    return [{ type: 'default-sink', attempt, draft: attempt.draftSnapshot, mode: attempt.mode }]
-  }
-
-  private onEnter(ev: Extract<InputEvent, { type: 'enter' }>): readonly InputEffect[] {
-    if (this.phase === 'adjudicating' || this.phase === 'submitting' || this.phase === 'sending') return []
-    const { mode, draft, occurrences, quotes, attachmentIds, submission } = ev
-    if (this.phase === 'claimed' && this.claim !== undefined) {
-      const attempt = this.beginAttempt(mode, draft, occurrences, quotes, attachmentIds, submission)
+    if (this.claim !== undefined) {
+      this.inflight = { attempt, controller }
       this.phase = 'submitting'
       return [{ type: 'begin-submit', attempt, claim: this.claim, args: argsAfter(draft, this.claim.token) }]
     }
-    const trimmed = draft.trim()
-    if (trimmed === '' && attachmentIds.length === 0 && ev.allowEmpty !== true) return []
-    const attempt = this.beginAttempt(mode, draft, occurrences, quotes, attachmentIds, submission)
+    if (ev.editing || empty) {
+      this.inflight = { attempt, controller }
+      this.phase = 'sending'
+      return [{ type: 'default-sink', attempt, detached: false }]
+    }
     if (trimmed.startsWith('/')) {
+      this.inflight = { attempt, controller }
       this.phase = 'adjudicating'
       return [{ type: 'adjudicate', attempt, draft }]
     }
-    return this.send(attempt)
+    return this.send(attempt, controller)
+  }
+
+  /** Only the message keeps the submitted document while the next draft is edited. */
+  private send(attempt: SubmitAttempt, controller: AbortController): readonly InputEffect[] {
+    this.messages.set(attempt, controller)
+    this.phase = 'plain'
+    return [{ type: 'default-sink', attempt, detached: true }]
   }
 
   private onAdjudicated(
@@ -169,8 +167,8 @@ export class SubmitMachine {
         args: argsAfter(attempt.draftSnapshot, outcome.claim.token),
       }]
     }
-    if (outcome === undefined) return this.send(attempt)
     this.inflight = undefined
+    if (outcome === undefined) return this.send(attempt, flight.controller)
     this.phase = 'plain'
     return []
   }
@@ -202,21 +200,25 @@ export class SubmitMachine {
     return text === undefined ? [] : [{ type: 'notice', level: 'error', text }]
   }
 
-  /** An accepted message clears the editor; a refused or failed one returns to editing unchanged. */
+  /** A detached settlement must never commit a newer draft or end its command. */
   private onSinkSettled(ev: Extract<InputEvent, { type: 'sink-settled' }>): readonly InputEffect[] {
-    const flight = this.inflight
-    if (this.phase !== 'sending' || flight === undefined || flight.attempt.seq !== ev.attempt.seq) return []
-    this.inflight = undefined
-    this.phase = 'plain'
-    const effects: InputEffect[] = ev.ok ? [{ type: 'commit-draft', retainSuffixOf: null }] : []
-    const text = ev.message ?? ev.outcome?.text
-    if (text !== undefined) {
-      effects.push({ type: 'notice', level: ev.ok && ev.outcome?.kind !== 'error' ? 'info' : 'error', text })
+    const effects: InputEffect[] = []
+    const { kind, text } = ev.outcome
+    if (this.messages.delete(ev.attempt)) {
+      if (kind === 'error') effects.push({ type: 'restore-draft', attempt: ev.attempt })
+    } else {
+      if (this.phase !== 'sending' || this.inflight?.attempt !== ev.attempt) return []
+      this.inflight = undefined
+      this.phase = 'plain'
+      if (kind === 'success') effects.push({ type: 'commit-draft', retainSuffixOf: null })
     }
+    if (text !== undefined) effects.push({ type: 'notice', level: kind === 'success' ? 'info' : 'error', text })
     return effects
   }
 
   private onRelease(): readonly InputEffect[] {
+    for (const controller of this.messages.values()) controller.abort()
+    this.messages.clear()
     if (this.inflight !== undefined) {
       this.inflight.controller.abort()
       this.inflight = undefined

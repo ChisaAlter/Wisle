@@ -173,6 +173,26 @@ test('sandbox preload entry is self-contained and exposes the selected role', ()
   assert.equal(exposed?.api.writeFile, undefined);
 });
 
+test('slim launchers use the external desktop updater without exposing in-process update center channels', async () => {
+  const calls = [];
+  const ipcRenderer = { ...fakeRenderer(), invoke: async (channel) => calls.push(channel) };
+  const argv = ['electron', '--dshd-shell-role=launcher'];
+  const slim = loadPreload([...argv, '--dshd-slim-launcher=1'], { ipcRenderer }).exposed.api;
+  assert.equal(Object.hasOwn(slim, 'updateCenter'), false);
+  await slim.checkUpdate();
+  await slim.installUpdate();
+  assert.deepEqual(calls, ['shell:check-update', 'shell:install-update']);
+
+  for (const role of ['launcher', 'harness']) {
+    calls.length = 0;
+    const api = loadPreload(['electron', `--dshd-shell-role=${role}`], { ipcRenderer }).exposed.api;
+    await api.updateCenter.state();
+    await api.updateCenter.open();
+    await api.updateCenter.command('check');
+    assert.deepEqual(calls, ['shell:update-center-state', 'shell:update-center-open', 'shell:update-center-command']);
+  }
+});
+
 test('desktop roles expose their native platform, arch, and hostname before the document exists', (t) => {
   const os = require('node:os');
   withMainFrame(t, true);
@@ -1316,6 +1336,10 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
   let bg = '#151517';
   const api = vm.runInNewContext(`let launcherWindow = null;\nfunction getLauncherWindow() { return launcherWindow; }\n${factorySrc}\n${showSrc}\n${sendSrc}\n({ createLauncherWindow, showLauncher, sendToLauncher, reset: () => { launcherWindow = null; } })`, {
     BrowserWindow: FakeWin,
+    require: (id) => {
+      assert.equal(id, '../launcher/product');
+      return { isLauncherPackage: () => true };
+    },
     shellWindowChrome: (o) => ({ ...o, transparent: true, backgroundColor: '#00000000' }),
     iconImage: () => null,
     preloadFile: () => 'preload.js',
@@ -1336,6 +1360,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
   const darkWin = api.createLauncherWindow();
   assert.equal(darkWin.options.transparent, true);
   assert.equal(darkWin.options.backgroundColor, '#00000000');
+  assert.ok(darkWin.options.webPreferences.additionalArguments.includes('--dshd-slim-launcher=1'));
   assert.ok(darkWin.options.webPreferences.additionalArguments.includes('--dshd-minimal=1'));
   api.sendToLauncher('shell:desktop-stopped', { state: 'idle' });
   api.sendToLauncher('shell:desktop-stopped', { state: 'ready' });
@@ -1617,15 +1642,26 @@ test('harness preload exposes privilege-split window.shell.cloudV2 without impor
   assert.ok(cloudV2, 'harness role must expose shell.cloudV2');
   for (const method of [
     'getState', 'listTargets', 'getCredits', 'authAction', 'readOffline', 'ensureReady',
-    'transferStart', 'transferCancel', 'transferRespond', 'transferRecover', 'onStateChanged',
+    'transferStart', 'transferCancel', 'transferRespond', 'transferRecover', 'createPeerSession',
+    'modelSyncPrepare', 'modelSyncGrant', 'modelSyncRevoke', 'modelSyncListGrants', 'onStateChanged',
   ]) {
     assert.equal(typeof cloudV2[method], 'function', `cloudV2.${method} must be a function`);
   }
   await cloudV2.getState();
   await cloudV2.transferRespond({ opId: 'op-1', stage: 'ui_hydrated', nonce: 'a'.repeat(64) });
+  await cloudV2.createPeerSession({ deviceId: 'dev-1', title: 'Remote' });
+  await cloudV2.modelSyncPrepare({ connectionId: 'conn-1' });
+  await cloudV2.modelSyncGrant({ connectionId: 'conn-1', grantKey: 'cloud::k' });
+  await cloudV2.modelSyncRevoke({ grantKey: 'cloud::k' });
+  await cloudV2.modelSyncListGrants();
   assert.deepEqual(calls, [
     ['shell:cloud-v2-get-state'],
     ['shell:cloud-v2-transfer-respond', { opId: 'op-1', stage: 'ui_hydrated', nonce: 'a'.repeat(64) }],
+    ['shell:cloud-v2-create-peer-session', { deviceId: 'dev-1', title: 'Remote' }],
+    ['shell:cloud-v2-model-sync-prepare', { connectionId: 'conn-1' }],
+    ['shell:cloud-v2-model-sync-grant', { connectionId: 'conn-1', grantKey: 'cloud::k' }],
+    ['shell:cloud-v2-model-sync-revoke', { grantKey: 'cloud::k' }],
+    ['shell:cloud-v2-model-sync-list-grants'],
   ]);
 
   for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
@@ -1634,4 +1670,75 @@ test('harness preload exposes privilege-split window.shell.cloudV2 without impor
   withMainFrame(t, false);
   const subframe = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
   assert.equal(subframe.exposures.shell, undefined, 'subframe must NOT expose shell.cloudV2');
+});
+
+test('harness main frame injects idempotent pre-Cordis __DSH_FILE_UPLOAD__.fetch dispatcher via webFrame', async (t) => {
+  const vm = require('node:vm');
+  withMainFrame(t, true);
+  const scripts = [];
+  loadPreload(['electron', '--dshd-shell-role=harness'], {
+    webFrame: {
+      executeJavaScript: (code) => {
+        scripts.push(code);
+        return Promise.resolve();
+      },
+    },
+  });
+  assert.equal(scripts.length, 1, 'harness main frame must inject __DSH_FILE_UPLOAD__ once');
+
+  const calls = [];
+  const sandbox = {
+    fetch: async (input, init) => {
+      calls.push(['local', input, init?.method]);
+      return 'local';
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(scripts[0], sandbox);
+
+  const installedHook = sandbox.__DSH_FILE_UPLOAD__;
+  assert.equal(typeof installedHook?.fetch, 'function');
+
+  // Re-running script is idempotent and keeps the captured hook instance.
+  vm.runInNewContext(scripts[0], sandbox);
+  assert.equal(sandbox.__DSH_FILE_UPLOAD__, installedHook);
+
+  // Without delegate -> falls back to globalThis.fetch.
+  assert.equal(await installedHook.fetch('/api/upload?a=1', { method: 'POST' }), 'local');
+
+  // With delegate installed later (post-constructor) -> dispatches dynamically.
+  sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__ = {
+    fetch: async (input, init) => {
+      calls.push(['cloud', input, init?.method]);
+      return 'cloud';
+    },
+  };
+  assert.equal(await installedHook.fetch('/api/upload?a=2', { method: 'POST' }), 'cloud');
+
+  // After delegate teardown -> falls back cleanly to local globalThis.fetch.
+  delete sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__;
+  assert.equal(await installedHook.fetch('/api/upload?a=3', { method: 'POST' }), 'local');
+  assert.deepEqual(calls, [
+    ['local', '/api/upload?a=1', 'POST'],
+    ['cloud', '/api/upload?a=2', 'POST'],
+    ['local', '/api/upload?a=3', 'POST'],
+  ]);
+
+  // Missing webFrame is guarded cleanly.
+  assert.doesNotThrow(() => loadPreload(['electron', '--dshd-shell-role=harness'], {}));
+
+  // Non-harness roles and subframes must NOT inject __DSH_FILE_UPLOAD__.
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    const otherScripts = [];
+    loadPreload(['electron', `--dshd-shell-role=${role}`], {
+      webFrame: { executeJavaScript: (code) => { otherScripts.push(code); return Promise.resolve(); } },
+    });
+    assert.equal(otherScripts.length, 0, `${role} must not inject __DSH_FILE_UPLOAD__`);
+  }
+  withMainFrame(t, false);
+  const subframeScripts = [];
+  loadPreload(['electron', '--dshd-shell-role=harness'], {
+    webFrame: { executeJavaScript: (code) => { subframeScripts.push(code); return Promise.resolve(); } },
+  });
+  assert.equal(subframeScripts.length, 0, 'harness subframe must not inject __DSH_FILE_UPLOAD__');
 });

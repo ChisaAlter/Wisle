@@ -206,6 +206,20 @@ describe('apply', () => {
 })
 
 describe('candidates: sessionId addressing', () => {
+  it('drops a late lexicon refresh without observing access through a disposed source', async () => {
+    const { ctx, source, fiber } = await bench(listOk(CATALOG))
+    const whenAccess = vi.fn(() => () => {})
+    ctx.provide('remoteAccess' as never, { whenAccess } as never)
+    const session = proj('s1')
+    await source.candidates(session, req(''))
+    expect(source.lexicon!(session)).toContain('deploy')
+    expect(whenAccess).toHaveBeenCalled()
+    await fiber.dispose()
+    whenAccess.mockClear()
+    expect(source.lexicon!(session)).toBeUndefined()
+    expect(whenAccess).not.toHaveBeenCalled()
+  })
+
   it('waits for history and retains the Session until the shared skill RPC settles', async () => {
     const opened = Promise.withResolvers<undefined>()
     const response = Promise.withResolvers<ListResult>()

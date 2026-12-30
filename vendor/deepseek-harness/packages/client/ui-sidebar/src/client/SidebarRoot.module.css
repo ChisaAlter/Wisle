@@ -305,7 +305,7 @@
   height: 38px;
 }
 
-.brandIdentity:has([data-whale-isle-brand='name']) .brandMark {
+.brandMark:has(+ .brandName [data-whale-isle-brand='name']) {
   display: none;
 }
 
@@ -424,8 +424,8 @@
   display: none;
 }
 
-.collapsed .toggle:has(.railMark:empty) .panelIcon,
-.collapsed .toggle:not(:has(.railMark)) .panelIcon {
+.collapsed .toggle .panelIcon:first-child,
+.collapsed .toggle .railMark:empty + .panelIcon {
   display: inline;
 }
 
@@ -1149,12 +1149,12 @@
 }
 
 .root[data-desktop-tabs-active]:not(.collapsed) .scrollRegion,
-.root:not(.collapsed):has(> [data-dsh-sidebar-top-strip='true']) .scrollRegion {
+.root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] ~ .scrollRegion {
   margin-top: 0;
 }
 
 .root[data-desktop-tabs-active]:not(.collapsed) .scrollArea,
-.root:not(.collapsed):has(> [data-dsh-sidebar-top-strip='true']) .scrollArea {
+.root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] ~ .scrollRegion > .scrollArea {
   grid-template-rows: 2px max-content 0px max-content;
 }
 
@@ -1407,6 +1407,13 @@
 
 .unifiedSearchInput::placeholder {
   color: var(--dsw-alias-label-tertiary);
+}
+
+@media (pointer: coarse) {
+  /* Keep the browser from zooming into the drawer when search takes focus. */
+  .unifiedSearchInput {
+    font-size: 16px;
+  }
 }
 
 .unifiedSearchClear {

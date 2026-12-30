@@ -10,7 +10,7 @@ const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/sessio
 /** Rendered widths of the sidebar and right columns. */
 async function widths(page: Page): Promise<{ sidebar: number; rightbar: number }> {
   return page.evaluate(() => ({
-    sidebar: document.querySelector('[data-slot="sidebar"]')!.parentElement!.getBoundingClientRect().width,
+    sidebar: document.querySelector('[data-dsh-frame-region="sidebar"]')!.getBoundingClientRect().width,
     rightbar: document.querySelector('[data-rightbar-col]')!.getBoundingClientRect().width,
   }))
 }
@@ -36,8 +36,7 @@ async function openRightPanel(page: Page): Promise<void> {
 
 /** Open the seeded Session, whose header carries the right panel's expand control. */
 async function openSession(page: Page): Promise<void> {
-  await page.locator('[role="treeitem"]').first().click()
-  await page.locator('[role="treeitem"]').nth(1).click()
+  await page.locator('[data-row-key="session:layout-widths"]').click()
   await page.locator('[data-sidebar-right-expand], [data-side="rightbar"]').first().waitFor()
 }
 
@@ -46,16 +45,18 @@ it('restores dragged sidebar and right panel widths after a reload', async () =>
     extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
   })
   try {
-    await seedSession(scaffold, await readFile(SEED, 'utf8'), 'layout-widths')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    const session = await seedSession(scaffold, await readFile(SEED, 'utf8'), 'layout-widths')
+    await workspace.attachSession(session)
     const browser = await chromium.launch()
     try {
       const page = await browser.newPage({ viewport: { width: 1680, height: 900 }, locale: 'en-US' })
       const console = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl)
       await openSession(page)
-      await expect.poll(async () => (await widths(page)).sidebar).toBe(280)
+      await expect.poll(async () => (await widths(page)).sidebar).toBe(248)
       await drag(page, 'sidebar', 80)
-      await expect.poll(async () => (await widths(page)).sidebar).toBe(360)
+      await expect.poll(async () => (await widths(page)).sidebar).toBe(328)
       await openRightPanel(page)
       // The first opening takes 45% of the 1680px frame.
       await expect.poll(async () => (await widths(page)).rightbar).toBe(756)
@@ -68,7 +69,7 @@ it('restores dragged sidebar and right panel widths after a reload', async () =>
       acknowledgeReloadConnectionLoss(console, warningStart)
       // The reload reopens the current Session with its right panel expanded.
       await page.locator('[data-side="rightbar"]').waitFor()
-      await expect.poll(async () => (await widths(page)).sidebar).toBe(360)
+      await expect.poll(async () => (await widths(page)).sidebar).toBe(328)
       await expect.poll(async () => (await widths(page)).rightbar).toBe(856)
       expect(console.pageErrors).toEqual([])
       expect(console.warnings).toEqual([])

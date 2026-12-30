@@ -54,10 +54,6 @@
   background: var(--dsw-alias-interactive-bg-active);
 }
 
-.arrow {
-  margin-left: 4px;
-}
-
 .name {
   min-width: 0;
   overflow: hidden;

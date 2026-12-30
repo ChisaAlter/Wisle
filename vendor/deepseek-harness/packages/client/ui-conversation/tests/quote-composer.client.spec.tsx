@@ -238,7 +238,7 @@ describe('QuoteNode composer lifecycle', () => {
     )
   })
 
-  it('keeps the complete rich document in the editor when a send fails', async () => {
+  it('restores the complete rich document when a send fails', async () => {
     let settle!: (outcome: { kind: 'error'; text: string }) => void
     const { shell, sink } = bench()
     sink.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve }))
@@ -247,27 +247,28 @@ describe('QuoteNode composer lifecycle', () => {
     const submitted = shell.draftSnapshot
 
     shell.submit('queue')
-    expect(shell.snapshot.phase).toBe('sending')
-    expect(shell.draftSnapshot).toEqual(submitted)
+    expect(shell.snapshot.phase).toBe('plain')
+    expect(shell.draftSnapshot).toEqual({ text: '', references: [] })
     settle({ kind: 'error', text: 'retry' })
 
-    await vi.waitFor(() => { expect(shell.snapshot.phase).toBe('plain') })
-    expect(shell.draftSnapshot).toEqual(submitted)
+    await vi.waitFor(() => { expect(shell.draftSnapshot).toEqual(submitted) })
     expect(quoteKeys(shell)).toHaveLength(1)
     expect(shell.notices.getSnapshot()).toMatchObject({ level: 'error', text: 'retry' })
   })
 
-  it('mirrors the cleared draft through the Session lifetime once the Host accepts it', async () => {
+  it('persists the cleared draft immediately and leaves the next draft intact on acceptance', async () => {
     let settle!: (outcome: { kind: 'success' }) => void
     const { shell, sink } = bench()
     sink.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve }))
     const mirrored: DraftSnapshot[] = []
     shell.bindDraftPersistence((document) => { mirrored.push(document) })
     shell.insertQuote(quote)
-    const submitted = shell.draftSnapshot
+    expect(mirrored.at(-1)).toEqual(shell.draftSnapshot)
     shell.submit('queue')
-    expect(mirrored.at(-1)).toEqual(submitted)
+    expect(mirrored.at(-1)).toEqual({ text: '', references: [] })
+    shell.setDraft('next message')
     settle({ kind: 'success' })
-    await vi.waitFor(() => { expect(mirrored.at(-1)).toEqual({ text: '', references: [] }) })
+    await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
+    expect(mirrored.at(-1)).toEqual({ text: 'next message', references: [] })
   })
 })

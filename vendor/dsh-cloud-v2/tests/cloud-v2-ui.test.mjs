@@ -243,7 +243,7 @@ for (const outcome of ['asleep', 'unreachable', 'navigate', 'logout', 'dispose']
   });
 }
 
-test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_FILE_UPLOAD__ and negotiates sessionReadMode', async () => {
+test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_CLOUD_V2_FILE_UPLOAD__ (removing broken __DSH_FILE_UPLOAD__.select) and negotiates sessionReadMode', async () => {
   const fetchCalls = [];
   const { mod, sandbox } = await loadCloudV2Module({
     fetch: async (url, init) => {
@@ -293,7 +293,8 @@ test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_FIL
 
   assert.ok(sandbox.__DSH_ENV_REGISTRY__, '__DSH_ENV_REGISTRY__ must be installed');
   assert.ok(sandbox.__DSH_TRANSPORT__, '__DSH_TRANSPORT__ must be installed');
-  assert.ok(sandbox.__DSH_FILE_UPLOAD__, '__DSH_FILE_UPLOAD__ must be installed');
+  assert.equal(sandbox.__DSH_FILE_UPLOAD__, undefined, 'broken __DSH_FILE_UPLOAD__.select must NOT be installed');
+  assert.equal(typeof sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__?.fetch, 'function', '__DSH_CLOUD_V2_FILE_UPLOAD__.fetch must be installed');
 
   store.registry.bindSession('sess-v2', 'tk-primary');
   store.registry.bindSession('sess-v1', 'tk-legacy');
@@ -310,6 +311,7 @@ test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_FIL
 
   store.stop();
   assert.equal(sandbox.__DSH_ENV_REGISTRY__, undefined, 'stop() must uninstall __DSH_ENV_REGISTRY__');
+  assert.equal(sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__, undefined, 'stop() must uninstall __DSH_CLOUD_V2_FILE_UPLOAD__');
 });
 
 test('CAPY-minimal below-composer trigger enforces click-again-to-close with aria-expanded sync and zero bloated footer/settings copy', async () => {
@@ -359,7 +361,8 @@ test('CAPY-minimal below-composer trigger enforces click-again-to-close with ari
   assert.ok(popText.includes('移到其他设备'));
   assert.equal(popText.includes('移至其他云端'), false, 'multi-cloud belongs inside the 移到云端 cascade submenu');
   assert.equal(popText.includes('点数明细'), false, 'quick switcher must NOT contain credit footer');
-  assert.equal(popText.includes('账号、云端与设备'), false, 'quick switcher must NOT contain settings link');
+  assert.equal(popText.includes('账号、云端与设备'), false, 'quick switcher must NOT contain legacy settings link');
+  assert.equal(popText.includes('Wisle 账号'), false, 'quick switcher must NOT contain account settings link');
 
   // 3b. Opening cascading 'clouds' submenu shows both Wisle Cloud and external cloud
   store.setActiveSubmenu('clouds');
@@ -1016,7 +1019,7 @@ test('S8 Settings panel renders credits, collapsible ledger, devices, and extern
 
   const tree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
   const text = mini.collectText(tree);
-  assert.ok(text.includes('主云端与订阅点数'));
+  assert.ok(text.includes('Wisle 账号'));
   assert.ok(text.includes('1,240 / 2,000 点'));
   assert.ok(text.includes('Wisle 云端对话'));
   assert.ok(text.includes('MacBook Pro'));
@@ -1635,7 +1638,7 @@ test('TargetSwitcher uses actual target displayName when offline and StatusStrip
   const reconStrip = mini.renderTree(mini.React.createElement(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-sh' }));
   assert.ok(reconStrip, 'Reconnecting strip must render');
   assert.equal(reconStrip.props['data-dshc-strip'], 'reconnecting');
-  assert.ok(mini.collectText(reconStrip).includes('断网自动重连'));
+  assert.ok(mini.collectText(reconStrip).includes('网络重连中'));
 
   // 5. Issue with diagnostic meta shows collapsed 详情 toggle that expands code + opId
   store.setIssue('sess-sh', '目标环境模型暂不可用', null, { code: 'TARGET_MODEL_UNAVAILABLE', opId: 'op-diag-9', target: 'tk-sh' });
@@ -1803,8 +1806,8 @@ test('cloud-to-local switch-transaction honors prompt.allowDefaultFallback: true
   ctrlStrict.dispose();
 });
 
-test('StatusStrips renders compact auth-expired strip for all OAuth revocation codes without redundant subtitle, and copies diagnostics only on clipboard fulfillment', async () => {
-  for (const reason of ['OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'UNAUTHORIZED', 'FORBIDDEN', 'DEVICE_REVOKED', 'AUTH_EXPIRED']) {
+test('StatusStrips renders compact auth-expired strip only for confirmed revocation/auth_expired codes (never generic 403/401), and copies diagnostics only on clipboard fulfillment', async () => {
+  for (const reason of ['OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'DEVICE_REVOKED', 'AUTH_REVOKED', 'AUTH_EXPIRED']) {
     const { mod, mini } = await loadCloudV2Module();
     const store = mod.createCloudV2Store({ bridge: null });
     const controller = mod.createSwitchTransactionController(store, {});
@@ -1824,9 +1827,31 @@ test('StatusStrips renders compact auth-expired strip for all OAuth revocation c
     assert.ok(strip, `reason ${reason} must render auth-expired strip`);
     assert.equal(strip.props['data-dshc-strip'], 'auth-expired');
     const text = mini.collectText(strip);
-    assert.ok(text.includes('登录已过期'));
+    assert.ok(text.includes('需重新登录'));
     assert.ok(text.includes('重新登录'));
     assert.equal(text.includes('重新登录后即可继续使用该云端会话'), false, 'must omit redundant explanatory subtitle');
+    controller.dispose();
+  }
+
+  // Generic HTTP 403 / 401 / space-access denials must NOT falsely show auth-expired strip when authState is not auth_expired
+  for (const reason of ['FORBIDDEN', 'UNAUTHORIZED', 'SPACE_ACCESS_DENIED']) {
+    const { mod, mini } = await loadCloudV2Module();
+    const store = mod.createCloudV2Store({ bridge: null });
+    const controller = mod.createSwitchTransactionController(store, {});
+    store.applySnapshot({
+      signedIn: true,
+      connections: [
+        { connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online', disabledReason: reason },
+      ],
+      targets: [
+        { targetKey: 'tk-p', connectionId: 'conn-p', kind: 'primary-cloud', authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true, disabledReason: reason },
+      ],
+    });
+    store.setEntityTarget('sess-1', { targetKey: 'tk-p', connectionId: 'conn-p', kind: 'primary-cloud', displayName: 'Wisle 云端' });
+    const strip = mini.renderTree(
+      mini.React.createElement(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-1' }),
+    );
+    assert.equal(strip, null, `generic reason ${reason} must not render auth-expired strip`);
     controller.dispose();
   }
 
@@ -1977,4 +2002,1699 @@ test('AccountControls external sign-in maps SSRF_LOOPBACK_ORIGIN_DENIED and targ
   assert.ok(originInput, 'origin input must render');
   assert.equal(originInput.props['aria-invalid'], true, 'SSRF_LOOPBACK_ORIGIN_DENIED must mark origin field invalid (driving focus to origin)');
   assert.ok(mini.collectText(mounted.tree).includes('本地回环地址'));
+});
+
+test('Phase 1 3-axis state projection retains known targets and entityTargets across restoring, sleeping, warming, reconnecting, 5xx, and generic 403 while rendering restrained UX copy', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const cloudKey = '1'.repeat(64);
+  const store = mod.createCloudV2Store({
+    bridge: {
+      ensureReady: async () => ({ ok: false, probe: { reasonCode: 'RUNTIME_NOT_RUNNING' } }),
+      onStateChanged: () => () => {},
+    },
+  });
+  const controller = mod.createSwitchTransactionController(store, {});
+  const baseTarget = {
+    targetKey: cloudKey,
+    connectionId: 'conn-p',
+    kind: 'primary-cloud',
+    spaceId: 'sp-1',
+    generationId: 1,
+    displayName: 'Wisle 云端',
+    gatewayOrigin: 'http://127.0.0.1:41000',
+    gatewayToken: 'tok-1',
+  };
+
+  store.applySnapshot({
+    stateSeq: 1,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+    targets: [{ ...baseTarget, authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true, accessGates: { known: true, canControl: true, canDispatch: true } }],
+  });
+  store.registry.bindSession('csk-cloud-1', cloudKey, 'native-1');
+  store.setEntityTarget('sess-1', { ...baseTarget });
+
+  const phases = [
+    { name: 'restoring', conn: { authState: 'restoring', runtimeState: 'unknown', linkState: 'online' }, target: { authState: 'restoring', runtimeState: 'unknown', linkState: 'online', available: false }, expectedStrip: null, forbid: ['已断开', '需重新登录', '网络重连中'] },
+    { name: 'sleeping', conn: { authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online' }, target: { authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online', available: true }, expectedStrip: 'runtime-paused', expect: ['休眠中'], forbid: ['已断开', '离线', '网络重连中'] },
+    { name: 'warming', conn: { authState: 'authenticated', runtimeState: 'warming', linkState: 'online' }, target: { authState: 'authenticated', runtimeState: 'warming', linkState: 'online', available: true }, expectedStrip: 'warming', expect: ['启动中'], forbid: ['已断开', '网络重连中'] },
+    { name: 'reconnecting', conn: { authState: 'authenticated', runtimeState: 'unknown', linkState: 'reconnecting', disabledReason: 'HTTP_503' }, target: { authState: 'authenticated', runtimeState: 'unknown', linkState: 'reconnecting', available: false, disabledReason: 'HTTP_503' }, expectedStrip: 'reconnecting', expect: ['网络重连中'], forbid: ['已断开', '需重新登录'] },
+    { name: 'generic-403', conn: { authState: 'authenticated', runtimeState: 'active', linkState: 'online', disabledReason: 'FORBIDDEN' }, target: { authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true, disabledReason: 'FORBIDDEN' }, expectedStrip: null, forbid: ['已断开', '需重新登录'] },
+  ];
+
+  let seq = 2;
+  for (const phase of phases) {
+    store.applySnapshot({
+      stateSeq: seq++,
+      signedIn: phase.conn.authState === 'authenticated',
+      connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', ...phase.conn }],
+      targets: [{ ...baseTarget, ...phase.target }],
+    });
+    assert.ok(store.registry.get(cloudKey), `${phase.name} must keep target registered`);
+    assert.equal(store.registry.hasKnown(cloudKey), true, `${phase.name} must retain known identity`);
+    assert.equal(store.registry.resolveSessionTarget('csk-cloud-1'), cloudKey, `${phase.name} must preserve sessionToTarget`);
+    assert.equal(store.getState().entityTargets['sess-1']?.targetKey, cloudKey, `${phase.name} must preserve entityTargets`);
+
+    const strip = mini.renderTree(mini.React.createElement(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-1' }));
+    if (phase.expectedStrip === null) {
+      assert.equal(strip, null, `${phase.name} must keep status strip quiet`);
+    } else {
+      assert.equal(strip?.props?.['data-dshc-strip'], phase.expectedStrip, `${phase.name} strip mismatch`);
+      const text = mini.collectText(strip);
+      for (const word of phase.expect || []) assert.ok(text.includes(word), `${phase.name} expected "${word}" in "${text}"`);
+      for (const word of phase.forbid || []) assert.equal(text.includes(word), false, `${phase.name} must not render "${word}"`);
+    }
+
+    const trigger = mini.renderTree(mini.React.createElement(mod.ComposerTargetTrigger, { store, sessionId: 'sess-1' }));
+    const triggerText = mini.collectText(trigger);
+    for (const word of phase.forbid || []) assert.equal(triggerText.includes(word), false, `${phase.name} trigger must not render "${word}"`);
+  }
+
+  // Confirmed auth_expired unregisters and clears entityTargets
+  store.applySnapshot({
+    stateSeq: seq++,
+    signedIn: false,
+    connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'auth_expired', runtimeState: 'unknown', linkState: 'online', disabledReason: 'DEVICE_REVOKED' }],
+    targets: [{ ...baseTarget, authState: 'auth_expired', runtimeState: 'unknown', linkState: 'online', available: false, disabledReason: 'DEVICE_REVOKED' }],
+  });
+  assert.equal(store.registry.get(cloudKey), null, 'auth_expired must unregister client');
+  assert.equal(store.registry.hasKnown(cloudKey), false, 'auth_expired must clear known identity');
+  assert.equal(store.registry.resolveSessionTarget('csk-cloud-1'), null, 'auth_expired must clear sessionToTarget');
+  assert.equal(store.getState().entityTargets['sess-1'], undefined, 'auth_expired must clear entityTargets');
+
+  controller.dispose();
+  store.stop();
+});
+
+test('applySnapshot drops duplicate and older stateSeq snapshots and resets sequence tracking on restart', async () => {
+  const { mod } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: null });
+  const cloudKey = '2'.repeat(64);
+
+  store.start();
+  store.applySnapshot({
+    stateSeq: 10,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', displayName: 'New Name' }],
+    targets: [{ targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp-1', authState: 'authenticated', runtimeState: 'active', linkState: 'online', displayName: 'New Name' }],
+  });
+  assert.equal(store.getState().targets[0].displayName, 'New Name');
+
+  // Same stateSeq is dropped
+  store.applySnapshot({
+    stateSeq: 10,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', displayName: 'Duplicate Name' }],
+    targets: [{ targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp-1', authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online', displayName: 'Duplicate Name' }],
+  });
+  assert.equal(store.getState().targets[0].displayName, 'New Name');
+
+  // Older stateSeq is dropped
+  store.applySnapshot({
+    stateSeq: 9,
+    signedIn: false,
+    connections: [],
+    targets: [],
+  });
+  assert.equal(store.getState().signedIn, true);
+  assert.equal(store.getState().targets.length, 1);
+
+  // stop() -> start() resets lastSeq so a restarted bridge starting at stateSeq: 1 is accepted
+  store.stop();
+  store.start();
+  store.applySnapshot({
+    stateSeq: 1,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', displayName: 'Fresh Start' }],
+    targets: [{ targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp-1', authState: 'authenticated', runtimeState: 'warming', linkState: 'online', displayName: 'Fresh Start' }],
+  });
+  assert.equal(store.getState().targets[0].displayName, 'Fresh Start');
+  store.stop();
+});
+
+test('syncAccount recovers offline empty boot via refresh(), avoids short-circuiting renderer Reconnecting, and skips reconnectAll for auth_expired/restoring/sleeping', async () => {
+  const { mod, sandbox } = await loadCloudV2Module();
+  const listeners = new Map();
+  sandbox.window = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+    innerWidth: 1280,
+    innerHeight: 800,
+  };
+  const cloudKey = '3'.repeat(64);
+  let getStateCalls = 0;
+  let getStateFail = true;
+  const authActions = [];
+  const bridge = {
+    getState: async () => {
+      getStateCalls += 1;
+      if (getStateFail) throw new Error('offline boot');
+      return {
+        stateSeq: 2,
+        signedIn: true,
+        connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+        targets: [{ targetKey: cloudKey, connectionId: 'conn-p', kind: 'primary-cloud', spaceId: 'sp-1', authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true }],
+      };
+    },
+    onStateChanged: () => () => {},
+    authAction: async (payload) => { authActions.push(payload); return { ok: true }; },
+  };
+  const store = mod.createCloudV2Store({ bridge });
+  store.start();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(getStateCalls, 1);
+  assert.ok(store.getState().connectionError, 'offline boot sets connectionError');
+
+  // 1. Offline boot recovery on online/focus calls refresh() (NOT reconnectAll)
+  getStateFail = false;
+  listeners.get('online')();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(getStateCalls, 2, 'online after offline empty boot must call refresh()');
+  assert.equal(authActions.length, 0);
+  assert.equal(store.getState().signedIn, true);
+
+  // 2. Main says Connected/online while renderer targetStates says Reconnecting -> MUST NOT short-circuit
+  store.setState({ targetStates: { [cloudKey]: 'Reconnecting' } });
+  listeners.get('focus')();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(authActions.some((a) => a.action === 'reconnectAll'), 'renderer Reconnecting must trigger reconnectAll even when main says Connected/online');
+
+  // 3. auth_expired, restoring, and sleeping skip reconnectAll on focus
+  let seq = 3;
+  for (const stateCase of [
+    { authState: 'auth_expired', runtimeState: 'unknown', linkState: 'offline' },
+    { authState: 'restoring', runtimeState: 'unknown', linkState: 'reconnecting' },
+    { authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online' },
+  ]) {
+    authActions.length = 0;
+    store.applySnapshot({
+      stateSeq: seq++,
+      signedIn: stateCase.authState === 'authenticated',
+      connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', ...stateCase }],
+      targets: [{ targetKey: cloudKey, connectionId: 'conn-p', kind: 'primary-cloud', spaceId: 'sp-1', ...stateCase }],
+    });
+    store.setState({ targetStates: {} });
+    listeners.get('focus')();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(authActions.length, 0, `${stateCase.authState}/${stateCase.runtimeState} must NOT spam reconnectAll on focus`);
+  }
+
+  store.stop();
+});
+
+test('SPACE_ACCESS_DENIED target with generationId 0, transport null, and capabilities null does not throw, keeps identity in state.targets, skips registry registration, and renders 无空间权限 with reconnect in AccountControls', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const cloudKey = '5'.repeat(64);
+  const store = mod.createCloudV2Store({ bridge: null });
+  const spaceDeniedTarget = {
+    targetKey: cloudKey,
+    connectionId: 'conn-denied',
+    kind: 'primary-cloud',
+    spaceId: 'sp-denied',
+    generationId: 0,
+    transport: null,
+    capabilities: null,
+    displayName: 'Wisle 云端',
+    authState: 'authenticated',
+    runtimeState: 'unknown',
+    linkState: 'reconnecting',
+    authenticated: true,
+    available: false,
+    disabledReason: 'SPACE_ACCESS_DENIED',
+    accessGates: { known: true, canControl: false, canDispatch: false },
+  };
+  const spaceDeniedConnection = {
+    connectionId: 'conn-denied',
+    kind: 'primary-cloud',
+    origin: 'https://wisle.net',
+    userId: 'u-alice',
+    spaceId: 'sp-denied',
+    targetKey: cloudKey,
+    displayName: 'Wisle 云端',
+    generationId: 0,
+    authState: 'authenticated',
+    runtimeState: 'unknown',
+    linkState: 'reconnecting',
+    connectionState: 'Degraded',
+    authenticated: true,
+    available: false,
+    disabledReason: 'SPACE_ACCESS_DENIED',
+    accessGates: { known: true, canControl: false, canDispatch: false },
+  };
+
+  // (1) applySnapshot must NOT throw TypeError on capabilities: null
+  assert.doesNotThrow(() => {
+    store.applySnapshot({
+      stateSeq: 1,
+      signedIn: true,
+      primaryConnectionId: 'conn-denied',
+      connections: [spaceDeniedConnection],
+      targets: [
+        { targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' },
+        spaceDeniedTarget,
+      ],
+    });
+  });
+
+  // (2) Known target identity stays in state.targets
+  const retained = store.getState().targets.find((t) => t.targetKey === cloudKey);
+  assert.ok(retained, 'SPACE_ACCESS_DENIED target must stay in state.targets');
+  assert.equal(retained.disabledReason, 'SPACE_ACCESS_DENIED');
+
+  // (3) No dead transport client is registered in EnvironmentRegistry
+  assert.equal(store.registry.get(cloudKey), null, 'generationId 0 / canControl false must not register transport client');
+
+  // (4) AccountControls renders concise 无空间权限 tag and keeps 重新连接 visible
+  const settingsTree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const settingsText = mini.collectText(settingsTree);
+  assert.ok(settingsText.includes('无空间权限'), `expected 无空间权限 in AccountControls, got: ${settingsText}`);
+  assert.ok(settingsText.includes('重新连接'), `expected 重新连接 button in AccountControls, got: ${settingsText}`);
+
+  // Also ensure direct registry.register with capabilities: null stays null-safe
+  const tempKey = '6'.repeat(64);
+  assert.doesNotThrow(() => {
+    store.registry.register({
+      targetKey: tempKey,
+      targetRef: { kind: 'primary-cloud', connectionId: 'conn-null-caps', spaceId: 'sp-1', displayName: 'Null Caps' },
+      generationId: 1,
+      gatewayOrigin: 'http://127.0.0.1:41000',
+      gatewayToken: 'tok-null-caps',
+      capabilities: null,
+    });
+  });
+  assert.equal(store.registry.get(tempKey)?.capabilities.protocolVersion, 1);
+  store.registry.unregister(tempKey, 1);
+  store.stop();
+});
+
+test('E2E wake-on-use: open cloud session tab survives Sleeping -> direct session/prompt triggers single Warming->Active wake, delivers message, refreshes catalog, keeps tab open, 0 error toasts', async () => {
+  const { mod, sandbox } = await loadCloudV2Module({ AbortSignal, TextEncoder });
+  const cloudKey = '7'.repeat(64);
+  const { clientKey } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'src', 'client', 'target-addresses.js')).href);
+  const sessionKey = clientKey(cloudKey, 'native-e2e-1');
+  const clearedTabs = [];
+  const sentPrompts = [];
+  const wakeCalls = [];
+  const catalogRefreshes = [];
+  let awake = true;
+  let stateSeq = 1;
+  let onStateChanged = null;
+
+  const baseTarget = (overrides = {}) => ({
+    targetKey: cloudKey,
+    connectionId: 'conn-e2e',
+    kind: 'primary-cloud',
+    spaceId: 'sp-e2e',
+    generationId: 1,
+    transport: 'desktop-ipc',
+    displayName: 'Wisle 云端',
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    available: true,
+    capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true },
+    accessGates: { known: true, canControl: true, canDispatch: true },
+    ...overrides,
+  });
+
+  const store = mod.createCloudV2Store({
+    host: {
+      sessions: {
+        handleSessionAdded() {},
+        handleSessionRemoved() {},
+        handleControlFrame() {},
+      },
+      modelDirectories: {
+        refreshTargetCatalog: async (tk) => { catalogRefreshes.push(tk); },
+      },
+      uiWorkspace: {
+        clearMatchingSessions: (pred) => { if (pred(sessionKey)) clearedTabs.push(sessionKey); },
+      },
+    },
+    bridge: {
+      getState: async () => ({
+        stateSeq: stateSeq++,
+        signedIn: true,
+        connections: [{ connectionId: 'conn-e2e', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+        targets: [
+          { targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' },
+          baseTarget(),
+        ],
+      }),
+      onStateChanged: (fn) => { onStateChanged = fn; return () => { onStateChanged = null; }; },
+      ensureReady: async ({ wake }) => {
+        wakeCalls.push(wake);
+        if (!wake) {
+          return awake
+            ? { ok: true, probe: { capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true } } }
+            : { ok: false, probe: { reasonCode: 'RUNTIME_SLEEPING' } };
+        }
+        awake = true;
+        return { ok: true, probe: { capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true } } };
+      },
+      readOffline: async () => ({
+        ok: true,
+        value: {
+          sessions: [{ sessionId: 'native-e2e-1', cwd: '/work' }],
+          workspace: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
+        },
+      }),
+      dataRequest: async (msg) => {
+        if (msg.action === 'open') return { ok: true, value: null };
+        if (msg.action === 'next') return { ok: true, value: { done: true } };
+        if (msg.action === 'cancel') return { ok: true, value: null };
+        if (msg.action === 'rpc' && msg.endpoint === 'session/list') {
+          return { ok: true, value: { ok: true, value: { items: [{ sessionId: 'native-e2e-1' }] } } };
+        }
+        if (msg.action === 'rpc' && msg.endpoint === 'session/prompt') {
+          sentPrompts.push(msg.payload);
+          return { ok: true, value: { ok: true, value: { accepted: true, sessionId: 'native-e2e-1' } } };
+        }
+        return { ok: true, value: { ok: true, value: {} } };
+      },
+    },
+  });
+
+  store.start();
+  await store.refresh();
+  store.registry.bindSession(sessionKey, cloudKey, 'native-e2e-1');
+  store.setEntityTarget(sessionKey, baseTarget());
+  await new Promise((r) => setImmediate(r));
+
+  // Sandbox transitions to Sleeping while the session tab remains open.
+  awake = false;
+  onStateChanged({
+    stateSeq: stateSeq++,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-e2e', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online' }],
+    targets: [
+      { targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' },
+      baseTarget({ runtimeState: 'sleeping', state: 'Sleeping' }),
+    ],
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(store.getState().targetStates[cloudKey], 'Sleeping');
+  assert.deepEqual(clearedTabs, [], 'open tab must stay open when sandbox sleeps');
+
+  // User sends session/prompt directly on the open sleeping tab.
+  const wakeBefore = wakeCalls.length;
+  const seenStates = [];
+  const unsub = store.subscribe(() => seenStates.push(store.getState().targetStates[cloudKey]));
+  const result = await sandbox.__DSH_TRANSPORT__.routes.call(
+    { call: () => assert.fail('cloud prompt must never fall back to local') },
+    '/api',
+    'session/prompt',
+    { args: { request: { address: { sessionId: sessionKey }, content: 'hello after sleep' } } },
+  );
+  unsub();
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(wakeCalls.slice(wakeBefore), [true], 'must trigger exactly one transparent interactive wake');
+  assert.ok(seenStates.includes('Warming') && seenStates.includes('Connected'), `expected Warming -> Connected transition, got ${JSON.stringify(seenStates)}`);
+  assert.equal(seenStates.includes('Reconnecting'), false);
+  assert.equal(sentPrompts.length, 1);
+  assert.equal(sentPrompts[0].args.request.address.sessionId, 'native-e2e-1');
+  assert.deepEqual(clearedTabs, [], 'tab must never close across sleep/wake');
+  assert.equal('toast' in store.getState(), false, '0 error toasts');
+  assert.deepEqual(Object.keys(store.getState().issues), [], '0 inline error issues');
+  assert.ok(catalogRefreshes.includes(cloudKey), 'remote models/catalog must refresh on Sleeping -> Active');
+  store.stop();
+});
+
+test('previously attached target dropping to generationId 0 with accessGates.canControl false suspends/detaches dead transport without closing tabs or wiping known/sessionToTarget, then cleans up on explicit removal', async () => {
+  const { mod } = await loadCloudV2Module();
+  const cloudKey = '8'.repeat(64);
+  const clearedTabs = [];
+  const removedSessions = [];
+  const removedWorkspaces = [];
+  const store = mod.createCloudV2Store({
+    host: {
+      sessions: {
+        list: { getSnapshot: () => ({ byId: { 'csk-1': { id: 'csk-1', target: { targetKey: cloudKey } } } }) },
+        handleSessionRemoved: (id) => removedSessions.push(id),
+      },
+      workspaces: {
+        list: {
+          getSnapshot: () => ({ items: [{ workspaceId: 'ws-1', target: { targetKey: cloudKey } }] }),
+          removeView: (id) => removedWorkspaces.push(id),
+        },
+      },
+      uiWorkspace: { clearMatchingSessions: (pred) => { if (pred('csk-1')) clearedTabs.push('csk-1'); } },
+    },
+    bridge: null,
+  });
+
+  store.applySnapshot({
+    stateSeq: 1,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+    targets: [{
+      targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp-1',
+      generationId: 1, gatewayOrigin: 'http://127.0.0.1:41000', gatewayToken: 'tok-1',
+      authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true,
+      accessGates: { known: true, canControl: true, canDispatch: true },
+    }],
+  });
+  store.registry.bindSession('csk-1', cloudKey, 'native-1');
+  store.setEntityTarget('csk-1', { targetKey: cloudKey, kind: 'primary-cloud', connectionId: 'conn-1', generationId: 1 });
+  let resetCalled = 0;
+  const liveClient = store.registry.get(cloudKey);
+  const origReset = liveClient.rpc.resetStreams;
+  liveClient.rpc.resetStreams = () => { resetCalled += 1; return origReset(); };
+
+  // Drop to generationId 0 with accessGates.canControl false (e.g. post-detach SPACE_ACCESS_DENIED)
+  store.applySnapshot({
+    stateSeq: 2,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'unknown', linkState: 'reconnecting', disabledReason: 'SPACE_ACCESS_DENIED' }],
+    targets: [{
+      targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp-1',
+      generationId: 0, transport: null, capabilities: null,
+      authState: 'authenticated', runtimeState: 'unknown', linkState: 'reconnecting', available: false,
+      disabledReason: 'SPACE_ACCESS_DENIED',
+      accessGates: { known: true, canControl: false, canDispatch: false },
+    }],
+  });
+
+  assert.equal(resetCalled, 1, 'dead transport streams must be reset cleanly');
+  assert.equal(store.registry.get(cloudKey)?.accessGates?.canControl, false);
+  assert.equal(store.registry.hasKnown(cloudKey), true, 'known identity must remain preserved');
+  assert.equal(store.registry.resolveSessionTarget('csk-1'), cloudKey, 'sessionToTarget must remain preserved');
+  assert.deepEqual(clearedTabs, [], 'open tabs must not be closed');
+  assert.deepEqual(removedSessions, []);
+
+  // Subsequent logout/removal snapshot removes the target after suspension -> MUST clean up tabs/sessions/workspaces.
+  store.applySnapshot({
+    stateSeq: 3,
+    signedIn: false,
+    connections: [],
+    targets: [{ targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' }],
+  });
+  assert.equal(store.registry.get(cloudKey), null);
+  assert.deepEqual(clearedTabs, ['csk-1']);
+  assert.deepEqual(removedSessions, ['csk-1']);
+  assert.deepEqual(removedWorkspaces, ['ws-1']);
+  store.stop();
+});
+
+test('store wires setModelCatalogHandler on attached EnvironmentClient and Sleeping push before probe populates offline directory with 0 wakes on passive readOpen', async () => {
+  const { mod, sandbox } = await loadCloudV2Module({ AbortSignal, TextEncoder });
+  const cloudKey = '9'.repeat(64);
+  const { clientKey } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'src', 'client', 'target-addresses.js')).href);
+  const sessionKey = clientKey(cloudKey, 'native-ui-sleep-1');
+  const pendingProbe = Promise.withResolvers();
+  const probes = [];
+  const offlineCalls = [];
+  let stateSeq = 1;
+  let onStateChanged = null;
+  let awake = false;
+
+  const baseTarget = (overrides = {}) => ({
+    targetKey: cloudKey,
+    connectionId: 'conn-ui-sleep',
+    kind: 'primary-cloud',
+    spaceId: 'sp-ui-sleep',
+    generationId: 1,
+    transport: 'desktop-ipc',
+    displayName: 'Wisle 云端',
+    authState: 'authenticated',
+    runtimeState: 'active',
+    linkState: 'online',
+    available: true,
+    capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true },
+    accessGates: { known: true, canControl: true, canDispatch: true },
+    ...overrides,
+  });
+
+  const store = mod.createCloudV2Store({
+    host: {
+      sessions: { handleSessionAdded() {}, handleSessionRemoved() {}, handleControlFrame() {} },
+    },
+    bridge: {
+      getState: async () => ({
+        stateSeq: stateSeq++,
+        signedIn: true,
+        connections: [{ connectionId: 'conn-ui-sleep', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+        targets: [{ targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' }, baseTarget()],
+      }),
+      onStateChanged: (fn) => { onStateChanged = fn; return () => { onStateChanged = null; }; },
+      ensureReady: async ({ wake }) => {
+        probes.push(wake);
+        if (!wake) return pendingProbe.promise;
+        awake = true;
+        return { ok: true, probe: { capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true } } };
+      },
+      readOffline: async (input) => {
+        offlineCalls.push(input);
+        if (input.sessionId) {
+          return { ok: true, value: { frame: { type: 'snapshot', cursor: 9, records: [{ event: { seq: 9 } }], hasMore: false } } };
+        }
+        return { ok: true, value: { sessions: [{ sessionId: 'native-ui-sleep-1' }], workspace: { items: [], archivedSessionIds: [], pinnedSessionIds: [] } } };
+      },
+      dataRequest: async (msg) => {
+        if (msg.action === 'rpc' && msg.endpoint === 'models/catalog') {
+          return { ok: true, value: { ok: true, value: { default: { provider: 'wisle', model: 'r1' }, groups: [] } } };
+        }
+        return { ok: true, value: { ok: true, value: {} } };
+      },
+    },
+  });
+
+  store.start();
+  await store.refresh();
+  store.registry.bindSession(sessionKey, cloudKey, 'native-ui-sleep-1');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(probes, [false]);
+
+  // Main pushes Sleeping BEFORE passive probe returns.
+  onStateChanged({
+    stateSeq: stateSeq++,
+    signedIn: true,
+    connections: [{ connectionId: 'conn-ui-sleep', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'sleeping', linkState: 'online' }],
+    targets: [{ targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' }, baseTarget({ runtimeState: 'sleeping', state: 'Sleeping' })],
+  });
+  await new Promise((r) => setImmediate(r));
+  pendingProbe.resolve({ ok: true, probe: { capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen' } } });
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(store.getState().targetStates[cloudKey], 'Sleeping');
+  assert.ok(offlineCalls.length >= 1, 'offline directory must be populated when Sleeping arrives before probe returns');
+
+  // Passive session/readOpen (even with ClientStreamHandle uplink) must perform 0 wakes and yield cached offline snapshot.
+  const iter = sandbox.__DSH_TRANSPORT__.routes.open(
+    () => assert.fail('must not hit local'),
+    'session/readOpen',
+    { args: { request: { sessionId: sessionKey, activate: false } } },
+    undefined,
+    { async *[Symbol.asyncIterator]() {} },
+  );
+  const frame = await iter.next();
+  assert.equal(frame.done, false);
+  assert.equal(frame.value.cursor, 9);
+  assert.deepEqual(probes, [false]);
+  await iter.return();
+
+  // Default EnvironmentClient.fetchModelCatalog() stays passive (0 wakes on sleeping cloud).
+  await assert.rejects(
+    () => store.registry.get(cloudKey).fetchModelCatalog(),
+    (err) => err?.code === 'RUNTIME_NOT_RUNNING',
+  );
+  assert.deepEqual(probes, [false]);
+  assert.equal(awake, false);
+
+  // Explicit interactive fetchModelCatalog wakes sleeping cloud once via setModelCatalogHandler.
+  const catalog = await store.registry.get(cloudKey).fetchModelCatalog(undefined, { intent: 'interactive' });
+  assert.equal(catalog.default.model, 'r1');
+  assert.deepEqual(probes, [false, true]);
+  assert.equal(awake, true);
+  store.stop();
+});
+
+test('4C.3: rapid A->B->C and A->B->A navigation focus guard updates ownership without hijacking active tab', async () => {
+  const { mod } = await loadCloudV2Module();
+  const local = { kind: 'local', connectionId: 'local', targetKey: 'local' };
+  const cloud = { kind: 'primary-cloud', connectionId: 'account', spaceId: 'space', targetKey: 'cloud' };
+  const snapshot = { connections: [cloud], targets: [local, cloud], activeTransfers: [] };
+
+  const makeHarness = (activeRef, navRef) => {
+    const opened = [];
+    const retired = [];
+    const moved = [];
+    const store = mod.createCloudV2Store({
+      getActiveSessionId: () => activeRef.current,
+      bridge: {
+        getState: async () => snapshot,
+        transferStart: async ({ opId }) => ({ ok: true, opId, state: 'SWITCHING' }),
+        transferRespond: async () => ({ ok: true }),
+      },
+    });
+    store.applySnapshot(snapshot);
+    const controller = mod.createSwitchTransactionController(store, {
+      ...(navRef ? { getNavigationVersion: () => navRef.current } : {}),
+      retainSession: (sid, { targetKey }) => ({
+        ready: Promise.resolve({
+          session: { getSnapshot: () => ({ openState: 'open', modelSelection: { next: 'model' } }) },
+          boundTargetKey: targetKey,
+          boundClientSessionKey: sid,
+          appliedSeq: 10,
+        }),
+        release: () => {},
+      }),
+      resolveTargetCatalog: async () => ({ status: 'ready', models: [{ id: 'model' }], defaultModelId: 'model' }),
+      activateSessionTab: (sid) => opened.push(sid),
+      retireSessionTab: (sid) => {
+        retired.push(sid);
+        // Mirror real uiWorkspace.clearMatchingSessions clearing mainSessionId & advancing navigation.
+        if (activeRef.current === sid) {
+          activeRef.current = null;
+          if (navRef) navRef.current += 1;
+        }
+      },
+      onMoved: (ev) => moved.push(ev),
+    });
+    const run = async (sourceId, destId) => {
+      const switching = controller.switchEntity({ entityId: sourceId, srcTarget: local, dstTarget: cloud });
+      const { opId } = store.getState().entityLifecycles[sourceId];
+      await controller.processTransferRecord({
+        opId, entityId: sourceId, entityKind: 'session', dstTargetKey: 'cloud',
+        sourceSessionId: sourceId, targetClientSessionKey: destId, state: 'AWAITING_HYDRATION',
+        pendingPrompt: { stage: 'ui_hydrated', nonce: 'b'.repeat(32), targetKey: 'cloud', clientSessionKey: destId, targetThroughSeq: 10 },
+      });
+      await switching;
+      return opId;
+    };
+    const finish = (opId, sourceId, destId) => controller.processTransferRecord({
+      opId, entityId: sourceId, entityKind: 'session', dstTargetKey: 'cloud',
+      sourceSessionId: sourceId, targetClientSessionKey: destId, state: 'COMPLETED', destinationVerified: true,
+    });
+    return { store, controller, opened, retired, moved, run, finish };
+  };
+
+  // Case 1: Rapid A -> B -> C while A is switching -> ownership updated, tab NOT hijacked.
+  const active1 = { current: 'A' };
+  const h1 = makeHarness(active1, null);
+  const op1 = await h1.run('A', 'A-cloud');
+  active1.current = 'B';
+  active1.current = 'C';
+  await h1.finish(op1, 'A', 'A-cloud');
+  assert.deepEqual(h1.opened, [], 'must NOT hijack tab when user navigated A->B->C');
+  assert.deepEqual(h1.retired, ['A'], 'source tab retirement must still run');
+  assert.equal(h1.moved.length, 1, 'onMoved must still run');
+  assert.equal(h1.store.getState().entityTargets['A-cloud']?.targetKey, 'cloud');
+  assert.equal(h1.store.getState().entityLifecycles.A?.lifecycle, 'ACTIVE');
+  h1.controller.dispose();
+
+  // Case 2: A -> B -> A with navigation version bump -> tab NOT hijacked.
+  const active2 = { current: 'A' };
+  const nav2 = { current: 1 };
+  const h2 = makeHarness(active2, nav2);
+  const op2 = await h2.run('A', 'A-cloud-2');
+  active2.current = 'B';
+  nav2.current = 2;
+  active2.current = 'A';
+  nav2.current = 3;
+  await h2.finish(op2, 'A', 'A-cloud-2');
+  assert.deepEqual(h2.opened, [], 'must NOT hijack tab when navigation version changed (A->B->A)');
+  assert.equal(h2.store.getState().entityTargets['A-cloud-2']?.targetKey, 'cloud');
+  h2.controller.dispose();
+
+  // Case 3: User stayed on A with matching navigation version -> tab activates BEFORE retire clears focus.
+  const active3 = { current: 'A' };
+  const nav3 = { current: 7 };
+  const h3 = makeHarness(active3, nav3);
+  const op3 = await h3.run('A', 'A-cloud-3');
+  await h3.finish(op3, 'A', 'A-cloud-3');
+  assert.deepEqual(h3.opened, ['A-cloud-3'], 'must activate before retireSessionTab clears activeSessionId and bumps nav version');
+  assert.deepEqual(h3.retired, ['A']);
+  assert.equal(h3.store.getState().entityTargets['A-cloud-3']?.targetKey, 'cloud');
+  h3.controller.dispose();
+
+  // Case 4: reverseOf returnToLocal while user stays on entityId (sourceSessionId is the unopened refused cloud session).
+  const active4 = { current: 'A' };
+  const h4 = makeHarness(active4, null);
+  await h4.controller.processTransferRecord({
+    opId: 'op-ret-4', reverseOf: 'op-out-4', entityId: 'A', entityKind: 'session',
+    dstTargetKey: 'local', sourceSessionId: 'refused-cloud-4', targetClientSessionKey: 'A-local-4',
+    state: 'AWAITING_HYDRATION',
+    pendingPrompt: { stage: 'ui_hydrated', nonce: 'c'.repeat(32), targetKey: 'local', clientSessionKey: 'A-local-4', targetThroughSeq: 10 },
+  });
+  await h4.controller.processTransferRecord({
+    opId: 'op-ret-4', reverseOf: 'op-out-4', entityId: 'A', entityKind: 'session',
+    dstTargetKey: 'local', sourceSessionId: 'refused-cloud-4', targetClientSessionKey: 'A-local-4',
+    state: 'COMPLETED', destinationVerified: true,
+  });
+  assert.deepEqual(h4.opened, ['A-local-4'], 'reverseOf returnToLocal must activate when user stayed on entityId');
+  h4.controller.dispose();
+
+  // Case 5: reverseOf returnToLocal started while viewing unrelated session X must NOT steal focus.
+  const active5 = { current: 'X' };
+  const h5 = makeHarness(active5, null);
+  await h5.controller.processTransferRecord({
+    opId: 'op-ret-5', reverseOf: 'op-out-5', entityId: 'A', entityKind: 'session',
+    dstTargetKey: 'local', sourceSessionId: 'refused-cloud-5', targetClientSessionKey: 'A-local-5',
+    state: 'AWAITING_HYDRATION',
+    pendingPrompt: { stage: 'ui_hydrated', nonce: 'd'.repeat(32), targetKey: 'local', clientSessionKey: 'A-local-5', targetThroughSeq: 10 },
+  });
+  await h5.controller.processTransferRecord({
+    opId: 'op-ret-5', reverseOf: 'op-out-5', entityId: 'A', entityKind: 'session',
+    dstTargetKey: 'local', sourceSessionId: 'refused-cloud-5', targetClientSessionKey: 'A-local-5',
+    state: 'COMPLETED', destinationVerified: true,
+  });
+  assert.deepEqual(h5.opened, [], 'reverseOf returnToLocal must not steal focus from unrelated tab X');
+  h5.controller.dispose();
+});
+
+test('4C.4: session/prompt across reactive RUNTIME_SLEEPING boundary wakes once and retries at most once', async () => {
+  const { mod, sandbox } = await loadCloudV2Module({ AbortSignal, TextEncoder });
+  const cloudKey = 'a'.repeat(64);
+  const { clientKey } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'src', 'client', 'target-addresses.js')).href);
+  const sessionKey = clientKey(cloudKey, 'native-idem-1');
+
+  const runCase = async (failAlways) => {
+    const wakes = [];
+    let promptAttempts = 0;
+    const store = mod.createCloudV2Store({
+      host: { sessions: { handleSessionAdded() {}, handleSessionRemoved() {}, handleControlFrame() {} } },
+      bridge: {
+        getState: async () => ({
+          stateSeq: 1,
+          signedIn: true,
+          connections: [{ connectionId: 'conn-i', kind: 'primary-cloud', origin: 'https://wisle.net', authState: 'authenticated', runtimeState: 'active', linkState: 'online' }],
+          targets: [
+            { targetKey: 'local', kind: 'local', connectionId: 'local', displayName: '本机' },
+            {
+              targetKey: cloudKey, connectionId: 'conn-i', kind: 'primary-cloud', spaceId: 'sp-i',
+              generationId: 1, transport: 'desktop-ipc', displayName: 'Wisle 云端',
+              authState: 'authenticated', runtimeState: 'active', linkState: 'online', available: true,
+              capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true },
+              accessGates: { known: true, canControl: true, canDispatch: true },
+            },
+          ],
+        }),
+        onStateChanged: () => () => {},
+        ensureReady: async ({ wake }) => {
+          if (wake) wakes.push(true);
+          return { ok: true, probe: { capabilities: { protocolVersion: 2, sessionReadMode: 'readOpen', stagedRead: true } } };
+        },
+        dataRequest: async (msg) => {
+          if (msg.action === 'open') return { ok: true, value: null };
+          if (msg.action === 'next') return { ok: true, value: { done: true } };
+          if (msg.action === 'cancel') return { ok: true, value: null };
+          if (msg.action === 'rpc' && msg.endpoint === 'session/prompt') {
+            promptAttempts += 1;
+            if (failAlways || promptAttempts === 1) {
+              return { ok: true, value: { ok: false, error: { code: 'RUNTIME_SLEEPING', message: 'sleeping' } } };
+            }
+            return { ok: true, value: { ok: true, value: { accepted: true, attempt: promptAttempts } } };
+          }
+          return { ok: true, value: { ok: true, value: {} } };
+        },
+      },
+    });
+    store.start();
+    await store.refresh();
+    store.registry.bindSession(sessionKey, cloudKey, 'native-idem-1');
+    const result = await sandbox.__DSH_TRANSPORT__.routes.call(
+      { call: () => assert.fail('must not hit local') },
+      '/api',
+      'session/prompt',
+      { args: { request: { address: { sessionId: sessionKey }, content: 'once' } } },
+    );
+    store.stop();
+    return { result, wakes, promptAttempts };
+  };
+
+  const recovered = await runCase(false);
+  assert.equal(recovered.result.ok, true);
+  assert.deepEqual(recovered.wakes, [true], 'must wake exactly once');
+  assert.equal(recovered.promptAttempts, 2, '1 sleeping miss + exactly 1 replay');
+
+  const bounded = await runCase(true);
+  assert.equal(bounded.result.ok, false);
+  assert.deepEqual(bounded.wakes, [true], 'must not loop waking');
+  assert.equal(bounded.promptAttempts, 2, 'must retry at most once across repeated sleep errors');
+});
+
+test('4D: peer-device store normalization and 4-tier TargetDestinations honesty', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: null });
+  const controller = mod.createSwitchTransactionController(store, {});
+
+  store.applySnapshot({
+    signedIn: true,
+    connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', spaceId: 'sp1', displayName: 'Wisle 云端' }],
+    devices: [
+      { deviceId: 'dev-self', machineId: 'mch_self', name: 'This Mac', online: true, current: true },
+      {
+        deviceId: 'dev-share', machineId: 'mch_share', name: 'Studio Sharing', platform: 'desktop', online: true, current: false,
+        cloudShareEnabled: true, cloudSharing: true, shareCapabilities: ['bots'], capabilities: ['wisle-portable/1'],
+      },
+      {
+        deviceId: 'dev-view', machineId: 'mch_view', name: 'Mini Enabled', platform: 'desktop', online: true, current: false,
+        cloudShareEnabled: true, cloudSharing: false, shareCapabilities: ['bots'], capabilities: [],
+      },
+      { deviceId: 'dev-off', machineId: 'mch_off', name: 'Offline Air', online: false, current: false, cloudShareEnabled: true },
+    ],
+  });
+
+  // Normalized devices preserve real metadata and drop supportsMigration / upgrade prompt
+  const shareDev = store.getState().devices.find((d) => d.deviceId === 'dev-share');
+  assert.equal(shareDev.machineId, 'mch_share');
+  assert.deepEqual([...shareDev.capabilities], ['wisle-portable/1']);
+  assert.equal(shareDev.cloudShareEnabled, true);
+  assert.equal(shareDev.cloudSharing, true);
+  assert.deepEqual([...shareDev.shareCapabilities], ['bots']);
+  assert.equal(shareDev.current, false);
+  assert.equal('supportsMigration' in shareDev, false);
+  assert.equal(shareDev.note, '共享中');
+  assert.equal(store.getState().devices.find((d) => d.deviceId === 'dev-view').note, '可查看协作');
+
+  // Migration (!isHero) mode: Tier 1 (online first, offline collapsed), Tier 2 (live share indicator), Tier 4 (honest migration gate)
+  store.openTargetMenu({ triggerId: 't-mig', entityId: 'sess-1', mode: 'active', initialSubmenu: 'devices' });
+  const migTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const migSub = mini.findAll(migTree, (n) => n.props?.['data-dshc-popover'] === 'submenu')[0];
+  const migText = mini.collectText(migSub);
+  assert.equal(migText.includes('需升级'), false, 'must NOT label online peers 需升级对端客户端');
+  assert.ok(migText.indexOf('Studio Sharing') < migText.indexOf('离线'), 'online peers render before collapsed offline group');
+  assert.ok(migText.includes('共享中'));
+  assert.ok(migText.includes('可查看协作'));
+  assert.ok(migText.includes('暂不支持跨设备迁移'));
+  const shareBtn = mini.findAll(migSub, (n) => n.props?.['data-dshc-sub-cloud'] === 'dev-share')[0];
+  assert.equal(shareBtn.props.disabled, true);
+  assert.equal(shareBtn.props['data-dshc-peer-share'], 'sharing');
+  const viewBtn = mini.findAll(migSub, (n) => n.props?.['data-dshc-sub-cloud'] === 'dev-view')[0];
+  assert.equal(viewBtn.props.disabled, true);
+  assert.equal(viewBtn.props['data-dshc-peer-share'], 'enabled');
+
+  // Hero (isHero) mode: Tier 3 honest create-session gate
+  store.closeTargetMenu();
+  store.openTargetMenu({ triggerId: 't-hero', entityId: null, mode: 'hero', initialSubmenu: 'devices' });
+  const heroMount = mini.mount(mod.TargetSwitcherPopover, { store, controller });
+  const heroSub = mini.findAll(heroMount.tree, (n) => n.props?.['data-dshc-popover'] === 'submenu')[0];
+  const heroText = mini.collectText(heroSub);
+  assert.ok(heroText.includes('暂不支持在此设备新建会话'));
+  assert.equal(heroText.includes('需升级'), false);
+  // Expanding offline peer shows offline reason without live share indicator
+  const toggleBtn = mini.findAll(heroSub, (n) => n.props?.['data-dshc-action'] === 'toggle-offline-peers')[0];
+  toggleBtn.props.onClick({ stopPropagation() {} });
+  heroMount.rerender({ store, controller });
+  const offBtn = mini.findAll(heroMount.tree, (n) => n.props?.['data-dshc-sub-cloud'] === 'dev-off')[0];
+  assert.equal(offBtn.props.disabled, true);
+  assert.equal(offBtn.props['data-dshc-peer-share'], undefined, 'offline peer must not display live share indicator');
+  assert.ok(mini.collectText(offBtn).includes('设备当前离线'));
+
+  controller.dispose();
+});
+
+test('R1: projectTransfer maps CONFIRMING and legacy ACTIVATING + ACTIVATION_DEFERRED_ON_BOOT to lifecycle CONFIRMING', async () => {
+  const { projectTransfer } = await import(pathToFileURL(path.join(PLUGIN_ROOT, 'src', 'client', 'transfer-records.js')).href);
+  const current = projectTransfer({ opId: 'op-def-1', state: 'CONFIRMING', lastErrorCode: 'ACTIVATION_DEFERRED_ON_BOOT', updatedAtMs: 10 });
+  assert.equal(current.lifecycle, 'CONFIRMING');
+  const legacy = projectTransfer({ opId: 'op-def-2', state: 'ACTIVATING', lastErrorCode: 'ACTIVATION_DEFERRED_ON_BOOT', updatedAtMs: 11 });
+  assert.equal(legacy.lifecycle, 'CONFIRMING');
+  const active = projectTransfer({ opId: 'op-def-3', state: 'ACTIVATING', updatedAtMs: 12 });
+  assert.equal(active.lifecycle, 'SWITCHING');
+});
+
+test('P2: apply wires subscribeNavigation to ctx.sessions.mainSessionId.subscribe so A->B->A suppresses auto-activation and disposes cleanly', async () => {
+  let activeSessionId = 'sess-a';
+  const navListeners = new Set();
+  let unsubCalls = 0;
+  let stateChangedListener = null;
+  const activatedTabs = [];
+  const disposeFns = [];
+  const cloudKey = 'c'.repeat(64);
+
+  const fakeBridge = {
+    getState: async () => ({
+      stateSeq: 1,
+      signedIn: true,
+      connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', spaceId: 'sp1', displayName: 'Wisle 云端', targetKey: cloudKey }],
+      targets: [{ targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp1', displayName: 'Wisle 云端' }],
+      activeTransfers: [],
+    }),
+    onStateChanged: (fn) => {
+      stateChangedListener = fn;
+      return () => { stateChangedListener = null; };
+    },
+    transferStart: async () => ({ ok: true, opId: 'op-nav-aba', state: 'SWITCHING' }),
+  };
+
+  const fakeCtx = {
+    on: () => {},
+    slots: {
+      inject: (_slotName, fn) => { fn(); return () => {}; },
+      register: () => () => {},
+    },
+    sessions: {
+      mainSessionId: {
+        getSnapshot: () => activeSessionId,
+        subscribe: (listener) => {
+          navListeners.add(listener);
+          return () => {
+            unsubCalls += 1;
+            navListeners.delete(listener);
+          };
+        },
+      },
+      list: { getSnapshot: () => ({ byId: {} }) },
+    },
+    workspaces: { list: { getSnapshot: () => ({ items: [] }) } },
+    uiWorkspace: {
+      openSession: (sid) => activatedTabs.push(sid),
+      clearMatchingSessions: () => {},
+    },
+    modelDirectories: {},
+    effect: (fn) => { disposeFns.push(fn()); },
+  };
+
+  const setActive = (nextId) => {
+    activeSessionId = nextId;
+    for (const fn of navListeners) fn();
+  };
+
+  const { mod, sandbox } = await loadCloudV2Module({
+    window: { innerWidth: 1280, innerHeight: 800, shell: { cloudV2: fakeBridge } },
+  });
+  mod.apply(fakeCtx);
+  assert.equal(navListeners.size, 1, 'apply must subscribe to ctx.sessions.mainSessionId');
+
+  // Start transfer while focused on sess-a, then navigate A -> B -> A before completion.
+  await sandbox.__DSH_CLOUD_V2_SWITCH__.switchEntity({
+    entityId: 'sess-a',
+    entityKind: 'session',
+    srcTarget: { kind: 'local', targetKey: 'local', displayName: '本机' },
+    dstTarget: { kind: 'primary-cloud', targetKey: cloudKey, displayName: 'Wisle 云端' },
+  });
+  setActive('sess-b');
+  setActive('sess-a');
+
+  stateChangedListener({
+    stateSeq: 2,
+    activeTransfers: [],
+    transferEvent: {
+      opId: 'op-nav-aba',
+      entityId: 'sess-a',
+      entityKind: 'session',
+      state: 'COMPLETED',
+      sourceSessionId: 'sess-a',
+      targetClientSessionKey: 'sess-cloud-dest',
+      dstTargetKey: cloudKey,
+      destinationVerified: true,
+    },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(activatedTabs, [], 'A->B->A navigation must bump nav version and suppress tab hijack');
+
+  for (const d of disposeFns) d?.();
+  assert.equal(unsubCalls, 1, 'dispose must unsubscribe from mainSessionId');
+  assert.equal(navListeners.size, 0);
+});
+
+test('Phase 6B UI: enables direct cloud->cloud only when both advertise crossCloudSwitches and wires peer create/migrate via real targets', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const peerCreated = [];
+  const startedTransfers = [];
+  const bridge = {
+    createPeerSession: async (input) => { peerCreated.push(input); return { ok: true, result: { sessionId: 'peer-s1' } }; },
+    transferStart: async (input) => { startedTransfers.push(input); return { ok: true, opId: input.opId, state: 'PREFLIGHT' }; },
+  };
+  const store = mod.createCloudV2Store({ bridge });
+  const controller = mod.createSwitchTransactionController(store, {});
+  const peerKey = 'd'.repeat(64);
+  store.applySnapshot({
+    signedIn: true,
+    primaryConnectionId: 'conn-a',
+    connections: [
+      { connectionId: 'conn-a', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', spaceId: 'sp-a', displayName: 'Cloud A', authState: 'authenticated', runtimeState: 'active', linkState: 'online' },
+      { connectionId: 'conn-b', kind: 'other-cloud', origin: 'https://b.example.com', userId: 'u1', spaceId: 'sp-b', displayName: 'Cloud B', authState: 'authenticated', runtimeState: 'active', linkState: 'online' },
+    ],
+    targets: [
+      { targetKey: 'local', kind: 'local', connectionId: 'local', spaceId: 'local', endpointId: 'local', displayName: '本机', available: true },
+      { targetKey: 'a'.repeat(64), kind: 'primary-cloud', connectionId: 'conn-a', spaceId: 'sp-a', endpointId: 'cloud-sandbox:sp-a', displayName: 'Cloud A', available: true, authenticated: true, capabilities: { crossCloudSwitches: true, executionSwitches: true } },
+      { targetKey: 'b'.repeat(64), kind: 'other-cloud', connectionId: 'conn-b', spaceId: 'sp-b', endpointId: 'cloud-sandbox:sp-b', displayName: 'Cloud B', available: true, authenticated: true, capabilities: { crossCloudSwitches: false, executionSwitches: true } },
+      { targetKey: peerKey, kind: 'peer-device', connectionId: 'dev-p1', spaceId: 'sp-a', endpointId: 'dev-p1', displayName: 'Studio Peer', online: true, available: true, authenticated: true, capabilities: { protocolVersion: 2, stagedRead: true, handoffCert: true, createSession: true, peerDeviceSwitches: true } },
+    ],
+    devices: [
+      { deviceId: 'dev-p1', name: 'Studio Peer', online: true, current: false, capabilities: ['session:create', 'cloud-v2:portable-transfer'] },
+    ],
+  });
+
+  // 1. Only one cloud has crossCloudSwitches -> Cloud B stays disabled with '请先移回本机'
+  store.openTargetMenu({ triggerId: 'c2c-1', entityId: 'sess-a', mode: 'active', initialSubmenu: 'clouds', currentTarget: store.getState().targets[1] });
+  const blockedTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const blockedBtn = mini.findAll(blockedTree, (n) => n.props?.['data-dshc-sub-cloud'] === 'conn-b')[0];
+  assert.equal(blockedBtn.props.disabled, true);
+  assert.ok(mini.collectText(blockedBtn).includes('请先移回本机'));
+
+  // 2. Both clouds advertise crossCloudSwitches -> Cloud B enabled!
+  store.applySnapshot({
+    stateSeq: 10,
+    targets: store.getState().targets.map((t) => (t.connectionId === 'conn-b' ? { ...t, capabilities: { crossCloudSwitches: true, executionSwitches: true } } : t)),
+  });
+  const okTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const okBtn = mini.findAll(okTree, (n) => n.props?.['data-dshc-sub-cloud'] === 'conn-b')[0];
+  assert.equal(okBtn.props.disabled, false);
+
+  // 3. Peer device hero mode calls bridge.createPeerSession
+  store.closeTargetMenu();
+  store.openTargetMenu({ triggerId: 'peer-hero', entityId: null, mode: 'hero', initialSubmenu: 'devices' });
+  const heroTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const heroPeerBtn = mini.findAll(heroTree, (n) => n.props?.['data-dshc-sub-cloud'] === 'dev-p1')[0];
+  assert.equal(heroPeerBtn.props.disabled, false);
+  await heroPeerBtn.props.onClick();
+  assert.equal(peerCreated.length, 1);
+  assert.equal(peerCreated[0].deviceId, 'dev-p1');
+
+  // 4. Peer device migration enabled and switchEntity permits local -> peer-device and cloud -> cloud
+  store.openTargetMenu({ triggerId: 'peer-mig', entityId: 'sess-local', mode: 'active', initialSubmenu: 'devices', currentTarget: store.getState().targets[0] });
+  const migTree = mini.renderTree(mini.React.createElement(mod.TargetSwitcherPopover, { store, controller }));
+  const migPeerBtn = mini.findAll(migTree, (n) => n.props?.['data-dshc-sub-cloud'] === 'dev-p1')[0];
+  assert.equal(migPeerBtn.props.disabled, false);
+
+  await controller.switchEntity({ entityId: 'sess-local', entityKind: 'session', srcTarget: { kind: 'local' }, dstTarget: { kind: 'peer-device', connectionId: 'dev-p1' } });
+  await controller.switchEntity({ entityId: 'sess-a', entityKind: 'session', srcTarget: { kind: 'primary-cloud', connectionId: 'conn-a' }, dstTarget: { kind: 'other-cloud', connectionId: 'conn-b' } });
+  assert.equal(startedTransfers.length, 2);
+  controller.dispose();
+});
+
+test('Unified browser OAuth PKCE account UX & top-level settings.section(account) registration', async () => {
+  const registered = [];
+  const actions = [];
+  const fields = new Map([
+    ['origin', 'https://legacy.example.com'],
+    ['displayName', 'Legacy Team'],
+    ['username', 'alice'],
+    ['password', 'secret'],
+  ]);
+  const { mod, mini } = await loadCloudV2Module({
+    FormData: class {
+      get(k) { return fields.get(k) ?? null; }
+      has() { return false; }
+    },
+  });
+
+  // 1. Plugin registers settings.section id='account', order=-10 (no legacy cloud-v2-account)
+  const fakeCtx = {
+    slots: {
+      inject: (_name, fn) => { fn(); return () => {}; },
+      register: (spec) => { registered.push(spec); return () => {}; },
+    },
+    on: () => {},
+    sessions: { list: { getSnapshot: () => ({ byId: {} }) }, mainSessionId: { getSnapshot: () => null, subscribe: () => () => {} } },
+    workspaces: { list: { getSnapshot: () => ({ items: [] }) } },
+    uiWorkspace: { openSession: () => {}, clearMatchingSessions: () => {} },
+    modelDirectories: {},
+  };
+  mod.apply(fakeCtx);
+  const accountSlot = registered.find((s) => s.name === 'settings.section');
+  assert.ok(accountSlot, 'must register settings.section');
+  assert.equal(accountSlot.id, 'account');
+  assert.equal(accountSlot.order, -10);
+  assert.equal(accountSlot.label(), '账号');
+  assert.equal(registered.some((s) => s.id === 'cloud-v2-account'), false);
+
+  // 2. Signed-out primary card shows single OAuth button and zero username/password inputs
+  let nextAuthResult = { ok: true, pending: true, flowId: 'flow-1', kind: 'primary-cloud', origin: 'https://wisle.net' };
+  const store = mod.createCloudV2Store({
+    bridge: {
+      authAction: async (input) => { actions.push(input); return nextAuthResult; },
+      getState: async () => ({ signedIn: false, connections: [], targets: [], pendingOAuth: null, oauthError: null }),
+    },
+  });
+  store.applySnapshot({ signedIn: false, connections: [], targets: [] });
+  const mounted = mini.mount(mod.CloudV2SettingsSection, { store });
+  assert.equal(mini.findAll(mounted.tree, (n) => n.tag === 'input').length, 0, 'signed-out account page must not render inline password inputs');
+  const loginBtn = mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'oauth-login')[0];
+  assert.ok(loginBtn, 'primary OAuth button must render');
+  assert.ok(mini.collectText(loginBtn).includes('登录 Wisle 账号'));
+  loginBtn.props.onClick();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual({ ...actions[0] }, { action: 'startOAuth', kind: 'primary-cloud' });
+
+  // 3. Pending OAuth renders waiting banner with reopen and cancel actions
+  store.applySnapshot({
+    stateSeq: 2,
+    pendingOAuth: { flowId: 'flow-1', kind: 'primary-cloud', origin: 'https://wisle.net', startedAtMs: 1, expiresAtMs: 999999 },
+  });
+  mounted.rerender({ store });
+  assert.ok(mini.collectText(mounted.tree).includes('正在等待浏览器完成授权'));
+  assert.ok(mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'oauth-reopen')[0]);
+  const cancelBtn = mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'oauth-cancel')[0];
+  assert.ok(cancelBtn);
+  cancelBtn.props.onClick();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual({ ...actions.at(-1) }, { action: 'cancelOAuth', flowId: 'flow-1' });
+
+  // 4. auth_expired account renders 重新登录 calling startOAuth
+  store.applySnapshot({
+    stateSeq: 3,
+    pendingOAuth: null,
+    connections: [{ connectionId: 'c-exp', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', displayName: 'Chisa', authState: 'auth_expired', runtimeState: 'unknown', linkState: 'online' }],
+    targets: [],
+  });
+  mounted.rerender({ store });
+  const reloginBtn = mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'relogin-account')[0];
+  assert.ok(reloginBtn, 'auth_expired row must render 重新登录');
+  reloginBtn.props.onClick();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual({ ...actions.at(-1) }, { action: 'startOAuth', kind: 'primary-cloud' });
+
+  // 5. External cloud form probes OAuth first and reveals password fields ONLY on OAUTH_UNSUPPORTED
+  nextAuthResult = { ok: false, code: 'OAUTH_UNSUPPORTED' };
+  const addCloudBtn = mini.findAll(mounted.tree, (n) => n.props?.['data-dshc-action'] === 'toggle-add-cloud')[0];
+  addCloudBtn.props.onClick();
+  mounted.rerender({ store });
+  assert.equal(mini.findAll(mounted.tree, (n) => n.tag === 'input' && n.props?.name === 'password').length, 0);
+  const extForm = mini.findAll(mounted.tree, (n) => n.tag === 'form')[0];
+  extForm.props.onSubmit({ preventDefault() {}, currentTarget: {} });
+  await new Promise((r) => setImmediate(r));
+  mounted.rerender({ store });
+  assert.equal(actions.at(-1).action, 'startOAuth');
+  assert.equal(actions.at(-1).kind, 'other-cloud');
+  for (const [name, autoComplete] of [['username', 'username'], ['password', 'current-password']]) {
+    const fields = mini.findAll(mounted.tree, (n) => n.tag === 'input' && n.props?.name === name);
+    assert.equal(fields.length, 1);
+    assert.equal(fields[0].props.autoComplete, autoComplete);
+    assert.equal(fields[0].props.required, true);
+    if (name === 'password') assert.equal(fields[0].props.type, 'password');
+  }
+  assert.ok(mini.collectText(mounted.tree).includes('该服务未启用浏览器授权'));
+});
+
+test('Composer dock trigger-row single-line contract, centered status-strip alignment, defined CSS tokens, minimal fallbacks, and SVG ledger disclosure', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+
+  // 1. Trigger row must stay single-line inside InputBar's 24px dock row and keep cancel non-shrinking
+  const triggerRowRule = /\.dshc-trigger-row\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(triggerRowRule, /flex-wrap:\s*nowrap;/, '.dshc-trigger-row must never wrap into 2 lines inside the 24px dock');
+  assert.match(triggerRowRule, /max-width:\s*100%;/);
+  assert.match(triggerRowRule, /min-width:\s*0;/);
+
+  const triggerRule = /\.dshc-machineTrigger\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(triggerRule, /flex:\s*0 1 auto;/);
+  assert.match(triggerRule, /min-width:\s*0;/);
+
+  const dockActionRule = /\.dshc-trigger-row\s+\.dshc-btn-sm\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(dockActionRule, /flex:\s*none;/, 'cancel button inside dock must never shrink or get squeezed out');
+  assert.match(dockActionRule, /min-height:\s*var\(--dsh-dock-row-height,\s*var\(--dsw-control-target\)\);/);
+
+  // 2. ComposerStatusStrip wrapper must center along the shared composer card width axis (never pinned to x=0)
+  const stripWrapRule = /\.dshc-strip-wrap\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(stripWrapRule, /--dsh-composer-side-clearance/);
+  assert.match(stripWrapRule, /--dsh-composer-resized-width/);
+  assert.match(stripWrapRule, /--dsh-composer-card-max-width/);
+  assert.match(stripWrapRule, /margin-inline:\s*auto;/);
+  assert.doesNotMatch(stripWrapRule, /\bwidth:\s*100%;/);
+
+  // 3. No undefined semantic label tokens or fragile light-dark() calls; minimal-mode surface fallbacks present
+  for (const deadToken of ['--dsw-alias-label-error', '--dsw-alias-label-success', '--dsw-alias-label-warning', 'light-dark(']) {
+    assert.equal(css.includes(deadToken), false, `cloud-v2.css must not reference ${deadToken}`);
+  }
+  assert.ok(css.includes('html[data-dsh-minimal] .dshc-modal-dialog'));
+  assert.ok(css.includes('html[data-dsh-minimal] .dshc-status-strip'));
+  assert.ok(css.includes('html[data-dsh-minimal] .dshc-strip-wrap > .dshc-inline-issue'));
+
+  // 4. Switching trigger carries title tooltip & single-row cancel button; error strip embeds actions & drawer cleanly
+  const store = mod.createCloudV2Store({ bridge: null });
+  const controller = mod.createSwitchTransactionController(store, {});
+  store.applySnapshot({
+    signedIn: true,
+    credits: { remaining: 500, quota: 1000 },
+    connections: [{ connectionId: 'conn-p', kind: 'primary-cloud', origin: 'https://wisle.net', spaceId: 'sp1', displayName: 'Wisle 云端' }],
+  });
+  store.setEntityLifecycle('sess-sw', {
+    lifecycle: 'SWITCHING',
+    opId: 'op-sw-1',
+    dstKind: 'primary-cloud',
+    dstDisplayName: 'Wisle 云端',
+    transfer: { opId: 'op-sw-1', canCancel: true },
+  });
+  const switchingTree = mini.renderTree(
+    mini.React.createElement(mod.ComposerTargetTrigger, { store, controller, sessionId: 'sess-sw' }),
+  );
+  const triggerBtn = mini.findAll(switchingTree, (n) => n.props?.className === 'dshc-machineTrigger')[0];
+  assert.ok(triggerBtn.props.title.includes('正在移到 Wisle 云端…'));
+  assert.equal(mini.findAll(switchingTree, (n) => n.props?.['data-dshc-action'] === 'cancel-switch').length, 1);
+
+  // 4b. Stage-aware switching labels (readiness, transferring, cancelling hides cancel button)
+  for (const [transfer, expectedLabel, expectCancel] of [
+    [{ opId: 'op-sw-1', state: 'PREFLIGHT', readinessReasonCode: 'RUNTIME_STARTING', canCancel: true }, '正在启动云端…', 1],
+    [{ opId: 'op-sw-1', state: 'PREFLIGHT', readinessReasonCode: 'MODEL_CATALOG_NOT_READY', canCancel: true }, '等待云端模型…', 1],
+    [{ opId: 'op-sw-1', state: 'TRANSFERRING', canCancel: true }, '正在同步会话…', 1],
+    [{ opId: 'op-sw-1', state: 'PREFLIGHT', cancelling: true, canCancel: false }, '正在取消…', 0],
+  ]) {
+    store.setEntityLifecycle('sess-sw', {
+      lifecycle: 'SWITCHING',
+      opId: 'op-sw-1',
+      dstKind: 'primary-cloud',
+      dstDisplayName: 'Wisle 云端',
+      transfer,
+    });
+    const stageTree = mini.renderTree(
+      mini.React.createElement(mod.ComposerTargetTrigger, { store, controller, sessionId: 'sess-sw' }),
+    );
+    assert.ok(mini.collectText(stageTree).includes(expectedLabel), `expected stage label "${expectedLabel}"`);
+    assert.equal(mini.findAll(stageTree, (n) => n.props?.['data-dshc-action'] === 'cancel-switch').length, expectCancel);
+  }
+
+  // 5. Issue strip uses calm neutral elevated card + circular semantic badge + icon close button + grouped actions
+  store.setEntityLifecycle('sess-sw', { lifecycle: 'ACTIVE' });
+  store.setIssue('sess-sw', '切换失败，目标环境的模型列表尚未就绪，请稍后重试', () => {}, { code: 'MODEL_CATALOG_NOT_READY' });
+  const issueTree = mini.renderTree(
+    mini.React.createElement(mod.ComposerStatusStrip, { store, controller, sessionId: 'sess-sw' }),
+  );
+  assert.equal(mini.findAll(issueTree, (n) => typeof n.props?.className === 'string' && n.props.className.includes('dshc-inline-issue--error')).length, 1);
+  assert.equal(mini.findAll(issueTree, (n) => n.props?.className === 'dshc-strip-actions').length, 1);
+  const closeBtn = mini.findAll(issueTree, (n) => n.props?.['data-dshc-action'] === 'dismiss-issue')[0];
+  assert.ok(closeBtn, 'issue strip must render compact icon close button');
+  assert.equal(closeBtn.props['aria-label'], '关闭');
+  assert.equal(closeBtn.props.title, '关闭');
+  assert.equal(mini.collectText(closeBtn), '', 'icon close button must not render verbose 关闭 text');
+  assert.equal(css.includes('.dshc-status-strip.danger-muted'), false, 'status/error strips must use calm neutral surface instead of full-bar pink wash');
+  assert.equal(css.includes('.dshc-status-strip.amber'), false, 'warning strips must use calm neutral surface with semantic icon badge');
+  assert.match(/\.dshc-strip-icon\s*\{([^}]*)\}/.exec(css)?.[1] ?? '', /width:\s*20px;/);
+  assert.match(/\.dshc-strip-icon\s*\{([^}]*)\}/.exec(css)?.[1] ?? '', /border-radius:\s*999px;/);
+
+  const offlineTree = mini.renderTree(
+    mini.React.createElement(mod.ComposerStatusStrip, {
+      store,
+      controller,
+      sessionId: 'sess-off',
+      sessionTarget: { kind: 'peer-device', displayName: 'Mac mini', online: false },
+    }),
+  );
+  assert.equal(mini.findAll(offlineTree, (n) => typeof n.props?.className === 'string' && n.props.className.includes('dshc-inline-issue--error')).length, 0);
+
+  // 6. CreditDetails uses SVG disclosure chevron (zero raw Unicode ▾/▸) and omits empty footnote div
+  const settingsTree = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const ledgerBtn = mini.findAll(settingsTree, (n) => n.props?.['data-dshc-action'] === 'toggle-ledger')[0];
+  assert.ok(ledgerBtn, 'toggle-ledger button must render');
+  const ledgerText = mini.collectText(ledgerBtn);
+  assert.equal(ledgerText.includes('▾') || ledgerText.includes('▸'), false, 'ledger toggle must use SVG chevron instead of raw Unicode triangle');
+  assert.equal(mini.findAll(ledgerBtn, (n) => n.props?.className === 'dshc-disclosure-chevron').length, 1);
+  assert.equal(
+    mini.findAll(settingsTree, (n) => n.props?.className === 'dshc-credit-footnote' && mini.collectText(n) === '').length,
+    0,
+    'empty credit footnote div must not render',
+  );
+
+  controller.dispose();
+});
+
+test('ModelSyncConfirmModal renders restrained target identity, portable summary, external warning, callbacks, and Settings renders per-account isolated modelSyncGrants with revoke action', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const store = mod.createCloudV2Store({ bridge: null });
+  const controller = mod.createSwitchTransactionController(store, {});
+
+  // 1. T1 Personal Cloud modal: target identity, providers, skipped note, approve/skip/cancel callbacks
+  const events = [];
+  let approveResult = { ok: true };
+  store.openModal({
+    kind: 'model-sync-confirm',
+    grantKey: 'cloud::conn-p::https://wisle.net::u1::t1::sp1::tk1',
+    allowRemember: true,
+    target: {
+      kind: 'primary-cloud',
+      displayName: 'Wisle 云端',
+      accountLabel: 'chisa@wisle.ai',
+      spaceName: '个人空间',
+      trustTier: 'T1_MANAGED_CLOUD',
+    },
+    summary: {
+      portableProviders: [
+        { id: 'deepseek', name: 'DeepSeek', modelCount: 2, modelNames: ['deepseek-chat', 'deepseek-reasoner'] },
+        { id: 'openai', name: 'OpenAI', modelCount: 3, modelNames: ['gpt-5'] },
+      ],
+      totalModels: 5,
+      defaultModelLabel: 'DeepSeek / deepseek-chat',
+      skippedProviders: [{ id: 'magpie', name: 'Magpie Local', reason: 'LOCAL_ENDPOINT' }],
+    },
+    onApproveAndRemember: async () => {
+      events.push('approve');
+      return approveResult;
+    },
+    onSkipOnce: () => events.push('skip'),
+    onCancel: () => events.push('cancel'),
+  });
+
+  const modalMount = mini.mount(mod.CloudV2ModalHost, { store, controller });
+  const modalText = mini.collectText(modalMount.tree);
+  assert.ok(modalText.includes('提供本地模型给此环境'));
+  assert.ok(modalText.includes('个人空间'));
+  assert.ok(modalText.includes('chisa@wisle.ai'));
+  assert.ok(modalText.includes('DeepSeek（2 个模型）'));
+  assert.ok(modalText.includes('OpenAI（3 个模型）'));
+  assert.ok(modalText.includes('DeepSeek / deepseek-chat'));
+  assert.ok(modalText.includes('已自动跳过 1 项仅限本机的配置'));
+  assert.ok(modalText.includes('提供并记住'));
+  assert.ok(modalText.includes('暂不提供'));
+
+  mini.findAll(modalMount.tree, (n) => n.props?.['data-dshc-action'] === 'model-sync-skip')[0].props.onClick();
+  mini.findAll(modalMount.tree, (n) => n.props?.['data-dshc-action'] === 'model-sync-cancel')[0].props.onClick();
+  assert.deepEqual(events, ['skip', 'cancel']);
+
+  // Failed grant surfaces inline error and keeps modal mounted
+  approveResult = { ok: false, message: '保存授权失败，请重试' };
+  mini.findAll(modalMount.tree, (n) => n.props?.['data-dshc-action'] === 'model-sync-approve')[0].props.onClick();
+  await new Promise((r) => setImmediate(r));
+  modalMount.rerender({ store, controller });
+  assert.ok(mini.collectText(modalMount.tree).includes('保存授权失败，请重试'));
+
+  // 2. T2 External Cloud modal shows origin, third-party warning, and honors allowRemember: false
+  store.openModal({
+    kind: 'model-sync-confirm',
+    grantKey: 'cloud::conn-oc::https://team.example.com::u1::::sp2::tk2',
+    allowRemember: false,
+    target: {
+      kind: 'other-cloud',
+      displayName: '自建云 · 上海',
+      accountLabel: 'alice',
+      origin: 'https://team.example.com',
+      trustTier: 'T2_EXTERNAL_UNTRUSTED',
+    },
+    summary: {
+      portableProviders: [{ id: 'anthropic', name: 'Anthropic', modelCount: 1, modelNames: ['claude-sonnet'] }],
+      totalModels: 1,
+      skippedProviders: [],
+    },
+  });
+  const extModalText = mini.collectText(mini.renderTree(mini.React.createElement(mod.CloudV2ModalHost, { store, controller })));
+  assert.ok(extModalText.includes('https://team.example.com'));
+  assert.ok(extModalText.includes('外部云端由第三方托管'));
+  assert.ok(extModalText.includes('仅本次提供'));
+  assert.equal(extModalText.includes('提供并记住'), false);
+
+  // 3. T1 Peer Device modal displays 本人设备 tag
+  store.openModal({
+    kind: 'model-sync-confirm',
+    grantKey: 'peer::conn-p::https://wisle.net::u1::t1::dev-studio::node-1::tk-peer',
+    target: {
+      kind: 'peer-device',
+      displayName: 'Mac Studio',
+      accountLabel: 'chisa@wisle.ai',
+      trustTier: 'T1_OWNER_PEER',
+    },
+    summary: {
+      portableProviders: [{ id: 'deepseek', name: 'DeepSeek', modelCount: 1, modelNames: ['deepseek-chat'] }],
+      totalModels: 1,
+      skippedProviders: [],
+    },
+  });
+  const peerModalText = mini.collectText(mini.renderTree(mini.React.createElement(mod.CloudV2ModalHost, { store, controller })));
+  assert.ok(peerModalText.includes('本人设备'));
+  assert.ok(peerModalText.includes('Mac Studio'));
+
+  // 3b. Deduplicates spaceName when displayName already contains " · <spaceName>"
+  store.openModal({
+    kind: 'model-sync-confirm',
+    grantKey: 'cloud::conn-p::https://wisle.net::u2::t2::sp2::tk2',
+    target: {
+      kind: 'primary-cloud',
+      displayName: 'Wisle 云端 · ms-qa-user Personal',
+      spaceName: 'ms-qa-user Personal',
+      accountLabel: 'ms-qa-user',
+      trustTier: 'T1_MANAGED_CLOUD',
+    },
+    summary: {
+      portableProviders: [{ id: 'deepseek', name: 'DeepSeek', modelCount: 1, modelNames: ['deepseek-chat'] }],
+      totalModels: 1,
+      skippedProviders: [],
+    },
+  });
+  const dedupTree = mini.renderTree(mini.React.createElement(mod.CloudV2ModalHost, { store, controller }));
+  const dedupText = mini.collectText(dedupTree);
+  assert.ok(dedupText.includes('Wisle 云端 · ms-qa-user Personal · ms-qa-user'));
+  assert.equal(dedupText.includes('ms-qa-user Personal · ms-qa-user Personal'), false, 'must not repeat spaceName in target identity');
+
+  // 4. Settings renders zero grant chrome when modelSyncGrants is empty, and isolated badges + revoke actions when populated
+  const revokedKeys = [];
+  store.revokeModelSync = async (grantKey) => {
+    revokedKeys.push(grantKey);
+    return { ok: true };
+  };
+  store.applySnapshot({
+    signedIn: true,
+    primaryConnectionId: 'conn-p',
+    connections: [
+      {
+        connectionId: 'conn-p',
+        kind: 'primary-cloud',
+        origin: 'https://wisle.net',
+        userId: 'u1',
+        spaceId: 'sp-1',
+        displayName: 'Chisa',
+        spaces: [{ id: 'sp-1', name: '个人空间' }, { id: 'sp-2', name: '实验空间' }],
+      },
+      {
+        connectionId: 'conn-oc',
+        kind: 'other-cloud',
+        origin: 'https://team.example.com',
+        userId: 'u1',
+        spaceId: 'sp-ext',
+        displayName: '自建云 · 上海',
+      },
+    ],
+    devices: [
+      { deviceId: 'dev-self', name: 'MacBook Pro', online: true, current: true },
+      { deviceId: 'dev-studio', name: 'Mac Studio', online: true, current: false },
+    ],
+  });
+
+  const emptySettings = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  assert.equal(mini.findAll(emptySettings, (n) => Boolean(n.props?.['data-dshc-model-sync-badge'])).length, 0);
+  assert.equal(mini.findAll(emptySettings, (n) => n.props?.['data-dshc-action'] === 'revoke-model-sync').length, 0);
+
+  store.setState({
+    modelSyncGrants: [
+      {
+        grantKey: 'grant-primary-sp1',
+        targetKind: 'primary-cloud',
+        connectionId: 'conn-p',
+        spaceId: 'sp-1',
+        spaceName: '个人空间',
+        displayName: 'Wisle 云端',
+        trustTier: 'T1_MANAGED_CLOUD',
+        syncedProviders: [{ id: 'deepseek', name: 'DeepSeek', modelCount: 2 }],
+      },
+      {
+        grantKey: 'grant-primary-sp2',
+        targetKind: 'primary-cloud',
+        connectionId: 'conn-p',
+        spaceId: 'sp-2',
+        spaceName: '实验空间',
+        displayName: 'Wisle 云端',
+        trustTier: 'T1_MANAGED_CLOUD',
+        syncedProviders: [{ id: 'openai', name: 'OpenAI', modelCount: 1 }],
+      },
+      {
+        grantKey: 'grant-ext-old',
+        targetKind: 'other-cloud',
+        connectionId: 'conn-oc',
+        spaceId: 'sp-ext-old',
+        spaceName: '外部实验空间',
+        syncedProviders: [],
+      },
+      {
+        grantKey: 'grant-ext',
+        targetKind: 'other-cloud',
+        connectionId: 'conn-oc',
+        spaceId: 'sp-ext',
+        displayName: '自建云 · 上海',
+        trustTier: 'T2_EXTERNAL_UNTRUSTED',
+        syncedProviders: [{ id: 'anthropic', name: 'Anthropic', modelCount: 1 }],
+      },
+      {
+        grantKey: 'grant-peer',
+        targetKind: 'peer-device',
+        connectionId: 'conn-p',
+        deviceId: 'dev-studio',
+        displayName: 'Mac Studio',
+        trustTier: 'T1_OWNER_PEER',
+        syncedProviders: [{ id: 'deepseek', name: 'DeepSeek', modelCount: 2 }],
+      },
+      {
+        grantKey: 'grant-unrelated-conn',
+        targetKind: 'primary-cloud',
+        connectionId: 'conn-other-account',
+        spaceId: 'sp-9',
+        displayName: 'Other Account',
+        trustTier: 'T1_MANAGED_CLOUD',
+        syncedProviders: [],
+      },
+    ],
+  });
+
+  const populatedSettings = mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store }));
+  const badges = mini.findAll(populatedSettings, (n) => Boolean(n.props?.['data-dshc-model-sync-badge']));
+  const badgeKeys = badges.map((n) => n.props['data-dshc-model-sync-badge']).sort();
+  assert.deepEqual(badgeKeys, ['grant-ext', 'grant-ext-old', 'grant-peer', 'grant-primary-sp1', 'grant-primary-sp2'],
+    'only grants matching visible accounts/devices must render (unrelated account grant must stay isolated)');
+
+  const revokeButtons = mini.findAll(populatedSettings, (n) => n.props?.['data-dshc-action'] === 'revoke-model-sync');
+  assert.equal(revokeButtons.length, 5);
+  assert.equal(badges.find((n) => n.props['data-dshc-model-sync-badge'] === 'grant-ext').tag, 'span');
+  assert.equal(badges.find((n) => n.props['data-dshc-model-sync-badge'] === 'grant-ext-old').tag, 'div');
+  for (const btn of revokeButtons) {
+    btn.props.onClick();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.deepEqual(revokedKeys.sort(), ['grant-ext', 'grant-ext-old', 'grant-peer', 'grant-primary-sp1', 'grant-primary-sp2']);
+
+  controller.dispose();
+});
+
+test('apply wires replaceSessionTab to dispatch atomic dsh:session-replaced before openSession/clearMatchingSessions', async () => {
+  const cloudKey = 'd'.repeat(64);
+  const events = [];
+  let stateListener = null;
+  let capturedOpId = null;
+  const opened = [];
+  const cleared = [];
+  const disposers = [];
+  const fakeBridge = {
+    getState: async () => ({
+      stateSeq: 1,
+      signedIn: true,
+      connections: [{ connectionId: 'conn-1', kind: 'primary-cloud', origin: 'https://wisle.net', userId: 'u1', spaceId: 'sp1', displayName: 'Wisle 云端', targetKey: cloudKey }],
+      targets: [
+        { targetKey: 'local', connectionId: 'local', kind: 'local', displayName: '本机' },
+        { targetKey: cloudKey, connectionId: 'conn-1', kind: 'primary-cloud', spaceId: 'sp1', displayName: 'Wisle 云端', generationId: 1, available: true, authenticated: true },
+      ],
+      activeTransfers: [],
+    }),
+    onStateChanged: (fn) => { stateListener = fn; return () => { stateListener = null; }; },
+    transferStart: async ({ opId }) => {
+      capturedOpId = opId;
+      return { ok: true, opId, state: 'STAGED' };
+    },
+    transferRespond: async () => ({ ok: true }),
+  };
+  class FakeCustomEvent {
+    constructor(type, init) {
+      this.type = type;
+      this.detail = init?.detail;
+    }
+  }
+  const { mod, sandbox } = await loadCloudV2Module({
+    CustomEvent: FakeCustomEvent,
+    window: {
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent(evt) { events.push({ kind: 'event', type: evt.type, detail: evt.detail }); },
+      shell: { cloudV2: fakeBridge },
+    },
+  });
+  try {
+    const fakeCtx = {
+      on: () => {},
+      slots: { inject: (_n, fn) => { fn(); return () => {}; }, register: () => () => {} },
+      sessions: {
+        mainSessionId: { getSnapshot: () => 'sess-local', subscribe: () => () => {} },
+        list: { getSnapshot: () => ({ byId: { 'sess-local': { id: 'sess-local' }, 'sess-cloud': { id: 'sess-cloud' } } }) },
+        retain: (sid) => ({
+          release() {},
+          ready: Promise.resolve({
+            sessionId: sid,
+            boundTargetKey: cloudKey,
+            boundClientSessionKey: sid,
+            appliedSeq: 5,
+            session: { getSnapshot: () => ({ openState: 'open', modelSelection: { provider: 'od', model: 'm1' } }) },
+            modelDirectory: { getResolvedModelId: () => 'od/m1' },
+          }),
+        }),
+        handleSessionRemoved() {},
+        refresh: async () => {},
+      },
+      workspaces: { list: { getSnapshot: () => ({ items: [] }) } },
+      uiWorkspace: {
+        openSession: (sid) => { opened.push(sid); events.push({ kind: 'open', sid }); },
+        clearMatchingSessions: (pred) => { cleared.push(pred('sess-local')); events.push({ kind: 'clear', matchedSource: pred('sess-local'), matchedDest: pred('sess-cloud') }); },
+      },
+      modelDirectories: {
+        loadTargetCatalog: async () => ({ status: 'ready', models: [{ id: 'od/m1' }], defaultModelId: 'od/m1' }),
+      },
+      effect: (fn) => { disposers.push(fn()); },
+    };
+    mod.apply(fakeCtx);
+    await new Promise((r) => setImmediate(r));
+    void sandbox.__DSH_CLOUD_V2_SWITCH__.switchEntity({
+      entityId: 'sess-local',
+      entityKind: 'session',
+      srcTarget: { kind: 'local' },
+      dstTarget: { kind: 'primary-cloud', targetKey: cloudKey },
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.ok(capturedOpId);
+    stateListener({
+      stateSeq: 2,
+      activeTransfers: [{
+        opId: capturedOpId, entityId: 'sess-local', entityKind: 'session', state: 'AWAITING_HYDRATION_PRE_COMMIT',
+        targetClientSessionKey: 'sess-cloud', dstTargetKey: cloudKey,
+        pendingPrompt: {
+          opId: capturedOpId, stage: 'ui_hydrated', nonce: 'a'.repeat(32),
+          clientSessionKey: 'sess-cloud', targetKey: cloudKey, targetThroughSeq: 5,
+          model: { provider: 'od', model: 'm1' },
+        },
+      }],
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    stateListener({
+      stateSeq: 3,
+      movedLocalIds: ['sess-local'],
+      pendingDestinationIds: [],
+      activeTransfers: [],
+      transferEvent: {
+        opId: capturedOpId, entityId: 'sess-local', entityKind: 'session', state: 'COMPLETED',
+        destinationVerified: true, sourceSessionId: 'sess-local',
+        targetClientSessionKey: 'sess-cloud', dstTargetKey: cloudKey,
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    assert.equal(events[0]?.kind, 'event');
+    assert.equal(events[0]?.type, 'dsh:session-replaced');
+    assert.deepEqual({ ...events[0]?.detail }, { fromId: 'sess-local', toId: 'sess-cloud', activate: true });
+    assert.equal(events[1]?.kind, 'open');
+    assert.equal(events[1]?.sid, 'sess-cloud');
+    assert.equal(events[2]?.kind, 'clear');
+    assert.equal(events[2]?.matchedSource, true);
+    assert.equal(events[2]?.matchedDest, false);
+    assert.deepEqual(opened, ['sess-cloud']);
+    assert.deepEqual(cleared, [true]);
+  } finally {
+    for (const d of disposers) d?.();
+  }
+});
+
+test('model sync confirmation submits the exact identity returned by prepare', async () => {
+  const { mod } = await loadCloudV2Module();
+  const calls = [];
+  const store = mod.createCloudV2Store({
+    bridge: {
+      modelSyncPrepare: async () => ({ ok: true, decision: 'prompt', grantKey: 'cloud::preview' }),
+      modelSyncGrant: async (input) => { calls.push({ ...input }); return { ok: true }; },
+    },
+  });
+  const result = store.ensureModelSyncConsent({ kind: 'primary-cloud', connectionId: 'conn-1' });
+  await new Promise((resolve) => setImmediate(resolve));
+  const modal = store.getState().activeModal;
+  assert.equal(modal.kind, 'model-sync-confirm');
+  assert.equal((await modal.onApproveAndRemember()).ok, true);
+  assert.equal((await result).granted, true);
+  assert.deepEqual(calls, [{ connectionId: 'conn-1', grantKey: 'cloud::preview' }]);
+  assert.equal(store.getState().activeModal, null);
+});
+
+test('replaced and stopped model sync dialogs cancel pending switches and ignore late clicks', async () => {
+  const { mod } = await loadCloudV2Module();
+  let grants = 0;
+  const store = mod.createCloudV2Store({
+    bridge: {
+      modelSyncPrepare: async () => ({ ok: true, decision: 'prompt', grantKey: 'cloud::preview' }),
+      modelSyncGrant: async () => { grants++; return { ok: true }; },
+    },
+  });
+  const target = { kind: 'primary-cloud', connectionId: 'conn-1' };
+  const pending = store.ensureModelSyncConsent(target);
+  await new Promise((resolve) => setImmediate(resolve));
+  const first = store.getState().activeModal;
+  store.openModal({ kind: 'force-takeover' });
+  assert.equal((await pending).proceed, false);
+  assert.equal(store.getState().activeModal.kind, 'force-takeover');
+  store.closeModal();
+  const next = store.ensureModelSyncConsent(target);
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = store.getState().activeModal;
+  await first.onApproveAndRemember();
+  assert.equal(store.getState().activeModal, second);
+  store.stop();
+  assert.equal((await next).proceed, false);
+  await second.onApproveAndRemember();
+  assert.equal(grants, 0);
+  assert.equal(store.getState().activeModal, null);
 });

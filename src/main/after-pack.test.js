@@ -1315,6 +1315,37 @@ test('assertLibreOfficeKitEngine passes for win32-x64 and darwin-arm64 native en
   }
 });
 
+test('Office cleanup keeps live packages through a staging alias and only prunes unreferenced copies', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-lok-alias-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const actual = path.join(root, 'actual');
+  const alias = path.join(root, 'stage');
+  const target = { platform: 'win32', arch: 'x64' };
+  writeLibreOfficeKitFixture(actual, 'win32-x64');
+  fs.symlinkSync(actual, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const scope = path.join(actual, 'node_modules', '@deepseek-ai');
+  const kit = 'libreoffice-kit';
+  const engine = 'libreoffice-kit-win32-x64';
+  assert.equal(assertLibreOfficeKitEngine(alias, target).kitVersion, '0.2.3');
+  for (const name of [kit, engine]) {
+    assert.ok(fs.existsSync(path.join(scope, name, 'package.json')));
+  }
+
+  // The Office provider now resolves its own pair. A different consumer
+  // still needs the hoisted kit, but nothing resolves the hoisted engine.
+  const nested = path.join(scope, 'dsh-office-kit', 'node_modules', '@deepseek-ai');
+  for (const name of [kit, engine]) {
+    fs.cpSync(path.join(scope, name), path.join(nested, name), { recursive: true });
+  }
+  fs.writeFileSync(path.join(scope, 'dsh-tool-document', 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-tool-document', dependencies: { '@deepseek-ai/libreoffice-kit': '0.2.3' },
+  }));
+  const result = assertLibreOfficeKitEngine(alias, target);
+  assert.equal(fs.realpathSync(result.engineDir), fs.realpathSync(path.join(nested, engine)));
+  assert.ok(fs.existsSync(path.join(scope, kit, 'package.json')));
+  assert.equal(fs.existsSync(path.join(scope, engine)), false);
+});
+
 test('assertHostCompiledMarkers scans recursive lib chunks, ignores lib/types, and rejects stale/forbidden artifacts', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-host-markers-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -1421,9 +1452,9 @@ test('afterPack probes packaged vendor modules in isolated tmp cwd', (t) => {
   );
 });
 
-test('package.json build.files 排除生产包不需要的测试夹具与子进程脚本', () => {
+test('主程序和独立启动器都排除测试夹具与子进程脚本', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
-  const files = Array.isArray(pkg?.build?.files) ? pkg.build.files : [];
+  const launcher = require('yaml').parse(fs.readFileSync(path.join(__dirname, '../../electron-builder.launcher.yml'), 'utf8'));
   for (const pattern of [
     '!**/*.test.js',
     '!src/main/test-fixtures/**',
@@ -1431,6 +1462,7 @@ test('package.json build.files 排除生产包不需要的测试夹具与子进�
     '!src/renderer/fixture-wait.cjs',
     '!src/renderer/**/*.fixture.*',
   ]) {
-    assert.ok(files.includes(pattern), `build.files 缺少排除规则：${pattern}`);
+    assert.ok(pkg.build.files.includes(pattern), `build.files 缺少排除规则：${pattern}`);
+    assert.ok(launcher.files.includes(pattern), `启动器缺少排除规则：${pattern}`);
   }
 });

@@ -51,6 +51,17 @@ const {
   zeroizeBuffer,
 } = require('./security/keychain-vault');
 const {
+  MACHINE_ID_RE,
+  isValidMachineId,
+  loadOrCreateMachineId,
+} = require('./security/machine-identity');
+const {
+  REQUIRED_DEVICE_CAPABILITIES,
+  ALLOWED_DEVICE_RPC_METHODS,
+  createDeviceTunnelClient,
+} = require('./device-tunnel/device-tunnel-client');
+const { createDeviceRpcHandler } = require('./device-tunnel/device-rpc-handler');
+const {
   classifyIpAddress,
   assertAllowedIp,
   createPinnedAgent,
@@ -77,6 +88,8 @@ const {
 } = require('./security/transfer-crypto');
 const { createMultiOriginStore } = require('./auth/multi-origin-store');
 const { createAccountSessions, providerKey } = require('./auth/account-sessions');
+const { resolveLoginTarget } = require('./auth/account-session-policy');
+const { createBrowserOAuthManager } = require('./auth/browser-oauth');
 const {
   assertNoTokenInUrl,
   createPkceChallenge,
@@ -101,6 +114,8 @@ const {
   probeEnvironment,
   decideProbeAction,
 } = require('./gateway/readiness-probe');
+const { inspectTargetCatalogEmpty } = require('./gateway/runtime-readiness');
+const { createRuntimeWakeCoordinator } = require('./gateway/runtime-wake-coordinator');
 const {
   WS_PROTOCOL_V2,
   WS_AUTH_PREFIX,
@@ -160,19 +175,9 @@ const {
   buildV1AuthorityReceipt,
 } = require('./transfer/handoff-cert');
 const { createTransferEngine } = require('./transfer/transfer-engine');
-const {
-  IMPORT_MARKER_FILENAME,
-  V2_WRITE_WATERMARK_FILENAME,
-  resolveImporterPaths,
-  recordV2WriteWatermark,
-  readV2WriteWatermark,
-  createManifestImporter,
-} = require('./migration/manifest-importer');
-const {
-  STATE_CHANGED_EVENT,
-  stripSecretFields,
-  registerCloudV2Ipc,
-} = require('./ipc/cloud-v2-ipc');
+const { createManifestImporter, IMPORT_MARKER_FILENAME, V2_WRITE_WATERMARK_FILENAME, resolveImporterPaths, recordV2WriteWatermark, readV2WriteWatermark } = require('./migration/manifest-importer');
+const { createModelSyncService } = require('./model-sync/model-sync-service');
+const { STATE_CHANGED_EVENT, stripSecretFields, registerCloudV2Ipc } = require('./ipc/cloud-v2-ipc');
 
 const DEFAULT_PRIMARY_CLOUD_ORIGIN = 'https://wisle.net';
 
@@ -191,6 +196,15 @@ const DEFAULT_PRIMARY_CLOUD_ORIGIN = 'https://wisle.net';
  * @property {import('./daemon-placement-bridge').DaemonRpcTransport} [daemonRpcTransport]
  * @property {() => number} [now]
  * @property {(line: string, category?: string) => void} [log]
+ * @property {string | null} [localNodeId]
+ * @property {string | null} [selfMachineId]
+ * @property {boolean} [enableDeviceTunnel]
+ * @property {import('./device-tunnel/device-tunnel-client').DeviceRpcHandler} [onDeviceRpcRequest]
+ * @property {(srcNodeId: string) => import('node:crypto').KeyObject | string | Buffer | null | undefined} [resolveTrustedPublicKey]
+ * @property {string} [deviceTunnelClientVersion]
+ * @property {number} [deviceTunnelHeartbeatIntervalMs]
+ * @property {(url: string) => Promise<boolean>} [openExternal]
+ * @property {() => void} [onFocusMainWindow]
  */
 
 /**
@@ -198,6 +212,12 @@ const DEFAULT_PRIMARY_CLOUD_ORIGIN = 'https://wisle.net';
  * @param {CloudV2FoundationOptions} options
  */
 function createCloudV2Foundation(options) {
+  const localNodeId = typeof options.localNodeId === 'string' && options.localNodeId.trim() && options.localNodeId.trim() !== 'local'
+    ? options.localNodeId.trim()
+    : null;
+  const selfMachineId = typeof options.selfMachineId === 'string' && options.selfMachineId.trim() && options.selfMachineId.trim() !== 'local'
+    ? options.selfMachineId.trim()
+    : loadOrCreateMachineId(options.userDataDir);
   const primaryOrigin = canonicalizeOrigin(options.primaryOrigin || DEFAULT_PRIMARY_CLOUD_ORIGIN);
   const dshHome = options.dshHome
     ? path.resolve(options.dshHome)
@@ -230,6 +250,7 @@ function createCloudV2Foundation(options) {
     log: options.log,
   });
   const envRegistry = createEnvironmentRegistry();
+  const wakeCoordinator = createRuntimeWakeCoordinator();
   const daemonBridge = createDaemonPlacementBridge({
     getBaseUrl: options.getDaemonBaseUrl,
     getCookie: options.getDaemonCookie,
@@ -263,12 +284,19 @@ function createCloudV2Foundation(options) {
    * @param {{ reason: string, connectionId?: string, userId?: string }} info
    */
   function revokeScopedConnection(targetOrigin, info) {
+    if (!info.connectionId && !info.userId) {
+      options.log?.(`cloud-v2 ignored unscoped revocation (${info.reason}) on ${targetOrigin}`, 'app');
+      return;
+    }
     const candidates = multiOriginStore.listConnections().filter((conn) =>
       conn.origin === targetOrigin && (!info.connectionId || conn.connectionId === info.connectionId) &&
       (!info.userId || conn.userId === info.userId));
-    if (candidates.length === 1) void accounts.logout(candidates[0].connectionId, 'DEVICE_REVOKED').catch(() => {
-      options.log?.('cloud-v2 could not erase a revoked credential', 'app');
-    });
+    if (candidates.length === 1) {
+      modelSync.revokeByConnection(candidates[0].connectionId);
+      void accounts.logout(candidates[0].connectionId, 'DEVICE_REVOKED').catch(() => {
+        options.log?.('cloud-v2 could not erase a revoked credential', 'app');
+      });
+    }
   }
 
   // Register default primary Wisle-Cloud provider (inert HTTP client; zero I/O on construction).
@@ -310,12 +338,154 @@ function createCloudV2Foundation(options) {
   }
 
   const accounts = createAccountSessions({
-    primaryOrigin, store: multiOriginStore, gateway, envRegistry, dnsLookup: options.dnsLookup, now: options.now,
+    primaryOrigin, store: multiOriginStore, vault, gateway, envRegistry, dnsLookup: options.dnsLookup,
+    selfMachineId, now: options.now,
     providerFor: (conn) => /** @type {typeof primaryProvider} */ (providerRegistry.get(providerKey(conn)) ||
       (conn.kind === TARGET_KINDS.PRIMARY_CLOUD ? primaryProvider : registerOtherCloudProvider(conn))),
     setCapabilities: setConnectionCapabilities,
     dropProvider: (id) => providerRegistry.unregister(id),
   });
+  const modelSync = createModelSyncService({
+    userDataDir: options.userDataDir, dshHome, vault, multiOriginStore, accounts, envRegistry, now: options.now,
+  });
+  const browserOAuth = createBrowserOAuthManager({
+    openExternal: options.openExternal,
+    onFocusMainWindow: options.onFocusMainWindow,
+    now: options.now,
+    log: options.log,
+  });
+
+  /**
+   * @param {{ kind?: 'primary-cloud' | 'other-cloud', origin?: string, displayName?: string, allowPrivateNetwork?: boolean, allowLoopbackDev?: boolean }} input
+   */
+  async function startBrowserOAuth(input = {}) {
+    const action = input.kind === TARGET_KINDS.OTHER_CLOUD ? 'addOtherCloud' : 'login';
+    const { config, primary, origin } = resolveLoginTarget({ ...input, action }, primaryOrigin);
+    const id = providerKey(config);
+    const existed = Boolean(providerRegistry.get(id));
+    const provider = primary ? primaryProvider : registerOtherCloudProvider(config);
+    try {
+      return await browserOAuth.start({
+        kind: config.kind,
+        origin,
+        displayName: input.displayName,
+        provider,
+        completeLogin: (issued) => accounts.login({
+          action,
+          origin,
+          displayName: input.displayName,
+          allowPrivateNetwork: config.allowPrivateNetwork,
+          allowLoopbackDev: config.allowLoopbackDev,
+          accessToken: issued.accessToken,
+          refreshToken: issued.refreshToken,
+          expiresAtMs: issued.expiresAtMs,
+          userId: issued.user.id,
+          spaceId: issued.defaultSpace.id,
+        }),
+      });
+    } catch (err) {
+      if (!primary && !existed && !multiOriginStore.listConnections().some((rec) => providerKey(rec) === id)) {
+        providerRegistry.unregister(id);
+      }
+      throw err;
+    }
+  }
+
+  /** @param {string} id */
+  const resolveDefaultTrustedKey = (id) => {
+    const custom = options.resolveTrustedPublicKey?.(id);
+    if (custom) return custom;
+    const currentSession = accounts.current();
+    if (currentSession) {
+      const partition = { origin: currentSession.conn.origin, userId: currentSession.conn.userId, tenantId: currentSession.conn.tenantId ?? null };
+      try {
+        const selfId = vault.getOrCreateDeviceIdentity(partition);
+        if (id === selfId.deviceId || id === selfMachineId) return selfId.publicKeyPem;
+      } catch { /* ignore unavailable vault */ }
+      if (Array.isArray(currentSession.devices)) {
+        const hit = currentSession.devices.find((d) => d.machineId === id || d.deviceId === id);
+        if (typeof hit?.ed25519PublicKey === 'string' && hit.ed25519PublicKey.trim()) return hit.ed25519PublicKey;
+      }
+    }
+    return null;
+  };
+  const getLocalDeviceIds = () => {
+    const ids = [localNodeId || '', selfMachineId || ''];
+    const currentSession = accounts.current();
+    if (currentSession) {
+      const partition = { origin: currentSession.conn.origin, userId: currentSession.conn.userId, tenantId: currentSession.conn.tenantId ?? null };
+      try { ids.push(vault.getOrCreateDeviceIdentity(partition).deviceId); } catch { /* ignore */ }
+    }
+    return ids.filter(Boolean);
+  };
+  /** @type {Promise<void> | null} */
+  let pendingTrustedRefresh = null;
+  /** @param {string} id */
+  const refreshDefaultTrustedKey = async (id) => {
+    const currentSession = accounts.current();
+    if (!currentSession) return null;
+    if (!pendingTrustedRefresh) {
+      pendingTrustedRefresh = accounts.refreshDevices(currentSession)
+        .then(() => undefined)
+        .finally(() => { pendingTrustedRefresh = null; });
+    }
+    await pendingTrustedRefresh;
+    return resolveDefaultTrustedKey(id);
+  };
+  const defaultDeviceRpcHandler = createDeviceRpcHandler({
+    daemonBridge,
+    getDaemonBaseUrl: options.getDaemonBaseUrl,
+    getDaemonCookie: options.getDaemonCookie,
+    getLocalNodeId: () => localNodeId || selfMachineId,
+    getLocalDeviceIds,
+    getCurrentUserId: () => accounts.current()?.conn?.userId ?? null,
+    now: options.now,
+    resolveTrustedPublicKey: resolveDefaultTrustedKey,
+    refreshTrustedPublicKey: refreshDefaultTrustedKey,
+  });
+
+  const enableDeviceTunnel = options.enableDeviceTunnel === true;
+  const deviceTunnel = enableDeviceTunnel
+    ? createDeviceTunnelClient({
+      vault,
+      machineId: selfMachineId,
+      onRpcRequest: options.onDeviceRpcRequest ?? defaultDeviceRpcHandler,
+      clientVersion: options.deviceTunnelClientVersion,
+      heartbeatIntervalMs: options.deviceTunnelHeartbeatIntervalMs,
+      now: options.now,
+      log: options.log,
+    })
+    : null;
+  /** @type {string | null} */
+  let connectedTunnelKey = null;
+  const syncDeviceTunnel = () => {
+    if (!deviceTunnel) return;
+    const session = accounts.current();
+    if (!session) {
+      if (connectedTunnelKey !== null) {
+        connectedTunnelKey = null;
+        deviceTunnel.disconnect();
+      }
+      return;
+    }
+    const nextKey = `${session.conn.connectionId}:${session.conn.spaceId}:${session.generationId}`;
+    if (nextKey === connectedTunnelKey) return;
+    connectedTunnelKey = nextKey;
+    void deviceTunnel.connect({
+      origin: session.conn.origin,
+      spaceId: session.conn.spaceId || session.target.spaceId,
+      userId: session.conn.userId,
+      tenantId: session.conn.tenantId ?? null,
+      ssrfPolicy: {
+        allowPrivateNetwork: session.conn.allowPrivateNetwork,
+        allowLoopbackDev: session.conn.allowLoopbackDev,
+      },
+      dnsLookup: options.dnsLookup,
+      provider: accounts.getRefreshingProvider(session),
+      getRequestContext: () => accounts.requestContext(session),
+    });
+  };
+  const unsubscribeDeviceTunnel = deviceTunnel ? accounts.subscribe(syncDeviceTunnel) : null;
 
   for (const conn of multiOriginStore.listConnections()) {
     if (conn.kind !== TARGET_KINDS.OTHER_CLOUD) continue;
@@ -334,11 +504,71 @@ function createCloudV2Foundation(options) {
     return await accounts.resolveAccessForTarget(target);
   }
 
+  /**
+   * Dispatch a device-tunnel RPC to an owner peer via its owning cloud session.
+   * @param {import('./transfer/wal-journal').WalTargetSummary} target
+   * @param {{ method: string, params: Record<string, unknown>, signal?: AbortSignal }} rpc
+   */
+  async function dispatchPeerRpc(target, rpc) {
+    const ownerSession = target.providerId
+      ? accounts.requireSession(target.providerId, target.spaceId)
+      : accounts.current();
+    if (!ownerSession) {
+      throw Object.assign(new Error('No authenticated cloud session for peer device'), { code: 'AUTH_REQUIRED' });
+    }
+    const provider = accounts.getRefreshingProvider(ownerSession);
+    const reqCtx = await accounts.requestContext(ownerSession);
+    return await provider.dispatchDeviceRpc(
+      { ...reqCtx, signal: rpc.signal ?? reqCtx.signal },
+      target.connectionId,
+      { method: rpc.method, params: rpc.params },
+    );
+  }
+
+  /** @param {import('./transfer/wal-journal').WalTargetSummary} target */
+  function partitionForPeerTarget(target) {
+    const ownerSession = target.providerId ? accounts.requireSession(target.providerId, target.spaceId) : accounts.current();
+    if (!ownerSession) return null;
+    return { origin: ownerSession.conn.origin, userId: ownerSession.conn.userId, tenantId: ownerSession.conn.tenantId ?? null };
+  }
+
+  /** @param {import('./transfer/wal-journal').WalTargetSummary} target */
+  function resolvePeerSignerId(target) {
+    const partition = partitionForPeerTarget(target);
+    return partition ? vault.getOrCreateDeviceIdentity(partition).deviceId : null;
+  }
+
+  /** @param {import('./transfer/wal-journal').WalEntry} entry @param {Omit<import('../../shared/env-contract/target-ref').HandoffCert, 'signature'>} body */
+  function signHandoffCert(entry, body) {
+    const peerTarget = entry.direction === 'local-to-peer' ? entry.dstTarget : entry.srcTarget;
+    const partition = partitionForPeerTarget(peerTarget);
+    if (!partition) throw Object.assign(new Error('No authenticated account partition for peer signing'), { code: 'AUTH_REQUIRED' });
+    return vault.withDeviceKeyPair(partition, ({ privateKey }) =>
+      /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (issueHandoffCert(body, privateKey))));
+  }
+
   const transferEngine = createTransferEngine({
     wal,
     daemonBridge,
     primaryOrigin,
     resolveCloudAccess: resolveCloudAccessForTarget,
+    dispatchPeerRpc,
+    resolvePeerSignerId,
+    signHandoffCert,
+    inspectEmptyCatalog: (target, signal) => inspectTargetCatalogEmpty(envRegistry, target.targetKey, signal),
+    syncTargetModels: (target, signal, onProgress) => (target.kind === TARGET_KINDS.PEER_DEVICE
+      ? modelSync.syncPeerDeviceIfGranted({ deviceId: target.connectionId, spaceId: target.spaceId, signal })
+      : modelSync.syncCloudTargetIfGranted({ connectionId: target.connectionId, spaceId: target.spaceId, targetKey: target.targetKey, signal, onProgress })),
+    onReadinessProgress: (target, reasonCode, meta) => {
+      if (reasonCode === 'READY') accounts.reportReadinessState(target.connectionId, CONNECTION_STATES.CONNECTED, 'transfer_ready');
+      else if (['RUNTIME_NOT_RUNNING', 'RUNTIME_STOPPED', 'RUNTIME_SLEEPING'].includes(reasonCode)) {
+        accounts.reportReadinessState(target.connectionId, CONNECTION_STATES.SLEEPING, reasonCode);
+      } else if (meta?.terminal !== true && ['RUNTIME_STARTING', 'MODEL_CATALOG_NOT_READY', 'SESSION_NOT_READY', 'SYNCING_MODELS'].includes(reasonCode)) {
+        accounts.reportReadinessState(target.connectionId, CONNECTION_STATES.WARMING, reasonCode);
+      } else {
+        accounts.reportReadinessState(target.connectionId, CONNECTION_STATES.PROBING, reasonCode || 'readiness_failed');
+      }
+    },
     now: options.now,
     onV2Mutation: () => {
       try {
@@ -370,7 +600,11 @@ function createCloudV2Foundation(options) {
    */
   function dispose() {
     transferEngine.notifyRendererDisconnected('CLOUD_DISPOSED');
+    unsubscribeDeviceTunnel?.();
+    deviceTunnel?.dispose();
+    browserOAuth.dispose();
     accounts.dispose();
+    wakeCoordinator.dispose();
     gateway.stop().catch(() => { /* ignore shutdown errors */ });
     daemonBridge.dispose();
     vault.zeroizeMemoryCache();
@@ -378,17 +612,24 @@ function createCloudV2Foundation(options) {
 
   return {
     primaryOrigin,
+    localNodeId,
+    selfMachineId,
     dshHome,
     vault,
     multiOriginStore,
     accounts,
+    browserOAuth,
+    startBrowserOAuth,
+    deviceTunnel,
     providerRegistry,
     gateway,
     envRegistry,
+    wakeCoordinator,
     wal,
     daemonBridge,
     transferEngine,
     manifestImporter,
+    modelSync,
     registerOtherCloudProvider,
     setConnectionCapabilities,
     getConnectionCapabilities,
@@ -490,12 +731,20 @@ function createCloudV2Foundation(options) {
       validateCapabilities,
       isV1ActivationReady,
     },
+    deviceTunnelApi: {
+      REQUIRED_DEVICE_CAPABILITIES,
+      ALLOWED_DEVICE_RPC_METHODS,
+      createDeviceTunnelClient,
+    },
     security: {
       deriveTrustTier,
       classifyBilling,
       evaluateRpcPolicy,
       deriveDeviceIdFromPublicKey,
       zeroizeBuffer,
+      MACHINE_ID_RE,
+      isValidMachineId,
+      loadOrCreateMachineId,
       classifyIpAddress,
       assertAllowedIp,
       createPinnedAgent,

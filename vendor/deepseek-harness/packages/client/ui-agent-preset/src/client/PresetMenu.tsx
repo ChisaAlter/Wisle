@@ -9,7 +9,7 @@
  * label marks it rather than presenting every preset as shipped and vetted.
  */
 
-import { IconChevronDownOutline14, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AgentPresetOption } from './settings-store.ts'
 import { presetDisplayText, type AgentPresetSettingsKey } from './locales.ts'
 
@@ -43,7 +43,7 @@ export interface PresetMenuProps {
  * @returns the menu and its trigger.
  */
 export function PresetMenu({
-  options, selectedId, label, t, buttonClassName, chevronClassName,
+  options, selectedId, label, t, buttonClassName,
   disabled, open, onOpenChange, onSelect,
 }: PresetMenuProps) {
   return (
@@ -76,7 +76,6 @@ export function PresetMenu({
           onClick={() => { onOpenChange(!open) }}
         >
           {label}
-          <IconChevronDownOutline14 className={chevronClassName} />
         </button>
       )}
     />

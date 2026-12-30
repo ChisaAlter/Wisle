@@ -43,6 +43,11 @@ describe('titlebar keybindings', () => {
     expect(isTextEntryTarget(null)).toBe(false)
   })
 
+  it.each([{ ctrlKey: true }, { metaKey: true }])('leaves the focused pane split shortcut to its owner (%o)', (primary) => {
+    const split = new KeyboardEvent('keydown', { ...primary, code: 'Backslash', shiftKey: true, key: '|' })
+    expect(isSurfacesShortcut(split)).toBe(false)
+  })
+
   it('matches surfaces and terminal chords with ctrl or meta', () => {
     expect(isSurfacesShortcut(new KeyboardEvent('keydown', { key: '\\', ctrlKey: true }))).toBe(true)
     expect(isSurfacesShortcut(new KeyboardEvent('keydown', { code: 'Backslash', metaKey: true }))).toBe(true)

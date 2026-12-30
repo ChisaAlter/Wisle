@@ -96,7 +96,6 @@ describe('web e2e: queued image submission', () => {
     await input.press('Enter')
     await expect.poll(() => existsSync(readyFile), { timeout: 15_000 }).toBe(true)
 
-    // The composer keeps the sent prompt, still editable, until the Host accepts it.
     await expect.poll(() => input.textContent(), { timeout: 10_000 }).toBe('')
     await page.locator('[data-composer-input][contenteditable="true"]').first().waitFor({ timeout: 10_000 })
     await pasteImage(page, await readFile(PNG))
@@ -127,13 +126,14 @@ describe('web e2e: queued image submission', () => {
     try {
       await input.fill(QUEUED_TEXT)
       await input.press('Enter')
-      // The composer keeps the text and image, read-only, until the Host accepts the prompt.
-      await expect.poll(() => input.getAttribute('contenteditable'), { timeout: 15_000 }).toBe('false')
-      expect(await page.getByRole('img', { name: 'queued.png' }).count()).toBe(1)
-      expect(await page.locator('[data-queue-dock] [data-submission-echo]').count()).toBe(0)
+      const echo = page.locator('[data-queue-dock] [data-submission-echo]', { hasText: QUEUED_TEXT })
+      await echo.waitFor()
+      expect(await input.getAttribute('contenteditable')).toBe('true')
+      expect(await input.textContent()).toBe('')
+      expect(await page.getByRole('img', { name: 'queued.png' }).count()).toBe(0)
+      expect(await echo.locator('img').getAttribute('src')).toMatch(/^blob:/)
       releasePrompt.resolve(undefined)
       await expect.poll(() => imageRequested, { timeout: 15_000 }).toBe(true)
-      // The Host queue row can arrive before the prompt reply that clears the composer.
       await expect.poll(() => input.textContent(), { timeout: 15_000 }).toBe('')
       await page.locator('[data-queue-dock]').getByText(QUEUED_TEXT, { exact: true }).waitFor()
       await page.getByRole('button', { name: 'Remove queued message', disabled: false }).waitFor({ timeout: 15_000 })
@@ -180,7 +180,7 @@ describe('web e2e: queued image submission', () => {
     await chatImage.first().waitFor({ timeout: 15_000 })
     // Host persistence precedes delivery to the browser; require the waking turn's settled tail.
     await page.locator('[data-turn-tail="3"]')
-      .getByRole('button', { name: 'Branch into a new conversation', exact: true })
+      .getByRole('button', { name: 'Branch here', exact: true })
       .waitFor({ timeout: 15_000 })
     await expect.poll(
       () => page.getByRole('button', { name: /^3 turns 3 steps/ }).count(),

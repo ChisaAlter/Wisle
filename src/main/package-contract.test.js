@@ -222,6 +222,15 @@ test('ACP resource filter includes the runtime but excludes independent-reposito
   }
 });
 
+test('the desktop ships the viewer and whale image once while retaining the mobile entry', () => {
+  const files = pkg.build.files;
+  assert.ok(files.includes('mobile/web/**/*'));
+  assert.ok(files.includes('src/**/*'));
+  assert.ok(files.includes('assets/whale-head.png'));
+  assert.ok(files.includes('!mobile/web/whale-ui/**'));
+  assert.ok(files.includes('!mobile/web/assets/whale-head.png'));
+});
+
 test('launcher package and main app exclude non-shipped renderer/native surfaces', () => {
   const { parse: parseYaml } = require('yaml');
   const launcherConfig = parseYaml(fs.readFileSync(path.join(ROOT, 'electron-builder.launcher.yml'), 'utf8'));

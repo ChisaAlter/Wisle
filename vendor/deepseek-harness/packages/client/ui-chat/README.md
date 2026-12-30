@@ -10,14 +10,11 @@ Desktop product events use the optional [product analytics service](../product-a
 
 ## Summary
 
-Use this package to render a browser chat from recorded Session conversations, including historical images, localized actions, and restored scroll position. Work-details modes control reasoning previews and process visibility without hiding Assistant replies; Verbose keeps completed-turn process rows visible. Local transcript and steering submissions appear immediately, remain in their original surface, and disappear atomically when authoritative Session records arrive, while queued submissions stay outside Chat. Desktop capability registration also supplies the generated Whale UI guide and render_ui tool; other profiles retain ordinary Chat presentation. Named render_ui calls stay outside step groups and whole-Turn process folding from preparation through their result, so generated interfaces remain visible after completion and later input without moving or remounting their iframe. Other tool calls retain their existing process grouping.
-
-User-authored surface replacements with Host edit metadata remain visible as revised user messages. Chat accumulates their replaced turn ids, hiding all old turn rows (including failures, retries, process, and tools) from its order, navigation, and legacy summary on live updates, full replay, and pagination. Committing an edit also dismisses a live quota notice owned by that replaced turn without dismissing notices from other turns or Sessions. Compaction replacements remain model-only; recorded events and tool side effects are unchanged.
-
-File mentions, produced files, and tool-row paths resolve against the Session cwd and call the shared `workspaces.openPath`, so the assembled desktop can route them through Files and Browser instead of bypassing surfaces through the Host opener. File-mention providers receive the viewed Session ID with the closing-turn owner, so links into inherited history can address the fork itself.
+Use Chat to review Session messages, open historical images and resume reading at your previous position. Choose how much reasoning and tool activity to show alongside replies. New text stays in view while you follow the latest reply. Scroll up to read earlier messages without being pulled back to the bottom.
 
 ## Table of Contents
 
+- [Session messages and files](#session-messages-and-files)
 - [Reference previews](#reference-previews)
 - [Hidden Chat rows](#system-prompt-row)
 - [Command and failure rows](#command-and-failure-rows)
@@ -33,6 +30,15 @@ File mentions, produced files, and tool-row paths resolve against the Session cw
 - [Dev Note](#dev-note)
 
 -----
+
+<a id="session-messages-and-files"></a>
+## Session messages and files
+
+Work-details modes control reasoning previews and process visibility without hiding Assistant replies. Verbose keeps completed-turn process rows visible. Local transcript and steering submissions appear immediately, remain in their original surface, and disappear atomically when authoritative Session records arrive, while queued submissions stay outside Chat. Desktop capability registration also supplies the generated Whale UI guide and `render_ui` tool. Other profiles retain ordinary Chat presentation. Named `render_ui` calls stay outside step groups and whole-Turn process folding from preparation through their result, so generated interfaces remain visible after completion and later input without moving or remounting their iframe. Other tool calls retain their existing process grouping.
+
+User-authored surface replacements with Host edit metadata remain visible as revised user messages. Chat accumulates their replaced turn ids, hiding all old turn rows (including failures, retries, process, and tools) from its order, navigation, and legacy summary on live updates, full replay, and pagination. Committing an edit also dismisses a live quota notice owned by that replaced turn without dismissing notices from other turns or Sessions. Compaction replacements remain model-only. Recorded events and tool side effects are unchanged.
+
+File mentions, produced files, and tool-row paths resolve against the Session cwd and call the shared `workspaces.openPath`, so the assembled desktop can route them through Files and Browser instead of bypassing surfaces through the Host opener. File-mention providers receive the viewed Session ID with the closing-turn owner, so links into inherited history can address the fork itself.
 
 <a id="reference-previews"></a>
 ## Reference previews
@@ -112,7 +118,7 @@ Preference menus restore focus to their trigger without scrolling before publish
 
 Artifact extensions can subscribe to one Turn and Node kind through `ChatNodeStore.turnDataSource`. The source includes hidden Nodes and exposes their business data in anchor order. Membership updates incrementally; only observed collections materialize ordered arrays, and unrelated Turns or kinds do not notify them.
 
-The completed-turn action footer follows the recorded Turn end. Its action row starts 20px below preceding prose or extension content. Actions remain visible only on the latest Turn when its final visible content is a reply; other endings and historical Turns reveal actions on hover or keyboard focus. Devices without hover keep actions visible. An unavailable branch action opens its explanation on click or tap without creating a branch.
+The completed-turn action footer follows the recorded Turn end. Its action row starts 20px below preceding prose or extension content. The latest completed reply keeps its actions visible until the next reply finishes. Earlier rows keep the same height as their controls switch to hover or keyboard focus, so the following message stays in place. Devices without hover keep actions visible. An unavailable branch action opens its explanation on click or tap without creating a branch.
 
 -----
 
@@ -124,6 +130,8 @@ Empty `user/message` records with `source.kind: 'retry'` remain in Session histo
 During uninterrupted following, local transcript and steering echoes remain mounted through Inbox acceptance and claim until the durable message arrives, without triggering tail following twice. Pending steering follows Inbox order across clients, using matching local echoes in place. Admitted local steering also suppresses matching stale Inbox rows until the claim projection arrives; steering without a locally tracked submission continues to follow the Inbox projection. After reconnect, Host-owned rows replace receipt-confirmed local echoes; a claim awaiting admission may briefly have no bubble.
 
 When Chat ends with an open Turn control and that Turn has no visible input, the first local transcript echo precedes the control. Other echoes remain at the flow tail. The control and echoes share one keyed list, so arrival of the control preserves the echo's mounted identity. Durable inputs replace their matching echoes in the same render.
+
+When a Turn closes, the duration header and its 16px top gap appear in the same frame. The gap stays fixed while the work rows fold.
 
 Work-details modes control process-group display and reasoning previews. Compact, Standard, and Detailed fold eligible completed Turns while keeping every Assistant reply visible, or only the final answer under Final answer only; Verbose retains the duration/status header without a collapse action and shows historical process rows directly. The [business-rule reference](src/client/conversation-nodes/README.md#display-modes) contains the mode table, title behavior, whole-Turn eligibility, clocks, and disclosure resets.
 
@@ -166,6 +174,8 @@ Process rows share one text and icon color in every Work details mode: tertiary 
 ## Scroll ownership
 
 Chat waits for initial history before automatic content, scroll, or size updates initialize reading state. Running Sessions restore their initial visibility and position before fold animations become eligible. Before detaching an opened Chat view, it saves the scrollport's actual reading position while its rows are still attached, including reader movement whose final scroll event or sample has not arrived. Returning to the Session follows the latest floor when the reader left at the bottom, or restores the outgoing semantic anchor when the reader left in history.
+
+While following a streamed reply, Chat checks the bottom after a virtual slice commits and when only individual blocks report a resize. A reply can grow back to the column’s last measured height without a new column notification. Scrolling up keeps the reader’s position, and active fold and follow animations retain control of the viewport.
 
 Chat restores semantic anchors across history prepend and renderer remounts, with browser scroll anchoring disabled on its scrollport only while following the tail. Inside a Conversation scrollport, Chat requests that and the scrollport's disabled vertical overscroll with the [scrollport marks](../ui-conversation/README.md#scrollport-marks) on its root. Pinned scroll deliveries without reader movement, and reader input that reaches the floor within subpixel rounding, update follow ownership immediately, before subsequent layout changes can invalidate their floor. Other reader movement remains pending until the sampling interval or `scrollend`, even inside the follow threshold, so layout growth cannot erase small scroll gestures. Under completion-time folding, submitting transcript input or steering immediately restores tail following and clears an older pending reader sample. Under next-message folding, transcript input that no fold batch carries lands on one native animation; steering lands at once under either timing, because the running Turn keeps streaming above its echo. While the reader is pinned to the floor, `ResizeObserver` follows the new floor and selects the latest loaded Turn without reading row geometry. Once the reader moves away, flow-height changes preserve the top position and the reading-line geometry selects the active Turn. Turn-rail previews paint above sticky Markdown code-block banners, while the rail frame remains inside the transcript band above the composer.
 
@@ -236,11 +246,51 @@ The desktop build owns the [isolated React 19 viewer](../../../../../src/whale-u
 <a id="model-experience"></a>
 ## Model Experience
 
-The desktop adds the Whale UI guide and tool schemas to the model context. `render_ui` returns a short result and saves the validated program as presentation metadata. User actions that send a message use the normal logged prompt path. Other profiles add no model-facing content.
+### Desktop Whale UI system prompt
+
+#### What the model sees
+
+When `DSHD_WHALE_UI_ENABLED=1`, [the Chat host](src/index.ts) adds the compact guide at order 79. The [generated guide](src/whale-ui-guide.generated.ts) lists available components and explains when to request the full specification.
+
+##### Compact guide
+
+```markdown
+## Whale UI (`whale-ui` fences)
+
+- **When to use**: Emit a `whale-ui` code fence or call `render_ui` when interactive UI, dashboards, forms, charts, diagrams, or guided steps improve clarity over plain prose.
+- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence. Use `render_ui({ targetId, statePatch })` (`"latest"` or surface id) to update `$state` in place without regenerating the page.
+- **Component categories**:
+  - **Layout**: Col, Row, Box, Grid, Card, Carousel, Popover, Details, Divider, Spacer
+  - **Text**: Title, Text, Caption, Label, Badge, Link, List, ListItem, Markdown, Quote, Code, Math, Progress
+  - **Inputs**: Button, IconButton, Pressable, Input, TextArea, Select, SegmentedControl, Slider, Checkbox, RadioGroup, DatePicker, Timer, Form, Stepper
+  - **Media and data**: SearchImage, Image, Icon, Table, Chart, Map, MapMarker, YouTube
+  - **Play**: Flashcard, Celebration
+  - **Drawing**: Svg, G, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, HtmlView
+  - **Other**: Genui, Plot, Mermaid, Scene3D, EChart, Diagram, Blocks, Quiz, FileTree, Timeline, Steps, KeyValue, Diff, Json, Tabs, Accordion
+- **Full specification**: Call `whale_ui_guide` before complex layouts to retrieve exact signatures, built-in functions, actions, and streaming rules.
+```
+
+#### Token effect
+
+The compact guide contributes a fixed amount of input per request. The model can ask for more detail through `whale_ui_guide`.
 
 #### KV Cache effect
 
-The desktop guide and tool schema add stable prompt content. A user action creates a normal new prompt; local controls, source inspection, theme changes and persistence do not make model requests.
+The guide repeats unchanged across turns. Enabling or disabling it, or changing the component registry that generates it, can invalidate reuse from that part of the prefix.
+
+### Whale UI tools and user actions
+
+#### What the model sees
+
+The desktop registers `whale_ui_guide` and `render_ui` with the guide. The former returns the full specification or matches for `section` and `query`. The latter returns a short result and stores the validated program as presentation metadata. A user action that sends a message adds a normal logged prompt.
+
+#### Token effect
+
+The tool definitions add fixed input. A guide lookup appends the requested text. A `render_ui` call includes the program in its arguments and returns a short result without repeating that program.
+
+#### KV Cache effect
+
+Changes to the registered tools can change the request prefix. Tool results and user messages append to the existing conversation. Scrolling, switching between source and preview, changing themes and saving local state make no model requests.
 
 ## Known Limitations and Deferred Work
 

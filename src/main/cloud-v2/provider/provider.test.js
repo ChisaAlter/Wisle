@@ -468,4 +468,212 @@ describe('provider/wisle-cloud-provider & registry', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('listDevices preserves optional machineId, cloudShareEnabled, cloudSharing, shareCapabilities, ed25519PublicKey, keyFingerprint, current, and isCurrent while stripping deviceSecret', async (t) => {
+    const samplePubKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    const server = http.createServer((req, res) => {
+      if (req.url?.includes('/devices')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          items: [{
+            id: 'd1',
+            deviceId: 'dev-1',
+            spaceId: 'sp-1',
+            ownerUserId: 'u-1',
+            name: 'MacBook',
+            alias: 'Work',
+            platform: 'darwin',
+            online: true,
+            state: 'active',
+            lastSeenAtMs: 1750000000000,
+            status: 'online',
+            capabilities: ['share'],
+            machineId: 'mch_abc123',
+            cloudShareEnabled: true,
+            cloudSharing: true,
+            shareCapabilities: ['bots'],
+            ed25519PublicKey: samplePubKey,
+            keyFingerprint: 'f'.repeat(64),
+            deviceSecret: 'dsec_SHOULD_STRIP',
+            current: true,
+            isCurrent: true,
+          }],
+        }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const provider = createWisleCloudProvider({
+      origin: `http://127.0.0.1:${server.address().port}`,
+      ssrfPolicy: { allowLoopbackDev: true },
+    });
+    const devices = await provider.listDevices({ accessToken: 'tok', userId: 'u-1', spaceId: 'sp-1' });
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].machineId, 'mch_abc123');
+    assert.equal(devices[0].cloudShareEnabled, true);
+    assert.equal(devices[0].cloudSharing, true);
+    assert.deepEqual(devices[0].shareCapabilities, ['bots']);
+    assert.equal(devices[0].ed25519PublicKey, samplePubKey);
+    assert.equal(devices[0].keyFingerprint, 'f'.repeat(64));
+    assert.equal('deviceSecret' in devices[0], false);
+    assert.equal(devices[0].current, true);
+    assert.equal(devices[0].isCurrent, true);
+  });
+
+  it('negotiates crossCloudSwitches/peerDeviceSwitches/deviceTunnelRpc defaulting false, strips deviceSecret on registerDevice, and validates challenge & rpc responses', async (t) => {
+    let omitNewFlags = false;
+    let badRpcShape = false;
+    let wrongChallengeDevice = false;
+
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const send = (status, body) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (url.pathname === '/api/v1/capabilities') {
+        return send(200, {
+          ok: true,
+          data: {
+            apiVersion: 'v2',
+            protocolVersion: 2,
+            capabilities: omitNewFlags
+              ? { executionSwitches: true }
+              : { executionSwitches: true, crossCloudSwitches: true, peerDeviceSwitches: true, deviceTunnelRpc: true },
+          },
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/devices/register') {
+        const body = await readJsonBody(req);
+        return send(201, {
+          ok: true,
+          data: {
+            id: body.deviceId,
+            deviceId: body.deviceId,
+            spaceId: body.spaceId,
+            ownerUserId: 'u-1',
+            name: body.name,
+            alias: null,
+            platform: body.platform,
+            online: false,
+            state: 'active',
+            lastSeenAtMs: null,
+            status: 'paired_offline',
+            capabilities: body.capabilities || [],
+            machineId: body.machineId || null,
+            keyFingerprint: 'a'.repeat(64),
+            deviceSecret: 'dsec_SUPER_SECRET_MUST_BE_STRIPPED',
+          },
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/devices/dev_abc/challenge') {
+        return send(201, {
+          ok: true,
+          data: {
+            challengeId: 'dch_1',
+            deviceId: wrongChallengeDevice ? 'dev_other' : 'dev_abc',
+            nonce: 'nonce_1',
+            messageToSign: 'wisle-device-auth-v2:dev_abc:dch_1:nonce_1',
+            expiresAtMs: Date.now() + 60_000,
+            keyFingerprint: 'a'.repeat(64),
+          },
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/devices/dev_abc/rpc') {
+        if (badRpcShape) return send(200, { ok: true, data: { unexpected: 123 } });
+        return send(200, { ok: true, data: { result: { sessionId: 's-1' } } });
+      }
+      return send(404, { error: 'NOT_FOUND' });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+
+    const provider = createWisleCloudProvider({
+      origin: `http://127.0.0.1:${server.address().port}`,
+      ssrfPolicy: { allowLoopbackDev: true },
+    });
+    const ctx = { accessToken: 'tok', userId: 'u-1', spaceId: 'sp-1', tenantId: 't-1' };
+
+    const withFlags = await provider.negotiateCapabilities(ctx);
+    assert.equal(withFlags.capabilities.crossCloudSwitches, true);
+    assert.equal(withFlags.capabilities.peerDeviceSwitches, true);
+    assert.equal(withFlags.capabilities.deviceTunnelRpc, true);
+
+    omitNewFlags = true;
+    const withoutFlags = await provider.negotiateCapabilities(ctx);
+    assert.equal(withoutFlags.capabilities.crossCloudSwitches, false);
+    assert.equal(withoutFlags.capabilities.peerDeviceSwitches, false);
+    assert.equal(withoutFlags.capabilities.deviceTunnelRpc, false);
+
+    const registered = await provider.registerDevice(ctx, {
+      deviceId: 'dev_abc',
+      name: 'Mac',
+      platform: 'darwin',
+      arch: 'arm64',
+      clientVersion: '0.3.19',
+      capabilities: ['session:create'],
+      machineId: 'mch_' + 'b'.repeat(32),
+    });
+    assert.equal(registered.deviceId, 'dev_abc');
+    assert.equal('deviceSecret' in registered, false);
+    assert.equal(JSON.stringify(registered).includes('dsec_SUPER_SECRET_MUST_BE_STRIPPED'), false);
+
+    const ch = await provider.createDeviceChallenge(ctx, 'dev_abc');
+    assert.equal(ch.challengeId, 'dch_1');
+    wrongChallengeDevice = true;
+    await assert.rejects(() => provider.createDeviceChallenge(ctx, 'dev_abc'), { code: 'DEVICE_MISMATCH' });
+
+    const rpc = await provider.dispatchDeviceRpc(ctx, 'dev_abc', { method: 'host.session.create', params: { title: 'x' } });
+    assert.deepEqual(rpc, { result: { sessionId: 's-1' } });
+    badRpcShape = true;
+    await assert.rejects(() => provider.dispatchDeviceRpc(ctx, 'dev_abc', { method: 'host.session.create' }), { code: 'PROVIDER_SCHEMA_INVALID' });
+  });
+
+  it('probeSpace preserves runtimeState and cross-target capability flags without stripping them', async (t) => {
+    const server = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        data: {
+          spaceId: 'sp-1',
+          tenantId: 't-1',
+          state: 'waiting',
+          runtimeState: 'running',
+          protocolVersion: '2.0',
+          compatible: true,
+          capabilities: {
+            stagedRead: true,
+            executionSwitches: true,
+            crossCloudSwitches: true,
+            peerDeviceSwitches: true,
+            deviceTunnelRpc: true,
+            creditHold: true,
+            coldSnapshotExport: true,
+          },
+          modelCatalogReady: false,
+          defaultModelId: null,
+          modelIds: [],
+          reasonCode: 'MODEL_CATALOG_NOT_READY',
+        },
+      }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+
+    const provider = createWisleCloudProvider({
+      origin: `http://127.0.0.1:${server.address().port}`,
+      ssrfPolicy: { allowLoopbackDev: true },
+    });
+    const probe = await provider.probeSpace({ accessToken: 'tok', spaceId: 'sp-1', tenantId: 't-1' }, 'sp-1');
+    assert.equal(probe.state, 'waiting');
+    assert.equal(probe.runtimeState, 'running');
+    assert.equal(probe.reasonCode, 'MODEL_CATALOG_NOT_READY');
+    assert.equal(probe.capabilities.crossCloudSwitches, true);
+    assert.equal(probe.capabilities.peerDeviceSwitches, true);
+    assert.equal(probe.capabilities.deviceTunnelRpc, true);
+    assert.equal(probe.capabilities.executionSwitches, true);
+  });
 });

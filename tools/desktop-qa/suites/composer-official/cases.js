@@ -9,10 +9,27 @@ const {
   summarizeRemoteQaDetail,
 } = require('../../core');
 const { typeIntoComposer } = require('../release-ui/workspace');
+const { openActiveSessionForWalk } = require('../../../../src/main/smoke/titlebar-probe');
 /** @import { QaRecorder, QaWebContents, RemoteQaSnapshot } from '../../core/page-globals' */
 
 /** Console substrings that prove the old draft crash path. */
 const SESSIONS_INJECT_TRIPWIRE = /cannot get property ["']sessions["'] without inject/i;
+
+/**
+ * Wait for the selection action in the surface that owns the selection.
+ * @param {QaWebContents} wc
+ * @param {string} surface
+ * @param {number} timeoutMs
+ */
+async function clickSelectionAction(wc, surface, timeoutMs) {
+  return Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshFind }, /** @type {string} */ selector) => {
+    const root = document.querySelector(selector);
+    const btn = root && dshFind(/^(?:add to (?:session|chat)|(?:加入|添加到)(?:会话|对话))$/i, root);
+    if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return null;
+    btn.click();
+    return true;
+  }, surface), timeoutMs));
+}
 
 /**
  * @typedef {{
@@ -328,19 +345,9 @@ async function runPreviewCase(wc, helpers, pageErrors, rec) {
   if (previewReady) {
     await selectPreviewTextarea(wc);
     await sleep(400);
-    const add = await waitUntil(() => pageEvalHelpers(wc, ({ dshFind }) => {
-      const root = document.querySelector('[data-file-preview]');
-      return Boolean(root && dshFind('add to chat|添加到对话', root));
-    }), 5_000);
+    const add = await clickSelectionAction(wc, '[data-file-preview]', 5_000);
     let previewDraft = '';
     if (add) {
-      await pageEvalHelpers(wc, ({ dshFind }) => {
-        const root = document.querySelector('[data-file-preview]');
-        const btn = /** @type {HTMLButtonElement | null} */ (root && dshFind('add to chat|添加到对话', root));
-        if (!btn || btn.disabled) return false;
-        btn.click();
-        return true;
-      });
       previewDraft = (await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerText }) => {
         const value = dshComposerText();
         return /```text[\s\S]*```/.test(value) || /note\.md:L\d+/i.test(value) ? value : null;
@@ -426,41 +433,37 @@ async function runTriggerGuards(wc, dismiss, rec) {
 /**
  * Type a marker in the terminal drawer, drag-select it, and click Add to chat.
  * @param {QaWebContents} wc
- * @param {{ x: number, y: number, endX: number, midY: number }} host
- * @returns {Promise<{ addChat: boolean, draft: string }>}
+ * @param {{ x: number, y: number, endX: number, endY: number }} host
+ * @param {string} marker
+ * @returns {Promise<{ addChat: boolean, draft: string, reason?: string }>}
  */
-async function driveTerminalSelectionAddToChat(wc, host) {
+async function driveTerminalSelectionAddToChat(wc, host, marker) {
   const dbg = wc.debugger;
   if (!dbg) return { addChat: false, draft: '' };
   await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: host.x, y: host.y, button: 'left', clickCount: 1 });
   await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: host.x, y: host.y, button: 'left', clickCount: 1 });
-  await sleep(250);
-  for (const ch of `echo dshd-composer-qa-${Date.now()}`) {
+  const focused = await waitUntil(() => pageEvalHelpers(wc, () =>
+    document.activeElement?.matches('[data-terminal-owner="drawer"] [data-terminal-pane] textarea'),
+  ), 3_000);
+  if (!focused) return { addChat: false, draft: '', reason: 'terminal input did not receive focus' };
+  for (const ch of `echo ${marker}`) {
     await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'char', text: ch });
   }
   await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await sleep(1200);
-  await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: host.x, y: host.midY, button: 'left', clickCount: 1 });
+  // The number of prompt rows varies by shell and by platform.
+  await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: host.x, y: host.y, button: 'left', clickCount: 1 });
   for (let i = 1; i <= 6; i += 1) {
     const x = host.x + ((host.endX - host.x) * i) / 6;
-    await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: host.midY, button: 'left', buttons: 1 });
+    const y = host.y + ((host.endY - host.y) * i) / 6;
+    await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
   }
-  await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: host.endX, y: host.midY, button: 'left', clickCount: 1 });
+  await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: host.endX, y: host.endY, button: 'left', clickCount: 1 });
   await sleep(500);
-  const addChat = Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshFind }) => {
-    const root = document.querySelector('[data-terminal-owner="drawer"]');
-    return Boolean(root && dshFind('add to chat|加入对话|添加到对话', root));
-  }), 6_000));
+  const addChat = await clickSelectionAction(wc, '[data-terminal-owner="drawer"]', 6_000);
   let draft = '';
   if (addChat) {
-    await pageEvalHelpers(wc, ({ dshFind }) => {
-      const root = document.querySelector('[data-terminal-owner="drawer"]');
-      const btn = /** @type {HTMLButtonElement | null} */ (root && dshFind('add to chat|加入对话|添加到对话', root));
-      if (!btn || btn.disabled) return false;
-      btn.click();
-      return true;
-    });
     draft = (await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerText }) => {
       const value = dshComposerText();
       return /```terminal[\s\S]*```/.test(value) ? value : null;
@@ -479,6 +482,8 @@ async function driveTerminalSelectionAddToChat(wc, host) {
  */
 async function runTerminalCase(wc, helpers, dismiss, pageErrors, rec) {
   await dismiss();
+  // The blank workspace has no terminal action. Switch before clearing its draft.
+  await openActiveSessionForWalk(wc);
   const clearedBeforeTerminal = await clearComposer(wc);
   const errorsBeforeTerminal = pageErrors.length;
   const drawer = await openTerminalDrawer(wc, helpers);
@@ -487,30 +492,35 @@ async function runTerminalCase(wc, helpers, dismiss, pageErrors, rec) {
       const root = document.querySelector('[data-terminal-owner="drawer"]');
       const pane = root && root.querySelector('[data-terminal-pane]');
       if (!pane || !dshShown(pane)) return null;
-      const target = pane.querySelector('canvas')
-        || pane.querySelector('[contenteditable]')
-        || pane.querySelector('textarea')
-        || pane;
+      // The pane is mounted while Ghostty loads. Clicking the empty host can
+      // drop the command and leave only a shell prompt in the selection.
+      if (pane.parentElement?.querySelector(':scope > [role="status"]') || !pane.querySelector('textarea:enabled')) return null;
+      const target = pane.querySelector('canvas');
+      // Ghostty exposes its textarea to assistive technology and marks the
+      // drawing canvas aria-hidden. Verify the actual pointer target instead.
+      if (!target?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
       const box = target.getBoundingClientRect();
       if (box.width < 8 || box.height < 8) return null;
+      if (!pane.contains(document.elementFromPoint(box.left + 3, box.top + 4))) return null;
       return {
-        x: box.left + 12,
-        y: box.top + Math.min(34, Math.max(14, box.height / 5)),
-        endX: box.left + Math.min(320, Math.max(48, box.width - 180)),
-        midY: box.top + Math.min(54, Math.max(36, box.height / 3)),
-        tag: target.tagName,
+        x: box.left + 3,
+        y: box.top + 4,
+        endX: box.right - 12,
+        endY: box.bottom - 8,
       };
     }), 20_000);
     if (host) {
-      const { addChat, draft } = await driveTerminalSelectionAddToChat(wc, host);
+      const marker = `dshd-composer-qa-${Date.now()}`;
+      const { addChat, draft, reason } = await driveTerminalSelectionAddToChat(wc, host, marker);
+      const selected = /```terminal([\s\S]*?)```/.exec(draft)?.[1];
       rec(
         'case.terminal.addToChat',
         Boolean(clearedBeforeTerminal)
-          && /```terminal[\s\S]*```/.test(draft)
+          && Boolean(selected?.includes(marker))
           && !/__dshd_clear_/.test(draft),
         draft
-          ? `cleared=${clearedBeforeTerminal}; draft=${JSON.stringify(draft).slice(0, 240)}`
-          : (addChat ? 'clicked but draft missing fence' : 'selection bar / Add to chat missing after drag-select'),
+          ? `cleared=${clearedBeforeTerminal}; terminal fence=${Boolean(selected)}; marker=${Boolean(selected?.includes(marker))}`
+          : reason || (addChat ? 'clicked but draft missing fence' : 'selection bar / Add to chat missing after drag-select'),
       );
     } else {
       const diag = await pageEvalHelpers(wc, ({ dshLabel }) => {

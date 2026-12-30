@@ -7,6 +7,8 @@
  * index resolves natively in all 8+ active locales with zero cross-feature
  * runtime imports and zero hardcoded natural-language copy.
  */
+import { canPersistCloseBehavior, desktopShell, type DesktopShell } from './desktop-shell.ts'
+import { currentVersionText } from './current-version.ts'
 import type { SearchEntry } from './settings-search.ts'
 
 /** One statically declared searchable setting mapped to its locale keys. */
@@ -15,6 +17,8 @@ export interface StaticSettingMeta {
   readonly ns: string
   readonly titleKey: string
   readonly descKey?: string
+  /** Match the row's registration or render condition without invoking its host APIs. */
+  readonly available?: (shell: DesktopShell | null, hasChannels: boolean) => boolean
   readonly extraKeys?: readonly { readonly ns: string; readonly key: string }[]
 }
 
@@ -23,16 +27,15 @@ export const STATIC_SETTINGS_CATALOG: readonly StaticSettingMeta[] = [
   // General
   { sectionId: 'general', ns: 'settings.locale', titleKey: 'language.title' },
   { sectionId: 'general', ns: 'settings', titleKey: 'general.currentVersion' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'about.checkUpdate' },
   { sectionId: 'general', ns: 'settings', titleKey: 'developerTools.title', descKey: 'developerTools.description' },
   { sectionId: 'general', ns: 'shortcuts', titleKey: 'settings', descKey: 'description' },
   { sectionId: 'general', ns: 'chat', titleKey: 'settings.performance.title', descKey: 'settings.performance.description' },
   { sectionId: 'general', ns: 'actionCards', titleKey: 'settings.title', descKey: 'settings.description' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'closeBehavior.title', descKey: 'closeBehavior.description' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'autoStartDesktop.title', descKey: 'autoStartDesktop.description' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'approvalPopup.title', descKey: 'approvalPopup.description' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'desktop.channel.title', descKey: 'desktop.channel.description' },
-  { sectionId: 'general', ns: 'settings', titleKey: 'harnessRestart.title', descKey: 'harnessRestart.description' },
+  { sectionId: 'general', ns: 'settings', titleKey: 'closeBehavior.title', descKey: 'closeBehavior.description', available: canPersistCloseBehavior },
+  { sectionId: 'general', ns: 'settings', titleKey: 'autoStartDesktop.title', descKey: 'autoStartDesktop.description', available: canPersistCloseBehavior },
+  { sectionId: 'general', ns: 'settings', titleKey: 'approvalPopup.title', descKey: 'approvalPopup.description', available: canPersistCloseBehavior },
+  { sectionId: 'general', ns: 'settings', titleKey: 'desktop.channel.title', descKey: 'desktop.channel.description', available: (_, hasChannels) => hasChannels },
+  { sectionId: 'general', ns: 'settings', titleKey: 'harnessRestart.title', descKey: 'harnessRestart.description', available: canPersistCloseBehavior },
   { sectionId: 'general', ns: 'settings.sessionLog', titleKey: 'title', descKey: 'description' },
 
   // Appearance (aligned 1:1 with real controls rendered by AppearanceSection & companion rows)
@@ -134,10 +137,10 @@ export const STATIC_SETTINGS_CATALOG: readonly StaticSettingMeta[] = [
   { sectionId: 'features', ns: 'settings', titleKey: 'pet.whaleAssistant', descKey: 'pet.whaleAssistantDesc' },
   { sectionId: 'usage-stats', ns: 'conversation', titleKey: 'settings.sessionCost.title', descKey: 'settings.sessionCost.description' },
   { sectionId: 'usage-stats', ns: 'conversation', titleKey: 'settings.peakValley.title', descKey: 'settings.peakValley.description' },
-  { sectionId: 'about', ns: 'settings', titleKey: 'about.checkUpdate', descKey: 'about.intro' },
-  { sectionId: 'about', ns: 'settings', titleKey: 'about.route', descKey: 'about.routeGithub' },
-  { sectionId: 'about', ns: 'settings', titleKey: 'about.homeTitle', descKey: 'about.openHome' },
-  { sectionId: 'about', ns: 'settings', titleKey: 'about.credTitle', descKey: 'about.credEncrypted' },
+  { sectionId: 'about', ns: 'settings', titleKey: 'about.checkUpdate', descKey: 'about.intro', available: shell => shell !== null },
+  { sectionId: 'about', ns: 'settings', titleKey: 'about.route', available: shell => Boolean(shell?.saveConfig && !shell.updateCenter) },
+  { sectionId: 'about', ns: 'settings', titleKey: 'about.homeTitle', descKey: 'about.openHome', available: shell => Boolean(shell?.openDshHome) },
+  { sectionId: 'about', ns: 'settings', titleKey: 'about.credTitle', available: shell => Boolean(shell?.getConfig) },
   { sectionId: 'about', ns: 'settings', titleKey: 'about.releases' },
   { sectionId: 'about', ns: 'settings', titleKey: 'about.harness' },
 ]
@@ -150,22 +153,32 @@ export type StaticLocaleLookup = (ns: string, key: string) => string | undefined
  * Deduplicates by `(sectionId, title)` and skips unregistered feature dictionaries.
  * @param sectionIds - section ids registered in the active settings shell.
  * @param lookup - locale resolver returning undefined for missing keys.
+ * @param hasChannels - whether the desktop update channel row is registered.
  * @returns resolved searchable entries in catalog order.
  */
 export function resolveStaticSearchEntries(
   sectionIds: ReadonlySet<string>,
   lookup: StaticLocaleLookup,
+  hasChannels = false,
 ): SearchEntry[] {
+  const shell = desktopShell()
   const seen = new Set<string>()
   const entries: SearchEntry[] = []
   for (const item of STATIC_SETTINGS_CATALOG) {
-    if (!sectionIds.has(item.sectionId)) continue
-    const title = lookup(item.ns, item.titleKey)?.trim()
-    if (!title) continue
+    if (!sectionIds.has(item.sectionId) || item.available?.(shell, hasChannels) === false) continue
+    const translated = lookup(item.ns, item.titleKey)?.trim()
+    if (!translated) continue
+    let title = translated
+    let desc = item.descKey === undefined ? '' : (lookup(item.ns, item.descKey)?.trim() ?? '')
+    if (item.titleKey === 'general.currentVersion') {
+      const text = currentVersionText(version => translated.replace('{version}', version))
+      if (text === undefined) continue
+      title = text.label
+      desc = text.version ?? ''
+    }
     const dedupeKey = `${item.sectionId}:${title}`
     if (seen.has(dedupeKey)) continue
     seen.add(dedupeKey)
-    const desc = item.descKey === undefined ? '' : (lookup(item.ns, item.descKey)?.trim() ?? '')
     entries.push({ sectionId: item.sectionId, title, desc })
   }
   return entries

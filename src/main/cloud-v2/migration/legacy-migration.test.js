@@ -636,3 +636,98 @@ test('stale switch ops never override retired bots or active DB freezes, and new
     assert.equal(remoteQueries, 0, 'abandoned older pending op must not override newer COMMITTED op');
   });
 });
+
+test('reconciler unwraps Wisle-Cloud { ok: true, data: { switch, placement, activation } } and { data: ... } envelopes', async () => {
+  await withOwnedTempDir('wisle-mig-envelope-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const switchStatePath = path.join(dshHome, ...SWITCH_STATE_REL.split('/'));
+    fs.mkdirSync(path.dirname(switchStatePath), { recursive: true });
+    atomicWriteFileSync(
+      switchStatePath,
+      JSON.stringify({
+        specVersion: 1,
+        operations: {
+          'op-ok-data-switch': {
+            operationId: 'op-ok-data-switch',
+            spaceId: 'space-env',
+            resourceKind: 'bot',
+            resourceId: 'bot-envelope-1',
+            direction: 'local-to-cloud',
+            state: 'PREPARED',
+            sourceEpoch: 1,
+            updatedAtMs: 1000,
+          },
+          'op-data-flat': {
+            operationId: 'op-data-flat',
+            spaceId: 'space-env',
+            resourceKind: 'session',
+            resourceId: 'sess-envelope-2',
+            direction: 'local-to-cloud',
+            state: 'FROZEN',
+            sourceEpoch: 2,
+            updatedAtMs: 1001,
+          },
+        },
+        freezes: {},
+        workspaceBindings: {},
+      }, null, 2),
+      { mode: 0o600 },
+    );
+
+    const res = await runPreV2MigrationPreflight({
+      dshHome,
+      fetchImpl: /** @type {any} */ (async (url) => {
+        const u = String(url);
+        if (u.endsWith('/switches/op-ok-data-switch')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              data: {
+                switch: {
+                  operationId: 'op-ok-data-switch',
+                  state: 'COMMITTED',
+                  nextEpoch: 4,
+                  rootDigest: 'sha256:envdata01',
+                },
+                placement: { activeHostKind: 'cloud-sandbox', activeHostId: 'space-env', leaseEpoch: 4 },
+                activation: { status: 'activated', botStateStatus: 'activated' },
+              },
+            }),
+          };
+        }
+        if (u.endsWith('/switches/op-data-flat')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: {
+                operationId: 'op-data-flat',
+                state: 'ABORTED',
+              },
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ ok: false }) };
+      }),
+      authProvider: () => ({ serverOrigin: 'https://cloud.wisle.example', accessToken: 'tok-env' }),
+      now: () => 1_750_003_000_000,
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    const byId = new Map(res.manifest.dispositions.map((d) => [d.entityId, d]));
+
+    const envBot = byId.get('bot-envelope-1');
+    assert.ok(envBot);
+    assert.equal(envBot.disposition, MIGRATION_DISPOSITIONS.REMOTE_OWNED);
+    assert.equal(envBot.leaseEpoch, 4);
+    assert.equal(envBot.rootDigest, 'sha256:envdata01');
+
+    const envSess = byId.get('sess-envelope-2');
+    assert.ok(envSess);
+    assert.equal(envSess.disposition, MIGRATION_DISPOSITIONS.LOCAL_OWNED);
+    assert.equal(envSess.reason, 'reconciled_aborted_local_to_cloud');
+  });
+});

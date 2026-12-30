@@ -183,6 +183,37 @@ class NativeChatStateTest {
         assertEquals(listOf("first"), reads)
         assertTrue(published.isEmpty())
     }
+    @Test fun unreadRowsExcludeOlderPagesReplacementsAndHiddenReasoning() {
+        val rows = (1..260).map { NativeRow("id-$it", "user", "message-$it", false) }
+        val tail = rows.last()
+        val thought = NativeRow("thinking", "reasoning", "reason", false)
+        val response = NativeRow("response", "assistant", "reply", false)
+        assertEquals(0, countAppendedTimelineRows(null, rows.takeLast(50), true))
+        assertEquals(0, countAppendedTimelineRows(tail.id, rows, true))
+        assertEquals(0, countAppendedTimelineRows("stream-1-0", rows + response, true))
+        assertEquals(0, countAppendedTimelineRows(tail.id, rows + thought, false))
+        assertEquals(1, countAppendedTimelineRows(tail.id, rows + thought + response, false))
+        assertEquals(2, countAppendedTimelineRows(tail.id, rows + thought + response, true))
+        assertEquals(1, countAppendedTimelineRows(tail.id, rows.drop(1) + response, true))
+    }
+
+    @Test fun boundedHistoryKeepsStreamFlushesAndProjectedRows() {
+        val entries = listOf(
+            event(0, "turn/start"), event(1, "agent/inbox/spliced"), event(2, "step/start"), user(3),
+            event(4, "assistant/chunk", obj("chunk" to "earlier step")), event(5, "step/end"),
+            event(6, "step/start"),
+            event(7, "assistant/message", obj("message" to obj("content" to listOf(obj("type" to "text", "text" to "finished"))))),
+            event(8, "step/end"),
+            obj("event" to obj("seq" to 9, "type" to "agent/inbox/spliced"),
+                "item" to obj("type" to "user_message", "messageId" to "projected", "text" to "visible")),
+            event(10, "turn/end"),
+        )
+        val compacted = boundedHistory(entries, 7)
+        assertEquals(listOf(0L, 3L, 4L, 5L, 7L, 9L, 10L), compacted.map(::historySeq))
+        assertEquals(foldNativeHistory(entries), foldNativeHistory(compacted))
+        assertEquals(listOf("message-3", "earlier step", "finished", "visible"), foldNativeHistory(compacted).map { it.text })
+    }
+
     @Test fun historyApprovalsResolveIndividuallyAndProjectedItemsHaveStableIds() {
         val pending=listOf(event(1,"approval/asked",obj("id" to "a","toolName" to "shell","reason" to "rm file")),
             event(2,"approval/asked",obj("id" to "b","toolName" to "write")),event(3,"approval/decided",obj("id" to "a")))

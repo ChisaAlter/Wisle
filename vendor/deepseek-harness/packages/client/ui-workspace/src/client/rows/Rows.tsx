@@ -1153,6 +1153,12 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
   const archivedLeading = selection?.enabled && !row.blank
     ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
     : showStatus && <SessionStatusDots statuses={statuses} />
+  const archivedResting = !row.blank && (
+    <span className={css.rowResting}>
+      <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>
+      {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
+    </span>
+  )
   const archivedActions = !row.blank && !selection?.enabled ? (
     <span className={css.rowActions} onClick={(event) => { event.stopPropagation() }}>
       <Menu
@@ -1199,11 +1205,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
           <div className={css.cardHeader}>
             <span className={clsx(css.slot, css.cardSlot)}>{archivedLeading}</span>
             <span className={css.title}>{title}</span>
-            {!row.blank && (
-              <span className={css.rowResting}>
-                <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>
-              </span>
-            )}
+            {archivedResting}
             {archivedActions}
           </div>
           {monogram !== undefined && (
@@ -1225,7 +1227,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
           <span className={css.slot}>{archivedLeading}</span>
           <span className={css.title}>{title}</span>
           {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
-          {!row.blank && <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>}
+          {archivedResting}
           {archivedActions}
         </>
       )}

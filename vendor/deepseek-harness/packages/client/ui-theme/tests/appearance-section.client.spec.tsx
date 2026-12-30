@@ -727,8 +727,9 @@ describe('AppearanceSection', () => {
     expect(screen.getByRole('button', { name: '浏览图库' })).toBeDefined()
     expect(screen.queryByRole('heading', { name: '图源' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '图库来源' })).toBeNull()
-    // Transparent theme, sidebar mask, background effect, cursor effect, and button sheen are the only switches; no source switches.
-    expect(screen.getAllByRole('switch')).toHaveLength(7)
+    // The eight appearance toggles include Eclipse. The gallery has no source switches.
+    expect(screen.getAllByRole('switch')).toHaveLength(8)
+    expect(screen.getByRole('switch', { name: COPY['appearance.eclipseToggle'] })).toBeDefined()
     expect(screen.getByRole('switch', { name: COPY['glass.transparent'] })).toBeDefined()
     expect(screen.getByRole('switch', { name: COPY['glass.sidebarMask'] })).toBeDefined()
     expect(screen.getByRole('switch', { name: COPY['cursorFx.title'] })).toBeDefined()

@@ -9,6 +9,8 @@ const { WAL_STATES, isCommittedWalState, isTerminalWalState } = require('./wal-j
 const { rollbackWorktree } = require('./worktree-landing');
 const { assertAccepted, confirmedAbort, reconcileCredits } = require('./transfer-effects');
 const { checkCommit, finishCommit, recordCommit } = require('./transfer-commit');
+const { ensureDestinationReadiness } = require('./scoped-switch');
+const { isMultiTargetDirection, recoverMultiTargetEntry } = require('./peer-transfer-paths');
 
 /**
  * @typedef {import('./wal-journal').WalEntry} WalEntry
@@ -93,11 +95,47 @@ function confirming(ctx, entry, error) {
   return outcome(waiting, 'confirming');
 }
 
-/** @param {RecoveryContext} ctx @param {WalEntry} entry */
-async function replay(ctx, entry) {
-  const result = await finishCommit(ctx, entry, true);
-  const action = entry.protocolMode === 'v2' ? 'v2_replayed_handoff'
-    : entry.direction === 'cloud-to-local' ? 'replayed_local_shadow_activation' : 'preserved_remote_owned';
+/**
+ * Run bounded readiness/wake on explicit retry for non-local destinations only
+ * (never on `cloud-to-local`, `coldExport`, or boot replay) before starting the
+ * post-commit `ui_hydrated` timer.
+ * @param {RecoveryContext} ctx
+ * @param {WalEntry} entry
+ */
+async function finishInteractiveCommit(ctx, entry) {
+  const isCloudDst = entry.direction !== 'cloud-to-local'
+    && entry.coldExport !== true
+    && (entry.dstTarget.kind === 'primary-cloud' || entry.dstTarget.kind === 'other-cloud');
+  if (isCloudDst) {
+    try {
+      const probe = await ensureDestinationReadiness(ctx, entry);
+      if (probe && probe.state !== 'ready') {
+        throw createCloudError(String(probe.reasonCode || 'CLOUD_NOT_READY'), 'Cloud destination is not ready');
+      }
+    } catch (error) {
+      const code = errorCodeOf(error) || 'CLOUD_NOT_READY';
+      const message = error instanceof Error ? error.message : String(error);
+      const failed = ctx.wal.transition(entry.opId, {
+        state: entry.protocolMode === 'v2' ? WAL_STATES.CONFIRMING : WAL_STATES.COMMITTED_UNHEALTHY,
+        activeNonce: null,
+        activeNonceStage: null,
+        lastErrorCode: code,
+        lastErrorMessage: message,
+      });
+      ctx.emitUpdate(failed);
+      return { ok: false, state: failed.state, code, message, entry: failed, destinationVerified: false };
+    }
+  }
+  return finishCommit(ctx, entry, false);
+}
+
+/** @param {RecoveryContext} ctx @param {WalEntry} entry @param {boolean} [boot] */
+async function replay(ctx, entry, boot = true) {
+  const result = boot ? await finishCommit(ctx, entry, true) : await finishInteractiveCommit(ctx, entry);
+  const action = result.deferred
+    ? 'activation_deferred'
+    : entry.protocolMode === 'v2' ? 'v2_replayed_handoff'
+      : entry.direction === 'cloud-to-local' ? 'replayed_local_shadow_activation' : 'preserved_remote_owned';
   return outcome(result.entry, action);
 }
 
@@ -105,15 +143,15 @@ async function replay(ctx, entry) {
  * A timed-out commit may *still be in flight*. A read of PREPARED or a 404
  * cannot authorize a thaw. Only a successful abort CAS or a terminal server
  * response establishes which side may write.
- * @param {RecoveryContext} ctx @param {WalEntry} entry @param {string} [triggerReason]
+ * @param {RecoveryContext} ctx @param {WalEntry} entry @param {string} [triggerReason] @param {boolean} [boot]
  */
-async function reconcileAmbiguousV1Entry(ctx, entry, triggerReason = 'VERIFY_COMMIT') {
+async function reconcileAmbiguousV1Entry(ctx, entry, triggerReason = 'VERIFY_COMMIT', boot = false) {
   try {
     const { provider, reqCtx } = await ctx.resolveCloudAccess(entry);
     if (!provider || !reqCtx) throw createCloudError('AUTH_REQUIRED', 'Original connection unavailable');
     let result = await provider.getSwitchStatus(reqCtx, entry.opId);
     if (result.opId !== entry.opId || result.ok === false) throw createCloudError('SWITCH_SCOPE_MISMATCH', 'Invalid status');
-    if (result.status === 'COMMITTED') return replay(ctx, recordCommit(ctx, entry, result));
+    if (result.status === 'COMMITTED') return replay(ctx, recordCommit(ctx, entry, result), boot);
     if (provider.abortSwitch && ['REQUESTED', 'FREEZING', 'SEALED', 'PREPARED'].includes(String(result.status))) {
       result = await provider.abortSwitch(reqCtx, entry.opId, { reason: triggerReason });
     }
@@ -126,8 +164,8 @@ async function reconcileAmbiguousV1Entry(ctx, entry, triggerReason = 'VERIFY_COM
   }
 }
 
-/** @param {RecoveryContext} ctx @param {WalEntry} entry */
-async function resumeOne(ctx, entry) {
+/** @param {RecoveryContext} ctx @param {WalEntry} entry @param {boolean} [boot] */
+async function resumeOne(ctx, entry, boot = true) {
   if (isTerminalWalState(entry.state)) {
     await reconcileCredits(ctx, entry, entry.state === WAL_STATES.ROLLED_BACK);
     return outcome(ctx.wal.getEntry(entry.opId) || entry, 'credit_reconciled');
@@ -140,11 +178,14 @@ async function resumeOne(ctx, entry) {
     if (child && !isTerminalWalState(child.state)) return outcome(entry, 'return_pending');
     entry = ctx.wal.transition(entry.opId, { reverseOpId: undefined });
   }
+  if (isMultiTargetDirection(entry.direction)) {
+    return recoverMultiTargetEntry(ctx, entry);
+  }
   if (entry.protocolMode === 'v1' && (entry.state === WAL_STATES.STAGED ||
       entry.state === WAL_STATES.COMMITTING || (isCommittedWalState(entry.state) && !entry.v1Receipt))) {
-    return reconcileAmbiguousV1Entry(ctx, entry);
+    return reconcileAmbiguousV1Entry(ctx, entry, 'VERIFY_COMMIT', boot);
   }
-  if (entry.state === WAL_STATES.COMMITTING || isCommittedWalState(entry.state)) return replay(ctx, entry);
+  if (entry.state === WAL_STATES.COMMITTING || isCommittedWalState(entry.state)) return replay(ctx, entry, boot);
   const rolled = await ctx.rollbackPreCommit(entry, entry.lastErrorCode || 'INTERRUPTED_BEFORE_COMMIT');
   return outcome(rolled, rolled.state === WAL_STATES.ROLLED_BACK ? 'rolled_back' : 'cleanup_pending');
 }
@@ -188,14 +229,23 @@ async function recoverRetryActivation(ctx, entry) {
   if (!isCommittedWalState(entry.state) && entry.state !== WAL_STATES.COMMITTING) {
     throw createCloudError('RECOVERY_INVALID_STATE', 'This operation has not committed');
   }
+  if (isMultiTargetDirection(entry.direction)) {
+    const recovered = await recoverMultiTargetEntry(ctx, entry);
+    return {
+      ok: recovered.nextState === WAL_STATES.COMPLETED,
+      state: recovered.nextState,
+      entry: recovered.entry,
+      destinationVerified: recovered.nextState === WAL_STATES.COMPLETED,
+    };
+  }
   if (entry.protocolMode === 'v1' && !entry.v1Receipt) {
-    const result = await reconcileAmbiguousV1Entry(ctx, entry);
+    const result = await reconcileAmbiguousV1Entry(ctx, entry, 'VERIFY_COMMIT', false);
     if (result.entry.state !== WAL_STATES.COMMITTED_PENDING_HYDRATION) {
       return { ok: false, state: result.nextState, entry: result.entry, destinationVerified: false };
     }
     entry = result.entry;
   }
-  return finishCommit(ctx, entry);
+  return finishInteractiveCommit(ctx, entry);
 }
 
 /** @param {RecoveryContext} ctx @param {WalEntry} entry */

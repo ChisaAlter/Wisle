@@ -172,7 +172,7 @@ describe('PermissionSelect', () => {
 
     expect(trigger().getAttribute('aria-label')).toBe('访问模式，当前：自动审查')
     expect(triggerText()).toBe('自动审查实验')
-    expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
+    expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1)
     expect(trigger().getAttribute('title')).toBe('无沙箱，工具调用前由同模型自动审查（实验）')
   })
 
@@ -239,7 +239,7 @@ describe('PermissionSelect', () => {
     const select = vi.fn(() => Promise.reject(new Error('rejected')))
     const { selection } = setup({ selection: { currentValue: 'custom' }, select })
     expect(triggerText()).toBe('Custom')
-    expect(trigger().querySelectorAll('svg')).toHaveLength(1)
+    expect(trigger().querySelectorAll('svg')).toHaveLength(0)
 
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))

@@ -6,6 +6,7 @@ const css = readFileSync(new URL('../src/client/skeleton/ConversationRoot.module
 const heroCss = readFileSync(new URL('../src/client/skeleton/HeroShell.module.css', import.meta.url), 'utf8')
 const inputBarCss = readFileSync(new URL('../src/client/skeleton/InputBar.module.css', import.meta.url), 'utf8')
 const headerTsx = readFileSync(new URL('../src/client/skeleton/ConversationHeader.tsx', import.meta.url), 'utf8')
+const emptyHeroTsx = readFileSync(new URL('../src/client/skeleton/EmptyHero.tsx', import.meta.url), 'utf8')
 
 describe('conversation header geometry', () => {
   it('sizes the view row from the 16px tab line and its 11px bar inset', () => {
@@ -28,12 +29,11 @@ describe('conversation header geometry', () => {
     expect(headerTsx).toContain("data-window-drag={desktopTabs ? undefined : ''}")
   })
 
-  it('keeps hero workspace selector free of press-scale jumps, resting pill fills, and chevron overshoot while preserving vertical symmetry', () => {
+  it('keeps hero workspace selector free of press-scale jumps, resting pill fills, and decorative chevron while preserving vertical symmetry', () => {
     const headlineRule = heroCss.match(/(?:^|\n)\.headline\s*\{([^}]*)\}/)?.[1] ?? ''
     const previewBadgeRule = heroCss.match(/(?:^|\n)\.previewBadge\s*\{([^}]*)\}/)?.[1] ?? ''
     const workspaceRule = heroCss.match(/(?:^|\n)\.workspace\s*\{([^}]*)\}/)?.[1] ?? ''
     const workspaceActiveRule = heroCss.match(/(?:^|\n)\.workspace:active:not\(:disabled\)\s*\{([^}]*)\}/)?.[1] ?? ''
-    const chevronRule = heroCss.match(/(?:^|\n)\.chevron\s*\{([^}]*)\}/)?.[1] ?? ''
     const heroOptionsBtnRule = css.match(/\.heroOptions\s+:global\(button\)\s*\{([^}]*)\}/)?.[1] ?? ''
 
     expect(headlineRule).toContain('font-weight: 500;')
@@ -56,8 +56,8 @@ describe('conversation header geometry', () => {
     expect(workspaceActiveRule).not.toMatch(/\btransform\b/)
     expect(workspaceActiveRule).not.toContain('scale(')
 
-    expect(chevronRule).toContain('transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);')
-    expect(chevronRule).not.toContain('--ds-ease-spring-snappy')
+    expect(heroCss).not.toMatch(/(?:^|\n)\.chevron\s*\{/)
+    expect(emptyHeroTsx).not.toContain('IconChevronDownOutlineRegular')
   })
 
   it('uses restrained single-border focus feedback on .modalInput without a 3.5px outer glow ring', () => {
@@ -89,6 +89,7 @@ describe('conversation header geometry', () => {
   })
 
   it('suppresses the redundant single-crumb classic title when the leading slot supplies a title while preserving subagent breadcrumbs', () => {
-    expect(css).toContain('.titleRow:has(> .headerLeading [data-conversation-leading-title]) .crumbs:not(:has(.crumbSep))')
+    expect(css).toMatch(/\.titleRow:has\(> \.headerLeading \[data-conversation-leading-title\]\) \{\s*--single-crumb-display: none;/)
+    expect(css).toMatch(/\.crumbs:not\(:has\(\.crumbSep\)\) \{\s*display: var\(--single-crumb-display, flex\);/)
   })
 })

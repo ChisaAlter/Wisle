@@ -29,7 +29,7 @@ export interface BotSourceBadgeInfo {
 
 type BotHostLike = Pick<
   BotRecord,
-  'target' | 'activeHostKind' | 'spaceId' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
+  'target' | 'provenanceKind' | 'activeHostKind' | 'spaceId' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
 > & { id?: string | null };
 
 function firstNonEmpty(...values: Array<string | null | undefined>): string {
@@ -41,6 +41,16 @@ function firstNonEmpty(...values: Array<string | null | undefined>): string {
 
 export function normalizeTargetKind(bot: BotHostLike | null | undefined): ExecutionTargetKind {
   if (!bot) return 'local';
+  const hostKind: BotHostKind | undefined = bot.activeHostKind;
+  if (
+    bot.provenanceKind === 'peer-device'
+    || bot.shareSource === 'live-peer'
+    || hostKind === 'peer-device'
+    || hostKind === 'device-shared'
+    || hostKind === 'cloud-local-target'
+  ) {
+    return 'peer-device';
+  }
   const structuredKind = bot.target?.kind;
   if (
     structuredKind === 'local'
@@ -50,13 +60,19 @@ export function normalizeTargetKind(bot: BotHostLike | null | undefined): Execut
   ) {
     return structuredKind;
   }
-  const hostKind: BotHostKind | undefined = bot.activeHostKind;
   if (hostKind === 'primary-cloud' || hostKind === 'cloud-sandbox') return 'primary-cloud';
   if (hostKind === 'other-cloud') return 'other-cloud';
-  if (hostKind === 'peer-device' || hostKind === 'device-shared' || hostKind === 'cloud-local-target' || bot.shareSource === 'live-peer') {
-    return 'peer-device';
-  }
   return 'local';
+}
+
+const REAL_TARGET_KEY_RE = /^[0-9a-f]{64}$/;
+
+export function isRealTargetKey(value: unknown): value is string {
+  return typeof value === 'string' && REAL_TARGET_KEY_RE.test(value.trim());
+}
+
+export function provenanceKindOf(bot: BotHostLike | null | undefined): ExecutionTargetKind {
+  return normalizeTargetKind(bot);
 }
 
 export function resolveBotTargetRef(bot: BotHostLike | null | undefined): ExecutionTargetRef {
@@ -64,18 +80,29 @@ export function resolveBotTargetRef(bot: BotHostLike | null | undefined): Execut
   if (kind === 'local') {
     // The local transport and model directory use their well-known alias.
     // Main-process placement keys are for receipts and validation only.
-    return { ...bot?.target, kind, targetKey: 'local', connectionId: 'local', spaceId: null,
-      displayName: firstNonEmpty(bot?.target?.displayName, bot?.hostName, bot?.originHostName) || null };
+    return {
+      ...bot?.target,
+      kind,
+      provenanceKind: 'local',
+      targetKey: 'local',
+      connectionId: 'local',
+      spaceId: null,
+      displayName: firstNonEmpty(bot?.target?.displayName, bot?.hostName, bot?.originHostName) || null,
+    };
   }
   if (bot?.target) {
+    const rawKey = typeof bot.target.targetKey === 'string' ? bot.target.targetKey.trim() : '';
     return {
       ...bot.target,
       kind,
+      provenanceKind: kind,
+      targetKey: isRealTargetKey(rawKey) ? rawKey : null,
     };
   }
   return {
     kind,
-    targetKey: bot?.spaceId ? `${kind}:${bot.spaceId}` : kind,
+    provenanceKind: kind,
+    targetKey: null,
     connectionId: null,
     spaceId: bot?.spaceId ?? null,
     displayName: firstNonEmpty(bot?.hostName, bot?.originHostName) || null,

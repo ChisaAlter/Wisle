@@ -379,6 +379,8 @@
   display: block;
   margin-left: -4px;
   margin-right: calc(2px - var(--dsh-sidebar-inline-padding));
+  /* Keep the first row's shadow and the full -8px insertion chevron inside the scrolling clip. */
+  padding-top: 8px;
   padding-left: 4px;
   padding-right: calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px);
   overflow-x: hidden;
@@ -439,8 +441,6 @@
   flex: 1;
   min-height: 0;
   overflow: visible;
-  /* Keeps the first selected row's upward shadow unclipped inside .listArea. */
-  padding-top: 4px;
   /* Clears the shell's bottom fade at the end of the list. */
   padding-bottom: 16px;
 }

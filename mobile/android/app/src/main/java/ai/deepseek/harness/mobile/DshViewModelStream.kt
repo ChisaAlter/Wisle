@@ -274,7 +274,9 @@ internal fun DshViewModel.onMux(payload: JsonObject) {
             val seq = historySeq(entry)
             if (seq == null || history.none { historySeq(it) == seq }) {
                 val nextHistory = history + entry
-                history = if (nextHistory.size > MAX_HISTORY_ENTRIES) nextHistory.takeLast(MAX_HISTORY_ENTRIES) else nextHistory
+                history = boundedHistory(nextHistory, MAX_HISTORY_ENTRIES)
+                val evicted = history.first() !== nextHistory.first()
+                if (evicted) beforeSeq = history.firstNotNullOfOrNull(::historySeq)
                 val nextRunning = when (eventType) {
                     "turn/start", "turn/started" -> true
                     "turn/end", "turn/completed", "turn/error", "turn/interrupt" -> false
@@ -285,12 +287,16 @@ internal fun DshViewModel.onMux(payload: JsonObject) {
                     nextPromptJob = null
                     nextPromptCache.remove(owner)
                 }
+                // A single streaming block can outlive the raw event window.
+                // Keep its accumulated text until the completed message replaces it.
                 val incrementalRows = if (msgType == "assistant/chunk") {
                     applyIncrementalStreamChunk(chat.rows, message["data"].objectValue(), seq)
                 } else null
                 update {
                     copy(
                         rows = incrementalRows ?: nativeHistoryRows(),
+                        hasOlder = if (evicted) beforeSeq != null else hasOlder,
+                        overview = if (evicted) overview.copy(firstLoadedSeq = beforeSeq) else overview,
                         approval = pendingApproval(owner),
                         running = nextRunning,
                         nextPromptSuggestion = if (nextRunning) "" else nextPromptSuggestion,

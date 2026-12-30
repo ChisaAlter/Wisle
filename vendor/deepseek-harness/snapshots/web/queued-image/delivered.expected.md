@@ -1,55 +1,56 @@
 - banner:
-  - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
-  - button "Session panel"
-  - button "More actions"
-  - button "Open right sidebar"
-  - tablist:
-    - tab "Chat" [selected]
-    - tab "Trajectory"
-  - button "More conversation views"
+  - banner:
+    - navigation "Session hierarchy": Reply with a one-sentence description
+    - text: Standard mode
+    - button "More actions"
+    - button "More actions"
+    - button "Open right sidebar"
 - navigation "Turn navigation":
   - button "Jump to turn 1"
   - button "Jump to turn 2"
   - button "Jump to turn 3"
-- text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
+- text: Reply with a one-sentence description of event sourcing, then stop.
 - button "Copy"
+- text: {{clock}}
 - status: Stopped
-- button "Stopped" [disabled] [expanded]
+- button "Stopped" [disabled]
 - button "Injected context"
 - paragraph: partial
 - text: Stopped
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
+- button "Branch here"
 - text: {{clock}}
 - button "queued.png, click to view original":
   - img "queued.png"
-- text: Compare with this screenshot {{clock}}
+- text: Compare with this screenshot
 - button "Copy"
+- text: {{clock}}
 - status: Completed
 - button "Completed in {{duration}}"
 - paragraph: Event sourcing is a pattern where all changes to an application's state are stored as an immutable, append-only sequence of events, rather than persisting only the current state, enabling full auditability, temporal queries, and event-driven architectures.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
-- text: {{clock}} Continue with the queued comparison {{clock}}
+- button "Branch here"
+- text: {{clock}} Continue with the queued comparison
 - button "Copy"
+- button "Edit"
+- text: {{clock}}
 - status: Completed
 - button "Completed in {{duration}}"
 - paragraph: Event sourcing is a pattern where all changes to an application's state are stored as an immutable, append-only sequence of events, rather than persisting only the current state, enabling full auditability, temporal queries, and event-driven architectures.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation"
+- button "Branch here"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Access mode, current: Workspace write"': Workspace write
+- button "6% of context used": 6%
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "3 turns 3 steps · {{throughput}} tok/s": 3 turns 3 steps{{throughput}} tok/s
-- button "15.7K tok · Cache hit 99%": 15.7K tokCache hit 99%
-- button "6% of context used": 6%
+- button "15.7K tokens · Cache hit 99%": 15.7K tokensCache hit 99%

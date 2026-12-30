@@ -37,6 +37,9 @@ let lastWindow = null;
 let topSpacer = null;
 /** @type {HTMLDivElement | null} */
 let bottomSpacer = null;
+let renderedScrollHeight = 0;
+/** @type {number | null} */
+let clampedFrom = null;
 
 /** @param {'top' | 'bottom'} which */
 function ensureSpacer(which) {
@@ -59,7 +62,22 @@ function ensureSpacer(which) {
 const rowResizeObserver = typeof ResizeObserver === 'function'
   ? new ResizeObserver((entries) => {
     if (logEl.classList.contains('hidden')) return;
-    const wasAtBottom = (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight) <= 48;
+    const scrollHeight = logEl.scrollHeight;
+    const wasAtBottom = resolveLogAnchor({
+      scrollTop: logEl.scrollTop,
+      scrollHeight,
+      previousScrollHeight: renderedScrollHeight,
+      clampedFrom,
+      clientHeight: logEl.clientHeight,
+    }) === 'bottom';
+    // A loading card can shrink for a frame. The browser may restore the
+    // former bottom on expansion, before notifying us about the new height.
+    if (scrollHeight !== renderedScrollHeight) {
+      clampedFrom = scrollHeight < renderedScrollHeight && wasAtBottom
+        ? Math.max(0, renderedScrollHeight - logEl.clientHeight)
+        : null;
+    }
+    renderedScrollHeight = scrollHeight;
     let aboveDelta = 0;
     let anyChanged = false;
     for (const entry of entries) {
@@ -145,6 +163,8 @@ function visibleLogRows() {
     folderSessionId = state.sessionId;
     eventFolder.reset();
     virtualList.reset();
+    renderedScrollHeight = 0;
+    clampedFrom = null;
     if (rowResizeObserver) rowResizeObserver.disconnect();
     observedNodes.clear();
     lastRenderedRows = [];
@@ -274,15 +294,17 @@ function assembleLogNodes(rowNodes, queue, win) {
  * @param {number} prevHeight
  */
 function applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight) {
-  if (preserveAnchor) {
-    const node = findMountedNodeByKey(preserveAnchor.key);
-    if (node) {
-      logEl.scrollTop = Math.max(0, node.offsetTop - preserveAnchor.viewportOffset);
-      return;
-    }
+  const node = preserveAnchor && findMountedNodeByKey(preserveAnchor.key);
+  let targetTop = prevTop;
+  if (node && preserveAnchor) {
+    targetTop = Math.max(0, node.offsetTop - preserveAnchor.viewportOffset);
+  } else if (resolved === 'preserve') {
+    targetTop += logEl.scrollHeight - prevHeight;
+  } else if (resolved === 'bottom') {
+    targetTop = logEl.scrollHeight;
   }
-  if (resolved === 'preserve') logEl.scrollTop = prevTop + (logEl.scrollHeight - prevHeight);
-  else logEl.scrollTop = resolved === 'hold' ? prevTop : logEl.scrollHeight;
+  // Even a no-op scrollTop assignment cancels a smooth jump to the latest message.
+  if (logEl.scrollTop !== targetTop) logEl.scrollTop = targetTop;
 }
 
 /**
@@ -308,6 +330,8 @@ export function renderLog({ anchor = 'auto' } = {}) {
     anchor,
     scrollTop: prevTop,
     scrollHeight: prevHeight,
+    previousScrollHeight: renderedScrollHeight,
+    clampedFrom,
     clientHeight: logEl.clientHeight,
   });
   /** @type {{ key: string, viewportOffset: number } | null} */
@@ -342,6 +366,8 @@ export function renderLog({ anchor = 'auto' } = {}) {
   if (tail !== logTail && resolved === 'hold' && logTail) logUnseen = true;
   logTail = tail;
   if (content) applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight);
+  renderedScrollHeight = logEl.scrollHeight;
+  clampedFrom = null;
   syncJumpBottom();
   updateDocumentTitle();
   if (!placeholder) emit(AppEvents.READ_VISIBLE_RESULT);
@@ -461,6 +487,7 @@ function syncVirtualWindowOnScroll() {
     return;
   }
   const prevTop = logEl.scrollTop;
+  const prevHeight = logEl.scrollHeight;
   // Replacing estimated spacer heights with measured rows must not move the
   // visible message when the mounted window shifts after a history prepend.
   const anchor = capturePreserveAnchor(prevTop);
@@ -493,8 +520,10 @@ function syncVirtualWindowOnScroll() {
   if (queue.length) nodes.push(queuePanelNode(queue));
   lastWindow = win;
   reconcileChildren(logEl, nodes);
-  const mounted = anchor && findMountedNodeByKey(anchor.key);
-  logEl.scrollTop = mounted ? mounted.offsetTop - anchor.viewportOffset : prevTop;
+  applyLogScrollAnchor('hold', anchor, prevTop, prevHeight);
+  // Only account for the window change. A row may already have grown
+  // between the scroll event and this frame, before ResizeObserver runs.
+  renderedScrollHeight += logEl.scrollHeight - prevHeight;
 }
 
 /** Mount the target window before querying nodes. Most rows are detached on long histories. */

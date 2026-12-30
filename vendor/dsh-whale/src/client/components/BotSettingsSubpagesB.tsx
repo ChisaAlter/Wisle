@@ -15,7 +15,7 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { BotConnectorsTab } from './BotConnectorsTab';
-import type { SubpageProps } from './BotSettingsSubpagesA';
+import { resolveBotRpcOptions, type SubpageProps } from './BotSettingsSubpagesA';
 import { IconFileText, IconPlus, IconSearch, IconTrash } from './Icons';
 import { Button, InfoTip, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
 import { isImeComposing } from './bot-ui-helpers';
@@ -65,22 +65,23 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
   const loadNotes = useCallback(async () => {
     setLoadingNotes(true);
     try {
+      const rpcOpts = resolveBotRpcOptions(bot);
       let text = '';
       try {
         const fileRes = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
           botId: bot.id,
           path: 'NOTES.md',
           relPath: 'NOTES.md',
-        });
+        }, rpcOpts);
         text = typeof fileRes?.content === 'string' ? fileRes.content : '';
       } catch {
-        const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }).catch(() => null);
+        const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }, rpcOpts).catch(() => null);
         text = typeof listRes?.content === 'string' ? listRes.content : '';
       }
       setDiskNotes(text);
       setNotesDraft(text);
 
-      const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }).catch(() => null);
+      const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }, rpcOpts).catch(() => null);
       const topics = Array.isArray(listRes?.topicFiles) ? listRes.topicFiles.map((n) => `memory/${n}`) : [];
       const journals = Array.isArray(listRes?.journalFiles) ? listRes.journalFiles.map((n) => `memory/journal/${n}`) : [];
       setExtraFiles([...journals, ...topics]);
@@ -93,7 +94,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
     } finally {
       setLoadingNotes(false);
     }
-  }, [bot.id]);
+  }, [bot.activeHostKind, bot.id, bot.spaceId, bot.target?.targetKey]);
 
   useEffect(() => {
     void loadNotes();
@@ -131,7 +132,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
         path: 'NOTES.md',
         relPath: 'NOTES.md',
         content: notesDraft,
-      });
+      }, resolveBotRpcOptions(bot));
       setDiskNotes(notesDraft);
       await loadNotes();
       botsStore.pushToast({ message: `${zh ? '长期笔记' : 'Notes'} · ${tr('settings.bots.saved', 'Saved')}`, tone: 'success' });
@@ -146,7 +147,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
     if (slimmingNotes || loadingNotes) return;
     setSlimmingNotes(true);
     try {
-      const res = await callBotRpc<{ slimmed?: boolean; archivedCount?: number; reason?: string }>('bots.memory.slim', { botId: bot.id });
+      const res = await callBotRpc<{ slimmed?: boolean; archivedCount?: number; reason?: string }>('bots.memory.slim', { botId: bot.id }, resolveBotRpcOptions(bot));
       if (res?.slimmed) {
         botsStore.pushToast({
           message: zh
@@ -174,7 +175,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
     if (restoringKey) return;
     setRestoringKey(entry.key);
     try {
-      await callBotRpc('bots.memory.unforget', { botId: bot.id, match: entry.key || entry.body });
+      await callBotRpc('bots.memory.unforget', { botId: bot.id, match: entry.key || entry.body }, resolveBotRpcOptions(bot));
       botsStore.pushToast({
         message: zh ? '已允许重新记忆该规则。' : 'Allowed this rule to be learned again.',
         tone: 'info',
@@ -372,7 +373,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
                       botId: bot.id,
                       path: relPath,
                       relPath,
-                    });
+                    }, resolveBotRpcOptions(bot));
                     setFilePreview({ relPath, content: res?.content ?? '' });
                   } catch (err) {
                     botsStore.pushToast({
@@ -431,12 +432,13 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
       const res = await callBotRpc<Array<{ id: string; requesterId: string; requesterName?: string; source?: string; status: string }>>(
         RPC_METHODS.ACCESS_LIST,
         { botId: bot.id, status: 'pending' },
+        resolveBotRpcOptions(bot),
       );
       setRequests(Array.isArray(res) ? res.filter((r) => r.status === 'pending') : []);
     } catch (err) {
       console.warn('[dsh-bots] access.list failed', err);
     }
-  }, [bot.id]);
+  }, [bot.activeHostKind, bot.id, bot.spaceId, bot.target?.targetKey]);
 
   useEffect(() => {
     void loadRequests();
@@ -479,7 +481,11 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     if (decidingReq !== null) return;
                     setDecidingReq(`${req.id}:granted`);
                     try {
-                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'granted' });
+                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, {
+                        id: req.id,
+                        botId: bot.id,
+                        decision: 'granted',
+                      }, resolveBotRpcOptions(bot));
                       await Promise.all([loadRequests(), botsStore.refresh()]);
                     } catch (err) {
                       botsStore.pushToast({
@@ -504,7 +510,11 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     if (decidingReq !== null) return;
                     setDecidingReq(`${req.id}:declined`);
                     try {
-                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'declined' });
+                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, {
+                        id: req.id,
+                        botId: bot.id,
+                        decision: 'declined',
+                      }, resolveBotRpcOptions(bot));
                       await loadRequests();
                     } catch (err) {
                       botsStore.pushToast({

@@ -1,1 +1,7 @@
-- alert: "Terminal error: The terminal limit has been reached. Close unused terminals and try again. Exited terminals also count toward the limit."
+- alert:
+  - text: Terminal error. Try again or reconnect.
+  - button "Hide" [expanded]
+  - button "Copy"
+  - text: Terminal limit reached. Close unused terminals (including exited ones) and try again.
+  - button "Retry"
+  - button "Dismiss notification"

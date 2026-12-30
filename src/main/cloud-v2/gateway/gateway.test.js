@@ -16,6 +16,15 @@ const {
   decideProbeAction,
 } = require('./readiness-probe');
 const {
+  DEFAULT_DEADLINE_MS,
+  classifyProbe,
+  waitForCloudReadiness,
+} = require('./runtime-readiness');
+const {
+  DEFAULT_WAKE_DEADLINE_MS,
+  createRuntimeWakeCoordinator,
+} = require('./runtime-wake-coordinator');
+const {
   WS_PROTOCOL_V2,
   WS_AUTH_PREFIX,
   getActiveLoopbackOrigins,
@@ -925,6 +934,54 @@ test('ConnectionFsm supports Warming and Sleeping readiness states and transitio
   fsm.dispose();
 });
 
+test('ConnectionFsm scheduleReconnect runs valid Reconnecting -> Probing -> Reconnecting/Connected cycle with preserved backoff', () => {
+  /** @type {Array<{ fn: () => void, delayMs: number, cleared: boolean }>} */
+  const timers = [];
+  /** @type {string[]} */
+  const pairs = [];
+  const fsm = createConnectionFsm({
+    targetKey: 'tgt_cycle',
+    backoff: { baseMs: 100, maxMs: 1000, factor: 2, jitterRatio: 0, random: () => 1 },
+    setTimer: (fn, delayMs) => {
+      const entry = { fn, delayMs, cleared: false };
+      timers.push(entry);
+      return /** @type {any} */ (entry);
+    },
+    clearTimer: (handle) => { /** @type {any} */ (handle).cleared = true; },
+  });
+  fsm.onTransition((ev) => pairs.push(`${ev.fromState}->${ev.toState}`));
+
+  const s1 = fsm.beginSession({ reason: 'boot' });
+  const r1 = fsm.scheduleReconnect(s1.generationId, (nextGenId) => {
+    assert.equal(fsm.getState(), CONNECTION_STATES.PROBING);
+    assert.ok(nextGenId > s1.generationId);
+    const r2 = fsm.scheduleReconnect(nextGenId, (thirdGenId) => {
+      assert.equal(fsm.getState(), CONNECTION_STATES.PROBING);
+      assert.ok(thirdGenId > nextGenId);
+      assert.equal(fsm.markConnected(thirdGenId, 'ok').applied, true);
+    }, { reason: 'retry_1_failed' });
+    assert.equal(r2.applied, true);
+    assert.equal(r2.backoffMs, 200);
+  }, { reason: 'initial_failed' });
+
+  assert.equal(r1.applied, true);
+  assert.equal(r1.backoffMs, 100);
+  timers[0].fn();
+  assert.equal(fsm.getState(), CONNECTION_STATES.RECONNECTING);
+  timers[1].fn();
+  assert.equal(fsm.getState(), CONNECTION_STATES.CONNECTED);
+  assert.equal(fsm.getSnapshot().attempt, 0);
+  assert.deepEqual(pairs, [
+    'Idle->Probing',
+    'Probing->Reconnecting',
+    'Reconnecting->Probing',
+    'Probing->Reconnecting',
+    'Reconnecting->Probing',
+    'Probing->Connected',
+  ]);
+  fsm.dispose();
+});
+
 test('EnvironmentGateway enforces WS backpressure limit and ping/pong heartbeat watchdog', async () => {
   // 1. WS backpressure closes client with 1008 WS_BACKPRESSURE_LIMIT when pending queue overflows
   const upstream = await startMockUpstream();
@@ -987,11 +1044,47 @@ test('EnvironmentGateway enforces WS backpressure limit and ping/pong heartbeat 
           `ws://127.0.0.1:${port}/env/tgt_silent/api/remote.mux`,
           [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
         );
+        ws.on('open', () => {
+          ws.send(JSON.stringify({ type: 'open', streamId: 's-hb-1', endpoint: 'api/watch', payload: {} }));
+        });
         ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
         ws.on('error', () => {});
       });
       assert.equal(hbClosed.code, 1011);
       assert.equal(hbClosed.reason, 'WS_HEARTBEAT_TIMEOUT');
+
+      // 3. Idle WS with zero open streams must NOT send keepalive pings
+      let idlePings = 0;
+      const idleServer = http.createServer();
+      const idleWss = new WebSocketServer({ noServer: true });
+      idleServer.on('upgrade', (req, socket, head) => {
+        idleWss.handleUpgrade(req, socket, head, (ws) => {
+          ws.on('ping', () => { idlePings += 1; });
+        });
+      });
+      await new Promise((r) => idleServer.listen(0, '127.0.0.1', r));
+      const idlePort = /** @type {import('node:net').AddressInfo} */ (idleServer.address()).port;
+      try {
+        gateway.registerTarget('tgt_idle_ws', {
+          upstreamOrigin: `http://127.0.0.1:${idlePort}`,
+          spaceId: 'spc_idle_ws',
+          ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+        });
+        const wsIdle = new WebSocket(
+          `ws://127.0.0.1:${port}/env/tgt_idle_ws/api/remote.mux`,
+          [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`],
+        );
+        await new Promise((r) => wsIdle.once('open', r));
+        await new Promise((r) => setTimeout(r, 95));
+        assert.equal(idlePings, 0, 'idle WS with 0 active streams must not send 25s ping frames');
+        wsIdle.close(1000);
+        await new Promise((r) => wsIdle.once('close', r));
+      } finally {
+        for (const c of idleWss.clients) c.terminate();
+        idleWss.close();
+        idleServer.closeAllConnections?.();
+        await new Promise((r) => idleServer.close(r));
+      }
     } finally {
       for (const c of silentWss.clients) c.terminate();
       silentWss.close();
@@ -1001,5 +1094,383 @@ test('EnvironmentGateway enforces WS backpressure limit and ping/pong heartbeat 
   } finally {
     await gateway.stop();
     await upstream.close();
+  }
+});
+
+
+test('RuntimeWakeCoordinator shares single wake, isolates single waiter abort, runs per-session verify, and blocks stale passive commit', async () => {
+  assert.equal(DEFAULT_WAKE_DEADLINE_MS, 65_000);
+  assert.equal(DEFAULT_DEADLINE_MS, 45_000);
+  const coord = createRuntimeWakeCoordinator();
+  const targetKey = 'b'.repeat(64);
+  let wakeCalls = 0;
+  let probeCalls = 0;
+  let awake = false;
+  const gate = Promise.withResolvers();
+  /** @type {string[]} */
+  const verifiedSessions = [];
+
+  const passiveLate = coord.probe({
+    targetKey, generationId: 1,
+    probe: async () => {
+      await gate.promise;
+      return { state: 'waiting', reasonCode: 'RUNTIME_SLEEPING', compatible: true, modelCatalogReady: false };
+    },
+  });
+
+  const acA = new AbortController();
+  const wakeA = coord.ensureAwake({
+    targetKey, generationId: 1, sessionId: 'sess-A', signal: acA.signal,
+    initialDelayMs: 1, maxDelayMs: 5,
+    probe: async () => {
+      probeCalls += 1;
+      return awake
+        ? { state: 'ready', reasonCode: 'OK', compatible: true, modelCatalogReady: true }
+        : { state: 'waiting', reasonCode: 'RUNTIME_SLEEPING', compatible: true, modelCatalogReady: false };
+    },
+    wake: async () => { wakeCalls += 1; awake = true; return { state: 'running' }; },
+    verifySession: async () => { verifiedSessions.push('sess-A'); return { state: 'ready', sessionReady: true }; },
+  });
+  const wakeB = coord.ensureAwake({
+    targetKey, generationId: 1, sessionId: 'sess-B',
+    initialDelayMs: 1, maxDelayMs: 5,
+    probe: async () => ({ state: 'waiting', reasonCode: 'RUNTIME_SLEEPING', compatible: true, modelCatalogReady: false }),
+    wake: async () => { wakeCalls += 1; return { state: 'running' }; },
+    verifySession: async () => { verifiedSessions.push('sess-B'); return { state: 'ready', sessionReady: true }; },
+  });
+  // Abort only caller A: shared wake for caller B must continue undisturbed.
+  acA.abort(new Error('CALLER_A_CANCELLED'));
+  await assert.rejects(() => wakeA, /CALLER_A_CANCELLED/);
+  const resB = await wakeB;
+  assert.equal(resB.intent, 'interactive');
+  assert.equal(resB.coalesced, true);
+  assert.equal(resB.committed, true);
+  assert.equal(wakeCalls, 1, 'concurrent callers must share one wake');
+  assert.ok(probeCalls >= 2);
+  assert.deepEqual(verifiedSessions, ['sess-B']);
+
+  // Late passive probe started before wake MUST NOT commit stale Sleeping state.
+  gate.resolve();
+  const lateRes = await passiveLate;
+  assert.equal(lateRes.intent, 'passive');
+  assert.equal(lateRes.committed, false);
+  assert.equal(coord.canCommit(targetKey, 1, lateRes.seq), false);
+
+  // invalidate(targetKey, generationId) aborts active shared wake
+  let sharedAborted = false;
+  const hanging = coord.ensureAwake({
+    targetKey, generationId: 2,
+    probe: (sig) => new Promise((_resolve, reject) => {
+      sig?.addEventListener('abort', () => { sharedAborted = true; reject(sig.reason); });
+    }),
+    wake: async () => ({ state: 'running' }),
+  });
+  coord.invalidate(targetKey, 2);
+  await assert.rejects(() => hanging, { code: 'CONNECTION_CHANGED' });
+  assert.equal(sharedAborted, true);
+  coord.dispose();
+});
+
+test('readiness-probe v1 fallback handles sleeping safely and skips passive live catalog; runtime-readiness re-probes transient errors', async () => {
+  let catalogHit = 0;
+  const v1Sleeping = await probeEnvironment({
+    provider: /** @type {any} */ ({
+      probeSpace: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); },
+      getRuntimeStatus: async () => ({ spaceId: 'spc_v1', state: 'sleeping' }),
+    }),
+    spaceId: 'spc_v1',
+    intent: 'passive',
+    requestContext: { accessToken: 'tok_v1' },
+  });
+  assert.equal(v1Sleeping.state, 'waiting');
+  assert.equal(v1Sleeping.reasonCode, 'RUNTIME_SLEEPING');
+  assert.equal(v1Sleeping.capabilitiesNegotiated, false);
+
+  // Passive v1 fallback when running MUST NOT call live data-plane catalog,
+  // and enters ready with catalogPending so it does not loop Warming forever.
+  const v1PassiveRunning = await probeEnvironment({
+    provider: /** @type {any} */ ({
+      origin: 'http://127.0.0.1:9',
+      probeSpace: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); },
+      getRuntimeStatus: async () => ({ spaceId: 'spc_v1', state: 'running' }),
+    }),
+    spaceId: 'spc_v1',
+    intent: 'passive',
+    requestContext: { accessToken: 'tok_v1' },
+  });
+  assert.equal(v1PassiveRunning.state, 'ready');
+  assert.equal(v1PassiveRunning.reasonCode, 'OK');
+  assert.equal(v1PassiveRunning.catalogPending, true);
+  assert.equal(classifyProbe(v1PassiveRunning).kind, 'done');
+  assert.equal(catalogHit, 0);
+
+  // Error probe sets capabilitiesNegotiated: false
+  const errProbe = await probeEnvironment({
+    provider: /** @type {any} */ ({
+      probeSpace: async () => { throw Object.assign(new Error('Bad Gateway'), { status: 502 }); },
+    }),
+    spaceId: 'spc_err',
+    requestContext: { accessToken: 'tok_v2' },
+  });
+  assert.equal(errProbe.state, 'waiting');
+  assert.equal(errProbe.capabilitiesNegotiated, false);
+  assert.equal(classifyProbe(errProbe).kind, 'transient');
+
+  // runtime-readiness re-probes /runtime/status on transient HTTP_502 without waking
+  let statusChecks = 0;
+  let wakes = 0;
+  let probes = 0;
+  const recovered = await waitForCloudReadiness({
+    initialDelayMs: 1, maxDelayMs: 5,
+    probe: async () => {
+      probes += 1;
+      return probes === 1
+        ? { state: 'waiting', reasonCode: 'HTTP_502', compatible: true, modelCatalogReady: false }
+        : { state: 'ready', reasonCode: 'OK', compatible: true, modelCatalogReady: true };
+    },
+    probeStatus: async () => { statusChecks += 1; return { state: 'starting' }; },
+    wake: async () => { wakes += 1; },
+  });
+  assert.equal(recovered.state, 'ready');
+  assert.equal(statusChecks, 1);
+  assert.equal(wakes, 0);
+});
+
+test('EnvironmentGateway retries once on HTTP 401 with evicted grant, preserves pre-header status, and reports RUNTIME_* notices', async () => {
+  const notices = [];
+  const authRejections = [];
+  const seenTokens = [];
+  const srv = http.createServer((req, res) => {
+    const auth = req.headers.authorization || '';
+    seenTokens.push(auth);
+    if (req.url?.includes('/api/auth-retry')) {
+      if (auth === 'Bearer expired-grant') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 'UNAUTHORIZED' } }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, token: auth }));
+      return;
+    }
+    if (req.url?.includes('/api/sleeping')) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'RUNTIME_SLEEPING', message: 'sleeping' } }));
+      return;
+    }
+    res.writeHead(401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { code: 'UNAUTHORIZED' } }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const upPort = /** @type {import('node:net').AddressInfo} */ (srv.address()).port;
+  const gateway = createEnvironmentGateway();
+  const { origin, gatewayToken } = await gateway.start();
+  try {
+    let refreshed = false;
+    gateway.registerTarget('tgt_401', {
+      upstreamOrigin: `http://127.0.0.1:${upPort}`,
+      spaceId: 'spc_401',
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      getUpstreamAuth: ({ forceRefresh }) => {
+        if (forceRefresh) refreshed = true;
+        return { token: refreshed ? 'fresh-grant' : 'expired-grant', tokenType: 'Bearer' };
+      },
+      onAuthRejected: (ctx) => { authRejections.push(ctx.status); },
+      onRuntimeState: (notice) => { notices.push(notice); },
+    });
+    const retryRes = await fetch(`${origin}/env/tgt_401/api/auth-retry`, {
+      headers: { 'X-Wisle-Gateway-Token': gatewayToken },
+    });
+    assert.equal(retryRes.status, 200);
+    assert.deepEqual(authRejections, [401]);
+    assert.deepEqual(seenTokens, ['Bearer expired-grant', 'Bearer fresh-grant']);
+
+    // Pre-header error preserves real 403 / 503 status (never collapsed to 502)
+    gateway.registerTarget('tgt_pre_err', {
+      upstreamOrigin: `http://127.0.0.1:${upPort}`,
+      spaceId: 'spc_pre',
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      getUpstreamAuth: () => { throw Object.assign(new Error('denied'), { code: 'SPACE_ACCESS_DENIED' }); },
+    });
+    const preErr = await fetch(`${origin}/env/tgt_pre_err/api/ping`, {
+      headers: { 'X-Wisle-Gateway-Token': gatewayToken },
+    });
+    assert.equal(preErr.status, 403);
+    assert.equal((await preErr.json()).error.code, 'SPACE_ACCESS_DENIED');
+
+    // Upstream 503 RUNTIME_SLEEPING invokes onRuntimeState hook
+    const sleepRes = await fetch(`${origin}/env/tgt_401/api/sleeping`, {
+      headers: { 'X-Wisle-Gateway-Token': gatewayToken },
+    });
+    assert.equal(sleepRes.status, 503);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].reasonCode, 'RUNTIME_SLEEPING');
+    assert.equal(notices[0].connectionState, 'Sleeping');
+  } finally {
+    await gateway.stop();
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+
+test('wisle-cloud-provider ensureRuntimeAwake accepts starting state after SSRF_TIMEOUT re-check', async () => {
+  const { createWisleCloudProvider } = require('../provider/wisle-cloud-provider');
+  const srv = http.createServer((req, res) => {
+    if (req.url?.endsWith('/runtime/wake')) {
+      setTimeout(() => {
+        if (!res.writableEnded) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ spaceId: 'sp-1', state: 'starting' }));
+        }
+      }, 150);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ spaceId: 'sp-1', state: 'starting' }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const srvPort = /** @type {import('node:net').AddressInfo} */ (srv.address()).port;
+  try {
+    const provider = createWisleCloudProvider({
+      origin: `http://127.0.0.1:${srvPort}`,
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      timeoutMs: 40,
+    });
+    const observed = await provider.ensureRuntimeAwake({ accessToken: 'tok', spaceId: 'sp-1' }, 'sp-1');
+    assert.equal(observed.state, 'starting');
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+
+test('Phase 2 review fixes: WS unexpected-response closes cleanly, fast passive probe cannot block ensureAwake, verifySession aborts on invalidate, v1 passive running enters ready, and large 401 never truncates', async () => {
+  const { trackMuxStreamFrame } = require('./gateway-http-helpers');
+  // 1. trackMuxStreamFrame decodes ArrayBuffer and Buffer[] cleanly
+  const streamIds = new Set();
+  const ab = new TextEncoder().encode(JSON.stringify({ type: 'open', streamId: 's-ab' })).buffer;
+  trackMuxStreamFrame(streamIds, ab, false, 'client');
+  assert.equal(streamIds.has('s-ab'), true);
+  trackMuxStreamFrame(streamIds, [Buffer.from('{"type":"end",'), Buffer.from('"streamId":"s-ab"}')], false, 'upstream');
+  assert.equal(streamIds.has('s-ab'), false);
+
+  // 2. Fast passive probe during active ensureAwake cannot block ensureAwake commit; invalidate aborts verifySession
+  const coord = createRuntimeWakeCoordinator();
+  const tk = 'd'.repeat(64);
+  const wakeGate = Promise.withResolvers();
+  let wakeCount = 0;
+  let verifyAborted = false;
+  const interactive = coord.ensureAwake({
+    targetKey: tk, generationId: 1, initialDelayMs: 1, maxDelayMs: 5,
+    probe: async () => {
+      await wakeGate.promise;
+      return wakeCount > 0
+        ? { state: 'ready', reasonCode: 'OK', compatible: true, modelCatalogReady: true }
+        : { state: 'waiting', reasonCode: 'RUNTIME_SLEEPING', compatible: true, modelCatalogReady: false };
+    },
+    wake: async () => { wakeCount += 1; },
+  });
+  const fastPassive = await coord.probe({
+    targetKey: tk, generationId: 1,
+    probe: async () => ({ state: 'waiting', reasonCode: 'RUNTIME_SLEEPING', compatible: true, modelCatalogReady: false }),
+  });
+  assert.equal(fastPassive.committed, false);
+  wakeGate.resolve();
+  const wakeDone = await interactive;
+  assert.equal(wakeDone.committed, true, 'fast passive probe must NOT block active ensureAwake commit');
+
+  const invWake = coord.ensureAwake({
+    targetKey: tk, generationId: 2, sessionId: 'sess-inv',
+    probe: async () => ({ state: 'ready', reasonCode: 'OK', compatible: true, modelCatalogReady: true }),
+    wake: async () => {},
+    verifySession: (sig) => new Promise((_resolve, reject) => {
+      sig?.addEventListener('abort', () => { verifyAborted = true; reject(sig.reason); });
+      setImmediate(() => coord.invalidate(tk, 2));
+    }),
+  });
+  await assert.rejects(() => invWake, { code: 'CONNECTION_CHANGED' });
+  assert.equal(verifyAborted, true, 'invalidate() must abort in-flight verifySession');
+  coord.dispose();
+
+  // 3. Running v1 server passive probe without cached catalog returns ready + catalogPending (classifyProbe === done)
+  const v1Running = await probeEnvironment({
+    provider: /** @type {any} */ ({
+      origin: 'http://127.0.0.1:9',
+      probeSpace: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); },
+      getRuntimeStatus: async () => ({ spaceId: 'spc_v1', state: 'running' }),
+    }),
+    spaceId: 'spc_v1',
+    intent: 'passive',
+    requestContext: { accessToken: 'tok_v1' },
+  });
+  assert.equal(v1Running.state, 'ready');
+  assert.equal(v1Running.reasonCode, 'OK');
+  assert.equal(v1Running.catalogPending, true);
+  assert.equal(classifyProbe(v1Running).kind, 'done');
+
+  // 4. WS unexpected-response (401 + 503 RUNTIME_SLEEPING) closes immediately & large 401 body is never truncated
+  const large401 = 'x'.repeat(70 * 1024);
+  const wsRejects = [];
+  const wsNotices = [];
+  const srv = http.createServer((req, res) => {
+    if (req.url?.includes('/api/big-401')) {
+      res.writeHead(401, { 'content-type': 'text/plain' });
+      res.end(large401);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  srv.on('upgrade', (req, socket) => {
+    if (req.url?.includes('sleep')) {
+      const body = JSON.stringify({ error: { code: 'RUNTIME_SLEEPING' } });
+      socket.write(`HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+      socket.destroy();
+      return;
+    }
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    socket.destroy();
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const srvPort = /** @type {import('node:net').AddressInfo} */ (srv.address()).port;
+  const gateway = createEnvironmentGateway();
+  const { origin, port, gatewayToken } = await gateway.start();
+  try {
+    gateway.registerTarget('tgt_ws_rej', {
+      upstreamOrigin: `http://127.0.0.1:${srvPort}`,
+      spaceId: 'spc_rej',
+      ssrfPolicy: { allowLoopbackDev: true, allowHttp: true },
+      getUpstreamAuth: () => ({ token: 'ws-bad-tok', tokenType: 'Bearer' }),
+      onAuthRejected: (ctx) => { wsRejects.push(ctx.rejectedToken); },
+      onRuntimeState: (notice) => { wsNotices.push(notice); },
+    });
+    const closed401 = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/env/tgt_ws_rej/api/remote.mux?mode=auth`, [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`]);
+      ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+      ws.on('error', () => {});
+    });
+    assert.equal(closed401.code, 4001);
+    assert.equal(closed401.reason, 'UNAUTHORIZED');
+    assert.deepEqual(wsRejects, ['ws-bad-tok']);
+
+    const closedSleep = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/env/tgt_ws_rej/api/remote.mux?mode=sleep`, [WS_PROTOCOL_V2, `${WS_AUTH_PREFIX}${gatewayToken}`]);
+      ws.on('close', (code, reason) => resolve({ code, reason: reason.toString('utf8') }));
+      ws.on('error', () => {});
+    });
+    assert.equal(closedSleep.code, 1013);
+    assert.equal(closedSleep.reason, 'RUNTIME_SLEEPING');
+    assert.equal(wsNotices[0].reasonCode, 'RUNTIME_SLEEPING');
+
+    const bigRes = await fetch(`${origin}/env/tgt_ws_rej/api/big-401`, {
+      headers: { 'X-Wisle-Gateway-Token': gatewayToken },
+    });
+    assert.equal(bigRes.status, 401);
+    assert.equal((await bigRes.text()).length, large401.length);
+  } finally {
+    await gateway.stop();
+    srv.closeAllConnections?.();
+    await new Promise((r) => srv.close(r));
   }
 });

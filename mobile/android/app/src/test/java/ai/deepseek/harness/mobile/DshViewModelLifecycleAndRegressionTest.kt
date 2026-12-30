@@ -530,6 +530,78 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.leaveComputer()
     }
 
+    @Test
+    fun pagingKeepsVisibleMessagesAndTheOldestCursorAcrossTailRefreshes() = lifecycleTest {
+        val events = buildList {
+            fun event(type: String, data: JsonObject = obj()) {
+                add(obj("event" to obj("seq" to size, "type" to type, "data" to data)))
+            }
+            for (turn in 1..130) {
+                event("agent/inbox/spliced")
+                event("turn/start")
+                event("agent/inbox/spliced")
+                event("step/start")
+                event("user/message", obj("content" to listOf(obj("type" to "text", "text" to "question-$turn"))))
+                event("assistant/message", obj("message" to obj("content" to listOf(obj("type" to "text", "text" to "answer-$turn")))))
+                event("step/end")
+                event("turn/end")
+            }
+        }
+        val (vm, clients) = buildVm { _, relay ->
+            val host = relay.hostHandler
+            relay.hostHandler = { method, payload ->
+                if (method != "session.history") host(method, payload) else {
+                    val end = payload["beforeSeq"].number()?.toInt() ?: events.size
+                    val page = events.take(end)
+                    val messages = page.indices.filter { historyEvent(page[it]).string("type") in setOf("user/message", "assistant/message") }
+                    val count = payload["maxMessages"].number()!!.toInt()
+                    val start = if (messages.size > count) messages[messages.size - count] else 0
+                    obj("events" to page.drop(start), "hasMore" to (start > 0))
+                }
+            }
+        }
+        vm.reopenComputer(); runCurrent()
+        val expected = (1..130).flatMap { listOf("question-$it", "answer-$it") }
+        for (size in listOf(50, 100, 150, 200, 250, 260)) {
+            if (size > 50) {
+                assertTrue(vm.chat.hasOlder)
+                vm.onChatAction(NativeChatAction("older", vm.chat.sessionId)); runCurrent()
+            }
+            assertTrue(vm.history.size <= DshViewModel.MAX_HISTORY_ENTRIES)
+            assertEquals(size, vm.chat.rows.size)
+            assertEquals(expected.takeLast(size), vm.chat.rows.map { it.text })
+        }
+        assertFalse(vm.chat.hasOlder)
+        val requests = clients.single().hostCalls.count { it.first == "session.history" }
+        vm.refreshHistory(); runCurrent()
+        assertTrue(clients.single().hostCalls.count { it.first == "session.history" } > requests)
+        assertEquals(expected, vm.chat.rows.map { it.text })
+        assertEquals(0L, vm.beforeSeq)
+        assertFalse(vm.chat.hasOlder)
+        vm.leaveComputer()
+    }
+
+    @Test
+    fun rollingStreamMovesTheCursorWithoutDroppingTheStartOfALongReply() = lifecycleTest {
+        val (vm, clients) = buildVm()
+        vm.reopenComputer(); runCurrent()
+        val relay = clients.single()
+        fun emit(seq: Int, type: String, data: JsonObject = obj()) {
+            relay.pushMux(obj("type" to "session/event", "sessionId" to vm.chat.sessionId,
+                "event" to obj("seq" to seq, "type" to type, "data" to data)))
+        }
+        emit(0, "turn/start")
+        val count = DshViewModel.MAX_HISTORY_ENTRIES + 2
+        for (seq in 1..count) emit(seq, "assistant/delta", obj("text" to "part-$seq "))
+        runCurrent()
+        assertEquals((1..count).joinToString("") { "part-$it " }, vm.chat.rows.single().text)
+        assertEquals(DshViewModel.MAX_HISTORY_ENTRIES, vm.history.size)
+        assertEquals(3L, vm.beforeSeq)
+        assertEquals(vm.beforeSeq, vm.chat.overview.firstLoadedSeq)
+        assertTrue(vm.chat.hasOlder)
+        vm.leaveComputer()
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun memoryBoundsOnTrimMemoryAndDesktopAccountNotificationMigrationWorkEndToEnd() = lifecycleTest {
@@ -548,6 +620,8 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.reopenComputer(); runCurrent()
         assertEquals(600, vm.chat.rows.size)
         assertEquals("msg-51", vm.chat.rows.first().text)
+        assertEquals(51L, vm.beforeSeq)
+        assertTrue(vm.chat.hasOlder)
 
         val emittedLevels = mutableListOf<Int>()
         val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -558,6 +632,9 @@ class DshViewModelLifecycleAndRegressionTest {
         assertEquals(listOf(ComponentCallbacks2.TRIM_MEMORY_MODERATE), emittedLevels)
         assertEquals(1, vm.memoryTrimTick)
         assertEquals(150, vm.chat.rows.size)
+        assertEquals(501L, vm.beforeSeq)
+        assertEquals(vm.beforeSeq, vm.chat.overview.firstLoadedSeq)
+        assertTrue(vm.chat.hasOlder)
         collectJob.cancel()
 
         val calls = mutableListOf<String>()

@@ -90,8 +90,8 @@ async function persistPlacement(ctx, entry) {
   return next;
 }
 
-/** @param {Context} ctx @param {WalEntry} entry */
-async function verifyActivation(ctx, entry) {
+/** @param {Context} ctx @param {WalEntry} entry @param {boolean} [boot] */
+async function verifyActivation(ctx, entry, boot = false) {
   if (entry.protocolMode === 'v2') {
     if (!ctx.activateV2Destination || !entry.handoffCert) {
       throw createCloudError('ACTIVATION_UNAVAILABLE', 'Missing handoff activation adapter');
@@ -105,7 +105,8 @@ async function verifyActivation(ctx, entry) {
       if (!isV1ActivationReady(activation, entry.direction, entry.entityKind, entry.placementConfirmed === true)) {
         throw createCloudError('LOCAL_ACTIVATION_UNVERIFIED', 'Missing local activation');
       }
-    } else {
+    } else if (entry.direction === 'local-to-cloud' && !isV1ActivationReady(activation, entry.direction, entry.entityKind, false)) {
+      if (boot) return null;
       const { provider, reqCtx } = await requireCloud(ctx, entry);
       const result = await ctx.waitV1Activation(entry, provider, reqCtx, activation);
       if (!result.ready) throw createCloudError('V1_ACTIVATION_TIMEOUT', 'Cloud activation is pending');
@@ -116,14 +117,37 @@ async function verifyActivation(ctx, entry) {
 
 /**
  * Shared by the original request, restart and explicit retry. No renderer
- * deadline is started at boot before its window is listening.
+ * deadline is started at boot before its window is listening. During boot
+ * replay (`boot: true`), pending v1 cloud activation is deferred without waking
+ * the cloud runtime while preserving the WAL ownership lock.
  * @param {Context} ctx @param {WalEntry} entry @param {boolean} [boot]
  */
 async function finishCommit(ctx, entry, boot = false) {
   let current = entry;
   try {
     current = await persistPlacement(ctx, current);
-    if (!current.activationConfirmed) current = await verifyActivation(ctx, current);
+    if (!current.activationConfirmed) {
+      const verified = await verifyActivation(ctx, current, boot);
+      if (!verified) {
+        const deferred = ctx.wal.transition(current.opId, {
+          state: WAL_STATES.CONFIRMING,
+          activeNonce: null,
+          activeNonceStage: null,
+          lastErrorCode: 'ACTIVATION_DEFERRED_ON_BOOT',
+          lastErrorMessage: 'Cloud activation deferred until interactive user trigger',
+        });
+        ctx.emitUpdate(deferred, { deferred: true });
+        return {
+          ok: false,
+          state: deferred.state,
+          code: 'ACTIVATION_DEFERRED_ON_BOOT',
+          entry: deferred,
+          destinationVerified: false,
+          deferred: true,
+        };
+      }
+      current = verified;
+    }
     const probe = await ctx.probeDestinationDataPlane(current);
     if (probe.ok !== true) throw createCloudError(probe.reasonCode || 'DATA_PLANE_PROBE_FAILED', 'Destination unavailable');
     await releaseDaemonLease(ctx, current, false);

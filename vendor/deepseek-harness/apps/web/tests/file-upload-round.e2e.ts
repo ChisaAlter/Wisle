@@ -117,7 +117,7 @@ describe('web e2e: generic file upload through the real assembly', () => {
     if (userMessage?.type !== 'user/message') throw new Error('the replayed turn recorded no user message')
     const content = userMessage.data.content
     const imageName = IMAGE_NAMES[0]!
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click()
+    await page.getByRole('tab', { name: 'Session', exact: true }).click()
     const chatImage = page.getByRole('img', { name: imageName, exact: true })
     await expect.poll(() => chatImage.getAttribute('src'), { timeout: 10_000 }).toMatch(/^blob:/)
     const chatImageUrl = await chatImage.getAttribute('src')
@@ -205,6 +205,9 @@ describe('web e2e: generic file upload through the real assembly', () => {
       // and the live handle line in the request carries the current one.
       ...(MODE === 'record' ? {} : { replayFixture: FIXTURE, replayOverride: OVERRIDE, paceMs: 15 }),
     })
+    // The desktop profile hides view tabs until the user enables the switcher.
+    // Only the explicit turn is recorded. Do not start a follow-up suggestion request.
+    await scaffold.ctx.settings.update('ui-conversation', { viewTabs: true, nextPrompt: false })
     scaffold.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -279,17 +282,10 @@ describe('web e2e: generic file upload through the real assembly', () => {
     await expect.poll(() => send.isEnabled(), { timeout: 15_000 }).toBe(true)
     const settled = scaffold.whenTurnSettled()
     await send.click()
-    // The draft cards stay until the Host accepts the prompt, then leave with the cleared draft.
-    const acceptDeadline = Date.now() + 15_000
-    let retainedCards = await rail.locator(':scope > *').count()
-    while (retainedCards !== 0 && Date.now() < acceptDeadline) {
-      await page.waitForTimeout(100)
-      retainedCards = await rail.locator(':scope > *').count()
-    }
-    if (retainedCards !== 0) {
-      const feedback = await page.locator('[role="alert"], [role="status"]').allTextContents()
-      throw new Error(`the Host did not accept the submission; ${String(retainedCards)} draft cards remain; feedback=${JSON.stringify(feedback)}; events=${sessionEvents.map(event => event.type).join(',')}`)
-    }
+    // The file and image leave with their text, before we wait for the turn.
+    expect(await rail.locator(':scope > *').count()).toBe(0)
+    expect(await input.textContent()).toBe('')
+    expect(await input.getAttribute('contenteditable')).toBe('true')
     const sessionId = await settled
     if (MODE === 'record') await recordFixture(scaffold, sessionId, FIXTURE)
   }, 200_000)

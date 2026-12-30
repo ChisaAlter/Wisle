@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { startQaServer, qaServerOptions, qaServerUrl } from './server.mjs';
 import { verifyCommandAttachments, verifyCommandHistoryRecovery, verifyCommandSwitch, verifyComposerTargets } from './commands.mjs';
 import { verifyPartialCommit, verifyCleanCommit, verifyInterruptedPush } from './git-cases.mjs';
+import { verifyWhaleCard } from './whale-ui.mjs';
 import { prepareSessionPanel, verifySessionPanel, verifyUnreadFilter } from './session-panel.mjs';
 
 function loadPlaywright() {
@@ -181,12 +182,12 @@ async function main() {
 
   await openDrawer(page);
   await check('抽屉：全量 session.list，无 blank / dshbot / 加载更多', async () => {
-    await waitFor(page, () => document.querySelectorAll('#session-list .session').length >= 3, 'sessions rendered');
+    await waitFor(page, () => document.querySelectorAll('#drawer-directory .session').length >= 3, 'sessions rendered');
     const view = await page.evaluate(() => ({
-      titles: [...document.querySelectorAll('#session-list .session b')].map((node) => node.textContent),
-      loadMore: [...document.querySelectorAll('#session-list .session-list-action')]
+      titles: [...document.querySelectorAll('#drawer-directory .session b')].map((node) => node.textContent),
+      loadMore: [...document.querySelectorAll('#drawer-directory .session-list-action')]
         .some((node) => node.textContent.includes('加载更多')),
-      workspace: document.querySelector('#session-list .workspace-head')?.textContent || '',
+      workspace: document.querySelector('#drawer-directory .workspace-head')?.textContent || '',
     }));
     assert(view.titles.includes('会话 1'), `missing 会话 1: ${view.titles}`);
     assert(view.titles.includes('会话 2'), `missing 会话 2: ${view.titles}`);
@@ -202,20 +203,16 @@ async function main() {
   });
   await check('子智能体：列表不显示（与桌面一致），父会话行带数量提示', async () => {
     const view = await page.evaluate(() => ({
-      childRows: document.querySelectorAll('#session-list .session-child').length,
-      titles: [...document.querySelectorAll('#session-list .session b')].map((node) => node.textContent),
-      metas: [...document.querySelectorAll('#session-list .session-meta')].map((node) => node.textContent),
+      childRows: document.querySelectorAll('#drawer-directory .session-child').length,
+      titles: [...document.querySelectorAll('#drawer-directory .session b')].map((node) => node.textContent),
+      metas: [...document.querySelectorAll('#drawer-directory .session-meta')].map((node) => node.textContent),
     }));
     assert(view.childRows === 0, `subagent rows rendered: ${view.childRows}`);
     assert(!view.titles.includes('子任务：跑测试'), `subagent title leaked: ${view.titles}`);
     assert(view.metas.some((text) => text.includes('1 个子智能体')), `count hint missing: ${view.metas}`);
   });
   await check('活会话菜单没有删除', async () => {
-    await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#session-list .session-row')]
-        .find((node) => node.querySelector('.session b')?.textContent === '会话 2');
-      row?.querySelector('.session-more')?.click();
-    });
+    await page.locator('#drawer-directory [data-session-id="s-2"] .session-more').click();
     await waitFor(page, () => document.querySelector('#sheet-root .sheet'), 'menu sheet');
     const labels = await page.evaluate(
       () => [...document.querySelectorAll('#sheet-root .sheet-item')].map((node) => node.textContent),
@@ -228,6 +225,9 @@ async function main() {
   await shot('mobile-web-phase1-sessions');
 
   await check('搜索：session.search 展示 snippet', async () => {
+    await page.click('#drawer-filter-toggle');
+    await page.click('#drawer-fulltext-search');
+    await page.locator('#sessions-page #search').waitFor({ state: 'visible' });
     await setInput(page, '#search', 'unique-snippet-needle');
     await waitFor(page, () => [...document.querySelectorAll('#session-list .session')].some((n) => n.textContent.includes('unique-snippet-needle')), 'search snippet visible', 3000);
     assert((await qaCalls(page, 'session.search')).length >= 1, 'session.search was not called');
@@ -239,7 +239,7 @@ async function main() {
 
   await check('打开会话：host history + 富渲染 + XSS 安全', async () => {
     await page.evaluate(prepareSessionPanel);
-    await clickByText(page, '#session-list .session', '会话 1');
+    await page.locator('#session-list [data-session-id="s-1"] button.session').click();
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 20, 'timeline rendered');
     const state = await page.evaluate(() => ({
       rows: document.querySelectorAll('#log > *').length,
@@ -299,22 +299,32 @@ async function main() {
     );
   });
 
-  const emitMuxEvent = (seq, text) => page.evaluate(({ eventSeq, eventText }) => {
-    window.__qa.emitMux({
-      rpcId: `mux-${eventSeq}`,
-      envelope: {
-        payload: {
-          type: 'session/event',
-          sessionId: 's-1',
-          event: {
-            type: 'assistant/message',
-            seq: eventSeq,
-            data: { message: { content: [{ type: 'text', text: eventText }] } },
-          },
-        },
-      },
-    });
-  }, { eventSeq: seq, eventText: text });
+  const emitMuxEvent = (seq, text, afterResize) => page.evaluate(({ seq, text, afterResize }) => {
+    const append = (id, value) => {
+      const event = {
+        type: 'assistant/message',
+        seq: id,
+        data: { message: { content: [{ type: 'text', text: value }] } },
+      };
+      // The next history poll must include the same messages as the live stream.
+      window.__qa.appendEvent('s-1', event);
+      window.__qa.emitMux({
+        rpcId: `mux-${id}`,
+        envelope: { payload: { type: 'session/event', sessionId: 's-1', event } },
+      });
+    };
+    if (afterResize) {
+      // Deliver the next event after the SPA applies the new iframe height
+      // but before the browser delivers the row's ResizeObserver callback.
+      window.addEventListener('message', function onHeight(event) {
+        const frame = document.querySelector('#log .whale-ui-frame');
+        if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'height' || event.data.height < 300) return;
+        window.removeEventListener('message', onHeight);
+        append(seq + 1, afterResize);
+      });
+    }
+    append(seq, text);
+  }, { seq, text, afterResize });
 
   await check('流事件：阅读历史时保持位置不拉底', async () => {
     // Spacer estimates can change scrollTop while keeping the message exactly in place.
@@ -333,10 +343,13 @@ async function main() {
       .filter(n => n.textContent.includes('阅读历史时到达的流事件')).length === 1, 'stream row appended once');
   });
 
+  await check('交互卡片：头像、流程图、柱状图与源码切换', () => verifyWhaleCard(page, emitMuxEvent));
+  await shot('mobile-web-whale-card');
+
   await check('打开会话失败：清空旧内容并显示错误占位', async () => {
     await openDrawer(page);
     await page.evaluate(() => window.__qa.setFail('session.history', 'timeline exploded'));
-    await clickByText(page, '#drawer-directory .session', '会话 3');
+    await page.locator('#drawer-directory [data-session-id="s-3"] button.session').click();
     await waitFor(page, () => Boolean(document.querySelector('#log .timeline-error')), 'error placeholder rendered');
     const view = await page.evaluate(() => ({
       rows: document.querySelector('#log').children.length,
@@ -358,7 +371,7 @@ async function main() {
       'retry recovered the timeline',
     );
     await openDrawer(page);
-    await clickByText(page, '#drawer-directory .session', '会话 1');
+    await page.locator('#drawer-directory [data-session-id="s-1"] button.session').click();
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 20, 's-1 reopened');
   });
 
@@ -476,12 +489,12 @@ async function main() {
     await page.locator('#draft').focus();
     await page.locator('#draft').pressSequentially('会话1的草稿');
     await openDrawer(page);
-    await clickByText(page, '#drawer-directory .session', '会话 2');
+    await page.locator('#drawer-directory [data-session-id="s-2"] button.session').click();
     await waitFor(page, () => document.querySelector('#draft').value === '', 's-2 draft empty');
     await page.locator('#draft').focus();
     await page.locator('#draft').pressSequentially('会话2的草稿');
     await openDrawer(page);
-    await clickByText(page, '#drawer-directory .session', '会话 1');
+    await page.locator('#drawer-directory [data-session-id="s-1"] button.session').click();
     await waitFor(page, () => document.querySelector('#draft').value === '会话1的草稿', 's-1 draft restored');
   });
 
@@ -520,42 +533,33 @@ async function main() {
 
   await check('重命名：host session.rename 后更新标题', async () => {
     await page.click('#menu');
-    const opened = await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#session-list .session-row')]
-        .find((node) => node.querySelector('.session b')?.textContent === '会话 2');
-      row?.querySelector('.session-more')?.click();
-      return Boolean(row);
-    });
-    assert(opened, 'session-more for 会话 2 missing');
+    await page.locator('#drawer-directory [data-session-id="s-2"] .session-more').click();
     await waitFor(page, () => document.querySelector('#sheet-root .sheet'), 'menu sheet open');
     await clickByText(page, '#sheet-root .sheet-item', '重命名');
     await waitFor(page, () => document.querySelector('#dialog-root .dialog input'), 'rename dialog');
     await setInput(page, '#dialog-root .dialog input', '');
     await page.locator('#dialog-root .dialog input').pressSequentially('QA 改名');
     await clickByText(page, '#dialog-root .dialog button', '保存');
-    await waitFor(page, () => !document.querySelector('#dialog-root .dialog') && [...document.querySelectorAll('#session-list .session b')].some((n) => n.textContent === 'QA 改名'), 'renamed row visible');
+    await waitFor(page, () => !document.querySelector('#dialog-root .dialog') && [...document.querySelectorAll('#drawer-directory .session b')].some((n) => n.textContent === 'QA 改名'), 'renamed row visible');
     assert((await qaCalls(page, 'session.rename')).length >= 1, 'session.rename was not called');
   });
 
   await check('归档：活会话归档后离开抽屉', async () => {
-    await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#session-list .session-row')].find((n) => n.textContent.includes('QA 改名'));
-      row.querySelector('.session-more').click();
-    });
+    await page.locator('#drawer-directory .session-row').filter({ hasText: 'QA 改名' }).locator('.session-more').click();
     await clickByText(page, '#sheet-root .sheet-item', '归档');
     await waitFor(page, () => document.querySelector('#dialog-root .dialog'), 'confirm dialog');
     await clickByText(page, '#dialog-root .dialog button', '归档');
-    await waitFor(page, () => ![...document.querySelectorAll('#session-list .session b')].some((n) => n.textContent === 'QA 改名'), 'archived row left drawer');
+    await waitFor(page, () => ![...document.querySelectorAll('#drawer-directory .session b')].some((n) => n.textContent === 'QA 改名'), 'archived row left drawer');
     assert((await qaCalls(page, 'workspace.archiveSession')).length >= 1, 'workspace.archiveSession was not called');
   });
 
   await check('已归档：取消归档 / 删除走 host', async () => {
-    await clickByText(page, '#session-list .session-list-action', '已归档会话');
+    await page.locator('#drawer-directory').getByRole('button', { name: '已归档会话' }).click();
     await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('归档的旧会话'), 'history sheet');
     const labels = await page.evaluate(() => [...document.querySelectorAll('#sheet-root .sheet-item')].map((n) => n.textContent));
     assert(labels.some((label) => label.includes('删除')), `delete archived missing: ${labels}`);
     await clickByText(page, '#sheet-root .sheet-item', '归档的旧会话');
-    await waitFor(page, () => [...document.querySelectorAll('#session-list .session b')].some((n) => n.textContent === '归档的旧会话'), 'unarchived into drawer');
+    await waitFor(page, () => [...document.querySelectorAll('#drawer-directory .session b')].some((n) => n.textContent === '归档的旧会话'), 'unarchived into drawer');
     assert((await qaCalls(page, 'workspace.unarchiveSession')).length >= 1, 'workspace.unarchiveSession was not called');
     await closeOverlays(page);
   });
@@ -592,7 +596,7 @@ async function main() {
 
   await check('Git：胶囊 提交并推送；新建并切换分支', async () => {
     await openDrawer(page);
-    await clickByText(page, '#session-list .session', '会话 1');
+    await page.locator('#drawer-directory [data-session-id="s-1"] button.session').click();
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 2, 's-1 open');
     await page.click('#git-pill');
     await waitFor(page, () => document.querySelector('#workspace-body .git-capsule'), 'git capsule');

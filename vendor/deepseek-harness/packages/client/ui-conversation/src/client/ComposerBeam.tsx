@@ -56,7 +56,7 @@ function bloomGradient(colors: readonly string[]): string {
   return [
     'conic-gradient(from var(--dsh-composer-beam-angle), ',
     'transparent 0%, transparent 58%, rgba(255, 255, 255, 0.08) 64%, ',
-    `${withAlpha(first, '8c')} 69%, ${withAlpha(second, 'b3')} 70.5%, ${withAlpha(first, '73')} 73%, `,
+    `${withAlpha(first, 'a6')} 69%, ${withAlpha(second, 'cc')} 70.5%, ${withAlpha(first, '8c')} 73%, `,
     'transparent 82%, transparent 100%)',
   ].join('')
 }
@@ -136,9 +136,11 @@ export function ComposerBeam({ active, appearance }: {
       style={variables(style, now)}
       aria-hidden="true"
     >
-      <span className={css.beamInner} />
-      <span className={css.beamStroke} />
-      <span className={css.beamBloom} />
+      <div className={css.beamMotion}>
+        <span className={css.beamInner} />
+        <span className={css.beamStroke} />
+        <span className={css.beamBloom} />
+      </div>
     </div>
   )
 }

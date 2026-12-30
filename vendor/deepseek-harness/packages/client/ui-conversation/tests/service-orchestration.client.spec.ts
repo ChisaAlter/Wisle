@@ -88,6 +88,25 @@ describe('ConversationController', () => {
     await b.runtime.dispose()
   })
 
+  it('keeps an outgoing message alive across navigation and releases the hold on acceptance', async () => {
+    const b = await bench()
+    try {
+      const receipt = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+      b.prompt.mockReturnValueOnce(receipt.promise)
+      const binding = b.reference.binding
+      b.shell.setDraft('send before switching')
+      b.shell.submit()
+      b.reference.release()
+      await vi.waitFor(() => { expect(b.prompt).toHaveBeenCalledOnce() })
+      expect(b.runtime.sessions.binding('s1')).toBe(binding)
+      expect(b.shell.snapshot.draft).toBe('')
+      receipt.resolve({ ok: true, value: { accepted: true } })
+      await vi.waitFor(() => { expect(b.runtime.sessions.binding('s1')).toBeUndefined() })
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
+
   it('does not revive a withdrawn generation when an old input submits before scoped cleanup', async () => {
     const b = await bench()
     try {
@@ -188,7 +207,8 @@ describe('ConversationController', () => {
       if (attachment === undefined) throw new Error('draft attachment missing')
       b.shell.addAttachments([attachment.id])
       b.shell.submit()
-      expect(b.shell.snapshot).toMatchObject({ phase: 'sending', attachmentIds: [attachment.id] })
+      expect(b.shell.snapshot).toMatchObject({ phase: 'plain', attachmentIds: [] })
+      expect(b.root.resolveDraftAttachments([attachment.id])).toEqual([attachment])
       await b.runtime.sessions.disposeScopes()
       expect(b.root.resolveDraftAttachments([attachment.id])).toEqual([])
       expect(revoked).toHaveBeenCalledWith('blob:detached')
@@ -782,7 +802,7 @@ describe('sendSession submission echo', () => {
       const echo = await b.begun
       await vi.waitFor(() => { expect(b.prompt).toHaveBeenCalledOnce() })
       echo.onAccept?.()
-      // The composer settles inside the Session's acceptance, before the echo renders.
+      // The Session can confirm acceptance before the request returns.
       expect(accept).toHaveBeenCalledOnce()
       await expect(sending).resolves.toEqual({ kind: 'success' })
       // The Host already holds the message, so a receipt lost afterwards changes nothing.

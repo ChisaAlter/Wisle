@@ -131,7 +131,9 @@
   cursor: default;
 }
 
-.cardMain[data-loading] > :not(.loadingOverlay) {
+.cardMain[data-loading] > .cardHead,
+.cardMain[data-loading] > .cardDesc,
+.cardMain[data-loading] > .cardBrokenReason {
   opacity: 0.35;
 }
 

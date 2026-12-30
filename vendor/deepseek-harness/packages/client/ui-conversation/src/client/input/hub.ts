@@ -299,8 +299,8 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
-   * Hold the Session without its event connection while its draft has attachments, so leaving the recent views
-   * keeps the scope, and with it the shell and its attachments.
+   * Keep the Session and its editor while a message is in flight or a draft owns
+   * attachments. Navigating away can still release the event connection.
    * @returns disposer releasing the hold.
    */
   private holdDraft(binding: SessionBinding, shell: SessionInputShell, images?: DesktopDraftImages): () => void {
@@ -326,7 +326,8 @@ export class InputHub implements SessionInputResolver {
         || snap.openError?.code === 'peer/offline'
       const ids = shell.draftAttachmentIds()
       const needed = (!removed || transientTargetOffline)
-        && (shell.snapshot.restoringImages === true || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
+        && (shell.hasPendingMessages || shell.snapshot.restoringImages === true
+          || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
       // Text edits and streaming Session updates do not rewrite or re-serialize the selection.
       // Preserve draft images across transient `target/offline` / `peer/offline` disconnects; clear only on durable removal.
       if (removed && !transientTargetOffline) images?.clear()
@@ -340,6 +341,8 @@ export class InputHub implements SessionInputResolver {
         release()
         return
       }
+      // A stale editor can publish during scope cleanup. Never re-open its Session.
+      if (sessions.binding(binding.sessionId)?.session !== binding.session) return
       const target = sessions.subagentAddress(binding.sessionId) ?? binding.sessionId
       reference = sessions.retain(target, { source: 'draft', connection: false })
       if (images) stopUploads = this.conversation().fileUploads.subscribe(syncImages)
@@ -462,10 +465,8 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
-   * Default sink: prompt while the composer holds the sent draft. The session
-   * is always a real host entity (materialized when its workspace was picked),
-   * so there is exactly one path; a refused or failed prompt is an ordinary
-   * prompt failure (banner via promptError, draft kept in the composer).
+   * Normal messages get a local echo. An explicit empty retry has no message
+   * to display and goes directly to the Session.
    */
   private sink(
     session: SessionFace,

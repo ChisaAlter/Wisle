@@ -29,6 +29,8 @@ import {
 } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
+  projectBotSnapshots,
+  remoteTargetUxState,
   resolveBotAvatarDotState,
   resolveLiveBotNeedsYou,
   shallowEqual,
@@ -519,7 +521,9 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   if (optionsAnchor) lastOptionsAnchorRef.current = optionsAnchor;
   if (createAnchor) lastCreateAnchorRef.current = createAnchor;
 
-  const previewPresence = useBotsPresence(effectiveCollapsed && bots.length > 0, 180);
+  const dedupedBots = useMemo(() => projectBotSnapshots(bots), [bots]);
+
+  const previewPresence = useBotsPresence(effectiveCollapsed && dedupedBots.length > 0, 180);
   const optionsPresence = useBotsPresence(Boolean(optionsAnchor), 180);
   const createPresence = useBotsPresence(Boolean(createAnchor), 180);
 
@@ -533,18 +537,6 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     }
   }, [modal]);
 
-  const dedupedBots = useMemo(() => {
-    const byId = new Map<string, BotRecord>();
-    for (const bot of bots) {
-      if (!bot?.id) continue;
-      const existing = byId.get(bot.id);
-      if (!existing || (bot.placementEpoch ?? 0) >= (existing.placementEpoch ?? 0)) {
-        byId.set(bot.id, bot);
-      }
-    }
-    return [...byId.values()];
-  }, [bots]);
-
   const botsById = useMemo(() => new Map(dedupedBots.map((bot) => [bot.id, bot])), [dedupedBots]);
   const collapsedSet = useMemo(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = dedupedBots.length > 0 && dedupedBots.every((bot) => collapsedSet.has(bot.id));
@@ -554,10 +546,37 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = useMemo(() => dedupedBots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [dedupedBots, needsYou]);
-  const hasOfflineRemoteTargets = useMemo(
-    () => Object.values(remoteTargetHealth).some((entry) => entry.offline),
-    [remoteTargetHealth],
-  );
+  const remoteTargetBanner = useMemo(() => {
+    let sawWarming = false;
+    let sawReconnecting = false;
+    for (const entry of Object.values(remoteTargetHealth)) {
+      const ux = remoteTargetUxState(entry);
+      if (ux?.kind === 'auth_expired') {
+        return {
+          kind: 'auth_expired' as const,
+          text: zh ? ux.label || '需重新登录' : 'Sign in again',
+          showRetry: true,
+        };
+      }
+      if (ux?.kind === 'reconnecting') sawReconnecting = true;
+      else if (ux?.kind === 'warming') sawWarming = true;
+    }
+    if (sawReconnecting) {
+      return {
+        kind: 'reconnecting' as const,
+        text: zh ? '网络重连中' : 'Reconnecting',
+        showRetry: true,
+      };
+    }
+    if (sawWarming) {
+      return {
+        kind: 'warming' as const,
+        text: zh ? '启动中' : 'Starting',
+        showRetry: false,
+      };
+    }
+    return null;
+  }, [remoteTargetHealth, zh]);
 
   const allEntries = useMemo<SidebarEntry[]>(() => [
     ...groups.map((group): SidebarEntry => ({ kind: 'group', id: group.id, group })),
@@ -664,7 +683,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const handleDropBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
-    const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
+    const ids = dedupedBots.map((b) => b.id).filter((id) => id !== draggingBotId);
     const idx = ids.indexOf(targetId);
     if (idx >= 0) {
       ids.splice(dropTarget?.position === 'after' ? idx + 1 : idx, 0, draggingBotId);
@@ -680,7 +699,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     const nextVisibleIndex = direction === 'up' ? currentVisibleIndex - 1 : currentVisibleIndex + 1;
     if (nextVisibleIndex < 0 || nextVisibleIndex >= visibleBotIds.length) return;
     const neighborId = visibleBotIds[nextVisibleIndex];
-    const ids = bots.map((b) => b.id).filter((id) => id !== botId);
+    const ids = dedupedBots.map((b) => b.id).filter((id) => id !== botId);
     const neighborIndex = ids.indexOf(neighborId);
     if (neighborIndex < 0) return;
     ids.splice(direction === 'up' ? neighborIndex : neighborIndex + 1, 0, botId);
@@ -691,7 +710,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
         ? `已将「${botName}」移至第 ${nextVisibleIndex + 1} 位（共 ${visibleBotIds.length} 位）`
         : `Moved ${botName} to position ${nextVisibleIndex + 1} of ${visibleBotIds.length}`,
     );
-  }, [bots, botsById, visibleBotIds, zh]);
+  }, [botsById, dedupedBots, visibleBotIds, zh]);
 
   if (!botsEnabled) return null;
   if (!wide) {
@@ -710,7 +729,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   if (trimmedSearch !== '' && searchResult && visibleRows.length === 0 && searchResult.hiddenPausedMatches === 0) {
     return null;
   }
-  const allHiddenPaused = !searchResult && bots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
+  const allHiddenPaused = !searchResult && dedupedBots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
   const showPaused = () => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hidePausedBots: false } });
 
   const activeIconBot = (() => {
@@ -720,7 +739,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     return botHasSubChats(chatsByBot[matched.entry.bot.id], view.hideSleepingWorkers) ? matched.entry.bot : null;
   })();
 
-  const hasResizeHandle = sectionBodyPresent && (bots.length > 0 || groups.length > 0);
+  const hasResizeHandle = sectionBodyPresent && (dedupedBots.length > 0 || groups.length > 0);
   const activeOptionsAnchor = optionsAnchor ?? lastOptionsAnchorRef.current;
   const activeCreateAnchor = createAnchor ?? lastCreateAnchorRef.current;
 
@@ -749,7 +768,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
               data-state={previewPresence.state}
               aria-hidden={!effectiveCollapsed ? true : undefined}
             >
-              <CollapsedPreviewStrip bots={bots} needsYou={needsYou} activeBotId={activeBotId} />
+              <CollapsedPreviewStrip bots={dedupedBots} needsYou={needsYou} activeBotId={activeBotId} />
             </div>
           ) : null}
         </div>
@@ -790,16 +809,22 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
         className="dsh-bots-section-disclosure"
         onPresenceChange={setSectionBodyPresent}
       >
-        {hasOfflineRemoteTargets && (
-          <div className="dsh-bots-search-banner" data-dsh-bots-remote-offline="true" role="status">
-            <span>{zh ? '云端队友离线 · 已保留只读' : 'Cloud teammates offline · Read-only'}</span>
-            <button type="button" className="dsh-bots-link-btn" onClick={() => void botsStore.refresh()}>
-              {zh ? '重试' : 'Retry'}
-            </button>
+        {remoteTargetBanner && (
+          <div
+            className="dsh-bots-search-banner"
+            data-dsh-bots-remote-state={remoteTargetBanner.kind}
+            role="status"
+          >
+            <span>{remoteTargetBanner.text}</span>
+            {remoteTargetBanner.showRetry && (
+              <button type="button" className="dsh-bots-link-btn" onClick={() => void botsStore.refresh()}>
+                {zh ? '重试' : 'Retry'}
+              </button>
+            )}
           </div>
         )}
 
-        {bots.length === 0 && groups.length === 0 ? (
+        {dedupedBots.length === 0 && groups.length === 0 ? (
           <EmptyBotsCard />
         ) : (
           <>
@@ -968,7 +993,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
           triggerRef={createBtnRef}
           open={Boolean(createAnchor)}
           motionState={createPresence.state}
-          botCount={bots.length}
+          botCount={dedupedBots.length}
           onClose={() => setCreateAnchor(null)}
         />
       )}

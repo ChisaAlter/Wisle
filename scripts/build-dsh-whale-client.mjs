@@ -253,6 +253,11 @@ export async function buildDshWhaleClient(options = {}) {
     throw new Error(`[dsh-whale] client entry is missing: ${entry}`);
   }
 
+  const realPackageRoot = fs.realpathSync(packageRoot);
+  const absWorkingDir = path.basename(path.dirname(realPackageRoot)) === 'vendor'
+    ? path.resolve(realPackageRoot, '..', '..')
+    : realPackageRoot;
+  const targetStateFile = path.join(absWorkingDir, 'src', 'shared', 'env-contract', 'target-state.js');
   const sharedRoot = path.resolve(packageRoot, '..', 'dsh-shared');
   const extraWatchMtimes = Array.isArray(options.extraWatchPaths)
     ? options.extraWatchPaths.map((watchPath) => newestMtime(path.resolve(watchPath)))
@@ -263,6 +268,7 @@ export async function buildDshWhaleClient(options = {}) {
     newestMtime(path.join(packageRoot, 'package.json')),
     newestMtime(path.join(sharedRoot, 'lib')),
     newestMtime(path.join(sharedRoot, 'package.json')),
+    newestMtime(targetStateFile),
     newestMtime(fileURLToPath(import.meta.url)),
     ...extraWatchMtimes,
   );

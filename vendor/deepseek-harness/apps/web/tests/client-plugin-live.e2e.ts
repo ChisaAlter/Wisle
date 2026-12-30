@@ -7,7 +7,7 @@ import { chromium, type Page } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
-  seedSession, watchConsole, webSnapshotMode,
+  seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { openSettings, newEnglishPage, saveFailureShot, ZH_BROWSER_LOCALE } from './support.ts'
 
@@ -29,10 +29,11 @@ async function openDraft(page: Page) {
   await openSettings(page, 'zh')
   const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByRole('button', { name: '模型', exact: true }).click()
-  const add = dialog.getByRole('button', { name: '添加模型提供商', exact: true })
+  const add = dialog.getByRole('button', { name: '添加提供商', exact: true })
   await expect.poll(() => add.isEnabled(), { timeout: 10_000 }).toBe(true)
   await add.click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
+  await dialog.getByRole('button', { name: '提供商', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'minimax-cn', exact: true }).click()
   const draft = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
   await draft.waitFor({ timeout: 10_000 })
   return draft
@@ -78,6 +79,13 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
     const page = await newEnglishPage(browser)
     const console = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-menu-actions'))
+    // The compact row shares the time slot with extension icons. Flat cards have a separate metadata line.
+    const groupByWorkspace = (target: Page) => target.addInitScript((id) => {
+      localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+        groupBy: 'workspace', orderBy: 'updated', groupExpansion: { [id]: true }, sessionOrderByAccount: {},
+      }))
+    }, workspace.id)
+    await groupByWorkspace(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     const row = page.getByRole('treeitem').filter({ has: page.getByText(SESSION_TITLE, { exact: true }) })
     await row.waitFor({ timeout: 20_000 })
@@ -157,11 +165,11 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
       title: document.documentElement.dataset.sessionActionTitle,
     }))).toEqual({ action: 'fixture.export-session', id: sessionId, title: SESSION_TITLE })
 
-    await page.getByRole('button', { name: 'Account menu', exact: true }).focus()
+    await page.locator('[data-dsh-settings-trigger]').focus()
     await page.mouse.move(0, 0)
     await observe('blur', true, false)
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.locator('[data-shell-leading]').getByRole('button', { name: 'Open sidebar', exact: true }).click()
+    await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
     await page.mouse.move(0, 0)
     await observe('narrow', true, false)
     const bounds = await row.evaluate((element) => {
@@ -180,8 +188,9 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
     })
     try {
       const touchConsole = watchConsole(touchPage)
+      await groupByWorkspace(touchPage)
       await touchPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await touchPage.locator('[data-shell-leading]').getByRole('button', { name: 'Open sidebar', exact: true }).click()
+      await touchPage.getByRole('button', { name: 'Open sidebar', exact: true }).click()
       const touchRow = touchPage.getByRole('treeitem').filter({ has: touchPage.getByText(SESSION_TITLE, { exact: true }) })
       const touchTrigger = touchRow.getByRole('button', { name: `Session actions for ${SESSION_TITLE}` })
       await touchTrigger.waitFor()
@@ -214,11 +223,15 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
       expect(scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)).toBe(true)
 
       await page.getByRole('button', { name: 'View options', exact: true }).click()
-      await page.getByRole('menuitem', { name: 'All conversations (show archived)', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'All sessions', exact: true }).click()
       await row.click()
-      await page.getByRole('alert').filter({ hasText: 'Archived sessions cannot be opened' }).waitFor()
+      expect(await row.getAttribute('aria-description')).toBe('Archived sessions can’t be opened directly. Unarchive it first.')
+      expect(await row.getAttribute('aria-selected')).not.toBe('true')
       await page.mouse.move(0, 0)
-      expect(await row.evaluate(element => element === document.activeElement)).toBe(true)
+      // An archived row has no open action. Only its menu remains interactive.
+      expect(await row.evaluate(element => ({
+        focused: element === document.activeElement, tabIndex: element.tabIndex,
+      }))).toEqual({ focused: false, tabIndex: -1 })
       await observe('clicked-archived-row', true, false)
       await scaffold.ctx.workspaceRegistry.unarchiveSession(sessionId)
       await observe('touch-unarchived', true, true, touchRow, false)
@@ -241,7 +254,7 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
     await row.hover()
     await trigger.click()
     await menu.waitFor()
-    const remainingNames = ['Pin session', 'Rename', 'Mark as unread', 'Fork session', 'Copy Session ID', 'Archive session']
+    const remainingNames = ['Pin session', 'Rename', 'Mark as unread', 'Fork session', 'Copy session ID', 'Archive session']
     const remainingItems = menu.getByRole('menuitem')
     expect(await remainingItems.count()).toBe(remainingNames.length)
     for (const [index, name] of remainingNames.entries()) {
@@ -249,7 +262,7 @@ it('keeps ordered legacy Session menu rows before Archive and removes them with 
     }
     expect(await menu.getByRole('separator').count()).toBe(2)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    await menu.getByRole('menuitem', { name: 'Copy Session ID', exact: true }).click()
+    await menu.getByRole('menuitem', { name: 'Copy session ID', exact: true }).click()
     await expect.poll(() => menu.count()).toBe(0)
     await page.getByRole('alert').filter({ hasText: 'Session ID copied' }).waitFor()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sessionId)
@@ -444,7 +457,42 @@ it('recovers an uncreated client entry with rebuilt factory code without navigat
   }
 })
 
-it('reports bootstrap rebuilds without remounting the settings page or navigating', async () => {
+async function rebuildBootstrap(scaffold: WebScaffold): Promise<void> {
+  const clientPath = scaffold.ctx.clientModules.clientPath('@deepseek-ai/dsh-client-modules')!
+  const originalStat = await stat(clientPath)
+  onTestFinished(() => utimes(clientPath, originalStat.atime, originalStat.mtime))
+  await utimes(clientPath, originalStat.atime, new Date(originalStat.mtimeMs + 1_000))
+  scaffold.ctx.clientModules.rebuilt('@deepseek-ai/dsh-client-modules')
+}
+
+it('reloads a rebuilt bootstrap module once and serves the new page without restarting the host', async () => {
+  const scaffold = await launchWebScaffold()
+  onTestFinished(() => scaffold.close())
+  const host = scaffold.ctx.loader.ctx.fiber.uid
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE })
+    const console = watchConsole(page)
+    await openPlugins(page, scaffold.authenticatedUrl)
+    let navigations = 0
+    page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navigations++ })
+    const reloaded = page.waitForEvent('framenavigated', frame => frame === page.mainFrame())
+    await rebuildBootstrap(scaffold)
+    await reloaded
+    await page.locator('[data-dsh-frame]').waitFor()
+    const stored = await page.evaluate(() => sessionStorage.getItem('dsh:client-modules:bootstrap-reload'))
+    const guard: unknown = stored === null ? null : JSON.parse(stored)
+    expect(guard).toHaveProperty('key', expect.stringMatching(/^@deepseek-ai\/dsh-client-modules@.+/))
+    expect(await page.locator('[data-client-sync-failure]').count()).toBe(0)
+    expect(navigations).toBe(1)
+    expect(scaffold.ctx.loader.ctx.fiber.uid).toBe(host)
+    expect(console.pageErrors).toEqual([])
+  } finally {
+    await browser.close()
+  }
+})
+
+it('reports a second bootstrap rebuild during cooldown without remounting the settings page or navigating', async () => {
   const scaffold = await launchWebScaffold()
   onTestFinished(() => scaffold.close())
   const host = scaffold.ctx.loader.ctx.fiber.uid
@@ -459,11 +507,13 @@ it('reports bootstrap rebuilds without remounting the settings page or navigatin
     const originalInput = await draft.elementHandle()
     let navigations = 0
     page.on('framenavigated', () => { navigations++ })
-    const clientPath = scaffold.ctx.clientModules.clientPath('@deepseek-ai/dsh-client-modules')!
-    const originalStat = await stat(clientPath)
-    onTestFinished(() => utimes(clientPath, originalStat.atime, originalStat.mtime))
-    await utimes(clientPath, originalStat.atime, new Date(originalStat.mtimeMs + 1_000))
-    scaffold.ctx.clientModules.rebuilt('@deepseek-ai/dsh-client-modules')
+    // A previous reload in the same tab should keep a second rebuild from discarding a draft.
+    await page.evaluate(() => {
+      sessionStorage.setItem('dsh:client-modules:bootstrap-reload', JSON.stringify({
+        key: 'previous-build', at: Date.now(),
+      }))
+    })
+    await rebuildBootstrap(scaffold)
     const failure = page.locator('[data-client-sync-failure]')
     await failure.getByText(/replacing bootstrap module .* requires a page reload/).waitFor()
     // The Settings dialog holding the draft covers the Plugins page, so the retry is dispatched to its button.

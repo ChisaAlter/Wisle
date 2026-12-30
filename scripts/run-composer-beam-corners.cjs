@@ -49,107 +49,69 @@ const cardHeight = Number(app.commandLine.getSwitchValue('card-height') || 193);
 const viewportWidth = Number(app.commandLine.getSwitchValue('viewport-width') || 1000);
 let pixelScale = 1;
 
-const paletteColors = {
-  legacy: ['#ff3264', '#288cff', '#32c850', '#1eb9aa', '#6446ff', '#ff7828', '#f032b4'],
-  warm: ['#ff4d6d', '#ff8c42', '#ffd166', '#ef476f', '#ff4d6d'],
-  aurora: ['#42e8c8', '#3f8cff', '#8a5cf6', '#e45bff', '#42e8c8'],
-  rose: ['#ff4f81', '#ff79c6', '#c77dff', '#7b61ff', '#ff4f81'],
-  glacier: ['#d9f7ff', '#6edff6', '#328bff', '#5b6dff', '#d9f7ff'],
-  cyber: ['#00f0ff', '#00ff8f', '#b6ff00', '#ffed00', '#00f0ff'],
-  sunset: ['#ff5f6d', '#ffc371', '#ff9a8b', '#ff6a88', '#ff5f6d'],
-  cyan: ['#31d7ff', '#1eb9aa', '#64a8ff', '#31d7ff'],
-};
+/**
+ * Mount the actual component so class toggles, settings, palettes and layers
+ * cannot drift from the renderer. The fixture injects the unscoped CSS above.
+ * @param {Electron.BrowserWindow} window
+ */
+async function mountBeam(window) {
+  const client = path.join(root, 'vendor/deepseek-harness/packages/client');
+  const { outputFiles } = await require('esbuild').build({
+    stdin: {
+      resolveDir: path.join(client, 'ui-conversation/src/client'),
+      loader: 'jsx',
+      contents: `
+        import { createRoot } from 'react-dom/client'
+        import { flushSync } from 'react-dom'
+        import { ComposerBeam } from './ComposerBeam.tsx'
+        import { COMPOSER_BEAM_PALETTE_COLORS, DEFAULT_COMPOSER_BEAM_STYLE } from '../submission-settings.ts'
 
-const beamVariableNames = [
-  '--dsh-composer-beam-palette-gradient',
-  '--dsh-composer-beam-inner-gradient',
-  '--dsh-composer-beam-bloom-gradient',
-  '--dsh-composer-beam-track-width',
-  '--dsh-composer-beam-halo-outset',
-  '--dsh-composer-beam-halo-feather',
-  '--dsh-composer-beam-stroke-opacity',
-  '--dsh-composer-beam-inner-opacity',
-  '--dsh-composer-beam-bloom-opacity',
-  '--dsh-composer-beam-night-factor',
-  '--dsh-composer-beam-easing',
-];
-
-function strokeGradient(colors) {
-  const count = Math.max(1, colors.length);
-  const pick = (index) => colors[index % count] || '#3b82f6';
-  const headColor = pick(0);
-  const midColor = pick(1);
-  const tailColor = pick(Math.min(2, count - 1));
-  const farColor = pick(Math.min(3, count - 1));
-  const cometLayer = [
-    'conic-gradient(from 0deg, ',
-    'transparent 0%, transparent 62%, ',
-    'rgba(255, 255, 255, 0.14) 66%, ',
-    'rgba(255, 255, 255, 0.56) 69.5%, ',
-    'rgba(255, 255, 255, 0.92) 71.5%, ',
-    'rgba(255, 255, 255, 0.42) 74.5%, ',
-    'transparent 79%, transparent 100%)',
-  ].join('');
-  const spectrumLayer = [
-    'conic-gradient(from 0deg, ',
-    `${farColor}2b 0%, ${tailColor}22 22%, ${midColor}30 42%, `,
-    `${farColor}66 52%, ${tailColor}cc 61%, ${midColor}f2 69%, `,
-    `${headColor}ff 73%, ${pick(count - 1)}b8 82%, ${farColor}40 91%, ${farColor}2b 100%)`,
-  ].join('');
-  return `${cometLayer}, ${spectrumLayer}`;
-}
-
-function innerGradient(colors) {
-  const count = Math.max(1, colors.length);
-  const first = colors[0] || '#3b82f6';
-  const second = colors[1 % count] || first;
-  const third = colors[2 % count] || second;
-  const fourth = colors[3 % count] || first;
-  return [
-    'conic-gradient(from 0deg, ',
-    `${fourth}14 0%, transparent 18%, transparent 38%, `,
-    `${third}30 50%, ${second}61 62%, ${first}78 71.5%, `,
-    `${second}52 80%, ${fourth}24 90%, ${fourth}14 100%)`,
-  ].join('');
-}
-
-function haloGradient(colors) {
-  const count = Math.max(1, colors.length);
-  const first = colors[0] || '#3b82f6';
-  const second = colors[1 % count] || first;
-  const third = colors[2 % count] || second;
-  return [
-    'conic-gradient(from 0deg, ',
-    'transparent 0%, transparent 46%, ',
-    `${third}1f 56%, ${second}52 64%, ${first}94 70%, `,
-    'rgba(255, 255, 255, 0.72) 71.5%, ',
-    `${second}7a 74%, ${third}33 83%, transparent 92%, transparent 100%)`,
-  ].join('');
-}
-
-function customBeamOptions(colors) {
-  return {
-    direction: 'pingPong',
-    breathing: 'off',
-    hueCycle: 'off',
-    variables: {
-      '--dsh-composer-beam-palette-gradient': strokeGradient(colors),
-      '--dsh-composer-beam-inner-gradient': innerGradient(colors),
-      '--dsh-composer-beam-bloom-gradient': haloGradient(colors),
-      '--dsh-composer-beam-track-width': '3px',
-      '--dsh-composer-beam-halo-outset': '10px',
-      '--dsh-composer-beam-halo-feather': '12px',
-      '--dsh-composer-beam-stroke-opacity': '0.88',
-      '--dsh-composer-beam-inner-opacity': '0.36',
-      '--dsh-composer-beam-bloom-opacity': '0.62',
-      '--dsh-composer-beam-night-factor': '0.8',
-      '--dsh-composer-beam-easing': 'ease-in-out',
+        const root = createRoot(document.querySelector('[data-composer-card]'))
+        window.beamPalettes = Object.keys(COMPOSER_BEAM_PALETTE_COLORS)
+        window.renderBeam = (active, palette) => {
+          // Isolate angular coverage from the independent 12-second hue cycle.
+          const base = {
+            ...DEFAULT_COMPOSER_BEAM_STYLE,
+            hueCycle: { ...DEFAULT_COMPOSER_BEAM_STYLE.hueCycle, enabled: false },
+          }
+          const appearance = palette ? {
+            ...base,
+            palette: { kind: 'preset', id: palette },
+            direction: 'pingPong',
+            trackWidth: 3,
+            easing: 'ease-in-out',
+            night: { enabled: true, fromMinute: 0, toMinute: 0, dim: 20 },
+          } : base
+          flushSync(() => root.render(<>
+            <ComposerBeam active={active} appearance={appearance} />
+            <div className="cardBody" />
+          </>))
+        }
+        window.renderBeam(true)
+      `,
     },
-  };
+    alias: {
+      '@deepseek-ai/dsh-client-ui-primitives/client': path.join(client, 'ui-primitives/src/client/reduced-effects.ts'),
+    },
+    plugins: [{
+      name: 'unscoped-beam-css',
+      setup(build) {
+        build.onLoad({ filter: /ComposerBeam\.module\.css$/ }, () => ({
+          contents: 'export default new Proxy({}, { get: (_, name) => name })',
+        }));
+      },
+    }],
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  await window.webContents.executeJavaScript(outputFiles[0].text);
 }
 
 app.disableHardwareAcceleration();
 
+/** @param {Buffer} buffer @param {number} width @param {number} x @param {number} y */
 function pixel(buffer, width, x, y) {
   const px = Math.max(0, Math.min(width - 1, Math.round(x * pixelScale)));
   const py = Math.max(0, Math.round(y * pixelScale));
@@ -157,6 +119,7 @@ function pixel(buffer, width, x, y) {
   return [buffer[offset + 2], buffer[offset + 1], buffer[offset]];
 }
 
+/** @param {number[]} a @param {number[]} b */
 function difference(a, b) {
   return Math.max(
     Math.abs(a[0] - b[0]),
@@ -252,6 +215,7 @@ function cornerExteriorSamples(rect, corner, radius) {
   return points;
 }
 
+/** @param {Electron.BrowserWindow} window */
 async function capturePage(window) {
   let lastError;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -265,23 +229,20 @@ async function capturePage(window) {
   throw lastError;
 }
 
-async function capture(window, angle, active, mode, options = {}) {
-  const styleReset = beamVariableNames.map((name) => `beam.style.removeProperty(${JSON.stringify(name)});`).join('');
-  const styleSet = Object.entries(options.variables || {})
-    .map(([name, value]) => `beam.style.setProperty(${JSON.stringify(name)}, ${JSON.stringify(value)});`)
-    .join('');
+/**
+ * @param {Electron.BrowserWindow} window
+ * @param {number} angle
+ * @param {boolean} active
+ * @param {string} mode
+ * @param {string} [palette]
+ */
+async function capture(window, angle, active, mode, palette) {
   const failure = await window.webContents.executeJavaScript(`
     (() => {
       try {
         document.documentElement.style.setProperty('--test-angle', '${angle}deg');
         document.body.dataset.mode = '${mode}';
-        const beam = document.querySelector('[data-composer-beam]');
-        ${styleReset}
-        ${styleSet}
-        beam.dataset.beamPhase = ${JSON.stringify(active ? 'active' : 'entering')};
-        beam.dataset.beamDirection = ${JSON.stringify(options.direction || 'clockwise')};
-        beam.dataset.beamBreathing = ${JSON.stringify(options.breathing || 'off')};
-        beam.dataset.beamHueCycle = ${JSON.stringify(options.hueCycle || 'off')};
+        window.renderBeam(${JSON.stringify(active)}, ${JSON.stringify(palette)});
         return null;
       } catch (error) {
         return { message: String(error), stack: error instanceof Error ? error.stack : '' };
@@ -322,40 +283,26 @@ function buildFixtureHtml() {
           ${elevationCss}
           ${unwrapGlobalSelectors(inputCss)}
           ${unwrapGlobalSelectors(beamCss)}
-          .card { width: ${cardWidth}px; max-width: ${cardWidth}px; }
-          .cardBody { height: ${cardHeight - 10}px; }
-          .beamLayer, .beamHalo, .beamInner, .beamStroke { transition: none !important; }
-          .beamHaloRotor, .beamInnerRotor, .beamRotor {
+          .card { box-sizing: border-box; width: ${cardWidth}px; height: ${cardHeight}px; }
+          .beamLayer { transition: none !important; }
+          body[data-mode] .beamMotion {
             animation: none !important;
-            transform: translate(-50%, -50%) rotate(var(--test-angle, 0deg)) !important;
+            --dsh-composer-beam-angle: var(--test-angle, 0deg) !important;
           }
-          body[data-mode='stroke'] .beamInner, body[data-mode='stroke'] .beamHalo { display: none !important; }
+          body[data-mode='stroke'] .beamInner, body[data-mode='stroke'] .beamBloom { display: none !important; }
           body[data-mode='halo'] .beamInner, body[data-mode='halo'] .beamStroke { display: none !important; }
-          body[data-mode='inner'] .beamHalo, body[data-mode='inner'] .beamStroke { display: none !important; }
+          body[data-mode='inner'] .beamBloom, body[data-mode='inner'] .beamStroke { display: none !important; }
         </style>
       </head>
       <body data-ds-dark-theme="">
-        <div class="card" data-composer-card="">
-          <div
-            class="beamLayer cardBeam"
-            data-composer-beam=""
-            data-beam-phase="active"
-            data-beam-direction="clockwise"
-            data-beam-mode="legacy"
-            data-beam-breathing="off"
-            data-beam-hue-cycle="off"
-          >
-            <span class="beamBreathingEnvelope">
-              <span class="beamHalo"><span class="beamHaloRotor"></span></span>
-              <span class="beamInner"><span class="beamInnerRotor"></span></span>
-              <span class="beamStroke"><span class="beamRotor"></span></span>
-            </span>
-          </div>
-          <div class="cardBody"></div>
-        </div>
+        <div class="card" data-composer-card=""></div>
       </body>
     </html>`;
 }
+
+/**
+ * @typedef {{ selector: string, corner: string, filter: string, radius: number, pointerEvents: string }} BeamLayer
+ */
 
 /**
  * @param {Electron.BrowserWindow} window
@@ -363,8 +310,8 @@ function buildFixtureHtml() {
  *   rect: { x: number, y: number, width: number, height: number },
  *   cardRadius: number,
  *   expectedCornerShape: string,
- *   layers: Array<{ selector: string, corner: string, filter: string }>,
- *   failures: Array<{ selector: string, corner: string, filter: string }>,
+ *   layers: BeamLayer[],
+ *   failures: BeamLayer[],
  * }>}
  */
 async function probeBeamGeometry(window) {
@@ -376,27 +323,36 @@ async function probeBeamGeometry(window) {
       const token = getComputedStyle(document.documentElement).getPropertyValue('--dsw-corner-shape').trim();
       return {
         rect: { x, y, width, height },
-        cardRadius: Number.parseFloat(computed.borderTopLeftRadius) || 20,
+        cardRadius: Number.parseFloat(computed.borderTopLeftRadius),
         expectedCornerShape: computed.cornerShape || token || '',
       };
     })()
   `);
-  /** @type {Array<{ selector: string, corner: string, filter: string }>} */
+  /** @type {BeamLayer[]} */
   const layers = await window.webContents.executeJavaScript(`
-    ['.card', '.beamLayer', '.beamHalo', '.beamInner', '.beamStroke'].map((selector) => {
-      const el = document.querySelector(selector);
-      const computed = getComputedStyle(el);
+    ['.card', '.beamLayer', '.beamBloom', '.beamBloom::before', '.beamInner', '.beamStroke'].map((selector) => {
+      const [base, pseudo] = selector.split('::');
+      const el = document.querySelector(base);
+      const computed = getComputedStyle(el, pseudo ? '::' + pseudo : null);
       return {
         selector,
         corner: computed.cornerShape || '',
         filter: computed.filter,
+        radius: Number.parseFloat(computed.borderTopLeftRadius),
+        pointerEvents: computed.pointerEvents,
       };
     })
   `);
-  const failures = layers.filter((/** @type {{ corner: string, filter: string }} */ { corner, filter }) =>
-    (expectedCornerShape && corner !== expectedCornerShape)
-    || (filter && filter !== 'none'),
-  );
+  const failures = layers.filter(({ selector, corner, filter, radius, pointerEvents }) => {
+    if (selector !== '.card' && pointerEvents !== 'none') return true;
+    // Only the bloom container may blur. Its masked source follows the card rim.
+    if (selector === '.beamBloom') return filter !== 'blur(8px) brightness(1.3) saturate(1.2)';
+    const expectedRadius = selector === '.beamLayer' ? cardRadius + 4 : cardRadius;
+    return corner !== expectedCornerShape || filter !== 'none' || radius !== expectedRadius;
+  });
+  if (rect.width !== cardWidth || rect.height !== cardHeight || !cardRadius) {
+    throw new Error('Beam fixture did not render the requested card size and radius');
+  }
   return { rect, cardRadius, expectedCornerShape, layers, failures };
 }
 
@@ -539,8 +495,13 @@ async function measureInnerReflection(window, rect, cardRadius, captureWidth) {
 async function measureBuiltinPalettes(window, rect, captureSize, baseline) {
   /** @type {Record<string, number>} */
   const visibility = {};
-  for (const [name, colors] of Object.entries(paletteColors)) {
-    const palette = (await capture(window, 135, true, 'palette', customBeamOptions(colors))).toBitmap({ scaleFactor: 1 });
+  /** @type {string[]} */
+  const palettes = await window.webContents.executeJavaScript('window.beamPalettes');
+  for (const id of ['legacy', 'warm', 'aurora', 'rose', 'glacier', 'cyber', 'sunset', 'cyan']) {
+    if (!palettes.includes(id)) throw new Error(`Missing built-in palette: ${id}`);
+  }
+  for (const name of palettes) {
+    const palette = (await capture(window, 135, true, 'palette', name)).toBitmap({ scaleFactor: 1 });
     let maximumDelta = 0;
     for (let y = Math.max(0, Math.floor(rect.y - 6)); y < Math.min(captureSize.height, Math.ceil(rect.y + rect.height + 6)); y += 2) {
       for (let x = Math.max(0, Math.floor(rect.x - 6)); x < Math.min(captureSize.width, Math.ceil(rect.x + rect.width + 6)); x += 2) {
@@ -569,6 +530,12 @@ async function runBeamCornersAudit() {
     },
   });
   await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(buildFixtureHtml())}`);
+  await mountBeam(window);
+  const spins = await window.webContents.executeJavaScript(`
+    document.querySelector('[data-composer-beam]').getAnimations({ subtree: true })
+      .some(animation => animation.animationName === 'dsh-composer-beam-spin' && animation.playState === 'running')
+  `);
+  if (!spins) throw new Error('The active beam did not start its rotation');
   const geometry = await probeBeamGeometry(window);
   const baselineImage = await capture(window, 0, false, 'stroke');
   const baseline = baselineImage.toBitmap({ scaleFactor: 1 });
@@ -580,7 +547,7 @@ async function runBeamCornersAudit() {
 
   // 1. Stroke corner coverage + comet modulation across 360deg rotation.
   const stroke = await measureStrokeCorners(window, geometry.rect, geometry.cardRadius, captureSize.width, baseline);
-  // 2. Exterior feathered halo (.beamHalo) visibility outside each corner without blur filters.
+  // 2. The masked bloom source must produce visible light outside every corner.
   const halo = await measureHaloCorners(window, geometry.rect, geometry.cardRadius, captureSize.width);
   // 3. Inner glass wall reflection (.beamInner): visible at corners, clean at central editor body.
   const inner = await measureInnerReflection(window, geometry.rect, geometry.cardRadius, captureSize.width);

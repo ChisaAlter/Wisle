@@ -31,18 +31,25 @@ const { createScopedAgentPool } = require('../security/ssrf-guard');
 const {
   WS_PROTOCOL_V2,
   WS_AUTH_PREFIX,
+  RUNTIME_SIGNAL_CODES,
   isExactLoopbackRemote,
   hasForbiddenTokenQuery,
   parseGatewayRoute,
   buildUpstreamUrl,
   scrubIncomingHeaders,
-  buildSafeResponseHeaders,
   verifyWsSubprotocolAuth,
   sendJsonError,
   rejectUpgradeSocket,
-  buildUpstreamHeaders,
+  resolveGatewayErrorStatus,
+  detectRuntimeStateFromResponse,
+  trackMuxStreamFrame,
+  notifyRuntimeState,
+  hasFreshUpstreamAuth,
+  buildUpstreamHeadersWithAuth,
   attachWsHeartbeat,
   resolvePinnedUpstream,
+  handleUnexpectedWsResponse,
+  dispatchPinnedHttp,
 } = require('./gateway-http-helpers');
 
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -72,6 +79,15 @@ function getActiveLoopbackOrigins() {
  * @property {string} targetKey
  * @property {string} spaceId
  * @property {string | null} tenantId
+ * @property {boolean} [forceRefresh]
+ * @property {string | null} [rejectedToken]
+ *
+ * @typedef {object} RuntimeStateNotice
+ * @property {string} targetKey
+ * @property {number} generationId
+ * @property {string} spaceId
+ * @property {string} reasonCode
+ * @property {'Warming' | 'Sleeping'} connectionState
  *
  * @typedef {object} UpstreamAuthResult
  * @property {string} token
@@ -87,6 +103,8 @@ function getActiveLoopbackOrigins() {
  * @property {import('../security/ssrf-guard').SsrfPolicy} [ssrfPolicy]
  * @property {import('../security/ssrf-guard').DnsLookupFn} [dnsLookup]
  * @property {(ctx: UpstreamAuthRequestContext) => Promise<UpstreamAuthResult | null> | UpstreamAuthResult | null} [getUpstreamAuth]
+ * @property {(ctx: UpstreamAuthRequestContext & { status: number, rejectedToken?: string | null }) => Promise<void> | void} [onAuthRejected]
+ * @property {(notice: RuntimeStateNotice) => void} [onRuntimeState]
  * @property {UpstreamAuthResult | null} [upstreamAuth]
  * @property {(subPath: string, search: string, route: InternalRouteEntry) => string} [mapUpstreamPath]
  *
@@ -101,6 +119,8 @@ function getActiveLoopbackOrigins() {
  * @property {import('../security/ssrf-guard').SsrfPolicy} ssrfPolicy
  * @property {import('../security/ssrf-guard').DnsLookupFn | undefined} dnsLookup
  * @property {((ctx: UpstreamAuthRequestContext) => Promise<UpstreamAuthResult | null> | UpstreamAuthResult | null) | undefined} getUpstreamAuth
+ * @property {((ctx: UpstreamAuthRequestContext & { status: number, rejectedToken?: string | null }) => Promise<void> | void) | undefined} onAuthRejected
+ * @property {((notice: RuntimeStateNotice) => void) | undefined} onRuntimeState
  * @property {UpstreamAuthResult | null} upstreamAuth
  * @property {((subPath: string, search: string, route: InternalRouteEntry) => string) | undefined} mapUpstreamPath
  * @property {Set<WebSocket>} activeSockets
@@ -210,7 +230,7 @@ function createEnvironmentGateway(options = {}) {
   /** @param {InternalRouteEntry} entry */
   function teardownEntryResources(entry) {
     for (const ac of [...entry.activeAbortControllers]) {
-      try { ac.abort(); } catch { /* already aborted */ }
+      ac.abort();
     }
     entry.activeAbortControllers.clear();
     for (const sock of [...entry.activeSockets]) {
@@ -242,92 +262,54 @@ function createEnvironmentGateway(options = {}) {
   }
 
   /**
-   * Pipe an already-resolved pinned upstream HTTP/SSE request to `res`.
-   * @param {object} params
-   * @param {http.ServerResponse} params.res
-   * @param {{ parsedUrl: URL, isHttps: boolean, port: number, pinnedIp: string, agent: http.Agent | https.Agent }} params.pinned
-   * @param {string} params.method
-   * @param {Record<string, string>} params.upstreamHeaders
-   * @param {Buffer | null} params.requestBody
-   * @param {boolean} params.isSse
-   * @param {string | null} params.allowedOrigin
-   * @param {AbortController} params.ac
-   * @param {() => void} params.cleanupSetup
+   * Handle a single 401 grant eviction & retry for `proxyHttpRequest`.
+   * @param {object} ctx
+   * @param {http.ServerResponse} ctx.res
+   * @param {InternalRouteEntry} ctx.entry
+   * @param {Awaited<ReturnType<typeof resolvePinnedUpstream>>} ctx.pinned
+   * @param {string} ctx.method
+   * @param {Record<string, string>} ctx.baseHeaders
+   * @param {{ token: string | null, dpopProof: string | null }} ctx.authInfo
+   * @param {Buffer | null} ctx.requestBody
+   * @param {boolean} ctx.isSse
+   * @param {string | null} ctx.allowedOrigin
+   * @param {AbortController} ctx.ac
+   * @param {(hdrs: Record<string, string>) => Record<string, string>} ctx.finalizeHeaders
+   * @param {() => boolean} ctx.isCancelled
+   * @param {() => void} ctx.replay401
    */
-  function dispatchPinnedHttp({ res, pinned, method, upstreamHeaders, requestBody, isSse, allowedOrigin, ac, cleanupSetup }) {
-    return new Promise((resolve) => {
-      let finished = false;
-      /** @type {http.ClientRequest | null} */
-      let upstreamReq = null;
-      const onAbort = () => { upstreamReq?.destroy(); };
-      const done = () => {
-        if (finished) return;
-        finished = true;
-        ac.signal.removeEventListener('abort', onAbort);
-        cleanupSetup();
-        resolve(undefined);
-      };
-      ac.signal.addEventListener('abort', onAbort, { once: true });
-
-      const reqOpts = {
-        host: pinned.pinnedIp,
-        port: pinned.port,
-        method,
-        path: `${pinned.parsedUrl.pathname}${pinned.parsedUrl.search}`,
-        headers: upstreamHeaders,
-        agent: pinned.agent,
-        timeout: isSse ? 0 : upstreamTimeoutMs,
-        signal: ac.signal,
-      };
-
-      const onUpstreamResponse = (/** @type {http.IncomingMessage} */ upstreamRes) => {
-        const status = upstreamRes.statusCode ?? 502;
-        if (status >= 300 && status < 400) {
-          upstreamRes.resume();
-          upstreamRes.destroy();
-          sendJsonError(res, 502, 'SSRF_REDIRECT_BLOCKED', 'Upstream HTTP redirect is forbidden', allowedOrigin);
-          done();
-          return;
-        }
-        res.writeHead(status, buildSafeResponseHeaders(upstreamRes.headers, { isSse, allowedOrigin }));
-        if (isSse && typeof res.flushHeaders === 'function') res.flushHeaders();
-        upstreamRes.on('error', () => {
-          if (!res.writableEnded) res.end();
-          done();
-        });
-        upstreamRes.on('end', done);
-        res.on('close', () => {
-          upstreamRes.destroy();
-          done();
-        });
-        upstreamRes.pipe(res);
-      };
-
-      upstreamReq = pinned.isHttps
-        ? https.request(reqOpts, onUpstreamResponse)
-        : http.request(reqOpts, onUpstreamResponse);
-
-      upstreamReq.on('timeout', () => {
-        upstreamReq?.destroy(createCloudError('UPSTREAM_TIMEOUT', 'Upstream request timed out'));
-      });
-      upstreamReq.on('error', (err) => {
-        const code = err && typeof err === 'object' && 'code' in err ? String(/** @type {{ code?: unknown }} */ (err).code) : 'UPSTREAM_ERROR';
-        if (!res.headersSent) {
-          sendJsonError(res, code === 'UPSTREAM_TIMEOUT' ? 504 : 502, code, err instanceof Error ? err.message : 'Upstream error', allowedOrigin);
-        } else if (!res.writableEnded) {
-          res.end();
-        }
-        done();
-      });
-
-      if (requestBody && requestBody.length > 0) upstreamReq.write(requestBody);
-      upstreamReq.end();
+  async function retryProxyAfter401(ctx) {
+    if (ctx.isCancelled()) {
+      sendJsonError(ctx.res, 503, 'GATEWAY_ROUTE_CLOSED', 'Route closed before auth retry', ctx.allowedOrigin);
+      return;
+    }
+    await ctx.entry.onAuthRejected?.({
+      method: ctx.method, url: ctx.pinned.parsedUrl.toString(), targetKey: ctx.entry.targetKey,
+      spaceId: ctx.entry.spaceId, tenantId: ctx.entry.tenantId, status: 401, rejectedToken: ctx.authInfo.token,
+    });
+    const nextAuth = await buildUpstreamHeadersWithAuth(
+      ctx.entry, ctx.baseHeaders, ctx.pinned.parsedUrl, ctx.method,
+      { forceRefresh: true, rejectedToken: ctx.authInfo.token },
+    );
+    if (!hasFreshUpstreamAuth(ctx.authInfo, nextAuth)) {
+      ctx.replay401();
+      return;
+    }
+    if (ctx.isCancelled()) {
+      sendJsonError(ctx.res, 503, 'GATEWAY_ROUTE_CLOSED', 'Route closed before auth retry', ctx.allowedOrigin);
+      return;
+    }
+    await dispatchPinnedHttp({
+      res: ctx.res, entry: ctx.entry, pinned: ctx.pinned, method: ctx.method,
+      upstreamHeaders: ctx.finalizeHeaders(nextAuth.headers), requestBody: ctx.requestBody,
+      isSse: ctx.isSse, allowedOrigin: ctx.allowedOrigin, upstreamTimeoutMs, canRetry401: false, ac: ctx.ac,
     });
   }
 
   /**
    * Forward an authenticated HTTP or SSE request to the pinned upstream target.
-   * Guards against POST client abort and async route teardown races.
+   * Retries ONCE on HTTP `401` after evicting/refreshing the data-plane grant,
+   * preserves authoritative error statuses, and reports `RUNTIME_*` signals.
    * @param {http.IncomingMessage} req
    * @param {http.ServerResponse} res
    * @param {InternalRouteEntry} entry
@@ -340,51 +322,54 @@ function createEnvironmentGateway(options = {}) {
     const method = (req.method || 'GET').toUpperCase();
     const requestBody = await readOptionalRequestBody(req, res, method, allowedOrigin);
     if (requestBody === undefined) return;
-
     const ac = new AbortController();
     entry.activeAbortControllers.add(ac);
-    const onClientClose = () => {
-      if (!res.writableFinished) ac.abort();
-    };
+    const onClientClose = () => { if (!res.writableFinished) ac.abort(); };
     res.on('close', onClientClose);
-
     /** @type {http.Agent | https.Agent | null} */
     let agent = null;
     let agentPooled = false;
-    const cleanupSetup = () => {
-      res.off('close', onClientClose);
-      entry.activeAbortControllers.delete(ac);
-      if (agent && !agentPooled) {
-        agent.destroy();
-      }
-      agent = null;
-    };
     const isCancelled = () => ac.signal.aborted || !isRouteEntryLive(entry) || res.writableEnded;
-
+    const baseHeaders = scrubIncomingHeaders(req.headers);
+    const finalizeHeaders = (/** @type {Record<string, string>} */ hdrs) => {
+      if (isSse) hdrs.accept = 'text/event-stream';
+      if (requestBody && requestBody.length > 0) hdrs['content-length'] = String(requestBody.length);
+      else delete hdrs['content-length'];
+      return hdrs;
+    };
     try {
       const pinned = await resolvePinnedUpstream(buildUpstreamUrl(entry, subPath, search), entry, { pooled: !isSse });
       agent = pinned.agent;
       agentPooled = pinned.pooled;
       if (isCancelled()) {
-        cleanupSetup();
         sendJsonError(res, 503, 'GATEWAY_ROUTE_CLOSED', 'Route closed before upstream connect', allowedOrigin);
         return;
       }
-      const upstreamHeaders = await buildUpstreamHeaders(entry, scrubIncomingHeaders(req.headers), pinned.parsedUrl, method);
+      const authInfo = await buildUpstreamHeadersWithAuth(entry, baseHeaders, pinned.parsedUrl, method);
       if (isCancelled()) {
-        cleanupSetup();
         sendJsonError(res, 503, 'GATEWAY_ROUTE_CLOSED', 'Route closed before upstream request', allowedOrigin);
         return;
       }
-      if (isSse) upstreamHeaders.accept = 'text/event-stream';
-      if (requestBody && requestBody.length > 0) upstreamHeaders['content-length'] = String(requestBody.length);
-      else delete upstreamHeaders['content-length'];
-
-      await dispatchPinnedHttp({ res, pinned, method, upstreamHeaders, requestBody, isSse, allowedOrigin, ac, cleanupSetup });
+      const first = await dispatchPinnedHttp({
+        res, entry, pinned, method, upstreamHeaders: finalizeHeaders(authInfo.headers), requestBody,
+        isSse, allowedOrigin, upstreamTimeoutMs, canRetry401: Boolean(entry.getUpstreamAuth || entry.onAuthRejected), ac,
+      });
+      if (first.retry401) {
+        await retryProxyAfter401({
+          res, entry, pinned, method, baseHeaders, authInfo, requestBody,
+          isSse, allowedOrigin, ac, finalizeHeaders, isCancelled, replay401: first.replay401,
+        });
+      }
     } catch (err) {
-      cleanupSetup();
       const code = err && typeof err === 'object' && 'code' in err ? String(/** @type {{ code?: unknown }} */ (err).code) : 'UPSTREAM_CONNECT_FAILED';
-      sendJsonError(res, code.startsWith('SSRF_') ? 403 : 502, code, err instanceof Error ? err.message : 'Upstream connect failed', allowedOrigin);
+      if (RUNTIME_SIGNAL_CODES.has(code)) {
+        notifyRuntimeState(entry, { reasonCode: code, connectionState: code === 'RUNTIME_STARTING' ? 'Warming' : 'Sleeping' });
+      }
+      sendJsonError(res, resolveGatewayErrorStatus(err, code), code, err instanceof Error ? err.message : 'Upstream connect failed', allowedOrigin);
+    } finally {
+      res.off('close', onClientClose);
+      entry.activeAbortControllers.delete(ac);
+      if (agent && !agentPooled) agent.destroy();
     }
   }
 
@@ -488,6 +473,8 @@ function createEnvironmentGateway(options = {}) {
     entry.activeSockets.add(clientWs);
     /** @type {Array<{ data: import('ws').RawData, isBinary: boolean }>} */
     const pending = [];
+    /** @type {Set<string>} */
+    const activeStreamIds = new Set();
     /** @type {WebSocket | null} */
     let upstreamWs = null;
     /** @type {http.Agent | https.Agent | null} */
@@ -498,6 +485,7 @@ function createEnvironmentGateway(options = {}) {
     const cleanup = () => {
       stopHeartbeat?.();
       stopHeartbeat = null;
+      activeStreamIds.clear();
       entry.activeSockets.delete(clientWs);
       if (upstreamWs) {
         entry.activeSockets.delete(upstreamWs);
@@ -512,6 +500,7 @@ function createEnvironmentGateway(options = {}) {
     };
 
     clientWs.on('message', (data, isBinary) => {
+      trackMuxStreamFrame(activeStreamIds, data, isBinary, 'client');
       if (upstreamWs && upstreamWs.readyState === WebSocket.OPEN) {
         upstreamWs.send(data, { binary: isBinary });
       } else if (pending.length < maxPendingWsMessages) {
@@ -535,14 +524,14 @@ function createEnvironmentGateway(options = {}) {
       }
       const scrubbed = scrubIncomingHeaders(req.headers);
       for (const h of ['sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'sec-websocket-protocol']) delete scrubbed[h];
-      const upstreamHeaders = await buildUpstreamHeaders(entry, scrubbed, pinned.parsedUrl, 'GET');
+      const wsAuth = await buildUpstreamHeadersWithAuth(entry, scrubbed, pinned.parsedUrl, 'GET');
       if (!isRouteEntryLive(entry) || clientWs.readyState !== WebSocket.OPEN) {
         if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1001, 'GATEWAY_ROUTE_CLOSED');
         cleanup();
         return;
       }
       const upstreamWsUrl = `${pinned.isHttps ? 'wss:' : 'ws:'}//${pinned.parsedUrl.host}${pinned.parsedUrl.pathname}${pinned.parsedUrl.search}`;
-      const ws = new WebSocket(upstreamWsUrl, { agent: pinned.agent, headers: upstreamHeaders, followRedirects: false });
+      const ws = new WebSocket(upstreamWsUrl, { agent: pinned.agent, headers: wsAuth.headers, followRedirects: false });
       upstreamWs = ws;
       entry.activeSockets.add(ws);
 
@@ -552,6 +541,7 @@ function createEnvironmentGateway(options = {}) {
         stopHeartbeat = attachWsHeartbeat(ws, {
           intervalMs: wsHeartbeatIntervalMs,
           timeoutMs: wsHeartbeatTimeoutMs,
+          shouldPing: () => activeStreamIds.size > 0,
           onTimeout: () => {
             options.log?.(`cloud-v2 WS heartbeat timeout for ${entry.targetKey}`, 'app');
             if (clientWs.readyState === WebSocket.OPEN) clientWs.close(1011, 'WS_HEARTBEAT_TIMEOUT');
@@ -560,10 +550,20 @@ function createEnvironmentGateway(options = {}) {
           },
         });
       });
-      ws.on('message', (data, isBinary) => { if (clientWs.readyState === WebSocket.OPEN) clientWs.send(data, { binary: isBinary }); });
+      ws.on('unexpected-response', (_wsReq, wsRes) => {
+        handleUnexpectedWsResponse({ ws, wsRes, clientWs, entry, upstreamWsUrl, rejectedToken: wsAuth.token, cleanup });
+      });
+      ws.on('message', (data, isBinary) => {
+        trackMuxStreamFrame(activeStreamIds, data, isBinary, 'upstream');
+        if (clientWs.readyState === WebSocket.OPEN) clientWs.send(data, { binary: isBinary });
+      });
       ws.on('close', (code, reason) => {
+        const reasonStr = reason.toString('utf8').slice(0, 120);
+        if (RUNTIME_SIGNAL_CODES.has(reasonStr)) {
+          notifyRuntimeState(entry, { reasonCode: reasonStr, connectionState: reasonStr === 'RUNTIME_STARTING' ? 'Warming' : 'Sleeping' });
+        }
         const safeCode = code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 ? code : 1000;
-        if (clientWs.readyState === WebSocket.OPEN) clientWs.close(safeCode, reason.toString('utf8').slice(0, 120));
+        if (clientWs.readyState === WebSocket.OPEN) clientWs.close(safeCode, reasonStr);
         cleanup();
       });
       ws.on('error', (err) => {
@@ -720,6 +720,8 @@ function createEnvironmentGateway(options = {}) {
       ssrfPolicy: cfg.ssrfPolicy || {},
       dnsLookup: cfg.dnsLookup,
       getUpstreamAuth: cfg.getUpstreamAuth,
+      onAuthRejected: cfg.onAuthRejected,
+      onRuntimeState: cfg.onRuntimeState,
       upstreamAuth: cfg.upstreamAuth ?? null,
       mapUpstreamPath: cfg.mapUpstreamPath,
       activeSockets: new Set(),

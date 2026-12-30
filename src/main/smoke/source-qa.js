@@ -139,6 +139,11 @@ async function prepareSourceQaWorkspace(win, wc, flags, deps) {
   /** @type {any[]} */
   const connectSteps = [];
   try {
+    if (process.platform === 'darwin') {
+      // The directory picker needs a painted, resized view before it can
+      // focus its path editor, including when AppKit occludes the window.
+      await require('./macos-chrome').waitForChromiumFrame(wc, 'workspace initial paint', Date.now() + 12_000);
+    }
     const { connectConfiguredWorkspace } = loadSourceQaSuite('release-ui', { isPackaged: deps.isPackaged });
     const { makeRecorder } = loadSourceQaCore({ isPackaged: deps.isPackaged });
     await connectConfiguredWorkspace(wc, {

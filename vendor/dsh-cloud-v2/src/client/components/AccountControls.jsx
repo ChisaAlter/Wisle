@@ -1,8 +1,28 @@
 import React, { useLayoutEffect, useState } from 'react';
+import { AUTH_STATES, deriveTargetUxState } from '../../../../../src/shared/env-contract/target-state.js';
+import { useCloudV2State } from '../store.js';
+import { resolveTargetAxes } from '../transfer-records.js';
 import { AccountField, ConfirmAction, dismissOnEscape, useFieldError, usePendingAction } from './FormControls.jsx';
 
-function failure(result) {
+function formatHost(origin) {
+  if (!origin || typeof origin !== 'string') return '';
+  try { return new URL(origin).host; } catch { return origin; }
+}
+
+export function authFailureMessage(result) {
   switch (result?.code) {
+    case 'OAUTH_UNSUPPORTED': return '该服务未启用浏览器授权，请使用账号和密码登录';
+    case 'OAUTH_CANCELLED': return '已取消浏览器授权';
+    case 'OAUTH_TIMEOUT': return '浏览器授权已超时，请重新登录';
+    case 'OAUTH_OPEN_BROWSER_FAILED': return '无法打开系统浏览器，请检查默认浏览器设置';
+    case 'OAUTH_CALLBACK_ERROR': return '浏览器授权未完成，请重试';
+    case 'OAUTH_CODE_MISSING':
+    case 'OAUTH_STATE_MISSING':
+    case 'OAUTH_STATE_INVALID': return '授权校验未通过，请重新发起登录';
+    case 'OAUTH_STATE_REPLAYED': return '该授权链接已失效，请重新发起登录';
+    case 'OAUTH_ORIGIN_MISMATCH': return '授权地址与目标服务不一致，已阻止重定向';
+    case 'OAUTH_TOKEN_EXCHANGE_FAILED': return '未能完成授权验证，请重试';
+    case 'OAUTH_NO_PENDING_FLOW': return '当前没有等待中的浏览器授权';
     case 'INVALID_CREDENTIALS':
     case 'AUTH_REQUIRED':
     case 'UNAUTHORIZED': return '请检查账号和密码后重新登录';
@@ -33,103 +53,222 @@ function failure(result) {
   }
 }
 
-// The form is unmounted after a successful login. No credentials go into the
-// shared store, address registry, diagnostics, or browser persistence.
-export function SignIn({ store, external = false, opened, onComplete, onCancel, onBusyChange, loginRef }) {
+export function OAuthWaitingBanner({ pendingOAuth, store }) {
+  const { busy, run } = usePendingAction();
+  const [error, setError] = useState('');
+  const host = pendingOAuth?.kind === 'other-cloud' ? formatHost(pendingOAuth.origin) : '';
+
+  function reopen() {
+    setError('');
+    void run(async () => {
+      const res = await store.reopenOAuth(pendingOAuth.flowId);
+      if (!res?.ok) setError(authFailureMessage(res));
+    });
+  }
+
+  function cancel() {
+    setError('');
+    void run(async () => {
+      const res = await store.cancelOAuth(pendingOAuth.flowId);
+      if (!res?.ok) setError(authFailureMessage(res));
+    });
+  }
+
+  return (
+    <div className="dshc-oauth-wait" role="status" data-dshc-oauth-wait={pendingOAuth?.kind || 'primary-cloud'}>
+      <div className="dshc-oauth-wait-main">
+        <span className="dshc-oauth-dot" aria-hidden="true" />
+        <span>
+          正在等待浏览器完成授权…
+          {host ? <span className="dshc-mono">（{host}）</span> : null}
+        </span>
+      </div>
+      <div className="dshc-actions">
+        <button type="button" className="dshc-btn-sm neutral" data-dshc-action="oauth-reopen"
+          disabled={busy} onClick={reopen}>重新打开浏览器</button>
+        <button type="button" className="dshc-btn-sm ghost" data-dshc-action="oauth-cancel"
+          disabled={busy} onClick={cancel}>取消</button>
+      </div>
+      {error ? <span role="alert" className="dshc-form-error">{error}</span> : null}
+    </div>
+  );
+}
+
+// External/self-hosted clouds use browser OAuth PKCE first and transition to
+// password mode ONLY when the server explicitly returns `OAUTH_UNSUPPORTED`.
+// Passwords never go into React state, the shared store, or persistence.
+export function ExternalCloudForm({ store, opened, onPending, onComplete, onCancel, onBusyChange }) {
   const { busy, run } = usePendingAction(onBusyChange);
   const { field, formRef, report, feedback, clear } = useFieldError();
+  const [mode, setMode] = useState('oauth');
+
   useLayoutEffect(() => {
-    if (opened) formRef.current?.elements.namedItem(external ? 'origin' : 'username')?.focus();
-  }, [external, opened, formRef]);
+    if (!opened) return;
+    const focusName = mode === 'password' ? 'username' : 'origin';
+    formRef.current?.elements.namedItem(focusName)?.focus();
+  }, [opened, mode, formRef]);
+
+  function mapErrorField(code) {
+    if (['INVALID_CREDENTIALS', 'AUTH_REQUIRED', 'UNAUTHORIZED', 'OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'FORBIDDEN'].includes(code)) {
+      return 'password';
+    }
+    if (['SSRF_PRIVATE_IP_BLOCKED', 'SSRF_PRIVATE_NETWORK'].includes(code)) return 'private';
+    if ([
+      'PRIMARY_ORIGIN_MISMATCH',
+      'OAUTH_ORIGIN_MISMATCH',
+      'SSRF_LOOPBACK_BLOCKED',
+      'SSRF_LOOPBACK_ORIGIN_DENIED',
+      'SSRF_REDIRECT_BLOCKED',
+      'SSRF_IMDS_BLOCKED',
+      'SSRF_RESERVED_IP_BLOCKED',
+      'SSRF_INSECURE_HTTP_BLOCKED',
+      'INSECURE_ORIGIN',
+    ].includes(code)) return 'origin';
+    return null;
+  }
+
   function submit(event) {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
     const origin = data.get('origin')?.trim();
-    if (external) {
-      if (!origin) return report('origin', '请输入外部云端地址');
-      let url;
-      try { url = new URL(origin); } catch { /* Show the same feedback for malformed addresses. */ }
-      if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-        return report('origin', '请填写以 https:// 或 http:// 开头、不含账号和密码的服务地址');
-      }
+    if (!origin) return report('origin', '请输入外部云端地址');
+    let url;
+    try { url = new URL(origin); } catch { /* Show the same feedback for malformed addresses. */ }
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      return report('origin', '请填写以 https:// 或 http:// 开头、不含账号和密码的服务地址');
     }
-    const login = { usernameOrEmail: data.get('username').trim(), password: data.get('password') };
-    if (!login.usernameOrEmail) return report('username', '请输入用户名或邮箱');
-    if (!login.password) return report('password', '请输入密码');
+    const displayName = data.get('displayName')?.trim();
+    const allowPrivateNetwork = data.has('private');
+
+    if (mode === 'password') {
+      const login = { usernameOrEmail: data.get('username')?.trim() || '', password: data.get('password') || '' };
+      if (!login.usernameOrEmail) return report('username', '请输入用户名或邮箱');
+      if (!login.password) return report('password', '请输入密码');
+      clear();
+      store.setState({ accountError: null });
+      void run(async () => {
+        const result = await store.addOtherCloud({
+          ...login, origin, allowPrivateNetwork,
+          ...(displayName ? { displayName } : {}),
+        });
+        if (result?.ok && result.connection?.authenticated) {
+          onComplete?.();
+          return;
+        }
+        report(mapErrorField(result?.code), authFailureMessage(result));
+      });
+      return;
+    }
+
     clear();
     store.setState({ accountError: null });
-    const displayName = data.get('displayName')?.trim();
     void run(async () => {
-      const result = external
-        ? await store.addOtherCloud({
-            ...login, origin, allowPrivateNetwork: data.has('private'),
-            ...(displayName ? { displayName } : {}),
-          })
-        : await store.authenticate({ action: 'login', ...login });
-      if (result?.ok && result.connection?.authenticated) {
-        onComplete?.();
+      const result = await store.startOAuth({
+        kind: 'other-cloud',
+        origin,
+        allowPrivateNetwork,
+        ...(displayName ? { displayName } : {}),
+      });
+      if (result?.ok && result.pending) {
+        onPending?.();
         return;
       }
-      const target = ['INVALID_CREDENTIALS', 'AUTH_REQUIRED', 'UNAUTHORIZED', 'OAUTH_REFRESH_REVOKED', 'INVALID_GRANT', 'FORBIDDEN'].includes(result?.code)
-        ? 'password' : external && ['SSRF_PRIVATE_IP_BLOCKED', 'SSRF_PRIVATE_NETWORK'].includes(result?.code) ? 'private'
-        : external && [
-          'PRIMARY_ORIGIN_MISMATCH',
-          'SSRF_LOOPBACK_BLOCKED',
-          'SSRF_LOOPBACK_ORIGIN_DENIED',
-          'SSRF_REDIRECT_BLOCKED',
-          'SSRF_IMDS_BLOCKED',
-          'SSRF_RESERVED_IP_BLOCKED',
-          'SSRF_INSECURE_HTTP_BLOCKED',
-          'INSECURE_ORIGIN',
-        ].includes(result?.code) ? 'origin' : null;
-      report(target, failure(result));
+      if (result?.code === 'OAUTH_UNSUPPORTED') {
+        clear();
+        setMode('password');
+        return;
+      }
+      report(mapErrorField(result?.code), authFailureMessage(result));
     });
   }
+
+  const originField = field('origin');
   return (
     <form ref={formRef} noValidate className="dshc-inline-form dshc-signin" onSubmit={submit} aria-busy={busy}
       onKeyDown={onCancel ? (e) => dismissOnEscape(e, () => { if (!busy) onCancel(); }) : undefined}>
-      {external ? (
+      <AccountField {...field('displayName')} caption="显示名称（可选）" feedback={feedback}
+        readOnly={busy} maxLength={128} />
+      <AccountField {...originField} caption="服务地址" feedback={feedback}
+        type="url" readOnly={busy} placeholder="https://cloud.example.com" required maxLength={512}
+        onChange={(e) => {
+          originField.onChange?.(e);
+          if (mode === 'password') setMode('oauth');
+        }} />
+      {mode === 'password' ? (
         <>
-          <AccountField {...field('displayName')} caption="显示名称（可选）" feedback={feedback}
-            readOnly={busy} maxLength={128} />
-          <AccountField {...field('origin')} caption="外部云端地址" feedback={feedback}
-            type="url" readOnly={busy} placeholder="https://cloud.example.com" required maxLength={512} />
+          <p className="dshc-oauth-note" role="status">{authFailureMessage({ code: 'OAUTH_UNSUPPORTED' })}</p>
+          <AccountField {...field('username')} caption="用户名或邮箱" feedback={feedback}
+            readOnly={busy} autoComplete="username" required maxLength={255} />
+          <AccountField {...field('password')} caption="密码" feedback={feedback}
+            type="password" readOnly={busy} autoComplete="current-password" required maxLength={4096} />
         </>
       ) : null}
-      <AccountField {...field('username')} caption="用户名或邮箱" feedback={feedback} inputRef={loginRef}
-        readOnly={busy} autoComplete="username" required maxLength={255} />
-      <AccountField {...field('password')} caption="密码" feedback={feedback}
-        type="password" readOnly={busy} autoComplete="current-password" required maxLength={4096} />
-      {external ? (
-        <div className="dshc-permission">
-          <label className="dshc-check"><input type="checkbox" {...field('private')} disabled={busy} />我信任此内网服务，允许连接私有地址</label>
-          {feedback('private')}
-        </div>
-      ) : null}
+      <div className="dshc-permission">
+        <label className="dshc-check"><input type="checkbox" {...field('private')} disabled={busy} />我信任此内网服务，允许连接私有地址</label>
+        {feedback('private')}
+      </div>
       <button className="dshc-btn-sm primary" type="submit" disabled={busy}
-        data-dshc-action={external ? 'confirm-add-cloud' : 'login'}>
-        {busy ? '连接中…' : external ? '连接外部云端' : '登录'}
+        data-dshc-action="confirm-add-cloud">
+        {busy ? '连接中…' : mode === 'password' ? '连接外部云端' : '在浏览器中连接'}
       </button>
       {feedback()}
     </form>
   );
 }
 
+export function formatModelSyncGrantTitle(grant) {
+  const providers = Array.isArray(grant?.syncedProviders) ? grant.syncedProviders : [];
+  if (!providers.length) return '切换时将自动同步本地模型';
+  const names = providers.slice(0, 4).map((p) => p?.name || p?.id).filter(Boolean);
+  const suffix = providers.length > 4 ? `等 ${providers.length} 个供应商` : '';
+  return `已授权自动同步本地模型（${names.join('、')}${suffix}）`;
+}
+
 export function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = useState('');
+  const targetStates = useCloudV2State(store, (s) => s.targetStates);
+  const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
+  const targets = useCloudV2State(store, (s) => s.targets);
+  const modelSyncGrants = useCloudV2State(store, (s) => (Array.isArray(s.modelSyncGrants) ? s.modelSyncGrants : []));
   const { connectionId, displayName, spaces, spaceId } = account;
   const external = account.kind === 'other-cloud';
-  const ready = account.authenticated === true;
+  const label = displayName || account.userId || (external ? formatHost(account.origin) : 'Wisle');
+  const initial = String(label).trim().slice(0, 1).toUpperCase() || (external ? 'E' : 'W');
+  const accountGrants = modelSyncGrants.filter(
+    (g) => g && g.connectionId === connectionId && g.targetKind === account.kind,
+  );
+  const activeGrant = accountGrants.find((g) => g.spaceId === spaceId) ?? null;
+  const otherSpaceGrants = accountGrants.filter((g) => g !== activeGrant);
+  const matchingTarget = account.targetKey
+    ? targets.find((t) => t.targetKey === account.targetKey) ?? null
+    : targets.find((t) => t.connectionId === connectionId && t.kind === account.kind && (!spaceId || t.spaceId === spaceId)) ?? null;
+  const axes = resolveTargetAxes({ target: matchingTarget, connection: account, targetStates, offlineTargets });
+  const ux = deriveTargetUxState(axes);
+  const isRestoring = axes.authState === AUTH_STATES.RESTORING;
+  const isAuthExpired = axes.authState === AUTH_STATES.AUTH_EXPIRED;
+  const isSignedOut = axes.authState === AUTH_STATES.SIGNED_OUT;
+  const ready = axes.authState === AUTH_STATES.AUTHENTICATED;
+  const liveGen = matchingTarget?.generationId ?? account.generationId;
+  const disabledReason = matchingTarget?.disabledReason || account.disabledReason || null;
+  const spaceUnavailable = ready
+    && (liveGen === 0 || (matchingTarget?.accessGates?.canControl === false && !ux.label))
+    && Boolean(disabledReason);
+  const spaceTag = disabledReason === 'SPACE_ACCESS_DENIED'
+    ? '无空间权限'
+    : disabledReason === 'SPACE_ID_REQUIRED'
+      ? '需选择空间'
+      : '暂未连接';
   const space = spaces?.find((item) => item.id === spaceId);
+
   function change(action, extra) {
     setError('');
     store.setState({ accountError: null });
     return run(async () => {
       const res = await store.authenticate({ action, connectionId, ...extra });
       const removing = action === 'logout' || action === 'removeOtherCloud';
-      if (!res?.ok) setError(removing ? '未能断开此账号，请检查连接后重试' : failure(res));
+      if (!res?.ok) setError(removing ? '未能断开此账号，请检查连接后重试' : authFailureMessage(res));
       if (res?.serverLoggedOut === false) {
         store.setState({ accountError: '本机已退出，服务端会话注销尚未确认' });
       }
@@ -137,40 +276,146 @@ export function AccountRow({ store, account, selected, onRemove }) {
       return res?.ok;
     });
   }
+
+  function relogin() {
+    setError('');
+    store.setState({ accountError: null });
+    return run(async () => {
+      const res = await store.startOAuth({
+        kind: account.kind,
+        ...(external ? {
+          origin: account.origin,
+          ...(displayName ? { displayName } : {}),
+          allowPrivateNetwork: account.allowPrivateNetwork === true,
+        } : {}),
+      });
+      if (!res?.ok) setError(authFailureMessage(res));
+      return res?.ok;
+    });
+  }
+
+  function openCenter() {
+    setError('');
+    return run(async () => {
+      const res = await store.openAccountCenter(connectionId);
+      if (!res?.ok) setError(authFailureMessage(res));
+      return res?.ok;
+    });
+  }
+
+  function revokeModelSync(grantKey) {
+    setError('');
+    return run(async () => {
+      const res = typeof store.revokeModelSync === 'function'
+        ? await store.revokeModelSync(grantKey)
+        : { ok: false };
+      if (!res?.ok) setError(res?.message || '未能关闭模型同步，请重试');
+      return res?.ok;
+    });
+  }
+
+  const statusTag = isRestoring
+    ? <span className="dshc-mini-tag">恢复中</span>
+    : isAuthExpired
+      ? <span className="dshc-mini-tag warn">{ux.label}</span>
+      : spaceUnavailable
+        ? <span className="dshc-mini-tag warn">{spaceTag}</span>
+        : ux.label
+          ? <span className="dshc-mini-tag">{ux.label}</span>
+          : isSignedOut
+            ? <span className="dshc-mini-tag">未登录</span>
+            : liveGen === 0 && ready
+              ? <span className="dshc-mini-tag">暂未连接</span>
+              : null;
+  const canRemove = external || (!ready && !isRestoring);
+  const showReconnect = (!ready && !isRestoring && !isAuthExpired) || spaceUnavailable || (ready && liveGen === 0);
   return (
     <div className="dshc-settings-row dshc-account-row">
-      <div>
-        <div className="dshc-settings-row-title">
-          {displayName || account.userId}
-          {selected ? <span className="dshc-mini-tag ok">当前账号</span> : null}
-          {!ready ? <span className="dshc-mini-tag">未连接</span> : null}
-        </div>
-        <div className="dshc-settings-row-meta">
-          {external ? account.origin : null}
-          {space && spaces.length === 1 ? (external ? ' · ' : '') + space.name : null}
-          {!ready ? ' 请重新登录或重试连接' : null}
+      <div className="dshc-settings-row-left">
+        <span className="dshc-account-avatar" aria-hidden="true">{initial}</span>
+        <div>
+          <div className="dshc-settings-row-title">
+            {label}
+            {selected ? <span className="dshc-mini-tag ok">当前账号</span> : null}
+            {statusTag}
+            {activeGrant ? (
+              <span
+                className="dshc-mini-tag"
+                title={formatModelSyncGrantTitle(activeGrant)}
+                data-dshc-model-sync-badge={activeGrant.grantKey}
+              >
+                自动同步模型
+              </span>
+            ) : null}
+          </div>
+          <div className="dshc-settings-row-meta">
+            {external ? account.origin : null}
+            {space && spaces.length === 1 ? (external ? ' · ' : '') + space.name : null}
+          </div>
         </div>
       </div>
       <div className="dshc-actions">
         {ready && spaces?.length > 1 ? (
-          <select className="dshc-text-input" aria-label="当前空间" value={spaceId} disabled={busy}
+          <select className="dshc-text-input dshc-space-select" aria-label="当前空间" value={spaceId || ''} disabled={busy}
             onChange={(e) => void change('selectSpace', { spaceId: e.target.value })}>
             {spaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
+        ) : null}
+        {ready && selected && !external ? (
+          <button type="button" className="dshc-btn-sm ghost" data-dshc-action="account-center" disabled={busy}
+            onClick={() => void openCenter()}>账号中心</button>
         ) : null}
         {ready && !selected && !external ? (
           <button type="button" className="dshc-btn-sm neutral" disabled={busy}
             onClick={() => void change('selectAccount')}>切换账号</button>
         ) : null}
-        {!ready ? (
+        {isAuthExpired ? (
+          <button type="button" className="dshc-btn-sm primary" data-dshc-action="relogin-account" disabled={busy}
+            onClick={() => void relogin()}>重新登录</button>
+        ) : null}
+        {showReconnect ? (
           <button type="button" className="dshc-btn-sm neutral" disabled={busy}
             onClick={() => void change('reconnect')}>重新连接</button>
         ) : null}
-        <ConfirmAction label={external || !ready ? '移除' : '退出登录'} busy={busy}
-          confirm={external || !ready ? '确认移除' : '确认退出'} target={displayName || account.userId}
+        {activeGrant ? (
+          <button
+            type="button"
+            className="dshc-btn-sm ghost"
+            data-dshc-action="revoke-model-sync"
+            data-dshc-grant-key={activeGrant.grantKey}
+            disabled={busy}
+            onClick={() => void revokeModelSync(activeGrant.grantKey)}
+          >
+            关闭模型同步
+          </button>
+        ) : null}
+        <ConfirmAction label={canRemove ? '移除' : '退出登录'} busy={busy}
+          confirm={canRemove ? '确认移除' : '确认退出'} target={label}
           data-dshc-action={external ? 'remove-other-cloud' : 'logout'} onCancel={() => setError('')}
           onConfirm={() => change(external ? 'removeOtherCloud' : 'logout')} />
       </div>
+      {otherSpaceGrants.length > 0 ? (
+        <div className="dshc-model-sync-sublist">
+          {otherSpaceGrants.map((grant) => (
+            <div className="dshc-model-sync-subrow" key={grant.grantKey} data-dshc-model-sync-badge={grant.grantKey}>
+              <span className="dshc-model-sync-sublabel" title={formatModelSyncGrantTitle(grant)}>
+                {grant.spaceName || grant.displayName || '云端空间'} · 自动同步模型
+                {grant.syncedProviders?.length > 0 ? `（${grant.syncedProviders.length} 个供应商）` : ''}
+              </span>
+              <button
+                type="button"
+                className="dshc-btn-sm ghost"
+                data-dshc-action="revoke-model-sync"
+                data-dshc-grant-key={grant.grantKey}
+                disabled={busy}
+                onClick={() => void revokeModelSync(grant.grantKey)}
+              >
+                关闭
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {error ? <span className="dshc-form-error" role="alert">{error}</span> : null}
     </div>
   );

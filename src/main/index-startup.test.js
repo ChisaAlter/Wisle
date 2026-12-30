@@ -305,6 +305,10 @@ ${slice}
 ({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
+      require: (id) => {
+        assert.equal(id, '../launcher/product');
+        return { isLauncherPackage: () => false };
+      },
       shellWindowChrome: (o) => o,
       iconImage: () => null,
       preloadFile: () => 'preload.js',

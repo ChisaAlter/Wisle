@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
@@ -82,17 +82,9 @@ test('/session binds a cold historical Session through the real Host without rep
   await mkdir(home); await mkdir(directory);
   const harnessRoot = resolve(packageRoot, '../deepseek-harness');
   const cliRequire = createRequire(join(harnessRoot, 'apps/cli/package.json'));
-  const anchors = [cliRequire, ...['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].map(name => createRequire(cliRequire.resolve(`${name}/package.json`)))];
-  anchors.push(createRequire(anchors[1].resolve('@deepseek-ai/dsh-storage-domain/package.json')));
-  const resolvePackage = name => {
-    for (const anchor of anchors) try { return anchor.resolve(name); }
-    catch (error) { if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(error.code)) throw error; }
-    throw new Error(`Missing built Harness dependency ${name}`);
-  };
-  const { boot, loadOverlayPatches, bundlePatchPaths } = await import(pathToFileURL(cliRequire.resolve('@deepseek-ai/dsh-app-boot')).href);
+  const { loadLayeredEnv } = await import(pathToFileURL(cliRequire.resolve('@deepseek-ai/dsh-app-boot')).href);
   const { LlmAdapter } = await import(pathToFileURL(cliRequire.resolve('@deepseek-ai/dsh-llm')).href);
-  const { provideCmdline } = await import(pathToFileURL(cliRequire.resolve('@deepseek-ai/dsh-cmdline')).href);
-  const { disposeProfileApplication } = await import(pathToFileURL(join(harnessRoot, 'apps/cli/lib/profile-boot.js')).href);
+  const { runProfile, disposeProfileApplication } = await import(pathToFileURL(join(harnessRoot, 'apps/cli/lib/profile-boot.js')).href);
   class LocalModel extends LlmAdapter {
     requests = 0;
     async resolveModel(provider, id) { return { provider, id, name: id }; }
@@ -105,26 +97,27 @@ test('/session binds a cold historical Session through the real Host without rep
     }
   }
   const model = new LocalModel();
-  const config = join(home, 'cordis.yml');
-  await writeFile(config, '[]\n');
-  const web = dirname(cliRequire.resolve('@deepseek-ai/dsh-web-app/package.json'));
-  const manifest = JSON.parse(await readFile(join(web, 'package.json'), 'utf8'));
+  const patchFile = join(home, 'adoption.patch.json');
   const patches = [
-    ...loadOverlayPatches('im-session-adoption', join(harnessRoot, 'packages/bundle/base/cordis.patch.yml')),
-    ...bundlePatchPaths(web, manifest.dsh.bundle).flatMap(path => loadOverlayPatches('im-session-adoption', path)),
     { id: 'storage-json', config: { root: join(home, 'storages') } },
     { id: 'session-persistence-jsonl', config: { root: join(home, 'sessions') } },
     { id: 'mcp-servers-file', config: { path: join(home, 'mcp-servers.yaml'), watch: false } },
     { id: 'agent-default-model', config: { provider: 'im-adoption', model: 'local' } },
-    ...['hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker', 'ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows'].map(id => ({ id, disabled: true })),
+    ...[
+      'hmr', 'web-runtime', 'harness-dev-context', 'session-telemetry-otel', 'modules',
+      'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker',
+      'ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows',
+    ].map(id => ({ id, disabled: true })),
   ];
-  const prior = Object.fromEntries(['DSH_HOME', 'DSHD_HOME', 'DSH_TELEMETRY_DISABLED'].map(key => [key, process.env[key]]));
+  await writeFile(patchFile, JSON.stringify(patches));
+  const prior = Object.fromEntries(['DSH_HOME', 'DSHD_HOME', 'DSH_TELEMETRY_DISABLED', 'DSH_USER_AGENT_SUFFIX'].map(key => [key, process.env[key]]));
   Object.assign(process.env, { DSH_HOME: home, DSHD_HOME: home, DSH_TELEMETRY_DISABLED: '1' });
   let ctx;
   const bootHost = async () => {
-    const host = await boot('im-session-adoption', config, patches, ctx => {
-      provideCmdline(ctx, { args: ['--no-open', '--host', '127.0.0.1', '--port', '0'], exit: () => {} });
-      ctx.loader.internal = { version: 'v2', import: name => import(pathToFileURL(resolvePackage(name)).href) };
+    // Use the CLI's actual bundle resolver, including dependencies of the Web bundle.
+    const { ctx: host } = await runProfile({
+      environment: loadLayeredEnv('dsh'), profile: 'web', patchFiles: [patchFile],
+      args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     });
     host.llm.registerAdapter(['im-adoption'], model);
     return host;
@@ -167,14 +160,14 @@ test('/session binds a cold historical Session through the real Host without rep
     const archived = await client.adoptWorkspaceSession(sessionId);
     assert.equal(archived.archived, true);
     assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(sessionId), 'adoption does not restore an archived Session');
-    const child = ctx.sessions.create('im-adoption-child', { meta: { cwd: directory, origin: 'subagent', parentSession: sessionId } });
+    const { agent: { session: child } } = await ctx.agents.create({ sessionId: 'im-adoption-child', meta: { cwd: directory, origin: 'subagent', parentSession: sessionId } });
     await ctx.sessions.flush(child);
     await ctx.workspaceRegistry.create(directory);
     await assert.rejects(client.adoptWorkspaceSession(child.id), { code: 'session-subagent-unsupported' });
     const rejected = await runWorkspaceCommand(`/session ${child.id}`, scope.harness, 'child-chat');
-    assert.match(rejected.message, /子代理会话不能绑定/);
+    assert.match(rejected.message, /子智能体会话不能绑定/);
     assert.equal(state.sessionFor('child-chat'), null);
-    const unregistered = ctx.sessions.create('im-adoption-unregistered', { meta: { cwd: home } });
+    const { agent: { session: unregistered } } = await ctx.agents.create({ sessionId: 'im-adoption-unregistered', meta: { cwd: home } });
     await ctx.sessions.flush(unregistered);
     await assert.rejects(client.adoptWorkspaceSession(unregistered.id), { code: 'session-not-registered' });
     const missing = await runWorkspaceCommand('/session no-such-session', scope.harness, 'missing-chat');

@@ -141,6 +141,8 @@ for (const launcher of [false, true]) {
       assert.deepEqual(events, ['construct', 'relaunch', 'identity', 'chrome', 'show']);
       assert.deepEqual(launch.details, expected);
       assert.deepEqual(launch.refresh, expected);
+      assert.equal(launch.options.webPreferences.additionalArguments.includes('--dshd-slim-launcher=1'), launcher);
+      assert.equal(main.options.webPreferences.additionalArguments.includes('--dshd-slim-launcher=1'), false);
       assert.equal(main.options.show, false);
       assert.equal(launch.options.show, false);
     });

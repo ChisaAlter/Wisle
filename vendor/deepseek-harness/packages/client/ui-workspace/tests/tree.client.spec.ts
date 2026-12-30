@@ -1408,4 +1408,137 @@ describe('BUG-06 & Scheme A multi-host repo merging and empty remote folding', (
     expect(activeGroups.map(g => g.key)).toEqual(['ws-local-empty', 'cloud:sp1:peer~mch_mac~ws-current', 'cloud:sp1:peer~mch_mac~ws-active'])
     expect(emptyRemoteGroups.map(g => g.key)).toEqual(['cloud:sp1:peer~mch_mac~ws-empty'])
   })
+
+  it('merges a remote workspace declaring linkedWorkspaceId into its local workspace regardless of order without polluting gitRemoteKey', () => {
+    const remoteLinkedFirst = withMeta({
+      ...workspace('cloud:sp1:ws-cloud-wisle', ['cloud:sp1:s-migrated'], 'project-deadbeef0123456789abcdef'),
+      backend: 'cloud',
+      spaceId: 'sp1',
+    }, {
+      linkedWorkspaceId: wid('ws-local-wisle'),
+      gitRemoteKey: 'github.com/stale/should-not-pollute',
+    })
+    const otherLocal = workspace('ws-local-other', ['s-other'], 'Other')
+    const localWisle = workspace('ws-local-wisle', ['s-local'], 'Wisle')
+    const workspaces = [remoteLinkedFirst, otherLocal, localWisle]
+    const sessions = withMain(list(
+      summary('s-other', 50, '/projects/ws-local-other'),
+      summary('s-local', 100, '/projects/ws-local-wisle'),
+      { ...summary('cloud:sp1:s-migrated', 200, '/cloud/project-deadbeef'), backend: 'cloud' },
+    ), sid('cloud:sp1:s-migrated'))
+
+    expect(owningGroupKey(workspaces, sid('cloud:sp1:s-migrated'))).toBe('ws-local-wisle')
+    expect(currentGroupKey(sessions, workspaces, SCRATCH)).toBe('ws-local-wisle')
+
+    const groups = deriveGroups(
+      sessions,
+      workspaces,
+      noRows,
+      noAttention,
+      view(['ws-local-other', 'ws-local-wisle']),
+      SCRATCH,
+    )
+    // Local workspace sort order is preserved: ws-local-other before ws-local-wisle, and no separate cloud group.
+    expect(groups.map(g => g.key)).toEqual(['ws-local-other', 'ws-local-wisle'])
+    const wisleGroup = groups[1]!
+    expect(wisleGroup.label).toBe('Wisle')
+    expect(wisleGroup.isMergedMultiHost).toBe(true)
+    expect(wisleGroup.isRemoteOnly).toBe(false)
+    expect(wisleGroup.isRemote).toBeUndefined()
+    expect(wisleGroup.gitRemoteKey).toBeUndefined()
+    expect(wisleGroup.mergedWorkspaceIds).toEqual([wid('ws-local-wisle'), wid('cloud:sp1:ws-cloud-wisle')])
+    expect(wisleGroup.containsCurrent).toBe(true)
+    expect(wisleGroup.sessions.map(s => s.id)).toEqual([sid('cloud:sp1:s-migrated'), sid('s-local')])
+    expect(wisleGroup.sessions[0]?.isRemote).toBe(true)
+    expect(wisleGroup.sessions[1]?.isRemote).toBeUndefined()
+
+    // Pinned, flat, and search views also inherit the merged local primary title ('Wisle').
+    const pinnedRows = derivePinned(sessions, workspaces, rowState({ pinned: ['cloud:sp1:s-migrated'] }), noAttention, SCRATCH, 'General')
+    expect(pinnedRows.map(r => ({ id: r.id, context: r.context }))).toEqual([
+      { id: sid('cloud:sp1:s-migrated'), context: 'Wisle' },
+    ])
+    const flatRows = deriveFlat(sessions, sessionMemberIds(sessions, workspaces, SCRATCH), noRows, noAttention, workspaces)
+    expect(flatRows.find(r => r.id === sid('cloud:sp1:s-migrated'))?.workspaceLabel).toBe('Wisle')
+    const searched = searchResults(sessions, workspaces, 'Wisle', noArchive, 'default', noAttention, noContent, 10)
+    expect(searched.items.map(r => r.id)).toContain(sid('cloud:sp1:s-migrated'))
+    expect(searched.items.find(r => r.id === sid('cloud:sp1:s-migrated'))?.workspace).toBe('Wisle')
+  })
+
+  it('keeps remote workspace standalone when linkedWorkspaceId does not match any local workspace and ignores linkedWorkspaceId on local rows', () => {
+    const orphanRemote = withMeta({
+      ...workspace('cloud:sp1:ws-orphan', ['cloud:sp1:s1'], 'Wisle Cloud'),
+      backend: 'cloud',
+      spaceId: 'sp1',
+    }, { linkedWorkspaceId: wid('ws-deleted-local') })
+    const localA = withMeta(workspace('ws-a', ['sa'], 'Local A'), { linkedWorkspaceId: wid('ws-b') })
+    const localB = workspace('ws-b', ['sb'], 'Local B')
+    const sessions = list(
+      { ...summary('cloud:sp1:s1', 30), backend: 'cloud' },
+      summary('sa', 20),
+      summary('sb', 10),
+    )
+    const groups = deriveGroups(sessions, [orphanRemote, localA, localB], noRows, noAttention, view(['cloud:sp1:ws-orphan', 'ws-a', 'ws-b']), SCRATCH)
+    expect(groups.map(g => g.key)).toEqual(['cloud:sp1:ws-orphan', 'ws-a', 'ws-b'])
+    expect(groups[0]?.isRemoteOnly).toBe(true)
+    expect(groups[0]?.isMergedMultiHost).toBe(false)
+    expect(groups[1]?.isMergedMultiHost).toBe(false)
+    expect(groups[2]?.isMergedMultiHost).toBe(false)
+  })
+
+  it('reliably hides dsh-cloud-v2:staging presentation sessions across grouped, tree, flat, pinned, archived, and search views', () => {
+    const stagingInWorkspace: SessionSummary = {
+      ...summary('cloud:sp1:s-staging-ws', 500, '/cloud/project-1'),
+      backend: 'cloud',
+      title: 'Staging workspace session',
+      displayTitle: 'Staging workspace session',
+      presentation: { owner: 'dsh-cloud-v2:staging', title: '' },
+    }
+    const stagingInScratch: SessionSummary = {
+      ...summary('cloud:sp1:s-staging-scratch', 600, SCRATCH),
+      backend: 'cloud',
+      isScratch: true,
+      title: 'Staging scratch session',
+      displayTitle: 'Staging scratch session',
+      presentation: { owner: 'dsh-cloud-v2:staging', title: '' },
+    }
+    const normalLocal = summary('s-normal', 100, '/projects/ws-local')
+    const localWs = workspace('ws-local', ['s-normal'], 'Wisle')
+    const cloudWs = withMeta({
+      ...workspace('cloud:sp1:ws-cloud', ['cloud:sp1:s-staging-ws'], 'Wisle'),
+      backend: 'cloud',
+      spaceId: 'sp1',
+    }, { linkedWorkspaceId: wid('ws-local') })
+    const workspaces = [localWs, cloudWs]
+    const sessions = withMain(list(normalLocal, stagingInWorkspace, stagingInScratch), sid('cloud:sp1:s-staging-ws'))
+    const state = rowState({
+      pinned: ['cloud:sp1:s-staging-ws', 'cloud:sp1:s-staging-scratch'],
+      archived: ['cloud:sp1:s-staging-ws', 'cloud:sp1:s-staging-scratch'],
+      archivedFilter: 'show',
+    })
+
+    // Grouped / tree views
+    const groups = deriveGroups(sessions, workspaces, state, noAttention, view(['ws-local', UNGROUPED_KEY]), SCRATCH)
+    const groupedIds = groups.flatMap(g => g.sessions.map(s => s.id))
+    expect(groupedIds).toEqual([sid('s-normal')])
+    expect(currentGroupKey(sessions, workspaces, SCRATCH)).toBeUndefined()
+    expect(isNoDirectorySession(stagingInScratch, new Set(), SCRATCH)).toBe(false)
+
+    // Flat view (both via sessionMemberIds and when called directly with raw list.ids)
+    expect(sessionMemberIds(sessions, workspaces, SCRATCH)).toEqual([sid('s-normal')])
+    expect(deriveFlat(sessions, sessions.ids, state, noAttention, workspaces).map(r => r.id)).toEqual([sid('s-normal')])
+
+    // Pinned & archived views
+    expect(derivePinned(sessions, workspaces, rowState({ pinned: ['cloud:sp1:s-staging-ws', 'cloud:sp1:s-staging-scratch'] }), noAttention, SCRATCH, 'General')).toEqual([])
+    expect(deriveArchived(sessions, workspaces, [sid('cloud:sp1:s-staging-ws'), sid('cloud:sp1:s-staging-scratch')], SCRATCH)).toEqual([])
+
+    // Search view (both local fuzzy and backend content hit)
+    const contentHits = {
+      items: [
+        { sessionId: sid('cloud:sp1:s-staging-ws'), snippet: 'staging hit' },
+        { sessionId: sid('cloud:sp1:s-staging-scratch'), snippet: 'staging scratch hit' },
+      ],
+      hasMore: false,
+    }
+    expect(searchResults(sessions, workspaces, 'Staging', [sid('cloud:sp1:s-staging-ws')], 'show', noAttention, contentHits, 10).items).toEqual([])
+  })
 })

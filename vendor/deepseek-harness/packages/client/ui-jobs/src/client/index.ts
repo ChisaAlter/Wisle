@@ -115,6 +115,7 @@ export function apply(ctx: ClientContext): void {
     () => ctx.slots.register({
       name: 'conversation.session.panel.activity.icon',
       key: 'background-jobs',
+      residency: 'rebind',
     }, JobsActivityIcon),
   )
   ctx.slots.inject(

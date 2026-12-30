@@ -10,6 +10,7 @@ import * as plugin from '../lib/index.js';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { runtimeBundle } from '../lib/agent-runtime.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
+import { hostServicePackages } from './host-services.mjs';
 
 if (!process.env.DSH_HARNESS_ROOT) throw new Error('Set DSH_HARNESS_ROOT to a built DeepSeek Harness checkout.');
 const req = createRequire(path.join(process.env.DSH_HARNESS_ROOT, 'packages/subagent/subagent-spawn-in-process/package.json'));
@@ -25,12 +26,7 @@ const { default: Subagents } = await load('@deepseek-ai/dsh-subagent');
 const Persistence = await load('@deepseek-ai/dsh-session-persistence-jsonl');
 const SessionQuery = await import(pathToFileURL(path.join(process.env.DSH_HARNESS_ROOT, 'packages/session-query/session-query/lib/index.js')).href);
 const { createUserMessage } = await load('@deepseek-ai/dsh-llm');
-const dependencies = await Promise.all([
-  '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection',
-  '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-fs-local', '@deepseek-ai/dsh-working-directory',
-  '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-user-questions',
-].map(load));
+const dependencies = await Promise.all(hostServicePackages(process.env.DSH_HARNESS_ROOT).map(load));
 const { default: SandboxPolicy } = await import(pathToFileURL(path.join(process.env.DSH_HARNESS_ROOT, 'packages/sandbox/sandbox-policy/lib/index.js')).href);
 const { default: TeamService } = await teamModule('agent-team', 'agent-team.mjs');
 const TeamTools = await teamModule('tool-agent-team', 'tool-agent-team.mjs');

@@ -1,10 +1,20 @@
+---
+description: "Control the terminal drawer and right sidebar from the titlebar or keyboard in classic and tabbed layouts."
+kind: "package-reference"
+---
 # @deepseek-ai/dsh-client-ui-titlebar
 
 English | [中文](README.zh.md)
 
-Classic and tabbed layouts render the terminal drawer and right sidebar controls from `shell.titlebar.trailing` (`panel-toggles`, order 40). They follow the Session panel and stay visible when the workspace actions move into the narrow header menu. Interface Settings `ui-titlebar.terminalToggle` and `surfacesToggle` (default true) hide the matching buttons; `Ctrl+\`` and `Ctrl+\\` still toggle the panels. Contract: the [slot system standard](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md).
+## Summary
 
-The pressed states follow `terminalDrawer` and `rightbarShown`. The terminal toggle is disabled when `useWorkspaces` reports no workspace. The classic layout keeps the sidebar toggle on the blank home. Ctrl/Cmd+` toggles the terminal drawer and Ctrl/Cmd+\\ toggles the surfaces column. The surfaces shortcut yields to inputs, textareas, contenteditables, and Ghostty terminal panes (`[data-terminal-pane]`); the terminal-drawer shortcut yields only to text entry outside the terminal, so it still toggles while focus is inside a terminal pane (Ghostty's hidden input textarea included — `ui-user-terminal` refuses the chord in `beforeKey` and lets it bubble here).
+Toggle the terminal drawer and right sidebar from the titlebar in classic and tabbed layouts. You can hide either button in settings and still use its keyboard shortcut. On narrow Web screens, use the sidebar’s own close button.
+
+## Panel controls
+
+Classic and tabbed layouts render the terminal drawer and right sidebar controls from `shell.titlebar.trailing` (`panel-toggles`, order 40). They follow the Session panel and stay visible when the workspace actions move into the narrow header menu. Interface Settings `ui-titlebar.terminalToggle` and `surfacesToggle` (default true) hide the matching buttons. `Ctrl+\`` and `Ctrl+\\` still toggle the panels. See the [slot registration guide](../ui-slots/README.md).
+
+The pressed states follow `terminalDrawer` and `rightbarShown`. The terminal toggle is disabled when `useWorkspaces` reports no workspace. The classic layout keeps the sidebar toggle on the blank home. Ctrl/Cmd+` toggles the terminal drawer and Ctrl/Cmd+\\ toggles the surfaces column. The surfaces shortcut yields to inputs, textareas, contenteditables, and Ghostty terminal panes (`[data-terminal-pane]`). The terminal-drawer shortcut yields only to text entry outside the terminal, so it still toggles while focus is inside a terminal pane (Ghostty's hidden input textarea included — `ui-user-terminal` refuses the chord in `beforeKey` and lets it bubble here). On supported Web platforms, Ctrl/Cmd+Shift+Backslash splits the focused pane and leaves the right sidebar open.
 
 `PanelTogglesProps` composes the titlebar trailing owner share, the global `useWorkspaces` hook, injected toggle callbacks, and the `titlebar` locale seat. There is no plugin store.
 

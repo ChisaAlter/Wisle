@@ -15,12 +15,13 @@ import {
   type BotDotState,
   type BotRecord,
 } from '../store/rpc';
-import { useBotsLocale, useBotsState } from '../store/bots-store';
-import { isDeviceSharedBot, normalizeTargetKind, resolveBotSourceBadge, type CloudDeviceSummary } from './bot-host-display';
+import { botTargetUxState, useBotsLocale, useBotsState, type RemoteTargetHealth } from '../store/bots-store';
+import { isDeviceSharedBot, normalizeTargetKind, resolveBotSourceBadge, resolveBotTargetRef, type CloudDeviceSummary } from './bot-host-display';
 import { IconCloud, IconGauge, IconLaptop, IconPause } from './Icons';
 
 const EMPTY_BOTS: readonly BotRecord[] = [];
 const EMPTY_DEVICES: readonly CloudDeviceSummary[] = [];
+const EMPTY_REMOTE_HEALTH: Record<string, RemoteTargetHealth> = {};
 
 export type AvatarStatusKind =
   | 'attention'
@@ -31,6 +32,10 @@ export type AvatarStatusKind =
   | 'unread'
   | 'failed'
   | 'paused'
+  | 'sleeping'
+  | 'warming'
+  | 'auth_expired'
+  | 'reconnecting'
   | 'disconnected'
   | 'usage-limit'
   | null;
@@ -95,6 +100,9 @@ export function resolveAvatarStatus(options: {
   if (options.paused || s === 'paused') {
     return 'paused';
   }
+  if (s === 'auth_expired' || s === 'reconnecting' || s === 'warming' || s === 'sleeping') {
+    return s;
+  }
   if (s === 'disconnected') {
     return 'disconnected';
   }
@@ -119,7 +127,9 @@ export function getAvatarMaskStyle(size: number, hasDot: boolean, dotOnLeft = fa
 function defaultStatusLabel(
   status: AvatarStatusKind,
   tr: (key: string, fallback: string) => string,
+  locale: 'zh-CN' | 'en-US' = 'zh-CN',
 ): string | undefined {
+  const zh = locale === 'zh-CN';
   switch (status) {
     case 'attention':
     case 'permission':
@@ -134,6 +144,14 @@ function defaultStatusLabel(
       return tr('bots.avatar.status.unread', 'Unread updates');
     case 'paused':
       return tr('bots.avatar.status.paused', 'Paused');
+    case 'sleeping':
+      return zh ? '休眠中' : 'Sleeping';
+    case 'warming':
+      return zh ? '启动中' : 'Starting';
+    case 'auth_expired':
+      return zh ? '需重新登录' : 'Sign in again';
+    case 'reconnecting':
+      return zh ? '网络重连中' : 'Reconnecting';
     case 'disconnected':
       return tr('bots.avatar.status.disconnected', 'Disconnected');
     case 'usage-limit':
@@ -189,12 +207,22 @@ export function AvatarCutoutDot({
       </span>
     );
   }
+  const isPulse = status === 'working' || status === 'warming' || status === 'reconnecting';
+  const dotBg = status === 'auth_expired'
+    ? 'var(--dsw-alias-state-warn-primary)'
+    : (status === 'sleeping' || status === 'warming' || status === 'reconnecting')
+      ? 'var(--dsw-alias-state-idle-primary)'
+      : undefined;
   return (
     <span
-      className={`dsh-bots-avatar-dot ${status === 'working' ? 'dsh-bots-pulse' : ''}`.trim()}
+      className={`dsh-bots-avatar-dot ${isPulse ? 'dsh-bots-pulse' : ''}`.trim()}
       data-state={status}
       {...a11yProps}
-      style={{ width: dotSize, height: dotSize }}
+      style={{
+        width: dotSize,
+        height: dotSize,
+        ...(dotBg ? { background: dotBg } : undefined),
+      }}
     />
   );
 }
@@ -203,6 +231,7 @@ function useResolvedAvatarSrc(
   botId: string | null | undefined,
   avatar: string | null | undefined,
   dataUrlOverride: string | null | undefined,
+  skipRemoteRead = false,
 ): { src: string | null; mascotId: string | null; emoji: string | null } {
   const parsed = parseBotAvatar(avatar ?? null);
   const parsedKind = parsed?.kind ?? null;
@@ -220,6 +249,9 @@ function useResolvedAvatarSrc(
     if (dataUrlOverride || directMascotUrl) {
       return undefined;
     }
+    if (skipRemoteRead) {
+      return undefined;
+    }
     let cancelled = false;
     if (parsedVersion && botId) {
       void readUploadedAvatarDataUrl(botId, parsedVersion).then((url) => {
@@ -233,7 +265,7 @@ function useResolvedAvatarSrc(
     return () => {
       cancelled = true;
     };
-  }, [botId, dataUrlOverride, directMascotUrl, parsedKind, parsedVersion]);
+  }, [botId, dataUrlOverride, directMascotUrl, parsedKind, parsedVersion, skipRemoteRead]);
 
   if (dataUrlOverride) {
     return { src: dataUrlOverride, mascotId: null, emoji: null };
@@ -265,13 +297,29 @@ export function BotAvatar({
   style,
 }: BotAvatarProps) {
   const { locale, tr } = useBotsLocale();
-  const isDeviceShared = isDeviceSharedBot(host ? { ...host, id: host.id ?? botId ?? undefined } : null);
+  const hostWithId = host ? { ...host, id: host.id ?? botId ?? undefined } : null;
+  const hostTargetKind = hostWithId ? normalizeTargetKind(hostWithId) : 'local';
+  const isDeviceShared = isDeviceSharedBot(hostWithId);
   const allBots = useBotsState((state) => (isDeviceShared ? state.bots : EMPTY_BOTS));
   const cloudDevices = useBotsState((state) => (isDeviceShared ? state.cloudDevices : EMPTY_DEVICES));
+  const remoteTargetHealth = useBotsState((state) => (hostTargetKind !== 'local' ? state.remoteTargetHealth : EMPTY_REMOTE_HEALTH));
   const effectiveStatus = resolveAvatarStatus({ status, unread, usageLimit, paused });
-  const resolvedStatusLabel = statusLabel ?? defaultStatusLabel(effectiveStatus, tr);
+  const resolvedStatusLabel = statusLabel ?? defaultStatusLabel(effectiveStatus, tr, locale);
   const borderRadius = radius ?? defaultRadiusForSize(size);
-  const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride);
+  const hostTargetRef = hostWithId && hostTargetKind !== 'local' ? resolveBotTargetRef(hostWithId) : null;
+  const hostUxKind = hostWithId && hostTargetKind !== 'local'
+    ? botTargetUxState(hostWithId as BotRecord, remoteTargetHealth)?.kind ?? null
+    : null;
+  const skipRemoteAvatarRead = effectiveStatus === 'sleeping'
+    || effectiveStatus === 'warming'
+    || effectiveStatus === 'auth_expired'
+    || effectiveStatus === 'reconnecting'
+    || Boolean(hostTargetRef && !hostTargetRef.targetKey)
+    || hostUxKind === 'sleeping'
+    || hostUxKind === 'warming'
+    || hostUxKind === 'auth_expired'
+    || hostUxKind === 'reconnecting';
+  const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride, skipRemoteAvatarRead);
   const fallbackChar = botFallback({ avatar: avatar ?? null, name: name ?? '' });
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [imgState, setImgState] = useState<'loading' | 'loaded' | 'error'>('loading');

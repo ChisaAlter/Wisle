@@ -2885,10 +2885,8 @@ function loadPetWithChatDom() {
   const trigger = makeEl('button', 'pc-model-trigger', 'pc-choice');
   const triggerValue = makeEl('span', '', 'pc-choice-value');
   const triggerEffort = makeEl('span', '', 'pc-choice-effort');
-  const triggerChevron = makeEl('span', '', 'pc-choice-chevron');
   trigger.appendChild(triggerValue);
   trigger.appendChild(triggerEffort);
-  trigger.appendChild(triggerChevron);
   const effortBox = makeEl('span', 'pc-effort-box');
   const modelSel = makeEl('select', 'pc-model');
   const effortSel = makeEl('select', 'pc-effort');

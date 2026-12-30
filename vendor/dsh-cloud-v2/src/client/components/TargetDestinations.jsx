@@ -46,6 +46,64 @@ export function listCloudDestinations(state) {
   return { primaryOptions, otherClouds, hasMultipleClouds };
 }
 
+function isCloudKind(kind) {
+  return kind === 'primary-cloud' || kind === 'other-cloud';
+}
+
+function findLiveTarget(state, candidate) {
+  if (!candidate) return null;
+  const targets = Array.isArray(state.targets) ? state.targets : [];
+  if (candidate.targetKey) {
+    const byKey = targets.find((t) => t.targetKey === candidate.targetKey);
+    if (byKey) return byKey;
+  }
+  const byScope = targets.find((t) => t.kind === candidate.kind
+    && (!candidate.connectionId || t.connectionId === candidate.connectionId)
+    && (!candidate.spaceId || t.spaceId === candidate.spaceId));
+  return byScope || candidate;
+}
+
+function canDirectCrossCloud(state, currentTarget, destKind, destConnId, destSpaceId) {
+  if (!isCloudKind(currentTarget?.kind) || !isCloudKind(destKind)) return false;
+  const srcLive = findLiveTarget(state, currentTarget);
+  const dstLive = findLiveTarget(state, { kind: destKind, connectionId: destConnId, spaceId: destSpaceId });
+  if (!srcLive || !dstLive) return false;
+  const same = srcLive.connectionId === dstLive.connectionId
+    && (!srcLive.spaceId || !dstLive.spaceId || srcLive.spaceId === dstLive.spaceId);
+  if (same) return false;
+  return srcLive.capabilities?.crossCloudSwitches === true
+    && dstLive.capabilities?.crossCloudSwitches === true;
+}
+
+function hasPeerCreateCapability(peerTarget, device) {
+  if (!peerTarget || peerTarget.available === false) return false;
+  const caps = peerTarget.capabilities;
+  if (caps && typeof caps === 'object' && !Array.isArray(caps) && caps.createSession === true) {
+    return true;
+  }
+  return Array.isArray(device.capabilities) && device.capabilities.includes('session:create');
+}
+
+function hasPeerMigrationCapability(peerTarget, device) {
+  if (!peerTarget || peerTarget.available === false) return false;
+  const caps = peerTarget.capabilities;
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return false;
+  if (caps.transferProtocol === 'wisle-portable/1' && caps.handoffCert !== true) return false;
+  if (caps.executionSwitches === true && caps.handoffCert !== true) return false;
+  if (Array.isArray(device.capabilities) && device.capabilities.includes('wisle-portable/1') && caps.handoffCert !== true) {
+    return false;
+  }
+  return Number(caps.protocolVersion) >= 2 && caps.stagedRead === true && caps.handoffCert === true;
+}
+
+function peerRowReason(state, device, isHero) {
+  if (!device.online) return '设备当前离线';
+  const connectionId = device.deviceId || device.id;
+  const peerTarget = resolveTarget(state, { kind: 'peer-device', connectionId });
+  if (isHero) return hasPeerCreateCapability(peerTarget, device) ? '' : '暂不支持在此设备新建会话';
+  return hasPeerMigrationCapability(peerTarget, device) ? '' : '暂不支持跨设备迁移';
+}
+
 function DeviceRows({ state, isHero, onPick }) {
   const [showOffline, setShowOffline] = useState(false);
   const peers = state.devices.filter((device) => !device.current);
@@ -55,15 +113,13 @@ function DeviceRows({ state, isHero, onPick }) {
 
   const renderPeer = (device) => {
     const connectionId = device.deviceId || device.id;
-    const selector = { kind: 'peer-device', connectionId };
-    // Discovery alone doesn't mean the client can open or transfer to this peer.
-    let reason = '';
-    if (!device.online) reason = '设备当前离线';
-    else if (!device.supportsMigration) reason = '需升级对端客户端';
-    else if (!resolveTarget(state, selector)) reason = isHero ? '暂不支持新建会话' : '暂不支持迁移';
+    const reason = peerRowReason(state, device, isHero);
+    const hasShare = device.online && (device.cloudSharing === true || device.cloudShareEnabled === true);
+    const shareLabel = hasShare ? (device.cloudSharing === true ? '共享中' : '可查看协作') : '';
+    const peerShare = hasShare ? (device.cloudSharing === true ? 'sharing' : 'enabled') : undefined;
     return (
       <Destination key={connectionId} icon={device.icon === 'desktop' ? IconDesktop : IconLocal}
-        name={device.name} reason={reason}
+        name={device.name} reason={reason} trailing={shareLabel} peerShare={peerShare} dataAttr={connectionId}
         onPick={() => onPick('peer-device', { connectionId, displayName: device.name })} />
     );
   };
@@ -107,13 +163,14 @@ function EmptyRow({ label }) {
   );
 }
 
-function Destination({ icon: Icon, name, reason, current, cloud, onPick, dataAttr }) {
+function Destination({ icon: Icon, name, reason, current, cloud, onPick, dataAttr, trailing, peerShare }) {
   return (
     <button
       type="button"
       className="dshc-menu-row dshc-destination"
       role="menuitem"
       data-dshc-sub-cloud={cloud?.id || dataAttr}
+      data-dshc-peer-share={peerShare}
       aria-current={current || undefined}
       disabled={Boolean(reason)}
       title={cloud?.origin || name}
@@ -124,9 +181,11 @@ function Destination({ icon: Icon, name, reason, current, cloud, onPick, dataAtt
         <span className="dshc-destination-name">{name}</span>
         {reason && <span className="dshc-destination-note">{reason}</span>}
       </span>
-      {current && (
+      {current ? (
         <span className="dshc-menu-trailing dshc-menu-trailing--accent"><IconCheck size={14} /></span>
-      )}
+      ) : trailing ? (
+        <span className="dshc-menu-trailing">{trailing}</span>
+      ) : null}
     </button>
   );
 }
@@ -160,7 +219,10 @@ export function TargetDestinations({ store, isHero, transferBlock, onPick }) {
         if (opt.authenticated === false) reason = '请重新登录';
         else if (opt.available === false) reason = '暂时无法连接';
         else if (transferBlock) reason = transferBlock;
-        else if (!isHero && target?.kind && target.kind !== 'local') reason = current ? '当前运行环境' : '请先移回本机';
+        else if (!isHero && target?.kind && target.kind !== 'local') {
+          if (current) reason = '当前运行环境';
+          else if (!canDirectCrossCloud(state, target, 'primary-cloud', opt.connectionId, opt.spaceId)) reason = '请先移回本机';
+        }
         return (
           <Destination
             key={opt.key}
@@ -182,15 +244,20 @@ export function TargetDestinations({ store, isHero, transferBlock, onPick }) {
         <div className="dshc-pop-divider" />
       )}
       {otherClouds.map((cloud) => {
-        const current = target?.kind === 'other-cloud' && currentId === cloud.connectionId;
+        const current = target?.kind === 'other-cloud'
+          && currentId === cloud.connectionId
+          && (!cloud.spaceId || !target?.spaceId || target.spaceId === cloud.spaceId);
         let reason = '';
         if (cloud.authenticated === false) reason = '请重新登录';
         else if (cloud.available === false) reason = '暂时无法连接';
-        else if (!isHero && target?.kind && target.kind !== 'local') reason = current ? '当前运行环境' : '请先移回本机';
+        else if (!isHero && target?.kind && target.kind !== 'local') {
+          if (current) reason = '当前运行环境';
+          else if (!canDirectCrossCloud(state, target, 'other-cloud', cloud.connectionId, cloud.spaceId)) reason = '请先移回本机';
+        }
         return (
           <Destination key={cloud.id} icon={IconOtherCloud} name={cloud.name} reason={reason} current={current} cloud={cloud}
             onPick={() => onPick('other-cloud', {
-              connectionId: cloud.connectionId, otherCloudId: cloud.id, displayName: cloud.name,
+              connectionId: cloud.connectionId, spaceId: cloud.spaceId, otherCloudId: cloud.id, displayName: cloud.name,
             })} />
         );
       })}

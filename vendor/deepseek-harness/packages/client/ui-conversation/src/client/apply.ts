@@ -1002,38 +1002,6 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     },
   }, InputBar)
 
-  slots.inject('main', function* () {
-    yield slots.register({
-      name: 'main',
-      key: 'conversation',
-      children: { 'main.conversation': { kind: 'single', scope: 'root', inject: shellInjected } },
-    }, ConversationPanel)
-    yield registerConversationRoot()
-    yield registerConversationContent()
-    yield registerSurfaceScopeBridge()
-    yield registerConversationSession()
-    yield registerHeader()
-    yield registerSessionHeader()
-    yield registerComposerBar()
-    // Peak/valley dock must wait for the conversation children table; a
-    // bare register here throws when apply runs before layout declares
-    // the conversation slot (apply-wiring).
-    yield slots.register({
-      name: 'conversation.composer.dock',
-      id: 'peak-valley',
-      order: 2,
-      locale: NS,
-      inject: (sessionId: SessionId): PeakValleyRowInjected => ({
-        hooks: {
-          peakValley: submissionPolicy.officialPeakValley,
-          modelProvider: composerModelFacts.storeFor(sessionId),
-          sessionCost: submissionPolicy.sessionCost,
-          costPrices: submissionPolicy.sessionCostPrices,
-        },
-      }),
-    }, PeakValleyRow)
-  })
-
   ctx.plugin(ConversationController, {
     input: inputHub,
     blocks: composerBlocks,
@@ -1041,6 +1009,41 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     modelCatalog: composerModelCatalog,
     drafts,
     maxConcurrentFileUploads: fileUploadLimit,
+  })
+  // During a live rebuild the layout can already be mounted when this plugin
+  // starts. Expose the composer only while its controller is available.
+  ctx.inject(['conversation'], (scope) => {
+    scope.slots.inject('main', function* () {
+      yield slots.register({
+        name: 'main',
+        key: 'conversation',
+        children: { 'main.conversation': { kind: 'single', scope: 'root', inject: shellInjected } },
+      }, ConversationPanel)
+      yield registerConversationRoot()
+      yield registerConversationContent()
+      yield registerSurfaceScopeBridge()
+      yield registerConversationSession()
+      yield registerHeader()
+      yield registerSessionHeader()
+      yield registerComposerBar()
+      // Peak/valley dock must wait for the conversation children table; a
+      // bare register here throws when apply runs before layout declares
+      // the conversation slot (apply-wiring).
+      yield slots.register({
+        name: 'conversation.composer.dock',
+        id: 'peak-valley',
+        order: 2,
+        locale: NS,
+        inject: (sessionId: SessionId): PeakValleyRowInjected => ({
+          hooks: {
+            peakValley: submissionPolicy.officialPeakValley,
+            modelProvider: composerModelFacts.storeFor(sessionId),
+            sessionCost: submissionPolicy.sessionCost,
+            costPrices: submissionPolicy.sessionCostPrices,
+          },
+        }),
+      }, PeakValleyRow)
+    })
   })
   ctx.plugin(todoDockEntry)
   ctx.plugin(queueDockEntry)

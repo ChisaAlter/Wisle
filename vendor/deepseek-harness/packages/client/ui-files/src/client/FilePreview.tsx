@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
@@ -23,7 +23,7 @@ import { installFileEditorDismissal } from './fileEditorDismissal.ts'
 import { FloatingPreviewButton } from './FloatingPreviewButton.tsx'
 import { CodeEditorSurface, type CodeEditorSurfaceHandle } from './CodeEditorSurface.tsx'
 import { fileBreadcrumbs } from './filePath.ts'
-import { clampFileLine, resolveCenteredFileLineScrollTop } from './fileLineReveal.ts'
+import { clampFileLine } from './fileLineReveal.ts'
 import { isMarkdownPreviewFile } from './filePreviewMode.ts'
 import { FileSaveCoordinator, type FileSaveResult } from './fileSaveCoordinator.ts'
 import { NS } from './locales.ts'
@@ -472,7 +472,6 @@ export function FilePreview({
   useEffect(() => () => { onDirtyChangeRef.current(false) }, [])
 
   useEffect(() => {
-    handledRevealRequestIdRef.current = null
     findOpenRef.current = false
     setMedia(null)
     return () => {
@@ -481,27 +480,20 @@ export function FilePreview({
     }
   }, [relativePath, replaceMediaUrl])
 
-  useEffect(() => {
+  // Center the editor and its gutter in the same commit, before the file's first paint.
+  useLayoutEffect(() => {
+    handledRevealRequestIdRef.current = null
+  }, [relativePath])
+
+  useLayoutEffect(() => {
     if (typeof revealLine !== 'number' || typeof revealRequestId !== 'number') return
     if (handledRevealRequestIdRef.current === revealRequestId) return
     if (!ready) return
-    const textarea = textareaRef.current
-    if (textarea === null) return
-    const line = clampFileLine(draft, revealLine)
-    const rect = textarea.getBoundingClientRect()
-    const parsed = Number.parseFloat(window.getComputedStyle(textarea).lineHeight)
-    const lineHeight = Number.isFinite(parsed) && parsed > 0 ? parsed : 20
-    textarea.scrollTop = resolveCenteredFileLineScrollTop({
-      scrollTop: textarea.scrollTop,
-      scrollHeight: textarea.scrollHeight,
-      viewportTop: rect.top,
-      viewportHeight: textarea.clientHeight,
-      fileTop: 0,
-      estimatedLine: { top: (line - 1) * lineHeight, height: lineHeight },
-    })
-    editorSurfaceRef.current?.syncScroll()
+    const editor = editorSurfaceRef.current
+    if (editor === null) return
+    editor.revealLine(clampFileLine(draft, revealLine))
     handledRevealRequestIdRef.current = revealRequestId
-  }, [ready, draft, revealLine, revealRequestId, showRenderedMarkdown])
+  }, [relativePath, ready, draft, revealLine, revealRequestId, showRenderedMarkdown])
 
   const persistContents = async (
     persistCwd: string | undefined,

@@ -2632,28 +2632,6 @@
         "Binding element 'titleColor' implicitly has an 'any' type.": 1
       }
     },
-    "scripts/run-composer-beam-corners.cjs": {
-      "TS2339": {
-        "Property 'breathing' does not exist on type '{}'.": 1,
-        "Property 'direction' does not exist on type '{}'.": 1,
-        "Property 'hueCycle' does not exist on type '{}'.": 1,
-        "Property 'variables' does not exist on type '{}'.": 1
-      },
-      "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 1,
-        "Parameter 'active' implicitly has an 'any' type.": 1,
-        "Parameter 'angle' implicitly has an 'any' type.": 1,
-        "Parameter 'b' implicitly has an 'any' type.": 1,
-        "Parameter 'buffer' implicitly has an 'any' type.": 1,
-        "Parameter 'colors' implicitly has an 'any' type.": 4,
-        "Parameter 'index' implicitly has an 'any' type.": 1,
-        "Parameter 'mode' implicitly has an 'any' type.": 1,
-        "Parameter 'width' implicitly has an 'any' type.": 1,
-        "Parameter 'window' implicitly has an 'any' type.": 2,
-        "Parameter 'x' implicitly has an 'any' type.": 1,
-        "Parameter 'y' implicitly has an 'any' type.": 1
-      }
-    },
     "scripts/run-composer-official-qa.mjs": {
       "TS18046": {
         "'error' is of type 'unknown'.": 1

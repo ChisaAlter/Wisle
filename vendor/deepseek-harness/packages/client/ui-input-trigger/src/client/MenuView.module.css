@@ -72,8 +72,12 @@
 }
 
 /* Keep iconless rows in a mixed group (e.g. host extension commands) aligned with icon rows. */
-.viewport:has(.itemIcon) .item:not(:has(.itemIcon)) {
-  padding-left: 28px;
+.viewport:has(.itemIcon) {
+  --iconless-row-inset: 28px;
+}
+
+.item:not(:has(.itemIcon)) {
+  padding-left: var(--iconless-row-inset, 8px);
 }
 
 .sectionTitle {

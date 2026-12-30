@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { IconLocal, IconPeer } from '../icons.jsx';
+import { IconLocal, IconPeer, WisleBrandGlyph } from '../icons.jsx';
 import { useCloudV2State } from '../store.js';
-import { AccountRow, SignIn } from './AccountControls.jsx';
+import { AccountRow, ExternalCloudForm, OAuthWaitingBanner, authFailureMessage, formatModelSyncGrantTitle } from './AccountControls.jsx';
 import { CreditDetails } from './CreditDetails.jsx';
 import { ConfirmAction, usePendingAction } from './FormControls.jsx';
 
@@ -22,17 +22,24 @@ function useSectionTrigger(busy, fallback) {
 }
 
 function Devices({ store }) {
-  const { devices, primaryConnectionId, deviceError } = useCloudV2State(store);
+  const { devices, primaryConnectionId, deviceError, modelSyncGrants } = useCloudV2State(store);
   const { busy, run } = usePendingAction();
   const [refreshTrigger, returnToDevices] = useSectionTrigger(busy);
   const [error, setError] = useState('');
   const [failedDevice, setFailedDevice] = useState(null);
+  const [failedSyncDevice, setFailedSyncDevice] = useState(null);
+  const peerGrants = Array.isArray(modelSyncGrants)
+    ? modelSyncGrants.filter((g) => g && g.targetKind === 'peer-device')
+    : [];
 
   function refresh() {
     return run(async () => {
       const res = await store.authenticate({ action: 'refreshDevices', connectionId: primaryConnectionId });
       setError(res.ok ? '' : '未能刷新设备列表，请重试');
-      if (res.ok) setFailedDevice(null);
+      if (res.ok) {
+        setFailedDevice(null);
+        setFailedSyncDevice(null);
+      }
       returnToDevices();
     });
   }
@@ -46,6 +53,16 @@ function Devices({ store }) {
     });
   }
 
+  function revokeDeviceModelSync(grantKey, deviceId) {
+    return run(async () => {
+      const res = typeof store.revokeModelSync === 'function'
+        ? await store.revokeModelSync(grantKey)
+        : { ok: false };
+      setFailedSyncDevice(res?.ok ? null : deviceId);
+      return res?.ok;
+    });
+  }
+
   return (
     <div className="dshc-settings-card">
       <div className="dshc-settings-card-head">
@@ -54,83 +71,138 @@ function Devices({ store }) {
       </div>
       {error || deviceError ? <span role="alert" className="dshc-form-error">{error || '设备列表未能更新，请重试'}</span> : null}
       {!devices.length && !deviceError ? <div className="dshc-credit-footnote">暂无已登录设备</div> : null}
-      {devices.map((d) => (
-        <div className="dshc-settings-row" key={d.deviceId}>
-          <div className="dshc-settings-row-left">
-            {d.current ? <IconLocal size={16} /> : <IconPeer size={16} />}
-            <div>
-              <div className="dshc-settings-row-title">
-                {d.name}
-                <span className={`dshc-mini-tag ${d.online ? 'ok' : ''}`}>{d.online ? '在线' : '离线'}</span>
+      {devices.map((d) => {
+        const deviceGrant = !d.current ? (peerGrants.find((g) => g.deviceId === d.deviceId) ?? null) : null;
+        return (
+          <div className="dshc-settings-row" key={d.deviceId}>
+            <div className="dshc-settings-row-left">
+              {d.current ? <IconLocal size={16} /> : <IconPeer size={16} />}
+              <div>
+                <div className="dshc-settings-row-title">
+                  {d.name}
+                  <span className={`dshc-mini-tag ${d.online ? 'ok' : ''}`}>{d.online ? '在线' : '离线'}</span>
+                  {deviceGrant ? (
+                    <span
+                      className="dshc-mini-tag"
+                      title={formatModelSyncGrantTitle(deviceGrant)}
+                      data-dshc-model-sync-badge={deviceGrant.grantKey}
+                    >
+                      自动同步模型
+                    </span>
+                  ) : null}
+                </div>
+                {d.note && <div className="dshc-settings-row-meta">{d.note}</div>}
               </div>
-              {d.note && <div className="dshc-settings-row-meta">{d.note}</div>}
             </div>
+            {!d.current && (
+              <div className="dshc-actions">
+                {deviceGrant ? (
+                  <button
+                    type="button"
+                    className="dshc-btn-sm ghost"
+                    data-dshc-action="revoke-model-sync"
+                    data-dshc-grant-key={deviceGrant.grantKey}
+                    disabled={busy}
+                    onClick={() => void revokeDeviceModelSync(deviceGrant.grantKey, d.deviceId)}
+                  >
+                    关闭模型同步
+                  </button>
+                ) : null}
+                <ConfirmAction target={d.name} label="移除设备" confirm="确认移除" variant="neutral"
+                  data-dshc-revoke-device={d.deviceId} busy={busy} onConfirm={() => remove(d)}
+                  onCancel={() => { if (d.deviceId === failedDevice) setFailedDevice(null); }} />
+              </div>
+            )}
+            {failedDevice === d.deviceId && <span role="alert" className="dshc-form-error">未能移除此设备，请重试或刷新设备列表</span>}
+            {failedSyncDevice === d.deviceId && <span role="alert" className="dshc-form-error">未能关闭此设备的模型同步，请重试</span>}
           </div>
-          {!d.current && (
-            <ConfirmAction target={d.name} label="移除设备" confirm="确认移除" variant="neutral"
-              data-dshc-revoke-device={d.deviceId} busy={busy} onConfirm={() => remove(d)}
-              onCancel={() => { if (d.deviceId === failedDevice) setFailedDevice(null); }} />
-          )}
-          {failedDevice === d.deviceId && <span role="alert" className="dshc-form-error">未能移除此设备，请重试或刷新设备列表</span>}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
 export function CloudV2SettingsSection({ store }) {
   const state = useCloudV2State(store);
-  const { signedIn, connections, primaryConnectionId, otherClouds, creditScope } = state;
+  const { signedIn, connections, primaryConnectionId, otherClouds, creditScope, pendingOAuth, oauthError } = state;
   const [addCloud, toggleCloud] = useState(false);
-  const [addAccount, toggleAccount] = useState(false);
   const [connectingCloud, setConnectingCloud] = useState(false);
-  const [connectingAccount, setConnectingAccount] = useState(false);
+  const [startPrimaryError, setStartPrimaryError] = useState('');
+  const { busy: startingPrimary, run: runPrimary } = usePendingAction();
   const [cloudTrigger, returnToClouds] = useSectionTrigger(connectingCloud);
   const loginRef = useRef(null);
-  const [accountTrigger, returnToAccounts] = useSectionTrigger(connectingAccount, loginRef);
+  const [accountTrigger, returnToAccounts] = useSectionTrigger(startingPrimary, loginRef);
   const accounts = connections.filter((c) => c.kind === 'primary-cloud');
   const unavailable = state.available === false || !store.bridge?.authAction;
+  const pendingPrimaryOAuth = pendingOAuth?.kind === 'primary-cloud' ? pendingOAuth : null;
+  const pendingExternalOAuth = pendingOAuth?.kind === 'other-cloud' ? pendingOAuth : null;
+  const primaryOAuthError = startPrimaryError || (oauthError?.kind === 'primary-cloud' ? authFailureMessage(oauthError) : '');
+
+  function startPrimaryOAuth() {
+    setStartPrimaryError('');
+    store.setState({ accountError: null });
+    return runPrimary(async () => {
+      const res = await store.startOAuth({ kind: 'primary-cloud' });
+      if (!res?.ok) setStartPrimaryError(authFailureMessage(res));
+    });
+  }
+
   return (
-    <div className="dshc-settings" data-dshc-settings="account-cloud-devices">
-      <h2 className="dshc-settings-title">账号、云端与设备</h2>
+    <div className="dshc-settings" data-dshc-settings="account">
+      <h2 className="dshc-settings-title">账号</h2>
       {state.accountError ? <div className="dshc-form-error" role="alert">{state.accountError}</div> : null}
       {state.connectionError ? <div role="alert" className="dshc-form-error">{state.connectionError}</div> : null}
       <div className="dshc-settings-card">
         <div className="dshc-settings-card-head">
-          <div>
-            <div className="dshc-settings-card-title">主云端与订阅点数</div>
-            <div className="dshc-settings-card-sub">{state.primaryOrigin || 'Wisle 云端'}</div>
+          <div className="dshc-card-identity">
+            <span className="dshc-brand-avatar" aria-hidden="true"><WisleBrandGlyph size={18} /></span>
+            <div>
+              <div className="dshc-settings-card-title">Wisle 账号</div>
+              <div className="dshc-settings-card-sub dshc-mono">{state.primaryOrigin || 'https://wisle.net'}</div>
+            </div>
           </div>
-          {signedIn ? (
-            <button ref={accountTrigger} type="button" className="dshc-btn-sm neutral" aria-expanded={addAccount}
-              disabled={unavailable || connectingAccount} onClick={() => toggleAccount(!addAccount)}>
-              {addAccount ? '取消' : '添加账号'}
-            </button>
+          {!unavailable && !pendingPrimaryOAuth ? (
+            signedIn ? (
+              <button ref={accountTrigger} type="button" className="dshc-btn-sm neutral" data-dshc-action="add-account"
+                disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
+                {startingPrimary ? '正在打开浏览器…' : '添加账号'}
+              </button>
+            ) : (
+              <button ref={loginRef} type="button" className="dshc-btn-sm primary" data-dshc-action="oauth-login"
+                disabled={startingPrimary} onClick={() => void startPrimaryOAuth()}>
+                {startingPrimary ? '正在打开浏览器…' : '登录 Wisle 账号'}
+              </button>
+            )
           ) : null}
         </div>
+        {pendingPrimaryOAuth ? <OAuthWaitingBanner pendingOAuth={pendingPrimaryOAuth} store={store} /> : null}
+        {primaryOAuthError ? <span role="alert" className="dshc-form-error">{primaryOAuthError}</span> : null}
         {accounts.map((account) => (
           <AccountRow key={account.connectionId} store={store} account={account} selected={account.connectionId === primaryConnectionId}
             onRemove={returnToAccounts} />
         ))}
-        {(!signedIn || addAccount) && (unavailable ? (
+        {!signedIn && unavailable ? (
           <div className="dshc-credit-footnote">暂时无法连接云端服务，本机会话仍可使用。</div>
-        ) : <SignIn store={store} loginRef={loginRef} opened={addAccount} onBusyChange={setConnectingAccount}
-          onCancel={signedIn ? () => { toggleAccount(false); accountTrigger.current?.focus(); } : undefined}
-          onComplete={() => { toggleAccount(false); returnToAccounts(); }} />)}
+        ) : null}
         {signedIn ? <CreditDetails key={creditScope} store={store} /> : null}
       </div>
       {signedIn ? <Devices key={primaryConnectionId} store={store} /> : null}
       <div className="dshc-settings-card">
         <div className="dshc-settings-card-head">
           <div>
-            <div className="dshc-settings-card-title">其他云端</div>
-            <div className="dshc-settings-card-sub">连接团队的自建服务，仅使用该服务的账号登录。</div>
+            <div className="dshc-settings-card-title">外部云端</div>
+            <div className="dshc-settings-card-sub">连接团队自建服务</div>
           </div>
           <button ref={cloudTrigger} type="button" className="dshc-btn-sm neutral" data-dshc-action="toggle-add-cloud"
             aria-expanded={addCloud} disabled={unavailable || connectingCloud}
             onClick={() => toggleCloud(!addCloud)}>{addCloud ? '取消' : '添加外部云端'}</button>
         </div>
-        {addCloud ? <SignIn store={store} external opened onBusyChange={setConnectingCloud}
+        {pendingExternalOAuth ? <OAuthWaitingBanner pendingOAuth={pendingExternalOAuth} store={store} /> : null}
+        {!addCloud && oauthError?.kind === 'other-cloud' ? (
+          <span role="alert" className="dshc-form-error">{authFailureMessage(oauthError)}</span>
+        ) : null}
+        {addCloud ? <ExternalCloudForm store={store} opened onBusyChange={setConnectingCloud}
+          onPending={() => { toggleCloud(false); cloudTrigger.current?.focus(); }}
           onCancel={() => { toggleCloud(false); cloudTrigger.current?.focus(); }}
           onComplete={() => { toggleCloud(false); returnToClouds(); }} /> : null}
         {otherClouds.map((account) => <AccountRow key={account.connectionId} store={store} account={account}

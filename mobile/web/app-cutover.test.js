@@ -392,6 +392,26 @@ function fakeDomElement(tag = 'div') {
   };
 }
 
+test('a refresh preserves smooth scrolling unless the mounted anchor actually moves', () => {
+  const writes = [];
+  const row = { offsetTop: 290 };
+  const context = {
+    logEl: {
+      get scrollTop() { return 240; },
+      set scrollTop(value) { writes.push(value); },
+    },
+    findMountedNodeByKey: () => row,
+  };
+  runInNewContext(sliceInFile('function applyLogScrollAnchor(', 'export function renderLog('), context);
+  const anchor = { key: 'assistant:7', viewportOffset: 50 };
+  context.applyLogScrollAnchor('hold', anchor, 240, 900);
+  context.applyLogScrollAnchor('hold', null, 240, 900);
+  assert.deepEqual(writes, []);
+  row.offsetTop += 32;
+  context.applyLogScrollAnchor('hold', anchor, 240, 900);
+  assert.deepEqual(writes, [272]);
+});
+
 test('renderLog renders an in-log .timeline-error placeholder with retry when session.history fails', async () => {
   const logEl = fakeDomElement('div');
   const blankEl = fakeDomElement('div');
@@ -404,7 +424,7 @@ test('renderLog renders an in-log .timeline-error placeholder with retry when se
   };
   const context = {
     state, store: { showReasoning: true }, logEl, blankEl, jumpBottom,
-    logTail: '', logUnseen: false, syncJumpBottom: () => {},
+    logTail: '', logUnseen: false, renderedScrollHeight: 0, clampedFrom: null, syncJumpBottom: () => {},
     logList: { nodes: () => [] },
     visibleLogRows: () => [{ role: 'assistant', id: 'stale', text: 'stale' }],
     document: { createElement: (tag) => fakeDomElement(tag) },

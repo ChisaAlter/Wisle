@@ -5,6 +5,34 @@ import { wireId } from '../../../../src/shared/env-client/stream-mux.js';
 import { getTargetDisplayName, useCloudV2State } from './store.js';
 import { answerTransferPrompt, endpoint, projectTransfer, readTransferStatus, resolveTarget, restored } from './transfer-records.js';
 
+function isCloudTargetKind(kind) {
+  return kind === 'primary-cloud' || kind === 'other-cloud';
+}
+
+function isValidTransferEdge(src, dst) {
+  if (src.connectionId === dst.connectionId && (!src.spaceId || !dst.spaceId || src.spaceId === dst.spaceId)
+      && (!src.endpointId || !dst.endpointId || src.endpointId === dst.endpointId)) {
+    return { ok: false, state: 'SAME_TARGET', message: '会话已在目标环境中' };
+  }
+  const srcCloud = isCloudTargetKind(src.kind);
+  const dstCloud = isCloudTargetKind(dst.kind);
+  if ((src.kind === 'local' && dstCloud) || (srcCloud && dst.kind === 'local')) return { ok: true };
+  if (srcCloud && dstCloud) {
+    if (src.capabilities?.crossCloudSwitches === true && dst.capabilities?.crossCloudSwitches === true) {
+      return { ok: true };
+    }
+    return { ok: false, state: 'INVALID_ROUTE', message: '请先移回本机' };
+  }
+  if ((src.kind === 'local' && dst.kind === 'peer-device') || (src.kind === 'peer-device' && dst.kind === 'local')) {
+    const peer = dst.kind === 'peer-device' ? dst : src;
+    if (peer.capabilities?.stagedRead === true && peer.capabilities?.handoffCert === true) {
+      return { ok: true };
+    }
+    return { ok: false, state: 'CAPABILITY_UNAVAILABLE', message: '暂不支持跨设备迁移' };
+  }
+  return { ok: false, state: 'INVALID_ROUTE', message: '请在本机和一个云端环境之间切换' };
+}
+
 function automationBlock(state) {
   const active = [];
   if (state?.enabledWebhooks > 0) active.push(`${state.enabledWebhooks} 项实时外部通知（运行中）`);
@@ -26,13 +54,47 @@ function hydrationAnswer(prompt, result) {
 export function createSwitchTransactionController(store, host = {}) {
   const bridge = store.bridge;
   const operations = new Map();
+  const pendingModelSyncEntities = new Set();
   const handled = new WeakSet();
   const consentQueue = new Map();
   let disposed = false;
+  let trackedNavVersion = 0;
+  const unsubNav = typeof host.subscribeNavigation === 'function'
+    ? host.subscribeNavigation(() => { trackedNavVersion += 1; })
+    : null;
+
+  function currentActiveSessionId() {
+    if (typeof host.getActiveSessionId === 'function') return host.getActiveSessionId() ?? null;
+    if (typeof store.getActiveSessionId === 'function') return store.getActiveSessionId() ?? null;
+    return null;
+  }
+
+  function currentNavVersion() {
+    if (typeof host.getNavigationVersion === 'function') return host.getNavigationVersion();
+    return typeof unsubNav === 'function' ? trackedNavVersion : null;
+  }
+
+  function captureFocus(op) {
+    if (op.focusCaptured) return;
+    op.focusCaptured = true;
+    op.initialActiveSessionId = currentActiveSessionId();
+    op.initialNavVersion = currentNavVersion();
+  }
+
+  function shouldActivateOnComplete(op, source, entityKind, entityId, record) {
+    if (op.initialNavVersion !== null && currentNavVersion() !== op.initialNavVersion) return false;
+    const activeNow = currentActiveSessionId();
+    if (op.initialActiveSessionId === null) return activeNow === null;
+    if (activeNow !== op.initialActiveSessionId) return false;
+    if (entityKind === 'bot' || !source || activeNow === source) return true;
+    return Boolean(record?.reverseOf && entityId && activeNow === entityId);
+  }
 
   function operation(opId, entityId) {
     if (!operations.has(opId)) operations.set(opId, { opId, entityId, nonces: new Set() });
-    return operations.get(opId);
+    const op = operations.get(opId);
+    captureFocus(op);
+    return op;
   }
 
   function owns(op, entityId = op?.entityId) {
@@ -70,7 +132,12 @@ export function createSwitchTransactionController(store, host = {}) {
     store.setEntityLifecycle(req.entityId, { lifecycle: 'ACTIVE' });
     if (cancelled) return store.setIssue(req.entityId);
     const refund = result.refundReceiptId || result.creditRefundReceiptId;
-    const reason = switchFailureText(result);
+    let reason = switchFailureText(result);
+    if ((code === 'MODEL_CATALOG_EMPTY' || code === 'TARGET_MODEL_UNAVAILABLE') && op.modelSyncContext?.skippedLocalOnly) {
+      reason = '目标云端暂无可用模型；本机配置的模型为本地地址，无法直接同步到云端';
+    } else if ((code === 'MODEL_CATALOG_EMPTY' || code === 'TARGET_MODEL_UNAVAILABLE') && op.modelSyncContext?.teamSpaceBlocked) {
+      reason = '目标团队空间暂无可用模型，团队共享空间不支持自动同步个人本机密钥';
+    }
     const meta = {
       ...(code ? { code } : {}),
       ...(op.opId ? { opId: op.opId } : {}),
@@ -138,7 +205,9 @@ export function createSwitchTransactionController(store, host = {}) {
     store.closeTargetMenu();
     const { entityId, entityKind = 'session', botAutomationState } = req;
     const current = store.getState().entityLifecycles[entityId];
-    if (current && current.lifecycle !== 'ACTIVE') return { ok: false, state: 'BUSY', opId: current.opId };
+    if ((current && current.lifecycle !== 'ACTIVE') || pendingModelSyncEntities.has(entityId)) {
+      return { ok: false, state: 'BUSY', opId: current?.opId };
+    }
     const block = entityKind === 'bot' && automationBlock(botAutomationState);
     if (block) return reject(entityId, 'BLOCKED_AUTOMATION', block);
     store.setIssue(entityId);
@@ -147,7 +216,8 @@ export function createSwitchTransactionController(store, host = {}) {
     const dst = resolveTarget(state, req.dstTarget);
     if (!entityId || !src) return reject(entityId, 'SOURCE_UNAVAILABLE', '无法确认原环境，请重新连接后再切换');
     if (!dst) return reject(entityId, 'TARGET_UNAVAILABLE', '目标环境不可用，请检查账号和空间');
-    if ((src.kind === 'local') === (dst.kind === 'local')) return reject(entityId, 'INVALID_ROUTE', '请在本机和一个云端环境之间切换');
+    const edge = isValidTransferEdge(src, dst);
+    if (!edge.ok) return reject(entityId, edge.state, edge.message);
     if (!bridge?.transferStart) return reject(entityId, 'UNAVAILABLE', '当前环境不支持切换运行位置');
     const bound = store.registry.resolveSessionTarget(entityId);
     if (entityKind === 'session' && bound && bound !== src.targetKey) return reject(entityId, 'SOURCE_MISMATCH', '会话所在的空间已变化');
@@ -155,8 +225,20 @@ export function createSwitchTransactionController(store, host = {}) {
     if (entityKind === 'session' && src.transport === 'desktop-ipc' && !native) {
       return reject(entityId, 'SOURCE_UNAVAILABLE', '原会话尚未加载，请先打开会话');
     }
+    let modelSyncContext = null;
+    if (dst.kind !== 'local' && typeof bridge?.modelSyncPrepare === 'function'
+        && typeof store.ensureModelSyncConsent === 'function') {
+      pendingModelSyncEntities.add(entityId);
+      try {
+        modelSyncContext = await store.ensureModelSyncConsent(dst);
+      } finally {
+        pendingModelSyncEntities.delete(entityId);
+      }
+      if (disposed || !modelSyncContext?.proceed) return { ok: false, state: 'ABORTED' };
+    }
     const opId = wireId();
     const op = operation(opId, entityId);
+    op.modelSyncContext = modelSyncContext;
     op.request = { ...req, entityKind, srcTarget: src, dstTarget: dst };
     store.setEntityLifecycle(entityId, {
       lifecycle: 'SWITCHING', opId, dstKind: dst.kind, dstDisplayName: getTargetDisplayName(dst),
@@ -294,8 +376,14 @@ export function createSwitchTransactionController(store, host = {}) {
     const current = state.entityLifecycles[entityId];
     if (current?.opId && current.opId !== op.opId) return;
     try {
-      host.activateSessionTab(sessionId, { targetKey });
-      if (source && source !== sessionId && (entityKind !== 'bot' || source !== entityId)) host.retireSessionTab?.(source);
+      const shouldActivate = shouldActivateOnComplete(op, source, entityKind, entityId, record);
+      const replacing = Boolean(source && source !== sessionId && (entityKind !== 'bot' || source !== entityId));
+      if (replacing && typeof host.replaceSessionTab === 'function') {
+        host.replaceSessionTab(source, sessionId, { targetKey, activate: shouldActivate });
+      } else {
+        if (shouldActivate) host.activateSessionTab(sessionId, { targetKey });
+        if (replacing) host.retireSessionTab?.(source);
+      }
       store.setEntityTarget(sessionId, target);
       if (entityKind === 'bot') store.setEntityTarget(entityId, target);
       if (entityId) store.setEntityLifecycle(entityId, { lifecycle: 'ACTIVE', opId: op.opId, transfer: record });
@@ -347,6 +435,15 @@ export function createSwitchTransactionController(store, host = {}) {
       const res = await bridge.transferCancel({ opId });
       if (disposed || (op && !owns(op, entityId))) return res;
       if (res?.ok && restored(res.state) && op) failed(op, res);
+      else if (res?.ok && !res?.alreadyTerminal) {
+        const cur = store.getState().entityLifecycles[entityId];
+        if (cur?.opId === opId && cur.lifecycle === 'SWITCHING') {
+          store.setEntityLifecycle(entityId, {
+            ...cur,
+            transfer: { ...(cur.transfer || { opId, entityId }), canCancel: false, cancelling: true },
+          });
+        }
+      }
       if (!res?.ok || (res?.alreadyTerminal && !restored(res.state))) {
         if (op) op.cancelled = false;
         store.setIssue(entityId, '未能取消切换，正在核对当前状态');
@@ -443,6 +540,7 @@ export function createSwitchTransactionController(store, host = {}) {
   function dispose() {
     disposed = true;
     unsubscribe();
+    unsubNav?.();
     for (const op of operations.values()) release(op);
     operations.clear();
     consentQueue.clear();

@@ -10,7 +10,7 @@ First-party thin declarative Cordis UI plugin for Wisle Cloud v2.
 - The Workspace Controller merges live target rows, archives and pins when it applies each local follow frame, including on streams opened before cloud sign-in. Disconnect removes the target's contribution. Unloading the plugin releases the projection.
 - On desktop reload, a saved remote selection waits for the first live or offline catalog. Local browsing stays available. Navigation, sign-out, a failed probe or the catalog timeout ends the wait without waking a sleeping runtime.
 - Shares the CAPY-minimal cascading target switcher and `useSwitchTransaction()` controller across the Composer dock (`conversation.composer.dock.leading`) and Whale teammates (`BotSidebarCard`).
-- Provides the commercial Settings section (`账号、云端与设备`), in-flow session errors and recovery actions (`conversation.input.dock`), explicit transfer decisions (`shell.overlay`), and consistent tab/sidebar target badges.
+- Provides the commercial Settings section (`账号`), in-flow session errors and recovery actions (`conversation.input.dock`), explicit transfer decisions (`shell.overlay`), and consistent tab/sidebar target badges.
 
 ## Build & Tests
 

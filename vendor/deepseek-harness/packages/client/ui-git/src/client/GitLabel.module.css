@@ -2,9 +2,9 @@
 .label {
   display: grid;
   min-width: 0;
-  grid-template-columns: 0fr;
-  opacity: 0;
-  transform: translateX(-4px);
+  grid-template-columns: var(--git-label-columns, 0fr);
+  opacity: var(--git-label-opacity, 0);
+  transform: translateX(var(--git-label-offset, -4px));
   transition:
     grid-template-columns var(--ds-transition-duration) var(--ds-ease-in-out),
     opacity var(--ds-transition-duration) var(--ds-ease-in-out),
@@ -33,12 +33,12 @@
   .label { transition: none; }
 }
 
-.part:is(:focus-visible:not([data-dsh-automatic-focus]), :has(:focus-visible:not([data-dsh-automatic-focus])), [aria-expanded='true'], :has([aria-expanded='true'])) .label,
-.toolbar[data-git-reveal-branch] [data-git-part='branch'] .label,
-.toolbar[data-git-reveal-action] [data-git-part='action'] .label {
-  grid-template-columns: 1fr;
-  opacity: 1;
-  transform: translateX(0);
+.part:is(:focus-visible:not([data-dsh-automatic-focus]), :has(:focus-visible:not([data-dsh-automatic-focus])), [aria-expanded='true'], :has([aria-expanded='true'])),
+.toolbar[data-git-reveal-branch] [data-git-part='branch'],
+.toolbar[data-git-reveal-action] [data-git-part='action'] {
+  --git-label-columns: 1fr;
+  --git-label-opacity: 1;
+  --git-label-offset: 0px;
 }
 
 @media (hover: hover) {

@@ -184,6 +184,12 @@ describe.each([
     const sidebar = page.getByRole('tree', { name: 'Sessions' })
     const ownerRow = sidebar.getByRole('treeitem', { name: /1 subagent running.*Delegate a background job/ })
     await ownerRow.waitFor({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
+    const group = sidebar.locator('[data-row-key^="workspace:"]').first()
+    await group.waitFor()
+    if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+    await ownerRow.waitFor()
     expect(parentHandle.agent.status).toBe('idle')
     await compareOrRefreshGolden(
       RUNNING_OWNER_EXPECTED,
@@ -223,11 +229,22 @@ describe.each([
       await assertRunningSections()
       await toggle.focus()
       await page.setViewportSize({ width: 390, height: 700 })
-      expect(await toggle.evaluate(element => element === document.activeElement)).toBe(true)
+      await page.locator('[data-dsh-frame][data-phone]').waitFor()
+      expect(await toggle.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return document.activeElement === element
+          && element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      })).toBe(true)
       await expectToggle(page, scoped, 'Session panel Subagents 1, Background jobs 1', true)
+      await expect.poll(() => page.locator('[data-dsh-frame-region="sidebar"]').evaluate(el => el.getBoundingClientRect().right))
+        .toBe(0)
+      expect(await page.locator('[data-dsh-frame-region="rightbar"]').evaluate(el => el.getBoundingClientRect().left)).toBe(390)
       await compareOrRefreshGolden(
         join(SNAPSHOT_DIR, 'compact-running.expected.md'),
-        await captureStableAria(page, 'header[data-dsh-header]', scaffold.workspaceCwd),
+        [
+          await captureStableAria(page, 'header[data-dsh-header]', scaffold.workspaceCwd),
+          await captureStableAria(page, '[data-titlebar-trailing]', scaffold.workspaceCwd),
+        ].join('\n'),
         MODE,
       )
       await saveFailureShot(page, 'web-e2e-compact-running-header')

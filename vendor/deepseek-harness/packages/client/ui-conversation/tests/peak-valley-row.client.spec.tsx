@@ -56,6 +56,23 @@ function mount(opts: {
 const textOf = (view: ReturnType<typeof mount>): string => view.view.container.textContent ?? ''
 
 describe('PeakValleyRow visibility', () => {
+  it('keeps the phase visible when the chat plugin detaches and returns', () => {
+    const props = {
+      usePeakValley: bindSnapshotSelector(createSnapshotStore(false)),
+      useModelProvider: bindSnapshotSelector(createSnapshotStore<ComposerModelFact>({ provider: 'deepseek-official' })),
+      useSessionCost: bindSnapshotSelector(createSnapshotStore(true)),
+      t,
+    }
+    const useChat = bindSnapshotSelector(createSnapshotStore({ legacy: { nodes: [] } }))
+    const view = render(<PeakValleyRow {...props} useChat={useChat} />)
+    const phase = view.container.querySelector('[data-phase]')!.textContent
+    expect(phase).toBeTruthy()
+    view.rerender(<PeakValleyRow {...props} />)
+    expect(view.container.querySelector('[data-phase]')?.textContent).toBe(phase)
+    view.rerender(<PeakValleyRow {...props} useChat={useChat} />)
+    expect(view.container.querySelector('[data-phase]')?.textContent).toBe(phase)
+  })
+
   it('renders nothing while the switch is off and no DeepSeek route is known', () => {
     expect(textOf(mount())).toBe('')
   })

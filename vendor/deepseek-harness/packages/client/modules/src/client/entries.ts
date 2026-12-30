@@ -75,21 +75,22 @@ function defaultBrowserReload(): (() => void) | undefined {
  * so a stale host response can never cause an infinite reload loop.
  */
 function triggerGuardedBootstrapReload(key: string, reloadPage: () => void, now = Date.now()): boolean {
-  const storage = typeof window !== 'undefined' ? window.sessionStorage : undefined
-  if (storage !== undefined) {
-    try {
-      const raw = storage.getItem(BOOTSTRAP_RELOAD_STORAGE_KEY)
-      if (raw !== null) {
-        const prev = JSON.parse(raw) as { key?: unknown; at?: unknown }
-        if (prev.key === key) return false
-        if (typeof prev.at === 'number' && Number.isFinite(prev.at) && now - prev.at >= 0 && now - prev.at < BOOTSTRAP_RELOAD_COOLDOWN_MS) {
-          return false
-        }
+  if (typeof window === 'undefined') return false
+  try {
+    const storage = window.sessionStorage
+    const raw = storage.getItem(BOOTSTRAP_RELOAD_STORAGE_KEY)
+    if (raw !== null) {
+      const prev = JSON.parse(raw) as { key?: unknown; at?: unknown }
+      if (prev.key === key) return false
+      if (typeof prev.at === 'number' && Number.isFinite(prev.at) && now - prev.at >= 0 && now - prev.at < BOOTSTRAP_RELOAD_COOLDOWN_MS) {
+        return false
       }
-      storage.setItem(BOOTSTRAP_RELOAD_STORAGE_KEY, JSON.stringify({ key, at: now }))
-    } catch {
-      // Restricted storage: fall through to the in-memory once-per-page guard.
     }
+    storage.setItem(BOOTSTRAP_RELOAD_STORAGE_KEY, JSON.stringify({ key, at: now }))
+  } catch {
+    // A page-local flag cannot survive navigation. Keep the retry UI when
+    // the browser cannot persist the guard for the next document.
+    return false
   }
   reloadPage()
   return true

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, expect, it, onTestFailed } from 'vitest'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
   acknowledgeReloadConnectionLoss, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
@@ -17,8 +18,8 @@ let scaffold: WebScaffold
 let browser: Browser
 let first: Page
 let second: Page
-let sessionId: string
-let failedSessionId: string
+let sessionId: SessionId
+let failedSessionId: SessionId
 
 beforeAll(async () => {
   scaffold = await launchWebScaffold({
@@ -30,15 +31,17 @@ beforeAll(async () => {
     type: 'turn/end', data: { turn: 2, reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'Request failed' } } },
   })}\n`
   failedSessionId = await seedSession(scaffold, failedHistory, 'session-reading-failed')
+  const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+  await workspace.attachSession(sessionId)
+  await workspace.attachSession(failedSessionId)
   browser = await chromium.launch()
   first = await newEnglishPage(browser)
   second = await newEnglishPage(browser)
   for (const [page, platform] of [[first, 'MacIntel'], [second, 'Win32']] as const) {
     await page.addInitScript((value) => { Object.defineProperty(navigator, 'platform', { value }) }, platform)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    const group = page.getByText('Ungrouped', { exact: true }).locator('xpath=ancestor::*[@role="treeitem"][1]')
-    await group.waitFor({ timeout: 30_000 })
-    if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+    await page.getByRole('button', { name: 'View options', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
     await page.locator(`[data-row-key="session:${sessionId}"]`).waitFor({ timeout: 10_000 })
   }
 }, 120_000)

@@ -22,7 +22,7 @@ import type { ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
 import { launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, openSettings } from './support.ts'
+import { newEnglishPage, openConversationSettings } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare global {
@@ -126,23 +126,20 @@ async function toBottom(page: Page): Promise<void> {
 }
 
 async function openSessionBySearch(page: Page, query: string): Promise<void> {
-  await page.getByText('Ungrouped', { exact: true }).waitFor({ timeout: 30_000 })
-  const searchButton = page.getByRole('button', { name: 'Search sessions' })
+  const name = 'Search teammates and sessions'
+  const searchButton = page.getByRole('button', { name, exact: true })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(query)
+  await page.getByRole('textbox', { name, exact: true }).fill(query)
   const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => results.count(), { timeout: 60_000 }).toBe(1)
   await results.click()
 }
 
 async function choosePreferences(page: Page): Promise<void> {
-  await openSettings(page, 'en')
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const timing = dialog.getByText('When to Collapse Work Details', { exact: true }).locator('../..')
-  await timing.getByRole('button').click()
+  const dialog = await openConversationSettings(page)
+  await dialog.getByRole('button', { name: 'Collapse work details', exact: true }).click()
   await page.getByRole('menuitem', { name: 'On next message', exact: true }).click()
-  const details = dialog.getByText('Work details', { exact: true }).locator('../..')
-  await details.getByRole('button').click()
+  await dialog.getByRole('button', { name: 'Work details', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Standard', exact: true }).click()
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
 }
@@ -251,7 +248,10 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     const session = brandString<SessionId>(`open-fold-${id}`)
     const { log, search } = await seededLog(id, answerParagraphs)
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
     await seedSession(scaffold, log, session)
+    await workspace.attachSession(session)
+    await scaffold.ctx.sessionController.rename({ sessionId: session, title: search })
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSessionBySearch(page, search)
     await page.locator(ROOT).getByText('OPENFOLD_ANSWER', { exact: false }).last().waitFor({ timeout: 30_000 })
@@ -274,8 +274,9 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     // A failure before the release awaits nothing; the success path awaits and rethrows this rejection.
     ended.catch(() => undefined)
     await startTrace(page)
-    await page.locator(`${ROOT} [data-composer-input][contenteditable="true"]`).last().fill(NEXT_INPUT)
-    await page.locator(ROOT).getByRole('button', { name: 'Send message', exact: true }).click()
+    const composer = page.locator(`[data-conversation-session="${session}"] [data-composer-seat]`)
+    await composer.locator('[data-composer-input][contenteditable="true"]').fill(NEXT_INPUT)
+    await composer.getByRole('button', { name: 'Send message', exact: true }).click()
     await page.locator(`${ROOT} [data-submission-echo]`).waitFor()
     await stableScroll(page)
     return {

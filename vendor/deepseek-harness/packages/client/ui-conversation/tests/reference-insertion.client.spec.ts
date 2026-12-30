@@ -36,18 +36,21 @@ const child = (mode: 'one-shot' | 'continuable'): SessionGate['subagent'] => ({
   address: { parentSessionId: 'parent' as SessionId, childSessionId: 'child' as SessionId, mode },
 })
 
-it('inserts references without attachments and refuses while a submission owns the draft', async () => {
+it('inserts references into the next draft while the previous send awaits acceptance', async () => {
   const { shell, pending } = bench()
+  expect(shell.canInsertReferences()).toBe(true)
+  shell.setDraft('first')
+  shell.submit()
+  expect(shell.snapshot.draft).toBe('')
   expect(shell.canInsertReferences()).toBe(true)
   shell.setDraft('Review')
   expect(shell.addReferences([reference])).toBe(true)
   expect(shell.snapshot.draft).toBe('Review @"/work/a b.md" ')
   expect(shell.snapshot.attachmentIds).toEqual([])
-  shell.submit()
-  expect(shell.canInsertReferences()).toBe(false)
-  expect(shell.addReferences([reference])).toBe(false)
   pending.resolve({ kind: 'success' })
-  await vi.waitFor(() => { expect(shell.canInsertReferences()).toBe(true) })
+  await vi.waitFor(() => { expect(shell.hasPendingMessages).toBe(false) })
+  expect(shell.snapshot.draft).toBe('Review @"/work/a b.md" ')
+  expect(shell.snapshot.occurrences).toHaveLength(1)
 })
 
 it('reads Session removal, subagent mode, and composer blocks at each call', () => {

@@ -95,7 +95,7 @@ describe('composer beam settings', () => {
     expect(beam.style.getPropertyValue('--dsh-composer-beam-palette-gradient')).toContain('#112233')
     expect(beam.style.getPropertyValue('--dsh-composer-beam-inner-gradient')).toContain('#112233')
     const bloomGradient = beam.style.getPropertyValue('--dsh-composer-beam-bloom-gradient')
-    expect(bloomGradient).toContain('#aabbcc')
+    expect(bloomGradient).toContain('#112233a6 69%, #aabbcccc 70.5%, #1122338c 73%')
     expect(bloomGradient).toContain('transparent 58%')
     expect(bloomGradient).toContain('transparent 82%')
   })

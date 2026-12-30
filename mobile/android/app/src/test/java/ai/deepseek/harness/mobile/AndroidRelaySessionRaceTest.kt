@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile
 
+import ai.deepseek.harness.mobile.pair.OfferCodec
 import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.store.DeviceStore
 import ai.deepseek.harness.mobile.ui.NativeChatAction
@@ -28,6 +29,7 @@ class AndroidRelaySessionRaceTest {
         check(ProcessBuilder("node", input.string("refreshScript"), "pair").inheritIO().start().waitFor() == 0)
         val pairingUrl = Json.parseToJsonElement(File(input.string("pairingFile")).readText()).objectValue().string("url")
         val control = File(input.string("faultControl"))
+        check(OfferCodec.fromPaste(pairingUrl)?.relay?.useTls == true) { "A TLS relay is required for this test" }
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         Dispatchers.setMain(dispatcher)
         val clients = mutableListOf<ObservedRelayClient>()
@@ -47,11 +49,23 @@ class AndroidRelaySessionRaceTest {
             state { vm.pair(pairingUrl) }
             await("authenticated catalog") { vm.route == Route.Chat && !vm.chat.loading && !vm.chat.offline }
             val connection = withContext(dispatcher) { clients.single() }
+            assertEquals(TransportMode.RELAY, connection.transportMode.value)
             val workspace = connection.host("workspace.create", obj("path" to input.string("workspacePath"))).objectValue()
             workspaceId = workspace["workspace"].objectValue().string("workspaceId").ifBlank { workspace.string("workspaceId") }
             check(workspaceId.isNotBlank()) { "Dedicated race workspace was not created" }
-            sessionA = connection.host("session.create", obj("workspaceId" to workspaceId)).objectValue().string("sessionId")
-            sessionB = connection.host("session.create", obj("workspaceId" to workspaceId)).objectValue().string("sessionId")
+            // Renaming a blank session does not make it visible in the phone catalog.
+            // A dedicated fixture can supply a completed turn without two extra prompts.
+            val seed = input.string("seedSessionId")
+            suspend fun createSession(): String {
+                val result = if (seed.isBlank()) {
+                    connection.host("session.create", obj("workspaceId" to workspaceId))
+                } else {
+                    connection.host("session.fork", obj("sessionId" to seed, "workspaceId" to workspaceId))
+                }
+                return result.objectValue().string("sessionId").also { check(it.isNotBlank() && it != seed) }
+            }
+            sessionA = createSession()
+            sessionB = createSession()
             check(sessionA.isNotBlank() && sessionB.isNotBlank() && sessionA != sessionB)
             connection.host("session.rename", obj("sessionId" to sessionA, "title" to "Android Late ACK A"))
             connection.host("session.rename", obj("sessionId" to sessionB, "title" to "Android Late ACK B"))
@@ -104,7 +118,7 @@ class AndroidRelaySessionRaceTest {
             assertEquals(1, connection.acceptedReplies.get())
             check(gate()["releasedExplicitly"].flag()) { "Gate reached automatic timeout instead of explicit release" }
             File(input.string("report")).writeText(obj(
-                "transport" to "real Kotlin RelayClient over public TLS encrypted relay",
+                "transport" to "real Kotlin RelayClient over TLS encrypted relay",
                 "case" to "late-success-after-timeout-and-session-switch",
                 "hostAcceptedBeforeGate" to true,
                 "busySwitchBlocked" to true,

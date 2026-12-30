@@ -408,6 +408,20 @@ describe('security/keychain-vault', () => {
       const vaultNoProbe = createKeychainVault({ userDataDir: tmpDir, safeStorage: linuxNoProbe, platform: 'linux' });
       assert.equal(vaultNoProbe.getStatus().mode, 'ram-only');
       assert.equal(vaultNoProbe.getStatus().reason, 'linux_backend_unverified');
+
+      // Transient early-boot safeStorage.isEncryptionAvailable() === false must NOT permanently memoize ram-only
+      let availableNow = false;
+      const bootingStorage = {
+        ...createMockSafeStorage(),
+        isEncryptionAvailable: () => availableNow,
+      };
+      const bootingVault = createKeychainVault({ userDataDir: tmpDir, safeStorage: bootingStorage, platform: 'darwin' });
+      assert.equal(bootingVault.getStatus().mode, 'ram-only');
+      assert.equal(bootingVault.getStatus().reason, 'keychain_unavailable');
+      availableNow = true;
+      assert.equal(bootingVault.getStatus().mode, 'keychain');
+      bootingVault.setSecret(part, 'upgraded', 'persisted-once-ready');
+      assert.equal(fs.existsSync(bootingVault.getSealPath(part)), true);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -484,6 +498,22 @@ describe('security/ssrf-guard', () => {
     assert.equal(
       assertAllowedIp('198.18.2.225', {}, { dnsResolved: true, isHttps: true }).normalizedIp,
       '198.18.2.225',
+    );
+    // Narrow IPv6 TUN Fake-IP (fdfe:dcba:9876::/64) allowed ONLY for DNS-resolved HTTPS,
+    // while arbitrary fc00::/7 / fd00::/8 private ULA hosts stay strictly blocked.
+    assert.equal(classifyIpAddress('fdfe:dcba:9876::1')?.category, 'tun_fake_ip');
+    assert.throws(() => assertAllowedIp('fdfe:dcba:9876::1'), { code: 'SSRF_RESERVED_IP_BLOCKED' });
+    assert.equal(
+      assertAllowedIp('fdfe:dcba:9876::1', {}, { dnsResolved: true, isHttps: true }).category,
+      'tun_fake_ip',
+    );
+    assert.throws(
+      () => assertAllowedIp('fd00::1234', {}, { dnsResolved: true, isHttps: true }),
+      { code: 'SSRF_PRIVATE_IP_BLOCKED' },
+    );
+    assert.throws(
+      () => assertAllowedIp('fc00::1234', {}, { dnsResolved: true, isHttps: true }),
+      { code: 'SSRF_PRIVATE_IP_BLOCKED' },
     );
 
     // Env sanitization strips tokens/secrets
@@ -598,6 +628,105 @@ describe('security/ssrf-guard', () => {
         ),
         { code: 'SSRF_LOOPBACK_ORIGIN_DENIED' },
       );
+
+      // Happy Eyeballs fallback: single DNS lookup returns IPv6 + IPv4; IPv6 fails on closed port, falls back to IPv4
+      const probeSocketServer = http.createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"fallback":true}');
+      });
+      await new Promise((r) => probeSocketServer.listen(0, '127.0.0.1', r));
+      const fallbackPort = /** @type {import('node:net').AddressInfo} */ (probeSocketServer.address()).port;
+      try {
+        let heLookups = 0;
+        const heRes = await pinnedFetch(
+          `http://dualstack.example.test:${fallbackPort}/ok`,
+          { method: 'GET' },
+          {
+            policy: { allowLoopbackDev: true, allowHttp: true },
+            dnsLookup: async () => {
+              heLookups += 1;
+              return [
+                { address: '::1', family: 6 },
+                { address: '127.0.0.1', family: 4 },
+              ];
+            },
+          },
+        );
+        assert.equal(heLookups, 1, 'Happy Eyeballs fallback must perform strictly one DNS lookup');
+        assert.equal(heRes.status, 200);
+        assert.equal(heRes.pinnedIp, '127.0.0.1');
+      } finally {
+        await new Promise((r) => probeSocketServer.close(r));
+      }
+
+      // P0 #1: Dual-stack POST must NOT cap exchange timeout at connectTimeoutMs or replay post-connect!
+      let v6Mode = 'slow';
+      let v6Hits = 0;
+      let v4Hits = 0;
+      const v6Server = http.createServer((_req, res) => {
+        v6Hits += 1;
+        if (v6Mode === 'reset') {
+          res.socket?.destroy();
+          return;
+        }
+        setTimeout(() => {
+          if (!res.writableEnded) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end('{"via":"ipv6"}');
+          }
+        }, 420);
+      });
+      let v6Bound = false;
+      try {
+        await new Promise((resolve, reject) => {
+          v6Server.once('error', reject);
+          v6Server.listen(0, '::1', () => {
+            v6Server.off('error', reject);
+            resolve(undefined);
+          });
+        });
+        v6Bound = true;
+      } catch {
+        v6Bound = false;
+      }
+      if (v6Bound) {
+        const dualPort = /** @type {import('node:net').AddressInfo} */ (v6Server.address()).port;
+        const v4Server = http.createServer((_req, res) => {
+          v4Hits += 1;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end('{"via":"ipv4"}');
+        });
+        await new Promise((r) => v4Server.listen(dualPort, '127.0.0.1', r));
+        try {
+          const dualLookup = async () => [
+            { address: '::1', family: 6 },
+            { address: '127.0.0.1', family: 4 },
+          ];
+          // Slow POST (> connectTimeoutMs=400ms for timeoutMs=800ms) completes on IPv6 without replaying to IPv4
+          const slowPostRes = await pinnedFetch(
+            `http://dualpost.example.test:${dualPort}/oauth/token`,
+            { method: 'POST', body: '{"grantType":"refresh_token"}' },
+            { policy: { allowLoopbackDev: true, allowHttp: true }, dnsLookup: dualLookup, timeoutMs: 800 },
+          );
+          assert.equal(slowPostRes.status, 200);
+          assert.equal(slowPostRes.pinnedIp, '0:0:0:0:0:0:0:1');
+          assert.equal(v6Hits, 1);
+          assert.equal(v4Hits, 0, 'slow post-connect POST must NEVER replay to IPv4');
+
+          // Post-connect TCP reset fails closed without replaying POST onto IPv4
+          v6Mode = 'reset';
+          await assert.rejects(() => pinnedFetch(
+            `http://dualpost.example.test:${dualPort}/oauth/token`,
+            { method: 'POST', body: '{"grantType":"refresh_token"}' },
+            { policy: { allowLoopbackDev: true, allowHttp: true }, dnsLookup: dualLookup, timeoutMs: 800 },
+          ));
+          assert.equal(v6Hits, 2);
+          assert.equal(v4Hits, 0, 'post-connect reset POST must NEVER replay to IPv4');
+        } finally {
+          await new Promise((r) => v4Server.close(r));
+          await new Promise((r) => v6Server.close(r));
+        }
+      }
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

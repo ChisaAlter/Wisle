@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, FLIP_TEXT_MS, IconChevronRightOutline14, IconCloseOutline16, Input, StateDot, Toast, useModalLayer, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, FLIP_TEXT_MS, IconChevronRightOutline14, IconCloseOutline16, Input, StateDot, Toast, Tooltip, useModalLayer, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { AccountComputers } from './AccountComputers.tsx'
@@ -360,19 +360,23 @@ export function RemoteSection({
           holdMs={5000} dismissLabel={t('dismiss')}
           onDone={() => { setNotice(null); setStatusNotice(null) }} />
       ) : null}
-      {!menuMode && <button
-        type="button"
-        className={css.trigger}
-        data-dsh-remote-trigger=""
-        data-on={enabled || undefined}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={t('trigger')}
-        onClick={() => { setOpen(value => !value) }}
-      >
-        <PhoneIcon size={wide ? 16 : 18} />
-        {wide && <span className={css.triggerLabel}>{t('trigger')}</span>}
-      </button>}
+      {!menuMode && (
+        <Tooltip label={t('trigger')} side={wide ? 'top' : 'right'} delayMs={500} portal disabled={open}>
+          <button
+            type="button"
+            className={css.trigger}
+            data-dsh-remote-trigger=""
+            data-on={enabled || undefined}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={t('trigger')}
+            onClick={() => { setOpen(value => !value) }}
+          >
+            <PhoneIcon size={wide ? 16 : 18} />
+            {wide && <span className={css.triggerLabel}>{t('trigger')}</span>}
+          </button>
+        </Tooltip>
+      )}
       {open ? createPortal(
         <div className={css.overlay} role="presentation">
           <div className={css.mask} aria-hidden="true" onClick={closePopup} />

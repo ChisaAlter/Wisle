@@ -15,6 +15,10 @@ directories:
 files:
   - src/**/*
   - '!**/*.test.js'
+  - '!src/main/test-fixtures/**'
+  - '!src/renderer/**/*.child.cjs'
+  - '!src/renderer/fixture-wait.cjs'
+  - '!src/renderer/**/*.fixture.*'
   - '!src/native/**'
   - '!src/whale-ui/**'
   - '!src/launcher-ui/**'

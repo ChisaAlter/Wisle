@@ -60,6 +60,6 @@ describe('AppFrame.module.css', () => {
   })
 
   it('leaves the open drawer untransformed so fixed descendants escape its clip', () => {
-    expect(rule('.frame[data-sidebar-drawer] .sidebarCol', 'transform:')).toContain('transform: none;')
+    expect(rule('.frame[data-phone-sidebar] .sidebarCol', 'transform:')).toContain('transform: none;')
   })
 })

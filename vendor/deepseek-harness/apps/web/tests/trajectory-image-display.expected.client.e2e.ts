@@ -8,7 +8,7 @@
 // URL Chat resolved — one sessions.attachment read per session attachment.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
+import { findAssembledTurn, groupAssembledSessionsByWorkspace, installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 
@@ -26,7 +26,7 @@ const SCROLL_IDLE_DRAIN_MS = 400
 
 /** Open the fixture history session and wait for the Chat gallery to load. */
 async function openFixtureSession(): Promise<void> {
-  const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
+  const tree = await groupAssembledSessionsByWorkspace()
   const group = (await within(tree).findAllByText('fixture'))
     .map(el => el.closest<HTMLElement>('[role="treeitem"]'))
     .find(el => el?.getAttribute('aria-expanded') !== null)
@@ -39,6 +39,7 @@ async function openFixtureSession(): Promise<void> {
   }
   const session = await within(tree).findByText('Fixture 历史会话')
   fireEvent.click(session)
+  await findAssembledTurn('历史用户图片')
   await waitFor(() => {
     expect(document.querySelectorAll('[data-align] img').length).toBeGreaterThan(0)
   }, { timeout: 10_000 })
@@ -82,7 +83,7 @@ it('renders durable record images in the Trajectory details panel from the share
     configurable: true,
     value: () => {},
   })
-  mountAssembledApp({ remote: { developerTools: true } })
+  mountAssembledApp({ remote: { developerTools: true, viewTabs: true, welcomeAcknowledged: true } })
   await openFixtureSession()
   const chatSrc = document.querySelector('[data-align="end"] img')?.getAttribute('src')
   if (chatSrc === null || chatSrc === undefined) throw new Error('chat gallery image missing')

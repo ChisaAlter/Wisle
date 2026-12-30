@@ -1,6 +1,6 @@
 /** Changed-files card: filled header, file rows with line counts, and a bottom fold control. */
 .card { --changes-fill: var(--dsw-alias-card-fill); --changes-hover: var(--dsw-alias-card-fill-hover); display: flex; flex-direction: column; min-width: 0; margin-top: 4px; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }
-.card[data-single='true'] { border-color: var(--dsw-alias-border-l1); background: transparent; }
+.card[data-single='true'] { border-color: var(--dsh-card-border, var(--dsw-alias-border-l1)); background: transparent; }
 .headerRow, .fileRow { display: flex; align-items: center; min-width: 0; }
 .headerRow { background: var(--changes-fill); }
 .headerRow > :first-child, .fileRow > :first-child { flex: 1; min-width: 0; }

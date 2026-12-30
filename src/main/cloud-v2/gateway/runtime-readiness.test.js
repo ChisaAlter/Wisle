@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { test } = require('node:test');
 const timers = require('node:timers/promises');
-const { waitForCloudReadiness } = require('./runtime-readiness');
+const { inspectTargetCatalogEmpty, waitForCloudReadiness } = require('./runtime-readiness');
 
 test('readiness waits for the catalog even if the process is already marked ready', async () => {
   const probe = [
@@ -96,4 +96,83 @@ test('a stale connection interrupts the catalog delay without starting another r
   await assert.rejects(pending, { code: 'CONNECTION_CHANGED' });
   assert.equal(probe.mock.callCount(), 1);
   assert.equal(getEventListeners(signal, 'abort').length, 0);
+});
+
+test('inspectTargetCatalogEmpty distinguishes empty configured catalog from populated or failing catalogs', async () => {
+  const makeRegistry = (reply) => ({
+    get: () => ({ rpc: { call: async () => (typeof reply === 'function' ? reply() : reply) } }),
+  });
+
+  // Live wisle.net shape: running sandbox with zero routable providers/groups
+  assert.deepEqual(
+    await inspectTargetCatalogEmpty(makeRegistry({
+      ok: true,
+      value: { default: { provider: 'qa', model: 'm1' }, routableProviders: [], groups: [], failures: [] },
+    }), 'tk-1'),
+    { empty: true, reasonCode: 'MODEL_CATALOG_EMPTY' },
+  );
+
+  // Populated catalog is not empty
+  assert.deepEqual(
+    await inspectTargetCatalogEmpty(makeRegistry({
+      ok: true,
+      value: { routableProviders: ['deepseek'], groups: [{ id: 'deepseek', models: [{ id: 'deepseek-chat' }] }], failures: [] },
+    }), 'tk-1'),
+    { empty: false },
+  );
+
+  // Non-empty failures array or RPC failure returns null so caller keeps waiting
+  assert.equal(
+    await inspectTargetCatalogEmpty(makeRegistry({
+      ok: true,
+      value: { routableProviders: [], groups: [], failures: [{ provider: 'deepseek', message: 'retrying' }] },
+    }), 'tk-1'),
+    null,
+  );
+  assert.equal(
+    await inspectTargetCatalogEmpty(makeRegistry({ ok: false, error: { code: 'RUNTIME_UNAVAILABLE' } }), 'tk-1'),
+    null,
+  );
+});
+
+test('waitForCloudReadiness fails fast with MODEL_CATALOG_EMPTY after 2 consecutive empty confirmations and recovers if warming populates', async (t) => {
+  t.mock.method(timers, 'setTimeout', async () => {});
+  let probes = 0;
+  let inspections = 0;
+  const emptyResult = await waitForCloudReadiness({
+    deadlineMs: 65_000,
+    probe: async () => {
+      probes += 1;
+      return { state: 'waiting', runtimeState: 'running', compatible: true, modelCatalogReady: false, reasonCode: 'MODEL_CATALOG_NOT_READY' };
+    },
+    inspectEmptyCatalog: async () => {
+      inspections += 1;
+      return { empty: true, reasonCode: 'MODEL_CATALOG_EMPTY' };
+    },
+    wake: async () => assert.fail('must not wake an already running space'),
+  });
+  assert.equal(emptyResult.state, 'failed');
+  assert.equal(emptyResult.reasonCode, 'MODEL_CATALOG_EMPTY');
+  assert.equal(emptyResult.modelCatalogReady, false);
+  assert.equal(probes, 3, 'fails fast after 2 misses + 2 consecutive empty confirmations instead of looping 65s');
+  assert.equal(inspections, 2);
+
+  // Genuine warming: first inspection empty, second sees models populating -> waits and resolves ready
+  let p2 = 0;
+  let i2 = 0;
+  const recovered = await waitForCloudReadiness({
+    deadlineMs: 65_000,
+    probe: async () => {
+      p2 += 1;
+      if (p2 < 4) return { state: 'waiting', runtimeState: 'running', compatible: true, modelCatalogReady: false, reasonCode: 'MODEL_CATALOG_NOT_READY' };
+      return { state: 'ready', runtimeState: 'running', compatible: true, modelCatalogReady: true, reasonCode: 'OK' };
+    },
+    inspectEmptyCatalog: async () => {
+      i2 += 1;
+      return i2 === 1 ? { empty: true, reasonCode: 'MODEL_CATALOG_EMPTY' } : { empty: false };
+    },
+    wake: async () => assert.fail('must not wake'),
+  });
+  assert.equal(recovered.state, 'ready');
+  assert.equal(recovered.modelCatalogReady, true);
 });

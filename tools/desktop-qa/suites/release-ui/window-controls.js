@@ -1,9 +1,9 @@
 'use strict';
 
 // The walkthrough must inspect the controls supplied by each desktop platform.
-/** @param {Electron.WebContents} wc */
+/** @param {Pick<import('../../core/page-globals').QaWebContents, 'executeJavaScript'>} wc */
 async function probeWindowControls(wc) {
-  const web = await wc.executeJavaScript(`(() => {
+  const web = /** @type {{ present: boolean, hidden: boolean, hasAnyAct: boolean, hasAllAct: boolean }} */ (await wc.executeJavaScript(`(() => {
     const host = document.getElementById('dshd-shell-controls');
     if (!host) return { present: false, hidden: true, hasAnyAct: false, hasAllAct: false };
     const display = (typeof getComputedStyle === 'function' ? getComputedStyle(host)?.display : '')
@@ -20,7 +20,7 @@ async function probeWindowControls(wc) {
       || ['minimize', 'maximize', 'close'].some(action => Boolean(host.querySelector('[data-act="' + action + '"]')))
     );
     return { present: true, hidden, hasAnyAct, hasAllAct };
-  })()`);
+  })()`));
   if (process.platform === 'darwin') {
     const win = require('../../../../src/main/window').getMainWindow();
     const native = require('../../../../src/main/smoke/macos-chrome').cocoaButtons().snapshot(win);
@@ -37,7 +37,7 @@ async function probeWindowControls(wc) {
         : `web controls=${JSON.stringify(web)}; native AppKit buttons: ${JSON.stringify(native.buttons)}`,
     };
   }
-  const ok = Boolean(web.present && web.hasAllAct);
+  const ok = Boolean(web.present && !web.hidden && web.hasAllAct);
   return { ok, detail: ok ? '' : 'injected window-control plate missing or incomplete' };
 }
 

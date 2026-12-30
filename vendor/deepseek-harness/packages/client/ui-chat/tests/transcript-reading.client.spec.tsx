@@ -89,7 +89,11 @@ function run(screen: TranscriptScreen, sessions: readonly FixtureSession[], acti
   }
 }
 
-function withScreen(native: boolean, counts: readonly number[], body: (screen: TranscriptScreen, sessions: readonly FixtureSession[]) => void): void {
+function withScreen(
+  native: boolean,
+  counts: readonly number[],
+  body: (screen: TranscriptScreen, sessions: readonly FixtureSession[]) => void,
+): void {
   const sessions = counts.map((count, index) => session(`reading-${native}-${index}-${Math.random()}`, count))
   const screen = new TranscriptScreen(sessions, native)
   try {
@@ -154,6 +158,23 @@ describe.each([['with native scroll anchoring', true], ['without native scroll a
     ['the window and the panel beside it resize while reading and at the tail', [60], [
       { do: 'width', by: 430 }, { do: 'frame' }, { do: 'viewport', by: 400 }, { do: 'frame' }, { do: 'scroll', by: -2000 },
       { do: 'settle' }, { do: 'viewport', by: 1300 }, { do: 'frame' }, { do: 'width', by: 900 },
+    ]],
+    ['the viewport clamps before history arrives and the reader returns to the tail', [2], [
+      { do: 'layout', at: 0, by: 479 }, { do: 'scroll', by: 1 }, { do: 'settle' },
+      { do: 'viewport', by: 841 }, { do: 'older' }, { do: 'stream', by: 1 },
+      { do: 'scroll', by: 1 }, { do: 'reply', at: 1 },
+    ]],
+    ['a width change clamps a reading position before a reply and a composer resize', [2], [
+      { do: 'older' }, { do: 'send' }, { do: 'width', by: 400 }, { do: 'scroll', by: 73 },
+      { do: 'viewport', by: 1080 }, { do: 'reply', at: 1 }, { do: 'settle' },
+      { do: 'width', by: 887 }, { do: 'reply', at: 1 }, { do: 'scroll', by: 138 }, { do: 'reserve', by: 102 },
+    ]],
+    // Measured rows replace estimates, then streaming restores the last observed column height in the same frame.
+    ['streaming returns the column to its previous height at the tail', [13], [
+      { do: 'stream', by: 98 }, { do: 'reply', at: 1 }, { do: 'stream', by: 37 },
+    ]],
+    ['the reader scrolls away while streaming restores the previous column height', [13], [
+      { do: 'stream', by: 98 }, { do: 'reply', at: 1 }, { do: 'scroll', by: -90 }, { do: 'stream', by: 37 },
     ]],
     ['the last row shrinks at the tail and grows again', [60], [
       { do: 'stream', by: 200 }, { do: 'frame' }, { do: 'layout', at: 0.999, by: -60 }, { do: 'frame' }, { do: 'stream', by: 150 },

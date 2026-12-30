@@ -72,7 +72,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect(await approval.getByRole('textbox').count()).toBe(0)
   expect(await approval.locator('[data-approval-scroll]').evaluate(element => getComputedStyle(element).textAlign)).toBe('left')
   const rememberCheckbox = approval.getByRole('checkbox', { name: 'Remember my choice for this app', exact: true })
-  const rejectButton = approval.getByRole('button', { name: 'Reject', exact: true })
+  const rejectButton = approval.getByRole('button', { name: 'Deny', exact: true })
   const allowButton = approval.getByRole('button', { name: 'Allow', exact: true })
   expect(await rememberCheckbox.isChecked()).toBe(false)
   expect(await allowButton.evaluate(button => getComputedStyle(button.parentElement!).flexWrap)).toBe('wrap')
@@ -82,6 +82,20 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect(rememberBox!.x + rememberBox!.width).toBeLessThan(rejectBox!.x)
   expect(rejectBox!.x + rejectBox!.width).toBeLessThan(allowBox!.x)
   await expect.poll(() => approval.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+  // Check before any pointer or focus action can scroll the request into view.
+  const checkApprovalLayout = async (details: 'fit' | 'scroll' = 'fit') => {
+    await expect.poll(() => approval.locator('[data-approval-scroll]').evaluate((body) => {
+      const card = body.parentElement!
+      const bounds = card.getBoundingClientRect()
+      return {
+        details: body.scrollHeight > body.clientHeight ? 'scroll' : 'fit',
+        readable: body.clientHeight >= 56 && body.scrollWidth <= body.clientWidth,
+        actionsFit: card.scrollHeight <= card.clientHeight && card.scrollWidth <= card.clientWidth,
+        inView: bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth,
+      }
+    })).toEqual({ details, readable: true, actionsFit: true, inView: true })
+  }
+  await checkApprovalLayout()
   expect(await approval.getByText('/Applications/Fixture.app', { exact: true }).count()).toBe(0)
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/cua-permissions/application-approval.expected.md', import.meta.url)),
     await captureStableAria(page, '[data-approval-key]', scaffold.workspaceCwd), webSnapshotMode())
@@ -96,7 +110,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await warning.waitFor({ state: 'hidden' })
   await risks.hover()
   await warning.waitFor()
-  await approval.getByRole('button', { name: 'Reject', exact: true }).focus()
+  await rejectButton.focus()
   await warning.waitFor({ state: 'hidden' })
   await approval.locator('p').hover()
   await risks.hover()
@@ -133,13 +147,19 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await page.keyboard.press('Escape')
   await warning.waitFor({ state: 'hidden' })
   expect(await approval.count()).toBe(1)
+  const touch = await page.context().newCDPSession(page)
   for (const { width, height } of [{ width: 1000, height: 800 }, { width: 390, height: 800 }, { width: 390, height: 480 }]) {
     await page.setViewportSize({ width, height })
+    await checkApprovalLayout()
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(colorScheme === 'dark')
-      await risks.dispatchEvent('pointerdown', { pointerType: 'touch' })
-      await risks.click()
+      // Tap in place. A mouse click would hover first and toggle the popover closed.
+      const box = (await risks.boundingBox())!
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await warning.waitFor()
       await expect.poll(async () => warning.evaluate((element) => {
         const bounds = element.getBoundingClientRect()
@@ -156,6 +176,10 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
       await warning.waitFor({ state: 'hidden' })
     }
   }
+  await touch.detach()
+  // In a short split view only the details need to scroll, even when both buttons wrap.
+  await page.setViewportSize({ width: 390, height: 380 })
+  await checkApprovalLayout('scroll')
   await page.emulateMedia({ colorScheme: null })
   await page.setViewportSize({ width: 1680, height: 1000 })
   // Denying without checking "Remember my choice for this app" denies once only; the next request prompts again.

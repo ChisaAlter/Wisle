@@ -1,24 +1,24 @@
 - banner:
-  - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
-  - button "Session panel"
-  - button "More actions"
-  - button "Open right sidebar"
-  - tablist:
-    - tab "Chat" [selected]
-    - tab "Trajectory"
-  - button "More conversation views"
-- text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
+  - banner:
+    - navigation "Session hierarchy": Reply with a one-sentence description
+    - text: Standard mode
+    - button "More actions"
+    - button "More actions"
+    - button "Open right sidebar"
+- text: Reply with a one-sentence description of event sourcing, then stop.
 - button "Copy"
+- button "Edit" [disabled]
+- text: Wait for reply to finish {{clock}}
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
 - paragraph: partial
 - status: Deep diving
-- text: Deep diving for {{duration}} ···
+- text: Deep diving for {{duration}}…
 - button "2 queued messages" [disabled] [expanded]
 - list:
   - listitem:
+    - button "Reorder queued message 1 of 2"
     - text: Queue item to remove
     - button "Edit queued message"
     - button "Remove queued message"
@@ -29,6 +29,6 @@
     - button "Cancel editing"
 - textbox "Cmd/Ctrl+Enter steers all queued messages"
 - button "Add files or run commands"
-- 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Access mode, current: Workspace write"': Workspace write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Stop generating"

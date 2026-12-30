@@ -4,6 +4,23 @@ const { z } = require('zod');
 const { createCloudError } = require('../../crypto-envelope');
 const { createInbox } = require('../../../shared/env-client/stream-mux');
 
+const SAFE_UPLOAD_HEADER_KEYS = new Set([
+  'content-type',
+  'accept',
+  'x-file-name',
+  'x-upload-id',
+  'x-content-sha256',
+]);
+const uploadHeaders = z.record(z.string(), z.string().max(512))
+  .refine(
+    (hdrs) => {
+      const entries = Object.entries(hdrs);
+      return entries.length <= 16 && entries.every(([k]) => SAFE_UPLOAD_HEADER_KEYS.has(k.toLowerCase()));
+    },
+    'Only safe upload metadata headers are allowed',
+  )
+  .optional();
+const intentField = z.enum(['passive', 'interactive']).optional();
 const scope = {
   targetKey: z.string().regex(/^[a-f0-9]{64}$/),
   generationId: z.number().int().positive(),
@@ -11,14 +28,16 @@ const scope = {
 };
 const endpoint = z.string().regex(/^[\w$.-]+(?:\/[\w$.-]+)*$/).max(240);
 const dataMessage = z.discriminatedUnion('action', [
-  z.object({ ...scope, action: z.literal('rpc'), endpoint, payload: z.unknown() }).strict(),
-  z.object({ ...scope, action: z.literal('bot'), method: endpoint, params: z.record(z.string(), z.unknown()) }).strict(),
+  z.object({ ...scope, action: z.literal('rpc'), endpoint, payload: z.unknown(), intent: intentField }).strict(),
+  z.object({ ...scope, action: z.literal('bot'), method: endpoint, params: z.record(z.string(), z.unknown()), intent: intentField }).strict(),
   z.object({ ...scope, action: z.literal('upload'),
     path: z.string().regex(/^\/?api\/session\/uploadFileBinary\?[^#\r\n]+$/).max(8192),
     body: z.instanceof(Uint8Array).refine((body) => body.byteLength <= 10 * 1024 * 1024),
+    headers: uploadHeaders,
+    intent: intentField,
   }).strict(),
-  z.object({ ...scope, action: z.literal('open'), endpoint, payload: z.unknown(), duplex: z.boolean() }).strict(),
-  z.object({ ...scope, action: z.literal('events'), lastEventId: z.string().max(256).nullable() }).strict(),
+  z.object({ ...scope, action: z.literal('open'), endpoint, payload: z.unknown(), duplex: z.boolean(), intent: intentField }).strict(),
+  z.object({ ...scope, action: z.literal('events'), lastEventId: z.string().max(256).nullable(), intent: intentField }).strict(),
   z.object({ ...scope, action: z.literal('send'), done: z.boolean(), value: z.unknown().optional() }).strict(),
   z.object({ ...scope, action: z.literal('next') }).strict(),
   z.object({ ...scope, action: z.literal('cancel') }).strict(),
@@ -38,10 +57,13 @@ const dataMessage = z.discriminatedUnion('action', [
  * @property {NodeJS.Timeout} [timer]
  * @property {NodeJS.Timeout} [stallTimer]
  */
-/** @param {{ idleTimeoutMs?: number, stallTimeoutMs?: number }} [options] */
+/** @param {{ idleTimeoutMs?: number, stallTimeoutMs?: number, openEndedStallTimeoutMs?: number, onIntent?: (info: { targetKey: string, generationId: number, action: string, intent: 'passive' | 'interactive' }) => void }} [options] */
 function createDataRelay(options = {}) {
   const idleTimeoutMs = options.idleTimeoutMs ?? 60_000;
   const stallTimeoutMs = options.stallTimeoutMs ?? 120_000;
+  // Open-ended SSE/watch streams stay alive across quiet periods by default
+  // (`0`); callers may opt into an upstream heartbeat watchdog when desired.
+  const openEndedStallTimeoutMs = options.openEndedStallTimeoutMs ?? 0;
   /** @type {Map<string,Request>} */
   const requests = new Map();
 
@@ -73,13 +95,14 @@ function createDataRelay(options = {}) {
     req.reading = true;
     /** @type {Promise<never> | null} */
     let stallReject = null;
-    if (stallTimeoutMs > 0 && !req.openEnded) {
+    const effectiveStallMs = req.openEnded ? openEndedStallTimeoutMs : stallTimeoutMs;
+    if (effectiveStallMs > 0) {
       stallReject = new Promise((_, reject) => {
         req.stallTimer = setTimeout(() => {
-          const err = createCloudError('UPSTREAM_STREAM_STALLED', `Upstream stream stalled for ${stallTimeoutMs}ms`);
+          const err = createCloudError('UPSTREAM_STREAM_STALLED', `Upstream stream stalled for ${effectiveStallMs}ms`);
           close(key, req, err);
           reject(err);
-        }, stallTimeoutMs);
+        }, effectiveStallMs);
         req.stallTimer.unref();
       });
     }
@@ -106,11 +129,15 @@ function createDataRelay(options = {}) {
   async function start(key, req, message) {
     const { signal } = req.controller;
     const { client } = req;
+    const intent = 'intent' in message ? message.intent : undefined;
+    if (intent) {
+      options.onIntent?.({ targetKey: message.targetKey, generationId: message.generationId, action: message.action, intent });
+    }
     if (message.action === 'open' || message.action === 'events') {
       if (message.action === 'open' && message.duplex) req.uplink = createInbox();
       const stream = message.action === 'open'
         ? client.rpc.open('/api', message.endpoint, message.payload, signal, req.uplink)
-        : client.streamBotsEvents({ signal, lastEventId: message.lastEventId });
+        : client.streamBotsEvents({ signal, lastEventId: message.lastEventId, ...(intent ? { intent } : {}) });
       req.openEnded = true;
       req.iterator = stream[Symbol.asyncIterator]();
       expireIdle(key, req);
@@ -119,9 +146,15 @@ function createDataRelay(options = {}) {
     if (message.action === 'rpc') return client.rpc.call('/api', message.endpoint, message.payload, signal);
     if (message.action === 'bot') return client.botsRpc(message.method, message.params, signal);
     if (message.action === 'upload') {
+      /** @type {Record<string, string>} */
+      const headers = { 'content-type': 'application/octet-stream' };
+      if (message.headers) {
+        for (const [k, v] of Object.entries(message.headers)) {
+          headers[k.toLowerCase()] = v;
+        }
+      }
       const response = await client.fileUpload.fetch(message.path, {
-        method: 'POST', signal, body: Buffer.from(message.body),
-        headers: { 'Content-Type': 'application/octet-stream' },
+        method: 'POST', signal, body: Buffer.from(message.body), headers,
       });
       return { status: response.status, body: await response.text() };
     }

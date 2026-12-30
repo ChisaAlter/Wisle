@@ -221,11 +221,20 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
     await page.getByRole('button', { name: 'Open sidebar', exact: true }).first().click()
     await expectConsistent('sidebar expanded again')
 
-    const rightToggle = page.locator('[data-panel-layout-controls] button').last()
-    await rightToggle.click()
-    await expectConsistent('right panel open')
-    await rightToggle.click()
-    await expectConsistent('right panel closed again')
+    const rightToggle = page.locator('[data-panel-toggle="rightbar"]')
+    const rightPanel = page.locator('[data-sidebar-right-panel][data-sidebar-right-open]')
+    async function checkRightPanel(): Promise<void> {
+      expect(await rightToggle.getAttribute('aria-pressed')).toBe('false')
+      await rightToggle.click()
+      await rightPanel.waitFor({ state: 'visible' })
+      expect(await rightToggle.getAttribute('aria-pressed')).toBe('true')
+      await expectConsistent('right panel open')
+      await rightToggle.click()
+      await rightPanel.waitFor({ state: 'hidden' })
+      expect(await rightToggle.getAttribute('aria-pressed')).toBe('false')
+      await expectConsistent('right panel closed again')
+    }
+    await checkRightPanel()
 
     // Long scrolled transcript: fenced code blocks carry `tabindex="0"` and
     // messages include buttons/links. Scroll them behind the 48px caption band
@@ -280,6 +289,7 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
     expect(overlapped, 'code block with tabindex must scroll into the 0..48px caption band').toBe(true)
     await expectConsistent('scrolled long transcript with code blocks and buttons behind caption band')
 
+    await checkRightPanel()
     expect(tripwire.pageErrors).toEqual([])
   })
 })

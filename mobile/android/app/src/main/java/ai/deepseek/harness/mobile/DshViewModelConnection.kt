@@ -857,7 +857,7 @@ internal fun DshViewModel.onTrimMemoryImpl(level: Int) {
             if (history.size > TRIMMED_HISTORY_ENTRIES) {
                 history = history.takeLast(TRIMMED_HISTORY_ENTRIES)
                 beforeSeq = history.mapNotNull(::historySeq).minOrNull()
-                update { copy(rows = nativeHistoryRows()) }
+                update { copy(rows = nativeHistoryRows(), hasOlder = beforeSeq != null, overview = overview.copy(firstLoadedSeq = beforeSeq)) }
             }
         }
         level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {

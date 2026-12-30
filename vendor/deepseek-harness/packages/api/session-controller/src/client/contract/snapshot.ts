@@ -38,10 +38,8 @@ export type PendingSubmissionAttachment =
 export type PendingSubmissionPlacement = 'transcript' | 'queued' | 'steering'
 
 /**
- * One local prompt-submission echo: registered when a submission begins and
- * published once the Host accepts the prompt, so the conversation shows the
- * message before its durable admission completes. Client-memory only — reload
- * and reconnect rebuild the conversation from durable events alone.
+ * A local message shown from submission until its durable replacement or
+ * failure. Reconnect and reload rebuild Chat from durable events alone.
  */
 export interface PendingSubmission {
   /** The prompt RPC identity; the durable `user/message` source echoes it as `rpcId`. */
@@ -68,7 +66,7 @@ export interface PromptError {
 /** Immutable Session lifecycle and control snapshot. */
 export interface SessionSnapshot {
   readonly sessionId: SessionId
-  /** Local prompt-submission echoes the Host accepted and that are not yet observed as durable events or queue occurrences. */
+  /** Local messages awaiting their durable events or queue occurrences. */
   readonly pendingSubmissions: readonly PendingSubmission[]
   readonly running: boolean
   readonly subagent: {
@@ -88,8 +86,8 @@ export interface SessionSnapshot {
   readonly promptError: PromptError | null
   readonly blank: boolean
   readonly lastAgentError: string | null
-  /** A prompt call has begun on this Client Session object. */
+  /** A local message is pending or the Host has accepted a prompt. */
   readonly promptAttempted: boolean
-  /** The first accepted prompt has not reached a durable `turn/start` event. */
+  /** The first submitted prompt has not reached a durable `turn/start` event. */
   readonly awaitingFirstTurn: boolean
 }

@@ -274,9 +274,13 @@ function createConnectionFsm(options) {
   /**
    * Transition to `Reconnecting` and schedule a generation-guarded retry timer
    * with bounded jittered exponential backoff.
+   * When the timer fires, it performs the valid FSM cycle `Reconnecting -> Probing`
+   * (advancing to a fresh `generationId` while preserving retry `attempt`) before
+   * invoking `onRetry(nextGenId)`, which then resolves to `Connected` or calls
+   * `scheduleReconnect(nextGenId, ...)` again — never `Reconnecting -> Reconnecting`.
    * @param {number} genId
    * @param {(nextGenId: number) => void} onRetry
-   * @param {{ reason?: string, errorCode?: string | null }} [opts]
+   * @param {{ reason?: string, retryReason?: string, errorCode?: string | null }} [opts]
    * @returns {{ applied: true, backoffMs: number, attempt: number, event: ConnectionTransitionEvent } | { applied: false, stale: true, currentGenId: number }}
    */
   function scheduleReconnect(genId, onRetry, opts = {}) {
@@ -304,7 +308,11 @@ function createConnectionFsm(options) {
       }
       reconnectTimer = null;
       reconnectTimerGenId = null;
-      onRetry(currentGenId);
+      const probe = beginSession({
+        reason: opts.retryReason || 'reconnect_probe',
+        resetAttempts: false,
+      });
+      onRetry(probe.generationId);
     }, delayMs);
 
     return { applied: true, backoffMs: delayMs, attempt: currentAttempt, event: res.event };

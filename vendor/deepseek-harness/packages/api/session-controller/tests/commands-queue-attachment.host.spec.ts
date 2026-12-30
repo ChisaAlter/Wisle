@@ -133,6 +133,25 @@ async function expectFailure(operation: Promise<unknown>, code: string): Promise
 }
 
 describe('Session queue commands', () => {
+  it.each(['next-turn', 'next-step'] as const)('protects submitted question answers in %s from queue actions', async (target) => {
+    const { ctx, controller, agent, inbox, steer } = await commandHarness()
+    try {
+      const answer = createUserMessage({
+        source: { kind: 'user-question-reply', callId: 'original', outcome: 'answered' } as never,
+        content: [{ type: 'text', text: '{"kind":"answer_to_pending_question"}' }],
+      })
+      inbox.append(target, answer)
+      for (const action of [
+        { kind: 'edit', content: [{ type: 'text', text: 'replacement' }] },
+        { kind: 'move', toIndex: 0 }, { kind: 'steer' }, { kind: 'remove' },
+      ] as const) {
+        await expectFailure(controller.updateQueue({ sessionId: agent.id, itemId: answer.id, action }), 'gateway/bad-request')
+      }
+      expect([...inbox.nextTurn, ...inbox.nextStep]).toEqual([answer])
+      expect(steer).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('edits a blockquote into ordinary text without changing prompt correlation', async () => {
     const { ctx, controller, agent, inbox } = await commandHarness()
     try {

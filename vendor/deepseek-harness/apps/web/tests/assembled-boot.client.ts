@@ -192,9 +192,30 @@ interface FixtureWindow extends Window {
 }
 
 class ResizeObserverStub {
-  observe(): void {}
-  disconnect(): void {}
-  unobserve(): void {}
+  private readonly observed = new Set<Element>()
+  constructor(private readonly callback: ResizeObserverCallback) {}
+
+  observe(target: Element): void {
+    // jsdom reports zero height even after the host opens a Session. Give
+    // the real transcript virtualizer a bounded viewport for search reveals.
+    if (!target.hasAttribute('data-conversation-scroll') || this.observed.has(target)) return
+    this.observed.add(target)
+    const box = { inlineSize: 800, blockSize: 620 }
+    Object.defineProperty(target, 'clientHeight', { configurable: true, value: box.blockSize })
+    queueMicrotask(() => {
+      if (!this.observed.has(target)) return
+      this.callback([{
+        target,
+        contentRect: new DOMRect(0, 0, box.inlineSize, box.blockSize),
+        borderBoxSize: [box],
+        contentBoxSize: [box],
+        devicePixelContentBoxSize: [box],
+      }], this)
+    })
+  }
+
+  disconnect(): void { this.observed.clear() }
+  unobserve(target: Element): void { this.observed.delete(target) }
 }
 
 const win = window as FixtureWindow
@@ -345,19 +366,47 @@ export function mountAssembledApp(options: AssembledBootOptions = {}): Assembled
   return remote
 }
 
+/** Select Workspace grouping through the mounted menu and return the replacement tree. */
+export async function groupAssembledSessionsByWorkspace(): Promise<HTMLElement> {
+  const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
+  if (tree.querySelector('[data-row-key^="workspace:"]') === null) {
+    fireEvent.click(screen.getByRole('button', { name: 'View options' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Workspace' }))
+  }
+  return waitFor(() => {
+    const grouped = screen.getByRole('tree', { name: 'Sessions' })
+    if (!grouped.querySelector('[data-row-key^="workspace:"]')) throw new Error('Workspace groups missing')
+    return grouped
+  })
+}
+
+/** Reveal an older Turn through in-session search without disabling transcript virtualization. */
+export async function findAssembledTurn(needle: string): Promise<void> {
+  const scroller = await waitFor(() => {
+    const flow = document.querySelector('[data-chat-flow]')
+    const target = flow?.closest<HTMLElement>('[data-conversation-scroll]')
+    if (!target || !flow?.querySelector('[data-chat-flow-key]')) throw new Error('Transcript not ready')
+    return target
+  }, { timeout: 10_000 })
+  fireEvent.keyDown(scroller, { key: 'f', code: 'KeyF', ctrlKey: true })
+  const input = await screen.findByLabelText('Find in session', { selector: 'input' })
+  fireEvent.change(input, { target: { value: needle } })
+  await waitFor(() => {
+    if (!scroller.querySelector('[data-chat-flow]')?.textContent?.includes(needle)) {
+      throw new Error(`Fixture Turn missing: ${needle}`)
+    }
+  }, { timeout: 10_000 })
+  fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' })
+}
+
 /**
- * Create a fixture Session through the sidebar and wait for its own composer to mount.
+ * Wait for the blank Session opened at startup and its resident composer.
  * @param remote - fixture transport returned by mountAssembledApp.
  * @returns composer inside the Session named by this creation's reply.
  */
 export async function createAssembledSessionComposer(remote: AssembledRemote): Promise<HTMLElement> {
-  const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
-  const start = tree.querySelector<HTMLButtonElement>('button[aria-label="New session in fixture"]')
-  if (start === null) throw new Error('fixture Workspace new-session action missing')
-  const previousCalls = remote.mock.log.calls('session/create').length
-  fireEvent.click(start)
   return await waitFor(() => {
-    const creation = remote.mock.log.calls('session/create')[previousCalls]
+    const creation = remote.mock.log.calls('session/ensureBlank').at(-1)
     if (creation?.state !== 'answered') throw new Error('fixture Session creation has not completed')
     const { value: { sessionId } } = creation.result as { value: { sessionId: string } }
     const conversation = [...document.querySelectorAll<HTMLElement>('[data-conversation-session]')]

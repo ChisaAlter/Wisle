@@ -733,11 +733,7 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
     val events = result.objects("events")
     val committedHistory = history.filter { historySeq(it) != null }
     val mergedHistory = if (older) mergeHistory(events, committedHistory) else mergeHistory(committedHistory, events).sortedBy { historySeq(it) ?: Long.MAX_VALUE }
-    history = when {
-        mergedHistory.size <= MAX_HISTORY_ENTRIES -> mergedHistory
-        older -> mergedHistory.take(MAX_HISTORY_ENTRIES)
-        else -> mergedHistory.takeLast(MAX_HISTORY_ENTRIES)
-    }
+    history = boundedHistory(mergedHistory, MAX_HISTORY_ENTRIES, older)
     history.forEach { entry ->
         val event = historyEvent(entry)
         if (event.string("type") == "approval/decided") {
@@ -745,8 +741,17 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
             liveApprovals.remove(key); resolvedApprovals.add(key)
         }
     }
-    val minSeq = history.mapNotNull(::historySeq).minOrNull() ?: events.mapNotNull(::historySeq).minOrNull()
-    if (older || beforeSeq == null) beforeSeq = minSeq
+    val pageStart = events.mapNotNull(::historySeq).minOrNull()
+    val minSeq = history.mapNotNull(::historySeq).minOrNull()
+    // A tail refresh only describes the latest page. It must not reopen an
+    // exhausted cursor, or hide older entries evicted from the local cache.
+    val moreHistory = when {
+        minSeq == null -> false
+        history.firstOrNull() !== mergedHistory.firstOrNull() -> true
+        older || pageStart == minSeq -> pageStart != null && result["hasMore"].flag()
+        else -> chat.hasOlder
+    }
+    beforeSeq = minSeq
     val values = projections["values"].objectValue()
     val selection = values["modelSelection"].objectValue()
     val currentModel = listOf("next", "pending", "lastUsed").firstNotNullOfOrNull { selection[it] as? JsonObject } ?: obj()
@@ -792,7 +797,7 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
         title = values.string("title").ifBlank { title },
         running = isRunningNow,
         managedComposer = isManagedNow,
-        hasOlder = if (older || beforeSeq == minSeq) result["hasMore"].flag() && minSeq != null else hasOlder,
+        hasOlder = moreHistory,
         approval = pendingApproval(id), question = pendingQuestion(id, projectedQuestion),
         pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
         permission = permCatalog.find { it.id == permissions }?.label ?: permissions.ifBlank { permission },

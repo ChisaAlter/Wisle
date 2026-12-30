@@ -73,6 +73,19 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Only newly appended rows are unread. Loading older pages can also grow the list. */
+internal fun countAppendedTimelineRows(previousTailId: String?, rows: List<NativeRow>, showReasoning: Boolean): Int {
+    if (previousTailId == null) return 0
+    var appended = 0
+    for (index in rows.indices.reversed()) {
+        val row = rows[index]
+        if (row.id == previousTailId) return appended
+        if (showReasoning || row.role != "reasoning") appended++
+    }
+    // A replacement snapshot or a completed stream can remove the old anchor.
+    return 0
+}
+
 internal sealed interface DisplayItem {
     val id: String
 
@@ -168,8 +181,9 @@ internal fun NativeTimeline(
             { onAction(NativeChatAction("retry", state.sessionId)) }
         } else null
     }
-    val filteredRows = remember(state.rows, preferences?.showReasoning) {
-        state.rows.filter { it.role != "reasoning" || preferences?.showReasoning != false }
+    val showReasoning = preferences?.showReasoning != false
+    val filteredRows = remember(state.rows, showReasoning) {
+        if (showReasoning) state.rows else state.rows.filterNot { it.role == "reasoning" }
     }
     val displayItems = remember(filteredRows) { groupNativeDisplayItems(filteredRows) }
     val latestEditableSeq = remember(filteredRows, state.running, state.offline, state.readOnly) {
@@ -186,7 +200,8 @@ internal fun NativeTimeline(
     val scope = rememberCoroutineScope()
     var initialShown by rememberSaveable(state.sessionId) { mutableStateOf(false) }
     var followTail by rememberSaveable(state.sessionId) { mutableStateOf(true) }
-    var seenCount by remember(state.sessionId) { mutableIntStateOf(filteredRows.size) }
+    val tailId = state.rows.lastOrNull()?.id
+    var seenTailId by remember(state.sessionId) { mutableStateOf(tailId) }
     var unreadCount by remember(state.sessionId) { mutableIntStateOf(0) }
     val showJump by remember(list) { derivedStateOf { (!followTail && list.canScrollForward) || unreadCount > 0 } }
     val bottomIndex = displayItems.size + (if (state.hasOlder) 1 else 0)
@@ -209,13 +224,13 @@ internal fun NativeTimeline(
                 }
             }
     }
-    LaunchedEffect(filteredRows.size, followTail) {
-        val delta = filteredRows.size - seenCount
-        seenCount = filteredRows.size
+    LaunchedEffect(state.sessionId, tailId, followTail) {
+        val previousTailId = seenTailId
+        seenTailId = tailId
         if (followTail || !list.canScrollForward) {
             unreadCount = 0
-        } else if (delta > 0) {
-            unreadCount += delta
+        } else {
+            unreadCount += countAppendedTimelineRows(previousTailId, state.rows, showReasoning)
         }
     }
     LaunchedEffect(

@@ -153,6 +153,7 @@ export function apply(ctx: ClientContext): void {
     () => ctx.slots.register({
       name: 'conversation.session.panel.activity.icon',
       key: 'subagents',
+      residency: 'rebind',
     }, SubagentActivityIcon),
   )
   const rowActions: SubagentRowActionsInjected = { openChildAside }

@@ -63,6 +63,59 @@ class NativeDesktopControllerTest {
         assertEquals(descriptor, controller.state.detail)
         assertTrue(controller.state.error.contains("conflict"))
     }
+    @Test fun directoryChangeNeverReusesRowsFromThePreviousFolder() = runTest {
+        val controller = NativeDesktopController(this, { "owner" }, { "session" }, { "/project" }, { _, payload ->
+            val path = payload["args"].objectValue().string("path")
+            if (path == "missing") throw MobileRpcException("workspace-file/not-found", "no entry at \"missing\"")
+            if (path == "root.txt") throw MobileRpcException("workspace-file/not-directory", "\"root.txt\" is a file")
+            obj("entries" to listOf(obj("name" to "root.txt", "type" to "file")), "truncated" to true)
+        }, { _, _ -> obj() })
+        controller.open("files"); runCurrent()
+        assertEquals("root.txt", controller.state.data.objects("entries").single().string("name"))
+        controller.listFiles("missing")
+        assertTrue(controller.state.busy)
+        assertTrue(controller.state.data.isEmpty())
+        runCurrent()
+        assertEquals("missing", controller.state.path)
+        assertFalse(controller.state.loaded)
+        assertEquals("找不到文件或文件夹，请刷新后重试。", controller.state.error)
+        assertTrue(controller.state.data.isEmpty())
+        controller.listFiles("root.txt"); runCurrent()
+        assertEquals("无法将此路径作为文件夹打开，请刷新后重试。", controller.state.error)
+        assertTrue(controller.state.data.isEmpty())
+        controller.listFiles(""); runCurrent()
+        assertTrue(controller.state.loaded)
+        assertTrue(controller.state.error.isBlank())
+        assertEquals("root.txt", controller.state.data.objects("entries").single().string("name"))
+    }
+
+    @Test fun invalidComparisonCannotShowFilesFromThePreviousDiff() = runTest {
+        val controller = NativeDesktopController(this, { "owner" }, { "session" }, { "/project" }, { _, _ -> obj() }, { _, payload ->
+            val options = payload["options"].objectValue()
+            when {
+                options.string("baseRef") == "missing" -> JsonNull
+                options["staged"].flag() -> obj("files" to emptyList<JsonObject>())
+                else -> obj("files" to listOf(obj("path" to "change.txt")))
+            }
+        })
+        controller.open("diff"); runCurrent()
+        controller.showDiff(controller.state.data.objects("files").single())
+        assertEquals("change.txt", controller.state.detail.string("path"))
+        controller.diff(" missing ")
+        assertTrue(controller.state.busy)
+        assertTrue(controller.state.detail.isEmpty())
+        assertTrue(controller.state.data.isEmpty())
+        runCurrent()
+        assertEquals("missing", controller.state.baseRef)
+        assertFalse(controller.state.loaded)
+        assertTrue(controller.state.error.contains("无法读取更改"))
+        assertTrue(controller.state.data.isEmpty())
+        controller.diff(""); runCurrent()
+        assertTrue(controller.state.loaded)
+        assertTrue(controller.state.error.isBlank())
+        assertEquals("change.txt", controller.state.data.objects("files").single().string("path"))
+    }
+
     @Test fun nullDiffIsFailureAndEmptyFilesIsHonestEmptySuccess() = runTest {
         var response: JsonElement = JsonNull
         val controller = NativeDesktopController(this, { "o" }, { "s" }, { "/p" }, { _, _ -> obj() }, { _, _ -> response })
