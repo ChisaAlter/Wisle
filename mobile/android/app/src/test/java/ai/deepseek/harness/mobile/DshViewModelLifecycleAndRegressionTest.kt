@@ -20,6 +20,9 @@ import java.util.Base64
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DshViewModelLifecycleAndRegressionTest {
+    @get:org.junit.Rule
+    val chineseCopy = ChineseCopyRule()
+
     private val models = mutableListOf<DshViewModel>()
 
     @Before
@@ -301,6 +304,7 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.leaveComputer()
     }
 
+    @ChineseCopy
     @Test
     fun gitRefNameWorkingTreeStayOnGitPanelAndDraftNeverFallsBackToCreatePr() = lifecycleTest {
         var failure = "Unsupported git action: git-generate-change-request-draft"
