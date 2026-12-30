@@ -1,9 +1,6 @@
-# Wisle 0.3.19
+# Wisle 0.3.20
 
-- **Account & cross-account remote interconnection**: Added opt-in cross-account remote access via one-time invitation codes with per-connection host confirmation dialogs and live grant revocation; fixed host approval getting wedged after a timeout or window close, deduplicated concurrent connect requests with window identity guards, aligned non-443 relay TLS detection, delivered close RPCs on disconnect/dispose, made `/account-connection` one-shot, and added redacted audit logging for denied remote RPCs.
-- **Free service mode & self-hosted cloud**: Updated desktop and mobile web cloud surfaces for disabled billing and paused official cloud sandboxes, clarifying that accounts, remote interconnection, and credential sync remain free while keeping one-click self-hosted server connection.
-- **Ambient fluid backdrop & live appearance preview**: Modularized the ambient fluid renderer backends and shaders, added live workspace preview while editing background effects in Appearance settings with separate base and bloom color slots, and refined light/dark preset palettes.
-- **Startup recovery, focus handoff, and file/workspace watching**: Added automatic `dsh-whale` staging recovery when pre-extracted runtime assets are stale or incomplete; handed input focus cleanly to the Harness view whenever the window or covered boot view regains focus; fixed file preview live-update races during load and added a short post-arm reconcile pass for macOS Git workspace watching.
-- **Hybrid environments, catalog tooling, and macOS packaging**: Cached resolved SSH mirror lookups and stopped misattributing entries missing a working directory as SSH sessions; fixed UTF-16 code-unit mismatch reporting and CRLF handling in client slot catalog generation; excluded native `.build` scratch directories from Harness staging and packaged runtimes, unified empty macOS signing credentials, and failed closed on partial Apple signing or notarization secrets.
+- **DeepSeek Harness update**: The desktop package now ships DeepSeek Harness `0.3.0-rc.4`, matching Wisle's current upstream pin while retaining Wisle's desktop integration and compatibility layer.
+- **English localization**: Includes English localization for desktop startup and error messages (PR #988).
 
 Installers are available for Windows x64 and macOS Apple Silicon. The Mac installer is unsigned. Android is released separately, and Magpie is installed on demand from its official upstream releases via the launcher.
