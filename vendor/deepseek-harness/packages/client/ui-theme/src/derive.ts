@@ -236,9 +236,9 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   const borderL2 = withAlpha(borderInkHex, isDark ? 0.095 + contrastFactor * 0.04 : 0.095 + contrastFactor * 0.045)
   const borderL3 = withAlpha(borderInkHex, isDark ? 0.145 + contrastFactor * 0.045 : 0.145 + contrastFactor * 0.045)
   const borderL4 = withAlpha(borderInkHex, isDark ? 0.20 + contrastFactor * 0.05 : 0.20 + contrastFactor * 0.05)
-  const composerBorder = isDark ? borderL2 : borderL3
-  const composerBorderHover = isDark ? borderL3 : withAlpha(borderInkHex, 0.175 + contrastFactor * 0.045)
-  const composerBorderFocus = isDark ? borderL3 : borderL4
+  const composerBorder = borderL1
+  const composerBorderHover = withAlpha(borderInkHex, 0.075 + contrastFactor * 0.035)
+  const composerBorderFocus = borderL2
 
   const navActive = mixUntilContrast(
     surfaceBg,
@@ -499,7 +499,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-composer-border-hover': composerBorderFocus,
     '--dsh-composer-shadow': isDark
       ? `0 0 0 0.5px ${composerBorder}, 0 1px 3px -1px rgb(0 0 0 / 0.22), 0 4px 16px -2px rgb(0 0 0 / 0.28), 0 12px 30px -12px rgb(0 0 0 / 0)`
-      : `0 0 0 1px ${composerBorder}, 0 1px 2px -0.5px rgb(${shadowRgb} / 0.045), 0 3px 12px -4px rgb(${shadowRgb} / 0.06), 0 10px 24px -12px rgb(${shadowRgb} / 0)`,
+      : `0 0 0 1px ${composerBorder}, 0 1px 3px -1px rgb(${shadowRgb} / 0.025), 0 4px 20px -4px rgb(${shadowRgb} / 0.045), 0 10px 24px -12px rgb(${shadowRgb} / 0)`,
     '--dsh-composer-inner-light': isDark
       ? `inset 0 1px 0 ${frameRingHighlight}, inset 0 0 12px 1px rgba(255, 255, 255, 0.25)`
       : 'inset 0 0 12px 1px rgba(255, 255, 255, 0.28)',

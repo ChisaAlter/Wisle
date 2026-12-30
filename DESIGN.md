@@ -79,18 +79,18 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 ```css
 /* Rest */
---dsh-composer-border: rgba(17, 20, 26, 0.15);
---dsh-composer-border-hover: rgba(17, 20, 26, 0.20);
+--dsh-composer-border: rgba(17, 20, 26, 0.055);
+--dsh-composer-border-hover: rgba(17, 20, 26, 0.095);
 --dsh-composer-shadow:
-  0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.15)),
-  0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.045),
-  0 3px 12px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
+  0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.055)),
+  0 1px 3px -1px rgb(var(--dsh-shadow-rgb) / 0.025),
+  0 4px 20px -4px rgb(var(--dsh-shadow-rgb) / 0.045),
   0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
 --dsh-composer-inner-light: inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
 
 /* Hover */
 --dsh-composer-hover-shadow:
-  0 0 0 1px rgba(17, 20, 26, 0.19),
+  0 0 0 1px rgba(17, 20, 26, 0.075),
   0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.055),
   0 7px 18px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
   0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045);
@@ -98,7 +98,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 /* Focus (floating elevation) */
 --dsh-composer-focus-shadow:
-  0 0 0 1px rgba(17, 20, 26, 0.22),
+  0 0 0 1px rgba(17, 20, 26, 0.095),
   0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.065),
   0 11px 26px -6px rgb(var(--dsh-shadow-rgb) / 0.095),
   0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085);
@@ -109,10 +109,10 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 ```css
 /* Rest */
---dsh-composer-border: var(--dsw-alias-border-l2);
---dsh-composer-border-hover: var(--dsw-alias-border-l3);
+--dsh-composer-border: var(--dsw-alias-border-l1);
+--dsh-composer-border-hover: var(--dsw-alias-border-l2);
 --dsh-composer-shadow:
-  0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+  0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l1)),
   0 1px 3px -1px rgb(0 0 0 / 0.24),
   0 4px 18px -2px rgb(0 0 0 / 0.32),
   0 12px 30px -12px rgb(0 0 0 / 0);
@@ -122,7 +122,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 /* Hover */
 --dsh-composer-hover-shadow:
-  0 0 0 0.5px var(--dsw-alias-border-l3),
+  0 0 0 0.5px var(--dsw-alias-border-l2),
   0 3px 7px -2px rgb(0 0 0 / 0.30),
   0 10px 24px -6px rgb(0 0 0 / 0.42),
   0 16px 38px -14px rgb(0 0 0 / 0.22);
@@ -132,7 +132,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 /* Focus (floating elevation + top bevel highlight + frosted inner rim) */
 --dsh-composer-focus-shadow:
-  0 0 0 1px var(--dsw-alias-border-l3),
+  0 0 0 1px var(--dsw-alias-border-l2),
   0 4px 10px -2px rgb(0 0 0 / 0.34),
   0 14px 32px -8px rgb(0 0 0 / 0.50),
   0 22px 48px -14px rgb(0 0 0 / 0.40);
@@ -184,7 +184,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 - **Radii & Shell Geometry**：遵守统一的同心圆壳层几何与圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：
   - **Windows / macOS / Linux** 常态窗口统一使用外框圆角 `20px`、工作区 inset `6px`、工作区圆角 `14px`（Windows 与 macOS/Linux 一致采用透明窗 + CSS 自绘 `20px` 外轮廓）。最大化或全屏时窗口外框圆角 `0px`，工作区 inset `6px`，工作区圆角收敛为 `8px`。
   - **顶部会话标签** 各平台统一使用 `6px` 圆角（`--dsh-tab-radius: var(--dsw-radius-compact)`）。标签与工作区均采用 `corner-shape: round`，激活标签与下方工作区共用同一背景色事实源（`--dsh-chrome-tab-active-bg` 始终对齐 `--dsh-workspace-surface-bg`，并搭配与工作区一致的 `0.5px` 内描边与渐变磨砂），侧栏选中会话保持独立平面底色。未选中与悬停态按工作区底色单调插值（透明壁纸模式悬停保留柔和交互底色），确保任意主题与材质下均满足 `顶栏 < 未选中 < 悬停 < 激活 === 工作区`。普通会话在标签标题前和侧栏卡片第二行显示运行位置，队友在头像右下角显示位置角标。
-  - **组件尺度**：输入框 `--dsh-composer-radius: 20px` / `--dsw-radius-composer: 22px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
+  - **组件尺度**：输入框 `--dsw-radius-composer: 20px`，炫光外框 `--dsw-radius-composer-frame: 24px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
 
 ---
 

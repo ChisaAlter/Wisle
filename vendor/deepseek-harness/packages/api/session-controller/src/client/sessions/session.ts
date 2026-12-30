@@ -679,6 +679,7 @@ export class Session implements SessionFace {
     }
     if (running) this.firstPromptPendingTurn = false
     if (this.running === running) return
+    if (!running) this.markRunEnded()
     this.running = running
     this.notifier.markDirty()
   }
@@ -975,7 +976,16 @@ export class Session implements SessionFace {
     // registered by the feed subscribers above, so the echo-retirement frame
     // scheduled here always runs after the durable node became renderable.
     this.observeSubmissionEvent(event)
-    return awaitingFirstTurn !== this.firstPromptPendingTurn
+    const echoesChanged = event.type === 'turn/end' && this.markRunEnded()
+    return echoesChanged || awaitingFirstTurn !== this.firstPromptPendingTurn
+  }
+
+  /** Keep local identities for deduplication without prolonging the running indicator. */
+  private markRunEnded(): boolean {
+    const awaitingRun = (echo: PendingSubmission) => echo.placement === 'transcript' && !echo.runEnded
+    if (!this.pendingSubmissions.some(awaitingRun)) return false
+    this.pendingSubmissions = this.pendingSubmissions.map(echo => awaitingRun(echo) ? { ...echo, runEnded: true } : echo)
+    return true
   }
 
   /** Observe durable acceptance even when insertion and claim share one projection notification. */

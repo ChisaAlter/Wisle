@@ -61,7 +61,7 @@ html[data-dshd-window-hidden]:not([data-dsh-minimal]):not([data-dsh-skin='codex'
 
 @media (max-resolution: 1.49dppx) {
   body {
-    --dsh-composer-rim-feather: 0 0 0 1.5px color-mix(in srgb, var(--dsh-composer-border, var(--dsw-alias-border-l2)) 40%, transparent);
+    --dsh-composer-rim-feather: 0 0 0 1.5px color-mix(in srgb, var(--dsh-composer-border, var(--dsw-alias-border-l2)) 15%, transparent);
   }
 }
 

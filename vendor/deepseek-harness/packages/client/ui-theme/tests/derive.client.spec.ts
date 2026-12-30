@@ -975,7 +975,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(lightDerive['--dsh-composer-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightDerive['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
-    expect(lightDerive['--dsh-composer-border']).toBe(lightDerive['--dsw-alias-border-l3'])
+    expect(lightDerive['--dsh-composer-border']).toBe(lightDerive['--dsw-alias-border-l1'])
     expect(lightDerive['--dsh-composer-inner-light']).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
@@ -997,7 +997,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     const restShadowBlocks = [...platformCss.matchAll(/--dsh-composer-shadow:[\s\S]*?;/g)].map(m => m[0])
     expect(restShadowBlocks.length).toBe(4)
     expect(restShadowBlocks[0]).toMatch(/0 0 0 1px var\(--dsh-composer-border/)
-    expect(restShadowBlocks[2]).toMatch(/0 0 0 1px rgba\(0, 0, 0, 0\.16\)/)
+    expect(restShadowBlocks[2]).toMatch(/0 0 0 1px rgba\(0, 0, 0, 0\.055\)/)
     const composerBorderBlocks = [...platformCss.matchAll(/--dsh-composer-border:\s*[^;]+;/g)].map(m => m[0])
     expect(composerBorderBlocks.length).toBe(4)
 

@@ -40,7 +40,6 @@ html[data-dsh-skin='codex'] {
   --dsw-corner-shape: round;
   --dsh-frame-gap: 0px;
   --dsh-panel-radius: 12px;
-  --dsh-composer-radius: 14px;
   --dsh-bubble-radius: 14px 14px 4px 14px;
   --dsh-modal-radius: 14px;
   --dsh-popover-radius: 10px;
@@ -268,7 +267,6 @@ html[data-dsh-skin='claude'] [data-dsh-frame][data-rightbar-collapsed] [data-dsh
 html[data-dsh-skin='claude'] {
   --dsh-frame-gap: 0px;
   --dsh-panel-radius: 14px;
-  --dsh-composer-radius: 20px;
   --dsh-bubble-radius: 18px;
   --dsh-modal-radius: 20px;
   --dsh-popover-radius: 14px;
