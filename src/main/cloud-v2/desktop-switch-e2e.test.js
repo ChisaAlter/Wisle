@@ -1009,3 +1009,60 @@ desktopTest('sidebar and composer move one teammate with its home, updated notes
     await ui.checkFeedback();
   }
 }, { whale: true, seed: seedTeammate });
+
+for (const generation of ['legacy', 'current']) {
+  desktopTest('new conversation in a cloud project with ' + generation + ' runtime', async ({
+    desktop, ui, originalId, t,
+  }) => {
+    const { page } = ui;
+    await signIn(desktop.ipc);
+    await openOriginalChat(page, originalId);
+    const cloud = await switchLocation(ui, 'primary-cloud');
+    await checkSidebar(page, cloud);
+    const remote = desktop.foundation.envRegistry.get(cloud.dstTargetKey);
+    const call = remote.rpc.call.bind(remote.rpc);
+    const list = async () => (await call('/api', 'workspace/list', { args: { _request: {} } })).value.items;
+    const [project] = await list();
+    const calls = [];
+    const { createEnvironmentRegistry } = require('../../shared/env-client');
+    const published = createEnvironmentRegistry({
+      fetchImpl: async () => new Response('not found', { status: 404 }),
+    }).register({
+      targetKey: cloud.dstTargetKey, targetRef: remote.targetRef, generationId: 1,
+      gatewayOrigin: 'http://127.0.0.1:4999', gatewayToken: 'fixture',
+    });
+    // Emulate the published controller's unknown-method response and id-only
+    // create receipt. Keep the real IPC, workspace, creation, follow and send.
+    t.mock.method(remote.rpc, 'call', async (channel, endpoint, payload, signal) => {
+      if (endpoint === 'session/ensureBlank' || endpoint === 'session/create') {
+        calls.push([endpoint, payload.args.request.workspaceId]);
+      }
+      if (generation === 'legacy' && endpoint === 'session/ensureBlank') {
+        return published.rpc.call(channel, endpoint, payload, signal);
+      }
+      const result = await call(channel, endpoint, payload, signal);
+      if (generation === 'legacy' && endpoint === 'session/create' && result.ok) return { ok: true, value: { sessionId: result.value.sessionId } };
+      return result;
+    });
+    await page.getByRole('button', { name: '新建会话', exact: true }).first().click();
+    await page.waitForFunction(key => {
+      const trigger = document.querySelector('[data-dshc-target-trigger]');
+      return trigger && !trigger.dataset.dshcTargetTrigger.includes(key) && trigger.innerText.includes('云端');
+    }, cloud.targetClientSessionKey, { timeout: 10000 });
+    assert.deepEqual(calls, generation === 'legacy'
+      ? [['session/ensureBlank', project.workspaceId], ['session/create', project.workspaceId]]
+      : [['session/ensureBlank', project.workspaceId]]);
+    const [updated] = await list();
+    assert.equal(updated.workspaceId, project.workspaceId);
+    assert.equal(updated.sessionIds.length, 2);
+    const id = updated.sessionIds.find(value => value !== cloud.targetNativeSessionId);
+    assert.ok(id);
+    await ui.send('First turn in cloud project');
+    if (nativeRunner) {
+      await stopTestGeneration(desktop, cloud.dstTargetKey, id, 'First turn in cloud project');
+    } else {
+      const events = await call('/api', 'session/events', { args: { request: { sessionId: id } } });
+      assert.deepEqual(userTexts(events.value.items), ['First turn in cloud project']);
+    }
+  }, { runnerEntryPath: nativeRunner });
+}

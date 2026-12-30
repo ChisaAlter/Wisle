@@ -1,0 +1,328 @@
+{
+  "account/deepseek-account": {
+    "account/cancelSignIn": "6db374f86111e8103866f4f9",
+    "account/getBalance": "6137b668658786518a244e4f",
+    "account/getNotificationContent": "4bea92b1da5831974f3f2b34",
+    "account/getNotifications": "3b3bcbcbd309916e9e9f8833",
+    "account/getProfile": "f5b40e00420174ce51e66630",
+    "account/getState": "e045a329fe2229a9e3b9b960",
+    "account/hasRunningAccountTasks": "974e1c138b39b832af616f20",
+    "account/reportNotificationEvent": "5b46fd8cc517a394b8770600",
+    "account/signOut": "69b7feea693a051a5cde0c8f",
+    "account/startSignIn": "41346c3e00412c5b337354e4",
+    "account/watch": "02d6dafb6ed7d6c0d046f49f",
+    "account/watchExpiry": "98c7d08b76bcd187eda6926f"
+  },
+  "account/deepseek-chat-import": {
+    "deepseekChatImport/limits": "47dc5e4d7a98c06cf8354923"
+  },
+  "api/job-controller": {
+    "job/follow": "0d8373a93962a84ccea6773d",
+    "job/kill": "3f84d2bc69b90bb57545c782",
+    "job/list": "5ab840dde691b69507283f57"
+  },
+  "api/remote-access": {
+    "remoteAccess/follow": "442d26b29b2ee33f4d9ee671"
+  },
+  "api/session-controller": {
+    "session/attachment": "9d573361d1e4002680e42822",
+    "session/blankReuse": "3c6cab2e5c231e10b4248fa6",
+    "session/cancel": "0546d20fa074e5ffe35c5065",
+    "session/control": "64eaa61704d576f69d2051fd",
+    "session/create": "e1f0e831feca323352b1fe65",
+    "session/delete": "a55aff49ed017631969458e4",
+    "session/ensureBlank": "4474db49815c5d813744d7f4",
+    "session/events": "d6c8157fd4c1b49e707583cf",
+    "session/follow": "9106e1e6eb7701bbf7ff644f",
+    "session/fork": "38706bb8218eb68c383651e6",
+    "session/list": "8d8dcc55be7b70d8ddd8ff09",
+    "session/modelCatalog": "fd5d6bedf62117970b048825",
+    "session/observeEvent": "02245dd411ce32ce493fe53e",
+    "session/observeProjections": "69addaeda9dab4dc55a1ed0f",
+    "session/observeState": "632c2e9a6f3115a3370611e5",
+    "session/page": "d6c8157fd4c1b49e707583cf",
+    "session/projections": "a7048e3510e47c19763af7a8",
+    "session/prompt": "0c03c456860ce558745cb3fb",
+    "session/readOpen": "40a4f83b7553b12219a14ecc",
+    "session/readPage": "a4c5672fd3850bed861a72e3",
+    "session/readVisualReply": "43ae976dddefbaa717a41106",
+    "session/rename": "7871d9a3d516aceacf6babd6",
+    "session/search": "39e4d37f403968648d218a5c",
+    "session/selectModel": "ab91fddf09a635ab449205e0",
+    "session/setPresentation": "5195dfcfb4d5bc4429658cd7",
+    "session/state": "20de4d4c316eb47064e88b13",
+    "session/updateQueue": "84faf8178594f0a03d2f72c7",
+    "session/wait": "a11f2b821edd12c9eb1d2cc2",
+    "skills/list": "e77600aa352377892dd0a14c"
+  },
+  "api/settings-controller": {
+    "authorization/cancel": "e548a586f44156e3490a34ce",
+    "authorization/describe": "149b03e92d84c774a21d780e",
+    "authorization/list": "61c2675704a1f829aad5ca7f",
+    "authorization/respondPrompt": "2302c3e6dd998e7a053f8cd1",
+    "authorization/start": "a808986e598ac6d1631dbe92",
+    "credentials/deleteRecord": "f1da53d1356f812f365b3e4e",
+    "credentials/describe": "b7f3e50593879399500d0125",
+    "credentials/describeRecords": "1a4241e53e04120e4b0daed4",
+    "credentials/set": "6b209defac1068c7efb06cea",
+    "credentials/unset": "2ea8074dd5a23abeb5141287",
+    "models/catalog": "4406486cff220adc27ee442b",
+    "models/initializeDefaultModel": "948dfc741a583f57913ee3bd",
+    "settings/describe": "31da02c2246aa51f7f023c42",
+    "settings/mutate": "a0f11eb4044cc84e9dd4cb77",
+    "settings/openSettingsDocument": "dd760938bb71f02826f0b48d",
+    "settings/replace": "d45e32972022941f15378dfd",
+    "settings/update": "e849f55df29c0f1ae1d1d436"
+  },
+  "api/terminal-controller": {
+    "terminal/attach": "e9e1035d7253c9c3bdd67b51",
+    "terminal/close": "2bbdbe4f9db5a58048a798c6",
+    "terminal/create": "59b16c7cb6f3b74c9ee1f868",
+    "terminal/environment": "6ff11731c7d99cc0bcfd0a2d",
+    "terminal/handBack": "d73096583bee83901ab728bc",
+    "terminal/list": "4c1c6496ede5017ef2d97ca4",
+    "terminal/rename": "801516ec0ccec7620d6fb977",
+    "terminal/retain": "5128ccfe62f89703d4848950",
+    "terminal/shells": "6f7e53d93a3cde8f28a78aed",
+    "terminal/watch": "a0bb0ce254f08cbed97dbe54"
+  },
+  "api/workspace-controller": {
+    "directoryPicker/createDirectory": "073790faca7bfd82a1a3ead5",
+    "directoryPicker/list": "863a948913c849c6e030d74b",
+    "directoryPicker/pick": "eabdb8e670de30485a025136",
+    "workspace/archiveAllSessions": "5724a7e5ad9a7a1779bd33f2",
+    "workspace/archiveSession": "7f7596bc23ae420a000546ca",
+    "workspace/create": "65ec87f7eb674e4f2500a30d",
+    "workspace/delete": "f0b11fa5efe86027a9e404f8",
+    "workspace/follow": "a105feb1a0e5db672e954ce6",
+    "workspace/initializeDefault": "de65801172e04fcf079134b6",
+    "workspace/insertBefore": "78204a007aa0e237537321be",
+    "workspace/insertSessionBefore": "4e6ca467f5afd96d97291cb1",
+    "workspace/pinSession": "d82ce8085f502e432b4ae8bb",
+    "workspace/rename": "dc82133a41c0606708244496",
+    "workspace/unarchiveSession": "671154ce8a85e45d1b798540",
+    "workspace/unpinSession": "d82ce8085f502e432b4ae8bb"
+  },
+  "api/workspace-files": {
+    "desktopFiles/applications": "00b8d1b7bb30424e2dbed867",
+    "desktopFiles/canOpen": "ca57f281d05c503f068aa19f",
+    "desktopFiles/open": "c0ed78a33c36ba6263304e77",
+    "workspaceFiles/changes": "769e391b8684d42a9299f0c0",
+    "workspaceFiles/list": "c49b4644bab08978afacbee2",
+    "workspaceFiles/read": "65f66a65561c210e500b36a8",
+    "workspaceFiles/readBytes": "648af142625207d11d34d4a3",
+    "workspaceFiles/search": "b50f2032f36cb24f2d320ed3",
+    "workspaceFiles/stat": "4ee826beadfff94215e523d5"
+  },
+  "boot/plugin-manager": {
+    "pluginManager/cancelInstall": "bd2f6deed029c2686d69886e",
+    "pluginManager/inspect": "66a7c2836ba350d2cfa6f058",
+    "pluginManager/installBundle": "d2d84c2f566197c7f1ab163a",
+    "pluginManager/listBundles": "6408d757b72e0c1ddf795e24",
+    "pluginManager/listPlugins": "43f8742ae3ce6709a05980d1",
+    "pluginManager/listVersionExemptions": "43f8742ae3ce6709a05980d1",
+    "pluginManager/listVersions": "9433e8ff0763bf44ccf9216b",
+    "pluginManager/readBundleDetail": "9bc19cab9c2b7ba43f872ed3",
+    "pluginManager/registries": "662427d1b578a2dd78a958cd",
+    "pluginManager/removeBundle": "602841a691966de39079ce09",
+    "pluginManager/setBundleEnabled": "eee849e4e94fbde520ca07a2",
+    "pluginManager/setPluginEnabled": "37a0bd92c9befa099dff1503",
+    "pluginManager/setVersionExemption": "90d780091a2eb7e9f0422782",
+    "pluginManager/updateBundle": "abbd1666d56a3242e1632c35",
+    "pluginManager/waitForInstall": "926850f9f3e2716762f6b474"
+  },
+  "boot/plugin-market": {
+    "pluginMarket/listIndexes": "f4ae12ebec2b7bfa76778a95",
+    "pluginMarket/readEntryDetail": "c2df9b5fca28c6a9475746da",
+    "pluginMarket/search": "6977f84c852870166d1c1562",
+    "pluginMarket/setIndexes": "f863bac0ebaec6688e8f4ae3"
+  },
+  "client/file-upload": {
+    "fileUploads/upload": "a0db3dbdaa660d914619a993"
+  },
+  "client/hmr": {
+    "pluginEvents/follow": "832a7df82afca7fea4a913cb"
+  },
+  "client/product-analytics": {
+    "productAnalytics/enabled": "14c3aff633a77b14e74e6167",
+    "productAnalytics/report": "455a8af8e2dedeeaadacd387",
+    "productAnalytics/watchPolicy": "cdd5ebf645c0258e3e8e21f8"
+  },
+  "client/remote-connection": {
+    "remoteConnection/cancel": "21447a323a3bb804f95a04be",
+    "remoteConnection/create": "588d5aeb04ab12ada80c924b",
+    "remoteConnection/decidePairing": "a58281ca4de4925ad2503692",
+    "remoteConnection/loginUrl": "bb21525255f478f70395a45c",
+    "remoteConnection/pairingRequests": "e1b2ebf9749906f43561a8e4",
+    "remoteConnection/status": "8dfaf7d99b1f2ec942befe14"
+  },
+  "client/ui-connector-account": {
+    "connectorAccounts/cancel": "d916203e77a2f62eca38b157",
+    "connectorAccounts/start": "f600f38172d022ef144ee285",
+    "connectorAccounts/watch": "08e43a965bfc000f231f4d9b"
+  },
+  "client/ui-plugin-manager": {
+    "pluginRegistryProbe/fastest": "adc5adc5e6d6f2c018308eb4"
+  },
+  "client/ui-session-status": {
+    "sessionStatus/follow": "23607807c5b731a31ed94c95",
+    "sessionStatus/mark": "7c0b1a19847c5870cb0db670"
+  },
+  "client/ui-trajectory": {
+    "toolResults/watch": "d0570b9d249a55fc9bfc3d22"
+  },
+  "computer-use/app-cast": {
+    "appCast/dismiss": "24ac6fec34965328dfa0c54a",
+    "appCast/events": "859a8eb35f7f50a53f1eec9c",
+    "appCast/retry": "24ac6fec34965328dfa0c54a"
+  },
+  "computer-use/cua": {
+    "cuaAccess/animationsAvailable": "efe37cf8f008484d4e32d687",
+    "cuaAccess/applicationIcons": "2a56e22e351aab3b380d52de",
+    "cuaAccess/applications": "217ac552d87ba6336f105b0c",
+    "cuaAccess/enablePersistentPtc": "d33d5470de2d23121a0311f6",
+    "cuaAccess/openSettings": "72e09d21060d95537de84b85",
+    "cuaAccess/previewAvailable": "efe37cf8f008484d4e32d687",
+    "cuaAccess/ptcConfiguration": "2cfa9e84bcbeebde40d6d926",
+    "cuaAccess/requestPermission": "85de7b1f11bee3f418d7ba5e",
+    "cuaAccess/retryApproval": "44931a1d7c380d4d382684da",
+    "cuaAccess/revoke": "44931a1d7c380d4d382684da",
+    "cuaAccess/sessionAppIcon": "83ab33b1bde5647d24a54eb7",
+    "cuaAccess/sessionApps": "c80ac9d86cd8c08a2f2f2bb6",
+    "cuaAccess/setSystemInputBlocked": "7f745173462820a4fbd7e64a",
+    "cuaAccess/systemInputConfiguration": "df7b3fa7160ee192d8b04bd8",
+    "cuaAccess/systemStatus": "50766279e99ef425a6614ca2"
+  },
+  "context/file-reference": {
+    "fileReferences/list": "e9a811180f069c8ae214b688"
+  },
+  "context/session-reference": {
+    "sessionReferenceResolver/candidates": "720234db556c6ee96dc518d4"
+  },
+  "document/office-kit": {
+    "officeKit/generation": "f95750720eb05d2536320d7c",
+    "officeKit/render": "82bd707940a5e31e17ff62c9"
+  },
+  "extensions/cordis-host-runner": {
+    "dynamicCordisRunner/getClientCode": "43f9144be97ec246eabec16f",
+    "dynamicCordisRunner/inventory": "20cbf342e1e8e273d6cbdfa8",
+    "dynamicCordisRunner/invoke": "3cfe03ba02e782892134ecb0",
+    "dynamicCordisRunner/reportClientGuardFailure": "08e36bd6b830732e897f8a0a",
+    "dynamicCordisRunner/reportRenderFailure": "ba2379bcdc2cec7c1ebb3f03",
+    "dynamicCordisRunner/resolveInspectQuery": "21589193c728622dcca6592c",
+    "dynamicCordisRunner/resolveRequestRun": "79cad642b86d51b0a17247df",
+    "dynamicCordisRunner/runHostHalf": "24a32fe3ff9894b0a8bb2bb9",
+    "dynamicCordisRunner/settleUserRun": "35bd2db1bae497d96419e43c",
+    "dynamicCordisRunner/stopFromPanel": "c450aeeaa2f7f85be31cf156",
+    "dynamicCordisRunner/syncInspectManifest": "7e976067302eaeb400ef6b38",
+    "dynamicCordisRunner/undefineFromPanel": "f3e4b3c85aa29eed3eb8af8f"
+  },
+  "extensions/plugin-recommendations": {
+    "pluginRecommendations/describe": "b9ac71c8159173211cbbbce7"
+  },
+  "feedback/command-feedback": {
+    "sessionFeedback/record": "62cac3c719d7292faac51ba1"
+  },
+  "feedback/message-feedback": {
+    "messageFeedback/delete": "e170378e06032a351eb0dfbb",
+    "messageFeedback/list": "e27338fc0f3fe07815000d47",
+    "messageFeedback/put": "06472a4dac237181d9c4bff7"
+  },
+  "goal/goal": {
+    "goals/clear": "af8fea731918bc9da080e3c4",
+    "goals/complete": "2209ad9d4722ab8b1997c80d",
+    "goals/create": "14ad7a4288b964d99481700e",
+    "goals/edit": "45c17eb3d33918cb16147754",
+    "goals/get": "f24f3483e85fdb3930e5b835",
+    "goals/pause": "2209ad9d4722ab8b1997c80d",
+    "goals/resume": "2209ad9d4722ab8b1997c80d"
+  },
+  "host/device-hub": {
+    "deviceHub/list": "2f6c902caf03e96952c8ef49",
+    "deviceHub/presence": "f6f50dbaed0d63eb3886e80d",
+    "deviceHub/reportBrowserDetails": "9c531c6a31f3e09db9b337ab",
+    "deviceHub/reportRecognition": "855e5ac748bd6e4ab4e084d6",
+    "deviceHub/requestLogout": "69127e35bf552c068cb04fa5"
+  },
+  "host/mcp-servers": {
+    "mcpServers/authorize": "203300dc3f5b0960b7675992",
+    "mcpServers/delete": "203300dc3f5b0960b7675992",
+    "mcpServers/list": "16f0112968cb3c6cf878c78c",
+    "mcpServers/retry": "203300dc3f5b0960b7675992",
+    "mcpServers/setEnabled": "bfa998e9bfc66a6de2086932",
+    "mcpServers/test": "1306798af9a52235b264056a",
+    "mcpServers/upsert": "2632965e878a6ebc2bd3d709"
+  },
+  "host/plugin-inventory": {
+    "pluginInventory/list": "e69f126da0302b3276a08025"
+  },
+  "host/skill-inventory": {
+    "skillInventory/create": "1b169c14c8297a794ece111d",
+    "skillInventory/delete": "527f87b86459fd66c8e3d52b",
+    "skillInventory/get": "51f73ff4aca1a9deb5db2a56",
+    "skillInventory/installHub": "c794595e521d4cca9b29fe0b",
+    "skillInventory/list": "2c92c7e5ce4f7fb031687fda",
+    "skillInventory/searchHub": "9f53d54f3c2c2d64055f6e53",
+    "skillInventory/setInvocation": "28fbb96865a3f91059e67038",
+    "skillInventory/update": "d5a4d1c57e352a48b78af9c8"
+  },
+  "interaction/action-cards": {
+    "actionCards/act": "39b6c0195794d89a9901ae0d"
+  },
+  "interaction/commands": {
+    "commands/execute": "a3b068752638612e1e51d2ab",
+    "commands/list": "02b564877825c540773aa2d1"
+  },
+  "interaction/permission-presets": {
+    "permissionPresets/catalog": "f7f87e4f6f66297d9c865c78",
+    "permissionPresets/set": "795fc1e6cb3995723a759642"
+  },
+  "interaction/user-questions": {
+    "userQuestions/answer": "03c8116a4d28d9b48f244569",
+    "userQuestions/attachWait": "db020e0b00136357fd910a5a",
+    "userQuestions/holdTimeout": "c451baa4c3b4cb67457cb2f3",
+    "userQuestions/watchTimeout": "2ee006ee254d5736d5368fdb"
+  },
+  "llm/llm": {
+    "llm/discoverModels": "9240962d88f35ae879235080",
+    "llm/listConfigurableProviders": "829ff9b6ae29c378086bf3a6",
+    "llm/listProviders": "7c91c4f2a3fd0bea40c8b7fa"
+  },
+  "mcp/mcp-manager": {
+    "mcpManager/probe": "42aa275f7183d8e589ff5493",
+    "mcpManager/restart": "9e3d951c645ea8e69d1d3599",
+    "mcpManager/watch": "bbdd3368587be013e2c3e3df"
+  },
+  "preset/agent-preset-registry": {
+    "agentPresets/composed": "7dc783c6643c186409cb8cf4",
+    "agentPresets/list": "d6ce36b1efca729d25ebd597",
+    "agentPresets/read": "059409f846f2e9e10d30491a",
+    "agentPresets/select": "e3c5e551c0d7b7d751966e89"
+  },
+  "schedule/schedule": {
+    "schedule/catalog": "0c972cfed732db6f1c4d9fda",
+    "schedule/create": "1692f3896cf5fa8c6d634360",
+    "schedule/deleteInactive": "8607746bd226be32fbe0ffb0",
+    "schedule/deliveryLimits": "fd788e3423c8194f98e6115b",
+    "schedule/edit": "334ba0358c6d211752056439",
+    "schedule/history": "1753ebae14bc97b1ef53cdde",
+    "schedule/list": "3a4b5d5d64da8f4c46161fb8",
+    "schedule/run": "26c620b1b90670e201f7ba96",
+    "schedule/view": "5404ba51f23410169e989ef8"
+  },
+  "shared-texture/frame-forwarding": {
+    "frameForwarding/events": "459f1e2623f8704627b60f05",
+    "frameForwarding/viewport": "bbfba68b4fb5e45c543ac19b"
+  },
+  "subagent/subagent": {
+    "subagents/interruptByUser": "8f0f6318dce5d7adfb0b3e51",
+    "subagents/prompt": "3f755947fe17885b14c4fda7",
+    "subagents/selectModelByUser": "113a882128b8c79c9c0308e8"
+  },
+  "team/agent-team": {
+    "agentTeams/setEnabled": "071b45047aa96df44f2af1aa"
+  },
+  "web/web": {
+    "web/listProviders": "f327c78e6266ae3fc6f804b4"
+  }
+}

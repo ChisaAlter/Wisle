@@ -35,6 +35,8 @@ const ProtocolVersionSchema = z.union([
 const CapabilitiesFeatureFlagsSchema = z.object({
   sessionReadMode: z.enum(['readOpen', 'legacyFollow']).optional(),
   readOpen: z.boolean().optional(),
+  createSession: z.boolean().optional(),
+  ensureBlank: z.boolean().optional(),
   stagedRead: z.boolean().optional(),
   bots: z.boolean().optional(),
   worktrees: z.boolean().optional(),

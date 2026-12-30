@@ -518,7 +518,7 @@ export class SessionManager {
     opts: Omit<SessionEnsureBlankRequest, 'navigationId' | 'trace'> = {},
     signal?: AbortSignal,
   ): Promise<RemoteResult<{ readonly sessionId: SessionId; readonly reused: boolean; readonly agentPreset?: string }>> {
-    if (!hasOwnRemoteMethod(this.remote.session, 'ensureBlank')) {
+    const createLegacy = async (): Promise<RemoteResult<{ sessionId: SessionId; reused: boolean }>> => {
       const fallback = await this.create({
         ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
@@ -534,6 +534,7 @@ export class SessionManager {
         },
       }
     }
+    if (!hasOwnRemoteMethod(this.remote.session, 'ensureBlank')) return createLegacy()
     const traceEnabled = isClientNavTraceEnabled()
     const navigationId = traceEnabled ? mintNavigationId('blank') : undefined
     const clientRequestSentAt = traceEnabled ? Date.now() : 0
@@ -542,6 +543,10 @@ export class SessionManager {
       ...opts,
       ...(navigationId === undefined ? {} : { navigationId, trace: true }),
     }, signal)
+    if (!result.ok && result.error.code === 'gateway/method-unavailable'
+      && result.error.details.endpoint === 'session/ensureBlank' && !signal?.aborted) {
+      return createLegacy()
+    }
     if (result.ok) {
       const { sessionId, session: summary, reused, agentPreset, baseline } = result.value
       if (traceEnabled && navigationId !== undefined) {

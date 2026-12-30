@@ -25,6 +25,7 @@ const { buildEnvironmentClient } = require('./environment-client');
  * @typedef {object} TargetCapabilitiesLike
  * @property {number} protocolVersion
  * @property {'readOpen' | 'legacyFollow'} sessionReadMode
+ * @property {boolean} [ensureBlank]
  * @property {boolean} stagedRead
  * @property {boolean} bots
  * @property {boolean} worktrees

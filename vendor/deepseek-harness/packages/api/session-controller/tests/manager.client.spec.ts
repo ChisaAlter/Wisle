@@ -54,6 +54,19 @@ function makeManager(
 }
 
 describe('SessionManager instances', () => {
+  it('uses legacy create in the same workspace only for a missing ensureBlank endpoint', async () => {
+    const create = vi.fn(async () => ok({ sessionId: S1 }))
+    const missing = new RemoteError('gateway/method-unavailable', '404', { endpoint: 'session/ensureBlank' })
+    const ensureBlank = vi.fn().mockResolvedValue(err(missing)).mockResolvedValueOnce(err(missing))
+      .mockResolvedValueOnce(err(new RemoteError('workspace/not-found', 'missing', { workspaceId: 'w1' as never })))
+    const manager = new SessionManager({ session: { ensureBlank, create } } as unknown as SessionRemotes)
+    const request = { workspaceId: 'w1' as never, agentPreset: 'minimal', operationId: 'op' }
+    await expect(manager.ensureBlank(request)).resolves.toEqual(ok({ sessionId: S1, reused: false }))
+    await expect(manager.ensureBlank(request)).resolves.toMatchObject({ ok: false, error: { code: 'workspace/not-found' } })
+    await expect(manager.ensureBlank(request, AbortSignal.abort())).resolves.toMatchObject({ ok: false })
+    expect(create).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'w1', agentPreset: 'minimal' })
+  })
+
   it('hydrates ReadBaseline from ensureBlank with 0 secondary session/follow or session/readOpen RPCs', async () => {
     const blankId = S1
     const cwd = '/work/a'

@@ -658,9 +658,18 @@ html[data-dsh-backdrop] body {
   --dsw-specific-menu: var(--dsw-menu-surface-fill);
 }
 
-/* Solid mode keeps its elevation and uses the same palette as the theme preview. */
+/* The shared frame carries the light sidebar and tab strip behind white active tabs. */
+html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body:not([data-ds-dark-theme]) {
+  --dsw-specific-sidebar-fill: #eef1f6;
+}
+
 html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body {
-  --dsh-chrome-topbar-pattern: none;
+  --dsh-chrome-topbar-pattern: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(148, 174, 218, 0.06) 100%
+  );
   --dsh-sidebar-row-selected-border: transparent;
   --dsh-sidebar-row-selected-shadow: none;
   --dsh-inspector-bg: var(--dsw-alias-bg-base);

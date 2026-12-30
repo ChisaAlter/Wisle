@@ -1301,3 +1301,27 @@ test('bot-addresses maps all nested containers, memberSessionIds/formerSessionId
     content: { originSessionId: 'tgt:stay-in-body', askedInConversation: 'tgt:stay-in-body' },
   });
 });
+
+test('only the Harness missing-method response marks ensureBlank unavailable', async () => {
+  const responses = [
+    new Response('not found', { status: 404 }),
+    new Response('not found', { status: 404 }),
+    new Response('404 Not Found', { status: 404 }),
+    Response.json({ error: { code: 'workspace/not-found', message: 'missing' } }, { status: 404 }),
+    new Response('not found', { status: 403 }),
+  ];
+  const registry = createEnvironmentRegistry({
+    fetchImpl: async () => responses.shift() ?? assert.fail('unexpected retry'),
+  });
+  const client = registry.register({
+    targetKey: 'cloud', generationId: 1, targetRef: { kind: 'primary-cloud' },
+    gatewayOrigin: 'http://127.0.0.1:4999', gatewayToken: 'test',
+  });
+  const ensure = () => client.rpc.call('/api', 'session/ensureBlank');
+  await assert.rejects(ensure(), { code: 'ENV_RPC_METHOD_NOT_FOUND' });
+  await assert.rejects(client.rpc.call('/api', 'session/create'), { code: 'ENV_RPC_HTTP_404' });
+  await assert.rejects(ensure(), { code: 'ENV_RPC_HTTP_404' });
+  await assert.rejects(ensure(), { code: 'workspace/not-found' });
+  await assert.rejects(ensure(), { code: 'ENV_RPC_HTTP_403' });
+  registry.unregister('cloud', 1);
+});

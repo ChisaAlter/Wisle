@@ -221,6 +221,8 @@ function createWisleCloudProvider(options) {
           ...createDefaultCapabilities({
             protocolVersion: v2.protocolVersion,
             sessionReadMode,
+            ...(typeof flags.ensureBlank === 'boolean' ? { ensureBlank: flags.ensureBlank } : {}),
+            createSession: flags.createSession === true,
             stagedRead: flags.stagedRead === true,
             bots: flags.bots === true,
             worktrees: flags.worktrees === true,

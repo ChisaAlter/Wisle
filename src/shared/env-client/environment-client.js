@@ -106,6 +106,7 @@ function normalizeCapabilities(raw) {
   return Object.freeze({
     protocolVersion: typeof src.protocolVersion === 'number' ? src.protocolVersion : 1,
     sessionReadMode: src.sessionReadMode === 'readOpen' ? 'readOpen' : 'legacyFollow',
+    ...(typeof src.ensureBlank === 'boolean' ? { ensureBlank: src.ensureBlank } : {}),
     stagedRead: src.stagedRead === true,
     bots: src.bots !== false,
     worktrees: src.worktrees === true,
@@ -208,6 +209,12 @@ function buildEnvironmentClient(reg, deps) {
       const errObj = parsed && typeof parsed === 'object' && 'error' in parsed
         ? /** @type {{ error?: { code?: string, message?: string } }} */ (parsed).error
         : null;
+      // The published Harness fetch interceptor answers an unregistered RPC
+      // with plain "not found". Preserve that distinction before IPC drops
+      // the body. A missing workspace, target or proxy page is not a method miss.
+      if (res.status === 404 && url.endsWith('/api/session/ensureBlank') && text === 'not found') {
+        throw new EnvClientError('ENV_RPC_METHOD_NOT_FOUND', 'session/ensureBlank is unavailable');
+      }
       throw new EnvClientError(
         errObj?.code || `ENV_RPC_HTTP_${res.status}`,
         errObj?.message || `Gateway RPC HTTP ${res.status}`,

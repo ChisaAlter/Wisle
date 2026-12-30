@@ -107,3 +107,69 @@ test('a fresh session absent from the target catalog is not opened or routed loc
   await assert.rejects(router.createBlank(cloud), { code: 'SESSION_TARGET_MISMATCH' });
   assert.deepEqual(localCalls, []);
 });
+
+test('legacy cloud workspace exposes a missing ensureBlank route and keeps create on the same target', async () => {
+  const { router, registry, register, localCalls } = setup();
+  const client = registry.requireClient(cloud.targetKey);
+  const request = (method, params) => router.call(null, '/api', method, { args: { request: params } });
+  const attempts = [];
+  client.rpc.call = async (_, method, payload) => {
+    if (method === 'workspace/list') return { ok: true, value: {
+      items: ['legacy', 'stub', 'broken', 'modern'].map(workspaceId => ({ workspaceId })),
+    } };
+    const { workspaceId } = payload.args.request;
+    if (method === 'session/create') {
+      assert.equal(workspaceId, 'legacy');
+      return { ok: true, value: { sessionId: 'new' } };
+    }
+    assert.equal(method, 'session/ensureBlank');
+    attempts.push(workspaceId);
+    if (workspaceId === 'modern') return { ok: true, value: { sessionId: 'blank' } };
+    if (workspaceId === 'stub') return { ok: false, error: {
+      code: 'gateway/not-found', message: 'Unsupported RPC method: session/ensureBlank',
+    } };
+    throw Object.assign(new Error('RPC failed'), {
+      code: workspaceId === 'legacy' ? 'ENV_RPC_METHOD_NOT_FOUND' : 'ENV_RPC_HTTP_500',
+    });
+  };
+  const [legacy, stub, broken, modern] = (await request('workspace/list', { targetKey: cloud.targetKey }))
+    .value.items.map(({ workspaceId }) => ({ workspaceId }));
+  const missing = await request('session/ensureBlank', legacy);
+  assert.equal(missing.error.code, 'gateway/method-unavailable');
+  assert.equal(missing.error.details.endpoint, 'session/ensureBlank');
+  const created = await request('session/create', legacy);
+  assert.equal(created.value.sessionId, clientKey(cloud.targetKey, 'new'));
+  assert.deepEqual(await request('session/ensureBlank', legacy), missing);
+  assert.deepEqual(await request('session/ensureBlank', stub), missing);
+  await assert.rejects(request('session/ensureBlank', broken), { code: 'ENV_RPC_HTTP_500' });
+  assert.equal((await request('session/ensureBlank', modern)).value.sessionId, clientKey(cloud.targetKey, 'blank'));
+  assert.deepEqual(attempts, ['legacy', 'stub', 'broken', 'modern']);
+  registry.unregister(cloud.targetKey);
+  const upgraded = register(2);
+  upgraded.rpc.call = async () => ({ ok: true, value: { sessionId: 'upgraded' } });
+  assert.equal((await request('session/ensureBlank', legacy)).value.sessionId, clientKey(cloud.targetKey, 'upgraded'));
+  assert.deepEqual(localCalls, []);
+});
+
+test('probe controls blank creation without downgrading peers or caching a previous sandbox', async () => {
+  const { registry, router } = setup();
+  const client = registry.requireClient(cloud.targetKey);
+  const calls = [];
+  client.rpc.call = async (_, endpoint, payload) => {
+    if (endpoint === 'workspace/list') return { ok: true, value: {
+      items: [{ workspaceId: 'ws' }, { workspaceId: 'peer~machine~ws' }],
+    } };
+    calls.push(payload.args.request.workspaceId);
+    return { ok: true, value: { sessionId: 'blank' } };
+  };
+  const call = (method, request) => router.call(null, '/api', method, { args: { request } });
+  const [ws, peer] = (await call('workspace/list', { targetKey: cloud.targetKey })).value.items;
+  client.updateCapabilities({ ensureBlank: false });
+  const blank = row => call('session/ensureBlank', { workspaceId: row.workspaceId });
+  assert.equal((await blank(ws)).error.code, 'gateway/method-unavailable');
+  assert.deepEqual(calls, []);
+  assert.ok((await blank(peer)).ok);
+  client.updateCapabilities({ ensureBlank: true });
+  assert.ok((await blank(ws)).ok);
+  assert.deepEqual(calls, ['peer~machine~ws', 'ws']);
+});

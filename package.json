@@ -1,6 +1,7 @@
 {
   "name": "deepseek-harness-desktop",
   "productName": "Wisle",
+  "wisleHarnessBuild": "0.3.0-rc.4+wisle.1",
   "version": "0.3.19",
   "description": "Wisle desktop app based on DeepSeek Harness",
   "author": "Chisa",
@@ -54,6 +55,8 @@
     "smoke:packaged": "node scripts/run-packaged-smoke.mjs",
     "check:release-version": "node scripts/check-release-version.mjs",
     "check:unused": "knip --no-progress && knip --production --include files --no-progress",
+    "check:cloud-rpc": "node scripts/cloud-rpc/check.mjs",
+    "test:cloud-image": "node scripts/cloud-rpc/test-image.mjs && node scripts/cloud-rpc/test-desktop.mjs --image",
     "check:vendor": "node scripts/check-vendor-provenance.mjs",
     "check:generated": "node scripts/check-generated.mjs",
     "release:download": "node scripts/release-download.mjs",

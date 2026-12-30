@@ -86,6 +86,7 @@ function writeLastDesktopStart(userDataDir, payload) {
     : [];
   atomicWriteFileSync(file, `${JSON.stringify({
     ok: payload.ok === true,
+    harnessBuild: require('../../package.json').wisleHarnessBuild,
     at: payload.at || new Date().toISOString(),
     error,
     ...(detail && detail !== error ? { detail } : {}),

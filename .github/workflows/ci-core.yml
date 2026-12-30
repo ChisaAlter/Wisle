@@ -178,6 +178,10 @@ jobs:
       - run: npm ci
       - name: Build the shipped Harness profile
         run: npm run setup:harness
+      - name: Check desktop RPC signatures against the published controllers
+        run: |
+          npm run check:cloud-rpc -- --published
+          node --test vendor/dsh-cloud-v2/tests/target-creation.test.mjs src/shared/env-client/env-client.test.js
       - name: Harness client artifact freshness
         if: needs.plan.outputs.harness_changed == 'true'
         run: node scripts/check-harness-client-freshness.mjs

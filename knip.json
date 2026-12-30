@@ -78,6 +78,7 @@
     // electron-builder / NSIS 打包载荷、Python 诊断夹具、generated-artifacts 重建脚本、手动 CLI 等）
     "scripts/after-pack.js",
     "scripts/bundle-chisacode-mobile-client.mjs",
+    "scripts/cloud-rpc/runtime-probe.mjs",
     "scripts/fixtures/windows-startup-minimal.cjs",
     "scripts/install-harness.cjs",
     "scripts/lib/{desktop-perf-worker,import-scan-profile-worker}.cjs",

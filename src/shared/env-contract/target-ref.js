@@ -115,6 +115,7 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
  * @property {boolean} [peerDeviceSwitches]
  * @property {boolean} [deviceTunnelRpc]
  * @property {boolean} [createSession]
+ * @property {boolean} [ensureBlank]
  *
  * @typedef {object} PlacementRecord
  * @property {string} entityId
@@ -309,6 +310,7 @@ function createDefaultCapabilities(overrides = {}) {
     peerDeviceSwitches: overrides.peerDeviceSwitches === true,
     deviceTunnelRpc: overrides.deviceTunnelRpc === true,
     createSession: overrides.createSession === true,
+    ...(typeof overrides.ensureBlank === 'boolean' ? { ensureBlank: overrides.ensureBlank } : {}),
   };
 }
 
@@ -328,6 +330,7 @@ function createLocalCapabilities() {
     coldExport: false,
     handoffCert: true,
     createSession: true,
+    ensureBlank: true,
   });
 }
 

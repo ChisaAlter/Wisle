@@ -950,6 +950,7 @@ var require_environment_client = __commonJS({
       return Object.freeze({
         protocolVersion: typeof src.protocolVersion === "number" ? src.protocolVersion : 1,
         sessionReadMode: src.sessionReadMode === "readOpen" ? "readOpen" : "legacyFollow",
+        ...typeof src.ensureBlank === "boolean" ? { ensureBlank: src.ensureBlank } : {},
         stagedRead: src.stagedRead === true,
         bots: src.bots !== false,
         worktrees: src.worktrees === true,
@@ -1023,6 +1024,9 @@ var require_environment_client = __commonJS({
             /** @type {{ error?: { code?: string, message?: string } }} */
             parsed.error
           ) : null;
+          if (res.status === 404 && url.endsWith("/api/session/ensureBlank") && text === "not found") {
+            throw new EnvClientError4("ENV_RPC_METHOD_NOT_FOUND", "session/ensureBlank is unavailable");
+          }
           throw new EnvClientError4(
             errObj?.code || `ENV_RPC_HTTP_${res.status}`,
             errObj?.message || `Gateway RPC HTTP ${res.status}`,
@@ -6083,6 +6087,20 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     }
     return wire;
   }
+  const legacyWorkspaces = /* @__PURE__ */ new WeakMap();
+  function rememberLegacy(client, workspaceId) {
+    const known = legacyWorkspaces.get(client) ?? /* @__PURE__ */ new Set();
+    known.add(workspaceId);
+    legacyWorkspaces.set(client, known);
+    return unavailableBlank();
+  }
+  function unavailableBlank() {
+    return { ok: false, error: {
+      code: "gateway/method-unavailable",
+      message: "session/ensureBlank is unavailable",
+      details: { endpoint: "session/ensureBlank" }
+    } };
+  }
   async function call(next, channel, endpoint2, payload, signal) {
     const reserved = endpoint2 === "session/create" && (0, import_environment_registry3.requestAddress)(payload).sessionId;
     const creation = reserved && pendingCreates.get(reserved);
@@ -6096,6 +6114,11 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
+    const blankWorkspace = endpoint2 === "session/ensureBlank" && (0, import_environment_registry3.requestAddress)(payload).workspaceId;
+    if (blankWorkspace && legacyWorkspaces.get(client)?.has(blankWorkspace)) {
+      signal?.throwIfAborted();
+      return unavailableBlank();
+    }
     const shouldWake = INTERACTIVE_WAKE.has(endpoint2) || isInteractiveCatalogCall(endpoint2, payload);
     let woke = false;
     if (CREATION.has(endpoint2) && !creation?.ensured || shouldWake && isTargetDormant(client, watch)) {
@@ -6107,10 +6130,18 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return { ok: false, error: { code: "RUNTIME_NOT_RUNNING", message: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u5207\u56DE\u672C\u673A", details: {} } };
     }
     const request = requestFor(client, payload, CREATION.has(endpoint2), endpoint2);
+    if (blankWorkspace && client.capabilities?.ensureBlank === false && client.targetRef.kind !== "peer-device" && !(0, import_environment_registry3.requestAddress)(request).workspaceId?.startsWith("peer~")) {
+      signal?.throwIfAborted();
+      return unavailableBlank();
+    }
     let result;
     try {
       result = await client.rpc.call(channel, endpoint2, request, signal);
     } catch (error) {
+      if (blankWorkspace && error?.code === "ENV_RPC_METHOD_NOT_FOUND") {
+        ids.assertLive(client);
+        return rememberLegacy(client, blankWorkspace);
+      }
       const life2 = classifyLifecycleError(error);
       if (!signal?.aborted && shouldWake && !woke && life2 && (life2.kind === "sleeping" || life2.code === "RUNTIME_STARTING")) {
         if (watch) watch.dormant = true;
@@ -6130,6 +6161,9 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       ids.assertLive(client);
       result = await client.rpc.call(channel, endpoint2, request, signal);
       ids.assertLive(client);
+    }
+    if (blankWorkspace && result?.ok === false && result.error?.code === "gateway/not-found" && result.error.message === "Unsupported RPC method: session/ensureBlank") {
+      return rememberLegacy(client, blankWorkspace);
     }
     if (!result?.ok) return result;
     if (creation && result.value?.sessionId !== registry.nativeSessionId(reserved)) {

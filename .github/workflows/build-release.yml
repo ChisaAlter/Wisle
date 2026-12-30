@@ -98,8 +98,58 @@ jobs:
             echo "ci_refs_json=${ci_refs_json}"
           } >> "$GITHUB_OUTPUT"
 
-  windows-release:
+  production-image:
     needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      packages: read
+    env:
+      WISLE_SANDBOX_IMAGE: ${{ vars.WISLE_PRODUCTION_SANDBOX_IMAGE }}
+      WISLE_CLOUD_ROOT: ${{ github.workspace }}/work/cloud
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ChisaAlter/Wisle-Cloud
+          ref: main
+          path: work/cloud
+          persist-credentials: false
+      - name: Resolve the production digest before running the matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$WISLE_SANDBOX_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || {
+            echo "::error::Configure WISLE_PRODUCTION_SANDBOX_IMAGE with a pinned GHCR digest"
+            exit 1
+          }
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker pull "$WISLE_SANDBOX_IMAGE"
+          git -C work/cloud rev-parse HEAD
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness-stages: 'false'
+          is-release: 'true'
+          harness-changed: 'true'
+      - name: Build both ends and verify the production image
+        run: |
+          npm ci
+          npm run setup:harness
+          npm ci --prefix work/cloud
+          npm run build --prefix work/cloud
+          npm run check:cloud-rpc -- --cloud --published
+          node vendor/deepseek-harness/apps/web/node_modules/playwright/cli.js install --with-deps chromium
+          npm run test:cloud-image
+
+  windows-release:
+    needs: [verify, production-image]
     if: needs.verify.outputs.build_windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
@@ -222,7 +272,7 @@ jobs:
           retention-days: 30
 
   macos-release:
-    needs: verify
+    needs: [verify, production-image]
     if: needs.verify.outputs.build_macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 120

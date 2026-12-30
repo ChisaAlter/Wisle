@@ -1105,6 +1105,23 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     return wire;
   }
 
+  // A single connection can aggregate workspaces from different hosts.
+  // Re-probe on reconnect, never downgrade other workspaces or local calls.
+  const legacyWorkspaces = new WeakMap();
+  function rememberLegacy(client, workspaceId) {
+    const known = legacyWorkspaces.get(client) ?? new Set();
+    known.add(workspaceId);
+    legacyWorkspaces.set(client, known);
+    return unavailableBlank();
+  }
+
+  function unavailableBlank() {
+    return { ok: false, error: {
+      code: 'gateway/method-unavailable', message: 'session/ensureBlank is unavailable',
+      details: { endpoint: 'session/ensureBlank' },
+    } };
+  }
+
   async function call(next, channel, endpoint, payload, signal) {
     const reserved = endpoint === 'session/create' && requestAddress(payload).sessionId;
     const creation = reserved && pendingCreates.get(reserved);
@@ -1118,6 +1135,11 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
+    const blankWorkspace = endpoint === 'session/ensureBlank' && requestAddress(payload).workspaceId;
+    if (blankWorkspace && legacyWorkspaces.get(client)?.has(blankWorkspace)) {
+      signal?.throwIfAborted();
+      return unavailableBlank();
+    }
     const shouldWake = INTERACTIVE_WAKE.has(endpoint) || isInteractiveCatalogCall(endpoint, payload);
     let woke = false;
     if ((CREATION.has(endpoint) && !creation?.ensured) || (shouldWake && isTargetDormant(client, watch))) {
@@ -1129,10 +1151,20 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return { ok: false, error: { code: 'RUNTIME_NOT_RUNNING', message: '云端已暂停，请先启动云端或切回本机', details: {} } };
     }
     const request = requestFor(client, payload, CREATION.has(endpoint), endpoint);
+    // The runtime probe describes the sandbox, not a delegated peer.
+    if (blankWorkspace && client.capabilities?.ensureBlank === false &&
+        client.targetRef.kind !== 'peer-device' && !requestAddress(request).workspaceId?.startsWith('peer~')) {
+      signal?.throwIfAborted();
+      return unavailableBlank();
+    }
     let result;
     try {
       result = await client.rpc.call(channel, endpoint, request, signal);
     } catch (error) {
+      if (blankWorkspace && error?.code === 'ENV_RPC_METHOD_NOT_FOUND') {
+        ids.assertLive(client);
+        return rememberLegacy(client, blankWorkspace);
+      }
       const life = classifyLifecycleError(error);
       if (!signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
         if (watch) watch.dormant = true;
@@ -1152,6 +1184,11 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       ids.assertLive(client);
       result = await client.rpc.call(channel, endpoint, request, signal);
       ids.assertLive(client);
+    }
+    // The subprocess runner reports unknown methods in a successful HTTP envelope.
+    if (blankWorkspace && result?.ok === false && result.error?.code === 'gateway/not-found' &&
+        result.error.message === 'Unsupported RPC method: session/ensureBlank') {
+      return rememberLegacy(client, blankWorkspace);
     }
     if (!result?.ok) return result;
     if (creation && result.value?.sessionId !== registry.nativeSessionId(reserved)) {

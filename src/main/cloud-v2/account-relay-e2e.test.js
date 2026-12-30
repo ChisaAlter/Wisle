@@ -102,6 +102,8 @@ test('two accounts on one service isolate devices, session streams, uploads, sta
         assert.equal(idle.probe.reasonCode, idle.code);
         const ready = await ipc.ensureReady({ connectionId, spaceId, wake: true });
         assert.ok(ready.ok, ready.code);
+        assert.equal(ready.probe.capabilities.ensureBlank, true);
+        assert.equal(ready.probe.capabilities.createSession, true);
         const registry = createEnvironmentRegistry();
         const client = registry.register({
           targetKey, generationId, targetRef: connection, capabilities: ready.probe.capabilities,
