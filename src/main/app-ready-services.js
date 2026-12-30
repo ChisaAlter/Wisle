@@ -286,6 +286,7 @@ function installCloudV2Foundation(state, dsh, taskProtection, remote) {
   });
   dsh.placementHandshake = foundation.daemonBridge.beginHostHandshake;
   const onReady = () => {
+    foundation.liveShare?.harnessChanged();
     if (dsh.state !== 'ready' || dsh.attached) return;
     void foundation.reconcileOnBoot().catch((error) => {
       dsh.log('云端交接尚未恢复，请检查本机服务和账号状态。' + (error?.code || ''), 'app');

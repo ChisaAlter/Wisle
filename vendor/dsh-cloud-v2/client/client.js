@@ -7095,7 +7095,6 @@ function createCloudV2Store(options = {}) {
         capabilities: Array.isArray(d.capabilities) ? [...d.capabilities] : [],
         cloudShareEnabled,
         cloudSharing,
-        sharingKnown: d.sharingKnown ?? (typeof d.cloudShareEnabled === "boolean" || typeof d.cloudSharing === "boolean"),
         shareCapabilities: Array.isArray(d.shareCapabilities) ? [...d.shareCapabilities] : [],
         note: d.note || defaultNote
       };
@@ -9957,7 +9956,7 @@ function deviceSummary(state) {
   if (!state.signedIn || state.deviceError) return null;
   const self = state.devices.find((d) => d.current);
   const others = new Set(state.devices.filter((d) => d.online && !d.current && d.deviceId && d.deviceId !== self?.deviceId && (!self?.machineId || d.machineId !== self.machineId)).map((d) => d.machineId || d.deviceId));
-  return { sharing: self?.sharingKnown ? self.cloudSharing || self.cloudShareEnabled : void 0, online: others.size };
+  return { sharing: state.cloudShare?.online, online: others.size };
 }
 
 // vendor/dsh-cloud-v2/src/client/components/ConnectionNotice.jsx
@@ -10715,7 +10714,7 @@ function AccountRow({ store, account, selected, onRemove }) {
 // vendor/dsh-cloud-v2/src/client/components/AccountLauncher.jsx
 var import_jsx_runtime9 = require("react/jsx-runtime");
 var actionSlot = "settings.launcher.action";
-function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSettings, renderSlot }) {
+function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = (0, import_react11.useRef)(null);
   const [open, setOpen] = (0, import_react11.useState)(false);
   const [action, setAction] = (0, import_react11.useState)(null);
@@ -10729,7 +10728,6 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
   const name2 = account ? account.displayName || account.userId || "Wisle" : fallback ? user?.name || user?.contact || "DeepSeek" : null;
   const avatar = fallback && deepseek.avatar?.status === "ready" ? deepseek.avatar.url : account?.avatarUrl;
   const devices = deviceSummary(state);
-  const deviceLabel = devices?.sharing === void 0 ? zh ? "\u6211\u7684\u8BBE\u5907" : "My devices" : devices.sharing ? zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on" : zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5173\u95ED" : "Cloud sharing off";
   const settings = zh ? "\u8BBE\u7F6E" : "Settings";
   const menu = zh ? "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355" : "Account and settings menu";
   (0, import_react11.useEffect)(() => {
@@ -10752,7 +10750,7 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
     trigger.current?.focus();
     if (id === "settings") openSettings();
     else if (id === "connection-action") void recover();
-    else if (id === "account-open" || id === "cloud-share-status") openSettings("account");
+    else if (id === "account-open") openSettings("account");
     else if (id.startsWith("action:")) setAction(id.slice(7));
   }
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
@@ -10794,14 +10792,18 @@ function AccountLauncher({ store, host, settingsOpen, settingsShortcut, openSett
           ...name2 ? [{ type: "label", id: "identity-header", text: name2 }] : [],
           ...status ? [{ type: "label", id: "connection-status", text: status }] : [],
           ...failure ? [{ type: "label", id: "connection-failure", text: failure }] : [],
-          ...devices ? [{ id: "cloud-share-status", label: deviceLabel, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconDeviceOutline16, { size: 16 }) }] : [],
+          ...devices?.sharing ? [{
+            type: "label",
+            id: "cloud-share-status",
+            text: zh ? "\u4E91\u7AEF\u5171\u4EAB\u5DF2\u5F00\u542F" : "Cloud sharing on"
+          }] : [],
           ...devices?.sharing && devices.online ? [{
             type: "label",
             id: "cloud-share-other-devices",
             text: zh ? `\u5176\u4ED6\u5728\u7EBF\u8BBE\u5907\uFF1A${devices.online}` : `Other devices online: ${devices.online}`
           }] : [],
           ...label ? [{ id: "connection-action", label, disabled: busy }, { type: "separator", id: "sep-connection" }] : [],
-          { id: "settings", label: settings, shortcut: settingsShortcut, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
+          { id: "settings", label: settings, icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconSettingsOutlineRegular, { size: 14 }) },
           ...actions,
           { type: "separator", id: "sep-account" },
           { id: "account-open", label: zh ? "\u8D26\u53F7\u8BBE\u7F6E" : "Account settings", icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconUserOutlineRegular, { size: 14 }) }

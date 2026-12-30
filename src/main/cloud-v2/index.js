@@ -445,10 +445,17 @@ function createCloudV2Foundation(options) {
   });
 
   const enableDeviceTunnel = options.enableDeviceTunnel === true;
+  const liveShare = enableDeviceTunnel && options.getDaemonBaseUrl
+    ? require('./live-share/runtime').createLiveShare({
+      userDataDir: options.userDataDir, machineId: selfMachineId, primaryOrigin,
+      getHarnessOrigin: options.getDaemonBaseUrl, getHarnessCookie: options.getDaemonCookie,
+      log: options.log,
+    }) : undefined;
   const deviceTunnel = enableDeviceTunnel
     ? createDeviceTunnelClient({
       vault,
       machineId: selfMachineId,
+      liveShare,
       onRpcRequest: options.onDeviceRpcRequest ?? defaultDeviceRpcHandler,
       clientVersion: options.deviceTunnelClientVersion,
       heartbeatIntervalMs: options.deviceTunnelHeartbeatIntervalMs,
@@ -620,6 +627,7 @@ function createCloudV2Foundation(options) {
     accounts,
     browserOAuth,
     startBrowserOAuth,
+    liveShare,
     deviceTunnel,
     providerRegistry,
     gateway,

@@ -10,6 +10,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NativeDesktopControllerTest {
+    @get:org.junit.Rule
+    val chineseCopy = ChineseCopyRule()
+
     @Test fun workspaceFilesUseRealLookupAndPagedReadArguments() = runTest {
         val requests = mutableListOf<Pair<String, JsonObject>>()
         val controller = NativeDesktopController(this, { "owner" }, { "session" }, { "/project" }, { method, payload ->
@@ -159,6 +162,7 @@ class NativeDesktopControllerTest {
         assertEquals("", controller.uncertainInstallRequestId)
         assertEquals(1, installs)
     }
+    @ChineseCopy
     @Test fun absentInstallRecoveryDoesNotClaimSuccessOrReplayInstallation() = runTest {
         var owner = "one"
         val gate = CompletableDeferred<JsonElement>()
@@ -302,6 +306,7 @@ class NativeDesktopControllerTest {
         assertTrue(controller.state.notice.contains("android-debug"))
         assertTrue(calls.any { it.first == "skillInventory.installHub" })
     }
+    @ChineseCopy
     @Test fun mcpAuthorizeAndSettingSaveTriggerOnConfigChanged() = runTest {
         var configChanges = 0
         val methods = mutableListOf<String>()

@@ -3775,6 +3775,35 @@ test('Account ledger labels service events without exposing hold IDs or changing
   assert.deepEqual(Array.from(store.getState().ledgerEntries, row => row.delta), ['+1', '-1', '+0.125', '+2', '+3']);
 });
 
+test('account sharing switch sends an explicit preference and follows the refreshed device state', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const snapshot = {
+    signedIn: true, primaryConnectionId: 'alice',
+    connections: [{ connectionId: 'alice', kind: 'primary-cloud' }],
+    cloudShare: { enabled: true, online: true },
+  };
+  const calls = [];
+  const store = mod.createCloudV2Store({ bridge: {
+    getState: async () => snapshot,
+    authAction: async input => {
+      calls.push({ ...input });
+      snapshot.cloudShare = { enabled: input.enabled, online: input.enabled };
+      return { ok: true };
+    },
+  } });
+  store.applySnapshot(snapshot);
+  const toggle = () => mini.findAll(mini.renderTree(mini.React.createElement(mod.CloudV2SettingsSection, { store })),
+    n => n.props?.role === 'switch' && n.props['aria-label'] === '云端共享')[0];
+  for (const enabled of [true, false]) {
+    assert.equal(toggle().props['aria-checked'], enabled);
+    assert.equal(mini.collectText(toggle()), enabled ? '关闭共享' : '开启共享');
+    toggle().props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls.pop(), { action: 'setCloudShare', connectionId: 'alice', enabled: !enabled });
+  }
+  assert.equal(toggle().props['aria-checked'], true);
+});
+
 test('Account settings show only the selected identity and its avatar or name initial', async () => {
   const { mod, mini } = await loadCloudV2Module();
   const store = mod.createCloudV2Store({ bridge: { authAction: async () => ({ ok: true }) } });
@@ -3827,7 +3856,7 @@ test('launcher and notice share live recovery state, respect account changes and
     get: key => key === 'accountUi' ? { getSnapshot: () => deepseek } : { open: id => opened.push(id) },
     sessions: {}, workspaces: {}, uiWorkspace: {}, modelDirectories: {},
   });
-  const props = { openSettings: id => opened.push(id) };
+  const props = { settingsShortcut: '⌘ ,', openSettings: id => opened.push(id) };
   const launcher = mini.mount(slots.get('settings.launcher'), props);
   const notice = mini.mount(slots.get('sidebar.sections.after'), { wide: true });
   const menu = () => mini.findAll(launcher.rerender(), n => n.tag === 'host-menu')[0].props;
@@ -3845,11 +3874,21 @@ test('launcher and notice share live recovery state, respect account changes and
   };
   deepseek = { view: { status: 'credential-stored' }, details: { profile: { status: 'ready', value: { name: 'DS' } } } };
   assert.equal(item('identity-header').text, 'DS');
-  send({ runtimeState: 'sleeping' }, { devices: [
+  send({}, { devices: [{ current: true, deviceId: 'me', cloudShareEnabled: false }] });
+  assert.equal(item('cloud-share-status'), undefined);
+  assert.equal(item('settings').shortcut, undefined);
+  menu().onSelect('settings');
+  menu().onSelect('account-open');
+  assert.deepEqual(opened.splice(0), [undefined, 'account']);
+  send({}, { devices: [{ current: true, deviceId: 'me' }] });
+  assert.equal(item('cloud-share-status'), undefined);
+  send({ runtimeState: 'sleeping' }, { cloudShare: { enabled: true, online: true }, devices: [
     { current: true, deviceId: 'me', online: true, cloudShareEnabled: true },
     { deviceId: 'other', online: true }, { deviceId: 'other', online: true }, { deviceId: 'off', online: false },
   ] });
   assert.equal(item('identity-header').text, '小鱼');
+  assert.equal(item('cloud-share-status').type, 'label');
+  assert.equal(item('cloud-share-status').text, '云端共享已开启');
   assert.equal(item('cloud-share-other-devices').text, '其他在线设备：1');
   assert.equal(item('connection-status'), undefined);
   assert.equal(notice.rerender(), null);
