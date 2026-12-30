@@ -239,6 +239,8 @@ export function AccountAvatar({ src, initial }) {
 export function AccountRow({ store, account, selected, onRemove }) {
   const { busy, run } = usePendingAction();
   const [error, setError] = useState('');
+  const [managing, setManaging] = useState(false);
+  const email = useCloudV2State(store, (s) => s.user?.email);
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const offlineTargets = useCloudV2State(store, (s) => s.offlineTargets);
   const targets = useCloudV2State(store, (s) => s.targets);
@@ -340,6 +342,8 @@ export function AccountRow({ store, account, selected, onRemove }) {
               : null;
   const canRemove = external || (!ready && !isRestoring);
   const showReconnect = (!ready && !isRestoring && !isAuthExpired) || spaceUnavailable || (ready && liveGen === 0);
+  const managed = ready && selected && !external && !showReconnect;
+  const showEmail = selected && email?.includes('@') && email !== label;
   return (
     <div className="dshc-settings-row dshc-account-row" data-current={selected || undefined}>
       <div className="dshc-settings-row-left">
@@ -347,43 +351,44 @@ export function AccountRow({ store, account, selected, onRemove }) {
         <div>
           <div className="dshc-settings-row-title">
             {label}
-            {selected && !external ? <span className="dshc-mini-tag ok">当前账号</span> : null}
             {statusTag}
           </div>
           <div className="dshc-settings-row-meta">
-            {external ? account.origin : null}
-            {space && spaces.length === 1 ? (external ? ' · ' : '') + space.name : null}
+            {external ? account.origin : showEmail ? email : null}
+            {space && spaces.length === 1 && !showEmail ? (external ? ' · ' : '') + space.name : null}
           </div>
         </div>
       </div>
-      <div className="dshc-actions">
-        {ready && spaces?.length > 1 ? (
-          <select className="dshc-text-input dshc-space-select" aria-label="当前空间" value={spaceId || ''} disabled={busy}
-            onChange={(e) => void change('selectSpace', { spaceId: e.target.value })}>
-            {spaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        ) : null}
-        {ready && selected && !external ? (
-          <button type="button" className="dshc-btn-sm neutral" data-dshc-action="account-center" disabled={busy}
-            onClick={() => void openCenter()}>账号中心</button>
-        ) : null}
-        {ready && !selected && !external ? (
-          <button type="button" className="dshc-btn-sm neutral" disabled={busy}
-            onClick={() => void change('selectAccount')}>切换账号</button>
-        ) : null}
-        {isAuthExpired ? (
-          <button type="button" className="dshc-btn-sm primary" data-dshc-action="relogin-account" disabled={busy}
-            onClick={() => void relogin()}>重新登录</button>
-        ) : null}
-        {showReconnect ? (
-          <button type="button" className="dshc-btn-sm neutral" disabled={busy}
-            onClick={() => void change('reconnect')}>重新连接</button>
-        ) : null}
-        <ConfirmAction label={canRemove ? '移除' : '退出登录'} busy={busy}
-          confirm={canRemove ? '确认移除' : '确认退出'} target={label}
-          data-dshc-action={external ? 'remove-other-cloud' : 'logout'} onCancel={() => setError('')}
-          onConfirm={() => change(external ? 'removeOtherCloud' : 'logout')} />
-      </div>
+      {managed && (
+        <button type="button" className="dshc-btn-sm neutral" data-dshc-action="manage-account" aria-expanded={managing}
+          onClick={() => setManaging(!managing)}>管理账号</button>
+      )}
+      {(!managed || managing) && (
+        <div className="dshc-actions dshc-account-actions">
+          {ready && spaces?.length > 1 ? (
+            <select className="dshc-text-input dshc-space-select" aria-label="当前空间" value={spaceId || ''} disabled={busy}
+              onChange={(e) => void change('selectSpace', { spaceId: e.target.value })}>
+              {spaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          ) : null}
+          {ready && selected && !external ? (
+            <button type="button" className="dshc-btn-sm neutral" data-dshc-action="account-center" disabled={busy}
+              onClick={() => void openCenter()}>账号中心</button>
+          ) : null}
+          {isAuthExpired ? (
+            <button type="button" className="dshc-btn-sm primary" data-dshc-action="relogin-account" disabled={busy}
+              onClick={() => void relogin()}>重新登录</button>
+          ) : null}
+          {showReconnect ? (
+            <button type="button" className="dshc-btn-sm neutral" disabled={busy}
+              onClick={() => void change('reconnect')}>重新连接</button>
+          ) : null}
+          <ConfirmAction label={canRemove ? '移除' : '退出登录'} busy={busy}
+            confirm={canRemove ? '确认移除' : '确认退出'} target={label}
+            data-dshc-action={external ? 'remove-other-cloud' : 'logout'} onCancel={() => setError('')}
+            onConfirm={() => change(external ? 'removeOtherCloud' : 'logout')} />
+        </div>
+      )}
       {accountGrants.length > 0 ? (
         <div className="dshc-model-sync-sublist">
           {activeGrant ? (
