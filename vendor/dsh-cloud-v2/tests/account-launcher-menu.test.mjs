@@ -274,11 +274,11 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
   };
 }
 
-test('account menu renders 272px card, header without hairline, chevronless devices row, and inline appearance slot row', async () => {
+test('account menu renders 224px card, header without hairline, chevronless devices row, and inline appearance slot row', async () => {
   const cssText = fs.readFileSync(path.join(PLUGIN_ROOT, 'src/client/components/account-launcher.css'), 'utf8');
   const cardRule = cssText.match(/\.dshc-am-card\.dshc-am-card\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(cardRule, /width:\s*272px/);
-  assert.match(cardRule, /min-width:\s*min\(272px,\s*calc\(100vw - 24px\)\)/);
+  assert.match(cardRule, /width:\s*224px/);
+  assert.match(cardRule, /min-width:\s*min\(224px,\s*calc\(100vw - 24px\)\)/);
   assert.doesNotMatch(cardRule, /max-height:\s*none|overflow:\s*visible/);
   assert.doesNotMatch(cssText, /\.dshc-am-card[^{}]*>\s*div\s*\{[^}]*max-height:\s*none/);
   assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*padding:\s*6px 8px/);
@@ -286,6 +286,8 @@ test('account menu renders 272px card, header without hairline, chevronless devi
   assert.match(viewportClipRule, /overflow-x:\s*clip\s*!important/);
   assert.doesNotMatch(viewportClipRule, /overflow-x:\s*hidden|max-height:/);
   assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*overflow-x:\s*clip/);
+  assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*overflow-y:\s*clip/);
+  assert.doesNotMatch(viewportClipRule, /overflow(?:-y)?:/);
   assert.doesNotMatch(cssText, /[A-Za-z0-9]+_viewport/);
   assert.doesNotMatch(cssText, /dshc-am-cube|dshc-am-theme-cubes|dshc-theme-switch/);
 
@@ -344,6 +346,69 @@ test('account menu renders 272px card, header without hairline, chevronless devi
   const enText = h.mini.collectText(h.tree());
   assert.ok(enText.includes('Appearance'));
   assert.ok(!enText.includes('System'), 'en menu must not show System option');
+});
+
+test('signed-out launcher starts primary OAuth directly from its first row and guards repeated activation', async () => {
+  const h = await makeHarness({ snapshotExtra: { signedIn: false, connections: [] } });
+  h.openMenu();
+  const body = h.mini.findAll(h.tree(), n => n.props?.className === 'dshc-am-body')[0];
+  const login = body.children[0];
+  assert.equal(login.tag, 'button');
+  assert.equal(login.props.role, 'menuitem');
+  assert.equal(login.props['data-launcher-item'], 'sign-in');
+  assert.equal(h.mini.collectText(login), '登录 Wisle 账号');
+  assert.equal(h.mini.findAll(body, n => n.props?.['data-launcher-header'] === 'identity').length, 0);
+  assert.equal(h.findItem('sign-out'), undefined);
+  const pending = Promise.withResolvers();
+  h.setAuthReply(pending.promise);
+  login.props.onClick();
+  login.props.onClick();
+  assert.equal(h.findItem('sign-in').props.disabled, true);
+  assert.deepEqual(h.authCalls, [{ action: 'startOAuth', kind: 'primary-cloud' }]);
+  pending.resolve({ ok: true });
+  await tick();
+  assert.deepEqual(h.opened, []);
+  assert.equal(h.menuProps().open, false);
+});
+
+test('launcher sign-in respects pending flows, account recovery and stale clicks', async () => {
+  const h = await makeHarness({ language: 'en-US', snapshotExtra: { signedIn: false, connections: [] } });
+  h.openMenu();
+  const login = h.findItem('sign-in');
+  assert.equal(h.mini.collectText(login), 'Sign in to Wisle');
+  for (const kind of ['primary-cloud', 'other-cloud']) {
+    h.setStoreState({ pendingOAuth: { kind, flowId: 'pending' } });
+    assert.equal(h.findItem('sign-in').props.disabled, true);
+    login.props.onClick();
+  }
+  const primary = { kind: 'primary-cloud', connectionId: 'a' };
+  h.setStoreState({ pendingOAuth: null, connections: [{ ...primary, authState: 'restoring' }] });
+  assert.equal(h.findItem('sign-in').props.disabled, true);
+  login.props.onClick();
+  h.setStoreState({ connections: [{ ...primary, authState: 'auth_expired' }] });
+  assert.equal(h.findItem('sign-in'), undefined);
+  assert.equal(h.mini.collectText(h.findItem('connection-action')), 'Sign in again');
+  login.props.onClick();
+  h.setStoreState({ signedIn: true, connections: [{ ...primary, authState: 'authenticated' }] });
+  login.props.onClick();
+  assert.deepEqual(h.authCalls, []);
+});
+
+test('an unsuccessful browser launch leaves a localized, retryable sign-in row', async () => {
+  const h = await makeHarness({ snapshotExtra: { signedIn: false, connections: [] } });
+  h.openMenu();
+  h.setAuthReply({ ok: false, message: 'RAW_ERR_CODE' });
+  h.clickItem('sign-in');
+  await tick();
+  assert.equal(h.menuProps().open, true);
+  assert.equal(h.findItem('sign-in').props.disabled, false);
+  const alert = h.mini.findAll(h.tree(), n => n.props?.role === 'alert')[0];
+  assert.equal(h.mini.collectText(alert), '登录失败，请重试');
+  h.setAuthReply({ ok: true });
+  h.clickItem('sign-in');
+  await tick();
+  assert.equal(h.authCalls.length, 2);
+  assert.equal(h.menuProps().open, false);
 });
 
 test('devices row without chevron still drills in and returns to appearance row cleanly', async () => {

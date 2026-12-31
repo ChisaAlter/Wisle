@@ -2186,11 +2186,11 @@ test('icon-only launcher neutralizes the settings host’s asymmetric status ins
   assert.match(trigger, /place-items:\s*center;/);
 });
 
-test('account launcher menu viewport clips eclipse horizontal bleed without scrollbars and keeps 272px card width', () => {
+test('account launcher menu viewport clips eclipse horizontal bleed without scrollbars and keeps 224px card width', () => {
   const launcherCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'components', 'account-launcher.css'), 'utf8');
   const cardRule = launcherCss.match(/\.dshc-am-card\.dshc-am-card\s*\{([^}]+)\}/)?.[1] || '';
-  assert.match(cardRule, /width:\s*272px;/);
-  assert.match(cardRule, /min-width:\s*min\(272px,\s*calc\(100vw - 24px\)\);/);
+  assert.match(cardRule, /width:\s*224px;/);
+  assert.match(cardRule, /min-width:\s*min\(224px,\s*calc\(100vw - 24px\)\);/);
   const viewportRule = launcherCss.match(/\.dshc-am-card\s*>\s*div\[role='presentation'\]:has\(>\s*\.dshc-am-body\)\s*\{([^}]+)\}/)?.[1] || '';
   assert.match(viewportRule, /overflow-x:\s*clip\s*!important;/);
   assert.doesNotMatch(viewportRule, /overflow-x:\s*hidden|max-height:/);
