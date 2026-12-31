@@ -18,7 +18,14 @@
   /** Transparent-window silhouette radius; every injected layer that draws the
       rounded edge shares this value outside the native Windows frame. */
   const FRAME_RADIUS = 20;
-  const NATIVE_MAC_CONTROLS = document.documentElement.dataset.platform === 'darwin';
+  const PLATFORM = document.documentElement.dataset.platform;
+  const NATIVE_MAC_CONTROLS = PLATFORM === 'darwin';
+  const IS_WINDOWS = PLATFORM === 'win32';
+  // Windows WCO plan A (top 10, right 12, 28x28, gap 4, 40px caption) keeps vertical padding symmetric (10px === 10px)
+  // via flex-start alignment so pt <= pb holds; CLUSTER (8px) left reservation inside the plate is preserved by windowControlsRight().
+  const WCO_EDGE_X = IS_WINDOWS ? 12 : EDGE;
+  const WCO_EDGE_Y = IS_WINDOWS ? 10 : EDGE_Y;
+  const WCO_ALIGN_ITEMS = IS_WINDOWS ? 'flex-start' : 'center';
   const isNativeWindowFrame = () => document.documentElement.hasAttribute('data-native-window-frame');
   const ROOT_THEME_ATTRS = ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'];
   const BODY_THEME_ATTRS = ['data-ds-dark-theme', 'style'];
@@ -257,7 +264,7 @@
   }
 
   function windowControlsRight() {
-    return NATIVE_MAC_CONTROLS ? EDGE : EDGE + CONTROL_WIDTH * 3 + CONTROL_GAP * 2 + CLUSTER;
+    return NATIVE_MAC_CONTROLS ? EDGE : WCO_EDGE_X + CONTROL_WIDTH * 3 + CONTROL_GAP * 2 + CLUSTER;
   }
 
   function ensureStyle() {
@@ -284,12 +291,12 @@
         z-index: 2147483647;
         box-sizing: border-box;
         display: ${NATIVE_MAC_CONTROLS ? 'none' : 'flex'};
-        align-items: center;
+        align-items: ${WCO_ALIGN_ITEMS};
         justify-content: flex-end;
         gap: ${CONTROL_GAP}px;
         width: ${windowControlsRight()}px;
         height: ${CAPTION_HEIGHT}px;
-        padding: ${EDGE_Y}px ${EDGE}px;
+        padding: ${WCO_EDGE_Y}px ${WCO_EDGE_X}px;
         background: transparent;
         pointer-events: auto;
         user-select: none;
@@ -513,19 +520,21 @@
       if (!button || !window.shell || typeof window.shell.windowAction !== 'function') {
         return;
       }
+      const act = button.dataset.act;
       if (event.type === 'pointerdown') {
-        if (button.dataset.act === 'close') {
+        if (act === 'close') {
           // Defer destructive close action until click completes on pointer release.
           event.stopPropagation();
           return;
         }
         event.preventDefault();
         event.stopPropagation();
-        window.shell.windowAction(button.dataset.act);
+        // Windows ignores minimize on a caption-classified press; trigger it once on click completion instead.
+        if (act !== 'minimize' || !IS_WINDOWS) window.shell.windowAction(act);
         return;
       }
-      // Pointer activation was handled on press. Keyboard and AT clicks have detail 0.
-      if (button.dataset.act === 'close' || event.detail === 0) window.shell.windowAction(button.dataset.act);
+      // Windows minimize fires on click (pointer release on the button, or keyboard/AT detail 0); release off the button never targets it.
+      if (act === 'close' || event.detail === 0 || (IS_WINDOWS && act === 'minimize')) window.shell.windowAction(act);
     };
     host.addEventListener('pointerdown', dispatch);
     host.addEventListener('click', dispatch);
@@ -574,7 +583,8 @@
     setStyleProp(host.style, 'width', `${windowControlsRight()}px`);
     setStyleProp(host.style, 'height', `${CAPTION_HEIGHT}px`);
     setStyleProp(host.style, 'gap', `${CONTROL_GAP}px`);
-    setStyleProp(host.style, 'padding', `${EDGE_Y}px ${EDGE}px`);
+    setStyleProp(host.style, 'padding', `${WCO_EDGE_Y}px ${WCO_EDGE_X}px`);
+    setStyleProp(host.style, 'alignItems', WCO_ALIGN_ITEMS);
   }
 
   /** @param {HTMLElement} host @param {boolean} maximized */
