@@ -2,7 +2,8 @@
 // otherwise this view owns it. Fenwick-tree virtualization bounds mounted rows
 // before creation while preserving semantic reading anchors, Ctrl+F, and Ctrl+A.
 
-import { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type {
   NodeKey, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -10,7 +11,8 @@ import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
-  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot,
+  Button, FenceCodeBlock, IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconWarningOutlineRegular,
+  MarkdownDelegateProvider, Modal, StateDot,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownPreviewImage } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -38,6 +40,13 @@ import overlayCss from './TranscriptOverlays.module.css'
 function openFailureMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : String(error)
   return message === '' ? fallback : message
+}
+
+const OFFLINE_OPEN_MESSAGE_RE = /Target shared device is offline|Peer device is currently offline|Source device is offline|来源设备当前离线/i
+
+/** Recognize an offline open failure even when an unmarked transport wrapped it as gateway/internal. */
+function isOfflineOpenError(error: { readonly code: string; readonly message: string }): boolean {
+  return error.code === 'target/offline' || error.code === 'peer/offline' || OFFLINE_OPEN_MESSAGE_RE.test(error.message)
 }
 
 /**
@@ -166,8 +175,7 @@ export function ChatView({
   const openState = useSession(s => s.openState)
   const openError = useSession(s => s.openError)
   const loadingOlder = useSession(s => s.loadingOlder)
-  const historyFailure = openState === 'error' && openError !== null
-    && openError.code !== 'target/offline' && openError.code !== 'peer/offline' ? openError : null
+  const historyFailure = openState === 'error' && openError !== null ? openError : null
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
   const [fileOpenError, setFileOpenError] = useState<{ path: string; message: string } | null>(null)
@@ -381,7 +389,7 @@ export function ChatView({
         <HistoryFailure
           key={`${sessionId}:${historyFailure.code}:${historyFailure.message}`}
           detail={`${historyFailure.message} (${historyFailure.code})`}
-          dismissible={entries.length !== 0}
+          compact={entries.length !== 0 || running || isOfflineOpenError(historyFailure)}
           retryHistory={retryHistory}
           t={t}
         />
@@ -513,17 +521,18 @@ export function ChatView({
   )
 }
 
-// A failed read must remain actionable even when the transcript consists only of a pending input.
-function HistoryFailure({ detail, dismissible, retryHistory, t }: Pick<ChatViewSlotProps, 'retryHistory' | 't'> & {
+// A failed read stays actionable without competing with rendered history or a running turn.
+function HistoryFailure({ detail, compact, retryHistory, t }: Pick<ChatViewSlotProps, 'retryHistory' | 't'> & {
   detail: string
-  dismissible: boolean
+  compact: boolean
 }) {
+  const detailId = useId()
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [reason, setReason] = useState(detail)
   const [expanded, setExpanded] = useState(false)
-  if (dismissed && dismissible) return null
+  if (dismissed) return null
   const retry = async (): Promise<void> => {
     if (pending.current) return
     pending.current = true
@@ -537,15 +546,62 @@ function HistoryFailure({ detail, dismissible, retryHistory, t }: Pick<ChatViewS
       setBusy(false)
     }
   }
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    if (expanded) setExpanded(false)
+    else setDismissed(true)
+  }
+  let title = compact ? t('chat.historySyncPending') : t('chat.loadError')
+  if (busy) title = t('chat.historyBusy')
   return (
-    <div className={css.openError} role="alert" data-dsh-feedback="error">
-      <span>{t('chat.loadError')}</span>
-      <Button variant="outline" disabled={busy} onClick={() => { void retry() }}>{t('retry')}</Button>
-      <Button variant="outline" aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
-        {t('message.retry.inspect')}
-      </Button>
-      {dismissible && <Button variant="outline" onClick={() => { setDismissed(true) }}>{t('close')}</Button>}
-      {expanded && <div className={css.historyDetail}>{reason}</div>}
+    <div className={css.openErrorSlot}>
+      <div
+        className={compact ? css.slimNotice : css.openError}
+        role={compact ? 'status' : 'alert'}
+        aria-busy={busy}
+        data-busy={busy ? 'true' : 'false'}
+        data-dsh-feedback="error"
+        onKeyDown={onKeyDown}
+      >
+        <div className={css.openErrorMain}>
+          <span className={css.openErrorIcon} aria-hidden="true">
+            {busy ? <StateDot state="ongoing" size={14} /> : <IconWarningOutlineRegular size={14} />}
+          </span>
+          <span className={css.openErrorTitle}>{title}</span>
+          <div className={css.openErrorActions}>
+            <button type="button" className={css.retryButton} disabled={busy} onClick={() => { void retry() }}>
+              {busy
+                ? <><StateDot state="ongoing" size={11} /><span>{t('chat.historyRetrying')}</span></>
+                : t('retry')}
+            </button>
+            <button
+              type="button"
+              className={css.ghostButton}
+              disabled={busy}
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              onClick={() => { setExpanded(value => !value) }}
+            >
+              {t('chat.historyDetails')}
+            </button>
+            <button
+              type="button"
+              className={css.closeButton}
+              aria-label={t('close')}
+              title={t('close')}
+              onClick={() => { setDismissed(true) }}
+            >
+              <IconCloseOutlineRegular size={12} />
+            </button>
+          </div>
+        </div>
+        <div className={css.detailGrid} id={detailId} data-open={expanded ? 'true' : 'false'} aria-hidden={!expanded}>
+          <div className={css.detailInner}>
+            <div className={css.historyDetail}>{reason}</div>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

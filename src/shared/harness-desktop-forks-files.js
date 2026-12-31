@@ -45,6 +45,7 @@ const FORK_FILES = [
   'packages/account/deepseek-chat-import/src/client/locales.ts',
   'packages/account/deepseek-chat-import/src/conversation.ts',
   'packages/api/gateway/src/client/index.ts',
+  'packages/api/gateway/src/client/remote-stream.ts',
   'packages/api/gateway/src/client/stream-client.ts',
   'packages/api/gateway/src/index.ts',
   'packages/api/gateway/src/stream-server.ts',

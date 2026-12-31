@@ -122,6 +122,90 @@ describe('Session open', () => {
     expect(session.getSnapshot().openError).toMatchObject({ code: 'gateway/internal', message: 'socket died' })
   })
 
+  it('retries a transient initial open timeout with backoff while staying in loading, then recovers without entering error', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    let attempts = 0
+    const states = new Set<string>()
+    session.subscribe(() => { states.add(session.getSnapshot().openState) })
+    const page = plainTurn(SessionSeq(10), 0, '回', '答')
+    mock.stream(FOLLOW, followScript(() => {
+      attempts++
+      return attempts === 1
+        ? err(new RemoteError('gateway/internal', 'SESSION_OPEN_TIMEOUT', {}))
+        : history(page, false)
+    }))
+    const opening = session.open()
+    await vi.waitFor(() => { expect(attempts).toBe(1) })
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect(session.getSnapshot().openState).toBe('loading')
+    expect(session.getSnapshot().openError).toBeNull()
+    await opening
+    expect(session.getSnapshot().openState).toBe('open')
+    expect(session.getSnapshot().openError).toBeNull()
+    expect(attempts).toBe(2)
+    expect(states.has('error')).toBe(false)
+  })
+
+  it('classifies gateway/internal offline messages as peer/offline after a bounded offline retry budget', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    const states: string[] = []
+    session.subscribe(() => { states.push(session.getSnapshot().openState) })
+    mock.stream(FOLLOW, followScript(() =>
+      err(new RemoteError('gateway/internal', 'Target shared device is offline', {}))))
+    await session.open()
+    expect(session.getSnapshot().openState).toBe('error')
+    expect(session.getSnapshot().openError?.code).toBe('peer/offline')
+    expect(session.getSnapshot().openError?.message).toBe('Target shared device is offline')
+    expect(states.filter(state => state === 'error')).toHaveLength(1)
+    expect(states[0]).toBe('loading')
+  })
+
+  it('does not retry non-transient business open failures', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(() =>
+      err(new RemoteError('gateway/internal', 'history permission denied by owner', {}))))
+    await session.open()
+    expect(session.getSnapshot().openState).toBe('error')
+    expect(session.getSnapshot().openError?.message).toBe('history permission denied by owner')
+    expect(mock.log.requests(FOLLOW)).toHaveLength(1)
+  })
+
+  it('cancels an in-flight backoff timer on disconnect and never lets the stale pass publish', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    let attempts = 0
+    mock.stream(FOLLOW, followScript(() => {
+      attempts++
+      return err(new RemoteError('gateway/internal', 'EAGAIN sandbox warming', {}))
+    }))
+    const staleOpen = session.open()
+    await vi.waitFor(() => { expect(attempts).toBe(1) })
+    expect(session.getSnapshot().openState).toBe('loading')
+    await session.disconnect()
+    await staleOpen
+    expect(session.getSnapshot().openState).toBe('cold')
+
+    const page = plainTurn(SessionSeq(7), 0, '新', '代')
+    mock.stream(FOLLOW, followScript(history(page, false)))
+    await session.open()
+    expect(session.getSnapshot().openState).toBe('open')
+    await new Promise(resolve => setTimeout(resolve, 500))
+    expect(session.getSnapshot().openState).toBe('open')
+    expect(session.getSnapshot().openError).toBeNull()
+  })
+
+  it('clears a prior openError once a manual reopen succeeds', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(err(new RemoteError('session/not-found', 'gone', { sessionId: SID }))))
+    await session.open()
+    expect(session.getSnapshot().openError).not.toBeNull()
+
+    mock.stream(FOLLOW, followScript(history(plainTurn(SessionSeq(4), 0, '新', '史'))))
+    await session.open()
+    expect(session.getSnapshot().openState).toBe('open')
+    expect(session.getSnapshot().openError).toBeNull()
+    expect(eventSeqs(session)).not.toHaveLength(0)
+  })
+
   it('stitches live frames landing right behind the opening snapshot, dropping the page overlap', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     const gate = Promise.withResolvers<SessionEventsPage>()
