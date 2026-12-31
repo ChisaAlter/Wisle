@@ -17,6 +17,7 @@ import { verifyCommandAttachments, verifyCommandHistoryRecovery, verifyCommandSw
 import { verifyPartialCommit, verifyCleanCommit, verifyInterruptedPush } from './git-cases.mjs';
 import { verifyWhaleCard } from './whale-ui.mjs';
 import { prepareSessionPanel, verifySessionPanel, verifyUnreadFilter } from './session-panel.mjs';
+import { verifyMobileLayout } from './layout.mjs';
 
 function loadPlaywright() {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -746,6 +747,7 @@ async function main() {
     assert(cleared, 'sync error did not clear');
   });
 
+  await check('移动布局：触点、矮屏、会话状态、顶栏与安全区', () => verifyMobileLayout(page));
 
   console.log(results.join('\n'));
   console.log(`\n${results.length - failures}/${results.length} checks passed`);

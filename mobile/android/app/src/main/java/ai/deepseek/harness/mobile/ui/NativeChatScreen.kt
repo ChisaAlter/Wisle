@@ -380,22 +380,15 @@ internal fun NativeChatScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                state.title,
-                                Modifier.weight(1f, fill = false),
-                                color = colors.labelPrimary,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 11.dp)
-                        }
+                        Text(
+                            state.title,
+                            color = colors.labelPrimary,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val currentSessionRow = remember(state.sessionId, allSessions, state.sessions) {
                             (allSessions + state.sessions).find { it.id == state.sessionId }
                         }
