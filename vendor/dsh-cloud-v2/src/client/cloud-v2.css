@@ -1875,11 +1875,14 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   height: 36px;
   padding: 0;
   border: none;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  box-shadow: none;
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-sidebar-dock='true'] .dshc-launcher-trigger {
@@ -1894,7 +1897,8 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
 }
 
 .dshc-launcher-trigger:is(:hover, [aria-expanded='true']) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
+  color: var(--dsw-alias-label-primary);
 }
 
 .dshc-launcher-trigger:focus-visible {
