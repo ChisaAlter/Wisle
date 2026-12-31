@@ -159,10 +159,11 @@
    ellipsis down to nothing, so folder and chevron always sit snug against
    whatever text remains — full text, ellipsized text, or none. */
 .workspace {
-  --workspace-inset-and-icon: calc(2 * 10px + 16px + 5px);
+  --workspace-gap: var(--dsh-hero-option-gap, 5px);
+  --workspace-inset-and-icon: calc(2 * 10px + 16px + var(--workspace-gap));
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--workspace-gap);
   flex: 1 1 0;
   min-width: var(--workspace-inset-and-icon);
   max-width: max-content;

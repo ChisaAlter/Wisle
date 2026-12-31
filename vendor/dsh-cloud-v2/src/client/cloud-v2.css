@@ -140,8 +140,20 @@
   flex: none;
 }
 
+[data-hero-chrome] [data-composer-flow]:has([data-dshc-draft-target]) {
+  --dsh-hero-option-gap: 6px;
+
+  [data-slot='conversation.hero.workspace'] > span:empty {
+    display: contents;
+  }
+
+  [data-slot='conversation.hero.agentPreset'] button[aria-haspopup='menu'],
+  .dshc-machineTrigger[data-dshc-draft-target] {
+    gap: var(--dsh-hero-option-gap);
+  }
+}
+
 .dshc-machineTrigger[data-dshc-draft-target] {
-  gap: 5px;
   min-height: 28px;
   max-width: min(240px, 35cqi);
   padding: 0 10px;
