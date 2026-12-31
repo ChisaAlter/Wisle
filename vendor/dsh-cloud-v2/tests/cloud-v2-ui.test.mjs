@@ -2185,6 +2185,34 @@ test('icon-only launcher neutralizes the settings host’s asymmetric status ins
   assert.match(trigger, /place-items:\s*center;/);
 });
 
+test('account launcher avatar and hover surface stay circular under the global superellipse token', () => {
+  const baseCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+  const launcherCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'components', 'account-launcher.css'), 'utf8');
+  const ruleBody = (css, selector) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]+)\\}'))?.[1];
+
+  const avatar = ruleBody(baseCss, '.dshc-account-avatar');
+  assert.match(avatar, /border-radius:\s*999px;/);
+  assert.match(avatar, /corner-shape:\s*round;/);
+  assert.match(avatar, /overflow:\s*hidden;/);
+
+  const avatarImg = ruleBody(baseCss, '.dshc-account-avatar img');
+  assert.match(avatarImg, /corner-shape:\s*round;/);
+
+  const launcherAvatar = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar');
+  assert.match(launcherAvatar, /corner-shape:\s*round;/);
+  assert.match(launcherAvatar, /overflow:\s*hidden;/);
+  const launcherAvatarImg = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar img');
+  assert.match(launcherAvatarImg, /border-radius:\s*999px;/);
+  assert.match(launcherAvatarImg, /corner-shape:\s*round;/);
+
+  const baseTrigger = ruleBody(baseCss, '.dshc-launcher-trigger');
+  assert.match(baseTrigger, /border-radius:\s*999px;/);
+  assert.match(baseTrigger, /corner-shape:\s*round;/);
+  const menuTrigger = ruleBody(launcherCss, ".dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']");
+  assert.match(menuTrigger, /border-radius:\s*999px;/);
+  assert.match(menuTrigger, /corner-shape:\s*round;/);
+});
+
 test('primary authorization replaces saved identity until cancelled or signed in', async () => {
   const { mod, mini } = await loadCloudV2Module();
   const store = mod.createCloudV2Store({ bridge: { authAction: async () => ({ ok: true }) } });
