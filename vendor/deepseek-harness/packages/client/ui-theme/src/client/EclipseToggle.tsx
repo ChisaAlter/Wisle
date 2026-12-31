@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
+  getEclipseInFlightTarget,
   getEclipseVisualState,
   subscribeEclipseVisual,
   triggerEclipseTransition,
@@ -610,7 +611,8 @@ export function EclipseToggle({
   }
 
   const handleClick = (): void => {
-    const nextMode: 'light' | 'dark' = modeRef.current === 'dark' ? 'light' : 'dark'
+    const fromMode = getEclipseInFlightTarget() ?? modeRef.current
+    const nextMode: 'light' | 'dark' = fromMode === 'dark' ? 'light' : 'dark'
     const origin = measureEclipseSunOrigin(internalRef.current)
     triggerEclipseTransition({
       targetMode: nextMode,

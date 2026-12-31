@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 /** Cinema eclipse transition engine (no persistent stars, smooth palette commit), and EclipseToggle. */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ECLIPSE_FX_ATTR,
   ECLIPSE_FX_LAYER_ID,
   applyEclipseFxState,
+  cancelEclipseTransition,
   disposeEclipseFxLayer,
+  getEclipseInFlightTarget,
   getEclipseVisualState,
   triggerEclipseTransition,
 } from '../src/eclipse-fx.ts'
@@ -254,6 +257,24 @@ describe('eclipse-fx overlay lifecycle (no persistent ambient starfield)', () =>
     expect(getEclipseVisualState().slide).toBe(0)
   })
 
+  it('cancelEclipseTransition aborts the deferred write and settles visuals on the committed scheme', () => {
+    const commitDark = vi.fn()
+    triggerEclipseTransition({ targetMode: 'dark', onCommitTheme: commitDark, origin: { x: 100, y: 100, sunR: 14 } })
+    stepRaf(100 + 200)
+    expect(getEclipseInFlightTarget()).toBe('dark')
+
+    cancelEclipseTransition()
+    expect(getEclipseInFlightTarget()).toBeNull()
+    expect(document.getElementById(ECLIPSE_FX_LAYER_ID)).toBeNull()
+    expect(rafCallbacks.size).toBe(0)
+    expect(getEclipseVisualState().slide).toBe(0)
+    expect(getEclipseVisualState().emergence).toBe(0)
+
+    stepRaf(100 + 2000)
+    expect(commitDark).not.toHaveBeenCalled()
+    expect(getEclipseVisualState().slide).toBe(0)
+  })
+
   it('disposeEclipseFxLayer removes canvas, palette transition attribute, and rAF', () => {
     triggerEclipseTransition({ targetMode: 'dark', onCommitTheme: () => {}, origin: { x: 300, y: 180, sunR: 14 } })
     stepRaf(100 + 470)
@@ -330,5 +351,71 @@ describe('EclipseToggle component', () => {
     fireEvent.click(screen.getByRole('switch', { name: '日食明暗切换' }))
     expect(onToggle).toHaveBeenCalledWith('dark')
     expect(document.getElementById(ECLIPSE_FX_LAYER_ID)).toBeNull()
+  })
+
+  it('rapid double click before totality reverses to light instead of repeating dark', () => {
+    const onToggle = vi.fn()
+    render(<EclipseToggle resolvedMode="light" minimalMode={false} t={t} onToggle={onToggle} />)
+    const toggle = screen.getByRole('switch', { name: '日食明暗切换' })
+
+    fireEvent.click(toggle)
+    expect(getEclipseInFlightTarget()).toBe('dark')
+    act(() => { stepRaf(100 + 200) })
+    expect(getEclipseVisualState().slide).toBeGreaterThan(0)
+
+    fireEvent.click(toggle)
+    expect(getEclipseInFlightTarget()).toBe('light')
+    expect(getEclipseVisualState().corona).toBeLessThan(1)
+    act(() => { stepRaf(100 + 2000) })
+
+    expect(onToggle).not.toHaveBeenCalled()
+    expect(document.getElementById(ECLIPSE_FX_LAYER_ID)).toBeNull()
+    expect(rafCallbacks.size).toBe(0)
+    expect(getEclipseVisualState().slide).toBe(0)
+  })
+
+  it('triple rapid clicks follow the latest requested direction and settle dark once', () => {
+    function Host() {
+      const [mode, setMode] = useState<'light' | 'dark'>('light')
+      return <EclipseToggle resolvedMode={mode} minimalMode={false} t={t} onToggle={setMode} />
+    }
+    render(<Host />)
+    const toggle = screen.getByRole('switch', { name: '日食明暗切换' })
+
+    fireEvent.click(toggle)
+    act(() => { stepRaf(250) })
+    fireEvent.click(toggle)
+    expect(getEclipseInFlightTarget()).toBe('light')
+    act(() => { stepRaf(350) })
+    fireEvent.click(toggle)
+    expect(getEclipseInFlightTarget()).toBe('dark')
+
+    act(() => { stepRaf(350 + 470) })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    act(() => { stepRaf(350 + 1400) })
+    expect(document.getElementById(ECLIPSE_FX_LAYER_ID)).toBeNull()
+    expect(getEclipseVisualState().slide).toBe(1)
+  })
+
+  it('rapid click after totality reverses back to light on a stateful host', () => {
+    function Host() {
+      const [mode, setMode] = useState<'light' | 'dark'>('light')
+      return <EclipseToggle resolvedMode={mode} minimalMode={false} t={t} onToggle={setMode} />
+    }
+    render(<Host />)
+    const toggle = screen.getByRole('switch', { name: '日食明暗切换' })
+
+    fireEvent.click(toggle)
+    act(() => { stepRaf(100 + 600) })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(toggle)
+    expect(getEclipseInFlightTarget()).toBe('light')
+    act(() => { stepRaf(100 + 700) })
+    act(() => { stepRaf(100 + 1250) })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    act(() => { stepRaf(100 + 1900) })
+    expect(document.getElementById(ECLIPSE_FX_LAYER_ID)).toBeNull()
+    expect(getEclipseVisualState().slide).toBe(0)
   })
 })

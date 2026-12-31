@@ -279,8 +279,8 @@ test('account menu renders 272px card, header without hairline, chevronless devi
   const cardRule = cssText.match(/\.dshc-am-card\.dshc-am-card\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(cardRule, /width:\s*272px/);
   assert.match(cardRule, /min-width:\s*min\(272px,\s*calc\(100vw - 24px\)\)/);
-  assert.match(cardRule, /overflow:\s*visible/);
-  assert.match(cardRule, /max-height:\s*none/);
+  assert.doesNotMatch(cardRule, /max-height:\s*none|overflow:\s*visible/);
+  assert.doesNotMatch(cssText, /\.dshc-am-card[^{}]*>\s*div\s*\{[^}]*max-height:\s*none/);
   assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*padding:\s*6px 8px/);
   assert.doesNotMatch(cssText, /dshc-am-cube|dshc-am-theme-cubes|dshc-theme-switch/);
 

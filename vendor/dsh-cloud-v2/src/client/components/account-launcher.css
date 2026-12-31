@@ -95,14 +95,6 @@
   min-width: min(272px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
   padding-bottom: 16px;
-  overflow: visible;
-  max-height: none;
-}
-
-.dshc-am-card.dshc-am-card > div,
-.dshc-am-card.dshc-am-card .dshc-am-body {
-  overflow: visible;
-  max-height: none;
 }
 
 .dshc-am-body {

@@ -371,7 +371,9 @@ describe('ui-theme apply', () => {
     await Promise.resolve()
     const entries = b.slots.entries('theme.eclipse-toggle')
     expect(entries).toHaveLength(1)
-    const makeFace = entries[0]!.inject as unknown as (() => { setTheme: (id: string) => void })
+    const injectFactory = entries[0]!.inject
+    if (typeof injectFactory !== 'function') throw new Error('expected theme.eclipse-toggle inject factory')
+    const makeFace = injectFactory as () => { setTheme: (id: string) => void }
     const face = makeFace()
     expect(typeof face.setTheme).toBe('function')
     face.setTheme('dark')

@@ -135,6 +135,7 @@ let transDuration = DUR_LIGHT_TO_DARK_MS
 let transStartSlide = 0
 let transStartDark = 0
 let transStartEnergy = 0
+let transStartCorona = 0
 let themeCommitted = true
 let commitCallback: (() => void) | null = null
 let transStartStarAlpha = 0
@@ -630,7 +631,7 @@ function tick(now: number): void {
       }
 
       visual.darkBlend = lerp(transStartDark, 0.0, smoothstep(0.35, 0.50, p))
-      visual.corona = (1 - smoothstep(0.08, 0.44, p)) * 1.0
+      visual.corona = lerp(transStartCorona, 1.0, smoothstep(0, 0.12, p)) * (1 - smoothstep(0.12, 0.44, p))
 
       if (p < TOTALITY_TO_LIGHT_P) {
         energy = lerp(transStartEnergy, 0.68, easeOutQuart(p / TOTALITY_TO_LIGHT_P))
@@ -662,6 +663,15 @@ function tick(now: number): void {
 /** Read current frame-synchronized eclipse visual uniforms. */
 export function getEclipseVisualState(): Readonly<EclipseVisualState> {
   return visual
+}
+
+/**
+ * Target scheme of an in-flight eclipse transition, or `null` when none is running.
+ * Lets a toggle reverse its pending destination before the deferred theme write lands.
+ * @returns `'dark'` or `'light'` while a transition is animating, else `null`.
+ */
+export function getEclipseInFlightTarget(): 'light' | 'dark' | null {
+  return animating ? (direction === 'to-dark' ? 'dark' : 'light') : null
 }
 
 /**
@@ -726,6 +736,7 @@ export function triggerEclipseTransition(options: EclipseTransitionOptions): voi
   transStartDark = visual.darkBlend
   transStartEnergy = energy
   transStartStarAlpha = starAlpha
+  transStartCorona = visual.corona
   animating = true
 
   themeCommitted = currentScheme === targetMode
@@ -769,6 +780,21 @@ export function applyEclipseFxState(input: EclipseFxStateInput): void {
   }
 
   setSettledVisual(colorScheme)
+  unmountLayer()
+}
+
+/**
+ * Cancel an in-flight transition and any deferred theme commit, settling visuals
+ * back on the currently committed color scheme without writing a preference.
+ */
+export function cancelEclipseTransition(): void {
+  intentSeq += 1
+  animating = false
+  commitCallback = null
+  themeCommitted = true
+  clearPaletteTransition()
+  clearFlipGuard()
+  setSettledVisual(currentScheme)
   unmountLayer()
 }
 

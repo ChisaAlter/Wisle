@@ -40,7 +40,7 @@ import {
   TRANSPARENT_MIN_BLUR,
 } from '../wallpaper.ts'
 import type { createAppearanceRowStore } from './settings-store.ts'
-import { triggerEclipseTransition } from '../eclipse-fx.ts'
+import { cancelEclipseTransition, triggerEclipseTransition } from '../eclipse-fx.ts'
 import { ColorSchemeTiles } from './ColorSchemeTiles.tsx'
 import { EclipseToggle, measureEclipseSunOrigin } from './EclipseToggle.tsx'
 import { ThemeLibrary } from './ThemeLibrary.tsx'
@@ -242,6 +242,7 @@ export function AppearanceSection({
         onCommitTheme: () => setTheme(id),
       })
     } else {
+      cancelEclipseTransition()
       setTheme(id)
     }
   }, [setTheme, resolvedMode, minimalMode])

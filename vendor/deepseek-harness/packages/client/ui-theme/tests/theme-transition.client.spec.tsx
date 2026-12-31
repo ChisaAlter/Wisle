@@ -207,13 +207,29 @@ describe('theme transition styles and controls', () => {
   })
 
   it('ThemeEclipseToggleSeat renders the shared planet switch from theme snapshot and routes setTheme', () => {
-    const setTheme = vi.fn()
-    const snap = { preference: 'light', minimalMode: true, active: { colorScheme: 'light' } } as unknown as ThemeSnapshot
-    const props: ThemeEclipseToggleSeatProps = {
-      useTheme: (selector => selector(snap)) as ThemeEclipseToggleSeatProps['useTheme'],
-      setTheme,
-      t: ((key: string) => (key === 'appearance.eclipseToggle' ? '明暗切换' : key)) as ThemeEclipseToggleSeatProps['t'],
+    const ctx = new Context()
+    const host = stubConfigForm<ThemeSettings>()
+    host.publish({ status: 'ready', value: section({ preference: 'light' }), revision: 1, writable: true })
+    const theme = new ThemeRuntime(ctx, host.scope)
+    const baseSnap = theme.getTheme()
+    const lightSnap: ThemeSnapshot = {
+      ...baseSnap, minimalMode: true, preference: 'light', active: { ...baseSnap.active, colorScheme: 'light' },
     }
+    const darkSnap: ThemeSnapshot = {
+      ...baseSnap, minimalMode: true, preference: 'dark', active: { ...baseSnap.active, colorScheme: 'dark' },
+    }
+    void ctx.fiber.dispose()
+
+    const setTheme = vi.fn()
+    const makeUseTheme = (snap: ThemeSnapshot): ThemeEclipseToggleSeatProps['useTheme'] =>
+      <S,>(selector: (s: ThemeSnapshot) => S): S => selector(snap)
+    // Rendered through React directly here, only these three props are consumed; the
+    // slot renderer supplies GlobalStandardProps at runtime in production.
+    const props = {
+      useTheme: makeUseTheme(lightSnap),
+      setTheme,
+      t: ((key: ThemeKey) => (key === 'appearance.eclipseToggle' ? '明暗切换' : key)) as ThemeEclipseToggleSeatProps['t'],
+    } as ThemeEclipseToggleSeatProps
     const view = render(<ThemeEclipseToggleSeat {...props} />)
     const toggle = screen.getByRole('switch', { name: '明暗切换' })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
@@ -223,8 +239,7 @@ describe('theme transition styles and controls', () => {
     expect(setTheme).toHaveBeenCalledWith('dark')
     expect(document.getElementById('dsh-eclipse-fx')).toBeNull()
 
-    const darkSnap = { preference: 'dark', minimalMode: true, active: { colorScheme: 'dark' } } as unknown as ThemeSnapshot
-    view.rerender(<ThemeEclipseToggleSeat {...props} useTheme={((sel: (s: ThemeSnapshot) => unknown) => sel(darkSnap)) as ThemeEclipseToggleSeatProps['useTheme']} />)
+    view.rerender(<ThemeEclipseToggleSeat {...props} useTheme={makeUseTheme(darkSnap)} />)
     expect(toggle.getAttribute('aria-checked')).toBe('true')
   })
 })
