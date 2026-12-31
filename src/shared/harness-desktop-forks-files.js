@@ -430,6 +430,8 @@ const FORK_FILES = [
   'packages/context/file-reference-local/tests/service.spec.ts',
   'packages/context/file-reference/src/index.ts',
   'packages/context/harness-dev-context/src/index.ts',
+  'packages/context/session-reference/src/grammar.ts',
+  'packages/context/session-reference/src/index.ts',
   'packages/context/session-reference/src/spill.ts',
   'packages/context/time-context/src/index.ts',
   'packages/core/agent-loop/src/agent.ts',

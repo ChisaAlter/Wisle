@@ -40,6 +40,8 @@ kind: "package-reference"
 
 ### 查找可引用的会话
 
+当两个投影名称都回退到系统生成的会话 ID 时，搜索索引也匹配「未命名」的各语言名称，再应用结果数量上限。搜索别名不会改变会话 ID 或解析器返回的名称。
+
 `listCandidates(agent, query?, limit?)` 列出除 agent 自身外的会话，通过共享的[文本搜索](../../util/text-search/README.zh.md)过滤（投影标题和显示标题模糊匹配；会话 id 和工作目录按子串匹配，包括标题缺失时代替标题的 id），先把同目录会话排在前面，再按匹配程度排序。每个候选的 `label` 使用最新标题；标题缺失或不可读时回退到会话 id。显示标题优先使用 subagent 的持久创建 label，再回退到该标题。候选还会报告其工作目录是否就是发起方 agent 的工作目录，宿主因此可以只在位置能区分该行时才显示它。浏览器消费方通过 `ctx.remote.sessionReferenceResolver.candidates` 调用同一发现能力；该方法在 `displayTitle` 存在时用它标记规范 mention。
 
 ### 配置

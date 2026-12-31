@@ -34,7 +34,7 @@ import type {
   PreparedReferencedMessage, SessionReferenceCandidate, SessionReferenceInput,
   SessionReferenceMentionCandidate, SessionReferenceSource,
 } from './types.ts'
-import { formatSessionReferenceMention } from './grammar.ts'
+import { formatSessionReferenceMention, UNTITLED_SESSION_NAMES, usesSessionIdAsTitle } from './grammar.ts'
 import { parseSessionReferenceText } from './uri.ts'
 
 export type * from './types.ts'
@@ -87,13 +87,14 @@ interface LabelledCandidate {
   readonly displayTitle: string
 }
 
-/**
- * Candidate search text. A Session without a title is labelled by its id,
- * which matches only as a substring.
- */
+const untitledNames = Object.values(UNTITLED_SESSION_NAMES)
+
+/** Match localized names before ranking and limiting; opaque IDs remain substring-only. */
 function candidateKeys({ record, label, displayTitle }: LabelledCandidate): SearchKeys {
   return {
-    fuzzy: [label, displayTitle].filter(name => name !== record.header.id),
+    fuzzy: usesSessionIdAsTitle({ sessionId: record.header.id, label, displayTitle })
+      ? untitledNames
+      : [label, displayTitle].filter(name => name !== record.header.id),
     substring: [record.header.id, record.header.cwd],
   }
 }

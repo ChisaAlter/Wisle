@@ -41,7 +41,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
-import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference/grammar'
+import { formatSessionReferenceMention, usesSessionIdAsTitle } from '@deepseek-ai/dsh-session-reference/grammar'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
 import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
@@ -133,12 +133,11 @@ export function apply(ctx: ClientContext): void {
         const summary = listed[candidate.sessionId]
         const child = summary?.origin === 'subagent' && summary.parentId === session.sessionId
         const title = candidate.displayTitle ?? candidate.label
-        const idFallback = title === candidate.sessionId && candidate.label === title && title.startsWith('session-')
         return {
           child,
           row: sessionCandidate(
             candidate,
-            idFallback ? summary?.title : title,
+            usesSessionIdAsTitle(candidate) ? summary?.title : title,
             summary?.updatedAt ?? candidate.createdAt,
             now,
             home,

@@ -26,6 +26,7 @@ const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
   { pattern: /^packages\/(?:api\/session-controller|fs\/tool-fs)\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Desktop cross-references in package guides and paired translation metadata.' },
   { pattern: /^packages\/client\/ui-(?:approval|attachment|chat|conversation|deliverables|primitives)\/README\.i18n\.yaml$/, reason: 'Translation metadata paired with the corresponding client package guides.' },
   { pattern: /^packages\/client\/ui-(?:reference|user-questions)\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Bilingual guides and pairing metadata for session labels and question controls.' },
+  { pattern: /^packages\/context\/session-reference\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Bilingual guide and pairing metadata for localized session candidate search.' },
   { file: 'DESKTOP-FORK.md', reason: 'Colocated Wisle desktop fork reconciliation and sync runbook.' },
   { file: 'pnpm-lock.yaml', reason: 'Generated workspace dependency lockfile refreshed for desktop packages.' },
   { file: 'packages/client/ui-brand-official/src/client/assets/breach-atlas.webp', reason: 'Binary raster artwork asset for the home pixel whale; not text-assertable.' },

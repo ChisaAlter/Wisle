@@ -686,6 +686,22 @@ describe('model-relative reference budgets', () => {
 })
 
 describe('session reference discovery and preparation', () => {
+  it('matches localized untitled names before the result cap and drops the alias after a rename', async () => {
+    const ctx = await harness()
+    const target = await createLiveSession(ctx, { id: brandString<SessionId>('session-target'), meta: { cwd: '/same', createdAt: 10 } })
+    const named = await createLiveSession(ctx, { id: brandString<SessionId>('session-named'), meta: { cwd: '/same', createdAt: 30 } })
+    named.append('session/title', { title: 'Research', messageSeqs: [], source: { kind: 'fallback' } })
+    const draft = await createLiveSession(ctx, { id: brandString<SessionId>('session-draft'), meta: { cwd: '/reports', createdAt: 20 } })
+    const search = (query: string) => ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), query, 1)
+    await expect(search('')).resolves.toMatchObject([{ sessionId: named.id }])
+    for (const term of ['未命名', 'Untitled', 'Sin título', '未命名 reports']) {
+      await expect(search(term)).resolves.toMatchObject([{ sessionId: draft.id, label: draft.id }])
+    }
+    draft.append('session/title', { title: 'Quarterly results', messageSeqs: [], source: { kind: 'fallback' } })
+    await expect(search('未命名')).resolves.toEqual([])
+    await expect(search('Quarterly')).resolves.toMatchObject([{ sessionId: draft.id }])
+  })
+
   it('matches candidate metadata and titles before ranking by cwd', async () => {
     const ctx = await harness()
     const target = await createLiveSession(ctx, { id: brandString<SessionId>('target'), meta: { cwd: '/same', createdAt: 10 } })
