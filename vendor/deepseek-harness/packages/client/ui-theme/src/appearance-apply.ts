@@ -8,7 +8,7 @@ import {
   TRANSPARENT_ATTR, WINDOW_MATERIAL_ATTR, applyWallpaperLayer, disposeWallpaperLayer, isWallpaperDataUrl,
 } from './wallpaper.ts'
 import { applyCursorFxLayer, disposeCursorFxLayer } from './cursor-fx.ts'
-import { applyEclipseFxState, disposeEclipseFxLayer } from './eclipse-fx.ts'
+import { resetThemeTransition } from './theme-transition.ts'
 import { BACKDROP_ATTR, resolveBackdropMode, type BackdropMode, type BackdropModeInput } from './boot-theme.ts'
 import { windowCrystalSupported, windowMaterialSupported, windowTransparencyDisabled, type BackgroundEffect } from './theme-settings.ts'
 
@@ -220,10 +220,6 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     cursorEffectSpeed: extras.cursorEffectSpeed,
     cursorEffectSize: extras.cursorEffectSize,
   })
-  applyEclipseFxState({
-    colorScheme: extras.colorScheme ?? 'light',
-    minimalMode: minimal,
-  })
   // The transparent theme needs the painted wallpaper: while native window
   // material (or Minimal mode) suppresses the layer it pauses too.
   root.toggleAttribute(
@@ -242,7 +238,7 @@ export function disposeAppearanceDocumentExtras(): void {
   unbindWindowBlurState?.()
   disposeWallpaperLayer()
   disposeCursorFxLayer()
-  disposeEclipseFxLayer()
+  resetThemeTransition()
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.removeAttribute(WINDOW_BLURRED_ATTR)

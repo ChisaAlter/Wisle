@@ -1,44 +1,46 @@
-/* Accessible 3D Eclipse toggle button wrapping a DPR-scaled bleed canvas. */
 .toggle {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  box-sizing: border-box;
   width: 72px;
   height: 36px;
+  margin: 0;
   padding: 0;
-  border: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   corner-shape: round;
-  background: transparent;
+  background: var(--dsw-alias-bg-module-platform);
   flex: none;
   cursor: pointer;
-  overflow: visible;
   -webkit-tap-highlight-color: transparent;
-  transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);
-}
-
-.toggle:active {
-  transform: scale(0.975);
+  transition:
+    background-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out);
 }
 
 .toggle:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 4px;
+  outline-offset: 3px;
 }
 
-.canvas {
+.thumb {
   position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   pointer-events: none;
-  display: block;
+  transition:
+    transform var(--ds-transition-duration, 220ms) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .toggle {
-    transition: none;
-  }
-
-  .toggle:active {
-    transform: none;
-  }
+.toggle[data-scheme='dark'] .thumb {
+  transform: translateX(36px);
 }

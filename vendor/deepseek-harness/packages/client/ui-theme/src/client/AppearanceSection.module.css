@@ -214,7 +214,7 @@
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
-  transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out), background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out), color var(--ds-transition-duration-fast) var(--ds-ease-in-out), box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition: border-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), background-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), box-shadow var(--ds-transition-duration, 220ms) var(--ds-ease-in-out);
 }
 
 .materialTile {
