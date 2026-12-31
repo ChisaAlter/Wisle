@@ -9,7 +9,6 @@ import { BotAvatar } from './BotAvatar';
 import {
   IconAlertTriangle,
   IconCheck,
-  IconChevronDown,
   IconMessageSquare,
   IconShield,
   IconUsers,
@@ -167,7 +166,6 @@ export function BotGroupReplyPicker({
 
         <span className="dsh-bots-reply-trigger-prefix">{prefixText}</span>
         <span className="dsh-bots-reply-trigger-label">{audienceLabel}</span>
-        <IconChevronDown size={12} style={{ opacity: 0.7 }} />
       </button>
 
       {open && (

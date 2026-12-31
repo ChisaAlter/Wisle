@@ -352,7 +352,7 @@ export function ConfirmDialogShell({
               ) : (
                 <IconAlertTriangle size={16} style={{ color: 'var(--dsw-alias-state-warn-primary)' }} />
               )}
-              <div id={titleId} className="dsh-bots-modal-title">{title}</div>
+              <div id={titleId} className="dsh-bots-modal-title" style={danger ? { minWidth: 0, wordBreak: 'break-all' } : undefined}>{title}</div>
             </div>
             <div
               id={descriptionId}

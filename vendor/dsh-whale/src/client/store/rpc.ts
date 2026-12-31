@@ -168,6 +168,7 @@ export interface BotChatRow {
   chatId: string;
   sessionId: string;
   title?: string;
+  defaultSideTitle?: boolean;
   origin: string;
   closed?: boolean;
   unread?: boolean;

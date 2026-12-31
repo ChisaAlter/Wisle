@@ -220,7 +220,7 @@ function defaultBotFixtures() {
   };
 }
 
-function loadBotsPluginVm(t, { rpcHandler, documentStub } = {}) {
+function loadBotsPluginVm(t, { rpcHandler, documentStub, uiPrimitives = {} } = {}) {
   const spec = { current: null };
   const eventSources = [];
   const rpcCalls = [];
@@ -284,6 +284,7 @@ function loadBotsPluginVm(t, { rpcHandler, documentStub } = {}) {
   assert.equal(spec.current.id, 'dsh-whale');
 
   const pluginExports = spec.current.factory((id) => {
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return uiPrimitives;
     if (id === 'react') return React;
     if (id === 'react/jsx-runtime') return ReactJsxRuntime;
     if (id === 'react-dom') return ReactDOM;
@@ -511,6 +512,44 @@ nodeTest('apply(ctx) registers every Orca Bots slot, Floating Task Deck slots, B
   assert.equal(host.rightTabDisposed, 0);
   assert.ok(host.slotDisposed.length >= 12);
   assert.ok(plugin.eventSources.every((es) => es.closed));
+});
+
+nodeTest('the conversation switcher shortens only marked default titles, keeping the session count', async (t) => {
+  const { renderToStaticMarkup } = clientRequire('react-dom/server');
+  const fixtures = defaultBotFixtures();
+  const chats = fixtures.chatsByBot['bot-whale'].chats;
+  const title = '鲸鱼娘 · 支线会话';
+  chats.push(
+    { chatId: 'auto', sessionId: 'auto', origin: 'side', title, defaultSideTitle: true },
+    { chatId: 'custom', sessionId: 'custom', origin: 'side', title },
+  );
+  const plugin = loadBotsPluginVm(t, { rpcHandler: () => fixtures });
+  const host = makeHarnessCtx({ disposers: plugin.disposers });
+  plugin.exports.apply(host.ctx);
+  await new Promise((resolve) => setImmediate(resolve));
+  const leading = host.registrations.find(({ decl }) => decl.name === 'conversation.session.header.leading').component;
+  const render = (sessionId) => renderToStaticMarkup(h(leading, { sessionId }));
+  const generated = render('auto');
+  assert.match(generated, /aria-label="鲸鱼娘 · 支线会话"/);
+  assert.match(generated, />支线会话 \(4\)</);
+  assert.match(render('custom'), /aria-label="鲸鱼娘 · 鲸鱼娘 · 支线会话"/);
+  assert.match(render('sess-whale-side'), /aria-label="鲸鱼娘 · 支线讨论"/);
+});
+
+nodeTest('workspace handoff exposes the registered teammate icon only for directories with a path', (t) => {
+  const IconUsersOutlineRegular = () => null;
+  const plugin = loadBotsPluginVm(t, { uiPrimitives: { IconUsersOutlineRegular } });
+  const host = makeHarnessCtx({
+    specs: [...ALL_SLOT_SPECS, 'contextMenu.icon'], contextMenus: true, disposers: plugin.disposers,
+  });
+  plugin.exports.apply(host.ctx);
+  const menu = host.contextMenuRegistrations.find((entry) => entry.target === 'workspace');
+  assert.equal(menu.resolve({ path: '  ' }).length, 0);
+  const [action] = menu.resolve({ path: '/workspace' });
+  assert.equal(action.separatorBefore, true);
+  assert.ok(action.icon?.key);
+  const slot = host.registrations.find(({ decl }) => decl.name === 'contextMenu.icon' && decl.key === action.icon.key);
+  assert.equal(slot?.component, IconUsersOutlineRegular);
 });
 
 nodeTest('window.__dshWhaleOpen opens bound pet bot via uiWorkspace, falls back to sessions.open, and opens new-bot modal when empty', async (t) => {

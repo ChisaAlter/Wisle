@@ -3,6 +3,7 @@
  * background chat auto-closing, and Home/side chat reset orchestration.
  */
 import crypto from 'node:crypto';
+import { hasDefaultSideChatTitle } from '../../src/shared/bot-sidebar-logic.js';
 import { eventText, trimTo } from '../shared.js';
 import { isClosedStatus } from './items-validation.js';
 
@@ -694,7 +695,7 @@ export function createResetHomeChatHelper(deps) {
     botsStore.closeChat(requestedSideId, now);
     /** @type {any} */
     const restarted = await startSideChat(bot.id, {
-      title: sideChat.title || `${bot.name} · 支线会话`,
+      title: hasDefaultSideChatTitle(sideChat, bot.name) ? undefined : sideChat.title,
       kind: sideChat.kind === 'worker' ? 'side' : sideChat.kind,
       origin: sideChat.origin === 'home' ? 'side' : sideChat.origin,
     });

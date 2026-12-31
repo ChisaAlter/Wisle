@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { orderBotChats } from '../../src/shared/index.js';
+import { defaultSideChatTitle, orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
 import { isSilentTurnEndReason } from './runtime-live-wiring.js';
 import { ACTIVE_LIVE_STATES, createSessionHandoverOps } from './session-handover.js';
@@ -18,20 +18,31 @@ const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const EXT_TO_IMAGE_MEDIA_TYPE = /** @type {Record<string, string>} */ ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' });
 
+/** @param {string} botName @param {Record<string, any>} options */
+function sideChatIdentity(botName, options) {
+  const suppliedTitle = String(options.title ?? '').trim();
+  const kind = options.kind || 'side';
+  const origin = options.origin || 'side';
+  return {
+    kind, origin, title: suppliedTitle || defaultSideChatTitle(botName),
+    ...(!suppliedTitle && kind === 'side' && origin === 'side' ? { defaultSideTitle: true } : {}),
+  };
+}
+
 /** @param {any} bot @param {(b: any) => string} homeDirFor @param {Record<string, any>} options @param {number} now @param {{ ownerChat: string, defaultPreset: string }} defaults */
 export function buildSideChatSpec(bot, homeDirFor, options, now, { ownerChat, defaultPreset }) {
   const sessionId = options.sessionId || `bot-chat-${bot.id.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`;
-  const title = String(options.title ?? '').trim() || `${bot.name} · 支线会话`;
+  const identity = sideChatIdentity(bot.name, options);
   return {
     sessionId,
-    title,
+    title: identity.title,
     ensureInput: {
-      sessionId, cwd: options.cwd || homeDirFor(bot), title,
+      sessionId, cwd: options.cwd || homeDirFor(bot), title: identity.title,
       owner: options.owner || ownerChat, preset: options.preset ?? defaultPreset,
       launch: options.launch ?? bot.launch, permissionMode: options.permissionMode ?? bot.permissionMode, botId: bot.id,
     },
     chatRecord: {
-      sessionId, botId: bot.id, kind: options.kind || 'side', origin: options.origin || 'side', title,
+      sessionId, botId: bot.id, ...identity,
       externalSource: options.externalSource ?? null, externalId: options.externalId ?? null,
       ...(options.groupId ? { groupId: options.groupId } : {}),
       ...(options.dispatchId ? { dispatchId: options.dispatchId } : {}),

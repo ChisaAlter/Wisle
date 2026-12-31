@@ -1598,11 +1598,11 @@ export function BotGroupRoomView() {
                 }}
               />
             ) : (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <div className="dsh-bots-name-row">
                 <div
-                  className="dsh-bots-group-title"
+                  className="dsh-bots-group-title dsh-bots-ellipsis"
                   style={{ fontSize: 15, fontWeight: 600 }}
-                  title={tr('bots.groups.rename', 'Rename group')}
+                  title={group.name}
                   onDoubleClick={startGroupRename}
                 >
                   {group.name}
@@ -1631,14 +1631,14 @@ export function BotGroupRoomView() {
                   }}
                 >
                   <BotAvatar botId={m.id} avatar={m.avatar} avatarColor={m.avatarColor} name={m.name} size={14} radius={4} paused={m.paused} />
-                  <span>{m.name}</span>
+                  <span className="dsh-bots-ellipsis">{m.name}</span>
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <div className="dsh-bots-group-header-tools">
           {(() => {
             const groupNeedsYouCount = memberBots.reduce(
               (sum, member) => sum + (needsYouMap[member.id] ?? member.needsYouCount ?? 0),
