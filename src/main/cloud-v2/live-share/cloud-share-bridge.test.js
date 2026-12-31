@@ -2823,3 +2823,51 @@ test('newly created live-share session avoids catalog-lag exclusion false positi
     );
   });
 });
+
+test('created-session cache resolves workspaceId path and honors later path-only exclusions', async () => {
+  await withOwnedTempDir('wisle-csb-create-ws-path-', async (tmpDir) => {
+    const wsDir = path.join(tmpDir, 'ws-path');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setSessionExcluded('s_unrelated_excluded_2', true);
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(init.body || '{}');
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (rawUrl.endsWith('/api/session/create')) return okRpc({ sessionId: 's_ws_created' });
+      if (rawUrl.endsWith('/api/session/page')) return okRpc({ cursor: 0, records: [] });
+      return new Response('not found', { status: 404 });
+    });
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: () => null,
+        resolveWorkspaceById: (id) => (id === 'ws_w1' ? { workspaceId: 'ws_w1', path: wsDir } : null),
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43124',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: wsDir }),
+      resolveAuthorizedTarget: () => ({ cwd: wsDir, targetPath: null }),
+    });
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    await handlers['host.session.create']({ request: { workspaceId: 'ws_w1' } }, hubReq);
+    const okPage = await handlers['host.session.page']({ sessionId: 's_ws_created', maxMessages: 1 }, hubReq);
+    assert.equal(okPage.cursor, 0);
+
+    store.setWorkspaceExcluded({ path: wsDir, excluded: true });
+    await assert.rejects(
+      () => handlers['host.session.page']({ sessionId: 's_ws_created', maxMessages: 1 }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+  });
+});

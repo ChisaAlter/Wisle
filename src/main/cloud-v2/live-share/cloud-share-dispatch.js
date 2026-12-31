@@ -317,8 +317,8 @@ function createCloudShareDispatchHandlers(deps) {
   /** Freshly created live-share sessions may lag local catalog cache; keep bounded context for immediate exclusion checks. */
   const createdSessionContexts = new Map();
 
-  /** @param {unknown} value @param {Record<string, any>} params */
-  function rememberCreatedSession(value, params) {
+  /** @param {any} ctx @param {unknown} value @param {Record<string, any>} params */
+  function rememberCreatedSession(ctx, value, params) {
     const sid = isPlainObject(value) ? cleanStr(value.sessionId) : '';
     if (!sid) return;
     if (createdSessionContexts.size >= 512 && !createdSessionContexts.has(sid)) {
@@ -326,10 +326,11 @@ function createCloudShareDispatchHandlers(deps) {
       if (oldest !== undefined) createdSessionContexts.delete(oldest);
     }
     const inner = unwrapSessionRequestParams(params);
-    const cwd = firstCleanStr([inner.cwd, inner.workspacePath, params.cwd, params.workspacePath]);
-    createdSessionContexts.set(sid, {
-      sessionId: sid, cwd, workspacePath: cwd, workspaceId: firstCleanStr([inner.workspaceId, params.workspaceId]),
-    });
+    const workspaceId = firstCleanStr([inner.workspaceId, params.workspaceId]);
+    const explicitCwd = firstCleanStr([inner.cwd, inner.workspacePath, params.cwd, params.workspacePath]);
+    const resolvedWsPath = !explicitCwd && workspaceId ? cleanStr(ctx?.resolveWorkspaceById?.(workspaceId)?.path) : '';
+    const cwd = explicitCwd || resolvedWsPath || (isPlainObject(value) ? firstCleanStr([value.cwd, value.workspacePath]) : '');
+    createdSessionContexts.set(sid, { sessionId: sid, cwd, workspacePath: cwd, workspaceId });
   }
 
   function getCtx() {
@@ -392,7 +393,8 @@ function createCloudShareDispatchHandlers(deps) {
     const store = ctx.exclusionsStore;
     if (!store) return null;
     if (store.isCorrupt()) throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, 'Exclusions store corrupt');
-    const sess = ctx.resolveSessionContext?.(cleanId) || createdSessionContexts.get(cleanId) || null;
+    const cached = createdSessionContexts.get(cleanId);
+    const sess = ctx.resolveSessionContext?.(cleanId) || (cached?.cwd ? cached : null);
     if (!sess) {
       if (hasAnyExclusions(store) || store.isSessionExcluded({ sessionId: cleanId })) {
         throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, `Session cannot be verified against exclusions: ${cleanId}`);
@@ -628,7 +630,7 @@ function createCloudShareDispatchHandlers(deps) {
       assertSessionCreateTargetAllowed(ctx, params);
       const capped = applyRemotePermissionPresetCap(params);
       const value = await callHarnessSessionRpc(ctx, 'session.create', capped.params, 'SESSION_CREATE_FAILED', 'session/create failed');
-      rememberCreatedSession(value, capped.params);
+      rememberCreatedSession(ctx, value, capped.params);
       return isPlainObject(value)
         ? { ...value, remotePermissionPresetCap: REMOTE_PERMISSION_PRESET_CAP, ...(capped.capped ? { permissionPresetCapped: true } : {}) }
         : value;
