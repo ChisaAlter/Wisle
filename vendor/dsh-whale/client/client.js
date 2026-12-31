@@ -2571,7 +2571,8 @@ function resolveRemoteEnvClient(method, options, params) {
     if (axes.linkState === import_target_state.LINK_STATES.RECONNECTING || axes.linkState === import_target_state.LINK_STATES.OFFLINE) {
       reject("TARGET_UNAVAILABLE");
     }
-    if (!options.wakeConfirmed) {
+    const peerViaSpaceHub = kind === "peer-device" && client.targetRef?.kind === "primary-cloud";
+    if (!options.wakeConfirmed && !peerViaSpaceHub) {
       if (axes.runtimeState === import_target_state.RUNTIME_STATES.SLEEPING) reject("TARGET_SLEEPING");
       if (axes.runtimeState === import_target_state.RUNTIME_STATES.WARMING) reject("TARGET_WARMING");
     }

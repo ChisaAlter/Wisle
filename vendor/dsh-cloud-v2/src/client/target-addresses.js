@@ -15,7 +15,23 @@ const sessionFields = new Set([
 ]);
 const workspaceFields = new Set(['workspaceId', 'beforeWorkspaceId', 'afterWorkspaceId', 'sourceWorkspaceId']);
 const containers = new Set(['request', '_request', 'args', 'address', 'subagent', 'context', 'scope', 'target']);
-export const isRemoteKey = (id) => typeof id === 'string' && (/^[a-f0-9]{64}$/.test(id) || /^(?:cloud|peer):/.test(id));
+export const isPeerSessionId = (value) => {
+  if (typeof value !== 'string' || !value.startsWith('peer~') || /[\0\r\n]/.test(value)) return false;
+  const second = value.indexOf('~', 5);
+  return second > 5 && second < value.length - 1;
+};
+export const isLivePeerRow = (row) => Boolean(
+  row && (row.shareSource === 'live-peer' || isPeerSessionId(row.target?.nativeSessionId)
+    || isPeerSessionId(row.sessionId) || row.target?.kind === 'peer-device'),
+);
+export const isRemoteKey = (id) => typeof id === 'string' && (/^[a-f0-9]{64}$/.test(id) || /^(?:cloud|peer):/.test(id) || isPeerSessionId(id));
+
+export function primarySpaceTargetKey(registry, state) {
+  for (const client of registry.list?.() ?? []) {
+    if (client.targetRef?.kind === 'primary-cloud') return client.targetKey;
+  }
+  return (state?.targets ?? []).find((t) => t?.kind === 'primary-cloud' && registry.get(t.targetKey))?.targetKey ?? null;
+}
 
 function invalidScope() {
   throw new EnvClientError('TARGET_MISMATCH', '会话与所选环境不一致，请重新打开会话');
@@ -49,6 +65,10 @@ export function createTargetAddresses(registry, getState) {
     if (!id) return null;
     const key = workspace ? workspaces.get(id)?.targetKey : registry.resolveSessionTarget(id);
     if (key) return key;
+    if (!workspace && isPeerSessionId(id)) {
+      const hub = primarySpaceTargetKey(registry, getState());
+      if (hub) return hub;
+    }
     if (isRemoteKey(id)) throw new EnvClientError('target/offline', '会话所在的环境未连接');
     return 'local';
   }
@@ -75,6 +95,10 @@ export function createTargetAddresses(registry, getState) {
 
   function nativeId(client, key, isWorkspace = false) {
     const owner = isWorkspace ? workspaces.get(key)?.targetKey : registry.resolveSessionTarget(key);
+    if (isPeerSessionId(key)) {
+      if (owner && owner !== client.targetKey) invalidScope();
+      return key;
+    }
     if (owner !== client.targetKey) invalidScope();
     const native = isWorkspace ? workspaces.get(key).nativeId : registry.nativeSessionId(key);
     // A delegated transport may already speak the Client's id dialect.
@@ -111,7 +135,11 @@ export function createTargetAddresses(registry, getState) {
     return {
       target: {
         kind: peer ? 'peer-device' : target.kind, targetKey,
-        ...(peer ? {} : { connectionId: target.connectionId }),
+        ...(peer ? {
+          originMachineId: row.originMachineId || (isPeerSessionId(nativeId) ? nativeId.slice(5, nativeId.indexOf('~', 5)) : undefined),
+          ...(row.originDeviceId ? { originDeviceId: row.originDeviceId } : {}),
+          online: row.online !== false,
+        } : { connectionId: target.connectionId }),
         spaceId: target.spaceId, origin: target.origin,
         displayName: peer ? row.originHostName || '其他设备' : target.displayName,
         generationId: client.generationId, nativeSessionId: nativeId,
@@ -140,11 +168,13 @@ export function createTargetAddresses(registry, getState) {
 
   function header(client, frame, expected) {
     const native = frame.header?.id;
-    if (!native || clientKey(client.targetKey, native) !== expected) invalidScope();
-    const id = bind(client, native);
+    const key = native && clientKey(client.targetKey, native);
+    if (!native || (expected !== key && expected !== native)) invalidScope();
+    bind(client, native);
+    const id = expected === native && isPeerSessionId(native) ? expected : key;
     const proof = {
       targetKey: client.targetKey, generationId: client.generationId, nativeSessionId: native,
-      clientSessionKey: id, cursor: frame.durableCursor ?? frame.cursor,
+      clientSessionKey: key, cursor: frame.durableCursor ?? frame.cursor,
     };
     evidence.set(id, proof);
     return { ...frame, header: { ...frame.header, id } };
@@ -188,5 +218,9 @@ export function createTargetAddresses(registry, getState) {
     return entry && registry.get(entry.targetKey)?.generationId === entry.generationId ? entry : null;
   }
 
-  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
+  function nativeWorkspaceId(key) {
+    return workspaces.get(key)?.nativeId ?? null;
+  }
+
+  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, nativeWorkspaceId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
 }

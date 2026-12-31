@@ -1,7 +1,7 @@
 import { EnvClientError, requestAddress } from '../../../../src/shared/env-client/environment-registry.js';
 import { createTargetSidebar } from './target-sidebar.js';
 import { offlineSessions, sessionReadMode } from './offline-sessions.js';
-import { clientKey, createTargetAddresses } from './target-addresses.js';
+import { clientKey, createTargetAddresses, isLivePeerRow, isPeerSessionId, primarySpaceTargetKey } from './target-addresses.js';
 import {
   asStagingHidden,
   buildWorkspaceBindingIndex,
@@ -30,6 +30,8 @@ const WARMING_REASONS = new Set(['RUNTIME_STARTING', 'MODEL_CATALOG_NOT_READY', 
 const LIFECYCLE_PREFIX_RE = /^(RUNTIME_NOT_RUNNING|RUNTIME_STOPPED|RUNTIME_SLEEPING|RUNTIME_STARTING|MODEL_CATALOG_NOT_READY|SESSION_NOT_READY)\b/;
 const baselineEndpoints = ['session/control', 'workspace/follow', '$events'];
 export const CATALOG_TIMEOUT_MS = 12_000;
+export const PEER_CATALOG_INTERVAL_MS = 15_000;
+export const PEER_STREAM_RETRY_MS = 2_000;
 
 function reasonCodeOf(result) {
   return result?.probe?.reasonCode || result?.error?.code || result?.code || result?.reasonCode || null;
@@ -367,8 +369,13 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     return watch.scratchCwd && watch.scratchCwd === row.cwd && !row.scratchCwd ? { ...row, scratchCwd: row.cwd } : row;
   }
 
-  function syncSessions(watch, rows) {
+  function syncSessions(watch, rows, { preservePeers = false, peersOnly = false } = {}) {
     ids.assertLive(watch.client);
+    if (peersOnly || preservePeers) {
+      const scopedRows = (peersOnly ? rows.filter(isLivePeerRow) : rows.filter((row) => !isLivePeerRow(row)));
+      syncScopedSessions(watch, scopedRows, peersOnly);
+      return;
+    }
     const received = new Map();
     const receivedStaged = new Map();
     for (const raw of rows) {
@@ -396,6 +403,38 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     for (const [id, row] of receivedStaged.entries()) {
       if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
     }
+    if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
+    settleCatalog(watch);
+  }
+
+  function syncScopedSessions(watch, rows, peerScope) {
+    const received = new Map();
+    const receivedStaged = new Map();
+    for (const raw of rows) {
+      if (retired.has(raw.sessionId)) continue;
+      const located = sessionLocation(watch, raw);
+      if (pendingDestinations.has(located.sessionId)) receivedStaged.set(located.sessionId, located);
+      else received.set(located.sessionId, located);
+    }
+    const nextSessions = new Map();
+    for (const [id, row] of watch.sessions) {
+      if (isLivePeerRow(row) !== peerScope) {
+        nextSessions.set(id, row);
+        continue;
+      }
+      if (!received.has(id) && !receivedStaged.has(id)) host.sessions?.handleSessionRemoved?.(id);
+    }
+    for (const row of received.values()) {
+      watch.stagedSessions.delete(row.sessionId);
+      if (watch.stagingHydrated.delete(row.sessionId)) host.sessions?.handleSessionRemoved?.(row.sessionId);
+      nextSessions.set(row.sessionId, row);
+      host.sessions?.handleSessionAdded?.(row);
+    }
+    for (const [id, row] of receivedStaged.entries()) {
+      nextSessions.set(id, row);
+      if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
+    watch.sessions = nextSessions;
     if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     settleCatalog(watch);
   }
@@ -464,18 +503,26 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     return all;
   }
 
-  function updateWorkspace(watch, frame) {
+  function updateWorkspace(watch, frame, { preservePeers = false, peersOnly = false } = {}) {
     const { client, workspaces, rawWorkspaces } = watch;
     if (frame.type === 'baseline' || frame.type === 'replace') {
-      watch.scratchCwd = frame.value.scratchCwd;
-      for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
-        const classified = sessionLocation(watch, row);
-        if (classified !== row) updateSession(watch, row.sessionId, classified);
+      if (!peersOnly && frame.value.scratchCwd !== undefined) watch.scratchCwd = frame.value.scratchCwd;
+      const sourceItems = (frame.value.items || []).filter((item) => (
+        peersOnly ? isLivePeerRow(item) : !(preservePeers && isLivePeerRow(item))
+      ));
+      if (!peersOnly) {
+        for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
+          const classified = sessionLocation(watch, row);
+          if (classified !== row) updateSession(watch, row.sessionId, classified);
+        }
       }
-      const rows = ids.project(client, 'workspace/list', frame.value).items;
+      const rows = ids.project(client, 'workspace/list', { ...frame.value, items: sourceItems }).items;
       const keys = new Set(rows.map((row) => row.workspaceId));
       for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
+        const existing = rawWorkspaces.get(key);
+        if (peersOnly && !isLivePeerRow(existing)) continue;
+        if (preservePeers && isLivePeerRow(existing)) continue;
         rawWorkspaces.delete(key);
         if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       }
@@ -604,7 +651,12 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     watch.offlineAttempt = offlineAttempt;
     const promise = Promise.resolve().then(async () => {
       try {
-        await offline.directory(watch, syncSessions, updateWorkspace, signal);
+        await offline.directory(
+          watch,
+          (w, rows) => syncSessions(w, rows, { preservePeers: true }),
+          (w, frame) => updateWorkspace(w, frame, { preservePeers: true }),
+          signal,
+        );
       } catch {
         // Keep Sleeping when the offline cache cannot be read; never bounce to Reconnecting.
       } finally {
@@ -635,7 +687,90 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     watch.client.rpc?.resetStreams?.();
     applyClientAxes(watch.client, { state: 'Sleeping', runtimeState: 'sleeping', linkState: 'online' });
     if (emitState) onTargetStateChange(watch.client, 'Sleeping');
+    startPeerObservation(watch);
     return loadOfflineDirectory(watch);
+  }
+
+  function stopPeerObservation(watch) {
+    if (!watch.peerController) return;
+    watch.peerController.abort();
+    watch.peerController = null;
+  }
+
+  function delayOrAbort(ms, signal) {
+    if (signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      }
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  // Peer sessions run on their origin machines, not inside the sandbox. While the
+  // sandbox sleeps, pull and subscribe only live-peer rows through the space hub
+  // without waking the sandbox or overwriting its offline directory cache.
+  function startPeerObservation(watch) {
+    stopPeerObservation(watch);
+    const controller = new AbortController();
+    watch.peerController = controller;
+    const signal = controller.signal;
+    const onParentAbort = () => controller.abort();
+    if (watch.controller.signal.aborted) {
+      controller.abort();
+      return;
+    }
+    watch.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+    const { client } = watch;
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
+
+    const refreshPeers = async () => {
+      try {
+        const result = await client.rpc.call('/api', 'session/list', { args: { _request: {} } }, signal);
+        if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
+        if (!result?.ok || !Array.isArray(result.value?.items)) return;
+        const items = result.value.items.filter(isLivePeerRow);
+        const projected = ids.project(client, 'session/list', { items }).items;
+        syncSessions(watch, projected, { peersOnly: true });
+        settleCatalog(watch);
+      } catch {
+        // Keep last live rows on transient space catalog read failures.
+      }
+    };
+
+    const pollLoop = async () => {
+      while (!signal.aborted && isTargetDormant(client, watch)) {
+        await refreshPeers();
+        if (signal.aborted || !isTargetDormant(client, watch)) return;
+        await delayOrAbort(PEER_CATALOG_INTERVAL_MS, signal);
+      }
+    };
+
+    const streamLoop = async (endpoint) => {
+      while (!signal.aborted && isTargetDormant(client, watch)) {
+        try {
+          for await (const frame of client.rpc.open('/api', endpoint, { args: {} }, signal)) {
+            if (signal.aborted) return;
+            ids.assertLive(client);
+            if (endpoint === 'workspace/follow') updateWorkspace(watch, frame, { peersOnly: true });
+            else onEvent(watch, frame);
+          }
+        } catch {
+          // Space streams can close when sandbox sleeps; reconnect independently.
+        }
+        if (signal.aborted || !isTargetDormant(client, watch)) return;
+        await delayOrAbort(PEER_STREAM_RETRY_MS, signal);
+      }
+    };
+
+    void Promise.all([pollLoop(), streamLoop('workspace/follow'), streamLoop('$events')]).finally(() => {
+      watch.controller.signal.removeEventListener('abort', onParentAbort);
+      if (watch.peerController === controller) watch.peerController = null;
+    });
   }
 
   function enterWarming(watch, { emitState = true } = {}) {
@@ -741,6 +876,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       if (!isSameLiveBinding(client, accountSubject, generationId)) return;
       observation.live = true;
       watch.dormant = false;
+      stopPeerObservation(watch);
       watch.warmingRetries = 0;
       watch.retries = 0;
       applyClientAxes(client, { state: 'Connected', runtimeState: 'active', linkState: 'online' });
@@ -856,6 +992,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     const watch = watches.get(key);
     if (!watch) return;
     watches.delete(key);
+    stopPeerObservation(watch);
     inflightWakes.delete(key);
     watch.offlineAttempt?.abort();
     watch.offlineAttempt = null;
@@ -1101,6 +1238,59 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
   }
 
+  function isPeerRequest(payload) {
+    const addr = requestAddress(payload);
+    const candidates = [addr.sessionId, addr.clientSessionKey, addr.parentSessionId, addr.workspaceId, ...(addr.extraSessionIds || [])];
+    for (const id of candidates) {
+      if (typeof id !== 'string' || !id) continue;
+      if (isPeerSessionId(id)) return true;
+      if (isPeerSessionId(registry.nativeSessionId(id)) || isPeerSessionId(ids.nativeWorkspaceId(id))) return true;
+      const ownerKey = registry.resolveSessionTarget(id);
+      const row = ownerKey ? watches.get(ownerKey)?.sessions.get(id) : null;
+      if (row && isLivePeerRow(row)) return true;
+    }
+    return false;
+  }
+
+  async function ensurePeerSessionRegistered(id) {
+    if (typeof id !== 'string' || !id) return null;
+    const hubKey = primarySpaceTargetKey(registry, getState());
+    const client = hubKey ? registry.get(hubKey) : null;
+    if (!client) return null;
+    const watch = watches.get(client.targetKey);
+    if (!watch || watch.client !== client) return null;
+    const native = isPeerSessionId(id) ? id : (registry.nativeSessionId(id) || '');
+    const isNativePeer = isPeerSessionId(native);
+    if (!isNativePeer && !/^[a-f0-9]{64}$/.test(id)) return null;
+    for (const row of watch.sessions.values()) {
+      if (isLivePeerRow(row) && (isNativePeer ? row.target?.nativeSessionId === native : row.sessionId === id)) {
+        host.sessions?.handleSessionAdded?.(row);
+        return row.sessionId;
+      }
+    }
+    const requestAbort = new AbortController();
+    const timer = setTimeout(() => requestAbort.abort(), CATALOG_TIMEOUT_MS);
+    const onWatchAbort = () => requestAbort.abort();
+    if (watch.controller.signal.aborted) requestAbort.abort();
+    else watch.controller.signal.addEventListener('abort', onWatchAbort, { once: true });
+    let result;
+    try {
+      result = await client.rpc.call('/api', 'session/list', { args: { _request: {} } }, requestAbort.signal);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      watch.controller.signal.removeEventListener('abort', onWatchAbort);
+    }
+    ids.assertLive(client);
+    if (!result?.ok || !Array.isArray(result.value?.items)) return null;
+    const projected = ids.project(client, 'session/list', { items: result.value.items }).items;
+    const match = projected.find((row) => isLivePeerRow(row) && (isNativePeer ? row.target?.nativeSessionId === native : row.sessionId === id));
+    if (!match) return null;
+    updateSession(watch, match.sessionId, match);
+    return match.sessionId;
+  }
+
   function requestFor(client, payload, creating = false, endpoint = '') {
     const wire = ids.toNative(client, payload, creating);
     // Only a session learned from this account's teammate API may request
@@ -1143,6 +1333,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
+    const peerCall = isPeerRequest(payload);
     const blankWorkspace = endpoint === 'session/ensureBlank' && requestAddress(payload).workspaceId;
     if (blankWorkspace && legacyWorkspaces.get(client)?.has(blankWorkspace)) {
       signal?.throwIfAborted();
@@ -1150,11 +1341,11 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
     const shouldWake = INTERACTIVE_WAKE.has(endpoint) || isInteractiveCatalogCall(endpoint, payload);
     let woke = false;
-    if ((CREATION.has(endpoint) && !creation?.ensured) || (shouldWake && isTargetDormant(client, watch))) {
+    if (!peerCall && ((CREATION.has(endpoint) && !creation?.ensured) || (shouldWake && isTargetDormant(client, watch)))) {
       await awaitWithSignal(ensure(client, true), signal);
       woke = true;
     }
-    if (!shouldWake && watch?.offline) return offline.call(watch, endpoint, requestAddress(payload).sessionId);
+    if (!peerCall && !shouldWake && watch?.offline) return offline.call(watch, endpoint, requestAddress(payload).sessionId);
     if (!shouldWake && endpoint === 'models/catalog' && (isTargetDormant(client, watch) || Boolean(watch?.observation && !watch.observation.live))) {
       return { ok: false, error: { code: 'RUNTIME_NOT_RUNNING', message: '云端已暂停，请先启动云端或切回本机', details: {} } };
     }
@@ -1174,7 +1365,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
         return rememberLegacy(client, blankWorkspace);
       }
       const life = classifyLifecycleError(error);
-      if (!signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+      if (!peerCall && !signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
         if (watch) watch.dormant = true;
         await awaitWithSignal(ensure(client, true), signal);
         ids.assertLive(client);
@@ -1186,7 +1377,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     }
     ids.assertLive(client);
     const life = !result?.ok ? classifyLifecycleError(result) : null;
-    if (!signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
+    if (!peerCall && !signal?.aborted && shouldWake && !woke && life && (life.kind === 'sleeping' || life.code === 'RUNTIME_STARTING')) {
       if (watch) watch.dormant = true;
       await awaitWithSignal(ensure(client, true), signal);
       ids.assertLive(client);
@@ -1256,7 +1447,9 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     const watch = watches.get(key);
     const interactive = isInteractiveOpen(payload);
     let stream;
-    if (READ_STREAMS.has(endpoint) && !interactive && (watch?.offline || (watch && isTargetDormant(client, watch)))) {
+    if (isPeerRequest(payload)) {
+      stream = client.rpc.open('/api', endpoint, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint) && !interactive && (watch?.offline || (watch && isTargetDormant(client, watch)))) {
       stream = offline.follow(watch, endpoint, request, signal, uplink);
     } else if (READ_STREAMS.has(endpoint) && !interactive && isTargetDormant(client, watch)) {
       throw new EnvClientError('RUNTIME_NOT_RUNNING', '云端已暂停');
@@ -1315,9 +1508,10 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       ...previous,
       routes: { call, open },
       getSessionReadMode(sessionId) {
+        if (isPeerSessionId(sessionId)) return 'legacyFollow';
         const key = registry.resolveSessionTarget(sessionId);
         if (key && watches.get(key)?.offline) return 'legacyFollow';
-        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId));
+        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId) ?? sessionId);
         return previous?.getSessionReadMode?.(sessionId) ?? 'readOpen';
       },
     };
@@ -1364,6 +1558,6 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       }
     },
     install, uninstall, attach, detach, suspend, call, open, uploadFetch, reconcileRetired,
-    proof, prepareDestination, ensure, refreshTarget, createBlank, awaitingSession,
+    proof, prepareDestination, ensure, refreshTarget, createBlank, awaitingSession, ensurePeerSessionRegistered,
   };
 }

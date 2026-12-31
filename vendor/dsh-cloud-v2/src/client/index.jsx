@@ -2,6 +2,7 @@ import React from 'react';
 import './cloud-v2.css';
 import { createCloudV2Store } from './store.js';
 import { createSwitchTransactionController } from './switch-transaction.js';
+import { installPeerSessionOpener } from './peer-session.js';
 import { ComposerTargetTrigger, TargetSwitcherPopover } from './components/TargetSwitcher.jsx';
 import { ComposerStatusStrip } from './components/StatusStrips.jsx';
 import { CloudV2ModalHost } from './components/Modals.jsx';
@@ -226,6 +227,7 @@ export function apply(ctx) {
   controller.installGlobalBridge();
 
   const disposers = [];
+  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router));
   const registerSlot = (slotName, registerFn) => {
     if (!ctx.slots || typeof ctx.slots.inject !== 'function') return;
     const dispose = ctx.slots.inject(slotName, registerFn);

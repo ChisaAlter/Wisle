@@ -6,6 +6,7 @@ import {
   useCloudV2State,
 } from '../store.js';
 import { resolveTargetAxes } from '../transfer-records.js';
+import { resolveSessionTargetView } from '../peer-session.js';
 
 function DiagnosticsDrawer({ open, diagnostics }) {
   const [copied, setCopied] = React.useState(false);
@@ -124,6 +125,7 @@ export function ComposerStatusStrip({
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
   const targets = useCloudV2State(store, (s) => s.targets);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const [diagOpen, setDiagOpen] = React.useState(false);
   const issueId = entityId ?? 'hero_new';
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
@@ -132,7 +134,7 @@ export function ComposerStatusStrip({
   const liveTarget = baseTarget?.targetKey
     ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null
     : null;
-  const target = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const target = resolveSessionTargetView(baseTarget, liveTarget, devices);
   const targetKind = target?.kind || 'local';
   const targetConn = target?.connectionId
     ? connections.find((c) => c.connectionId === target.connectionId) ?? null
