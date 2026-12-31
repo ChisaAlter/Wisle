@@ -104,27 +104,48 @@ test('injected chrome script can be evaluated twice in one realm', () => {
   assert.equal(hosts.length, 1);
 });
 
-test('injected measure publishes window-control insets with square 28x28 buttons and an 8px plate margin', () => {
+test('injected measure publishes Windows A insets (top 10, right 12, 28x28, 40px caption) with consistent CSS, inline style, and vars', () => {
   const cssVars = {};
-  const context = vm.createContext(createInjectSandbox({ cssVars }));
+  const context = vm.createContext(createInjectSandbox({ cssVars, platform: 'win32' }));
   vm.runInContext(domSource, context);
   vm.runInContext(injectSource, context);
-  assert.equal(cssVars['--dshd-wco-controls'], '108px');
+  assert.equal(cssVars['--dshd-wco-controls'], '112px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.equal(cssVars['--dshd-wco-pad'], undefined);
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(style);
   assert.match(style.textContent, /#dshd-shell-controls button\s*\{\s*width:\s*28px;\s*height:\s*28px;\s*flex:\s*none;/);
+  assert.match(style.textContent, /#dshd-shell-controls button\s*\{[^}]*border-radius:\s*var\(--dsh-ctrl-radius, 8px\);/);
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /--dsh-frame-overlay-top:\s*calc\(var\(--dsh-frame-top-clearance\) \+ 20px\);/);
   assert.match(style.textContent, /html\[data-fullscreen\]\s*\{\s*--dsh-frame-overlay-top:\s*20px;/);
+  const plateRule = /#dshd-shell-controls\s*\{([^}]*)\}/.exec(style.textContent)?.[1] || '';
+  assert.ok(plateRule, 'expected #dshd-shell-controls CSS rule');
+  for (const decl of ['align-items: flex-start', 'justify-content: flex-end', 'padding: 10px 12px', 'gap: 4px', 'width: 112px', 'height: 40px', '-webkit-app-region: no-drag']) {
+    assert.ok(plateRule.includes(decl), `plate stylesheet missing ${decl}`);
+  }
+  assert.match(style.textContent, /--dshd-wco-controls:\s*112px;/);
   const host = context.document.getElementById('dshd-shell-controls');
   assert.ok(host);
   assert.equal(host.style.top, '0px');
   assert.equal(host.style.right, '0px');
-  assert.equal(host.style.width, '108px');
+  assert.equal(host.style.width, '112px');
   assert.equal(host.style.height, '40px');
-  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.padding, '10px 12px');
+  assert.equal(host.style.gap, '4px');
+  assert.equal(host.style.alignItems, 'flex-start');
+  assert.deepEqual(derivePlateButtonLayout(host.style, 3), {
+    buttonWidth: 28,
+    buttonHeight: 28,
+    top: 10,
+    bottom: 38,
+    right: 12,
+    leftReservation: 8,
+    gap: 4,
+    paddingTop: 10,
+    paddingBottom: 10,
+    bottomClearanceToCaption: 2,
+  }, 'Windows A target geometry derived from plate inline styles');
   assert.equal(context.document.getElementById('dshd-shell-drag-strip'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-drag]'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-hit]'), null);
@@ -139,9 +160,14 @@ test('Mac chrome leaves system controls native and returns the right inset to th
   const host = context.document.getElementById('dshd-shell-controls');
   assert.equal(host.querySelectorAll('button').length, 0);
   assert.equal(cssVars['--dshd-wco-controls'], '8px');
+  assert.equal(host.style.width, '8px');
+  assert.equal(host.style.height, '40px');
+  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.alignItems, 'center');
   assert.equal(context.document.querySelectorAll('#dshd-shell-controls').length, 1);
   assert.ok(context.document.getElementById('dshd-frame-ring'));
   const styleNode = context.document.getElementById('dshd-shell-integrated-chrome');
+  assert.match(styleNode.textContent, /#dshd-shell-controls\s*\{[^}]*display:\s*none;/);
   assert.match(
     styleNode.textContent,
     /html\[data-window-material-supported\]\[data-dsh-backdrop="acrylic"\] #dshd-frame-canvas,\s*html\[data-window-crystal-supported\]\[data-dsh-backdrop="crystal"\] #dshd-frame-canvas \{\s*background: transparent;/,
@@ -152,9 +178,12 @@ test('Mac chrome leaves system controls native and returns the right inset to th
   );
 });
 
-test('injected window controls defer close to click while keeping minimize/maximize responsive on pointerdown', () => {
+test('Windows injected controls fire minimize once on click completion (not press) while keeping maximize on press and close on release', () => {
   const actions = [];
+  const prevented = [];
+  const stopped = [];
   const context = vm.createContext(createInjectSandbox({
+    platform: 'win32',
     shell: {
       windowAction(act) {
         actions.push(act);
@@ -167,39 +196,108 @@ test('injected window controls defer close to click while keeping minimize/maxim
   assert.ok(host);
   const close = host.querySelector('[data-act="close"]');
   const minimize = host.querySelector('[data-act="minimize"]');
-  assert.ok(close && minimize);
-  host.emit('pointerdown', {
-    type: 'pointerdown',
+  const maximize = host.querySelector('[data-act="maximize"]');
+  assert.ok(close && minimize && maximize);
+  const pe = (type, target, extra = {}) => ({
+    type,
     button: 0,
-    target: close,
-    preventDefault() {},
-    stopPropagation() {},
-  });
-  assert.deepEqual(actions, [], 'close must not fire prematurely on pointerdown');
-  host.emit('click', {
-    type: 'click',
-    target: close,
-    preventDefault() {},
-    stopPropagation() {},
-  });
-  assert.deepEqual(actions, ['close']);
-  host.emit('pointerdown', {
-    type: 'pointerdown',
-    button: 0,
-    target: minimize,
-    preventDefault() {},
-    stopPropagation() {},
-  });
-  host.emit('click', {
-    type: 'click',
-    target: minimize,
     detail: 1,
-    preventDefault() {},
-    stopPropagation() {},
+    target,
+    preventDefault() { prevented.push(`${type}:${target.dataset?.act || 'other'}`); },
+    stopPropagation() { stopped.push(`${type}:${target.dataset?.act || 'other'}`); },
+    ...extra,
   });
-  assert.deepEqual(actions, ['close', 'minimize']);
-  host.emit('click', { type: 'click', target: minimize, detail: 0 });
-  assert.deepEqual(actions, ['close', 'minimize', 'minimize']);
+
+  host.emit('pointerdown', pe('pointerdown', close));
+  assert.deepEqual(actions, [], 'close must not fire on pointerdown');
+  host.emit('click', pe('click', close));
+  assert.deepEqual(actions, ['close'], 'close fires once on click release');
+
+  host.emit('pointerdown', pe('pointerdown', minimize));
+  assert.deepEqual(actions, ['close'], 'Windows minimize must not fire on pointerdown press');
+  assert.deepEqual(prevented, ['pointerdown:minimize'], 'Windows minimize press still prevents default and stops propagation');
+  host.emit('click', pe('click', minimize));
+  assert.deepEqual(actions, ['close', 'minimize'], 'Windows minimize fires once on click completion');
+
+  host.emit('pointerdown', pe('pointerdown', maximize));
+  assert.deepEqual(actions, ['close', 'minimize', 'maximize'], 'maximize still fires immediately on pointerdown');
+  host.emit('click', pe('click', maximize));
+  assert.deepEqual(actions, ['close', 'minimize', 'maximize'], 'maximize pointer click must not fire a second time');
+
+  host.emit('click', pe('click', minimize, { detail: 0 }));
+  assert.deepEqual(actions, ['close', 'minimize', 'maximize', 'minimize'], 'keyboard/AT click (detail 0) fires Windows minimize once');
+  host.emit('click', pe('click', maximize, { detail: 0 }));
+  host.emit('click', pe('click', close, { detail: 0 }));
+  assert.deepEqual(actions, ['close', 'minimize', 'maximize', 'minimize', 'maximize', 'close']);
+  assert.ok(stopped.includes('pointerdown:close') && !prevented.includes('pointerdown:close'), 'close press stops propagation without preventDefault');
+});
+
+test('Windows minimize cancellation and hybrid activation never double-fire or fire on release outside the button', () => {
+  const actions = [];
+  const context = vm.createContext(createInjectSandbox({
+    platform: 'win32',
+    shell: { windowAction: (act) => actions.push(act) },
+  }));
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+  const host = context.document.getElementById('dshd-shell-controls');
+  const minimize = host.querySelector('[data-act="minimize"]');
+  assert.ok(host && minimize);
+  const ev = (type, target, extra = {}) => ({ type, button: 0, detail: 1, target, preventDefault() {}, stopPropagation() {}, ...extra });
+
+  // Press inside minimize, release outside so click targets a non-button ancestor: no minimize.
+  host.emit('pointerdown', ev('pointerdown', minimize));
+  host.emit('click', ev('click', host));
+  assert.deepEqual(actions, [], 'press on minimize + release outside must not dispatch minimize');
+
+  // Press on another button and release on minimize: click targets common ancestor, never minimize alone.
+  const maximize = host.querySelector('[data-act="maximize"]');
+  host.emit('pointerdown', ev('pointerdown', maximize));
+  actions.length = 0;
+  host.emit('click', ev('click', host));
+  assert.deepEqual(actions, [], 'cross-button drag release does not emit a button click action');
+
+  // Right / middle button press on minimize never dispatches.
+  host.emit('pointerdown', ev('pointerdown', minimize, { button: 2 }));
+  host.emit('pointerdown', ev('pointerdown', minimize, { button: 1 }));
+  assert.deepEqual(actions, []);
+
+  // Hybrid AT sequences that emit pointerdown followed by a detail 0 click still produce exactly one action.
+  host.emit('pointerdown', ev('pointerdown', minimize));
+  host.emit('click', ev('click', minimize, { detail: 0 }));
+  assert.deepEqual(actions, ['minimize'], 'pointerdown + detail 0 click produces one minimize');
+
+  // Inner SVG target delegates via closest('[data-act]') on click.
+  const inner = minimize.children[0];
+  assert.ok(inner, 'minimize renders an SVG child');
+  host.emit('click', ev('click', inner, { detail: 0 }));
+  assert.deepEqual(actions, ['minimize', 'minimize']);
+});
+
+test('non-Windows platforms (linux, darwin, missing platform) keep legacy minimize-on-press timing', () => {
+  for (const platform of ['linux', 'darwin', null, '']) {
+    const actions = [];
+    const context = vm.createContext(createInjectSandbox({
+      platform,
+      shell: { windowAction: (act) => actions.push(act) },
+    }));
+    vm.runInContext(domSource, context);
+    vm.runInContext(injectSource, context);
+    const host = context.document.getElementById('dshd-shell-controls');
+    if (platform === 'darwin') {
+      assert.equal(host.querySelectorAll('button').length, 0, 'darwin mounts no custom buttons');
+      continue;
+    }
+    const minimize = host.querySelector('[data-act="minimize"]');
+    assert.ok(host && minimize);
+    const ev = (type, extra = {}) => ({ type, button: 0, detail: 1, target: minimize, preventDefault() {}, stopPropagation() {}, ...extra });
+    host.emit('pointerdown', ev('pointerdown'));
+    assert.deepEqual(actions, ['minimize'], `${platform}: minimize still fires on pointerdown press`);
+    host.emit('click', ev('click', { detail: 1 }));
+    assert.deepEqual(actions, ['minimize'], `${platform}: pointer click does not double-fire minimize`);
+    host.emit('click', ev('click', { detail: 0 }));
+    assert.deepEqual(actions, ['minimize', 'minimize'], `${platform}: keyboard detail 0 click fires minimize`);
+  }
 });
 
 test('injected window controls localize aria-labels across all 8+ locales and update dynamically on html[lang] changes', () => {
@@ -595,7 +693,10 @@ test('toggling data-desktop-tabs keeps unified 40px/28px chrome metrics across t
   const themeObserver = sandbox.__test.observers[1];
   assert.ok(themeObserver.observed[0].opts.attributeFilter.includes('data-dsh-theme'));
   assert.equal(host.style.height, '40px');
-  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.padding, '10px 12px');
+  assert.equal(host.style.width, '112px');
+  assert.equal(host.style.alignItems, 'flex-start');
+  assert.equal(cssVars['--dshd-wco-controls'], '112px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /height:\s*28px;/);
@@ -606,7 +707,10 @@ test('toggling data-desktop-tabs keeps unified 40px/28px chrome metrics across t
   themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
   sandbox.__test.runTimers();
   assert.equal(host.style.height, '40px');
-  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.padding, '10px 12px');
+  assert.equal(host.style.width, '112px');
+  assert.equal(host.style.alignItems, 'flex-start');
+  assert.equal(cssVars['--dshd-wco-controls'], '112px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /height:\s*28px;/);
@@ -626,13 +730,127 @@ test('toggling data-desktop-tabs keeps unified 40px/28px chrome metrics across t
   themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
   sandbox.__test.runTimers();
   assert.equal(host.style.height, '40px');
-  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.padding, '10px 12px');
+  assert.equal(host.style.width, '112px');
+  assert.equal(host.style.alignItems, 'flex-start');
+  assert.equal(cssVars['--dshd-wco-controls'], '112px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /height:\s*28px;/);
   assert.equal(reported.length, 4);
   assert.deepEqual({ ...reported.at(-1) }, { bg: '#f8f4ec', desktopTabs: true });
 });
+
+test('Linux plate keeps legacy 6/8 geometry and 108px reservation while Windows keeps A across initial Classic mode, resize, and state pushes', () => {
+  const linuxVars = {};
+  const linuxContext = vm.createContext(createInjectSandbox({ cssVars: linuxVars, platform: 'linux' }));
+  vm.runInContext(domSource, linuxContext);
+  vm.runInContext(injectSource, linuxContext);
+  const linuxHost = linuxContext.document.getElementById('dshd-shell-controls');
+  assert.ok(linuxHost);
+  assert.equal(linuxVars['--dshd-wco-controls'], '108px');
+  assert.equal(linuxVars['--dshd-wco-caption'], '40px');
+  assert.equal(linuxHost.style.width, '108px');
+  assert.equal(linuxHost.style.height, '40px');
+  assert.equal(linuxHost.style.padding, '6px 8px');
+  assert.equal(linuxHost.style.alignItems, 'center');
+  assert.equal(linuxHost.querySelectorAll('button').length, 3);
+  const linuxStyle = linuxContext.document.getElementById('dshd-shell-integrated-chrome');
+  assert.match(linuxStyle.textContent, /#dshd-shell-controls\s*\{[^}]*align-items:\s*center;/);
+  assert.match(linuxStyle.textContent, /#dshd-shell-controls\s*\{[^}]*padding:\s*6px 8px;/);
+  assert.deepEqual(derivePlateButtonLayout(linuxHost.style, 3), {
+    buttonWidth: 28,
+    buttonHeight: 28,
+    top: 6,
+    bottom: 34,
+    right: 8,
+    leftReservation: 8,
+    gap: 4,
+    paddingTop: 6,
+    paddingBottom: 6,
+    bottomClearanceToCaption: 6,
+  });
+
+  for (const initialTabs of ['false', 'true']) {
+    let stateListener = null;
+    const cssVars = {};
+    const sandbox = createInjectSandbox({
+      cssVars,
+      platform: 'win32',
+      shell: {
+        onWindowState(fn) { stateListener = fn; },
+      },
+    });
+    sandbox.document.documentElement.setAttribute('data-desktop-tabs', initialTabs);
+    const context = vm.createContext(sandbox);
+    vm.runInContext(domSource, context);
+    vm.runInContext(injectSource, context);
+    const host = context.document.getElementById('dshd-shell-controls');
+    assert.ok(host && stateListener);
+    const assertA = (label) => {
+      assert.equal(host.style.top, '0px', label);
+      assert.equal(host.style.right, '0px', label);
+      assert.equal(host.style.width, '112px', label);
+      assert.equal(host.style.height, '40px', label);
+      assert.equal(host.style.padding, '10px 12px', label);
+      assert.equal(host.style.gap, '4px', label);
+      assert.equal(host.style.alignItems, 'flex-start', label);
+      assert.equal(cssVars['--dshd-wco-controls'], '112px', label);
+      assert.equal(cssVars['--dshd-wco-caption'], '40px', label);
+      assert.equal(derivePlateButtonLayout(host.style, 3).top, 10, label);
+      assert.equal(derivePlateButtonLayout(host.style, 3).bottom, 38, label);
+      assert.equal(derivePlateButtonLayout(host.style, 3).right, 12, label);
+      assert.equal(derivePlateButtonLayout(host.style, 3).leftReservation, 8, label);
+    };
+    assertA(`initial desktopTabs=${initialTabs}`);
+
+    host.style.padding = '6px 8px';
+    host.style.width = '108px';
+    host.style.alignItems = 'center';
+    sandbox.__test.emitWindow('resize');
+    sandbox.__test.runTimers();
+    assertA('after resize re-measure');
+
+    stateListener({ maximized: true, fullscreen: false });
+    assertA('maximized push');
+    assert.equal(context.document.documentElement.hasAttribute('data-window-maximized'), true);
+    assert.equal(host.querySelector('[data-act="maximize"]')?.getAttribute('aria-label'), '还原');
+
+    stateListener({ maximized: false, fullscreen: true });
+    assertA('fullscreen push');
+    stateListener({ maximized: false, fullscreen: false });
+    assertA('restored push');
+  }
+});
+
+function derivePlateButtonLayout(style, count) {
+  const px = (value) => Number.parseFloat(String(value));
+  const width = px(style.width);
+  const height = px(style.height);
+  const parts = String(style.padding).trim().split(/\s+/).map(px);
+  const [paddingTop, paddingRight, paddingBottom = paddingTop] =
+    parts.length === 2 ? [parts[0], parts[1], parts[0]] : parts;
+  const gap = px(style.gap);
+  const buttonWidth = 28;
+  const buttonHeight = 28;
+  const buttonsTotalWidth = buttonWidth * count + gap * (count - 1);
+  const top = style.alignItems === 'flex-start'
+    ? paddingTop
+    : paddingTop + (height - paddingTop - paddingBottom - buttonHeight) / 2;
+  const leftReservation = width - paddingRight - buttonsTotalWidth;
+  return {
+    buttonWidth,
+    buttonHeight,
+    top,
+    bottom: top + buttonHeight,
+    right: paddingRight,
+    leftReservation,
+    gap,
+    paddingTop,
+    paddingBottom,
+    bottomClearanceToCaption: height - (top + buttonHeight),
+  };
+}
 
 function createInjectSandbox(options = {}) {
   const cssVars = options.cssVars ?? {};
@@ -752,6 +970,7 @@ function createInjectSandbox(options = {}) {
         setProperty(name, value) {
           cssVars[name] = value;
         },
+        alignItems: '',
         right: '',
         gap: '',
         height: '',
@@ -879,7 +1098,9 @@ function createInjectSandbox(options = {}) {
   }
 
   const html = makeElement('html');
-  html.dataset.platform = options.platform || 'win32';
+  if (options.platform !== null) {
+    html.dataset.platform = options.platform === undefined ? 'win32' : options.platform;
+  }
   const head = options.head === null ? null : makeElement('head');
   if (head) {
     html.appendChild(head);
@@ -920,12 +1141,17 @@ function createInjectSandbox(options = {}) {
     },
   };
 
+  const windowListeners = new Map();
   const window = {
     __dshShellChromeBound: false,
     __dshShellMaximized: false,
     innerWidth: 1280,
     shell: options.shell || null,
-    addEventListener() {},
+    addEventListener(type, fn) {
+      const list = windowListeners.get(type) || [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
     clearTimeout(id) {
       timers.delete(id);
     },
@@ -946,6 +1172,9 @@ function createInjectSandbox(options = {}) {
       observers,
       flushMutations,
       runTimers,
+      emitWindow(type) {
+        for (const fn of windowListeners.get(type) || []) fn({ type });
+      },
     },
   };
 }
