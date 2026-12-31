@@ -3,7 +3,7 @@
 // and first-run kickoff overlay.
 
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { orderBotChats } from '../../shared/bot-sidebar-logic.js';
+import { hasDefaultSideChatTitle, orderBotChats } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
   botTargetUxState,
@@ -104,7 +104,10 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
     }
   };
   const activeIsHome = activeChat ? isHomeChat(activeChat, homeSessionId) : true;
-  const activeLabel = activeChat ? chatLabel(activeChat) : tr('bots.chats.home', 'Home Chat');
+  const defaultSide = !activeIsHome && activeChat && hasDefaultSideChatTitle(activeChat, bot.name);
+  const activeLabel = defaultSide
+    ? tr('bots.chats.kindSide', 'Side session')
+    : activeChat ? chatLabel(activeChat) : tr('bots.chats.home', 'Home Chat');
   const pillTooltip = `${bot.name} · ${activeLabel}`;
   const kickoffStatusLabel = bot.kickoff?.status === 'failed'
     ? (bot.kickoff.failure === 'quota'
@@ -155,6 +158,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           data-revealed={menuOpen || pillRevealed ? 'true' : 'false'}
+          data-default-side={defaultSide || undefined}
           title={pillTooltip}
           onClick={() => {
             if (menuOpen) {
@@ -196,7 +200,9 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
               </span>
             </span>
           </span>
-          <IconChevronDown size={14} className="dsh-bots-conv-pill-arrow" />
+          <span className="dsh-bots-conv-pill-arrow" aria-hidden="true">
+            <IconChevronDown size={14} />
+          </span>
         </button>
 
         {menuOpen && (

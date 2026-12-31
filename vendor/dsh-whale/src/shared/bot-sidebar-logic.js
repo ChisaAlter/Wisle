@@ -433,6 +433,16 @@ function chatOrderRank(chat) {
   return 3;
 }
 
+/** @param {string} botName */
+export function defaultSideChatTitle(botName) {
+  return `${botName} · 支线会话`;
+}
+
+/** @param {{ origin: string, title?: string | null, defaultSideTitle?: boolean }} chat @param {string} botName */
+export function hasDefaultSideChatTitle(chat, botName) {
+  return chat.origin === 'side' && chat.defaultSideTitle === true && chat.title === defaultSideChatTitle(botName);
+}
+
 export function orderBotChats(chats) {
   return [...(chats ?? [])].sort(
     (a, b) => chatOrderRank(a) - chatOrderRank(b) || (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0),

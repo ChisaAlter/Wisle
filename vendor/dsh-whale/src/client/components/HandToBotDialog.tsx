@@ -443,7 +443,7 @@ export function HandToBotDialog({
           {submitting && selectedBot && !workspace.sessionId && (
             <div className="dsh-bots-hand-progress" role="status">
               <IconSpinner size={14} />
-              <span>
+              <span className="dsh-bots-hand-name">
                 {zh
                   ? `正在移交给「${selectedBot.name}」…`
                   : `Handing over to ${selectedBot.name}…`}
@@ -474,12 +474,12 @@ export function HandToBotDialog({
         </div>
 
         <div className="dsh-bots-modal-footer">
-          <span className="dsh-bots-muted">
+          <span className="dsh-bots-muted dsh-bots-hand-name">
             {selectedBot
               ? (zh ? `将移交给「${selectedBot.name}」` : `Handing to ${selectedBot.name}`)
               : (zh ? '请先选择一位大肥鱼队友' : 'Select a teammate first')}
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="dsh-bots-hand-actions">
             <button
               type="button"
               className="dsh-bots-btn"

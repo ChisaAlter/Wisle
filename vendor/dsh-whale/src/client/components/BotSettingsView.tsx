@@ -406,9 +406,9 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           }
         }}
       >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, maxWidth: '100%' }}>
           <IconChevronLeft size={13} />
-          <span>{bot.name}</span>
+          <span className="dsh-bots-ellipsis" title={bot.name}>{bot.name}</span>
         </span>
       </button>
       <span>/</span>
@@ -507,8 +507,8 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
                   }}
                 />
               ) : (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 15, lineHeight: '22px', fontWeight: 600 }}>{bot.name}</span>
+                <div className="dsh-bots-name-row">
+                  <span className="dsh-bots-ellipsis" title={bot.name} style={{ fontSize: 15, lineHeight: '22px', fontWeight: 600 }}>{bot.name}</span>
                   <button
                     type="button"
                     className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"

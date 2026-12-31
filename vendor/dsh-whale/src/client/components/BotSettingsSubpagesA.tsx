@@ -327,7 +327,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     : bot.agent;
 
   return (
-    <div className="dsh-bots-psection">
+    <div className="dsh-bots-psection dsh-bots-agent-models">
       <div className="dsh-bots-pcard">
         <div style={{ fontWeight: 600 }}>{zh ? '底层智能体' : 'Agent runtime'}</div>
         <div className="dsh-bots-muted">{runtimeName}</div>

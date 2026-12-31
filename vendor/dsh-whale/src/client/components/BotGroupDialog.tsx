@@ -190,7 +190,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
               onKeyDown={handleNameKeyDown}
             />
             {!name.trim() && suggestedName && (
-              <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 }}>
+              <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginTop: 4, overflowWrap: 'anywhere' }}>
                 {locale === 'zh-CN'
                   ? `按 Tab 采纳建议名称「${suggestedName}」`
                   : `Press Tab to accept "${suggestedName}"`}
@@ -236,7 +236,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
                     )}
                   </span>
                   <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-                    <div style={{ fontSize: 13, lineHeight: '20px', fontWeight: 500 }}>{bot.name}</div>
+                    <div style={{ fontSize: 13, lineHeight: '20px', fontWeight: 500, overflowWrap: 'anywhere' }}>{bot.name}</div>
                     {(bot.purpose || bot.description) && (
                       <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {bot.purpose ?? bot.description}

@@ -8,6 +8,7 @@ import './styles/bots-group-enhancements.css';
 import './styles/bot-task-deck.css';
 
 import { useEffect, type ReactNode } from 'react';
+import { IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { resolveActiveBotSelection } from '../shared/bot-sidebar-logic.js';
 import { LOCALES, normalizeLocale } from '../shared/locales.js';
 import { BotsModalHost } from './components/BotConfirmDialogs';
@@ -179,6 +180,7 @@ interface ContextMenusLike {
     resolve: (target: WorkspaceContextMenuTarget) => readonly {
       id: string;
       label: string;
+      icon?: { key: string };
       separatorBefore?: boolean;
       run: () => void;
     }[];
@@ -560,6 +562,13 @@ export function readOpenSessionTabIds(activeSessionId?: string | null): string[]
 }
 
 function registerWorkspaceHandToBotMenu(ctx: HarnessClientContext): void {
+  const icon = { key: 'dsh-whale.workspace.hand-to-bot' };
+  registerSlotWhenDeclared(
+    ctx,
+    'contextMenu.icon',
+    () => ctx.slots.register({ name: 'contextMenu.icon', key: icon.key }, IconUsersOutlineRegular),
+    'dsh-whale: workspace hand-to-bot icon',
+  );
   const attach = (scoped: HarnessClientContext) => {
     const contextMenus = readOptionalService<ContextMenusLike>(scoped, 'contextMenus');
     if (typeof contextMenus?.register !== 'function') {
@@ -581,6 +590,7 @@ function registerWorkspaceHandToBotMenu(ctx: HarnessClientContext): void {
           return [{
             id: 'dsh-whale:hand-to-bot',
             label,
+            icon,
             separatorBefore: true,
             run: () => {
               botsStore.openHandToBot({
