@@ -25,7 +25,7 @@ import {
   type BackdropMode,
 } from '../appearance-apply.ts'
 import { computeOpticalMaterial } from '../optical-material.ts'
-import { runThemeTransition } from '../theme-transition.ts'
+import { resetThemeTransition, runThemeTransition } from '../theme-transition.ts'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
@@ -353,6 +353,9 @@ export class ThemeRuntime {
   private themes: ThemeDefinition[] = [...BUILTIN_THEMES]
   private settings: ThemeSettings = resolveThemeSettings(undefined)
   private preference: ThemePreference
+  private targetPreference: ThemePreference | null = null
+  private themeIntentSeq = 0
+  private themeDisposed = false
   private fontSize: number = bootstrapFontSize()
   private fontSizes: FontSizes = bootstrapFontSizes()
   private fontFamilies: FontFamilies = bootstrapFontFamilies()
@@ -407,6 +410,10 @@ export class ThemeRuntime {
     }
     ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
     ctx.effect(() => () => {
+      this.themeDisposed = true
+      this.themeIntentSeq += 1
+      this.targetPreference = null
+      resetThemeTransition()
       this.previewedBackgroundEffect = null
       this.backgroundPreviewListeners.clear()
       this.flushWrites()
@@ -483,8 +490,14 @@ export class ThemeRuntime {
     if (id !== 'system' && !this.themes.some(t => t.id === id)) {
       throw new Error(`theme "${id}" is not registered`)
     }
-    if (this.preference === id) return
-    runThemeTransition(() => { this.commitThemePreference(id) }, { minimalMode: this.settings.minimalMode })
+    if ((this.targetPreference ?? this.preference) === id) return
+    this.targetPreference = id as ThemePreference
+    const intent = ++this.themeIntentSeq
+    runThemeTransition(() => {
+      if (this.themeDisposed || intent !== this.themeIntentSeq) return
+      this.targetPreference = null
+      this.commitThemePreference(id)
+    }, { minimalMode: this.settings.minimalMode })
   }
 
   /** Synchronously apply and persist a validated preference; invoked inside the transition commit. */

@@ -103,13 +103,11 @@ export function runThemeTransition(commit: () => void, options?: ThemeTransition
   try {
     commit()
   } finally {
-    const timer = setTimeout(() => {
+    fallbackTimer = setTimeout(() => {
       if (generation !== next) return
       fallbackTimer = undefined
       root.removeAttribute(THEME_TRANSITION_ATTR)
     }, FALLBACK_CLEANUP_MS)
-    fallbackTimer = timer
-    if (typeof timer !== 'number') timer.unref()
   }
 }
 

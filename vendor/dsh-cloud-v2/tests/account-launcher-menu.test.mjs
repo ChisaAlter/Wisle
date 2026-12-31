@@ -270,7 +270,7 @@ test('account menu renders widened 320px card, two light/dark tiles, and clean p
   const cssText = fs.readFileSync(path.join(PLUGIN_ROOT, 'src/client/components/account-launcher.css'), 'utf8');
   const cardRule = cssText.match(/\.dshc-am-card\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(cardRule, /width:\s*320px/);
-  assert.match(cardRule, /min-width:\s*320px/);
+  assert.match(cardRule, /min-width:\s*min\(320px,\s*calc\(100vw - 24px\)\)/);
   assert.doesNotMatch(cssText, /dshc-theme-switch|dshc-ts-|dshc-am-appearance/);
 
   const h = await makeHarness({ language: 'zh-CN' });

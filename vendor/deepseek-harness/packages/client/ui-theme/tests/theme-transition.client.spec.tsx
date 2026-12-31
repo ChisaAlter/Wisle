@@ -120,6 +120,72 @@ describe('ThemeRuntime.setTheme smooth transition', () => {
     expect(events).toEqual(['dark'])
   })
 
+  it('never drops the latest intent or lets superseded callbacks win when update callbacks are deferred', () => {
+    const callbacks: (() => void)[] = []
+    const skipTransition = vi.fn()
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      value: (cb: () => void) => {
+        callbacks.push(cb)
+        return { updateCallbackDone: new Promise(() => {}), finished: new Promise(() => {}), skipTransition }
+      },
+    })
+    try {
+      const ctx = new Context()
+      const host = stubConfigForm<ThemeSettings>()
+      host.publish({ status: 'ready', value: section({ preference: 'light' }), revision: 1, writable: true })
+      const theme = new ThemeRuntime(ctx, host.scope)
+
+      theme.setTheme('dark')
+      expect(callbacks.length).toBe(1)
+      theme.setTheme('light')
+      expect(callbacks.length).toBe(2)
+
+      callbacks[0]?.()
+      expect(theme.getTheme().preference).toBe('light')
+      callbacks[1]?.()
+      expect(theme.getTheme().preference).toBe('light')
+
+      theme.setTheme('dark')
+      expect(callbacks.length).toBe(3)
+      callbacks[2]?.()
+      expect(theme.getTheme().preference).toBe('dark')
+      void ctx.fiber.dispose()
+    } finally {
+      Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('cannot commit or write a pending theme preference after runtime disposal', async () => {
+    const callbacks: (() => void)[] = []
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      value: (cb: () => void) => {
+        callbacks.push(cb)
+        return { updateCallbackDone: new Promise(() => {}), finished: new Promise(() => {}), skipTransition: vi.fn() }
+      },
+    })
+    try {
+      const ctx = new Context()
+      const host = stubConfigForm<ThemeSettings>()
+      host.publish({ status: 'ready', value: section({ preference: 'light' }), revision: 1, writable: true })
+      const theme = new ThemeRuntime(ctx, host.scope)
+      let publishes = 0
+      ctx.on('theme/change', () => { publishes += 1 })
+
+      theme.setTheme('dark')
+      expect(callbacks.length).toBe(1)
+      await ctx.fiber.dispose()
+      const afterDisposePublishes = publishes
+      callbacks[0]?.()
+      await Promise.resolve()
+      expect(theme.getTheme().preference).toBe('light')
+      expect(publishes).toBe(afterDisposePublishes)
+    } finally {
+      Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
   it('submits the theme write inside startViewTransition and never mounts an eclipse or starfield canvas', () => {
     const ctx = new Context()
     const host = stubConfigForm<ThemeSettings>()
