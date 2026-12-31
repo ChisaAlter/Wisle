@@ -1,14 +1,16 @@
-/** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the Creator-mode entry. */
+/** Session-mode selection settings: built-in and custom modes, Chat/Legacy advanced switches, guides, viewer, and mode creation. */
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  Button, IconBrowseOutlineRegular, IconLoadingOutlineRegular, IconPlusOutlineRegular, Modal, SettingsPage, SettingsPageHeader, Tag, Toast, Tooltip,
+  Button, IconBrowseOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconLoadingOutlineRegular, IconPlusOutlineRegular, MenuSurface, Modal, SettingsPage, SettingsPageHeader,
+  Switch, Tag, Toast, Tooltip, useDismissOnOutsidePointer, useModalLayer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { AgentPresetSectionState } from './section-store.ts'
 import { isBuiltInPreset, presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
 import { PresetGuideDialog, presetGuide, trapPresetReaderTab, type PresetGuidePage } from './PresetGuideDialog.tsx'
 import css from './AgentPresetSection.module.css'
 
@@ -16,16 +18,20 @@ import css from './AgentPresetSection.module.css'
 export interface AgentPresetSectionInjected {
   hooks: {
     agentPresetSection: SnapshotStore<AgentPresetSectionState>
-    /** Shared Coding Tools preference; off hides the built-in PTC and Minimal cards. */
-    developerTools: ObservableSnapshot<boolean>
+    /** Availability and revision of the Host preset settings document. */
+    presetSettings: ObservableSnapshot<ConfigFormSnapshot<unknown>>
   }
-  /** Stage the `cordis` preset and start a Creator-mode task; absent without a conversation flow. */
-  startCreatorDraft?: () => void
+  /** Open a mode-creation draft in Agent Mode; hides the button reactively via `creatorAvailable` while unbound. */
+  startModeDraft?: () => void
   load: () => Promise<void>
   /** Open one preset's declared composition in the read-only viewer. */
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
+  /** Change Chat availability without changing the default mode. */
+  setChat: (enabled: boolean) => Promise<void>
+  /** Change Legacy availability without restoring an old default on enable. */
+  setLegacy: (enabled: boolean) => Promise<void>
   makeDefault: (id: string) => Promise<void>
 }
 /** Props assembled by the settings renderer. */
@@ -76,16 +82,73 @@ function PresetHelpButtons({ help, name, t, showGuide }: {
   )
 }
 
-/** Render the roster with its default, mode help, composition viewer, and the guidance to Creator mode.
+function ModeSwitch({ label, hint, enabled, disabled, setEnabled }: {
+  label: string
+  hint: string
+  enabled: boolean
+  disabled: boolean
+  setEnabled: (enabled: boolean) => Promise<void>
+}) {
+  const hintId = useId()
+  const toggle = useCallback((next: boolean) => { void setEnabled(next) }, [setEnabled])
+  return <div className={css.switchRow}>
+    <div>
+      <div className={css.switchLabel}>{label}</div>
+      <div id={hintId} className={css.switchHint}>{hint}</div>
+    </div>
+    <Switch checked={enabled} label={label} describedBy={hintId} onChange={toggle} disabled={disabled} />
+  </div>
+}
+
+/** Keep focus and dismissal local to the open settings panel even when all switches are disabled. */
+function AdvancedSettings({
+  chatEnabled, chatDisabled, chatIsDefault, legacyEnabled, legacyDisabled, setChat, setLegacy, t, useDocumentPortal,
+}: Pick<AgentPresetSectionProps, 'setChat' | 'setLegacy' | 't' | 'useDocumentPortal'>
+  & Pick<AgentPresetSectionState, 'chatEnabled' | 'legacyEnabled'>
+  & { chatDisabled: boolean; chatIsDefault: boolean; legacyDisabled: boolean }) {
+  const Portal = useDocumentPortal()
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const anchorName = `--dsh-preset-settings-${id.replace(/[^\w-]/g, '')}`
+  const togglePanel = useCallback(() => { setOpen(value => !value) }, [])
+  const closePanel = useCallback(() => { setOpen(false) }, [])
+  useDismissOnOutsidePointer(trigger, open, setOpen, panel)
+  useModalLayer(panel, open, closePanel)
+  const Chevron = open ? IconChevronUpOutlineRegular : IconChevronDownOutlineRegular
+  return <>
+    <Button ref={trigger} size="sm" className={css.advancedButton} style={{ anchorName }}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={togglePanel}>
+      {t('advancedSettings')}<Chevron size={12} />
+    </Button>
+    {open && <Portal>
+      <MenuSurface ref={panel} id={id} role="dialog" data-menu-popup="" aria-label={t('advancedSettings')} tabIndex={-1}
+        className={css.advancedPanel} style={{ positionAnchor: anchorName }}>
+        {chatEnabled !== undefined && <ModeSwitch label={t('enableChat')} hint={t(chatIsDefault ? 'chatDefaultHint' : 'chatHint')}
+          enabled={chatEnabled} disabled={chatDisabled} setEnabled={setChat} />}
+        {legacyEnabled !== undefined && <ModeSwitch label={t('legacyEnabled')} hint={t('legacyHint')}
+          enabled={legacyEnabled} disabled={legacyDisabled} setEnabled={setLegacy} />}
+      </MenuSurface>
+    </Portal>}
+  </>
+}
+
+/** Render the roster with its default, Chat and Legacy switches, mode help, composition viewer, and the custom mode entry.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
  */
 export function AgentPresetSection({
-  useAgentPresetSection, load, view, closeView, makeDefault, startCreatorDraft,
-  close: closeSettings, useDeveloperTools, t,
+  useAgentPresetSection, load, view, closeView, makeDefault, startModeDraft, setChat, setLegacy, usePresetSettings,
+  close: closeSettings, t, useDocumentPortal,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
-  const developerTools = useDeveloperTools(enabled => enabled)
+  const registryWritable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
+    && settings.revision !== undefined && settings.revision === state.settingsRevision)
+  const busy = state.saving || state.status !== 'ready'
+  const chatIsDefault = state.chatEnabled === true && state.rows.some(row => row.id === 'chat' && row.isDefault)
+  const registryDisabled = busy || !registryWritable
+  const defaultDisabled = registryDisabled || (chatIsDefault && state.chatWritable !== true)
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -114,9 +177,9 @@ export function AgentPresetSection({
   const viewed = state.view
   const viewedRow = viewed === null ? undefined : state.rows.find(row => row.id === viewed.id)
   const viewedTitle = viewed === null ? '' : viewedRow === undefined ? viewed.title : presetDisplayText(viewedRow, t).name
-  // Creator mode authors presets in conversation; it needs the flow to land a
-  // session in and the self-referential preset on the roster.
-  const creator = startCreatorDraft !== undefined && state.rows.some(row => row.id === 'cordis') ? startCreatorDraft : undefined
+  // Agent Mode authors presets in conversation; the button shows only while a live flow is bound and `ptc` is healthy.
+  const creator = startModeDraft !== undefined && state.creatorAvailable
+    && state.rows.some(row => row.id === 'ptc' && row.broken === undefined) ? startModeDraft : undefined
   /* The custom group is where a preset of one's own appears, so its entry
      stays on screen even while the group is empty. */
   const creatorButton = creator === undefined
@@ -139,14 +202,20 @@ export function AgentPresetSection({
       text={state.error} tone="error" holdMs={null} dismissLabel={t('close')}
       onDone={() => { setDismissedError(state.error) }} /> : null}
     {([true, false] as const).map((builtIn) => {
-      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
-        && (!row.hidden || row.isDefault)
-        && (developerTools || !requiresCodingTools(row)))
+      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn && (!row.hidden || row.isDefault))
+      const cards = builtIn ? css.builtInCards : css.customCards
+      const advanced = builtIn && (state.chatEnabled !== undefined || state.legacyEnabled !== undefined)
       const entry = builtIn ? null : creatorButton
-      if (rows.length === 0 && entry === null) return null
+      if (rows.length === 0 && entry === null && !advanced) return null
       return <section key={String(builtIn)} className={css.group}>
-        <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
-        {rows.length === 0 ? null : <ul className={css.cards}>
+        <div className={css.groupHeader}>
+          <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
+          {advanced && <AdvancedSettings t={t} useDocumentPortal={useDocumentPortal}
+            chatEnabled={state.chatEnabled} chatIsDefault={chatIsDefault} setChat={setChat}
+            chatDisabled={busy || state.chatWritable !== true || chatIsDefault}
+            legacyEnabled={state.legacyEnabled} legacyDisabled={registryDisabled} setLegacy={setLegacy} />}
+        </div>
+        {rows.length === 0 ? null : <ul className={cards}>
           {rows.map((row) => {
             const display = presetDisplayText(row, t)
             const help = presetGuide(row.id, builtIn ? 'system' : 'user')
@@ -158,7 +227,7 @@ export function AgentPresetSection({
             ].filter(Boolean).join(' ')}>
               <button type="button" className={css.cardMain} aria-pressed={row.isDefault}
                 aria-busy={savingId === row.id} data-loading={savingId === row.id || undefined}
-                disabled={row.isDefault || (row.broken === undefined && state.saving)}
+                disabled={row.isDefault || (row.broken === undefined && defaultDisabled)}
                 aria-disabled={row.broken !== undefined} aria-label={`${selectionAction}: ${display.name}`} title={selectionAction}
                 onClick={() => {
                   if (row.broken !== undefined) return

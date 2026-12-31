@@ -72,7 +72,7 @@ test('real pinned profile preflight and Loader expose SSH tools to native Sessio
     { id: 'mcp-servers-file', config: { path: join(home, 'mcp-servers.yaml'), watch: false } },
     { id: 'spill-local', config: { root: join(home, 'spill'), cleanupPeriodDays: 0 } },
     { id: 'agent-default-model', config: { provider: 'no-network', model: 'no-calls' } },
-    { id: 'agent-preset-registry', config: { default: 'standard' } },
+    { id: 'agent-preset-registry', config: { default: 'standard', legacyEnabled: true } },
     ...['harness-dev-context', 'device-hub', 'authentication-token', 'ui-codex-sidebar', 'webserver', 'hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'connection', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker', 'ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows'].map(id => ({ id, disabled: true })),
     { insert: [ssh] },
   ];
@@ -93,6 +93,7 @@ test('real pinned profile preflight and Loader expose SSH tools to native Sessio
     const entry = [...ctx.loader.entries()].find(row => row.options.id === ssh.id);
     assert.ok(entry?.fiber, 'SSH must import and activate before checking its tools');
     assert.equal(entry.fiber.state, 2, 'SSH must be active');
+    assert.equal(ctx.agentPresets.defaultId, 'standard', 'the native-tool fixture must run in Legacy mode');
     const created = await ctx.sessionController.create({ requestId: 'compat-native-create', cwd: directory });
     const first = ctx.agents.get(created.sessionId);
     assert.ok(first, 'Session creation publishes an actual live Agent');

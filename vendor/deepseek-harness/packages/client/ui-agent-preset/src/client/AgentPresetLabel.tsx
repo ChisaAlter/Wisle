@@ -18,7 +18,7 @@ import { IconAgentPresetOutlineMedium } from '@deepseek-ai/dsh-client-ui-primiti
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import type { AgentPresetSettingsState } from './settings-store.ts'
+import { presetMetadata, type AgentPresetSettingsState } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import css from './AgentPresetLabel.module.css'
 
@@ -55,7 +55,7 @@ export function AgentPresetLabel({
     // The composer chip names a started Session's preset while it can still change.
     return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
-  const options = useAgentPresets(state => state.options)
+  const roster = useAgentPresets(state => state)
 
   useEffect(() => {
     // Deployments that compose no presets never label anything, so the roster
@@ -65,12 +65,11 @@ export function AgentPresetLabel({
 
   if (preset === undefined) return null
 
-  const option = options.find(entry => entry.id === preset)
-  const text = option === undefined ? undefined : presetDisplayText(option, t)
+  const text = presetDisplayText(presetMetadata(roster, preset) ?? { id: preset }, t)
   return (
-    <span className={css.label} aria-label={text?.name ?? preset} title={text?.description ?? t('headerHint')}>
+    <span className={css.label} aria-label={text.name} title={text.description ?? t('headerHint')}>
       <IconAgentPresetOutlineMedium size={16} className={css.icon} />
-      <span className={css.text}>{text?.name ?? preset}</span>
+      <span className={css.text}>{text.name}</span>
     </span>
   )
 }

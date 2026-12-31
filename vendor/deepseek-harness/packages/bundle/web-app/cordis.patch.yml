@@ -162,7 +162,7 @@
 
     # The Schedule service owns the task store and delivers each due occurrence
     # as a follow-up to the task's target Session. The clock reading and the four
-    # reminder tools belong to the `standard`, `cordis`, and `ptc` presets,
+    # reminder tools belong to the `standard` and `ptc` presets,
     # which declare them in their own scope.
     - id: schedule
       name: '@deepseek-ai/dsh-schedule'
@@ -593,8 +593,8 @@
     - id: ui-permission
       name: '@deepseek-ai/dsh-client-ui-permission-presets'
 
-    # The agent-preset row in General settings: the default preset for
-    # sessions created later. Absent a roster it renders nothing.
+    # Session modes settings and the mode pickers: the new-task default and
+    # Chat availability. Absent a roster the pickers render nothing.
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
 
@@ -762,7 +762,7 @@
 - id: agent-preset-registry
   disabled: false
   config:
-    default: standard
+    default: ptc
 
 - insert:
     - id: ui-settings-remote

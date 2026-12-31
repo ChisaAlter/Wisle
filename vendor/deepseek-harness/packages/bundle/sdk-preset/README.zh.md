@@ -1,5 +1,5 @@
 ---
-description: "SDK profile：Agent 挂载 Web 应用随发行版交付的 agent preset，SDK 客户端由此运行 Standard、Chat、PTC、Minimal 或 Creator 组合，子配置项与 Web 应用相同。"
+description: "SDK profile：Agent 挂载 Web 应用随发行版交付的 agent preset，SDK 客户端由此运行 智能体、聊天、传统或极简模式 组合，子配置项与 Web 应用相同。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-当 SDK 客户端需要按 Web 应用的 agent preset 组合 Agent 时，请使用 `dsh --profile sdk-preset`。该 profile 把本 bundle 叠在 `dsh-base` 和 `dsh-sdk-app` 之上：关闭 preset 已声明的宿主配置项，启用 preset registry，并带上 Web bundle 交付的五个声明（`standard`、`chat`、`ptc`、`minimal`、`cordis`）。每个新 Session 挂载 registry 的默认 preset；启动 patch 没有另选时为 `standard`。配置实时重载与 Web 应用一样开启。`sdk` profile 保持不变，仍在宿主上组合它的 Agent。
+当 SDK 客户端需要按 Web 应用的 agent preset 组合 Agent 时，请使用 `dsh --profile sdk-preset`。该 profile 把本 bundle 叠在 `dsh-base` 和 `dsh-sdk-app` 之上：关闭 preset 已声明的宿主配置项，启用 preset registry，并带上 Web bundle 交付的四个声明（`ptc`、`chat`、`standard`、`minimal`）。每个新 Session 挂载 registry 的默认 preset；启动 patch 没有另选时为 `ptc`。配置实时重载与 Web 应用一样开启。`sdk` profile 保持不变，仍在宿主上组合它的 Agent。
 
 ## 目录
 
@@ -37,7 +37,7 @@ dsh --profile sdk-preset
 ```yaml
 - id: agent-preset-registry
   config:
-    default: ptc
+    default: standard
 ```
 
 新建的 Session 会记录自己的 preset。恢复 Session 时挂载其日志记录的 preset，与当前默认值无关；没有记录的 Session（例如由 `sdk` profile 写出的）挂载默认 preset，并在下一个回合记录下来。Subagent 加入父 Agent 的 preset。默认值或已记录的 preset 没有任何配置项声明时，请求失败；服务端不会改用宿主配置项组合这个 Agent。
@@ -67,7 +67,7 @@ patch 会整体替换所指配置项的 `config`，因此针对 `preset-standard
 
 同一个文件还让其余的宿主配置项尽量与 Web 组合一致，只要该配置项不需要浏览器就能运行：它恢复 `dsh-base` 为 `hmr` 设置、又被 `dsh-sdk-app` 改成 `true` 的条件，并插入 Web bundle 挂载的 `subagent-model-selection-settings` 配置项。仍然不同的每个宿主配置项都在 [`parity-exceptions.ts`](../../../apps/cli/tests/profiles/sdk/parity-exceptions.ts) 中登记了原因。
 
-bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件是拷贝。`pnpm run gen-sdk-preset-patches` 把 `dsh-web-app` 列出的每个声明写到这里，文件首行注明来源，并设置本 bundle 的 `dsh.bundle.patch`。请修改 Web bundle 中的文件后重新生成。
+bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件是拷贝。`pnpm run gen-sdk-preset-patches` 将 `dsh-web-app` 列出的每个声明移除 Web 选择器限制后写到这里，文件首行注明来源，并设置本 bundle 的 `dsh.bundle.patch`。请修改 Web bundle 中的文件后重新生成。
 
 五项检查保证本 profile 与 Web 组合一致。`verify-sdk-preset-patches` 拒绝过期的拷贝、多余的文件和过期的 patch 列表。`verify-cordis-config` 拒绝在宿主平面同时启用的 preset 子配置项。[preset 比较](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts)通过 SDK 客户端启动本 profile，把每个 preset 的首个模型请求与同一 preset 的 Desktop Agent 比较；构建后运行 `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`。[配置项比较](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts)用 `--dump-config` 读取两套组合：preset 声明必须相同，宿主配置项有差异而没有登记原因时失败；Desktop 的浏览器 UI 插件配置项不参与比较。[实时重载用例](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts)在回合中途启用 bundle，在连接中途修改 preset。录制会话 [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) 通过本 profile 回放新建 Session、一次 `bash` 调用和在新进程中的恢复，并钉住 standard preset 的系统提示词和工具 schema。[SDK 服务端](../../sdk/server/README.zh.md)在创建或恢复 Session 时挂载 preset。
 
@@ -105,7 +105,7 @@ bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件
 
 #### Token 影响
 
-取决于所选 preset：`standard` 和 `cordis` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
+取决于所选 preset：`standard` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
 
 #### KV Cache 影响
 

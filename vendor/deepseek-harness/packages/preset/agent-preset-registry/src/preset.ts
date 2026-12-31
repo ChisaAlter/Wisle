@@ -17,4 +17,6 @@ export interface Config {
   default?: string
   /** User-selected default; edited through Settings. */
   selectedDefault: Volatile<string | undefined>
+  /** Include legacy presets in the new-session choices. */
+  legacyEnabled: Volatile<boolean>
 }

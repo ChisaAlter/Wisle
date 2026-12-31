@@ -1,5 +1,5 @@
 ---
-description: "SDK profile whose Agents mount the agent presets the Web app ships, so an SDK client runs the Standard, Chat, PTC, Minimal, or Creator composition with the same child rows as the Web app."
+description: "SDK profile whose Agents mount the agent presets the Web app ships, so an SDK client runs the Agent, Chat, Legacy, or Minimal composition with the same child rows as the Web app."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh --profile sdk-preset` when an SDK client needs Agents composed like the Web app's agent presets. The profile layers this bundle over `dsh-base` and `dsh-sdk-app`: it switches off the Host rows that the presets declare and enables the preset registry with the five declarations the Web bundle ships (`standard`, `chat`, `ptc`, `minimal`, `cordis`). Each new Session mounts the registry default, `standard` unless a launch patch selects another. Live configuration reload runs as in the Web app. The `sdk` profile is unchanged and keeps composing its Agent on the Host.
+Use `dsh --profile sdk-preset` when an SDK client needs Agents composed like the Web app's agent presets. The profile layers this bundle over `dsh-base` and `dsh-sdk-app`: it switches off the Host rows that the presets declare and enables the preset registry with the four declarations the Web bundle ships (`ptc`, `chat`, `standard`, `minimal`). Each new Session mounts the registry default, `ptc` unless a launch patch selects another. Live configuration reload runs as in the Web app. The `sdk` profile is unchanged and keeps composing its Agent on the Host.
 
 ## Table of Contents
 
@@ -37,7 +37,7 @@ A launch patch selects the preset new Sessions of the process mount by restating
 ```yaml
 - id: agent-preset-registry
   config:
-    default: ptc
+    default: standard
 ```
 
 A created Session records its preset. A resumed Session mounts the preset its log records, whatever the current default; a Session that records none, such as one the `sdk` profile wrote, mounts the default and records it with its next turn. Subagents join their parent's preset. A default or a recorded preset that no row declares fails the request; the server does not compose that Agent from Host rows.
@@ -67,7 +67,7 @@ Tools a Host row registers reach the Agents of every preset; an MCP client inser
 
 The same file makes the remaining Host rows those of the Web composition wherever a row can run without a browser: it restores the `hmr` condition that `dsh-base` sets and `dsh-sdk-app` replaces with `true`, and it inserts the `subagent-model-selection-settings` row the Web bundle mounts. Each Host row that still differs has a recorded reason in [`parity-exceptions.ts`](../../../apps/cli/tests/profiles/sdk/parity-exceptions.ts).
 
-A bundle lists patch files inside its own package, so the files under `presets/` are copies. `pnpm run gen-sdk-preset-patches` writes each declaration that `dsh-web-app` lists, under one line naming its source, and sets this bundle's `dsh.bundle.patch`. Edit the Web bundle's file and regenerate.
+A bundle lists patch files inside its own package, so the files under `presets/` are copies. `pnpm run gen-sdk-preset-patches` writes each declaration that `dsh-web-app` lists, without Web picker restrictions, under one line naming its source, and sets this bundle's `dsh.bundle.patch`. Edit the Web bundle's file and regenerate.
 
 Five checks keep the profile equal to the Web composition. `verify-sdk-preset-patches` rejects a stale copy, a leftover file, or a stale patch list. `verify-cordis-config` rejects a preset child row that the composition also runs on the Host plane. The [preset comparison](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts) launches this profile through the SDK client and compares the first model request of each preset with the Desktop Agent of that preset; after building, run `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`. The [row comparison](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts) reads both compositions with `--dump-config`: the preset declarations must be equal, and a Host row that differs without a recorded reason fails; Desktop rows of browser UI plugins are not compared. The [live reload cases](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts) enable a bundle mid-turn and edit a preset mid-connection. The recorded Session [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) replays a created Session, a `bash` call, and a resume in a fresh process through this profile, and pins the standard preset's system prompt and tool schemas. The [SDK server](../../sdk/server/README.md) mounts the preset when it creates or resumes a Session.
 
@@ -105,7 +105,7 @@ The system prompt sections, tool names and schemas, runtime context, skill catal
 
 #### Token effect
 
-That of the selected preset: `standard` and `cordis` send the full tool roster, `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools. The [Chat preset](../web-app/README.md#use-this-package) limits the SDK Agent to the same Web tools even when the Host adds other tools.
+That of the selected preset: `standard` sends the full tool roster, `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools. The [Chat preset](../web-app/README.md#use-this-package) limits the SDK Agent to the same Web tools even when the Host adds other tools.
 
 #### KV Cache effect
 
