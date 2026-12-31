@@ -274,7 +274,7 @@ export class ModelDirectory {
     const nativeGroups = catalog.value?.groups ?? []
     const displayGroups = [...withoutInternalRelayGroups(nativeGroups), ...relayGroups]
     const sources: Record<string, ModelSourceInfo> = {
-      ...nativeModelSources(nativeGroups),
+      ...nativeModelSources(nativeGroups, { peerOrigin: isPeer }),
       ...relaySlice?.sources ?? {},
     }
     const projected = modelSelectionProjection(this.projected.getSnapshot())
