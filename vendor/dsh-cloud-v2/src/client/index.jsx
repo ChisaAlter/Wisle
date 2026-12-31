@@ -227,7 +227,10 @@ export function apply(ctx) {
   controller.installGlobalBridge();
 
   const disposers = [];
-  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router));
+  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router, {
+    mainSessionId: ctx.sessions?.mainSessionId,
+    beginNavigation: () => ctx.layout?.beginNavigation?.(),
+  }));
   const registerSlot = (slotName, registerFn) => {
     if (!ctx.slots || typeof ctx.slots.inject !== 'function') return;
     const dispose = ctx.slots.inject(slotName, registerFn);

@@ -558,3 +558,262 @@ test('Hub disconnect or target removal while Sleeping removes peer sessions and 
     return peers.length === 0 && peerWs.length === 0 && !store.registry.get(fx.cloudKey);
   }, 2000, 'hub disconnect cleans peer rows, folders, and client registration');
 });
+
+test('Scoped peer sync preserves transfer quarantine and sandbox pins/archives across both baseline orders', async (t) => {
+  const { createTargetRouter } = await import('../src/client/target-router.js');
+  const { clientKey } = await import('../src/client/target-addresses.js');
+  const cloudKey = '7'.repeat(64);
+  const peerM = 'mch_' + '9'.repeat(32);
+  const peerNatA = `peer~${peerM}~sA`;
+  const peerNatPin = `peer~${peerM}~pinPeer`;
+  const peerNatArc = `peer~${peerM}~arcPeer`;
+  const peerRow = (sessionId) => ({ sessionId, title: sessionId, cwd: '/mac/dir', shareSource: 'live-peer', originMachineId: peerM, originHostName: 'Mac' });
+
+  let listCalls = 0;
+  let releaseStaleList;
+  const staleListGate = new Promise((resolve) => { releaseStaleList = resolve; });
+  const wsQueue = pushQueue();
+  const evQueue = pushQueue();
+  const added = new Map();
+  const removed = [];
+  let pinned = [];
+  let archived = [];
+
+  const client = {
+    targetKey: cloudKey, generationId: 1,
+    state: 'Sleeping', runtimeState: 'sleeping', linkState: 'online',
+    targetRef: { kind: 'primary-cloud', spaceId: 'sp1', connectionId: 'conn1' },
+    setState(s) { this.state = s; },
+    updateTargetRef(p) { Object.assign(this, p); },
+    updateCapabilities() {},
+    setModelCatalogHandler() {},
+    getSessionReadMode: () => 'legacyFollow',
+    rpc: {
+      resetStreams() {},
+      async call(_ch, endpoint) {
+        assert.equal(endpoint, 'session/list');
+        listCalls += 1;
+        if (listCalls === 1) {
+          await staleListGate;
+          return { ok: true, value: { items: [peerRow(peerNatA)] } };
+        }
+        return { ok: true, value: { items: [peerRow(peerNatA)] } };
+      },
+      open(_ch, endpoint, _p, signal) {
+        return (async function* gen() {
+          if (endpoint === 'workspace/follow') {
+            yield { type: 'baseline', value: { items: [], archivedSessionIds: [peerNatArc], pinnedSessionIds: [peerNatPin] } };
+            while (!signal.aborted) {
+              const f = await wsQueue.next(signal);
+              if (f === null) return;
+              yield f;
+            }
+          } else if (endpoint === '$events') {
+            while (!signal.aborted) {
+              const f = await evQueue.next(signal);
+              if (f === null) return;
+              yield f;
+            }
+          } else {
+            await createDeferredStream(signal);
+          }
+        })();
+      },
+    },
+  };
+  function createDeferredStream(signal) {
+    return new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+  }
+  const sessionTarget = new Map();
+  const sessionNative = new Map();
+  const registry = {
+    get: (k) => (k === cloudKey ? client : null),
+    list: () => [client],
+    requireClient: (k) => client,
+    bindSession: (ck, tk, n) => { sessionTarget.set(ck, tk); sessionNative.set(ck, n); },
+    resolveSessionTarget: (ck) => sessionTarget.get(ck) ?? null,
+    nativeSessionId: (ck) => sessionNative.get(ck) ?? null,
+    unregister: () => {},
+  };
+  const router = createTargetRouter({
+    registry,
+    bridge: {
+      async ensureReady() { return { ok: false, code: 'RUNTIME_SLEEPING', probe: { reasonCode: 'RUNTIME_SLEEPING' } }; },
+      async readOffline() {
+        return { ok: true, value: {
+          sessions: [{ sessionId: 'sandbox-arc', title: 'sa', cwd: '/s' }, { sessionId: 'sandbox-pin', title: 'sp', cwd: '/s' }],
+          workspace: { items: [], archivedSessionIds: ['sandbox-arc'], pinnedSessionIds: ['sandbox-pin'] },
+        } };
+      },
+    },
+    getState: () => ({ targets: [{ targetKey: cloudKey, kind: 'primary-cloud', runtimeState: 'sleeping', state: 'Sleeping' }] }),
+    host: {
+      sessions: {
+        handleSessionAdded: (row) => { added.set(row.sessionId, row); },
+        handleSessionRemoved: (id) => { added.delete(id); removed.push(id); },
+      },
+      workspaces: {
+        list: {
+          upsertView() {}, removeView() {},
+          replaceArchived: (v) => { archived = v; },
+          replacePinned: (v) => { pinned = v; },
+        },
+      },
+    },
+  });
+  router.attach(client);
+  t.after(() => { wsQueue.close(); evQueue.close(); router.detach(cloudKey); });
+  await waitFor(() => pinned.includes(clientKey(cloudKey, peerNatPin)), 1500, 'peer pinned baseline applied');
+
+  // Offline cache also arrives (triggered in parallel) and peer archived/pinned + sandbox offline pinned/archived both retained.
+  await waitFor(() => archived.includes(clientKey(cloudKey, 'sandbox-arc')) && archived.includes(clientKey(cloudKey, peerNatArc))
+    && pinned.includes(clientKey(cloudKey, 'sandbox-pin')) && pinned.includes(clientKey(cloudKey, peerNatPin)), 1500, 'union of sandbox offline and peer pins/archives');
+
+  // Quarantine peerNatA while first list is still in flight, then release stale list snapshot containing it.
+  const canonicalA = clientKey(cloudKey, peerNatA);
+  router.reconcileRetired({ pendingDestinationIds: [canonicalA] });
+  releaseStaleList();
+  await waitFor(() => listCalls >= 1 && added.size >= 2, 1500, 'scoped list merged after stale response');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const merged = await router.call({ call: async () => ({ ok: true, value: { items: [] } }) }, '/api', 'session/list', { args: {} });
+  assert.ok(!merged.value.items.some((r) => r.sessionId === canonicalA), 'pending destination never leaks into ordinary session/list merge');
+
+  // Release quarantine without COMPLETED drop? Dropped on aborted destination: verify release path uses staged map cleanly.
+  router.reconcileRetired({ pendingDestinationIds: [] });
+  assert.equal(router.proof(canonicalA), null);
+});
+
+test('Peer poll reconciles $events additions and removals that arrive after snapshot capture', async (t) => {
+  const { createTargetRouter } = await import('../src/client/target-router.js');
+  const { clientKey } = await import('../src/client/target-addresses.js');
+  const cloudKey = '8'.repeat(64);
+  const peerM = 'mch_' + '6'.repeat(32);
+  const natA = `peer~${peerM}~keepOrRemove`;
+  const natB = `peer~${peerM}~brandNew`;
+  const rowA = { sessionId: natA, title: 'A', cwd: '/mac', shareSource: 'live-peer', originMachineId: peerM };
+  const rowB = { sessionId: natB, title: 'B', cwd: '/mac', shareSource: 'live-peer', originMachineId: peerM };
+
+  let listCalls = 0;
+  let releaseList;
+  const listGate = new Promise((r) => { releaseList = r; });
+  let markListStarted;
+  const listStarted = new Promise((resolve) => { markListStarted = resolve; });
+  const evQueue = pushQueue();
+  const added = new Map();
+  const client = {
+    targetKey: cloudKey, generationId: 1,
+    state: 'Sleeping', runtimeState: 'sleeping', linkState: 'online',
+    targetRef: { kind: 'primary-cloud', spaceId: 'sp1', connectionId: 'conn1' },
+    setState(s) { this.state = s; },
+    updateTargetRef(p) { Object.assign(this, p); },
+    updateCapabilities() {},
+    setModelCatalogHandler() {},
+    getSessionReadMode: () => 'legacyFollow',
+    rpc: {
+      resetStreams() {},
+      async call() {
+        listCalls += 1;
+        if (listCalls === 1) {
+          markListStarted();
+          await listGate;
+          return { ok: true, value: { items: [rowA] } };
+        }
+        return { ok: true, value: { items: [] } };
+      },
+      open(_ch, endpoint, _p, signal) {
+        return (async function* gen() {
+          if (endpoint === '$events') {
+            while (!signal.aborted) {
+              const f = await evQueue.next(signal);
+              if (f === null) return;
+              yield f;
+            }
+          }
+          await new Promise((r) => signal.addEventListener('abort', r, { once: true }));
+        })();
+      },
+    },
+  };
+  const sessionTarget = new Map(), sessionNative = new Map();
+  const registry = {
+    get: (k) => (k === cloudKey ? client : null), list: () => [client], requireClient: () => client,
+    bindSession: (ck, tk, n) => { sessionTarget.set(ck, tk); sessionNative.set(ck, n); },
+    resolveSessionTarget: (ck) => sessionTarget.get(ck) ?? null,
+    nativeSessionId: (ck) => sessionNative.get(ck) ?? null,
+    unregister: () => {},
+  };
+  const router = createTargetRouter({
+    registry,
+    bridge: {
+      async ensureReady() { return { ok: false, code: 'RUNTIME_SLEEPING' }; },
+      readOffline: null,
+    },
+    getState: () => ({ targets: [] }),
+    host: {
+      sessions: {
+        handleSessionAdded: (row) => added.set(row.sessionId, row),
+        handleSessionRemoved: (id) => added.delete(id),
+      },
+    },
+  });
+  t.after(() => { evQueue.close(); router.detach(cloudKey); });
+  router.attach(client);
+  await listStarted;
+  // Ensure $events stream loop subscribed by pushing events; they are processed after stream generator starts.
+  evQueue.push({ type: 'emit', event: 'api-session/added', args: [rowB] });
+  evQueue.push({ type: 'emit', event: 'api-session/removed', args: [natA] });
+  await new Promise((r) => setTimeout(r, 40));
+  releaseList();
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.ok(added.has(clientKey(cloudKey, natB)), 'newer $events added session survives older poll snapshot');
+  assert.ok(!added.has(clientKey(cloudKey, natA)), 'newer $events removed session is not resurrected by older poll snapshot');
+});
+
+test('installPeerSessionOpener never lets a delayed peer hydration override newer navigation', async () => {
+  const { installPeerSessionOpener } = await import('../src/client/peer-session.js');
+  const peerA = `peer~${'mch_' + '5'.repeat(32)}~A`;
+  const peerB = `peer~${'mch_' + '5'.repeat(32)}~B`;
+  const byId = { knownB: { sessionId: 'knownB' } };
+  let currentMain = null;
+  const sessions = { list: { getSnapshot: () => ({ byId }) }, mainSessionId: { getSnapshot: () => currentMain } };
+  const opened = [];
+  class FakeUi {
+    openSession(id, beforeOpen) { beforeOpen?.(id); opened.push(id); currentMain = id; return id; }
+  }
+  const ui = new FakeUi();
+  const gates = new Map();
+  const router = {
+    ensurePeerSessionRegistered: (id) => new Promise((resolve) => gates.set(id, () => resolve(id))),
+  };
+  const activeNav = new Set();
+  const beginNavigation = () => {
+    const ac = new AbortController();
+    for (const prev of activeNav) prev.abort();
+    activeNav.clear();
+    activeNav.add(ac);
+    return ac.signal;
+  };
+  const dispose = installPeerSessionOpener(ui, sessions, router, { mainSessionId: sessions.mainSessionId, beginNavigation });
+  try {
+    // Case 1: cold A pending, then user opens known B synchronously.
+    const pA = ui.openSession(peerA);
+    ui.openSession('knownB');
+    gates.get(peerA)();
+    await pA;
+    assert.deepEqual(opened, ['knownB'], 'late cold A cannot replace known B');
+
+    // Case 2: cold A then cold B; B resolves first, A resolves later -> only B opens.
+    opened.length = 0;
+    const p1 = ui.openSession(peerA);
+    const p2 = ui.openSession(peerB);
+    gates.get(peerB)();
+    await p2;
+    gates.get(peerA)();
+    await p1;
+    assert.deepEqual(opened, [peerB], 'out-of-order cold opens only open the latest intent');
+  } finally {
+    dispose();
+  }
+});

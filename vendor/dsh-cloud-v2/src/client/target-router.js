@@ -422,7 +422,16 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
         nextSessions.set(id, row);
         continue;
       }
-      if (!received.has(id) && !receivedStaged.has(id)) host.sessions?.handleSessionRemoved?.(id);
+      if (!received.has(id) && !(receivedStaged.has(id) && watch.stagingHydrated.has(id))) {
+        host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const [id, row] of watch.stagedSessions.entries()) {
+      if (isLivePeerRow(row) !== peerScope) continue;
+      if (!receivedStaged.has(id) && !received.has(id)) {
+        watch.stagedSessions.delete(id);
+        if (watch.stagingHydrated.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+      }
     }
     for (const row of received.values()) {
       watch.stagedSessions.delete(row.sessionId);
@@ -431,7 +440,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       host.sessions?.handleSessionAdded?.(row);
     }
     for (const [id, row] of receivedStaged.entries()) {
-      nextSessions.set(id, row);
+      watch.stagedSessions.set(id, row);
       if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
     }
     watch.sessions = nextSessions;
@@ -528,8 +537,8 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       }
       for (const row of rows) publishWorkspace(watch, row);
       syncVirtualWorkspaces(watch);
-      watch.archived = sidebarIds(client, frame.value.archivedSessionIds);
-      watch.pinned = sidebarIds(client, frame.value.pinnedSessionIds);
+      watch.archived = scopedSidebarIds(watch, 'archived', frame.value.archivedSessionIds, { preservePeers, peersOnly });
+      watch.pinned = scopedSidebarIds(watch, 'pinned', frame.value.pinnedSessionIds, { preservePeers, peersOnly });
     } else if (frame.type === 'upsert') {
       if (ids.isSelfPeer(frame.workspace.workspaceId, frame.workspace)) return;
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
@@ -539,13 +548,25 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
       if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       syncVirtualWorkspaces(watch);
     } else if (frame.type === 'archived' || frame.type === 'pinned') {
-      watch[frame.type] = sidebarIds(client, frame[frame.type + 'SessionIds']);
+      watch[frame.type] = scopedSidebarIds(watch, frame.type, frame[frame.type + 'SessionIds'], { preservePeers, peersOnly });
     } else return;
     sidebar.publish();
   }
 
   function sidebarIds(client, values) {
     return (values ?? []).filter(id => !ids.isSelfPeer(id)).map(id => ids.bind(client, id));
+  }
+
+  function scopedSidebarIds(watch, field, values, { preservePeers = false, peersOnly = false } = {}) {
+    const incoming = sidebarIds(watch.client, values);
+    if (!peersOnly && !preservePeers) return incoming;
+    const isPeerId = (id) => {
+      const row = watch.sessions.get(id);
+      if (row) return isLivePeerRow(row);
+      return isPeerSessionId(registry.nativeSessionId?.(id));
+    };
+    const keep = (watch[field] || []).filter((id) => (peersOnly ? !isPeerId(id) : isPeerId(id)));
+    return [...new Set([...keep, ...incoming])];
   }
 
   function onControl(client, frame) {
@@ -564,6 +585,7 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     if (row && retired.has(id)) return;
     if (row) row = sessionLocation(watch, row);
     watch.refresh?.changes.set(id, row);
+    watch.peerRefresh?.changes.set(id, row);
     if (row) {
       if (pendingDestinations.has(id)) {
         watch.stagedSessions.set(id, row);
@@ -729,16 +751,25 @@ export function createTargetRouter({ registry, bridge, getState, host = {}, onOf
     const generationId = client.generationId;
 
     const refreshPeers = async () => {
+      const read = { changes: new Map() };
+      watch.peerRefresh = read;
       try {
         const result = await client.rpc.call('/api', 'session/list', { args: { _request: {} } }, signal);
         if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
         if (!result?.ok || !Array.isArray(result.value?.items)) return;
         const items = result.value.items.filter(isLivePeerRow);
         const projected = ids.project(client, 'session/list', { items }).items;
-        syncSessions(watch, projected, { peersOnly: true });
+        const rowsById = new Map(projected.map((row) => [row.sessionId, row]));
+        for (const [id, row] of read.changes) {
+          if (row && isLivePeerRow(row)) rowsById.set(id, row);
+          else rowsById.delete(id);
+        }
+        syncSessions(watch, [...rowsById.values()], { peersOnly: true });
         settleCatalog(watch);
       } catch {
         // Keep last live rows on transient space catalog read failures.
+      } finally {
+        if (watch.peerRefresh === read) watch.peerRefresh = null;
       }
     };
 

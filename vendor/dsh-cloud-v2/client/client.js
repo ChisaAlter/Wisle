@@ -5502,7 +5502,16 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
         nextSessions.set(id, row);
         continue;
       }
-      if (!received.has(id) && !receivedStaged.has(id)) host.sessions?.handleSessionRemoved?.(id);
+      if (!received.has(id) && !(receivedStaged.has(id) && watch.stagingHydrated.has(id))) {
+        host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const [id, row] of watch.stagedSessions.entries()) {
+      if (isLivePeerRow(row) !== peerScope) continue;
+      if (!receivedStaged.has(id) && !received.has(id)) {
+        watch.stagedSessions.delete(id);
+        if (watch.stagingHydrated.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+      }
     }
     for (const row of received.values()) {
       watch.stagedSessions.delete(row.sessionId);
@@ -5511,7 +5520,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       host.sessions?.handleSessionAdded?.(row);
     }
     for (const [id, row] of receivedStaged.entries()) {
-      nextSessions.set(id, row);
+      watch.stagedSessions.set(id, row);
       if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
     }
     watch.sessions = nextSessions;
@@ -5597,8 +5606,8 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       }
       for (const row of rows) publishWorkspace(watch, row);
       syncVirtualWorkspaces(watch);
-      watch.archived = sidebarIds(client, frame.value.archivedSessionIds);
-      watch.pinned = sidebarIds(client, frame.value.pinnedSessionIds);
+      watch.archived = scopedSidebarIds(watch, "archived", frame.value.archivedSessionIds, { preservePeers, peersOnly });
+      watch.pinned = scopedSidebarIds(watch, "pinned", frame.value.pinnedSessionIds, { preservePeers, peersOnly });
     } else if (frame.type === "upsert") {
       if (ids.isSelfPeer(frame.workspace.workspaceId, frame.workspace)) return;
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
@@ -5608,12 +5617,23 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       syncVirtualWorkspaces(watch);
     } else if (frame.type === "archived" || frame.type === "pinned") {
-      watch[frame.type] = sidebarIds(client, frame[frame.type + "SessionIds"]);
+      watch[frame.type] = scopedSidebarIds(watch, frame.type, frame[frame.type + "SessionIds"], { preservePeers, peersOnly });
     } else return;
     sidebar.publish();
   }
   function sidebarIds(client, values) {
     return (values ?? []).filter((id) => !ids.isSelfPeer(id)).map((id) => ids.bind(client, id));
+  }
+  function scopedSidebarIds(watch, field, values, { preservePeers = false, peersOnly = false } = {}) {
+    const incoming = sidebarIds(watch.client, values);
+    if (!peersOnly && !preservePeers) return incoming;
+    const isPeerId = (id) => {
+      const row = watch.sessions.get(id);
+      if (row) return isLivePeerRow(row);
+      return isPeerSessionId(registry.nativeSessionId?.(id));
+    };
+    const keep = (watch[field] || []).filter((id) => peersOnly ? !isPeerId(id) : isPeerId(id));
+    return [.../* @__PURE__ */ new Set([...keep, ...incoming])];
   }
   function onControl(client, frame) {
     if (frame.type === "baseline") {
@@ -5630,6 +5650,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     if (row && retired.has(id)) return;
     if (row) row = sessionLocation(watch, row);
     watch.refresh?.changes.set(id, row);
+    watch.peerRefresh?.changes.set(id, row);
     if (row) {
       if (pendingDestinations.has(id)) {
         watch.stagedSessions.set(id, row);
@@ -5782,15 +5803,24 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     const accountSubject = client.targetRef?.connectionId;
     const generationId = client.generationId;
     const refreshPeers = async () => {
+      const read = { changes: /* @__PURE__ */ new Map() };
+      watch.peerRefresh = read;
       try {
         const result = await client.rpc.call("/api", "session/list", { args: { _request: {} } }, signal);
         if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
         if (!result?.ok || !Array.isArray(result.value?.items)) return;
         const items = result.value.items.filter(isLivePeerRow);
         const projected = ids.project(client, "session/list", { items }).items;
-        syncSessions(watch, projected, { peersOnly: true });
+        const rowsById = new Map(projected.map((row) => [row.sessionId, row]));
+        for (const [id, row] of read.changes) {
+          if (row && isLivePeerRow(row)) rowsById.set(id, row);
+          else rowsById.delete(id);
+        }
+        syncSessions(watch, [...rowsById.values()], { peersOnly: true });
         settleCatalog(watch);
       } catch {
+      } finally {
+        if (watch.peerRefresh === read) watch.peerRefresh = null;
       }
     };
     const pollLoop = async () => {
@@ -8470,8 +8500,12 @@ function resolveSessionTargetView(baseTarget, liveTarget, devices = []) {
   if (!peer) return liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
   return { ...baseTarget, kind: "peer-device", online: peerTargetOnline(baseTarget, devices) };
 }
-function installPeerSessionOpener(uiWorkspace, sessions, router, onError = () => {
-}) {
+function installPeerSessionOpener(uiWorkspace, sessions, router, options = {}) {
+  const opts = typeof options === "function" ? { onError: options } : options || {};
+  const onError = opts.onError || (() => {
+  });
+  const mainSessionId = opts.mainSessionId || sessions?.mainSessionId || null;
+  const beginNavigation = opts.beginNavigation;
   if (!uiWorkspace || !sessions || typeof router?.ensurePeerSessionRegistered !== "function") return () => {
   };
   const proto = Object.getPrototypeOf(uiWorkspace);
@@ -8480,12 +8514,18 @@ function installPeerSessionOpener(uiWorkspace, sessions, router, onError = () =>
   if (typeof original !== "function") return () => {
   };
   const inFlight = /* @__PURE__ */ new Map();
+  let openSeq = 0;
   let disposed = false;
   holder.openSession = function openSessionWithPeerHydration(target, beforeOpen) {
+    openSeq += 1;
     const id = typeof target === "string" ? target : null;
     if (!id || disposed || !isPeerSessionId(id) && !REMOTE_CLIENT_KEY_RE.test(id)) return original.call(this, target, beforeOpen);
     const byId = sessions.list?.getSnapshot?.()?.byId ?? {};
     if (byId[id]) return original.call(this, target, beforeOpen);
+    const mySeq = openSeq;
+    const startMainId = mainSessionId?.getSnapshot?.() ?? null;
+    const navSignal = typeof beginNavigation === "function" ? beginNavigation() : null;
+    const isCurrent = () => !disposed && openSeq === mySeq && !navSignal?.aborted && (!mainSessionId || (mainSessionId.getSnapshot?.() ?? null) === startMainId);
     let pending = inFlight.get(id);
     if (!pending) {
       pending = Promise.resolve(router.ensurePeerSessionRegistered(id)).finally(() => {
@@ -8495,10 +8535,10 @@ function installPeerSessionOpener(uiWorkspace, sessions, router, onError = () =>
     }
     const self = this;
     return pending.then((resolvedId) => {
-      if (disposed) return void 0;
+      if (!isCurrent()) return void 0;
       return original.call(self, resolvedId || target, beforeOpen);
     }).catch((error) => {
-      if (disposed) return void 0;
+      if (!isCurrent()) return void 0;
       onError(error);
       return original.call(self, target, beforeOpen);
     });
@@ -12323,7 +12363,10 @@ function apply(ctx) {
   store.start();
   controller.installGlobalBridge();
   const disposers = [];
-  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router));
+  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router, {
+    mainSessionId: ctx.sessions?.mainSessionId,
+    beginNavigation: () => ctx.layout?.beginNavigation?.()
+  }));
   const registerSlot = (slotName, registerFn) => {
     if (!ctx.slots || typeof ctx.slots.inject !== "function") return;
     const dispose = ctx.slots.inject(slotName, registerFn);

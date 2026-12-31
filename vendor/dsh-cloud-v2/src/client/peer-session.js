@@ -22,20 +22,36 @@ export function resolveSessionTargetView(baseTarget, liveTarget, devices = []) {
   return { ...baseTarget, kind: 'peer-device', online: peerTargetOnline(baseTarget, devices) };
 }
 
-export function installPeerSessionOpener(uiWorkspace, sessions, router, onError = () => {}) {
+export function installPeerSessionOpener(uiWorkspace, sessions, router, options = {}) {
+  const opts = typeof options === 'function' ? { onError: options } : (options || {});
+  const onError = opts.onError || (() => {});
+  const mainSessionId = opts.mainSessionId || sessions?.mainSessionId || null;
+  const beginNavigation = opts.beginNavigation;
   if (!uiWorkspace || !sessions || typeof router?.ensurePeerSessionRegistered !== 'function') return () => {};
   const proto = Object.getPrototypeOf(uiWorkspace);
   const holder = proto && typeof proto.openSession === 'function' ? proto : uiWorkspace;
   const original = holder.openSession;
   if (typeof original !== 'function') return () => {};
   const inFlight = new Map();
+  let openSeq = 0;
   let disposed = false;
 
   holder.openSession = function openSessionWithPeerHydration(target, beforeOpen) {
+    openSeq += 1;
     const id = typeof target === 'string' ? target : null;
     if (!id || disposed || (!isPeerSessionId(id) && !REMOTE_CLIENT_KEY_RE.test(id))) return original.call(this, target, beforeOpen);
     const byId = sessions.list?.getSnapshot?.()?.byId ?? {};
     if (byId[id]) return original.call(this, target, beforeOpen);
+
+    const mySeq = openSeq;
+    const startMainId = mainSessionId?.getSnapshot?.() ?? null;
+    const navSignal = typeof beginNavigation === 'function' ? beginNavigation() : null;
+    const isCurrent = () => (
+      !disposed
+      && openSeq === mySeq
+      && !navSignal?.aborted
+      && (!mainSessionId || (mainSessionId.getSnapshot?.() ?? null) === startMainId)
+    );
 
     let pending = inFlight.get(id);
     if (!pending) {
@@ -46,10 +62,10 @@ export function installPeerSessionOpener(uiWorkspace, sessions, router, onError 
     }
     const self = this;
     return pending.then((resolvedId) => {
-      if (disposed) return undefined;
+      if (!isCurrent()) return undefined;
       return original.call(self, resolvedId || target, beforeOpen);
     }).catch((error) => {
-      if (disposed) return undefined;
+      if (!isCurrent()) return undefined;
       onError(error);
       return original.call(self, target, beforeOpen);
     });
