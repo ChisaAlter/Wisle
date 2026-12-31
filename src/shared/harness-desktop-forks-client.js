@@ -695,6 +695,7 @@ const CLIENT_FILES = [
   'packages/client/ui-theme/src/client/CursorEffectRow.tsx',
   'packages/client/ui-theme/src/client/EclipseToggle.module.css',
   'packages/client/ui-theme/src/client/EclipseToggle.tsx',
+  'packages/client/ui-theme/src/client/EclipseToggleSeat.tsx',
   'packages/client/ui-theme/src/client/FontFamilyRow.tsx',
   'packages/client/ui-theme/src/client/FontSizeRow.tsx',
   'packages/client/ui-theme/src/client/MetallicPaintRow.tsx',
