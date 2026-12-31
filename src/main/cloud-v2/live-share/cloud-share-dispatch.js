@@ -314,6 +314,23 @@ function createCloudShareDispatchHandlers(deps) {
   const now = typeof deps.now === 'function' ? deps.now : () => Date.now();
   /** @type {Map<string, { ack: Record<string, any>, expiresAtMs: number }>} */
   const promptAckCache = new Map();
+  /** Freshly created live-share sessions may lag local catalog cache; keep bounded context for immediate exclusion checks. */
+  const createdSessionContexts = new Map();
+
+  /** @param {unknown} value @param {Record<string, any>} params */
+  function rememberCreatedSession(value, params) {
+    const sid = isPlainObject(value) ? cleanStr(value.sessionId) : '';
+    if (!sid) return;
+    if (createdSessionContexts.size >= 512 && !createdSessionContexts.has(sid)) {
+      const oldest = createdSessionContexts.keys().next().value;
+      if (oldest !== undefined) createdSessionContexts.delete(oldest);
+    }
+    const inner = unwrapSessionRequestParams(params);
+    const cwd = firstCleanStr([inner.cwd, inner.workspacePath, params.cwd, params.workspacePath]);
+    createdSessionContexts.set(sid, {
+      sessionId: sid, cwd, workspacePath: cwd, workspaceId: firstCleanStr([inner.workspaceId, params.workspaceId]),
+    });
+  }
 
   function getCtx() {
     return typeof deps.getCloudShareContext === 'function' ? deps.getCloudShareContext() : null;
@@ -375,7 +392,7 @@ function createCloudShareDispatchHandlers(deps) {
     const store = ctx.exclusionsStore;
     if (!store) return null;
     if (store.isCorrupt()) throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, 'Exclusions store corrupt');
-    const sess = ctx.resolveSessionContext?.(cleanId) || null;
+    const sess = ctx.resolveSessionContext?.(cleanId) || createdSessionContexts.get(cleanId) || null;
     if (!sess) {
       if (hasAnyExclusions(store) || store.isSessionExcluded({ sessionId: cleanId })) {
         throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, `Session cannot be verified against exclusions: ${cleanId}`);
@@ -611,6 +628,7 @@ function createCloudShareDispatchHandlers(deps) {
       assertSessionCreateTargetAllowed(ctx, params);
       const capped = applyRemotePermissionPresetCap(params);
       const value = await callHarnessSessionRpc(ctx, 'session.create', capped.params, 'SESSION_CREATE_FAILED', 'session/create failed');
+      rememberCreatedSession(value, capped.params);
       return isPlainObject(value)
         ? { ...value, remotePermissionPresetCap: REMOTE_PERMISSION_PRESET_CAP, ...(capped.capped ? { permissionPresetCapped: true } : {}) }
         : value;

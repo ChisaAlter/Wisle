@@ -2771,3 +2771,55 @@ test('cloud-share default ON: distinguishes never-explicitly-set from explicit o
     } finally { bridge.dispose(); }
   });
 });
+
+test('newly created live-share session avoids catalog-lag exclusion false positive while respecting exclusions', async () => {
+  await withOwnedTempDir('wisle-csb-create-cache-', async (tmpDir) => {
+    const pubDir = path.join(tmpDir, 'pub');
+    fs.mkdirSync(pubDir, { recursive: true });
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setSessionExcluded('s_unrelated_excluded', true);
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(init.body || '{}');
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (rawUrl.endsWith('/api/session/create')) return okRpc({ sessionId: 's_new_created' });
+      if (rawUrl.endsWith('/api/session/page')) return okRpc({ cursor: 0, records: [] });
+      if (rawUrl.endsWith('/api/session/prompt')) return okRpc({ accepted: true });
+      return new Response('not found', { status: 404 });
+    });
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: () => null,
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43123',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: pubDir }),
+      resolveAuthorizedTarget: () => ({ cwd: pubDir, targetPath: null }),
+    });
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    const created = await handlers['host.session.create']({ request: { cwd: pubDir } }, hubReq);
+    assert.equal(created.sessionId, 's_new_created');
+    const page = await handlers['host.session.page']({ sessionId: 's_new_created', maxMessages: 1 }, hubReq);
+    assert.equal(page.cursor, 0);
+    const prompt = await handlers['host.session.prompt']({
+      request: { sessionId: 's_new_created', content: [{ type: 'text', text: 'build' }] }, clientRequestId: 'req_created_1',
+    }, hubReq);
+    assert.equal(prompt.accepted, true);
+
+    await assert.rejects(
+      () => handlers['host.session.page']({ sessionId: 's_unrelated_excluded', maxMessages: 1 }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+  });
+});
