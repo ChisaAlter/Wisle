@@ -1153,7 +1153,8 @@
   margin-top: 0;
 }
 
-:global([data-dsh-frame][data-rightbar-fullscreen]:not([data-desktop-tabs]):not([data-phone])) .root > [data-dsh-sidebar-top-strip] ~ :is(.scrollRegion, .tabList, .footArea, .unifiedSearchWrap) {
+:global(html:not([data-windows-titlebar]) [data-dsh-frame][data-rightbar-fullscreen]:not([data-desktop-tabs]):not([data-phone]))
+  .root > [data-dsh-sidebar-top-strip] ~ :is(.scrollRegion, .tabList, .footArea, .unifiedSearchWrap) {
   visibility: hidden;
   content-visibility: hidden;
 }

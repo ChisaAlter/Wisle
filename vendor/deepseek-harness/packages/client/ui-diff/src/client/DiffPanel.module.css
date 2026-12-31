@@ -232,11 +232,12 @@
 }
 
 .fileActions .action {
+  display: var(--diff-inline-action, inline-flex);
   margin-left: 0;
 }
 
 .fileActions .more {
-  display: none;
+  display: var(--diff-more-action, none);
   width: 28px;
   padding: 0;
 }
@@ -248,21 +249,15 @@
 }
 
 @container (max-width: 304px) {
-  .fileActions:not(:has(.action:focus)) .action {
-    display: none;
-  }
-
-  .fileActions:not(:has(.action:focus)) .more {
-    display: inline-flex;
+  .fileActions:not(:has(.action:focus)) {
+    --diff-inline-action: none;
+    --diff-more-action: inline-flex;
   }
 }
 
-.fileActions:has(.more:is(:focus, [aria-expanded="true"])) .action {
-  display: none;
-}
-
-.fileActions .more:is(:focus, [aria-expanded="true"]) {
-  display: inline-flex;
+.fileActions:has(.more:is(:focus, [aria-expanded="true"])) {
+  --diff-inline-action: none;
+  --diff-more-action: inline-flex;
 }
 
 @media (hover: hover) {

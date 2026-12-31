@@ -65,6 +65,27 @@ function reducedMotion(): string {
 }
 
 describe('SidebarRoot.module.css', () => {
+  it('hides navigation only when Classic fullscreen covers the sidebar', () => {
+    const sheet = transform({ filename: 'SidebarRoot.module.css', code: Buffer.from(css), cssModules: { pattern: '[local]' } }).code.toString()
+    const { document, getComputedStyle } = new JSDOM(`<style>${sheet}</style><div data-dsh-frame><div class="root">
+      <div data-dsh-sidebar-top-strip="true"></div><div class="scrollRegion"></div><div class="footArea"></div>
+    </div></div>`).window
+    const frame = document.querySelector('[data-dsh-frame]')!
+    const hidden = () => [...frame.querySelectorAll('.root > div')].map(el => getComputedStyle(el).visibility === 'hidden')
+    frame.setAttribute('data-rightbar-fullscreen', '')
+    expect(hidden()).toEqual([false, true, true])
+    document.documentElement.setAttribute('data-windows-titlebar', '')
+    expect(hidden()).toEqual([false, false, false])
+    document.documentElement.removeAttribute('data-windows-titlebar')
+    for (const mode of ['data-phone', 'data-desktop-tabs']) {
+      frame.setAttribute(mode, '')
+      expect(hidden()).toEqual([false, false, false])
+      frame.removeAttribute(mode)
+    }
+    frame.removeAttribute('data-rightbar-fullscreen')
+    expect(hidden()).toEqual([false, false, false])
+  })
+
   it('uses a compact expanded navigation gap without shrinking the collapsed rail spacing', () => {
     expect(declarations('.panelList')?.get('gap')).toBe('2px')
     expect(declarations('.collapsed .panelList')?.get('gap')).toBe('12px')
