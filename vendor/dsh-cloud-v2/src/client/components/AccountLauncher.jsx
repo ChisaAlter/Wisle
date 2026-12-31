@@ -3,7 +3,7 @@ import {
   Menu, IconDeviceOutline16, IconSettingsOutlineRegular, IconUserOutlineRegular,
   IconGlobeOutlineRegular, IconChevronLeftOutlineRegular, IconLightOutline16,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import { launcherAccount } from '../launcher-status.js';
+import { connectionIssue, launcherAccount } from '../launcher-status.js';
 import { launcherMenuCopy } from '../launcher-menu-copy.js';
 import { useLauncherStatus } from './ConnectionNotice.jsx';
 import { AccountAvatar } from './AccountControls.jsx';
@@ -19,6 +19,20 @@ const focusSoon = (target) => {
   if (typeof queueMicrotask === 'function') queueMicrotask(run);
   else setTimeout(run, 0);
 };
+
+function SignInIcon() {
+  return (
+    <svg width={16} height={16} viewBox="-.5 -.5 17 17" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth={1}>
+      <path vectorEffect="non-scaling-stroke" d="M9.5 1.5H12.5A1.5 1.5 0 0 1 14 3V13A1.5 1.5 0 0 1 12.5 14.5H9.5M1.5 8H10M6.5 4.5L10 8L6.5 11.5"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function canSignIn(state, issue) {
+  return state.loaded && !state.signedIn && !issue && !state.launcherBusy && !state.pendingOAuth
+    && !state.connections.some(c => c.kind === 'primary-cloud' && c.authState === 'restoring');
+}
 
 function SignOutIcon() {
   return (
@@ -37,6 +51,7 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState(null);
   const [view, setView] = useState('main');
+  const [signInFailed, setSignInFailed] = useState(false);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [signOutBusy, setSignOutBusy] = useState(false);
   const [signOutError, setSignOutError] = useState('');
@@ -96,6 +111,7 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
   function closeMenu() {
     setOpen(false);
     setView('main');
+    setSignInFailed(false);
     setConfirmingSignOut(false);
     setSignOutError('');
     setShareError('');
@@ -115,11 +131,26 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
     else if (id.startsWith('action:')) setAction(id.slice(7));
   }
 
-  const healthTone = issue ? (issue.blocking ? 'error' : 'warn') : (state.signedIn || fallback ? 'ok' : 'neutral');
-  const healthText = failure || status || (healthTone === 'ok' ? copy.online : healthTone === 'neutral' ? copy.signedOut : '');
-  const headerStatusText = healthText || copy.online;
-  const headerDotTone = issue ? (issue.blocking ? 'error' : 'warn') : healthTone;
+  const headerStatusText = failure || status || copy.online;
+  const headerDotTone = issue ? (issue.blocking ? 'error' : 'warn') : 'ok';
   const showSignOut = Boolean(state.signedIn && account);
+
+  async function signIn() {
+    const current = store.getState();
+    if (!store.bridge?.authAction || !canSignIn(current, connectionIssue(current, host.connection.state.getSnapshot()))) return;
+    const body = bodyRef.current;
+    trigger.current?.focus?.();
+    setSignInFailed(false);
+    store.setState({ launcherBusy: true, accountError: null });
+    try {
+      const result = await store.startOAuth({ kind: 'primary-cloud' });
+      if (body !== bodyRef.current) return;
+      if (result?.ok) closeMenu();
+      else setSignInFailed(true);
+    } finally {
+      store.setState({ launcherBusy: false });
+    }
+  }
 
   async function confirmSignOut() {
     if (!account || signOutBusy) return;
@@ -233,16 +264,20 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
               </div>
             ))}
         </> : <>
-          <div className="dshc-am-header" data-launcher-header="identity">
-            <AccountAvatar key={avatar} src={avatar} initial={name ? Array.from(name)[0].toUpperCase() : 'W'} />
+          {name ? <div className="dshc-am-header" data-launcher-header="identity">
+            <AccountAvatar key={avatar} src={avatar} initial={Array.from(name)[0].toUpperCase()} />
             <div className="dshc-am-header-text">
-              <div className="dshc-am-name">{name || 'Wisle'}</div>
+              <div className="dshc-am-name">{name}</div>
               <div className="dshc-am-status">
                 <span className="dshc-am-status-dot" data-tone={headerDotTone} aria-hidden="true" />
                 <span>{headerStatusText}</span>
               </div>
             </div>
-          </div>
+          </div> : !label && renderItem({
+            id: 'sign-in', icon: <SignInIcon />, text: busy || state.pendingOAuth?.kind === 'primary-cloud' ? copy.signingIn : copy.signIn,
+            disabled: !store.bridge?.authAction || !canSignIn(state, issue), onClick: () => void signIn(),
+          })}
+          {!name && signInFailed && <div className="dshc-am-error" role="alert">{copy.signInFailed}</div>}
           {label && renderItem({
             id: 'connection-action', text: label, disabled: busy, onClick: () => select('connection-action'),
             icon: <IconSettingsOutlineRegular size={16} />,
