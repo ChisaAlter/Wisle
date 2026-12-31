@@ -2185,32 +2185,47 @@ test('icon-only launcher neutralizes the settings host’s asymmetric status ins
   assert.match(trigger, /place-items:\s*center;/);
 });
 
-test('account launcher avatar and hover surface stay circular under the global superellipse token', () => {
+test('account launcher tile matches sibling dock buttons and keeps avatar corner shapes identical', () => {
   const baseCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
   const launcherCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'components', 'account-launcher.css'), 'utf8');
+  const sidebarCss = fs.readFileSync(path.join(
+    REPO_ROOT, 'vendor', 'deepseek-harness', 'packages', 'client', 'ui-sidebar', 'src', 'client', 'SidebarRoot.module.css',
+  ), 'utf8');
   const ruleBody = (css, selector) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]+)\\}'))?.[1];
+  const radiusValue = body => body.match(/border-radius:\s*([^;]+);/)?.[1].trim();
+  const cornerShapeValue = body => body.match(/corner-shape:\s*([^;]+);/)?.[1].trim();
 
-  const avatar = ruleBody(baseCss, '.dshc-account-avatar');
-  assert.match(avatar, /border-radius:\s*999px;/);
-  assert.match(avatar, /corner-shape:\s*round;/);
-  assert.match(avatar, /overflow:\s*hidden;/);
-
-  const avatarImg = ruleBody(baseCss, '.dshc-account-avatar img');
-  assert.match(avatarImg, /corner-shape:\s*round;/);
-
-  const launcherAvatar = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar');
-  assert.match(launcherAvatar, /corner-shape:\s*round;/);
-  assert.match(launcherAvatar, /overflow:\s*hidden;/);
-  const launcherAvatarImg = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar img');
-  assert.match(launcherAvatarImg, /border-radius:\s*999px;/);
-  assert.match(launcherAvatarImg, /corner-shape:\s*round;/);
+  const dockBtn = ruleBody(sidebarCss, '.dockBtn');
+  assert.ok(dockBtn, 'reference .dockBtn rule must exist');
+  assert.match(dockBtn, /width:\s*28px;/);
+  assert.match(dockBtn, /height:\s*28px;/);
 
   const baseTrigger = ruleBody(baseCss, '.dshc-launcher-trigger');
-  assert.match(baseTrigger, /border-radius:\s*999px;/);
-  assert.match(baseTrigger, /corner-shape:\s*round;/);
+  assert.equal(radiusValue(baseTrigger), radiusValue(dockBtn));
+  assert.equal(cornerShapeValue(baseTrigger), undefined, 'trigger shares the global corner-shape token with .dockBtn');
+  assert.match(baseTrigger, /box-shadow:\s*none;/);
+  const dockTrigger = ruleBody(baseCss, "[data-dsh-sidebar-dock='true'] .dshc-launcher-trigger");
+  assert.match(dockTrigger, /width:\s*28px;/);
+  assert.match(dockTrigger, /height:\s*28px;/);
+
   const menuTrigger = ruleBody(launcherCss, ".dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']");
-  assert.match(menuTrigger, /border-radius:\s*999px;/);
-  assert.match(menuTrigger, /corner-shape:\s*round;/);
+  assert.equal(radiusValue(menuTrigger), radiusValue(dockBtn));
+  assert.equal(cornerShapeValue(menuTrigger), undefined);
+  assert.match(menuTrigger, /box-shadow:\s*none;/);
+
+  const dockHoverToken = ruleBody(sidebarCss, '.dockBtn[aria-expanded=\'true\']');
+  const menuHover = ruleBody(launcherCss, ".dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:is(:hover, [aria-expanded='true'])");
+  assert.ok(menuHover.includes('var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover))'));
+  assert.ok(dockHoverToken.includes('var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover))'));
+
+  const launcherAvatar = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar');
+  assert.match(launcherAvatar, /width:\s*22px;/);
+  assert.match(launcherAvatar, /height:\s*22px;/);
+  assert.match(launcherAvatar, /overflow:\s*hidden;/);
+  assert.match(launcherAvatar, /box-shadow:\s*none;/);
+  const launcherAvatarImg = ruleBody(launcherCss, '.dshc-launcher-trigger .dshc-account-avatar img');
+  assert.equal(cornerShapeValue(launcherAvatar), 'superellipse(1.5)');
+  assert.equal(cornerShapeValue(launcherAvatarImg), cornerShapeValue(launcherAvatar));
 });
 
 test('primary authorization replaces saved identity until cancelled or signed in', async () => {
