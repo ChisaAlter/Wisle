@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import {
   Menu, IconDeviceOutline16, IconSettingsOutlineRegular, IconUserOutlineRegular,
   IconGlobeOutlineRegular, IconChevronRightOutlineRegular, IconChevronLeftOutlineRegular,
-  IconLightOutline16,
+  IconLightOutline16, IconDarkOutline16,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { launcherAccount } from '../launcher-status.js';
-import { launcherMenuCopy, resolveThemeScheme } from '../launcher-menu-copy.js';
+import { launcherMenuCopy } from '../launcher-menu-copy.js';
 import { useLauncherStatus } from './ConnectionNotice.jsx';
 import { AccountAvatar } from './AccountControls.jsx';
 import './account-launcher.css';
@@ -30,14 +30,20 @@ function SignOutIcon() {
   );
 }
 
-function AppearanceSwitch({ theme, host, zh, copy }) {
-  const [, bump] = useState(0);
+// Mirrors ui-theme ColorSchemeTiles (light/dark subset only; package boundary keeps tiles local).
+// When preference is 'system', highlight the resolved active colorScheme; clicks write explicit light/dark.
+const THEME_CUBES = [
+  { id: 'light', labelKey: 'appearanceLight', Icon: IconLightOutline16 },
+  { id: 'dark', labelKey: 'appearanceDark', Icon: IconDarkOutline16 },
+];
+
+function ThemeCubes({ theme, host, copy }) {
   const readSnapshot = useCallback(() => {
     try {
       const snap = theme.getTheme();
       return `${snap?.preference || ''}|${snap?.active?.colorScheme || ''}`;
     } catch {
-      return 'dark|dark';
+      return '|';
     }
   }, [theme]);
   const subscribe = useCallback((onChange) => {
@@ -45,51 +51,24 @@ function AppearanceSwitch({ theme, host, zh, copy }) {
     const off = host.on('theme/change', onChange);
     return typeof off === 'function' ? off : () => {};
   }, [host]);
-  useSyncExternalStore(subscribe, readSnapshot);
-
-  let scheme = 'dark';
-  try {
-    scheme = resolveThemeScheme(theme.getTheme());
-  } catch {
-    scheme = 'dark';
-  }
-  const dark = scheme === 'dark';
-  const label = dark ? copy.appearanceDark : copy.appearanceLight;
-  const apply = (next) => {
-    theme.setTheme(next);
-    bump(n => n + 1);
-  };
-
-  function toggle(e) {
-    e?.stopPropagation?.();
-    apply(dark ? 'light' : 'dark');
-  }
+  const [pref, activeScheme] = useSyncExternalStore(subscribe, readSnapshot).split('|');
+  const selected = pref === 'light' || pref === 'dark' ? pref : (activeScheme === 'dark' ? 'dark' : 'light');
 
   return (
-    <button type="button" className="dshc-theme-switch" data-scheme={scheme} role="switch"
-      aria-checked={dark} aria-label={label} title={zh ? `外观：${dark ? '深色' : '浅色'}` : `Appearance: ${dark ? 'Dark' : 'Light'}`}
-      data-launcher-item="theme-switch" onClick={toggle}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          e.stopPropagation();
-          const next = e.key === 'ArrowLeft' ? 'light' : 'dark';
-          if (next !== scheme) apply(next);
-        }
-      }}>
-      <span className="dshc-ts-icon dshc-ts-moon" aria-hidden="true">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-          <path d="M12.9 9.7A5.3 5.3 0 0 1 6.3 3.1a5.3 5.3 0 1 0 6.6 6.6Z" stroke="currentColor" strokeWidth={1.35} strokeLinejoin="round" />
-        </svg>
-      </span>
-      <span className="dshc-ts-icon dshc-ts-sun" aria-hidden="true">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.35} strokeLinecap="round">
-          <circle cx="8" cy="8" r="3.1" />
-          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1.05 1.05M11.65 11.65l1.05 1.05M12.7 3.3l-1.05 1.05M4.35 11.65L3.3 12.7" />
-        </svg>
-      </span>
-      <span className="dshc-theme-switch-thumb" aria-hidden="true" />
-    </button>
+    <div className="dshc-am-cube-row">
+      {THEME_CUBES.map(({ id, labelKey, Icon }) => (
+        <button key={id} type="button"
+          className={'dshc-am-cube' + (selected === id ? ' selected' : '')}
+          aria-pressed={selected === id} data-theme-cube={id}
+          onClick={(e) => {
+            e?.stopPropagation?.();
+            theme.setTheme(id);
+          }}>
+          <Icon />
+          {copy[labelKey]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -327,13 +306,12 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
             chevron: <IconChevronRightOutlineRegular size={14} />, hasPopup: true,
             onClick: () => { setView('devices'); focusSoon(backRef); },
           })}
-          {themeSupported && <div className="dshc-am-appearance" data-launcher-item="appearance-row">
-            <span className="dshc-am-appearance-label">
-              <span className="dshc-am-icon" aria-hidden="true"><IconLightOutline16 /></span>
-              <span>{copy.appearance}</span>
-            </span>
-            <AppearanceSwitch theme={theme} host={host} zh={zh} copy={copy} />
-          </div>}
+          {themeSupported && <>
+            <div className="dshc-am-sep" role="separator" />
+            <div className="dshc-am-theme-cubes" data-launcher-item="color-scheme-tiles">
+              <ThemeCubes theme={theme} host={host} copy={copy} />
+            </div>
+          </>}
           {showSignOut && <>
             <div className="dshc-am-sep" role="separator" />
             {confirmingSignOut ? <div className="dshc-am-confirm" role="group" aria-label={copy.signOut}>

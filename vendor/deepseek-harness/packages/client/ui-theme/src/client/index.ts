@@ -25,6 +25,7 @@ import {
   type BackdropMode,
 } from '../appearance-apply.ts'
 import { computeOpticalMaterial } from '../optical-material.ts'
+import { runThemeTransition } from '../theme-transition.ts'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
@@ -474,13 +475,20 @@ export class ThemeRuntime {
 
   /**
    * Switch the color-scheme preference — or select a registered extension
-   * theme id. Built-in preferences are written through the settings scope.
+   * theme id. Built-in preferences are written through the settings scope
+   * inside a smooth cross-fade when supported, or synchronously otherwise.
    * @param id - a registered theme id or `system`; unknown ids throw.
    */
   setTheme(id: string): void {
     if (id !== 'system' && !this.themes.some(t => t.id === id)) {
       throw new Error(`theme "${id}" is not registered`)
     }
+    if (this.preference === id) return
+    runThemeTransition(() => { this.commitThemePreference(id) }, { minimalMode: this.settings.minimalMode })
+  }
+
+  /** Synchronously apply and persist a validated preference; invoked inside the transition commit. */
+  private commitThemePreference(id: string): void {
     if (this.preference === id) return
     this.preference = id as ThemePreference
     if (isThemePreference(id)) {

@@ -4,9 +4,6 @@ const COPY = {
     settings: '设置',
     accountSettings: '账号设置',
     devicesSharing: '设备与共享',
-    appearance: '外观',
-    appearanceDark: '深色外观',
-    appearanceLight: '浅色外观',
     online: '云端已连接',
     signedOut: '未登录',
     signOut: '退出登录',
@@ -28,9 +25,6 @@ const COPY = {
     settings: 'Settings',
     accountSettings: 'Account settings',
     devicesSharing: 'Devices & sharing',
-    appearance: 'Appearance',
-    appearanceDark: 'Dark appearance',
-    appearanceLight: 'Light appearance',
     online: 'Cloud connected',
     signedOut: 'Signed out',
     signOut: 'Sign out',
@@ -49,12 +43,21 @@ const COPY = {
   },
 };
 
-export function launcherMenuCopy(language) {
-  return String(language || '').toLowerCase().startsWith('zh') ? COPY.zh : COPY.en;
-}
+// Same labels as ui-theme settings appearance.light / appearance.dark / appearance.system.
+const THEME_LABELS = {
+  zh: { appearanceLight: '浅色', appearanceDark: '深色' },
+  en: { appearanceLight: 'Light', appearanceDark: 'Dark' },
+  ja: { appearanceLight: 'ライト', appearanceDark: 'ダーク' },
+  es: { appearanceLight: 'Claro', appearanceDark: 'Oscuro' },
+  fr: { appearanceLight: 'Clair', appearanceDark: 'Sombre' },
+  de: { appearanceLight: 'Hell', appearanceDark: 'Dunkel' },
+  ru: { appearanceLight: 'Светлая', appearanceDark: 'Тёмная' },
+  pt: { appearanceLight: 'Claro', appearanceDark: 'Escuro' },
+};
 
-export function resolveThemeScheme(snapshot) {
-  const preference = snapshot?.preference;
-  if (preference === 'light' || preference === 'dark') return preference;
-  return snapshot?.active?.colorScheme === 'light' ? 'light' : 'dark';
+export function launcherMenuCopy(language) {
+  const tag = String(language || '').toLowerCase();
+  const base = tag.startsWith('zh') ? COPY.zh : COPY.en;
+  const themeLabels = THEME_LABELS[tag.slice(0, 2)] || THEME_LABELS.en;
+  return { ...base, ...themeLabels };
 }
