@@ -100,15 +100,13 @@ test('live Wisle-Cloud + dual device tunnels relay local Magpie/CCSwitch inferen
     const clientSettings = makeSettings();
     source.modelRelay.bindSettings(sourceSettings);
     client.modelRelay.bindSettings(clientSettings);
-    clientSettings.set(true);
-    assert.deepEqual(await client.modelRelay.list(), [], 'source not yet sharing');
+    assert.equal(source.modelRelay.isEnabled(), true, 'local sharing defaults ON');
 
-    sourceSettings.set(true);
     let entries = [];
     await waitFor(async () => {
       entries = await client.modelRelay.list();
       return entries.length === 1;
-    }, 'relay entry visible on peer');
+    }, 'relay entry visible on peer by default');
     const [entry] = entries;
     assert.equal(entry.execution, 'relay');
     assert.equal(entry.providerKind, 'magpie');
@@ -128,8 +126,8 @@ test('live Wisle-Cloud + dual device tunnels relay local Magpie/CCSwitch inferen
     assert.equal(chunks.length, 2);
     assert.equal(chunks.map(c => c.choices[0].delta.content).join(''), '第一段第二段');
 
-    sourceSettings.set(false);
-    await waitFor(async () => (await client.modelRelay.list()).length === 0, 'relay cleared on switch off');
+    await source.modelRelay.setEnabled(false);
+    await waitFor(async () => (await client.modelRelay.list()).length === 0, 'relay unregistered on local switch off');
     await assert.rejects(
       client.modelRelay.execute(entry, { messages: [{ role: 'user', content: 'hi' }] }),
       err => {
@@ -140,7 +138,7 @@ test('live Wisle-Cloud + dual device tunnels relay local Magpie/CCSwitch inferen
       },
     );
 
-    sourceSettings.set(true);
+    await source.modelRelay.setEnabled(true);
     await waitFor(async () => (await client.modelRelay.list()).length === 1, 'relay restored');
     source.deviceTunnel.disconnect();
     await assert.rejects(

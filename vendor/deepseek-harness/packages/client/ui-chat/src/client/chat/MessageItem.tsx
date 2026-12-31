@@ -69,7 +69,14 @@ interface RetryCountdown {
   seconds: number
 }
 
-function failureMessage(
+/**
+ * Localize a durable turn or retry failure without leaking relay adapter diagnostics.
+ * @param message - recorded failure message.
+ * @param code - recorded failure code.
+ * @param t - chat locale translator.
+ * @returns production-safe failure copy.
+ */
+export function failureMessage(
   message: string,
   code: unknown,
   t: ChatViewSlotProps['t'],
@@ -79,6 +86,10 @@ function failureMessage(
   if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return t('message.failure.accountSignInRequired')
   if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
   if (code === 'AUTH') return t('message.failure.auth')
+  if (code === 'MODEL_SOURCE_OFFLINE' || code === 'model/source-offline'
+    || /no adapter registered for provider ["']wisle-relay-/iu.test(message)) {
+    return t('message.failure.sourceOffline')
+  }
   if (code === 'MISSING_CREDENTIAL' || code === 'INVALID_CREDENTIAL' || code === 'NO_ADAPTER') {
     return t('message.failure.modelSetup')
   }
@@ -203,7 +214,7 @@ function TurnErrorItem({ node, t }: {
         <span className={css.turnErrorTitle}>{node.code === 'ACCOUNT_SIGNED_OUT' || node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
         <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
       </div>
-      {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}
+      {node.code !== undefined && node.code !== 'INTERRUPTED' && node.code !== 'MODEL_SOURCE_OFFLINE' && <code className={css.turnErrorCode}>{node.code}</code>}
     </div>
   )
 }

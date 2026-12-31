@@ -1026,8 +1026,11 @@ export class LlmRuntime extends TypertRemoteService {
 
   private registration(provider: string): AdapterRegistration {
     const registration = this.adapters.get(provider)
-    if (!registration) throw new LlmError(`no adapter registered for provider "${provider}"`, 'NO_ADAPTER')
-    return registration
+    if (registration) return registration
+    if (provider.startsWith('wisle-relay-')) {
+      throw new LlmError('来源设备当前离线', 'MODEL_SOURCE_OFFLINE')
+    }
+    throw new LlmError(`no adapter registered for provider "${provider}"`, 'NO_ADAPTER')
   }
 
   /** Remove replay state whose historical route is owned by another adapter. */
@@ -1129,7 +1132,7 @@ export class LlmRuntime extends TypertRemoteService {
       const stream = dispatch(this.forAdapter(projectedOptions, adapter))
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
-      yield adapterFailureChunk(error, options.signal)
+      yield adapterBoundaryFailureChunk(error, options.provider, options.signal)
       return
     }
 
@@ -1144,7 +1147,7 @@ export class LlmRuntime extends TypertRemoteService {
             : { done: false, value: next.value }
         } catch (error: unknown) {
           completed = true
-          yield adapterFailureChunk(error, options.signal)
+          yield adapterBoundaryFailureChunk(error, options.provider, options.signal)
           return
         }
         if (item.done) {
@@ -1192,6 +1195,16 @@ export class LlmRuntime extends TypertRemoteService {
 }
 
 /** Convert one adapter throw into the stream protocol's terminal outcome. */
+/** Map unregistered/unavailable internal relay routes to a clean offline failure without touching other providers. */
+function adapterBoundaryFailureChunk(error: unknown, provider: string, signal?: AbortSignal): StreamChunk {
+  const normalized = normalizeLlmFailure(error)
+  if (provider.startsWith('wisle-relay-') && !signal?.aborted && normalized.code !== 'ABORTED'
+    && (normalized.code === 'NO_ADAPTER' || normalized.code === 'UNKNOWN_MODEL' || normalized.code === 'INTERNAL_ERROR')) {
+    return adapterFailureChunk(new LlmError('来源设备当前离线', 'MODEL_SOURCE_OFFLINE'), signal)
+  }
+  return adapterFailureChunk(error, signal)
+}
+
 function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk {
   const failure = normalizeLlmFailure(error)
   return {

@@ -450,7 +450,7 @@ function createCloudV2Foundation(options) {
   });
 
   const enableDeviceTunnel = options.enableDeviceTunnel === true;
-  const modelRelay = require('../model-relay').createModelRelay({ dshHome, primaryOrigin, getDaemonBaseUrl: options.getDaemonBaseUrl, getDaemonCookie: options.getDaemonCookie, settings: modelVaultSync });
+  const modelRelay = require('../model-relay').createModelRelay({ dshHome, userDataDir: options.userDataDir, primaryOrigin, getDaemonBaseUrl: options.getDaemonBaseUrl, getDaemonCookie: options.getDaemonCookie, settings: modelVaultSync });
   const liveShare = enableDeviceTunnel && options.getDaemonBaseUrl
     ? require('./live-share/runtime').createLiveShare({
       userDataDir: options.userDataDir, machineId: selfMachineId, primaryOrigin,

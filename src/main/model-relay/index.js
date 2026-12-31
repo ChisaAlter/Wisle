@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { createCloudError } = require('../crypto-envelope');
 const { discover, infer, chatBody, isLoopbackBase } = require('./local');
 const { createHarnessBridge } = require('./harness');
+const { createLocalSharePreference } = require('./settings');
 
 const OFFLINE = 'MODEL_SOURCE_OFFLINE';
 const TIMEOUT = 'MODEL_RELAY_TIMEOUT';
@@ -28,7 +29,7 @@ function failure(code) {
  * @typedef {{origin:string,userId:string,spaceId:string}} Target
  * @typedef {Record<string,any>} Frame
  * @typedef {{signal?:AbortSignal,onDelta?:(delta:object)=>void}} CallOptions
- * @param {{dshHome:string,primaryOrigin:string,getDaemonBaseUrl?:()=>string|null,getDaemonCookie?:()=>string,settings?:Settings}} options
+ * @param {{dshHome:string,userDataDir?:string,primaryOrigin:string,getDaemonBaseUrl?:()=>string|null,getDaemonCookie?:()=>string,settings?:Settings}} options
  */
 function createModelRelay(options) {
   /** @type {Settings | undefined} */
@@ -39,30 +40,36 @@ function createModelRelay(options) {
   let connection;
   /** @type {NodeJS.Timeout | undefined} */
   let heartbeat;
+  let published = false;
+  let lastRouteScope = '';
+  const sharePreference = createLocalSharePreference(options.userDataDir);
+  const localShareEnabled = () => sharePreference.get();
   /** @type {Map<string,AbortController>} */
   const active = new Map();
   /** @type {Map<string,{receive:(frame:Frame)=>void,fail:(err:Error)=>void}>} */
   const pending = new Map();
-  const enabled = () => connection && settings?.isEnabled() === true;
 
   /** @type {any} */
   let api;
   const bridge = createHarnessBridge(options, (entry, payload, opts) => api.execute(entry, payload, opts));
 
-  function stop() {
+  function stopPublishing() {
     clearInterval(heartbeat);
     heartbeat = undefined;
-    bridge.clear();
+    published = false;
     for (const controller of active.values()) controller.abort();
     active.clear();
-    for (const call of pending.values()) call.fail(failure(OFFLINE));
+  }
+
+  function failPending() {
+    for (const call of [...pending.values()]) call.fail(failure(OFFLINE));
   }
 
   function localModels() {
     const config = settings;
-    if (connection && config && enabled()) {
+    if (connection && localShareEnabled()) {
       try {
-        const isLocal = (/** @type {string} */ base) => config.isLocalOnlyProvider ? config.isLocalOnlyProvider(base) : isLoopbackBase(base);
+        const isLocal = (/** @type {string} */ base) => config?.isLocalOnlyProvider ? config.isLocalOnlyProvider(base) : isLoopbackBase(base);
         return discover(options.dshHome, connection.deviceId, isLocal);
       } catch {
         return new Map();
@@ -72,27 +79,33 @@ function createModelRelay(options) {
   }
 
   function publish() {
-    if (!connection) return;
-    if (!enabled()) {
-      if (heartbeat) connection.send({ type: 'modelRelayRegister', models: [] });
-      stop();
+    const route = connection;
+    if (!route) return;
+    if (!localShareEnabled()) {
+      if (published || heartbeat) route.send({ type: 'modelRelayRegister', models: [] });
+      stopPublishing();
       return;
     }
+    published = true;
     heartbeat ??= setInterval(publish, 60_000).unref();
     const models = Array.from(localModels().values(), local => local.entry);
-    connection.send({ type: 'modelRelayRegister', models });
+    route.send({ type: 'modelRelayRegister', models });
   }
 
   function disconnect() {
-    if (heartbeat) connection?.send({ type: 'modelRelayRegister', models: [] });
+    if (published || heartbeat) connection?.send({ type: 'modelRelayRegister', models: [] });
     connection = undefined;
-    stop();
+    stopPublishing();
+    failPending();
   }
 
   /** @param {Target} target @param {string} deviceId @param {(frame:Frame)=>boolean} send */
   function connect(target, deviceId, send) {
+    const routeScope = `${target.origin}:${target.userId}:${target.spaceId}:${deviceId}`;
+    if (lastRouteScope && lastRouteScope !== routeScope) bridge.clear();
     disconnect();
     if (target.origin !== options.primaryOrigin || !target.userId || !target.spaceId || !deviceId) return;
+    lastRouteScope = routeScope;
     connection = { target, deviceId, send };
     publish();
   }
@@ -106,7 +119,7 @@ function createModelRelay(options) {
         route.target.spaceId !== spaceId) return;
     /** @param {Frame} fields */
     const reply = fields => route.send({ type: 'modelRelayResponse', requestId, ...fields });
-    if (!enabled()) return reply({ done: true, error: OFFLINE });
+    if (!localShareEnabled()) return reply({ done: true, error: OFFLINE });
     const local = localModels().get(relayKey);
     if (!local || local.entry.modelId !== modelId) return reply({ done: true, error: UNAVAILABLE });
     const controller = new AbortController();
@@ -138,7 +151,7 @@ function createModelRelay(options) {
   function request(fields, opts = {}) {
     return new Promise((resolve, reject) => {
       const route = connection;
-      if (!route || !enabled()) return reject(failure(OFFLINE));
+      if (!route) return reject(failure(OFFLINE));
       const payload = fields.payload ? { ...fields.payload } : undefined;
       if (payload) payload.model = fields.modelId;
       if (payload && (!Array.isArray(payload.messages) || payload.messages.length === 0)) {
@@ -210,7 +223,13 @@ function createModelRelay(options) {
       disconnect();
       bridge.dispose();
     },
-    list: () => enabled() ? request({ type: 'modelRelayList' }) : Promise.resolve([]),
+    isEnabled: localShareEnabled,
+    /** @param {boolean} value */
+    async setEnabled(value) {
+      sharePreference.set(value === true);
+      publish();
+    },
+    list: () => connection ? request({ type: 'modelRelayList' }) : Promise.resolve([]),
     /** @param {Frame} entry @param {Frame} payload @param {CallOptions} [opts] */
     async execute(entry, payload, opts) {
       if (entry?.execution !== 'relay') throw failure(UNAVAILABLE);
@@ -227,7 +246,7 @@ function createModelRelay(options) {
     },
     /** @param {Frame} entry @returns {Promise<{provider:string,model:string}>} */
     async resolveHarnessRoute(entry) {
-      if (entry?.execution !== 'relay' || !connection || !enabled()) throw failure(entry?.execution === 'relay' ? OFFLINE : UNAVAILABLE);
+      if (entry?.execution !== 'relay' || !connection) throw failure(entry?.execution === 'relay' ? OFFLINE : UNAVAILABLE);
       const route = connection;
       const scope = `${route.target.origin}:${route.target.userId}:${route.target.spaceId}:${route.deviceId}`;
       const online = (await api.list()).find((/** @type {Frame} */ m) =>

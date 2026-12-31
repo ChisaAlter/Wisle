@@ -97,10 +97,13 @@ async function pair(t, extra = {}) {
   return { source, client, config, wire, calls, advance(ms) { now += ms; } };
 }
 
-test('publishes only loopback chat models and relays ordinary and streaming completions', async t => {
-  const { client, config, wire, calls } = await pair(t);
+test('publishes only loopback chat models by default and relays ordinary and streaming completions', async t => {
+  const { client, source, wire, calls } = await pair(t);
+  const initial = await client.list();
+  assert.deepEqual(initial.map(m => m.relayKey), ['source:magpie:chat', 'source:ccswitch:broken'], 'sharing defaults ON without settings opt-in');
+  await source.setEnabled(false);
   assert.deepEqual(await client.list(), []);
-  config.set(true);
+  await source.setEnabled(true);
   const entries = await client.list();
   assert.deepEqual(entries.map(m => m.relayKey), ['source:magpie:chat', 'source:ccswitch:broken']);
   const [chat, broken] = entries;
@@ -133,9 +136,9 @@ test('refreshes every minute; expiry, disabling and disconnect make stale select
   }
   await offline();
   t.mock.timers.tick(60_000);
-  config.set(false);
+  await source.setEnabled(false);
   await offline();
-  config.set(true);
+  await source.setEnabled(true);
   assert.equal((await client.list()).length, 2);
   source.disconnect();
   await offline();
@@ -203,9 +206,11 @@ test('resolveHarnessRoute registers an isolated Harness provider backed by a tok
   assert.equal((await post({ Authorization: 'Bearer wrong' })).status, 403);
   assert.equal((await post({ Origin: 'http://evil.example' })).status, 403);
 
-  // Source-config entries named like internal adapters are never re-published.
+  // Disconnect keeps the registered adapter and loopback route; calls fail cleanly offline until reconnect.
   client.disconnect();
-  assert.equal((await post()).status, 403);
+  const offlineRes = await post();
+  assert.equal(offlineRes.status, 502);
+  assert.deepEqual(await offlineRes.json(), { error: { code: 'MODEL_SOURCE_OFFLINE', message: '来源设备当前离线' } });
   await assert.rejects(client.resolveHarnessRoute(entry), { code: 'MODEL_SOURCE_OFFLINE' });
 });
 

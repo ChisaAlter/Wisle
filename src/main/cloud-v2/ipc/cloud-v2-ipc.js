@@ -368,6 +368,7 @@ async function setSharing(cloudV2, session, input) {
     return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
   }
   try {
+    if (vault) await cloudV2.modelRelay?.setEnabled?.(input.enabled);
     await service.setEnabled(input.enabled);
     return { ok: true };
   } catch (error) {
