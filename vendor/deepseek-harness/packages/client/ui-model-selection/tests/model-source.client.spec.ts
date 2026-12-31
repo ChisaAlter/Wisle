@@ -2,9 +2,9 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildRelayCatalogSlice, classifyModelError, createDefaultRelayBridge, fetchPeerSessionCatalog,
-  isCatalogKeyForTarget, modelErrorMessageKey, parsePeerSessionAddress, resolveSessionModelOrigin,
-  selectPeerSessionModel, unwrapSessionModelCatalog, withoutInternalRelayGroups,
-  type SessionModelOrigin,
+  isCatalogKeyForTarget, modelCloudBadgeKind, modelErrorMessageKey, modelSourceKey, nativeModelSources,
+  parsePeerSessionAddress, resolveSessionModelOrigin, selectPeerSessionModel, unwrapSessionModelCatalog,
+  withoutInternalRelayGroups, type SessionModelOrigin,
 } from '../src/client/model-source.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -244,5 +244,47 @@ describe('relay slice and bridge adapter', () => {
     await expect(offlineBridge.resolveHarnessRoute({
       execution: 'relay', relayKey: 'r', sourceDeviceId: 'd', modelId: 'm', label: 'm',
     })).rejects.toMatchObject({ code: 'MODEL_SOURCE_OFFLINE' })
+  })
+})
+
+describe('modelCloudBadgeKind and native source metadata', () => {
+  it('marks cloud vault and other-device models while leaving local providers unbadged', () => {
+    expect(modelCloudBadgeKind('deepseek-official')).toBeNull()
+    expect(modelCloudBadgeKind('my-local-openai', { kind: 'local', available: true })).toBeNull()
+
+    expect(modelCloudBadgeKind('wisle-vault-abc123')).toBe('vault')
+    expect(modelCloudBadgeKind('custom-provider', { kind: 'cloud-vault', available: true })).toBe('vault')
+
+    expect(modelCloudBadgeKind('wisle-model-relay:dev-1', { kind: 'relay', available: true })).toBe('peer')
+    expect(modelCloudBadgeKind('wisle-relay-dev1')).toBe('peer')
+    expect(modelCloudBadgeKind('wisle-model-relay:dev-1')).toBe('peer')
+    expect(modelCloudBadgeKind('custom', {
+      kind: 'relay',
+      available: true,
+      entry: {
+        execution: 'relay', relayKey: 'k', sourceDeviceId: 'dev-1', modelId: 'm', label: 'M',
+      },
+    })).toBe('peer')
+
+    expect(modelCloudBadgeKind('peer~mch_mac~provider')).toBe('peer')
+    expect(modelCloudBadgeKind('ordinary-p', { kind: 'peer-source', available: true })).toBe('peer')
+    expect(modelCloudBadgeKind('mac-local', undefined, true)).toBe('peer')
+    expect(modelCloudBadgeKind('wisle-vault-x', { kind: 'peer-source', available: true })).toBe('vault')
+  })
+
+  it('builds peer-source metadata for peer~ groups and peer-origin catalogs without overriding vault models', () => {
+    const groups = [
+      { id: 'wisle-vault-a1', name: 'Cloud', models: [{ id: 'net', name: 'Net' }] },
+      { id: 'peer~mch_1~prov', name: 'Peer', models: [{ id: 'p1', name: 'P1' }] },
+      { id: 'deepseek-official', name: 'DeepSeek', models: [{ id: 'local', name: 'Local' }] },
+    ]
+    const localSources = nativeModelSources(groups)
+    expect(localSources[modelSourceKey('wisle-vault-a1', 'net')]).toEqual({ kind: 'cloud-vault', available: true })
+    expect(localSources[modelSourceKey('peer~mch_1~prov', 'p1')]).toEqual({ kind: 'peer-source', available: true })
+    expect(localSources[modelSourceKey('deepseek-official', 'local')]).toBeUndefined()
+
+    const peerSources = nativeModelSources(groups, { peerOrigin: true })
+    expect(peerSources[modelSourceKey('deepseek-official', 'local')]).toEqual({ kind: 'peer-source', available: true })
+    expect(peerSources[modelSourceKey('wisle-vault-a1', 'net')]).toEqual({ kind: 'cloud-vault', available: true })
   })
 })

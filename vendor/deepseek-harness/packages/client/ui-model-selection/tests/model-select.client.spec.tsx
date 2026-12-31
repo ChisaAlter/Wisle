@@ -12,7 +12,7 @@ import type { ModelDirectoryState } from '../src/client/directory.ts'
 import { ModelDirectory } from '../src/client/directory.ts'
 import { ModelCatalogDirectory } from '../src/client/catalog.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
-import { en, zh } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
@@ -1429,6 +1429,7 @@ describe('ModelSelect source and availability presentation', () => {
   }
 
   const sourceGroups = () => [
+    { id: 'deepseek-official', name: 'DeepSeek', models: [{ id: 'local-1', name: 'Local Direct One' }] },
     { id: 'wisle-vault-0123456789abcdef0123456789abcdef', name: 'Cloud Vault', models: [{ id: 'net-1', name: 'Cloud Net One' }] },
     {
       id: 'wisle-model-relay:dev-studio',
@@ -1438,14 +1439,18 @@ describe('ModelSelect source and availability presentation', () => {
         { id: 'magpie/offline', name: 'Offline Model' },
       ],
     },
+    { id: 'peer~mac-mini~prov', name: 'Mac mini', models: [{ id: 'peer-1', name: 'Peer Source One' }] },
   ]
   const sourceMeta = {
     'wisle-vault-0123456789abcdef0123456789abcdef\u0000net-1': { kind: 'cloud-vault' as const, available: true },
     'wisle-model-relay:dev-studio\u0000magpie/qwen': { kind: 'relay' as const, available: true },
     'wisle-model-relay:dev-studio\u0000magpie/offline': { kind: 'relay' as const, available: false },
+    'peer~mac-mini~prov\u0000peer-1': { kind: 'peer-source' as const, available: true },
   }
 
-  it('shows restrained cloud/offline captions, disables offline rows and avoids status slogans', async () => {
+  const rowOf = (name: RegExp): HTMLButtonElement => screen.getByRole('menuitemradio', { name }) as HTMLButtonElement
+
+  it('renders one aligned cloud badge for vault/relay/peer rows, none for local, and dimmed offline state without text label clutter', () => {
     const select = vi.fn().mockResolvedValue({ ok: true as const, value: undefined })
     render(<ModelSelect {...responsiveHooks({ portal: Portal })}
       locked={false} available renderSlot={renderLabel}
@@ -1456,10 +1461,37 @@ describe('ModelSelect source and availability presentation', () => {
     openModelList(/模型/)
 
     expect(screen.getByText('Studio PC')).toBeTruthy()
-    expect(screen.getByText('云端')).toBeTruthy()
-    const offlineRow = screen.getByRole('menuitemradio', { name: /Offline Model/ }) as HTMLButtonElement
+    expect(screen.queryByText('云端')).toBeNull()
+    expect(screen.queryByText('其他设备')).toBeNull()
+
+    const localRow = rowOf(/Local Direct One/)
+    expect(localRow.getAttribute('data-source-badge')).toBeNull()
+    expect(within(localRow).queryByRole('img')).toBeNull()
+    expect(localRow.textContent).toBe('Local Direct One')
+
+    const vaultRow = rowOf(/Cloud Net One/)
+    expect(vaultRow.getAttribute('data-source-badge')).toBe('vault')
+    const vaultIcon = within(vaultRow).getByRole('img', { name: '云端' })
+    expect(vaultIcon.getAttribute('title')).toBe('云端')
+    expect(vaultIcon.querySelector('svg')?.getAttribute('width')).toBe('12')
+    expect(vaultRow.textContent).toBe('Cloud Net One')
+
+    const relayRow = rowOf(/Qwen Studio/)
+    expect(relayRow.getAttribute('data-source-badge')).toBe('peer')
+    expect(within(relayRow).getByRole('img', { name: '其他设备' })).toBeTruthy()
+    expect(relayRow.textContent).toBe('Qwen Studio')
+
+    const peerRow = rowOf(/Peer Source One/)
+    expect(peerRow.getAttribute('data-source-badge')).toBe('peer')
+    expect(within(peerRow).getByRole('img', { name: '其他设备' })).toBeTruthy()
+    expect(peerRow.textContent).toBe('Peer Source One')
+
+    const offlineRow = rowOf(/Offline Model/)
     expect(offlineRow.disabled).toBe(true)
+    expect(offlineRow.getAttribute('data-source-badge')).toBe('peer')
     expect(offlineRow.textContent).toBe('Offline Model离线')
+    expect(within(offlineRow).getByText('离线')).toBeTruthy()
+    expect(within(offlineRow).getByRole('img', { name: '其他设备' }).getAttribute('title')).toBe('其他设备 · 离线')
     expect(document.body.textContent).not.toContain('已开启')
     expect(document.body.textContent).not.toContain('其他在线设备')
     expect(document.body.textContent).not.toContain('INTERNAL_ERROR')
@@ -1468,16 +1500,87 @@ describe('ModelSelect source and availability presentation', () => {
     expect(select).not.toHaveBeenCalled()
   })
 
-  it('renders English captions without status slogans', () => {
+  it('renders English graphical badges with accessible source labels and only offline text captions', () => {
     render(<ModelSelect {...responsiveHooks({ portal: Portal })}
       locked={false} available renderSlot={renderLabel}
-      directory={createSnapshotStore(state({ groups: sourceGroups(), sources: sourceMeta }))}
+      directory={createSnapshotStore(state({
+        current: { provider: 'wisle-vault-0123456789abcdef0123456789abcdef', model: 'net-1' },
+        groups: sourceGroups(), sources: sourceMeta,
+      }))}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={tFor(en as Record<string, string>)}
     />)
+    expect(screen.queryByText('Cloud')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Select model/ }))
     openModelList(/^Model/)
-    expect(screen.getByText('Cloud')).toBeTruthy()
-    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.queryByText('Cloud')).toBeNull()
+    expect(within(rowOf(/Cloud Net One/)).getByRole('img', { name: 'Cloud' })).toBeTruthy()
+    expect(within(rowOf(/Qwen Studio/)).getByRole('img', { name: 'Other devices' })).toBeTruthy()
+    expect(within(rowOf(/Offline Model/)).getByText('Offline')).toBeTruthy()
+    expect(rowOf(/Local Direct One/).querySelector('[role="img"]')).toBeNull()
+  })
+
+  it.each([
+    { label: 'cloud-vault trigger', provider: 'wisle-vault-abc', model: 'net-1', kind: 'vault', ariaPart: '云端', isPeer: false },
+    { label: 'relay group trigger', provider: 'wisle-model-relay:dev-studio', model: 'm1', kind: 'peer', ariaPart: '其他设备', isPeer: false },
+    { label: 'internal relay provider trigger', provider: 'wisle-relay-dev1', model: 'm2', kind: 'peer', ariaPart: '其他设备', isPeer: false },
+    { label: 'peer~ group trigger', provider: 'peer~mch_1~prov', model: 'p1', kind: 'peer', ariaPart: '其他设备', isPeer: false },
+    { label: 'peer-origin directory trigger', provider: 'mac-local', model: 'p2', kind: 'peer', ariaPart: '其他设备', isPeer: true },
+  ])('shows the cloud badge on the composer trigger for $label', ({ provider, model, kind, ariaPart, isPeer }) => {
+    const groups = [{ id: provider, name: 'Source Group', models: [{ id: model, name: 'Active Source Model' }] }]
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({ current: { provider, model }, groups, isPeer, sources: {} }))}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t}
+    />)
+    const trigger = screen.getByRole('button', { name: `选择模型，当前 Active Source Model · ${ariaPart}` }) as HTMLButtonElement
+    expect(trigger.getAttribute('data-source-badge')).toBe(kind)
+    expect(trigger.title).toContain(ariaPart)
+    const badge = trigger.querySelector<HTMLElement>('[data-source-badge][aria-hidden="true"]')
+    expect(badge).not.toBeNull()
+    expect(badge?.querySelector('svg')?.getAttribute('width')).toBe('12')
+    expect(badge?.getAttribute('title')).toBe(ariaPart)
+  })
+
+  it('keeps the composer trigger free of cloud badges for local direct selections and shows the source in English aria labels', () => {
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({
+        current: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+        groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: [{ id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash' }] }],
+      }))}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t}
+    />)
+    const localTrigger = screen.getByRole('button', { name: '选择模型，当前 DeepSeek-V4-Flash' }) as HTMLButtonElement
+    expect(localTrigger.getAttribute('data-source-badge')).toBeNull()
+    expect(localTrigger.querySelector('[data-source-badge]')).toBeNull()
+
+    cleanup()
+    render(<ModelSelect {...responsiveHooks({ portal: Portal })}
+      locked={false} available renderSlot={renderLabel}
+      directory={createSnapshotStore(state({
+        current: { provider: 'wisle-vault-abc', model: 'net-1' },
+        groups: [{ id: 'wisle-vault-abc', name: 'Cloud', models: [{ id: 'net-1', name: 'Net One' }] }],
+        sources: {},
+      }))}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={tFor(en as Record<string, string>)}
+    />)
+    const cloudTrigger = screen.getByRole('button', { name: 'Select model, current Net One · Cloud' }) as HTMLButtonElement
+    expect(cloudTrigger.getAttribute('data-source-badge')).toBe('vault')
+    expect(cloudTrigger.title).toBe('Net One · Cloud')
+  })
+
+  it('keeps source badge locale strings complete and concise across all eight dictionaries', () => {
+    const keySet = Object.keys(zh).sort()
+    for (const dict of [zh, en, ja, es, fr, de, ru, pt]) {
+      expect(Object.keys(dict).sort()).toEqual(keySet)
+      for (const key of ['source.cloud', 'group.relay', 'status.offline'] as const) {
+        const value = dict[key]
+        expect(value.trim().length).toBeGreaterThan(0)
+        expect(value.trim().split(/\s+/).length).toBeLessThanOrEqual(3)
+        expect(value.length).toBeLessThanOrEqual(24)
+        expect(value).not.toMatch(/已开启|sharing|online devices|online:|:\s*\d+/i)
+      }
+    }
   })
 
   it.each([
