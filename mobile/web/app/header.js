@@ -20,20 +20,15 @@ function syncRunning() {
   composer.classList.toggle('is-running', state.running);
 }
 
-/** @param {any} row */
-function cloudHeaderHostInfo(row) {
-  const badge = row || state.sessionId
-    ? resolveCloudSourceBadge(row, { isCloud: true, devices: state.cloud?.devices, fallbackId: state.sessionId })
-    : null;
-  if (badge?.kind === 'live-peer') return { label: badge.label, title: badge.tooltip };
-  const spaceName = state.cloud?.spaceName || '';
-  const label = badge ? (spaceName ? `云端 · ${spaceName}` : '云端') : (spaceName || '云端空间');
+/** @param {ReturnType<typeof resolveCloudSourceBadge>} badge */
+function cloudHeaderHostInfo(badge) {
+  const space = state.cloud?.spaceName || '';
+  const label = badge?.kind === 'live-peer' ? '' : space || (badge ? '' : '云端空间');
   return { label, title: badge?.tooltip || label };
 }
 
 /** @param {any} row */
 function headerHostInfo(row) {
-  if (state.transport === 'cloud') return cloudHeaderHostInfo(row);
   const direct = row?.workspaceTitle || row?.cwd || '';
   if (direct) return { label: direct, title: direct };
   const chip = blankWorkspaceChip?.textContent?.trim();
@@ -56,20 +51,15 @@ function syncTopbarStatusDot() {
 
 /** @param {any} row */
 function syncTopbarSourceBadge(row) {
-  let badgeLabel = '';
-  if (state.transport === 'cloud' && (row || state.sessionId)) {
-    const badge = resolveCloudSourceBadge(row, { isCloud: true, devices: state.cloud?.devices, fallbackId: state.sessionId });
-    badgeLabel = badge?.label || '';
-    if (topbarSourceBadge) {
-      topbarSourceBadge.textContent = badgeLabel;
-      topbarSourceBadge.title = badge?.tooltip || badgeLabel;
-      topbarSourceBadge.classList.toggle('hidden', !badgeLabel);
-    }
-  } else if (topbarSourceBadge) {
-    topbarSourceBadge.textContent = '';
-    topbarSourceBadge.classList.add('hidden');
+  const badge = state.transport === 'cloud' && (row || state.sessionId)
+    ? resolveCloudSourceBadge(row, { isCloud: true, devices: state.cloud?.devices, fallbackId: state.sessionId })
+    : null;
+  if (topbarSourceBadge) {
+    topbarSourceBadge.textContent = badge?.label || '';
+    topbarSourceBadge.title = badge?.tooltip || badge?.label || '';
+    topbarSourceBadge.classList.toggle('hidden', !badge);
   }
-  return badgeLabel;
+  return badge;
 }
 
 /** @param {any} status */
@@ -102,18 +92,19 @@ export function renderHeader() {
   chatTitle.textContent = titleText;
   chatTitle.classList.remove('hidden');
 
-  const hostInfo = headerHostInfo(row);
+  const badge = syncTopbarSourceBadge(row);
+  const hostInfo = state.transport === 'cloud' ? cloudHeaderHostInfo(badge) : headerHostInfo(row);
   hostLine.textContent = hostInfo.label;
+  hostLine.classList.toggle('hidden', !hostInfo.label);
   hostLine.title = hostInfo.title;
   phone.dataset.sessionId = row?.sessionId || '';
   document.getElementById('session-details')?.classList.toggle('hidden', !state.sessionId);
 
   syncTopbarStatusDot();
-  const badgeLabel = syncTopbarSourceBadge(row);
   const { gitBranchText, gitMetaText } = syncTopbarGitSummary();
 
   if (gitPill) {
-    const parts = [titleText, badgeLabel || hostInfo.label, gitBranchText, gitMetaText].filter(Boolean);
+    const parts = [titleText, badge?.label, hostInfo.label, gitBranchText, gitMetaText].filter(Boolean);
     gitPill.setAttribute('aria-label', `${parts.join(' · ')}，打开工作区与 Git`);
   }
 

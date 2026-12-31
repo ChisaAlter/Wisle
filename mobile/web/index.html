@@ -129,13 +129,17 @@
             <div class="topbar-row-main">
               <h1 class="title" id="chat-title" tabindex="-1">新会话</h1>
             </div>
-            <div class="topbar-row-sub" id="topbar-subtitle">
-              <span class="topbar-status-dot" id="topbar-status-dot" data-status="online" aria-hidden="true"></span>
-              <span class="topbar-source-badge hidden" id="topbar-source-badge"></span>
-              <span class="topbar-host" id="host-line">Wisle</span>
-              <span class="topbar-git-sep hidden" id="topbar-git-sep" aria-hidden="true">·</span>
-              <span class="git-pill-label hidden" id="git-pill-label"></span>
-              <span class="git-pill-count hidden" id="git-pill-count"></span>
+            <div class="topbar-row-sub" id="topbar-subtitle" aria-hidden="true">
+              <span class="topbar-origin">
+                <span class="topbar-status-dot" id="topbar-status-dot" data-status="online" aria-hidden="true"></span>
+                <span class="topbar-source-badge hidden" id="topbar-source-badge"></span>
+                <span class="topbar-host" id="host-line">Wisle</span>
+              </span>
+              <span class="topbar-git">
+                <span class="topbar-git-sep hidden" id="topbar-git-sep" aria-hidden="true">·</span>
+                <span class="git-pill-label hidden" id="git-pill-label"></span>
+                <span class="git-pill-count hidden" id="git-pill-count"></span>
+              </span>
             </div>
           </div>
         </div>
@@ -222,64 +226,70 @@
 
     <button class="backdrop hidden" type="button" id="backdrop" aria-label="关闭会话列表"></button>
     <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="会话列表">
-      <header class="drawer-brand">
-        <div class="brand-wordmark" data-whale-isle-brand="name">
-          <img class="brand-avatar" src="./assets/whale-head.png" width="38" height="38" alt="" />
-          <div class="brand-name-block">
-            <h2 class="brand-title-row" tabindex="-1"><span class="brand-name">W<span class="brand-isle-word">isle</span></span></h2>
-            <span class="brand-attribution">BASED ON DEEPSEEK HARNESS</span>
+      <div class="drawer-controls">
+        <div class="drawer-controls-content">
+          <div class="drawer-shortcuts">
+            <header class="drawer-brand">
+              <div class="brand-wordmark" data-whale-isle-brand="name">
+                <img class="brand-avatar" src="./assets/whale-head.png" width="38" height="38" alt="" />
+                <div class="brand-name-block">
+                  <h2 class="brand-title-row" tabindex="-1"><span class="brand-name">W<span class="brand-isle-word">isle</span></span></h2>
+                  <span class="brand-attribution">BASED ON DEEPSEEK HARNESS</span>
+                </div>
+              </div>
+              <button class="icon-btn" type="button" id="drawer-close" aria-label="关闭侧栏"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3h10v10H3zM6 3v10" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+            </header>
+            <nav class="drawer-nav" aria-label="会话入口">
+              <button class="drawer-new-capsule" type="button" id="new-session">
+                <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10M9 11l7-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="drawer-new-label">新建会话</span>
+              </button>
+              <div class="drawer-bots-slot" id="drawer-bots-slot"></div>
+              <button class="drawer-nav-row drawer-nav-secondary hidden" type="button" id="nav-sessions">
+                <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span class="nav-label">搜索会话</span><span class="nav-count" id="nav-sessions-count"></span>
+              </button>
+              <button class="drawer-nav-row drawer-nav-secondary hidden" type="button" id="nav-workspace">
+                <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2H16A1.5 1.5 0 0 1 17.5 8v6.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5V6Z" stroke="currentColor" stroke-width="1.5"/></svg>
+                <span class="nav-label">当前工作区</span>
+              </button>
+            </nav>
+            <div class="drawer-status" id="drawer-status" role="status"></div>
+          </div>
+          <div class="drawer-directory-head">
+            <h3 class="drawer-section" id="drawer-ws-heading">工作区</h3>
+            <div class="drawer-ws-tools">
+              <button class="icon-btn drawer-tool-btn" type="button" id="drawer-filter-toggle" aria-label="筛选或搜索会话" aria-expanded="false" aria-controls="drawer-inline-filter">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </button>
+              <button class="icon-btn drawer-tool-btn" type="button" id="drawer-sort-toggle" aria-label="工作区视图与排序" aria-expanded="false" aria-controls="drawer-view-bar">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 6h14M6 10h8M8 14h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </button>
+              <button class="icon-btn drawer-tool-btn" type="button" id="drawer-add-workspace" aria-label="添加工作区">
+                <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="session-filters" id="session-filters" role="group" aria-label="会话状态">
+            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-filter="running" aria-pressed="false">运行中</button>
+            <button type="button" data-filter="waiting" aria-pressed="false">待处理</button>
+            <button type="button" data-filter="unread" aria-pressed="false">未读</button>
+          </div>
+          <div class="drawer-inline-filter hidden" id="drawer-inline-filter">
+            <label class="sr-only" for="drawer-filter-input">按标题或工作区名筛选</label>
+            <input class="drawer-filter-input" id="drawer-filter-input" type="search" placeholder="按标题或工作区名筛选…" autocomplete="off" />
+            <button class="drawer-fulltext-link" type="button" id="drawer-fulltext-search">
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <span id="drawer-fulltext-label">全文搜索会话…</span>
+            </button>
+          </div>
+          <div class="drawer-view-bar hidden" id="drawer-view-bar" role="group" aria-label="视图与排序">
+            <button class="drawer-view-chip" type="button" id="drawer-view-toggle" aria-pressed="true">分组</button>
+            <button class="drawer-view-chip" type="button" id="drawer-sort-mode" aria-pressed="false">最近更新</button>
+            <button class="drawer-view-chip" type="button" id="drawer-open-workspace">当前工作区</button>
           </div>
         </div>
-        <button class="icon-btn" type="button" id="drawer-close" aria-label="关闭侧栏"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3h10v10H3zM6 3v10" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
-      </header>
-      <nav class="drawer-nav" aria-label="会话入口">
-        <button class="drawer-new-capsule" type="button" id="new-session">
-          <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10M9 11l7-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span class="drawer-new-label">新建会话</span>
-        </button>
-        <div class="drawer-bots-slot" id="drawer-bots-slot"></div>
-        <button class="drawer-nav-row drawer-nav-secondary hidden" type="button" id="nav-sessions">
-          <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          <span class="nav-label">搜索会话</span><span class="nav-count" id="nav-sessions-count"></span>
-        </button>
-        <button class="drawer-nav-row drawer-nav-secondary hidden" type="button" id="nav-workspace">
-          <svg class="nav-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2H16A1.5 1.5 0 0 1 17.5 8v6.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5V6Z" stroke="currentColor" stroke-width="1.5"/></svg>
-          <span class="nav-label">当前工作区</span>
-        </button>
-      </nav>
-      <div class="drawer-status" id="drawer-status" role="status"></div>
-      <div class="drawer-directory-head">
-        <h3 class="drawer-section" id="drawer-ws-heading">工作区</h3>
-        <div class="drawer-ws-tools">
-          <button class="icon-btn drawer-tool-btn" type="button" id="drawer-filter-toggle" aria-label="筛选或搜索会话" aria-expanded="false" aria-controls="drawer-inline-filter">
-            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
-          <button class="icon-btn drawer-tool-btn" type="button" id="drawer-sort-toggle" aria-label="工作区视图与排序" aria-expanded="false" aria-controls="drawer-view-bar">
-            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 6h14M6 10h8M8 14h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
-          <button class="icon-btn drawer-tool-btn" type="button" id="drawer-add-workspace" aria-label="添加工作区">
-            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="session-filters" id="session-filters" role="group" aria-label="会话状态">
-        <button type="button" data-filter="all" aria-pressed="true">全部</button>
-        <button type="button" data-filter="running" aria-pressed="false">运行中</button>
-        <button type="button" data-filter="waiting" aria-pressed="false">待处理</button>
-        <button type="button" data-filter="unread" aria-pressed="false">未读</button>
-      </div>
-      <div class="drawer-inline-filter hidden" id="drawer-inline-filter">
-        <label class="sr-only" for="drawer-filter-input">按标题或工作区名筛选</label>
-        <input class="drawer-filter-input" id="drawer-filter-input" type="search" placeholder="按标题或工作区名筛选…" autocomplete="off" />
-        <button class="drawer-fulltext-link" type="button" id="drawer-fulltext-search">
-          <svg width="13" height="13" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          <span id="drawer-fulltext-label">全文搜索会话…</span>
-        </button>
-      </div>
-      <div class="drawer-view-bar hidden" id="drawer-view-bar" role="group" aria-label="视图与排序">
-        <button class="drawer-view-chip" type="button" id="drawer-view-toggle" aria-pressed="true">分组</button>
-        <button class="drawer-view-chip" type="button" id="drawer-sort-mode" aria-pressed="false">最近更新</button>
-        <button class="drawer-view-chip" type="button" id="drawer-open-workspace">当前工作区</button>
       </div>
       <div class="drawer-directory" id="drawer-directory" aria-label="工作区与会话列表"></div>
       <div class="drawer-foot">

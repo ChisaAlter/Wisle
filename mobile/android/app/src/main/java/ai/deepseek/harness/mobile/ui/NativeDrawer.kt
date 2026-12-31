@@ -357,6 +357,7 @@ internal fun NativeDrawer(
             options = listOf("all" to copy("全部", "All"), "running" to copy("运行中", "Running"), "waiting" to copy("待处理", "Needs attention"), "unread" to copy("未读", "Unread")),
             selectedKey = statusFilter,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            fitLabels = true,
             onSelect = {
                 statusFilter = it
                 selectedIds = emptyList()

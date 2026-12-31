@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -43,8 +44,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -203,6 +206,7 @@ internal fun WisleSegmentedControl(
     selectedKey: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    fitLabels: Boolean = false,
 ) {
     if (options.isEmpty()) return
     val colors = dsh()
@@ -215,49 +219,92 @@ internal fun WisleSegmentedControl(
         border = BorderStroke(0.5.dp, colors.borderL1),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(3.dp)) {
-            val segWidth = maxWidth / options.size
+            val style = LocalTextStyle.current.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer(cacheSize = 16)
+            val paddingPx = with(density) { 6.dp.roundToPx() * 2 }
+            fun measureLabel(label: String, width: Int = Constraints.Infinity) =
+                listOf(FontWeight.Medium, FontWeight.SemiBold).map { weight ->
+                    measurer.measure(label, style.copy(fontWeight = weight), constraints = Constraints(maxWidth = width)).size
+                }
+            val available = constraints.maxWidth.coerceAtLeast(1)
+            val widths = if (fitLabels) {
+                val minWidths = options.map { (_, label) ->
+                    maxOf(with(density) { 44.dp.roundToPx() }, measureLabel(label).maxOf { it.width } + paddingPx)
+                }
+                segmentWidths(minWidths, available)
+            } else {
+                List(options.size) { available.toFloat() / options.size }
+            }
+            val stacked = widths.size < options.size
+            val rows = options.chunked(widths.size)
+            val heights = rows.map { row ->
+                if (!stacked) 36.dp else {
+                    val textWidth = (constraints.maxWidth / widths.size - paddingPx).coerceAtLeast(1)
+                    val height = row.maxOf { (_, label) -> measureLabel(label, textWidth).maxOf { it.height } }
+                    maxOf(44.dp, with(density) { height.toDp() } + 10.dp)
+                }
+            }
+            val column = activeIdx % widths.size
+            val row = activeIdx / widths.size
+            val animationSpec = tween<Dp>(if (reduced) 0 else 200, easing = CraftEase)
             val thumbX by animateDpAsState(
-                targetValue = segWidth * activeIdx,
-                animationSpec = tween(if (reduced) 0 else 200, easing = CraftEase),
+                targetValue = with(density) { widths.take(column).sum().toDp() },
+                animationSpec = animationSpec,
                 label = "segThumbX",
             )
+            val thumbY by animateDpAsState(heights.take(row).fold(0.dp, Dp::plus), animationSpec, label = "segThumbY")
+            val thumbWidth by animateDpAsState(with(density) { widths[column].toDp() }, animationSpec, label = "segThumbWidth")
             Box(
                 Modifier
-                    .offset { IntOffset(thumbX.roundToPx(), 0) }
-                    .width(segWidth)
-                    .height(36.dp)
+                    .offset { IntOffset(thumbX.roundToPx(), thumbY.roundToPx()) }
+                    .size(thumbWidth, heights[row])
                     .shadow(2.dp, RoundedCornerShape(9.dp), clip = false)
                     .clip(RoundedCornerShape(9.dp))
                     .background(colors.bgLayer2)
                     .border(0.5.dp, colors.borderL1, RoundedCornerShape(9.dp)),
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                options.forEach { (key, label) ->
-                    val selected = key == selectedKey
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 36.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable(role = Role.RadioButton) { onSelect(key) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) colors.labelPrimary else colors.labelSecondary,
-                            fontSize = 12.5.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        )
+            Column {
+                rows.forEachIndexed { rowIndex, entries ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        entries.forEachIndexed { index, (key, label) ->
+                            val selected = key == selectedKey
+                            Box(
+                                Modifier
+                                    .weight(widths[index])
+                                    .heightIn(min = heights[rowIndex])
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable(role = Role.RadioButton) { onSelect(key) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = style,
+                                    color = if (selected) colors.labelPrimary else colors.labelSecondary,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = if (stacked) Int.MAX_VALUE else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+internal fun segmentWidths(minWidths: List<Int>, available: Int): List<Float> {
+    if (minWidths.sum() > available) return List(2) { available / 2f }
+    var remaining = available.toFloat()
+    minWidths.sortedDescending().forEachIndexed { i, minWidth ->
+        val share = remaining / (minWidths.size - i)
+        if (minWidth <= share) return minWidths.map { maxOf(share, it.toFloat()) }
+        remaining -= minWidth
+    }
+    return minWidths.map { it.toFloat() }
 }
 
 /**

@@ -379,9 +379,6 @@ internal fun NativeTimeline(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (onOpenNewSession != null) {
-                                            NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 12.dp)
-                                        }
                                     }
                                 }
                             }

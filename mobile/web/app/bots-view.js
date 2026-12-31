@@ -740,9 +740,9 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
     }
   };
 
-  const backBtn = actionButton('‹', 'icon-btn', onBack);
-  backBtn.setAttribute('aria-label', '返回');
-  backBtn.dataset.focusKey = 'bots:back';
+  const backBtn = actionButton('', 'icon-btn', onBack, false, { 'aria-label': '返回', dataset: { focusKey: 'bots:back' } });
+  const backIcon = phone.querySelector('#sessions-back svg');
+  if (backIcon) backBtn.append(backIcon.cloneNode(true));
   const refreshBtn = actionButton(view.loading ? '…' : '刷新', 'ghost-btn', () => { void refreshBotsOverview(surface); }, view.loading || view.busy);
   refreshBtn.dataset.focusKey = 'bots:refresh';
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', { tabindex: '-1' }, '大肥鱼'), refreshBtn);

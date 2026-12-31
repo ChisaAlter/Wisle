@@ -820,7 +820,6 @@ internal fun NativeComposer(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 12.dp)
                         }
                     }
 
@@ -872,7 +871,9 @@ internal fun NativeComposer(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Box(Modifier.size(7.dp).clip(CircleShape).background(permDotColor))
-                            if (!compact) {
+                            if (compact) {
+                                NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 11.dp)
+                            } else {
                                 AnimatedContent(
                                     targetState = permShortLabel,
                                     transitionSpec = {
@@ -896,7 +897,6 @@ internal fun NativeComposer(
                                     )
                                 }
                             }
-                            NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 11.dp)
                         }
                     }
 
