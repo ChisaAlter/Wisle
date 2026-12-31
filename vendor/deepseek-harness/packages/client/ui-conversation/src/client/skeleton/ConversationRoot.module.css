@@ -485,6 +485,19 @@
   gap: 14px;
 }
 
+:global(html[data-platform='linux'] [data-dsh-frame]:not([data-desktop-tabs]):not([data-phone]))
+  .titleRow > .headerUtilities[data-workspace-tools='inline']:has([data-open-target='directory']) {
+  align-self: stretch;
+}
+
+:global(html[data-platform='linux'] [data-dsh-frame]:not([data-desktop-tabs]):not([data-phone]))
+  .titleRow > .headerUtilities[data-workspace-tools='inline'] span:has(> [data-open-target='directory']),
+:global(html[data-platform='linux'] [data-dsh-frame]:not([data-desktop-tabs]):not([data-phone]))
+  .titleRow > .desktopHeaderBtn[data-desktop-header-overflow-btn] {
+  position: relative;
+  top: calc((var(--dsh-desktop-topbar-height) - 100%) / 2 - 8px);
+}
+
 .singleRowTrailing .headerUtilities[data-workspace-tools] {
   margin: 0 10px 0 0;
 }

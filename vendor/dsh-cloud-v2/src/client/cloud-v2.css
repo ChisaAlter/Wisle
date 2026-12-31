@@ -1761,6 +1761,12 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   outline-offset: 2px;
 }
 
+.dshc-settings .dshc-text-input[name="origin"][aria-invalid="true"]:focus-visible {
+  --dsw-focus-ring-color: var(--dsw-alias-state-error-primary);
+  box-shadow: none;
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
+}
+
 .dshc-settings .dshc-space-select {
   flex: 0 1 160px;
   min-width: 110px;

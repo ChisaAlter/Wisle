@@ -411,6 +411,38 @@ test('an unsuccessful browser launch leaves a localized, retryable sign-in row',
   assert.equal(h.menuProps().open, false);
 });
 
+test('account recovery uses the action glyph instead of the Settings gear', async () => {
+  const h = await makeHarness({ snapshotExtra: { signedIn: false, connections: [] } });
+  h.openMenu();
+  const glyph = id => h.mini.findAll(h.findItem(id), n => n.tag === 'svg')[0];
+  const signIn = glyph('sign-in');
+  const primary = { kind: 'primary-cloud', connectionId: 'a', generationId: 1 };
+  h.setStoreState({ connections: [{ ...primary, authState: 'auth_expired' }] });
+  assert.deepEqual(glyph('connection-action'), signIn);
+  assert.notDeepEqual(glyph('settings'), signIn);
+  h.setStoreState({ connections: [{ ...primary, authState: 'authenticated', linkState: 'offline' }] });
+  assert.equal(glyph('connection-action').props['data-icon'], 'dsw-icon-refresh-outline-regular');
+  h.setStoreState({ connections: [{ ...primary, disabledReason: 'ACCOUNT_MISMATCH' }] });
+  assert.deepEqual(glyph('connection-action'), glyph('account-open'));
+});
+
+test('devices use the account desktop and laptop glyphs in their own scroll region', async () => {
+  const h = await makeHarness({ snapshotExtra: { devices: [
+    { deviceId: 'desk', name: 'Office', platform: 'desktop', current: true, online: true },
+    { deviceId: 'mac', name: 'Mac mini', online: false },
+    { deviceId: 'book', name: 'Laptop', online: true },
+  ] } });
+  h.openMenu();
+  h.clickItem('devices');
+  const [list] = h.mini.findAll(h.tree(), n => n.props?.className === 'dshc-am-device-list');
+  const icons = h.mini.findAll(list, n => n.tag === 'svg');
+  assert.equal(icons.length, 3);
+  assert.deepEqual(icons[0], icons[1]);
+  assert.notDeepEqual(icons[0], icons[2]);
+  assert.deepEqual(icons.map(icon => icon.props.viewBox), ['0 0 24 24', '0 0 24 24', '0 0 24 24']);
+  assert.equal(h.mini.findAll(list, n => n.tag === 'button').length, 0);
+});
+
 test('devices row without chevron still drills in and returns to appearance row cleanly', async () => {
   const h = await makeHarness({ language: 'zh-CN' });
   h.openMenu();

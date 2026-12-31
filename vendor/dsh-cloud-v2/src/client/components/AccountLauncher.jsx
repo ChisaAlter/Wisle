@@ -5,6 +5,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { connectionIssue, launcherAccount } from '../launcher-status.js';
 import { launcherMenuCopy } from '../launcher-menu-copy.js';
+import { IconDesktop, IconLocal, IconRefresh } from '../icons.jsx';
 import { useLauncherStatus } from './ConnectionNotice.jsx';
 import { AccountAvatar } from './AccountControls.jsx';
 import './account-launcher.css';
@@ -252,17 +253,21 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
           <div className="dshc-am-sep" role="separator" />
           {deviceList.length === 0
             ? <div className="dshc-am-empty">{copy.noDevices}</div>
-            : deviceList.map((d) => (
-              <div className="dshc-am-device" key={d.deviceId || d.id} data-launcher-device={d.current ? 'current' : 'other'}>
-                <span className="dshc-am-icon" aria-hidden="true"><IconDeviceOutline16 size={16} /></span>
-                <span className="dshc-am-device-name">{d.name}</span>
-                {d.current
-                  ? <span className="dshc-am-device-tag">{copy.thisDevice}</span>
-                  : d.online
-                    ? <span className="dshc-am-device-dot" role="img" aria-label={copy.onlineDot} />
-                    : <span className="dshc-am-device-tag">{copy.offline}</span>}
-              </div>
-            ))}
+            : <div className="dshc-am-device-list">
+                {deviceList.map((d) => (
+                  <div className="dshc-am-device" key={d.deviceId || d.id} data-launcher-device={d.current ? 'current' : 'other'}>
+                    <span className="dshc-am-icon" aria-hidden="true">
+                      {d.icon === 'desktop' ? <IconDesktop size={16} /> : <IconLocal size={16} />}
+                    </span>
+                    <span className="dshc-am-device-name">{d.name}</span>
+                    {d.current
+                      ? <span className="dshc-am-device-tag">{copy.thisDevice}</span>
+                      : d.online
+                        ? <span className="dshc-am-device-dot" role="img" aria-label={copy.onlineDot} />
+                        : <span className="dshc-am-device-tag">{copy.offline}</span>}
+                  </div>
+                ))}
+              </div>}
         </> : <>
           {name ? <div className="dshc-am-header" data-launcher-header="identity">
             <AccountAvatar key={avatar} src={avatar} initial={Array.from(name)[0].toUpperCase()} />
@@ -280,7 +285,9 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
           {!name && signInFailed && <div className="dshc-am-error" role="alert">{copy.signInFailed}</div>}
           {label && renderItem({
             id: 'connection-action', text: label, disabled: busy, onClick: () => select('connection-action'),
-            icon: <IconSettingsOutlineRegular size={16} />,
+            icon: issue.action === 'login' ? <SignInIcon />
+              : issue.action === 'details' ? <IconUserOutlineRegular size={16} />
+                : <IconRefresh size={16} />,
           })}
           {renderItem({ id: 'settings', icon: <IconSettingsOutlineRegular size={16} />, text: copy.settings, onClick: () => select('settings') })}
           {actions.map(item => renderItem({

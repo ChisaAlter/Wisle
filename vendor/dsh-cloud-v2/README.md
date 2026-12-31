@@ -11,6 +11,7 @@ First-party thin declarative Cordis UI plugin for Wisle Cloud v2.
 - On desktop reload, a saved remote selection waits for the first live or offline catalog. Local browsing stays available. Navigation, sign-out, a failed probe or the catalog timeout ends the wait without waking a sleeping runtime.
 - Ordinary drafts show the target switcher beside the workspace (`conversation.hero.options`), without a status dot. Active sessions and Whale teammates keep their composer dock trigger (`conversation.composer.dock.leading`) and transfer controls.
 - Provides the commercial Settings section (`账号`), in-flow session errors and recovery actions (`conversation.input.dock`), explicit transfer decisions (`shell.overlay`), and tab/sidebar target badges. Workspace and General groups show a blue cloud for peer devices and cloud targets, with the actual target name on hover and for screen readers. Local rows reserve no badge space.
+- The account menu stays above its launcher. Long device lists scroll beneath the sharing controls and use the same desktop and laptop icons as account settings. Sign-in, account details, and connection retries have distinct recovery icons. An invalid external cloud address keeps one error outline that thickens on focus.
 
 ## Build & Tests
 
