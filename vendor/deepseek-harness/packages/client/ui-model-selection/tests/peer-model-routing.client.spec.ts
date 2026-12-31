@@ -9,7 +9,7 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
 import { ModelDirectoryResolver } from '../src/client/service.ts'
 import {
-  modelErrorMessageKey, type EnvRegistryLike, type RelayBridge, type RelayModelEntry,
+  modelErrorMessageKey, modelSourceKey, type EnvRegistryLike, type RelayBridge, type RelayModelEntry,
 } from '../src/client/model-source.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -137,6 +137,9 @@ describe('peer session model routing through ModelDirectoryResolver', () => {
     const dir = b.resolver.directoryFor(mintIn(b, 'clientPeer'))
     await dir.load()
     expect(dir.store.getSnapshot().groups.map(g => g.models.map(m => m.id))).toEqual([['mac-m1', 'mac-m2']])
+    expect(dir.store.getSnapshot().sources?.[modelSourceKey('mac-local', 'mac-m2')]).toMatchObject({
+      kind: 'peer-source', available: true,
+    })
     expect(envClient.fetchModelCatalog).not.toHaveBeenCalled()
     expect(b.modelsRemote.catalog).toHaveBeenCalledTimes(1)
     const catalogCall = rpcCalls.find(c => c.endpoint === 'session/modelCatalog')

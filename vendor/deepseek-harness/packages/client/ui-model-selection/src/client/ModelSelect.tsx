@@ -52,7 +52,8 @@ import css from './ModelSelect.module.css'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { orderModelProviders } from './provider-order.ts'
 import {
-  classifyModelError, isInternalRelayProviderId, modelErrorMessageKey, modelSourceKey, type ModelErrorKind,
+  classifyModelError, isInternalRelayProviderId, modelCloudBadgeKind, modelErrorMessageKey, modelSourceKey,
+  type ModelErrorKind,
 } from './model-source.ts'
 
 /** Which pane the dropdown shows: the root menu, one drilled-in list, or a plugin-owned detail pane. */
@@ -72,6 +73,30 @@ const EFFORT_PANE: DrilledPane = { kind: 'effort' }
 // DeepSeek's own routes accept `off` in requests, but conversations with thinking
 // disabled give poor results, so the seat offers it only as the model's default.
 const OFF_HIDDEN_PROVIDERS: ReadonlySet<string> = new Set(['deepseek-account', 'deepseek-official'])
+
+// Canonical cloud outline shared with the sidebar session location badge
+// (dsh-shared execution-icons `cloudPath`), stroked with non-scaling-stroke so
+// the contour stays crisp at 12px micro-badge sizes.
+const CLOUD_OUTLINE_PATH = 'M6.65 18.75h11.3a4.2 4.2 0 0 0 .04-8.4 6.05 6.05 0 0 0-11.86-1.23 4.83 4.83 0 0 0 .52 9.63Z'
+
+function ModelCloudGlyph({ size, className }: { size: number; className?: string | undefined }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={CLOUD_OUTLINE_PATH} vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
 
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -590,13 +615,20 @@ export function ModelSelect(
       ?? (state.current === null || isInternalRelayProviderId(state.current.provider)
         ? t('trigger.fallback') : `${state.current.provider}/${state.current.model}`)
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
+  const triggerBadgeKind = state.current === null ? null : modelCloudBadgeKind(
+    state.current.provider,
+    state.sources?.[modelSourceKey(state.current.provider, state.current.model)],
+    state.isPeer === true,
+  )
+  const triggerBadgeLabel = triggerBadgeKind === 'vault' ? t('source.cloud') : t('group.relay')
+  const triggerAriaModel = triggerBadgeKind !== null ? `${modelLabel} · ${triggerBadgeLabel}` : modelLabel
   const triggerAria = waiting
     ? t('trigger.loading')
     : state.current === null
       ? t('trigger.selectAria')
       : effortLabel === undefined
-        ? t('trigger.aria', { model: modelLabel })
-        : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+        ? t('trigger.aria', { model: triggerAriaModel })
+        : t('trigger.ariaEffort', { model: triggerAriaModel, effort: effortLabel })
   const renderModelLabel = (
     provider: ModelLabelOwner['provider'], model: ModelLabelOwner['model'],
     placement: ModelLabelOwner['placement'], selected: boolean, fallback: ReactNode = model.name,
@@ -653,7 +685,8 @@ export function ModelSelect(
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? `${id}-menu` : undefined}
-        title={triggerLabel}
+        title={triggerBadgeKind !== null ? `${triggerLabel} · ${triggerBadgeLabel}` : triggerLabel}
+        data-source-badge={triggerBadgeKind ?? undefined}
         aria-busy={busy || waiting}
         data-selection-focus={selectionFocus ? '' : undefined}
         onBlur={() => { setSelectionFocus(false) }}
@@ -666,7 +699,9 @@ export function ModelSelect(
           }
         }}
       >
-        <IconDataOutlineRegular className={css.triggerIcon} size={16} />
+        {triggerBadgeKind !== null
+          ? <ModelCloudGlyph className={css.triggerIcon} size={16} />
+          : <IconDataOutlineRegular className={css.triggerIcon} size={16} />}
         {state.current === null ? <span className={clsx(css.triggerLabel, css.initialLabel)}>
           <span className={css.initialReserve} aria-hidden>{t('trigger.fallback')}</span>
           <span className={css.initialReserve} aria-hidden>{t('trigger.loading')}</span>
@@ -677,6 +712,11 @@ export function ModelSelect(
             currentChoice.group.provider, currentChoice.model, 'trigger', true,
             <FlipText className={css.triggerLabel} text={modelLabel} />, css.triggerSlot,
           )}
+        {triggerBadgeKind !== null && (
+          <span className={css.triggerSourceBadge} title={triggerBadgeLabel} data-source-badge={triggerBadgeKind} aria-hidden="true">
+            <ModelCloudGlyph size={12} />
+          </span>
+        )}
         {effortLabel !== undefined && <FlipText className={css.triggerEffort} text={effortLabel} />}
         {busy || waiting
           ? <StateDot state="ongoing" size={16} />
@@ -773,9 +813,8 @@ export function ModelSelect(
                         const selected = view.state.current?.provider === group.id && view.state.current.model === model.id
                         const modelSource = view.state.sources?.[modelSourceKey(group.id, model.id)]
                         const sourceOffline = modelSource?.available === false
-                        const hint = sourceOffline
-                          ? t('status.offline')
-                          : modelSource?.kind === 'cloud-vault' ? t('source.cloud') : undefined
+                        const badgeKind = modelCloudBadgeKind(group.id, modelSource, view.state.isPeer === true)
+                        const badgeLabel = badgeKind === 'vault' ? t('source.cloud') : t('group.relay')
                         return (
                           <button
                             ref={itemRef()}
@@ -783,6 +822,7 @@ export function ModelSelect(
                             role="menuitemradio"
                             aria-checked={selected}
                             data-source-offline={sourceOffline ? '' : undefined}
+                            data-source-badge={badgeKind ?? undefined}
                             id={`${id}-model-${index}`}
                             tabIndex={showSearch ? -1 : 0}
                             onFocus={() => { setHighlightedIndex(index) }}
@@ -802,7 +842,23 @@ export function ModelSelect(
                             <span className={css.optionCopy}>
                               <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
                             </span>
-                            {hint !== undefined && <span className={css.modelSourceHint}>{hint}</span>}
+                            {(badgeKind !== null || sourceOffline) && (
+                              <span className={css.modelMeta}>
+                                {sourceOffline && <span className={css.modelOfflineText}>{t('status.offline')}</span>}
+                                {badgeKind !== null && (
+                                  <span
+                                    className={css.modelSourceIcon}
+                                    role="img"
+                                    aria-label={badgeLabel}
+                                    title={sourceOffline ? `${badgeLabel} · ${t('status.offline')}` : badgeLabel}
+                                    data-source-badge={badgeKind}
+                                    data-source-offline={sourceOffline ? '' : undefined}
+                                  >
+                                    <ModelCloudGlyph size={12} />
+                                  </span>
+                                )}
+                              </span>
+                            )}
                             <span className={css.check}>
                               {view.state.pending?.provider === group.id && view.state.pending.model === model.id
                                 ? <StateDot state="ongoing" />

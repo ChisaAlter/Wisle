@@ -704,39 +704,6 @@ function resolvePowerSaveBlocker(injected) {
   return null;
 }
 
-/** @param {string} configFilePath */
-function loadPersistedCloudShareConfig(configFilePath) {
-  const read = readFileNoFollowSync(configFilePath);
-  if (read.status === 'ok') {
-    try {
-      const parsed = JSON.parse(read.text);
-      if (isPlainObject(parsed)) {
-        return {
-          enabled: parsed.enabled === true,
-          preventSuspendWhenSharing: parsed.preventSuspendWhenSharing === true,
-          cloudShareOwnerKey: cleanStr(parsed.cloudShareOwnerKey) || null,
-          updatedAtMs: typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs) ? Math.trunc(parsed.updatedAtMs) : 0,
-        };
-      }
-    } catch { /* Corrupt config falls back safely to default OFF */ }
-  }
-  return { enabled: false, preventSuspendWhenSharing: false, cloudShareOwnerKey: null, updatedAtMs: 0 };
-}
-
-/** @param {string} configFilePath @param {{ enabled: boolean, preventSuspendWhenSharing: boolean, cloudShareOwnerKey: string | null }} next @param {() => number} now */
-function savePersistedCloudShareConfig(configFilePath, next, now) {
-  const doc = {
-    version: 1,
-    enabled: Boolean(next.enabled),
-    preventSuspendWhenSharing: Boolean(next.preventSuspendWhenSharing),
-    cloudShareOwnerKey: next.cloudShareOwnerKey || null,
-    updatedAtMs: now(),
-  };
-  assertRegularWriteTarget(configFilePath);
-  atomicWriteFileSync(configFilePath, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  return doc;
-}
-
 /** Fetch fresh workspace/session/bot lists from local loopback Harness. @param {{ origin: string, cookie?: string, fetchImpl?: typeof fetch, WebSocketImpl?: any }} opts */
 async function fetchLoopbackCatalogSnapshot({ origin, cookie = '', fetchImpl = fetch, WebSocketImpl }) {
   const [wsRes, sessRes, botsRes] = await Promise.allSettled([
@@ -767,7 +734,5 @@ module.exports = {
   createCloudShareStreamMultiplexer,
   computeCloudShareOwnerKey,
   resolvePowerSaveBlocker,
-  loadPersistedCloudShareConfig,
-  savePersistedCloudShareConfig,
   fetchLoopbackCatalogSnapshot,
 };

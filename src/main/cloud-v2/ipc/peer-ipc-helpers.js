@@ -40,6 +40,7 @@ function derivePeerCapabilities(rawCaps) {
   return createDefaultCapabilities({
     protocolVersion: hasPortable ? 2 : 1,
     sessionReadMode: hasPortable ? 'readOpen' : 'legacyFollow',
+    bots: true,
     stagedRead: hasPortable,
     worktrees: hasPortable,
     handoffCert: hasPortable,

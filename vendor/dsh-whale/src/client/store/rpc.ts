@@ -935,7 +935,10 @@ function resolveRemoteEnvClient(method: string, options: BotRpcOptions, params: 
     if (axes.linkState === LINK_STATES.RECONNECTING || axes.linkState === LINK_STATES.OFFLINE) {
       reject('TARGET_UNAVAILABLE');
     }
-    if (!options.wakeConfirmed) {
+    // Peer bots live on their origin machine and are served by the space hub's
+    // botsRpc; the cloud sandbox sleeping or warming does not block that route.
+    const peerViaSpaceHub = kind === 'peer-device' && client.targetRef?.kind === 'primary-cloud';
+    if (!options.wakeConfirmed && !peerViaSpaceHub) {
       if (axes.runtimeState === RUNTIME_STATES.SLEEPING) reject('TARGET_SLEEPING');
       if (axes.runtimeState === RUNTIME_STATES.WARMING) reject('TARGET_WARMING');
     }

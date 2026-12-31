@@ -245,6 +245,35 @@ export function isVaultProviderId(providerId: string): boolean {
   return providerId.startsWith(VAULT_PROVIDER_PREFIX)
 }
 
+/** Cloud-source badge variant: space network vault model or another device's model. */
+export type ModelCloudBadgeKind = 'vault' | 'peer'
+
+/**
+ * Resolve which cloud glyph a model row or composer trigger displays.
+ * Cloud space network models and other-device models (relay, internal relay routes,
+ * `peer~` source groups, and `peer~`-origin session catalogs) share the cloud glyph;
+ * direct local providers return null so local models stay unmarked.
+ * @param providerId - provider or virtual selector group id.
+ * @param source - directory source metadata for this model, when present.
+ * @param peerOrigin - whether the directory itself belongs to a `peer~` session.
+ * @returns badge kind, or null for local-only models.
+ */
+export function modelCloudBadgeKind(
+  providerId: string,
+  source?: ModelSourceInfo,
+  peerOrigin = false,
+): ModelCloudBadgeKind | null {
+  if (source?.kind === 'cloud-vault' || isVaultProviderId(providerId)) return 'vault'
+  if (
+    source?.kind === 'relay'
+    || source?.entry?.execution === 'relay'
+    || isInternalRelayProviderId(providerId)
+    || isRelayGroupId(providerId)
+  ) return 'peer'
+  if (source?.kind === 'peer-source' || providerId.startsWith(PEER_SESSION_PREFIX) || peerOrigin) return 'peer'
+  return null
+}
+
 function normalizeRelayEntry(value: unknown): RelayModelEntry | null {
   const row = recordOf(value)
   if (row === null) return null
@@ -347,16 +376,27 @@ export function withoutInternalRelayGroups(groups: readonly ModelProviderGroup[]
 }
 
 /**
- * Build source metadata for native catalog groups (cloud vault network models).
+ * Build source metadata for native catalog groups (cloud vault network models and
+ * peer-source models). Peer-origin catalogs treat every non-vault model as served
+ * by the source device unless a later relay slice overrides the entry.
  * @param groups - native catalog groups.
+ * @param options - optional peer-origin flag for `peer~` session directories.
  * @returns source metadata keyed by group/model pair.
  */
-export function nativeModelSources(groups: readonly ModelProviderGroup[]): Record<string, ModelSourceInfo> {
+export function nativeModelSources(
+  groups: readonly ModelProviderGroup[],
+  options?: { readonly peerOrigin?: boolean },
+): Record<string, ModelSourceInfo> {
   const sources: Record<string, ModelSourceInfo> = {}
   for (const group of groups) {
-    if (!isVaultProviderId(group.id)) continue
+    const vault = isVaultProviderId(group.id)
+    const peer = !vault && (group.id.startsWith(PEER_SESSION_PREFIX) || options?.peerOrigin === true)
+    if (!vault && !peer) continue
     for (const model of group.models) {
-      sources[modelSourceKey(group.id, model.id)] = { kind: 'cloud-vault', available: true }
+      sources[modelSourceKey(group.id, model.id)] = {
+        kind: vault ? 'cloud-vault' : 'peer-source',
+        available: true,
+      }
     }
   }
   return sources

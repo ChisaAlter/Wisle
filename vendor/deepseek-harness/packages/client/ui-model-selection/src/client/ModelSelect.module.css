@@ -403,13 +403,60 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.modelSourceHint {
+/* Trailing source/status cluster: icons align in one column just left of the
+   selection check; only offline rows add a quiet status word. */
+.modelMeta {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.modelOfflineText {
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
   line-height: 16px;
   font-weight: 400;
   white-space: nowrap;
+}
+
+.modelSourceIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
+}
+
+.modelSourceIcon svg {
+  display: block;
+}
+
+.modelSourceIcon[data-source-offline] {
+  opacity: 0.5;
+}
+
+.modelOption:not(:disabled):hover .modelSourceIcon {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.triggerSourceBadge {
+  display: var(--dsh-composer-model-text-display, inline-flex);
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  /* Pull snug against the model name inside the trigger's 5px flex gap. */
+  margin-inline: -2px -1px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.triggerSourceBadge svg {
+  display: block;
 }
 
 .check {
