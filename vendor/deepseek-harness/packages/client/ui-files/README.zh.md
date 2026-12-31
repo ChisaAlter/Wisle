@@ -2,7 +2,9 @@
 
 [English](README.md) | 中文
 
-桌面 Files 树与编辑器注册原生 Sidebar 的 `files`、`desktop-file` 页签类型，主体位于 keyed `sidebar.right.pane.tab` 槽位。树和搜索主点击携带所属 Session 及其 cwd 进入 `workspaces.openPath`，HTML/PDF 同样走共享的 Files 与 Browser 打开链。旧 `surfaces.files`、`surfaces.file` 注册保留为兼容座位。约定：[slot 系统标准](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)。
+文件树通过 `FileTypeIcon` 显示文件类型，新建或重命名时跟随输入的文件名更新。未知格式显示通用文件图标。目录图标表示展开状态。
+
+桌面 Files 树与编辑器注册原生 Sidebar 的 `files`、`desktop-file` 页签类型，主体位于 keyed `sidebar.right.pane.tab` 槽位。树和搜索主点击携带所属 Session 及其 cwd 进入 `workspaces.openPath`，HTML/PDF 同样走共享的 Files 与 Browser 打开链。旧 `surfaces.files`、`surfaces.file` 注册保留为兼容座位。约定：[slot 系统标准](../../../docs/subsystems/slots.zh.md)。
 
 guide 只提供一个「文件」目录入口，`desktop-file` 编辑器由具体 Session 文件资源打开。旧无文件、内部 Sidebar、absolute、畸形与空根地址不挂载编辑器、不执行文件读取；主体复用标准 Files 目录面板，标题显示本地化 Files，所属 Session 取槽位标准 share。没有替换或持久布局迁移，页签记录、pane、展开与浮窗状态不变。有效文件地址、页签身份、缺 cwd 时的草稿与保存队列不变。
 

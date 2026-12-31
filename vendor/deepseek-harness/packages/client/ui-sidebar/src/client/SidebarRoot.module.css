@@ -1153,6 +1153,12 @@
   margin-top: 0;
 }
 
+:global(html:not([data-windows-titlebar]) [data-dsh-frame][data-rightbar-fullscreen]:not([data-desktop-tabs]):not([data-phone]))
+  .root > [data-dsh-sidebar-top-strip] ~ :is(.scrollRegion, .tabList, .footArea, .unifiedSearchWrap) {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+
 .root[data-desktop-tabs-active]:not(.collapsed) .scrollArea,
 .root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] ~ .scrollRegion > .scrollArea {
   grid-template-rows: 2px max-content 0px max-content;

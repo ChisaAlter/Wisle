@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { DiffPanelProps } from '../src/client/DiffPanel.tsx'
@@ -208,6 +208,27 @@ describe('DiffPanel', () => {
     await waitFor(() => {
       expect(b.gitUnstage).toHaveBeenCalledWith('/tmp/repo', 'README.md')
     })
+  })
+
+  it('keeps compact file actions tied to the selected path and confirms discard', async () => {
+    const path = 'src/features/release/ReportReleaseSummary11.ts'
+    const b = mount({
+      cwd: '/tmp/repo',
+      status: { refName: 'main' },
+      diff: SAMPLE,
+      entries: { ok: true, entries: [{ path: 'README.md', xy: 'M ' }, { path, xy: ' M' }] },
+    })
+    const [staged, unstaged] = await screen.findAllByRole('button', { name: 'More actions' })
+    fireEvent.click(staged!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unstage' }))
+    expect(b.gitUnstage).toHaveBeenCalledWith('/tmp/repo', 'README.md')
+    fireEvent.click(unstaged!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Discard' }))
+    expect(b.gitDiscard).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
+    expect(b.gitDiscard).toHaveBeenCalledWith('/tmp/repo', path)
+    expect(b.openFile).not.toHaveBeenCalled()
   })
 
   it('confirms discard before calling gitDiscard', async () => {

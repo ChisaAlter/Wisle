@@ -85,10 +85,12 @@ export function RemoteFileBody({ useTabInfo, t }) {
   return (
     <div className="dshr-editor">
       <div className="dshr-editorHead">
-        <FileTypeIcon path={baseName} size={14} />
-        <span className="dshr-mono dshr-ellipsis dshr-secondary" title={path}>{path}</span>
+        <div className="dshr-editorFile">
+          <FileTypeIcon path={baseName} size={14} />
+          <span className="dshr-mono dshr-ellipsis dshr-secondary" title={path}>{path}</span>
+        </div>
         {dirty ? <Tag tone="outline">{t('file.dirty')}</Tag> : null}
-        <span className="dshr-caption" style={{ flexShrink: 0 }}>{edit ? t('file.editing') : t('file.readonly')}</span>
+        <span className="dshr-caption">{edit ? t('file.editing') : t('file.readonly')}</span>
         {edit ? (
           <React.Fragment>
             <Button variant="primary" size="sm" onClick={save} disabled={saving || !dirty} loading={saving} feedback={saving ? t('file.saving') : undefined} title={t('file.saveHint')}>

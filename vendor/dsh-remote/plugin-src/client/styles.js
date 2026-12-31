@@ -108,8 +108,22 @@ button.dshr-dangerConfirm:hover:not(:disabled) { background: var(--dsw-alias-sta
 .dshr-treeName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshr-treeBadge { margin-left: auto; font-size: 11px; color: var(--dsw-alias-label-tertiary); flex-shrink: 0; }
 
-.dshr-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); }
+.dshr-editor { container-type: inline-size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); }
 .dshr-editorHead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); font-size: 12px; }
+.dshr-editorHead > :not(.dshr-editorFile), .dshr-editorFile > svg { flex: none; white-space: nowrap; }
+.dshr-editorFile { display: flex; align-items: center; gap: 8px; min-width: 0; }
+@container (max-width: 430px) {
+  .dshr-editorHead { flex-wrap: wrap; row-gap: 4px; }
+  .dshr-editorFile { flex-basis: 100%; }
+  .dshr-editorHead .dshr-caption { margin-left: auto; }
+}
+@container (max-width: 310px) {
+  .dshr-editorHead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .dshr-editorFile { grid-column: 1 / -1; }
+  .dshr-editorFile:has(+ [data-tone]) { grid-column-end: 3; }
+  .dshr-editorHead .dshr-caption { grid-area: 2 / 1; margin-left: 0; }
+  .dshr-editorHead button { grid-row: 2; }
+}
 .dshr-editorBody { flex: 1; overflow: auto; min-height: 0; display: flex; flex-direction: column; }
 .dshr-editorText { flex: 1; width: 100%; box-sizing: border-box; border: none; outline: none; resize: none; background: transparent; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.55; font-family: var(--ds-font-family-code, var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)); padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
 .dshr-editorView { font-size: 13px; line-height: 1.55; font-family: var(--ds-font-family-code, var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)); padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }

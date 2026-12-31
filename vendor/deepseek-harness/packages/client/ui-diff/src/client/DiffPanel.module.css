@@ -1,4 +1,5 @@
 .root {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -14,9 +15,20 @@
 .toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 8px 8px 0 12px;
+}
+
+.toolbar > * {
+  max-width: 100%;
+}
+
+.viewTools {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .hintBar {
@@ -71,6 +83,10 @@
 }
 
 .scope {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 2px 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
@@ -89,7 +105,6 @@
 
 .refresh {
   display: grid;
-  margin-left: auto;
   place-items: center;
   width: 24px;
   height: 24px;
@@ -178,8 +193,71 @@
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 
-.fileTitle {
+.file [data-disclosure-header] {
+  gap: 4px;
+}
+
+.file .fileRow {
+  min-height: 28px;
+}
+
+.file .fileContent {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.file .fileTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
   cursor: pointer;
+}
+
+.fileTitle > span {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.file .fileTitle:focus-visible {
+  outline-offset: -1px;
+}
+
+.fileActions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.fileActions .action {
+  display: var(--diff-inline-action, inline-flex);
+  margin-left: 0;
+}
+
+.fileActions .more {
+  display: var(--diff-more-action, none);
+  width: 28px;
+  padding: 0;
+}
+
+@container (max-width: 350px) {
+  .fileActions .action {
+    padding-inline: 5px;
+  }
+}
+
+@container (max-width: 304px) {
+  .fileActions:not(:has(.action:focus)) {
+    --diff-inline-action: none;
+    --diff-more-action: inline-flex;
+  }
+}
+
+.fileActions:has(.more:is(:focus, [aria-expanded="true"])) {
+  --diff-inline-action: none;
+  --diff-more-action: inline-flex;
 }
 
 @media (hover: hover) {
@@ -198,6 +276,7 @@
 
 .action {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;

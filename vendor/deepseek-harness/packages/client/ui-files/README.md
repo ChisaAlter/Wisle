@@ -2,7 +2,9 @@
 
 English | [中文](README.zh.md)
 
-The Desktop Files tree and editor register native Sidebar `files` and `desktop-file` tab types, with bodies on the keyed `sidebar.right.pane.tab` slot. Tree and search clicks use `workspaces.openPath` with the owning Session and its cwd, including the shared HTML/PDF Files-and-Browser route. The old `surfaces.files` and `surfaces.file` registrations remain compatibility seats. Contract: the [slot system standard](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md).
+The file tree uses `FileTypeIcon` for files, including names being entered or renamed. Unrecognized formats use the generic file icon. Directory icons indicate expansion instead.
+
+The Desktop Files tree and editor register native Sidebar `files` and `desktop-file` tab types, with bodies on the keyed `sidebar.right.pane.tab` slot. Tree and search clicks use `workspaces.openPath` with the owning Session and its cwd, including the shared HTML/PDF Files-and-Browser route. The old `surfaces.files` and `surfaces.file` registrations remain compatibility seats. Contract: the [slot system standard](../../../docs/subsystems/slots.md).
 
 The guide exposes one Files directory entry. The `desktop-file` editor opens for a specific Session file resource. Legacy fileless, internal Sidebar, absolute, malformed, and empty-root addresses mount no editor and perform no file reads. Their body reuses the standard Files directory panel, and their title shows localized Files. The owning Session comes from the slot's standard share. Tab records, panes, expanded state, and floating state remain unchanged without replacement or persisted-layout migration. Valid file addresses, tab identity, drafts without a cwd, and save queues stay unchanged.
 
