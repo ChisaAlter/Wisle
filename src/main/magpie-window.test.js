@@ -407,3 +407,53 @@ test('reuseActiveWindow restores minimized window before show and focus, and ope
   assert.equal(fakeScreen.listenerCount('display-removed'), 0);
   assert.equal(fakeScreen.listenerCount('display-added'), 0);
 });
+
+test('magpie:window minimize leaves fullscreen first, coalesces repeats, and skips minimizable=false', async (t) => {
+  const { mod, createdWindows } = loadWithMocks(t);
+  mod.openMagpieWindow({ url: 'http://127.0.0.1:3430/?k=abc', ownership: 'managed' });
+  const win = createdWindows[0];
+  let minimizeCalls = 0;
+  const setFullScreenCalls = [];
+  win.minimize = () => { minimizeCalls += 1; };
+  win.setFullScreen = (flag) => { setFullScreenCalls.push(flag); };
+  const ownedEvent = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const baseLeaveListeners = win.listenerCount('leave-full-screen');
+
+  // Non-fullscreen keeps setImmediate behavior.
+  win.webContents.ipc.emit('magpie:window', ownedEvent, 'minimize');
+  assert.equal(minimizeCalls, 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(minimizeCalls, 1);
+  assert.deepEqual(setFullScreenCalls, []);
+
+  // Fullscreen coalesces repeated requests into one setFullScreen and one minimize.
+  win.fullscreen = true;
+  win.webContents.ipc.emit('magpie:window', ownedEvent, 'minimize');
+  win.webContents.ipc.emit('magpie:window', ownedEvent, 'minimize');
+  assert.deepEqual(setFullScreenCalls, [false]);
+  assert.equal(minimizeCalls, 1);
+  assert.equal(win.listenerCount('leave-full-screen'), baseLeaveListeners + 1);
+
+  win.fullscreen = false;
+  win.emit('leave-full-screen');
+  assert.equal(minimizeCalls, 2);
+  assert.equal(win.listenerCount('leave-full-screen'), baseLeaveListeners);
+
+  // Window destroyed while exiting fullscreen is not minimized on leave-full-screen.
+  win.fullscreen = true;
+  win.webContents.ipc.emit('magpie:window', ownedEvent, 'minimize');
+  win.destroyed = true;
+  win.fullscreen = false;
+  win.emit('leave-full-screen');
+  assert.equal(minimizeCalls, 2);
+  assert.equal(win.listenerCount('leave-full-screen'), baseLeaveListeners);
+  win.destroyed = false;
+
+  // minimizable:false never leaves fullscreen or minimizes.
+  win.minimizable = false;
+  win.fullscreen = true;
+  win.webContents.ipc.emit('magpie:window', ownedEvent, 'minimize');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(setFullScreenCalls, [false, false]);
+  assert.equal(minimizeCalls, 2);
+});

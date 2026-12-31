@@ -4,6 +4,7 @@ const path = require('node:path');
 const { isHttpOrHttpsUrl, isLoopbackHttpUrl, isPackagedRendererFileUrl } = require('./local-url');
 const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
 const { onThemeChange, onLocaleChange } = require('./window-registry');
+const { minimizeWindow } = require('./window-minimize');
 
 const TOPBAR_HEIGHT = 38;
 const MAGPIE_PARTITION = 'persist:magpie';
@@ -163,11 +164,11 @@ function attachShellIpc(win, deps) {
   contents.ipc.on('magpie:window', (event, action) => {
     if (!isOwnedSender(event)) return;
     if (action === 'close') { win.close(); return; }
-    if (!['minimize', 'maximize'].includes(action)) return;
+    if (action === 'minimize') { minimizeWindow(win); return; }
+    if (action !== 'maximize') return;
     setImmediate(() => {
       if (win.isDestroyed()) return;
-      if (action === 'minimize' && win.minimizable) win.minimize();
-      if (action === 'maximize' && win.maximizable && !deps.nativeMotion.toggleNativeMaximize(win)) {
+      if (win.maximizable && !deps.nativeMotion.toggleNativeMaximize(win)) {
         if (win.isMaximized()) win.unmaximize(); else win.maximize();
       }
     });

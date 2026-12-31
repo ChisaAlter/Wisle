@@ -595,3 +595,53 @@ test('shell:chrome-metrics live-refreshes active acrylic/crystal tint on theme s
     else delete require.cache[transparencyPath];
   }
 });
+
+test('shell:window minimize leaves native fullscreen before minimizing and coalesces repeats', async () => {
+  const win = chromeTestWindow();
+  let minimizeCalls = 0;
+  const setFullScreenCalls = [];
+  win.minimize = () => { minimizeCalls += 1; };
+  win.setFullScreen = (flag) => { setFullScreenCalls.push(flag); };
+  const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.bindChromeIpc();
+    const listener = ipcListeners.get('shell:window');
+    assert.equal(typeof listener, 'function');
+    const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+
+    // Non-fullscreen keeps original setImmediate semantics.
+    listener(event, 'minimize');
+    assert.equal(minimizeCalls, 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(minimizeCalls, 1);
+    assert.deepEqual(setFullScreenCalls, []);
+
+    // Fullscreen exits fullscreen once, minimizes on leave-full-screen.
+    win.fullscreen = true;
+    listener(event, 'minimize');
+    listener(event, 'minimize');
+    assert.deepEqual(setFullScreenCalls, [false]);
+    assert.equal(minimizeCalls, 1);
+    win.fullscreen = false;
+    win.emit('leave-full-screen');
+    assert.equal(minimizeCalls, 2);
+
+    // minimizable:false and destroyed windows are skipped safely.
+    win.minimizable = false;
+    win.fullscreen = true;
+    listener(event, 'minimize');
+    win.emit('leave-full-screen');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setFullScreenCalls, [false]);
+    assert.equal(minimizeCalls, 2);
+
+    win.minimizable = true;
+    win.fullscreen = false;
+    win.isDestroyed = () => true;
+    listener(event, 'minimize');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(minimizeCalls, 2);
+  } finally {
+    restore();
+  }
+});
