@@ -2186,6 +2186,18 @@ test('icon-only launcher neutralizes the settings host’s asymmetric status ins
   assert.match(trigger, /place-items:\s*center;/);
 });
 
+test('account launcher menu viewport clips eclipse horizontal bleed without scrollbars and keeps 272px card width', () => {
+  const launcherCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'components', 'account-launcher.css'), 'utf8');
+  const cardRule = launcherCss.match(/\.dshc-am-card\.dshc-am-card\s*\{([^}]+)\}/)?.[1] || '';
+  assert.match(cardRule, /width:\s*272px;/);
+  assert.match(cardRule, /min-width:\s*min\(272px,\s*calc\(100vw - 24px\)\);/);
+  const viewportRule = launcherCss.match(/\.dshc-am-card\s*>\s*div\[role='presentation'\]:has\(>\s*\.dshc-am-body\)\s*\{([^}]+)\}/)?.[1] || '';
+  assert.match(viewportRule, /overflow-x:\s*clip\s*!important;/);
+  assert.doesNotMatch(viewportRule, /overflow-x:\s*hidden|max-height:/);
+  assert.match(launcherCss, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*overflow-x:\s*clip;/);
+  assert.doesNotMatch(launcherCss, /[A-Za-z0-9]+_viewport/);
+});
+
 test('account launcher tile matches sibling dock buttons and keeps avatar corner shapes identical', () => {
   const baseCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
   const launcherCss = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'components', 'account-launcher.css'), 'utf8');

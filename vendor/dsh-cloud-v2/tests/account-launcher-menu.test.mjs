@@ -282,6 +282,11 @@ test('account menu renders 272px card, header without hairline, chevronless devi
   assert.doesNotMatch(cardRule, /max-height:\s*none|overflow:\s*visible/);
   assert.doesNotMatch(cssText, /\.dshc-am-card[^{}]*>\s*div\s*\{[^}]*max-height:\s*none/);
   assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*padding:\s*6px 8px/);
+  const viewportClipRule = cssText.match(/\.dshc-am-card\s*>\s*div\[role='presentation'\]:has\(>\s*\.dshc-am-body\)\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(viewportClipRule, /overflow-x:\s*clip\s*!important/);
+  assert.doesNotMatch(viewportClipRule, /overflow-x:\s*hidden|max-height:/);
+  assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*overflow-x:\s*clip/);
+  assert.doesNotMatch(cssText, /[A-Za-z0-9]+_viewport/);
   assert.doesNotMatch(cssText, /dshc-am-cube|dshc-am-theme-cubes|dshc-theme-switch/);
 
   const h = await makeHarness({ language: 'zh-CN' });

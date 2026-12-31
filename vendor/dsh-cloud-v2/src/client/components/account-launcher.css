@@ -97,6 +97,16 @@
   padding-bottom: 16px;
 }
 
+/* Menu.tsx renders its hash-scoped viewport div[role='presentation'] as a direct
+ * child of the listClassName card, wrapping .dshc-am-body (the .material backdrop
+ * never matches). The eclipse canvas bleeds 22px past its 72px switch, which made
+ * computed overflow-x:auto add a 14px horizontal scroll range and a visible 5px
+ * scrollbar. overflow-x:clip forbids that scrolling without coercing overflow-y
+ * or clipping the switch button itself. */
+.dshc-am-card > div[role='presentation']:has(> .dshc-am-body) {
+  overflow-x: clip !important;
+}
+
 .dshc-am-body {
   display: flex;
   flex-direction: column;
@@ -281,6 +291,7 @@
   height: 48px;
   min-height: 48px;
   padding: 6px 8px;
+  overflow-x: clip;
   cursor: default;
 }
 
