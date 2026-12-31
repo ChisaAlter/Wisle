@@ -542,6 +542,11 @@
      gaps between them keep dragging the window. */
 }
 
+:global(html[data-platform='linux']) .frame:not([data-desktop-tabs]):not([data-phone]) .titlebarTrailing {
+  height: var(--dsh-desktop-topbar-height);
+  margin-top: 0;
+}
+
 /* Windows window controls have their own caption row above the content. */
 :global([data-windows-titlebar]) .titlebarTrailing {
   margin-right: 15px;

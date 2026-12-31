@@ -350,6 +350,12 @@
     transform 180ms var(--ds-ease-spring-snappy);
 }
 
+.closeBtn::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
 @media (hover: hover) {
   .tab:hover .closeBtn {
     opacity: 0.78;
@@ -394,6 +400,10 @@
   transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press);
+}
+
+.closeBtn:active::before {
+  inset: -4px;
 }
 
 .tab.tabDragging .closeBtn,

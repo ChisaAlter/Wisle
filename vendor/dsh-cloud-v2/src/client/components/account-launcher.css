@@ -94,6 +94,7 @@
   width: 224px;
   min-width: min(224px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
+  max-height: stretch;
 }
 
 /* Menu.tsx renders its hash-scoped viewport div[role='presentation'] as a direct
@@ -310,6 +311,7 @@
 
 .dshc-am-share-row {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   min-height: 40px;
@@ -379,6 +381,14 @@
 .dshc-am-switch:focus-visible {
   outline: 2px solid var(--dsw-alias-border-l3);
   outline-offset: 2px;
+}
+
+.dshc-am-body:has(> .dshc-am-device-list) {
+  min-height: 0;
+}
+
+.dshc-am-device-list {
+  overflow-y: auto;
 }
 
 .dshc-am-device {
