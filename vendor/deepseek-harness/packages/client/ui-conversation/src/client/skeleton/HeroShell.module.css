@@ -159,10 +159,14 @@
    ellipsis down to nothing, so folder and chevron always sit snug against
    whatever text remains — full text, ellipsized text, or none. */
 .workspace {
+  --workspace-gap: var(--dsh-hero-option-gap, 5px);
+  --workspace-inset-and-icon: calc(2 * 10px + 16px + var(--workspace-gap));
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  max-width: min(100%, 360px);
+  gap: var(--workspace-gap);
+  flex: 1 1 0;
+  min-width: var(--workspace-inset-and-icon);
+  max-width: max-content;
   min-height: 28px;
   padding: 0 10px;
   border: none;
@@ -204,6 +208,7 @@
 
 .workspaceLabel {
   min-width: 0;
+  max-width: calc(360px - var(--workspace-inset-and-icon));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -485,6 +485,55 @@ test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_CLO
   assert.equal(sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__, undefined, 'stop() must uninstall __DSH_CLOUD_V2_FILE_UPLOAD__');
 });
 
+test('draft target width follows the resized composer row, not the desktop viewport', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+  const row = /\[data-hero-chrome\] \[data-composer-flow\]:has\(\[data-dshc-draft-target\]\)\s*\{([^{}]*)/.exec(css)?.[1] ?? '';
+  assert.match(row, /container-type:\s*inline-size;/);
+  assert.match(css, /\.dshc-machineTrigger\[data-dshc-draft-target\]\s*\{[^{}]*max-width:\s*min\(240px,\s*35cqi\);/);
+  assert.match(css, /\.dshc-machineName\s*\{[^{}]*text-overflow:\s*ellipsis;/);
+});
+
+test('only ordinary drafts put the target next to the workspace, without a status dot', async t => {
+  const { mod, mini } = await loadCloudV2Module();
+  const slots = new Map();
+  const byId = {
+    draft: { blank: true, target: { kind: 'primary-cloud' } },
+    bot: { blank: true, presentation: { owner: 'dsh-bots:home' }, botId: 'teammate' },
+  };
+  mod.apply({
+    slots: {
+      inject: (_, fn) => fn(),
+      register(spec, component) { slots.set(spec.name, component); return () => {}; },
+    },
+    on() {}, effect(fn) { t.after(fn()); },
+    sessions: { list: { getSnapshot: () => ({ byId }) } }, workspaces: {}, uiWorkspace: {}, modelDirectories: {},
+  });
+  const render = (name, props) => mini.renderTree(mini.React.createElement(slots.get(name), props));
+  const row = (sessionId, hero = true) => render('conversation.hero.options', { sessionId, hero });
+  const dock = (sessionId, variant) => render('conversation.composer.dock.leading', { sessionId, variant });
+  const dots = tree => mini.findAll(tree, n => n.props?.className?.includes('dshc-machineDot')).length;
+  const local = row(undefined);
+  assert.equal(mini.collectText(local), '本机');
+  assert.equal(mini.findAll(local, n => n.tag === 'rect').length, 1);
+  assert.equal(dots(local), 0);
+  assert.equal(dock(undefined, 'hero'), null);
+  const cloud = row('draft');
+  assert.equal(mini.collectText(cloud), 'Wisle 云端');
+  assert.equal(mini.findAll(cloud, n => n.tag === 'rect').length, 0);
+  assert.equal(dots(cloud), 0);
+  assert.equal(dock('draft', 'hero'), null);
+  cloud.props.onClick({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({}) } });
+  const menu = render('shell.overlay', {});
+  assert.equal(dots(menu), 0);
+  assert.equal(mini.findAll(menu, n => n.props?.['aria-checked'] === true).length, 1);
+  assert.equal(row('draft', false), null);
+  assert.equal(dots(dock('draft', 'composer')), 1);
+  byId.draft.blank = false;
+  assert.equal(dots(dock('draft', 'composer')), 1);
+  assert.equal(row('bot'), null);
+  assert.equal(dots(dock('bot', 'composer')), 1);
+});
+
 test('CAPY-minimal below-composer trigger enforces click-again-to-close with aria-expanded sync and zero bloated footer/settings copy', async () => {
   const { mod, mini } = await loadCloudV2Module();
   const store = mod.createCloudV2Store({ bridge: null });
