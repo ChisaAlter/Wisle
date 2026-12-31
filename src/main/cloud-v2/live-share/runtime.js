@@ -21,14 +21,14 @@ function resolveAuthorizedTarget(authority, root, relative) {
 /**
  * One bridge per authenticated socket. No catalog, approvals or request cache
  * may survive replacement of the signed-in account or its device tunnel.
- * @param {{ userDataDir: string, machineId: string, primaryOrigin: string,
+ * @param {{ userDataDir: string, machineId: string, primaryOrigin: string, workspaceAuthority?: any,
  * getHarnessOrigin: () => string | null, getHarnessCookie?: () => string,
  * log?: (message: string) => void }} options
  */
 function createLiveShare(options) {
   const listeners = new Set();
   const notify = () => { for (const listener of listeners) listener(); };
-  const authority = createCachedWorkspaceAuthority();
+  const authority = options.workspaceAuthority ? { get: () => options.workspaceAuthority } : createCachedWorkspaceAuthority();
   let generation = 0;
   /** @type {ReturnType<typeof createCloudShareBridge> | null} */
   let bridge = null;

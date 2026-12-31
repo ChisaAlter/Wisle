@@ -2654,3 +2654,95 @@ test('origin-change uses nextOrigin despite lagging getter, retries when bots.li
     }
   });
 });
+
+test('cloud-share default ON: distinguishes never-explicitly-set from explicit opt-out and legacy defaults', async () => {
+  await withOwnedTempDir('wisle-csb-default-on-', async (tmpDir) => {
+    const configFile = path.join(tmpDir, 'cloud-share-config.json');
+    let userId = 'u_default_alice';
+    const makeBridge = () => createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId }),
+      getAccountHubSpaceId: () => 'sp_hub_default',
+      getDeviceId: () => 'dev_default',
+      isHubTunnelConnected: () => true,
+      publishHubCloudShare: () => true,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+
+    // 1. Never-set (missing file) -> startVerifiedShare defaults ON for verified owner.
+    let bridge = makeBridge();
+    try {
+      assert.equal(bridge.isEnabled(), false, 'stays fail-closed before personal hub verification');
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+    const persistedDefault = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.equal(persistedDefault.enabled, true);
+    assert.equal(persistedDefault.explicitlySet, false);
+
+    // 2. Restart same account without explicit change -> remains ON.
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+
+    // 3. Explicit opt-out -> persists across restart and startVerifiedShare never re-opens it.
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      await bridge.setConfig({ enabled: false });
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+    const persistedOff = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.equal(persistedOff.enabled, false);
+    assert.equal(persistedOff.explicitlySet, true);
+    assert.ok(persistedOff.cloudShareOwnerKey, 'explicit opt-out keeps owner binding');
+    const savedOwnerKey = persistedOff.cloudShareOwnerKey;
+
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false, 'explicit false must survive restart without being forced ON');
+    } finally { bridge.dispose(); }
+
+    // 4. Legacy explicit opt-out file (no explicitlySet field, enabled:false + bound ownerKey) stays OFF.
+    fs.writeFileSync(configFile, JSON.stringify({ version: 1, enabled: false, cloudShareOwnerKey: savedOwnerKey, updatedAtMs: Date.now() }));
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+
+    // 5. Legacy unbound default-off file (enabled:false + cloudShareOwnerKey:null) migrates to default ON.
+    fs.writeFileSync(configFile, JSON.stringify({ version: 1, enabled: false, cloudShareOwnerKey: null, updatedAtMs: 0 }));
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+
+    // 6. Corrupt file fails closed and is not force-enabled.
+    fs.writeFileSync(configFile, '{not-json');
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+
+    // 7. Config bound to a different account never auto-opens for the new account.
+    fs.rmSync(configFile, { force: true });
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+    userId = 'u_other_bob';
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false, 'other account on same device does not inherit auto-default');
+    } finally { bridge.dispose(); }
+  });
+});
