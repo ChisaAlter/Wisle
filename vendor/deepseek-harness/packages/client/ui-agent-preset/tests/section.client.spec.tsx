@@ -143,6 +143,17 @@ it('keeps the Legacy switch reachable when only custom modes are visible', () =>
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
+it('wraps keyboard focus in both directions between the two mode switches', () => {
+  view({ chatEnabled: true, chatWritable: true, legacyEnabled: true })
+  const { panel } = openAdvancedSettings()
+  const chat = within(panel).getByRole('switch', { name: en.enableChat })
+  const legacy = legacySwitch(panel)
+  expect(document.activeElement).toBe(chat)
+  expect(fireEvent.keyDown(chat, { key: 'Tab', shiftKey: true })).toBe(false)
+  expect(document.activeElement).toBe(legacy)
+  expect(fireEvent.keyDown(legacy, { key: 'Tab' })).toBe(false)
+  expect(document.activeElement).toBe(chat)
+})
 it('keeps Tab on the switch and returns Escape to the advanced settings button before closing Settings', () => {
   const closeSettings = vi.fn()
   view({ legacyEnabled: true }, undefined, closeSettings)

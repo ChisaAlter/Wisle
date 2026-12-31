@@ -50,6 +50,7 @@
 .advancedPanel {
   --dsh-preset-window-top: max(12px, var(--dsh-frame-overlay-top, 12px));
   position: fixed;
+  -webkit-app-region: no-drag;
   top: calc(anchor(bottom) + 4px);
   right: anchor(right);
   bottom: auto;

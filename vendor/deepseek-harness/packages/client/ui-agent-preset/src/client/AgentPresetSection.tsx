@@ -123,7 +123,7 @@ function AdvancedSettings({
       {t('advancedSettings')}<Chevron size={12} />
     </Button>
     {open && <Portal>
-      <MenuSurface ref={panel} id={id} role="dialog" data-menu-popup="" aria-label={t('advancedSettings')} tabIndex={-1}
+      <MenuSurface ref={panel} id={id} role="dialog" aria-modal="true" aria-label={t('advancedSettings')} tabIndex={-1}
         className={css.advancedPanel} style={{ positionAnchor: anchorName }}>
         {chatEnabled !== undefined && <ModeSwitch label={t('enableChat')} hint={t(chatIsDefault ? 'chatDefaultHint' : 'chatHint')}
           enabled={chatEnabled} disabled={chatDisabled} setEnabled={setChat} />}
