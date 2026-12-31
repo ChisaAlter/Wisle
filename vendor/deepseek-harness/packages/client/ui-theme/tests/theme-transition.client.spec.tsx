@@ -9,6 +9,7 @@ import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { ThemeRuntime } from '../src/client/index.ts'
 import { EclipseToggle } from '../src/client/EclipseToggle.tsx'
 import { ColorSchemeTiles } from '../src/client/ColorSchemeTiles.tsx'
+import type { ThemeKey } from '../src/client/locales.ts'
 import { applyAppearanceDocumentExtras, disposeAppearanceDocumentExtras } from '../src/appearance-apply.ts'
 import {
   THEME_TRANSITION_ATTR, resetThemeTransition, runThemeTransition,
@@ -237,7 +238,7 @@ describe('theme transition styles and controls', () => {
   })
 
   it('ColorSchemeTiles defaults to three settings tiles and honors a two-tile modes subset', () => {
-    const t = (key: 'appearance.light' | 'appearance.dark' | 'appearance.system') => key
+    const t = (key: ThemeKey): string => key
     const { rerender } = render(<ColorSchemeTiles preference="dark" t={t} setTheme={() => {}} />)
     expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['appearance.light', 'appearance.dark', 'appearance.system'])
     rerender(<ColorSchemeTiles preference="light" t={t} setTheme={() => {}} modes={['light', 'dark']} />)
@@ -248,7 +249,7 @@ describe('theme transition styles and controls', () => {
 
   it('renders a clean CSS switch that emits the next scheme without canvas effects', () => {
     const onToggle = vi.fn()
-    const t = (key: 'appearance.eclipseToggle') => key
+    const t = (key: ThemeKey): string => key
     const { container } = render(<EclipseToggle resolvedMode="light" t={t} onToggle={onToggle} />)
     const sw = screen.getByRole('switch')
     expect(sw.getAttribute('aria-checked')).toBe('false')
