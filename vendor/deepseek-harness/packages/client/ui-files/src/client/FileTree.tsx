@@ -15,8 +15,8 @@ import {
 import clsx from 'clsx'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  FileTypeIcon,
   IconChevronRightOutline14,
-  IconCodeOutline16,
   IconFolderClose16,
   IconFolderOpen16,
   Menu,
@@ -171,6 +171,7 @@ function flattenVisibleTree(
 
 function InlineNameRow({
   kind,
+  directory = kind === 'create-dir',
   initialValue,
   placeholder,
   error,
@@ -181,6 +182,7 @@ function InlineNameRow({
   style,
 }: {
   kind: FileTreeInlineEdit['kind']
+  directory?: boolean
   initialValue: string
   placeholder?: string | undefined
   error?: string | null | undefined
@@ -245,9 +247,9 @@ function InlineNameRow({
     >
       <div className={css.inlineRow}>
         <span className={css.twist} aria-hidden="true" />
-        {kind === 'create-dir'
+        {directory
           ? <IconFolderClose16 size={14} className={css.icon} />
-          : <IconCodeOutline16 size={14} className={css.icon} />}
+          : <FileTypeIcon size={14} path={draft} className={css.fileIcon} />}
         <input
           ref={inputRef}
           type="text"
@@ -827,6 +829,7 @@ function TreeNode({
         dataIndex={dataIndex}
         style={style}
         kind="rename"
+        directory={entry.kind === 'directory'}
         initialValue={inlineEdit.initialValue}
         placeholder={inlineNamePlaceholder}
         error={inlineEdit.error}
@@ -885,7 +888,7 @@ function TreeNode({
         ? (isExpanded
           ? <IconFolderOpen16 size={14} className={css.icon} />
           : <IconFolderClose16 size={14} className={css.icon} />)
-        : <IconCodeOutline16 size={14} className={css.icon} />}
+        : <FileTypeIcon size={14} path={entry.name} className={css.fileIcon} />}
       <span className={css.name}>{entry.name}</span>
     </button>
   )

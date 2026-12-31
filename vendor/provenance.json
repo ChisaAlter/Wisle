@@ -98,8 +98,8 @@
         "artifacts": [
           "lib/client.js"
         ],
-        "sourceHash": "631554b2a689212a882913540b1c481fe34e8db7f7e930a04f6b00c6e72e5291",
-        "artifactHash": "916da43673637981127576848ecc76a47a150c66d9d6bef5e27f9c62f7d5c1d0"
+        "sourceHash": "ef018d89049f346db2ef8596618c5104cc58ca6f674e6185e1d78025d5cfe814",
+        "artifactHash": "ce5f9dd2e55d4514cf500716f88c620fb646bae0e0f250799acd3a817374b3f4"
       },
       "recordCommands": [
         [

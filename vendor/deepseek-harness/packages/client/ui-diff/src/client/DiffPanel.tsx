@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
-  IconNowrapFillRegular, IconRefreshOutline16, IconWrapFillRegular, languageForPath,
+  IconEllipsisOutline16, IconNowrapFillRegular, IconRefreshOutline16, IconWrapFillRegular, languageForPath,
   Menu, Modal, ReviewDiff, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ReviewHunk, ReviewLineCommentTarget, ReviewNote } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -187,11 +187,13 @@ export function DiffPanel({
   const [scope, setScope] = useState<'worktree' | 'branch'>('worktree')
   const [baseRef, setBaseRef] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [fileMenuKey, setFileMenuKey] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [branches, setBranches] = useState<DiffBranchRef[]>([])
   const [activeCursor, setActiveCursor] = useState<DiffCursor | null>(null)
   const [scrollTick, setScrollTick] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const fileMenuAnchor = useRef<HTMLButtonElement | null>(null)
 
   const reload = useCallback(() => { setGeneration(n => n + 1) }, [])
 
@@ -502,8 +504,10 @@ export function DiffPanel({
     void runHunkOp(patchOp, row.path, patchText, action, hunkOpKey)
   }, [available, cwd, activeCursor, visibleRows, pendingOps, files, sectionFiles, fileViews, scope, gitStagePatch, gitUnstagePatch])
 
+  const menuRow = fileMenuKey === null ? undefined : visibleRows.find(row => row.key === fileMenuKey)
+  const actionsBlocked = menuOpen || menuRow !== undefined || discardPath !== null
   const dispatchCommand = useCallback((action: DiffCommandAction): void => {
-    if (menuOpen || discardPath !== null) return
+    if (actionsBlocked) return
     switch (action) {
       case 'next-hunk': navigateHunk(1); break
       case 'prev-hunk': navigateHunk(-1); break
@@ -512,7 +516,7 @@ export function DiffPanel({
       case 'toggle-stage-hunk': toggleStageActiveHunk(); break
       case 'toggle-split': toggleSplitView(); break
     }
-  }, [menuOpen, discardPath, navigateHunk, navigateFile, toggleStageActiveHunk, toggleSplitView])
+  }, [actionsBlocked, navigateHunk, navigateFile, toggleStageActiveHunk, toggleSplitView])
 
   const commandHandlerRef = useRef(dispatchCommand)
   commandHandlerRef.current = dispatchCommand
@@ -527,7 +531,7 @@ export function DiffPanel({
     if (event.defaultPrevented) return
     if (event.nativeEvent.isComposing || event.key === 'Process' || event.key === 'Dead') return
     if (event.ctrlKey || event.metaKey || event.altKey) return
-    if (menuOpen || discardPath !== null) return
+    if (actionsBlocked) return
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], .xterm') !== null) return
 
@@ -673,7 +677,14 @@ export function DiffPanel({
     )
   }
 
-  const fileRow = (row: VisibleDiffRow, actions: ReactNode): ReactNode => (
+  const fileActions = (row: VisibleDiffRow) => row.section === 'staged'
+    ? [{ id: 'unstage', label: t('unstage'), run: () => { void runOp(gitUnstage, row.path, 'unstage') } }]
+    : [
+      { id: 'stage', label: t('stage'), run: () => { void runOp(gitStage, row.path, 'stage') } },
+      { id: 'discard', label: t('discard'), run: () => { setDiscardPath(row.path) } },
+    ]
+
+  const fileRow = (row: VisibleDiffRow): ReactNode => (
     <div
       key={row.key}
       data-diff-row={row.key}
@@ -682,13 +693,49 @@ export function DiffPanel({
       <DisclosureRow
         icon={<IconCodeOutline16 size={14} />}
         title={row.path}
+        className={css.file}
+        rowClassName={css.fileRow}
+        contentClassName={css.fileContent}
         titleClassName={css.fileTitle}
         open={openKeys.has(row.key)}
         expandable
         onToggle={() => { toggle(row.key) }}
         onTitleActivate={() => { void openWorkspaceFile(row.path) }}
-        collapsedContent={actions}
-        keepContentWhenOpen
+        headerAccessory={row.section === 'combined' ? null : (
+          <div className={css.fileActions}>
+            {fileActions(row).map(action => (
+              <Button
+                key={action.id}
+                variant="ghost"
+                size="sm"
+                className={css.action}
+                disabled={pendingOps[row.path] !== undefined}
+                loading={pendingOps[row.path] === action.id}
+                onClick={action.run}
+              >
+                {action.label}
+              </Button>
+            ))}
+            <Tooltip label={t('file.more')} portal side="bottom">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={css.more}
+                aria-label={t('file.more')}
+                aria-haspopup="menu"
+                aria-expanded={menuRow === row || undefined}
+                disabled={pendingOps[row.path] !== undefined}
+                loading={pendingOps[row.path] !== undefined}
+                onClick={(event) => {
+                  fileMenuAnchor.current = event.currentTarget
+                  setFileMenuKey(menuRow === row ? null : row.key)
+                }}
+              >
+                <IconEllipsisOutline16 />
+              </Button>
+            </Tooltip>
+          </div>
+        )}
       >
         {hunksFor(row)}
       </DisclosureRow>
@@ -806,43 +853,45 @@ export function DiffPanel({
         >
           {t('expandAll')}
         </button>
-        <Tooltip label={t(split ? 'view.unified' : 'view.split')} side="bottom">
-          <button
-            type="button"
-            className={css.refresh}
-            aria-pressed={split}
-            aria-label={t('view.splitAria')}
-            data-diff-tool="split"
-            onClick={() => { setSplit(value => !value) }}
-          >
-            <IconCompareSplitOutlineRegular />
-          </button>
-        </Tooltip>
-        <Tooltip label={t(wrap ? 'view.nowrap' : 'view.wrap')} side="bottom">
-          <button
-            type="button"
-            className={css.refresh}
-            aria-pressed={wrap}
-            aria-label={t('view.wrapAria')}
-            data-diff-tool="wrap"
-            onClick={() => { setWrap(value => !value) }}
-          >
-            {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
-          </button>
-        </Tooltip>
-        <Tooltip label={t('refresh')} side="bottom">
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            className={css.refresh}
-            aria-label={t('refresh')}
-            loading={loading}
-            onClick={() => { reload() }}
-          >
-            <IconRefreshOutline16 size={14} />
-          </Button>
-        </Tooltip>
+        <div className={css.viewTools}>
+          <Tooltip label={t(split ? 'view.unified' : 'view.split')} side="bottom">
+            <button
+              type="button"
+              className={css.refresh}
+              aria-pressed={split}
+              aria-label={t('view.splitAria')}
+              data-diff-tool="split"
+              onClick={() => { setSplit(value => !value) }}
+            >
+              <IconCompareSplitOutlineRegular />
+            </button>
+          </Tooltip>
+          <Tooltip label={t(wrap ? 'view.nowrap' : 'view.wrap')} side="bottom">
+            <button
+              type="button"
+              className={css.refresh}
+              aria-pressed={wrap}
+              aria-label={t('view.wrapAria')}
+              data-diff-tool="wrap"
+              onClick={() => { setWrap(value => !value) }}
+            >
+              {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
+            </button>
+          </Tooltip>
+          <Tooltip label={t('refresh')} side="bottom">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              className={css.refresh}
+              aria-label={t('refresh')}
+              loading={loading}
+              onClick={() => { reload() }}
+            >
+              <IconRefreshOutline16 size={14} />
+            </Button>
+          </Tooltip>
+        </div>
       </div>
       <div className={css.hintBar} data-diff-hints>
         <span className={css.hintList}>
@@ -878,59 +927,13 @@ export function DiffPanel({
                     {stagedRows.length > 0 ? (
                       <section>
                         <h4 className={css.group}>{t('group.staged')}</h4>
-                        {stagedRows.map(row => fileRow(row, (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            type="button"
-                            className={css.action}
-                            disabled={pendingOps[row.path] !== undefined}
-                            loading={pendingOps[row.path] === 'unstage'}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              void runOp(gitUnstage, row.path, 'unstage')
-                            }}
-                          >
-                            {t('unstage')}
-                          </Button>
-                        )))}
+                        {stagedRows.map(fileRow)}
                       </section>
                     ) : null}
                     {unstagedRows.length > 0 ? (
                       <section>
                         <h4 className={css.group}>{t('group.unstaged')}</h4>
-                        {unstagedRows.map(row => fileRow(row, (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              type="button"
-                              className={css.action}
-                              disabled={pendingOps[row.path] !== undefined}
-                              loading={pendingOps[row.path] === 'stage'}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void runOp(gitStage, row.path, 'stage')
-                              }}
-                            >
-                              {t('stage')}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              type="button"
-                              className={css.action}
-                              disabled={pendingOps[row.path] !== undefined}
-                              loading={pendingOps[row.path] === 'discard'}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                setDiscardPath(row.path)
-                              }}
-                            >
-                              {t('discard')}
-                            </Button>
-                          </>
-                        )))}
+                        {unstagedRows.map(fileRow)}
                       </section>
                     ) : null}
                   </>
@@ -941,12 +944,26 @@ export function DiffPanel({
             ) : (
               <>
                 {truncated ? <p className={css.message}>{t('truncated')}</p> : null}
-                {combinedRows.map(row => fileRow(row, null))}
+                {combinedRows.map(fileRow)}
               </>
             )}
           </>
         )}
       </div>
+      <Menu
+        open={menuRow !== undefined}
+        anchor={null}
+        anchorRef={fileMenuAnchor}
+        portal
+        autoFocus
+        align="end"
+        items={menuRow === undefined ? [] : fileActions(menuRow)}
+        onClose={() => { setFileMenuKey(null) }}
+        onSelect={(id) => {
+          setFileMenuKey(null)
+          if (menuRow !== undefined && pendingOps[menuRow.path] === undefined) fileActions(menuRow).find(action => action.id === id)?.run()
+        }}
+      />
       <Modal
         open={discardPath !== null}
         onClose={() => { setDiscardPath(null) }}

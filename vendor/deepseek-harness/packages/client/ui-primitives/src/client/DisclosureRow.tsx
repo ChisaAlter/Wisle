@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, type KeyboardEvent, type MouseEvent, type Reac
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './icons/index.tsx'
 import { TextShimmer } from './TextShimmer.tsx'
+import { Tooltip } from './Tooltip.tsx'
 import { usePresence } from './usePresence.ts'
 import css from './DisclosureRow.module.css'
 
@@ -132,16 +133,18 @@ export const DisclosureRow = memo(function DisclosureRow({
           )}
           <TextShimmer active={running} className={contentClassName} contentClassName={contentLayoutClassName}>
             {onTitleActivate !== undefined && !expandOnRowClick ? (
-              <button
-                type="button"
-                className={clsx(css.title, css.titleButton, titleClassName)}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onTitleActivate()
-                }}
-              >
-                <TextShimmer>{title}</TextShimmer>
-              </button>
+              <Tooltip label={title} onlyWhenClipped portal side="bottom">
+                <button
+                  type="button"
+                  className={clsx(css.title, css.titleButton, titleClassName)}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onTitleActivate()
+                  }}
+                >
+                  <TextShimmer>{title}</TextShimmer>
+                </button>
+              </Tooltip>
             ) : (
               <TextShimmer className={clsx(css.title, titleClassName)}>{title}</TextShimmer>
             )}

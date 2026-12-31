@@ -93,6 +93,27 @@ describe('filterEntries', () => {
 })
 
 describe('FileTree', () => {
+  it('shows file type artwork in the tree and while entering a new filename', () => {
+    const entries = FAKE_ROOT.map(entry => ({ ...entry, path: entry.name }))
+    render(
+      <FileTree
+        entries={entries}
+        childrenByPath={{}}
+        expanded={new Set()}
+        onToggle={vi.fn()}
+        onOpenFile={vi.fn()}
+        inlineEdit={{ kind: 'create-file', parentPath: '', initialValue: '' }}
+      />,
+    )
+    const readme = screen.getByRole('treeitem', { name: 'README.md' })
+    expect(readme.querySelector('[data-file-type-mark]')).not.toBeNull()
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'summary.csv' } })
+    expect(input.parentElement?.querySelector('[data-file-type-mark]')).not.toBeNull()
+    fireEvent.change(input, { target: { value: 'summary.unknown' } })
+    expect(input.parentElement?.querySelector('[data-file-type-mark]')).toBeNull()
+  })
+
   it('renders a fake directory and opens a file on click', () => {
     const onOpenFile = vi.fn()
     const onMention = vi.fn()

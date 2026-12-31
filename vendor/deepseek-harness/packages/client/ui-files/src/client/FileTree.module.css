@@ -82,8 +82,12 @@
   transform: rotate(90deg);
 }
 
-.icon {
+.icon,
+.fileIcon {
   flex-shrink: 0;
+}
+
+.icon {
   color: var(--dsw-alias-label-secondary);
 }
 
