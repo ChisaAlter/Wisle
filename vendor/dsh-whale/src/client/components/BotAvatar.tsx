@@ -16,8 +16,8 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { botTargetUxState, useBotsLocale, useBotsState, type RemoteTargetHealth } from '../store/bots-store';
-import { isDeviceSharedBot, normalizeTargetKind, resolveBotSourceBadge, resolveBotTargetRef, type CloudDeviceSummary } from './bot-host-display';
-import { IconCloud, IconGauge, IconLaptop, IconPause } from './Icons';
+import { isCloudSandboxOrTargetBot, isDeviceSharedBot, normalizeTargetKind, resolveBotSourceBadge, resolveBotTargetRef, type CloudDeviceSummary } from './bot-host-display';
+import { IconCloud, IconGauge, IconPause } from './Icons';
 
 const EMPTY_BOTS: readonly BotRecord[] = [];
 const EMPTY_DEVICES: readonly CloudDeviceSummary[] = [];
@@ -342,17 +342,16 @@ export function BotAvatar({
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
   const showWarningRing = effectiveStatus === 'usage-limit';
   const hasCutoutDot = Boolean(effectiveStatus);
-  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
   const targetKind = host ? normalizeTargetKind({ ...host, id: host.id ?? botId ?? undefined }) : 'local';
-  const cloud = targetKind === 'primary-cloud' || targetKind === 'other-cloud' || targetKind === 'peer-device';
+  const cloud = Boolean(host) && isCloudSandboxOrTargetBot({ ...host, id: host.id ?? botId ?? undefined });
+  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, cloud);
   const takenOver = host?.hostState === 'taken_over' || host?.hostState === 'confirming' || host?.hostState === 'committed_unhealthy';
-  const HostIcon = cloud ? IconCloud : IconLaptop;
   const compact = size <= 24;
   let hostLabel: string | undefined;
-  if (host) {
+  if (cloud && host) {
     if (takenOver) {
       hostLabel = tr('bots.avatar.host.takenOver');
-    } else if (cloud) {
+    } else {
       const badge = resolveBotSourceBadge(
         { ...host, id: host.id ?? botId ?? undefined },
         allBots,
@@ -360,11 +359,6 @@ export function BotAvatar({
         locale,
       );
       hostLabel = badge?.tooltip ?? tr('bots.avatar.host.cloud');
-    } else {
-      hostLabel = tr('bots.avatar.host.local');
-      const shell = (globalThis.window as Window & { shell?: { hostname?: string } })?.shell;
-      const hostName = host.hostName?.trim() || shell?.hostname?.trim();
-      if (hostName) hostLabel += ` · ${hostName}`;
     }
   }
   const showImage = Boolean(src && imgState !== 'error');
@@ -377,7 +371,7 @@ export function BotAvatar({
       className={`dsh-bots-avatar-wrap ${className ?? ''}`.trim()}
       data-ring={showWarningRing ? 'warning' : undefined}
       title={hostLabel ? [hostLabel, resolvedStatusLabel].filter(Boolean).join(' · ') : resolvedStatusLabel}
-      data-host-mark={host ? (compact ? 'compact' : 'regular') : undefined}
+      data-host-mark={cloud ? (compact ? 'compact' : 'regular') : undefined}
       style={{ width: size, height: size, borderRadius, ...style }}
     >
       <span
@@ -434,7 +428,7 @@ export function BotAvatar({
         )}
       </span>
       <AvatarCutoutDot size={size} status={effectiveStatus} label={resolvedStatusLabel} />
-      {host && (
+      {cloud && (
         <span
           className="dsh-bots-avatar-host"
           data-host-badge={targetKind}
@@ -443,7 +437,7 @@ export function BotAvatar({
           aria-label={hostLabel}
           title={hostLabel}
         >
-          <HostIcon size={compact ? 10 : 13} strokeWidth={compact ? 2.4 : 2.1} />
+          <IconCloud size={compact ? 10 : 13} strokeWidth={compact ? 2.4 : 2.1} />
         </span>
       )}
     </span>
