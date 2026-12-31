@@ -2397,6 +2397,7 @@ if (typeof document !== "undefined") {
 
 [data-hero-chrome] [data-composer-flow]:has([data-dshc-draft-target]) {
   --dsh-hero-option-gap: 6px;
+  container-type: inline-size;
 
   [data-slot='conversation.hero.workspace'] > span:empty {
     display: contents;

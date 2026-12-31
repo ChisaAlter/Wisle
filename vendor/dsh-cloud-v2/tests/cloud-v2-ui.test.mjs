@@ -485,6 +485,14 @@ test('CloudV2Store installs EnvironmentRegistry on __DSH_TRANSPORT__ & __DSH_CLO
   assert.equal(sandbox.__DSH_CLOUD_V2_FILE_UPLOAD__, undefined, 'stop() must uninstall __DSH_CLOUD_V2_FILE_UPLOAD__');
 });
 
+test('draft target width follows the resized composer row, not the desktop viewport', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+  const row = /\[data-hero-chrome\] \[data-composer-flow\]:has\(\[data-dshc-draft-target\]\)\s*\{([^{}]*)/.exec(css)?.[1] ?? '';
+  assert.match(row, /container-type:\s*inline-size;/);
+  assert.match(css, /\.dshc-machineTrigger\[data-dshc-draft-target\]\s*\{[^{}]*max-width:\s*min\(240px,\s*35cqi\);/);
+  assert.match(css, /\.dshc-machineName\s*\{[^{}]*text-overflow:\s*ellipsis;/);
+});
+
 test('only ordinary drafts put the target next to the workspace, without a status dot', async t => {
   const { mod, mini } = await loadCloudV2Module();
   const slots = new Map();
