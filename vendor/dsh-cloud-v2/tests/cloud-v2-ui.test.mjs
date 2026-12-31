@@ -208,6 +208,40 @@ async function loadCloudV2Module(sandboxOverrides = {}) {
   return { mod: mod.exports, mini, sandbox };
 }
 
+test('workspace groups use a single cloud glyph without changing the target or flat and tab badges', async () => {
+  const { mod, mini } = await loadCloudV2Module();
+  const state = { entityTargets: {}, entityLifecycles: {}, devices: [], otherClouds: [] };
+  const store = { getState: () => state, subscribe: () => () => {} };
+  const session = (sessionTarget, inWorkspaceGroup) => mini.mount(mod.SidebarSessionBadge, {
+    store, sessionId: 's', sessionTarget, inWorkspaceGroup, cardLayout: !inWorkspaceGroup,
+  }).tree;
+  const folder = workspaceTarget => mini.mount(mod.SidebarWorkspaceBadge, { workspaceTarget }).tree;
+  const cloud = session({ kind: 'primary-cloud' }, false).children[0];
+  for (const target of [null, { kind: 'local' }]) {
+    assert.equal(folder(target), null);
+    assert.equal(session(target, true), null);
+  }
+  for (const [target, label] of [
+    [{ kind: 'peer-device', displayName: 'Mac' }, 'Mac'],
+    [{ kind: 'peer-device', displayName: 'Windows', online: false }, 'Windows · 离线'],
+    [{ kind: 'primary-cloud' }, 'Wisle 云端'],
+    [{ kind: 'other-cloud', displayName: 'VPS' }, 'VPS'],
+  ]) {
+    for (const [row, badge] of [['workspace', folder(target)], ['session', session(target, true)]]) {
+      assert.equal(badge.props[`data-dshc-${row}-badge`], target.kind);
+      assert.equal(badge.props.title, label);
+      assert.equal(badge.props['aria-label'], label);
+      assert.equal(badge.props.role, 'img');
+      assert.match(badge.props.className, /\bcloud\b/);
+      assert.deepEqual(badge.children, [cloud]);
+    }
+    if (target.kind !== 'primary-cloud') {
+      assert.notDeepEqual(session(target, false).children, [cloud]);
+      assert.notDeepEqual(mini.mount(mod.SessionTabLocationBadge, { store, sessionTarget: target }).tree.children, [cloud]);
+    }
+  }
+});
+
 test('two desktops observe the other machine through the account relay and resume on its native peer address', async t => {
   const { clientKey } = await import('../src/client/target-addresses.js');
   const machines = [

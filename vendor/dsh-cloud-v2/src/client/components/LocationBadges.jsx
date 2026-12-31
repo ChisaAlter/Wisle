@@ -1,5 +1,5 @@
 import React from 'react';
-import { TargetKindIcon } from '../icons.jsx';
+import { IconCloud, TargetKindIcon } from '../icons.jsx';
 import { getTargetDisplayName, useCloudV2State } from '../store.js';
 import { peerTargetOnline } from '../peer-session.js';
 
@@ -37,10 +37,23 @@ export function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
   );
 }
 
+function WorkspaceGroupBadge({ target, session, offline, otherClouds }) {
+  if (!target?.kind || target.kind === 'local') return null;
+  const name = target.displayName?.trim() || getTargetDisplayName(target, otherClouds);
+  const title = offline ? `${name} · 离线` : name;
+  return (
+    <span className="dshc-loc-badge cloud grouped" role="img" aria-label={title} title={title}
+      data-dshc-session-badge={session ? target.kind : undefined}
+      data-dshc-workspace-badge={session ? undefined : target.kind}>
+      <IconCloud size={14} />
+    </span>
+  );
+}
+
 /**
  * Sidebar session row badge (`sidebar.session.row.badge`).
  */
-export function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
+export function SidebarSessionBadge({ store, sessionId, sessionTarget, inWorkspaceGroup }) {
   const entityTarget = useCloudV2State(store, (s) => (sessionId ? s.entityTargets[sessionId] ?? null : null));
   const lifecycleInfo = useCloudV2State(store, (s) => (sessionId ? s.entityLifecycles[sessionId] ?? null : null));
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
@@ -48,12 +61,15 @@ export function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
 
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || 'local';
+  const offline = kind === 'peer-device' && !peerTargetOnline(target, devices);
+  if (inWorkspaceGroup) {
+    return <WorkspaceGroupBadge target={target} session offline={offline} otherClouds={otherClouds} />;
+  }
   const lifecycle = lifecycleInfo?.lifecycle || 'ACTIVE';
   const warn = lifecycle === 'CONFIRMING' || lifecycle === 'COMMITTED_UNHEALTHY';
 
   if (kind === 'local' && !warn) return null;
 
-  const offline = kind === 'peer-device' && !peerTargetOnline(target, devices);
   const title = offline
     ? `${getTargetDisplayName(target, otherClouds)} · 离线`
     : getTargetDisplayName(target, otherClouds);
@@ -69,14 +85,6 @@ export function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
  * Consistent cloud icon on workspace folders backed by a cloud target.
  */
 export function SidebarWorkspaceBadge({ workspaceTarget }) {
-  const kind = workspaceTarget?.kind || 'local';
-  if (kind === 'local') return null;
-
-  const offline = kind === 'peer-device' && workspaceTarget?.online === false;
-  const title = workspaceTarget?.displayName || (kind === 'primary-cloud' ? 'Wisle 云端' : '外部云端');
-  return (
-    <span className={resolveBadgeClass(kind, { offline })} title={title} data-dshc-workspace-badge={kind}>
-      <TargetKindIcon kind={kind} size={14} />
-    </span>
-  );
+  const offline = workspaceTarget?.kind === 'peer-device' && workspaceTarget.online === false;
+  return <WorkspaceGroupBadge target={workspaceTarget} offline={offline} />;
 }
