@@ -127,27 +127,28 @@ window.__ModuleLoader__.load({
   display:inline-flex;
   align-items:center;
   box-sizing:border-box;
-  width:30px;
-  height:17px;
+  width:36px;
+  height:20px;
   padding:2px;
   border-radius:999px;
+  corner-shape:round;
   flex:none;
-  background:var(--dsw-alias-switch-track,rgba(20,22,26,.18));
+  background:var(--dsw-alias-border-l3,rgba(20,22,26,.18));
   transition:background-color 160ms var(--ds-ease-spring-smooth,cubic-bezier(.22,1,.36,1));
 }
 .dsh-cm-row[aria-checked="true"] .dsh-cm-switch{
   background:var(--dsw-alias-switch-track-checked,#14161a);
 }
 .dsh-cm-switch__thumb{
-  width:13px;
-  height:13px;
+  width:16px;
+  height:16px;
   border-radius:50%;
+  corner-shape:round;
   background:var(--dsw-alias-switch-thumb,#ffffff);
-  box-shadow:0 1px 2px rgba(0,0,0,.22);
   transition:transform 160ms var(--ds-ease-spring-smooth,cubic-bezier(.22,1,.36,1)),background-color 160ms ease;
 }
 .dsh-cm-row[aria-checked="true"] .dsh-cm-switch__thumb{
-  transform:translateX(13px);
+  transform:translateX(16px);
   background:var(--dsw-alias-switch-thumb-checked,#ffffff);
 }
 .dsh-cm-model-label{
@@ -192,22 +193,6 @@ window.__ModuleLoader__.load({
 .dsh-cm-trigger-mode[data-continuous-phase="audit"]{
   background:var(--dsw-alias-state-done-bg,#f3eefe);
   color:var(--dsw-alias-state-done-primary,#6d28d9);
-}
-html[data-dsh-theme] body[data-ds-dark-theme] .dsh-cm-switch,
-body[data-ds-dark-theme] .dsh-cm-switch{
-  background:var(--dsw-alias-switch-track,rgba(255,255,255,.20));
-}
-html[data-dsh-theme] body[data-ds-dark-theme] .dsh-cm-row[aria-checked="true"] .dsh-cm-switch,
-body[data-ds-dark-theme] .dsh-cm-row[aria-checked="true"] .dsh-cm-switch{
-  background:var(--dsw-alias-switch-track-checked,#f4f6fa);
-}
-html[data-dsh-theme] body[data-ds-dark-theme] .dsh-cm-switch__thumb,
-body[data-ds-dark-theme] .dsh-cm-switch__thumb{
-  background:var(--dsw-alias-switch-thumb,#8890a0);
-}
-html[data-dsh-theme] body[data-ds-dark-theme] .dsh-cm-row[aria-checked="true"] .dsh-cm-switch__thumb,
-body[data-ds-dark-theme] .dsh-cm-row[aria-checked="true"] .dsh-cm-switch__thumb{
-  background:var(--dsw-alias-switch-thumb-checked,#111215);
 }
 @media (prefers-reduced-motion:reduce){
   .dsh-cm-row,

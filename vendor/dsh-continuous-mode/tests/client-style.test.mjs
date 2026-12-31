@@ -69,12 +69,38 @@ test('v5 native client uses Wisle semantic tokens and removes slider/canvas/Muta
   assert.doesNotMatch(clientSource, /paintCrystalGlass|CRYSTAL_DUST|crystal-canvas/);
   assert.doesNotMatch(clientSource, /dsh-continuous-chip__panel/);
   assert.doesNotMatch(clientSource, /:not\(\[data-dsh-skin\]\)/);
-  assert.match(clientSource, /--dsw-alias-switch-track/);
+  assert.match(clientSource, /--dsw-alias-border-l3/);
   assert.match(clientSource, /--dsw-alias-switch-track-checked/);
   assert.match(clientSource, /--dsw-alias-switch-thumb/);
   assert.match(clientSource, /--dsw-alias-switch-thumb-checked/);
-  assert.match(clientSource, /body\[data-ds-dark-theme\]/);
   assert.match(clientSource, /height:\s*34px/);
+});
+
+test('switch track and thumb match official capsule Switch and opt out of superellipse', () => {
+  const ruleBody = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = clientSource.match(new RegExp(`${escaped}\\{([^}]*)\\}`));
+    assert.ok(match, `missing CSS rule for ${selector}`);
+    return match[1];
+  };
+
+  const track = ruleBody('.dsh-cm-switch');
+  for (const decl of ['width:36px', 'height:20px', 'padding:2px', 'border-radius:999px', 'corner-shape:round']) {
+    assert.ok(track.includes(decl), `track missing ${decl}`);
+  }
+  assert.ok(track.includes('background:var(--dsw-alias-border-l3,rgba(20,22,26,.18))'));
+
+  const thumb = ruleBody('.dsh-cm-switch__thumb');
+  for (const decl of ['width:16px', 'height:16px', 'border-radius:50%', 'corner-shape:round']) {
+    assert.ok(thumb.includes(decl), `thumb missing ${decl}`);
+  }
+
+  const checkedTrack = ruleBody('.dsh-cm-row[aria-checked="true"] .dsh-cm-switch');
+  assert.ok(checkedTrack.includes('background:var(--dsw-alias-switch-track-checked,#14161a)'));
+
+  const checkedThumb = ruleBody('.dsh-cm-row[aria-checked="true"] .dsh-cm-switch__thumb');
+  assert.ok(checkedThumb.includes('transform:translateX(16px)'));
+  assert.ok(checkedThumb.includes('background:var(--dsw-alias-switch-thumb-checked,#ffffff)'));
 });
 
 test('client registers native switch menu option and trigger model label slots', () => {
