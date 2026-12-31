@@ -497,7 +497,8 @@ function registerCloudV2Ipc(options) {
     const activeTransfers = activeTransfersForUi(transfers);
     return /** @type {Record<string, unknown>} */ (stripSecretFields({
       stateSeq, creditRevision, cloudShare: cloudV2.liveShare?.snapshot() ?? null,
-      modelVaultEnabled: cloudV2.modelVaultSync?.isEnabled() ?? false,
+      modelVaultEnabled: cloudV2.modelRelay?.isEnabled?.() ?? (cloudV2.modelVaultSync?.isEnabled() ?? false),
+      modelVaultSpaceEnabled: cloudV2.modelVaultSync?.isEnabled() ?? false,
       available: true,
       primaryOrigin: cloudV2.primaryOrigin,
       connections, targets: buildTargetsList(cloudV2),

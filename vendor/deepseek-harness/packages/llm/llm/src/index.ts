@@ -1194,17 +1194,16 @@ export class LlmRuntime extends TypertRemoteService {
   }
 }
 
-/** Convert one adapter throw into the stream protocol's terminal outcome. */
-/** Map unregistered/unavailable internal relay routes to a clean offline failure without touching other providers. */
+/** Map missing internal relay adapters to a clean offline failure without touching other providers. */
 function adapterBoundaryFailureChunk(error: unknown, provider: string, signal?: AbortSignal): StreamChunk {
   const normalized = normalizeLlmFailure(error)
-  if (provider.startsWith('wisle-relay-') && !signal?.aborted && normalized.code !== 'ABORTED'
-    && (normalized.code === 'NO_ADAPTER' || normalized.code === 'UNKNOWN_MODEL' || normalized.code === 'INTERNAL_ERROR')) {
+  if (provider.startsWith('wisle-relay-') && !signal?.aborted && normalized.code === 'NO_ADAPTER') {
     return adapterFailureChunk(new LlmError('来源设备当前离线', 'MODEL_SOURCE_OFFLINE'), signal)
   }
   return adapterFailureChunk(error, signal)
 }
 
+/** Convert one adapter throw into the stream protocol's terminal outcome. */
 function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk {
   const failure = normalizeLlmFailure(error)
   return {

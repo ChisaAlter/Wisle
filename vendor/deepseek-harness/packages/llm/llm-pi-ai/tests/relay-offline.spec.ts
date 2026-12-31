@@ -107,3 +107,32 @@ describe('pi-ai relay bridge error mapping', () => {
     expect(removedPlain.finish).toMatchObject({ kind: 'error', failure: { code: 'NO_ADAPTER' } })
   })
 })
+
+describe('relay failure over-normalization guards', () => {
+  it('preserves EMPTY_RESPONSE, RATE_LIMIT and caller ABORTED semantics on relay routes', async () => {
+    const dir = await tempHome()
+    const emptyServer = await mockServer([
+      { events: ['{"choices":[{"delta":{"role":"assistant","content":""},"index":0,"finish_reason":null}]}', '{"choices":[{"delta":{},"index":0,"finish_reason":"stop"}]}', '[DONE]'] },
+    ])
+    const rateServer = await mockServer([
+      { status: 429, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error: { message: 'rate limit exceeded' } }) },
+    ])
+    const ctx = await boot(dir, {
+      providers: {
+        'wisle-relay-empty': { api: 'openai-completions', apiKeyEnv: 'RELAY_KEY', baseURL: emptyServer.url, models: [{ id: 'chat' }] },
+        'wisle-relay-rate': { api: 'openai-completions', apiKeyEnv: 'RELAY_KEY', baseURL: rateServer.url, models: [{ id: 'chat' }] },
+      },
+    })
+
+    const empty = await assemble(ctx, { provider: 'wisle-relay-empty', model: 'chat', messages: [] })
+    expect(empty.finish).toMatchObject({ kind: 'error', failure: { code: 'EMPTY_RESPONSE' } })
+
+    const rate = await assemble(ctx, { provider: 'wisle-relay-rate', model: 'chat', messages: [] })
+    expect(rate.finish).toMatchObject({ kind: 'error', failure: { code: 'RATE_LIMIT' } })
+
+    const aborted = new AbortController()
+    aborted.abort()
+    const cancel = await assemble(ctx, { provider: 'wisle-relay-empty', model: 'chat', messages: [], signal: aborted.signal })
+    expect(cancel.finish).toMatchObject({ kind: 'aborted', failure: { code: 'ABORTED' } })
+  })
+})

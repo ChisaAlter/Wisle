@@ -270,11 +270,10 @@ function reasoningInfo(
   }
 }
 
-/** Normalize local relay proxy and adapter errors to clean, non-retryable product failures. */
-function cleanRelayFailure(failure: LlmFailure): LlmFailure {
-  if (failure.code === 'CONTEXT_WINDOW_EXCEEDED') return failure
+/** Normalize relay connectivity and bridge-route failures; return undefined for unrelated provider/model codes. */
+function cleanRelayFailure(failure: LlmFailure): LlmFailure | undefined {
   const text = failure.message
-  if (failure.code === 'MODEL_RELAY_TIMEOUT' || failure.code === 'TIMEOUT' || text.includes('MODEL_RELAY_TIMEOUT')) {
+  if (failure.code === 'MODEL_RELAY_TIMEOUT' || text.includes('MODEL_RELAY_TIMEOUT')) {
     return { message: '来源设备响应超时，请稍后重试', code: 'MODEL_RELAY_TIMEOUT' }
   }
   if (failure.code === 'MODEL_UNAVAILABLE' || text.includes('MODEL_UNAVAILABLE')) {
@@ -283,7 +282,15 @@ function cleanRelayFailure(failure: LlmFailure): LlmFailure {
   if (failure.code === 'MODEL_PROVIDER_ERROR' || text.includes('MODEL_PROVIDER_ERROR')) {
     return { message: '来源设备上的模型服务暂不可用', code: 'MODEL_PROVIDER_ERROR' }
   }
-  return { message: '来源设备当前离线', code: 'MODEL_SOURCE_OFFLINE' }
+  if (
+    failure.code === 'MODEL_SOURCE_OFFLINE' || text.includes('MODEL_SOURCE_OFFLINE')
+    || failure.code === 'NO_ADAPTER' || failure.code === 'TRANSPORT'
+    || (failure.code === 'SERVER' && failure.status === 502)
+    || (failure.code === 'AUTH' && failure.status === 403)
+  ) {
+    return { message: '来源设备当前离线', code: 'MODEL_SOURCE_OFFLINE' }
+  }
+  return undefined
 }
 
 /** Native header TypeErrors can echo credentials; other plugin errors own their public message. */
@@ -659,13 +666,12 @@ export class PiAiAdapter extends LlmAdapter {
           }
           const deadlineReason = timeoutOf(totalDeadline.signal, 'LLM_REQUEST_TIMEOUT')
           if (deadlineReason !== undefined) throw deadlineReason
-          const chunk = result.value
+          let chunk = result.value
           if (options.provider.startsWith('wisle-relay-') && chunk.type === 'finish' && chunk.reason.kind === 'error') {
-            yield {
-              ...chunk,
-              reason: { ...chunk.reason, failure: cleanRelayFailure(chunk.reason.failure) },
-            }
-          } else if (chunk.type === 'finish'
+            const cleaned = cleanRelayFailure(chunk.reason.failure)
+            if (cleaned !== undefined) chunk = { ...chunk, reason: { ...chunk.reason, failure: cleaned } }
+          }
+          if (chunk.type === 'finish'
             && chunk.reason.kind === 'error'
             && providerRetryAfterMs !== undefined
             && chunk.reason.failure.providerRetryAfterMs === undefined) {
@@ -693,20 +699,18 @@ export class PiAiAdapter extends LlmAdapter {
         }
       }
     } catch (error: unknown) {
-      if (options.signal?.aborted) {
-        throw new LlmError('pi-ai request aborted by caller', 'ABORTED', { cause: error })
-      }
-      if (options.provider.startsWith('wisle-relay-')) {
-        const failure = error instanceof LlmError
-          ? error.failure
-          : { message: error instanceof Error ? error.message : 'relay request failed', code: 'MODEL_SOURCE_OFFLINE' }
-        throw LlmError.fromFailure(cleanRelayFailure(failure), { cause: error })
-      }
       if (timeoutOf(totalDeadline.signal, 'LLM_REQUEST_TIMEOUT') !== undefined) {
         throw new LlmError(`pi-ai request timed out after ${totalTimeoutMs}ms`, 'TIMEOUT', { cause: error })
       }
       if (timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {
         throw new LlmError(`pi-ai stream idle timeout after ${streamIdleTimeoutMs}ms`, 'TIMEOUT', { cause: error })
+      }
+      if (options.signal?.aborted) {
+        throw new LlmError('pi-ai request aborted by caller', 'ABORTED', { cause: error })
+      }
+      if (options.provider.startsWith('wisle-relay-') && error instanceof LlmError) {
+        const cleaned = cleanRelayFailure(error.failure)
+        if (cleaned !== undefined) throw LlmError.fromFailure(cleaned, { cause: error })
       }
       if (error instanceof LlmError && providerRetryAfterMs !== undefined && error.failure.providerRetryAfterMs === undefined) {
         throw LlmError.fromFailure({ ...error.failure, providerRetryAfterMs }, { cause: error })

@@ -207,6 +207,8 @@ function TurnErrorItem({ node, t }: {
   node: TurnErrorNode
   t: ChatViewSlotProps['t']
 }) {
+  const hideCode = node.code === undefined || node.code === 'INTERRUPTED' || node.code === 'MODEL_SOURCE_OFFLINE'
+    || /no adapter registered for provider ["']wisle-relay-/iu.test(node.message)
   return (
     <div className={css.turnErrorRow} role="status">
       <StateDot state="error" className={css.turnErrorDot} />
@@ -214,7 +216,7 @@ function TurnErrorItem({ node, t }: {
         <span className={css.turnErrorTitle}>{node.code === 'ACCOUNT_SIGNED_OUT' || node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
         <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
       </div>
-      {node.code !== undefined && node.code !== 'INTERRUPTED' && node.code !== 'MODEL_SOURCE_OFFLINE' && <code className={css.turnErrorCode}>{node.code}</code>}
+      {!hideCode && <code className={css.turnErrorCode}>{node.code}</code>}
     </div>
   )
 }
