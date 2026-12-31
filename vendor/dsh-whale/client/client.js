@@ -6807,17 +6807,16 @@ function BotAvatar({
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
   const showWarningRing = effectiveStatus === "usage-limit";
   const hasCutoutDot = Boolean(effectiveStatus);
-  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
   const targetKind = host ? normalizeTargetKind({ ...host, id: host.id ?? botId ?? void 0 }) : "local";
-  const cloud = targetKind === "primary-cloud" || targetKind === "other-cloud" || targetKind === "peer-device";
+  const cloud = Boolean(host) && isCloudSandboxOrTargetBot({ ...host, id: host.id ?? botId ?? void 0 });
+  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, cloud);
   const takenOver = host?.hostState === "taken_over" || host?.hostState === "confirming" || host?.hostState === "committed_unhealthy";
-  const HostIcon = cloud ? IconCloud : IconLaptop;
   const compact = size <= 24;
   let hostLabel;
-  if (host) {
+  if (cloud && host) {
     if (takenOver) {
       hostLabel = tr("bots.avatar.host.takenOver");
-    } else if (cloud) {
+    } else {
       const badge = resolveBotSourceBadge(
         { ...host, id: host.id ?? botId ?? void 0 },
         allBots,
@@ -6825,11 +6824,6 @@ function BotAvatar({
         locale
       );
       hostLabel = badge?.tooltip ?? tr("bots.avatar.host.cloud");
-    } else {
-      hostLabel = tr("bots.avatar.host.local");
-      const shell = globalThis.window?.shell;
-      const hostName = host.hostName?.trim() || shell?.hostname?.trim();
-      if (hostName) hostLabel += ` \xB7 ${hostName}`;
     }
   }
   const showImage = Boolean(src && imgState !== "error");
@@ -6841,7 +6835,7 @@ function BotAvatar({
       className: `dsh-bots-avatar-wrap ${className ?? ""}`.trim(),
       "data-ring": showWarningRing ? "warning" : void 0,
       title: hostLabel ? [hostLabel, resolvedStatusLabel].filter(Boolean).join(" \xB7 ") : resolvedStatusLabel,
-      "data-host-mark": host ? compact ? "compact" : "regular" : void 0,
+      "data-host-mark": cloud ? compact ? "compact" : "regular" : void 0,
       style: { width: size, height: size, borderRadius, ...style },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
@@ -6904,7 +6898,7 @@ function BotAvatar({
           }
         ),
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(AvatarCutoutDot, { size, status: effectiveStatus, label: resolvedStatusLabel }),
-        host && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        cloud && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
           "span",
           {
             className: "dsh-bots-avatar-host",
@@ -6913,7 +6907,7 @@ function BotAvatar({
             role: "img",
             "aria-label": hostLabel,
             title: hostLabel,
-            children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(HostIcon, { size: compact ? 10 : 13, strokeWidth: compact ? 2.4 : 2.1 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(IconCloud, { size: compact ? 10 : 13, strokeWidth: compact ? 2.4 : 2.1 })
           }
         )
       ]

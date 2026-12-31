@@ -761,10 +761,12 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.equal(botTabWrap.style.width, '18px');
   assert.equal(botTabWrap.style.height, '18px');
   assert.equal(botTabWrap.style.borderRadius, '5px');
-  assert.equal(botTabWrap.querySelector('[data-host-badge="local"] svg')?.getAttribute('width'), '10');
+  assert.equal(botTabWrap.querySelector('[data-host-badge]'), null, 'local bot tab avatar must not render a host badge');
+  assert.equal(botTabWrap.querySelector('.dsh-bots-avatar-host'), null);
+  assert.equal(botTabWrap.hasAttribute('data-host-mark'), false);
   assert.ok(botTabSideWrap, 'bot side chat session must render BotAvatar in shell.titlebar.tabs.leading');
   assert.equal(botTabSideWrap.style.width, '18px');
-  assert.ok(botTabSideWrap.querySelector('[data-host-badge="local"]'));
+  assert.equal(botTabSideWrap.querySelector('[data-host-badge]'), null, 'local side chat tab avatar must not render a host badge');
   assert.ok(dom.window.document.querySelector('#bot-tab-cloud-leading [data-host-badge="primary-cloud"]'));
   assert.equal(normalTabSection?.children.length, 0, 'ordinary session must render null in shell.titlebar.tabs.leading');
 
@@ -5167,7 +5169,7 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   assert.equal(doc.querySelector('#cloud-tab [data-host-badge="primary-cloud"] svg')?.getAttribute('width'), '10');
   assert.equal(doc.querySelector('#unrelated-local-tab')?.children.length, 0);
 
-  // 1. Renders exactly 2 cards with structured target badges (primary-cloud + local).
+  // 1. Renders exactly 2 cards: only the cloud bot carries an avatar badge; local bot stays a clean avatar.
   const cards = [...doc.querySelectorAll('.dsh-bots-card')];
   assert.equal(cards.length, 2, 'must render exactly 2 cards (剁椒 + 本机鱼)');
 
@@ -5180,8 +5182,12 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   assert.ok(cloudBadge, 'cloud bot must show restrained primary-cloud micro-badge');
   assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '13');
   assert.equal(duojiaoCard.querySelectorAll('[data-host-badge]').length, 1);
-  assert.equal(localCard.querySelector('[data-host-badge="primary-cloud"]'), null);
-  assert.ok(localCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="local"]'));
+  assert.equal(localCard.querySelector('[data-host-badge]'), null, 'local bot card must not render any host badge node');
+  assert.equal(localCard.querySelector('.dsh-bots-avatar-host'), null);
+  const localCardAvatarWrap = localCard.querySelector('.dsh-bots-avatar-wrap');
+  assert.ok(localCardAvatarWrap);
+  assert.equal(localCardAvatarWrap.style.width, '28px', 'removing badge must not change avatar layout width');
+  assert.equal(localCardAvatarWrap.hasAttribute('data-host-mark'), false);
 
   // 2. Right-clicking local bot exposes "移至云端" which delegates to Cloud v2 transferStart
   await act(async () => {
@@ -5350,8 +5356,232 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   assert.equal(reconcileCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'reconcile_pending');
   assert.match(reconcileCard.textContent, /外发待确认/);
 
-  assert.equal(cleanLocalCard.querySelector('[data-host-badge="primary-cloud"]'), null);
+  assert.equal(cleanLocalCard.querySelector('[data-host-badge]'), null);
+  assert.equal(cleanLocalCard.querySelector('.dsh-bots-avatar-host'), null);
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
+});
+
+domTest('Teammate avatar badges render only for cloud bots, omit DOM on local and peer bots, and keep name layout and locale labels clean', async (t, createDom) => {
+  const dom = createDom('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
+    url: 'http://localhost:3457/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const eventSources = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+  const cloudTargetKey = realCloudTargetKey('conn_badge', 'spc_badge');
+
+  dom.window.shell = {
+    cloudV2: {
+      getState: async () => ({ signedIn: true, connections: [], devices: [] }),
+      onStateChanged: () => () => {},
+    },
+  };
+
+  const now = Date.now();
+  const fetchImpl = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    if (body.method === 'bots.list') {
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({
+          ok: true,
+          result: {
+            botsEnabled: true,
+            botSidebarView: { sortBy: 'manual', displayMode: 'icons', hidePausedBots: false, hideSleepingWorkers: false },
+            bots: [
+              {
+                id: 'bot-local-winsync',
+                name: 'WinSyncBot-Primary',
+                activeHostKind: 'local',
+                target: { kind: 'local', targetKey: 'local', displayName: '本机' },
+                chatSessionId: 'ses_badge_loc1',
+                homeSessionId: 'ses_badge_loc1',
+                unread: true,
+                sidebarOrder: 0,
+                lastActiveAt: now,
+                createdAt: now - 3000,
+              },
+              {
+                id: 'bot-peer-syncwin',
+                name: 'SyncWin12-Node',
+                activeHostKind: 'peer-device',
+                shareSource: 'live-peer',
+                target: { kind: 'peer-device' },
+                originMachineId: 'peer-machine-syncwin12',
+                originHostName: 'SyncWin12',
+                originPlatform: 'win32',
+                chatSessionId: 'ses_badge_peer',
+                homeSessionId: 'ses_badge_peer',
+                sidebarOrder: 1,
+                lastActiveAt: now - 1000,
+                createdAt: now - 2000,
+              },
+              {
+                id: 'bot-cloud-duojiao',
+                name: '剁椒鱼头',
+                activeHostKind: 'primary-cloud',
+                spaceId: 'spc_badge',
+                target: { kind: 'primary-cloud', targetKey: cloudTargetKey, spaceId: 'spc_badge', displayName: 'Wisle 云端' },
+                chatSessionId: 'ses_badge_cld',
+                homeSessionId: 'ses_badge_cld',
+                unread: true,
+                sidebarOrder: 2,
+                lastActiveAt: now - 500,
+                createdAt: now - 1000,
+              },
+            ],
+            chatsByBot: {},
+            groups: [],
+            needsYou: {},
+          },
+        }),
+      };
+    }
+    return { ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ ok: true, result: {} }) };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.innerWidth = 1400;
+  dom.window.innerHeight = 900;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      AbortController,
+      Headers,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  let activeLocale = 'zh-CN';
+  const localeListeners = new Set();
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  harness.ctx.locale = {
+    register: () => () => {},
+    getLocale: () => ({ active: activeLocale }),
+    subscribe: (listener) => { localeListeners.add(listener); return () => localeListeners.delete(listener); },
+  };
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    dom.window.close();
+  });
+
+  const flush = async (ms = 60) => {
+    await act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+    await settle();
+  };
+
+  await act(async () => { root.render(h(Sidebar, { wide: true })); });
+  await flush(120);
+
+  const tileByName = (name) => [...doc.querySelectorAll('.dsh-bots-icon-tile-primary')].find(
+    (el) => el.querySelector('.dsh-bots-icon-tile-name')?.textContent === name,
+  );
+
+  const localTile = tileByName('WinSyncBot-Primary');
+  const peerTile = tileByName('SyncWin12-Node');
+  const cloudTile = tileByName('剁椒鱼头');
+  assert.ok(localTile, 'local teammate icon tile must render');
+  assert.ok(peerTile, 'peer teammate icon tile must render');
+  assert.ok(cloudTile, 'cloud teammate icon tile must render');
+
+  for (const tile of [localTile, peerTile]) {
+    assert.equal(tile.querySelectorAll('[data-host-badge]').length, 0, 'local/peer tile must render zero badge nodes');
+    assert.equal(tile.querySelector('.dsh-bots-avatar-host'), null, 'local/peer tile must not keep an empty badge wrapper');
+    const wrap = tile.querySelector('.dsh-bots-avatar-wrap');
+    assert.ok(wrap);
+    assert.equal(wrap.hasAttribute('data-host-mark'), false, 'no host-mark dot offset when no host badge is rendered');
+    assert.equal(wrap.style.width, '36px');
+    assert.equal(wrap.style.height, '36px');
+    assert.equal(wrap.querySelectorAll('svg').length, 0, 'local/peer avatar must not contain a laptop/cloud badge svg');
+  }
+
+  // Local status dot cutout stays at bottom-right (33px for size 36, inset 3) instead of shifting left for a badge.
+  const localTileSurface = localTile.querySelector('.dsh-bots-avatar-tile');
+  assert.ok(localTile.querySelector('.dsh-bots-avatar-dot'), 'local unread status dot still renders');
+  assert.match(localTileSurface.getAttribute('style') || '', /at 33px 33px/, 'local dot cutout stays bottom-right');
+
+  const cloudWrap = cloudTile.querySelector('.dsh-bots-avatar-wrap');
+  assert.equal(cloudWrap.getAttribute('data-host-mark'), 'regular');
+  const cloudBadge = cloudTile.querySelector('[data-host-badge="primary-cloud"]');
+  assert.ok(cloudBadge, 'cloud bot tile renders cloud badge');
+  assert.ok(cloudBadge.classList.contains('dsh-bots-avatar-host'));
+  assert.equal(cloudBadge.querySelectorAll('svg').length, 1);
+  assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '13');
+  assert.match(cloudBadge.querySelector('svg path')?.getAttribute('d') || '', /^M6\.65 18\.75h11\.3/, 'badge svg must be cloud icon path');
+  assert.match(cloudBadge.getAttribute('aria-label') || '', /云端/);
+  assert.equal(cloudTile.querySelectorAll('[data-host-badge]').length, 1);
+  assert.equal(cloudTile.querySelectorAll('svg path[d^="M20 16V7"], svg path[d^="M4.2 16.4"]').length, 0, 'no laptop icon anywhere in cloud tile');
+
+  // Name label truncation styles and absolute badge placement ensure badge presence never changes name width.
+  const botsCss = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'src', 'client', 'styles', 'bots.css'),
+    'utf8',
+  );
+  const nameRule = /\.dsh-bots-icon-tile-name\s*\{([^}]*)\}/.exec(botsCss)?.[1] ?? '';
+  assert.match(nameRule, /max-width:\s*100%/, 'name label fills available tile width without shrinking');
+  assert.match(nameRule, /text-overflow:\s*ellipsis/, 'long teammate names ellipsis cleanly');
+  const badgeRule = /\.dsh-bots-avatar-host\s*\{([^}]*)\}/.exec(botsCss)?.[1] ?? '';
+  assert.match(badgeRule, /position:\s*absolute/, 'cloud badge is out of flow and never squeezes sibling name labels');
+  assert.match(badgeRule, /corner-shape:\s*round/, 'badge overlay keeps rounded geometry rather than a square box');
+
+  // Locale switch: cloud badge aria label follows active locale, local/peer remain badge-free.
+  await act(async () => {
+    activeLocale = 'en-US';
+    for (const listener of localeListeners) listener();
+  });
+  await flush(30);
+  const cloudBadgeEn = tileByName('剁椒鱼头').querySelector('[data-host-badge="primary-cloud"]');
+  assert.ok(cloudBadgeEn);
+  assert.equal(cloudBadgeEn.getAttribute('aria-label'), 'Cloud sandbox');
+  assert.equal(tileByName('WinSyncBot-Primary').querySelector('[data-host-badge]'), null);
+  assert.equal(tileByName('SyncWin12-Node').querySelector('[data-host-badge]'), null);
 });
 
 domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and preserves shell controls from modal inert', async (t, createDom) => {

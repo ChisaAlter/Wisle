@@ -1146,3 +1146,28 @@ test('readiness probe preserves crossCloudSwitches/peerDeviceSwitches, fails fas
   assert.equal(snapAfterErr.connections[0].connectionState, 'Probing');
   assert.equal(snapAfterErr.connections[0].runtimeState, 'unknown');
 });
+
+test('setModelVault drives the displayed modelVaultEnabled switch from the local relay preference while keeping space vault state separate', async (t) => {
+  const { foundation, handlers, validHarnessEvent } = createHarnessTestEnv(t);
+  const auth = handlers.get('shell:cloud-v2-auth-action');
+  const getState = handlers.get('shell:cloud-v2-get-state');
+  const login = await auth(validHarnessEvent, {
+    action: 'login', userId: 'user-alice', spaceId: 'space-prod',
+    accessToken: 'tok-relay-switch', refreshToken: 'ref-relay-switch',
+  });
+  assert.equal(login.ok, true, login.code);
+  const session = foundation.accounts.current();
+  const input = { action: 'setModelVault', connectionId: session.conn.connectionId, spaceId: 'space-prod' };
+
+  assert.equal((await getState(validHarnessEvent)).modelVaultEnabled, true, 'local model switch defaults ON');
+  const spaceEnabledBefore = (await getState(validHarnessEvent)).modelVaultSpaceEnabled;
+  assert.deepEqual(await auth(validHarnessEvent, { ...input, enabled: false }), { ok: true });
+  assert.equal(foundation.modelRelay.isEnabled(), false);
+  const offState = await getState(validHarnessEvent);
+  assert.equal(offState.modelVaultEnabled, false, 'switch reflects local relay state OFF');
+  assert.equal(offState.modelVaultSpaceEnabled, spaceEnabledBefore, 'single-device toggle never writes space vault flag');
+
+  assert.deepEqual(await auth(validHarnessEvent, { ...input, enabled: true }), { ok: true });
+  assert.equal(foundation.modelRelay.isEnabled(), true);
+  assert.equal((await getState(validHarnessEvent)).modelVaultEnabled, true, 'switch reflects local relay state ON');
+});
