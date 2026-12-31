@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Menu, IconDeviceOutline16, IconSettingsOutlineRegular, IconUserOutlineRegular,
-  IconGlobeOutlineRegular, IconChevronRightOutlineRegular, IconChevronLeftOutlineRegular,
-  IconLightOutline16, IconDarkOutline16,
+  IconGlobeOutlineRegular, IconChevronLeftOutlineRegular, IconLightOutline16,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { launcherAccount } from '../launcher-status.js';
 import { launcherMenuCopy } from '../launcher-menu-copy.js';
@@ -30,48 +29,6 @@ function SignOutIcon() {
   );
 }
 
-// Mirrors ui-theme ColorSchemeTiles (light/dark subset only; package boundary keeps tiles local).
-// When preference is 'system', highlight the resolved active colorScheme; clicks write explicit light/dark.
-const THEME_CUBES = [
-  { id: 'light', labelKey: 'appearanceLight', Icon: IconLightOutline16 },
-  { id: 'dark', labelKey: 'appearanceDark', Icon: IconDarkOutline16 },
-];
-
-function ThemeCubes({ theme, host, copy }) {
-  const readSnapshot = useCallback(() => {
-    try {
-      const snap = theme.getTheme();
-      return `${snap?.preference || ''}|${snap?.active?.colorScheme || ''}`;
-    } catch {
-      return '|';
-    }
-  }, [theme]);
-  const subscribe = useCallback((onChange) => {
-    if (typeof host?.on !== 'function') return () => {};
-    const off = host.on('theme/change', onChange);
-    return typeof off === 'function' ? off : () => {};
-  }, [host]);
-  const [pref, activeScheme] = useSyncExternalStore(subscribe, readSnapshot).split('|');
-  const selected = pref === 'light' || pref === 'dark' ? pref : (activeScheme === 'dark' ? 'dark' : 'light');
-
-  return (
-    <div className="dshc-am-cube-row">
-      {THEME_CUBES.map(({ id, labelKey, Icon }) => (
-        <button key={id} type="button"
-          className={'dshc-am-cube' + (selected === id ? ' selected' : '')}
-          aria-pressed={selected === id} data-theme-cube={id}
-          onClick={(e) => {
-            e?.stopPropagation?.();
-            theme.setTheme(id);
-          }}>
-          <Icon />
-          {copy[labelKey]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = useRef(null);
   const bodyRef = useRef(null);
@@ -86,7 +43,7 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState('');
   const { slots } = host;
-  const { state, issue, zh, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
+  const { state, issue, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
   const deepseek = useSyncExternalStore(fn => host.on('account-ui/change', fn), () => host.get?.('accountUi')?.getSnapshot());
   const profile = deepseek?.details?.profile;
   const user = profile?.status === 'ready' ? profile.value : null;
@@ -95,8 +52,6 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
   const name = account ? account.displayName || account.userId || 'Wisle'
     : fallback ? user?.name || user?.contact || 'DeepSeek' : null;
   const avatar = fallback && deepseek.avatar?.status === 'ready' ? deepseek.avatar.url : account?.avatarUrl;
-  const theme = typeof host.get === 'function' ? host.get('theme') : null;
-  const themeSupported = Boolean(theme && typeof theme.getTheme === 'function' && typeof theme.setTheme === 'function');
   const copy = launcherMenuCopy(language);
   const menu = copy.menuLabel;
 
@@ -288,7 +243,6 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
               </div>
             </div>
           </div>
-          <div className="dshc-am-sep" role="separator" />
           {label && renderItem({
             id: 'connection-action', text: label, disabled: busy, onClick: () => select('connection-action'),
             icon: <IconSettingsOutlineRegular size={16} />,
@@ -303,15 +257,17 @@ export function AccountLauncher({ store, host, settingsOpen, openSettings, rende
           })}
           {renderItem({
             id: 'devices', icon: <IconGlobeOutlineRegular size={16} />, text: copy.devicesSharing,
-            chevron: <IconChevronRightOutlineRegular size={14} />, hasPopup: true,
+            hasPopup: true,
             onClick: () => { setView('devices'); focusSoon(backRef); },
           })}
-          {themeSupported && <>
-            <div className="dshc-am-sep" role="separator" />
-            <div className="dshc-am-theme-cubes" data-launcher-item="color-scheme-tiles">
-              <ThemeCubes theme={theme} host={host} copy={copy} />
-            </div>
-          </>}
+          <div className="dshc-am-item dshc-am-eclipse-row" role="group" aria-label={copy.appearance}
+            data-launcher-item="appearance-eclipse-row" onClick={e => e?.stopPropagation?.()}>
+            <span className="dshc-am-icon" aria-hidden="true"><IconLightOutline16 size={16} /></span>
+            <span className="dshc-am-label">{copy.appearance}</span>
+            <span className="dshc-am-eclipse-end">
+              {renderSlot('theme.eclipse-toggle', {}, { fallback: null })}
+            </span>
+          </div>
           {showSignOut && <>
             <div className="dshc-am-sep" role="separator" />
             {confirmingSignOut ? <div className="dshc-am-confirm" role="group" aria-label={copy.signOut}>

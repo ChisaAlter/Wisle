@@ -43,21 +43,21 @@ const COPY = {
   },
 };
 
-// Same labels as ui-theme settings appearance.light / appearance.dark / appearance.system.
-const THEME_LABELS = {
-  zh: { appearanceLight: '浅色', appearanceDark: '深色' },
-  en: { appearanceLight: 'Light', appearanceDark: 'Dark' },
-  ja: { appearanceLight: 'ライト', appearanceDark: 'ダーク' },
-  es: { appearanceLight: 'Claro', appearanceDark: 'Oscuro' },
-  fr: { appearanceLight: 'Clair', appearanceDark: 'Sombre' },
-  de: { appearanceLight: 'Hell', appearanceDark: 'Dunkel' },
-  ru: { appearanceLight: 'Светлая', appearanceDark: 'Тёмная' },
-  pt: { appearanceLight: 'Claro', appearanceDark: 'Escuro' },
+// Menu row label for the shared 3D eclipse light/dark switch (same concise word family as ui-theme appearance).
+const APPEARANCE_LABELS = {
+  zh: { appearance: '外观' },
+  en: { appearance: 'Appearance' },
+  ja: { appearance: '外観' },
+  es: { appearance: 'Apariencia' },
+  fr: { appearance: 'Apparence' },
+  de: { appearance: 'Erscheinungsbild' },
+  ru: { appearance: 'Оформление' },
+  pt: { appearance: 'Aparência' },
 };
 
 export function launcherMenuCopy(language) {
   const tag = String(language || '').toLowerCase();
   const base = tag.startsWith('zh') ? COPY.zh : COPY.en;
-  const themeLabels = THEME_LABELS[tag.slice(0, 2)] || THEME_LABELS.en;
-  return { ...base, ...themeLabels };
+  const appearanceLabel = APPEARANCE_LABELS[tag.slice(0, 2)] || APPEARANCE_LABELS.en;
+  return { ...base, ...appearanceLabel };
 }

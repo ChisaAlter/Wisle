@@ -22,6 +22,7 @@ vi.mock('../src/derive.ts', async (importOriginal) => {
   return { ...actual, deriveThemePreview: vi.fn(actual.deriveThemePreview) }
 })
 import { AppearanceSection } from '../src/client/AppearanceSection.tsx'
+import { disposeEclipseFxLayer, getEclipseVisualState } from '../src/eclipse-fx.ts'
 import { deriveThemePreview } from '../src/derive.ts'
 import { cropWallpaper } from '../src/wallpaper.ts'
 import type { AppearanceSectionComponentProps } from '../src/client/AppearanceSection.tsx'
@@ -234,6 +235,56 @@ describe('AppearanceSection', () => {
     expect(pressed('深色')).toBe('true')
     expect(pressed('浅色')).toBe('false')
     expect(pressed('跟随系统')).toBe('false')
+  })
+
+  it('scheme tile click to current scheme cancels a pending eclipse switch commit', () => {
+    let clock = 1000
+    const rafCallbacks = new Map<number, FrameRequestCallback>()
+    let rafSeq = 0
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafSeq += 1
+      rafCallbacks.set(rafSeq, cb)
+      return rafSeq
+    })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafCallbacks.delete(id)
+    })
+    try {
+      const b = mount('light', { preference: 'light', active: { colorScheme: 'light' } })
+      const toggle = screen.getByRole('switch', { name: COPY['appearance.eclipseToggle'] })
+      fireEvent.click(toggle)
+
+      act(() => {
+        clock += 200
+        const batch = [...rafCallbacks.values()]
+        rafCallbacks.clear()
+        for (const cb of batch) cb(clock)
+      })
+      expect(getEclipseVisualState().slide).toBeGreaterThan(0)
+      expect(b.setTheme).not.toHaveBeenCalled()
+
+      fireEvent.click(cube('浅色'))
+      expect(b.setTheme).toHaveBeenCalledTimes(1)
+      expect(b.setTheme).toHaveBeenCalledWith('light')
+      expect(document.getElementById('dsh-eclipse-fx')).toBeNull()
+
+      b.setTheme.mockClear()
+      act(() => {
+        clock += 3000
+        const batch = [...rafCallbacks.values()]
+        rafCallbacks.clear()
+        for (const cb of batch) cb(clock)
+      })
+      expect(b.setTheme).not.toHaveBeenCalled()
+      expect(rafCallbacks.size).toBe(0)
+      expect(getEclipseVisualState().slide).toBe(0)
+    } finally {
+      disposeEclipseFxLayer()
+      nowSpy.mockRestore()
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+    }
   })
 
   it('click drives setTheme; selection follows the store mirror', () => {

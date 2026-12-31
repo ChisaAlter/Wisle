@@ -356,6 +356,35 @@ describe('ui-theme apply', () => {
     expect(after.slots.entries(ITEM_SLOT)).toHaveLength(0)
   })
 
+  it('registers theme.eclipse-toggle slot seat through slot lifecycle and routes setTheme into ThemeRuntime', async () => {
+    const b = await bench()
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    expect(b.slots.entries('theme.eclipse-toggle')).toHaveLength(0)
+
+    const disposeDecl = b.slots.register(
+      {
+        name: 'root',
+        children: { 'theme.eclipse-toggle': { kind: 'single', scope: 'root' } },
+      } as never,
+      () => null,
+    )
+    await Promise.resolve()
+    const entries = b.slots.entries('theme.eclipse-toggle')
+    expect(entries).toHaveLength(1)
+    const injectFactory = entries[0]!.inject
+    if (typeof injectFactory !== 'function') throw new Error('expected theme.eclipse-toggle inject factory')
+    const makeFace = injectFactory as () => { setTheme: (id: string) => void }
+    const face = makeFace()
+    expect(typeof face.setTheme).toBe('function')
+    face.setTheme('dark')
+    expect((b.ctx.get('theme') as ThemeRuntime).getTheme().preference).toBe('dark')
+
+    disposeDecl()
+    await Promise.resolve()
+    expect(b.slots.entries('theme.eclipse-toggle')).toHaveLength(0)
+    await b.ctx.fiber.dispose()
+  })
+
   it('projects service snapshots into the section store and routes face writes back', async () => {
     const b = await bench()
     declareSlots(b.slots)

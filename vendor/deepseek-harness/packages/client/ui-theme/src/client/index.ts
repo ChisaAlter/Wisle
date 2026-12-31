@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AppearanceSectionInjected } from './AppearanceSection.tsx'
 import { AppearanceSection } from './AppearanceSection.tsx'
+import { ThemeEclipseToggleSeat } from './EclipseToggleSeat.tsx'
 import {
   applyAppearanceDocumentExtras, disposeAppearanceDocumentExtras, resolveBackdropMode,
   type BackdropMode,
@@ -104,6 +105,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Appearance settings page copy. */
     'settings.theme': ThemeKey
+  }
+  interface SlotMap {
+    /**
+     * Compact 3D light/dark eclipse switch seat. Declared as a `children` slot by
+     * hosts such as the account launcher; `ui-theme` supplies the shared runtime seat.
+     */
+    'theme.eclipse-toggle': { kind: 'single'; scope: 'root' }
   }
   interface GlobalStandardProps {
     /**
@@ -487,6 +495,7 @@ export class ThemeRuntime {
    * @param id - a registered theme id or `system`; unknown ids throw.
    */
   setTheme(id: string): void {
+    if (this.themeDisposed) return
     if (id !== 'system' && !this.themes.some(t => t.id === id)) {
       throw new Error(`theme "${id}" is not registered`)
     }
@@ -1668,4 +1677,12 @@ export function apply(ctx: ClientContext): void {
     locale: SETTINGS_NS,
     inject: injected,
   }, AppearanceSection))
+
+  ctx.slots.inject('theme.eclipse-toggle', () => ctx.slots.register({
+    name: 'theme.eclipse-toggle',
+    locale: SETTINGS_NS,
+    inject: () => ({
+      setTheme: (id: ThemePreference) => { theme.setTheme(id) },
+    }),
+  }, ThemeEclipseToggleSeat))
 }

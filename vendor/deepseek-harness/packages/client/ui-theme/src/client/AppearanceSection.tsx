@@ -40,8 +40,9 @@ import {
   TRANSPARENT_MIN_BLUR,
 } from '../wallpaper.ts'
 import type { createAppearanceRowStore } from './settings-store.ts'
+import { cancelEclipseTransition, triggerEclipseTransition } from '../eclipse-fx.ts'
 import { ColorSchemeTiles } from './ColorSchemeTiles.tsx'
-import { EclipseToggle } from './EclipseToggle.tsx'
+import { EclipseToggle, measureEclipseSunOrigin } from './EclipseToggle.tsx'
 import { ThemeLibrary } from './ThemeLibrary.tsx'
 import { BackgroundEffectRow } from './BackgroundEffectRow.tsx'
 import type { BackgroundEffectPreview } from './effect-presets.ts'
@@ -227,9 +228,24 @@ export function AppearanceSection({
     }
   }
 
+  const eclipseBtnRef = useRef<HTMLButtonElement | null>(null)
   const handleSetTheme = useCallback((id: ThemePreference) => {
-    setTheme(id)
-  }, [setTheme])
+    const nextScheme: 'light' | 'dark' = id === 'system'
+      ? (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : id
+    if (nextScheme !== resolvedMode && !minimalMode) {
+      triggerEclipseTransition({
+        targetMode: nextScheme,
+        origin: measureEclipseSunOrigin(eclipseBtnRef.current),
+        minimalMode,
+        immediateCommit: true,
+        onCommitTheme: () => setTheme(id),
+      })
+    } else {
+      cancelEclipseTransition()
+      setTheme(id)
+    }
+  }, [setTheme, resolvedMode, minimalMode])
 
   const libraryActionsRef = useRef({ setThemeHalf, setCustomThemes, previewTheme })
   useLayoutEffect(() => {
@@ -269,9 +285,11 @@ export function AppearanceSection({
         <div className={css.rowHead}>
           <h2 id="appearance-scheme-heading" className={css.heading}>{t('scheme.title')}</h2>
           <EclipseToggle
+            buttonRef={eclipseBtnRef}
             resolvedMode={resolvedMode}
+            minimalMode={minimalMode}
             t={t}
-            onToggle={handleSetTheme}
+            onToggle={setTheme}
           />
         </div>
         <ColorSchemeTiles preference={preference} t={t} setTheme={handleSetTheme} />

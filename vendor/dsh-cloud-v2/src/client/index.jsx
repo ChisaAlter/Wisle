@@ -307,7 +307,10 @@ export function apply(ctx) {
     ctx.slots.register(
       {
         name: 'settings.launcher',
-        children: { 'settings.launcher.action': { kind: 'list', scope: 'root' } },
+        children: {
+          'settings.launcher.action': { kind: 'list', scope: 'root' },
+          'theme.eclipse-toggle': { kind: 'single', scope: 'root' },
+        },
       },
       props => <AccountLauncher {...props} store={store} host={ctx} />,
     ),

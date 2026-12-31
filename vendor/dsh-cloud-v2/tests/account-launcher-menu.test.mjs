@@ -214,12 +214,14 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
     },
   };
   const slotsMap = new Map();
+  const slotSpecs = [];
+  const renderSlotCalls = [];
   m.apply({
     connection: { state: { subscribe: () => () => {}, getSnapshot: () => 'connected' }, reconnect: async () => {} },
     locale: { subscribe: () => () => {}, getSnapshot: () => ({ active: locale }) },
     slots: {
       inject: (_, fn) => fn(),
-      register(spec, component) { slotsMap.set(spec.name, component); return () => {}; },
+      register(spec, component) { slotSpecs.push(spec); slotsMap.set(spec.name, component); return () => {}; },
       subscribe: () => () => {}, getVersion: () => 1,
       entriesOfSlot: (key) => key === 'settings.launcher.action' ? [{ options: { id: 'remote', label: (lang) => lang.startsWith('zh') ? '远程连接' : 'Remote' } }] : [],
     },
@@ -242,7 +244,13 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
   const props = {
     settingsOpen: false,
     openSettings: id => opened.push(id),
-    renderSlot: () => null,
+    renderSlot: (key, owner, opts) => {
+      renderSlotCalls.push({ key, owner, opts });
+      if (key === 'theme.eclipse-toggle') {
+        return { type: 'button', props: { type: 'button', role: 'switch', 'aria-label': '明暗切换', 'data-eclipse-slot-switch': 'true' }, children: [] };
+      }
+      return null;
+    },
   };
   const mounted = mini.mount(slotsMap.get('settings.launcher'), props);
   const tree = () => mounted.rerender(props);
@@ -254,7 +262,7 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
 
   return {
     mini, tree, menuProps, findItem, findAction, clickItem, openMenu, authCalls, opened, subscribedEvents, theme, themeListeners,
-    findCube: (id) => mini.findAll(tree(), n => n.props?.['data-theme-cube'] === id)[0],
+    renderSlotCalls, slotSpecs,
     setAuthReply: (next) => { authReply = next; },
     setLocale: (next) => { locale = next; tree(); },
     setThemeState: (next) => { themeState = next; for (const fn of themeListeners) fn(themeState); tree(); },
@@ -266,94 +274,87 @@ async function makeHarness({ language = 'zh-CN', preference = 'dark', colorSchem
   };
 }
 
-test('account menu renders widened 320px card, two light/dark tiles, and clean production copy', async () => {
+test('account menu renders 272px card, header without hairline, chevronless devices row, and inline appearance slot row', async () => {
   const cssText = fs.readFileSync(path.join(PLUGIN_ROOT, 'src/client/components/account-launcher.css'), 'utf8');
-  const cardRule = cssText.match(/\.dshc-am-card\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(cardRule, /width:\s*320px/);
-  assert.match(cardRule, /min-width:\s*min\(320px,\s*calc\(100vw - 24px\)\)/);
-  assert.doesNotMatch(cssText, /dshc-theme-switch|dshc-ts-|dshc-am-appearance/);
+  const cardRule = cssText.match(/\.dshc-am-card\.dshc-am-card\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(cardRule, /width:\s*272px/);
+  assert.match(cardRule, /min-width:\s*min\(272px,\s*calc\(100vw - 24px\)\)/);
+  assert.doesNotMatch(cardRule, /max-height:\s*none|overflow:\s*visible/);
+  assert.doesNotMatch(cssText, /\.dshc-am-card[^{}]*>\s*div\s*\{[^}]*max-height:\s*none/);
+  assert.match(cssText, /\.dshc-am-item\.dshc-am-eclipse-row\s*\{[^}]*padding:\s*6px 8px/);
+  assert.doesNotMatch(cssText, /dshc-am-cube|dshc-am-theme-cubes|dshc-theme-switch/);
 
   const h = await makeHarness({ language: 'zh-CN' });
   h.openMenu();
   assert.equal(h.menuProps().open, true);
   const orderedIds = h.mini.findAll(h.tree(), n => n.props?.['data-launcher-item'] !== undefined)
     .map(n => n.props['data-launcher-item']);
-  assert.deepEqual(orderedIds, ['settings', 'action:remote', 'account-open', 'devices', 'color-scheme-tiles', 'sign-out']);
-  assert.equal(h.mini.findAll(h.tree(), n => n.props?.type === 'button' && n.props?.['data-theme-cube'] !== undefined).length, 2);
-  assert.equal(h.findCube('system'), undefined);
-  assert.equal(h.mini.findAll(h.tree(), n => n.props?.role === 'switch').length, 0);
+  assert.deepEqual(orderedIds, ['settings', 'action:remote', 'account-open', 'devices', 'appearance-eclipse-row', 'sign-out']);
 
-  const text = h.mini.collectText(h.tree());
-  for (const label of ['Ayase', '云端已连接', '设置', '远程连接', '账号设置', '设备与共享', '浅色', '深色', '退出登录']) {
-    assert.ok(text.includes(label), `missing zh label ${label}`);
-  }
-  assert.ok(!text.includes('外观'), 'appearance text row label removed');
-  assert.ok(!text.includes('跟随系统'), 'menu must not show system tile');
-  assert.doesNotMatch(text, /云端共享已开启|其他在线设备|Cloud sharing on|Cloud sharing enabled|Other devices online/);
+  // Header has no trailing hairline separator before 设置.
+  const body = h.mini.findAll(h.tree(), n => n.props?.className === 'dshc-am-body')[0];
+  const headerIdx = body.children.findIndex(n => n.props?.['data-launcher-header'] === 'identity');
+  assert.ok(headerIdx >= 0);
+  assert.equal(body.children[headerIdx + 1]?.props?.['data-launcher-item'], 'settings');
+  assert.notEqual(body.children[headerIdx + 1]?.props?.role, 'separator');
+
+  // Devices row has no chevron > icon but keeps drill-in semantics.
+  const devices = h.findItem('devices');
+  assert.equal(devices.props['aria-haspopup'], 'menu');
+  assert.equal(h.mini.findAll(devices, n => n.props?.className === 'dshc-am-chevron').length, 0);
+
+  // Appearance row is a non-button group with icon, label, and shared eclipse slot switch.
+  const row = h.findItem('appearance-eclipse-row');
+  assert.equal(row.tag, 'div');
+  assert.equal(row.props.role, 'group');
+  assert.equal(row.props['aria-label'], '外观');
+  assert.ok(h.mini.findAll(row, n => n.props?.className === 'dshc-am-icon').length >= 1);
+  assert.equal(h.mini.findAll(row, n => n.props?.role === 'switch').length, 1, 'only the planet switch role is rendered inside row');
+  assert.equal(h.mini.findAll(h.tree(), n => n.props?.['data-theme-cube'] !== undefined).length, 0);
   assert.equal(h.mini.findAll(h.tree(), n => n.props?.role === 'tablist' || n.props?.role === 'radio').length, 0);
 
-  h.setLocale('en-US');
-  const enText = h.mini.collectText(h.tree());
-  for (const label of ['Ayase', 'Cloud connected', 'Settings', 'Remote', 'Account settings', 'Devices & sharing', 'Light', 'Dark', 'Sign out']) {
-    assert.ok(enText.includes(label), `missing en label ${label}`);
+  // Slot declaration authorizes theme.eclipse-toggle on settings.launcher entry.
+  const launcherSpec = h.slotSpecs.find(spec => spec.name === 'settings.launcher');
+  assert.ok(launcherSpec.children['theme.eclipse-toggle']);
+  assert.equal(launcherSpec.children['theme.eclipse-toggle'].kind, 'single');
+  assert.equal(launcherSpec.children['theme.eclipse-toggle'].scope, 'root');
+  const call = h.renderSlotCalls.find(c => c.key === 'theme.eclipse-toggle');
+  assert.ok(call);
+  assert.equal(call.opts?.fallback, null);
+
+  // Clicking row container stops propagation so menu never dismisses.
+  let stopped = false;
+  row.props.onClick({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+
+  const text = h.mini.collectText(h.tree());
+  for (const label of ['Ayase', '云端已连接', '设置', '远程连接', '账号设置', '设备与共享', '外观', '退出登录']) {
+    assert.ok(text.includes(label), `missing zh label ${label}`);
   }
-  assert.ok(!enText.includes('Appearance'), 'en appearance text row label removed');
-  assert.ok(!enText.includes('System'), 'en menu must not show System tile');
+  assert.ok(!text.includes('跟随系统'), 'menu must not show system option');
+  assert.doesNotMatch(text, /云端共享已开启|其他在线设备|Cloud sharing on|Cloud sharing enabled|Other devices online/);
+
+  h.setLocale('en-US');
+  assert.equal(h.findItem('appearance-eclipse-row').props['aria-label'], 'Appearance');
+  const enText = h.mini.collectText(h.tree());
+  assert.ok(enText.includes('Appearance'));
+  assert.ok(!enText.includes('System'), 'en menu must not show System option');
 });
 
-test('color scheme tiles show explicit preference and resolve system preference to active colorScheme', async () => {
-  const h = await makeHarness({ preference: 'system', colorScheme: 'light' });
+test('devices row without chevron still drills in and returns to appearance row cleanly', async () => {
+  const h = await makeHarness({ language: 'zh-CN' });
   h.openMenu();
-  assert.ok(h.subscribedEvents.includes('theme/change'));
-  assert.equal(h.findCube('light').props['aria-pressed'], true, 'system preference highlights resolved light scheme');
-  assert.equal(h.findCube('dark').props['aria-pressed'], false);
-  assert.equal(h.findCube('system'), undefined);
-  assert.equal(h.findItem('theme-switch'), undefined);
-
-  const setThemeCalls = [];
-  const origSetTheme = h.theme.setTheme;
-  h.theme.setTheme = (id) => { setThemeCalls.push(id); origSetTheme(id); };
-  const clickCube = (id) => h.findCube(id).props.onClick({ stopPropagation() {} });
-
-  clickCube('dark');
-  assert.deepEqual(setThemeCalls, ['dark']);
-  assert.equal(h.theme.getTheme().preference, 'dark');
-  assert.equal(h.findCube('dark').props['aria-pressed'], true);
-  assert.equal(h.findCube('light').props['aria-pressed'], false);
-  assert.equal(h.menuProps().open, true, 'menu must stay open after switching to dark');
-
-  clickCube('light');
-  assert.deepEqual(setThemeCalls, ['dark', 'light']);
-  assert.equal(h.theme.getTheme().preference, 'light');
-  assert.equal(h.findCube('light').props['aria-pressed'], true);
-  assert.equal(h.menuProps().open, true, 'menu must stay open after switching to light');
-
-  // Persisted system preference highlights whichever active colorScheme is live.
-  h.setThemeState({ preference: 'system', active: { colorScheme: 'dark' } });
-  assert.equal(h.findCube('dark').props['aria-pressed'], true);
-  assert.equal(h.findCube('light').props['aria-pressed'], false);
-  h.setThemeState({ preference: 'system', active: { colorScheme: 'light' } });
-  assert.equal(h.findCube('light').props['aria-pressed'], true);
-  assert.equal(h.findCube('dark').props['aria-pressed'], false);
+  assert.ok(h.findItem('appearance-eclipse-row'));
+  h.clickItem('devices');
   assert.equal(h.menuProps().open, true);
+  assert.ok(h.findItem('devices-back'));
+  assert.equal(h.findItem('appearance-eclipse-row'), undefined);
 
-  const darkSystem = await makeHarness({ preference: 'system', colorScheme: 'dark' });
-  darkSystem.openMenu();
-  assert.equal(darkSystem.findCube('dark').props['aria-pressed'], true, 'system + dark active highlights dark tile');
-});
-
-test('color scheme tiles degrade safely when theme service is absent or getTheme throws', async () => {
-  const missing = await makeHarness({ withTheme: false });
-  missing.openMenu();
-  assert.equal(missing.findItem('color-scheme-tiles'), undefined);
-  assert.equal(missing.menuProps().open, true);
-
-  const h = await makeHarness({ withTheme: true });
-  h.theme.getTheme = () => { throw new Error('boom'); };
-  h.openMenu();
-  assert.equal(h.findCube('light').props['aria-pressed'], true);
-  assert.equal(h.findCube('dark').props['aria-pressed'], false);
+  const body = h.mini.findAll(h.tree(), n => n.props?.className === 'dshc-am-body')[0];
+  body.props.onKeyDown({ key: 'ArrowLeft', target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
   assert.equal(h.menuProps().open, true);
+  assert.ok(h.findItem('devices'));
+  assert.ok(h.findItem('appearance-eclipse-row'), 'appearance row restored when returning from devices');
 });
 
 test('devices & sharing drill-in keeps menu open, exposes cloud share switch and clean device states', async () => {
@@ -440,16 +441,15 @@ test('sign out requires explicit confirmation, supports cancel, and runs logout 
   assert.equal(alerts[0]?.props['data-tone'], 'warn');
 });
 
-test('launcherMenuCopy resolves localized labels and settings-matching theme tile strings', () => {
+test('launcherMenuCopy resolves localized appearance labels without legacy tile strings', () => {
   assert.equal(launcherMenuCopy('zh-CN').settings, '设置');
   assert.equal(launcherMenuCopy('zh-Hant').signOut, '退出登录');
   assert.equal(launcherMenuCopy('en-US').settings, 'Settings');
-  assert.equal(launcherMenuCopy('ja-JP').settings, 'Settings');
-  assert.equal(launcherMenuCopy('zh-CN').appearanceLight, '浅色');
-  assert.equal(launcherMenuCopy('zh-CN').appearanceDark, '深色');
-  assert.equal(launcherMenuCopy('en-US').appearanceLight, 'Light');
-  assert.equal(launcherMenuCopy('en-US').appearanceDark, 'Dark');
-  assert.equal(launcherMenuCopy('ja-JP').appearanceDark, 'ダーク');
-  assert.equal(launcherMenuCopy('de-DE').appearanceLight, 'Hell');
-  assert.equal('appearance' in launcherMenuCopy('zh-CN'), false);
+  assert.equal(launcherMenuCopy('zh-CN').appearance, '外观');
+  assert.equal(launcherMenuCopy('en-US').appearance, 'Appearance');
+  assert.equal(launcherMenuCopy('ja-JP').appearance, '外観');
+  assert.equal(launcherMenuCopy('fr-FR').appearance, 'Apparence');
+  assert.equal(launcherMenuCopy('de-DE').appearance, 'Erscheinungsbild');
+  assert.equal('appearanceLight' in launcherMenuCopy('zh-CN'), false);
+  assert.equal('appearanceDark' in launcherMenuCopy('zh-CN'), false);
 });
