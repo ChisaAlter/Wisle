@@ -51,6 +51,7 @@ import {
 import type {
   GenerateOptions,
   ImageAttachmentAccess,
+  LlmFailure,
   LlmImageRequestPricing,
   LlmModelInfo,
   LlmProviderInfo,
@@ -269,6 +270,29 @@ function reasoningInfo(
   }
 }
 
+/** Normalize relay connectivity and bridge-route failures; return undefined for unrelated provider/model codes. */
+function cleanRelayFailure(failure: LlmFailure): LlmFailure | undefined {
+  const text = failure.message
+  if (failure.code === 'MODEL_RELAY_TIMEOUT' || text.includes('MODEL_RELAY_TIMEOUT')) {
+    return { message: '来源设备响应超时，请稍后重试', code: 'MODEL_RELAY_TIMEOUT' }
+  }
+  if (failure.code === 'MODEL_UNAVAILABLE' || text.includes('MODEL_UNAVAILABLE')) {
+    return { message: '来源设备已无法提供此模型', code: 'MODEL_UNAVAILABLE' }
+  }
+  if (failure.code === 'MODEL_PROVIDER_ERROR' || text.includes('MODEL_PROVIDER_ERROR')) {
+    return { message: '来源设备上的模型服务暂不可用', code: 'MODEL_PROVIDER_ERROR' }
+  }
+  if (
+    failure.code === 'MODEL_SOURCE_OFFLINE' || text.includes('MODEL_SOURCE_OFFLINE')
+    || failure.code === 'NO_ADAPTER' || failure.code === 'TRANSPORT'
+    || (failure.code === 'SERVER' && failure.status === 502)
+    || (failure.code === 'AUTH' && failure.status === 403)
+  ) {
+    return { message: '来源设备当前离线', code: 'MODEL_SOURCE_OFFLINE' }
+  }
+  return undefined
+}
+
 /** Native header TypeErrors can echo credentials; other plugin errors own their public message. */
 function requestHeaderDiagnostic(error: unknown): string {
   if (error instanceof TypeError) {
@@ -435,6 +459,9 @@ export class PiAiAdapter extends LlmAdapter {
   private profileOf(snapshot: PiAiSnapshot, provider: string): ResolvedPiAiProviderProfile {
     const profile = snapshot.profiles.get(provider)
     if (profile === undefined) {
+      if (provider.startsWith('wisle-relay-')) {
+        throw new LlmError('来源设备当前离线', 'MODEL_SOURCE_OFFLINE')
+      }
       throw new LlmError(`pi-ai adapter does not own provider "${provider}"`, 'NO_ADAPTER')
     }
     return profile
@@ -448,6 +475,9 @@ export class PiAiAdapter extends LlmAdapter {
     if (failure !== undefined) throw new LlmError(failure, 'INVALID_CONFIG')
     const resolved = snapshot.models.getModel(provider, model)
     if (resolved === undefined) {
+      if (provider.startsWith('wisle-relay-')) {
+        throw new LlmError('来源设备当前离线', 'MODEL_SOURCE_OFFLINE')
+      }
       throw new LlmError(`pi-ai provider "${provider}" has no configured model "${model}"`, 'UNKNOWN_MODEL')
     }
     return resolved
@@ -636,7 +666,11 @@ export class PiAiAdapter extends LlmAdapter {
           }
           const deadlineReason = timeoutOf(totalDeadline.signal, 'LLM_REQUEST_TIMEOUT')
           if (deadlineReason !== undefined) throw deadlineReason
-          const chunk = result.value
+          let chunk = result.value
+          if (options.provider.startsWith('wisle-relay-') && chunk.type === 'finish' && chunk.reason.kind === 'error') {
+            const cleaned = cleanRelayFailure(chunk.reason.failure)
+            if (cleaned !== undefined) chunk = { ...chunk, reason: { ...chunk.reason, failure: cleaned } }
+          }
           if (chunk.type === 'finish'
             && chunk.reason.kind === 'error'
             && providerRetryAfterMs !== undefined
@@ -673,6 +707,10 @@ export class PiAiAdapter extends LlmAdapter {
       }
       if (options.signal?.aborted) {
         throw new LlmError('pi-ai request aborted by caller', 'ABORTED', { cause: error })
+      }
+      if (options.provider.startsWith('wisle-relay-') && error instanceof LlmError) {
+        const cleaned = cleanRelayFailure(error.failure)
+        if (cleaned !== undefined) throw LlmError.fromFailure(cleaned, { cause: error })
       }
       if (error instanceof LlmError && providerRetryAfterMs !== undefined && error.failure.providerRetryAfterMs === undefined) {
         throw LlmError.fromFailure({ ...error.failure, providerRetryAfterMs }, { cause: error })

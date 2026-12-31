@@ -362,18 +362,24 @@ async function executeOAuthAction(cloudV2, input) {
 /** @param {any} cloudV2 @param {any} session @param {Extract<AuthAction, {action: 'setModelVault' | 'setCloudShare'}>} input */
 async function setSharing(cloudV2, session, input) {
   const vault = input.action === 'setModelVault';
-  const service = vault ? cloudV2.modelVaultSync : cloudV2.liveShare;
-  if (!service || session !== cloudV2.accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD
-    || (vault && session.conn.spaceId !== input.spaceId)) {
+  if (vault) {
+    if (session !== cloudV2.accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD
+      || session.conn.spaceId !== input.spaceId || typeof cloudV2.modelRelay?.setEnabled !== 'function') {
+      return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
+    }
+    try {
+      await cloudV2.modelRelay.setEnabled(input.enabled);
+      return { ok: true };
+    } catch {
+      return ipcFailure('MODEL_VAULT_UNAVAILABLE', '未能更新模型云端设置，请重试');
+    }
+  }
+  const service = cloudV2.liveShare;
+  if (!service || session !== cloudV2.accounts.current() || session.conn.kind !== TARGET_KINDS.PRIMARY_CLOUD) {
     return ipcFailure('ACCOUNT_HUB_UNAVAILABLE', '请先连接个人空间');
   }
-  try {
-    await service.setEnabled(input.enabled);
-    return { ok: true };
-  } catch (error) {
-    if (!vault) throw error;
-    return ipcFailure('MODEL_VAULT_UNAVAILABLE', '未能更新模型云端设置，请重试');
-  }
+  await service.setEnabled(input.enabled);
+  return { ok: true };
 }
 
 /** @param {any} cloudV2 @param {AuthAction} input */
@@ -496,7 +502,8 @@ function registerCloudV2Ipc(options) {
     const activeTransfers = activeTransfersForUi(transfers);
     return /** @type {Record<string, unknown>} */ (stripSecretFields({
       stateSeq, creditRevision, cloudShare: cloudV2.liveShare?.snapshot() ?? null,
-      modelVaultEnabled: cloudV2.modelVaultSync?.isEnabled() ?? false,
+      modelVaultEnabled: cloudV2.modelRelay?.isEnabled?.() ?? (cloudV2.modelVaultSync?.isEnabled() ?? false),
+      modelVaultSpaceEnabled: cloudV2.modelVaultSync?.isEnabled() ?? false,
       available: true,
       primaryOrigin: cloudV2.primaryOrigin,
       connections, targets: buildTargetsList(cloudV2),
@@ -578,6 +585,7 @@ function registerCloudV2Ipc(options) {
       cloudV2.browserOAuth?.subscribe?.(() => pushStateChanged({ trigger: 'oauth:changed' })),
       cloudV2.liveShare?.subscribe(() => pushStateChanged({ trigger: 'cloudShare:changed' })),
       cloudV2.modelVaultSync?.subscribe(() => pushStateChanged({ trigger: 'modelVault:changed' })),
+      cloudV2.modelRelay?.subscribe?.(() => pushStateChanged({ trigger: 'modelVault:changed' })),
       cloudV2.modelSync?.subscribe?.(() => pushStateChanged({ trigger: 'modelSync:changed' })),
       cloudV2.transferEngine?.subscribeStateChanged?.((/** @type {unknown} */ _entry, /** @type {Record<string, unknown>} */ event) => {
         if (typeof event.opId === 'string' && typeof event.creditState === 'string') {
