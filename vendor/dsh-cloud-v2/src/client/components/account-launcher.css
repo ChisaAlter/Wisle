@@ -87,10 +87,22 @@
   outline-offset: 2px;
 }
 
-.dshc-am-card {
-  width: 320px;
-  min-width: min(320px, calc(100vw - 24px));
-  max-width: calc(100vw - 24px);
+/* Two-class specificity keeps 272px outer width over Menu.module.css portaled
+ * .list min-width and .portal width:max-content regardless of CSS load order. */
+.dshc-am-card.dshc-am-card {
+  box-sizing: border-box;
+  width: 272px;
+  min-width: min(272px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
+  padding-bottom: 16px;
+  overflow: visible;
+  max-height: none;
+}
+
+.dshc-am-card.dshc-am-card > div,
+.dshc-am-card.dshc-am-card .dshc-am-body {
+  overflow: visible;
+  max-height: none;
 }
 
 .dshc-am-body {
@@ -270,63 +282,20 @@
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
 }
 
-/* Mirrors ui-theme ColorSchemeTiles (ColorSchemeTiles.tsx and
- * AppearanceSection.module.css .cubeRow / .themeCube / .selected) so the account
- * menu and Settings share the same tile look (light/dark subset in menu); theme.setTheme drives the smooth
- * cross-fade from ui-theme. */
-.dshc-am-theme-cubes {
-  padding: 6px 4px;
-}
-
-.dshc-am-cube-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.dshc-am-cube {
+/* Fifth menu row: left icon + label in standard item grid, right shared eclipse switch.
+ * Right padding 8px keeps switch right edge on the card's uniform 12px inset line. */
+.dshc-am-item.dshc-am-eclipse-row {
   box-sizing: border-box;
   height: 48px;
-  padding: 0 8px;
-  display: inline-flex;
-  flex-direction: row;
+  min-height: 48px;
+  padding: 6px 8px;
+  cursor: default;
+}
+
+.dshc-am-eclipse-row .dshc-am-eclipse-end {
+  flex: none;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsh-row-radius, var(--dsw-radius-sm));
-  background: var(--dsh-panel-subtle-bg, var(--dsw-alias-bg-module-platform));
-  font: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), background-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), box-shadow var(--ds-transition-duration, 220ms) var(--ds-ease-in-out);
-}
-
-@media (hover: hover) {
-  .dshc-am-cube:hover:not(.selected) {
-    border-color: var(--dsw-alias-border-l3);
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
-  }
-}
-
-.dshc-am-cube.selected {
-  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 62%, var(--dsw-alias-border-l3));
-  box-shadow:
-    0 1px 3px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.08),
-    0 0.5px 1px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.04);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 600;
-}
-
-.dshc-am-cube:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-border-l3));
-  outline-offset: 2px;
 }
 
 .dshc-am-share-row {
@@ -516,7 +485,6 @@
 @media (prefers-reduced-motion: reduce) {
   .dshc-launcher-trigger,
   .dshc-am-item,
-  .dshc-am-cube,
   .dshc-am-switch,
   .dshc-am-switch-thumb {
     transition-duration: 0.01ms !important;

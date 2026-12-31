@@ -714,6 +714,7 @@ const CLIENT_FILES = [
   'packages/client/ui-theme/src/cursor-fluid.ts',
   'packages/client/ui-theme/src/cursor-fx.ts',
   'packages/client/ui-theme/src/derive.ts',
+  'packages/client/ui-theme/src/eclipse-fx.ts',
   'packages/client/ui-theme/src/index.ts',
   'packages/client/ui-theme/src/optical-material.ts',
   'packages/client/ui-theme/src/styles/base.css',

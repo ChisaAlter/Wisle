@@ -10463,21 +10463,21 @@ var COPY = {
     noDevices: "No device details yet"
   }
 };
-var THEME_LABELS = {
-  zh: { appearanceLight: "\u6D45\u8272", appearanceDark: "\u6DF1\u8272" },
-  en: { appearanceLight: "Light", appearanceDark: "Dark" },
-  ja: { appearanceLight: "\u30E9\u30A4\u30C8", appearanceDark: "\u30C0\u30FC\u30AF" },
-  es: { appearanceLight: "Claro", appearanceDark: "Oscuro" },
-  fr: { appearanceLight: "Clair", appearanceDark: "Sombre" },
-  de: { appearanceLight: "Hell", appearanceDark: "Dunkel" },
-  ru: { appearanceLight: "\u0421\u0432\u0435\u0442\u043B\u0430\u044F", appearanceDark: "\u0422\u0451\u043C\u043D\u0430\u044F" },
-  pt: { appearanceLight: "Claro", appearanceDark: "Escuro" }
+var APPEARANCE_LABELS = {
+  zh: { appearance: "\u5916\u89C2" },
+  en: { appearance: "Appearance" },
+  ja: { appearance: "\u5916\u89B3" },
+  es: { appearance: "Apariencia" },
+  fr: { appearance: "Apparence" },
+  de: { appearance: "Erscheinungsbild" },
+  ru: { appearance: "\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435" },
+  pt: { appearance: "Apar\xEAncia" }
 };
 function launcherMenuCopy(language) {
   const tag = String(language || "").toLowerCase();
   const base = tag.startsWith("zh") ? COPY.zh : COPY.en;
-  const themeLabels = THEME_LABELS[tag.slice(0, 2)] || THEME_LABELS.en;
-  return { ...base, ...themeLabels };
+  const appearanceLabel = APPEARANCE_LABELS[tag.slice(0, 2)] || APPEARANCE_LABELS.en;
+  return { ...base, ...appearanceLabel };
 }
 
 // vendor/dsh-cloud-v2/src/client/components/AccountControls.jsx
@@ -11157,7 +11157,7 @@ if (typeof document !== "undefined") {
   __style2 = __existing2 || (typeof document.createElement === "function" ? document.createElement("style") : null);
   if (__style2) {
     if (typeof __style2.setAttribute === "function") __style2.setAttribute("data-dsh-cloud-v2-style", __id2);
-    __style2.textContent = ".dshc-launcher-root {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  align-self: center;\n  margin: 0;\n  padding: 0;\n  line-height: 0;\n  overflow: visible;\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root {\n  width: 28px;\n  height: 28px;\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  --settings-status-inset: 0px;\n  position: relative;\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  min-width: 36px;\n  min-height: 36px;\n  margin: 0;\n  padding: 0;\n  padding-right: 0;\n  border: 0;\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));\n  background: transparent;\n  box-shadow: none;\n  transform: none;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  overflow: visible;\n  transition:\n    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  width: 28px;\n  height: 28px;\n  min-width: 28px;\n  min-height: 28px;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar {\n  width: 22px;\n  height: 22px;\n  flex: none;\n  margin: 0;\n  border-radius: var(--dsw-radius-compact);\n  corner-shape: superellipse(1.5);\n  overflow: hidden;\n  box-shadow: none;\n  font-size: 12px;\n  line-height: 1;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  margin: 0;\n  border-radius: inherit;\n  corner-shape: superellipse(1.5);\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:is(:hover, [aria-expanded='true']) {\n  background-color: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, currentColor);\n  outline-offset: 2px;\n}\n\n.dshc-am-card {\n  width: 320px;\n  min-width: min(320px, calc(100vw - 24px));\n  max-width: calc(100vw - 24px);\n}\n\n.dshc-am-body {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.dshc-am-header {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n  user-select: none;\n}\n\n.dshc-am-header .dshc-account-avatar {\n  width: 36px;\n  height: 36px;\n  font-size: 14px;\n}\n\n.dshc-am-header .dshc-account-avatar img {\n  display: block;\n}\n\n.dshc-am-header-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-name {\n  font-size: 14px;\n  line-height: 20px;\n  font-weight: 600;\n  letter-spacing: -0.005em;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin-top: 2px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-status-dot[data-tone='warn'] {\n  background: var(--dsw-alias-state-warn-primary);\n}\n\n.dshc-am-status-dot[data-tone='error'] {\n  background: var(--dsw-alias-state-error-primary);\n}\n\n.dshc-am-status-dot[data-tone='neutral'] {\n  background: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-sep {\n  flex: none;\n  height: 0.5px;\n  margin: 4px 6px;\n  background: var(--dsw-alias-border-l2);\n}\n\n.dshc-am-item {\n  appearance: none;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  min-height: 36px;\n  margin: 0;\n  padding: 7px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  font-weight: 400;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-item:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-item[data-highlighted='true'],\n.dshc-am-item:focus-visible {\n  background: var(--dsw-alias-interactive-bg-hover);\n  outline: none;\n}\n\n@media (hover: hover) {\n  .dshc-am-item:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n\n.dshc-am-icon {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dshc-am-icon svg {\n  display: block;\n}\n\n.dshc-am-label {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-chevron {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-back {\n  font-weight: 500;\n}\n\n.dshc-am-danger,\n.dshc-am-danger .dshc-am-icon {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dshc-am-danger:hover:not(:disabled) {\n    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n  }\n}\n\n.dshc-am-danger:focus-visible {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n/* Mirrors ui-theme ColorSchemeTiles (ColorSchemeTiles.tsx and\n * AppearanceSection.module.css .cubeRow / .themeCube / .selected) so the account\n * menu and Settings share the same tile look (light/dark subset in menu); theme.setTheme drives the smooth\n * cross-fade from ui-theme. */\n.dshc-am-theme-cubes {\n  padding: 6px 4px;\n}\n\n.dshc-am-cube-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.dshc-am-cube {\n  box-sizing: border-box;\n  height: 48px;\n  padding: 0 8px;\n  display: inline-flex;\n  flex-direction: row;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsh-row-radius, var(--dsw-radius-sm));\n  background: var(--dsh-panel-subtle-bg, var(--dsw-alias-bg-module-platform));\n  font: inherit;\n  font-size: 13px;\n  line-height: 18px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  cursor: pointer;\n  transition: border-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), background-color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), color var(--ds-transition-duration, 220ms) var(--ds-ease-in-out), box-shadow var(--ds-transition-duration, 220ms) var(--ds-ease-in-out);\n}\n\n@media (hover: hover) {\n  .dshc-am-cube:hover:not(.selected) {\n    border-color: var(--dsw-alias-border-l3);\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n\n.dshc-am-cube.selected {\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));\n  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 62%, var(--dsw-alias-border-l3));\n  box-shadow:\n    0 1px 3px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.08),\n    0 0.5px 1px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.04);\n  color: var(--dsw-alias-label-primary);\n  font-weight: 600;\n}\n\n.dshc-am-cube:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-border-l3));\n  outline-offset: 2px;\n}\n\n.dshc-am-share-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-share-meta {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-share-title {\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-share-sub {\n  margin-top: 2px;\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-switch {\n  position: relative;\n  flex: none;\n  width: 32px;\n  height: 20px;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--dsw-alias-interactive-bg-active);\n  cursor: pointer;\n  transition: background-color 160ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dshc-am-switch-thumb {\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);\n  transition: transform 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch[aria-checked='true'] {\n  background: var(--dsw-alias-state-business-primary);\n}\n\n.dshc-am-switch[aria-checked='true'] .dshc-am-switch-thumb {\n  transform: translateX(12px);\n}\n\n.dshc-am-switch:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-l3);\n  outline-offset: 2px;\n}\n\n.dshc-am-device {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 38px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-device-name {\n  flex: 1;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-device-tag {\n  flex: none;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-device-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-empty {\n  padding: 8px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-confirm {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin: 2px 4px;\n  padding: 10px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dshc-am-confirm-text {\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-confirm-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 6px;\n}\n\n.dshc-am-btn {\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 12px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.dshc-am-btn:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-active);\n}\n\n.dshc-am-btn-danger {\n  color: var(--dsw-alias-state-error-primary);\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n.dshc-am-btn-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);\n}\n\n.dshc-am-btn:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-btn:focus-visible {\n  outline: 1.5px solid var(--dsw-alias-border-l3);\n  outline-offset: 1px;\n}\n\n.dshc-am-error {\n  margin: 0 8px 4px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dshc-am-error[data-tone='warn'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dshc-launcher-trigger,\n  .dshc-am-item,\n  .dshc-am-cube,\n  .dshc-am-switch,\n  .dshc-am-switch-thumb {\n    transition-duration: 0.01ms !important;\n  }\n}\n";
+    __style2.textContent = ".dshc-launcher-root {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  align-self: center;\n  margin: 0;\n  padding: 0;\n  line-height: 0;\n  overflow: visible;\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root {\n  width: 28px;\n  height: 28px;\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  --settings-status-inset: 0px;\n  position: relative;\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  width: 36px;\n  height: 36px;\n  min-width: 36px;\n  min-height: 36px;\n  margin: 0;\n  padding: 0;\n  padding-right: 0;\n  border: 0;\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));\n  background: transparent;\n  box-shadow: none;\n  transform: none;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  overflow: visible;\n  transition:\n    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n[data-dsh-sidebar-dock='true'] .dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu'] {\n  width: 28px;\n  height: 28px;\n  min-width: 28px;\n  min-height: 28px;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar {\n  width: 22px;\n  height: 22px;\n  flex: none;\n  margin: 0;\n  border-radius: var(--dsw-radius-compact);\n  corner-shape: superellipse(1.5);\n  overflow: hidden;\n  box-shadow: none;\n  font-size: 12px;\n  line-height: 1;\n}\n\n.dshc-launcher-trigger .dshc-account-avatar img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  margin: 0;\n  border-radius: inherit;\n  corner-shape: superellipse(1.5);\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:is(:hover, [aria-expanded='true']) {\n  background-color: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, currentColor);\n  outline-offset: 2px;\n}\n\n/* Two-class specificity keeps 272px outer width over Menu.module.css portaled\n * .list min-width and .portal width:max-content regardless of CSS load order. */\n.dshc-am-card.dshc-am-card {\n  box-sizing: border-box;\n  width: 272px;\n  min-width: min(272px, calc(100vw - 24px));\n  max-width: min(360px, calc(100vw - 24px));\n  padding-bottom: 16px;\n  overflow: visible;\n  max-height: none;\n}\n\n.dshc-am-card.dshc-am-card > div,\n.dshc-am-card.dshc-am-card .dshc-am-body {\n  overflow: visible;\n  max-height: none;\n}\n\n.dshc-am-body {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 20px;\n}\n\n.dshc-am-header {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n  user-select: none;\n}\n\n.dshc-am-header .dshc-account-avatar {\n  width: 36px;\n  height: 36px;\n  font-size: 14px;\n}\n\n.dshc-am-header .dshc-account-avatar img {\n  display: block;\n}\n\n.dshc-am-header-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-name {\n  font-size: 14px;\n  line-height: 20px;\n  font-weight: 600;\n  letter-spacing: -0.005em;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin-top: 2px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-status-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-status-dot[data-tone='warn'] {\n  background: var(--dsw-alias-state-warn-primary);\n}\n\n.dshc-am-status-dot[data-tone='error'] {\n  background: var(--dsw-alias-state-error-primary);\n}\n\n.dshc-am-status-dot[data-tone='neutral'] {\n  background: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-sep {\n  flex: none;\n  height: 0.5px;\n  margin: 4px 6px;\n  background: var(--dsw-alias-border-l2);\n}\n\n.dshc-am-item {\n  appearance: none;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  min-height: 36px;\n  margin: 0;\n  padding: 7px 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  font-weight: 400;\n  line-height: 20px;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),\n    color 140ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-item:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-item[data-highlighted='true'],\n.dshc-am-item:focus-visible {\n  background: var(--dsw-alias-interactive-bg-hover);\n  outline: none;\n}\n\n@media (hover: hover) {\n  .dshc-am-item:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n\n.dshc-am-icon {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dshc-am-icon svg {\n  display: block;\n}\n\n.dshc-am-label {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-chevron {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-back {\n  font-weight: 500;\n}\n\n.dshc-am-danger,\n.dshc-am-danger .dshc-am-icon {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dshc-am-danger:hover:not(:disabled) {\n    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n  }\n}\n\n.dshc-am-danger:focus-visible {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n/* Fifth menu row: left icon + label in standard item grid, right shared eclipse switch.\n * Right padding 8px keeps switch right edge on the card's uniform 12px inset line. */\n.dshc-am-item.dshc-am-eclipse-row {\n  box-sizing: border-box;\n  height: 48px;\n  min-height: 48px;\n  padding: 6px 8px;\n  cursor: default;\n}\n\n.dshc-am-eclipse-row .dshc-am-eclipse-end {\n  flex: none;\n  display: flex;\n  align-items: center;\n}\n\n.dshc-am-share-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-share-meta {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.dshc-am-share-title {\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-share-sub {\n  margin-top: 2px;\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-switch {\n  position: relative;\n  flex: none;\n  width: 32px;\n  height: 20px;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--dsw-alias-interactive-bg-active);\n  cursor: pointer;\n  transition: background-color 160ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dshc-am-switch-thumb {\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);\n  transition: transform 180ms var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.dshc-am-switch[aria-checked='true'] {\n  background: var(--dsw-alias-state-business-primary);\n}\n\n.dshc-am-switch[aria-checked='true'] .dshc-am-switch-thumb {\n  transform: translateX(12px);\n}\n\n.dshc-am-switch:focus-visible {\n  outline: 2px solid var(--dsw-alias-border-l3);\n  outline-offset: 2px;\n}\n\n.dshc-am-device {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 38px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dshc-am-device-name {\n  flex: 1;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.dshc-am-device-tag {\n  flex: none;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-device-dot {\n  flex: none;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dshc-am-empty {\n  padding: 8px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dshc-am-confirm {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin: 2px 4px;\n  padding: 10px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dshc-am-confirm-text {\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dshc-am-confirm-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 6px;\n}\n\n.dshc-am-btn {\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 12px;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.dshc-am-btn:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-active);\n}\n\n.dshc-am-btn-danger {\n  color: var(--dsw-alias-state-error-primary);\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);\n}\n\n.dshc-am-btn-danger:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);\n}\n\n.dshc-am-btn:disabled {\n  opacity: 0.55;\n  cursor: default;\n}\n\n.dshc-am-btn:focus-visible {\n  outline: 1.5px solid var(--dsw-alias-border-l3);\n  outline-offset: 1px;\n}\n\n.dshc-am-error {\n  margin: 0 8px 4px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dshc-am-error[data-tone='warn'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dshc-launcher-trigger,\n  .dshc-am-item,\n  .dshc-am-switch,\n  .dshc-am-switch-thumb {\n    transition-duration: 0.01ms !important;\n  }\n}\n";
     if (!__existing2 && __head2 && typeof __head2.appendChild === "function") __head2.appendChild(__style2);
   }
 }
@@ -11189,47 +11189,6 @@ function SignOutIcon() {
     }
   ) });
 }
-var THEME_CUBES = [
-  { id: "light", labelKey: "appearanceLight", Icon: import_dsh_client_ui_primitives3.IconLightOutline16 },
-  { id: "dark", labelKey: "appearanceDark", Icon: import_dsh_client_ui_primitives3.IconDarkOutline16 }
-];
-function ThemeCubes({ theme, host, copy: copy2 }) {
-  const readSnapshot = (0, import_react11.useCallback)(() => {
-    try {
-      const snap = theme.getTheme();
-      return `${snap?.preference || ""}|${snap?.active?.colorScheme || ""}`;
-    } catch {
-      return "|";
-    }
-  }, [theme]);
-  const subscribe = (0, import_react11.useCallback)((onChange) => {
-    if (typeof host?.on !== "function") return () => {
-    };
-    const off = host.on("theme/change", onChange);
-    return typeof off === "function" ? off : () => {
-    };
-  }, [host]);
-  const [pref, activeScheme] = (0, import_react11.useSyncExternalStore)(subscribe, readSnapshot).split("|");
-  const selected = pref === "light" || pref === "dark" ? pref : activeScheme === "dark" ? "dark" : "light";
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-cube-row", children: THEME_CUBES.map(({ id, labelKey, Icon }) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-    "button",
-    {
-      type: "button",
-      className: "dshc-am-cube" + (selected === id ? " selected" : ""),
-      "aria-pressed": selected === id,
-      "data-theme-cube": id,
-      onClick: (e) => {
-        e?.stopPropagation?.();
-        theme.setTheme(id);
-      },
-      children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Icon, {}),
-        copy2[labelKey]
-      ]
-    },
-    id
-  )) });
-}
 function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }) {
   const trigger = (0, import_react11.useRef)(null);
   const bodyRef = (0, import_react11.useRef)(null);
@@ -11244,7 +11203,7 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
   const [shareBusy, setShareBusy] = (0, import_react11.useState)(false);
   const [shareError, setShareError] = (0, import_react11.useState)("");
   const { slots } = host;
-  const { state, issue, zh, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
+  const { state, issue, language, busy, status, failure, label, recover } = useLauncherStatus({ store, host, openSettings });
   const deepseek = (0, import_react11.useSyncExternalStore)((fn) => host.on("account-ui/change", fn), () => host.get?.("accountUi")?.getSnapshot());
   const profile = deepseek?.details?.profile;
   const user = profile?.status === "ready" ? profile.value : null;
@@ -11252,8 +11211,6 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
   const fallback = !state.signedIn && deepseek?.view?.status === "credential-stored";
   const name2 = account ? account.displayName || account.userId || "Wisle" : fallback ? user?.name || user?.contact || "DeepSeek" : null;
   const avatar = fallback && deepseek.avatar?.status === "ready" ? deepseek.avatar.url : account?.avatarUrl;
-  const theme = typeof host.get === "function" ? host.get("theme") : null;
-  const themeSupported = Boolean(theme && typeof theme.getTheme === "function" && typeof theme.setTheme === "function");
   const copy2 = launcherMenuCopy(language);
   const menu = copy2.menuLabel;
   (0, import_react11.useEffect)(() => {
@@ -11476,7 +11433,6 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
               ] })
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
           label && renderItem({
             id: "connection-action",
             text: label,
@@ -11501,17 +11457,27 @@ function AccountLauncher({ store, host, settingsOpen, openSettings, renderSlot }
             id: "devices",
             icon: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconGlobeOutlineRegular, { size: 16 }),
             text: copy2.devicesSharing,
-            chevron: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconChevronRightOutlineRegular, { size: 14 }),
             hasPopup: true,
             onClick: () => {
               setView("devices");
               focusSoon(backRef);
             }
           }),
-          themeSupported && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-theme-cubes", "data-launcher-item": "color-scheme-tiles", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ThemeCubes, { theme, host, copy: copy2 }) })
-          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            "div",
+            {
+              className: "dshc-am-item dshc-am-eclipse-row",
+              role: "group",
+              "aria-label": copy2.appearance,
+              "data-launcher-item": "appearance-eclipse-row",
+              onClick: (e) => e?.stopPropagation?.(),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives3.IconLightOutline16, { size: 16 }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-label", children: copy2.appearance }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dshc-am-eclipse-end", children: renderSlot("theme.eclipse-toggle", {}, { fallback: null }) })
+              ]
+            }
+          ),
           showSignOut && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
             /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dshc-am-sep", role: "separator" }),
             confirmingSignOut ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dshc-am-confirm", role: "group", "aria-label": copy2.signOut, children: [
@@ -12418,7 +12384,10 @@ function apply(ctx) {
     () => ctx.slots.register(
       {
         name: "settings.launcher",
-        children: { "settings.launcher.action": { kind: "list", scope: "root" } }
+        children: {
+          "settings.launcher.action": { kind: "list", scope: "root" },
+          "theme.eclipse-toggle": { kind: "single", scope: "root" }
+        }
       },
       (props) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(AccountLauncher, { ...props, store, host: ctx })
     )

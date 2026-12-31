@@ -344,6 +344,7 @@ test('sidebar launcher opens a menu before routing settings, account and remote 
       register(spec, component) {
         if (spec.name === 'settings.launcher') {
           assert.equal(spec.children['settings.launcher.action'].kind, 'list');
+          assert.equal(spec.children['theme.eclipse-toggle'].kind, 'single');
           launcher = component;
         }
         return () => {};
@@ -356,7 +357,7 @@ test('sidebar launcher opens a menu before routing settings, account and remote 
   });
   const mounted = mini.mount(launcher, {
     openSettings: id => opened.push(id),
-    renderSlot: (key, props, { only }) => { opened.push([key, only]); return null; },
+    renderSlot: (key, props, opts) => { if (opts?.only !== undefined) opened.push([key, opts.only]); return null; },
   });
   const menu = () => mini.findAll(mounted.rerender(), n => n.tag === 'host-menu')[0].props;
   const button = id => mini.findAll(mounted.rerender(), n => n.props?.['data-launcher-item'] === id)[0];
@@ -4068,7 +4069,7 @@ test('launcher and notice share live recovery state, respect account changes and
     get: key => key === 'accountUi' ? { getSnapshot: () => deepseek } : { open: id => opened.push(id) },
     sessions: {}, workspaces: {}, uiWorkspace: {}, modelDirectories: {},
   });
-  const props = { settingsShortcut: '⌘ ,', openSettings: id => opened.push(id) };
+  const props = { settingsShortcut: '⌘ ,', openSettings: id => opened.push(id), renderSlot: () => null };
   const launcher = mini.mount(slots.get('settings.launcher'), props);
   const notice = mini.mount(slots.get('sidebar.sections.after'), { wide: true });
   const menu = () => mini.findAll(launcher.rerender(), n => n.tag === 'host-menu')[0].props;
