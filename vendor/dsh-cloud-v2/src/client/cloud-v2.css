@@ -1137,6 +1137,7 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   height: 32px;
   border-radius: 999px;
   corner-shape: round;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1148,9 +1149,11 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
 }
 
 .dshc-account-avatar img {
+  display: block;
   width: 100%;
   height: 100%;
   border-radius: inherit;
+  corner-shape: round;
   object-fit: cover;
 }
 
@@ -1872,7 +1875,8 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   height: 36px;
   padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
@@ -1895,7 +1899,7 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
 
 .dshc-launcher-trigger:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .dshc-launcher-dot {
@@ -1905,6 +1909,7 @@ html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-state-warn-primary);
   box-shadow: 0 0 0 1px var(--dsw-alias-bg-base);
 }
