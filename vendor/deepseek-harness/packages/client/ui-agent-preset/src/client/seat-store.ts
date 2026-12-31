@@ -23,12 +23,13 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { presetOptions, readRoster, type AgentPresetOption, type AgentPresetSettingsController } from './settings-store.ts'
+import {
+  presetOptions, readRoster, visibleModes,
+  type AgentPresetOption, type AgentPresetSettingsController, type PresetDisplayRoster, type RosterPreset,
+} from './settings-store.ts'
 
 /** Hero-chip snapshot. */
-export interface AgentPresetSeatState {
-  /** Presets the deployment supplies; empty means the chip renders nothing. */
-  options: readonly AgentPresetOption[]
+export interface AgentPresetSeatState extends PresetDisplayRoster {
   /** The staged choice or the current Session's preset; empty until the roster loads or while the Session's preset is unknown. */
   current: string
   /** An error message; explicit selection failures also carry the preset for a Toast. */
@@ -74,8 +75,8 @@ export class AgentPresetSeatController {
   readonly store: SnapshotStore<AgentPresetSeatState> = createSnapshotStore(INITIAL)
 
   /**
-   * The Host-effective default, so a consumed stage can fall back to it without
-   * re-reading the roster.
+   * The Host-effective default among currently offered picker modes, so a consumed stage can
+   * fall back to it without re-reading the roster.
    */
   private fallback = ''
 
@@ -114,24 +115,33 @@ export class AgentPresetSeatController {
     this.staged.introduce = false
   }
 
+  /** Apply visible modes and switch availability to Host rows shared by seats and labels. */
+  private projectRows(hostRows: readonly RosterPreset[], unavailable: PresetDisplayRoster['unavailable'], legacyEnabled: boolean | undefined, legacyIds: readonly string[] | undefined): void {
+    const { rows, chatEnabled } = visibleModes(this.ctx, hostRows)
+    if (chatEnabled === false && this.staged.id === 'chat') this.clearStage()
+    if (legacyEnabled === false && this.staged.id !== undefined && legacyIds?.includes(this.staged.id)) this.clearStage()
+    this.fallback = rows.find(preset => preset.isDefault)?.id ?? ''
+    const error = this.store.getSnapshot().error
+    this.set({
+      options: presetOptions(rows),
+      unavailable,
+      current: this.shown(this.currentSession()),
+      error: typeof error === 'object' ? error : null,
+      introduce: this.staged.introduce,
+    })
+  }
+
   /** Project the shared root roster snapshot into this seat without issuing an RPC. */
   private applyRosterSnapshot(): void {
     if (this.roster === undefined) return
     const snapshot = this.roster.store.getSnapshot()
     const error = this.store.getSnapshot().error
     if (snapshot.status === 'error') {
-      if (typeof error !== 'object' || error === null) this.set({ error: snapshot.error })
+      if (typeof error !== 'object' || error === null) this.set({ error: snapshot.error, current: this.shown(this.currentSession()) })
       return
     }
     if (snapshot.status !== 'ready' && snapshot.status !== 'unavailable') return
-    this.fallback = this.roster.defaultPresetId
-    const session = this.currentSession()
-    this.set({
-      options: snapshot.options,
-      current: this.shown(session),
-      error: typeof error === 'object' ? error : null,
-      introduce: this.staged.introduce,
-    })
+    this.projectRows(snapshot.presets, snapshot.unavailable, snapshot.legacyEnabled, snapshot.legacyIds)
   }
 
   /** Sync from the shared root roster snapshot and apply any staged pick. */
@@ -166,31 +176,16 @@ export class AgentPresetSeatController {
     if (!roster.ok) {
       // A roster refresh can finish after a selection; leave its announcement for the chip.
       const announced = this.store.getSnapshot().error
-      if (typeof announced !== 'object' || announced === null) this.set({ error: roster.error })
+      if (typeof announced !== 'object' || announced === null) this.set({ error: roster.error, current: this.shown(this.currentSession()) })
       return
     }
-    const { presets } = roster.value
-    this.fallback = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
     const session = this.currentSession()
     if (session !== undefined && presetOf(session) === undefined) {
       const preset = await this.readComposed(session.id)
       if (generation !== this.loadGeneration) return
       this.composed = preset === undefined ? undefined : { sessionId: session.id, preset }
     }
-    // Read after the waits above: a selection refused during either keeps its announcement for the chip.
-    const error = this.store.getSnapshot().error
-    this.set({
-      options: presetOptions(presets),
-      // Staged pick first, then the composition the current session
-      // already carries, then the Host-effective default. The middle term is
-      // what keeps a late-landing load from regressing the display after
-      // an applied stage was consumed — the chip mounts (and loads) only
-      // once the flow's session is current, so the reply can arrive after
-      // apply() already composed it.
-      current: this.shown(session),
-      error: typeof error === 'object' ? error : null,
-      introduce: this.staged.introduce,
-    })
+    this.projectRows(roster.value.presets, roster.value.unavailable, roster.value.legacyEnabled, roster.value.legacyIds)
     await this.apply()
   }
 

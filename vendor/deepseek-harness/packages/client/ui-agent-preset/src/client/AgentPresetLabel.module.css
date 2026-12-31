@@ -10,6 +10,7 @@
   height: 28px;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
+  font-family: var(--dsh-font-family-text, system-ui), var(--dsw-font-family);
   font-size: 12px;
   line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
@@ -34,8 +35,4 @@
   .text {
     display: none;
   }
-}
-
-:global([data-desktop-single-header='true']) .text {
-  display: none;
 }

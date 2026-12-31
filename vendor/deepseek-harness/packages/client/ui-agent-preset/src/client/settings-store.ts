@@ -9,12 +9,42 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { isBuiltInPreset } from './locales.ts'
 
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
+
+/** Read and update Chat visibility through the profile settings form.
+ * @param ctx Client settings service.
+ * @returns The profile preference for showing built-in Chat in this UI.
+ */
+export function chatSettings(ctx: ClientContext): ConfigForm<{ chatEnabled?: boolean }> {
+  return ctx.configForms.get('ui-agent-preset')
+}
+
+/** Limit the Chat preference to new choices. Existing sessions retain their labels.
+ * @param ctx Client settings service.
+ * @param presets Host selection roster.
+ * @returns The rows to display and the state of the optional Chat switch.
+ */
+export function visibleModes(ctx: ClientContext, presets: AgentPresetRoster['presets']): {
+  rows: AgentPresetRoster['presets']
+  chatEnabled: boolean | undefined
+  chatWritable: boolean
+} {
+  const chat = presets.find(row => row.id === 'chat' && isBuiltInPreset(row))
+  if (!chat) return { rows: presets, chatEnabled: undefined, chatWritable: false }
+  const settings = chatSettings(ctx).getSnapshot()
+  const chatEnabled = chat.isDefault || settings.value?.chatEnabled === true
+  return {
+    rows: chatEnabled ? presets : presets.filter(row => row !== chat),
+    chatEnabled,
+    chatWritable: settings.status === 'ready' && settings.writable,
+  }
+}
 
 /**
  * Persist one preset as the default for sessions created later.
@@ -46,12 +76,32 @@ export interface AgentPresetOption {
   description?: string
 }
 
-/** Whether a shipped preset requires the Coding Tools preference.
- * @param preset Roster entry; named custom overrides keep their own behavior.
- * @returns True only for the built-in PTC and Minimal presets.
+/** Choice metadata for the menus and the labels of existing Sessions. */
+export interface PresetDisplayRoster {
+  /** The only presets offered in the picker. */
+  options: readonly AgentPresetOption[]
+  /** Label metadata for presets the Host does not offer to new Sessions. */
+  unavailable?: AgentPresetRoster['unavailable']
+}
+
+/** Look up the Host's display metadata for an offered or recorded selection.
+ * @param roster Available and historical display metadata from the Host.
+ * @param id Recorded preset id.
+ * @returns The declared metadata, or undefined when the roster does not know the id.
  */
-export function requiresCodingTools(preset: AgentPresetOption | undefined): boolean {
-  return preset !== undefined && isBuiltInPreset(preset) && (preset.id === 'ptc' || preset.id === 'minimal')
+export function presetMetadata(roster: PresetDisplayRoster, id: string): AgentPresetOption | undefined {
+  const { options, unavailable } = roster
+  return options.find(option => option.id === id)
+    ?? (unavailable !== undefined && Object.hasOwn(unavailable, id) ? unavailable[id] : undefined)
+}
+
+/** Name the current selection without adding it to the menu.
+ * @param roster Host metadata for this picker.
+ * @param id Recorded or staged id.
+ * @returns Available metadata or the id itself.
+ */
+export function currentPreset(roster: PresetDisplayRoster, id: string): AgentPresetOption {
+  return presetMetadata(roster, id) ?? { id }
 }
 
 /** One roster entry exactly as the host reports it. */
@@ -78,41 +128,7 @@ export async function readRoster(ctx: ClientContext): Promise<RosterRead> {
 }
 
 /**
- * The opening move every roster-backed surface makes: refuse a read that is
- * already in flight, mark the store loading, then read.
- *
- * A surface that gets `undefined` returns without touching its snapshot
- * further — either another read owns it, or this one already wrote the
- * failure. What differs between surfaces starts after this.
- * @param ctx - the browser plugin context carrying the Remote namespaces.
- * @param store - the surface's own snapshot store.
- * @returns the roster, or undefined when the caller should return.
- */
-export async function beginRosterRead<S extends { status: string; error: string | null }>(
-  ctx: ClientContext,
-  store: SnapshotStore<S>,
-): Promise<AgentPresetRoster | undefined> {
-  const before = store.getSnapshot()
-  if (before.status === 'loading') return undefined
-  store.set({ ...before, status: 'loading', error: null })
-  const roster = await readRoster(ctx)
-  if (roster.ok) return roster.value
-  store.set({ ...store.getSnapshot(), status: 'error', error: roster.error })
-  return undefined
-}
-
-/**
  * The roster entries as the pickers render them: healthy presets only.
- *
- * The chip exists to choose the NEXT session's composition, and a broken
- * preset cannot compose one — offering it would defer the discovery of that
- * fact to a failed session start. The management section renders the full
- * roster (broken rows included) from its own store instead.
- *
- * The chip, the header label, and the management section all show the same
- * facts, and `exactOptionalPropertyTypes` makes "absent" and "present as
- * undefined" different shapes — so the spread dance belongs in one place rather than
- * once per store.
  * @param presets - the roster the host answered with.
  * @returns one option per selectable preset, in roster order.
  */
@@ -127,16 +143,20 @@ export function presetOptions(
 }
 
 /** Agent-preset roster snapshot for the display surfaces. */
-export interface AgentPresetSettingsState {
+export interface AgentPresetSettingsState extends PresetDisplayRoster {
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
-  options: readonly AgentPresetOption[]
+  /** Host rows before browser Chat filtering, shared with seats so they do not each issue an RPC. */
+  presets: readonly RosterPreset[]
+  legacyEnabled?: boolean | undefined
+  legacyIds?: readonly string[] | undefined
 }
 
 const INITIAL: AgentPresetSettingsState = {
   status: 'idle',
   error: null,
   options: [],
+  presets: [],
 }
 
 /** Reads the roster for the surfaces that only display it. */
@@ -146,6 +166,7 @@ export class AgentPresetSettingsController {
   /** Host-effective default preset id from the latest roster read. */
   defaultPresetId = ''
   private inFlight: Promise<void> | undefined
+  private generation = 0
 
   /**
    * @param ctx - the browser plugin context (the roster read).
@@ -159,21 +180,21 @@ export class AgentPresetSettingsController {
   }
 
   /**
-   * Project already-fetched Host roster rows (e.g. from the settings section)
-   * into the shared root store without issuing an extra `agentPresets.list()` RPC.
-   * @param presets - latest Host roster rows.
+   * Project a full Host roster into the shared root store without an extra RPC.
+   * Keeps `options` unfiltered by the browser Chat switch so historical labels resolve;
+   * seats apply {@link visibleModes} to `presets` for their picker options.
+   * @param roster - latest Host roster read.
    */
-  applyRosterRows(presets: readonly RosterPreset[]): void {
-    if (presets.length === 0) {
-      this.defaultPresetId = ''
-      this.set({ status: 'unavailable', error: null, options: [] })
-      return
-    }
-    this.defaultPresetId = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
+  applyRosterRows(roster: AgentPresetRoster): void {
+    this.defaultPresetId = roster.presets.find(preset => preset.isDefault)?.id ?? ''
     this.set({
-      status: 'ready',
+      status: roster.presets.length === 0 ? 'unavailable' : 'ready',
       error: null,
-      options: presetOptions(presets),
+      presets: roster.presets,
+      options: presetOptions(roster.presets),
+      unavailable: roster.unavailable,
+      legacyEnabled: roster.legacyEnabled,
+      legacyIds: roster.legacyIds,
     })
   }
 
@@ -189,17 +210,29 @@ export class AgentPresetSettingsController {
   }
 
   /**
-   * Load the roster. An empty roster means the deployment composes no
-   * presets, which is a valid deployment rather than a failure — the
-   * surfaces report `unavailable` and render nothing.
-   * @returns once the snapshot reflects the host.
+   * Load the roster. Concurrent reads share one request unless `invalidate` asks
+   * for a read started after the caller's change; stale generations never publish.
+   * @param invalidate - require a read that starts after this settings change.
+   * @returns once the newest roster read settles.
    */
-  async load(): Promise<void> {
-    if (this.inFlight !== undefined) return this.inFlight
+  load(invalidate = false): Promise<void> {
+    if (this.inFlight !== undefined) {
+      if (invalidate) this.generation++
+      return this.inFlight
+    }
+    this.set({ status: 'loading', error: null })
     const task = (async () => {
-      const roster = await beginRosterRead(this.ctx, this.store)
-      if (roster === undefined) return
-      this.applyRosterRows(roster.presets)
+      let generation: number
+      do {
+        generation = this.generation
+        const roster = await readRoster(this.ctx)
+        if (generation !== this.generation) continue
+        if (!roster.ok) {
+          this.set({ status: 'error', error: roster.error })
+          return
+        }
+        this.applyRosterRows(roster.value)
+      } while (generation !== this.generation)
     })().finally(() => {
       if (this.inFlight === task) this.inFlight = undefined
     })

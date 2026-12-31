@@ -62,7 +62,7 @@ const COMPOSITION_ROWS = [
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-message-edit', name: '@deepseek-ai/dsh-client-ui-message-edit' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
   { file: 'packages/bundle/sdk-minimal/cordis.patch.yml', id: 'llm-deepseek', name: '@deepseek-ai/dsh-llm-deepseek-api-key', config: { streamIdleTimeoutMs: 300000 } },
-  ...['standard', 'ptc', 'cordis'].map(preset => ({
+  ...['standard', 'ptc'].map(preset => ({
     file: `packages/bundle/web-app/presets/${preset}.patch.yml`,
     id: 'tool-subagent-control', name: '@deepseek-ai/dsh-tool-subagent-control', config: { interrupt: true },
   })),

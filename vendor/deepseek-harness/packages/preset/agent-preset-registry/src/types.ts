@@ -5,9 +5,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 export type BuiltInPresetCopyKey =
   | 'presetStandardName' | 'presetStandardDescription'
   | 'presetChatName' | 'presetChatDescription'
-  | 'presetPtcName' | 'presetPtcDescription'
+  | 'presetAgentName' | 'presetAgentDescription'
   | 'presetMinimalName' | 'presetMinimalDescription'
-  | 'presetCordisName' | 'presetCordisDescription'
 
 /** Preset roster fields needed to resolve display copy. */
 export interface PresetDisplaySource {
@@ -52,8 +51,14 @@ export interface AgentPresetRow {
 
 /** The roster one deployment currently supplies. */
 export interface AgentPresetRoster {
-  /** Every current declaration, including activation failures. */
+  /** Selectable declarations, including activation failures for Settings diagnostics. */
   readonly presets: readonly AgentPresetRow[]
+  /** Current switch value, omitted when no legacy declaration is installed. */
+  readonly legacyEnabled?: boolean
+  /** Recorded ids governed by the switch, including historical selections. */
+  readonly legacyIds?: readonly string[]
+  /** Effective display metadata keyed by recorded ids absent from the picker. */
+  readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>
 }
 
 /** One preset's declared composition, rendered for reading. */
