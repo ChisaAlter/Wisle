@@ -82,10 +82,10 @@ function resolveCloudShareSetConfig(payload, prev, ownerKey) {
  * @param {PersistedCloudShareConfig} persisted @param {string} fileStatus @param {string | null} ownerKey @param {string | null | undefined} accountHubSpaceId @param {boolean} exclusionsCorrupt
  */
 function shouldDefaultEnableCloudShare(persisted, fileStatus, ownerKey, accountHubSpaceId, exclusionsCorrupt) {
-  if (exclusionsCorrupt || persisted.corrupt || !ownerKey || !cleanStr(accountHubSpaceId)) return false;
+  if (exclusionsCorrupt || persisted.corrupt || persisted.explicitlySet || !ownerKey || !cleanStr(accountHubSpaceId)) return false;
   if (fileStatus === 'missing') return true;
-  return (!persisted.explicitlySet && persisted.cloudShareOwnerKey === ownerKey)
-    || (fileStatus === 'ok' && !persisted.cloudShareOwnerKey);
+  return fileStatus === 'ok'
+    && (!persisted.cloudShareOwnerKey || persisted.cloudShareOwnerKey === ownerKey);
 }
 
 module.exports = {

@@ -2731,6 +2731,31 @@ test('cloud-share default ON: distinguishes never-explicitly-set from explicit o
       assert.equal(bridge.isEnabled(), false);
     } finally { bridge.dispose(); }
 
+    // 6b. Explicit opt-out saved while signed out (null ownerKey) must never be overwritten by sign-in default ON.
+    let signedOut = true;
+    const makeBridgeWithSession = () => createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => (signedOut ? null : { serverOrigin: 'https://cloud.example', userId: 'u_after_signin' }),
+      getAccountHubSpaceId: () => (signedOut ? null : 'sp_hub_after'),
+      getDeviceId: () => 'dev_signed_out',
+      isHubTunnelConnected: () => !signedOut,
+      publishHubCloudShare: () => true,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+    fs.rmSync(configFile, { force: true });
+    let preAuthBridge = makeBridgeWithSession();
+    try {
+      await preAuthBridge.setConfig({ enabled: false });
+      assert.equal(preAuthBridge.isEnabled(), false);
+    } finally { preAuthBridge.dispose(); }
+    signedOut = false;
+    preAuthBridge = makeBridgeWithSession();
+    try {
+      await preAuthBridge.startVerifiedShare();
+      assert.equal(preAuthBridge.isEnabled(), false, 'signed-out explicit opt-out must stay OFF after sign-in');
+    } finally { preAuthBridge.dispose(); }
+
     // 7. Config bound to a different account never auto-opens for the new account.
     fs.rmSync(configFile, { force: true });
     bridge = makeBridge();
