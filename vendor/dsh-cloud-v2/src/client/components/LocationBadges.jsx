@@ -1,6 +1,7 @@
 import React from 'react';
 import { TargetKindIcon } from '../icons.jsx';
 import { getTargetDisplayName, useCloudV2State } from '../store.js';
+import { peerTargetOnline } from '../peer-session.js';
 
 function resolveBadgeClass(kind, { offline = false, warn = false } = {}) {
   if (warn) return 'dshc-loc-badge warn';
@@ -18,6 +19,7 @@ export function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
   const entityTarget = useCloudV2State(store, (s) => (sessionId ? s.entityTargets[sessionId] ?? null : null));
   const lifecycleInfo = useCloudV2State(store, (s) => (sessionId ? s.entityLifecycles[sessionId] ?? null : null));
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const devices = useCloudV2State(store, (s) => s.devices);
 
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || 'local';
@@ -26,7 +28,7 @@ export function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
 
   if (kind === 'local' && !warn) return null;
 
-  const offline = kind === 'peer-device' && target?.online === false;
+  const offline = kind === 'peer-device' && !peerTargetOnline(target, devices);
   const title = getTargetDisplayName(target, otherClouds);
   return (
     <span className={resolveBadgeClass(kind, { offline, warn })} title={title} data-dshc-tab-badge={kind}>
@@ -42,6 +44,7 @@ export function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
   const entityTarget = useCloudV2State(store, (s) => (sessionId ? s.entityTargets[sessionId] ?? null : null));
   const lifecycleInfo = useCloudV2State(store, (s) => (sessionId ? s.entityLifecycles[sessionId] ?? null : null));
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const devices = useCloudV2State(store, (s) => s.devices);
 
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || 'local';
@@ -50,7 +53,7 @@ export function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
 
   if (kind === 'local' && !warn) return null;
 
-  const offline = kind === 'peer-device' && target?.online === false;
+  const offline = kind === 'peer-device' && !peerTargetOnline(target, devices);
   const title = offline
     ? `${getTargetDisplayName(target, otherClouds)} · 离线`
     : getTargetDisplayName(target, otherClouds);

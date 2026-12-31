@@ -4799,7 +4799,21 @@ var sessionFields = /* @__PURE__ */ new Set([
 ]);
 var workspaceFields = /* @__PURE__ */ new Set(["workspaceId", "beforeWorkspaceId", "afterWorkspaceId", "sourceWorkspaceId"]);
 var containers = /* @__PURE__ */ new Set(["request", "_request", "args", "address", "subagent", "context", "scope", "target"]);
-var isRemoteKey = (id) => typeof id === "string" && (/^[a-f0-9]{64}$/.test(id) || /^(?:cloud|peer):/.test(id));
+var isPeerSessionId = (value) => {
+  if (typeof value !== "string" || !value.startsWith("peer~") || /[\0\r\n]/.test(value)) return false;
+  const second = value.indexOf("~", 5);
+  return second > 5 && second < value.length - 1;
+};
+var isLivePeerRow = (row) => Boolean(
+  row && (row.shareSource === "live-peer" || isPeerSessionId(row.target?.nativeSessionId) || isPeerSessionId(row.sessionId) || row.target?.kind === "peer-device")
+);
+var isRemoteKey = (id) => typeof id === "string" && (/^[a-f0-9]{64}$/.test(id) || /^(?:cloud|peer):/.test(id) || isPeerSessionId(id));
+function primarySpaceTargetKey(registry, state) {
+  for (const client of registry.list?.() ?? []) {
+    if (client.targetRef?.kind === "primary-cloud") return client.targetKey;
+  }
+  return (state?.targets ?? []).find((t) => t?.kind === "primary-cloud" && registry.get(t.targetKey))?.targetKey ?? null;
+}
 function invalidScope() {
   throw new import_environment_registry2.EnvClientError("TARGET_MISMATCH", "\u4F1A\u8BDD\u4E0E\u6240\u9009\u73AF\u5883\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F1A\u8BDD");
 }
@@ -4827,6 +4841,10 @@ function createTargetAddresses(registry, getState) {
     if (!id) return null;
     const key = workspace2 ? workspaces.get(id)?.targetKey : registry.resolveSessionTarget(id);
     if (key) return key;
+    if (!workspace2 && isPeerSessionId(id)) {
+      const hub = primarySpaceTargetKey(registry, getState());
+      if (hub) return hub;
+    }
     if (isRemoteKey(id)) throw new import_environment_registry2.EnvClientError("target/offline", "\u4F1A\u8BDD\u6240\u5728\u7684\u73AF\u5883\u672A\u8FDE\u63A5");
     return "local";
   }
@@ -4851,6 +4869,10 @@ function createTargetAddresses(registry, getState) {
   }
   function nativeId(client, key, isWorkspace = false) {
     const owner = isWorkspace ? workspaces.get(key)?.targetKey : registry.resolveSessionTarget(key);
+    if (isPeerSessionId(key)) {
+      if (owner && owner !== client.targetKey) invalidScope();
+      return key;
+    }
     if (owner !== client.targetKey) invalidScope();
     const native = isWorkspace ? workspaces.get(key).nativeId : registry.nativeSessionId(key);
     if (!native && client.targetRef.transport === "desktop-ipc") invalidScope();
@@ -4882,7 +4904,11 @@ function createTargetAddresses(registry, getState) {
       target: {
         kind: peer ? "peer-device" : target.kind,
         targetKey,
-        ...peer ? {} : { connectionId: target.connectionId },
+        ...peer ? {
+          originMachineId: row.originMachineId || (isPeerSessionId(nativeId2) ? nativeId2.slice(5, nativeId2.indexOf("~", 5)) : void 0),
+          ...row.originDeviceId ? { originDeviceId: row.originDeviceId } : {},
+          online: row.online !== false
+        } : { connectionId: target.connectionId },
         spaceId: target.spaceId,
         origin: target.origin,
         displayName: peer ? row.originHostName || "\u5176\u4ED6\u8BBE\u5907" : target.displayName,
@@ -4914,13 +4940,15 @@ function createTargetAddresses(registry, getState) {
   }
   function header(client, frame, expected) {
     const native = frame.header?.id;
-    if (!native || clientKey(client.targetKey, native) !== expected) invalidScope();
-    const id = bind(client, native);
+    const key = native && clientKey(client.targetKey, native);
+    if (!native || expected !== key && expected !== native) invalidScope();
+    bind(client, native);
+    const id = expected === native && isPeerSessionId(native) ? expected : key;
     const proof2 = {
       targetKey: client.targetKey,
       generationId: client.generationId,
       nativeSessionId: native,
-      clientSessionKey: id,
+      clientSessionKey: key,
       cursor: frame.durableCursor ?? frame.cursor
     };
     evidence.set(id, proof2);
@@ -4961,7 +4989,10 @@ function createTargetAddresses(registry, getState) {
     const entry = evidence.get(id);
     return entry && registry.get(entry.targetKey)?.generationId === entry.generationId ? entry : null;
   }
-  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
+  function nativeWorkspaceId(key) {
+    return workspaces.get(key)?.nativeId ?? null;
+  }
+  return { bind, bindWorkspace, session, workspace, proof, project, nativeId, nativeWorkspaceId, resolveTargetKey, toNative, forget, assertLive, isSelfPeer };
 }
 
 // vendor/dsh-cloud-v2/src/client/transfer-visibility.js
@@ -5127,6 +5158,8 @@ var WARMING_REASONS = /* @__PURE__ */ new Set(["RUNTIME_STARTING", "MODEL_CATALO
 var LIFECYCLE_PREFIX_RE = /^(RUNTIME_NOT_RUNNING|RUNTIME_STOPPED|RUNTIME_SLEEPING|RUNTIME_STARTING|MODEL_CATALOG_NOT_READY|SESSION_NOT_READY)\b/;
 var baselineEndpoints = ["session/control", "workspace/follow", "$events"];
 var CATALOG_TIMEOUT_MS = 12e3;
+var PEER_CATALOG_INTERVAL_MS = 15e3;
+var PEER_STREAM_RETRY_MS = 2e3;
 function reasonCodeOf(result) {
   return result?.probe?.reasonCode || result?.error?.code || result?.code || result?.reasonCode || null;
 }
@@ -5421,8 +5454,13 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
   function sessionLocation(watch, row) {
     return watch.scratchCwd && watch.scratchCwd === row.cwd && !row.scratchCwd ? { ...row, scratchCwd: row.cwd } : row;
   }
-  function syncSessions(watch, rows) {
+  function syncSessions(watch, rows, { preservePeers = false, peersOnly = false } = {}) {
     ids.assertLive(watch.client);
+    if (peersOnly || preservePeers) {
+      const scopedRows = peersOnly ? rows.filter(isLivePeerRow) : rows.filter((row) => !isLivePeerRow(row));
+      syncScopedSessions(watch, scopedRows, peersOnly);
+      return;
+    }
     const received = /* @__PURE__ */ new Map();
     const receivedStaged = /* @__PURE__ */ new Map();
     for (const raw of rows) {
@@ -5450,6 +5488,46 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     for (const [id, row] of receivedStaged.entries()) {
       if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
     }
+    if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
+    settleCatalog(watch);
+  }
+  function syncScopedSessions(watch, rows, peerScope) {
+    const received = /* @__PURE__ */ new Map();
+    const receivedStaged = /* @__PURE__ */ new Map();
+    for (const raw of rows) {
+      if (retired.has(raw.sessionId)) continue;
+      const located = sessionLocation(watch, raw);
+      if (pendingDestinations.has(located.sessionId)) receivedStaged.set(located.sessionId, located);
+      else received.set(located.sessionId, located);
+    }
+    const nextSessions = /* @__PURE__ */ new Map();
+    for (const [id, row] of watch.sessions) {
+      if (isLivePeerRow(row) !== peerScope) {
+        nextSessions.set(id, row);
+        continue;
+      }
+      if (!received.has(id) && !(receivedStaged.has(id) && watch.stagingHydrated.has(id))) {
+        host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const [id, row] of watch.stagedSessions.entries()) {
+      if (isLivePeerRow(row) !== peerScope) continue;
+      if (!receivedStaged.has(id) && !received.has(id)) {
+        watch.stagedSessions.delete(id);
+        if (watch.stagingHydrated.delete(id)) host.sessions?.handleSessionRemoved?.(id);
+      }
+    }
+    for (const row of received.values()) {
+      watch.stagedSessions.delete(row.sessionId);
+      if (watch.stagingHydrated.delete(row.sessionId)) host.sessions?.handleSessionRemoved?.(row.sessionId);
+      nextSessions.set(row.sessionId, row);
+      host.sessions?.handleSessionAdded?.(row);
+    }
+    for (const [id, row] of receivedStaged.entries()) {
+      watch.stagedSessions.set(id, row);
+      if (watch.stagingHydrated.has(id)) host.sessions?.handleSessionAdded?.(asStagingHidden(row));
+    }
+    watch.sessions = nextSessions;
     if (bindingIndex.bySession.size > 0 || watch.virtualWorkspaceIds.size > 0) syncVirtualWorkspaces(watch);
     settleCatalog(watch);
   }
@@ -5509,25 +5587,31 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     for (const [id, row] of watch.stagedSessions) all.set(id, row);
     return all;
   }
-  function updateWorkspace(watch, frame) {
+  function updateWorkspace(watch, frame, { preservePeers = false, peersOnly = false } = {}) {
     const { client, workspaces, rawWorkspaces } = watch;
     if (frame.type === "baseline" || frame.type === "replace") {
-      watch.scratchCwd = frame.value.scratchCwd;
-      for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
-        const classified = sessionLocation(watch, row);
-        if (classified !== row) updateSession(watch, row.sessionId, classified);
+      if (!peersOnly && frame.value.scratchCwd !== void 0) watch.scratchCwd = frame.value.scratchCwd;
+      const sourceItems = (frame.value.items || []).filter((item) => peersOnly ? isLivePeerRow(item) : !(preservePeers && isLivePeerRow(item)));
+      if (!peersOnly) {
+        for (const row of [...watch.sessions.values(), ...watch.stagedSessions.values()]) {
+          const classified = sessionLocation(watch, row);
+          if (classified !== row) updateSession(watch, row.sessionId, classified);
+        }
       }
-      const rows = ids.project(client, "workspace/list", frame.value).items;
+      const rows = ids.project(client, "workspace/list", { ...frame.value, items: sourceItems }).items;
       const keys = new Set(rows.map((row) => row.workspaceId));
       for (const key of rawWorkspaces.keys()) {
         if (keys.has(key)) continue;
+        const existing = rawWorkspaces.get(key);
+        if (peersOnly && !isLivePeerRow(existing)) continue;
+        if (preservePeers && isLivePeerRow(existing)) continue;
         rawWorkspaces.delete(key);
         if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       }
       for (const row of rows) publishWorkspace(watch, row);
       syncVirtualWorkspaces(watch);
-      watch.archived = sidebarIds(client, frame.value.archivedSessionIds);
-      watch.pinned = sidebarIds(client, frame.value.pinnedSessionIds);
+      watch.archived = scopedSidebarIds(watch, "archived", frame.value.archivedSessionIds, { preservePeers, peersOnly });
+      watch.pinned = scopedSidebarIds(watch, "pinned", frame.value.pinnedSessionIds, { preservePeers, peersOnly });
     } else if (frame.type === "upsert") {
       if (ids.isSelfPeer(frame.workspace.workspaceId, frame.workspace)) return;
       publishWorkspace(watch, ids.workspace(client, frame.workspace));
@@ -5537,12 +5621,23 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (workspaces.delete(key)) workspaceSink?.removeView?.(key);
       syncVirtualWorkspaces(watch);
     } else if (frame.type === "archived" || frame.type === "pinned") {
-      watch[frame.type] = sidebarIds(client, frame[frame.type + "SessionIds"]);
+      watch[frame.type] = scopedSidebarIds(watch, frame.type, frame[frame.type + "SessionIds"], { preservePeers, peersOnly });
     } else return;
     sidebar.publish();
   }
   function sidebarIds(client, values) {
     return (values ?? []).filter((id) => !ids.isSelfPeer(id)).map((id) => ids.bind(client, id));
+  }
+  function scopedSidebarIds(watch, field, values, { preservePeers = false, peersOnly = false } = {}) {
+    const incoming = sidebarIds(watch.client, values);
+    if (!peersOnly && !preservePeers) return incoming;
+    const isPeerId = (id) => {
+      const row = watch.sessions.get(id);
+      if (row) return isLivePeerRow(row);
+      return isPeerSessionId(registry.nativeSessionId?.(id));
+    };
+    const keep = (watch[field] || []).filter((id) => peersOnly ? !isPeerId(id) : isPeerId(id));
+    return [.../* @__PURE__ */ new Set([...keep, ...incoming])];
   }
   function onControl(client, frame) {
     if (frame.type === "baseline") {
@@ -5559,6 +5654,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     if (row && retired.has(id)) return;
     if (row) row = sessionLocation(watch, row);
     watch.refresh?.changes.set(id, row);
+    watch.peerRefresh?.changes.set(id, row);
     if (row) {
       if (pendingDestinations.has(id)) {
         watch.stagedSessions.set(id, row);
@@ -5642,7 +5738,12 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     watch.offlineAttempt = offlineAttempt;
     const promise = Promise.resolve().then(async () => {
       try {
-        await offline.directory(watch, syncSessions, updateWorkspace, signal);
+        await offline.directory(
+          watch,
+          (w, rows) => syncSessions(w, rows, { preservePeers: true }),
+          (w, frame) => updateWorkspace(w, frame, { preservePeers: true }),
+          signal
+        );
       } catch {
       } finally {
         if (watch.offlineAttempt === offlineAttempt) {
@@ -5671,7 +5772,87 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     watch.client.rpc?.resetStreams?.();
     applyClientAxes(watch.client, { state: "Sleeping", runtimeState: "sleeping", linkState: "online" });
     if (emitState) onTargetStateChange(watch.client, "Sleeping");
+    startPeerObservation(watch);
     return loadOfflineDirectory(watch);
+  }
+  function stopPeerObservation(watch) {
+    if (!watch.peerController) return;
+    watch.peerController.abort();
+    watch.peerController = null;
+  }
+  function delayOrAbort(ms, signal) {
+    if (signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      }
+      signal.addEventListener("abort", done, { once: true });
+    });
+  }
+  function startPeerObservation(watch) {
+    stopPeerObservation(watch);
+    const controller = new AbortController();
+    watch.peerController = controller;
+    const signal = controller.signal;
+    const onParentAbort = () => controller.abort();
+    if (watch.controller.signal.aborted) {
+      controller.abort();
+      return;
+    }
+    watch.controller.signal.addEventListener("abort", onParentAbort, { once: true });
+    const { client } = watch;
+    const accountSubject = client.targetRef?.connectionId;
+    const generationId = client.generationId;
+    const refreshPeers = async () => {
+      const read = { changes: /* @__PURE__ */ new Map() };
+      watch.peerRefresh = read;
+      try {
+        const result = await client.rpc.call("/api", "session/list", { args: { _request: {} } }, signal);
+        if (signal.aborted || !isSameLiveBinding(client, accountSubject, generationId)) return;
+        if (!result?.ok || !Array.isArray(result.value?.items)) return;
+        const items = result.value.items.filter(isLivePeerRow);
+        const projected = ids.project(client, "session/list", { items }).items;
+        const rowsById = new Map(projected.map((row) => [row.sessionId, row]));
+        for (const [id, row] of read.changes) {
+          if (row && isLivePeerRow(row)) rowsById.set(id, row);
+          else rowsById.delete(id);
+        }
+        syncSessions(watch, [...rowsById.values()], { peersOnly: true });
+        settleCatalog(watch);
+      } catch {
+      } finally {
+        if (watch.peerRefresh === read) watch.peerRefresh = null;
+      }
+    };
+    const pollLoop = async () => {
+      while (!signal.aborted && isTargetDormant(client, watch)) {
+        await refreshPeers();
+        if (signal.aborted || !isTargetDormant(client, watch)) return;
+        await delayOrAbort(PEER_CATALOG_INTERVAL_MS, signal);
+      }
+    };
+    const streamLoop = async (endpoint2) => {
+      while (!signal.aborted && isTargetDormant(client, watch)) {
+        try {
+          for await (const frame of client.rpc.open("/api", endpoint2, { args: {} }, signal)) {
+            if (signal.aborted) return;
+            ids.assertLive(client);
+            if (endpoint2 === "workspace/follow") updateWorkspace(watch, frame, { peersOnly: true });
+            else onEvent(watch, frame);
+          }
+        } catch {
+        }
+        if (signal.aborted || !isTargetDormant(client, watch)) return;
+        await delayOrAbort(PEER_STREAM_RETRY_MS, signal);
+      }
+    };
+    void Promise.all([pollLoop(), streamLoop("workspace/follow"), streamLoop("$events")]).finally(() => {
+      watch.controller.signal.removeEventListener("abort", onParentAbort);
+      if (watch.peerController === controller) watch.peerController = null;
+    });
   }
   function enterWarming(watch, { emitState = true } = {}) {
     clearTimeout(watch.timer);
@@ -5773,6 +5954,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       if (!isSameLiveBinding(client, accountSubject, generationId)) return;
       observation.live = true;
       watch.dormant = false;
+      stopPeerObservation(watch);
       watch.warmingRetries = 0;
       watch.retries = 0;
       applyClientAxes(client, { state: "Connected", runtimeState: "active", linkState: "online" });
@@ -5894,6 +6076,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     const watch = watches.get(key);
     if (!watch) return;
     watches.delete(key);
+    stopPeerObservation(watch);
     inflightWakes.delete(key);
     watch.offlineAttempt?.abort();
     watch.offlineAttempt = null;
@@ -6109,6 +6292,57 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       pendingCreates.delete(sessionId);
     }
   }
+  function isPeerRequest(payload) {
+    const addr = (0, import_environment_registry3.requestAddress)(payload);
+    const candidates = [addr.sessionId, addr.clientSessionKey, addr.parentSessionId, addr.workspaceId, ...addr.extraSessionIds || []];
+    for (const id of candidates) {
+      if (typeof id !== "string" || !id) continue;
+      if (isPeerSessionId(id)) return true;
+      if (isPeerSessionId(registry.nativeSessionId(id)) || isPeerSessionId(ids.nativeWorkspaceId(id))) return true;
+      const ownerKey = registry.resolveSessionTarget(id);
+      const row = ownerKey ? watches.get(ownerKey)?.sessions.get(id) : null;
+      if (row && isLivePeerRow(row)) return true;
+    }
+    return false;
+  }
+  async function ensurePeerSessionRegistered(id) {
+    if (typeof id !== "string" || !id) return null;
+    const hubKey = primarySpaceTargetKey(registry, getState());
+    const client = hubKey ? registry.get(hubKey) : null;
+    if (!client) return null;
+    const watch = watches.get(client.targetKey);
+    if (!watch || watch.client !== client) return null;
+    const native = isPeerSessionId(id) ? id : registry.nativeSessionId(id) || "";
+    const isNativePeer = isPeerSessionId(native);
+    if (!isNativePeer && !/^[a-f0-9]{64}$/.test(id)) return null;
+    for (const row of watch.sessions.values()) {
+      if (isLivePeerRow(row) && (isNativePeer ? row.target?.nativeSessionId === native : row.sessionId === id)) {
+        host.sessions?.handleSessionAdded?.(row);
+        return row.sessionId;
+      }
+    }
+    const requestAbort = new AbortController();
+    const timer = setTimeout(() => requestAbort.abort(), CATALOG_TIMEOUT_MS);
+    const onWatchAbort = () => requestAbort.abort();
+    if (watch.controller.signal.aborted) requestAbort.abort();
+    else watch.controller.signal.addEventListener("abort", onWatchAbort, { once: true });
+    let result;
+    try {
+      result = await client.rpc.call("/api", "session/list", { args: { _request: {} } }, requestAbort.signal);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      watch.controller.signal.removeEventListener("abort", onWatchAbort);
+    }
+    ids.assertLive(client);
+    if (!result?.ok || !Array.isArray(result.value?.items)) return null;
+    const projected = ids.project(client, "session/list", { items: result.value.items }).items;
+    const match = projected.find((row) => isLivePeerRow(row) && (isNativePeer ? row.target?.nativeSessionId === native : row.sessionId === id));
+    if (!match) return null;
+    updateSession(watch, match.sessionId, match);
+    return match.sessionId;
+  }
   function requestFor(client, payload, creating = false, endpoint2 = "") {
     const wire = ids.toNative(client, payload, creating);
     const id = (0, import_environment_registry3.requestAddress)(payload).sessionId;
@@ -6145,6 +6379,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       return receipt ? receipt(response) : response;
     }
     const client = registry.requireClient(key);
+    const peerCall = isPeerRequest(payload);
     const blankWorkspace = endpoint2 === "session/ensureBlank" && (0, import_environment_registry3.requestAddress)(payload).workspaceId;
     if (blankWorkspace && legacyWorkspaces.get(client)?.has(blankWorkspace)) {
       signal?.throwIfAborted();
@@ -6152,11 +6387,11 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     }
     const shouldWake = INTERACTIVE_WAKE.has(endpoint2) || isInteractiveCatalogCall(endpoint2, payload);
     let woke = false;
-    if (CREATION.has(endpoint2) && !creation?.ensured || shouldWake && isTargetDormant(client, watch)) {
+    if (!peerCall && (CREATION.has(endpoint2) && !creation?.ensured || shouldWake && isTargetDormant(client, watch))) {
       await awaitWithSignal(ensure(client, true), signal);
       woke = true;
     }
-    if (!shouldWake && watch?.offline) return offline.call(watch, endpoint2, (0, import_environment_registry3.requestAddress)(payload).sessionId);
+    if (!peerCall && !shouldWake && watch?.offline) return offline.call(watch, endpoint2, (0, import_environment_registry3.requestAddress)(payload).sessionId);
     if (!shouldWake && endpoint2 === "models/catalog" && (isTargetDormant(client, watch) || Boolean(watch?.observation && !watch.observation.live))) {
       return { ok: false, error: { code: "RUNTIME_NOT_RUNNING", message: "\u4E91\u7AEF\u5DF2\u6682\u505C\uFF0C\u8BF7\u5148\u542F\u52A8\u4E91\u7AEF\u6216\u5207\u56DE\u672C\u673A", details: {} } };
     }
@@ -6174,7 +6409,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
         return rememberLegacy(client, blankWorkspace);
       }
       const life2 = classifyLifecycleError(error);
-      if (!signal?.aborted && shouldWake && !woke && life2 && (life2.kind === "sleeping" || life2.code === "RUNTIME_STARTING")) {
+      if (!peerCall && !signal?.aborted && shouldWake && !woke && life2 && (life2.kind === "sleeping" || life2.code === "RUNTIME_STARTING")) {
         if (watch) watch.dormant = true;
         await awaitWithSignal(ensure(client, true), signal);
         ids.assertLive(client);
@@ -6186,7 +6421,7 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     }
     ids.assertLive(client);
     const life = !result?.ok ? classifyLifecycleError(result) : null;
-    if (!signal?.aborted && shouldWake && !woke && life && (life.kind === "sleeping" || life.code === "RUNTIME_STARTING")) {
+    if (!peerCall && !signal?.aborted && shouldWake && !woke && life && (life.kind === "sleeping" || life.code === "RUNTIME_STARTING")) {
       if (watch) watch.dormant = true;
       await awaitWithSignal(ensure(client, true), signal);
       ids.assertLive(client);
@@ -6250,7 +6485,9 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     const watch = watches.get(key);
     const interactive = isInteractiveOpen(payload);
     let stream;
-    if (READ_STREAMS.has(endpoint2) && !interactive && (watch?.offline || watch && isTargetDormant(client, watch))) {
+    if (isPeerRequest(payload)) {
+      stream = client.rpc.open("/api", endpoint2, request, signal, uplink);
+    } else if (READ_STREAMS.has(endpoint2) && !interactive && (watch?.offline || watch && isTargetDormant(client, watch))) {
       stream = offline.follow(watch, endpoint2, request, signal, uplink);
     } else if (READ_STREAMS.has(endpoint2) && !interactive && isTargetDormant(client, watch)) {
       throw new import_environment_registry3.EnvClientError("RUNTIME_NOT_RUNNING", "\u4E91\u7AEF\u5DF2\u6682\u505C");
@@ -6301,9 +6538,10 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
       ...previous,
       routes: { call, open },
       getSessionReadMode(sessionId) {
+        if (isPeerSessionId(sessionId)) return "legacyFollow";
         const key = registry.resolveSessionTarget(sessionId);
         if (key && watches.get(key)?.offline) return "legacyFollow";
-        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId));
+        if (key) return sessionReadMode(registry.requireClient(key), registry.nativeSessionId(sessionId) ?? sessionId);
         return previous?.getSessionReadMode?.(sessionId) ?? "readOpen";
       }
     };
@@ -6361,7 +6599,8 @@ function createTargetRouter({ registry, bridge, getState, host = {}, onOffline =
     ensure,
     refreshTarget,
     createBlank,
-    awaitingSession
+    awaitingSession,
+    ensurePeerSessionRegistered
   };
 }
 
@@ -8245,6 +8484,76 @@ function createSwitchTransactionController(store, host = {}) {
   };
 }
 
+// vendor/dsh-cloud-v2/src/client/peer-session.js
+var REMOTE_CLIENT_KEY_RE = /^[a-f0-9]{64}$/;
+function peerTargetOnline(target, devices = []) {
+  const machineId = target?.originMachineId || target?.nodeId;
+  if (machineId) {
+    const device = (devices || []).find((d) => d?.machineId === machineId);
+    if (device?.online) return true;
+  }
+  if (target?.originDeviceId) {
+    const device = (devices || []).find((d) => d?.deviceId === target.originDeviceId);
+    if (device?.online) return true;
+  }
+  return target?.online !== false;
+}
+function resolveSessionTargetView(baseTarget, liveTarget, devices = []) {
+  if (!baseTarget) return liveTarget ? { ...liveTarget } : null;
+  const peer = baseTarget.kind === "peer-device" || isPeerSessionId(baseTarget.nativeSessionId);
+  if (!peer) return liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  return { ...baseTarget, kind: "peer-device", online: peerTargetOnline(baseTarget, devices) };
+}
+function installPeerSessionOpener(uiWorkspace, sessions, router, options = {}) {
+  const opts = typeof options === "function" ? { onError: options } : options || {};
+  const onError = opts.onError || (() => {
+  });
+  const mainSessionId = opts.mainSessionId || sessions?.mainSessionId || null;
+  const beginNavigation = opts.beginNavigation;
+  if (!uiWorkspace || !sessions || typeof router?.ensurePeerSessionRegistered !== "function") return () => {
+  };
+  const proto = Object.getPrototypeOf(uiWorkspace);
+  const holder = proto && typeof proto.openSession === "function" ? proto : uiWorkspace;
+  const original = holder.openSession;
+  if (typeof original !== "function") return () => {
+  };
+  const inFlight = /* @__PURE__ */ new Map();
+  let openSeq = 0;
+  let disposed = false;
+  holder.openSession = function openSessionWithPeerHydration(target, beforeOpen) {
+    openSeq += 1;
+    const id = typeof target === "string" ? target : null;
+    if (!id || disposed || !isPeerSessionId(id) && !REMOTE_CLIENT_KEY_RE.test(id)) return original.call(this, target, beforeOpen);
+    const byId = sessions.list?.getSnapshot?.()?.byId ?? {};
+    if (byId[id]) return original.call(this, target, beforeOpen);
+    const mySeq = openSeq;
+    const startMainId = mainSessionId?.getSnapshot?.() ?? null;
+    const navSignal = typeof beginNavigation === "function" ? beginNavigation() : null;
+    const isCurrent = () => !disposed && openSeq === mySeq && !navSignal?.aborted && (!mainSessionId || (mainSessionId.getSnapshot?.() ?? null) === startMainId);
+    let pending = inFlight.get(id);
+    if (!pending) {
+      pending = Promise.resolve(router.ensurePeerSessionRegistered(id)).finally(() => {
+        if (inFlight.get(id) === pending) inFlight.delete(id);
+      });
+      inFlight.set(id, pending);
+    }
+    const self = this;
+    return pending.then((resolvedId) => {
+      if (!isCurrent()) return void 0;
+      return original.call(self, resolvedId || target, beforeOpen);
+    }).catch((error) => {
+      if (!isCurrent()) return void 0;
+      onError(error);
+      return original.call(self, target, beforeOpen);
+    });
+  };
+  const installed = holder.openSession;
+  return () => {
+    disposed = true;
+    if (holder.openSession === installed) holder.openSession = original;
+  };
+}
+
 // vendor/dsh-cloud-v2/src/client/components/TargetSwitcher.jsx
 var import_react5 = __toESM(require("react"), 1);
 var import_target_state3 = __toESM(require_target_state(), 1);
@@ -8643,9 +8952,10 @@ function ComposerTargetTrigger({
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
   const targets = useCloudV2State(store, (s) => s.targets);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const baseTarget = !sessionId ? heroTarget : entityTarget || sessionTarget || { kind: "local", connectionId: "local", displayName: "\u672C\u673A" };
   const liveTarget = baseTarget?.targetKey ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null : null;
-  const currentTarget = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const currentTarget = resolveSessionTargetView(baseTarget, liveTarget, devices);
   const targetConn = currentTarget?.connectionId ? connections.find((c) => c.connectionId === currentTarget.connectionId) ?? null : null;
   const kind = currentTarget?.kind || "local";
   const isCloud = kind !== "local" && kind !== "peer-device";
@@ -8865,7 +9175,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const reservationShortfall = signedIn && credits.loaded && Number.isFinite(credits.remaining) && reservation > 0 && credits.remaining < reservation / 1e3;
   const transferBlock = isExhausted ? "\u70B9\u6570\u4E0D\u8DB3" : reservationShortfall ? `\u9700\u9884\u7559 ${reservation / 1e3} \u70B9` : null;
   const liveCurTarget = currentTarget?.targetKey ? targets.find((t) => t.targetKey === currentTarget.targetKey) ?? null : null;
-  const resolvedCurTarget = liveCurTarget ? { ...currentTarget, ...liveCurTarget } : currentTarget;
+  const resolvedCurTarget = resolveSessionTargetView(currentTarget, liveCurTarget, devices);
   const curConn = resolvedCurTarget?.connectionId ? connections.find((c) => c.connectionId === resolvedCurTarget.connectionId) ?? null : null;
   const isCurCloud = curKind !== "local" && curKind !== "peer-device";
   const curUx = isCurCloud ? (0, import_target_state3.deriveTargetUxState)(resolveTargetAxes({ target: resolvedCurTarget, connection: curConn, targetStates, offlineTargets })) : null;
@@ -9271,12 +9581,13 @@ function ComposerStatusStrip({
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
   const targets = useCloudV2State(store, (s) => s.targets);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const [diagOpen, setDiagOpen] = import_react6.default.useState(false);
   const issueId = entityId ?? "hero_new";
   const issue = useCloudV2State(store, (s) => s.issues[issueId]);
   const baseTarget = entityTarget || sessionTarget || null;
   const liveTarget = baseTarget?.targetKey ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null : null;
-  const target = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const target = resolveSessionTargetView(baseTarget, liveTarget, devices);
   const targetKind = target?.kind || "local";
   const targetConn = target?.connectionId ? connections.find((c) => c.connectionId === target.connectionId) ?? null : null;
   const axes = targetKind !== "local" ? resolveTargetAxes({ target, connection: targetConn, targetStates, offlineTargets }) : null;
@@ -11827,12 +12138,13 @@ function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
   const entityTarget = useCloudV2State(store, (s) => sessionId ? s.entityTargets[sessionId] ?? null : null);
   const lifecycleInfo = useCloudV2State(store, (s) => sessionId ? s.entityLifecycles[sessionId] ?? null : null);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || "local";
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const warn = lifecycle === "CONFIRMING" || lifecycle === "COMMITTED_UNHEALTHY";
   if (kind === "local" && !warn) return null;
-  const offline = kind === "peer-device" && target?.online === false;
+  const offline = kind === "peer-device" && !peerTargetOnline(target, devices);
   const title = getTargetDisplayName(target, otherClouds);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-tab-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
@@ -11840,12 +12152,13 @@ function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
   const entityTarget = useCloudV2State(store, (s) => sessionId ? s.entityTargets[sessionId] ?? null : null);
   const lifecycleInfo = useCloudV2State(store, (s) => sessionId ? s.entityLifecycles[sessionId] ?? null : null);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
+  const devices = useCloudV2State(store, (s) => s.devices);
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || "local";
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const warn = lifecycle === "CONFIRMING" || lifecycle === "COMMITTED_UNHEALTHY";
   if (kind === "local" && !warn) return null;
-  const offline = kind === "peer-device" && target?.online === false;
+  const offline = kind === "peer-device" && !peerTargetOnline(target, devices);
   const title = offline ? `${getTargetDisplayName(target, otherClouds)} \xB7 \u79BB\u7EBF` : getTargetDisplayName(target, otherClouds);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-session-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
@@ -12054,6 +12367,10 @@ function apply(ctx) {
   store.start();
   controller.installGlobalBridge();
   const disposers = [];
+  disposers.push(installPeerSessionOpener(ctx.uiWorkspace, ctx.sessions, store.router, {
+    mainSessionId: ctx.sessions?.mainSessionId,
+    beginNavigation: () => ctx.layout?.beginNavigation?.()
+  }));
   const registerSlot = (slotName, registerFn) => {
     if (!ctx.slots || typeof ctx.slots.inject !== "function") return;
     const dispose = ctx.slots.inject(slotName, registerFn);

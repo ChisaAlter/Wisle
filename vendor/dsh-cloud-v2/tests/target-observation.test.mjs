@@ -712,7 +712,8 @@ test('passive session/follow and session/readOpen stay zero-wake when readOfflin
   const readNext = readIter.next();
   await settle();
   assert.deepEqual(probes, [false], 'passive follow/readOpen must NOT wake even when watch.offline is unset');
-  assert.deepEqual(opened, [], 'must NOT open dead mux while Sleeping');
+  const sessionStreams = opened.filter((ep) => ep === 'session/follow' || ep === 'session/readOpen');
+  assert.deepEqual(sessionStreams, [], 'sandbox session streams must NOT open dead mux while Sleeping (space directory streams allowed)');
   await router.ensure(client, true);
   assert.equal((await followNext).done, false);
   assert.equal((await readNext).done, false);
