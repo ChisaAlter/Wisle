@@ -148,6 +148,8 @@ export interface SessionRowScheduleOwnerProps {
  * badge occupants avoid repeating icons already shown on a single-source remote folder.
  */
 export interface SessionRowBadgeOwnerProps extends SessionRowScheduleOwnerProps {
+  /** The badge follows the time and actions inside a Workspace or General group. */
+  readonly inWorkspaceGroup?: boolean | undefined
   /** True in flat card mode; false in directory tree, pinned, archived, and search rows. */
   readonly cardLayout?: boolean | undefined
   /** True when rendered inside a merged multi-host Git repo workspace group. */

@@ -3609,15 +3609,21 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
   expect(sessionBadgeCalls).toContainEqual({
     sessionId: sid('cloud:sp1:peer~mch_mac~s-mac'),
     cardLayout: false,
+    inWorkspaceGroup: true,
     isMergedMultiHost: true,
     isRemoteOnly: false,
   })
   expect(sessionBadgeCalls).toContainEqual({
     sessionId: sid('cloud:sp1:s-cloud'),
     cardLayout: false,
+    inWorkspaceGroup: true,
     isMergedMultiHost: false,
     isRemoteOnly: true,
   })
+
+  for (const badge of document.querySelectorAll('[data-ws-badge], [data-session-badge]')) {
+    expect(badge.closest('[role="treeitem"]')?.lastElementChild).toBe(badge)
+  }
 
   expect(screen.queryByText('EmptySandbox')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '在“F-NONGIT”中新建会话' }))

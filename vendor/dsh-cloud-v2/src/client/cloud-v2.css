@@ -1706,6 +1706,10 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   color: var(--dsw-alias-state-business-primary);
 }
 
+.dshc-loc-badge.grouped[data-dshc-session-badge] {
+  margin-inline-start: var(--dsh-sidebar-label-gap, 6px);
+}
+
 .dshc-loc-badge.external {
   color: var(--dsw-alias-state-done-primary);
 }

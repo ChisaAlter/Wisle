@@ -920,6 +920,7 @@ function SessionTree({
               onDelete={onSessionDeleteRequest}
               selection={selection}
               renderSlot={renderSlot}
+              inWorkspaceGroup
               isMergedMultiHost={group.isMergedMultiHost}
               isRemoteOnly={group.isRemoteOnly}
               home={home}
@@ -940,6 +941,7 @@ function SessionTree({
               useContextMenuOpener={useContextMenuOpener}
               onReveal={node.id === revealSessionId && group.key === revealGroup ? revealSession : undefined}
               drag={dragProps}
+              inWorkspaceGroup
               isMergedMultiHost={group.isMergedMultiHost}
               isRemoteOnly={group.isRemoteOnly}
               home={home}

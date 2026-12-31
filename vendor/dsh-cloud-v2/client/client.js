@@ -3961,6 +3961,10 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
   color: var(--dsw-alias-state-business-primary);
 }
 
+.dshc-loc-badge.grouped[data-dshc-session-badge] {
+  margin-inline-start: var(--dsh-sidebar-label-gap, 6px);
+}
+
 .dshc-loc-badge.external {
   color: var(--dsw-alias-state-done-primary);
 }
@@ -12161,26 +12165,43 @@ function SessionTabLocationBadge({ store, sessionId, sessionTarget }) {
   const title = getTargetDisplayName(target, otherClouds);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-tab-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
-function SidebarSessionBadge({ store, sessionId, sessionTarget }) {
+function WorkspaceGroupBadge({ target, session, offline, otherClouds }) {
+  if (!target?.kind || target.kind === "local") return null;
+  const name2 = target.displayName?.trim() || getTargetDisplayName(target, otherClouds);
+  const title = offline ? `${name2} \xB7 \u79BB\u7EBF` : name2;
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+    "span",
+    {
+      className: "dshc-loc-badge cloud grouped",
+      role: "img",
+      "aria-label": title,
+      title,
+      "data-dshc-session-badge": session ? target.kind : void 0,
+      "data-dshc-workspace-badge": session ? void 0 : target.kind,
+      children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(IconCloud, { size: 14 })
+    }
+  );
+}
+function SidebarSessionBadge({ store, sessionId, sessionTarget, inWorkspaceGroup }) {
   const entityTarget = useCloudV2State(store, (s) => sessionId ? s.entityTargets[sessionId] ?? null : null);
   const lifecycleInfo = useCloudV2State(store, (s) => sessionId ? s.entityLifecycles[sessionId] ?? null : null);
   const otherClouds = useCloudV2State(store, (s) => s.otherClouds);
   const devices = useCloudV2State(store, (s) => s.devices);
   const target = entityTarget || sessionTarget || null;
   const kind = target?.kind || "local";
+  const offline = kind === "peer-device" && !peerTargetOnline(target, devices);
+  if (inWorkspaceGroup) {
+    return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(WorkspaceGroupBadge, { target, session: true, offline, otherClouds });
+  }
   const lifecycle = lifecycleInfo?.lifecycle || "ACTIVE";
   const warn = lifecycle === "CONFIRMING" || lifecycle === "COMMITTED_UNHEALTHY";
   if (kind === "local" && !warn) return null;
-  const offline = kind === "peer-device" && !peerTargetOnline(target, devices);
   const title = offline ? `${getTargetDisplayName(target, otherClouds)} \xB7 \u79BB\u7EBF` : getTargetDisplayName(target, otherClouds);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline, warn }), title, "data-dshc-session-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
 }
 function SidebarWorkspaceBadge({ workspaceTarget }) {
-  const kind = workspaceTarget?.kind || "local";
-  if (kind === "local") return null;
-  const offline = kind === "peer-device" && workspaceTarget?.online === false;
-  const title = workspaceTarget?.displayName || (kind === "primary-cloud" ? "Wisle \u4E91\u7AEF" : "\u5916\u90E8\u4E91\u7AEF");
-  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: resolveBadgeClass(kind, { offline }), title, "data-dshc-workspace-badge": kind, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(TargetKindIcon, { kind, size: 14 }) });
+  const offline = workspaceTarget?.kind === "peer-device" && workspaceTarget.online === false;
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(WorkspaceGroupBadge, { target: workspaceTarget, offline });
 }
 
 // vendor/dsh-cloud-v2/src/client/index.jsx
@@ -12535,6 +12556,7 @@ function apply(ctx) {
           {
             store,
             sessionId: props?.sessionId,
+            inWorkspaceGroup: props?.inWorkspaceGroup,
             sessionTarget: normalizeStructuredTarget(meta)
           }
         );

@@ -371,13 +371,6 @@ function ProjectRow({
       <span className={css.projectText}>
         <span className={css.title}>{label}</span>
       </span>
-      {row.workspaceId !== undefined && renderSlot?.('sidebar.workspace.row.badge', {
-        workspaceId: row.workspaceId,
-        ...(row.mergedWorkspaceIds !== undefined ? { mergedWorkspaceIds: row.mergedWorkspaceIds } : {}),
-        ...(row.mergedWorkspaces !== undefined ? { mergedWorkspaces: row.mergedWorkspaces } : {}),
-        isMergedMultiHost: row.isMergedMultiHost === true,
-        isRemoteOnly: row.isRemoteOnly ?? (row.isRemote === true),
-      })}
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
           renderFactorySlot('contextMenu.button', {
@@ -401,6 +394,13 @@ function ProjectRow({
           </Tooltip>
         )}
       </span>
+      {row.workspaceId !== undefined && renderSlot?.('sidebar.workspace.row.badge', {
+        workspaceId: row.workspaceId,
+        ...(row.mergedWorkspaceIds !== undefined ? { mergedWorkspaceIds: row.mergedWorkspaceIds } : {}),
+        ...(row.mergedWorkspaces !== undefined ? { mergedWorkspaces: row.mergedWorkspaces } : {}),
+        isMergedMultiHost: row.isMergedMultiHost === true,
+        isRemoteOnly: row.isRemoteOnly ?? (row.isRemote === true),
+      })}
     </div>
   )
   // The ungrouped bucket has no backing Workspace: no card to show.
@@ -812,7 +812,7 @@ export function SessionNodeItem(props: ComponentProps<typeof SessionRow>) {
 const SessionRow = memo(function SessionRow({
   node, currentId, useIsCurrent, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
   useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false,
-  isMergedMultiHost = false, isRemoteOnly = false, t,
+  inWorkspaceGroup, isMergedMultiHost = false, isRemoteOnly = false, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
@@ -832,6 +832,7 @@ const SessionRow = memo(function SessionRow({
   selection?: SessionRowSelection | undefined
   /** Render the 2-row Capy card variant used in the default flat session list. */
   cardLayout?: boolean | undefined
+  inWorkspaceGroup?: boolean | undefined
   /** True when rendered inside a merged multi-host Git repo workspace group. */
   isMergedMultiHost?: boolean | undefined
   /** True when rendered inside a purely remote (`cloud:*`) workspace group. */
@@ -911,6 +912,9 @@ const SessionRow = memo(function SessionRow({
       {title}
     </MarqueeText>
   )
+  const badge = renderSlot('sidebar.session.row.badge', {
+    sessionId: node.id, cardLayout, inWorkspaceGroup, isMergedMultiHost, isRemoteOnly,
+  })
   const actionsNode = !row.blank && !selection?.enabled ? (
     <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
       {renderFactorySlot('contextMenu.button', {
@@ -1001,7 +1005,7 @@ const SessionRow = memo(function SessionRow({
                 <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
               </span>
               <span className={css.cardMetaTrailing}>
-                {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
+                {badge}
                 {!row.blank && renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
               </span>
             </div>
@@ -1020,9 +1024,9 @@ const SessionRow = memo(function SessionRow({
           {node.context !== undefined && <span className={css.context} title={node.context}>{node.context}</span>}
           {/* Execution location is known before the first message. Keep the blank
               row free of timestamps and content-only actions. */}
-          {row.blank ? renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly }) : (
+          {!row.blank && (
             <span className={css.rowResting}>
-              {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
+              {!inWorkspaceGroup && badge}
               <span
                 className={clsx(css.time, primaryStatus.trailingLabel === undefined && css.timestamp)}
                 aria-hidden={primaryStatus.trailingLabel === undefined ? undefined : true}
@@ -1037,6 +1041,7 @@ const SessionRow = memo(function SessionRow({
               row.action entry act without also opening the row, so an entry's
               button needs no propagation handling of its own. */}
           {actionsNode}
+          {(inWorkspaceGroup || row.blank) && badge}
         </>
       )}
     </div>
@@ -1106,7 +1111,7 @@ export function ArchivedSectionHeader({ expanded, onToggle, t }: {
  */
 export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
   node, currentId, useIsCurrent, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection,
-  cardLayout = false, isMergedMultiHost = false, isRemoteOnly = false, home, t,
+  cardLayout = false, inWorkspaceGroup, isMergedMultiHost = false, isRemoteOnly = false, home, t,
 }: {
   node: SessionNode
   currentId?: string | undefined
@@ -1119,6 +1124,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
   selection?: SessionRowSelection | undefined
   /** Render the 2-row Capy card variant used in the default flat session list. */
   cardLayout?: boolean | undefined
+  inWorkspaceGroup?: boolean | undefined
   /** True when rendered inside a merged multi-host Git repo workspace group. */
   isMergedMultiHost?: boolean | undefined
   /** True when rendered inside a purely remote (`cloud:*`) workspace group. */
@@ -1150,6 +1156,9 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
       : []),
   ]
   const monogram = cardLayout ? workspaceMonogram(node.workspaceLabel, row.cwd, t('section.sessions')) : undefined
+  const badge = renderSlot('sidebar.session.row.badge', {
+    sessionId: node.id, cardLayout, inWorkspaceGroup, isMergedMultiHost, isRemoteOnly,
+  })
   const archivedLeading = selection?.enabled && !row.blank
     ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
     : showStatus && <SessionStatusDots statuses={statuses} />
@@ -1217,7 +1226,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
                 <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
               </span>
               <span className={css.cardMetaTrailing}>
-                {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
+                {badge}
               </span>
             </div>
           )}
@@ -1226,9 +1235,10 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
         <>
           <span className={css.slot}>{archivedLeading}</span>
           <span className={css.title}>{title}</span>
-          {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
+          {!inWorkspaceGroup && badge}
           {archivedResting}
           {archivedActions}
+          {inWorkspaceGroup && badge}
         </>
       )}
     </div>

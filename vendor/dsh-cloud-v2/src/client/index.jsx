@@ -387,6 +387,7 @@ export function apply(ctx) {
           <SidebarSessionBadge
             store={store}
             sessionId={props?.sessionId}
+            inWorkspaceGroup={props?.inWorkspaceGroup}
             sessionTarget={normalizeStructuredTarget(meta)}
           />
         );
