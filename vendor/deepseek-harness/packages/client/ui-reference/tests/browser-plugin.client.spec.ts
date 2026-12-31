@@ -477,6 +477,33 @@ describe('candidates', () => {
     }
   })
 
+  it('uses a plain query when an older Host rejects the localized query field', async () => {
+    const sessions = vi.fn<RemoteLookup<SessionReferenceMentionCandidate, SessionReferenceQuery>>()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'gateway/input-invalid', message: 'invalid query', details: { field: 'query' } } })
+      .mockResolvedValueOnce({ ok: true, value: [{
+        sessionId: sid('source'), label: 'Research', sameWorkspace: true, createdAt: CREATED_AT, mention: 'research',
+      }] })
+    const { source } = await bench(async () => ({ ok: true, value: [] }), sessions)
+    const lookup = request('res')
+    await expect(source.candidates(session, lookup)).resolves.toEqual([expect.objectContaining({ name: 'Research' })])
+    expect(sessions.mock.calls).toEqual([
+      [session.sessionId, { text: 'res', untitledName: 'Untitled' }, lookup.signal],
+      [session.sessionId, 'res', lookup.signal],
+    ])
+  })
+
+  it.each(['gateway/input-invalid', 'gateway/internal', 'remote-access/denied'])(
+    'does not retry %s on another field or a failed lookup',
+    async (code) => {
+      const sessions = vi.fn(() => Promise.resolve({
+        ok: false as const, error: { code, message: 'lookup failed', details: { field: 'agentId' } },
+      }))
+      const { source } = await bench(async () => ({ ok: true, value: [] }), sessions)
+      await expect(source.candidates(session, request('res'))).resolves.toEqual([])
+      expect(sessions).toHaveBeenCalledOnce()
+    },
+  )
+
   it('distinguishes untitled sessions without changing the selected URI or sending workspace details', async () => {
     const id = sid('session-3a21587d-5381-4474-8f21-8c49a293db91')
     const mention = formatSessionReferenceMention({ sessionId: id })

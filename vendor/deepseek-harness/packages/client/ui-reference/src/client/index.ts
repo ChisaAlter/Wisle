@@ -71,6 +71,16 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
+  const lookupSessions = async (sessionId: ClientSessionContext['sessionId'], text: string, signal: AbortSignal) => {
+    const resolver = ctx.remote.sessionReferenceResolver
+    const query = text === '' ? text : { text, untitledName: t('candidate.untitled') }
+    let result = await resolver.candidates(sessionId, query, signal)
+    if (typeof query !== 'string' && !result.ok && result.error.code === 'gateway/input-invalid'
+      && result.error.details.field === 'query' && !signal.aborted) {
+      result = await resolver.candidates(sessionId, text, signal)
+    }
+    return result.ok ? result.value : []
+  }
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
@@ -117,10 +127,7 @@ export function apply(ctx: ClientContext): void {
             .then(result => result.ok ? result.value : [])
           const sessionLookup = quoted === true
             ? Promise.resolve([] as SessionReferenceMentionCandidate[])
-            : ctx.remote.sessionReferenceResolver.candidates(session.sessionId, {
-              text: query, untitledName: t('candidate.untitled'),
-            }, signal)
-              .then(result => result.ok ? result.value : [])
+            : lookupSessions(session.sessionId, query, signal)
           return Promise.all([fileLookup, sessionLookup])
         },
       )
