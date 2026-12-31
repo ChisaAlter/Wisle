@@ -32,6 +32,16 @@ function sleep(ms) {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
+function waitForProcessExit(proc, timeoutMs) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const onExit = () => { clearTimeout(timer); resolve(true); };
+    const timer = setTimeout(() => { proc.off('exit', onExit); resolve(false); }, timeoutMs);
+    timer.unref?.();
+    proc.once('exit', onExit);
+  });
+}
+
 function findChromiumBinary() {
   const candidates = [
     process.env.WCO_CHROME_PATH,
@@ -133,14 +143,18 @@ const BRIDGE_STUB = `(() => {
   };
 })()`;
 
-async function launchCdpBrowser(chromeBin) {
+async function launchCdpBrowser(chromeBin, {
+  connectTimeoutMs = CDP_CONNECT_TIMEOUT_MS,
+  exitWaitMs = 5000,
+  spawnImpl = spawn,
+} = {}) {
   const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-wco-chrome-'));
   const userDataDir = path.join(sessionDir, 'profile');
   const chromeTmpDir = path.join(sessionDir, 'tmp');
   fs.mkdirSync(userDataDir, { recursive: true });
   fs.mkdirSync(chromeTmpDir, { recursive: true });
 
-  const proc = spawn(chromeBin, [
+  const proc = spawnImpl(chromeBin, [
     '--headless=new',
     '--no-sandbox',
     '--disable-gpu',
@@ -165,76 +179,13 @@ async function launchCdpBrowser(chromeBin) {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL);
   });
 
-  const wsUrl = await new Promise((resolve, reject) => {
-    let settled = false;
-    const onData = (chunk) => {
-      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL);
-      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderrTail);
-      if (m) finish(null, m[1]);
-    };
-    const finish = (err, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      proc.stderr.off('data', onData);
-      proc.off('exit', onExit);
-      proc.off('error', onError);
-      if (err) reject(err);
-      else resolve(value);
-    };
-    const onExit = (code, signal) => finish(new Error(`Chrome exited early (code=${code}, signal=${signal}): ${stderrTail.slice(-1000)}`));
-    const onError = (err) => finish(err);
-    const timer = setTimeout(() => finish(new Error(`Timed out waiting for Chrome DevTools: ${stderrTail.slice(-1000)}`)), CDP_CONNECT_TIMEOUT_MS);
-    timer.unref?.();
-    proc.on('exit', onExit);
-    proc.on('error', onError);
-    proc.stderr.on('data', onData);
-  });
-
-  const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-  const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
-  assert.equal(listRes.ok, true, `Chrome /json/list returned ${listRes.status}`);
-  const targets = await listRes.json();
-  const pageTarget = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-  assert.ok(pageTarget, 'Chrome must expose a page target');
-
-  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('CDP WebSocket open timed out')), CDP_CONNECT_TIMEOUT_MS);
-    timer.unref?.();
-    ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
-    ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('CDP WebSocket error')); }, { once: true });
-  });
-
+  /** @type {WebSocket | null} */
+  let ws = null;
   let nextId = 1;
   /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
   const pending = new Map();
   const eventWaiters = new Set();
-
-  ws.addEventListener('message', (evt) => {
-    let msg;
-    try {
-      msg = JSON.parse(String(evt.data));
-    } catch {
-      return; // Non-JSON frame cannot carry a CDP response.
-    }
-    if (msg.id && pending.has(msg.id)) {
-      const entry = pending.get(msg.id);
-      pending.delete(msg.id);
-      clearTimeout(entry.timer);
-      if (msg.error) entry.reject(new Error(msg.error.message || 'CDP command failed'));
-      else entry.resolve(msg.result);
-      return;
-    }
-    if (msg.method) {
-      for (const waiter of [...eventWaiters]) {
-        if (waiter.method !== msg.method) continue;
-        eventWaiters.delete(waiter);
-        clearTimeout(waiter.timer);
-        waiter.resolve(msg.params);
-      }
-    }
-  });
+  let cleanupPromise = null;
 
   const rejectAll = (reason) => {
     for (const entry of pending.values()) {
@@ -248,9 +199,9 @@ async function launchCdpBrowser(chromeBin) {
     }
     eventWaiters.clear();
   };
-  ws.addEventListener('close', () => rejectAll('CDP WebSocket closed'));
 
   function send(method, params = {}, timeoutMs = CDP_COMMAND_TIMEOUT_MS) {
+    if (!ws || ws.readyState !== 1) return Promise.reject(new Error(`CDP socket is not open for ${method}`));
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -259,8 +210,115 @@ async function launchCdpBrowser(chromeBin) {
       }, timeoutMs);
       timer.unref?.();
       pending.set(id, { resolve, reject, timer });
-      ws.send(JSON.stringify({ id, method, params }));
+      try {
+        ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(err);
+      }
     });
+  }
+
+  // Single idempotent teardown used by both normal close() and every startup failure path,
+  // so a Chromium that stays alive (or never exposes CDP) never leaks its process or sessionDir.
+  function close() {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      try {
+        await send('Browser.close', {}, 3000);
+      } catch { /* Browser socket may not be open or browser may already be gone. */ }
+      rejectAll('CDP session closed');
+      try { ws?.close(); } catch { /* Ignore teardown errors on closed socket. */ }
+      const exited = await waitForProcessExit(proc, exitWaitMs);
+      if (!exited && proc.exitCode === null && proc.signalCode === null && proc.pid) {
+        try { await killProcessTree(proc.pid, { graceMs: 1000 }); } catch { /* Already exited. */ }
+        await waitForProcessExit(proc, 3000);
+      }
+      try { proc.stderr?.destroy(); } catch { /* Stream may already be destroyed. */ }
+      fs.rmSync(sessionDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    })();
+    return cleanupPromise;
+  }
+
+  try {
+    const wsUrl = await new Promise((resolve, reject) => {
+      let settled = false;
+      const onData = (chunk) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL);
+        const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderrTail);
+        if (m) finish(null, m[1]);
+      };
+      const finish = (err, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        proc.stderr.off('data', onData);
+        proc.off('exit', onExit);
+        proc.off('error', onError);
+        if (err) reject(err);
+        else resolve(value);
+      };
+      const onExit = (code, signal) => finish(new Error(`Chrome exited early (code=${code}, signal=${signal}): ${stderrTail.slice(-1000)}`));
+      const onError = (err) => finish(err);
+      const timer = setTimeout(() => finish(new Error(`Timed out waiting for Chrome DevTools: ${stderrTail.slice(-1000)}`)), connectTimeoutMs);
+      timer.unref?.();
+      proc.on('exit', onExit);
+      proc.on('error', onError);
+      proc.stderr.on('data', onData);
+    });
+
+    const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
+    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
+    assert.equal(listRes.ok, true, `Chrome /json/list returned ${listRes.status}`);
+    const targets = await listRes.json();
+    const pageTarget = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+    assert.ok(pageTarget, 'Chrome must expose a page target');
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('CDP WebSocket open timed out')), connectTimeoutMs);
+      timer.unref?.();
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('CDP WebSocket error')); }, { once: true });
+    });
+
+    const activeWs = ws;
+    activeWs.addEventListener('message', (evt) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(evt.data));
+      } catch {
+        return; // Non-JSON frame cannot carry a CDP response.
+      }
+      if (msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        clearTimeout(entry.timer);
+        if (msg.error) entry.reject(new Error(msg.error.message || 'CDP command failed'));
+        else entry.resolve(msg.result);
+        return;
+      }
+      if (msg.method) {
+        for (const waiter of [...eventWaiters]) {
+          if (waiter.method !== msg.method) continue;
+          eventWaiters.delete(waiter);
+          clearTimeout(waiter.timer);
+          waiter.resolve(msg.params);
+        }
+      }
+    });
+    activeWs.addEventListener('close', () => rejectAll('CDP WebSocket closed'));
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.bringToFront');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: BRIDGE_STUB });
+  } catch (err) {
+    await close();
+    throw err;
   }
 
   function onceEvent(method, timeoutMs = CDP_COMMAND_TIMEOUT_MS) {
@@ -295,34 +353,6 @@ async function launchCdpBrowser(chromeBin) {
     await send('Page.navigate', { url });
     await loaded;
   }
-
-  let closed = false;
-  async function close() {
-    if (closed) return;
-    closed = true;
-    try {
-      await send('Browser.close', {}, 3000);
-    } catch { /* Browser may already have exited. */ }
-    try { ws.close(); } catch { /* Ignore teardown errors on closed socket. */ }
-    await new Promise((resolve) => {
-      if (proc.exitCode !== null || proc.signalCode !== null) return resolve(true);
-      const timer = setTimeout(() => resolve(false), 5000);
-      timer.unref?.();
-      proc.once('exit', () => { clearTimeout(timer); resolve(true); });
-    }).then(async (exited) => {
-      if (!exited && proc.exitCode === null && proc.signalCode === null && proc.pid) {
-        try { await killProcessTree(proc.pid, { graceMs: 1000 }); } catch { /* Already exited. */ }
-      }
-    });
-    fs.rmSync(sessionDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-  }
-
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Page.bringToFront');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: BRIDGE_STUB });
 
   async function loadHarness({ platform = 'win32', theme = 'dark', tabs = 'true' } = {}) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -514,6 +544,46 @@ function assertWindowsAGeometry(g, label) {
 }
 
 const chromeBin = findChromiumBinary();
+
+test('launchCdpBrowser startup failures terminate child process and remove session directory before rethrowing', async () => {
+  const listSessionDirs = () => new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('wisle-wco-chrome-')));
+  const before = listSessionDirs();
+
+  // 1. Browser process stays alive without announcing DevTools: hits connect timeout with live child.
+  let silentChild = null;
+  const silentSpawn = (_bin, _args, opts) => {
+    silentChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { ...opts, stdio: ['ignore', 'ignore', 'pipe'] });
+    return silentChild;
+  };
+  await assert.rejects(
+    launchCdpBrowser('unused-bin', { connectTimeoutMs: 300, exitWaitMs: 300, spawnImpl: silentSpawn }),
+    /Timed out waiting for Chrome DevTools/,
+  );
+  assert.ok(silentChild, 'silent child spawned');
+  assert.ok(silentChild.exitCode !== null || silentChild.signalCode !== null, 'timed-out child process must be terminated before rejection');
+
+  // 2. DevTools endpoint announced but unreachable: /json/list fetch rejects during startup.
+  let refusedChild = null;
+  const refusedSpawn = (_bin, _args, opts) => {
+    const code = 'process.stderr.write("DevTools listening on ws://127.0.0.1:1/devtools/browser/dead\\n"); setInterval(() => {}, 1000);';
+    refusedChild = spawn(process.execPath, ['-e', code], { ...opts, stdio: ['ignore', 'ignore', 'pipe'] });
+    return refusedChild;
+  };
+  await assert.rejects(
+    launchCdpBrowser('unused-bin', { connectTimeoutMs: 2000, exitWaitMs: 300, spawnImpl: refusedSpawn }),
+    /fetch failed/,
+  );
+  assert.ok(refusedChild, 'refused child spawned');
+  assert.ok(refusedChild.exitCode !== null || refusedChild.signalCode !== null, 'refused-startup child process must be terminated before rejection');
+
+  // 3. Spawn itself fails (ENOENT executable): process 'error' path also cleans sessionDir.
+  await assert.rejects(
+    launchCdpBrowser(path.join(os.tmpdir(), `missing-wco-chrome-${process.pid}-${Date.now()}`), { connectTimeoutMs: 2000, exitWaitMs: 300 }),
+    /ENOENT/,
+  );
+
+  assert.deepEqual(listSessionDirs(), before, 'no wisle-wco-chrome-* session directories left behind after failed startups');
+});
 
 test('headless Chromium verifies verbatim chrome inject Windows A geometry, release-minimize, hover, and non-Windows isolation', {
   skip: !chromeBin && process.env.WHALE_REQUIRE_TEST_PREREQS !== '1' ? 'Chromium binary not found in environment' : false,
