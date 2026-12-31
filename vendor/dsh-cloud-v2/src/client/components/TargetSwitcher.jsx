@@ -19,6 +19,7 @@ import { TargetDestinations, listCloudDestinations } from './TargetDestinations.
 import { switchFailureText, transferStageLabel } from '../switch-feedback.js';
 import { targetMenuLayout, targetSubmenuLayout } from '../target-menu-layout.js';
 import { resolveTargetAxes } from '../transfer-records.js';
+import { resolveSessionTargetView } from '../peer-session.js';
 
 function focusMenuItem(menu, key) {
   const items = [...menu.querySelectorAll('button:enabled')];
@@ -74,6 +75,7 @@ export function ComposerTargetTrigger({
   const targetStates = useCloudV2State(store, (s) => s.targetStates);
   const connections = useCloudV2State(store, (s) => s.connections);
   const targets = useCloudV2State(store, (s) => s.targets);
+  const devices = useCloudV2State(store, (s) => s.devices);
 
   const baseTarget = !sessionId
     ? heroTarget
@@ -81,7 +83,7 @@ export function ComposerTargetTrigger({
   const liveTarget = baseTarget?.targetKey
     ? targets.find((t) => t.targetKey === baseTarget.targetKey) ?? null
     : null;
-  const currentTarget = liveTarget ? { ...baseTarget, ...liveTarget } : baseTarget;
+  const currentTarget = resolveSessionTargetView(baseTarget, liveTarget, devices);
   const targetConn = currentTarget?.connectionId
     ? connections.find((c) => c.connectionId === currentTarget.connectionId) ?? null
     : null;
@@ -366,7 +368,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
   const liveCurTarget = currentTarget?.targetKey
     ? targets.find((t) => t.targetKey === currentTarget.targetKey) ?? null
     : null;
-  const resolvedCurTarget = liveCurTarget ? { ...currentTarget, ...liveCurTarget } : currentTarget;
+  const resolvedCurTarget = resolveSessionTargetView(currentTarget, liveCurTarget, devices);
   const curConn = resolvedCurTarget?.connectionId
     ? connections.find((c) => c.connectionId === resolvedCurTarget.connectionId) ?? null
     : null;
