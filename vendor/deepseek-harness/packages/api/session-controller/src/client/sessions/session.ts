@@ -63,6 +63,12 @@ const OFFLINE_OPEN_RETRY_DELAYS_MS = [400] as const
 
 type OpenRetryKind = 'transient' | 'offline'
 
+function openRetryDelays(kind: OpenRetryKind | null): readonly number[] {
+  if (kind === 'offline') return OFFLINE_OPEN_RETRY_DELAYS_MS
+  if (kind === 'transient') return TRANSIENT_OPEN_RETRY_DELAYS_MS
+  return []
+}
+
 const TRANSIENT_OPEN_MESSAGE_RE = new RegExp([
   'RUNTIME_UNAVAILABLE', 'EAGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'ETIMEDOUT',
   'SESSION_OPEN_TIMEOUT', 'timed out', 'timeout', 'warming', '(?:is|still) starting', 'reconnecting',
@@ -901,8 +907,7 @@ export class Session implements SessionFace {
           if (generation !== this.openGeneration || this.events !== events) return
           if (!isRemoteFailure(error)) throw error
           const failure = normalizeOpenFailure(error)
-          const kind = openRetryKind(failure)
-          const delays: readonly number[] = kind === 'offline' ? OFFLINE_OPEN_RETRY_DELAYS_MS : kind === 'transient' ? TRANSIENT_OPEN_RETRY_DELAYS_MS : []
+          const delays = openRetryDelays(openRetryKind(failure))
           const delayMs = delays[retryIndex]
           if (delayMs === undefined) {
             this.events = undefined

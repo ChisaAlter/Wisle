@@ -552,6 +552,8 @@ function HistoryFailure({ detail, compact, retryHistory, t }: Pick<ChatViewSlotP
     if (expanded) setExpanded(false)
     else setDismissed(true)
   }
+  let title = compact ? t('chat.historySyncPending') : t('chat.loadError')
+  if (busy) title = t('chat.historyBusy')
   return (
     <div className={css.openErrorSlot}>
       <div
@@ -566,9 +568,7 @@ function HistoryFailure({ detail, compact, retryHistory, t }: Pick<ChatViewSlotP
           <span className={css.openErrorIcon} aria-hidden="true">
             {busy ? <StateDot state="ongoing" size={14} /> : <IconWarningOutlineRegular size={14} />}
           </span>
-          <span className={css.openErrorTitle}>
-            {busy ? t('chat.historyBusy') : compact ? t('chat.historySyncPending') : t('chat.loadError')}
-          </span>
+          <span className={css.openErrorTitle}>{title}</span>
           <div className={css.openErrorActions}>
             <button type="button" className={css.retryButton} disabled={busy} onClick={() => { void retry() }}>
               {busy
