@@ -602,12 +602,14 @@ test('shell:window minimize leaves native fullscreen before minimizing and coale
   const setFullScreenCalls = [];
   win.minimize = () => { minimizeCalls += 1; };
   win.setFullScreen = (flag) => { setFullScreenCalls.push(flag); };
+  const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
   const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
   try {
     chrome.bindChromeIpc();
     const listener = ipcListeners.get('shell:window');
     assert.equal(typeof listener, 'function');
     const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
 
     // Non-fullscreen keeps original setImmediate semantics.
     listener(event, 'minimize');
@@ -616,7 +618,7 @@ test('shell:window minimize leaves native fullscreen before minimizing and coale
     assert.equal(minimizeCalls, 1);
     assert.deepEqual(setFullScreenCalls, []);
 
-    // Fullscreen exits fullscreen once, minimizes on leave-full-screen.
+    // macOS fullscreen exits fullscreen once, minimizes on leave-full-screen.
     win.fullscreen = true;
     listener(event, 'minimize');
     listener(event, 'minimize');
@@ -626,22 +628,32 @@ test('shell:window minimize leaves native fullscreen before minimizing and coale
     win.emit('leave-full-screen');
     assert.equal(minimizeCalls, 2);
 
+    // Windows fullscreen keeps direct deferred minimize (no setFullScreen(false)).
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+    win.fullscreen = true;
+    listener(event, 'minimize');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setFullScreenCalls, [false]);
+    assert.equal(minimizeCalls, 3);
+
     // minimizable:false and destroyed windows are skipped safely.
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
     win.minimizable = false;
     win.fullscreen = true;
     listener(event, 'minimize');
     win.emit('leave-full-screen');
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(setFullScreenCalls, [false]);
-    assert.equal(minimizeCalls, 2);
+    assert.equal(minimizeCalls, 3);
 
     win.minimizable = true;
     win.fullscreen = false;
     win.isDestroyed = () => true;
     listener(event, 'minimize');
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(minimizeCalls, 2);
+    assert.equal(minimizeCalls, 3);
   } finally {
+    Object.defineProperty(process, 'platform', originalPlatformDescriptor);
     restore();
   }
 });

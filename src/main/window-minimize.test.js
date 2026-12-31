@@ -20,6 +20,10 @@ function fakeWindow({ fullscreen = false, minimizable = true } = {}) {
   return win;
 }
 
+function minimizeMac(win, options = {}) {
+  return minimizeWindow(win, { platform: 'darwin', ...options });
+}
+
 function flushImmediate() {
   return new Promise((resolve) => setImmediate(resolve));
 }
@@ -61,10 +65,23 @@ test('non-fullscreen queued minimize skips window destroyed or made non-minimiza
   assert.equal(lockedWin.minimizeCalls, 0);
 });
 
-test('fullscreen window exits fullscreen first and minimizes once on leave-full-screen', async (t) => {
+test('Windows and Linux fullscreen windows keep direct deferred minimize without setFullScreen', async () => {
+  for (const platform of ['win32', 'linux']) {
+    const win = fakeWindow({ fullscreen: true });
+    minimizeWindow(win, { platform });
+    assert.equal(win.minimizeCalls, 0, `${platform} minimize is deferred to next tick`);
+    assert.equal(win.listenerCount('leave-full-screen'), 0, `${platform} adds no leave-full-screen listener`);
+    await flushImmediate();
+    assert.equal(win.minimizeCalls, 1, `${platform} fullscreen minimizes directly once`);
+    assert.deepEqual(win.setFullScreenCalls, [], `${platform} fullscreen state is not forced off`);
+    assert.equal(win.listenerCount('leave-full-screen'), 0);
+  }
+});
+
+test('macOS fullscreen window exits fullscreen first and minimizes once on leave-full-screen', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const win = fakeWindow({ fullscreen: true });
-  minimizeWindow(win);
+  minimizeMac(win);
 
   assert.deepEqual(win.setFullScreenCalls, [false], 'calls setFullScreen(false) immediately');
   assert.equal(win.minimizeCalls, 0, 'does not minimize while still fullscreen');
@@ -82,16 +99,16 @@ test('fullscreen window exits fullscreen first and minimizes once on leave-full-
   assert.equal(win.minimizeCalls, 1, 'fallback timer was cancelled by leave-full-screen');
 
   // Pending dedup state is cleaned up so a later normal minimize still works.
-  minimizeWindow(win);
+  minimizeMac(win);
   await flushImmediate();
   assert.equal(win.minimizeCalls, 2);
   assert.deepEqual(win.setFullScreenCalls, [false]);
 });
 
-test('fullscreen minimize falls back on timeout exactly once and ignores late leave-full-screen', (t) => {
+test('macOS fullscreen minimize falls back on timeout exactly once and ignores late leave-full-screen', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const win = fakeWindow({ fullscreen: true });
-  minimizeWindow(win);
+  minimizeMac(win);
 
   assert.deepEqual(win.setFullScreenCalls, [false]);
   t.mock.timers.tick(1199);
@@ -106,9 +123,9 @@ test('fullscreen minimize falls back on timeout exactly once and ignores late le
   assert.equal(win.minimizeCalls, 1, 'late leave-full-screen after timeout must not double-minimize');
 });
 
-test('custom timeoutMs option is honored with real unref-able timers', async () => {
+test('custom timeoutMs option is honored with real timers on macOS fullscreen', async () => {
   const win = fakeWindow({ fullscreen: true });
-  minimizeWindow(win, { timeoutMs: 25 });
+  minimizeMac(win, { timeoutMs: 25 });
   assert.equal(win.minimizeCalls, 0);
   await sleep(90);
   assert.equal(win.minimizeCalls, 1);
@@ -116,14 +133,14 @@ test('custom timeoutMs option is honored with real unref-able timers', async () 
   assert.equal(win.minimizeCalls, 1);
 });
 
-test('repeated fullscreen minimize requests coalesce into one exit and one minimize', async (t) => {
+test('repeated macOS fullscreen minimize requests coalesce into one exit and one minimize', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const win = fakeWindow({ fullscreen: true });
-  minimizeWindow(win);
-  minimizeWindow(win);
+  minimizeMac(win);
+  minimizeMac(win);
   await flushImmediate();
   t.mock.timers.tick(400);
-  minimizeWindow(win);
+  minimizeMac(win);
 
   assert.deepEqual(win.setFullScreenCalls, [false], 'setFullScreen(false) only called once while queued');
   assert.equal(win.listenerCount('leave-full-screen'), 1, 'does not stack leave-full-screen listeners');
@@ -141,9 +158,9 @@ test('re-entrant minimize during setFullScreen(false) coalesces into the same pe
   const originalSetFullScreen = win.setFullScreen;
   win.setFullScreen = (flag) => {
     originalSetFullScreen(flag);
-    minimizeWindow(win);
+    minimizeMac(win);
   };
-  minimizeWindow(win);
+  minimizeMac(win);
   assert.deepEqual(win.setFullScreenCalls, [false]);
   assert.equal(win.listenerCount('leave-full-screen'), 1);
   win.fullscreen = false;
@@ -154,8 +171,8 @@ test('re-entrant minimize during setFullScreen(false) coalesces into the same pe
 test('pending fullscreen minimize dedup is per-window and never blocks sibling windows', () => {
   const winA = fakeWindow({ fullscreen: true });
   const winB = fakeWindow({ fullscreen: true });
-  minimizeWindow(winA);
-  minimizeWindow(winB);
+  minimizeMac(winA);
+  minimizeMac(winB);
   assert.deepEqual(winA.setFullScreenCalls, [false]);
   assert.deepEqual(winB.setFullScreenCalls, [false]);
 
@@ -171,7 +188,7 @@ test('pending fullscreen minimize dedup is per-window and never blocks sibling w
 test('minimizable=false, destroyed, or null windows are skipped safely in both modes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fsLocked = fakeWindow({ fullscreen: true, minimizable: false });
-  minimizeWindow(fsLocked);
+  minimizeMac(fsLocked);
   fsLocked.emit('leave-full-screen');
   t.mock.timers.tick(5000);
   assert.deepEqual(fsLocked.setFullScreenCalls, []);
@@ -179,13 +196,13 @@ test('minimizable=false, destroyed, or null windows are skipped safely in both m
   assert.equal(fsLocked.listenerCount('leave-full-screen'), 0);
 
   const winLocked = fakeWindow({ fullscreen: false, minimizable: false });
-  minimizeWindow(winLocked);
+  minimizeWindow(winLocked, { platform: 'win32' });
   await flushImmediate();
   assert.equal(winLocked.minimizeCalls, 0);
 
   const destroyedFs = fakeWindow({ fullscreen: true });
   destroyedFs.destroyed = true;
-  minimizeWindow(destroyedFs);
+  minimizeMac(destroyedFs);
   assert.deepEqual(destroyedFs.setFullScreenCalls, []);
   assert.equal(destroyedFs.minimizeCalls, 0);
 
@@ -196,7 +213,7 @@ test('minimizable=false, destroyed, or null windows are skipped safely in both m
 test('window destroyed or locked while exiting fullscreen is not minimized on event or timeout', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const eventWin = fakeWindow({ fullscreen: true });
-  minimizeWindow(eventWin);
+  minimizeMac(eventWin);
   eventWin.destroyed = true;
   eventWin.fullscreen = false;
   eventWin.emit('leave-full-screen');
@@ -204,7 +221,7 @@ test('window destroyed or locked while exiting fullscreen is not minimized on ev
   assert.equal(eventWin.listenerCount('leave-full-screen'), 0);
 
   const timeoutWin = fakeWindow({ fullscreen: true });
-  minimizeWindow(timeoutWin);
+  minimizeMac(timeoutWin);
   timeoutWin.minimizable = false;
   t.mock.timers.tick(1200);
   assert.equal(timeoutWin.minimizeCalls, 0);
@@ -214,7 +231,7 @@ test('synchronous setFullScreen(false) failure cleans up listener and timer with
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const win = fakeWindow({ fullscreen: true });
   win.setFullScreen = () => { throw new TypeError('native window already closed'); };
-  minimizeWindow(win);
+  minimizeMac(win);
   assert.equal(win.listenerCount('leave-full-screen'), 0);
   assert.equal(win.minimizeCalls, 1);
   win.emit('leave-full-screen');
@@ -233,7 +250,7 @@ test('fallback timeout is unref-ed so a pending exit never keeps the main proces
     'win.isFullScreen = () => true;',
     'win.setFullScreen = () => {};',
     'win.minimize = () => process.exit(7);',
-    'minimizeWindow(win);',
+    "minimizeWindow(win, { platform: 'darwin' });",
   ].join('\n');
   const result = spawnSync(process.execPath, ['-e', childSource], { encoding: 'utf8', timeout: 5000 });
   assert.equal(result.error, undefined);

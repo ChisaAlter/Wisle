@@ -5,19 +5,20 @@ const LEAVE_FULLSCREEN_TIMEOUT_MS = 1200;
 const pendingFullscreenMinimizes = new WeakSet();
 
 /**
- * Minimize a window, leaving native fullscreen first when needed.
+ * Minimize a window, leaving native fullscreen first on macOS.
  * AppKit ignores miniaturize: while an NSWindow sits in a full-screen Space, so
- * fullscreen windows minimize on 'leave-full-screen' with an unref'd timeout
- * fallback and coalesce repeated requests until that one minimize completes.
+ * macOS fullscreen windows minimize on 'leave-full-screen' with an unref'd
+ * timeout fallback and coalesce repeats until that one minimize completes.
+ * Other platforms keep native direct minimize so fullscreen restore is unchanged.
  *
  * @param {Electron.BrowserWindow | null | undefined} win
- * @param {{ timeoutMs?: number }} [options]
+ * @param {{ timeoutMs?: number, platform?: NodeJS.Platform | string }} [options]
  * @returns {void}
  */
-function minimizeWindow(win, { timeoutMs = LEAVE_FULLSCREEN_TIMEOUT_MS } = {}) {
+function minimizeWindow(win, { timeoutMs = LEAVE_FULLSCREEN_TIMEOUT_MS, platform = process.platform } = {}) {
   if (!win || win.isDestroyed() || !win.minimizable) return;
   const target = win;
-  if (!target.isFullScreen?.()) {
+  if (platform !== 'darwin' || !target.isFullScreen?.()) {
     // After a caption-classified mousedown, Windows ignores minimize/maximize
     // in the same turn; run on the next tick.
     setImmediate(() => {
