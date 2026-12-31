@@ -40,6 +40,16 @@ it('grows a narrowed draft again and keeps image removal and question submission
   await page.locator('input[type=file]').first().setInputFiles(Array<string>(5).fill(image))
   const remove = card.locator('[data-image-remove]')
   await expect.poll(() => remove.count()).toBe(5)
+  const right = card.getByRole('button', { name: 'Scroll attachments right' })
+  const left = card.getByRole('button', { name: 'Scroll attachments left' })
+  await remove.first().hover()
+  const first = (await remove.first().boundingBox())!
+  expect((await right.boundingBox())!.y).toBeGreaterThan(first.y + first.height)
+  await right.click()
+  await right.waitFor({ state: 'hidden' })
+  expect((await left.boundingBox())!.y).toBeGreaterThan(first.y + first.height)
+  await left.click()
+  await left.waitFor({ state: 'hidden' })
   const fourth = remove.nth(3)
   await fourth.hover()
   const target = (await fourth.boundingBox())!
