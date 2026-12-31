@@ -622,6 +622,12 @@
   border-radius: var(--dsw-radius-md);
 }
 
+.halfCurrent {
+  margin-inline-start: 8px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .colorRow {
   display: flex;
   flex-wrap: wrap;

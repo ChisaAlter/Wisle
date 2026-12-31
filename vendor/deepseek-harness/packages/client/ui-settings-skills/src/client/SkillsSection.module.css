@@ -394,13 +394,13 @@
 .editorModal {
   width: min(720px, calc(100vw - 32px));
   max-width: 720px;
-  max-height: min(820px, calc(100vh - 32px));
+  max-height: min(820px, 100%);
 }
 
 .hubModal {
   width: min(760px, calc(100vw - 32px));
   max-width: 760px;
-  max-height: min(820px, calc(100vh - 32px));
+  max-height: min(820px, 100%);
 }
 
 .hubContent,

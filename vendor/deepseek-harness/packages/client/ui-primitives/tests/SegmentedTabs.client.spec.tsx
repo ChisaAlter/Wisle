@@ -13,6 +13,20 @@ const items = [
 ] as const
 
 describe('SegmentedTabs', () => {
+  it('reveals the focused tab when a label-sized row overflows', () => {
+    render(<SegmentedTabs fitLabels items={items} value="details" onChange={vi.fn()} label="Help" />)
+    const row = screen.getByRole('tablist')
+    const last = screen.getByRole('tab', { name: 'Limits' })
+    const reveal = vi.fn()
+    Object.defineProperties(row, { clientWidth: { value: 358 }, scrollWidth: { value: 383 } })
+    Object.defineProperty(last, 'scrollIntoView', { value: reveal })
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Details' }), { key: 'End' })
+
+    expect(document.activeElement).toBe(last)
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+  })
+
   it('requests a selection while the caller owns its value and panels', () => {
     const onChange = vi.fn()
     const { rerender } = render(<SegmentedTabs items={items} value="details" onChange={onChange} label="Help" />)

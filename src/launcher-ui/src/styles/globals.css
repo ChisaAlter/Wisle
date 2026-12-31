@@ -85,6 +85,28 @@ html[data-window-maximized] .launcher-shell::after {
   -webkit-app-region: no-drag;
 }
 
+.import-session-group {
+  --group-inset: calc(3 * var(--spacing));
+  --group-gap: calc(2 * var(--spacing));
+  --fold-slot: calc(6 * var(--spacing));
+  --check-slot: calc(4 * var(--spacing));
+}
+
+.import-session-heading {
+  padding-inline: var(--group-inset);
+  gap: var(--group-gap);
+}
+
+.import-session-fold {
+  width: var(--dsw-target-size-min);
+  height: var(--dsw-target-size-min);
+  margin: calc((var(--fold-slot) - var(--dsw-target-size-min)) / 2);
+}
+
+.import-session-row {
+  padding-left: calc(var(--group-inset) + var(--fold-slot) + var(--check-slot) + 2 * var(--group-gap));
+}
+
 /* Text selectability opt-in for logs, paths, release notes & errors */
 .selectable {
   user-select: text;

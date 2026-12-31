@@ -831,6 +831,7 @@ export function MarketSection({
         <>
           <SegmentedTabs
             size="sm"
+            fitLabels
             className={css.tabs}
             label={t('heading')}
             value={tab}

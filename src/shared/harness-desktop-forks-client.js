@@ -394,6 +394,7 @@ const CLIENT_FILES = [
   'packages/client/ui-primitives/src/client/SearchField.module.css',
   'packages/client/ui-primitives/src/client/SegmentedControl.module.css',
   'packages/client/ui-primitives/src/client/SegmentedTabs.module.css',
+  'packages/client/ui-primitives/src/client/SegmentedTabs.tsx',
   'packages/client/ui-primitives/src/client/SettingsSelect.module.css',
   'packages/client/ui-primitives/src/client/SettingsSelect.tsx',
   'packages/client/ui-primitives/src/client/ShortcutKeys.module.css',

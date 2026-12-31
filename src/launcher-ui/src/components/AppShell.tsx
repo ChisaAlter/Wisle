@@ -276,7 +276,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content Stage */}
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 pb-8 pt-8">
+      <main className={cn(
+        'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 pb-8',
+        platform !== 'darwin' && 'mt-[var(--caption-h)]',
+        platform !== 'darwin' && activeTab === 'import' ? 'pt-2' : 'pt-8',
+      )}>
         <h1 className="sr-only">{t('doc.heading')}</h1>
         <div className={cn('mx-auto flex w-full flex-col', activeTab === 'import' ? 'min-h-full max-w-[920px] flex-1' : 'max-w-[820px]')}>
           {children}

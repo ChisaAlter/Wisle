@@ -39,23 +39,25 @@ function SegmentedTabButton<Value extends string>({ item, index, value, onSelect
 }
 
 /**
- * Render equal-width, controlled tabs with a sliding selection indicator.
+ * Render controlled tabs with a selection indicator.
  * @param props.items - non-empty ordered tabs with unique values and DOM ids.
  * @param props.value - selected value, which must belong to items.
  * @param props.onChange - selection requested by click, Left/Right, or Home/End.
  * Keyboard selection also moves focus; only the selected tab is a tab stop.
  * @param props.label - localized accessible name for the tab list.
  * @param props.className - layout placement; panels remain caller-owned.
- * @param props.size - `sm` draws 30px tabs with a 2px inset (34px tall); the default `md` draws 34px tabs with a 4px inset (42px tall).
+ * @param props.size - `sm` draws 28px tabs with a 2px inset; `md` draws 32px tabs with a 4px inset.
+ * @param props.fitLabels - let long labels widen their columns and scroll the row when needed.
  * @returns the tab list, without its panels.
  */
-export function SegmentedTabs<Value extends string>({ items, value, onChange, label, className, size = 'md' }: {
+export function SegmentedTabs<Value extends string>({ items, value, onChange, label, className, size = 'md', fitLabels = false }: {
   items: readonly [SegmentedTab<Value>, ...SegmentedTab<Value>[]]
   value: Value
   onChange: (value: Value) => void
   label: string
   className?: string | undefined
   size?: 'sm' | 'md' | undefined
+  fitLabels?: boolean
 }): ReactNode {
   const selectedIndex = items.findIndex(item => item.value === value)
 
@@ -83,13 +85,20 @@ export function SegmentedTabs<Value extends string>({ items, value, onChange, la
       role="tablist"
       data-size={size}
       aria-label={label}
-      className={clsx(css.tabs, className)}
-      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      className={clsx(css.tabs, fitLabels && css.fitLabels, className)}
+      onFocus={event => {
+        if (fitLabels && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+          event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+      }}
+      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(${fitLabels ? 'max-content' : '0'}, 1fr))` }}
     >
       <span
         className={css.indicator}
         aria-hidden="true"
-        style={{ width: `calc((100% - 2 * var(--segmented-tabs-inset)) / ${items.length})`, transform: `translateX(${selectedIndex * 100}%)` }}
+        style={fitLabels
+          ? { gridColumn: `${selectedIndex + 1} / span 1`, insetInline: 0 }
+          : { width: `calc((100% - 2 * var(--segmented-tabs-inset)) / ${items.length})`, transform: `translateX(${selectedIndex * 100}%)` }}
       />
       {items.map((item, index) => (
         <SegmentedTabButton key={item.value} item={item} index={index} value={value} onSelect={onChange} onKeyDown={onKeyDown} />

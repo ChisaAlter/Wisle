@@ -622,14 +622,14 @@ export function ImportView() {
                   const someChecked = checkedCount > 0 && checkedCount < selectable.length;
                   const label = groupLabel(key, items);
                   return (
-                    <li key={key} className="m-0">
-                      <div className="flex items-center gap-2 bg-[var(--bg-surface-subtle)] px-3 py-2">
+                    <li key={key} className="import-session-group m-0">
+                      <div className="import-session-heading flex items-center bg-[var(--bg-surface-subtle)] py-2">
                         <button
                           type="button"
                           aria-expanded={!collapsed}
                           aria-label={t('import.foldAria', { label })}
                           onClick={() => setCollapsedGroups((prev) => ({ ...prev, [key]: !collapsed }))}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-xs)] text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                          className="import-session-fold inline-flex shrink-0 items-center justify-center rounded-[var(--radius-xs)] text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                         >
                           <ChevronRight
                             size={13}
@@ -665,7 +665,7 @@ export function ImportView() {
                           {items.map((row) => {
                             const disabled = Boolean(row.unsupported || row.mixedEncoding) || isSlimPackage || importing;
                             return (
-                              <li key={row.rel} className="flex items-start gap-2.5 py-2.5 pl-9 pr-4">
+                              <li key={row.rel} className="import-session-row flex items-start gap-2.5 py-2.5 pr-4">
                                 <label className="flex w-full cursor-pointer items-start gap-2.5">
                                   <Checkbox
                                     hidden={isSlimPackage}
