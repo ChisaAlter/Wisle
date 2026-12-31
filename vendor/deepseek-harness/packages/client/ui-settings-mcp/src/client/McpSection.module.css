@@ -275,7 +275,7 @@
 }
 
 .editorModal {
-  max-height: min(820px, calc(100vh - 48px));
+  max-height: min(820px, 100%);
 }
 
 .modalContent {

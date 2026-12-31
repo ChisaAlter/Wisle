@@ -106,6 +106,21 @@
   line-height: 18px;
 }
 
+.fitLabels {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+
+  box-sizing: border-box;
+  overflow-x: auto;
+  scroll-padding-inline: var(--segmented-tabs-inset);
+  scrollbar-width: none;
+}
+
+.fitLabels .tab {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
 .tab:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;

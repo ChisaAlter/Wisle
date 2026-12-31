@@ -80,6 +80,17 @@
   z-index: 1000;
 }
 
+.overlay[data-centered],
+.overlay[data-centered] .deviceLayer {
+  display: grid;
+  place-items: center;
+}
+
+.overlay[data-centered] :is(.panel, .devicePanel) {
+  position: relative;
+  inset: auto;
+}
+
 .mask {
   position: absolute;
   inset: 0;
@@ -442,4 +453,3 @@
   flex: 1;
   min-width: 0;
 }
-

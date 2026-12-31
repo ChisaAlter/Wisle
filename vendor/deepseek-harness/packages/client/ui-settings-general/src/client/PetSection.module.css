@@ -5,6 +5,7 @@
 }
 
 .tabs {
+  box-sizing: border-box;
   width: min(100%, 400px);
 }
 

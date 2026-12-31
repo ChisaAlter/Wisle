@@ -331,7 +331,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
             {t(props.accountRemote ? 'manageConnections' : 'pairPhone')}
           </Button>
         </div>
-        {pairingOpen && <RemoteSection {...props} wide menuMode onSnapshot={applySnap} onClose={() => { setPairingOpen(false) }} />}
+        {pairingOpen && <RemoteSection {...props} wide menuMode centered onSnapshot={applySnap} onClose={() => { setPairingOpen(false) }} />}
 
         <SettingsGroup title={t('groupConnection')}>
           <SettingsRow

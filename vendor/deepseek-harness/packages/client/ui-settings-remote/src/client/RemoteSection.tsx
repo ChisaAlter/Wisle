@@ -32,7 +32,7 @@ export type RemoteSectionProps =
   PropsRuntime<'sidebar.footer.action'>
   & PropsLocale<'settings.remote'>
   & InjectFace<RemoteSectionInjected>
-  & { menuMode?: boolean; onClose?: () => void; onSnapshot?: (snapshot: RemoteSnapshot) => void }
+  & { menuMode?: boolean; centered?: boolean; onClose?: () => void; onSnapshot?: (snapshot: RemoteSnapshot) => void }
 
 /** Account-menu action mounts the same pairing popup without a sidebar row. */
 export type RemoteMenuActionProps = PropsRuntime<'settings.launcher.action'>
@@ -86,6 +86,7 @@ export function RemoteSection({
   renameRemoteDevice,
   onSnapshot,
   menuMode = false,
+  centered = false,
   onClose,
 }: RemoteSectionProps): ReactNode {
   const [snap, setSnap] = useState<RemoteSnapshot | null>(null)
@@ -378,7 +379,7 @@ export function RemoteSection({
         </Tooltip>
       )}
       {open ? createPortal(
-        <div className={css.overlay} role="presentation">
+        <div className={css.overlay} data-centered={centered || undefined} role="presentation">
           <div className={css.mask} aria-hidden="true" onClick={closePopup} />
           <div
             ref={popupRef}
