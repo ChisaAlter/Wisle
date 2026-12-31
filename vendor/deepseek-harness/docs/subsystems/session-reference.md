@@ -34,6 +34,8 @@ interface SessionReferenceInput {
 }
 ```
 
+`SessionReferenceQuery` accepts search text or an object with `text` and an optional `untitledName`. The browser supplies its displayed fallback name for the Host to match before limiting results.
+
 `SessionReferenceCandidate` is host-facing discovery output. Its `label` uses the latest Session title when present, while its optional display text prefers a subagent's durable creation label; filtering searches both alongside Session id and cwd, never transcript text. The Remote candidate's canonical mention uses the display text when present.
 
 ```ts type-equiv
@@ -180,25 +182,25 @@ Exact-read consumer that prepares immutable cross-session message context.
  * cited Session without asking who cited it. That exposure is a recorded
  * LiveShare limitation, not a grant: narrowing the list is deferred.
  * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional search text: label and display title match
+ * @param query - search text with an optional displayed fallback name. Names and titles match
  * fuzzily, session id and working directory as substrings. Matches keep the
  * working-directory affinity order; relevance breaks ties within it.
  * @param limit - optional positive result cap.
  * @param signal - optional cancellation boundary for host autocomplete teardown.
  * @returns candidates with canonical mention labels and presentation titles.
  */
-async listCandidates( agent: Agent, query: string = '', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>
+async listCandidates( agent: Agent, query: SessionReferenceQuery = '', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>
 
 /**
  * Remote face of {@link listCandidates}: the configured candidate limit
  * applies, and every candidate carries the canonical mention a host inserts
  * into the prompt draft.
  * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional search text, matched as {@link listCandidates} matches it.
+ * @param query - search text or a localized query, matched as {@link listCandidates} matches it.
  * @param signal - caller cancellation.
  * @returns mention-carrying candidates in rank order.
  */
-@Remote('candidates') async remoteExportCandidates( agent: Agent, query: string, signal: AbortSignal, ): Promise<SessionReferenceMentionCandidate[]>
+@Remote('candidates') async remoteExportCandidates( agent: Agent, query: SessionReferenceQuery, signal: AbortSignal, ): Promise<SessionReferenceMentionCandidate[]>
 
 /**
  * Snapshot all references for one accepted direct message and return one aggregated durable context.

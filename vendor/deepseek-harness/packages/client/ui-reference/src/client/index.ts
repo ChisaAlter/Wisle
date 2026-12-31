@@ -41,8 +41,9 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
+import { formatSessionReferenceMention, usesSessionIdAsTitle } from '@deepseek-ai/dsh-session-reference/grammar'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
-import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
 import { registerSessionDrop } from './session-drop.ts'
@@ -70,6 +71,16 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
+  const lookupSessions = async (sessionId: ClientSessionContext['sessionId'], text: string, signal: AbortSignal) => {
+    const resolver = ctx.remote.sessionReferenceResolver
+    const query = text === '' ? text : { text, untitledName: t('candidate.untitled') }
+    let result = await resolver.candidates(sessionId, query, signal)
+    if (typeof query !== 'string' && !result.ok && result.error.code === 'gateway/input-invalid'
+      && result.error.details.field === 'query' && !signal.aborted) {
+      result = await resolver.candidates(sessionId, text, signal)
+    }
+    return result.ok ? result.value : []
+  }
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
@@ -116,8 +127,7 @@ export function apply(ctx: ClientContext): void {
             .then(result => result.ok ? result.value : [])
           const sessionLookup = quoted === true
             ? Promise.resolve([] as SessionReferenceMentionCandidate[])
-            : ctx.remote.sessionReferenceResolver.candidates(session.sessionId, query, signal)
-              .then(result => result.ok ? result.value : [])
+            : lookupSessions(session.sessionId, query, signal)
           return Promise.all([fileLookup, sessionLookup])
         },
       )
@@ -131,11 +141,12 @@ export function apply(ctx: ClientContext): void {
       const sessionRows = sessionItems.map((candidate) => {
         const summary = listed[candidate.sessionId]
         const child = summary?.origin === 'subagent' && summary.parentId === session.sessionId
+        const title = candidate.displayTitle ?? candidate.label
         return {
           child,
           row: sessionCandidate(
             candidate,
-            candidate.displayTitle ?? candidate.label,
+            usesSessionIdAsTitle(candidate) ? summary?.title : title,
             summary?.updatedAt ?? candidate.createdAt,
             now,
             home,
@@ -304,7 +315,7 @@ function fileCandidate(
 
 function sessionCandidate(
   candidate: SessionReferenceMentionCandidate,
-  label: string,
+  title: string | undefined,
   updatedAt: number,
   now: number,
   home: string | undefined,
@@ -318,13 +329,17 @@ function sessionCandidate(
   const location = candidate.sameWorkspace
     ? undefined
     : candidate.cwd === undefined ? t('candidate.noCwd') : abbreviateHomePath(candidate.cwd, home)
+  const name = title ?? t('candidate.untitled')
+  const workspace = location === undefined ? undefined : workspaceTitleOf(location) || location
   const value: ReferenceCandidateValue = {
     kind: 'session',
-    label,
-    mention: candidate.mention,
+    label: title ?? [name, workspace, age].filter(Boolean).join(' · '),
+    mention: title === undefined
+      ? formatSessionReferenceMention({ sessionId: candidate.sessionId, label: name })
+      : candidate.mention,
   }
   return {
-    name: label,
+    name,
     description: location === undefined ? age : `${location} · ${age}`,
     icon: 'session' as const,
     section,

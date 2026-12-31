@@ -20,7 +20,8 @@ import type {
   CandidateRequest, ClientSessionContext, InputTriggerCandidate, InputTriggerSource,
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
-import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
+import type { SessionReferenceMentionCandidate, SessionReferenceQuery } from '@deepseek-ai/dsh-session-reference/types'
+import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference/grammar'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as nodeApply } from '../src/index.ts'
 
@@ -44,9 +45,9 @@ type RemoteEnvelope<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: string; message: string; details: object } }
 
-type RemoteLookup<T> = (
+type RemoteLookup<T, Q = string> = (
   agentId: SessionId,
-  query: string,
+  query: Q,
   signal?: AbortSignal,
 ) => Promise<RemoteEnvelope<T[]>>
 
@@ -90,7 +91,7 @@ async function bench(
       { path: 'docs/a b.md', kind: 'file' as const },
     ],
   })),
-  sessions: RemoteLookup<SessionReferenceMentionCandidate> = vi.fn(() => Promise.resolve({
+  sessions: RemoteLookup<SessionReferenceMentionCandidate, SessionReferenceQuery> = vi.fn(() => Promise.resolve({
     ok: true as const,
     value: [{
       sessionId: sid('source'),
@@ -461,6 +462,68 @@ describe('candidates', () => {
         description: 'General · 3d',
       }),
     ])
+  })
+
+  it('sends only the active fallback name to session discovery, leaving the file query unchanged', async () => {
+    const files = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+    const sessions = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+    const { ctx, source } = await bench(files, sessions)
+    for (const [locale, untitledName] of [['en', 'Untitled'], ['zh', '未命名'], ['en', 'Untitled']] as const) {
+      ctx.locale.setLocale(locale)
+      const lookup = request('Sans')
+      await source.candidates(session, lookup)
+      expect(sessions).toHaveBeenLastCalledWith(session.sessionId, { text: 'Sans', untitledName }, lookup.signal)
+      expect(files).toHaveBeenLastCalledWith(session.sessionId, 'Sans', lookup.signal)
+    }
+  })
+
+  it('uses a plain query when an older Host rejects the localized query field', async () => {
+    const sessions = vi.fn<RemoteLookup<SessionReferenceMentionCandidate, SessionReferenceQuery>>()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'gateway/input-invalid', message: 'invalid query', details: { field: 'query' } } })
+      .mockResolvedValueOnce({ ok: true, value: [{
+        sessionId: sid('source'), label: 'Research', sameWorkspace: true, createdAt: CREATED_AT, mention: 'research',
+      }] })
+    const { source } = await bench(async () => ({ ok: true, value: [] }), sessions)
+    const lookup = request('res')
+    await expect(source.candidates(session, lookup)).resolves.toEqual([expect.objectContaining({ name: 'Research' })])
+    expect(sessions.mock.calls).toEqual([
+      [session.sessionId, { text: 'res', untitledName: 'Untitled' }, lookup.signal],
+      [session.sessionId, 'res', lookup.signal],
+    ])
+  })
+
+  it.each(['gateway/input-invalid', 'gateway/internal', 'remote-access/denied'])(
+    'does not retry %s on another field or a failed lookup',
+    async (code) => {
+      const sessions = vi.fn(() => Promise.resolve({
+        ok: false as const, error: { code, message: 'lookup failed', details: { field: 'agentId' } },
+      }))
+      const { source } = await bench(async () => ({ ok: true, value: [] }), sessions)
+      await expect(source.candidates(session, request('res'))).resolves.toEqual([])
+      expect(sessions).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('distinguishes untitled sessions without changing the selected URI or sending workspace details', async () => {
+    const id = sid('session-3a21587d-5381-4474-8f21-8c49a293db91')
+    const mention = formatSessionReferenceMention({ sessionId: id })
+    const { source } = await bench(
+      async () => ({ ok: true, value: [] }),
+      async () => ({ ok: true, value: [
+        { sessionId: id, label: id, displayTitle: id, sameWorkspace: false, cwd: `${HOME}/reports`, createdAt: CREATED_AT, mention },
+        { sessionId: sid('session-2'), label: 'session-2', displayTitle: 'Analyst', sameWorkspace: true, createdAt: CREATED_AT, mention: 'analyst' },
+      ] }),
+    )
+    const candidates = await source.candidates(session, request(''))
+    expect(candidates.map(item => item.name)).toEqual(['Untitled', 'Analyst'])
+    expect(candidates[0]?.description).toBe('~/reports · 3d')
+    const safeMention = mention.replace(`@[${id}]`, '@[Untitled]')
+    expect(source.onPick({
+      candidate: candidates[0]!, session, position: 'inline', via: 'menu', action: 'pick',
+      span: { start: 0, end: 1, draftRev: 1 },
+    })).toEqual({
+      insert: { source: 'reference', appearance: 'session', label: 'Untitled · reports · 3d', ref: safeMention, clipboardText: safeMention },
+    })
   })
 
   it('falls back to the candidate createdAt for a session the Host list does not carry', async () => {

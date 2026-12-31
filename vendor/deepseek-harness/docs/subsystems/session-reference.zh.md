@@ -34,6 +34,8 @@ interface SessionReferenceInput {
 }
 ```
 
+`SessionReferenceQuery` 接受搜索文本，或包含 `text` 和可选字段 `untitledName` 的对象。浏览器提供当前显示的回退名称，宿主在限制结果数量之前匹配这个名称。
+
 `SessionReferenceCandidate` 是面向宿主的发现输出。存在最新 Session 标题时，它的 `label` 使用该标题；可选显示文本则优先使用 subagent 的持久创建 label。筛选会同时搜索两者、Session id 与 cwd，绝不搜索 transcript（文本记录）。Remote 候选在 `displayTitle` 存在时用它标记规范 mention。
 
 ```ts type-equiv
@@ -180,25 +182,25 @@ Exact-read consumer that prepares immutable cross-session message context.
  * cited Session without asking who cited it. That exposure is a recorded
  * LiveShare limitation, not a grant: narrowing the list is deferred.
  * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional search text: label and display title match
+ * @param query - search text with an optional displayed fallback name. Names and titles match
  * fuzzily, session id and working directory as substrings. Matches keep the
  * working-directory affinity order; relevance breaks ties within it.
  * @param limit - optional positive result cap.
  * @param signal - optional cancellation boundary for host autocomplete teardown.
  * @returns candidates with canonical mention labels and presentation titles.
  */
-async listCandidates( agent: Agent, query: string = '', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>
+async listCandidates( agent: Agent, query: SessionReferenceQuery = '', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>
 
 /**
  * Remote face of {@link listCandidates}: the configured candidate limit
  * applies, and every candidate carries the canonical mention a host inserts
  * into the prompt draft.
  * @param agent - target agent; self is excluded and its cwd drives ranking.
- * @param query - optional search text, matched as {@link listCandidates} matches it.
+ * @param query - search text or a localized query, matched as {@link listCandidates} matches it.
  * @param signal - caller cancellation.
  * @returns mention-carrying candidates in rank order.
  */
-@Remote('candidates') async remoteExportCandidates( agent: Agent, query: string, signal: AbortSignal, ): Promise<SessionReferenceMentionCandidate[]>
+@Remote('candidates') async remoteExportCandidates( agent: Agent, query: SessionReferenceQuery, signal: AbortSignal, ): Promise<SessionReferenceMentionCandidate[]>
 
 /**
  * Snapshot all references for one accepted direct message and return one aggregated durable context.

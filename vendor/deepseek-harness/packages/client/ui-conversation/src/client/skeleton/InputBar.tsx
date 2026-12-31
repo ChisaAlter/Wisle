@@ -863,7 +863,7 @@ export const InputBar = memo(function InputBar({
             </div>
           )}
           {edit !== null && (
-            <div className={css.editRow} role="status" data-edit-session>
+            <div className={clsx(css.editRow, hasQueuedTurns && css.editRowQueued)} role="status" data-edit-session>
               <span className={css.editLabel}>{edit.label}</span>
               <Tooltip label={t('input.editCancel')} side="top" delayMs={500}>
                 <button

@@ -6,7 +6,19 @@
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bytesToBase64 } from '@deepseek-ai/dsh-util-crypto'
-import type { SessionReferenceInput } from './types.ts'
+import type { SessionReferenceCandidate, SessionReferenceInput } from './types.ts'
+
+/**
+ * Identify the fallback shared by discovery and the reference menu.
+ * @param candidate - Session identity and its two projected names.
+ * @returns Whether both names fall back to the generated Session ID.
+ */
+export function usesSessionIdAsTitle(
+  candidate: Pick<SessionReferenceCandidate, 'sessionId' | 'label' | 'displayTitle'>,
+): boolean {
+  const { sessionId, label, displayTitle } = candidate
+  return label === sessionId && (displayTitle ?? label) === sessionId && sessionId.startsWith('session-')
+}
 
 /** URI scheme reserved for DeepSeek Harness session snapshots. */
 export const SESSION_REFERENCE_SCHEME = 'dsh-session:'

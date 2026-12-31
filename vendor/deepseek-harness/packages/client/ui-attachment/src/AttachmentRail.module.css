@@ -3,6 +3,10 @@
   min-width: 0;
 }
 
+.root:has(> .rail [data-image-remove]) {
+  --dsh-attachment-arrow-offset: 6px;
+}
+
 .rail {
   display: flex;
   align-items: stretch;
@@ -89,7 +93,7 @@
 }
 .arrow {
   position: absolute;
-  top: 50%;
+  top: calc(50% + var(--dsh-attachment-arrow-offset, 0px));
   z-index: 2;
   display: grid;
   place-items: center;

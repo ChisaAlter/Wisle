@@ -329,6 +329,12 @@
 .turnErrorCode {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-markdown-code-block-small);
+  line-height: inherit;
+}
+
+.turnErrorLabel {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
 }
 
 .maxTokensTitle {

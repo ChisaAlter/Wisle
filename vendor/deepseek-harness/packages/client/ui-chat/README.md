@@ -79,6 +79,8 @@ Text and reasoning contribute to Assistant visibility only when they contain a n
 <a id="command-and-failure-rows"></a>
 ## Command and failure rows
 
+The inline failure row omits `UNKNOWN` and uses a localized short label for quota exhaustion. Labels align with the first line of the explanation. These display rules do not change recorded errors or retry behavior.
+
 Subagent result notices use the Agents icon and show only the localized execution outcome in their heading, without a task description or child ID. Completed means that execution ended normally, not that its output passed validation. Historical notices without a readable outcome retain the generic title; unfamiliar outcomes display “Subagent run ended unexpectedly”. Expanded notices preserve their original model-facing body.
 
 Automatic compaction shows a progress row until a checkpoint lands or the operation ends. Completed automatic and manual rows show the replaced item and token counts. Chat opens the recorded `compaction/summary` text in a temporary sidebar tab. Rows disable the opener while the document viewer or summary sequence is unavailable; the row displays read errors.
@@ -115,6 +117,8 @@ Preference menus restore focus to their trigger without scrolling before publish
 
 <a id="completed-turn-footer"></a>
 ## Completed-turn footer
+
+Copy, feedback and branch actions keep the same target sizes and spacing on previous and latest answers. Earlier controls still appear on hover or keyboard focus.
 
 Artifact extensions can subscribe to one Turn and Node kind through `ChatNodeStore.turnDataSource`. The source includes hidden Nodes and exposes their business data in anchor order. Membership updates incrementally; only observed collections materialize ordered arrays, and unrelated Turns or kinds do not notify them.
 

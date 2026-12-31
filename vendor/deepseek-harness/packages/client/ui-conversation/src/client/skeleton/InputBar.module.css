@@ -375,6 +375,22 @@
   box-shadow: var(--dsw-elevation-panel);
 }
 
+.editRowQueued {
+  position: static;
+  align-self: flex-end;
+  margin: 0 8px -10px 0;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-inset);
+  background: var(--dsw-alias-interactive-bg-hover);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.editRowQueued .editCancel {
+  width: 24px;
+  height: 24px;
+}
+
 .editLabel {
   min-width: 0;
   overflow: hidden;

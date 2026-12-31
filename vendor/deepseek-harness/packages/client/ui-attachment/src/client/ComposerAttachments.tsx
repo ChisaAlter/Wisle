@@ -121,6 +121,7 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
       <button
         type="button"
         className={css.remove}
+        data-image-remove=""
         aria-label={t('image.remove', { name })}
         onClick={() => { onRemove(attachment.id) }}
       >

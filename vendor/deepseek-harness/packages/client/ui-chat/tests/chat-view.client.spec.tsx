@@ -3085,8 +3085,8 @@ describe('ChatView', () => {
     expect(statuses.map(status => status.textContent)).toEqual([
       '本轮运行失败API 密钥无效，请到「设置 → 模型」检查或更换。AUTH',
       '本轮运行失败plugin exploded',
-      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。QUOTA',
-      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。ACCOUNT_QUOTA',
+      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。额度不足',
+      '本轮运行失败当前请求的额度已用尽，请充值或切换模型。额度不足',
       '任务已停止Wisle 服务意外退出导致本轮中断。未完成的工具操作结果未知，请核对后再重试。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps

@@ -45,6 +45,9 @@ export interface SessionReferenceInput {
   label?: string
 }
 
+/** Plain discovery text or a search with the caller's displayed fallback name. */
+export type SessionReferenceQuery = string | { text: string; untitledName?: string }
+
 /** One host-facing candidate from exact session metadata. */
 export interface SessionReferenceCandidate {
   /** Opaque source session identity. */
