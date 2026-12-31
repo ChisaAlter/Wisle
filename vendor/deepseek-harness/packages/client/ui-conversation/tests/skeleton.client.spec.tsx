@@ -941,6 +941,7 @@ describe('ConversationRoot resident composer', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const frame = b.view.getByTestId('hero-frame')
     expect(b.frameOwner()).toEqual({ hero: true })
+    expect(b.heroOptionsOwner()).toMatchObject({ hero: true })
     const before = b.view.getByRole('textbox')
     act(() => { b.wiring.setDraft('kept across flip') })
     // First message landed: content exists, phase leaves blank. Composer
@@ -959,6 +960,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByTestId('hero-frame')).toBe(frame)
     expect(frame.contains(after)).toBe(true)
     expect(b.frameOwner()).toEqual({ hero: false })
+    expect(b.heroOptionsOwner()).toMatchObject({ hero: false })
     expect(b.view.getByTestId('view-chat')).toBeTruthy()
   })
 

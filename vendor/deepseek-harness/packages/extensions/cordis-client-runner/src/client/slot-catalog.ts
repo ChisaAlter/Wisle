@@ -1831,7 +1831,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share common to blank-session Workspace pickers. */\n/** Owner share of the New Session row\'s compact options. */\nexport interface HeroOptionsOwnerProps {\n  /** Open another Session in place of this blank one, carrying its typed draft and staged images. */\n  openWithDraft: (sessionId: SessionId) => void\n  /** Open the workspace directory picker anchored to the workspace chip. */\n  onOpenWorkspacePicker?: () => void\n}',
+      '/** Owner share common to blank-session Workspace pickers. */\n/** Owner share of the New Session row\'s compact options. */\nexport interface HeroOptionsOwnerProps {\n  /** False while the mounted New Session row is hidden behind an active conversation. */\n  hero: boolean\n  /** Open another Session in place of this blank one, carrying its typed draft and staged images. */\n  openWithDraft: (sessionId: SessionId) => void\n  /** Open the workspace directory picker anchored to the workspace chip. */\n  onOpenWorkspacePicker?: () => void\n}',
     ],
     ownerPropsReferences: [
       'SessionId',

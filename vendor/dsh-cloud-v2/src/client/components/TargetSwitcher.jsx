@@ -4,6 +4,7 @@ import {
   IconCheck,
   IconChevronRight,
   IconCloud,
+  IconDesktop,
   IconLocal,
   IconPeer,
   TargetKindIcon,
@@ -47,7 +48,7 @@ function moveFocus(event) {
 }
 
 /**
- * Quiet borderless-at-rest below-composer trigger (`conversation.composer.dock.leading`).
+ * Shared target trigger in the New Session row and active composer dock.
  * Strictly enforces click-again-to-close with synced `aria-expanded`.
  */
 export function ComposerTargetTrigger({
@@ -62,6 +63,7 @@ export function ComposerTargetTrigger({
   mode,
 }) {
   const effectiveMode = mode || (sessionId ? 'active' : 'hero');
+  const isHero = effectiveMode === 'hero';
   const triggerId = `dshc_composer_${sessionId || 'hero_new'}`;
   const heroIssue = useCloudV2State(store, (s) => !sessionId && s.issues.hero_new);
 
@@ -147,11 +149,12 @@ export function ComposerTargetTrigger({
     <button
       type="button"
       className="dshc-machineTrigger"
+      data-dshc-draft-target={isHero ? '' : undefined}
       data-dshc-target-trigger={triggerId}
       aria-haspopup="menu"
       aria-expanded={menuOpen ? 'true' : 'false'}
       aria-busy={isBusy || isConfirming ? 'true' : 'false'}
-      aria-label={isBusy || isConfirming ? label : '切换运行环境'}
+      aria-label={isBusy || isConfirming ? label : isHero ? `切换运行环境，当前：${label}` : '切换运行环境'}
       title={label}
       disabled={disabled}
       onClick={handleClick}
@@ -170,12 +173,14 @@ export function ComposerTargetTrigger({
       <span className="dshc-machineIcon">
         {isBusy ? (
           <span className="dshc-spinner dshc-spinner--sm" />
+        ) : isHero && kind === 'local' ? (
+          <IconDesktop size={16} />
         ) : (
-          <TargetKindIcon kind={kind} size={14} />
+          <TargetKindIcon kind={kind} size={isHero ? 16 : 14} />
         )}
       </span>
       <span className="dshc-machineName">{label}</span>
-      {dotClass ? <span className={dotClass} aria-hidden="true" /> : null}
+      {!isHero && dotClass ? <span className={dotClass} aria-hidden="true" /> : null}
     </button>
   );
   const transfer = lifecycleInfo?.transfer;
@@ -512,7 +517,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
         <div className="dshc-pop-head">
           <div className="dshc-pop-head-top">
             <span className="dshc-pop-head-name">{headName}</span>
-            <span className={dotCls} aria-hidden="true" />
+            {!isHero && <span className={dotCls} aria-hidden="true" />}
           </div>
           <div className="dshc-pop-head-sub">{headSub}</div>
         </div>
@@ -529,7 +534,7 @@ export function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
               onPointerMove={(event) => openSubmenu(event, null)}
               onClick={() => void handlePickTarget('local')}
             >
-              <span className="dshc-menu-icon"><IconLocal size={16} /></span>
+              <span className="dshc-menu-icon"><IconDesktop size={16} /></span>
               <span className="dshc-menu-label">本机</span>
               {curKind === 'local' ? (
                 <span className="dshc-menu-trailing dshc-menu-trailing--accent"><IconCheck size={14} /></span>

@@ -87,14 +87,13 @@
   outline-offset: 2px;
 }
 
-/* Two-class specificity keeps 272px outer width over Menu.module.css portaled
+/* Two-class specificity keeps 224px outer width over Menu.module.css portaled
  * .list min-width and .portal width:max-content regardless of CSS load order. */
 .dshc-am-card.dshc-am-card {
   box-sizing: border-box;
-  width: 272px;
-  min-width: min(272px, calc(100vw - 24px));
+  width: 224px;
+  min-width: min(224px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
-  padding-bottom: 16px;
 }
 
 /* Menu.tsx renders its hash-scoped viewport div[role='presentation'] as a direct
@@ -292,7 +291,15 @@
   min-height: 48px;
   padding: 6px 8px;
   overflow-x: clip;
+  overflow-y: clip;
   cursor: default;
+}
+
+.dshc-am-eclipse-row .dshc-am-label {
+  white-space: normal;
+  word-break: break-all;
+  text-wrap: balance;
+  line-height: 18px;
 }
 
 .dshc-am-eclipse-row .dshc-am-eclipse-end {

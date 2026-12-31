@@ -9,7 +9,7 @@ First-party thin declarative Cordis UI plugin for Wisle Cloud v2.
 - Enforces atomic UI hydration invariants (I1–I5) via `awaitHydrated()` (`src/shared/env-client/hydration-barrier.js`) before opening the verified destination. The environment control reflects progress and the resulting location.
 - The Workspace Controller merges live target rows, archives and pins when it applies each local follow frame, including on streams opened before cloud sign-in. Disconnect removes the target's contribution. Unloading the plugin releases the projection.
 - On desktop reload, a saved remote selection waits for the first live or offline catalog. Local browsing stays available. Navigation, sign-out, a failed probe or the catalog timeout ends the wait without waking a sleeping runtime.
-- Shares the CAPY-minimal cascading target switcher and `useSwitchTransaction()` controller across the Composer dock (`conversation.composer.dock.leading`) and Whale teammates (`BotSidebarCard`).
+- Ordinary drafts show the target switcher beside the workspace (`conversation.hero.options`), without a status dot. Active sessions and Whale teammates keep their composer dock trigger (`conversation.composer.dock.leading`) and transfer controls.
 - Provides the commercial Settings section (`账号`), in-flow session errors and recovery actions (`conversation.input.dock`), explicit transfer decisions (`shell.overlay`), and tab/sidebar target badges. Workspace and General groups show a blue cloud for peer devices and cloud targets, with the actual target name on hover and for screen readers. Local rows reserve no badge space.
 
 ## Build & Tests
