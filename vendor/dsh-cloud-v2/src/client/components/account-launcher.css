@@ -34,7 +34,8 @@
   padding: 0;
   padding-right: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   box-shadow: none;
   transform: none;
@@ -58,6 +59,9 @@
   height: 24px;
   flex: none;
   margin: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  overflow: hidden;
   font-size: 12px;
   line-height: 1;
 }
@@ -67,6 +71,8 @@
   width: 100%;
   height: 100%;
   margin: 0;
+  border-radius: 999px;
+  corner-shape: round;
 }
 
 .dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:is(:hover, [aria-expanded='true']) {
@@ -75,7 +81,7 @@
 
 .dshc-launcher-root .dshc-launcher-trigger.dshc-launcher-trigger[aria-haspopup='menu']:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, currentColor);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .dshc-am-card {
