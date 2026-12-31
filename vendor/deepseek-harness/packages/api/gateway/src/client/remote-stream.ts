@@ -233,6 +233,21 @@ function terminalStreamFailure(error: unknown): Error {
   )
 }
 
+const OFFLINE_STREAM_MESSAGE_RE = /Target shared device is offline|Peer device is currently offline|Source device is offline|来源设备当前离线/i
+
+/**
+ * Classify an offline target/peer stream failure by its structured code or by the offline
+ * message when a non-envelope transport wrapped the refusal as a plain `gateway/internal`.
+ * @param error - thrown or returned stream failure.
+ * @returns true when the failure is a transient peer or target offline refusal.
+ */
+export function isOfflineStreamFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  if ('code' in error && (error.code === 'peer/offline' || error.code === 'target/offline')) return true
+  if (!('message' in error) || typeof error.message !== 'string') return false
+  return OFFLINE_STREAM_MESSAGE_RE.test(error.message)
+}
+
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted
 }

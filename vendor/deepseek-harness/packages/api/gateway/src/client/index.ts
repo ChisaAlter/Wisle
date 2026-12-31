@@ -35,6 +35,7 @@ import {
 } from './remote-stream.ts'
 
 export { isRemoteStreamCarrierFailure, RemoteStreamCarrierError } from './stream-client.ts'
+export { isOfflineStreamFailure } from './remote-stream.ts'
 export type { RemoteStreamCarrierFailure } from './stream-client.ts'
 export { RemoteJournalStream } from './journal-stream.ts'
 export type {

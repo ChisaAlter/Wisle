@@ -32,7 +32,7 @@ import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
 import { Notifier } from './notifier.ts'
-import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
+import { isOfflineStreamFailure, isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionRemotes } from './remotes.ts'
@@ -55,6 +55,51 @@ function projectionsBaseline(value: SessionProjectionBaseline): ProjectionsBasel
 export const PAGE_MESSAGES = 50
 
 const HISTORY_PAGE_OPTIONS = { maxMessages: 500, turnWindow: { minMessages: PAGE_MESSAGES, minTurns: 2 } }
+
+/** Exponential backoff delays for transient initial history open failures (two retries, three attempts). */
+const TRANSIENT_OPEN_RETRY_DELAYS_MS = [400, 1000] as const
+/** One quick retry for an explicitly offline target/peer before surfacing the low-key notice. */
+const OFFLINE_OPEN_RETRY_DELAYS_MS = [400] as const
+
+type OpenRetryKind = 'transient' | 'offline'
+
+const TRANSIENT_OPEN_MESSAGE_RE = new RegExp([
+  'RUNTIME_UNAVAILABLE', 'EAGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'ETIMEDOUT',
+  'SESSION_OPEN_TIMEOUT', 'timed out', 'timeout', 'warming', '(?:is|still) starting', 'reconnecting',
+  'tunnel (?:closed|reconnect|unavailable)', 'network (?:error|unavailable|lost)', 'fetch failed', '\\b50[23]\\b',
+].join('|'), 'i')
+
+function normalizeOpenFailure(error: RemoteFailure): RemoteFailure {
+  if (error.code === 'peer/offline' || error.code === 'target/offline') return error
+  if (isOfflineStreamFailure(error)) return new RemoteError('peer/offline', error.message, {})
+  return error
+}
+
+function openRetryKind(failure: RemoteFailure): OpenRetryKind | null {
+  if (failure.code === 'peer/offline' || failure.code === 'target/offline') return 'offline'
+  const code = failure.code.toUpperCase()
+  if (code === 'RUNTIME_UNAVAILABLE' || code.startsWith('STREAM_') || code.startsWith('STREAM/')) return 'transient'
+  if (code === 'GATEWAY/SERVICE-UNAVAILABLE' || code === 'GATEWAY/CONTEXT-UNAVAILABLE'
+    || code === 'GATEWAY/INVOCATION-UNAVAILABLE' || code === 'GATEWAY/METHOD-UNAVAILABLE') return 'transient'
+  return TRANSIENT_OPEN_MESSAGE_RE.test(failure.message) ? 'transient' : null
+}
+
+/** Resolve true after the backoff delay, or false immediately once the attempt stream is disposed or aborted. */
+function waitForOpenRetry(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(true)
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+  })
+}
 
 /** Minimum messages per page while a turn jump loops backwards. */
 export const JUMP_PAGE_MESSAGES = 200
@@ -115,6 +160,8 @@ export class Session implements SessionFace {
   /** Bumped by stream replacement to invalidate an in-flight doOpen. Stale
    *  passes drop all writes once the generation moves on. */
   private openGeneration = 0
+  /** Aborts the current doOpen pass's backoff timer when a replacement or teardown bumps openGeneration. */
+  private openRetryController: AbortController | null = null
   private get loadingOlder(): boolean { return this.historyLoadStatus === 'loading' }
   private historyLoadStatus: SessionSnapshot['historyLoadStatus'] = 'idle'
   private olderRequest: OlderHistoryRequest | null = null
@@ -461,7 +508,10 @@ export class Session implements SessionFace {
     })
   }
 
-  /** First open: pull the tail page (idempotent — in-flight/already-open returns the existing promise). */
+  /**
+   * First open or retry after a failed open: pull the tail page, holding `loading` across bounded backoff retries
+   * for transient/offline failures and clearing `openError` on success (in-flight/already-open shares the promise).
+   */
   open(): Promise<void> {
     if (this.openState === 'open') return Promise.resolve()
     if (this.openPromise !== null) return this.openPromise
@@ -629,6 +679,7 @@ export class Session implements SessionFace {
    *  reconnecting control stream and remains untouched. */
   async resync(): Promise<void> {
     if (this.openState === 'cold') return // never opened: no window to rebuild (doOpen flips to 'loading' synchronously, so cold implies no in-flight open)
+    this.openRetryController?.abort()
     const generation = ++this.openGeneration
     this.clearOlderHistory()
     const events = this.events
@@ -782,6 +833,7 @@ export class Session implements SessionFace {
    */
   async disconnect(): Promise<void> {
     if (this.openState === 'cold') return
+    this.openRetryController?.abort()
     this.openGeneration++
     this.hydratedWindow = undefined
     this.clearOlderHistory()
@@ -809,6 +861,7 @@ export class Session implements SessionFace {
       if (settlement.admitted !== undefined) this.scheduleObservedRetirement(requestId, settlement.admitted)
       else this.retireFailedSubmission(requestId)
     }
+    this.openRetryController?.abort()
     this.openGeneration++
     this.clearOlderHistory()
     const events = this.events
@@ -823,33 +876,57 @@ export class Session implements SessionFace {
     this.openState = 'loading'
     this.openError = null
     this.notifier.markDirty()
-    const events = new SessionEventStream(this.remote, this.sessionAddress(), {
-      publish: (change) => {
-        if (generation !== this.openGeneration || this.events !== events) return
-        this.acceptEventChange(change)
-      },
-      failed: (error) => {
-        this.failEventStream(events, generation, error)
-      },
-    })
-    this.events = events
+    const retryController = new AbortController()
+    this.openRetryController = retryController
+    let retryIndex = 0
     try {
-      await events.open(HISTORY_PAGE_OPTIONS)
-      if (generation !== this.openGeneration || this.events !== events) return
-      this.openState = 'open'
-    } catch (error) {
-      if (generation !== this.openGeneration || this.events !== events) return
-      if (!isRemoteFailure(error)) throw error
-      this.events = undefined
-      this.openState = 'error'
-      this.openError = error
+      for (;;) {
+        const events = new SessionEventStream(this.remote, this.sessionAddress(), {
+          publish: (change) => {
+            if (generation !== this.openGeneration || this.events !== events) return
+            this.acceptEventChange(change)
+          },
+          failed: (error) => {
+            this.failEventStream(events, generation, error)
+          },
+        })
+        this.events = events
+        try {
+          await events.open(HISTORY_PAGE_OPTIONS)
+          if (generation !== this.openGeneration || this.events !== events) return
+          this.openState = 'open'
+          this.openError = null
+          return
+        } catch (error) {
+          if (generation !== this.openGeneration || this.events !== events) return
+          if (!isRemoteFailure(error)) throw error
+          const failure = normalizeOpenFailure(error)
+          const kind = openRetryKind(failure)
+          const delays: readonly number[] = kind === 'offline' ? OFFLINE_OPEN_RETRY_DELAYS_MS : kind === 'transient' ? TRANSIENT_OPEN_RETRY_DELAYS_MS : []
+          const delayMs = delays[retryIndex]
+          if (delayMs === undefined) {
+            this.events = undefined
+            this.openState = 'error'
+            this.openError = failure
+            return
+          }
+          retryIndex++
+          // Stay in openState 'loading' with openError null for the entire backoff and retry pass.
+          this.notifier.markDirty()
+          const resumed = await waitForOpenRetry(delayMs, retryController.signal)
+          await events.dispose()
+          if (!resumed || generation !== this.openGeneration || this.events !== events) return
+        }
+      }
     } finally {
+      if (this.openRetryController === retryController) this.openRetryController = null
       if (generation === this.openGeneration) this.notifier.markDirty()
     }
   }
 
   /** Apply one contiguous journal update already reconciled by the Remote stream. */
   private acceptEventChange(change: SessionJournalChange): void {
+    if (this.openState === 'open' && this.openError !== null) this.openError = null
     switch (change.type) {
       case 'replace':
         this.installWindow(
@@ -1113,12 +1190,13 @@ export class Session implements SessionFace {
   private failEventStream(events: SessionEventStream, generation: number, error: unknown): void {
     if (generation !== this.openGeneration || this.events !== events) return
     if (!isRemoteFailure(error)) throw error
+    this.openRetryController?.abort()
     this.openGeneration++
     this.clearOlderHistory()
     this.events = undefined
     this.openPromise = null
     this.openState = 'error'
-    this.openError = error
+    this.openError = normalizeOpenFailure(error)
     void events.dispose()
     this.notifier.markDirty()
   }

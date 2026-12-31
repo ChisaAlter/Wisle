@@ -5711,20 +5711,30 @@ describe('ChatView', () => {
     const h = makeHarness({}, {
       openState: 'error', openError: { code: 'gateway/internal', message: 'initial' } as never,
     })
-    const pending = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<undefined>()
     const retryHistory = vi.fn(() => pending.promise)
     const view = render(<h.ChatView {...h.props} retryHistory={retryHistory} />)
     const notice = await view.findByRole('alert')
     const retry = within(notice).getByRole('button', { name: '重试' }) as HTMLButtonElement
-    expect(within(notice).queryByRole('button', { name: '关闭' })).toBeNull()
+    expect(within(notice).getByRole('button', { name: '关闭' })).toBeTruthy()
     fireEvent.click(retry)
     fireEvent.click(retry)
     expect(retry.disabled).toBe(true)
+    expect(retry.textContent).toContain('重试中…')
+    expect(notice.textContent).toContain('正在加载…')
+    expect(notice.getAttribute('aria-busy')).toBe('true')
+    expect(retry.querySelector('[data-state="ongoing"]')).not.toBeNull()
     expect(retryHistory).toHaveBeenCalledOnce()
     await act(async () => { pending.reject(new Error('still offline')) })
     expect(retry.disabled).toBe(false)
-    fireEvent.click(within(notice).getByRole('button', { name: '查看' }))
+    expect(notice.getAttribute('aria-busy')).toBe('false')
+    const detailButton = within(notice).getByRole('button', { name: '详情' })
+    expect(detailButton.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(detailButton)
+    expect(detailButton.getAttribute('aria-expanded')).toBe('true')
     expect(notice.textContent).toContain('still offline')
+    fireEvent.click(detailButton)
+    expect(detailButton.getAttribute('aria-expanded')).toBe('false')
     act(() => { h.setSession({ openState: 'open', openError: null }) })
     expect(view.queryByRole('alert')).toBeNull()
     expect(h.loadOlder).not.toHaveBeenCalled()
@@ -5737,18 +5747,77 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     const notice = await view.findByRole('alert')
-    expect(notice.textContent).toContain('无法加载历史消息，请重试。')
+    expect(notice.textContent).toContain('历史消息暂时未加载')
+    expect(notice.textContent).not.toContain('无法加载历史消息，请重试。')
     expect(view.container.contains(notice)).toBe(true)
     expect(notice.hasAttribute('data-dsh-feedback')).toBe(true)
     view.rerender(<h.ChatView {...h.props} />)
     expect(view.getByRole('alert')).toBe(notice)
     act(() => { h.setSession({ openError: { code: 'gateway/internal', message: 'again' } as never }) })
-    expect((await view.findByRole('alert')).textContent).toContain('无法加载历史消息，请重试。')
+    const updated = await view.findByRole('alert')
+    expect(updated.textContent).toContain('历史消息暂时未加载')
+    const detail = within(updated).getByRole('button', { name: '详情' })
+    fireEvent.click(detail)
+    expect(updated.textContent).toContain('again (gateway/internal)')
     view.unmount()
     const loading = makeHarness({}, { openState: 'loading' })
     const lv = render(<loading.ChatView {...loading.props} />)
     expect(lv.getByRole('status', { name: '正在加载历史…' }).querySelector('[data-state="ongoing"]')).not.toBeNull()
     expect(lv.queryByText('正在加载历史…')).toBeNull()
+  })
+
+  it('downgrades history failures to a low-key slim strip when history is rendered or a turn is running, with Esc collapse and close', async () => {
+    const h = makeHarness({ nodes: [user(1, 'existing history')] }, {
+      openState: 'error',
+      openError: { code: 'gateway/internal', message: 'Target shared device is offline' } as never,
+      running: true,
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(view.getAllByText('深度求索中').length).toBeGreaterThan(0)
+    const strip = view.getByText('历史消息暂未同步').closest('[role="status"]') as HTMLElement
+    expect(strip).not.toBeNull()
+    expect(within(strip).queryByText('历史消息暂时未加载')).toBeNull()
+    const detailButton = within(strip).getByRole('button', { name: '详情' })
+    fireEvent.click(detailButton)
+    expect(detailButton.getAttribute('aria-expanded')).toBe('true')
+    expect(strip.textContent).toContain('Target shared device is offline (gateway/internal)')
+    fireEvent.keyDown(detailButton, { key: 'Escape' })
+    expect(detailButton.getAttribute('aria-expanded')).toBe('false')
+    expect(view.container.contains(strip)).toBe(true)
+    fireEvent.keyDown(strip, { key: 'Escape' })
+    expect(view.container.contains(strip)).toBe(false)
+
+    const stripAgain = makeHarness({ nodes: [user(1, 'visible row')] }, {
+      openState: 'error',
+      openError: { code: 'gateway/internal', message: 'boom' } as never,
+    })
+    const againView = render(<stripAgain.ChatView {...stripAgain.props} />)
+    const stripNode = againView.getByText('历史消息暂未同步').closest('[role="status"]') as HTMLElement
+    fireEvent.click(within(stripNode).getByRole('button', { name: '关闭' }))
+    expect(againView.container.contains(stripNode)).toBe(false)
+  })
+
+  it('treats gateway/internal offline messages as a low-key offline notice and supports the close button on the empty-state card', async () => {
+    const h = makeHarness({}, {
+      openState: 'error',
+      openError: { code: 'gateway/internal', message: 'Peer device is currently offline' } as never,
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(view.getByText('历史消息暂未同步')).toBeTruthy()
+    act(() => { h.setSession({ openError: { code: 'peer/offline', message: 'peer offline' } as never }) })
+    expect(view.queryByRole('alert')).toBeNull()
+
+    const card = makeHarness({}, {
+      openState: 'error',
+      openError: { code: 'gateway/internal', message: 'Socket timeout' } as never,
+    })
+    const cv = render(<card.ChatView {...card.props} />)
+    const alert = cv.getByRole('alert')
+    expect(cv.getByText('历史消息暂时未加载')).toBeTruthy()
+    fireEvent.click(within(alert).getByRole('button', { name: '关闭' }))
+    expect(cv.queryByRole('alert')).toBeNull()
   })
 
   it('renders command nodes as durable rows: settled text, error state, executing spinner, run-less soft-fall', () => {
