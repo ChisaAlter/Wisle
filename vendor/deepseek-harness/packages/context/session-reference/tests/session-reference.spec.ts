@@ -687,19 +687,42 @@ describe('model-relative reference budgets', () => {
 
 describe('session reference discovery and preparation', () => {
   it('matches localized untitled names before the result cap and drops the alias after a rename', async () => {
-    const ctx = await harness()
+    const ctx = await harness({ candidateLimit: 1 })
     const target = await createLiveSession(ctx, { id: brandString<SessionId>('session-target'), meta: { cwd: '/same', createdAt: 10 } })
     const named = await createLiveSession(ctx, { id: brandString<SessionId>('session-named'), meta: { cwd: '/same', createdAt: 30 } })
     named.append('session/title', { title: 'Research', messageSeqs: [], source: { kind: 'fallback' } })
     const draft = await createLiveSession(ctx, { id: brandString<SessionId>('session-draft'), meta: { cwd: '/reports', createdAt: 20 } })
-    const search = (query: string) => ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), query, 1)
+    const signal = new AbortController().signal
+    const search = (text: string, untitledName = '未命名') =>
+      ctx.sessionReferenceResolver.remoteExportCandidates(fakeAgent(target), { text, untitledName }, signal)
     await expect(search('')).resolves.toMatchObject([{ sessionId: named.id }])
-    for (const term of ['未命名', 'Untitled', 'Sin título', '未命名 reports']) {
-      await expect(search(term)).resolves.toMatchObject([{ sessionId: draft.id, label: draft.id }])
+    for (const name of ['未命名', 'Untitled', 'Sin título', 'Sans titre', '無題', 'Ohne Titel', 'Без названия', 'Sem título']) {
+      await expect(search(name, name)).resolves.toMatchObject([{ sessionId: draft.id, label: draft.id }])
+      await expect(search(name, name === 'Untitled' ? '未命名' : 'Untitled')).resolves.toEqual([])
     }
+    await expect(search('未命名 reports')).resolves.toMatchObject([{ sessionId: draft.id }])
+    await expect(search('session-draft', 'Untitled')).resolves.toMatchObject([{ sessionId: draft.id }])
+    await expect(ctx.sessionReferenceResolver.remoteExportCandidates(fakeAgent(target), 'reports', signal))
+      .resolves.toMatchObject([{ sessionId: draft.id }])
+    await expect(ctx.sessionReferenceResolver.remoteExportCandidates(fakeAgent(target), 'Untitled', signal)).resolves.toEqual([])
+    await expect(ctx.sessionReferenceResolver.remoteExportCandidates(fakeAgent(target), { text: 'Untitled' }, signal)).resolves.toEqual([])
     draft.append('session/title', { title: 'Quarterly results', messageSeqs: [], source: { kind: 'fallback' } })
     await expect(search('未命名')).resolves.toEqual([])
     await expect(search('Quarterly')).resolves.toMatchObject([{ sessionId: draft.id }])
+  })
+
+  it('does not let a foreign fallback displace a matching title at the result limit', async () => {
+    const ctx = await harness({ candidateLimit: 1 })
+    const target = await createLiveSession(ctx, { id: brandString<SessionId>('target'), meta: { cwd: '/same' } })
+    const draft = await createLiveSession(ctx, { id: brandString<SessionId>('session-draft'), meta: { cwd: '/same' } })
+    const named = await createLiveSession(ctx, { id: brandString<SessionId>('named'), meta: { cwd: '/other' } })
+    named.append('session/title', { title: 'Sans serif', messageSeqs: [], source: { kind: 'fallback' } })
+    const search = (untitledName: string) => ctx.sessionReferenceResolver.remoteExportCandidates(
+      fakeAgent(target), { text: 'Sans', untitledName }, new AbortController().signal,
+    )
+    await expect(search('Sans titre')).resolves.toMatchObject([{ sessionId: draft.id }])
+    await expect(search('Untitled')).resolves.toMatchObject([{ sessionId: named.id, displayTitle: 'Sans serif' }])
+    await expect(search('Sans titre')).resolves.toMatchObject([{ sessionId: draft.id }])
   })
 
   it('matches candidate metadata and titles before ranking by cwd', async () => {

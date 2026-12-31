@@ -1,7 +1,6 @@
 /** `reference` dictionaries for the unified `@` source and inline file navigation. */
 
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
-import { UNTITLED_SESSION_NAMES } from '@deepseek-ai/dsh-session-reference/grammar'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'reference'
@@ -21,7 +20,7 @@ export const zh = {
   'section.files': '文件与文件夹',
   'section.subagents': '子智能体',
   'section.sessions': '会话',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.zh,
+  'candidate.untitled': '未命名',
   'candidate.noCwd': '通用对话',
   'crumb.root': '工作区',
   'fileOpen.title': '无法打开文件',
@@ -55,7 +54,7 @@ export const en = {
   'section.files': 'Files & folders',
   'section.subagents': 'Subagents',
   'section.sessions': 'Sessions',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.en,
+  'candidate.untitled': 'Untitled',
   'candidate.noCwd': 'General',
   'crumb.root': 'Workspace',
   'fileOpen.title': 'Couldn’t open file',
@@ -79,7 +78,7 @@ export const ja = {
   'section.files': 'ファイルとフォルダ',
   'section.subagents': 'サブエージェント',
   'section.sessions': 'セッション',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.ja,
+  'candidate.untitled': '無題',
   'candidate.noCwd': '一般',
   'crumb.root': 'ワークスペース',
   'fileOpen.title': 'ファイルを開けませんでした',
@@ -103,7 +102,7 @@ export const es = {
   'section.files': 'Archivos y carpetas',
   'section.subagents': 'Subagentes',
   'section.sessions': 'Sesiones',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.es,
+  'candidate.untitled': 'Sin título',
   'candidate.noCwd': 'General',
   'crumb.root': 'Espacio de trabajo',
   'fileOpen.title': 'No se pudo abrir el archivo',
@@ -127,7 +126,7 @@ export const fr = {
   'section.files': 'Fichiers et dossiers',
   'section.subagents': 'Sous-agents',
   'section.sessions': 'Séances',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.fr,
+  'candidate.untitled': 'Sans titre',
   'candidate.noCwd': 'Général',
   'crumb.root': 'Espace de travail',
   'fileOpen.title': "Impossible d'ouvrir le fichier",
@@ -151,7 +150,7 @@ export const de = {
   'section.files': 'Dateien und Ordner',
   'section.subagents': 'Subagenten',
   'section.sessions': 'Sitzungen',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.de,
+  'candidate.untitled': 'Ohne Titel',
   'candidate.noCwd': 'Allgemein',
   'crumb.root': 'Arbeitsbereich',
   'fileOpen.title': 'Datei konnte nicht geöffnet werden',
@@ -175,7 +174,7 @@ export const ru = {
   'section.files': 'Файлы и папки',
   'section.subagents': 'Субагенты',
   'section.sessions': 'Сессии',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.ru,
+  'candidate.untitled': 'Без названия',
   'candidate.noCwd': 'Общие',
   'crumb.root': 'Рабочая область',
   'fileOpen.title': 'Не удалось открыть файл',
@@ -199,7 +198,7 @@ export const pt = {
   'section.files': 'Arquivos e pastas',
   'section.subagents': 'Subagentes',
   'section.sessions': 'Sessões',
-  'candidate.untitled': UNTITLED_SESSION_NAMES.pt,
+  'candidate.untitled': 'Sem título',
   'candidate.noCwd': 'Geral',
   'crumb.root': 'Espaço de trabalho',
   'fileOpen.title': 'Não foi possível abrir o arquivo',

@@ -8,12 +8,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bytesToBase64 } from '@deepseek-ai/dsh-util-crypto'
 import type { SessionReferenceCandidate, SessionReferenceInput } from './types.ts'
 
-/** Localized names shared by the reference menu and candidate search. */
-export const UNTITLED_SESSION_NAMES = {
-  zh: '未命名', en: 'Untitled', ja: '無題', es: 'Sin título',
-  fr: 'Sans titre', de: 'Ohne Titel', ru: 'Без названия', pt: 'Sem título',
-} as const
-
 /**
  * Identify the fallback shared by discovery and the reference menu.
  * @param candidate - Session identity and its two projected names.

@@ -4025,7 +4025,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         args: Readonly<{
           agentId: SessionId
           line?: string
-          query?: string
+          query?: string | { text: string }
           path?: string
           range?: { offset?: number; limit?: number }
           name?: string
@@ -4044,13 +4044,14 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }>
       }).args
       const sessionId = args.agentId
+      const query = typeof args.query === 'object' ? args.query.text : args.query ?? ''
       const callSignal = signal ?? new AbortController().signal
       const request = args.request
       switch (endpoint) {
         case 'commands/list': return Promise.resolve(commandRemotes.list(sessionId))
         case 'commands/execute': return Promise.resolve(commandRemotes.execute(sessionId, args.line as string, args.images ?? []))
-        case 'fileReferences/list': return Promise.resolve(referenceRemotes.files(sessionId, args.query ?? ''))
-        case 'sessionReferenceResolver/candidates': return Promise.resolve(referenceRemotes.sessions(sessionId, args.query ?? ''))
+        case 'fileReferences/list': return Promise.resolve(referenceRemotes.files(sessionId, query))
+        case 'sessionReferenceResolver/candidates': return Promise.resolve(referenceRemotes.sessions(sessionId, query))
         case 'directoryPicker/pick': return Promise.resolve(directoryPickerRemotes.pick())
         case 'directoryPicker/list': return Promise.resolve(directoryPickerRemotes.list(args.path))
         case 'directoryPicker/createDirectory':

@@ -117,7 +117,9 @@ export function apply(ctx: ClientContext): void {
             .then(result => result.ok ? result.value : [])
           const sessionLookup = quoted === true
             ? Promise.resolve([] as SessionReferenceMentionCandidate[])
-            : ctx.remote.sessionReferenceResolver.candidates(session.sessionId, query, signal)
+            : ctx.remote.sessionReferenceResolver.candidates(session.sessionId, {
+              text: query, untitledName: t('candidate.untitled'),
+            }, signal)
               .then(result => result.ok ? result.value : [])
           return Promise.all([fileLookup, sessionLookup])
         },

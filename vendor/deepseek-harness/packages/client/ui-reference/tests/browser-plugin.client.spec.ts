@@ -20,7 +20,7 @@ import type {
   CandidateRequest, ClientSessionContext, InputTriggerCandidate, InputTriggerSource,
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
-import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
+import type { SessionReferenceMentionCandidate, SessionReferenceQuery } from '@deepseek-ai/dsh-session-reference/types'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference/grammar'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as nodeApply } from '../src/index.ts'
@@ -45,9 +45,9 @@ type RemoteEnvelope<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: string; message: string; details: object } }
 
-type RemoteLookup<T> = (
+type RemoteLookup<T, Q = string> = (
   agentId: SessionId,
-  query: string,
+  query: Q,
   signal?: AbortSignal,
 ) => Promise<RemoteEnvelope<T[]>>
 
@@ -91,7 +91,7 @@ async function bench(
       { path: 'docs/a b.md', kind: 'file' as const },
     ],
   })),
-  sessions: RemoteLookup<SessionReferenceMentionCandidate> = vi.fn(() => Promise.resolve({
+  sessions: RemoteLookup<SessionReferenceMentionCandidate, SessionReferenceQuery> = vi.fn(() => Promise.resolve({
     ok: true as const,
     value: [{
       sessionId: sid('source'),
@@ -462,6 +462,19 @@ describe('candidates', () => {
         description: 'General · 3d',
       }),
     ])
+  })
+
+  it('sends only the active fallback name to session discovery, leaving the file query unchanged', async () => {
+    const files = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+    const sessions = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+    const { ctx, source } = await bench(files, sessions)
+    for (const [locale, untitledName] of [['en', 'Untitled'], ['zh', '未命名'], ['en', 'Untitled']] as const) {
+      ctx.locale.setLocale(locale)
+      const lookup = request('Sans')
+      await source.candidates(session, lookup)
+      expect(sessions).toHaveBeenLastCalledWith(session.sessionId, { text: 'Sans', untitledName }, lookup.signal)
+      expect(files).toHaveBeenLastCalledWith(session.sessionId, 'Sans', lookup.signal)
+    }
   })
 
   it('distinguishes untitled sessions without changing the selected URI or sending workspace details', async () => {

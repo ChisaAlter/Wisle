@@ -39,7 +39,7 @@ For a truncated reference, an optional spill backend saves the full captured tex
 
 ### Finding sessions to reference
 
-When both projected names fall back to a generated Session ID, the search index also matches the localized names for “Untitled” before applying the result limit. These search aliases do not change the Session ID or the names returned by the resolver.
+The query accepts plain text or `{ text, untitledName? }`. When both projected names fall back to a generated Session ID, the browser supplies the name it displays for “Untitled”. The index matches only that fallback name in addition to the ID and working directory before applying the result limit. A plain query or an omitted name adds no alias. The returned names and Session ID stay unchanged.
 
 `listCandidates(agent, query?, limit?)` lists sessions other than the agent's own, filters through the shared [text search](../../util/text-search/README.md) (projected title and display title fuzzily; session id and working directory as substrings, including an id that stands in for a missing title), and ranks same-directory sessions first, then by match. Each candidate carries its latest title as `label`, falling back to the session id when the title is absent or unreadable. Its display title prefers a subagent's durable creation label over that title. The candidate also reports whether its working directory is the requesting agent's so a host can surface a location only when it distinguishes the row. Browser consumers call the same discovery as `ctx.remote.sessionReferenceResolver.candidates`, which labels the canonical mention with `displayTitle` when present.
 

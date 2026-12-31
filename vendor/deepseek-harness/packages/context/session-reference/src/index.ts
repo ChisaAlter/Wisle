@@ -32,9 +32,9 @@ import { retainReferencedSession, type ReferenceRetentionStats, type ReferencedS
 import { stringifyTagSafeJson } from './serialization.ts'
 import type {
   PreparedReferencedMessage, SessionReferenceCandidate, SessionReferenceInput,
-  SessionReferenceMentionCandidate, SessionReferenceSource,
+  SessionReferenceMentionCandidate, SessionReferenceQuery, SessionReferenceSource,
 } from './types.ts'
-import { formatSessionReferenceMention, UNTITLED_SESSION_NAMES, usesSessionIdAsTitle } from './grammar.ts'
+import { formatSessionReferenceMention, usesSessionIdAsTitle } from './grammar.ts'
 import { parseSessionReferenceText } from './uri.ts'
 
 export type * from './types.ts'
@@ -87,13 +87,11 @@ interface LabelledCandidate {
   readonly displayTitle: string
 }
 
-const untitledNames = Object.values(UNTITLED_SESSION_NAMES)
-
-/** Match localized names before ranking and limiting; opaque IDs remain substring-only. */
-function candidateKeys({ record, label, displayTitle }: LabelledCandidate): SearchKeys {
+/** Match the displayed fallback before ranking and limiting; opaque IDs remain substring-only. */
+function candidateKeys({ record, label, displayTitle }: LabelledCandidate, untitledName?: string): SearchKeys {
   return {
-    fuzzy: usesSessionIdAsTitle({ sessionId: record.header.id, label, displayTitle })
-      ? untitledNames
+    fuzzy: untitledName !== undefined && usesSessionIdAsTitle({ sessionId: record.header.id, label, displayTitle })
+      ? [untitledName]
       : [label, displayTitle].filter(name => name !== record.header.id),
     substring: [record.header.id, record.header.cwd],
   }
@@ -201,7 +199,7 @@ export class SessionReferenceResolver extends TypertRemoteService {
    * cited Session without asking who cited it. That exposure is a recorded
    * LiveShare limitation, not a grant: narrowing the list is deferred.
    * @param agent - target agent; self is excluded and its cwd drives ranking.
-   * @param query - optional search text: label and display title match
+   * @param query - search text with an optional displayed fallback name. Names and titles match
    * fuzzily, session id and working directory as substrings. Matches keep the
    * working-directory affinity order; relevance breaks ties within it.
    * @param limit - optional positive result cap.
@@ -210,7 +208,7 @@ export class SessionReferenceResolver extends TypertRemoteService {
    */
   async listCandidates(
     agent: Agent,
-    query: string = '',
+    query: SessionReferenceQuery = '',
     limit: number = this.config.candidateLimit,
     signal?: AbortSignal,
   ): Promise<SessionReferenceCandidate[]> {
@@ -225,9 +223,11 @@ export class SessionReferenceResolver extends TypertRemoteService {
     const labelled = this.projectedLabels(records)
     // Discovery runs at keystroke rate: each call updates the previous call's
     // index so unchanged titles, ids, and paths keep their preparation.
-    const index = this.candidateIndex?.update(labelled, candidateKeys) ?? new TextSearchIndex(labelled, candidateKeys)
+    const { text, untitledName } = typeof query === 'string' ? { text: query } : query
+    const keys = (item: LabelledCandidate) => candidateKeys(item, untitledName)
+    const index = this.candidateIndex?.update(labelled, keys) ?? new TextSearchIndex(labelled, keys)
     this.candidateIndex = index
-    return index.search(query).map((match, rank) => ({ ...match, rank }))
+    return index.search(text).map((match, rank) => ({ ...match, rank }))
       .sort((a, b) => candidateRank(a.record.header.cwd, targetCwd) - candidateRank(b.record.header.cwd, targetCwd)
         || a.rank - b.rank)
       .slice(0, limit)
@@ -291,14 +291,14 @@ export class SessionReferenceResolver extends TypertRemoteService {
    * applies, and every candidate carries the canonical mention a host inserts
    * into the prompt draft.
    * @param agent - target agent; self is excluded and its cwd drives ranking.
-   * @param query - optional search text, matched as {@link listCandidates} matches it.
+   * @param query - search text or a localized query, matched as {@link listCandidates} matches it.
    * @param signal - caller cancellation.
    * @returns mention-carrying candidates in rank order.
    */
   @Remote('candidates')
   async remoteExportCandidates(
     agent: Agent,
-    query: string,
+    query: SessionReferenceQuery,
     signal: AbortSignal,
   ): Promise<SessionReferenceMentionCandidate[]> {
     const candidates = await this.listCandidates(agent, query, this.config.candidateLimit, signal)
