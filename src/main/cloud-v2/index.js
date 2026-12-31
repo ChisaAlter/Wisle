@@ -202,6 +202,7 @@ const DEFAULT_PRIMARY_CLOUD_ORIGIN = 'https://wisle.net';
  * @property {boolean} [enableDeviceTunnel]
  * @property {import('./device-tunnel/device-tunnel-client').DeviceRpcHandler} [onDeviceRpcRequest]
  * @property {(srcNodeId: string) => import('node:crypto').KeyObject | string | Buffer | null | undefined} [resolveTrustedPublicKey]
+ * @property {object} [workspaceAuthority]
  * @property {string} [deviceTunnelClientVersion]
  * @property {number} [deviceTunnelHeartbeatIntervalMs]
  * @property {(url: string) => Promise<boolean>} [openExternal]
@@ -453,9 +454,8 @@ function createCloudV2Foundation(options) {
   const modelRelay = require('../model-relay').createModelRelay({ dshHome, primaryOrigin, getDaemonBaseUrl: options.getDaemonBaseUrl, getDaemonCookie: options.getDaemonCookie, settings: modelVaultSync });
   const liveShare = enableDeviceTunnel && options.getDaemonBaseUrl
     ? require('./live-share/runtime').createLiveShare({
-      userDataDir: options.userDataDir, machineId: selfMachineId, primaryOrigin,
-      getHarnessOrigin: options.getDaemonBaseUrl, getHarnessCookie: options.getDaemonCookie,
-      log: options.log,
+      userDataDir: options.userDataDir, machineId: selfMachineId, primaryOrigin, getHarnessOrigin: options.getDaemonBaseUrl,
+      getHarnessCookie: options.getDaemonCookie, workspaceAuthority: options.workspaceAuthority, log: options.log,
     }) : undefined;
   const deviceTunnel = enableDeviceTunnel
     ? createDeviceTunnelClient({

@@ -492,3 +492,68 @@ test('publishes default-backed deepseek and inherited pi-ai routes using saved c
   assert.ok(bodies.some(b => b.label === 'DeepSeek API' && b.apiFormat === 'anthropic-messages' && b.models[0].id === 'deepseek-chat'));
   assert.ok(!JSON.stringify(bodies).includes('sk-ambient-should-not-publish'));
 });
+
+test('default ON from server settings: background initial poll syncs without setEnabled call and manual opt-out survives client restart', async (t) => {
+  const root = tempDir(t);
+  const dshHome = path.join(root, 'dsh');
+  fs.mkdirSync(dshHome, { recursive: true });
+  writeCreds(dshHome, { OR_KEY: 'sk-default-on-key' });
+  const initialProviders = {
+    'my-openrouter': {
+      displayName: 'OpenRouter', api: 'openai-completions', baseURL: 'https://openrouter.ai/api/v1',
+      apiKeyEnv: 'OR_KEY', models: [{ id: 'vendor/model-on', name: 'Model ON' }],
+    },
+  };
+  const server = createMockServer();
+  // Server row absent / default enabled = true (never explicitly set by user).
+  server.ensure('alice', 'sp-1').enabled = true;
+  const makeSvc = (home) => {
+    const harness = createFakeHarness(home, initialProviders, { OR_KEY: 'sk-default-on-key' });
+    const svc = createModelVaultSync({
+      accounts: createAccounts(makeSession()), primaryOrigin: 'https://cloud.example.test',
+      userDataDir: home, dshHome: home, machineId: 'dev-default-on',
+      rpc: harness.rpc, transport: server.transport, publicEndpoint: async url => !isLocalOnlyProvider(url),
+      initialDelayMs: 5, pollIntervalMs: 40,
+    });
+    return { svc, harness };
+  };
+  const s1 = makeSvc(dshHome);
+  t.after(() => s1.svc.dispose());
+  const deadline = Date.now() + 5000;
+  while (!s1.svc.isEnabled() && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(s1.svc.isEnabled(), true, 'client enables automatically when server default GET settings is true');
+  assert.ok(!server.requests.some(r => r.method === 'PUT' && r.path.endsWith('/models/settings')), 'client never PUTs settings on default sync');
+  assert.ok(server.requests.some(r => r.method === 'PUT' && r.path.includes('/models/network-')), 'network model published automatically');
+  s1.svc.dispose();
+
+  // User explicitly disables -> server stores explicit false; a fresh client instance must not turn it back on.
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const dshHome2 = path.join(root, 'dsh2');
+  fs.mkdirSync(dshHome2, { recursive: true });
+  const accounts2 = createAccounts(makeSession());
+  const s2HarnessFixed = createFakeHarness(dshHome2, initialProviders, { OR_KEY: 'sk-default-on-key' });
+  const svc2 = createModelVaultSync({
+    accounts: accounts2, primaryOrigin: 'https://cloud.example.test',
+    userDataDir: dshHome2, dshHome: dshHome2, machineId: 'dev-default-on',
+    rpc: s2HarnessFixed.rpc, transport: server.transport, publicEndpoint: async url => !isLocalOnlyProvider(url),
+    initialDelayMs: 5, pollIntervalMs: 40,
+  });
+  t.after(() => svc2.dispose());
+  await svc2.refresh();
+  await svc2.setEnabled(false);
+  assert.equal(svc2.isEnabled(), false);
+  await svc2.refresh();
+  assert.equal(svc2.isEnabled(), false, 'explicit opt-out respected on subsequent refreshes');
+  const s3Harness = createFakeHarness(dshHome, initialProviders, { OR_KEY: 'sk-default-on-key' });
+  const svc3 = createModelVaultSync({
+    accounts: createAccounts(makeSession()), primaryOrigin: 'https://cloud.example.test',
+    userDataDir: root, dshHome, machineId: 'dev-default-on',
+    rpc: s3Harness.rpc, transport: server.transport, publicEndpoint: async url => !isLocalOnlyProvider(url),
+    initialDelayMs: 5, pollIntervalMs: 40,
+  });
+  t.after(() => svc3.dispose());
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(svc3.isEnabled(), false, 'new client after manual off stays OFF');
+});

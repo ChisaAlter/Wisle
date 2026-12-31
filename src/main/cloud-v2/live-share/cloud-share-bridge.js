@@ -20,11 +20,15 @@ const {
   extractBotsSnapshot,
   fetchLoopbackCatalogSnapshot,
   filterDshBotsEvent,
-  loadPersistedCloudShareConfig,
   rebuildBotSessionsIndex,
   resolvePowerSaveBlocker,
-  savePersistedCloudShareConfig,
 } = require('./cloud-share-streams');
+const {
+  loadPersistedCloudShareConfig,
+  savePersistedCloudShareConfig,
+  resolveCloudShareSetConfig,
+  shouldDefaultEnableCloudShare,
+} = require('./cloud-share-preference');
 
 const CLOUD_SHARE_CONFIG_FILENAME = 'cloud-share-config.json';
 const DEFAULT_CATALOG_DELTA_DEBOUNCE_MS = 300;
@@ -88,7 +92,7 @@ function createCloudShareBridge(options) {
   const machineId = options.machineId || loadOrCreateMachineId(userDataDir);
   const exclusionsStore = createCloudShareExclusionsStore({ userDataDir, now, platform });
 
-  /** @type {{ enabled: boolean, preventSuspendWhenSharing: boolean, cloudShareOwnerKey: string | null, updatedAtMs: number }} */
+  /** @type {import('./cloud-share-preference').PersistedCloudShareConfig} */
   let persistedConfig = loadPersistedCloudShareConfig(configFilePath);
   /** @type {number | null} */
   let powerSaveBlockerId = null;
@@ -130,10 +134,8 @@ function createCloudShareBridge(options) {
   /** @type {Map<string, { res: any, expiresAtMs: number }>} */
   const settledApprovals = new Map();
 
-  /** @param {{ enabled: boolean, preventSuspendWhenSharing: boolean, cloudShareOwnerKey: string | null }} next */
-  function savePersistedConfig(next) {
-    persistedConfig = savePersistedCloudShareConfig(configFilePath, next, now);
-  }
+  /** @param {{ enabled: boolean, explicitlySet?: boolean, preventSuspendWhenSharing: boolean, cloudShareOwnerKey: string | null }} next */
+  function savePersistedConfig(next) { persistedConfig = savePersistedCloudShareConfig(configFilePath, { ...next, explicitlySet: next.explicitlySet === true }, now); }
 
   function currentOwnerKey() {
     const sess = options.getSession?.();
@@ -454,11 +456,17 @@ function createCloudShareBridge(options) {
   // Only initialize a missing preference after verifying the personal hub.
   // Preserve explicit opt-outs, other owners and unreadable files.
   async function startVerifiedShare() {
-    if (!exclusionsStore.isCorrupt() && readFileNoFollowSync(configFilePath).status === 'missing') {
-      await setConfig({ enabled: true });
-    } else {
-      await handleHubConnected();
+    const fileStatus = readFileNoFollowSync(configFilePath).status;
+    const ownerKey = currentOwnerKey();
+    if (shouldDefaultEnableCloudShare(persistedConfig, fileStatus, ownerKey, options.getAccountHubSpaceId?.(), exclusionsStore.isCorrupt())) {
+      savePersistedConfig({
+        enabled: true,
+        explicitlySet: false,
+        preventSuspendWhenSharing: persistedConfig.preventSuspendWhenSharing,
+        cloudShareOwnerKey: ownerKey,
+      });
     }
+    await handleHubConnected();
   }
 
   /** Called when the Account Hub WSS tunnel completes `device.hello_ack`. */
@@ -505,11 +513,8 @@ function createCloudShareBridge(options) {
     if (!isPlainObject(payload)) {
       throw createCloudError('VALIDATION_ERROR', 'cloudShareSet payload must be an object');
     }
-    const nextEnabled = typeof payload.enabled === 'boolean' ? payload.enabled : persistedConfig.enabled;
-    const rawPrevent = payload.preventSuspendWhenSharing !== undefined
-      ? payload.preventSuspendWhenSharing
-      : payload.preventSleep;
-    const nextPrevent = typeof rawPrevent === 'boolean' ? rawPrevent : persistedConfig.preventSuspendWhenSharing;
+    const next = resolveCloudShareSetConfig(payload, persistedConfig, currentOwnerKey());
+    const nextEnabled = next.enabled;
 
     if (nextEnabled && exclusionsStore.isCorrupt()) {
       haltOnCorruptExclusions();
@@ -523,12 +528,7 @@ function createCloudShareBridge(options) {
     if (nextEnabled && !cleanStr(options.getAccountHubSpaceId?.())) {
       throw createCloudError('ACCOUNT_HUB_UNAVAILABLE', 'Verified personal Account Hub space is required for Cloud Sharing');
     }
-
-    savePersistedConfig({
-      enabled: nextEnabled,
-      preventSuspendWhenSharing: nextPrevent,
-      cloudShareOwnerKey: nextEnabled ? ownerKey : (persistedConfig.cloudShareOwnerKey || ownerKey),
-    });
+    savePersistedConfig(next);
 
     if (!nextEnabled) {
       clearDeltaTimer();
@@ -710,7 +710,7 @@ function createCloudShareBridge(options) {
       stopPowerSaveBlocker();
       online = false;
       if (persistedConfig.cloudShareOwnerKey !== currentOwnerKey()) {
-        savePersistedConfig({ enabled: false, preventSuspendWhenSharing: persistedConfig.preventSuspendWhenSharing, cloudShareOwnerKey: null });
+        savePersistedConfig({ ...persistedConfig, enabled: false, explicitlySet: false, cloudShareOwnerKey: null });
       }
       options.publishHubCloudShare?.({ enabled: false, machineId, shareCapabilities: [...SHARE_CAPABILITIES] });
     }

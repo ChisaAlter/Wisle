@@ -2654,3 +2654,220 @@ test('origin-change uses nextOrigin despite lagging getter, retries when bots.li
     }
   });
 });
+
+test('cloud-share default ON: distinguishes never-explicitly-set from explicit opt-out and legacy defaults', async () => {
+  await withOwnedTempDir('wisle-csb-default-on-', async (tmpDir) => {
+    const configFile = path.join(tmpDir, 'cloud-share-config.json');
+    let userId = 'u_default_alice';
+    const makeBridge = () => createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId }),
+      getAccountHubSpaceId: () => 'sp_hub_default',
+      getDeviceId: () => 'dev_default',
+      isHubTunnelConnected: () => true,
+      publishHubCloudShare: () => true,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+
+    // 1. Never-set (missing file) -> startVerifiedShare defaults ON for verified owner.
+    let bridge = makeBridge();
+    try {
+      assert.equal(bridge.isEnabled(), false, 'stays fail-closed before personal hub verification');
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+    const persistedDefault = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.equal(persistedDefault.enabled, true);
+    assert.equal(persistedDefault.explicitlySet, false);
+
+    // 2. Restart same account without explicit change -> remains ON.
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+
+    // 3. Explicit opt-out -> persists across restart and startVerifiedShare never re-opens it.
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      await bridge.setConfig({ enabled: false });
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+    const persistedOff = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.equal(persistedOff.enabled, false);
+    assert.equal(persistedOff.explicitlySet, true);
+    assert.ok(persistedOff.cloudShareOwnerKey, 'explicit opt-out keeps owner binding');
+    const savedOwnerKey = persistedOff.cloudShareOwnerKey;
+
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false, 'explicit false must survive restart without being forced ON');
+    } finally { bridge.dispose(); }
+
+    // 4. Legacy explicit opt-out file (no explicitlySet field, enabled:false + bound ownerKey) stays OFF.
+    fs.writeFileSync(configFile, JSON.stringify({ version: 1, enabled: false, cloudShareOwnerKey: savedOwnerKey, updatedAtMs: Date.now() }));
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+
+    // 5. Legacy unbound default-off file (enabled:false + cloudShareOwnerKey:null) migrates to default ON.
+    fs.writeFileSync(configFile, JSON.stringify({ version: 1, enabled: false, cloudShareOwnerKey: null, updatedAtMs: 0 }));
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+
+    // 6. Corrupt file fails closed and is not force-enabled.
+    fs.writeFileSync(configFile, '{not-json');
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false);
+    } finally { bridge.dispose(); }
+
+    // 6b. Explicit opt-out saved while signed out (null ownerKey) must never be overwritten by sign-in default ON.
+    let signedOut = true;
+    const makeBridgeWithSession = () => createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => (signedOut ? null : { serverOrigin: 'https://cloud.example', userId: 'u_after_signin' }),
+      getAccountHubSpaceId: () => (signedOut ? null : 'sp_hub_after'),
+      getDeviceId: () => 'dev_signed_out',
+      isHubTunnelConnected: () => !signedOut,
+      publishHubCloudShare: () => true,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+    fs.rmSync(configFile, { force: true });
+    let preAuthBridge = makeBridgeWithSession();
+    try {
+      await preAuthBridge.setConfig({ enabled: false });
+      assert.equal(preAuthBridge.isEnabled(), false);
+    } finally { preAuthBridge.dispose(); }
+    signedOut = false;
+    preAuthBridge = makeBridgeWithSession();
+    try {
+      await preAuthBridge.startVerifiedShare();
+      assert.equal(preAuthBridge.isEnabled(), false, 'signed-out explicit opt-out must stay OFF after sign-in');
+    } finally { preAuthBridge.dispose(); }
+
+    // 7. Config bound to a different account never auto-opens for the new account.
+    fs.rmSync(configFile, { force: true });
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), true);
+    } finally { bridge.dispose(); }
+    userId = 'u_other_bob';
+    bridge = makeBridge();
+    try {
+      await bridge.startVerifiedShare();
+      assert.equal(bridge.isEnabled(), false, 'other account on same device does not inherit auto-default');
+    } finally { bridge.dispose(); }
+  });
+});
+
+test('newly created live-share session avoids catalog-lag exclusion false positive while respecting exclusions', async () => {
+  await withOwnedTempDir('wisle-csb-create-cache-', async (tmpDir) => {
+    const pubDir = path.join(tmpDir, 'pub');
+    fs.mkdirSync(pubDir, { recursive: true });
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setSessionExcluded('s_unrelated_excluded', true);
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(init.body || '{}');
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (rawUrl.endsWith('/api/session/create')) return okRpc({ sessionId: 's_new_created' });
+      if (rawUrl.endsWith('/api/session/page')) return okRpc({ cursor: 0, records: [] });
+      if (rawUrl.endsWith('/api/session/prompt')) return okRpc({ accepted: true });
+      return new Response('not found', { status: 404 });
+    });
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: () => null,
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43123',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: pubDir }),
+      resolveAuthorizedTarget: () => ({ cwd: pubDir, targetPath: null }),
+    });
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    const created = await handlers['host.session.create']({ request: { cwd: pubDir } }, hubReq);
+    assert.equal(created.sessionId, 's_new_created');
+    const page = await handlers['host.session.page']({ sessionId: 's_new_created', maxMessages: 1 }, hubReq);
+    assert.equal(page.cursor, 0);
+    const prompt = await handlers['host.session.prompt']({
+      request: { sessionId: 's_new_created', content: [{ type: 'text', text: 'build' }] }, clientRequestId: 'req_created_1',
+    }, hubReq);
+    assert.equal(prompt.accepted, true);
+
+    await assert.rejects(
+      () => handlers['host.session.page']({ sessionId: 's_unrelated_excluded', maxMessages: 1 }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+  });
+});
+
+test('created-session cache resolves workspaceId path and honors later path-only exclusions', async () => {
+  await withOwnedTempDir('wisle-csb-create-ws-path-', async (tmpDir) => {
+    const wsDir = path.join(tmpDir, 'ws-path');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setSessionExcluded('s_unrelated_excluded_2', true);
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(init.body || '{}');
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (rawUrl.endsWith('/api/session/create')) return okRpc({ sessionId: 's_ws_created' });
+      if (rawUrl.endsWith('/api/session/page')) return okRpc({ cursor: 0, records: [] });
+      return new Response('not found', { status: 404 });
+    });
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: () => null,
+        resolveWorkspaceById: (id) => (id === 'ws_w1' ? { workspaceId: 'ws_w1', path: wsDir } : null),
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43124',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: wsDir }),
+      resolveAuthorizedTarget: () => ({ cwd: wsDir, targetPath: null }),
+    });
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    await handlers['host.session.create']({ request: { workspaceId: 'ws_w1' } }, hubReq);
+    const okPage = await handlers['host.session.page']({ sessionId: 's_ws_created', maxMessages: 1 }, hubReq);
+    assert.equal(okPage.cursor, 0);
+
+    store.setWorkspaceExcluded({ path: wsDir, excluded: true });
+    await assert.rejects(
+      () => handlers['host.session.page']({ sessionId: 's_ws_created', maxMessages: 1 }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+  });
+});
