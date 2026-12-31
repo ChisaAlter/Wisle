@@ -41,8 +41,9 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
+import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference/grammar'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
-import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
 import { registerSessionDrop } from './session-drop.ts'
@@ -131,11 +132,13 @@ export function apply(ctx: ClientContext): void {
       const sessionRows = sessionItems.map((candidate) => {
         const summary = listed[candidate.sessionId]
         const child = summary?.origin === 'subagent' && summary.parentId === session.sessionId
+        const title = candidate.displayTitle ?? candidate.label
+        const idFallback = title === candidate.sessionId && candidate.label === title && title.startsWith('session-')
         return {
           child,
           row: sessionCandidate(
             candidate,
-            candidate.displayTitle ?? candidate.label,
+            idFallback ? summary?.title : title,
             summary?.updatedAt ?? candidate.createdAt,
             now,
             home,
@@ -304,7 +307,7 @@ function fileCandidate(
 
 function sessionCandidate(
   candidate: SessionReferenceMentionCandidate,
-  label: string,
+  title: string | undefined,
   updatedAt: number,
   now: number,
   home: string | undefined,
@@ -318,13 +321,17 @@ function sessionCandidate(
   const location = candidate.sameWorkspace
     ? undefined
     : candidate.cwd === undefined ? t('candidate.noCwd') : abbreviateHomePath(candidate.cwd, home)
+  const name = title ?? t('candidate.untitled')
+  const workspace = location === undefined ? undefined : workspaceTitleOf(location) || location
   const value: ReferenceCandidateValue = {
     kind: 'session',
-    label,
-    mention: candidate.mention,
+    label: title ?? [name, workspace, age].filter(Boolean).join(' · '),
+    mention: title === undefined
+      ? formatSessionReferenceMention({ sessionId: candidate.sessionId, label: name })
+      : candidate.mention,
   }
   return {
-    name: label,
+    name,
     description: location === undefined ? age : `${location} · ${age}`,
     icon: 'session' as const,
     section,

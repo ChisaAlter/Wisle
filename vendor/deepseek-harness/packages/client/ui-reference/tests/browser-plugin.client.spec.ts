@@ -21,6 +21,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
+import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference/grammar'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as nodeApply } from '../src/index.ts'
 
@@ -461,6 +462,28 @@ describe('candidates', () => {
         description: 'General · 3d',
       }),
     ])
+  })
+
+  it('distinguishes untitled sessions without changing the selected URI or sending workspace details', async () => {
+    const id = sid('session-3a21587d-5381-4474-8f21-8c49a293db91')
+    const mention = formatSessionReferenceMention({ sessionId: id })
+    const { source } = await bench(
+      async () => ({ ok: true, value: [] }),
+      async () => ({ ok: true, value: [
+        { sessionId: id, label: id, displayTitle: id, sameWorkspace: false, cwd: `${HOME}/reports`, createdAt: CREATED_AT, mention },
+        { sessionId: sid('session-2'), label: 'session-2', displayTitle: 'Analyst', sameWorkspace: true, createdAt: CREATED_AT, mention: 'analyst' },
+      ] }),
+    )
+    const candidates = await source.candidates(session, request(''))
+    expect(candidates.map(item => item.name)).toEqual(['Untitled', 'Analyst'])
+    expect(candidates[0]?.description).toBe('~/reports · 3d')
+    const safeMention = mention.replace(`@[${id}]`, '@[Untitled]')
+    expect(source.onPick({
+      candidate: candidates[0]!, session, position: 'inline', via: 'menu', action: 'pick',
+      span: { start: 0, end: 1, draftRev: 1 },
+    })).toEqual({
+      insert: { source: 'reference', appearance: 'session', label: 'Untitled · reports · 3d', ref: safeMention, clipboardText: safeMention },
+    })
   })
 
   it('falls back to the candidate createdAt for a session the Host list does not carry', async () => {

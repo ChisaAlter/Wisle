@@ -10,6 +10,7 @@
 /* Figma Input 973:36348 body over the 1019:36938 header: no banner strip —
    the card keeps zero padding and sections carry their own insets. */
 .card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -635,6 +636,36 @@
 
   .footerActions {
     flex-shrink: 0;
+  }
+}
+
+@container (max-width: 320px) {
+  .footer {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .footer[data-single] .pager,
+  .feedback {
+    display: none;
+  }
+
+  .pager {
+    margin-right: auto;
+  }
+
+  .footerActions {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .footer:not([data-single]) .footerActions > button {
+    padding-inline: 11px;
   }
 }
 

@@ -83,22 +83,30 @@
 
 .remove {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 1px;
+  right: 1px;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-button-contrast-fill);
+  background: transparent;
   color: var(--dsw-alias-label-primary-inverted);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.2s ease-in-out;
+}
+
+.remove::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-button-contrast-fill);
 }
 
 .remove:focus-visible {

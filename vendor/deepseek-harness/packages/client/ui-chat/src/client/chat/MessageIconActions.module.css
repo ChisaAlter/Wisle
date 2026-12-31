@@ -51,8 +51,8 @@
   height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
-[data-actions-reveal='hover'] .actions .action,
-[data-has-later-user] .actions .action {
+[data-actions-reveal='hover'] .actions[data-clock='start'] .action,
+[data-has-later-user] .actions[data-clock='start'] .action {
   width: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   padding: 3px;

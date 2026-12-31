@@ -843,7 +843,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
               </div>
             </div>
 
-            <footer className={css.footer}>
+            <footer className={css.footer} data-single={questions.length === 1 ? '' : undefined}>
               <div className={css.pager}>
                 <button
                   type="button" className={css.iconButton} aria-label={t('nav.prev')}

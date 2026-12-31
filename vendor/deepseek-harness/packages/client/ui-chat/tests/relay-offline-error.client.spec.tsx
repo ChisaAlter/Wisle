@@ -31,6 +31,24 @@ function renderTurnError(node: TurnErrorNode, t: ChatNodeViewProps['t']) {
 }
 
 describe('relay failure display copy and turn-error renderer', () => {
+  it('keeps the failure message and omits the generic fallback code', () => {
+    const node = turnErrorNode('Service unavailable', 'UNKNOWN')
+    const view = renderTurnError(node, enT)
+    expect(view.getByRole('status').textContent).toContain(node.message)
+    expect(view.getByRole('status').textContent).not.toContain('UNKNOWN')
+    expect(node.code).toBe('UNKNOWN')
+  })
+
+  it.each(['QUOTA', 'ACCOUNT_QUOTA'])('shows a localized label for %s', (code) => {
+    const node = turnErrorNode('provider response', code)
+    const view = renderTurnError(node, zhT)
+    const row = view.getByRole('status')
+    expect(row.textContent).toContain(zh['message.failure.quota'])
+    expect(row.textContent).toContain(zh['message.failure.quotaLabel'])
+    expect(row.textContent).not.toContain(code)
+    expect(node.code).toBe(code)
+  })
+
   it('renders TurnErrorNodeView without a raw status-code badge or English adapter diagnostics', () => {
     const offlineView = renderTurnError(turnErrorNode('来源设备当前离线', 'MODEL_SOURCE_OFFLINE'), zhT)
     expect(offlineView.getByRole('status').textContent).toContain('来源设备当前离线')

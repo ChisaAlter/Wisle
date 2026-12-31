@@ -120,3 +120,7 @@
 .arrowRight {
   right: 4px;
 }
+
+.belowRemove {
+  top: calc(50% + 6px);
+}

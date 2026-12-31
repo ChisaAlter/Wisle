@@ -27,6 +27,8 @@ export interface AttachmentRailLabels {
 /** Approximate pixels per wheel step for `deltaMode` LINE deltas (Firefox
  * notch wheels report lines, not pixels). */
 const WHEEL_LINE_PX = 16
+const ARROW_INSET = 4
+const ARROW_EXTENT = ARROW_INSET + 24
 
 /** Smooth paging unless the user asked for reduced motion. */
 function pageBehavior(): ScrollBehavior {
@@ -63,7 +65,7 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, re
   // draft (session switch back to held images) is initial display, not
   // growth, and must not jump to the end.
   const countRef = useRef<number | null>(null)
-  const [edges, setEdges] = useState({ left: false, right: false })
+  const [edges, setEdges] = useState({ left: false, right: false, lowerLeft: false, lowerRight: false })
   const updateEdges = useCallback(() => {
     const el = railRef.current
     /* v8 ignore next -- defensive: every caller runs while the rail element is mounted. */
@@ -71,7 +73,18 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, re
     // 1px slack: engines report fractional scroll positions at the edges.
     const left = el.scrollLeft > 1
     const right = el.scrollLeft < el.scrollWidth - el.clientWidth - 1
-    setEdges(prev => prev.left === left && prev.right === right ? prev : { left, right })
+    let lowerLeft = false
+    let lowerRight = false
+    if (left || right) {
+      const rail = el.getBoundingClientRect()
+      for (const control of el.querySelectorAll('[data-image-remove]')) {
+        const rect = control.getBoundingClientRect()
+        if (left && rect.right > rail.left + ARROW_INSET && rect.left < rail.left + ARROW_EXTENT) lowerLeft = true
+        if (right && rect.left < rail.right - ARROW_INSET && rect.right > rail.right - ARROW_EXTENT) lowerRight = true
+      }
+    }
+    setEdges(prev => prev.left === left && prev.right === right && prev.lowerLeft === lowerLeft && prev.lowerRight === lowerRight
+      ? prev : { left, right, lowerLeft, lowerRight })
   }, [])
   useLayoutEffect(() => {
     const grew = countRef.current !== null && items.length > countRef.current
@@ -138,7 +151,7 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, re
       {edges.left && (
         <button
           type="button"
-          className={clsx(css.arrow, css.arrowLeft)}
+          className={clsx(css.arrow, css.arrowLeft, edges.lowerLeft && css.belowRemove)}
           aria-label={labels.scrollLeft}
           onClick={() => { page(-1) }}
         >
@@ -159,7 +172,7 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, re
       {edges.right && (
         <button
           type="button"
-          className={clsx(css.arrow, css.arrowRight)}
+          className={clsx(css.arrow, css.arrowRight, edges.lowerRight && css.belowRemove)}
           aria-label={labels.scrollRight}
           onClick={() => { page(1) }}
         >
