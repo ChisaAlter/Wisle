@@ -48,6 +48,8 @@ function createModelRelay(options) {
   const active = new Map();
   /** @type {Map<string,{receive:(frame:Frame)=>void,fail:(err:Error)=>void}>} */
   const pending = new Map();
+  /** @type {Set<()=>void>} */
+  const preferenceListeners = new Set();
 
   /** @type {any} */
   let api;
@@ -220,14 +222,23 @@ function createModelRelay(options) {
     },
     dispose() {
       unsubscribe?.();
+      preferenceListeners.clear();
       disconnect();
       bridge.dispose();
     },
     isEnabled: localShareEnabled,
     /** @param {boolean} value */
     async setEnabled(value) {
-      sharePreference.set(value === true);
+      const next = value === true;
+      if (next === sharePreference.get()) return;
+      sharePreference.set(next);
       publish();
+      for (const listener of preferenceListeners) listener();
+    },
+    /** @param {()=>void} listener */
+    subscribe(listener) {
+      preferenceListeners.add(listener);
+      return () => { preferenceListeners.delete(listener); };
     },
     list: () => connection ? request({ type: 'modelRelayList' }) : Promise.resolve([]),
     /** @param {Frame} entry @param {Frame} payload @param {CallOptions} [opts] */

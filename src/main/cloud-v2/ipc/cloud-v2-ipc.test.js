@@ -1160,10 +1160,12 @@ test('setModelVault drives the displayed modelVaultEnabled switch from the local
   const input = { action: 'setModelVault', connectionId: session.conn.connectionId, spaceId: 'space-prod' };
 
   assert.equal((await getState(validHarnessEvent)).modelVaultEnabled, true, 'local model switch defaults ON');
+  const spaceEnabledBefore = (await getState(validHarnessEvent)).modelVaultSpaceEnabled;
   assert.deepEqual(await auth(validHarnessEvent, { ...input, enabled: false }), { ok: true });
   assert.equal(foundation.modelRelay.isEnabled(), false);
-  assert.equal((await getState(validHarnessEvent)).modelVaultEnabled, false, 'switch reflects local relay state OFF');
-  assert.equal(typeof (await getState(validHarnessEvent)).modelVaultSpaceEnabled, 'boolean');
+  const offState = await getState(validHarnessEvent);
+  assert.equal(offState.modelVaultEnabled, false, 'switch reflects local relay state OFF');
+  assert.equal(offState.modelVaultSpaceEnabled, spaceEnabledBefore, 'single-device toggle never writes space vault flag');
 
   assert.deepEqual(await auth(validHarnessEvent, { ...input, enabled: true }), { ok: true });
   assert.equal(foundation.modelRelay.isEnabled(), true);

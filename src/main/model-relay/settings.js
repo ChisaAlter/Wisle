@@ -33,10 +33,11 @@ function createLocalSharePreference(userDataDir) {
   return {
     get: () => current,
     set(value) {
+      if (file) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        atomicWriteFileSync(file, JSON.stringify({ enabled: value }), { mode: 0o600, fsync: true });
+      }
       current = value;
-      if (!file) return;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      atomicWriteFileSync(file, JSON.stringify({ enabled: value }), { mode: 0o600, fsync: true });
     },
   };
 }
