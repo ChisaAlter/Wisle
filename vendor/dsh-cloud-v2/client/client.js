@@ -2395,6 +2395,22 @@ if (typeof document !== "undefined") {
   flex: none;
 }
 
+.dshc-machineTrigger[data-dshc-draft-target] {
+  gap: 5px;
+  min-height: 28px;
+  max-width: min(240px, 35cqi);
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.dshc-trigger-row:has(> [data-dshc-draft-target]) {
+  max-width: min(360px, 52cqi);
+}
+
 .dshc-machineTrigger[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
@@ -8940,6 +8956,7 @@ function ComposerTargetTrigger({
   mode
 }) {
   const effectiveMode = mode || (sessionId ? "active" : "hero");
+  const isHero = effectiveMode === "hero";
   const triggerId = `dshc_composer_${sessionId || "hero_new"}`;
   const heroIssue = useCloudV2State(store, (s) => !sessionId && s.issues.hero_new);
   const menuOpen = useCloudV2State(store, (s) => s.targetMenuOpen && s.targetMenuTriggerId === triggerId);
@@ -8991,11 +9008,12 @@ function ComposerTargetTrigger({
     {
       type: "button",
       className: "dshc-machineTrigger",
+      "data-dshc-draft-target": isHero ? "" : void 0,
       "data-dshc-target-trigger": triggerId,
       "aria-haspopup": "menu",
       "aria-expanded": menuOpen ? "true" : "false",
       "aria-busy": isBusy || isConfirming ? "true" : "false",
-      "aria-label": isBusy || isConfirming ? label : "\u5207\u6362\u8FD0\u884C\u73AF\u5883",
+      "aria-label": isBusy || isConfirming ? label : isHero ? `\u5207\u6362\u8FD0\u884C\u73AF\u5883\uFF0C\u5F53\u524D\uFF1A${label}` : "\u5207\u6362\u8FD0\u884C\u73AF\u5883",
       title: label,
       disabled,
       onClick: handleClick,
@@ -9011,9 +9029,9 @@ function ComposerTargetTrigger({
         }
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineIcon", children: isBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-spinner dshc-spinner--sm" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetKindIcon, { kind, size: 14 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineIcon", children: isBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-spinner dshc-spinner--sm" }) : isHero && kind === "local" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconDesktop, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(TargetKindIcon, { kind, size: isHero ? 16 : 14 }) }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-machineName", children: label }),
-        dotClass ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotClass, "aria-hidden": "true" }) : null
+        !isHero && dotClass ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotClass, "aria-hidden": "true" }) : null
       ]
     }
   );
@@ -9297,7 +9315,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
           /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dshc-pop-head", children: [
             /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dshc-pop-head-top", children: [
               /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-pop-head-name", children: headName }),
-              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotCls, "aria-hidden": "true" })
+              !isHero && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: dotCls, "aria-hidden": "true" })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "dshc-pop-head-sub", children: headSub })
           ] }),
@@ -9314,7 +9332,7 @@ function TargetSwitcherPopover({ store, controller, onOpenSettings }) {
                 onPointerMove: (event) => openSubmenu(event, null),
                 onClick: () => void handlePickTarget("local"),
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconLocal, { size: 16 }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-icon", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(IconDesktop, { size: 16 }) }),
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-label", children: "\u672C\u673A" }),
                   curKind === "local" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dshc-menu-trailing dshc-menu-trailing--accent", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives2.IconCheckOutlineRegular, { size: 14 }) }) : null
                 ]
@@ -12218,7 +12236,6 @@ function composerSubject(ctx, store, sessionId) {
   return {
     sessionId,
     sessionTarget: normalizeStructuredTarget(meta),
-    mode: meta?.blank ? "hero" : void 0,
     displayName: meta?.title || ""
   };
 }
@@ -12318,6 +12335,23 @@ function apply(ctx) {
     if (typeof dispose === "function") disposers.push(dispose);
   };
   registerSlot(
+    "conversation.hero.options",
+    () => ctx.slots.register(
+      {
+        name: "conversation.hero.options",
+        id: "cloud-v2-draft-target",
+        order: -10,
+        residency: "rebind"
+      },
+      ({ hero, sessionId }) => {
+        if (!hero) return null;
+        const subject = composerSubject(ctx, store, sessionId ?? null);
+        if (!subject || subject.entityKind === "bot") return null;
+        return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(ComposerTargetTrigger, { store, controller, ...subject, mode: "hero" });
+      }
+    )
+  );
+  registerSlot(
     "conversation.composer.dock.leading",
     () => ctx.slots.register(
       {
@@ -12328,7 +12362,7 @@ function apply(ctx) {
       },
       (props) => {
         const subject = composerSubject(ctx, store, props?.sessionId ?? null);
-        if (!subject) return null;
+        if (!subject || props.variant === "hero" && subject.entityKind !== "bot") return null;
         return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           ComposerTargetTrigger,
           {

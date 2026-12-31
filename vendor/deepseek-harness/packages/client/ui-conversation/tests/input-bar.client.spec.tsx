@@ -3034,6 +3034,25 @@ describe('scroll collapse pill', () => {
     }
   })
 
+  it('reserves no hero footer space for empty list anchors but keeps other contributions', () => {
+    const { view } = bench({
+      variant: 'hero',
+      dockLeading: <div data-slot="conversation.composer.dock.leading"><div data-slot-item="" /></div>,
+    })
+    expect(view.container.querySelector('[data-composer-dock]')?.hasAttribute('data-has-content')).toBe(false)
+    cleanup()
+    const occupied = bench({
+      variant: 'hero',
+      dockLeading: (
+        <div data-slot="conversation.composer.dock.leading">
+          <div data-slot-item="" />
+          <div data-slot-item=""><button type="button">History</button></div>
+        </div>
+      ),
+    })
+    expect(occupied.view.container.querySelector('[data-composer-dock]')?.hasAttribute('data-has-content')).toBe(true)
+  })
+
   it('does not collapse hero, workspace trigger, or active edit session', () => {
     const hero = bench({ variant: 'hero', collapsed: true, dockLeading: <button type="button">AYASE</button> })
     expect(hero.view.container.querySelector('[data-composer-card]')?.hasAttribute('data-composer-collapsed')).toBe(false)

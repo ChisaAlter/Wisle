@@ -643,6 +643,7 @@ export function ConversationContent(props: ConversationContentProps) {
       })}
       <div className={css.heroOptions}>
         {renderSlot('conversation.hero.options', {
+          hero: effectiveHero,
           openWithDraft: handleOpenWithDraft,
           onOpenWorkspacePicker: handleOpenWorkspacePicker,
         })}

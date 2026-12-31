@@ -267,7 +267,11 @@ export const InputBar = memo(function InputBar({
     const clusterHasContent = (cluster: HTMLDivElement | null): boolean => {
       if (cluster === null || cluster.hidden) return false
       for (let child = cluster.firstElementChild; child !== null; child = child.nextElementSibling) {
-        if (!child.hasAttribute('data-slot') || child.childNodes.length > 0) return true
+        if (!child.hasAttribute('data-slot')) return true
+        if (!child.hasChildNodes()) continue
+        if (variant !== 'hero' || Array.from(child.childNodes).some(item =>
+          !(item instanceof Element) || !item.hasAttribute('data-slot-item') || item.hasChildNodes(),
+        )) return true
       }
       return false
     }

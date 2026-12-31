@@ -134,7 +134,7 @@ function composerSubject(ctx, store, sessionId) {
   if (owner?.startsWith('dsh-bots:') || store.registry.isBotSession?.(sessionId)) return null;
   return {
     sessionId, sessionTarget: normalizeStructuredTarget(meta),
-    mode: meta?.blank ? 'hero' : undefined, displayName: meta?.title || '',
+    displayName: meta?.title || '',
   };
 }
 
@@ -237,7 +237,23 @@ export function apply(ctx) {
     if (typeof dispose === 'function') disposers.push(dispose);
   };
 
-  // 1. Below-composer CAPY-minimal target switcher trigger (`residency: 'rebind'`)
+  registerSlot('conversation.hero.options', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.hero.options',
+        id: 'cloud-v2-draft-target',
+        order: -10,
+        residency: 'rebind',
+      },
+      ({ hero, sessionId }) => {
+        if (!hero) return null;
+        const subject = composerSubject(ctx, store, sessionId ?? null);
+        if (!subject || subject.entityKind === 'bot') return null;
+        return <ComposerTargetTrigger store={store} controller={controller} {...subject} mode="hero" />;
+      },
+    ),
+  );
+
   registerSlot('conversation.composer.dock.leading', () =>
     ctx.slots.register(
       {
@@ -248,7 +264,7 @@ export function apply(ctx) {
       },
       (props) => {
         const subject = composerSubject(ctx, store, props?.sessionId ?? null);
-        if (!subject) return null;
+        if (!subject || (props.variant === 'hero' && subject.entityKind !== 'bot')) return null;
         return (
           <ComposerTargetTrigger
             store={store}

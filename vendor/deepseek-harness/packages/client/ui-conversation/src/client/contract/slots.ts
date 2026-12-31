@@ -972,6 +972,8 @@ export interface ComposerDockLeadingOwnerProps {
 /** Owner share common to blank-session Workspace pickers. */
 /** Owner share of the New Session row's compact options. */
 export interface HeroOptionsOwnerProps {
+  /** False while the mounted New Session row is hidden behind an active conversation. */
+  hero: boolean
   /** Open another Session in place of this blank one, carrying its typed draft and staged images. */
   openWithDraft: (sessionId: SessionId) => void
   /** Open the workspace directory picker anchored to the workspace chip. */

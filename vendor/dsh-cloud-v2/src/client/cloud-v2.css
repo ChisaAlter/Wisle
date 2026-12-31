@@ -140,6 +140,22 @@
   flex: none;
 }
 
+.dshc-machineTrigger[data-dshc-draft-target] {
+  gap: 5px;
+  min-height: 28px;
+  max-width: min(240px, 35cqi);
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.dshc-trigger-row:has(> [data-dshc-draft-target]) {
+  max-width: min(360px, 52cqi);
+}
+
 .dshc-machineTrigger[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
