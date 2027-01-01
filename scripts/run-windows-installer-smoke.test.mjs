@@ -27,7 +27,7 @@ import {
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-const launcherYml = fs.readFileSync(path.join(root, 'electron-builder.launcher.yml'), 'utf8')
+const launcherYml = fs.readFileSync(path.join(root, 'electron-builder.launcher.yml'), 'utf8').replaceAll('\r\n', '\n')
 const linkType = process.platform === 'win32' ? 'junction' : 'dir'
 
 test('nsisRegistryKeys derive exact electron-builder uninstall and install keys', () => {
@@ -97,6 +97,14 @@ test('official launcher and desktop electron-builder configs provide NSIS script
   assert.match(launcherYml, /win:\n[\s\S]*?target:\n\s+- target: nsis/)
   assert.equal(extractYamlSectionScalar(launcherYml, 'nsis', 'include'), 'build/installer.nsh')
   assert.equal(extractYamlSectionScalar(launcherYml, 'nsis', 'oneClick'), 'false')
+
+  const crlf = launcherYml.replaceAll('\n', '\r\n')
+  assert.equal(extractYamlTopLevelScalar(crlf, 'appId'), 'ai.deepseek.harness.launcher')
+  assert.equal(extractYamlSectionScalar(crlf, 'nsis', 'shortcutName'), 'Wisle Launcher')
+  assert.equal(extractYamlSectionScalar(crlf, 'nsis', 'include'), 'build/installer.nsh')
+  const crlfLatest = parseLatestYml('version: 1.2.3\r\nfiles:\r\n  - url: App-Setup-1.2.3.exe\r\n    sha512: abc=\r\n    size: 42\r\npath: App-Setup-1.2.3.exe\r\nsha512: abc=\r\n')
+  assert.equal(crlfLatest.size, null)
+  assert.equal(crlfLatest.files[0]?.size, 42)
 })
 
 test('latest.yml parser verifies exact version, filename, sha512, size, and files entry', () => {
