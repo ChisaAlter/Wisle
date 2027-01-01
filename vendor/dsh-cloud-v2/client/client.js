@@ -4018,8 +4018,9 @@ body[data-ds-dark-theme] .dshc-btn-md.warn {
 
 .dshc-settings .dshc-text-input[name="origin"][aria-invalid="true"]:focus-visible {
   --dsw-focus-ring-color: var(--dsw-alias-state-error-primary);
-  box-shadow: none;
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-error-primary);
   outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
+  box-shadow: none;
 }
 
 .dshc-settings .dshc-space-select {
@@ -4158,6 +4159,12 @@ html[data-dsh-minimal] .dshc-diag-body {
 
 html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"] {
   outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 36%, transparent);
+}
+
+html[data-dsh-minimal] .dshc-settings .dshc-text-input[name="origin"][aria-invalid="true"]:not(:focus-visible) {
+  outline: 1px solid var(--dsw-alias-state-error-primary);
+  outline-offset: -1px;
+  box-shadow: none;
 }
 
 .dshc-launcher-trigger {
