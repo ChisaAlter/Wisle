@@ -199,9 +199,12 @@ async function runInstalledPackagedSmoke(winEnv, spec, label) {
 async function runSilentInstall(winEnv, spec, label, expectedExit = 0) {
   const procs = await listProcessesReferencing(winEnv, spec.installDir)
   assert.deepEqual(procs, [], `Processes still referencing ${spec.installDir} before install`)
+  // NSIS GetDParameter slices the raw command-line tail after `/D=` (StdUtils.GetAllParameters),
+  // so pass `/D=` verbatim without Node wrapping it in quotes.
   const outcome = await runLogged(winEnv, label, spec.setupFile, buildSilentInstallArgs(spec.installDir), {
     cwd: spec.parentDir,
     timeoutMs: INSTALL_TIMEOUT_MS,
+    windowsVerbatimArguments: true,
   })
   assert.ok(!outcome.timedOut, `${label} timed out: ${outcome.logFile}`)
   assert.equal(outcome.code, expectedExit, `${label} expected exit ${expectedExit}, got ${outcome.code}. log=${outcome.logFile} tail=${outcome.tail.slice(-2000)}`)
@@ -218,6 +221,7 @@ async function runSilentInstall(winEnv, spec, label, expectedExit = 0) {
 async function runSilentUninstall(winEnv, spec, label, localAppData) {
   const quiet = parseUninstallCommand(regData(winEnv, spec.keys.uninstallKey, 'QuietUninstallString'))
   assert.ok(sameWindowsPath(quiet.file, path.join(spec.installDir, spec.uninstallerName)))
+  assert.equal(quiet.args.includes('--delete-app-data'), false)
   const launched = await runLogged(winEnv, label, quiet.file, quiet.args, {
     cwd: spec.parentDir,
     timeoutMs: UNINSTALL_TIMEOUT_MS,
@@ -315,8 +319,13 @@ async function runLauncherWindowSmoke(winEnv, launcher, scratchRoot) {
  * @param {WinEnv} winEnv
  * @param {ProductSpec[]} specs
  * @param {Record<string, unknown>[]} notes
+ * @param {boolean} baselineClean
  */
-function cleanupRegistryAndShortcuts(winEnv, specs, notes) {
+function cleanupRegistryAndShortcuts(winEnv, specs, notes, baselineClean) {
+  if (!baselineClean) {
+    notes.push({ registryCleanupSkipped: 'clean baseline was not established before failure' })
+    return
+  }
   for (const spec of specs) {
     for (const entry of [{ kind: 'install', key: spec.keys.installKey }, { kind: 'uninstall', key: spec.keys.uninstallKey }]) {
       if (regKeyExists(winEnv, entry.key)) {
@@ -341,7 +350,7 @@ function cleanupRegistryAndShortcuts(winEnv, specs, notes) {
 
 /**
  * Clean non-scratch runner side effects (installer store cache and launcher roaming state).
- * @param {{ installerCacheDir: string, installerCacheFile: string, installerCacheExistedBefore: boolean, launcherDesktopState: string, launcherLegacyData: string, desktopStateExistedBefore: boolean, launcherLegacyExistedBefore: boolean }} options
+ * @param {{ installerCacheDir: string, installerCacheFile: string, installerCacheExistedBefore: boolean, launcherDesktopState: string, launcherLegacyData: string, desktopStateExistedBefore: boolean, launcherLegacyExistedBefore: boolean, mainAppDataDir: string, mainAppDataExistedBefore: boolean, launcherAppDataDir: string, launcherAppDataExistedBefore: boolean }} options
  * @param {Record<string, unknown>[]} notes
  */
 function cleanupSharedState(options, notes) {
@@ -352,13 +361,16 @@ function cleanupSharedState(options, notes) {
   if (isDirectory(options.installerCacheDir) && fs.readdirSync(options.installerCacheDir).length === 0) {
     try { fs.rmdirSync(options.installerCacheDir) } catch { /* Non-fatal empty dir cleanup. */ }
   }
-  if (!options.desktopStateExistedBefore && fs.existsSync(options.launcherDesktopState)) {
-    removeTreeSync(options.launcherDesktopState, { maxRetries: 3, retryDelay: 500 })
-    notes.push({ removedLauncherCreatedDesktopStateDir: options.launcherDesktopState })
-  }
-  if (!options.launcherLegacyExistedBefore && fs.existsSync(options.launcherLegacyData)) {
-    removeTreeSync(options.launcherLegacyData, { maxRetries: 3, retryDelay: 500 })
-    notes.push({ removedLauncherLegacyDataDir: options.launcherLegacyData })
+  for (const item of [
+    { dir: options.launcherDesktopState, existedBefore: options.desktopStateExistedBefore, label: 'launcherDesktopState' },
+    { dir: options.launcherLegacyData, existedBefore: options.launcherLegacyExistedBefore, label: 'launcherLegacyData' },
+    { dir: options.mainAppDataDir, existedBefore: options.mainAppDataExistedBefore, label: 'mainAppDataDir' },
+    { dir: options.launcherAppDataDir, existedBefore: options.launcherAppDataExistedBefore, label: 'launcherAppDataDir' },
+  ]) {
+    if (!item.existedBefore && isDirectory(item.dir)) {
+      removeTreeSync(item.dir, { maxRetries: 3, retryDelay: 500 })
+      notes.push({ removedTestCreatedDataDir: item.label, dir: item.dir })
+    }
   }
 }
 
@@ -413,6 +425,8 @@ async function main() {
   writeReports(evidenceDir, report)
 
   const installerCacheDir = path.join(localAppData, `${String(pkg.name).toLowerCase()}-updater`)
+  const mainAppDataDir = path.join(folders.roamingAppData, main.productName)
+  const launcherAppDataDir = path.join(folders.roamingAppData, launcher.productName)
   const cleanupOptions = {
     installerCacheDir,
     installerCacheFile: path.join(installerCacheDir, 'installer.exe'),
@@ -421,16 +435,22 @@ async function main() {
     launcherLegacyData: path.join(folders.roamingAppData, LEGACY_LAUNCHER_USER_DATA),
     desktopStateExistedBefore: fs.existsSync(path.join(folders.roamingAppData, LEGACY_DESKTOP_USER_DATA)),
     launcherLegacyExistedBefore: fs.existsSync(path.join(folders.roamingAppData, LEGACY_LAUNCHER_USER_DATA)),
+    mainAppDataDir,
+    mainAppDataExistedBefore: fs.existsSync(mainAppDataDir),
+    launcherAppDataDir,
+    launcherAppDataExistedBefore: fs.existsSync(launcherAppDataDir),
     scratchRoot,
   }
-  const mainUserDataSentinel = path.join(scratchRoot, 'main-external-user-data', 'user-data.txt')
-  const launcherUserDataSentinel = path.join(scratchRoot, 'launcher-external-user-data', 'user-data.txt')
+  const mainAppDataSentinel = path.join(mainAppDataDir, 'uninstall-preservation-sentinel.txt')
+  const launcherAppDataSentinel = path.join(launcherAppDataDir, 'uninstall-preservation-sentinel.txt')
+  report.environment.appDataDirectories = { mainAppDataDir, launcherAppDataDir }
   const unpackedMainExeSha = hashFile(main.unpackedExe)
+  let baselineClean = false
 
   try {
     await runStep(report, evidenceDir, 'preflight-build-artifacts-metadata-and-clean-baseline', async () => {
-      const mainMeta = verifySetupMetadata(main)
-      const launcherMeta = verifySetupMetadata(launcher)
+      const mainMeta = verifySetupMetadata(main, version)
+      const launcherMeta = verifySetupMetadata(launcher, version)
       assertNonEmptyFile(main.unpackedAsar)
       assertNonEmptyFile(path.join(path.dirname(main.unpackedExe), 'resources', 'vendor', 'deepseek-harness.tar'))
       assertNonEmptyFile(launcher.unpackedAsar)
@@ -444,13 +464,16 @@ async function main() {
         assert.equal(fs.existsSync(spec.shortcuts.startMenu), false, `Pre-existing start menu shortcut: ${spec.shortcuts.startMenu}`)
         assertDefaultInstallPathsAbsent(spec, localAppData)
       }
+      assert.equal(cleanupOptions.mainAppDataExistedBefore, false, `Pre-existing app-data dir must stay untouched: ${mainAppDataDir}`)
+      assert.equal(cleanupOptions.launcherAppDataExistedBefore, false, `Pre-existing app-data dir must stay untouched: ${launcherAppDataDir}`)
       fs.mkdirSync(main.parentDir, { recursive: true })
       fs.mkdirSync(launcher.parentDir, { recursive: true })
-      fs.mkdirSync(path.dirname(mainUserDataSentinel), { recursive: true })
-      atomicWriteFileSync(mainUserDataSentinel, 'main external user data must survive uninstall\n')
-      fs.mkdirSync(path.dirname(launcherUserDataSentinel), { recursive: true })
-      atomicWriteFileSync(launcherUserDataSentinel, 'launcher external user data must survive uninstall\n')
-      return { main: mainMeta, launcher: launcherMeta, authenticode: statuses }
+      fs.mkdirSync(mainAppDataDir, { recursive: true })
+      atomicWriteFileSync(mainAppDataSentinel, 'main APPDATA data must survive default /S uninstall\n')
+      fs.mkdirSync(launcherAppDataDir, { recursive: true })
+      atomicWriteFileSync(launcherAppDataSentinel, 'launcher APPDATA data must survive default /S uninstall\n')
+      baselineClean = true
+      return { main: mainMeta, launcher: launcherMeta, authenticode: statuses, appDataSentinelsSeeded: true }
     })
 
     await runStep(report, evidenceDir, 'existing-directory-transaction-and-rollback-fixtures', async () => {
@@ -528,14 +551,16 @@ async function main() {
 
     await runStep(report, evidenceDir, 'launcher-silent-uninstall-cleans-registry-shortcuts-files', async () => {
       const uninstall = await runSilentUninstall(winEnv, launcher, 'launcher-uninstall', localAppData)
-      assert.equal(fs.readFileSync(launcherUserDataSentinel, 'utf8'), 'launcher external user data must survive uninstall\n')
+      assert.equal(fs.readFileSync(launcherAppDataSentinel, 'utf8'), 'launcher APPDATA data must survive default /S uninstall\n')
+      assert.equal(fs.readFileSync(mainAppDataSentinel, 'utf8'), 'main APPDATA data must survive default /S uninstall\n')
       await verifyDesktopInstalled(winEnv, main, version, localAppData)
       return { ...uninstall, externalUserDataPreserved: true, mainDesktopStillIntact: true }
     })
 
     await runStep(report, evidenceDir, 'main-silent-uninstall-cleans-registry-shortcuts-files', async () => {
       const uninstall = await runSilentUninstall(winEnv, main, 'main-uninstall', localAppData)
-      assert.equal(fs.readFileSync(mainUserDataSentinel, 'utf8'), 'main external user data must survive uninstall\n')
+      assert.equal(fs.readFileSync(mainAppDataSentinel, 'utf8'), 'main APPDATA data must survive default /S uninstall\n')
+      assert.equal(fs.readFileSync(launcherAppDataSentinel, 'utf8'), 'launcher APPDATA data must survive default /S uninstall\n')
       assert.deepEqual(fs.readdirSync(main.parentDir), [])
       assert.deepEqual(fs.readdirSync(launcher.parentDir), [])
       return { ...uninstall, externalUserDataPreserved: true }
@@ -544,8 +569,8 @@ async function main() {
     await runStep(report, evidenceDir, 'build-output-immutability-verification', async () => {
       assert.equal(hashFile(main.setupFile), main.setupSha256)
       assert.equal(hashFile(launcher.setupFile), launcher.setupSha256)
-      verifySetupMetadata(main)
-      verifySetupMetadata(launcher)
+      verifySetupMetadata(main, version)
+      verifySetupMetadata(launcher, version)
       return { setupInstallersUntouchedByInstallUninstall: true }
     })
 
@@ -561,7 +586,7 @@ async function main() {
       const procs = await listProcessesReferencing(winEnv, spec.installDir).catch(() => [])
       for (const proc of procs) await killProcessTree(proc.processId).catch(() => false)
     }
-    cleanupRegistryAndShortcuts(winEnv, [main, launcher], notes)
+    cleanupRegistryAndShortcuts(winEnv, [main, launcher], notes, baselineClean)
     cleanupSharedState(cleanupOptions, notes)
     if (isDirectory(cleanupOptions.scratchRoot)) {
       removeTreeSync(cleanupOptions.scratchRoot, { maxRetries: 5, retryDelay: 500 })

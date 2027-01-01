@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { atomicWriteFileSync, createUniqueDir, removeTreeSync } from '../src/shared/fs-safe.js'
+import { verifySetupMetadata } from './lib/windows-installer-smoke-verify.mjs'
+
+const requireCryptoHash = (algorithm, data, encoding) => crypto.createHash(algorithm).update(data).digest(encoding)
 import {
   nsisRegistryKeys,
   normalizeWindowsPath,
@@ -213,4 +217,30 @@ test('transaction leftover and launcher log health helpers catch incomplete stat
   assert.equal(inspectLauncherMainLog('launcher-prepared\n').ok, false)
   assert.equal(inspectLauncherMainLog('launcher-prepared\ngate-done\nuncaughtException: boom').ok, false)
   assert.equal(inspectLauncherMainLog('launcher-prepared\ngate-done\nwhenReady chain failed: x').ok, false)
+})
+
+test('verifySetupMetadata checks latest.yml version against independent package version', (t) => {
+  const tempParent = createUniqueDir(os.tmpdir(), 'wisle-meta-unit-')
+  t.after(() => removeTreeSync(tempParent))
+  const artifactName = 'Wisle-Setup-9.9.9.exe'
+  const setupFile = path.join(tempParent, artifactName)
+  const bytes = Buffer.from('dummy installer bytes for metadata verification')
+  atomicWriteFileSync(setupFile, bytes)
+  const sha512 = requireCryptoHash('sha512', bytes, 'base64')
+  const size = bytes.length
+  const writeLatest = (version) => atomicWriteFileSync(path.join(tempParent, 'latest.yml'), [
+    `version: ${version}`,
+    'files:',
+    `  - url: ${artifactName}`,
+    `    sha512: ${sha512}`,
+    `    size: ${size}`,
+    `path: ${artifactName}`,
+    `sha512: ${sha512}`,
+    '',
+  ].join('\n'))
+  const spec = { latestYmlPath: path.join(tempParent, 'latest.yml'), artifactName, setupSha512: sha512, setupSize: size, setupFile }
+  writeLatest('9.9.9')
+  assert.equal(verifySetupMetadata(spec, '9.9.9').version, '9.9.9')
+  writeLatest('9.9.8')
+  assert.throws(() => verifySetupMetadata(spec, '9.9.9'), /version=9\.9\.8 expected=9\.9\.9/)
 })

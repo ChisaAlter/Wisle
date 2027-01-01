@@ -13,13 +13,14 @@ import { readShortcutTargets, regData, regDword, assertWinIntegrity } from './wi
 import { hashFile, assertNonEmptyFile, isDirectory } from './windows-installer-smoke-report.mjs'
 
 /**
- * Verify latest.yml against the exact built setup bytes.
+ * Verify latest.yml against independently known package version and exact built setup bytes.
  * @param {{ latestYmlPath: string, artifactName: string, setupSha512: string, setupSize: number, setupFile: string }} spec
+ * @param {string} expectedVersion
  */
-export function verifySetupMetadata(spec) {
+export function verifySetupMetadata(spec, expectedVersion) {
   const parsed = parseLatestYml(fs.readFileSync(spec.latestYmlPath, 'utf8'))
   assertLatestYmlMatches(parsed, {
-    version: parsed.version,
+    version: expectedVersion,
     artifactName: spec.artifactName,
     sha512: spec.setupSha512,
     size: spec.setupSize,
@@ -47,6 +48,7 @@ function assertRegistryInstalled(winEnv, spec, version) {
   const quiet = parseUninstallCommand(regData(winEnv, spec.keys.uninstallKey, 'QuietUninstallString'))
   assert.ok(sameWindowsPath(quiet.file, uninstallerPath), `QuietUninstallString file mismatch: ${quiet.file}`)
   assert.ok(quiet.args.includes('/S') && quiet.args.includes('/currentuser'), 'QuietUninstallString missing /S or /currentuser')
+  assert.equal(quiet.args.includes('--delete-app-data'), false, 'Default uninstall must not delete application data')
 
   assert.equal(regDword(winEnv, spec.keys.uninstallKey, 'NoModify'), 1)
   assert.equal(regDword(winEnv, spec.keys.uninstallKey, 'NoRepair'), 1)

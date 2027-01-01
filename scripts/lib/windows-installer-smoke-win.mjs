@@ -132,7 +132,7 @@ function slugify(label) {
  * @param {string} label
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, windowsHide?: boolean }} [options]
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, windowsHide?: boolean, windowsVerbatimArguments?: boolean }} [options]
  * @returns {TrackedProcess}
  */
 export function startTrackedProcess(env, label, command, args, options = {}) {
@@ -154,6 +154,7 @@ export function startTrackedProcess(env, label, command, args, options = {}) {
     env: options.env || process.env,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: options.windowsHide ?? true,
+    windowsVerbatimArguments: options.windowsVerbatimArguments ?? false,
   })
   env.activeChildren.add(child)
   const append = (/** @type {Buffer | string} */ chunk) => {
@@ -225,7 +226,7 @@ export async function waitForProcessExit(tracked, timeoutMs) {
  * @param {string} label
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, windowsHide?: boolean }} [options]
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, windowsHide?: boolean, windowsVerbatimArguments?: boolean }} [options]
  * @returns {Promise<ProcessOutcome>}
  */
 export function runLogged(env, label, command, args, options = {}) {
