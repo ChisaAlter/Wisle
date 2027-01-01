@@ -65,7 +65,7 @@ async function assertShortcuts(winEnv, spec) {
   assert.equal(rows.length, 2, 'Expected both desktop and start menu shortcut rows')
   for (const row of rows) {
     assert.equal(row.exists, true, `Shortcut missing: ${row.path}`)
-    assert.ok(sameWindowsPath(row.targetPath, expectedTarget), `Shortcut target ${row.targetPath} != ${expectedTarget}`)
+    assert.ok(sameWindowsPath(fs.realpathSync.native(row.targetPath), fs.realpathSync.native(expectedTarget)), `Shortcut target ${row.targetPath} != ${expectedTarget}`)
   }
 }
 

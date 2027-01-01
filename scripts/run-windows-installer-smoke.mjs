@@ -389,8 +389,10 @@ async function main() {
   const folders = await getShellFolders(winEnv)
   assert.ok(folders.desktop && folders.programs && folders.roamingAppData && folders.localAppData, 'Shell folders must resolve')
   const localAppData = String(folders.localAppData)
-  const scratchRoot = createUniqueDir(os.tmpdir(), 'wisle-nsis-smoke-')
-  assert.ok(scratchRoot.toLowerCase().startsWith(os.tmpdir().toLowerCase() + path.sep), 'Scratch root must stay under runner temp')
+  // Resolve 8.3 short path components (GitHub Windows TEMP uses RUNNER~1) to canonical long paths.
+  const tempBase = fs.realpathSync.native(os.tmpdir())
+  const scratchRoot = createUniqueDir(tempBase, 'wisle-nsis-smoke-')
+  assert.ok(scratchRoot.toLowerCase().startsWith(tempBase.toLowerCase() + path.sep), 'Scratch root must stay under runner temp')
 
   const { pkg, main, launcher } = buildProductSpecs(scratchRoot, folders)
   const version = String(pkg.version)
