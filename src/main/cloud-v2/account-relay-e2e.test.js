@@ -47,6 +47,13 @@ async function exerciseStreams(client) {
   const duplicate = await call('session/ensureBlank', params);
   assert.equal(duplicate.sessionId, first.sessionId);
   assert.equal(first.baseline.header.id, first.sessionId);
+  const distinct = await call('session/ensureBlank', { operationId: randomUUID(), noDirectory: true });
+  assert.notEqual(distinct.sessionId, first.sessionId);
+  const conflict = await client.rpc.call('/api', 'session/ensureBlank', {
+    args: { request: { operationId: randomUUID(), noDirectory: true, cwd: '/tmp/deep80-conflict' } },
+  });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.error?.code, 'gateway/bad-request');
   const second = await call('session/create', { title: 'Second' });
   const watch = new AbortController();
   const signal = AbortSignal.any([watch.signal, AbortSignal.timeout(15_000)]);
@@ -102,8 +109,14 @@ test('two accounts on one service isolate devices, session streams, uploads, sta
         assert.equal(idle.probe.reasonCode, idle.code);
         const ready = await ipc.ensureReady({ connectionId, spaceId, wake: true });
         assert.ok(ready.ok, ready.code);
-        assert.equal(ready.probe.capabilities.ensureBlank, true);
-        assert.equal(ready.probe.capabilities.createSession, true);
+        // Wisle-Cloud advertises the cross-mode cloudFeatures intersection from
+        // /runtime/probe (and /capabilities), which does not include ensureBlank
+        // and leaves createSession false. The bundled self-hosted runner does
+        // implement session/ensureBlank and session/create; exerciseStreams
+        // proves the actual RPCs, replay idempotency and input rejection below.
+        assert.equal(ready.probe.capabilities.ensureBlank, undefined);
+        assert.equal(ready.probe.capabilities.createSession, false);
+        assert.equal(ready.probe.capabilities.executionSwitches, true);
         const registry = createEnvironmentRegistry();
         const client = registry.register({
           targetKey, generationId, targetRef: connection, capabilities: ready.probe.capabilities,
