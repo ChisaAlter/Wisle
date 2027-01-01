@@ -774,6 +774,14 @@ test('default-deny reports success and exits 0 under real Electron', { timeout: 
   );
   assert.ok(exactStateCheck, 'the required probes must be asserted exactly, not by absence');
   assert.deepEqual(exactStateCheck.detail.queryStateFailures, []);
+  const notificationHandlerCheck = result.report.checks.find(
+    (entry) => entry.name === 'each frame notification request reached the handler and was denied',
+  );
+  assert.ok(notificationHandlerCheck, 'per-frame notification handler denial must be asserted');
+  assert.equal(notificationHandlerCheck.ok, true, JSON.stringify(notificationHandlerCheck.detail));
+  for (const frameId of ['main', 'same', 'cross']) {
+    assert.equal(result.report.browserOutcomes[frameId]?.outcomes?.notifications, 'denied');
+  }
   assert.equal(
     result.report.checks.some((entry) => entry.name === 'permissions.query reports denied for every frame'),
     false,
@@ -901,6 +909,51 @@ test('a runner exception reports ok:false and exits 1', { timeout: 180_000 }, (t
   assert.equal(result.report.ok, false);
   assert.match(result.report.error ?? '', /test-injected runner failure/);
   assertProfileContract(result, result.report);
+});
+
+test('an unanswered notification request is reported as pending and fails, never as denied', { timeout: 180_000 }, (t) => {
+  const result = runElectron(t, { scenario: 'unanswered-notifications' });
+  assert.ok(result.report, `runner produced no JSON report; stderr: ${result.stderr}`);
+  const diagnostics = describeResult(result);
+  assertReportMatchesExitCode(result.report, result.status, diagnostics);
+  assert.equal(result.status, 1, 'a pending notification request must exit 1');
+  assert.equal(result.report.ok, false);
+  assertProfileContract(result, result.report);
+  assert.equal(result.report.error, undefined, 'a slow/pending probe must fail by check, not crash early');
+
+  const pendingCheck = result.report.checks.find(
+    (entry) => entry.name === 'no permission request stayed pending (no consent surface)',
+  );
+  assert.ok(pendingCheck, 'the no-pending consent-surface check must exist');
+  assert.equal(pendingCheck.ok, false);
+  assert.deepEqual(pendingCheck.detail.pending, [
+    'main.notifications',
+    'same.notifications',
+    'cross.notifications',
+  ]);
+  for (const frameId of ['main', 'same', 'cross']) {
+    assert.equal(result.report.browserOutcomes[frameId].outcomes.notifications, 'timeout');
+    assert.equal(result.report.browserOutcomes[frameId].classification.notifications, 'pending');
+    assert.equal(result.report.browserOutcomes[frameId].outcomes.query_notifications, 'denied');
+  }
+  // A pending probe that never reached the handler must also fail per-frame
+  // handler-denial evidence; query_notifications=denied alone never passes it.
+  const handlerCheck = result.report.checks.find(
+    (entry) => entry.name === 'each frame notification request reached the handler and was denied',
+  );
+  assert.ok(handlerCheck);
+  assert.equal(handlerCheck.ok, false);
+  assert.deepEqual(handlerCheck.detail.notificationRequestFailures, [
+    { frameId: 'main', expected: 'denied', actual: 'timeout' },
+    { frameId: 'main', expected: 'synchronous handler denial for this frame', actual: 'missing' },
+    { frameId: 'same', expected: 'denied', actual: 'timeout' },
+    { frameId: 'same', expected: 'synchronous handler denial for this frame', actual: 'missing' },
+    { frameId: 'cross', expected: 'denied', actual: 'timeout' },
+    { frameId: 'cross', expected: 'synchronous handler denial for this frame', actual: 'missing' },
+  ]);
+  assert.ok(
+    result.report.failureSummary.failedChecks.includes('no permission request stayed pending (no consent surface)'),
+  );
 });
 
 test('a missing JSON report is a failing launch', { timeout: 180_000 }, (t) => {
