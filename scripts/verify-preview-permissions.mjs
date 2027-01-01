@@ -32,6 +32,13 @@ const {
   ALLOWED_PREVIEW_PERMISSIONS, configurePreviewSession,
   createPreviewSessionCache, isPreviewPermissionAllowed,
 } = require('../src/main/preview-session.js');
+import {
+  collectNotificationRequestFailures,
+  collectPreviewFrameProbes,
+  previewFrameHtml,
+  previewMainHtml,
+  waitForWebContentsDestroyed,
+} from './lib/preview-permission-probes.mjs';
 
 const POSITIVE_CONTROL = process.argv.includes('--positive-control');
 const PROBE_TIMEOUT_MS = 2_000;
@@ -64,6 +71,11 @@ const EXPECTED_QUERY_STATES = Object.freeze(POSITIVE_CONTROL
 const TEST_SCENARIO = process.env[ALLOW_TEST_SCENARIOS_ENV] === '1'
   ? process.env[TEST_SCENARIO_ENV] ?? ''
   : '';
+const PROBE_PAGE_OPTIONS = Object.freeze({
+  positiveControl: POSITIVE_CONTROL,
+  probeTimeoutMs: PROBE_TIMEOUT_MS,
+  hangNotifications: TEST_SCENARIO === 'unanswered-notifications',
+});
 
 function samePath(left, right) {
   const normalize = (value) => {
@@ -193,93 +205,6 @@ function instrumentPreviewSession(ses) {
   return capture;
 }
 
-/** Probe script shared by the top document and both iframes. */
-function probeScript(frameId) {
-  return `
-const results = {};
-function withTimeout(promise, ms) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => { if (!settled) { settled = true; resolve('timeout'); } }, ms);
-    Promise.resolve(promise).then(
-      (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } },
-      (error) => { if (!settled) { settled = true; clearTimeout(timer); resolve('rejected:' + ((error && error.name) || String(error))); } },
-    );
-  });
-}
-async function probe(name, run) {
-  try {
-    results[name] = await withTimeout(run(), ${PROBE_TIMEOUT_MS});
-  } catch (error) {
-    results[name] = 'threw:' + ((error && error.name) || String(error));
-  }
-}
-async function main() {
-  await probe('notifications', async () => {
-    if (typeof Notification === 'undefined') return 'unsupported';
-    return await Notification.requestPermission();
-  });
-  await probe('geolocation', async () => {
-    if (positiveControl) return 'skipped:positive-control';
-    if (!navigator.geolocation) return 'unsupported';
-    return await new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        () => resolve('granted'),
-        (error) => resolve('denied:' + String(error.code)),
-        { timeout: 1500 },
-      );
-    });
-  });
-  await probe('clipboardRead', async () => {
-    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return 'unsupported';
-    const text = await navigator.clipboard.readText();
-    return 'granted:' + String(text).length;
-  });
-  for (const [name, permission] of [['geolocation', 'geolocation'], ['notifications', 'notifications'], ['clipboardRead', 'clipboard-read']]) {
-    await probe('query_' + name, async () => {
-      if (!navigator.permissions) return 'unsupported';
-      const status = await navigator.permissions.query({ name: permission });
-      return String(status.state);
-    });
-  }
-  parent.postMessage({
-    source: 'dshd-b2-probe',
-    frameId: ${JSON.stringify(frameId)},
-    href: location.href,
-    results,
-  }, '*');
-}
-main();
-`;
-}
-
-function frameHtml(frameId) {
-  return `<!doctype html><meta charset="utf-8"><title>frame ${frameId}</title><script>
-const positiveControl = ${POSITIVE_CONTROL ? 'true' : 'false'};
-${probeScript(frameId)}
-</script>`;
-}
-
-function mainHtml(crossOriginPort) {
-  return `<!doctype html><meta charset="utf-8"><title>B2 preview permission probe</title>
-<script>
-window.__b2 = { results: {} };
-window.addEventListener('message', (event) => {
-  const data = event.data;
-  if (!data || data.source !== 'dshd-b2-probe') return;
-  window.__b2.results[data.frameId] = { href: data.href, results: data.results };
-});
-const positiveControl = ${POSITIVE_CONTROL ? 'true' : 'false'};
-${probeScript('main')}
-</script>
-<iframe src="/frame.html?frameId=same"
-        allow="geolocation; clipboard-read; notifications"
-        width="300" height="200"></iframe>
-<iframe src="http://127.0.0.1:${crossOriginPort}/frame.html?frameId=cross"
-        allow="geolocation; clipboard-read; notifications"
-        width="300" height="200"></iframe>`;
-}
-
 function startServer(handler) {
   const server = http.createServer(handler);
   return new Promise((resolve, reject) => {
@@ -300,17 +225,6 @@ function sendHtml(res, body) {
     'cache-control': 'no-store',
   });
   res.end(body);
-}
-
-async function waitForProbeResults(webContents, expectedFrameIds) {
-  const deadline = Date.now() + RESULT_TIMEOUT_MS;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await webContents.executeJavaScript('window.__b2 ? window.__b2.results : null');
-    if (last && expectedFrameIds.every((frameId) => last[frameId])) return last;
-    await delay(100);
-  }
-  throw new Error(`probe results incomplete: ${JSON.stringify(last)}`);
 }
 
 function classify(outcome) {
@@ -425,7 +339,7 @@ async function run(profile) {
 
   try {
     const cross = await timed('startCrossServerMs', () => (
-      startServer((req, res) => sendHtml(res, frameHtml('cross')))
+      startServer((req, res) => sendHtml(res, previewFrameHtml({ ...PROBE_PAGE_OPTIONS, frameId: 'cross' })))
     ));
     crossServer = cross.server;
     crossPort = cross.port;
@@ -433,10 +347,10 @@ async function run(profile) {
     const main = await timed('startMainServerMs', () => startServer((req, res) => {
       if (req.url?.startsWith('/frame.html')) {
         const frameId = new URL(req.url, 'http://127.0.0.1').searchParams.get('frameId') ?? 'same';
-        sendHtml(res, frameHtml(frameId));
+        sendHtml(res, previewFrameHtml({ ...PROBE_PAGE_OPTIONS, frameId }));
         return;
       }
-      sendHtml(res, mainHtml(crossPort));
+      sendHtml(res, previewMainHtml({ ...PROBE_PAGE_OPTIONS, crossOriginPort: crossPort }));
     }));
     mainServer = main.server;
 
@@ -467,7 +381,7 @@ async function run(profile) {
     const guestContents = guestWindow.webContents;
     await timed('loadMs', () => guestWindow.loadURL(topUrl));
     const frames = await timed('probeResultsMs', () => (
-      waitForProbeResults(guestContents, FRAME_IDS)
+      collectPreviewFrameProbes(guestContents, FRAME_IDS, RESULT_TIMEOUT_MS)
     ));
 
     const checks = [];
@@ -540,6 +454,17 @@ async function run(profile) {
       }
     }
     check('no permission request stayed pending (no consent surface)', pending.length === 0, { pending });
+
+    // A notification outcome is only acceptance evidence when it came from a
+    // handler decision for that frame — never a substitute for a dropped request.
+    const notificationRequestFailures = collectNotificationRequestFailures({
+      browserOutcomes,
+      handlerDecisions,
+      frameIds: FRAME_IDS,
+    });
+    check('each frame notification request reached the handler and was denied', (
+      notificationRequestFailures.length === 0
+    ), { notificationRequestFailures });
 
     const queryStates = [];
     for (const [frameId, frame] of Object.entries(browserOutcomes)) {
@@ -670,11 +595,11 @@ async function run(profile) {
     // 4. A destroyed sender must stop being a valid permission target.
     guestWindow.destroy();
     guestWindow = null;
-    // Electron flips `webContents.isDestroyed()` one tick after `destroy()`
-    // returns, so reading it synchronously observes the pre-destruction value.
-    // Wait for the destruction to land before asserting on the seam; the
-    // production check itself is the standard `isDestroyed()` guard.
-    await delay(0);
+    // Electron flips `webContents.isDestroyed()` asynchronously after `destroy()`
+    // returns; under CPU contention that is not guaranteed within one timer
+    // tick. Poll with a bounded deadline so a slow teardown fails explicitly
+    // instead of racing the check — it never turns into a synthetic pass.
+    await waitForWebContentsDestroyed(guestContents, 5_000);
     const destroyedCase = isPreviewPermissionAllowed(
       previewSession,
       guestContents,

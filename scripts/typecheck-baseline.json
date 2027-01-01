@@ -2927,21 +2927,17 @@
       },
       "TS7005": {
         "Variable 'checks' implicitly has an 'any[]' type.": 2,
-        "Variable 'guestWindow' implicitly has an 'any' type.": 1,
-        "Variable 'last' implicitly has an 'any' type.": 1
+        "Variable 'guestWindow' implicitly has an 'any' type.": 1
       },
       "TS7006": {
         "Parameter 'args' implicitly has an 'any' type.": 1,
         "Parameter 'body' implicitly has an 'any' type.": 1,
         "Parameter 'callback' implicitly has an 'any' type.": 1,
-        "Parameter 'crossOriginPort' implicitly has an 'any' type.": 1,
         "Parameter 'detail' implicitly has an 'any' type.": 1,
         "Parameter 'details' implicitly has an 'any' type.": 2,
         "Parameter 'entry' implicitly has an 'any' type.": 3,
         "Parameter 'exitCode' implicitly has an 'any' type.": 1,
-        "Parameter 'expectedFrameIds' implicitly has an 'any' type.": 1,
         "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'frameId' implicitly has an 'any' type.": 3,
         "Parameter 'granted' implicitly has an 'any' type.": 1,
         "Parameter 'handler' implicitly has an 'any' type.": 3,
         "Parameter 'left' implicitly has an 'any' type.": 1,
@@ -2960,12 +2956,11 @@
         "Parameter 'server' implicitly has an 'any' type.": 1,
         "Parameter 'ses' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 1,
-        "Parameter 'webContents' implicitly has an 'any' type.": 4
+        "Parameter 'webContents' implicitly has an 'any' type.": 3
       },
       "TS7034": {
         "Variable 'checks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'guestWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'last' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Variable 'guestWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ 'loopback main frame': boolean; 'same-origin subframe': boolean; 'cross-origin loopback subframe': boolean; 'public origin main frame': boolean; 'origin changed after load': boolean; 'opaque origin': boolean; }'.": 1,
