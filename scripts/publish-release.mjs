@@ -50,10 +50,14 @@ async function stagePublishedFiles(stageDir, files) {
 export function releaseDecision({ run, repo, sha, version, latest, existing, artifacts, candidate = undefined, windowsOnlyTag = '' }) {
   verifyTrustedReleaseRun(run, { repository: repo, sourceSha: sha, intent: 'primary' })
   const tag = 'v' + version
-  assertReleaseVersion(tag, version)
-  if (existing && !existing.draft) return { skip: tag + ' is already published' }
   const latestDesktop = latest && DESKTOP_TAG.test(latest.tag_name || '') ? latest : null
-  if (latestDesktop && !semver.gt(version, latestDesktop.tag_name)) return { skip: tag + ' is not newer than ' + latestDesktop.tag_name }
+  if (existing && !existing.draft) {
+    if (existing.target_commitish !== sha) {
+      throw new Error(tag + ' is already published from another commit (' + String(existing.target_commitish) + '); bump package.json version before releasing')
+    }
+    return { skip: tag + ' is already published' }
+  }
+  assertReleaseVersion(tag, version, latestDesktop?.tag_name)
   const skipped = requireReleaseArtifacts(artifacts)
   if (skipped) return skipped
   if (existing && existing.target_commitish !== sha) throw new Error('Existing draft belongs to another commit')
@@ -164,12 +168,12 @@ export async function publish({
   ])
   const artifacts = artifactList.artifacts
   const decision = releaseDecision({ run, repo, sha, version, latest, existing, artifacts, windowsOnlyTag })
-  if ('skip' in decision) { output(decision.skip); return { skipped: decision.skip } }
   const tagRef = await request(prefix + '/git/ref/tags/' + tag, { missing: true })
   if (tagRef) {
     const tagged = await request(prefix + '/commits/' + tag)
     if (tagged.sha !== sha) throw new Error('Existing tag belongs to another commit')
   }
+  if ('skip' in decision) { output(decision.skip); return { skipped: decision.skip } }
 
   return withOwnedTempDir('whale-release-', async (directory) => {
     const candidateDir = join(directory, 'candidate')

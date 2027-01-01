@@ -20,6 +20,12 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const TMP_ENV_NAMES = new Set(['TMPDIR', 'TEMP', 'TMP']);
 const CDP_CONNECT_TIMEOUT_MS = 45_000;
 const CDP_COMMAND_TIMEOUT_MS = 20_000;
+const TARGET_DISCOVERY_TIMEOUT_MS = 15_000;
+const TARGET_DISCOVERY_INITIAL_DELAY_MS = 50;
+const TARGET_DISCOVERY_MAX_DELAY_MS = 250;
+const TARGET_DISCOVERY_FETCH_TIMEOUT_MS = 3_000;
+const RESIZE_RECOVERY_TIMEOUT_MS = 5_000;
+const RESIZE_RECOVERY_POLL_MS = 40;
 const MAX_STDERR_TAIL = 16_384;
 
 const domSource = fs.readFileSync(path.join(ROOT, 'src/shared/dom.js'), 'utf8');
@@ -145,6 +151,7 @@ const BRIDGE_STUB = `(() => {
 
 async function launchCdpBrowser(chromeBin, {
   connectTimeoutMs = CDP_CONNECT_TIMEOUT_MS,
+  targetTimeoutMs = TARGET_DISCOVERY_TIMEOUT_MS,
   exitWaitMs = 5000,
   spawnImpl = spawn,
 } = {}) {
@@ -269,11 +276,50 @@ async function launchCdpBrowser(chromeBin, {
     });
 
     const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
-    assert.equal(listRes.ok, true, `Chrome /json/list returned ${listRes.status}`);
-    const targets = await listRes.json();
-    const pageTarget = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-    assert.ok(pageTarget, 'Chrome must expose a page target');
+    const targetBudgetMs = Math.max(1, Math.min(targetTimeoutMs, connectTimeoutMs));
+    const targetDeadline = Date.now() + targetBudgetMs;
+    let targetAttempts = 0;
+    let lastTargetError = null;
+    let lastTargetSummary = 'none';
+    let retryDelayMs = TARGET_DISCOVERY_INITIAL_DELAY_MS;
+    let pageTarget = null;
+    while (!pageTarget) {
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        throw new Error(`Chrome exited during page target discovery (code=${proc.exitCode}, signal=${proc.signalCode}): ${stderrTail.slice(-1000)}`);
+      }
+      const remainingMs = targetDeadline - Date.now();
+      if (remainingMs <= 0) break;
+      targetAttempts += 1;
+      try {
+        const listRes = await fetch(`${baseHttp}/json/list`, {
+          signal: AbortSignal.timeout(Math.max(1, Math.min(TARGET_DISCOVERY_FETCH_TIMEOUT_MS, remainingMs))),
+        });
+        if (!listRes.ok) {
+          lastTargetError = new Error(`Chrome /json/list returned HTTP ${listRes.status}`);
+        } else {
+          const body = await listRes.json();
+          const targets = Array.isArray(body) ? body : [];
+          lastTargetSummary = targets.length > 0
+            ? targets.map((target) => String(target?.type || 'unknown')).join(',')
+            : 'empty';
+          pageTarget = targets.find((target) => target?.type === 'page' && target.webSocketDebuggerUrl) || null;
+          lastTargetError = pageTarget ? null : new Error('no connectable page target listed yet');
+        }
+      } catch (err) {
+        lastTargetError = err instanceof Error ? err : new Error(String(err));
+      }
+      if (pageTarget) break;
+      const afterAttemptMs = targetDeadline - Date.now();
+      if (afterAttemptMs <= 0) break;
+      await sleep(Math.min(retryDelayMs, afterAttemptMs));
+      retryDelayMs = Math.min(TARGET_DISCOVERY_MAX_DELAY_MS, Math.ceil(retryDelayMs * 1.5));
+    }
+    assert.ok(
+      pageTarget,
+      `Chrome must expose a page target within ${targetBudgetMs}ms `
+      + `(${targetAttempts} /json/list attempts, last target types: ${lastTargetSummary}, last error: ${lastTargetError ? lastTargetError.message : 'none'}); `
+      + `stderr tail: ${stderrTail.slice(-1000)}`,
+    );
 
     ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -576,6 +622,43 @@ test('launchCdpBrowser startup failures terminate child process and remove sessi
   assert.ok(refusedChild, 'refused child spawned');
   assert.ok(refusedChild.exitCode !== null || refusedChild.signalCode !== null, 'refused-startup child process must be terminated before rejection');
 
+  // 2b. DevTools HTTP answers before any page target registers: /json/list polling must retry
+  // until its bounded target budget expires, then clean up the live child and sessionDir.
+  let listHits = 0;
+  const emptyListServer = http.createServer((_req, res) => {
+    listHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('[]');
+  });
+  await new Promise((resolve, reject) => {
+    emptyListServer.once('error', reject);
+    emptyListServer.listen(0, '127.0.0.1', resolve);
+  });
+  const emptyListPort = emptyListServer.address().port;
+  let pendingTargetChild = null;
+  const pendingTargetSpawn = (_bin, _args, opts) => {
+    const code = `process.stderr.write("DevTools listening on ws://127.0.0.1:${emptyListPort}/devtools/browser/pending\\n"); setInterval(() => {}, 1000);`;
+    pendingTargetChild = spawn(process.execPath, ['-e', code], { ...opts, stdio: ['ignore', 'ignore', 'pipe'] });
+    return pendingTargetChild;
+  };
+  try {
+    await assert.rejects(
+      launchCdpBrowser('unused-bin', { connectTimeoutMs: 5000, targetTimeoutMs: 400, exitWaitMs: 300, spawnImpl: pendingTargetSpawn }),
+      (err) => {
+        assert.match(err.message, /Chrome must expose a page target within 400ms/);
+        const attemptsMatch = /\((\d+) \/json\/list attempts/.exec(err.message);
+        assert.ok(attemptsMatch && Number(attemptsMatch[1]) >= 2, `expected repeated /json/list polls, got: ${err.message}`);
+        assert.ok(listHits >= 2, `expected /json/list to be fetched more than once, got ${listHits}`);
+        return true;
+      },
+    );
+  } finally {
+    emptyListServer.closeAllConnections?.();
+    await new Promise((resolve) => emptyListServer.close(resolve));
+  }
+  assert.ok(pendingTargetChild, 'pending-target child spawned');
+  assert.ok(pendingTargetChild.exitCode !== null || pendingTargetChild.signalCode !== null, 'pending-target child process must be terminated before rejection');
+
   // 3. Spawn itself fails (ENOENT executable): process 'error' path also cleans sessionDir.
   await assert.rejects(
     launchCdpBrowser(path.join(os.tmpdir(), `missing-wco-chrome-${process.pid}-${Date.now()}`), { connectTimeoutMs: 2000, exitWaitMs: 300 }),
@@ -610,15 +693,26 @@ test('headless Chromium verifies verbatim chrome inject Windows A geometry, rele
       await sleep(160);
       assertWindowsAGeometry(await readPlateGeometry(page), 'switched to Classic via theme observer');
 
-      await page.evaluate(() => {
+      const tamperedWidth = await page.evaluate(() => {
         const host = document.getElementById('dshd-shell-controls');
         host.style.padding = '6px 8px';
         host.style.width = '108px';
         host.style.alignItems = 'center';
         window.dispatchEvent(new Event('resize'));
+        return host.getBoundingClientRect().width;
       });
-      await sleep(140);
-      assertWindowsAGeometry(await readPlateGeometry(page), 'after resize re-measure restores A');
+      assert.equal(tamperedWidth, 108, 'tampered host width applies before resize recovery');
+      const resizeStartedAt = Date.now();
+      const resizeDeadline = resizeStartedAt + RESIZE_RECOVERY_TIMEOUT_MS;
+      let restoredGeometry = await readPlateGeometry(page);
+      while (restoredGeometry.host.width !== 112 && Date.now() < resizeDeadline) {
+        await sleep(Math.min(RESIZE_RECOVERY_POLL_MS, resizeDeadline - Date.now()));
+        restoredGeometry = await readPlateGeometry(page);
+      }
+      assertWindowsAGeometry(
+        restoredGeometry,
+        `after resize re-measure restores A (waited ${Date.now() - resizeStartedAt}ms, measured width ${restoredGeometry.host.width})`,
+      );
 
       await page.evaluate(() => {
         for (const fn of window.__wcoTest.stateListeners) fn({ maximized: true, fullscreen: false });
