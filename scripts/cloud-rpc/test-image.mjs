@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { build } from 'esbuild';
 import { join } from 'node:path';
+import { IMAGE_TEST_USAGE, resolveLegacyImage } from './image-mode.mjs';
 
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+  console.log(IMAGE_TEST_USAGE);
+  process.exit(0);
+}
+
+const legacyImage = resolveLegacyImage(process.argv.slice(2), process.env);
 const { outputFiles } = await build({
   entryPoints: [join(import.meta.dirname, 'runtime-probe.mjs')],
   platform: 'node', bundle: true, format: 'cjs', write: false,
@@ -18,7 +25,7 @@ if (process.argv.includes('--local-runner')) {
   /** @param {string[]} args */
   const docker = (...args) => execFileSync(process.env.WISLE_DOCKER_BIN || 'docker', args, { encoding: 'utf8', timeout: 120000 }).trim();
   const id = docker('image', 'inspect', '--format', '{{.Id}}', image);
-  console.log(JSON.stringify({ image, id }));
+  console.log(JSON.stringify({ image, id, legacyImage }));
   const name = 'wisle-rpc-' + randomUUID();
   const container = docker('run', '--detach', '--network', 'none', '--name', name,
     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=256', '--memory=2g',
@@ -27,7 +34,7 @@ if (process.argv.includes('--local-runner')) {
     '-e', 'WISLE_SANDBOX_STUB=0', '-e', 'WISLE_HARNESS_ENTRY=', id);
   try {
     execFileSync(process.env.WISLE_DOCKER_BIN || 'docker', ['exec', '-i', '-e', 'WISLE_RPC_IMAGE_TEST=1',
-      '-e', 'WISLE_RPC_LEGACY_IMAGE=' + (process.argv.includes('--legacy-image') ? '1' : '0'),
+      '-e', 'WISLE_RPC_LEGACY_IMAGE=' + (legacyImage ? '1' : '0'),
       container, 'node', '-'], { input, timeout: 105000, stdio: ['pipe', 'inherit', 'inherit'] });
   } finally { docker('rm', '--force', '--volumes', container); }
 }

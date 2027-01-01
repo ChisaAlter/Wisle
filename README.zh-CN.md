@@ -127,12 +127,12 @@
 
 | 平台 | 版本 | GitHub Releases | 国内镜像（CNB） |
 | --- | --- | --- | --- |
-| **Windows 10 / 11**（x64） | `v0.3.17` | [Wisle-Setup-0.3.17.exe](https://github.com/ChisaAlter/Wisle/releases/download/v0.3.17/Wisle-Setup-0.3.17.exe) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/v0.3.17/Wisle-Setup-0.3.17.exe) |
-| **macOS 14+**（Apple Silicon） | `v0.3.17` | [Wisle-0.3.17-mac-arm64.dmg](https://github.com/ChisaAlter/Wisle/releases/download/v0.3.17/Wisle-0.3.17-mac-arm64.dmg) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/v0.3.17/Wisle-0.3.17-mac-arm64.dmg) |
+| **Windows 10 / 11**（x64） | 最新正式版 | [GitHub Releases](https://github.com/ChisaAlter/Wisle/releases/latest) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/latest) |
+| **macOS 14+**（Apple Silicon） | 最新正式版 | [GitHub Releases](https://github.com/ChisaAlter/Wisle/releases/latest) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/latest) |
 | **Android 8.0+**（独立发布） | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> `v0.3.17` 及此前的桌面安装包未签名。校验下载文件请对照发布页的 `SHA512SUMS.txt`。macOS 首次启动时，右键点按应用并选择「打开」。Windows 原生窗口毛玻璃需要 Windows 11 22H2 或更高版本。
+> 上方桌面版链接始终打开 GitHub 与 CNB 的最新正式发布页（`Wisle-Setup-<version>.exe` 与 `Wisle-<version>-mac-arm64.dmg`）。请对照发布页的 `SHA512SUMS.txt` 与 GitHub 构建来源证明校验下载文件；系统签名说明见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) 与各版本发布说明。macOS 首次启动时，右键点按应用并选择「打开」。Windows 原生窗口毛玻璃需要 Windows 11 22H2 或更高版本。
 
 ### 快速开始
 

@@ -1049,14 +1049,60 @@ for (const generation of ['legacy', 'current']) {
       const trigger = document.querySelector('[data-dshc-target-trigger]');
       return trigger && !trigger.dataset.dshcTargetTrigger.includes(key) && trigger.innerText.includes('云端');
     }, cloud.targetClientSessionKey, { timeout: 10000 });
-    assert.deepEqual(calls, generation === 'legacy'
-      ? [['session/ensureBlank', project.workspaceId], ['session/create', project.workspaceId]]
-      : [['session/ensureBlank', project.workspaceId]]);
+    const { assertSessionCreationCalls, parseEnsureBlankEnv } = await import('../../../scripts/cloud-rpc/session-capability.mjs');
+    const mode = assertSessionCreationCalls(calls, {
+      generation,
+      ensureBlankSupported: generation === 'legacy' ? false : (parseEnsureBlankEnv(process.env.WISLE_IMAGE_ENSURE_BLANK) ?? true),
+      workspaceId: project.workspaceId,
+    });
     const [updated] = await list();
     assert.equal(updated.workspaceId, project.workspaceId);
     assert.equal(updated.sessionIds.length, 2);
+    assert.equal(new Set(updated.sessionIds).size, 2);
     const id = updated.sessionIds.find(value => value !== cloud.targetNativeSessionId);
     assert.ok(id);
+    const initialSessionIds = [...updated.sessionIds].sort();
+
+    if (mode === 'native-ensureBlank') {
+      // Native ensureBlank replay with the same operationId must return the same
+      // session and never create a second session in the workspace.
+      const operationId = randomUUID();
+      const first = await call('/api', 'session/ensureBlank', { args: { request: { workspaceId: project.workspaceId, operationId } } });
+      const second = await call('/api', 'session/ensureBlank', { args: { request: { workspaceId: project.workspaceId, operationId } } });
+      assert.equal(first.ok, true, first.error?.code);
+      assert.equal(second.ok, true, second.error?.code);
+      assert.equal(second.value.sessionId, first.value.sessionId, 'ensureBlank replay returned a different session');
+    } else {
+      // Router must memoize unavailable ensureBlank for this workspace: a second
+      // attempt returns method-unavailable without probing or creating upstream.
+      const callsBeforeReprobe = calls.length;
+      const reprobe = await page.evaluate(async ({ targetKey, path, operationId }) => {
+        const transport = globalThis.__DSH_TRANSPORT__;
+        const next = { call() { throw new Error('Unexpected local route during remote ensureBlank reprobe'); } };
+        const listed = await transport.routes.call(next, '/api', 'workspace/list', { args: { targetKey, _request: {} } });
+        const workspace = listed?.ok ? listed.value.items.find(item => item.path === path) : undefined;
+        if (!workspace) return { ok: false, error: { code: 'client-workspace-lookup-failed' } };
+        return transport.routes.call(next, '/api', 'session/ensureBlank', {
+          args: { request: { workspaceId: workspace.workspaceId, operationId } },
+        });
+      }, { targetKey: cloud.dstTargetKey, path: project.path, operationId: randomUUID() });
+      assert.equal(reprobe.ok, false);
+      assert.equal(reprobe.error?.code, 'gateway/method-unavailable');
+      assert.equal(reprobe.error?.details?.endpoint, 'session/ensureBlank');
+      assert.equal(calls.length, callsBeforeReprobe, 'Memoized legacy ensureBlank re-probed or created sessions upstream');
+
+      // The legacy fallback passes preferredSessionId as sessionId to session/create;
+      // repeating it on a still-blank session must reuse it rather than duplicate.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const replay = await call('/api', 'session/create', {
+          args: { request: { workspaceId: project.workspaceId, sessionId: id } },
+        });
+        assert.equal(replay.ok, true, replay.error?.code);
+        assert.equal(replay.value.sessionId, id, 'Fallback create replay minted a new session instead of reusing');
+      }
+    }
+    const [afterReplays] = await list();
+    assert.deepEqual([...afterReplays.sessionIds].sort(), initialSessionIds, 'Blank creation replay created a duplicate session');
     await ui.send('First turn in cloud project');
     if (nativeRunner) {
       await stopTestGeneration(desktop, cloud.dstTargetKey, id, 'First turn in cloud project');

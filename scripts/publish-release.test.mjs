@@ -66,10 +66,23 @@ test('only a successful matching main build-release.yml run may publish', () => 
   }
 })
 
-test('same or older versions never replace a published release', () => {
-  assert.match(releaseDecision({ ...state(), existing: { draft: false } }).skip, /already published/)
-  assert.match(releaseDecision({ ...state(), latest: { tag_name: 'v1.3.0' } }).skip, /not newer/)
+test('same or older versions fail closed unless retrying the identical published commit without overwrite', () => {
+  // Fail-closed contract: a release from a different commit or an older/equal version than the
+  // latest published desktop tag must exit non-zero rather than green-skipping. Only re-running
+  // the already published release on the exact same source commit stays a non-destructive skip.
+  assert.throws(() => releaseDecision({ ...state(), existing: { draft: false } }), /already published from another commit/)
+  assert.throws(() => releaseDecision({ ...state(), existing: { draft: false, target_commitish: 'b'.repeat(40) } }), /already published from another commit/)
+  assert.match(releaseDecision({ ...state(), existing: { draft: false, target_commitish: sha } }).skip, /already published/)
+  assert.throws(() => releaseDecision({ ...state(), latest: { tag_name: 'v1.3.0' } }), /must be newer/)
+  assert.throws(() => releaseDecision({ ...state(), latest: { tag_name: 'v1.2.3' } }), /must be newer/)
   assert.equal(releaseDecision({ ...state(), latest: null }).tag, 'v1.2.3')
+})
+
+test('0.3.19 equal to or below latest published tag is rejected and 0.3.20 passes', () => {
+  const base = { ...state(), version: '0.3.19' }
+  assert.throws(() => releaseDecision({ ...base, latest: { tag_name: 'v0.3.19' } }), /must be newer/)
+  assert.throws(() => releaseDecision({ ...base, latest: { tag_name: 'v0.3.20' } }), /must be newer/)
+  assert.deepEqual(releaseDecision({ ...state(), version: '0.3.20', latest: { tag_name: 'v0.3.19' } }), { tag: 'v0.3.20', macos: true })
 })
 
 test('a non-desktop latest tag never breaks the version comparison', () => {
@@ -124,21 +137,23 @@ function fixture(t, {
   missingDraftAsset = null,
   extraDraftAsset = false,
   extraArtifacts = [],
+  version = '1.2.3',
+  latestPublishedTag = 'v1.2.2',
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, '.github'))
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.2.3' }))
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ version }))
   writeFileSync(join(root, '.github/release-notes.md'), '中文发布说明')
   writeFileSync(join(root, '.github/release-notes.en.md'), 'Release notes')
   const setupBytes = Buffer.from('installer bytes')
   const blockmapBytes = Buffer.from('blockmap')
   const dmgBytes = Buffer.from('dmg bytes')
-  const setupName = 'Wisle-Setup-1.2.3.exe'
+  const setupName = `Wisle-Setup-${version}.exe`
   const blockmapName = `${setupName}.blockmap`
-  const dmgName = 'Wisle-1.2.3-mac-arm64.dmg'
+  const dmgName = `Wisle-${version}-mac-arm64.dmg`
   const latestBytes = Buffer.from(JSON.stringify({
-    version: '1.2.3',
+    version,
     files: [{ url: setupName, sha512: hash(setupBytes, 'sha512', 'base64'), size: setupBytes.length }],
   }))
 
@@ -179,8 +194,8 @@ function fixture(t, {
     runAttempt: run.run_attempt,
     sourceSha: sha,
     ref: 'refs/heads/main',
-    version: '1.2.3',
-    tag: 'v1.2.3',
+    version,
+    tag: `v${version}`,
     intent: 'primary',
     artifacts: candidateArtifacts,
     ciVerificationRefs: [
@@ -195,8 +210,8 @@ function fixture(t, {
   let uploadedSums
   const releases = [
     { tag_name: 'whalebridge-v9.9.9', draft: false, prerelease: false },
-    { tag_name: 'v1.2.2', draft: false, prerelease: false },
-    ...(existing ? [{ ...existing, tag_name: 'v1.2.3' }] : []),
+    ...(latestPublishedTag ? [{ tag_name: latestPublishedTag, draft: false, prerelease: false }] : []),
+    ...(existing ? [{ ...existing, tag_name: `v${version}` }] : []),
   ]
   const request = async (path, options = {}) => {
     calls.push([path, options])
@@ -206,8 +221,8 @@ function fixture(t, {
       const base = macos ? [candidateArtifact, artifact, macosArtifact] : [candidateArtifact, artifact]
       return { artifacts: [...base, ...extraArtifacts] }
     }
-    if (path.endsWith('/git/ref/tags/v1.2.3')) return tagSha ? { ref: 'refs/tags/v1.2.3' } : null
-    if (path.endsWith('/commits/v1.2.3')) {
+    if (path.endsWith('/git/ref/tags/v' + version)) return tagSha ? { ref: 'refs/tags/v' + version } : null
+    if (path.endsWith('/commits/v' + version)) {
       if (!tagSha) throw new Error('GitHub commits API returns HTTP 422 for a missing tag')
       return { sha: tagSha }
     }
@@ -216,7 +231,7 @@ function fixture(t, {
       assert.equal(options.body.target_commitish, sha)
       return { id: 7, draft: true, target_commitish: sha }
     }
-    if (options.method === 'PATCH') return { html_url: 'https://github.com/owner/project/releases/tag/v1.2.3' }
+    if (options.method === 'PATCH') return { html_url: `https://github.com/owner/project/releases/tag/v${version}` }
     throw new Error('Unexpected request ' + path)
   }
   const gh = args => {
@@ -419,4 +434,63 @@ test('stageDir captures all verified published release assets and SHA512SUMS.txt
     const expectedHex = hash(readFileSync(join(stageDir, name)), 'sha512')
     assert.match(stagedSums, new RegExp(expectedHex + '  ' + name.replaceAll('.', '\\.')))
   }
+})
+
+test('publish fails closed before any artifact download or release write on stale or missing-bump versions', async t => {
+  const sameTagOtherCommit = fixture(t, {
+    version: '0.3.19',
+    existing: { id: 8, draft: false, prerelease: false, target_commitish: 'b'.repeat(40) },
+    tagSha: 'b'.repeat(40),
+  })
+  await assert.rejects(publish(sameTagOtherCommit.options), /already published from another commit|belongs to another commit/)
+  assert.ok(!sameTagOtherCommit.calls.some(([name]) => name === 'gh'))
+  assert.ok(!sameTagOtherCommit.calls.some(([, o]) => o.method === 'POST' || o.method === 'PATCH'))
+
+  const olderThanLatest = fixture(t, { version: '0.3.19', latestPublishedTag: 'v0.3.20', existing: null })
+  await assert.rejects(publish(olderThanLatest.options), /must be newer than current latest v0\.3\.20/)
+  assert.ok(!olderThanLatest.calls.some(([name]) => name === 'gh'))
+  assert.ok(!olderThanLatest.calls.some(([, o]) => o.method === 'POST' || o.method === 'PATCH'))
+
+  const freshMinorBump = fixture(t, { version: '0.3.19', latestPublishedTag: 'v0.3.18', existing: null, tagSha: sha })
+  const published = await publish(freshMinorBump.options)
+  assert.equal(published.tag, 'v0.3.19')
+  assert.ok(freshMinorBump.calls.some(([path]) => path.endsWith('/commits/v0.3.19')))
+})
+
+test('publish rejects a version equal to latest when only a conflicting tag object is present', async t => {
+  const f = fixture(t, {
+    version: '0.3.19',
+    latestPublishedTag: 'v0.3.19',
+    existing: { id: 8, draft: false, prerelease: false, target_commitish: sha },
+    tagSha: 'b'.repeat(40),
+  })
+  await assert.rejects(publish(f.options), /belongs to another commit/)
+  assert.ok(!f.calls.some(([name]) => name === 'gh'))
+  assert.ok(!f.calls.some(([, o]) => o.method === 'POST' || o.method === 'PATCH'))
+})
+
+test('publish retries an already published release on the identical commit idempotently without overwrite', async t => {
+  const f = fixture(t, {
+    version: '0.3.19',
+    existing: { id: 8, draft: false, prerelease: false, target_commitish: sha },
+    tagSha: sha,
+  })
+  const messages = []
+  const result = await publish({ ...f.options, output: line => messages.push(line) })
+  assert.ok('skipped' in result)
+  assert.match(result.skipped, /already published/)
+  assert.deepEqual(messages, [result.skipped])
+  assert.ok(!f.calls.some(([name]) => name === 'gh'), 'idempotent skip must not download, upload or clobber assets')
+  assert.ok(!f.calls.some(([, o]) => o.method === 'POST' || o.method === 'PATCH'), 'idempotent skip must not create, patch or make_latest a release')
+})
+
+test('publish rejects an already published release from the same commit when its git tag moved', async t => {
+  const f = fixture(t, {
+    version: '0.3.19',
+    existing: { id: 8, draft: false, prerelease: false, target_commitish: sha },
+    tagSha: 'b'.repeat(40),
+  })
+  await assert.rejects(publish(f.options), /Existing tag belongs to another commit/)
+  assert.ok(!f.calls.some(([name]) => name === 'gh'))
+  assert.ok(!f.calls.some(([, o]) => o.method === 'POST' || o.method === 'PATCH'))
 })

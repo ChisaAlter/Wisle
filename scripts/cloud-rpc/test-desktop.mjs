@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ensureBlankFromManifest, parseEnsureBlankEnv } from './session-capability.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const cloud = resolve(process.env.WISLE_CLOUD_ROOT || join(root, '../Wisle-Cloud'));
@@ -28,7 +29,15 @@ try {
       if (!ref || !/^(?:[a-z0-9./:_-]+@)?sha256:[a-f0-9]{64}$/.test(ref)) throw new Error('Expected immutable image');
       config.docker = env.WISLE_DOCKER_BIN || 'docker';
       config.image = docker('image', 'inspect', '--format', '{{.Id}}', ref);
-      console.log(JSON.stringify({ image: ref, id: config.image }));
+      const manifestJson = docker('run', '--rm', '--pull=never', '--network', 'none',
+        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--entrypoint', 'node', config.image, '-e',
+        "const fs=require('node:fs');const p='/opt/wisle/harness/rpc-manifest.json';process.stdout.write(fs.existsSync(p)?fs.readFileSync(p,'utf8'):'');");
+      const manifest = manifestJson ? JSON.parse(manifestJson) : null;
+      const manifestEnsureBlank = ensureBlankFromManifest(manifest);
+      const overrideEnsureBlank = parseEnsureBlankEnv(env.WISLE_IMAGE_ENSURE_BLANK);
+      const expectedEnsureBlank = overrideEnsureBlank ?? manifestEnsureBlank;
+      env.WISLE_IMAGE_ENSURE_BLANK = expectedEnsureBlank ? '1' : '0';
+      console.log(JSON.stringify({ image: ref, id: config.image, manifest: manifest ? 'present' : 'absent', manifestEnsureBlank, expectedEnsureBlank, overridden: overrideEnsureBlank !== undefined }));
     } else {
       if (!env.WISLE_NATIVE_HARNESS_ROOT) throw new Error('Missing native Harness root');
       config.root = resolve(env.WISLE_NATIVE_HARNESS_ROOT);

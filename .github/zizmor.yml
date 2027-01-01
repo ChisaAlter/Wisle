@@ -24,3 +24,4 @@ rules:
       - ci-windows.yml
       - flaky.yml
       - release-macos-diagnostic.yml
+      - windows-installer-smoke.yml

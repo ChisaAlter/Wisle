@@ -1,0 +1,87 @@
+name: Windows Installer Smoke
+
+on:
+  schedule:
+    # Nightly at 20:37 UTC, after Nightly CI (19:17 UTC), on the default branch.
+    - cron: '37 20 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-installer-smoke.yml'
+      - 'scripts/run-windows-installer-smoke.mjs'
+      - 'scripts/run-windows-installer-smoke.test.mjs'
+      - 'scripts/lib/windows-installer-smoke-*.mjs'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/windows-installer-smoke.yml'
+      - 'scripts/run-windows-installer-smoke.mjs'
+      - 'scripts/run-windows-installer-smoke.test.mjs'
+      - 'scripts/lib/windows-installer-smoke-*.mjs'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: windows-installer-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-installer-smoke:
+    name: Windows NSIS install / rollback / uninstall smoke
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+      WISLE_SMOKE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      WHALE_REQUIRE_TEST_PREREQS: '1'
+      WHALE_REQUIRE_NATIVE_HELPERS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'true'
+          cache-office: 'true'
+          is-release: 'false'
+          harness-changed: 'true'
+      - run: npm ci
+      - name: Run installer smoke unit tests
+        run: node --test scripts/run-windows-installer-smoke.test.mjs
+      - run: node node_modules/electron/install.js
+      - name: Build the shipped Harness profile
+        run: npm run setup:harness
+      - name: Build Whale UI host runtime
+        run: npm run prepare:whale-ui
+      - name: Build Launcher UI
+        run: npm run prepare:launcher-ui
+      - name: Ensure vendored plugin runtime dependencies
+        run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Verify macOS release icon dimensions
+        run: node scripts/check-mac-icon.js
+      - name: Build Windows main NSIS installer (official npm run dist, unsigned policy)
+        run: npm run dist
+      - name: Build Windows launcher NSIS installer (official npm run dist:launcher, no --dir)
+        run: npm run dist:launcher
+      - name: Run isolated NSIS install, rollback, overwrite, uninstall, and launcher smoke
+        run: node scripts/run-windows-installer-smoke.mjs
+      - name: Upload installer smoke reports and full step logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-installer-smoke-evidence
+          path: work/windows-installer-smoke/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
