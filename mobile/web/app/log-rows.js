@@ -404,6 +404,38 @@ function turnProcessNode(group, historical = false) {
 }
 
 /**
+ * Strict `session.attachment` payload: pass the stored `ImageAttachmentRef`
+ * verbatim under `attachment` (as Android `readImage` and official clients do),
+ * never a flat `attachmentId`. Returns null when no reference id exists.
+ * @param {any} image
+ * @param {string} sessionId
+ * @returns {{ sessionId: string, attachment: Record<string, any> } | null}
+ */
+function attachmentRequestPayload(image, sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId) return null;
+  const ref = image?.attachment && typeof image.attachment === 'object' && !Array.isArray(image.attachment)
+    ? image.attachment
+    : null;
+  if (ref) {
+    return typeof ref.attachmentId === 'string' && ref.attachmentId
+      ? { sessionId, attachment: { ...ref } }
+      : null;
+  }
+  const attachmentId = typeof image?.attachmentId === 'string' ? image.attachmentId : '';
+  if (!attachmentId) return null;
+  return {
+    sessionId,
+    attachment: {
+      attachmentId,
+      mediaType: image.mediaType,
+      ...(typeof image.bytes === 'number' ? { bytes: image.bytes } : {}),
+      ...(typeof image.width === 'number' ? { width: image.width } : {}),
+      ...(typeof image.height === 'number' ? { height: image.height } : {}),
+    },
+  };
+}
+
+/**
  * Message image. History pages may carry only an attachment reference; it is
  * read once per open session through `session.attachment`, and a failure
  * stays a visible placeholder without re-requesting on every live tick.
@@ -430,17 +462,20 @@ function messageImageNode(image, className) {
   }
   img.classList.add('is-loading');
   const owner = sessionOwner(state);
-  let read = attachmentReads.get(image.attachmentId);
+  const payload = attachmentRequestPayload(image, owner.sessionId);
+  let read = payload ? attachmentReads.get(image.attachmentId) : null;
   if (!read) {
-    read = hostCall(owner.client, 'session.attachment', { sessionId: owner.sessionId, attachmentId: image.attachmentId })
-      .then((value) => {
-        const attachment = value?.attachment || {};
-        if (attachment.attachmentId !== image.attachmentId || typeof value?.data !== 'string' || !value.data) {
-          throw new Error('图片附件数据无效，请重新上传。');
-        }
-        return { mediaType: attachment.mediaType || image.mediaType, data: value.data };
-      });
-    attachmentReads.set(image.attachmentId, read);
+    read = payload
+      ? hostCall(owner.client, 'session.attachment', payload)
+        .then((value) => {
+          const attachment = value?.attachment || {};
+          if (attachment.attachmentId !== image.attachmentId || typeof value?.data !== 'string' || !value.data) {
+            throw new Error('图片附件数据无效，请重新上传。');
+          }
+          return { mediaType: attachment.mediaType || image.mediaType, data: value.data };
+        })
+      : Promise.reject(new Error('图片附件数据无效，请重新上传。'));
+    if (payload) attachmentReads.set(image.attachmentId, read);
   }
   read.then((loaded) => {
     if (!owner.owns()) return;
