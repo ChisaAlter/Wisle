@@ -4,6 +4,9 @@
  * Incoming Device-Tunnel RPC Handler (`host.session.create` & `transfer.*`).
  *
  * Security invariants:
+ * - `host.session.create` (flat non-live-share path) requires server-injected
+ *   `invocation.actorUserId` to strictly match local signed-in `getCurrentUserId()`
+ *   (fail-closed with `DEVICE_TRUST_DENIED` before schema/daemon work otherwise).
  * - Strict Zod validation on every incoming RPC payload (`.strict()`).
  * - Fails closed with `RUNTIME_UNAVAILABLE` when local daemon / `daemonBridge` / local IDs missing.
  * - Verifies `HandoffCert` Ed25519 signature strictly against trusted peer keys bound
@@ -22,6 +25,7 @@ const { constantTimeEqual } = require('../../../shared/secret');
 const { pinnedFetch } = require('../security/ssrf-guard');
 const { buildV1AuthorityReceipt, verifyHandoffCert } = require('../transfer/handoff-cert');
 const { applyIncomingPeerSync } = require('../model-sync/model-sync-service');
+const { isStrictOwnerMatch } = require('../ipc/peer-ipc-helpers');
 
 const DIGEST_RE = /^[0-9a-f]{64}$/;
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -438,7 +442,13 @@ function createDeviceRpcHandler(options) {
   /** @param {import('./device-tunnel-client').DeviceRpcInvocation} invocation */
   return async function handleDeviceRpcRequest(invocation) {
     const { method, params, signal } = invocation;
-    if (method === 'host.session.create') return handleSessionCreate(params, signal);
+    if (method === 'host.session.create') {
+      const currentUserId = typeof options.getCurrentUserId === 'function' ? options.getCurrentUserId() : null;
+      if (!isStrictOwnerMatch(invocation.actorUserId, currentUserId)) {
+        throw createCloudError('DEVICE_TRUST_DENIED', 'Session creation on this device is only permitted for the device owner');
+      }
+      return handleSessionCreate(params, signal);
+    }
     if (method === 'host.models.sync') return handleModelsSync(invocation);
     if (method === 'transfer.stagePortable') return handleStagePortable(params, signal);
     if (method === 'transfer.commitPortable') return handleCommitPortable(params, signal);
