@@ -28,43 +28,34 @@ export function parseEnsureBlankEnv(value) {
 }
 
 /**
+ * Exact RPC sequence expected for one new-conversation blank resolution. Only an
+ * explicit false (image manifest-derived or explicit test override) permits a
+ * session/create fallback; omitted support defaults to strict native ensureBlank.
  * @param {{ generation: string, ensureBlankSupported?: boolean, workspaceId: string }} expected
- * @returns {Array<[string, string]> | undefined} undefined only when current capability is not supplied
+ * @returns {Array<[string, string]>}
  */
-function expectedSessionCreationCalls({ generation, ensureBlankSupported, workspaceId }) {
+function expectedSessionCreationCalls({ generation, ensureBlankSupported = true, workspaceId }) {
   if ((generation !== 'legacy' && generation !== 'current') || typeof workspaceId !== 'string' || !workspaceId) {
     throw new Error('Session creation expectation requires a valid generation and workspaceId');
   }
   const probe = /** @type {[string, string]} */ (['session/ensureBlank', workspaceId]);
   const create = /** @type {[string, string]} */ (['session/create', workspaceId]);
   if (generation === 'legacy' || ensureBlankSupported === false) return [probe, create];
-  if (ensureBlankSupported === true) return [probe];
-  return undefined;
+  return [probe];
 }
 
 /**
  * Fail-closed assertion on recorded session RPC calls for one new conversation.
- * Declared capabilities pin the exact sequence: single ensureBlank when supported,
- * or one ensureBlank probe followed by one session/create fallback when not.
  * @param {Array<[string, string]>} calls
  * @param {{ generation: string, ensureBlankSupported?: boolean, workspaceId: string }} expected
  * @returns {'native-ensureBlank' | 'fallback-create'}
  */
 export function assertSessionCreationCalls(calls, expected) {
   const exact = expectedSessionCreationCalls(expected);
-  if (exact) {
-    assert.deepEqual(
-      calls,
-      exact,
-      `Unexpected session creation RPC sequence (generation=${expected.generation}, ensureBlankSupported=${String(expected.ensureBlankSupported)})`,
-    );
-    return exact.length === 1 ? 'native-ensureBlank' : 'fallback-create';
-  }
-  const ws = expected.workspaceId;
-  const isNative = calls.length === 1 && calls[0]?.[0] === 'session/ensureBlank' && calls[0]?.[1] === ws;
-  const isFallback = calls.length === 2
-    && calls[0]?.[0] === 'session/ensureBlank' && calls[0]?.[1] === ws
-    && calls[1]?.[0] === 'session/create' && calls[1]?.[1] === ws;
-  assert.ok(isNative || isFallback, 'Session creation RPC calls must be exactly one ensureBlank or ensureBlank followed by session/create');
-  return isNative ? 'native-ensureBlank' : 'fallback-create';
+  assert.deepEqual(
+    calls,
+    exact,
+    `Unexpected session creation RPC sequence (generation=${expected.generation}, ensureBlankSupported=${String(expected.ensureBlankSupported ?? true)})`,
+  );
+  return exact.length === 1 ? 'native-ensureBlank' : 'fallback-create';
 }

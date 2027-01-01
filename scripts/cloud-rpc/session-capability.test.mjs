@@ -57,19 +57,18 @@ test('declared ensureBlank=true rejects fallback create and any duplicate call',
   assert.throws(() => assertSessionCreationCalls([['session/ensureBlank', ws], ['session/ensureBlank', ws]], expected), /Unexpected session creation/);
 });
 
-test('undeclared current capability still allows only the two exact sequences, never loose subsets or duplicates', () => {
+test('unset current capability defaults to strict single ensureBlank and never allows implicit fallback', () => {
   const ws = 'ws-1';
-  const expected = { generation: 'current', workspaceId: ws };
-  assert.equal(assertSessionCreationCalls([['session/ensureBlank', ws]], expected), 'native-ensureBlank');
-  assert.equal(assertSessionCreationCalls([['session/ensureBlank', ws], ['session/create', ws]], expected), 'fallback-create');
-  for (const bad of [
-    [['session/create', ws]],
-    [['session/create', ws], ['session/ensureBlank', ws]],
-    [['session/ensureBlank', ws], ['session/ensureBlank', ws], ['session/create', ws]],
-    [['session/ensureBlank', ws], ['session/create', ws], ['session/create', ws]],
-    [['session/ensureBlank', 'other-ws']],
-  ]) {
-    assert.throws(() => assertSessionCreationCalls(bad, expected), /Session creation RPC calls/);
+  for (const expected of [{ generation: 'current', workspaceId: ws }, { generation: 'current', ensureBlankSupported: undefined, workspaceId: ws }]) {
+    assert.equal(assertSessionCreationCalls([['session/ensureBlank', ws]], expected), 'native-ensureBlank');
+    for (const bad of [
+      [['session/create', ws]],
+      [['session/ensureBlank', ws], ['session/create', ws]],
+      [['session/ensureBlank', ws], ['session/ensureBlank', ws]],
+      [['session/ensureBlank', 'other-ws']],
+    ]) {
+      assert.throws(() => assertSessionCreationCalls(bad, expected), /Unexpected session creation/);
+    }
   }
 });
 

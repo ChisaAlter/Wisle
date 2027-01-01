@@ -1052,7 +1052,7 @@ for (const generation of ['legacy', 'current']) {
     const { assertSessionCreationCalls, parseEnsureBlankEnv } = await import('../../../scripts/cloud-rpc/session-capability.mjs');
     const mode = assertSessionCreationCalls(calls, {
       generation,
-      ensureBlankSupported: generation === 'legacy' ? false : parseEnsureBlankEnv(process.env.WISLE_IMAGE_ENSURE_BLANK),
+      ensureBlankSupported: generation === 'legacy' ? false : (parseEnsureBlankEnv(process.env.WISLE_IMAGE_ENSURE_BLANK) ?? true),
       workspaceId: project.workspaceId,
     });
     const [updated] = await list();
