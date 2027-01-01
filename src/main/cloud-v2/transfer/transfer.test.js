@@ -2576,6 +2576,7 @@ test('Phase 6B: local<->peer-device enforces placement-service contract, recover
   const peerHandler = createDeviceRpcHandler({
     daemonBridge: peerBridge,
     getLocalNodeId: () => peerEp.nodeId,
+    getCurrentUserId: () => 'u1',
     resolveTrustedPublicKey: (id) => (id === localEp.nodeId ? pair.publicKey : null),
   });
   let dropNextPeerCommitReply = false;
