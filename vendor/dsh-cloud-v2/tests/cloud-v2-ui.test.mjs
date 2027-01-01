@@ -3517,6 +3517,47 @@ test('Unified browser OAuth PKCE account UX & top-level settings.section(account
   assert.ok(mini.collectText(mounted.tree).includes('该服务未启用浏览器授权'));
 });
 
+test('External origin invalid input keeps a single red stroke across normal and minimal skins', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
+  const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ruleBody = (selector) => {
+    const match = new RegExp(`(^|\\n)\\s*${escapeRe(selector)}\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `expected standalone CSS rule for ${selector}`);
+    return match[2];
+  };
+
+  const baseInvalid = ruleBody('.dshc-settings .dshc-text-input[aria-invalid="true"]');
+  assert.match(baseInvalid, /box-shadow:\s*inset 0 0 0 1px var\(--dsw-alias-state-error-primary\);/);
+
+  const focusSelector = '.dshc-settings .dshc-text-input[name="origin"][aria-invalid="true"]:focus-visible';
+  const focusRule = ruleBody(focusSelector);
+  assert.match(focusRule, /--dsw-focus-ring-color:\s*var\(--dsw-alias-state-error-primary\);/);
+  assert.match(focusRule, /outline:\s*var\(--dsw-focus-ring-width,\s*2px\) solid var\(--dsw-alias-state-error-primary\);/);
+  assert.match(focusRule, /outline-offset:\s*calc\(-1 \* var\(--dsw-focus-ring-width,\s*2px\)\);/);
+  assert.match(focusRule, /box-shadow:\s*none;/);
+  assert.doesNotMatch(focusRule, /box-shadow:\s*inset/);
+
+  const minimalBlurSelector = 'html[data-dsh-minimal] .dshc-settings .dshc-text-input[name="origin"][aria-invalid="true"]:not(:focus-visible)';
+  const minimalBlur = ruleBody(minimalBlurSelector);
+  assert.match(minimalBlur, /outline:\s*1px solid var\(--dsw-alias-state-error-primary\);/);
+  assert.match(minimalBlur, /outline-offset:\s*-1px;/);
+  assert.match(minimalBlur, /box-shadow:\s*none;/);
+  assert.doesNotMatch(minimalBlur, /outline\s*:\s*(?:none|0)\b/);
+  assert.ok(minimalBlurSelector.includes('.dshc-settings') && minimalBlurSelector.includes('[name="origin"]'));
+
+  // Cascade order must follow the generic minimal surface and invalid-color rules.
+  const genericMinimalInputIdx = css.indexOf('html[data-dsh-minimal] .dshc-text-input,');
+  const genericMinimalInvalidIdx = css.indexOf('html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"]');
+  const minimalBlurIdx = css.indexOf(minimalBlurSelector);
+  assert.ok(genericMinimalInputIdx >= 0 && genericMinimalInvalidIdx > genericMinimalInputIdx);
+  assert.ok(minimalBlurIdx > genericMinimalInvalidIdx);
+
+  // Must not suppress non-origin fields or unscope the minimal error rule to every text input.
+  const minimalInvalidRule = ruleBody('html[data-dsh-minimal] .dshc-settings .dshc-text-input[aria-invalid="true"]');
+  assert.match(minimalInvalidRule, /outline-color:\s*color-mix\(in srgb, var\(--dsw-alias-state-error-primary\) 36%, transparent\);/);
+  assert.doesNotMatch(minimalInvalidRule, /box-shadow/);
+});
+
 test('Composer dock trigger-row single-line contract, centered status-strip alignment, defined CSS tokens, minimal fallbacks, and SVG ledger disclosure', async () => {
   const { mod, mini } = await loadCloudV2Module();
   const css = fs.readFileSync(path.join(PLUGIN_ROOT, 'src', 'client', 'cloud-v2.css'), 'utf8');
