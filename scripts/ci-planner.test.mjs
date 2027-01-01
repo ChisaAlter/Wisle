@@ -405,6 +405,13 @@ test('I-08: real repo test inventory classifies every spec with owner, platforms
   assert.ok(allNightlyLinux.length >= 1400 && allNightlyLinux.length <= 1850, `Expected wisle-shipped Linux count in 1400..1850, got ${allNightlyLinux.length}`)
   assert.equal(allNightlyLinux.some((id) => id.startsWith('scripts/') || id.startsWith('website/')), false, 'upstream-only repo-policy/website specs must not run in Wisle full gates')
   assert.ok(allWindowsPlanned.length >= 150 && allWindowsPlanned.length < 450, `Expected Windows W2 W0∪W1 count in 150..450, got ${allWindowsPlanned.length}`)
+  const expectedWindowsW0W1 = inventory.filter((t) => (
+    t.scope === 'wisle-shipped'
+    && !t.owner.startsWith('packages/bundle/')
+    && t.platforms.includes('windows')
+    && (t.windowsTier === 'W0' || t.windowsTier === 'W1')
+  )).map((t) => t.id).sort()
+  assert.deepEqual([...new Set(allWindowsPlanned)].sort(), expectedWindowsW0W1, 'Windows W2 must stay exactly W0 ∪ W1 of wisle-shipped')
   assert.equal(allWindowsPlanned.some((id) => id.startsWith('packages/client/')), false)
 
   const fallbackPlan = createPlan({ intent: 'pull_request', baseSha: '' })
@@ -413,10 +420,86 @@ test('I-08: real repo test inventory classifies every spec with owner, platforms
   assert.equal(fallbackPlan.fallbackFull, true)
   assert.equal(fallbackLinux.some((id) => id.startsWith('scripts/') || id.startsWith('website/')), false)
   assert.ok(fallbackWin.length < 450, `fallback Windows W2 must stay <450 files, got ${fallbackWin.length}`)
+  assert.deepEqual([...new Set(fallbackWin)].sort(), expectedWindowsW0W1, 'fallback Windows W2 must also stay exactly W0 ∪ W1')
   assert.equal(fallbackWin.some((id) => id.startsWith('packages/client/')), false)
 
   assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.preBuild.includes('scripts/lib/windows-integrity.test.mjs'))
   assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.postBuild.includes('scripts/windows-sandbox-revoke.test.mjs'))
+})
+
+test('shipped session-reference specs and composer-control-targets E2E are scheduled without widening context scope or W2 subset policy', () => {
+  const sessionRefSpecs = [
+    'packages/context/session-reference/tests/loader-composition.spec.ts',
+    'packages/context/session-reference/tests/session-reference.spec.ts',
+  ]
+  const inventory = discoverTestInventory({ rootDir: process.cwd() })
+  const byId = new Map(inventory.map((t) => [t.id, t]))
+
+  for (const id of sessionRefSpecs) {
+    const desc = byId.get(id)
+    assert.ok(desc, `expected discovered session-reference spec: ${id}`)
+    assert.equal(desc.owner, 'packages/context/session-reference')
+    assert.equal(desc.scope, 'wisle-shipped')
+    assert.equal(desc.requiresBuild, false)
+    assert.equal(desc.runtimeClass, 'linux-source')
+    assert.deepEqual(desc.platforms, ['linux', 'windows'])
+    assert.equal(desc.windowsTier, 'W1')
+  }
+
+  // Only session-reference joins wisle-shipped from packages/context/*; sibling upstream-only context
+  // suites and the non-shipped sqlite/spill suites it composes with must stay out of wisle-shipped shards.
+  const mustStayUpstreamOwners = [
+    'packages/context/agent-instructions',
+    'packages/context/file-reference',
+    'packages/context/file-reference-local',
+    'packages/context/harness-dev-context',
+    'packages/context/latest-reminder',
+    'packages/context/tmux-context',
+    'packages/context/working-directory-context',
+    'packages/session-query/session-query-sqlite',
+    'packages/spill/spill-local',
+  ]
+  const nightlyPlan = createPlan({ intent: 'nightly' })
+  const nightlyLinux = new Set([...nightlyPlan.shards['linux-source'], ...nightlyPlan.shards['linux-built']].flatMap((s) => s.testIds))
+  const nightlyWin = new Set([...nightlyPlan.shards['windows-source'], ...nightlyPlan.shards['windows-native']].flatMap((s) => s.testIds))
+  assert.ok(sessionRefSpecs.every((id) => nightlyLinux.has(id)), 'Nightly linux-source must schedule both session-reference specs')
+  assert.ok(sessionRefSpecs.every((id) => nightlyWin.has(id)), 'Nightly Windows W0∪W1 must schedule both session-reference specs')
+  for (const owner of mustStayUpstreamOwners) {
+    const ownerTests = inventory.filter((t) => t.owner === owner)
+    assert.ok(ownerTests.length > 0, `expected inventory entries for ${owner}`)
+    for (const t of ownerTests) {
+      assert.equal(t.scope, 'upstream-only', `${t.id} must remain upstream-only`)
+      assert.equal(nightlyLinux.has(t.id), false, `${t.id} must not enter Nightly Linux wisle-shipped shards`)
+      assert.equal(nightlyWin.has(t.id), false, `${t.id} must not enter Nightly Windows shards`)
+    }
+  }
+
+  // Targeted PR/main edits to session-reference source or tests schedule both on Linux and Windows.
+  for (const rel of [
+    'vendor/deepseek-harness/packages/context/session-reference/src/index.ts',
+    'vendor/deepseek-harness/packages/context/session-reference/tests/session-reference.spec.ts',
+  ]) {
+    const plan = createPlan({ intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' }, { paths: [rel] })
+    const linuxIds = new Set(plan.shards['linux-source'].flatMap((s) => s.testIds))
+    const winIds = new Set([...plan.shards['windows-source'], ...plan.shards['windows-native']].flatMap((s) => s.testIds))
+    const out = formatGithubOutputs(plan, 'all')
+    assert.equal(plan.fallbackFull, false, `${rel} must be targeted, not fallbackFull`)
+    assert.equal(out.run_harness_source, 'true', `${rel} must enable harness-source`)
+    assert.equal(out.run_windows_harness, 'true', `${rel} must enable windows-harness`)
+    assert.equal(plan.windowsHarnessTier, 'W1', `${rel} must bump Windows tier to W1`)
+    assert.ok(sessionRefSpecs.every((id) => linuxIds.has(id)), `${rel} must schedule both session-reference specs on Linux`)
+    assert.ok(sessionRefSpecs.every((id) => winIds.has(id)), `${rel} must schedule both session-reference specs on Windows`)
+    assert.ok(winIds.size < 30, `targeted session-reference Windows subset must stay small, got ${winIds.size}`)
+  }
+
+  // Targeted edits to composer-control-targets.e2e.ts must enable Core's required web job.
+  const webPlan = createPlan(
+    { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' },
+    { paths: ['vendor/deepseek-harness/apps/web/tests/composer-control-targets.e2e.ts'] },
+  )
+  assert.equal(webPlan.domains.whaleWeb, true)
+  assert.equal(formatGithubOutputs(webPlan, 'linux').run_web, 'true')
+  assert.ok(selectJobs(webPlan, 'linux').some((j) => j.id === 'web' && j.required), 'web job must be required for composer-control-targets.e2e.ts changes')
 })
 
 test('I-09: deterministic LPT sharding guarantees exact union, disjointness, non-empty matrices, and zero double-sharding', () => {
