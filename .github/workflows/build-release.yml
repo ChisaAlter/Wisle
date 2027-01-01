@@ -48,6 +48,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
       - id: check
         name: Verify protected main commit and green CI gates
         env:
@@ -59,6 +61,7 @@ jobs:
           set -euo pipefail
           version=$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version')
           tag="v${version}"
+          node scripts/check-release-version.mjs --latest-published "${INPUT_INTENT:-primary}"
           runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&per_page=100")
           ci_refs_json=$(jq -ce --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
             def pick($wf):
@@ -139,6 +142,9 @@ jobs:
           is-release: 'true'
           harness-changed: 'true'
       - name: Build both ends and verify the production image
+        env:
+          # Pinned production image predates rpc-manifest.json; remove once the pinned image ships it.
+          WISLE_RPC_LEGACY_IMAGE: '1'
         run: |
           npm ci
           npm run setup:harness

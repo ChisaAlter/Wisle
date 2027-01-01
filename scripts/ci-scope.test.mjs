@@ -579,6 +579,7 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   assert.equal(buildRel.on.pull_request, undefined)
   assert.equal(buildRel.on.push, undefined)
   assert.ok(Object.hasOwn(buildRel.on, 'workflow_dispatch'))
+  assert.deepEqual(Object.keys(buildRel.on), ['workflow_dispatch'], 'build-release.yml must never trigger on merge/push/PR to main')
   assert.deepEqual(buildRel.on.workflow_dispatch.inputs.intent.options, ['primary', 'macos-supplement'])
   assert.equal(buildRel.on.workflow_dispatch.inputs.include_windows_test_signing.type, 'boolean')
   assert.equal(buildRel.on.workflow_dispatch.inputs.include_windows_test_signing.default, false)
@@ -590,6 +591,15 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   const verifyRun = verifyJob.steps.find(s => s.id === 'check')?.run || ''
   assert.match(verifyRun, /\.github\/workflows\/ci-core\.yml/)
   assert.match(verifyRun, /\.github\/workflows\/ci-windows\.yml/)
+  const verifyCiIdx = verifyJob.steps.findIndex(s => String(s.run || '').trim() === 'npm ci --ignore-scripts')
+  const verifyCheckIdx = verifyJob.steps.findIndex(s => s.id === 'check')
+  assert.ok(verifyCiIdx >= 0 && verifyCiIdx < verifyCheckIdx, 'verify must install deps (semver) before check-release-version.mjs')
+  assertActiveStep(verifyJob.steps[verifyCiIdx])
+  assertActiveStep(verifyJob.steps[verifyCheckIdx])
+  const versionGateIdx = verifyRun.indexOf('node scripts/check-release-version.mjs --latest-published "${INPUT_INTENT:-primary}"')
+  const ciLookupIdx = verifyRun.indexOf('actions/runs?head_sha=')
+  assert.ok(versionGateIdx >= 0 && ciLookupIdx > versionGateIdx, 'version newness gate must fail fast before CI lookup and all platform builds')
+  assert.equal(verifyJob.steps.some(s => s['continue-on-error']), false, 'verify steps must never continue-on-error')
 
   // Windows release packaging & segregated test-signing (I-17)
   const winRel = buildRel.jobs['windows-release']
@@ -641,6 +651,7 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   assert.equal(release.on.workflow_run, undefined)
   assert.equal(release.on.push, undefined)
   assert.equal(release.on.pull_request, undefined)
+  assert.deepEqual(Object.keys(release.on), ['workflow_dispatch'], 'release.yml must only trigger on manual workflow_dispatch')
   assert.equal(release.on.workflow_dispatch.inputs.run_id.required, true)
   assert.equal(release.jobs.publish.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'")
   const resolveRun = release.jobs.publish.steps.find(s => s.id === 'source')?.run || ''
@@ -1045,4 +1056,21 @@ test('planner API parity when Validation Planner exports are present on scripts/
       assert.ok(winBuildRun.includes(file), `ci-windows.yml#windows-build missing postBuild test ${file}`)
     }
   }
+})
+
+test('build-release production-image uses explicit legacy mode for pre-manifest pinned image without weakening manifest probe logic', () => {
+  const buildRel = readWorkflow('build-release.yml')
+  const prodJob = buildRel.jobs['production-image']
+  assertActiveStep(prodJob.steps.find(s => String(s.run || '').includes('npm run test:cloud-image')))
+  const imageStep = prodJob.steps.find(s => String(s.run || '').includes('npm run test:cloud-image'))
+  assert.equal(imageStep.env?.WISLE_RPC_LEGACY_IMAGE, '1', 'production-image must explicitly set WISLE_RPC_LEGACY_IMAGE=1 via step env (not npm -- args)')
+  assert.match(imageStep.run, /npm run check:cloud-rpc -- --cloud --published/)
+  assert.match(imageStep.run, /npm run test:cloud-image/)
+  assert.equal(String(imageStep.run).includes('--legacy-image'), false, 'do not pass --legacy-image via npm run args on an && script')
+
+  const probe = readFileSync(new URL('./cloud-rpc/runtime-probe.mjs', import.meta.url), 'utf8')
+  assert.match(probe, /\/opt\/wisle\/harness\/rpc-manifest\.json/)
+  assert.match(probe, /assert\.equal\(process\.env\.WISLE_RPC_LEGACY_IMAGE, '1', 'Missing image RPC manifest'\)/)
+  assert.match(probe, /assert\.equal\(installed\.revision, contract\.revision\)/)
+  assert.match(probe, /assert\.ok\(installed\.methods\.includes\(name\), name\)/)
 })
