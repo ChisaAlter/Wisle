@@ -297,6 +297,9 @@ const nodesMod = await import('./app/nodes.js?v=20261117-app-split');
 const peerProvMod = await import('./host/peer-provenance.js');
 const offlinePeerMod = await import('./host/offline-peer.js');
 const chromeMod = await import('./app/chrome.js?v=20261117-app-split');
+const drawerMod = await import('./app/drawer.js?v=20261117-app-split');
+const directoryMod = await import('./chisacode/directory.js');
+const eventsBus = await import('./app/events.js?v=20261117-app-split');
 
 const { state, cloudDockEl, connBanner, composer, stopBtn, sendBtn, sheetRoot, dialogRoot, phone } = contextMod;
 
@@ -730,3 +733,143 @@ test('BUG-08: mobile/web/index.html declares a valid <link rel="icon"> pointing 
   const href = match[1].replace(/^\.\//, '').split('?')[0];
   assert.ok(existsSync(join(webDir, href)), `favicon target ${href} must exist under mobile/web/`);
 });
+
+function stubSessionCall(fn) {
+  eventsBus.handle(eventsBus.AppCommands.SESSION_CALL, fn);
+  return () => eventsBus.handle(eventsBus.AppCommands.SESSION_CALL, async () => undefined);
+}
+
+function resetSubagentFixture() {
+  state.transport = 'chisacode';
+  state.chisacode = { client: { id: 'subagent-test-client' } };
+  state.cloud = null;
+  state.sessionId = 'p-1';
+  state.sessionEpoch += 1;
+  state.sessions = [{
+    sessionId: 'child-loaded', origin: 'subagent', parentSessionId: 'p-1',
+    title: '已加载子任务', lastActivityAt: '2027-01-01T00:00:00.000Z', running: false,
+  }];
+  state.subagentCatalog = null;
+}
+
+test('子智能体目录：当前宿主读取 subagentCatalog 投影，不再回退调用 404 的 subagent.list', async () => {
+  resetSubagentFixture();
+  const calls = [];
+  const restore = stubSessionCall(async (method, payload) => {
+    calls.push([method, payload]);
+    if (method === 'session.projections') {
+      return {
+        ok: true,
+        value: {
+          kind: 'sequenced',
+          values: {
+            subagentCatalog: [
+              { id: 'child-loaded', mode: 'continuable', label: '审查员', createdAt: 1 },
+              { id: 'child-catalog-only', mode: 'one-shot', label: '补录子任务', createdAt: 2 },
+              { id: '' },
+              null,
+            ],
+          },
+        },
+      };
+    }
+    throw new Error(`unexpected host method ${method}`);
+  });
+  try {
+    await drawerMod.loadSubagentCatalog('p-1');
+    assert.deepEqual(calls, [['session.projections', { sessionId: 'p-1' }]]);
+    assert.equal(state.subagentCatalog.loading, false);
+    assert.equal(state.subagentCatalog.error, '');
+    assert.equal(state.subagentCatalog.entries.length, 2);
+    const items = directoryMod.subagentSheetItems(state.sessions, 'p-1', state.subagentCatalog.entries);
+    assert.deepEqual(items.map((item) => item.sessionId), ['child-loaded', 'child-catalog-only']);
+    assert.equal(items[1].row, null, 'catalog-only child is not required to be in session.list rows');
+  } finally {
+    restore();
+  }
+});
+
+test('子智能体目录：当前宿主返回空 subagentCatalog 数组时不误报 subagent.list 错误且保留已加载子行', async () => {
+  resetSubagentFixture();
+  const calls = [];
+  const restore = stubSessionCall(async (method) => {
+    calls.push(method);
+    return { ok: true, value: { kind: 'sequenced', values: { subagentCatalog: [] } } };
+  });
+  try {
+    await drawerMod.loadSubagentCatalog('p-1');
+    assert.deepEqual(calls, ['session.projections']);
+    assert.equal(state.subagentCatalog.error, '');
+    assert.deepEqual(state.subagentCatalog.entries, []);
+    const items = directoryMod.subagentSheetItems(state.sessions, 'p-1', state.subagentCatalog.entries);
+    assert.deepEqual(items.map((item) => item.sessionId), ['child-loaded']);
+  } finally {
+    restore();
+  }
+});
+
+test('子智能体目录：旧桥接缺 subagentCatalog 投影或 session.projections 失败时回退 subagent.list', async () => {
+  resetSubagentFixture();
+  for (const projectionsMode of ['missing-key', 'reject']) {
+    const calls = [];
+    const restore = stubSessionCall(async (method, payload) => {
+      calls.push([method, payload]);
+      if (method === 'session.projections') {
+        if (projectionsMode === 'reject') throw new Error('HTTP 404');
+        return { ok: true, value: { values: {} } };
+      }
+      if (method === 'subagent.list') {
+        return { ok: true, value: { entries: [{ kind: 'child', id: 'legacy-child', mode: 'one-shot', label: '旧目录子项' }] } };
+      }
+      throw new Error(`unexpected host method ${method}`);
+    });
+    try {
+      await drawerMod.loadSubagentCatalog('p-1');
+      assert.deepEqual(calls, [
+        ['session.projections', { sessionId: 'p-1' }],
+        ['subagent.list', { parentSessionId: 'p-1' }],
+      ]);
+      assert.equal(state.subagentCatalog.error, '');
+      assert.equal(state.subagentCatalog.entries[0].id, 'legacy-child');
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('子智能体目录：投影与旧接口同时失败时报错不崩溃，过期会话结果不落地', async () => {
+  resetSubagentFixture();
+  const restoreFail = stubSessionCall(async (method) => {
+    if (method === 'session.projections') return { ok: true, value: { values: {} } };
+    throw new Error('host HTTP 404');
+  });
+  try {
+    await drawerMod.loadSubagentCatalog('p-1');
+    assert.equal(state.subagentCatalog.loading, false);
+    assert.match(state.subagentCatalog.error, /404/);
+    assert.deepEqual(state.subagentCatalog.entries, []);
+  } finally {
+    restoreFail();
+  }
+
+  resetSubagentFixture();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const restoreSlow = stubSessionCall(async () => {
+    await gate;
+    return { ok: true, value: { values: { subagentCatalog: [{ id: 'stale-child', mode: 'one-shot' }] } } };
+  });
+  try {
+    const pending = drawerMod.loadSubagentCatalog('p-1');
+    state.sessionId = 'p-2';
+    state.sessionEpoch += 1;
+    state.subagentCatalog = { sessionId: 'p-2', loading: true, error: '', entries: [] };
+    release();
+    await pending;
+    assert.equal(state.subagentCatalog.sessionId, 'p-2');
+    assert.deepEqual(state.subagentCatalog.entries, []);
+  } finally {
+    restoreSlow();
+  }
+});
+

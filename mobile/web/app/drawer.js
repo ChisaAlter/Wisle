@@ -86,7 +86,43 @@ export function openApprovalInbox() {
 }
 
 /**
- * `subagent.list` supplements loaded rows and decides whether the header
+ * Extract direct-child catalog rows from `session.projections` values.
+ * Returns null when the host does not expose `subagentCatalog` so the caller
+ * can fall back to legacy `subagent.list` (including test/fake bridges).
+ * @param {any} value
+ * @returns {Array<object> | null}
+ */
+function catalogEntriesFromProjections(value) {
+  const catalog = value?.values?.subagentCatalog;
+  if (!Array.isArray(catalog)) return null;
+  return catalog.filter((/** @type {any} */ entry) => Boolean(entry && typeof entry.id === 'string' && entry.id));
+}
+
+/**
+ * Read direct-child subagent catalog rows from the parent's `subagentCatalog`
+ * projection, falling back to legacy `subagent.list` only when the projection
+ * is absent or unreadable. Legacy `subagent.list` maps to `/api/subagent/list`
+ * on the host bridge, which returns 404 on current hosts that instead expose
+ * the `subagentCatalog` projection via `session/projections`.
+ * @param {string} parentSessionId
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchSubagentCatalogEntries(parentSessionId) {
+  try {
+    const result = await call('session.projections', { sessionId: parentSessionId });
+    const value = result?.value !== undefined ? result.value : result;
+    const fromProjections = catalogEntriesFromProjections(value);
+    if (fromProjections !== null) return fromProjections;
+  } catch {
+    // Older hosts without session/projections fall through to subagent.list.
+  }
+  const result = await call('subagent.list', { parentSessionId });
+  const value = result?.value !== undefined ? result.value : result;
+  return Array.isArray(value?.entries) ? value.entries : [];
+}
+
+/**
+ * The subagent catalog supplements loaded rows and decides whether the header
  * entry exists at all: children archived or missing from `session.list`
  * only appear here. Stale replies never land on a different session.
  */
@@ -99,14 +135,13 @@ export async function loadSubagentCatalog(parentSessionId) {
     && state.sessionId === parentSessionId
     && state.subagentCatalog?.sessionId === parentSessionId;
   try {
-    const result = await call('subagent.list', { parentSessionId });
-    const value = result?.value !== undefined ? result.value : result;
+    const entries = await fetchSubagentCatalogEntries(parentSessionId);
     if (!keep()) return;
     state.subagentCatalog = {
       sessionId: parentSessionId,
       loading: false,
       error: '',
-      entries: Array.isArray(value?.entries) ? value.entries : [],
+      entries,
     };
   } catch (error) {
     if (!keep()) return;
