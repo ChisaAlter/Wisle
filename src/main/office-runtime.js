@@ -63,17 +63,76 @@ function writeAtomic(file, contents) {
 }
 
 /**
- * The native engine package a target requires, or null where the kit's own
- * resolver legally falls back to WASM (Linux without a native build).
+ * @returns {string | undefined}
+ */
+function hostGlibcVersion() {
+  try {
+    const report = /** @type {{ header?: { glibcVersionRuntime?: string } }} */ (process.report.getReport());
+    const version = report.header?.glibcVersionRuntime;
+    return typeof version === 'string' && version ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Target suffix shared by the native engine package name
+ * (`@deepseek-ai/libreoffice-kit-<slug>`) and `prebuilds.json`'s `platform`.
+ * Linux native builds are glibc-only; musl hosts fall back to WASM in the kit.
  * @param {string} platform
  * @param {string} arch
+ * @returns {string | null}
+ */
+function officeEngineTargetSlug(platform, arch) {
+  if (!['x64', 'arm64'].includes(arch)) return null;
+  if (platform === 'win32' || platform === 'darwin') return `${platform}-${arch}`;
+  if (platform === 'linux') return `linux-${arch}-glibc`;
+  return null;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {number[] | null}
+ */
+function parseGlibcVersion(value) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?$/.test(value)) return null;
+  const parts = value.split('.').map(Number);
+  return parts.every((part) => Number.isSafeInteger(part)) ? parts : null;
+}
+
+/**
+ * @param {string} target
+ * @param {unknown} minimum - `prebuilds.engine.glibcMinimum` (optional).
+ * @param {string | undefined} hostGlibc
+ * @returns {boolean}
+ */
+function officeEngineLibcCompatible(target, minimum, hostGlibc) {
+  if (!target.endsWith('-glibc')) return minimum === undefined;
+  if (!hostGlibc) return false;
+  if (minimum === undefined) return true;
+  const minParts = parseGlibcVersion(minimum);
+  const hostParts = parseGlibcVersion(hostGlibc);
+  if (!minParts || !hostParts) return false;
+  for (let i = 0; i < Math.max(minParts.length, hostParts.length); i += 1) {
+    const m = minParts[i] ?? 0;
+    const h = hostParts[i] ?? 0;
+    if (m !== h) return m < h;
+  }
+  return true;
+}
+
+/**
+ * The native engine package a target requires, or null where the kit's own
+ * resolver legally falls back to WASM (Linux musl or without a native build).
+ * @param {string} platform
+ * @param {string} arch
+ * @param {string | null} [glibcVersion]
  * @returns {string|null}
  */
-function requiredEnginePackage(platform = process.platform, arch = process.arch) {
-  if (!['x64', 'arm64'].includes(arch)) return null;
-  if (platform === 'win32' || platform === 'darwin') return `${KIT_PACKAGE}-${platform}-${arch}`;
-  if (platform === 'linux') return `${KIT_PACKAGE}-linux-${arch}-glibc`;
-  return null;
+function requiredEnginePackage(platform = process.platform, arch = process.arch, glibcVersion = hostGlibcVersion()) {
+  const slug = officeEngineTargetSlug(platform, arch);
+  if (!slug || (platform === 'linux' && !glibcVersion)) return null;
+  return `${KIT_PACKAGE}-${slug}`;
 }
 
 /**
@@ -222,10 +281,11 @@ function resolveOfficeKit(harnessRoot) {
     throw Object.assign(new Error('内置 Office 引擎文件缺失，请重新下载并重装 Wisle。'), { detail: prebuildsFile });
   }
   const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
-  const target = `${process.platform}-${process.arch}`;
+  const target = engineName.slice(KIT_PACKAGE.length + 1);
   if (prebuilds.status !== 'built' || prebuilds.platform !== target || prebuilds.version !== engineVersion
     || prebuilds.engine?.kind !== 'native' || typeof prebuilds.engine.executable !== 'string'
-    || typeof prebuilds.engine.programDirectory !== 'string') {
+    || typeof prebuilds.engine.programDirectory !== 'string'
+    || !officeEngineLibcCompatible(target, prebuilds.engine.glibcMinimum, hostGlibcVersion())) {
     throw Object.assign(new Error('内置 Office 组件配置无效，请重新下载并重装 Wisle。'), { detail: `${prebuildsFile} platform=${prebuilds.platform} status=${prebuilds.status}` });
   }
   const executable = path.join(enginePackageDir, prebuilds.engine.executable);
@@ -413,6 +473,7 @@ module.exports = {
   OFFICE_SKILL_FOLDERS,
   requiredEnginePackage,
   requiredEngineVersion,
+  officeEngineTargetSlug,
   officeRuntimeCandidates,
   readRuntimeManifest,
   officeRuntimeEnv,

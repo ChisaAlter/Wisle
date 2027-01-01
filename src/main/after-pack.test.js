@@ -1315,6 +1315,64 @@ test('assertLibreOfficeKitEngine passes for win32-x64 and darwin-arm64 native en
   }
 });
 
+test('assertLibreOfficeKitEngine maps Linux glibc targetSlug and rejects wrong OS, arch, and libc metadata', (t) => {
+  for (const [arch, slug] of [['x64', 'linux-x64-glibc'], ['arm64', 'linux-arm64-glibc']]) {
+    const valid = fs.mkdtempSync(path.join(os.tmpdir(), `after-pack-lok-ok-${slug}-`));
+    t.after(() => fs.rmSync(valid, { recursive: true, force: true }));
+    writeLibreOfficeKitFixture(valid, slug);
+    const ok = assertLibreOfficeKitEngine(valid, { platform: 'linux', arch }, { forbidWasm: false });
+    assert.equal(ok.kitVersion, '0.2.3');
+    assert.equal(path.basename(ok.engineDir), `libreoffice-kit-${slug}`);
+  }
+
+  for (const [badPlatform, label] of [
+    ['linux-x64', 'bare platform without glibc suffix'],
+    ['linux-x64-musl', 'musl platform for glibc package'],
+    ['win32-x64', 'wrong OS win32'],
+    ['darwin-arm64', 'wrong OS darwin'],
+    ['linux-arm64-glibc', 'wrong arch arm64 on x64 target'],
+  ]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `after-pack-lok-badlinux-${label.replace(/\W+/g, '-')}-`));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    writeLibreOfficeKitFixture(dir, 'linux-x64-glibc', { platformOverride: badPlatform });
+    assert.throws(
+      () => assertLibreOfficeKitEngine(dir, { platform: 'linux', arch: 'x64' }, { forbidWasm: false }),
+      /Office 引擎与 kit 不一致/,
+      `${label} (${badPlatform}) must be rejected`,
+    );
+  }
+
+  // A bare `libreoffice-kit-linux-x64` package never satisfies the `-glibc` target closure.
+  const bareOnly = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-lok-barelinux-'));
+  t.after(() => fs.rmSync(bareOnly, { recursive: true, force: true }));
+  writeLibreOfficeKitFixture(bareOnly, 'linux-x64');
+  assert.throws(
+    () => assertLibreOfficeKitEngine(bareOnly, { platform: 'linux', arch: 'x64' }, { forbidWasm: false }),
+    /LibreOffice Kit 闭包不完整/,
+  );
+
+  // Target arch mismatch: an arm64 Linux target cannot use the x64 glibc engine.
+  const x64Engine = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-lok-archlinux-'));
+  t.after(() => fs.rmSync(x64Engine, { recursive: true, force: true }));
+  writeLibreOfficeKitFixture(x64Engine, 'linux-x64-glibc');
+  assert.throws(
+    () => assertLibreOfficeKitEngine(x64Engine, { platform: 'linux', arch: 'arm64' }, { forbidWasm: false }),
+    /LibreOffice Kit 闭包不完整/,
+  );
+
+  // Win/macOS metadata slugs remain exact (no -glibc or -msvc drift).
+  for (const [platform, arch, badSlug] of [
+    ['win32', 'x64', 'win32-x64-msvc'],
+    ['darwin', 'arm64', 'darwin-arm64-glibc'],
+  ]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `after-pack-lok-drift-${platform}-`));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const slug = `${platform}-${arch}`;
+    writeLibreOfficeKitFixture(dir, slug, { platformOverride: badSlug });
+    assert.throws(() => assertLibreOfficeKitEngine(dir, { platform, arch }), /Office 引擎与 kit 不一致/);
+  }
+});
+
 test('Office cleanup keeps live packages through a staging alias and only prunes unreferenced copies', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-lok-alias-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
