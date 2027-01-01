@@ -1,4 +1,5 @@
 import { isBlankSession } from '../conversation/title.js';
+import { isBuiltInPreset, presetDisplayText } from './preset-display.js';
 import { extractEntityProvenance } from './peer-provenance.js';
 
 function sessionItems(sessions) {
@@ -335,12 +336,14 @@ function withHeldLiveRow(liveRows, held) {
 function presetChoices(value) {
   const items = Array.isArray(value?.presets) ? value.presets : [];
   return items.flatMap((item) => {
-    if (item?.broken === true) return [];
+    if (item?.broken !== undefined && item?.broken !== null && item?.broken !== false) return [];
     const id = typeof item?.id === 'string' ? item.id : (typeof item?.agentPreset === 'string' ? item.agentPreset : '');
     if (!id) return [];
-    const name = typeof item?.name === 'string' && item.name.trim()
-      ? item.name.trim()
-      : (typeof item?.title === 'string' && item.title.trim() ? item.title.trim() : id);
+    const name = isBuiltInPreset(item)
+      ? presetDisplayText(item).name
+      : (typeof item?.name === 'string' && item.name.trim()
+        ? item.name.trim()
+        : (typeof item?.title === 'string' && item.title.trim() ? item.title.trim() : id));
     return [{ id, name }];
   });
 }

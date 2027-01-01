@@ -29,6 +29,8 @@ import { currentModeState, currentModelState, currentReadOnlyReason, currentRow,
 // @ts-expect-error -- browser cache-busting query string
 import { openSettings } from './settings.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
+import { sessionModeDetailRow } from './preset-mode.js?v=20270101-preset-mode';
+// @ts-expect-error -- browser cache-busting query string
 import { openWorkspaceTab } from './workspace-panel.js?v=20261226-scheme-a';
 
 /** @param {string} page */
@@ -97,6 +99,15 @@ function link(title, value, action, enabled = true) {
   return button;
 }
 
+/**
+ * Read-only row without chevron or disabled dimming.
+ * @param {string} title @param {string} value
+ */
+function staticLink(title, value) {
+  return h('div', { class: 'overview-link overview-static' },
+    h('span', {}, title), value && h('span', { class: 'overview-value' }, value));
+}
+
 /** @param {() => void} action */
 function leave(action) {
   show('');
@@ -113,10 +124,18 @@ function renderSummary(content) {
   renderSessionLinks(content, row, offline);
   if (state.cwd) renderWorkspaceLinks(content, offline);
   if (!isSubagentRow(row)) {
-    content.append(groupNode(
+    const modeInfo = sessionModeDetailRow();
+    const items = [];
+    if (modeInfo.visible) {
+      items.push(modeInfo.interactive && !offline
+        ? link('会话模式', modeInfo.name, () => leave(() => emit(AppEvents.PICKER_OPEN, 'agentPreset')), true)
+        : staticLink('会话模式', modeInfo.name));
+    }
+    items.push(
       link('模型', currentModelState().label, () => leave(() => emit(AppEvents.PICKER_OPEN, 'model')), canEdit),
       link('权限', currentModeState().currentLabel, () => leave(() => emit(AppEvents.PICKER_OPEN, 'mode')), canEdit),
-    ));
+    );
+    content.append(groupNode(...items));
   }
   if (notificationSupported(window) && window.Notification.permission === 'default') {
     content.append(link('开启任务通知', '', () => { void requestNotificationPermission().then(() => {

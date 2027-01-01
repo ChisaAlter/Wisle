@@ -11,6 +11,9 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { descNode, drillChevron, fieldInput } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason, isCloudViewer } from './selectors.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { canSwitchSessionModeMenu, presetOptionRow, selectSessionPresetMode, sessionModeSnapshot } from './preset-mode.js?v=20270101-preset-mode';
+import { presetDisplayText } from '../host/preset-display.js';
 import { closeGitLayer, renderApprovalInboxSheet, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
@@ -90,6 +93,26 @@ function modePickerCard() {
 function renderModePickerSheet() {
   const { layer, sheet } = sheetLayer('权限', closePicker);
   sheet.append(modePickerCard());
+  sheetRoot.append(layer);
+}
+
+/** Session-mode picker: composer-anchored menu listing visible localized modes. */
+function renderAgentPresetPickerSheet() {
+  const { layer, sheet } = sheetLayer('会话模式', closePicker);
+  const { visibleRows, currentId } = sessionModeSnapshot();
+  const card = document.createElement('div');
+  card.className = 'card';
+  for (const preset of visibleRows) {
+    const disp = presetDisplayText(preset, 'zh');
+    card.append(presetOptionRow({
+      label: disp.name,
+      hint: disp.description || '',
+      current: preset.id === currentId,
+      presetId: preset.id,
+      onClick: () => { void selectSessionPresetMode(preset.id); },
+    }));
+  }
+  sheet.append(card);
   sheetRoot.append(layer);
 }
 
@@ -276,6 +299,7 @@ export function openPicker(kind) {
     return;
   }
   if (currentReadOnlyReason()) return;
+  if (kind === 'agentPreset' && !canSwitchSessionModeMenu()) return;
   if (navigationBusy()) return;
   state.newSession = null;
   state.history = null;
@@ -479,6 +503,10 @@ export function renderSheet() {
   }
   if (state.pickerSheet === 'mode') {
     renderModePickerSheet();
+    return;
+  }
+  if (state.pickerSheet === 'agentPreset') {
+    renderAgentPresetPickerSheet();
     return;
   }
   if (state.pickerSheet === 'model') {

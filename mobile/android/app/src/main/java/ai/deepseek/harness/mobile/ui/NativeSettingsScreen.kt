@@ -108,7 +108,7 @@ private val INFO_VISUAL_REPLIES get() = settingsText("允许智能体在对比�
 private val INFO_SESSION_MODELS get() = settingsText("为当前会话选择模型、推理等级、权限模式以及是否开启「计划模式」。如需设置桌面端默认模型或配置提供商 API 密钥，请前往「设置 → 模型与提供商」。", "Choose the model, reasoning level, permission mode, and plan mode for this session. To set the desktop default model or provider API keys, go to Settings → Models and providers.")
 private val INFO_PLAN_MODE get() = settingsText("开启后，输入框顶部会显示「计划」标签，智能体在执行改动或运行命令前会先提出执行方案，待你确认后再开始执行。", "Show a Plan label above the composer. Before making changes or running commands, the agent proposes a plan for your approval.")
 private val INFO_PROVIDERS get() = settingsText("管理已连接桌面端的模型提供商接口、可用模型列表与 API 密钥凭据。\n• 密钥仅加密写入桌面端，界面不回显明文\n• 保存修改后自动刷新可用模型列表", "Manage model providers, available models, and API credentials on the connected desktop.\n• Keys are sent encrypted and never displayed in plain text.\n• Saving refreshes the available model list.")
-private val INFO_PRESETS get() = settingsText("查看并选择已连接桌面端的智能体预设，新会话会默认采用所选预设；可随时点击「取消默认预设」恢复不指定。", "View and choose agent presets from the connected desktop. New sessions use the selected preset by default; choose Cancel default preset to clear it.")
+private val INFO_PRESETS get() = settingsText("新会话默认使用所选预设；可选模式与桌面「会话模式」高级设置保持一致。", "New sessions use the selected preset by default. Available modes follow the desktop Session modes advanced settings.")
 
 private val DESKTOP_DELEGATED_SECTIONS = setOf("account", "settings", "mcp", "skills", "plugins", "automation")
 private val HOST_BACKED_SETTINGS_SECTIONS = setOf("conversation", "models", "providers", "presets")
@@ -1321,7 +1321,8 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
 
 @Composable
 private fun HostPresetsSettingsSection(vm: DshViewModel, available: Boolean) {
-    NativeSectionHeader(settingsText("智能体预设", "Agent presets"), trailing = { WisleInfoTip(settingsText("智能体预设", "Agent presets"), settingsText(INFO_PRESETS, "View and choose a preset from the connected desktop. New sessions use the selected default; choose Cancel default preset to clear it.")) })
+    NativeSectionHeader(settingsText("智能体预设", "Agent presets"), trailing = { WisleInfoTip(settingsText("智能体预设", "Agent presets"), INFO_PRESETS) })
+    SettingsNote(INFO_PRESETS)
     if (vm.route != Route.Chat) {
         SettingsNote(settingsText("连接电脑后可同步智能体预设。", "Connect to a computer to sync agent presets."))
         return
@@ -1351,22 +1352,19 @@ private fun HostPresetsSettingsSection(vm: DshViewModel, available: Boolean) {
         }
     }
 
-    if (vm.agentPresets.isEmpty()) {
+    val presetRows = visiblePresetModes(vm.agentPresets, vm.chat.agentPresetChatEnabled, vm.chat.agentPresetChatSwitchSupported)
+    if (presetRows.isEmpty()) {
         SettingsNote(if (vm.chat.offline) settingsText("连接已断开，恢复后可读取智能体预设。", "Disconnected. Reconnect to load agent presets.") else settingsText("当前电脑没有配置额外智能体预设。", "No additional agent presets are configured on this computer."))
         return
     }
     NativeGroupCard {
-        vm.agentPresets.forEachIndexed { idx, preset ->
+        presetRows.forEachIndexed { idx, preset ->
             if (idx > 0) NativeGroupDivider(startIndent = 44.dp)
             val isDefault = hostDefaultId == preset.id || (hostDefaultId.isBlank() && vm.selectedAgentPresetId == preset.id)
-            val tag = buildList {
-                if (hostDefaultId == preset.id) add(settingsText("电脑默认", "Desktop default"))
-                if (vm.selectedAgentPresetId == preset.id) add(settingsText("手机新建预设", "Phone new-session preset"))
-                if (preset.description.isNotBlank()) add(preset.description)
-            }.joinToString(" · ")
+            val text = presetDisplayText(preset, settingsUseEnglishFromSystem())
             NativeChoiceRow(
-                label = preset.name,
-                detail = tag,
+                label = text.name,
+                detail = text.description,
                 glyph = NativeGlyph.Spark,
                 selected = isDefault,
                 enabled = available && !vm.hostSettingsBusy,

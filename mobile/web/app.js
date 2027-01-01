@@ -26,6 +26,8 @@ import { closeScan, initScanButton } from './app/scan.js?v=20261117-app-split';
 import { handleBotsDevicesChanged, openWorkspacePane, renderScreen, setDrawerOpen } from './app/screens.js?v=20261117-app-split';
 import { call, pullCurrentHistory, readVisibleResult, refreshHostCatalog, refreshProjections, renderBlankHero } from './app/session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
+import { installPresetModeUi } from './app/preset-mode.js?v=20270101-preset-mode';
+// @ts-expect-error -- browser cache-busting query string
 import { installSessionPanel } from './app/session-panel.js?v=20261216-session';
 import { answerLegacyApproval, cancelRun, createSession, forkSession, loadHistoryPage, moveSession, openHistorySheet, respondToPendingApproval, respondToPendingQuestion, runHostCommand, runSessionConfirm, sendPrompt, startSessionConfirm, startSessionRename, submitSessionRename, unarchiveFromHistory } from './app/session-actions.js?v=20261117-app-split';
 import { changeAgentMode, changeAgentModel, closeSettings, loadModelPane, openSettings, renderSettings, renderSettingsForSession } from './app/settings.js?v=20261117-app-split';
@@ -149,6 +151,7 @@ function registerAppBus() {
 
 registerAppBus();
 installSessionPanel();
+installPresetModeUi();
 
 for (const button of el('session-filters').querySelectorAll('button')) {
   button.addEventListener('click', () => {

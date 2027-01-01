@@ -151,6 +151,9 @@ test('hostRpcTarget maps dotted SPA names onto 0.1.2 slash endpoints', () => {
   assert.deepEqual(hostRpcTarget('host.listDirectory'), { path: '/api/directoryPicker/list', wireMethod: 'directoryPicker/list' });
   assert.deepEqual(hostRpcTarget('host.createDirectory'), { path: '/api/directoryPicker/createDirectory', wireMethod: 'directoryPicker/createDirectory' });
   assert.deepEqual(hostRpcTarget('agentPreset.list'), { path: '/api/agentPresets/list', wireMethod: 'agentPresets/list' });
+  assert.deepEqual(hostRpcTarget('agentPreset.select'), { path: '/api/agentPresets/select', wireMethod: 'agentPresets/select' });
+  assert.equal(isAllowedHostMethod('agentPreset.select'), true);
+  assert.equal(isAllowedHostMethod('agentPresets/select'), false);
   assert.deepEqual(hostRpcTarget('commands/list'), { path: '/api/commands/list', wireMethod: 'commands/list' });
 });
 
@@ -168,6 +171,63 @@ test('hostRpcPayload wraps a bare object as Typert args', () => {
   assert.deepEqual(hostRpcPayload('host.listDirectory', {}), { args: {} });
   assert.deepEqual(hostRpcPayload('host.listDirectory', { path: 'C:/Ai' }), { args: { path: 'C:/Ai' } });
   assert.deepEqual(hostRpcPayload('host.createDirectory', { path: 'C:/Ai', name: 'tmp' }), { args: { path: 'C:/Ai', name: 'tmp' } });
+  assert.deepEqual(hostRpcPayload('agentPreset.select', { agentId: 's1', agentPreset: 'chat' }), { args: { agentId: 's1', agentPreset: 'chat' } });
+  assert.deepEqual(hostRpcPayload('agentPreset.select', { args: { agentId: 's1', agentPreset: 'ptc' } }), { args: { agentId: 's1', agentPreset: 'ptc' } });
+});
+
+test('agentPreset.select tunnel forwards owner switch and propagates locked errors without joining Cloud Share allowlists', async () => {
+  const { CLOUD_SHARE_SESSION_READ_METHODS, CLOUD_SHARE_SESSION_RUN_METHODS } = require('./dshd-host-rpc-spec');
+  assert.equal(CLOUD_SHARE_SESSION_READ_METHODS.has('agentPreset.select'), false);
+  assert.equal(CLOUD_SHARE_SESSION_RUN_METHODS.has('agentPreset.select'), false);
+  assert.equal(CLOUD_SHARE_SESSION_RUN_METHODS.has('host.session.agentPreset.select'), false);
+
+  /** @type {Request | null} */
+  let seen = null;
+  const selected = await forwardHostRpc({
+    origin: 'http://127.0.0.1:3080',
+    method: 'agentPreset.select',
+    payload: { agentId: 'session-1', agentPreset: 'chat' },
+    cookie: 'dsh-browser-session=owner-cookie',
+    fetchImpl: async (url, init) => {
+      seen = new Request(url, init);
+      return new Response(JSON.stringify({
+        type: 'server-response',
+        rpcId: JSON.parse(init.body).rpcId,
+        result: { ok: true, value: 'chat' },
+      }), { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  assert.equal(selected.ok, true);
+  assert.equal(selected.value, 'chat');
+  assert.ok(seen);
+  assert.equal(new URL(seen.url).pathname, '/api/agentPresets/select');
+  assert.equal(seen.headers.get('cookie'), 'dsh-browser-session=owner-cookie');
+  const wire = JSON.parse(await seen.clone().text());
+  assert.equal(wire.method, 'agentPresets/select');
+  assert.deepEqual(wire.payload.args, { agentId: 'session-1', agentPreset: 'chat' });
+
+  const locked = /** @type {{ ok: boolean, error?: { code?: string, message?: string } }} */ (await forwardHostRpc({
+    origin: 'http://127.0.0.1:3080',
+    method: 'agentPreset.select',
+    payload: { agentId: 'session-1', agentPreset: 'minimal' },
+    fetchImpl: async (_url, init) => new Response(JSON.stringify({
+      type: 'server-response',
+      rpcId: JSON.parse(init.body).rpcId,
+      result: { ok: false, error: { code: 'agent-preset/locked', message: 'agent preset is locked after the first turn' } },
+    }), { headers: { 'content-type': 'application/json' } }),
+  }));
+  assert.equal(locked.ok, false);
+  assert.equal(locked.error?.code, 'agent-preset/locked');
+
+  await assert.rejects(
+    forwardHostRpc({
+      origin: 'http://127.0.0.1:3080',
+      method: 'agentPresets/select',
+      payload: { agentId: 'session-1', agentPreset: 'chat' },
+      fetchImpl: async () => { throw new Error('must not reach host'); },
+    }),
+    /host 方法不允许转发/,
+  );
 });
 
 test('forwardHostRpc attaches the desktop-redeemed harness Cookie and still strips phone cookies', async () => {

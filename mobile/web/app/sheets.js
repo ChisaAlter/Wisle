@@ -3,6 +3,7 @@ import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { sessionTitle } from '../conversation/title.js';
 import { insertSessionMove } from '../host/catalog.js';
+import { isCurrentPresetOnlyChoice, presetDisplayText } from '../host/preset-display.js';
 import { isLivePeerEntity, resolveCloudSourceBadge } from '../host/peer-provenance.js';
 import { isSubagentRow, parentSessionIdOf, subagentSheetItems } from '../chisacode/directory.js?v=20261115-subagents';
 import { showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
@@ -11,6 +12,10 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split';
 import { descNode, fieldInput, ghostButton, primaryButton, sourceBadgeNode } from './nodes.js?v=20261117-app-split';
 import { currentRow, sessionRowById, isCloudViewer } from './selectors.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { newSessionPresetSelection, presetOptionRow } from './preset-mode.js?v=20270101-preset-mode';
+// @ts-expect-error -- browser cache-busting query string
+import { updateNewSession } from './new-session.js?v=20261117-app-split';
 
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
@@ -65,6 +70,7 @@ export function sheetTrigger() {
   if (state.attachOpen) return el('attach-toggle');
   if (state.pickerSheet === 'model') return modelChip;
   if (state.pickerSheet === 'mode') return accessChip;
+  if (state.pickerSheet === 'agentPreset') return modelChip;
   if (state.gitDialog === 'menu') return gitPill;
   if (state.approvalInboxOpen) return approvalInboxBtn;
   if (state.subagentSheet) return subagentsBtn;
@@ -131,14 +137,35 @@ export function renderNewSessionSheet() {
     return;
   }
   if (session.step === 'workspace') {
-    for (const preset of session.presets || []) {
-      sheet.append(sheetItem({
-        label: `预设 · ${preset.name}`,
-        hint: '智能体预设',
-        enabled: !session.loading,
-        onClick: () => chooseNewSessionWorkspace(null, { agentPreset: preset.id }),
-      }));
+    const { rows: modeRows, currentId: currentModeId } = newSessionPresetSelection(session);
+    if (modeRows.length > 0 && !isCurrentPresetOnlyChoice(modeRows, currentModeId)) {
+      const modeTitle = document.createElement('p');
+      modeTitle.className = 'sheet-title';
+      modeTitle.textContent = '会话模式';
+      const modeCard = document.createElement('div');
+      modeCard.className = 'card';
+      for (const preset of modeRows) {
+        const disp = presetDisplayText(preset, 'zh');
+        modeCard.append(presetOptionRow({
+          label: disp.name,
+          hint: disp.description || '',
+          current: preset.id === currentModeId,
+          enabled: !session.loading,
+          presetId: preset.id,
+          onClick: () => {
+            if (state.newSession !== session) return;
+            updateNewSession({ selectedPresetId: preset.id });
+          },
+        }));
+      }
+      sheet.append(modeTitle, modeCard);
     }
+    const wsTitle = document.createElement('p');
+    wsTitle.className = 'sheet-title';
+    wsTitle.textContent = '选择工作区';
+    sheet.append(wsTitle);
+    const wsCard = document.createElement('div');
+    wsCard.className = 'card';
     for (const workspace of session.workspaces) {
       const badge = state.transport === 'cloud' && workspace.id && !workspace.browse
         ? sourceBadgeNode(resolveCloudSourceBadge(workspace, {
@@ -147,14 +174,15 @@ export function renderNewSessionSheet() {
           fallbackId: workspace.id,
         }))
         : null;
-      sheet.append(sheetItem({
+      wsCard.append(sheetItem({
         label: workspace.name,
         hint: workspace.cwd || '',
         badge,
         enabled: !session.loading,
-        onClick: () => chooseNewSessionWorkspace(workspace),
+        onClick: () => chooseNewSessionWorkspace(workspace, currentModeId ? { agentPreset: currentModeId } : {}),
       }));
     }
+    sheet.append(wsCard);
   } else if (session.step === 'browse' && session.browse) {
     const browse = session.browse;
     sheet.append(descNode(browse.path || ''));

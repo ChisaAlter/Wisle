@@ -9,6 +9,8 @@ import { settleOutbox } from '../conversation/outbox.js?v=20261028-mobile';
 import { foldEvents } from '../conversation/fold.js?v=20261028-mobile';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
+// @ts-expect-error -- browser cache-busting query string
+import { ensurePresetCatalogLoaded, syncPresetModeChrome } from './preset-mode.js?v=20270101-preset-mode';
 import { createCatalogRefreshScheduler, catalogRefreshReason } from '../host/catalog-refresh.js';
 import { sessionTitle } from '../conversation/title.js';
 import {
@@ -363,9 +365,8 @@ function applySessionValues(values) {
   });
   syncModelSelection();
   state.outbox = settleOutbox(state.outbox, foldEvents(state.events), queuedMessages(state.sessionValues));
-  renderLog();
-  renderComposer();
-  renderSettingsForSession();
+  renderLog(); renderComposer(); renderSettingsForSession();
+  syncPresetModeChrome();
 }
 
 const scheduleCatalogRefresh = createCatalogRefreshScheduler(async () => {
@@ -585,7 +586,7 @@ function handleMuxFrame(frame) {
     }
   }
   const refreshReason = catalogRefreshReason(payload);
-  if (refreshReason) scheduleCatalogRefresh(refreshReason);
+  if (refreshReason) scheduleCatalogRefresh(refreshReason); if (payload?.type === 'settings/document-updated') void ensurePresetCatalogLoaded({ force: true });
   if (
     payload?.type === 'host/session-status'
     || payload?.type === 'host/session-added'
@@ -658,7 +659,7 @@ function handleMuxFrame(frame) {
       renderSessions();
     }
     renderComposer();
-    renderSettingsForSession();
+    renderSettingsForSession(); syncPresetModeChrome();
   }
   applyLiveMuxEvent(payload);
 }

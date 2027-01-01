@@ -120,9 +120,10 @@ internal fun DshViewModel.onMux(payload: JsonObject) {
             "credentials/record-updated", "credentials/reference-updated", "authorization/settled")) {
         if (foreground && catalogReady) {
             refreshModelCatalogAsync(chat.sessionId)
-            if (hostSettingsNamespaces.isNotEmpty() || panel == "settings") {
+            if (hostSettingsNamespaces.isNotEmpty() || panel == "settings" || panel == "new" || hostSettingsLoadedServer == selectedServer) {
                 action { connection, epoch -> fetchHostSettings(connection, epoch) }
             }
+            if (type == "settings/document-updated") ensureAgentPresetsLoaded(force = true)
         } else {
             modelCatalogDirty = true
         }

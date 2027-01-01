@@ -753,6 +753,12 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
     }
     beforeSeq = minSeq
     val values = projections["values"].objectValue()
+    val presetValue = values["agentPreset"] as? JsonPrimitive
+    val projectedPreset = presetValue?.takeIf { it.isString }?.content.orEmpty()
+    val presetSelectable = (values["agentPresetSelectable"] as? JsonPrimitive)?.booleanOrNull ?: false
+    val sessionBlankMeta = (values["sessionListMetadata"].objectValue()["blank"] as? JsonPrimitive)?.booleanOrNull
+    val presetOwned = values["presentation"].objectValue().string("owner").isNotBlank() ||
+        values["sessionListMetadata"].objectValue()["presentation"].objectValue().string("owner").isNotBlank()
     val selection = values["modelSelection"].objectValue()
     val currentModel = listOf("next", "pending", "lastUsed").firstNotNullOfOrNull { selection[it] as? JsonObject } ?: obj()
     val permissions = values["permissions"].objectValue().string("currentValue")
@@ -793,6 +799,8 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
             currentSession()?.origin != "subagent" &&
             (id to it.seq) !in settledNextPrompts
     }
+    val rosterForChat = agentPresets
+    val unavailableForChat = agentPresetUnavailable
     update { copy(rows = nextRows, overview = nativeSessionOverview(values, history), queue = nativeQueuedMessages(values), usage = nativeSessionUsage(values), olderLoading = false, error = if (catalogReady) "" else error,
         title = values.string("title").ifBlank { title },
         running = isRunningNow,
@@ -808,7 +816,13 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
         modelCurrentEffort = if (currentModel.isNotEmpty()) currentModel.string("reasoningEffort") else modelCurrentEffort,
         model = currentModel.string("model").ifBlank { model },
         nextPromptSuggestion = immediateSuggestion?.text.orEmpty(),
-        nextPromptSeq = immediateSuggestion?.seq) }
+        nextPromptSeq = immediateSuggestion?.seq,
+        agentPreset = projectedPreset,
+        agentPresetSelectable = presetSelectable,
+        sessionBlankMeta = sessionBlankMeta,
+        agentPresetOwned = presetOwned,
+        agentPresetRoster = rosterForChat,
+        agentPresetUnavailable = unavailableForChat) }
     if (!older) acknowledgeVisibleResult()
     if (!older && !isRunningNow && !isManagedNow && cachedForTurn == null && hostNextPromptEnabled() && nextRows.isNotEmpty() && chat.readOnly.isBlank() && currentSession()?.origin != "subagent") {
         fetchNextPromptSuggestionAsync(connection, epoch, id, revision, turnSeq)
@@ -1210,6 +1224,21 @@ internal fun DshViewModel.onChatActionImpl(request: NativeChatAction) {
                         command(connection, id, "/permission ${request.id}")
                     }
                 }
+                "agentPreset" -> {
+                    val targetPreset = request.id.ifBlank { request.text }.trim()
+                    require(targetPreset.isNotBlank()) { "请选择会话模式。" }
+                    val failure = runCatching {
+                        connection.host("agentPreset.select", obj("agentId" to id, "agentPreset" to targetPreset))
+                    }.exceptionOrNull()
+                    if (failure != null) {
+                        if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                        if ((failure as? MobileRpcException)?.code == "agent-preset/locked") {
+                            report("会话已开始，会话模式已锁定", FeedbackTone.Info)
+                        } else {
+                            report("无法切换会话模式，请重试。", FeedbackTone.Error)
+                        }
+                    }
+                }
                 "plan" -> command(connection, id, "/plan")
                 "planOff" -> command(connection, id, "/plan off")
                 "slash" -> command(connection, id, request.line)
@@ -1346,6 +1375,7 @@ internal fun DshViewModel.cancelEditUserMessageImpl() {
     if (sid.isNotBlank()) saveDraft(sid, original, immediate = true)
 }
 internal fun DshViewModel.openNewSessionPanelImpl() {
+    selectedAgentPresetId = ""
     panel = "new"
     ensureAgentPresetsLoaded()
 }
