@@ -23,7 +23,7 @@
 - checkJs 类型基线的消减、配额与收紧流程见[类型基线消减计划](docs/maintenance/typecheck-baseline.md)；收紧后的基线与源码修复同批提交。
 - 改动 `.github/workflows/` 或 `.github/actions/` 时，`Core CI` 的 `workflow-lint` 任务会执行 `actionlint` 和 `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions`。本地也可按需运行这两项检查。
 - 文档改动运行 `npm run docs:check`。改动[移动网页](tools/mobile-web-qa/README.md)或[内置模块](vendor/README.md)时，按对应说明选择检查。
-- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 的 `Core Gate` 与 `Windows Gate` 均通过后，由维护者先在 main 手动触发 `Build Release Candidate`（生成不可变候选清单），再触发 `Release` 分发。
+- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 的 `Core Gate` 与 `Windows Gate` 均通过后，由维护者先在 main 手动触发 `Build Release Candidate`（生成不可变候选清单），再触发 `Release` 分发。`primary` 候选构建在构建前会校验 `package.json` 版本严格高于最新已发布桌面 tag，漏 bump 或非更新版本直接失败；`Release` 发布前同样 fail-closed 校验版本新旧，只有同一源提交已发布 Release 的重复触发才幂等跳过且不覆盖产物（`macos-supplement` 候选用于补发已发布版本的 Mac 包，不要求版本高于最新 tag）。
 
 ## 文档归属
 

@@ -579,6 +579,7 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   assert.equal(buildRel.on.pull_request, undefined)
   assert.equal(buildRel.on.push, undefined)
   assert.ok(Object.hasOwn(buildRel.on, 'workflow_dispatch'))
+  assert.deepEqual(Object.keys(buildRel.on), ['workflow_dispatch'], 'build-release.yml must never trigger on merge/push/PR to main')
   assert.deepEqual(buildRel.on.workflow_dispatch.inputs.intent.options, ['primary', 'macos-supplement'])
   assert.equal(buildRel.on.workflow_dispatch.inputs.include_windows_test_signing.type, 'boolean')
   assert.equal(buildRel.on.workflow_dispatch.inputs.include_windows_test_signing.default, false)
@@ -590,6 +591,15 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   const verifyRun = verifyJob.steps.find(s => s.id === 'check')?.run || ''
   assert.match(verifyRun, /\.github\/workflows\/ci-core\.yml/)
   assert.match(verifyRun, /\.github\/workflows\/ci-windows\.yml/)
+  const verifyCiIdx = verifyJob.steps.findIndex(s => String(s.run || '').trim() === 'npm ci --ignore-scripts')
+  const verifyCheckIdx = verifyJob.steps.findIndex(s => s.id === 'check')
+  assert.ok(verifyCiIdx >= 0 && verifyCiIdx < verifyCheckIdx, 'verify must install deps (semver) before check-release-version.mjs')
+  assertActiveStep(verifyJob.steps[verifyCiIdx])
+  assertActiveStep(verifyJob.steps[verifyCheckIdx])
+  const versionGateIdx = verifyRun.indexOf('node scripts/check-release-version.mjs --latest-published "${INPUT_INTENT:-primary}"')
+  const ciLookupIdx = verifyRun.indexOf('actions/runs?head_sha=')
+  assert.ok(versionGateIdx >= 0 && ciLookupIdx > versionGateIdx, 'version newness gate must fail fast before CI lookup and all platform builds')
+  assert.equal(verifyJob.steps.some(s => s['continue-on-error']), false, 'verify steps must never continue-on-error')
 
   // Windows release packaging & segregated test-signing (I-17)
   const winRel = buildRel.jobs['windows-release']
@@ -641,6 +651,7 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   assert.equal(release.on.workflow_run, undefined)
   assert.equal(release.on.push, undefined)
   assert.equal(release.on.pull_request, undefined)
+  assert.deepEqual(Object.keys(release.on), ['workflow_dispatch'], 'release.yml must only trigger on manual workflow_dispatch')
   assert.equal(release.on.workflow_dispatch.inputs.run_id.required, true)
   assert.equal(release.jobs.publish.if, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'")
   const resolveRun = release.jobs.publish.steps.find(s => s.id === 'source')?.run || ''
@@ -1045,4 +1056,53 @@ test('planner API parity when Validation Planner exports are present on scripts/
       assert.ok(winBuildRun.includes(file), `ci-windows.yml#windows-build missing postBuild test ${file}`)
     }
   }
+})
+
+test('windows-installer-smoke.yml is isolated from normal PR gates and exercises official main and launcher NSIS targets', () => {
+  const wf = readWorkflow('windows-installer-smoke.yml')
+  assert.ok(Array.isArray(wf.on.schedule) && wf.on.schedule.length >= 1, 'windows-installer-smoke.yml must have a nightly schedule trigger')
+  assert.ok(Object.hasOwn(wf.on, 'workflow_dispatch'), 'windows-installer-smoke.yml must support workflow_dispatch')
+  assert.ok(!Object.hasOwn(wf.on, 'pull_request_target'), 'windows-installer-smoke.yml must not use pull_request_target')
+  assert.ok(!Object.hasOwn(wf.on, 'workflow_run'), 'windows-installer-smoke.yml must not use workflow_run')
+
+  const expectedPaths = [
+    '.github/workflows/windows-installer-smoke.yml',
+    'scripts/run-windows-installer-smoke.mjs',
+    'scripts/run-windows-installer-smoke.test.mjs',
+    'scripts/lib/windows-installer-smoke-*.mjs',
+  ]
+  assert.deepEqual(wf.on.pull_request?.paths, expectedPaths, 'PR paths must stay strictly scoped to this workflow and its installer smoke scripts')
+  assert.deepEqual(wf.on.push?.paths, expectedPaths, 'main push paths must stay scoped to this workflow and its installer smoke scripts')
+  assert.deepEqual(wf.on.push?.branches, ['main'])
+
+  const job = wf.jobs['windows-installer-smoke']
+  assert.ok(job, 'windows-installer-smoke job missing')
+  assert.equal(job['runs-on'], 'windows-latest')
+  assert.ok(job['timeout-minutes'] >= 60, 'installer smoke needs room for full NSIS build and install runs')
+  const jobRun = job.steps.map(s => String(s.run || '')).join('\n')
+  assert.ok(jobRun.includes('npm run dist'), 'must build main NSIS installer via official npm run dist')
+  assert.ok(jobRun.includes('npm run dist:launcher'), 'must build launcher NSIS installer via official npm run dist:launcher')
+  assert.equal(/npm run pack:launcher/.test(jobRun), false, 'launcher NSIS installer test must not use --dir pack:launcher')
+  assert.ok(jobRun.includes('node scripts/run-windows-installer-smoke.mjs'), 'must execute scripts/run-windows-installer-smoke.mjs')
+  const upload = job.steps.find(s => String(s.uses || '').startsWith('actions/upload-artifact@'))
+  assert.ok(upload, 'must upload installer smoke evidence logs/reports')
+  assert.equal(upload.if, 'always()', 'evidence upload must run even when an installer assertion fails')
+  assert.match(String(upload.with?.path), /work\/windows-installer-smoke\//)
+})
+
+test('build-release production-image uses explicit legacy mode for pre-manifest pinned image without weakening manifest probe logic', () => {
+  const buildRel = readWorkflow('build-release.yml')
+  const prodJob = buildRel.jobs['production-image']
+  assertActiveStep(prodJob.steps.find(s => String(s.run || '').includes('npm run test:cloud-image')))
+  const imageStep = prodJob.steps.find(s => String(s.run || '').includes('npm run test:cloud-image'))
+  assert.equal(imageStep.env?.WISLE_RPC_LEGACY_IMAGE, '1', 'production-image must explicitly set WISLE_RPC_LEGACY_IMAGE=1 via step env (not npm -- args)')
+  assert.match(imageStep.run, /npm run check:cloud-rpc -- --cloud --published/)
+  assert.match(imageStep.run, /npm run test:cloud-image/)
+  assert.equal(String(imageStep.run).includes('--legacy-image'), false, 'do not pass --legacy-image via npm run args on an && script')
+
+  const probe = readFileSync(new URL('./cloud-rpc/runtime-probe.mjs', import.meta.url), 'utf8')
+  assert.match(probe, /\/opt\/wisle\/harness\/rpc-manifest\.json/)
+  assert.match(probe, /assert\.equal\(process\.env\.WISLE_RPC_LEGACY_IMAGE, '1', 'Missing image RPC manifest'\)/)
+  assert.match(probe, /assert\.equal\(installed\.revision, contract\.revision\)/)
+  assert.match(probe, /assert\.ok\(installed\.methods\.includes\(name\), name\)/)
 })
