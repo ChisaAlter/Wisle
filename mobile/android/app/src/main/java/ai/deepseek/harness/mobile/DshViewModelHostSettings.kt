@@ -21,6 +21,7 @@ internal fun DshViewModel.resetHostSettingsState() {
     hostCredentials = emptyMap()
     hostSettingsLoadedServer = ""
     presetsLoadedServer = ""
+    presetsChatSettingLoadedServer = ""
     presetsLoading = false
     agentPresets = emptyList()
     agentPresetUnavailable = emptyMap()
@@ -43,19 +44,23 @@ internal fun DshViewModel.onDesktopConfigChanged() {
     ensureAgentPresetsLoaded(force = true)
 }
 
+private fun chatSwitchFromNamespaces(namespaces: List<HostSettingNamespace>): Pair<Boolean?, Boolean> {
+    val chatNs = namespaces.firstOrNull { it.ns == "ui-agent-preset" } ?: return null to false
+    return (chatNs.value["chatEnabled"] as? JsonPrimitive)?.booleanOrNull to true
+}
+
 /** Sync unfiltered healthy roster + unavailable metadata + chat switch onto chat UI state and reconcile staging. */
-private fun DshViewModel.syncPresetRosterToChat() {
-    val chatNs = hostSettingsNamespaces.firstOrNull { it.ns == "ui-agent-preset" }
-    val chatValue = (chatNs?.value?.get("chatEnabled") as? JsonPrimitive)?.booleanOrNull
-    val chatSupported = chatNs != null
-    val visible = visiblePresetModes(agentPresets, chatValue, chatSupported)
+private fun DshViewModel.syncPresetRosterToChat(chatValue: Boolean?, chatSupported: Boolean) {
+    val roster = agentPresets
+    val unavailable = agentPresetUnavailable
+    val visible = visiblePresetModes(roster, chatValue, chatSupported)
     if (selectedAgentPresetId.isNotBlank() && visible.none { it.id == selectedAgentPresetId }) {
         selectedAgentPresetId = ""
     }
     update {
         copy(
-            agentPresetRoster = agentPresets,
-            agentPresetUnavailable = agentPresetUnavailable,
+            agentPresetRoster = roster,
+            agentPresetUnavailable = unavailable,
             agentPresetChatEnabled = chatValue,
             agentPresetChatSwitchSupported = chatSupported,
         )
@@ -137,7 +142,9 @@ internal suspend fun DshViewModel.fetchHostSettings(connection: MobileSessionTra
     hostSettingsLoadedServer = selectedServer
     hostCredentials = credMap
     hostSettingsError = ""
-    syncPresetRosterToChat()
+    presetsChatSettingLoadedServer = selectedServer
+    val (chatValue, chatSupported) = chatSwitchFromNamespaces(namespaces)
+    syncPresetRosterToChat(chatValue, chatSupported)
 }
 internal fun DshViewModel.loadHostSettingsImpl(force: Boolean = false) {
     if (chat.offline || !catalogReady || client == null) return
@@ -194,7 +201,8 @@ private fun DshViewModel.mutateHostSetting(
             } else {
                 fetchHostSettings(connection, epoch)
             }
-            syncPresetRosterToChat()
+            val (chatValue, chatSupported) = chatSwitchFromNamespaces(hostSettingsNamespaces)
+            syncPresetRosterToChat(chatValue, chatSupported)
             if (ns == "agent-preset-registry" || ns == "ui-agent-preset") ensureAgentPresetsLoaded(force = true)
             if (epoch != generation) return@action
             hostSettingsNotice = notice
@@ -427,7 +435,7 @@ internal fun DshViewModel.ensureAgentPresetsLoadedImpl(force: Boolean = false) {
     val connection = client ?: return
     if (!foreground || targetServer.isBlank() || chat.offline || !catalogReady) return
     val presetsFresh = !force && presetsLoadedServer == targetServer
-    val settingsFresh = hostSettingsLoadedServer == targetServer && hostSettingsNamespaces.isNotEmpty()
+    val settingsFresh = presetsChatSettingLoadedServer == targetServer
     if ((presetsFresh && settingsFresh) || presetsLoading) return
     presetsLoading = true
     val epoch = generation
@@ -444,10 +452,13 @@ internal fun DshViewModel.ensureAgentPresetsLoadedImpl(force: Boolean = false) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
             }.getOrNull()
             if (epoch != generation || selectedServer != targetServer) return@launch
-            if (described != null) {
+            val (chatValue, chatSupported) = if (described != null) {
                 val namespaces = described.objects("namespaces").mapNotNull(::parseHostSettingNamespace)
-                hostSettingsNamespaces = namespaces
-                hostSettingsLoadedServer = targetServer
+                presetsChatSettingLoadedServer = targetServer
+                chatSwitchFromNamespaces(namespaces)
+            } else {
+                presetsChatSettingLoadedServer = targetServer
+                null to false
             }
             if (listed != null) {
                 val parsed = listed.objects("presets").mapNotNull { item ->
@@ -481,7 +492,7 @@ internal fun DshViewModel.ensureAgentPresetsLoadedImpl(force: Boolean = false) {
                 agentPresetUnavailable = unavailable
                 presetsLoadedServer = targetServer
             }
-            syncPresetRosterToChat()
+            syncPresetRosterToChat(chatValue, chatSupported)
         } finally {
             presetsLoading = false
         }

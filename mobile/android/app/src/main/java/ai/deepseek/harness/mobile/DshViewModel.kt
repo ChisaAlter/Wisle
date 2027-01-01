@@ -317,6 +317,7 @@ class DshViewModel(
         internal set
     internal val sessionGitCache = mutableMapOf<String, Pair<String, Int>>()
     internal var presetsLoadedServer = ""
+    internal var presetsChatSettingLoadedServer = ""
     internal var selectedAgentPresetId by mutableStateOf("")
     internal var newDirectoryName by mutableStateOf("")
     internal var sessionRevision = 0L

@@ -539,7 +539,7 @@ internal fun NativeRemoteScreen(
                                 .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(15.dp))
                                 .clickable(role = Role.Button) {
-                                    vm.selectedAgentPresetId = if (preset.id == presetDefaultId) "" else preset.id
+                                    vm.selectedAgentPresetId = preset.id
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -568,7 +568,7 @@ internal fun NativeRemoteScreen(
                     enabled = remoteAvailable,
                     glyph = NativeGlyph.NewChat,
                     showChevron = true,
-                    onClick = { vm.createSession(agentPreset = vm.selectedAgentPresetId) },
+                    onClick = { vm.createSession(agentPreset = vm.selectedAgentPresetId.ifBlank { presetDefaultId }) },
                 )
                 vm.workspaces.forEach { workspace ->
                     NativeGroupDivider(startIndent = 44.dp)
@@ -578,7 +578,7 @@ internal fun NativeRemoteScreen(
                         enabled = remoteAvailable,
                         glyph = NativeGlyph.Folder,
                         showChevron = true,
-                        onClick = { vm.createSession(workspace.id, vm.selectedAgentPresetId) },
+                        onClick = { vm.createSession(workspace.id, vm.selectedAgentPresetId.ifBlank { presetDefaultId }) },
                     )
                 }
                 NativeGroupDivider(startIndent = 44.dp)

@@ -799,6 +799,8 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
             currentSession()?.origin != "subagent" &&
             (id to it.seq) !in settledNextPrompts
     }
+    val rosterForChat = agentPresets
+    val unavailableForChat = agentPresetUnavailable
     update { copy(rows = nextRows, overview = nativeSessionOverview(values, history), queue = nativeQueuedMessages(values), usage = nativeSessionUsage(values), olderLoading = false, error = if (catalogReady) "" else error,
         title = values.string("title").ifBlank { title },
         running = isRunningNow,
@@ -819,8 +821,8 @@ internal suspend fun DshViewModel.loadHistory(connection: MobileSessionTransport
         agentPresetSelectable = presetSelectable,
         sessionBlankMeta = sessionBlankMeta,
         agentPresetOwned = presetOwned,
-        agentPresetRoster = agentPresets,
-        agentPresetUnavailable = agentPresetUnavailable) }
+        agentPresetRoster = rosterForChat,
+        agentPresetUnavailable = unavailableForChat) }
     if (!older) acknowledgeVisibleResult()
     if (!older && !isRunningNow && !isManagedNow && cachedForTurn == null && hostNextPromptEnabled() && nextRows.isNotEmpty() && chat.readOnly.isBlank() && currentSession()?.origin != "subagent") {
         fetchNextPromptSuggestionAsync(connection, epoch, id, revision, turnSeq)
@@ -1373,6 +1375,7 @@ internal fun DshViewModel.cancelEditUserMessageImpl() {
     if (sid.isNotBlank()) saveDraft(sid, original, immediate = true)
 }
 internal fun DshViewModel.openNewSessionPanelImpl() {
+    selectedAgentPresetId = ""
     panel = "new"
     ensureAgentPresetsLoaded()
 }
