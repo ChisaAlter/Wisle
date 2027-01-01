@@ -32,6 +32,7 @@ const {
   isRectVisibleOnDisplays,
   isValidRect,
 } = require('./window-geometry-guard');
+const { minimizeWindow } = require('./window-minimize');
 
 const TITLEBAR_HEIGHT = 40;
 const MAC_TRAFFIC_LIGHT_Y = 13;
@@ -329,14 +330,8 @@ function bindChromeIpc() {
     if (!win || win.isDestroyed()) {
       return;
     }
-    if (action === 'minimize' && win.minimizable) {
-      // After a caption-classified mousedown, Windows ignores minimize/maximize
-      // in the same turn; run on the next tick.
-      setImmediate(() => {
-        if (!win.isDestroyed() && win.minimizable) {
-          win.minimize();
-        }
-      });
+    if (action === 'minimize') {
+      minimizeWindow(win);
     } else if (action === 'maximize' && win.maximizable) {
       setImmediate(() => {
         if (win.isDestroyed() || !win.maximizable) {
