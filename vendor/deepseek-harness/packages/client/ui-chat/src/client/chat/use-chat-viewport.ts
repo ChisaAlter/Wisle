@@ -1796,7 +1796,8 @@ export class ChatViewport {
   get historyInputHeld(): boolean { return this.historyTouch || this.historyPointer }
 
   /**
-   * Select consumption behavior from current input and motion state.
+   * Select consumption behavior from current input and motion state. With native anchoring off, an outer scroll
+   * still awaiting scrollend defers consumption instead of retaining a paging anchor over reader movement.
    * @returns the blocker or positioning path for a prepared page.
    */
   historyConsumption(): 'motion' | 'touch' | 'pointer' | 'inner-scroll' | 'unavailable' | 'native' | 'preserve' | 'prepend' {
@@ -1809,7 +1810,7 @@ export class ChatViewport {
     if (this.historyPointer) return 'pointer'
     if (this.historyScrolling.size === 0) return elements.scroller.scrollTop <= 0.5 ? 'prepend' : 'preserve'
     if (this.preserving || typeof CSS === 'undefined' || !CSS.supports('overflow-anchor', 'auto')) return 'unavailable'
-    if (elements.scroller.style.overflowAnchor === 'none') return elements.scroller.scrollTop <= 0.5 ? 'prepend' : 'preserve'
+    if (elements.scroller.style.overflowAnchor === 'none') return 'inner-scroll'
     return elements.scroller.scrollTop <= 0.5 ? 'prepend' : 'native'
   }
 

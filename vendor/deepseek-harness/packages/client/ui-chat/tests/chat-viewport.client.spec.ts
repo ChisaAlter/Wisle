@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import { ChatNavigation, type ChatNavigationInput } from '../src/client/chat/use-chat-navigation.ts'
+import { ChatReading } from '../src/client/chat/use-chat-reading.ts'
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import { ScrollFollow, scrollMetrics } from '../src/client/chat/use-scroll-follow.ts'
 
@@ -1081,6 +1084,8 @@ it('takes overflow-anchor ownership while holding a non-tail position and restor
   try {
     settleParagraphSix(b)
     expect(b.scroller.style.overflowAnchor).toBe('none')
+    expect(b.viewport.historyConsumption()).toBe('inner-scroll')
+    b.scroller.dispatchEvent(new Event('scrollend'))
     expect(b.viewport.historyConsumption()).toBe('preserve')
 
     b.viewport.scrollToBottom(b.follow)
@@ -1103,6 +1108,86 @@ it('takes overflow-anchor ownership while holding a non-tail position and restor
   } finally {
     b2.viewport.detach()
     b2.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('defers automatic history consumption until outer scrolling ends instead of locking inertia', () => {
+  vi.useFakeTimers()
+  const b = mountReadingWidthBench()
+  try {
+    const reading = new ChatReading(b.viewport, { read: () => null, save: () => {} }, {
+      initialized: true, followingTail: false, activeTurn: 1, atFloor: false,
+    }, () => {}, b.follow)
+    const unbindFolds = reading.bindFolds()
+    const consumeOlder = vi.fn(() => true)
+    let input: ChatNavigationInput = {
+      isOpen: true, firstSeq: SessionSeq(20), hasMore: true, loadingOlder: false,
+      historyLoadStatus: 'idle', loadOlder: vi.fn(), consumeOlder, loadThrough: async () => {},
+    }
+    const navigation = new ChatNavigation(b.viewport, reading, input, () => {}, () => {})
+    vi.spyOn(b.viewport, 'confirmHistoryStart').mockReturnValue(true)
+    const disconnectViewport = b.viewport.connect({
+      scroll: (event) => { reading.onScroll(event) },
+      resize: () => {
+        if (navigation.contentCommitted()) {
+          navigation.reconcile()
+          return
+        }
+        navigation.requestHistoryCheck()
+      },
+      scrollEnd: (outer) => {
+        reading.onScrollEnd(outer)
+        navigation.requestHistoryCheck()
+      },
+      history: () => { navigation.requestHistoryCheck() },
+      interact: () => { navigation.readerInteracted() },
+      intent: () => {
+        reading.readerActed()
+        reading.interruptFollow()
+      },
+    })
+    const disconnectReading = reading.connect((sample) => {
+      navigation.readerSampled(sample)
+      navigation.requestHistoryCheck()
+    })
+    try {
+      navigation.requestHistoryCheck()
+      vi.advanceTimersByTime(50)
+      expect(input.loadOlder).toHaveBeenCalledOnce()
+
+      settleParagraphSix(b)
+      input = { ...input, historyLoadStatus: 'pendingConsumption' }
+      navigation.setInput(input)
+      expect(b.scroller.style.overflowAnchor).toBe('none')
+      navigation.requestHistoryCheck()
+      vi.advanceTimersByTime(50)
+
+      const beforeInertia = b.scroller.scrollTop
+      b.scroller.scrollTop = beforeInertia - 60
+      b.scroller.dispatchEvent(new Event('scroll'))
+
+      expect(b.scroller.scrollTop).toBe(beforeInertia - 60)
+      expect(b.viewport.preserving).toBe(false)
+      expect(consumeOlder).not.toHaveBeenCalled()
+
+      b.scroller.dispatchEvent(new Event('scrollend'))
+      vi.advanceTimersByTime(600)
+
+      expect(consumeOlder).toHaveBeenCalledOnce()
+      expect(b.scroller.scrollTop).toBe(beforeInertia - 60)
+    } finally {
+      disconnectReading()
+      disconnectViewport()
+      unbindFolds()
+      navigation.dispose()
+      reading.dispose()
+    }
+  } finally {
+    vi.useRealTimers()
+    b.viewport.detach()
+    b.scroller.remove()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }
