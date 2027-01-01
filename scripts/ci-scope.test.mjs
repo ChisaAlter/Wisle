@@ -1058,6 +1058,38 @@ test('planner API parity when Validation Planner exports are present on scripts/
   }
 })
 
+test('windows-installer-smoke.yml is isolated from normal PR gates and exercises official main and launcher NSIS targets', () => {
+  const wf = readWorkflow('windows-installer-smoke.yml')
+  assert.ok(Array.isArray(wf.on.schedule) && wf.on.schedule.length >= 1, 'windows-installer-smoke.yml must have a nightly schedule trigger')
+  assert.ok(Object.hasOwn(wf.on, 'workflow_dispatch'), 'windows-installer-smoke.yml must support workflow_dispatch')
+  assert.ok(!Object.hasOwn(wf.on, 'pull_request_target'), 'windows-installer-smoke.yml must not use pull_request_target')
+  assert.ok(!Object.hasOwn(wf.on, 'workflow_run'), 'windows-installer-smoke.yml must not use workflow_run')
+
+  const expectedPaths = [
+    '.github/workflows/windows-installer-smoke.yml',
+    'scripts/run-windows-installer-smoke.mjs',
+    'scripts/run-windows-installer-smoke.test.mjs',
+    'scripts/lib/windows-installer-smoke-*.mjs',
+  ]
+  assert.deepEqual(wf.on.pull_request?.paths, expectedPaths, 'PR paths must stay strictly scoped to this workflow and its installer smoke scripts')
+  assert.deepEqual(wf.on.push?.paths, expectedPaths, 'main push paths must stay scoped to this workflow and its installer smoke scripts')
+  assert.deepEqual(wf.on.push?.branches, ['main'])
+
+  const job = wf.jobs['windows-installer-smoke']
+  assert.ok(job, 'windows-installer-smoke job missing')
+  assert.equal(job['runs-on'], 'windows-latest')
+  assert.ok(job['timeout-minutes'] >= 60, 'installer smoke needs room for full NSIS build and install runs')
+  const jobRun = job.steps.map(s => String(s.run || '')).join('\n')
+  assert.ok(jobRun.includes('npm run dist'), 'must build main NSIS installer via official npm run dist')
+  assert.ok(jobRun.includes('npm run dist:launcher'), 'must build launcher NSIS installer via official npm run dist:launcher')
+  assert.equal(/npm run pack:launcher/.test(jobRun), false, 'launcher NSIS installer test must not use --dir pack:launcher')
+  assert.ok(jobRun.includes('node scripts/run-windows-installer-smoke.mjs'), 'must execute scripts/run-windows-installer-smoke.mjs')
+  const upload = job.steps.find(s => String(s.uses || '').startsWith('actions/upload-artifact@'))
+  assert.ok(upload, 'must upload installer smoke evidence logs/reports')
+  assert.equal(upload.if, 'always()', 'evidence upload must run even when an installer assertion fails')
+  assert.match(String(upload.with?.path), /work\/windows-installer-smoke\//)
+})
+
 test('build-release production-image uses explicit legacy mode for pre-manifest pinned image without weakening manifest probe logic', () => {
   const buildRel = readWorkflow('build-release.yml')
   const prodJob = buildRel.jobs['production-image']
