@@ -127,12 +127,12 @@
 
 | Platform | Version | GitHub Releases | CNB mirror |
 | --- | --- | --- | --- |
-| **Windows 10 / 11** (x64) | `v0.3.17` | [Wisle-Setup-0.3.17.exe](https://github.com/ChisaAlter/Wisle/releases/download/v0.3.17/Wisle-Setup-0.3.17.exe) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/v0.3.17/Wisle-Setup-0.3.17.exe) |
-| **macOS 14+** (Apple Silicon) | `v0.3.17` | [Wisle-0.3.17-mac-arm64.dmg](https://github.com/ChisaAlter/Wisle/releases/download/v0.3.17/Wisle-0.3.17-mac-arm64.dmg) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/v0.3.17/Wisle-0.3.17-mac-arm64.dmg) |
+| **Windows 10 / 11** (x64) | Latest stable | [GitHub Releases](https://github.com/ChisaAlter/Wisle/releases/latest) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/latest) |
+| **macOS 14+** (Apple Silicon) | Latest stable | [GitHub Releases](https://github.com/ChisaAlter/Wisle/releases/latest) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/latest) |
 | **Android 8.0+** (separate release) | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> Desktop installers through `v0.3.17` are unsigned. Check the download against `SHA512SUMS.txt` on the release page. On first launch on macOS, right-click the app and choose Open. Native window acrylic requires Windows 11 22H2 or later.
+> Desktop links above always open the latest published release page on GitHub and CNB (`Wisle-Setup-<version>.exe` and `Wisle-<version>-mac-arm64.dmg`). Verify downloads against `SHA512SUMS.txt` and GitHub artifact attestations on that page; signing details are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) and each release's notes. On first launch on macOS, right-click the app and choose Open. Native window acrylic requires Windows 11 22H2 or later.
 
 ### Quick start
 
