@@ -13,6 +13,40 @@ const { nsisUninstallRegistryId } = /** @type {{ nsisUninstallRegistryId: (appId
  * @typedef {{ type: string, data: string } | null} RegValueResult
  */
 
+
+/**
+ * Read the PE IMAGE_DIRECTORY_ENTRY_SECURITY certificate-table entry (offset + size)
+ * directly from a Windows PE binary. Unsigned binaries carry 0/0.
+ * @param {string} filePath
+ */
+export function hasPeAuthenticodeCertificate(filePath) {
+  const fd = fs.openSync(filePath, 'r')
+  let buf
+  try {
+    const probe = Buffer.alloc(65536)
+    const read = fs.readSync(fd, probe, 0, probe.length, 0)
+    buf = probe.subarray(0, read)
+  } finally {
+    fs.closeSync(fd)
+  }
+  if (buf.length < 512 || buf.readUInt16LE(0) !== 0x5a4d) throw new Error(`Not a PE (MZ) binary: ${filePath}`)
+  const peOffset = buf.readUInt32LE(0x3c)
+  if (peOffset + 264 > buf.length || buf.toString('ascii', peOffset, peOffset + 4) !== 'PE\0\0') {
+    throw new Error(`Invalid PE header: ${filePath}`)
+  }
+  const magic = buf.readUInt16LE(peOffset + 24)
+  const dataDirectoryOffset = peOffset + 24 + (magic === 0x20b ? 112 : 96)
+  if (magic !== 0x20b && magic !== 0x10b) throw new Error(`Unsupported PE optional header magic: 0x${magic.toString(16)}`)
+  const securityOffset = dataDirectoryOffset + 4 * 8
+  const certificateOffset = buf.readUInt32LE(securityOffset)
+  const certificateSize = buf.readUInt32LE(securityOffset + 4)
+  return {
+    hasCertificate: certificateOffset !== 0 && certificateSize !== 0,
+    certificateOffset,
+    certificateSize,
+  }
+}
+
 /**
  * Compute the HKCU NSIS install-record and uninstall keys for an appId.
  * @param {string} appId

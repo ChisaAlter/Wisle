@@ -27,6 +27,7 @@ import {
   inspectRuntimeLinks,
   unexpectedParentEntries,
   inspectLauncherMainLog,
+  hasPeAuthenticodeCertificate,
 } from './lib/windows-installer-smoke-utils.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -243,4 +244,28 @@ test('verifySetupMetadata checks latest.yml version against independent package 
   assert.equal(verifySetupMetadata(spec, '9.9.9').version, '9.9.9')
   writeLatest('9.9.8')
   assert.throws(() => verifySetupMetadata(spec, '9.9.9'), /version=9\.9\.8 expected=9\.9\.9/)
+})
+
+test('hasPeAuthenticodeCertificate detects empty vs populated PE security directory', (t) => {
+  const tempParent = createUniqueDir(os.tmpdir(), 'wisle-pe-unit-')
+  t.after(() => removeTreeSync(tempParent))
+  const makePe = (certOffset, certSize, magic = 0x20b) => {
+    const buf = Buffer.alloc(2048)
+    buf.writeUInt16LE(0x5a4d, 0)
+    buf.writeUInt32LE(0x80, 0x3c)
+    buf.write('PE\0\0', 0x80, 'ascii')
+    buf.writeUInt16LE(magic, 0x80 + 24)
+    const securityOffset = 0x80 + 24 + (magic === 0x20b ? 112 : 96) + 32
+    buf.writeUInt32LE(certOffset, securityOffset)
+    buf.writeUInt32LE(certSize, securityOffset + 4)
+    const file = path.join(tempParent, `pe-${magic}-${certOffset}-${certSize}.bin`)
+    atomicWriteFileSync(file, buf)
+    return file
+  }
+  assert.deepEqual(hasPeAuthenticodeCertificate(makePe(0, 0)), { hasCertificate: false, certificateOffset: 0, certificateSize: 0 })
+  assert.equal(hasPeAuthenticodeCertificate(makePe(0x400, 0x200)).hasCertificate, true)
+  assert.equal(hasPeAuthenticodeCertificate(makePe(0x400, 0x200, 0x10b)).hasCertificate, true)
+  const bad = path.join(tempParent, 'not-pe.bin')
+  atomicWriteFileSync(bad, Buffer.alloc(1024))
+  assert.throws(() => hasPeAuthenticodeCertificate(bad), /Not a PE \(MZ\) binary/)
 })

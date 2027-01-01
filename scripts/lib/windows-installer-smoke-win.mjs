@@ -85,16 +85,6 @@ const PROCESSES_UNDER_ROOT_PS = [
   '[pscustomobject]@{ items = $rows } | ConvertTo-Json -Compress',
 ].join('\n')
 
-const AUTHENTICODE_PS = [
-  '$data = [Console]::In.ReadToEnd() | ConvertFrom-Json',
-  '$rows = @()',
-  'foreach ($p in $data.paths) {',
-  '  $sig = Get-AuthenticodeSignature -FilePath ([string]$p)',
-  '  $rows += [pscustomobject]@{ path = [string]$p; status = [string]$sig.Status }',
-  '}',
-  '[pscustomobject]@{ items = $rows } | ConvertTo-Json -Compress',
-].join('\n')
-
 /**
  * Create standard WinEnv from a Windows environment and log directory.
  * @param {string} logDir
@@ -265,9 +255,17 @@ function runQuiet(command, args, options = {}) {
  * @returns {Promise<any>}
  */
 async function psJson(env, scriptBody, input) {
+  // Pin PSModulePath to Windows PowerShell 5.1 module directories so machine-level PS7
+  // paths from other setup actions cannot break built-in Management/CimCmdlets autoload.
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows'
+  const psModulePath = [
+    path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WindowsPowerShell', 'Modules'),
+  ].join(';')
   const result = runQuiet(env.psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PS_PREAMBLE + scriptBody], {
     input: JSON.stringify(input),
     timeoutMs: 60_000,
+    env: { ...process.env, PSModulePath: psModulePath },
   })
   if (result.error || result.status !== 0) {
     throw new Error(`PowerShell failed (status=${result.status}): ${result.error || result.stderr || result.stdout}`)
@@ -326,17 +324,6 @@ export function closeMainWindow(env, pid) {
  */
 export async function listProcessesReferencing(env, rootDir) {
   const parsed = await psJson(env, PROCESSES_UNDER_ROOT_PS, { rootDir, selfPid: process.pid })
-  return Array.isArray(parsed.items) ? parsed.items : parsed.items ? [parsed.items] : []
-}
-
-/**
- * Read Authenticode signature status strings for files.
- * @param {WinEnv} env
- * @param {string[]} paths
- * @returns {Promise<Array<{ path: string, status: string }>>}
- */
-export async function readAuthenticodeStatuses(env, paths) {
-  const parsed = await psJson(env, AUTHENTICODE_PS, { paths })
   return Array.isArray(parsed.items) ? parsed.items : parsed.items ? [parsed.items] : []
 }
 

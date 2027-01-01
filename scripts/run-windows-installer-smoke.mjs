@@ -16,6 +16,7 @@ import {
   extractYamlTopLevelScalar,
   extractYamlSectionScalar,
   buildSilentInstallArgs,
+  hasPeAuthenticodeCertificate,
   parseTapSummary,
   assertFullTapPass,
   inspectLauncherMainLog,
@@ -29,7 +30,6 @@ import {
   queryProcessWindow,
   closeMainWindow,
   listProcessesReferencing,
-  readAuthenticodeStatuses,
   regKeyExists,
   regData,
   regDeleteTree,
@@ -401,7 +401,8 @@ async function main() {
     startedAt: new Date().toISOString(),
     finishedAt: null,
     version,
-    commit: process.env.GITHUB_SHA || 'unknown',
+    commit: process.env.WISLE_SMOKE_HEAD_SHA || process.env.GITHUB_SHA || 'unknown',
+    mergeCommit: process.env.GITHUB_SHA || 'unknown',
     eventName: process.env.GITHUB_EVENT_NAME || 'local',
     runner: process.env.RUNNER_NAME || os.hostname(),
     config: {
@@ -454,8 +455,8 @@ async function main() {
       assertNonEmptyFile(main.unpackedAsar)
       assertNonEmptyFile(path.join(path.dirname(main.unpackedExe), 'resources', 'vendor', 'deepseek-harness.tar'))
       assertNonEmptyFile(launcher.unpackedAsar)
-      const statuses = await readAuthenticodeStatuses(winEnv, [main.setupFile, launcher.setupFile])
-      for (const row of statuses) assert.equal(row.status, 'NotSigned', `Expected unsigned installer per policy: ${row.path} (${row.status})`)
+      const signatures = [main.setupFile, launcher.setupFile].map(file => ({ file: path.basename(file), ...hasPeAuthenticodeCertificate(file) }))
+      for (const sig of signatures) assert.equal(sig.hasCertificate, false, `Expected unsigned PE without Authenticode table per signing_policy=unsigned: ${sig.file}`)
       assert.equal(regKeyExists(winEnv, 'HKCU\\Software\\Classes\\wisle'), false, 'Pre-existing HKCU wisle protocol class key')
       for (const spec of [main, launcher]) {
         assert.equal(regKeyExists(winEnv, spec.keys.installKey), false, `Pre-existing install key: ${spec.keys.installKey}`)
@@ -473,7 +474,7 @@ async function main() {
       fs.mkdirSync(launcherAppDataDir, { recursive: true })
       atomicWriteFileSync(launcherAppDataSentinel, 'launcher APPDATA data must survive default /S uninstall\n')
       baselineClean = true
-      return { main: mainMeta, launcher: launcherMeta, authenticode: statuses, appDataSentinelsSeeded: true }
+      return { main: mainMeta, launcher: launcherMeta, peSignatureTables: signatures, appDataSentinelsSeeded: true }
     })
 
     await runStep(report, evidenceDir, 'existing-directory-transaction-and-rollback-fixtures', async () => {

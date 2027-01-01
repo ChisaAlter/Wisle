@@ -38,6 +38,7 @@ jobs:
       actions: read
     env:
       LEFTHOOK: '0'
+      WISLE_SMOKE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       WHALE_REQUIRE_TEST_PREREQS: '1'
       WHALE_REQUIRE_NATIVE_HELPERS: '1'
     steps:
