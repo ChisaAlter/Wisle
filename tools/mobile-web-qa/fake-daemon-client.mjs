@@ -792,8 +792,11 @@ function handleHostRpc(method, payload = {}) {
     return ok({});
   }
   if (method === 'session.attachment') {
-    if (String(payload.attachmentId || '').startsWith('broken')) throw new Error('附件已不可用');
-    return ok({ attachment: { attachmentId: payload.attachmentId, mediaType: 'image/png' }, data: PNG_1PX_BASE64 });
+    const ref = payload.attachment && typeof payload.attachment === 'object'
+      ? payload.attachment
+      : { attachmentId: payload.attachmentId, mediaType: 'image/png' };
+    if (String(ref.attachmentId || '').startsWith('broken')) throw new Error('附件已不可用');
+    return ok({ attachment: { mediaType: 'image/png', ...ref }, data: PNG_1PX_BASE64 });
   }
   if (method === 'session.updateQueue') {
     const inbox = qa.world.inbox[payload.sessionId] || {};

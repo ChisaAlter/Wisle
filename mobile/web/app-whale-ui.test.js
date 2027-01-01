@@ -135,6 +135,20 @@ function createFakeEnv() {
       this.parentNode = null;
     }
 
+    replaceWith(...nodes) {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx < 0) return;
+      this.parentNode.children.splice(idx, 1, ...nodes);
+      for (const node of nodes) node.parentNode = this.parentNode;
+      this.parentNode = null;
+    }
+
+    click() {
+      if (this.disabled) return;
+      for (const fn of this.listeners.get('click') || []) fn({ type: 'click', target: this });
+    }
+
     setAttribute(k, v) {
       this.attributes.set(k, String(v));
       if (k === 'class') this.className = String(v);
@@ -342,9 +356,9 @@ const {
 const { logRowNode } = logRowsMod;
 const { foldEvents } = await import('./conversation/fold.js');
 const { sendPrompt } = await import('./app/session-actions.js?v=20261117-app-split');
-const { handle, AppCommands } = await import('./app/events.js?v=20261117-app-split');
+const { handle, AppCommands, AppEvents, on: onAppEvent } = await import('./app/events.js?v=20261117-app-split');
 handle(AppCommands.SESSION_SEND_PROMPT, sendPrompt);
-const { state, store, logEl } = contextMod;
+const { state, store, logEl, attachmentReads } = contextMod;
 const { WHALE_UI_HIBERNATE_ROOT_MARGIN, WHALE_UI_MAX_ACTIVE_FRAMES } = await import('./ui/whale-ui-hibernation.js');
 
 function installMockIntersectionObserver() {
@@ -1224,4 +1238,209 @@ test('parent-document focusin and window focus hibernate an off-screen iframe af
   env.win.dispatchEvent({ type: 'focus' });
   assert.equal(card.querySelector('iframe'), null, 'off-screen iframe must hibernate when window regains focus');
   assert.equal(card.dataset.hibernated, 'true');
+});
+
+const flushImageMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setupImageSession(t, { sessionId = 'sess-img-1', hostRpc }) {
+  const saved = {
+    chisacode: state.chisacode,
+    cloud: state.cloud,
+    sessionId: state.sessionId,
+    epoch: state.sessionEpoch,
+    lightbox: state.lightbox,
+  };
+  const calls = [];
+  const client = {
+    async hostRpc(method, payload) {
+      calls.push({ method, payload });
+      return hostRpc(method, payload, calls.length);
+    },
+  };
+  state.chisacode = { client };
+  state.cloud = null;
+  state.sessionId = sessionId;
+  state.lightbox = null;
+  attachmentReads.clear();
+  t.after(() => {
+    state.chisacode = saved.chisacode;
+    state.cloud = saved.cloud;
+    state.sessionId = saved.sessionId;
+    state.sessionEpoch = saved.epoch;
+    state.lightbox = saved.lightbox;
+    attachmentReads.clear();
+  });
+  return { calls };
+}
+
+test('logRowNode loads history image via nested session.attachment ref and opens lightbox on click', async (t) => {
+  const ref = { attachmentId: 'sha256:img1', mediaType: 'image/png', bytes: 134, width: 32, height: 32 };
+  const base64 = 'iVBORw0KGgo=';
+  const { calls } = setupImageSession(t, {
+    sessionId: 'sess-img-1',
+    hostRpc: async (method, payload) => {
+      assert.equal(method, 'session.attachment');
+      return { ok: true, value: { attachment: payload.attachment, data: base64 } };
+    },
+  });
+  const lightboxRenders = [];
+  const off = onAppEvent(AppEvents.RENDER_LIGHTBOX, () => lightboxRenders.push(1));
+  t.after(off);
+
+  const rows = foldEvents([{
+    event: {
+      type: 'user/message',
+      seq: 1,
+      data: {
+        source: { kind: 'user' },
+        content: [{ type: 'image', attachment: ref }, { type: 'text', text: '看图' }],
+      },
+    },
+  }]);
+  const node = logRowNode(rows[0]);
+  const btn = node.querySelector('.bubble-image-btn');
+  assert.ok(btn);
+  assert.equal(btn.disabled, true);
+  const img = btn.querySelector('img');
+  assert.equal(img.classList.contains('is-loading'), true);
+
+  await flushImageMicrotasks();
+  assert.deepEqual(calls, [{ method: 'session.attachment', payload: { sessionId: 'sess-img-1', attachment: ref } }]);
+  assert.equal(Object.hasOwn(calls[0].payload, 'attachmentId'), false, 'must not send flat attachmentId');
+  assert.equal(img.src, `data:image/png;base64,${base64}`);
+  assert.equal(img.classList.contains('is-loading'), false);
+  assert.equal(btn.disabled, false);
+  assert.equal(node.querySelector('.image-failed'), null);
+
+  btn.click();
+  assert.deepEqual(state.lightbox, { mediaType: 'image/png', data: base64 });
+  assert.equal(lightboxRenders.length, 1);
+
+  logRowNode(rows[0]);
+  assert.equal(calls.length, 1, 'settled read is reused within the same open session');
+});
+
+test('logRowNode wraps flat image fields into a nested attachment request object', async (t) => {
+  const { calls } = setupImageSession(t, {
+    hostRpc: async (_method, payload) => ({ ok: true, value: { attachment: payload.attachment, data: 'aGk=' } }),
+  });
+  const row = {
+    id: 'u-flat',
+    role: 'user',
+    text: '',
+    images: [{ mediaType: 'image/png', data: '', attachmentId: 'att-flat', bytes: 88, width: 8, height: 9 }],
+  };
+  const node = logRowNode(row);
+  await flushImageMicrotasks();
+  assert.deepEqual(calls, [{
+    method: 'session.attachment',
+    payload: {
+      sessionId: 'sess-img-1',
+      attachment: { attachmentId: 'att-flat', mediaType: 'image/png', bytes: 88, width: 8, height: 9 },
+    },
+  }]);
+  assert.equal(node.querySelector('img').src, 'data:image/png;base64,aGk=');
+});
+
+test('logRowNode renders legacy inline base64 images without session.attachment RPC', async (t) => {
+  const { calls } = setupImageSession(t, {
+    hostRpc: async () => { throw new Error('inline images must not call hostRpc'); },
+  });
+  const rows = foldEvents([{
+    event: {
+      type: 'user/message',
+      seq: 2,
+      data: { source: { kind: 'user' }, content: [{ type: 'image', mediaType: 'image/jpeg', data: 'aGk=' }] },
+    },
+  }]);
+  const node = logRowNode(rows[0]);
+  const btn = node.querySelector('.bubble-image-btn');
+  assert.ok(btn);
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.querySelector('img').src, 'data:image/jpeg;base64,aGk=');
+  await flushImageMicrotasks();
+  assert.equal(calls.length, 0);
+  btn.click();
+  assert.deepEqual(state.lightbox, { mediaType: 'image/jpeg', data: 'aGk=' });
+});
+
+test('logRowNode keeps rejected or invalid attachment reads in error placeholder without lightbox', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const ref = { attachmentId: 'sha256:bad', mediaType: 'image/png', bytes: 12, width: 2, height: 2 };
+  const scenarios = [
+    { name: 'host rejects', reply: () => ({ ok: false, error: { code: 'session/attachment-invalid', message: 'digest mismatch' } }), calls: 1 },
+    { name: 'mismatched attachmentId', reply: () => ({ ok: true, value: { attachment: { ...ref, attachmentId: 'sha256:other' }, data: 'aGk=' } }), calls: 1 },
+    { name: 'empty data', reply: () => ({ ok: true, value: { attachment: ref, data: '' } }), calls: 1 },
+  ];
+  for (const scenario of scenarios) {
+    await t.test(scenario.name, async (st) => {
+      const { calls } = setupImageSession(st, { hostRpc: async () => scenario.reply() });
+      const row = { id: `u-${scenario.name}`, role: 'user', text: '', images: [{ mediaType: 'image/png', data: '', attachmentId: ref.attachmentId, attachment: { ...ref } }] };
+      const node = logRowNode(row);
+      await flushImageMicrotasks();
+      assert.equal(node.querySelector('.bubble-image-btn'), null);
+      const failed = node.querySelector('.image-failed');
+      assert.ok(failed);
+      assert.equal(failed.textContent, '图片无法读取，请重试。');
+      assert.equal(state.lightbox, null);
+
+      const rerun = logRowNode(row);
+      await flushImageMicrotasks();
+      assert.equal(calls.length, scenario.calls, 'failed read must not re-request on every render');
+      assert.ok(rerun.querySelector('.image-failed'));
+    });
+  }
+});
+
+test('logRowNode errors on reference-less non-inline images without issuing RPC', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { calls } = setupImageSession(t, { hostRpc: async () => ({ ok: true, value: {} }) });
+  const node = logRowNode({ id: 'u-no-ref', role: 'user', text: '', images: [{ mediaType: 'image/png', data: '' }] });
+  await flushImageMicrotasks();
+  assert.equal(calls.length, 0);
+  const failed = node.querySelector('.image-failed');
+  assert.ok(failed);
+  assert.equal(failed.textContent, '图片无法读取，请重试。');
+  assert.equal(state.lightbox, null);
+});
+
+test('logRowNode isolates late session.attachment results across session switches and A-B-A epochs', async (t) => {
+  const pending = [];
+  const ref = { attachmentId: 'sha256:shared', mediaType: 'image/png', bytes: 20, width: 4, height: 5 };
+  const { calls } = setupImageSession(t, {
+    sessionId: 'sess-a',
+    hostRpc: (_method, payload) => new Promise((resolve) => pending.push({ sessionId: payload.sessionId, resolve })),
+  });
+  const row = { id: 'u-shared', role: 'user', text: '', images: [{ mediaType: 'image/png', data: '', attachmentId: ref.attachmentId, attachment: { ...ref } }] };
+
+  const nodeA1 = logRowNode(row);
+  assert.equal(pending.length, 1);
+
+  state.sessionId = 'sess-b';
+  state.sessionEpoch += 1;
+  attachmentReads.clear();
+  const nodeB = logRowNode(row);
+  assert.equal(pending.length, 2);
+
+  pending[1].resolve({ ok: true, value: { attachment: ref, data: 'Qg==' } });
+  await flushImageMicrotasks();
+  assert.equal(nodeB.querySelector('img').src, 'data:image/png;base64,Qg==');
+
+  pending[0].resolve({ ok: true, value: { attachment: ref, data: 'QQ==' } });
+  await flushImageMicrotasks();
+  assert.equal(nodeB.querySelector('img').src, 'data:image/png;base64,Qg==', 'late session A read must not overwrite session B');
+  assert.equal(nodeA1.querySelector('img').src, '', 'detached session A1 node must not be mutated');
+  assert.equal(nodeA1.querySelector('.bubble-image-btn').disabled, true);
+  assert.equal(state.lightbox, null);
+
+  state.sessionId = 'sess-a';
+  state.sessionEpoch += 1;
+  attachmentReads.clear();
+  const nodeA2 = logRowNode(row);
+  assert.equal(pending.length, 3, 'reopened session issues its own fresh read');
+  pending[2].resolve({ ok: true, value: { attachment: ref, data: 'QQ==' } });
+  await flushImageMicrotasks();
+  assert.equal(nodeA2.querySelector('img').src, 'data:image/png;base64,QQ==');
+  assert.equal(nodeA1.querySelector('img').src, '', 'A1 node still ignored after A-B-A epoch change');
+  assert.deepEqual(calls.map((c) => c.payload.sessionId), ['sess-a', 'sess-b', 'sess-a']);
 });

@@ -53,7 +53,57 @@ test('foldEvents keeps attachment-only history images for lazy reads', () => {
       },
     },
   }]);
-  assert.deepEqual(rows[0].images, [{ mediaType: 'image/png', data: '', attachmentId: 'att-1' }]);
+  assert.deepEqual(rows[0].images, [
+    { mediaType: 'image/png', data: '', attachmentId: 'att-1', attachment: { attachmentId: 'att-1', mediaType: 'image/png' } },
+  ]);
+});
+
+test('foldEvents preserves complete ImageAttachmentRef metadata and copies the reference', () => {
+  const ref = {
+    attachmentId: 'sha256:abc123',
+    mediaType: 'image/png',
+    bytes: 134,
+    width: 32,
+    height: 32,
+    name: 'blue.png',
+    originalDimensions: { width: 64, height: 64 },
+  };
+  const block = { type: 'image', attachment: ref };
+  const rows = foldEvents([{
+    event: {
+      type: 'user/message', seq: 4,
+      data: { source: { kind: 'user' }, content: [block, { type: 'image', mediaType: 'image/jpeg', data: 'aGk=' }] },
+    },
+  }]);
+  assert.deepEqual(rows[0].images, [
+    { mediaType: 'image/png', data: '', attachmentId: 'sha256:abc123', attachment: { ...ref } },
+    { mediaType: 'image/jpeg', data: 'aGk=' },
+  ]);
+  assert.notEqual(rows[0].images[0].attachment, ref);
+  ref.bytes = 999;
+  assert.equal(rows[0].images[0].attachment.bytes, 134);
+  assert.deepEqual(rows[0].images[1], { mediaType: 'image/jpeg', data: 'aGk=' });
+});
+
+test('foldEvents ignores array attachment payloads and still folds valid refs alongside them', () => {
+  const rows = foldEvents([{
+    event: {
+      type: 'user/message', seq: 5,
+      data: {
+        source: { kind: 'user' },
+        content: [
+          { type: 'image', mediaType: 'image/png', attachment: ['not-a-ref'] },
+          { type: 'image', mediaType: 'image/webp', attachment: { attachmentId: 'att-webp', mediaType: 'image/webp', bytes: 10, width: 2, height: 3 } },
+        ],
+      },
+    },
+  }]);
+  assert.deepEqual(rows[0].images, [{
+    mediaType: 'image/webp',
+    data: '',
+    attachmentId: 'att-webp',
+    attachment: { attachmentId: 'att-webp', mediaType: 'image/webp', bytes: 10, width: 2, height: 3 },
+  }]);
 });
 
 // 对应 Android Fold.kt imagesFromBlocks。

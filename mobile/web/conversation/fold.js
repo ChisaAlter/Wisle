@@ -31,12 +31,13 @@ function imagesFromBlocks(blocks) {
   const images = [];
   for (const block of blocks) {
     if (!block || typeof block !== 'object' || block.type !== 'image') continue;
-    const attachment = block.attachment && typeof block.attachment === 'object' ? block.attachment : null;
+    const attachment = block.attachment && typeof block.attachment === 'object' && !Array.isArray(block.attachment) ? block.attachment : null;
     const attachmentId = typeof attachment?.attachmentId === 'string' ? attachment.attachmentId : '';
     const mediaType = typeof attachment?.mediaType === 'string' && attachment.mediaType ? attachment.mediaType : block.mediaType;
     const data = typeof block.data === 'string' ? block.data : '';
     if (typeof mediaType !== 'string' || (!data && !attachmentId)) continue;
-    images.push(attachmentId ? { mediaType, data, attachmentId } : { mediaType, data });
+    if (attachmentId) images.push({ mediaType, data, attachmentId, attachment: { ...attachment } });
+    else images.push({ mediaType, data });
   }
   return images;
 }
