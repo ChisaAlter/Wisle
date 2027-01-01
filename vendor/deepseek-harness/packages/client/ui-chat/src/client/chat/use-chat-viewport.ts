@@ -145,11 +145,91 @@ interface PagingPosition {
   readonly group: { readonly body: HTMLElement; readonly content: HTMLElement; readonly top: number } | null
 }
 
+/** A held element that can also be found inside its owning row after React mounts a replacement subtree. */
+interface ScreenHold extends HeldElement {
+  readonly ownerFlowKey?: string
+  readonly path?: readonly number[]
+}
+
+/** Inline overflow-anchor ownership shared by every viewport attached to one scrollport. */
+interface OverflowAnchorGroup {
+  readonly baseline: string
+  readonly owners: Set<ChatViewport>
+}
+
+function childIndex(parent: HTMLElement, child: HTMLElement): number {
+  for (let index = 0; index < parent.children.length; index++) {
+    if (parent.children[index] === child) return index
+  }
+  return -1
+}
+
+/** Attach the owning row's key and child-index path to an inner element without a row key of its own. */
+function describeScreenHold(item: HeldElement): ScreenHold {
+  if (item.flowKey !== undefined) return item
+  const owner = item.element.closest<HTMLElement>('[data-chat-flow-key]')
+  const ownerFlowKey = owner?.dataset.chatFlowKey
+  if (owner === null || ownerFlowKey === undefined) return item
+  const indices: number[] = []
+  let node: HTMLElement = item.element
+  while (node !== owner) {
+    const parent = node.parentElement
+    if (parent === null) return item
+    const index = childIndex(parent, node)
+    if (index < 0) return item
+    indices.push(index)
+    node = parent
+  }
+  indices.reverse()
+  return { ...item, ownerFlowKey, path: indices }
+}
+
+function findRowByKey(rows: Iterable<Element>, flowKey: string): HTMLElement | undefined {
+  for (const row of rows) {
+    if (row instanceof HTMLElement && row.dataset.chatFlowKey === flowKey) return row
+  }
+  return undefined
+}
+
+/**
+ * Resolve a held element that is still mounted and visible, or its replacement at the same child-index path
+ * inside the owning row, falling back to the row carrying `flowKey` when that path no longer matches.
+ * @param item - recorded held element.
+ * @param rows - currently mounted top-level rows.
+ * @returns the mounted, non-hidden element to measure, or undefined when none matches.
+ */
+function liveScreenElement(item: ScreenHold, rows: Iterable<Element>): HTMLElement | undefined {
+  const { element, flowKey, ownerFlowKey, path } = item
+  if (element.isConnected && element.closest('[hidden]') === null) return element
+  if (ownerFlowKey !== undefined && path !== undefined) {
+    const owner = findRowByKey(rows, ownerFlowKey)
+    if (owner !== undefined) {
+      let current: Element = owner
+      let matched = true
+      for (const index of path) {
+        const next: Element | undefined = current.children[index]
+        if (next === undefined) {
+          matched = false
+          break
+        }
+        current = next
+      }
+      if (matched && current instanceof HTMLElement && current.tagName === element.tagName
+        && current.isConnected && current.closest('[hidden]') === null) {
+        return current
+      }
+    }
+  }
+  if (flowKey !== undefined) return findRowByKey(rows, flowKey)
+  return undefined
+}
+
 const READING_INTENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'beforematch'] as const
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
 /** Owns one Chat scrollport's DOM operations, event listeners, and size observer. */
 export class ChatViewport {
+  private static readonly overflowAnchors = new WeakMap<HTMLElement, OverflowAnchorGroup>()
   private elements: ViewportElements | null = null
   private observer: ResizeObserver | null = null
   private leadRow: Element | null = null
@@ -164,14 +244,18 @@ export class ChatViewport {
   /** Scroller position at the last scroll delivery, write, or layout; a difference from it is not attributed yet. */
   private top = 0
   /** What was on screen before the commit in progress. */
-  private beforeCommit: readonly HeldElement[] | null = null
+  private beforeCommit: readonly ScreenHold[] | null = null
   /**
    * Content a commit could not keep still because it left those rows unmounted. A reader can leave the tail after a
    * render already chose the rows there; the slice that commit then asks for brings the content back.
    */
-  private displaced: readonly HeldElement[] | null = null
+  private displaced: readonly ScreenHold[] | null = null
   /** What is on screen while the browser does not anchor it, with the scroller position it was read at. */
-  private onScreen: { readonly content: readonly HeldElement[]; readonly top: number } | null = null
+  private onScreen: { readonly content: readonly ScreenHold[]; readonly top: number } | null = null
+  /** Whether this viewport holds a non-tail reading position itself until tail follow resumes. */
+  private manualAnchor = false
+  /** Scrollport whose shared overflow-anchor group currently includes this viewport. */
+  private anchorScroller: HTMLElement | null = null
   private paging: PagingPosition | null = null
   private historyPrepend: PagingPosition | null = null
   private reader: FoldReader | null = null
@@ -203,9 +287,7 @@ export class ChatViewport {
   /** Transition state and row callbacks owned by this viewport's attachment. */
   readonly motion = createFlowMotion(
     () => this.foldDriver(),
-    (active) => {
-      if (this.elements !== null) this.elements.scroller.style.overflowAnchor = active ? 'none' : ''
-    },
+    () => { this.syncOverflowAnchor() },
     (element) => { this.measureClosing(element) },
   )
 
@@ -223,6 +305,7 @@ export class ChatViewport {
     const spacer = list.querySelector<HTMLElement>('[data-chat-turn-spacer]')
     const elements = { list, column, scroller, composer, spacer }
     this.elements = elements
+    this.syncOverflowAnchor()
     if (spacer !== null) spacer.style.height = ''
     this.pendingInitialLayout = typeof ResizeObserver !== 'undefined' && scroller !== list
     scroller.addEventListener('scroll', this.onHistoryScroll, { passive: true, capture: true })
@@ -287,8 +370,9 @@ export class ChatViewport {
     if (this.elements !== null) this.events?.beforeDetach?.()
     this.historyPrepend = null
     this.stopPreserving()
+    this.manualAnchor = false
     this.motion.clear()
-    if (this.elements !== null) this.elements.scroller.style.overflowAnchor = ''
+    this.releaseOverflowAnchor()
     this.dropClosing()
     const scroller = this.elements?.scroller
     scroller?.removeEventListener('scroll', this.onHistoryScroll, true)
@@ -361,7 +445,9 @@ export class ChatViewport {
   setActive(active: boolean): void {
     if (this.active === active) return
     this.active = active
+    this.manualAnchor = false
     this.onScreen = null
+    this.syncOverflowAnchor()
     if (active) {
       this.requestLayout()
       return
@@ -377,12 +463,13 @@ export class ChatViewport {
    * ResizeObserver, and wheel/scroll listeners resident across session switches.
    */
   resetForSession(): void {
+    this.manualAnchor = false
     this.historyPrepend = null
     this.stopPreserving()
     this.motion.clear()
     this.dropClosing()
+    this.syncOverflowAnchor()
     if (this.elements !== null) {
-      this.elements.scroller.style.overflowAnchor = ''
       if (this.elements.spacer !== null) this.elements.spacer.style.height = ''
     }
     this.beforeCommit = null
@@ -441,8 +528,63 @@ export class ChatViewport {
    * with a mark that outlasts the reader's first movement, and WebKit has no scroll anchoring at all.
    */
   private get nativelyAnchored(): boolean {
+    if (this.elements !== null && this.elements.scroller.style.overflowAnchor === 'none') return false
     return !this.motion.foldActive() && this.reader?.follow.active !== true
       && typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('overflow-anchor', 'auto')
+  }
+
+  /**
+   * Whether this viewport asks its scrollport to leave native anchoring off: it owns a fold batch or holds a
+   * non-tail reading position itself. An inactive resident slot never claims a shared scrollport.
+   */
+  private get desiresOverflowNone(): boolean {
+    if (!this.active) return false
+    if (this.motion.foldActive()) return true
+    return this.manualAnchor && !this.following
+  }
+
+  /**
+   * Reconcile this viewport's membership in its scrollport's overflow-anchor group and write the aggregated
+   * inline value. The scrollport's initial inline value returns once no attached owner asks for none.
+   */
+  private syncOverflowAnchor(): void {
+    if (this.following) this.manualAnchor = false
+    const { scroller } = this.elements ?? {}
+    if (scroller === undefined) return
+    let group = ChatViewport.overflowAnchors.get(scroller)
+    if (group === undefined) {
+      group = { baseline: scroller.style.overflowAnchor, owners: new Set() }
+      ChatViewport.overflowAnchors.set(scroller, group)
+    }
+    group.owners.add(this)
+    this.anchorScroller = scroller
+    ChatViewport.applyOverflowAnchorGroup(scroller, group)
+  }
+
+  /** Remove this viewport from its scrollport's overflow-anchor group without disturbing other owners. */
+  private releaseOverflowAnchor(): void {
+    const scroller = this.anchorScroller
+    this.anchorScroller = null
+    if (scroller === null) return
+    const group = ChatViewport.overflowAnchors.get(scroller)
+    if (group === undefined) return
+    group.owners.delete(this)
+    if (group.owners.size === 0) {
+      ChatViewport.overflowAnchors.delete(scroller)
+      if (scroller.style.overflowAnchor !== group.baseline) scroller.style.overflowAnchor = group.baseline
+      return
+    }
+    ChatViewport.applyOverflowAnchorGroup(scroller, group)
+  }
+
+  private static applyOverflowAnchorGroup(scroller: HTMLElement, group: OverflowAnchorGroup): void {
+    let value = group.baseline
+    for (const owner of group.owners) {
+      if (!owner.desiresOverflowNone) continue
+      value = 'none'
+      break
+    }
+    if (scroller.style.overflowAnchor !== value) scroller.style.overflowAnchor = value
   }
 
   /** Whether a fold batch owns the scroller and its closing rows. */
@@ -472,9 +614,9 @@ export class ChatViewport {
         || !this.following || this.reader?.pending() === true)
   }
 
-  private contentOnScreen(): HeldElement[] {
+  private contentOnScreen(): ScreenHold[] {
     const { column, scroller } = this.elements!
-    return visibleContent(flowRows(column), scroller.getBoundingClientRect())
+    return visibleContent(flowRows(column), scroller.getBoundingClientRect()).map(describeScreenHold)
   }
 
   /**
@@ -504,7 +646,9 @@ export class ChatViewport {
     }
     this.top = this.elements.scroller.scrollTop
     const { displaced } = this
+    const priorOnScreen = this.onScreen
     this.settleLayout()
+    if (!this.nativelyAnchored) this.rebaseOnScreen(priorOnScreen)
     if (this.holdsContent) this.beforeCommit = displaced ?? this.contentOnScreen()
   }
 
@@ -523,7 +667,8 @@ export class ChatViewport {
     if (held !== null && (moved === null || Math.abs(this.displacementOf(held) ?? 0) > 0.5)) this.displaced = held
     // A new slice replaces estimated rows with real ones, which moves the floor a following reader rests on.
     if (this.virtualizer?.onCommit?.() === true) this.followMeasuredTail()
-    this.recordOnScreen()
+    if (this.onScreen !== null && this.holdsContent && !this.nativelyAnchored) this.rebaseOnScreen(this.onScreen)
+    else this.recordOnScreen()
     this.retainFocus()
   }
 
@@ -534,9 +679,17 @@ export class ChatViewport {
     this.shiftWithLayout(scroll.metrics.floor - scroll.metrics.top)
   }
 
-  private displacementOf(held: readonly HeldElement[]): number | null {
+  private displacementOf(held: readonly ScreenHold[]): number | null {
     const { column, scroller } = this.elements!
-    return displacementOf(held, scroller.getBoundingClientRect().top, flowRows(column))
+    const rows = flowRows(column)
+    const live: HeldElement[] = []
+    for (const item of held) {
+      const element = liveScreenElement(item, rows)
+      if (element === undefined) continue
+      if (item.flowKey === undefined) live.push({ element, top: item.top })
+      else live.push({ element, top: item.top, flowKey: item.flowKey })
+    }
+    return displacementOf(live, scroller.getBoundingClientRect().top, rows)
   }
 
   /** Move with content a layout change displaced. This is not a reading movement, so attribution moves along. */
@@ -556,6 +709,8 @@ export class ChatViewport {
    */
   private settleLayout(): void {
     if (this.elements === null || this.awaitingFirstSize) return
+    if (!this.following && (this.readerIntent || this.onScreen !== null || this.reader?.pending() === true)) this.manualAnchor = true
+    this.syncOverflowAnchor()
     const { scroller } = this.elements
     this.displaced = null
     const held = this.onScreen
@@ -570,8 +725,33 @@ export class ChatViewport {
    * too: they can leave the tail in the same frame as a layout change, before any event says so.
    */
   private recordOnScreen(): void {
+    if (!this.following && this.holdsContent && (this.top > 0.5 || this.manualAnchor)) this.manualAnchor = true
+    this.syncOverflowAnchor()
     this.onScreen = !this.showing || this.nativelyAnchored || this.motion.foldActive() ? null
       : { content: this.contentOnScreen(), top: this.elements!.scroller.scrollTop }
+  }
+
+  /**
+   * Carry the current on-screen anchor forward across layout deliveries and commits that have not painted a new
+   * anchor choice, updating screen offsets and scroller position without switching the reference element.
+   * @param prior - on-screen record to carry forward, or null when none is held.
+   */
+  private rebaseOnScreen(prior: { readonly content: readonly ScreenHold[] } | null): void {
+    if (prior === null || this.elements === null || !this.showing || this.motion.foldActive()) {
+      this.onScreen = null
+      return
+    }
+    const viewportTop = this.elements.scroller.getBoundingClientRect().top
+    const rows = flowRows(this.elements.column)
+    const content: ScreenHold[] = []
+    for (const item of prior.content) {
+      const element = liveScreenElement(item, rows)
+      if (element === undefined) continue
+      const rect = element.getBoundingClientRect()
+      if (rect.height <= 0) continue
+      content.push({ ...item, element, top: rect.top - viewportTop })
+    }
+    this.onScreen = content.length === 0 ? null : { content, top: this.elements.scroller.scrollTop }
   }
 
   /** Adopt a scroller position that this viewport or its reading policy chose. */
@@ -1530,6 +1710,8 @@ export class ChatViewport {
   scrollToBottom(follow: ScrollFollow, behavior: 'instant' | 'smooth' = 'instant'): ViewportLanding | null {
     const metrics = this.metrics()
     if (metrics === null || this.elements === null) return null
+    this.manualAnchor = false
+    this.syncOverflowAnchor()
     this.acknowledgeTop(metrics.top)
     this.reclaimBelow()
     const landing: ViewportLanding = {
@@ -1614,7 +1796,8 @@ export class ChatViewport {
   get historyInputHeld(): boolean { return this.historyTouch || this.historyPointer }
 
   /**
-   * Select consumption behavior from current input and motion state.
+   * Select consumption behavior from current input and motion state. With native anchoring off, an outer scroll
+   * still awaiting scrollend defers consumption instead of retaining a paging anchor over reader movement.
    * @returns the blocker or positioning path for a prepared page.
    */
   historyConsumption(): 'motion' | 'touch' | 'pointer' | 'inner-scroll' | 'unavailable' | 'native' | 'preserve' | 'prepend' {
@@ -1627,6 +1810,7 @@ export class ChatViewport {
     if (this.historyPointer) return 'pointer'
     if (this.historyScrolling.size === 0) return elements.scroller.scrollTop <= 0.5 ? 'prepend' : 'preserve'
     if (this.preserving || typeof CSS === 'undefined' || !CSS.supports('overflow-anchor', 'auto')) return 'unavailable'
+    if (elements.scroller.style.overflowAnchor === 'none') return 'inner-scroll'
     return elements.scroller.scrollTop <= 0.5 ? 'prepend' : 'native'
   }
 
@@ -1749,6 +1933,8 @@ export class ChatViewport {
       if (event.type === 'keydown' && !SCROLL_KEYS.has((event as KeyboardEvent).key)) return
     }
     this.readerIntent = true
+    if (!this.following) this.manualAnchor = true
+    this.syncOverflowAnchor()
     this.events?.intent?.()
     if (this.paging === null) return
     this.stopPreserving()
