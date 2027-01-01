@@ -44,6 +44,25 @@ npm run test:cloud-image
   `--legacy-image` 只会传给 `test-desktop.mjs`，`test-image.mjs` 仍按 manifest 模式运行。
   `test-image.mjs --help` 可查看同样说明。
 
+### 桌面端到端（`test-desktop.mjs --image`）按目标能力断言
+
+`desktop-switch-e2e.test.js` 的「new conversation in a cloud project」包含 `legacy`（模拟已发布控制器缺
+`session/ensureBlank` 且 `session/create` 只回 ID）与 `current`（真实请求目标沙箱）两组用例。`legacy` 用例固定期望
+一次 `ensureBlank` 探测加一次 `session/create` 回退；`current` 用例不再硬编码「必然原生支持 `ensureBlank`」：
+
+- `test-desktop.mjs --image` 先用一次性只读容器读取目标镜像的 `/opt/wisle/harness/rpc-manifest.json`（无清单则视为
+  未声明能力），按与探针一致的公式 `capabilities.ensureBlank || adapters.includes('session/ensureBlank')` 计算目标
+  `ensureBlank` 能力，经环境变量 `WISLE_IMAGE_ENSURE_BLANK`（`'1'` 或 `'0'`）传给测试；计算结果和是否覆盖会打印在日志中。
+- `WISLE_IMAGE_ENSURE_BLANK` 为 `'1'`（目标声明支持）：严格断言只发生一次 `session/ensureBlank`、无 `session/create` 回退；
+  随后用相同 `operationId` 重放两次 `session/ensureBlank`，要求返回同一 `sessionId` 且工作区会话数不变。
+- `WISLE_IMAGE_ENSURE_BLANK` 为 `'0'`（目标未声明或声明 `ensureBlank: false`，例如 `0.3.0-rc.4` 生产沙箱）：
+  严格断言恰好一次 `session/ensureBlank` 探测加一次 `session/create` 回退（顺序、次数、workspaceId 全匹配）；
+  随后严格验证幂等与无重复建会话：路由器对已不可用的 `ensureBlank` 已记忆化（再次触发返回
+  `gateway/method-unavailable` 且上游 RPC 调用次数零增长），以及用相同 `sessionId` 重放 `session/create`
+  仍复用同一空白会话，最终工作区会话集合完全不变。`legacy` 用例同样执行这组幂等检查。
+- 外部显式设置 `WISLE_IMAGE_ENSURE_BLANK=1` 或 `=0` 只用于覆盖测试/负面对照（例如验证目标不支持时开启严格单发断言
+  必然失败），其他值直接报错；非镜像直接运行测试且未提供该变量时，仍只接受上述两种精确调用序列之一并执行对应幂等检查。
+
 当前 `build-release.yml` 的 `production-image` 作业显式设置 `WISLE_RPC_LEGACY_IMAGE: '1'` 调用
 `npm run test:cloud-image`，是因为当前 pinned `WISLE_PRODUCTION_SANDBOX_IMAGE` 仍是无 `rpc-manifest.json`
 的存量镜像。未来切回默认 manifest 模式的步骤：
