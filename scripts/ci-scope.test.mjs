@@ -255,6 +255,24 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.match(webE2eStep.run, /apps\/web\/tests\/phone-navigation\.e2e\.ts/)
   assert.match(webE2eStep.run, /apps\/web\/tests\/titlebar-fit\.e2e\.ts/)
   assert.match(webE2eStep.run, /apps\/web\/tests\/theme-surface-cascade\.e2e\.ts/)
+  assert.match(webE2eStep.run, /apps\/web\/tests\/composer-control-targets\.e2e\.ts/)
+  const expectedCompositionE2e = [
+    'apps/web/tests/caption-drag-dead-zones.e2e.ts',
+    'apps/web/tests/approval-resize-geometry.e2e.ts',
+    'apps/web/tests/composer-typing-keeps-reading.e2e.ts',
+    'apps/web/tests/composer-control-targets.e2e.ts',
+    'apps/web/tests/phone-navigation.e2e.ts',
+    'apps/web/tests/titlebar-fit.e2e.ts',
+    'apps/web/tests/theme-surface-cascade.e2e.ts',
+  ]
+  assert.deepEqual(
+    webE2eStep.run.match(/apps\/web\/tests\/[\w.-]+\.e2e\.ts/g),
+    expectedCompositionE2e,
+    'Desktop web composition lanes must match the curated E2E file list (including composer-control-targets.e2e.ts)',
+  )
+  for (const laneFile of expectedCompositionE2e) {
+    assert.ok(existsSync(new URL(`../vendor/deepseek-harness/${laneFile}`, import.meta.url)), `missing desktop web E2E file: ${laneFile}`)
+  }
 
   // Linux unit lane (reuses build-harness bundle via ci-build-bundle.mjs)
   const linuxUnitJob = wf.jobs['linux-unit']
@@ -456,6 +474,16 @@ test('ci-nightly.yml covers full OS x shard matrices, empty-matrix guards, harne
   assert.equal(wf.jobs['linux-harness-source'].if, "needs.plan.outputs.run_harness_source == 'true'")
   assert.equal(wf.jobs['linux-harness-built'].if, "needs.plan.outputs.run_harness_built == 'true'")
   assert.equal(wf.jobs['windows-harness'].if, "needs.plan.outputs.run_windows_harness == 'true'")
+
+  // Planned shard execution (no per-file CLI filter that could drop wisle-shipped specs)
+  for (const [jobName, matrixShard] of [
+    ['linux-harness-source', '${{ fromJSON(needs.plan.outputs.linux_source_shards) }}'],
+    ['windows-harness', '${{ fromJSON(needs.plan.outputs.windows_harness_shards) }}'],
+  ]) {
+    assert.equal(wf.jobs[jobName].strategy?.matrix?.shard, matrixShard, `ci-nightly.yml#${jobName} must matrix over planned shards`)
+    const runStep = wf.jobs[jobName].steps.find(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --run-harness-shard')
+    assertActiveStep(runStep)
+  }
 
   // Build bundle pack/unpack via scripts/ci-build-bundle.mjs (P0-3 + P1-2)
   assert.ok(

@@ -477,6 +477,7 @@ jobs:
           apps/web/tests/caption-drag-dead-zones.e2e.ts
           apps/web/tests/approval-resize-geometry.e2e.ts
           apps/web/tests/composer-typing-keeps-reading.e2e.ts
+          apps/web/tests/composer-control-targets.e2e.ts
           apps/web/tests/phone-navigation.e2e.ts
           apps/web/tests/titlebar-fit.e2e.ts
           apps/web/tests/theme-surface-cascade.e2e.ts

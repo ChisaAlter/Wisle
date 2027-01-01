@@ -142,6 +142,10 @@ const WINDOWS_W1_OWNER_PREFIXES = [
   'packages/shell/shell-env',
   'packages/session/',
   'packages/computer-use/cua-windows',
+  // Shipped session-reference composition (Wisle-forked search + real Loader/JSONL/SQLite/spill
+  // composition): upstream vitest.config.ts runs it on Windows and its fs/session dependencies
+  // are already W1. Only its own specs join W1 (session-query-sqlite / spill-local stay upstream-only).
+  'packages/context/session-reference',
 ]
 
 const WINDOWS_W1_EXACT_SPECS = new Set([
@@ -189,6 +193,7 @@ const WISLE_SHIPPED_EXACT_OWNERS = new Set([
   'packages/lsp/lsp-stdio',
   'packages/lsp/tool-lsp',
   'packages/team/tool-agent-team',
+  'packages/context/session-reference',
   'packages/context/time-context',
   'packages/skill/skill-filesystem',
   'packages/subprocess/subprocess-local',
